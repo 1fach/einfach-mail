@@ -1,3 +1,4 @@
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Modifiers, Pixels, Role, size};
 
@@ -380,4 +381,30 @@ fn choosing_a_day_in_the_opened_pane_closes_it(cx: &mut TestAppContext) {
 
     assert!(context.debug_bounds("calendar-mini-days").is_none());
     assert!(is_focused(context, "Open navigation"));
+}
+
+#[gpui_kit::test]
+async fn new_mail_in_the_opened_pane_leaves_focus_in_the_composer(cx: &mut TestAppContext) {
+    let (view, context) = open_mail_workspace(cx).await;
+    resize(context, RAIL_WINDOW);
+    open_overlay_with_keyboard(&view, context);
+    context.update(|window, cx| window.focus_next(cx));
+    assert!(is_focused(context, "New mail"), "focus is on New mail");
+
+    press(context, "enter");
+    context.run_until_parked();
+    draw_account_view(context);
+
+    assert!(
+        context.debug_bounds("folder:inbox").is_none(),
+        "the pane closed"
+    );
+    assert!(
+        context.update(|window, cx| window.has_active_sheet(cx)),
+        "the composer sheet is open"
+    );
+    assert!(
+        !is_focused(context, "Open navigation"),
+        "focus is not stolen back by the toggle behind the sheet"
+    );
 }

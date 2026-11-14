@@ -7,6 +7,7 @@ use gpui_kit::test::TestWindowExt as _;
 use super::*;
 use crate::test_support::mail::{OfflineProvider, fixture};
 use crate::test_support::wait_for_ui_condition;
+use gpui_kit::AppContext as _;
 
 const DESTINATIONS: [(&str, &str, &str); 4] = [
     ("Mail", "nav-mail", "nav-mail-pill"),
@@ -119,8 +120,13 @@ pub(super) async fn open_mail_workspace(
         opened_account_ids: Arc::new(Mutex::new(Vec::new())),
     });
     let workflow = Arc::new(AccountWorkflow::new(TestProvider::default()));
-    let (view, context) =
-        cx.add_window_view(|_, cx| Workspace::new(Ok(AccountServices::new(workflow, factory)), cx));
+    let mut workspace = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Workspace::new(Ok(AccountServices::new(workflow, factory)), cx));
+        workspace = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    let view = workspace.expect("the workspace is created with the test window");
     connect(&view, profile, context);
     click(context, "nav-mail");
     wait_for_ui_condition(context, |window, _| {
