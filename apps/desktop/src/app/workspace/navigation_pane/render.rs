@@ -9,7 +9,7 @@ use crate::components::{AppIcon, NavItem, NavigationPaneMode};
 
 use super::super::Workspace;
 use super::super::state::{WorkspaceContent, WorkspaceSection};
-use super::{CloseNavigationPane, NAVIGATION_PANE_CONTEXT, PanePresentation};
+use super::{CloseNavigationPane, FocusAfterClose, NAVIGATION_PANE_CONTEXT, PanePresentation};
 
 /// Where the destination switcher puts its items.
 #[derive(Clone, Copy)]
@@ -60,7 +60,9 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|workspace, _, _, cx| workspace.close_navigation_overlay(true, cx)),
+                cx.listener(|workspace, _, _, cx| {
+                    workspace.close_navigation_overlay(FocusAfterClose::Toggle, cx)
+                }),
             );
         deferred(
             div()
@@ -104,7 +106,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
                 .key_context(NAVIGATION_PANE_CONTEXT)
                 .track_focus(&self.navigation_pane.overlay_focus)
                 .on_action(cx.listener(|workspace, _: &CloseNavigationPane, _, cx| {
-                    workspace.close_navigation_overlay(true, cx);
+                    workspace.close_navigation_overlay(FocusAfterClose::Toggle, cx);
                 })),
         };
         #[cfg(test)]
@@ -318,7 +320,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .unavailable(self.navigation_disabled_reason(section, cx))
             .track_focus(self.navigation_focus(section))
             .on_click(cx.listener(move |workspace, _, _, cx| {
-                workspace.close_navigation_overlay(true, cx);
+                workspace.close_navigation_overlay(FocusAfterClose::Toggle, cx);
                 workspace.navigate_to(section, cx);
             }))
     }

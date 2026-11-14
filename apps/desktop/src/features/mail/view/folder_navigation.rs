@@ -189,7 +189,8 @@ impl MailFolderNavigation {
                 navigation
                     .mail_view
                     .update(cx, |view, cx| view.open_composer(window, cx));
-                cx.emit(NavigationChosen);
+                let chosen = NavigationChosen::after_action(window, cx);
+                cx.emit(chosen);
             },
         ))
     }
@@ -255,7 +256,7 @@ impl MailFolderNavigation {
             navigation.mail_view.update(cx, |view, cx| {
                 view.select_folder(reference.clone(), cx);
             });
-            cx.emit(NavigationChosen);
+            cx.emit(NavigationChosen::Selection);
         }))
     }
 

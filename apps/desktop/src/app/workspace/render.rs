@@ -8,7 +8,7 @@ use crate::features::{
 use einfach_mail_application::AccountCacheOpenError;
 
 use super::Workspace;
-use super::navigation_pane::PanePresentation;
+use super::navigation_pane::{FocusAfterClose, PanePresentation};
 use super::state::WorkspaceContent;
 
 impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
@@ -112,7 +112,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
         #[cfg(feature = "ui-preview")]
         self.navigation_pane.open_for_preview_if_requested(mode);
         if self.navigation_pane.focus_left_overlay(window, cx) {
-            self.close_navigation_overlay(false, cx);
+            self.close_navigation_overlay(FocusAfterClose::Elsewhere, cx);
         }
         if self.navigation_pane.take_toggle_focus_request() {
             let toggle = self.navigation_pane.toggle_focus.clone();

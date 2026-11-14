@@ -407,4 +407,11 @@ async fn new_mail_in_the_opened_pane_leaves_focus_in_the_composer(cx: &mut TestA
         !is_focused(context, "Open navigation"),
         "focus is not stolen back by the toggle behind the sheet"
     );
+    let toggle = context
+        .cx
+        .update(|cx| view.read(cx).test_pane_toggle_focus());
+    assert!(
+        context.update(|window, cx| window.focused(cx).is_some_and(|focus| focus != toggle)),
+        "focus is on an element of the composer sheet"
+    );
 }

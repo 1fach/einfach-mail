@@ -165,7 +165,7 @@ where
         self.focus.focus(window, cx);
         self.calendar
             .update(cx, |calendar, cx| calendar.show_date(date, cx));
-        cx.emit(NavigationChosen);
+        cx.emit(NavigationChosen::Selection);
         cx.notify();
     }
 
@@ -218,7 +218,8 @@ where
                         navigation
                             .calendar
                             .update(cx, |view, cx| view.open_event_composer(window, cx));
-                        cx.emit(NavigationChosen);
+                        let chosen = NavigationChosen::after_action(window, cx);
+                        cx.emit(chosen);
                     },
                 )),
             )

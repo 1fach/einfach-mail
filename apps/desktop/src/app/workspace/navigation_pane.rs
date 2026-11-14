@@ -4,7 +4,7 @@
 use einfach_mail_application::AccountProvider;
 use gpui_kit::{App, Context, FocusHandle, KeyBinding, Window};
 
-use crate::components::NavigationPaneMode;
+use crate::components::{NavigationChosen, NavigationPaneMode};
 
 use super::Workspace;
 
@@ -37,6 +37,24 @@ impl PanePresentation {
             (NavigationPaneMode::Expanded, _) => Self::Expanded,
             (NavigationPaneMode::Rail, false) => Self::Rail,
             (NavigationPaneMode::Rail, true) => Self::RailWithOverlay,
+        }
+    }
+}
+
+/// Where focus goes when the overlay closes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum FocusAfterClose {
+    /// The user closed the pane or chose something in it, so focus returns to the toggle.
+    Toggle,
+    /// Focus already moved elsewhere, such as into a sheet the pane opened, and stays there.
+    Elsewhere,
+}
+
+impl From<&NavigationChosen> for FocusAfterClose {
+    fn from(chosen: &NavigationChosen) -> Self {
+        match chosen {
+            NavigationChosen::Selection => Self::Toggle,
+            NavigationChosen::OpenedSheet => Self::Elsewhere,
         }
     }
 }
@@ -125,20 +143,23 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         cx.notify();
     }
 
-    /// Closes the overlay. `restore_focus` returns focus to the toggle, for a close the user asked
-    /// for. A close because focus moved elsewhere leaves focus where it went.
-    pub(super) fn close_navigation_overlay(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
+    /// Closes the overlay and puts focus where `focus` says.
+    pub(super) fn close_navigation_overlay(
+        &mut self,
+        focus: FocusAfterClose,
+        cx: &mut Context<Self>,
+    ) {
         if !self.navigation_pane.open {
             return;
         }
         self.navigation_pane.reset();
-        self.navigation_pane.restore_toggle_focus = restore_focus;
+        self.navigation_pane.restore_toggle_focus = focus == FocusAfterClose::Toggle;
         cx.notify();
     }
 
     fn toggle_navigation_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.navigation_pane.open {
-            self.close_navigation_overlay(true, cx);
+            self.close_navigation_overlay(FocusAfterClose::Toggle, cx);
         } else {
             self.open_navigation_overlay(window, cx);
         }

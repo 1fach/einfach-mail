@@ -1,6 +1,7 @@
 //! Dimensions the application shell shares with the features it hosts.
 
-use gpui_kit::{Pixels, Rems, rems};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::{App, Pixels, Rems, Window, rems};
 
 /// The width of the full navigation pane.
 const EXPANDED_PANE_WIDTH: Rems = rems(16.);
@@ -23,9 +24,26 @@ pub(crate) enum NavigationPaneMode {
     Rail,
 }
 
-/// Emitted by an entity inside the navigation pane when the user picks something there, such as a
-/// folder or a day. The workspace closes a pane that opened over the content.
-pub(crate) struct NavigationChosen;
+/// Emitted by an entity inside the navigation pane when the user picks something there. The
+/// workspace closes a pane that opened over the content, and the variant says where focus goes.
+pub(crate) enum NavigationChosen {
+    /// A folder or a day. Focus returns to the toggle that opened the pane.
+    Selection,
+    /// An action that opened a sheet, which now holds focus.
+    OpenedSheet,
+}
+
+impl NavigationChosen {
+    /// The choice after an action that may have opened a sheet. An action that was unavailable
+    /// opens none, so focus still returns to the toggle.
+    pub(crate) fn after_action(window: &mut Window, cx: &mut App) -> Self {
+        if window.has_active_sheet(cx) {
+            Self::OpenedSheet
+        } else {
+            Self::Selection
+        }
+    }
+}
 
 impl NavigationPaneMode {
     /// The mode for a window `window_width` wide.

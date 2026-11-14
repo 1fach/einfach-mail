@@ -11,6 +11,7 @@ use crate::features::{
 };
 
 use super::Workspace;
+use super::navigation_pane::FocusAfterClose;
 use super::state::{OpeningContent, WorkspaceContent, WorkspaceSection};
 
 impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
@@ -231,7 +232,9 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             });
         let choice_subscription = cx.subscribe(
             &folder_navigation,
-            |workspace, _, _: &NavigationChosen, cx| workspace.close_navigation_overlay(true, cx),
+            |workspace, _, chosen: &NavigationChosen, cx| {
+                workspace.close_navigation_overlay(FocusAfterClose::from(chosen), cx)
+            },
         );
         WorkspaceContent::Mail {
             view: mail_view,
@@ -257,10 +260,12 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
                 }
             },
         );
-        let choice_subscription = cx
-            .subscribe(&navigation, |workspace, _, _: &NavigationChosen, cx| {
-                workspace.close_navigation_overlay(true, cx)
-            });
+        let choice_subscription = cx.subscribe(
+            &navigation,
+            |workspace, _, chosen: &NavigationChosen, cx| {
+                workspace.close_navigation_overlay(FocusAfterClose::from(chosen), cx)
+            },
+        );
         WorkspaceContent::Calendar {
             view: calendar_view,
             navigation,
