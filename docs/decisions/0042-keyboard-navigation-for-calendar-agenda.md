@@ -27,6 +27,12 @@ The GPUI Kit list component owns index-based selection and does not provide the 
 | A focusable control for every event | Each event is directly reachable through Tab. | A week with many events creates many Tab stops and does not meet issue #22's navigation criteria. |
 | A separate list for each day | Each day's events have a local list. | Keyboard movement stops at day boundaries and requires extra focus transitions to reach the next day's events. |
 
+## Amendment for the hour grid
+
+[Issue #525](https://github.com/1fach/einfach-mail/issues/525) gives the wide week layout an hour axis. The decision above holds: one listbox, one Tab stop, the same keys and set positions, and options for events only. The hour labels, hour lines and day cells are not options. The all-day row and the hours are children of the listbox, and the flat order lists a day's all-day events before its timed events.
+
+One part of the scrolling bullet changes for the wide layout. The all-day row stays in place while the hours scroll through their own scroll handle, because an event is placed by its time and not by its place among its siblings. The view scrolls the hours the least distance that shows the whole selected event. The compact agenda keeps the single scroll handle for its list and rows.
+
 ## Consequences
 
 - Headless GPUI tests cover the Tab stop, keyboard boundaries, visible selection, click focus, and scrolling with synthetic events.

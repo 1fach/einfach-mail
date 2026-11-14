@@ -39,4 +39,6 @@ mod support;
 #[cfg(test)]
 mod synchronization;
 #[cfg(test)]
+mod time_axis;
+#[cfg(test)]
 mod week_grid;

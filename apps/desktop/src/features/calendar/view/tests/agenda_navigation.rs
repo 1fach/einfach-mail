@@ -290,7 +290,7 @@ async fn calendar_agenda_navigates_events_with_one_focus_stop_and_keeps_selectio
         TestCache::with_events(agenda_events(AGENDA_EVENT_COUNT)),
     ));
     let mut calendar_view = None;
-    let window = cx.open_window(size(px(1280.), px(800.)), |window, cx| {
+    let window = cx.open_window(size(px(700.), px(800.)), |window, cx| {
         let view = cx.new(|cx| {
             CalendarView::new_for_week(
                 profile(),
@@ -427,7 +427,7 @@ async fn selecting_an_event_uses_its_current_row_after_agenda_rows_shift(cx: &mu
         TestCache::with_events(agenda_events(20)),
     ));
     let mut calendar_view = None;
-    let window = cx.open_window(size(px(1280.), px(480.)), |window, cx| {
+    let window = cx.open_window(size(px(700.), px(480.)), |window, cx| {
         let view = cx.new(|cx| {
             CalendarView::new_for_week(
                 profile(),
@@ -521,7 +521,7 @@ fn scroll_index_of<S: CalendarSession + ?Sized + 'static>(
     let agenda = view.week_agenda();
     agenda
         .position_of(key)
-        .map(|event_index| agenda.scroll_index(event_index, view.layout))
+        .map(|event_index| agenda.agenda_scroll_index(event_index))
 }
 
 fn assert_accessible_agenda(context: &mut VisualTestContext, expected_event_count: usize) {

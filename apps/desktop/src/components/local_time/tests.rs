@@ -50,3 +50,14 @@ fn the_system_clock_reads_a_date_near_the_current_time() {
         now.date()
     );
 }
+
+#[cfg(feature = "ui-preview")]
+#[test]
+fn the_preview_clock_reads_a_time_of_day_and_ignores_anything_else() {
+    use super::parse_preview_time;
+
+    assert_eq!(parse_preview_time("14:30"), Some(civil::time(14, 30, 0, 0)));
+    assert_eq!(parse_preview_time("9:05"), Some(civil::time(9, 5, 0, 0)));
+    assert_eq!(parse_preview_time("25:00"), None);
+    assert_eq!(parse_preview_time("noon"), None);
+}

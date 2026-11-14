@@ -59,3 +59,40 @@ fn calendar_workspace_puts_new_event_and_the_month_in_the_navigation_pane(cx: &m
     assert!(context.debug_bounds("calendar-mini-days").is_none());
     assert!(context.debug_bounds("calendar-new-event").is_none());
 }
+
+#[gpui_kit::test]
+fn the_now_line_ticker_runs_while_calendar_is_drawn_and_stops_once_it_is_not(
+    cx: &mut TestAppContext,
+) {
+    let (view, context) = open_calendar_workspace(cx);
+    let calendar = context
+        .cx
+        .update(|cx| view.read(cx).test_calendar_view())
+        .expect("Calendar is the open destination");
+    let running = |context: &mut VisualTestContext| {
+        context
+            .cx
+            .update(|cx| calendar.read(cx).now_line_ticker_running())
+    };
+    assert!(
+        running(context),
+        "a drawn week that holds today redraws its now line"
+    );
+
+    click(context, "nav-accounts");
+    context
+        .cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    context.run_until_parked();
+    context
+        .cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    context.run_until_parked();
+
+    assert!(
+        !running(context),
+        "a minute without a draw ends the redraw, so a hidden view keeps no timer"
+    );
+}

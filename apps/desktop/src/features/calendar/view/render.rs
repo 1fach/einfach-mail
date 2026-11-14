@@ -9,7 +9,7 @@ use gpui_kit::component::{
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
-    AnyElement, Context, Div, IntoElement, Render, Role, Stateful, Window, div, prelude::*, rems,
+    AnyElement, Context, Div, IntoElement, Render, Role, Window, div, prelude::*, rems,
 };
 
 use crate::components::{
@@ -262,30 +262,34 @@ where
                 }
             }
         }
-        self.render_event_listbox(
-            |listbox| listbox.flex_1().min_h_0().flex().flex_col().gap_1().py_1(),
-            children,
-            cx,
-        )
+        self.event_listbox(cx)
+            .track_scroll(&self.agenda_scroll)
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .py_1()
+            .overflow_y_scroll()
+            .children(children)
+            .vertical_scrollbar(&self.agenda_scroll)
+            .into_any_element()
     }
 
-    /// The one listbox of the week. Both layouts fill it with the events in the same flat
-    /// order, so the Tab stop, the keys and the set positions do not depend on the layout.
-    pub(super) fn render_event_listbox(
+    /// The one listbox of the week, with its focus, keys and name. Both layouts fill it with the
+    /// events in the same flat order, so the Tab stop, the keys and the set positions do not
+    /// depend on the layout. Each layout decides where it scrolls.
+    pub(super) fn event_listbox(
         &self,
-        arrange: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
-        children: Vec<AnyElement>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> impl StatefulInteractiveElement + ScrollableElement + IntoElement {
         let ring = cx.theme().ring;
         let listbox = div()
             .id("calendar-event-list")
             .debug_selector(|| "calendar-event-list".to_owned())
-            .track_scroll(&self.agenda_scroll)
             .key_context(CALENDAR_EVENT_LIST_CONTEXT)
             .role(Role::ListBox)
             .aria_label("Events this week");
-        let listbox = arrange(listbox);
         #[cfg(test)]
         let listbox = listbox.test_support();
         listbox
@@ -296,10 +300,6 @@ where
             .on_action(cx.listener(Self::on_select_last_calendar_event))
             .on_action(cx.listener(Self::on_open_selected_calendar_event))
             .focus_visible(move |style| style.border_1().border_color(ring))
-            .overflow_y_scroll()
-            .children(children)
-            .vertical_scrollbar(&self.agenda_scroll)
-            .into_any_element()
     }
 
     /// The option for the event at `event_index` of the flat order, in `presentation`.
@@ -350,6 +350,9 @@ where
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.layout =
             CalendarLayout::for_window_width(window.bounds().size.width, window.rem_size());
+        self.rem_size = window.rem_size();
+        self.hold_hours_opening();
+        self.keep_now_line_current(cx);
         let colors = cx.theme().semantic_tokens().colors;
         div()
             .id("calendar-view")
@@ -435,17 +438,22 @@ struct OptionState {
     selected: bool,
 }
 
-/// How an event option looks: a row of the agenda or a bar of a day column.
+/// How an event option looks.
 #[derive(Clone, Copy)]
 pub(super) enum EventPresentation {
+    /// A row of the agenda.
     Row,
-    Bar,
+    /// A one-line chip in the all-day row of the grid.
+    Chip,
+    /// A block of the grid's day column, as tall as its event. A short block has room for the
+    /// subject only. The time of a short event reads from where it sits on the hour axis.
+    Block { short: bool },
 }
 
 /// One event as an option of the week's listbox, for either layout.
 ///
-/// The option keeps its id, selector, name and click handling in both layouts. Only its content
-/// and styling follow `presentation`.
+/// The option keeps its id, selector, name and click handling in every presentation. Only its
+/// content and styling follow `presentation`.
 fn render_event_option<S>(
     agenda_event: &AgendaEvent<'_>,
     option_state: OptionState,
@@ -462,19 +470,20 @@ where
     let accessible_label = calendar_event_accessible_label(&agenda_event.display, event_key.date);
     let colors = cx.theme().semantic_tokens().colors;
     let primary = cx.theme().primary;
+    let display = &agenda_event.display;
+    let key = &agenda_event.key;
     let content = match presentation {
-        EventPresentation::Row => {
-            render_event_row_content(&agenda_event.display, &agenda_event.key, colors)
-        }
-        EventPresentation::Bar => {
-            render_event_bar_content(&agenda_event.display, &agenda_event.key, colors, primary)
+        EventPresentation::Row => render_event_row_content(display, key, colors),
+        EventPresentation::Chip => render_event_chip_content(display, key),
+        EventPresentation::Block { short: true } => render_event_chip_content(display, key),
+        EventPresentation::Block { short: false } => {
+            render_event_block_content(display, key, colors, primary)
         }
     };
     let id = format!("calendar-event-option-{date_id}-{event_id}");
-    let option = match presentation {
-        EventPresentation::Row => list_option(id, position, selected, cx).px_4().py_2(),
-        EventPresentation::Bar => filled_list_option(
-            id,
+    let tinted = || {
+        filled_list_option(
+            id.clone(),
             position,
             selected,
             OptionFill {
@@ -483,13 +492,27 @@ where
             },
             cx,
         )
-        .p_2()
         .border_1()
         .border_color(if selected {
             primary
         } else {
             primary.opacity(BAR_OUTLINE_OPACITY)
-        }),
+        })
+        .overflow_hidden()
+    };
+    let option = match presentation {
+        EventPresentation::Row => list_option(id.clone(), position, selected, cx)
+            .px_4()
+            .py_2(),
+        EventPresentation::Chip => tinted().px_2().py_0p5(),
+        EventPresentation::Block { short } => {
+            let block = tinted().h_full();
+            if short {
+                block.px_1p5().py_0p5()
+            } else {
+                block.px_1p5().py_1()
+            }
+        }
     }
     .debug_selector(move || format!("calendar-event-row-{date_id}-{event_id}"))
     .aria_label(accessible_label)
@@ -554,8 +577,22 @@ fn render_event_row_content(
         .into_any_element()
 }
 
-/// The content of an event bar: the time, the subject and the location, each on one line.
-fn render_event_bar_content(
+/// The content of a one-line event: its subject.
+fn render_event_chip_content(event: &DisplayEvent<'_>, key: &AgendaEventKey) -> AnyElement {
+    let details_selector = format!("calendar-event-details-{}", event_identity(key));
+    div()
+        .debug_selector(move || details_selector.clone())
+        .w_full()
+        .min_w_0()
+        .truncate()
+        .text_xs()
+        .font_medium()
+        .child(event.event.subject().unwrap_or("(No title)").to_owned())
+        .into_any_element()
+}
+
+/// The content of an event block: the time, the subject and the location, each on one line.
+fn render_event_block_content(
     event: &DisplayEvent<'_>,
     key: &AgendaEventKey,
     colors: ColorTokens,

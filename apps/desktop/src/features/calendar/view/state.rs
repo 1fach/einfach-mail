@@ -5,6 +5,7 @@ use einfach_mail_domain::{CalendarOccurrence, EventId};
 use gpui_kit::{Pixels, Rems, rems};
 use jiff::civil;
 
+use super::timeline::{EventSpan, TimeLayout};
 use crate::components::NavigationPaneMode;
 
 #[derive(Clone, Copy)]
@@ -32,6 +33,8 @@ pub(super) struct DisplayEvent<'a> {
     pub(super) time_label: String,
     /// The time range with its zone, for the accessible name.
     pub(super) spoken_time_label: String,
+    /// What the event occupies on its day, for the time axis.
+    pub(super) span: EventSpan,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -66,6 +69,19 @@ pub(super) struct WeekGrid {
 pub(super) struct WeekAgenda<'a> {
     pub(super) events: Vec<AgendaEvent<'a>>,
     pub(super) grid: WeekGrid,
+    /// Where the grid draws each event. The agenda ignores it.
+    pub(super) time: TimeLayout,
+}
+
+/// Where the hours of the grid are in being opened at the working day or the earliest event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum HoursOpening {
+    /// The week has not loaded, so the hours do not know where to open.
+    Pending,
+    /// The hours were scrolled to open at `minute` after midnight and have not been moved since.
+    Held { minute: u32 },
+    /// The person scrolled or selected an event, so the opening no longer applies.
+    Released,
 }
 
 /// How the week is laid out.
@@ -100,22 +116,17 @@ impl WeekAgenda<'_> {
         self.events.iter().position(|event| &event.key == key)
     }
 
-    /// The index, among the children of the scrolling listbox, of the child that holds the event
-    /// at `event_index` in `layout`.
-    pub(super) fn scroll_index(&self, event_index: usize, layout: CalendarLayout) -> usize {
-        match layout {
-            CalendarLayout::Grid => event_index,
-            CalendarLayout::Agenda => {
-                let mut children_before = 0;
-                for day in &self.grid.days {
-                    if day.events.contains(&event_index) {
-                        return children_before + 1 + (event_index - day.events.start);
-                    }
-                    children_before += 1 + day.events.len().max(1);
-                }
-                children_before
+    /// The index, among the children of the agenda's scrolling listbox, of the child that holds the
+    /// event at `event_index`. Each day adds a heading and either its events or one empty caption.
+    pub(super) fn agenda_scroll_index(&self, event_index: usize) -> usize {
+        let mut children_before = 0;
+        for day in &self.grid.days {
+            if day.events.contains(&event_index) {
+                return children_before + 1 + (event_index - day.events.start);
             }
+            children_before += 1 + day.events.len().max(1);
         }
+        children_before
     }
 }
 

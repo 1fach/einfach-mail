@@ -1,28 +1,32 @@
-//! The week as seven day columns: a header row with the days, and event bars below them.
+//! The week as seven day columns: a header row with the days, and the hours below them.
 
 use einfach_mail_application::CalendarSession;
 use gpui_kit::component::{ActiveTheme, StyledExt, v_flex};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
-use gpui_kit::{
-    AnyElement, App, Context, Hsla, IntoElement, Role, div, prelude::*, px, transparent_black,
-};
+use gpui_kit::{AnyElement, App, Context, Hsla, IntoElement, Role, div, prelude::*};
 
 use super::CalendarView;
 use super::copy::{day_header_label, weekday_abbreviation};
-use super::render::{EventPresentation, render_empty_agenda};
+use super::render::render_empty_agenda;
 use super::state::{DayColumn, WeekAgenda, WeekGrid};
+use super::time_grid::GUTTER_WIDTH;
 
 /// The strength of the tint that marks today's column.
 const TODAY_COLUMN_TINT_OPACITY: f32 = 0.06;
 
 /// The colors the grid takes from the theme.
 #[derive(Clone, Copy)]
-struct GridColors {
-    border: Hsla,
-    muted_foreground: Hsla,
-    primary: Hsla,
+pub(super) struct GridColors {
+    pub(super) border: Hsla,
+    pub(super) muted_foreground: Hsla,
+    pub(super) primary: Hsla,
     primary_foreground: Hsla,
+}
+
+/// The tint that marks today's column.
+pub(super) fn today_tint(colors: GridColors) -> Hsla {
+    colors.primary.opacity(TODAY_COLUMN_TINT_OPACITY)
 }
 
 impl GridColors {
@@ -49,22 +53,15 @@ where
         let colors = GridColors::from_theme(cx);
         let body = if agenda.events.is_empty() {
             let message = render_empty_agenda(self.status, cx.theme().semantic_tokens().colors);
-            div()
-                .relative()
+            let no_blocks = std::array::from_fn(|_| Vec::new());
+            v_flex()
                 .flex_1()
                 .min_h_0()
-                .child(render_column_backdrop(&agenda.grid, colors))
                 .child(message)
+                .child(self.render_time_scroll(&agenda.grid.days, no_blocks, colors))
                 .into_any_element()
         } else {
-            let events = self.render_grid_events(agenda, cx);
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(render_column_backdrop(&agenda.grid, colors))
-                .child(events)
-                .into_any_element()
+            self.render_event_grid(agenda, colors, cx)
         };
         v_flex()
             .flex_1()
@@ -73,62 +70,19 @@ where
             .child(body)
             .into_any_element()
     }
-
-    /// The week's listbox laid out as a grid. Each event sits in its day's column and in the next
-    /// free row of that column. The listbox children are the events in their flat order, so the
-    /// grid changes where an option is drawn and nothing about how it is reached.
-    fn render_grid_events(&self, agenda: &WeekAgenda<'_>, cx: &mut Context<Self>) -> AnyElement {
-        let mut cells = Vec::with_capacity(agenda.events.len());
-        for (column, day) in (1_i16..).zip(&agenda.grid.days) {
-            for (row, event_index) in (1_i16..).zip(day.events.clone()) {
-                if let Some(option) =
-                    self.render_week_event(agenda, event_index, EventPresentation::Bar, cx)
-                {
-                    cells.push(
-                        div()
-                            .col_start(column)
-                            .row_start(row)
-                            .min_w_0()
-                            .p_1()
-                            .child(option)
-                            .into_any_element(),
-                    );
-                }
-            }
-        }
-        self.render_event_listbox(
-            |listbox| {
-                listbox
-                    .absolute()
-                    .inset_0()
-                    .grid()
-                    .grid_cols(7)
-                    .content_start()
-                    .border_1()
-                    .border_color(transparent_black())
-            },
-            cells,
-            cx,
-        )
-    }
 }
 
 fn render_day_headers(grid: &WeekGrid, colors: GridColors) -> impl IntoElement {
     div()
         .flex()
         .flex_shrink_0()
-        .px(px(1.))
         .border_b_1()
         .border_color(colors.border)
-        .children(
-            grid.days
-                .iter()
-                .enumerate()
-                .map(|(index, day)| render_day_header(day, index, colors)),
-        )
+        .child(div().flex_shrink_0().w(GUTTER_WIDTH))
+        .children(grid.days.iter().map(|day| render_day_header(day, colors)))
 }
 
-fn render_day_header(day: &DayColumn, index: usize, colors: GridColors) -> impl IntoElement {
+fn render_day_header(day: &DayColumn, colors: GridColors) -> impl IntoElement {
     let date_id = day.date.strftime("%Y-%m-%d").to_string();
     let selector = format!("calendar-day-header-{date_id}");
     let number_selector = format!("calendar-day-number-{date_id}");
@@ -152,9 +106,9 @@ fn render_day_header(day: &DayColumn, index: usize, colors: GridColors) -> impl 
         .items_center()
         .gap_0p5()
         .py_2()
-        .when(index > 0, |header| {
-            header.border_l_1().border_color(colors.border)
-        })
+        .border_l_1()
+        .border_color(colors.border)
+        .when(day.is_today, |header| header.bg(today_tint(colors)))
         .child(
             div()
                 .text_xs()
@@ -179,25 +133,4 @@ fn render_day_header(day: &DayColumn, index: usize, colors: GridColors) -> impl 
                 })
                 .child(day.date.day().to_string()),
         )
-}
-
-/// The column dividers and today's tint, behind the events so that empty days still read as days.
-fn render_column_backdrop(grid: &WeekGrid, colors: GridColors) -> impl IntoElement {
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .px(px(1.))
-        .children(grid.days.iter().enumerate().map(|(index, day)| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .when(index > 0, |column| {
-                    column.border_l_1().border_color(colors.border)
-                })
-                .when(day.is_today, |column| {
-                    column.bg(colors.primary.opacity(TODAY_COLUMN_TINT_OPACITY))
-                })
-        }))
 }

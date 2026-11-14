@@ -4,9 +4,8 @@ use gpui_kit::{Pixels, Role};
 use super::super::agenda::week_agenda;
 use super::super::state::{CalendarLayout, WeekAgenda};
 use super::*;
-use crate::components::LocalClock;
 
-type TestWorkflow = CalendarWorkflow<TestProvider, TestCache>;
+use super::support::{TestWorkflow, open_week_view};
 
 fn at(day: u8, hour: u8) -> time::OffsetDateTime {
     Date::from_calendar_date(2030, Month::January, day)
@@ -98,18 +97,14 @@ fn week_agenda_marks_only_today() {
 }
 
 #[test]
-fn scroll_index_follows_the_layout() {
+fn agenda_scroll_index_counts_day_headings_and_empty_captions() {
     let events = week_events();
     let agenda = week_agenda(&events, week_start(), &TimeZone::UTC, wednesday());
 
-    let grid = (0..4)
-        .map(|index| agenda.scroll_index(index, CalendarLayout::Grid))
-        .collect::<Vec<_>>();
-    assert_eq!(grid, [0, 1, 2, 3]);
     // Monday: heading, ev-mon. Tuesday: heading, empty caption. Wednesday: heading, two events.
     // Thursday to Saturday: heading and empty caption each. Sunday: heading, ev-sun.
     let agenda_list = (0..4)
-        .map(|index| agenda.scroll_index(index, CalendarLayout::Agenda))
+        .map(|index| agenda.agenda_scroll_index(index))
         .collect::<Vec<_>>();
     assert_eq!(agenda_list, [1, 5, 6, 14]);
 }
@@ -136,41 +131,17 @@ async fn open_week_calendar(
     profile: einfach_mail_domain::AccountProfile,
     window_width: f32,
 ) -> (Entity<CalendarView<TestWorkflow>>, &mut VisualTestContext) {
-    cx.update(|app| {
-        gpui_kit::init(app);
-        bind_calendar_event_navigation_keys(app);
-    });
-    let provider = TestProvider::default();
-    provider.allow_calendar_sync();
-    let workflow = Arc::new(CalendarWorkflow::new(
-        workflow_account_id(),
-        provider,
-        TestCache::with_events(week_events()),
-    ));
-    let mut calendar_view = None;
-    let window = cx.open_window(size(px(window_width), px(800.)), |window, app| {
-        let view = app.new(|app| {
-            CalendarView::new_for_week(
-                profile,
-                workflow,
-                system_calendar_week(week_start(), TimeZone::UTC),
-                app,
-            )
-        });
-        calendar_view = Some(view.clone());
-        support::calendar_workspace(view, window, app)
-    });
-    cx.run_until_parked();
-    let context = VisualTestContext::from_window(*window.deref(), cx).into_mut();
-    let view = calendar_view.expect("calendar view is created with the test window");
-    context.cx.update(|app| {
-        view.update(app, |view, _| {
-            view.clock = LocalClock::fixed(TimeZone::UTC, wednesday());
-        });
-    });
-    wait_for_ui_condition(context, |_, app| !view.read(app).status.is_sync_active()).await;
-    draw_calendar_view(context);
-    (view, context)
+    open_week_view(
+        cx,
+        profile,
+        week_events(),
+        week_start(),
+        (
+            wednesday().at(12, 0, 0, 0),
+            size(px(window_width), px(800.)),
+        ),
+    )
+    .await
 }
 
 fn selected_event_id(
