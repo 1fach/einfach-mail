@@ -1,6 +1,6 @@
 //! Renders the navigation pane in each of its presentations.
 
-use gpui_kit::component::{ActiveTheme, ColorTokens, StyledExt, avatar::Avatar, h_flex};
+use gpui_kit::component::{ActiveTheme, ColorTokens, StyledExt, ThemeStyled as _, avatar::Avatar};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{AnyElement, Context, IntoElement, MouseButton, Role, deferred, div, prelude::*};
@@ -86,19 +86,20 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .text_color(theme.sidebar_foreground)
-            .border_r_1()
-            .border_color(theme.sidebar_border);
+            .text_color(theme.sidebar_foreground);
         let pane = match placement {
-            FullPanePlacement::Beside => pane.bg(self
-                .navigation_surface_appearance
-                .navigation_background(theme.tokens.sidebar.into())),
+            FullPanePlacement::Beside => {
+                pane.border_r_1().border_color(theme.sidebar_border).bg(self
+                    .navigation_surface_appearance
+                    .navigation_background(theme.tokens.sidebar.into()))
+            }
             FullPanePlacement::Overlay => pane
-                .bg(theme.sidebar)
+                .popover_style(cx)
+                .rounded_tl_none()
+                .rounded_bl_none()
                 .absolute()
                 .top_0()
                 .left_0()
-                .shadow_lg()
                 .occlude()
                 .key_context(NAVIGATION_PANE_CONTEXT)
                 .track_focus(&self.navigation_pane.overlay_focus)
@@ -127,17 +128,15 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .map(|profile| Self::render_active_account_identity(&profile, cx).into_any_element());
         match placement {
             FullPanePlacement::Beside => div().w_full().children(identity).into_any_element(),
-            FullPanePlacement::Overlay => h_flex()
+            FullPanePlacement::Overlay => div()
                 .w_full()
-                .items_center()
                 .child(
                     div()
-                        .flex_shrink_0()
                         .w(NavigationPaneMode::Rail.width())
                         .p_2()
                         .child(self.render_pane_toggle(cx)),
                 )
-                .child(div().flex_1().min_w_0().children(identity))
+                .children(identity)
                 .into_any_element(),
         }
     }

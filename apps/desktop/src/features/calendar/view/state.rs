@@ -77,9 +77,9 @@ pub(super) enum CalendarLayout {
     Agenda,
 }
 
-/// The narrowest width beside the navigation pane that fits seven readable day columns. Below it
-/// the week reads as an agenda.
-const GRID_MINIMUM_WIDTH: Rems = rems(44.);
+/// The narrowest content width that fits seven day columns with readable event titles. Below it
+/// the week reads as an agenda. At 44 rem a 760 px window truncated titles to "Team sta".
+const GRID_MINIMUM_WIDTH: Rems = rems(50.);
 
 impl CalendarLayout {
     /// The layout for a window `window_width` wide. The navigation pane takes its width first, and
