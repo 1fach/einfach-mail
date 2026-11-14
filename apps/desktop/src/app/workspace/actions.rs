@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use einfach_mail_application::{AccountCacheOpenError, AccountPermissionRequest, AccountSession};
 use einfach_mail_domain::AccountProfile;
-use gpui_kit::{App, AppContext, AsyncApp, Context, Task, Window};
+use gpui_kit::{App, AppContext, AsyncApp, Context, Subscription, Task, Window};
 
+use crate::components::NavigationChosen;
 use crate::features::{
     AccountViewEvent, CalendarNavigation, CalendarView, CalendarViewEvent, MailFolderNavigation,
     MailView, MailViewEvent, SignOutSessionDisposition,
@@ -222,15 +223,20 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         let folder_navigation = cx.new(|cx| MailFolderNavigation::new(mail_view.clone(), cx));
         #[cfg(feature = "ui-preview")]
         self.watch_mail_for_preview_start(&mail_view, cx);
-        let subscription = cx.subscribe(&mail_view, |workspace, _, event: &MailViewEvent, cx| {
-            if matches!(event, MailViewEvent::ReviewMailWritePermission) {
-                workspace.review_permission(AccountPermissionRequest::MailReadWrite, cx);
-            }
-        });
+        let view_subscription =
+            cx.subscribe(&mail_view, |workspace, _, event: &MailViewEvent, cx| {
+                if matches!(event, MailViewEvent::ReviewMailWritePermission) {
+                    workspace.review_permission(AccountPermissionRequest::MailReadWrite, cx);
+                }
+            });
+        let choice_subscription = cx.subscribe(
+            &folder_navigation,
+            |workspace, _, _: &NavigationChosen, cx| workspace.close_navigation_overlay(true, cx),
+        );
         WorkspaceContent::Mail {
             view: mail_view,
             folder_navigation,
-            subscription,
+            subscription: Subscription::join(view_subscription, choice_subscription),
         }
     }
 
@@ -243,7 +249,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         let calendar_session = session.calendar_session();
         let calendar_view = cx.new(|cx| CalendarView::new(profile, calendar_session, cx));
         let navigation = cx.new(|cx| CalendarNavigation::new(calendar_view.clone(), cx));
-        let subscription = cx.subscribe(
+        let view_subscription = cx.subscribe(
             &calendar_view,
             |workspace, _, event: &CalendarViewEvent, cx| {
                 if matches!(event, CalendarViewEvent::ReviewCalendarWritePermission) {
@@ -251,10 +257,14 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
                 }
             },
         );
+        let choice_subscription = cx
+            .subscribe(&navigation, |workspace, _, _: &NavigationChosen, cx| {
+                workspace.close_navigation_overlay(true, cx)
+            });
         WorkspaceContent::Calendar {
             view: calendar_view,
             navigation,
-            subscription,
+            subscription: Subscription::join(view_subscription, choice_subscription),
         }
     }
 

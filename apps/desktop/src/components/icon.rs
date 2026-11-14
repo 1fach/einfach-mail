@@ -70,6 +70,7 @@ app_icons! {
     NewEvent => CalendarPlus,
     ChevronLeft => ChevronLeft,
     ChevronRight => ChevronRight,
+    Menu => Menu,
 }
 
 /// The application's asset source: the `AppIcon` subset first, then GPUI Kit's default icons.

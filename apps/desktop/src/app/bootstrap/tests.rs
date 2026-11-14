@@ -4,7 +4,7 @@ use super::{
     NavigationSurfaceAppearance, SetupIssue, configured_callback_port,
     navigation_surface_appearance_from_environment, window_options,
 };
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 use crate::features::MAIL_MINIMUM_WIDTH;
 use einfach_mail_microsoft_graph::CallbackPort;
 use gpui_kit::{WindowBackgroundAppearance, px};
@@ -73,7 +73,8 @@ fn window_minimum_keeps_the_navigation_pane_beside_the_narrowest_mail_layout() {
 
     assert_eq!(
         minimum.width,
-        NAVIGATION_PANE_WIDTH.to_pixels(rem_size) + MAIL_MINIMUM_WIDTH.to_pixels(rem_size)
+        NavigationPaneMode::Expanded.width().to_pixels(rem_size)
+            + MAIL_MINIMUM_WIDTH.to_pixels(rem_size)
     );
     assert!(minimum.height > px(0.));
 }

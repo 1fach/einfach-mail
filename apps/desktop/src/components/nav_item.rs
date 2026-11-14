@@ -236,7 +236,7 @@ impl RenderOnce for NavItem {
             .relative()
             .map(|wrapper| match self.presentation {
                 Presentation::Labeled => wrapper.w_full(),
-                Presentation::IconOnly => wrapper.flex_1().min_w_0(),
+                Presentation::IconOnly => wrapper.w_full(),
             })
             .child(button)
             .when(self.selected && self.shows_pill(), |wrapper| {

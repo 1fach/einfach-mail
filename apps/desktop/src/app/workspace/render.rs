@@ -1,142 +1,17 @@
-use gpui_kit::component::{
-    ActiveTheme, ColorTokens, Disableable, StyledExt, avatar::Avatar, button::Button,
-};
-#[cfg(test)]
-use gpui_kit::test::TestSupportExt as _;
-use gpui_kit::{Context, IntoElement, Render, Role, Window, div, prelude::*, rems};
+use gpui_kit::component::{ActiveTheme, ColorTokens, Disableable, button::Button};
+use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*, rems};
 
-use crate::components::{InfoBar, NAVIGATION_PANE_WIDTH, NavItem};
+use crate::components::{InfoBar, NavigationPaneMode};
 use crate::features::{
     AppearancePreference, SettingsViewState, account_cache_open_error_message, render_settings,
 };
 use einfach_mail_application::AccountCacheOpenError;
 
 use super::Workspace;
-use super::state::{WorkspaceContent, WorkspaceSection};
+use super::navigation_pane::PanePresentation;
+use super::state::WorkspaceContent;
 
 impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
-    fn render_navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let navigation = div()
-            .id("workspace-navigation")
-            .role(Role::Navigation)
-            .aria_label("Main navigation")
-            .w(NAVIGATION_PANE_WIDTH)
-            .h_full()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .bg(self
-                .navigation_surface_appearance
-                .navigation_background(cx.theme().tokens.sidebar.into()))
-            .text_color(cx.theme().sidebar_foreground)
-            .border_r_1()
-            .border_color(cx.theme().sidebar_border);
-        #[cfg(test)]
-        let navigation = navigation.test_support();
-        let navigation = navigation
-            .when_some(
-                self.account_view.read(cx).navigation_profile(),
-                |navigation, profile| {
-                    navigation.child(Self::render_active_account_identity(&profile, cx))
-                },
-            )
-            .child(self.render_contextual_navigation());
-        navigation.child(self.render_destination_switcher(cx))
-    }
-
-    fn render_contextual_navigation(&self) -> gpui_kit::AnyElement {
-        match &self.content {
-            WorkspaceContent::Mail {
-                folder_navigation, ..
-            } => folder_navigation.clone().into_any_element(),
-            WorkspaceContent::Calendar { navigation, .. } => navigation.clone().into_any_element(),
-            _ => div().flex_1().into_any_element(),
-        }
-    }
-
-    fn render_active_account_identity(
-        profile: &einfach_mail_domain::AccountProfile,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let colors = cx.theme().semantic_tokens().colors;
-        let identity = div()
-            .id("active-account-identity")
-            .role(Role::Group)
-            .aria_label(format!("Active account: {}", profile.label()))
-            .w_full()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_5()
-            .py_3()
-            .child(Avatar::new().name(profile.label().to_owned()).size_8())
-            .child(Self::render_active_account_details(profile, colors));
-        #[cfg(test)]
-        let identity = identity.test_support();
-        identity
-    }
-
-    fn render_active_account_details(
-        profile: &einfach_mail_domain::AccountProfile,
-        colors: ColorTokens,
-    ) -> impl IntoElement {
-        let mailbox_address = profile
-            .mailbox()
-            .map(|mailbox| mailbox.address().to_owned())
-            .filter(|address| !profile.label().eq_ignore_ascii_case(address));
-        div()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .w_full()
-                    .text_sm()
-                    .font_semibold()
-                    .truncate()
-                    .child(profile.label().to_owned()),
-            )
-            .when_some(mailbox_address, |details, address| {
-                details.child(
-                    div()
-                        .w_full()
-                        .text_xs()
-                        .text_color(colors.muted_foreground)
-                        .truncate()
-                        .child(address),
-                )
-            })
-    }
-
-    fn render_destination_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let switcher = div()
-            .id("workspace-destination-switcher")
-            .role(Role::Group)
-            .aria_label("Destinations")
-            .flex()
-            .gap_1()
-            .p_2()
-            .border_t_1()
-            .border_color(cx.theme().sidebar_border);
-        #[cfg(test)]
-        let switcher = switcher.test_support();
-        switcher.children([
-            self.render_navigation_item(WorkspaceSection::Mail, cx),
-            self.render_navigation_item(WorkspaceSection::Calendar, cx),
-            self.render_navigation_item(WorkspaceSection::Accounts, cx),
-            self.render_navigation_item(WorkspaceSection::Settings, cx),
-        ])
-    }
-
-    fn render_navigation_item(&self, section: WorkspaceSection, cx: &mut Context<Self>) -> NavItem {
-        let (id, label, icon) = section.navigation_identity();
-        NavItem::icon_only(id, label, icon)
-            .selected(self.content.selected_section() == section)
-            .unavailable(self.navigation_disabled_reason(section, cx))
-            .track_focus(self.navigation_focus(section))
-            .on_click(cx.listener(move |workspace, _, _, cx| workspace.navigate_to(section, cx)))
-    }
-
     fn render_workspace_content(
         &self,
         colors: ColorTokens,
@@ -227,13 +102,31 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
 }
 
 impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspace<P> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().semantic_tokens().colors;
+        let mode =
+            NavigationPaneMode::for_window_width(window.bounds().size.width, window.rem_size());
+        if mode == NavigationPaneMode::Expanded {
+            self.navigation_pane.reset();
+        }
+        if self.navigation_pane.focus_left_overlay(window, cx) {
+            self.close_navigation_overlay(false, cx);
+        }
+        if self.navigation_pane.take_toggle_focus_request() {
+            let toggle = self.navigation_pane.toggle_focus.clone();
+            window.defer(cx, move |window, cx| toggle.focus(window, cx));
+        }
+        let presentation = PanePresentation::new(mode, self.navigation_pane.is_open());
         div()
             .id("workspace")
+            .relative()
             .size_full()
             .flex()
-            .child(self.render_navigation(cx))
+            .when(
+                presentation == PanePresentation::RailWithOverlay,
+                |workspace| workspace.child(self.render_navigation_overlay(cx)),
+            )
+            .child(self.render_navigation(presentation, cx))
             .child(
                 div()
                     .flex_1()

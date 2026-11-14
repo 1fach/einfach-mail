@@ -9,11 +9,11 @@ use gpui_kit::component::{
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
-    AnyElement, AsyncApp, Context, Entity, IntoElement, Render, Role, Subscription, Window, div,
-    prelude::*,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, IntoElement, Render, Role,
+    Subscription, Window, div, prelude::*,
 };
 
-use crate::components::{AppIcon, NavItem};
+use crate::components::{AppIcon, NavItem, NavigationChosen};
 
 use super::folder_kind::{folder_icon, navigation_order};
 use super::{
@@ -26,6 +26,8 @@ pub(crate) struct MailFolderNavigation {
     mail_view: Entity<MailView>,
     _subscription: Subscription,
 }
+
+impl EventEmitter<NavigationChosen> for MailFolderNavigation {}
 
 impl MailFolderNavigation {
     pub(crate) fn new(mail_view: Entity<MailView>, cx: &mut Context<Self>) -> Self {
@@ -97,8 +99,8 @@ impl Render for MailFolderNavigation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.folder_navigation_state(cx);
         let colors = cx.theme().semantic_tokens().colors;
-        let folder_list = self.render_folder_list(&state, colors);
-        self.render_folder_navigation(&state, folder_list, colors)
+        let folder_list = self.render_folder_list(&state, colors, cx);
+        self.render_folder_navigation(&state, folder_list, colors, cx)
     }
 }
 
@@ -116,6 +118,46 @@ struct NewMailControl {
     disabled: bool,
 }
 
+/// How the New mail button shows its label.
+#[derive(Clone, Copy)]
+enum ActionPresentation {
+    /// The icon and the label fill the pane's width.
+    Labeled,
+    /// The icon fills the button, and the label names it for assistive technology and a tooltip.
+    IconOnly,
+}
+
+fn new_mail_control(mail_view: &MailView) -> Option<NewMailControl> {
+    mail_view
+        .profile
+        .capabilities()
+        .mail()
+        .supports(MailAction::Send)
+        .then(|| NewMailControl {
+            label: if matches!(&mail_view.pending_send, Ok(Some(_))) {
+                "Resolve send"
+            } else {
+                "New mail"
+            },
+            disabled: mail_view.sync_status.is_sync_active(),
+        })
+}
+
+fn new_mail_button(control: &NewMailControl, presentation: ActionPresentation) -> Button {
+    let button = Button::new("new-mail-message")
+        .debug_selector(|| "new-mail-message".to_owned())
+        .primary()
+        .icon(Icon::new(AppIcon::NewMail))
+        .w_full()
+        .disabled(control.disabled);
+    match presentation {
+        ActionPresentation::Labeled => button.label(control.label),
+        ActionPresentation::IconOnly => button
+            .accessibility_label(control.label)
+            .tooltip(control.label),
+    }
+}
+
 impl MailFolderNavigation {
     fn folder_navigation_state(&self, cx: &mut Context<Self>) -> FolderNavigationState {
         self.mail_view
@@ -130,39 +172,47 @@ impl MailFolderNavigation {
                     SyncStatus::Failed(_) => "Folders unavailable.",
                     SyncStatus::Idle | SyncStatus::UpToDate => "No visible folders.",
                 },
-                new_mail: mail_view
-                    .profile
-                    .capabilities()
-                    .mail()
-                    .supports(MailAction::Send)
-                    .then(|| NewMailControl {
-                        label: if matches!(&mail_view.pending_send, Ok(Some(_))) {
-                            "Resolve send"
-                        } else {
-                            "New mail"
-                        },
-                        disabled: mail_view.sync_status.is_sync_active(),
-                    }),
+                new_mail: new_mail_control(mail_view),
             })
     }
 
-    fn render_new_mail_button(&self, control: &NewMailControl) -> impl IntoElement {
+    /// New mail as an icon-only button for the navigation rail, or `None` when the account cannot
+    /// send. The rail has no folder list, so nothing in it needs to hear that the button was used.
+    pub(crate) fn render_rail_action(&self, cx: &App) -> Option<AnyElement> {
+        let control = new_mail_control(self.mail_view.read(cx))?;
         let mail_view = self.mail_view.downgrade();
-        Button::new("new-mail-message")
-            .debug_selector(|| "new-mail-message".to_owned())
-            .primary()
-            .icon(Icon::new(AppIcon::NewMail))
-            .label(control.label)
-            .w_full()
-            .disabled(control.disabled)
-            .on_click(move |_, window, cx| {
-                if let Some(mail_view) = mail_view.upgrade() {
-                    mail_view.update(cx, |view, cx| view.open_composer(window, cx));
-                }
-            })
+        Some(
+            new_mail_button(&control, ActionPresentation::IconOnly)
+                .on_click(move |_, window, cx| {
+                    if let Some(mail_view) = mail_view.upgrade() {
+                        mail_view.update(cx, |view, cx| view.open_composer(window, cx));
+                    }
+                })
+                .into_any_element(),
+        )
     }
 
-    fn render_folder_list(&self, state: &FolderNavigationState, colors: ColorTokens) -> AnyElement {
+    fn render_new_mail_button(
+        &self,
+        control: &NewMailControl,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        new_mail_button(control, ActionPresentation::Labeled).on_click(cx.listener(
+            |navigation, _, window, cx| {
+                navigation
+                    .mail_view
+                    .update(cx, |view, cx| view.open_composer(window, cx));
+                cx.emit(NavigationChosen);
+            },
+        ))
+    }
+
+    fn render_folder_list(
+        &self,
+        state: &FolderNavigationState,
+        colors: ColorTokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut folder_list = div()
             .id("mail-folder-list")
             .flex()
@@ -173,7 +223,7 @@ impl MailFolderNavigation {
             folder_list = folder_list.child(self.render_empty_folder_status(state, colors));
         }
         for folder in &state.folders {
-            folder_list = folder_list.child(self.render_folder_item(folder, state));
+            folder_list = folder_list.child(self.render_folder_item(folder, state, cx));
         }
         folder_list.flex_1().min_h_0().into_any_element()
     }
@@ -197,11 +247,11 @@ impl MailFolderNavigation {
         &self,
         folder: &MailFolder,
         state: &FolderNavigationState,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let reference = folder.reference().clone();
         let selector = format!("folder:{}", reference.folder_id().as_str());
         let selected = state.selected_folder.as_ref() == Some(&reference);
-        let mail_view = self.mail_view.downgrade();
         NavItem::new(
             selector,
             folder.display_name().to_owned(),
@@ -214,13 +264,12 @@ impl MailFolderNavigation {
                 .folder_actions_disabled
                 .then_some("Wait for the current mail update to finish."),
         )
-        .on_click(move |_, _, cx| {
-            if let Some(mail_view) = mail_view.upgrade() {
-                mail_view.update(cx, |view, cx| {
-                    view.select_folder(reference.clone(), cx);
-                });
-            }
-        })
+        .on_click(cx.listener(move |navigation, _, _, cx| {
+            navigation.mail_view.update(cx, |view, cx| {
+                view.select_folder(reference.clone(), cx);
+            });
+            cx.emit(NavigationChosen);
+        }))
     }
 
     fn render_folder_navigation(
@@ -228,6 +277,7 @@ impl MailFolderNavigation {
         state: &FolderNavigationState,
         folder_list: AnyElement,
         colors: ColorTokens,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let folders = div()
             .id("mail-folders")
@@ -261,7 +311,7 @@ impl MailFolderNavigation {
             .px_2()
             .py_2()
             .when_some(state.new_mail.as_ref(), |navigation, control| {
-                navigation.child(self.render_new_mail_button(control))
+                navigation.child(self.render_new_mail_button(control, cx))
             })
             .child(folders);
         #[cfg(test)]

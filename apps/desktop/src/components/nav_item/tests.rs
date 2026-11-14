@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use super::{AppIcon, NavItem, PILL_HEIGHT, PILL_WIDTH, unread_count_text};
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 const UNAVAILABLE_REASON: &str = "Wait for the current update to finish.";
 
@@ -24,7 +24,7 @@ impl Render for NavItemHarness {
             }
         };
         div()
-            .w(NAVIGATION_PANE_WIDTH)
+            .w(NavigationPaneMode::Expanded.width())
             .flex()
             .flex_col()
             .gap_1()

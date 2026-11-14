@@ -7,7 +7,7 @@ use gpui_kit::component::{
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{AnyElement, Context, IntoElement, Pixels, Render, Role, Window, div, prelude::*};
 
-use crate::components::{AppIcon, NAVIGATION_PANE_WIDTH, PaneHeader};
+use crate::components::{AppIcon, NavigationPaneMode, PaneHeader};
 
 use super::message_list::{MessageListLayout, record_resized_message_list_width};
 use super::message_reader::ReaderLayout;
@@ -173,11 +173,10 @@ impl MailView {
     }
 
     fn uses_compact_mail_layout(&self, window: &Window, rem_size: Pixels) -> bool {
-        let wide_minimum_width = NAVIGATION_PANE_WIDTH.to_pixels(rem_size)
-            + self.pane_layout.message_list_width.0.to_pixels(rem_size)
+        let wide_minimum_width = self.pane_layout.message_list_width.0.to_pixels(rem_size)
             + MESSAGE_READER_MIN_WIDTH.to_pixels(rem_size)
             + MAIL_SPLIT_HANDLE_RESERVE.to_pixels(rem_size);
-        window.bounds().size.width < wide_minimum_width
+        NavigationPaneMode::content_width(window.bounds().size.width, rem_size) < wide_minimum_width
     }
 
     fn render_compact_message_reader(

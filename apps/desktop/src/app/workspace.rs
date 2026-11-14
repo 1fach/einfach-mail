@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 mod actions;
+mod navigation_pane;
 #[cfg(feature = "ui-preview")]
 mod preview_start;
 mod render;
@@ -22,6 +23,7 @@ use crate::features::{
     AppearanceSettingsStore, MailPermissionRequester, SetupIssue,
 };
 
+pub(super) use navigation_pane::bind_navigation_pane_keys;
 pub(crate) use state::NavigationSurfaceAppearance;
 use state::WorkspaceContent;
 #[cfg(test)]
@@ -45,6 +47,7 @@ pub(crate) struct Workspace<P: AccountProvider + 'static> {
     calendar_navigation_focus: FocusHandle,
     accounts_navigation_focus: FocusHandle,
     settings_navigation_focus: FocusHandle,
+    navigation_pane: navigation_pane::PaneOverlayState,
     task: Option<Task<()>>,
     #[cfg(feature = "ui-preview")]
     preview_start: Option<preview_start::PreviewStartStep>,
@@ -93,6 +96,7 @@ impl<P: AccountProvider + 'static> Workspace<P> {
             calendar_navigation_focus: cx.focus_handle().tab_stop(true),
             accounts_navigation_focus: cx.focus_handle().tab_stop(true),
             settings_navigation_focus: cx.focus_handle().tab_stop(true),
+            navigation_pane: navigation_pane::PaneOverlayState::new(cx),
             task: None,
             #[cfg(feature = "ui-preview")]
             preview_start: None,

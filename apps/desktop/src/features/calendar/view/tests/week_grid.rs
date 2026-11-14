@@ -117,16 +117,13 @@ fn scroll_index_follows_the_layout() {
 #[test]
 fn layout_falls_back_to_the_agenda_below_the_grid_threshold() {
     let rem = px(16.);
-    let navigation_pane = px(256.);
+    let rail = px(52.);
     let grid_minimum = px(704.);
     let layout_at = |window_width: Pixels| CalendarLayout::for_window_width(window_width, rem);
 
+    assert_eq!(layout_at(rail + grid_minimum), CalendarLayout::Grid);
     assert_eq!(
-        layout_at(navigation_pane + grid_minimum),
-        CalendarLayout::Grid
-    );
-    assert_eq!(
-        layout_at(navigation_pane + grid_minimum - px(1.)),
+        layout_at(rail + grid_minimum - px(1.)),
         CalendarLayout::Agenda
     );
     assert_eq!(layout_at(px(340.)), CalendarLayout::Agenda);

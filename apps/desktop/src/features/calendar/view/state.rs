@@ -5,7 +5,7 @@ use einfach_mail_domain::{CalendarOccurrence, EventId};
 use gpui_kit::{Pixels, Rems, rems};
 use jiff::civil;
 
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 #[derive(Clone, Copy)]
 pub(super) enum CalendarStatus {
@@ -82,10 +82,10 @@ pub(super) enum CalendarLayout {
 const GRID_MINIMUM_WIDTH: Rems = rems(44.);
 
 impl CalendarLayout {
-    /// The layout for a window `window_width` wide. The navigation pane takes its fixed width
-    /// first, and the calendar gets the rest.
+    /// The layout for a window `window_width` wide. The navigation pane takes its width first, and
+    /// the calendar gets the rest.
     pub(super) fn for_window_width(window_width: Pixels, rem_size: Pixels) -> Self {
-        let content_width = window_width - NAVIGATION_PANE_WIDTH.to_pixels(rem_size);
+        let content_width = NavigationPaneMode::content_width(window_width, rem_size);
         if content_width >= GRID_MINIMUM_WIDTH.to_pixels(rem_size) {
             Self::Grid
         } else {
