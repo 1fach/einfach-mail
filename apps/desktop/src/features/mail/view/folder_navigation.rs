@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use einfach_mail_domain::{FolderReference, MailAction, MailFolder, UnreadCount};
 use gpui_kit::component::{
-    ActiveTheme, ColorTokens, Disableable, Icon, StyledExt,
-    button::{Button, ButtonVariants},
-    scroll::ScrollableElement,
+    ActiveTheme, ColorTokens, StyledExt, button::Button, scroll::ScrollableElement,
 };
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
@@ -13,7 +11,9 @@ use gpui_kit::{
     Subscription, Window, div, prelude::*,
 };
 
-use crate::components::{AppIcon, NavItem, NavigationChosen};
+use crate::components::{
+    ActionPresentation, AppIcon, NavItem, NavigationChosen, pane_action_button,
+};
 
 use super::folder_kind::{folder_icon, navigation_order};
 use super::{
@@ -118,13 +118,15 @@ struct NewMailControl {
     disabled: bool,
 }
 
-/// How the New mail button shows its label.
-#[derive(Clone, Copy)]
-enum ActionPresentation {
-    /// The icon and the label fill the pane's width.
-    Labeled,
-    /// The icon fills the button, and the label names it for assistive technology and a tooltip.
-    IconOnly,
+fn new_mail_button(control: &NewMailControl, presentation: ActionPresentation) -> Button {
+    pane_action_button(
+        "new-mail-message",
+        AppIcon::NewMail,
+        control.label,
+        control.disabled,
+        presentation,
+    )
+    .debug_selector(|| "new-mail-message".to_owned())
 }
 
 fn new_mail_control(mail_view: &MailView) -> Option<NewMailControl> {
@@ -141,21 +143,6 @@ fn new_mail_control(mail_view: &MailView) -> Option<NewMailControl> {
             },
             disabled: mail_view.sync_status.is_sync_active(),
         })
-}
-
-fn new_mail_button(control: &NewMailControl, presentation: ActionPresentation) -> Button {
-    let button = Button::new("new-mail-message")
-        .debug_selector(|| "new-mail-message".to_owned())
-        .primary()
-        .icon(Icon::new(AppIcon::NewMail))
-        .w_full()
-        .disabled(control.disabled);
-    match presentation {
-        ActionPresentation::Labeled => button.label(control.label),
-        ActionPresentation::IconOnly => button
-            .accessibility_label(control.label)
-            .tooltip(control.label),
-    }
 }
 
 impl MailFolderNavigation {

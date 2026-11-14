@@ -2,11 +2,7 @@
 
 use einfach_mail_application::{CalendarSession, CalendarWriteReadiness};
 use einfach_mail_domain::CalendarAction;
-use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, Sizable, StyledExt,
-    button::{Button, ButtonVariants},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, button::Button, h_flex, v_flex};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
@@ -15,7 +11,7 @@ use gpui_kit::{
 };
 use jiff::civil;
 
-use crate::components::{AppIcon, NavigationChosen};
+use crate::components::{ActionPresentation, AppIcon, NavigationChosen, pane_action_button};
 
 use super::CalendarView;
 use super::copy::{event_creation_action_copy, full_date_label, month_title};
@@ -86,27 +82,14 @@ struct NewEventControl {
     disabled: bool,
 }
 
-/// How the New event button shows its label.
-#[derive(Clone, Copy)]
-enum ActionPresentation {
-    /// The icon and the label fill the pane's width.
-    Labeled,
-    /// The icon fills the button, and the label names it for assistive technology and a tooltip.
-    IconOnly,
-}
-
 fn new_event_button(control: &NewEventControl, presentation: ActionPresentation) -> Button {
-    let button = Button::new("calendar-new-event")
-        .primary()
-        .icon(Icon::new(AppIcon::NewEvent))
-        .w_full()
-        .disabled(control.disabled);
-    match presentation {
-        ActionPresentation::Labeled => button.label(control.label),
-        ActionPresentation::IconOnly => button
-            .accessibility_label(control.label)
-            .tooltip(control.label),
-    }
+    pane_action_button(
+        "calendar-new-event",
+        AppIcon::NewEvent,
+        control.label,
+        control.disabled,
+        presentation,
+    )
 }
 
 /// The month being drawn, with what each of its days needs to know about the frame.

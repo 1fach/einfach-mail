@@ -7,6 +7,7 @@ mod list_option;
 mod local_time;
 mod nav_item;
 mod page;
+mod pane_action;
 mod pane_header;
 mod settings_card;
 mod shell;
@@ -22,6 +23,7 @@ pub(super) use list_option::{OptionFill, SetPosition, filled_list_option, list_o
 pub(super) use local_time::LocalClock;
 pub(super) use nav_item::NavItem;
 pub(super) use page::Page;
+pub(super) use pane_action::{ActionPresentation, pane_action_button};
 pub(super) use pane_header::PaneHeader;
 pub(super) use settings_card::SettingsCard;
 pub(super) use shell::{NavigationChosen, NavigationPaneMode};
