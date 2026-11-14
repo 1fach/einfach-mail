@@ -109,6 +109,8 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
         if mode == NavigationPaneMode::Expanded {
             self.navigation_pane.reset();
         }
+        #[cfg(feature = "ui-preview")]
+        self.navigation_pane.open_for_preview_if_requested(mode);
         if self.navigation_pane.focus_left_overlay(window, cx) {
             self.close_navigation_overlay(false, cx);
         }

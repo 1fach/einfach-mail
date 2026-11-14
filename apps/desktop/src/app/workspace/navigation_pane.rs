@@ -55,6 +55,9 @@ pub(super) struct PaneOverlayState {
     /// Whether focus has been inside the overlay since it opened. It is false for the first frame,
     /// where focus is still on the toggle in the rail.
     focus_entered: bool,
+    /// The preview asked for the overlay before the window reached its final size.
+    #[cfg(feature = "ui-preview")]
+    preview_requested: bool,
 }
 
 impl PaneOverlayState {
@@ -65,6 +68,8 @@ impl PaneOverlayState {
             toggle_focus: cx.focus_handle().tab_stop(true),
             overlay_focus: cx.focus_handle(),
             focus_entered: false,
+            #[cfg(feature = "ui-preview")]
+            preview_requested: false,
         }
     }
 
@@ -72,6 +77,20 @@ impl PaneOverlayState {
     pub(super) fn reset(&mut self) {
         self.open = false;
         self.focus_entered = false;
+    }
+
+    /// Asks for the overlay to open without moving focus, the next time the pane is a rail. The
+    /// preview window is resized after its first frame, which would otherwise drop the request.
+    #[cfg(feature = "ui-preview")]
+    pub(super) fn request_open_for_preview(&mut self) {
+        self.preview_requested = true;
+    }
+
+    #[cfg(feature = "ui-preview")]
+    pub(super) fn open_for_preview_if_requested(&mut self, mode: NavigationPaneMode) {
+        if mode == NavigationPaneMode::Rail && std::mem::take(&mut self.preview_requested) {
+            self.open = true;
+        }
     }
 
     pub(super) fn is_open(&self) -> bool {

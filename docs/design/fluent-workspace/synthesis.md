@@ -24,7 +24,7 @@ Kept from A, where B differed:
 
 Defaults chosen for A's open questions (reported to the user; easy to change):
 - Base font stays 16px.
-- Fixed 16rem nav, no rail mode.
+- Fixed 16rem nav, no rail mode. Superseded by the compact rail in ADR 0066 decision 9.
 - Times use a 24-hour clock with English date labels until localization.
 - Delete is neutral.
 - Curated icon subset instead of `AllAssets`.

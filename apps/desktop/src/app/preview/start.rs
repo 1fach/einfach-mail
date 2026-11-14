@@ -23,6 +23,10 @@ pub(crate) enum PreviewDestination {
     MailReader,
     Calendar,
     Settings,
+    /// Mail with the full navigation pane open over the content, which a narrow window needs.
+    MailNavigation,
+    /// Calendar with the full navigation pane open over the content.
+    CalendarNavigation,
 }
 
 /// Window size in logical pixels.
@@ -66,10 +70,12 @@ fn parse_destination(value: &str) -> io::Result<PreviewDestination> {
         "mail-reader" => Ok(PreviewDestination::MailReader),
         "calendar" => Ok(PreviewDestination::Calendar),
         "settings" => Ok(PreviewDestination::Settings),
+        "mail-navigation" => Ok(PreviewDestination::MailNavigation),
+        "calendar-navigation" => Ok(PreviewDestination::CalendarNavigation),
         _ => Err(invalid_value(
             DESTINATION_ENV,
             value,
-            "accounts, mail, mail-reader, calendar, or settings",
+            "accounts, mail, mail-reader, calendar, settings, mail-navigation, or calendar-navigation",
         )),
     }
 }

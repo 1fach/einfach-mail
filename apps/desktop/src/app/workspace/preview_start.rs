@@ -22,8 +22,8 @@ impl PreviewDestination {
     fn section(self) -> WorkspaceSection {
         match self {
             Self::Accounts => WorkspaceSection::Accounts,
-            Self::Mail | Self::MailReader => WorkspaceSection::Mail,
-            Self::Calendar => WorkspaceSection::Calendar,
+            Self::Mail | Self::MailReader | Self::MailNavigation => WorkspaceSection::Mail,
+            Self::Calendar | Self::CalendarNavigation => WorkspaceSection::Calendar,
             Self::Settings => WorkspaceSection::Settings,
         }
     }
@@ -66,6 +66,12 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         }
         self.preview_start = (destination == PreviewDestination::MailReader)
             .then_some(PreviewStartStep::OpenFirstMessage);
+        if matches!(
+            destination,
+            PreviewDestination::MailNavigation | PreviewDestination::CalendarNavigation
+        ) {
+            self.navigation_pane.request_open_for_preview();
+        }
         self.navigate_to(section, cx);
     }
 
