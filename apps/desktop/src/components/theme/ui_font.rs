@@ -3,7 +3,7 @@
 //! GPUI's Linux renderer draws every weight of a variable font as Regular, and GNOME ships
 //! variable-only UI fonts such as Adwaita Sans. This module swaps the theme's UI family for an
 //! installed static-weight family when the platform family cannot show weight. It follows the
-//! platform font whenever that font does show weight. See ADR 0066, decision 2.
+//! platform font whenever that font does show weight. See ADR 0066, decision 10.
 
 use gpui_kit::component::{ActiveTheme as _, Theme};
 use gpui_kit::{App, Font, FontWeight, SharedString, TextSystem, font};
