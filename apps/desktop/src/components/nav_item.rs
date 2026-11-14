@@ -32,13 +32,16 @@ enum Presentation {
 /// The selected item gets a filled surface. A labeled item also gets a short accent pill, while
 /// an icon-only item shows selection with the fill alone. The pill is an overlay without
 /// listeners, so pointer events reach the button beneath it.
+///
+/// A destination item reports whether it is current to assistive technology as the pressed state
+/// of its button. The selected styling alone never reaches the accessibility tree.
 #[derive(IntoElement)]
 pub(crate) struct NavItem {
     id: SharedString,
     label: SharedString,
     icon: AppIcon,
     presentation: Presentation,
-    selected: bool,
+    selection: Option<bool>,
     unread_count: Option<u32>,
     unavailable: Option<&'static str>,
     focus: Option<FocusHandle>,
@@ -57,7 +60,7 @@ impl NavItem {
             label: label.into(),
             icon,
             presentation: Presentation::Labeled,
-            selected: false,
+            selection: None,
             unread_count: None,
             unavailable: None,
             focus: None,
@@ -77,10 +80,16 @@ impl NavItem {
         }
     }
 
-    /// Marks the item as the current destination.
+    /// Makes the item a destination and sets whether it is the current one.
+    ///
+    /// An item that never calls this is a plain action, such as the pane toggle.
     pub(crate) fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
+        self.selection = Some(selected);
         self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selection == Some(true)
     }
 
     /// Shows how many messages are unread, when the item is labeled and the count is above 0.
@@ -132,11 +141,17 @@ impl NavItem {
         let button = Button::new(self.id.clone())
             .debug_selector(move || selector)
             .ghost()
-            .selected(self.selected)
+            .selected(self.is_selected())
             .disabled(self.unavailable.is_some())
             .accessibility_label(self.accessible_label())
             .w_full()
             .h(ITEM_HEIGHT);
+        // GPUI Kit's `Button` has no `aria_selected` or current state, and `selected` styles only.
+        // `toggled` is the one state it forwards to the accessibility node.
+        let button = match self.selection {
+            Some(selected) => button.toggled(selected),
+            None => button,
+        };
         match self.presentation {
             Presentation::Labeled => button.px_3().child(self.render_labeled_content(cx)),
             Presentation::IconOnly => button.icon(Icon::new(self.icon)),
@@ -155,7 +170,7 @@ impl NavItem {
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .when(self.selected, |label| label.font_semibold())
+                    .when(self.is_selected(), |label| label.font_semibold())
                     .child(self.label.clone()),
             )
             .children(
@@ -169,7 +184,7 @@ impl NavItem {
     fn render_count(&self, count: u32, cx: &App) -> impl IntoElement {
         let selector = format!("{}-unread", self.id);
         let theme = cx.theme();
-        let color = if self.selected {
+        let color = if self.is_selected() {
             theme.foreground
         } else {
             theme.muted_foreground
@@ -239,7 +254,7 @@ impl RenderOnce for NavItem {
                 Presentation::IconOnly => wrapper.w_full(),
             })
             .child(button)
-            .when(self.selected && self.shows_pill(), |wrapper| {
+            .when(self.is_selected() && self.shows_pill(), |wrapper| {
                 wrapper.child(self.render_pill(cx))
             })
     }
