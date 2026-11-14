@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use einfach_mail_application::{CalendarSession, CalendarWriteReadiness};
 use einfach_mail_domain::{AccountProfile, CalendarOccurrence, PendingCalendarEventCreation};
-use gpui_kit::{Context, EventEmitter, FocusHandle, ScrollHandle, Subscription, Task};
+use gpui_kit::{Context, EventEmitter, FocusHandle, Pixels, ScrollHandle, Subscription, Task, px};
 
 use self::state::{AgendaEventKey, CalendarLayout, CalendarStatus};
 use super::week::CalendarWeek;
@@ -17,6 +17,9 @@ mod navigation;
 mod render;
 mod state;
 mod sync;
+mod time_grid;
+mod time_scroll;
+mod timeline;
 
 pub(crate) use self::actions::bind_calendar_event_navigation_keys;
 #[cfg(test)]
@@ -38,6 +41,15 @@ pub(crate) struct CalendarView<S: CalendarSession + ?Sized = dyn CalendarSession
     pending_creation: Option<PendingCalendarEventCreation>,
     event_list_focus: FocusHandle,
     agenda_scroll: ScrollHandle,
+    /// The hours of the grid, which scroll apart from the day headers and the all-day row.
+    time_scroll: ScrollHandle,
+    /// The pixel size of a rem as of the last render, to turn hours into scroll distances.
+    rem_size: Pixels,
+    /// Whether the hours still have to open at the working day or the earliest event.
+    opening_scroll_pending: bool,
+    /// Redraws the now line each minute. It ends when a minute passes without a render.
+    now_line_ticker: Option<Task<()>>,
+    rendered_since_tick: bool,
     selected_agenda_event: Option<AgendaEventKey>,
     sync_state: Option<einfach_mail_application::CalendarSyncState>,
     write_readiness: CalendarWriteReadiness,
@@ -83,6 +95,11 @@ where
             pending_creation: None,
             event_list_focus: cx.focus_handle().tab_stop(true),
             agenda_scroll: ScrollHandle::new(),
+            time_scroll: ScrollHandle::new(),
+            rem_size: px(16.),
+            opening_scroll_pending: true,
+            now_line_ticker: None,
+            rendered_since_tick: false,
             selected_agenda_event: None,
             sync_state: None,
             write_readiness: CalendarWriteReadiness::ViewSyncRequired,

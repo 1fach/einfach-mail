@@ -52,6 +52,26 @@ pub(crate) fn timed_event_with_id(
     start: OffsetDateTime,
     end: OffsetDateTime,
 ) -> CalendarOccurrence {
+    event_with_id(event_id, start, end, false)
+}
+
+/// An all-day event that covers `days` days from the start of `first_day`.
+#[cfg(test)]
+pub(crate) fn all_day_event_with_id(
+    event_id: &str,
+    first_day: Date,
+    days: i64,
+) -> CalendarOccurrence {
+    let start = first_day.midnight().assume_utc();
+    event_with_id(event_id, start, start + time::Duration::days(days), true)
+}
+
+fn event_with_id(
+    event_id: &str,
+    start: OffsetDateTime,
+    end: OffsetDateTime,
+    is_all_day: bool,
+) -> CalendarOccurrence {
     let account = AccountId::try_from("synthetic-account".to_owned())
         .expect("synthetic calendar account ID is valid");
     let start_date = Date::from_calendar_date(2030, Month::January, 7)
@@ -70,7 +90,7 @@ pub(crate) fn timed_event_with_id(
     let mut time = CalendarOccurrenceTimePatch::new();
     time.set_start(start);
     time.set_end(end);
-    time.set_is_all_day(false);
+    time.set_is_all_day(is_all_day);
     patch.set_time(time);
     patch
         .into_new(

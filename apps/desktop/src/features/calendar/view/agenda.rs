@@ -7,6 +7,7 @@ use super::CalendarView;
 use super::state::{
     AgendaEvent, AgendaEventKey, DayColumn, DisplayEvent, EventSortKey, WeekAgenda, WeekGrid,
 };
+use super::timeline::{EventSpan, MINUTES_PER_DAY, TimeLayout, minutes_after_midnight};
 
 impl<S> CalendarView<S>
 where
@@ -51,9 +52,15 @@ pub(super) fn week_agenda<'a>(
             events: first..ordered.len(),
         }
     });
+    let spans = ordered
+        .iter()
+        .map(|event| event.display.span)
+        .collect::<Vec<_>>();
+    let time = TimeLayout::new(&spans, days.iter().map(|day| day.events.clone()));
     WeekAgenda {
         events: ordered,
         grid: WeekGrid { days },
+        time,
     }
 }
 
@@ -70,6 +77,9 @@ struct TimedEventDisplayRange {
     local_end: jiff::Zoned,
     starts_before_day: bool,
     ends_after_day: bool,
+    /// Minutes after local midnight, clamped to the day.
+    start_minute: u32,
+    end_minute: u32,
 }
 
 impl CalendarDayRange {
@@ -100,6 +110,16 @@ impl TimedEventDisplayRange {
             local_end: end.to_zoned(day.time_zone.clone()),
             starts_before_day: start < day.start,
             ends_after_day: end > day.end,
+            start_minute: if start < day.start {
+                0
+            } else {
+                minute_of_day(&start.to_zoned(day.time_zone.clone()))
+            },
+            end_minute: if end >= day.end {
+                MINUTES_PER_DAY
+            } else {
+                minute_of_day(&end.to_zoned(day.time_zone.clone()))
+            },
         })
     }
 }
@@ -121,10 +141,18 @@ pub(super) fn display_events<'a>(
     display_events
 }
 
-/// How one event's time reads on one day: shown without a time zone, and spoken with one.
-struct EventTimeLabels {
+/// What one event shows on one day: how it sorts, how its time reads, and what it occupies.
+struct EventDayDisplay {
+    sort_key: EventSortKey,
+    /// The time without a time zone, because the view names its zone once.
     shown: String,
+    /// The time with its zone, for the accessible name.
     spoken: String,
+    span: EventSpan,
+}
+
+fn minute_of_day(time: &jiff::Zoned) -> u32 {
+    minutes_after_midnight(time.hour(), time.minute())
 }
 
 fn display_event_for_day<'a>(
@@ -132,7 +160,7 @@ fn display_event_for_day<'a>(
     original_index: usize,
     day: &CalendarDayRange,
 ) -> Option<DisplayEvent<'a>> {
-    let (sort_key, labels) = match event.time() {
+    let day_display = match event.time() {
         CalendarOccurrenceTime::AllDay {
             start,
             end_exclusive,
@@ -143,9 +171,10 @@ fn display_event_for_day<'a>(
     };
     Some(DisplayEvent {
         event,
-        sort_key,
-        time_label: labels.shown,
-        spoken_time_label: labels.spoken,
+        sort_key: day_display.sort_key,
+        time_label: day_display.shown,
+        spoken_time_label: day_display.spoken,
+        span: day_display.span,
     })
 }
 
@@ -154,22 +183,21 @@ fn all_day_event_display(
     end_exclusive: Date,
     original_index: usize,
     day: &CalendarDayRange,
-) -> Option<(EventSortKey, EventTimeLabels)> {
+) -> Option<EventDayDisplay> {
     if start > day.date || day.date >= end_exclusive {
         return None;
     }
-    Some((
-        EventSortKey {
+    Some(EventDayDisplay {
+        sort_key: EventSortKey {
             kind: 0,
             seconds: 0,
             nanoseconds: 0,
             original_index,
         },
-        EventTimeLabels {
-            shown: "All day".to_owned(),
-            spoken: "All day".to_owned(),
-        },
-    ))
+        shown: "All day".to_owned(),
+        spoken: "All day".to_owned(),
+        span: EventSpan::AllDay,
+    })
 }
 
 fn timed_event_display(
@@ -177,20 +205,22 @@ fn timed_event_display(
     end: OffsetDateTime,
     original_index: usize,
     day: &CalendarDayRange,
-) -> Option<(EventSortKey, EventTimeLabels)> {
+) -> Option<EventDayDisplay> {
     let display_range = TimedEventDisplayRange::new(start, end, day)?;
-    Some((
-        EventSortKey {
+    Some(EventDayDisplay {
+        sort_key: EventSortKey {
             kind: 1,
             seconds: display_range.sort_start.as_second(),
             nanoseconds: display_range.sort_start.subsec_nanosecond(),
             original_index,
         },
-        EventTimeLabels {
-            shown: timed_event_time_label(&display_range, "%H:%M"),
-            spoken: timed_event_time_label(&display_range, "%H:%M %Z"),
+        shown: timed_event_time_label(&display_range, "%H:%M"),
+        spoken: timed_event_time_label(&display_range, "%H:%M %Z"),
+        span: EventSpan::Timed {
+            start_minute: display_range.start_minute,
+            end_minute: display_range.end_minute,
         },
-    ))
+    })
 }
 
 fn timed_event_time_label(display_range: &TimedEventDisplayRange, time_format: &str) -> String {

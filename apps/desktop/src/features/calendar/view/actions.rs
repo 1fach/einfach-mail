@@ -189,8 +189,7 @@ where
             return;
         };
         let selected_event = target.key.clone();
-        let scroll_index = agenda.scroll_index(target_index, self.layout);
-        self.agenda_scroll.scroll_to_item(scroll_index);
+        self.reveal_event(&agenda, target_index);
         self.selected_agenda_event = Some(selected_event);
         cx.notify();
     }
@@ -205,8 +204,7 @@ where
         let Some(event_index) = agenda.position_of(&selected_event) else {
             return;
         };
-        let scroll_index = agenda.scroll_index(event_index, self.layout);
-        self.agenda_scroll.scroll_to_item(scroll_index);
+        self.reveal_event(&agenda, event_index);
         self.event_list_focus.focus(window, cx);
         self.selected_agenda_event = Some(selected_event);
         cx.notify();
@@ -298,6 +296,7 @@ where
         self.events.clear();
         self.write_readiness = CalendarWriteReadiness::ViewSyncRequired;
         self.agenda_scroll.scroll_to_item(0);
+        self.opening_scroll_pending = true;
         self.selected_agenda_event = None;
         self.sync_state = None;
         self.refresh(cx);

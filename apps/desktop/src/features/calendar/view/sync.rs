@@ -143,11 +143,8 @@ where
         self.write_readiness = snapshot.write_readiness();
         if let Some(selected) = self.selected_agenda_event.clone() {
             let agenda = self.week_agenda();
-            let scroll_index = agenda
-                .position_of(&selected)
-                .map(|event_index| agenda.scroll_index(event_index, self.layout));
-            if let Some(scroll_index) = scroll_index {
-                self.agenda_scroll.scroll_to_item(scroll_index);
+            if let Some(event_index) = agenda.position_of(&selected) {
+                self.reveal_event(&agenda, event_index);
             } else {
                 self.selected_agenda_event = None;
             }
