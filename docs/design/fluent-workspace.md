@@ -88,7 +88,6 @@ Closeout of [#451](https://github.com/1fach/einfach-mail/issues/451) on 2026-11-
 
 - Destination and folder items announce their current state as a pressed toggle button, not as "selected" or "current page". GPUI Kit `Button` offers only `toggled`, `aria_selected` and `aria_current` are not reachable from it, and AccessKit exposes `selected` on a button only through AT-SPI and `aria_current` only through UIA. Replace `toggled` when GPUI Kit's `Button` gains a current or selected state.
 - No live screen-reader review. Tracked by [#9](https://github.com/1fach/einfach-mail/issues/9) and [#22](https://github.com/1fach/einfach-mail/issues/22).
-- The week grid has no time axis. Events are stacked by start time in each day column, as in the agenda, so their height says nothing about their length.
 - The preview captures show a pink or red compositor border at the window corners. It comes from the Hyprland window border, not the app.
 - The disconnected-account and Exchange form captures were not recaptured at closeout, because the preview script could not reach those states. The `disconnected` and `exchange-form` scenarios now reach them (see the 2026-11-14 polish entry in the progress log).
 

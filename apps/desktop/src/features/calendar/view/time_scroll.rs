@@ -7,7 +7,7 @@ use einfach_mail_application::CalendarSession;
 use gpui_kit::{AsyncApp, Context, Pixels, point, px};
 
 use super::CalendarView;
-use super::state::{CalendarLayout, WeekAgenda};
+use super::state::{CalendarLayout, HoursOpening, WeekAgenda};
 use super::time_grid::{TIMELINE_PADDING, minutes_to_rems};
 use super::timeline::{Placement, minutes_after_midnight, reveal_scroll};
 
@@ -50,19 +50,49 @@ where
     }
 
     /// Opens the hours at the working day, or at the earliest event when that is earlier, once the
-    /// week has events or has finished loading.
-    pub(super) fn open_hours_if_pending(&mut self) {
-        if !self.opening_scroll_pending
-            || self.layout != CalendarLayout::Grid
-            || (self.events.is_empty() && self.status.is_sync_active())
-        {
+    /// week has events or has finished loading, and keeps them there while the window settles to
+    /// its size. The first scroll or selection by the person ends that.
+    pub(super) fn hold_hours_opening(&mut self) {
+        if self.layout != CalendarLayout::Grid {
             return;
         }
-        let opening_minute = self.week_agenda().time.opening_minute();
-        let distance =
-            self.minutes_to_pixels(opening_minute) - TIMELINE_PADDING.to_pixels(self.rem_size);
-        self.time_scroll.set_offset(point(px(0.), -distance));
-        self.opening_scroll_pending = false;
+        match self.hours_opening {
+            HoursOpening::Pending => {
+                if self.events.is_empty() && self.status.is_sync_active() {
+                    return;
+                }
+                let minute = self.week_agenda().time.opening_minute();
+                self.hours_opening = HoursOpening::Held { minute };
+                self.scroll_hours_to_opening(minute);
+            }
+            HoursOpening::Held { minute } => {
+                if self.hours_are_where_opening_left_them(minute) {
+                    self.scroll_hours_to_opening(minute);
+                } else {
+                    self.hours_opening = HoursOpening::Released;
+                }
+            }
+            HoursOpening::Released => {}
+        }
+    }
+
+    /// The distance from the top of the scrolling hours that puts `minute` at the top edge.
+    fn opening_distance(&self, minute: u32) -> Pixels {
+        self.minutes_to_pixels(minute) - TIMELINE_PADDING.to_pixels(self.rem_size)
+    }
+
+    fn scroll_hours_to_opening(&self, minute: u32) {
+        self.time_scroll
+            .set_offset(point(px(0.), -self.opening_distance(minute)));
+    }
+
+    /// Whether the hours still sit where the opening scrolled them, allowing for the scroll limit
+    /// that the last draw applied.
+    fn hours_are_where_opening_left_them(&self, minute: u32) -> bool {
+        let expected = self
+            .opening_distance(minute)
+            .min(self.time_scroll.max_offset().y);
+        (-self.time_scroll.offset().y - expected).abs() <= px(1.)
     }
 
     /// The minute of today, in the calendar's zone, that the now line marks.

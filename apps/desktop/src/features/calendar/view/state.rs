@@ -73,6 +73,17 @@ pub(super) struct WeekAgenda<'a> {
     pub(super) time: TimeLayout,
 }
 
+/// Where the hours of the grid are in being opened at the working day or the earliest event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum HoursOpening {
+    /// The week has not loaded, so the hours do not know where to open.
+    Pending,
+    /// The hours were scrolled to open at `minute` after midnight and have not been moved since.
+    Held { minute: u32 },
+    /// The person scrolled or selected an event, so the opening no longer applies.
+    Released,
+}
+
 /// How the week is laid out.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CalendarLayout {

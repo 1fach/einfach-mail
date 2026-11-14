@@ -13,7 +13,7 @@ use super::super::composer::{
 };
 use super::super::week::monday_start;
 use super::copy::event_creation_action_copy;
-use super::state::{AgendaEventKey, CalendarStatus};
+use super::state::{AgendaEventKey, CalendarStatus, HoursOpening};
 use super::{CalendarView, CalendarViewEvent};
 
 gpui_kit::actions!(
@@ -296,7 +296,7 @@ where
         self.events.clear();
         self.write_readiness = CalendarWriteReadiness::ViewSyncRequired;
         self.agenda_scroll.scroll_to_item(0);
-        self.opening_scroll_pending = true;
+        self.hours_opening = HoursOpening::Pending;
         self.selected_agenda_event = None;
         self.sync_state = None;
         self.refresh(cx);

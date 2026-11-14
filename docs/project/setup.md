@@ -94,13 +94,14 @@ EINFACH_MAIL_UI_PREVIEW_SCENARIO=exchange-form cargo run --locked --package einf
 
 Neither scenario reads credentials, Secret Service, or the network. Mail, Calendar, and Settings stay in their disconnected state, so do not combine them with the `mail`, `calendar`, or `mail-reader` destinations. Selecting **Connect Microsoft 365 account** still connects the synthetic preview account.
 
-To open the preview on a chosen view, appearance, and window size, set these developer-only variables. They exist only in `ui-preview` builds, and the preview exits with an error for any other value:
+To open the preview on a chosen view, appearance, and window size, set these developer-only variables. They exist only in `ui-preview` builds, and the preview exits with an error for any other value, except `EINFACH_MAIL_UI_PREVIEW_NOW`, which ignores one it cannot read:
 
 | Variable | Values | Effect |
 | --- | --- | --- |
 | `EINFACH_MAIL_UI_PREVIEW_DESTINATION` | `accounts` (default), `mail`, `mail-reader`, `calendar`, `settings`, `mail-navigation`, `calendar-navigation` | Opens that view once the preview account is restored. `mail-reader` also opens the first synthetic message. The two `-navigation` values also open the full navigation pane over the content, which exists only in a window narrower than 69rem (1104px). |
 | `EINFACH_MAIL_UI_PREVIEW_APPEARANCE` | `light`, `dark` | Seeds the temporary preferences file. Without it, the preview follows the system appearance. |
 | `EINFACH_MAIL_UI_PREVIEW_WINDOW_SIZE` | `WIDTHxHEIGHT`, for example `900x700` | Sets the window size in logical pixels. |
+| `EINFACH_MAIL_UI_PREVIEW_NOW` | `HH:MM`, for example `14:30` | Pins the clock to that time today, so the now line of the Calendar week grid is in a known place. Any other value is ignored. |
 
 On Hyprland, `scripts/preview-shots.sh` captures every view in light and dark with these variables. It builds the preview, opens one real window at a time on the active workspace, floats and sizes it by process ID because the window has no class or title, captures it with `grim`, and closes it. It sets these variables itself, so pass the window size with `-s WIDTHxHEIGHT` rather than the environment variable. It needs `hyprctl`, `grim`, and `jq`. Leave the display alone while it runs.
 

@@ -17,9 +17,10 @@ pub(crate) struct LocalClock {
 impl LocalClock {
     /// The system time zone, or UTC when the system names no IANA zone.
     pub(crate) fn system() -> Self {
+        let zone = Self::system_time_zone().unwrap_or(TimeZone::UTC);
         Self {
-            zone: Self::system_time_zone().unwrap_or(TimeZone::UTC),
-            pinned_now: None,
+            pinned_now: preview_now(&zone),
+            zone,
         }
     }
 
@@ -70,6 +71,27 @@ impl LocalClock {
         let timestamp = Timestamp::try_from(instant).ok()?;
         Some(timestamp.to_zoned(self.zone.clone()).datetime())
     }
+}
+
+/// Environment variable that pins the preview's clock to `HH:MM` today, so that the now line of
+/// the calendar is in a known place in a screenshot. Anything that is not `HH:MM` is ignored.
+#[cfg(feature = "ui-preview")]
+pub(crate) const PREVIEW_NOW_ENV: &str = "EINFACH_MAIL_UI_PREVIEW_NOW";
+
+#[cfg(feature = "ui-preview")]
+fn preview_now(zone: &TimeZone) -> Option<civil::DateTime> {
+    let time = parse_preview_time(&std::env::var(PREVIEW_NOW_ENV).ok()?)?;
+    Some(LocalClock::today_in(zone)?.to_datetime(time))
+}
+
+#[cfg(not(feature = "ui-preview"))]
+fn preview_now(_zone: &TimeZone) -> Option<civil::DateTime> {
+    None
+}
+
+#[cfg(feature = "ui-preview")]
+fn parse_preview_time(value: &str) -> Option<civil::Time> {
+    civil::Time::strptime("%H:%M", value).ok()
 }
 
 #[cfg(test)]

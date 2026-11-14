@@ -749,3 +749,49 @@ async fn the_compact_agenda_has_no_hour_axis(cx: &mut TestAppContext) {
         "the agenda groups events under day headings"
     );
 }
+
+#[gpui_kit::test]
+async fn the_opening_holds_while_the_window_settles_to_its_size(cx: &mut TestAppContext) {
+    let events = vec![timed_on("meeting", 8, (11, 0), (12, 0))];
+    let (_, context) = open_week_view(
+        cx,
+        profile(),
+        events,
+        january(7),
+        (wednesday_afternoon(), size(px(1280.), px(1400.))),
+    )
+    .await;
+    context.simulate_resize(size(px(1280.), px(800.)));
+    draw_calendar_view(context);
+    draw_calendar_view(context);
+
+    let hours = bounds_of(context, "calendar-time-scroll");
+    let hour = hour_height(context);
+    assert_close(
+        hour_line_y(context, 8) - hours.top(),
+        px(8.) + hour / 2.,
+        "a window that was taller at first still opens at 08:00",
+    );
+}
+
+#[gpui_kit::test]
+async fn scrolling_ends_the_opening(cx: &mut TestAppContext) {
+    let events = vec![timed_on("meeting", 8, (11, 0), (12, 0))];
+    let (_, context) = open_grid(cx, events, wednesday_afternoon()).await;
+    let hours = bounds_of(context, "calendar-time-scroll");
+    let before = hour_line_y(context, 8);
+
+    context.simulate_event(gpui_kit::ScrollEvent {
+        position: hours.center(),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-100.))),
+        ..Default::default()
+    });
+    draw_calendar_view(context);
+    draw_calendar_view(context);
+
+    assert_close(
+        before - hour_line_y(context, 8),
+        px(100.),
+        "the hours stay where the wheel left them",
+    );
+}

@@ -351,7 +351,7 @@ where
         self.layout =
             CalendarLayout::for_window_width(window.bounds().size.width, window.rem_size());
         self.rem_size = window.rem_size();
-        self.open_hours_if_pending();
+        self.hold_hours_opening();
         self.keep_now_line_current(cx);
         let colors = cx.theme().semantic_tokens().colors;
         div()
@@ -510,7 +510,7 @@ where
             if short {
                 block.px_1p5().py_0p5()
             } else {
-                block.p_1p5()
+                block.px_1p5().py_1()
             }
         }
     }

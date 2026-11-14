@@ -739,7 +739,7 @@ struct PreviewTimedEvent {
     minutes: i64,
 }
 
-const PREVIEW_TIMED_EVENTS: [PreviewTimedEvent; 10] = [
+const PREVIEW_TIMED_EVENTS: [PreviewTimedEvent; 14] = [
     PreviewTimedEvent {
         id: "preview-event-1",
         subject: "Team stand-up",
@@ -830,6 +830,42 @@ const PREVIEW_TIMED_EVENTS: [PreviewTimedEvent; 10] = [
         minute: 0,
         minutes: 45,
     },
+    PreviewTimedEvent {
+        id: "preview-event-11",
+        subject: "Quick sync",
+        location: "Room 1",
+        day: 0,
+        hour: 11,
+        minute: 15,
+        minutes: 15,
+    },
+    PreviewTimedEvent {
+        id: "preview-event-12",
+        subject: "Lunch and learn",
+        location: "Cafeteria",
+        day: 0,
+        hour: 11,
+        minute: 30,
+        minutes: 60,
+    },
+    PreviewTimedEvent {
+        id: "preview-event-13",
+        subject: "Partner call",
+        location: "Room 4",
+        day: 2,
+        hour: 11,
+        minute: 0,
+        minutes: 45,
+    },
+    PreviewTimedEvent {
+        id: "preview-event-14",
+        subject: "Evening class",
+        location: "Studio",
+        day: 1,
+        hour: 18,
+        minute: 0,
+        minutes: 120,
+    },
 ];
 
 fn preview_calendar_events(view: &CalendarViewReference) -> Vec<CalendarOccurrence> {
@@ -837,7 +873,20 @@ fn preview_calendar_events(view: &CalendarViewReference) -> Vec<CalendarOccurren
         .iter()
         .map(|event| preview_timed_event(view, event))
         .collect::<Vec<_>>();
-    events.push(preview_all_day_event(view));
+    events.push(preview_all_day_event(
+        view,
+        "preview-event-all-day",
+        "Team offsite",
+        3,
+        2,
+    ));
+    events.push(preview_all_day_event(
+        view,
+        "preview-event-holiday",
+        "Company holiday",
+        3,
+        1,
+    ));
     events
 }
 
@@ -865,21 +914,26 @@ fn preview_timed_event(
         .expect("synthetic calendar event is valid")
 }
 
-/// An all-day event on Thursday and Friday, so the week has one that spans two columns.
-fn preview_all_day_event(view: &CalendarViewReference) -> CalendarOccurrence {
-    let first_day = view.range().start_date().midnight().assume_utc() + time::Duration::days(3);
+/// An all-day event that covers `days` days from `first_day` days after the start of the week.
+fn preview_all_day_event(
+    view: &CalendarViewReference,
+    id: &str,
+    subject: &str,
+    first_day: i64,
+    days: i64,
+) -> CalendarOccurrence {
+    let start = view.range().start_date().midnight().assume_utc() + time::Duration::days(first_day);
     let mut event_time = CalendarOccurrenceTimePatch::new();
-    event_time.set_start(first_day);
-    event_time.set_end(first_day + time::Duration::days(2));
+    event_time.set_start(start);
+    event_time.set_end(start + time::Duration::days(days));
     event_time.set_is_all_day(true);
     let mut patch = CalendarOccurrencePatch::new();
-    patch.set_subject(Some("Team offsite".to_owned()));
+    patch.set_subject(Some(subject.to_owned()));
     patch.set_time(event_time);
     patch
         .into_new(
             view.clone(),
-            EventId::try_from("preview-event-all-day".to_owned())
-                .expect("synthetic event ID is valid"),
+            EventId::try_from(id.to_owned()).expect("synthetic event ID is valid"),
         )
         .expect("synthetic all-day event is valid")
 }

@@ -27,8 +27,8 @@ pub(super) const GUTTER_WIDTH: Rems = rems(3.5);
 /// the very edge of the scrolling region.
 pub(super) const TIMELINE_PADDING: Rems = rems(0.5);
 
-/// Events at least this long have room for their time and location under the subject.
-const TALL_BLOCK_MINUTES: u32 = 45;
+/// Events at least this long have room for their time under the subject.
+const TALL_BLOCK_MINUTES: u32 = 60;
 
 const ONE_LINE_HEIGHT: Rems = rems(1.5);
 const NOW_LINE_THICKNESS: Rems = rems(0.125);

@@ -4,7 +4,7 @@ use einfach_mail_application::{CalendarSession, CalendarWriteReadiness};
 use einfach_mail_domain::{AccountProfile, CalendarOccurrence, PendingCalendarEventCreation};
 use gpui_kit::{Context, EventEmitter, FocusHandle, Pixels, ScrollHandle, Subscription, Task, px};
 
-use self::state::{AgendaEventKey, CalendarLayout, CalendarStatus};
+use self::state::{AgendaEventKey, CalendarLayout, CalendarStatus, HoursOpening};
 use super::week::CalendarWeek;
 use crate::components::LocalClock;
 
@@ -45,8 +45,7 @@ pub(crate) struct CalendarView<S: CalendarSession + ?Sized = dyn CalendarSession
     time_scroll: ScrollHandle,
     /// The pixel size of a rem as of the last render, to turn hours into scroll distances.
     rem_size: Pixels,
-    /// Whether the hours still have to open at the working day or the earliest event.
-    opening_scroll_pending: bool,
+    hours_opening: HoursOpening,
     /// Redraws the now line each minute. It ends when a minute passes without a render.
     now_line_ticker: Option<Task<()>>,
     rendered_since_tick: bool,
@@ -97,7 +96,7 @@ where
             agenda_scroll: ScrollHandle::new(),
             time_scroll: ScrollHandle::new(),
             rem_size: px(16.),
-            opening_scroll_pending: true,
+            hours_opening: HoursOpening::Pending,
             now_line_ticker: None,
             rendered_since_tick: false,
             selected_agenda_event: None,
