@@ -2,20 +2,16 @@
 
 use einfach_mail_application::{CalendarSession, CalendarWriteReadiness};
 use einfach_mail_domain::CalendarAction;
-use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, Sizable, StyledExt,
-    button::{Button, ButtonVariants},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, button::Button, h_flex, v_flex};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, Render, Role,
-    Subscription, Window, div, prelude::*, transparent_black,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, IntoElement, KeyBinding, Render,
+    Role, Subscription, Window, div, prelude::*, transparent_black,
 };
 use jiff::civil;
 
-use crate::components::AppIcon;
+use crate::components::{ActionPresentation, AppIcon, NavigationChosen, pane_action_button};
 
 use super::CalendarView;
 use super::copy::{event_creation_action_copy, full_date_label, month_title};
@@ -75,10 +71,25 @@ pub(crate) struct CalendarNavigation<S: CalendarSession + ?Sized + 'static = dyn
     _subscription: Subscription,
 }
 
+impl<S> EventEmitter<NavigationChosen> for CalendarNavigation<S> where
+    S: CalendarSession + ?Sized + 'static
+{
+}
+
 /// The "New event" button, present only when the account can create events.
 struct NewEventControl {
     label: &'static str,
     disabled: bool,
+}
+
+fn new_event_button(control: &NewEventControl, presentation: ActionPresentation) -> Button {
+    pane_action_button(
+        "calendar-new-event",
+        AppIcon::NewEvent,
+        control.label,
+        control.disabled,
+        presentation,
+    )
 }
 
 /// The month being drawn, with what each of its days needs to know about the frame.
@@ -154,6 +165,7 @@ where
         self.focus.focus(window, cx);
         self.calendar
             .update(cx, |calendar, cx| calendar.show_date(date, cx));
+        cx.emit(NavigationChosen::Selection);
         cx.notify();
     }
 
@@ -168,23 +180,48 @@ where
         cx.notify();
     }
 
-    fn render_new_event_button(&self, control: &NewEventControl) -> impl IntoElement {
+    /// New event as an icon-only button for the navigation rail, or `None` when the account cannot
+    /// create events. The rail has no mini month, so nothing in it needs to hear that the button
+    /// was used.
+    pub(crate) fn render_rail_action(&self, cx: &App) -> Option<AnyElement> {
+        let control = self.calendar.read(cx).navigation_state().new_event?;
         let calendar = self.calendar.downgrade();
+        Some(
+            div()
+                .w_full()
+                .debug_selector(|| "calendar-new-event".to_owned())
+                .child(
+                    new_event_button(&control, ActionPresentation::IconOnly).on_click(
+                        move |_, window, cx| {
+                            if let Some(calendar) = calendar.upgrade() {
+                                calendar
+                                    .update(cx, |view, cx| view.open_event_composer(window, cx));
+                            }
+                        },
+                    ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_new_event_button(
+        &self,
+        control: &NewEventControl,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         div()
             .w_full()
             .debug_selector(|| "calendar-new-event".to_owned())
             .child(
-                Button::new("calendar-new-event")
-                    .primary()
-                    .icon(Icon::new(AppIcon::NewEvent))
-                    .label(control.label)
-                    .w_full()
-                    .disabled(control.disabled)
-                    .on_click(move |_, window, cx| {
-                        if let Some(calendar) = calendar.upgrade() {
-                            calendar.update(cx, |view, cx| view.open_event_composer(window, cx));
-                        }
-                    }),
+                new_event_button(control, ActionPresentation::Labeled).on_click(cx.listener(
+                    |navigation, _, window, cx| {
+                        navigation
+                            .calendar
+                            .update(cx, |view, cx| view.open_event_composer(window, cx));
+                        let chosen = NavigationChosen::after_action(window, cx);
+                        cx.emit(chosen);
+                    },
+                )),
             )
     }
 
@@ -431,7 +468,7 @@ where
             .px_2()
             .py_2()
             .when_some(state.new_event.as_ref(), |navigation, control| {
-                navigation.child(self.render_new_event_button(control))
+                navigation.child(self.render_new_event_button(control, cx))
             })
             .child(mini_month);
         #[cfg(test)]

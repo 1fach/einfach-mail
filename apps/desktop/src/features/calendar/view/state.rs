@@ -5,7 +5,7 @@ use einfach_mail_domain::{CalendarOccurrence, EventId};
 use gpui_kit::{Pixels, Rems, rems};
 use jiff::civil;
 
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 #[derive(Clone, Copy)]
 pub(super) enum CalendarStatus {
@@ -77,15 +77,15 @@ pub(super) enum CalendarLayout {
     Agenda,
 }
 
-/// The narrowest width beside the navigation pane that fits seven readable day columns. Below it
-/// the week reads as an agenda.
-const GRID_MINIMUM_WIDTH: Rems = rems(44.);
+/// The narrowest content width that fits seven day columns with readable event titles. Below it
+/// the week reads as an agenda. At 44 rem a 760 px window truncated titles to "Team sta".
+const GRID_MINIMUM_WIDTH: Rems = rems(50.);
 
 impl CalendarLayout {
-    /// The layout for a window `window_width` wide. The navigation pane takes its fixed width
-    /// first, and the calendar gets the rest.
+    /// The layout for a window `window_width` wide. The navigation pane takes its width first, and
+    /// the calendar gets the rest.
     pub(super) fn for_window_width(window_width: Pixels, rem_size: Pixels) -> Self {
-        let content_width = window_width - NAVIGATION_PANE_WIDTH.to_pixels(rem_size);
+        let content_width = NavigationPaneMode::content_width(window_width, rem_size);
         if content_width >= GRID_MINIMUM_WIDTH.to_pixels(rem_size) {
             Self::Grid
         } else {

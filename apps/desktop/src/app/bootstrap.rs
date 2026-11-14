@@ -26,8 +26,9 @@ use tempfile::TempDir;
 #[cfg(not(feature = "ui-preview"))]
 use uuid::Uuid;
 
+use super::workspace::bind_navigation_pane_keys;
 use super::{NavigationSurfaceAppearance, Workspace};
-use crate::components::{AppAssets, NAVIGATION_PANE_WIDTH, install_theme};
+use crate::components::{AppAssets, NavigationPaneMode, install_theme};
 use crate::features::{
     AccountServices, AppearanceSettingsStore, MAIL_MINIMUM_WIDTH, SetupIssue,
     bind_calendar_event_navigation_keys, bind_event_composer_keys, bind_mail_composer_keys,
@@ -75,11 +76,13 @@ fn configured_navigation_surface_appearance() -> NavigationSurfaceAppearance {
     }
 }
 
-/// The smallest window that keeps the navigation pane at full width beside Mail's narrowest
-/// layout.
+/// The smallest window that fits the full navigation pane beside Mail's narrowest layout. The
+/// window can be narrower than that only while the pane is a rail, so the minimum stays here to
+/// keep the full pane usable when it opens over the content.
 fn minimum_window_size(rem_size: Pixels) -> Size<Pixels> {
     size(
-        NAVIGATION_PANE_WIDTH.to_pixels(rem_size) + MAIL_MINIMUM_WIDTH.to_pixels(rem_size),
+        NavigationPaneMode::Expanded.width().to_pixels(rem_size)
+            + MAIL_MINIMUM_WIDTH.to_pixels(rem_size),
         WINDOW_MINIMUM_HEIGHT.to_pixels(rem_size),
     )
 }
@@ -275,6 +278,7 @@ fn initialize_application(cx: &mut App) {
     init(cx);
     install_theme(cx);
     bind_message_navigation_keys(cx);
+    bind_navigation_pane_keys(cx);
     bind_mail_composer_keys(cx);
     bind_event_composer_keys(cx);
     bind_calendar_event_navigation_keys(cx);

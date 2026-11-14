@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 #[gpui_kit::test]
 fn workspace_navigation_stays_visible_and_supports_keyboard_switching(cx: &mut TestAppContext) {
@@ -52,7 +52,7 @@ fn mail_workspace_places_folders_before_the_message_list_and_reader(cx: &mut Tes
     assert_eq!(identity.role(), Some(gpui_kit::Role::Group));
     assert_eq!(
         navigation.size.width,
-        NAVIGATION_PANE_WIDTH.to_pixels(rem_size)
+        NavigationPaneMode::Expanded.width().to_pixels(rem_size)
     );
     assert!(folders.left() >= navigation.left());
     assert!(folders.right() <= navigation.right());

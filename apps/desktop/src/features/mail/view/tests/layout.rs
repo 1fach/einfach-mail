@@ -1,14 +1,12 @@
 use super::*;
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 use super::super::{
     MAIL_SPLIT_HANDLE_RESERVE, MESSAGE_LIST_DEFAULT_WIDTH, MESSAGE_READER_MIN_WIDTH,
 };
 
 #[gpui_kit::test]
-async fn mail_goes_compact_below_the_navigation_pane_list_and_reader_minimums(
-    cx: &mut TestAppContext,
-) {
+async fn mail_goes_compact_below_the_rail_list_and_reader_minimums(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (profile, cache, _) = fixture(synthetic_account_id());
     let workflow = Arc::new(MailWorkflow::new(
@@ -27,8 +25,7 @@ async fn mail_goes_compact_below_the_navigation_pane_list_and_reader_minimums(
     let view = mail_view.expect("mail view is created with the test window");
     wait_for_mail_sync_to_finish(context, &view).await;
     let rem_size = context.update(|window, _| window.rem_size());
-    let wide_minimum = [
-        NAVIGATION_PANE_WIDTH,
+    let beside_pane = [
         MESSAGE_LIST_DEFAULT_WIDTH,
         MESSAGE_READER_MIN_WIDTH,
         MAIL_SPLIT_HANDLE_RESERVE,
@@ -36,6 +33,7 @@ async fn mail_goes_compact_below_the_navigation_pane_list_and_reader_minimums(
     .into_iter()
     .map(|width| width.to_pixels(rem_size))
     .fold(px(0.), |total, width| total + width);
+    let wide_minimum = beside_pane + NavigationPaneMode::Rail.width().to_pixels(rem_size);
 
     let layout_at = |context: &mut VisualTestContext, width: gpui_kit::Pixels| {
         context.simulate_resize(size(width, px(800.)));
@@ -52,6 +50,16 @@ async fn mail_goes_compact_below_the_navigation_pane_list_and_reader_minimums(
         !layout_at(context, wide_minimum - px(1.)),
         "one pixel below the minimum shows a single pane"
     );
+
+    let expanded_minimum = beside_pane + NavigationPaneMode::Expanded.width().to_pixels(rem_size);
+    assert!(
+        layout_at(context, expanded_minimum),
+        "the expanded pane appears only where the list and reader still fit beside it"
+    );
+    assert!(
+        layout_at(context, expanded_minimum - px(1.)),
+        "the rail keeps the list and reader side by side just below that width"
+    );
 }
 
 #[gpui_kit::test]
@@ -61,7 +69,7 @@ async fn empty_reader_state_is_centered_in_the_split_reader(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 async fn empty_reader_state_is_centered_in_the_compact_reader(cx: &mut TestAppContext) {
-    assert_empty_reader_state_is_centered(cx, px(900.), true).await;
+    assert_empty_reader_state_is_centered(cx, px(800.), true).await;
 }
 
 async fn assert_empty_reader_state_is_centered(

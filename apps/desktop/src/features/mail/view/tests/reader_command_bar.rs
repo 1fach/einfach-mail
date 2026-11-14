@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::NAVIGATION_PANE_WIDTH;
+use crate::components::NavigationPaneMode;
 
 use super::super::MESSAGE_LIST_DEFAULT_WIDTH;
 
@@ -32,7 +32,12 @@ fn reader_width_threshold(context: &mut VisualTestContext, compact: bool) -> gpu
     } else {
         MESSAGE_LIST_DEFAULT_WIDTH.to_pixels(rem_size)
     };
-    NAVIGATION_PANE_WIDTH.to_pixels(rem_size) + list_width + gpui_kit::rems(40.).to_pixels(rem_size)
+    let pane = if compact {
+        NavigationPaneMode::Rail
+    } else {
+        NavigationPaneMode::Expanded
+    };
+    pane.width().to_pixels(rem_size) + list_width + gpui_kit::rems(40.).to_pixels(rem_size)
 }
 
 fn has_expanded_secondary_commands(context: &mut VisualTestContext) -> bool {
@@ -78,14 +83,14 @@ fn beside_the_list_the_bar_folds_secondary_commands_below_forty_rem(cx: &mut Tes
 fn in_compact_mode_the_bar_counts_the_whole_width_beside_the_navigation_pane(
     cx: &mut TestAppContext,
 ) {
-    let (_, context) = open_message_at_width(cx, px(1000.));
+    let (_, context) = open_message_at_width(cx, px(800.));
     let threshold = reader_width_threshold(context, true);
     assert!(
         context.update(|window, _| window.try_find_by_label("Back to messages").is_some()),
-        "1000px is the compact layout"
+        "800px is the compact layout"
     );
     assert!(
-        threshold < px(1000.),
+        threshold < px(800.),
         "the compact threshold lies inside the compact layout"
     );
     assert!(has_expanded_secondary_commands(context));
@@ -98,7 +103,7 @@ fn in_compact_mode_the_bar_counts_the_whole_width_beside_the_navigation_pane(
 
 #[gpui_kit::test]
 fn the_compact_back_button_leads_the_command_bar_on_one_row(cx: &mut TestAppContext) {
-    let (_, context) = open_message_at_width(cx, px(1000.));
+    let (_, context) = open_message_at_width(cx, px(800.));
 
     let (toolbar, back, bar) = context.update(|window, _| {
         (
@@ -152,7 +157,7 @@ async fn a_folded_read_state_command_still_updates_the_message(cx: &mut TestAppC
         cache,
     ));
     let (view, context) = cx.add_window_view(|_, cx| test_mail_view(profile, workflow, cx));
-    context.simulate_resize(size(px(1000.), px(WINDOW_HEIGHT)));
+    context.simulate_resize(size(px(800.), px(WINDOW_HEIGHT)));
     open_first_cached_message(context);
     let threshold = reader_width_threshold(context, true);
     context.simulate_resize(size(threshold - px(1.), px(WINDOW_HEIGHT)));

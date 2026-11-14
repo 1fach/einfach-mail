@@ -3,7 +3,9 @@
 #
 # Usage: scripts/preview-shots.sh [-o OUTPUT_DIR] [-p NAME_PREFIX] [-a "light dark"] [-s WxH] [-e SCENARIO] [destination ...]
 #
-# Destinations: accounts mail mail-reader calendar settings (default: all of them).
+# Destinations: accounts mail mail-reader calendar settings mail-navigation calendar-navigation
+# (default: the first five). The two navigation destinations open the full navigation pane over
+# the content and need a window narrower than 69rem.
 # -e sets EINFACH_MAIL_UI_PREVIEW_SCENARIO, for example full-access.
 # Each shot opens a real window on the active workspace, so leave the display alone
 # while the script runs. The script parks the pointer in the bottom-right corner of the
@@ -29,7 +31,7 @@ while getopts "o:p:a:s:e:h" option; do
         a) appearances="$OPTARG" ;;
         s) window_size="$OPTARG" ;;
         e) scenario="$OPTARG" ;;
-        *) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+        *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))

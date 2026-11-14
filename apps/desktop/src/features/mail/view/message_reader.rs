@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Context, IntoElement, Pixels, Rems, Role, Window, div, prelude::*, rems,
 };
 
-use crate::components::{CommandBar, InfoBar, NAVIGATION_PANE_WIDTH};
+use crate::components::{CommandBar, InfoBar, NavigationPaneMode};
 
 use super::super::body::render_message_body;
 use super::{
@@ -36,7 +36,7 @@ impl ReaderLayout {
         message_list_width: Pixels,
         compact: bool,
     ) -> Self {
-        let beside_navigation = window_width - NAVIGATION_PANE_WIDTH.to_pixels(rem_size);
+        let beside_navigation = NavigationPaneMode::content_width(window_width, rem_size);
         let reader_width = if compact {
             beside_navigation
         } else {

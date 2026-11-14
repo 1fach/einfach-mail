@@ -1,8 +1,14 @@
 use super::*;
 
-#[gpui_kit::test]
-fn calendar_workspace_puts_new_event_and_the_month_in_the_navigation_pane(cx: &mut TestAppContext) {
+/// A workspace on Calendar for a full-access synthetic account.
+pub(super) fn open_calendar_workspace(
+    cx: &mut TestAppContext,
+) -> (
+    gpui_kit::Entity<Workspace<TestProvider>>,
+    &mut VisualTestContext,
+) {
     cx.update(gpui_kit::init);
+    cx.update(bind_navigation_pane_keys);
     let workflow = Arc::new(AccountWorkflow::new(TestProvider::default()));
     let session: Arc<dyn AccountSession> = Arc::new(TestAccountSession {
         account_id: synthetic_account_id(),
@@ -29,8 +35,13 @@ fn calendar_workspace_puts_new_event_and_the_month_in_the_navigation_pane(cx: &m
         });
     });
     draw_account_view(context);
-
     click(context, "nav-calendar");
+    (view, context)
+}
+
+#[gpui_kit::test]
+fn calendar_workspace_puts_new_event_and_the_month_in_the_navigation_pane(cx: &mut TestAppContext) {
+    let (_view, context) = open_calendar_workspace(cx);
 
     let navigation = context.update(|window, _| window.find_by_label("Main navigation").bounds());
     for selector in ["calendar-new-event", "calendar-mini-days"] {

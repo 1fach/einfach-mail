@@ -218,7 +218,7 @@ fn settings_appearance_keeps_text_contrast_focus_and_layout_across_themes(cx: &m
     assert_layouts_stable_across_themes(light_layouts, dark_layouts);
 }
 
-const SETTINGS_VIEWPORT_WIDTHS: [f32; 2] = [1280., 640.];
+const SETTINGS_VIEWPORT_WIDTHS: [f32; 2] = [1280., 560.];
 
 #[derive(Debug, PartialEq)]
 struct SettingsLayout {
@@ -738,7 +738,7 @@ fn settings_card_and_info_bar_share_one_column_in_both_themes_and_widths(cx: &mu
     for themed_heights in card_heights.chunks(2) {
         assert!(
             themed_heights[1] > themed_heights[0],
-            "the trailing radios wrap below the card text at 640px"
+            "the trailing radios wrap below the card text at the 560px window minimum"
         );
     }
 }

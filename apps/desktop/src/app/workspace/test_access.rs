@@ -172,6 +172,10 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         self.navigation_disabled_reason(section.into(), cx)
     }
 
+    pub(crate) fn test_pane_toggle_focus(&self) -> FocusHandle {
+        self.navigation_pane.toggle_focus.clone()
+    }
+
     pub(crate) fn test_navigation_focus(&self, section: WorkspaceTestSection) -> FocusHandle {
         self.navigation_focus(section.into()).clone()
     }

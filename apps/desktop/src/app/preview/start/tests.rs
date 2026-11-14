@@ -21,6 +21,11 @@ fn every_documented_choice_parses() {
         ("mail-reader", PreviewDestination::MailReader),
         ("calendar", PreviewDestination::Calendar),
         ("settings", PreviewDestination::Settings),
+        ("mail-navigation", PreviewDestination::MailNavigation),
+        (
+            "calendar-navigation",
+            PreviewDestination::CalendarNavigation,
+        ),
     ] {
         assert_eq!(
             PreviewStart::parse(Some(value), None, None)

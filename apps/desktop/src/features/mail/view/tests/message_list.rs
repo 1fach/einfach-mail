@@ -319,7 +319,7 @@ async fn compact_mail_keeps_folder_context_and_supports_pointer_and_keyboard_nav
     });
     let view = mail_view.expect("mail view is created with the test window");
 
-    context.simulate_resize(size(px(900.), px(720.)));
+    context.simulate_resize(size(px(800.), px(720.)));
     wait_for_mail_sync_to_finish(context, &view).await;
     draw_mail_view(context);
 
@@ -406,7 +406,7 @@ async fn compact_mail_keeps_folder_context_and_supports_pointer_and_keyboard_nav
             && view.read(app).selected_message_id() == Some(&message_id)
     }));
 
-    context.simulate_resize(size(px(900.), px(720.)));
+    context.simulate_resize(size(px(800.), px(720.)));
     draw_mail_view(context);
     assert!(context.update(|window, app| {
         window.try_find("cached-message-list").is_some()

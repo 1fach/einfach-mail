@@ -98,11 +98,11 @@ To open the preview on a chosen view, appearance, and window size, set these dev
 
 | Variable | Values | Effect |
 | --- | --- | --- |
-| `EINFACH_MAIL_UI_PREVIEW_DESTINATION` | `accounts` (default), `mail`, `mail-reader`, `calendar`, `settings` | Opens that view once the preview account is restored. `mail-reader` also opens the first synthetic message. |
+| `EINFACH_MAIL_UI_PREVIEW_DESTINATION` | `accounts` (default), `mail`, `mail-reader`, `calendar`, `settings`, `mail-navigation`, `calendar-navigation` | Opens that view once the preview account is restored. `mail-reader` also opens the first synthetic message. The two `-navigation` values also open the full navigation pane over the content, which exists only in a window narrower than 69rem (1104px). |
 | `EINFACH_MAIL_UI_PREVIEW_APPEARANCE` | `light`, `dark` | Seeds the temporary preferences file. Without it, the preview follows the system appearance. |
 | `EINFACH_MAIL_UI_PREVIEW_WINDOW_SIZE` | `WIDTHxHEIGHT`, for example `900x700` | Sets the window size in logical pixels. |
 
-On Hyprland, `scripts/preview-shots.sh` captures every view in light and dark with these variables. It builds the preview, opens one real window at a time on the active workspace, floats and sizes it by process ID because the window has no class or title, captures it with `grim`, and closes it. It needs `hyprctl`, `grim`, and `jq`. Leave the display alone while it runs.
+On Hyprland, `scripts/preview-shots.sh` captures every view in light and dark with these variables. It builds the preview, opens one real window at a time on the active workspace, floats and sizes it by process ID because the window has no class or title, captures it with `grim`, and closes it. It sets these variables itself, so pass the window size with `-s WIDTHxHEIGHT` rather than the environment variable. It needs `hyprctl`, `grim`, and `jq`. Leave the display alone while it runs.
 
 ```sh
 scripts/preview-shots.sh -o docs/project/evidence -p my-change
