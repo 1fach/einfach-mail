@@ -137,6 +137,49 @@ pub(super) async fn open_mail_workspace(
     (view, context)
 }
 
+fn destinations_pressed(context: &mut VisualTestContext) -> [(&'static str, Option<bool>); 4] {
+    context.update(|window, _| {
+        DESTINATIONS.map(|(label, _, _)| (label, window.find_by_label(label).checked()))
+    })
+}
+
+fn folders_pressed(context: &mut VisualTestContext) -> [Option<bool>; 2] {
+    context
+        .update(|window, _| ["Inbox", "Archive"].map(|label| window.find_by_label(label).checked()))
+}
+
+#[gpui_kit::test]
+async fn the_current_destination_and_folder_are_pressed_and_the_state_follows_selection(
+    cx: &mut TestAppContext,
+) {
+    let (_view, context) = open_mail_workspace(cx).await;
+
+    assert_eq!(
+        destinations_pressed(context),
+        [
+            ("Mail", Some(true)),
+            ("Calendar", Some(false)),
+            ("Accounts", Some(false)),
+            ("Settings", Some(false)),
+        ]
+    );
+    assert_eq!(folders_pressed(context), [Some(true), Some(false)]);
+
+    click(context, "folder:archive");
+    assert_eq!(folders_pressed(context), [Some(false), Some(true)]);
+
+    click(context, "nav-settings");
+    assert_eq!(
+        destinations_pressed(context),
+        [
+            ("Mail", Some(false)),
+            ("Calendar", Some(false)),
+            ("Accounts", Some(false)),
+            ("Settings", Some(true)),
+        ]
+    );
+}
+
 #[gpui_kit::test]
 async fn tab_order_follows_the_pane_from_top_to_bottom(cx: &mut TestAppContext) {
     let (_view, context) = open_mail_workspace(cx).await;

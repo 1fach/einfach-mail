@@ -34,7 +34,12 @@ impl Render for NavItemHarness {
                     .selected(true)
                     .on_click(count_activation(&self.activations)),
             )
-            .child(NavItem::new("nav-idle", "Archive", AppIcon::Folder))
+            .child(NavItem::new("nav-idle", "Archive", AppIcon::Folder).selected(false))
+            .child(NavItem::icon_only(
+                "nav-action",
+                "Open navigation",
+                AppIcon::Menu,
+            ))
             .child(
                 NavItem::new("nav-blocked", "Drafts", AppIcon::Folder)
                     .unavailable(Some(UNAVAILABLE_REASON))
@@ -51,11 +56,10 @@ impl Render for NavItemHarness {
                         NavItem::icon_only("nav-icon-selected", "Settings", AppIcon::Settings)
                             .selected(true),
                     )
-                    .child(NavItem::icon_only(
-                        "nav-icon-idle",
-                        "Calendar",
-                        AppIcon::Calendar,
-                    ))
+                    .child(
+                        NavItem::icon_only("nav-icon-idle", "Calendar", AppIcon::Calendar)
+                            .selected(false),
+                    )
                     .child(
                         NavItem::icon_only("nav-icon-counted", "Accounts", AppIcon::Accounts)
                             .unread_count(Some(3)),
@@ -232,4 +236,84 @@ fn a_zero_count_and_an_icon_only_item_show_no_count_and_keep_their_name(cx: &mut
         assert!(window.try_find_by_label("Deleted Items").is_some());
         assert!(window.try_find_by_label("Accounts").is_some());
     });
+}
+
+#[gpui_kit::test]
+fn the_selected_item_reports_the_pressed_state_and_others_report_not_pressed(
+    cx: &mut TestAppContext,
+) {
+    let (context, _) = open_harness(cx);
+
+    context.update(|window, _| {
+        for (label, pressed) in [
+            ("Inbox", true),
+            ("Archive", false),
+            ("Settings", true),
+            ("Calendar", false),
+        ] {
+            let item = window.find_by_label(label);
+            assert_eq!(item.role(), Some(Role::Button), "{label} stays a button");
+            assert_eq!(item.checked(), Some(pressed), "{label} pressed state");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn an_item_that_is_not_a_destination_reports_no_pressed_state(cx: &mut TestAppContext) {
+    let (context, _) = open_harness(cx);
+
+    context.update(|window, _| {
+        let action = window.find_by_label("Open navigation");
+        assert_eq!(action.role(), Some(Role::Button));
+        assert_eq!(action.checked(), None);
+    });
+}
+
+struct MovingSelectionHarness {
+    selected: Rc<Cell<usize>>,
+}
+
+impl Render for MovingSelectionHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(NavigationPaneMode::Expanded.width()).children(
+            ["Inbox", "Archive", "Drafts"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    NavItem::new(format!("nav-{index}"), label, AppIcon::Folder)
+                        .selected(self.selected.get() == index)
+                }),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn the_pressed_state_follows_the_selection(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let selected = Rc::new(Cell::new(0));
+    let harness_selected = Rc::clone(&selected);
+    let (_, context) = cx.add_window_view(move |window, cx| {
+        let harness = cx.new(|_| MovingSelectionHarness {
+            selected: harness_selected,
+        });
+        gpui_kit::base::Root::new(harness, window, cx)
+    });
+    let pressed = |context: &mut VisualTestContext| {
+        context.update(|window, _| {
+            ["Inbox", "Archive", "Drafts"].map(|label| window.find_by_label(label).checked())
+        })
+    };
+    let redraw = |context: &mut VisualTestContext| {
+        context.update(|window, app| {
+            window.refresh();
+            let _ = window.draw(app);
+        });
+        context.run_until_parked();
+    };
+    redraw(context);
+    assert_eq!(pressed(context), [Some(true), Some(false), Some(false)]);
+
+    selected.set(2);
+    redraw(context);
+    assert_eq!(pressed(context), [Some(false), Some(false), Some(true)]);
 }
