@@ -84,6 +84,17 @@ I found no worthwhile app-owned dependency update. Each finding comes from a dep
 
 ## Candidates
 
+### GPUI font weights on Linux — 2026-11-14
+
+Issue [#521](https://github.com/1fach/einfach-mail/issues/521): semibold and bold draw as Regular on Linux. The issue named `gpui-fast-wgpu` 0.1.14. This review checked that crate and the one the Linux build uses. No package or lockfile entry changes.
+
+| Candidate | Evidence | Decision |
+| --- | --- | --- |
+| `gpui-fast` family 0.1.15 (`cargo update -p gpui-fast-wgpu --precise 0.1.15 --dry-run` moves `gpui-fast`, `gpui-fast-macros` and `gpui-fast-wgpu`) | Published 2026-11-13. The `gpui-fast-wgpu` source is unchanged from 0.1.14 except the version and its `gpui` requirement, and `cosmic_text_system.rs` still builds the swash scaler without `normalized_coords`. `gpui-fast` adds a list-measure and truncation path unrelated to fonts. `cargo tree -i gpui-fast-wgpu` prints nothing for the desktop: GPUI Fast is not in the Linux graph, so the update could not change the symptom. | Reject. It does not fix the symptom and does not apply to the Linux build. |
+| `longbridge/gpui-fast` git `main` (commit `80be501`, 2026-11-13, one commit ahead of tag `v0.1.15`) | `crates/gpui_wgpu/src/cosmic_text_system.rs` on `main` is byte-identical to the crates.io 0.1.15 file: faces load at `Weight::NORMAL`, and the swash scaler is built without `normalized_coords`. The [GPUI Kit installation guide](https://gpui-kit.com/docs/installation.md) documents only the `gpui-fast` feature of `gpui-kit` (`features = ["gpui-fast"]`, crates.io 0.1.x, no `[patch]` or git pin). That feature would change the whole rendering backend, and it carries the same rasterizer. | Reject. A git pin would add an unsupported setup with no fix. |
+| `gpui-pre` family 0.3.12 (the renderer `gpui-kit` 0.9.1 uses on Linux, via `gpui-pre-wgpu`) | Already the latest release. `render_glyph_image` and `load_family` still load every face at `Weight::NORMAL` with no variation coordinates. Zed's `main` has the same code. [zed-industries/zed#64783](https://github.com/zed-industries/zed/issues/64783) tracks the root cause for fonts added through `add_fonts`. | No newer release to take. The app works around it (ADR 0066 decision 10) and re-checks on each GPUI Kit upgrade. |
+| Read `fvar` tables with `fontdb` or `ttf-parser` to detect variable fonts | Both are locked transitively through `cosmic-text`, not direct dependencies of the desktop. A direct dependency needs a separate review, a second system font scan and a path per family. | Reject. The app asks GPUI's own `TextSystem::resolve_font` whether NORMAL, SEMIBOLD and BOLD resolve to different faces, which needs no new dependency. |
+
 ### Fluent icon assets — 2026-11-13
 
 The Fluent restyle ([ADR 0066](../decisions/0066-fluent-visual-language-and-navigation.md)) needs about two dozen Lucide icons that the default `gpui_kit::assets::Assets` bundle lacks, such as Reply, Archive, Flag, Trash, MailOpen, FolderInput, and SquarePen. This adds no package or lockfile entry. `gpui-kit-assets` 0.9.1 is already locked through `gpui-kit`.

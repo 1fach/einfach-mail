@@ -31,6 +31,8 @@ pub(crate) fn install(cx: &mut App) {
     });
     let mode = cx.theme().mode;
     Theme::change(mode, None, cx);
+    #[cfg(target_os = "linux")]
+    ui_font::prefer_static_weight_family(cx);
 }
 
 /// The meaning a status message carries.
@@ -65,6 +67,9 @@ pub(crate) fn status_colors(tone: StatusTone, cx: &App) -> StatusColors {
         icon,
     }
 }
+
+#[cfg(target_os = "linux")]
+mod ui_font;
 
 #[cfg(test)]
 mod tests;
