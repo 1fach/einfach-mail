@@ -103,6 +103,8 @@ To open the preview on a chosen view, appearance, and window size, set these dev
 | `EINFACH_MAIL_UI_PREVIEW_WINDOW_SIZE` | `WIDTHxHEIGHT`, for example `900x700` | Sets the window size in logical pixels. |
 | `EINFACH_MAIL_UI_PREVIEW_NOW` | `HH:MM`, for example `14:30` | Pins the clock to that time today, so the now line of the Calendar week grid is in a known place. Any other value is ignored. |
 
+To check the opt-in translucent navigation pane ([#274](https://github.com/1fach/einfach-mail/issues/274)) with synthetic data, set `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` on a Wayland session. The preview honors it the same way the normal build does and ignores it without `WAYLAND_DISPLAY`. The window surface is then transparent and only the navigation pane and rail are tinted; the content panes stay opaque. Place the window over a plain desktop background and sample the pane with `grim`, because other windows behind it make the result hard to read.
+
 On Hyprland, `scripts/preview-shots.sh` captures every view in light and dark with these variables. It builds the preview, opens one real window at a time on the active workspace, floats and sizes it by process ID because the window has no class or title, captures it with `grim`, and closes it. It sets these variables itself, so pass the window size with `-s WIDTHxHEIGHT` rather than the environment variable. It needs `hyprctl`, `grim`, and `jq`. Leave the display alone while it runs.
 
 ```sh
