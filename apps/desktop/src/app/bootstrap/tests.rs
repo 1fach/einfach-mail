@@ -56,7 +56,7 @@ fn window_background_matches_navigation_surface_appearance() {
     );
     assert_eq!(
         window_options(NavigationSurfaceAppearance::Translucent, px(16.)).window_background,
-        WindowBackgroundAppearance::Transparent
+        WindowBackgroundAppearance::Blurred
     );
 }
 

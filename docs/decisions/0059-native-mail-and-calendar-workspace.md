@@ -10,7 +10,7 @@ The Linux desktop currently opens Accounts first. It replaces that view with eit
 
 The supplied Wino Mail screenshots show persistent navigation, a dense message list beside a reading pane, and separate account and preference sections. Use them as references for hierarchy and density, not as pixel specifications. The screenshots use a dark theme and a custom Windows title bar; the Linux app follows GPUI Kit themes and system window decorations. The project already has native mail reading, a weekly calendar, account connection, and account details. The first release supports one active account at a time; see [ADR 0060](0060-one-active-account-first-release.md). Global mail search, People, and To Do remain out of scope.
 
-The design should borrow the Windows mail workspace's clear hierarchy and density while keeping Linux window decorations and keyboard behavior. Windows materials do not map directly to Linux. Microsoft describes Mica as an opaque window material and Acrylic as a translucent material for transient surfaces. GPUI Kit 0.9 uses GPUI Fast 0.1.13, which exposes whole-window `Opaque`, `Transparent`, and `Blurred` backgrounds. On Linux, Wayland blur depends on compositor protocol support, while X11 exposes transparency without an application-controlled blur effect. GPUI does not provide per-element desktop backdrop blur.
+The design should borrow the Windows mail workspace's clear hierarchy and density while keeping Linux window decorations and keyboard behavior. Windows materials do not map directly to Linux. Microsoft describes Mica as an opaque window material and Acrylic as a translucent material for transient surfaces. GPUI Kit 0.9 uses GPUI Fast 0.1.13 (the lockfile now pins 0.1.14), which exposes whole-window `Opaque`, `Transparent`, and `Blurred` backgrounds. On Linux, Wayland blur depends on compositor protocol support, while X11 exposes transparency without an application-controlled blur effect. GPUI does not provide per-element desktop backdrop blur.
 
 ## Decision
 
@@ -65,13 +65,29 @@ The owner decided on [#274](https://github.com/1fach/einfach-mail/issues/274) th
 - No display-server or compositor-specific handling. `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` alone decides on every Linux session. The `WAYLAND_DISPLAY` check is removed. Opaque stays the default, and non-Linux targets stay opaque.
 - The content panes stay opaque. Only the navigation pane and rail are tinted.
 
-What gpui-fast 0.1.13 does for `Transparent` on X11, read from source and not tried in a session:
+What gpui-fast 0.1.14 (the version `Cargo.lock` pins) does for `Transparent` and `Blurred` on X11, read from source and not tried in a session:
 
-- `Transparent` and `Blurred` take the same path. `X11WindowState::is_transparent` is true for anything but `Opaque` (`gpui-fast-linux-0.1.13/src/linux/x11/window.rs:300-302`). The X11 backend has no blur.
-- Every X11 window asks for a 32-bit ARGB visual at creation, whatever the appearance. It logs a warning and falls back to the inherited visual when the screen has none (`window.rs:491-497`, visual search at `window.rs:205-225`).
-- `Transparent` changes only the wgpu surface alpha mode: `update_transparency` switches between the transparent mode (premultiplied, else inherit) and the opaque mode (`gpui-fast-wgpu-0.1.13/src/wgpu_renderer.rs:1091-1121`, modes picked at `:421-444`).
-- The backend checks for a compositing manager (`client.rs:2313-2381`) but uses it only to decide on client-side decorations (`client.rs:420-423`). It does not gate transparency. With no compositor the app still requests alpha, and the alpha is not composited against the desktop.
+- `Transparent` and `Blurred` take the same path. `X11WindowState::is_transparent` is true for anything but `Opaque` (`gpui-fast-linux-0.1.14/src/linux/x11/window.rs:300-302`). The X11 backend has no blur.
+- Every X11 window asks for a 32-bit ARGB visual at creation, whatever the appearance. It logs a warning and falls back to the inherited visual when the screen has none (`window.rs:489-497`, visual search `find_visuals` at `window.rs:173-225`).
+- `Transparent` changes only the wgpu surface alpha mode: `update_transparency` switches between the transparent mode (premultiplied, else inherit) and the opaque mode (`gpui-fast-wgpu-0.1.14/src/wgpu_renderer.rs:1092-1121`, modes picked at `:436-446`).
+- The backend checks for a compositing manager (`check_compositor_present`, `client.rs:2315-2382`) but uses it only to decide on client-side decorations (`client.rs:421-423`). It does not gate transparency. With no compositor the app still requests alpha, and the alpha is not composited against the desktop.
 - Inference, not verified: without a compositor, the X server most likely shows the premultiplied transparent pixels over black, so the pane looks dark instead of showing the desktop. The flag is opt-in and the default stays opaque, so this affects only users who set it.
+
+### 2026-11-16: Native `Blurred` backdrop, still no app-side compositor code
+
+The owner approved GPUI's native blurred backdrop on 2026-11-16, because GPUI provides it and the app adds nothing of its own. Issue [#541](https://github.com/1fach/einfach-mail/issues/541) carries it out. This supersedes the "No blur" bullet in the amendment above. The opt-in translucent navigation pane now requests `WindowBackgroundAppearance::Blurred` instead of `Transparent`.
+
+- Einfach Mail still contains no compositor-specific code. It sets one window appearance, and GPUI Fast decides how to ask the compositor. The `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` opt-in, the opaque default, the opaque content panes, and the lack of a display-server gate are unchanged.
+- Where the compositor lacks the protocol, `Blurred` falls back to plain see-through, the same as `Transparent` today. On X11 it is always plain see-through.
+
+What gpui-fast 0.1.14 does for `Blurred`, read from source and not tried in a session:
+
+- Wayland, `update_window` (`gpui-fast-linux-0.1.14/src/linux/wayland/window.rs:2476`) prefers `ext-background-effect` when the compositor offers the global (`:2520-2541`). It creates the effect object once and sets the blur region to the window area with rounded corners.
+- If that global is missing, it falls back to `org_kde_kwin_blur` (`:2544-2556`). The comment at `:2514-2519` notes that KDE Plasma 6.7 no longer supports the kde-blur protocol.
+- If neither global is bound, nothing is requested. The client binds both optionally (`wayland/client.rs:314-315`), so a missing protocol is not an error.
+- Switching back to another appearance destroys the effect object (`:2541-2543`, `:2552-2555`).
+- X11 treats `Blurred` like `Transparent`. `is_transparent` is true for anything but `Opaque` (`x11/window.rs:300-302`), and nothing else reads `Blurred` there. There is no blur on X11.
+- Hyprland 0.57 support for `ext-background-effect` is unknown. Without it the pane looks as it did under `Transparent`.
 
 ## Sources
 
@@ -79,7 +95,7 @@ What gpui-fast 0.1.13 does for `Transparent` on X11, read from source and not tr
 - [Microsoft: Mica material](https://learn.microsoft.com/en-us/windows/apps/design/style/mica)
 - [Microsoft: Acrylic material](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic)
 - [Microsoft: Windows app design best practices](https://learn.microsoft.com/en-us/windows/apps/get-started/best-practices)
-- [GPUI Fast `WindowBackgroundAppearance`](https://docs.rs/gpui-fast/0.1.13/gpui/platform/enum.WindowBackgroundAppearance.html)
+- [GPUI Fast `WindowBackgroundAppearance`](https://docs.rs/gpui-fast/0.1.14/gpui/platform/enum.WindowBackgroundAppearance.html)
 - [GPUI Fast Linux Wayland window source](https://github.com/longbridge/gpui-fast)
 - [GPUI Kit issue #3598: Proposal for in-window backdrop materials](https://github.com/longbridge/gpui-kit/issues/3598)
 - [GPUI Kit design guides](../../.agents/skills/gpui-kit-design-guides/references/design-guides.md)

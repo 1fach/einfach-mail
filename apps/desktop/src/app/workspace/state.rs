@@ -44,7 +44,7 @@ impl NavigationSurfaceAppearance {
     pub(crate) fn window_background(self) -> WindowBackgroundAppearance {
         match self {
             Self::Opaque => WindowBackgroundAppearance::Opaque,
-            Self::Translucent => WindowBackgroundAppearance::Transparent,
+            Self::Translucent => WindowBackgroundAppearance::Blurred,
         }
     }
 }
