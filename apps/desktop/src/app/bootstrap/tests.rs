@@ -30,26 +30,22 @@ fn desktop_auth_requires_a_registered_fixed_loopback_port() {
 }
 
 #[test]
-fn navigation_translucency_requires_explicit_wayland_opt_in() {
+fn navigation_translucency_requires_explicit_opt_in() {
     assert_eq!(
-        navigation_surface_appearance_from_environment(None, Some(OsStr::new("wayland-0"))),
+        navigation_surface_appearance_from_environment(None),
         NavigationSurfaceAppearance::Opaque
     );
     assert_eq!(
-        navigation_surface_appearance_from_environment(
-            Some(OsStr::new("1")),
-            Some(OsStr::new("wayland-0"))
-        ),
+        navigation_surface_appearance_from_environment(Some(OsStr::new("1"))),
         NavigationSurfaceAppearance::Translucent
     );
-    assert_eq!(
-        navigation_surface_appearance_from_environment(Some(OsStr::new("1")), Some(OsStr::new(""))),
-        NavigationSurfaceAppearance::Opaque
-    );
-    assert_eq!(
-        navigation_surface_appearance_from_environment(Some(OsStr::new("1")), None),
-        NavigationSurfaceAppearance::Opaque
-    );
+    for other in ["", "0", "true", "yes"] {
+        assert_eq!(
+            navigation_surface_appearance_from_environment(Some(OsStr::new(other))),
+            NavigationSurfaceAppearance::Opaque,
+            "{other:?} must not opt in"
+        );
+    }
 }
 
 #[test]
