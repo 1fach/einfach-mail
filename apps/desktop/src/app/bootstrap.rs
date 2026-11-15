@@ -307,25 +307,30 @@ fn open_workspace_window<P: AccountProvider + 'static>(
             cx,
         )));
     }
-    let window_open_attempt = open_workspace_root(options, navigation_surface_appearance, cx, |window, cx| {
-        cx.new(|cx| {
-            #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
-            let mut workspace =
-                Workspace::new_for_window(account_services, appearance_settings_store, window, cx)
-                    .with_navigation_surface_appearance(navigation_surface_appearance);
-            #[cfg(feature = "ui-preview")]
-            {
-                workspace.start_at_preview_destination(preview_start.destination);
-                if preview_scenario.opens_exchange_form() {
-                    workspace.open_exchange_form_at_preview_start(window, cx);
+    let window_open_attempt =
+        open_workspace_root(options, navigation_surface_appearance, cx, |window, cx| {
+            cx.new(|cx| {
+                #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
+                let mut workspace = Workspace::new_for_window(
+                    account_services,
+                    appearance_settings_store,
+                    window,
+                    cx,
+                )
+                .with_navigation_surface_appearance(navigation_surface_appearance);
+                #[cfg(feature = "ui-preview")]
+                {
+                    workspace.start_at_preview_destination(preview_start.destination);
+                    if preview_scenario.opens_exchange_form() {
+                        workspace.open_exchange_form_at_preview_start(window, cx);
+                    }
                 }
-            }
-            workspace
+                workspace
+            })
         })
-    })
-    .map_err(|error| {
-        io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
-    });
+        .map_err(|error| {
+            io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
+        });
     if window_open_attempt.is_err() {
         cx.quit();
     }
