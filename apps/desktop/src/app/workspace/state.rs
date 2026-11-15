@@ -1,4 +1,5 @@
-use gpui_kit::{Background, WindowBackgroundAppearance};
+use gpui_kit::base::Root;
+use gpui_kit::{Background, Styled as _, WindowBackgroundAppearance, transparent_black};
 
 use crate::components::AppIcon;
 use crate::features::{CalendarNavigation, CalendarView, MailFolderNavigation, MailView};
@@ -20,8 +21,6 @@ pub(super) enum WorkspaceSection {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NavigationSurfaceAppearance {
     Opaque,
-    // Preview startup uses opaque windows; normal startup retains the translucent opt-in.
-    #[cfg_attr(feature = "ui-preview", allow(dead_code))]
     Translucent,
 }
 
@@ -30,6 +29,15 @@ impl NavigationSurfaceAppearance {
         match self {
             Self::Opaque => sidebar,
             Self::Translucent => sidebar.opacity(NAVIGATION_SURFACE_OPACITY),
+        }
+    }
+
+    /// The window root paints the theme background under the whole window by default, so the
+    /// translucent appearance clears it and leaves each content region to paint its own.
+    pub(crate) fn root_surface(self, root: Root) -> Root {
+        match self {
+            Self::Opaque => root,
+            Self::Translucent => root.bg(transparent_black()),
         }
     }
 

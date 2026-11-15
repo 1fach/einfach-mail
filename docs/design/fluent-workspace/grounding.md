@@ -34,7 +34,7 @@ The user wants Einfach Mail to feel like a Windows 11 app, using Wino Mail (`rep
 - workspace/render.rs: `render_navigation` (:17) = column w 16rem (min 14, max 20), bg `sidebar`, border right; children: brand text, feature nav (Mail, Calendar ghost Buttons with icons), account identity row, `MailFolderNavigation` entity (Mail only) else flex_1 filler, bordered Accounts button, bordered Settings button. `render_navigation_button` (:141) = `Button::new(id).ghost().selected(..).label().icon(..)`. `render_workspace_content` (:163) centers Accounts both axes in a scroll viewport (the "narrow column" look).
 - `Workspace::new` hardcodes `content: Accounts`; preview always starts on Accounts.
 - Theme: `apply_appearance` (workspace.rs:148) calls `Theme::change(mode)` then `Theme::update(|t| t.ring = t.primary)`; re-applied on system appearance change. Only customization today.
-- `NavigationSurfaceAppearance {Opaque, Translucent}` state.rs:22-46 (sidebar.opacity(0.88)); preview forces Opaque.
+- `NavigationSurfaceAppearance {Opaque, Translucent}` state.rs:22-46 (sidebar.opacity(0.88)); the preview honors the same opt-in.
 - bootstrap.rs: `gpui_kit::init`, `open_workspace_window`, `window_options()`; preview path `run_preview_application()` (:182), env `EINFACH_MAIL_UI_PREVIEW_SCENARIO` (standard | mail-sync-recovery).
 
 ### Theme capability (gpui-component 0.9.1)

@@ -19,7 +19,6 @@ use einfach_mail_microsoft_graph::{CallbackPort, MicrosoftGraphProvider};
 use einfach_mail_persistence::{SqliteAccountCacheFactory, XdgExchangeEwsAccountSettingsStore};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-#[cfg(not(feature = "ui-preview"))]
 use std::ffi::OsStr;
 #[cfg(feature = "ui-preview")]
 use tempfile::TempDir;
@@ -40,14 +39,11 @@ const WINDOW_MINIMUM_HEIGHT: Rems = rems(30.);
 const CLIENT_ID_ENV: &str = "EINFACH_MAIL_ENTRA_CLIENT_ID";
 #[cfg(not(feature = "ui-preview"))]
 const CALLBACK_PORT_ENV: &str = "EINFACH_MAIL_ENTRA_CALLBACK_PORT";
-#[cfg(not(feature = "ui-preview"))]
 const EXPERIMENTAL_TRANSLUCENCY_ENV: &str = "EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY";
-#[cfg(not(feature = "ui-preview"))]
 const WAYLAND_DISPLAY_ENV: &str = "WAYLAND_DISPLAY";
 #[cfg(feature = "ui-preview")]
 const PREVIEW_SCENARIO_ENV: &str = "EINFACH_MAIL_UI_PREVIEW_SCENARIO";
 
-#[cfg(not(feature = "ui-preview"))]
 fn navigation_surface_appearance_from_environment(
     experimental_opt_in: Option<&OsStr>,
     wayland_display: Option<&OsStr>,
@@ -61,7 +57,6 @@ fn navigation_surface_appearance_from_environment(
     }
 }
 
-#[cfg(not(feature = "ui-preview"))]
 fn configured_navigation_surface_appearance() -> NavigationSurfaceAppearance {
     #[cfg(target_os = "linux")]
     {
@@ -213,7 +208,7 @@ pub(crate) fn run_preview_application() -> io::Result<()> {
     run_application_with(ApplicationSetup {
         services: Ok(super::preview::account_services(scenario)),
         appearance_settings_store: Ok(appearance_settings_store),
-        navigation_surface_appearance: NavigationSurfaceAppearance::Opaque,
+        navigation_surface_appearance: configured_navigation_surface_appearance(),
         preview_settings_directory: Some(directory),
         preview_start,
         preview_scenario: scenario,
@@ -312,32 +307,52 @@ fn open_workspace_window<P: AccountProvider + 'static>(
             cx,
         )));
     }
-    let window_open_attempt = open_window(options, cx, |window, cx| {
-        cx.new(|cx| {
-            #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
-            let mut workspace =
-                Workspace::new_for_window(account_services, appearance_settings_store, window, cx)
-                    .with_navigation_surface_appearance(navigation_surface_appearance);
-            #[cfg(feature = "ui-preview")]
-            {
-                workspace.start_at_preview_destination(preview_start.destination);
-                if preview_scenario.opens_exchange_form() {
-                    workspace.open_exchange_form_at_preview_start(window, cx);
+    let window_open_attempt =
+        open_workspace_root(options, navigation_surface_appearance, cx, |window, cx| {
+            cx.new(|cx| {
+                #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
+                let mut workspace = Workspace::new_for_window(
+                    account_services,
+                    appearance_settings_store,
+                    window,
+                    cx,
+                )
+                .with_navigation_surface_appearance(navigation_surface_appearance);
+                #[cfg(feature = "ui-preview")]
+                {
+                    workspace.start_at_preview_destination(preview_start.destination);
+                    if preview_scenario.opens_exchange_form() {
+                        workspace.open_exchange_form_at_preview_start(window, cx);
+                    }
                 }
-            }
-            workspace
+                workspace
+            })
         })
-    })
-    .map(|_| ())
-    .map_err(|error| {
-        io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
-    });
+        .map_err(|error| {
+            io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
+        });
     if window_open_attempt.is_err() {
         cx.quit();
     }
     window_open_attempt_sender
         .send(window_open_attempt)
         .expect("the main thread keeps the receiver alive until GPUI exits");
+}
+
+/// Opens the window the way [`open_window`] does, except that the appearance can leave the
+/// root surface unpainted. The root paints the theme background across the whole window by
+/// default, which would sit beneath the translucent navigation surface.
+fn open_workspace_root<V: Render>(
+    options: WindowOptions,
+    appearance: NavigationSurfaceAppearance,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> gpui_kit::Result<()> {
+    cx.open_window(options, |window, cx| {
+        let view = build(window, cx);
+        cx.new(|cx| appearance.root_surface(base::Root::new(view, window, cx)))
+    })
+    .map(|_| ())
 }
 
 fn receive_window_open_attempt(
