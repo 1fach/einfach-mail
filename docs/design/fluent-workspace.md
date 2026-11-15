@@ -69,7 +69,7 @@ Closeout of [#451](https://github.com/1fach/einfach-mail/issues/451) on 2026-11-
 | Status not conveyed by colour alone | Pass | Unread rows add a dot, today is named ("today") and filled, notices carry an icon and text, and the selected navigation item has a fill plus a pill on folders. |
 | Disabled and read-only states distinguishable | Pass | Read-only is a badge in the Mail and Calendar headers, controls that need a missing capability are absent, and unavailable navigation items are disabled with a reason. |
 | Labels, errors and descriptions near their controls | Pass | `SettingsCard` descriptions sit under the title, and notices (`InfoBar`) sit directly above the content they describe. |
-| Longer translations and larger text | Not verified | The base font is fixed at 16px and there is no localization yet. Larger text and zoom were not tried, so this stays open under [#296](https://github.com/1fach/einfach-mail/issues/296). |
+| Longer translations and larger text | Not verified | The base font is fixed at 16px and there is no localization yet. The [#296 review](../project/reviews/296-linux-window-review.md) found no way to enlarge text alone, tracked in [#534](https://github.com/1fach/einfach-mail/issues/534). |
 | Comfortable pointer targets | Pass by inspection, not asserted | Navigation rows are about 36px tall, mini month cells and header icon buttons about 32px. No test measures them. |
 | Announcements | Pass | `calendar-sync-status` is a `Status` and `calendar-write-notice` is an `Alert` (`calendar_caption_is_a_status_and_the_write_notice_is_an_alert`). The Mail sync failure alert and retry status have tests. |
 
