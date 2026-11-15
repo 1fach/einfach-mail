@@ -40,17 +40,13 @@ const CLIENT_ID_ENV: &str = "EINFACH_MAIL_ENTRA_CLIENT_ID";
 #[cfg(not(feature = "ui-preview"))]
 const CALLBACK_PORT_ENV: &str = "EINFACH_MAIL_ENTRA_CALLBACK_PORT";
 const EXPERIMENTAL_TRANSLUCENCY_ENV: &str = "EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY";
-const WAYLAND_DISPLAY_ENV: &str = "WAYLAND_DISPLAY";
 #[cfg(feature = "ui-preview")]
 const PREVIEW_SCENARIO_ENV: &str = "EINFACH_MAIL_UI_PREVIEW_SCENARIO";
 
 fn navigation_surface_appearance_from_environment(
     experimental_opt_in: Option<&OsStr>,
-    wayland_display: Option<&OsStr>,
 ) -> NavigationSurfaceAppearance {
-    let opted_in = experimental_opt_in == Some(OsStr::new("1"));
-    let wayland_display_is_available = wayland_display.is_some_and(|display| !display.is_empty());
-    if opted_in && wayland_display_is_available {
+    if experimental_opt_in == Some(OsStr::new("1")) {
         NavigationSurfaceAppearance::Translucent
     } else {
         NavigationSurfaceAppearance::Opaque
@@ -62,7 +58,6 @@ fn configured_navigation_surface_appearance() -> NavigationSurfaceAppearance {
     {
         navigation_surface_appearance_from_environment(
             env::var_os(EXPERIMENTAL_TRANSLUCENCY_ENV).as_deref(),
-            env::var_os(WAYLAND_DISPLAY_ENV).as_deref(),
         )
     }
     #[cfg(not(target_os = "linux"))]

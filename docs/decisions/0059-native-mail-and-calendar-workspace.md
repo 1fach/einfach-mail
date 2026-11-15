@@ -1,6 +1,6 @@
 # ADR 0059: Use a shared, adaptive mail and calendar workspace
 
-- Status: Accepted; the navigation selection and destination placement are amended by [ADR 0066](0066-fluent-visual-language-and-navigation.md)
+- Status: Accepted; the navigation selection and destination placement are amended by [ADR 0066](0066-fluent-visual-language-and-navigation.md); the translucency decision is amended on 2026-11-16 (see Amendments)
 - Date: 2026-11-10
 - Owners: Einfach Mail maintainers
 
@@ -54,6 +54,24 @@ The [synthetic layout comparison](../design/native-workspace-options.svg) sketch
 5. [Issue #272](https://github.com/1fach/einfach-mail/issues/272) presents connected-account details. [Issue #280](https://github.com/1fach/einfach-mail/issues/280) presents account setup and permission review.
 6. [Issue #273](https://github.com/1fach/einfach-mail/issues/273) adds the first working Settings destination and appearance preference.
 7. [Issue #274](https://github.com/1fach/einfach-mail/issues/274) evaluates selective Linux translucency after the shell and pane work.
+
+## Amendments
+
+### 2026-11-16: Plain GPUI transparency, no blur, no display-server gate
+
+The owner decided on [#274](https://github.com/1fach/einfach-mail/issues/274) that the opt-in translucent navigation pane uses only GPUI's own `WindowBackgroundAppearance::Transparent`. This supersedes the two bullets above about a blurred backdrop and the Wayland-only prototype. Issue [#538](https://github.com/1fach/einfach-mail/issues/538) carries it out.
+
+- No blur. Einfach Mail does not request `Blurred`, a compositor blur protocol, or any compositor-specific effect.
+- No display-server or compositor-specific handling. `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` alone decides on every Linux session. The `WAYLAND_DISPLAY` check is removed. Opaque stays the default, and non-Linux targets stay opaque.
+- The content panes stay opaque. Only the navigation pane and rail are tinted.
+
+What gpui-fast 0.1.13 does for `Transparent` on X11, read from source and not tried in a session:
+
+- `Transparent` and `Blurred` take the same path. `X11WindowState::is_transparent` is true for anything but `Opaque` (`gpui-fast-linux-0.1.13/src/linux/x11/window.rs:300-302`). The X11 backend has no blur.
+- Every X11 window asks for a 32-bit ARGB visual at creation, whatever the appearance. It logs a warning and falls back to the inherited visual when the screen has none (`window.rs:491-497`, visual search at `window.rs:205-225`).
+- `Transparent` changes only the wgpu surface alpha mode: `update_transparency` switches between the transparent mode (premultiplied, else inherit) and the opaque mode (`gpui-fast-wgpu-0.1.13/src/wgpu_renderer.rs:1091-1121`, modes picked at `:421-444`).
+- The backend checks for a compositing manager (`client.rs:2313-2381`) but uses it only to decide on client-side decorations (`client.rs:420-423`). It does not gate transparency. With no compositor the app still requests alpha, and the alpha is not composited against the desktop.
+- Inference, not verified: without a compositor, the X server most likely shows the premultiplied transparent pixels over black, so the pane looks dark instead of showing the desktop. The flag is opt-in and the default stays opaque, so this affects only users who set it.
 
 ## Sources
 
