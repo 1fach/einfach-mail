@@ -1,5 +1,9 @@
 use super::*;
 use crate::components::NavigationPaneMode;
+use gpui_kit::{
+    AppContext as _, Context, Fill, IntoElement, Render, Styled as _, Window, base, div,
+    transparent_black,
+};
 
 #[gpui_kit::test]
 fn workspace_navigation_stays_visible_and_supports_keyboard_switching(cx: &mut TestAppContext) {
@@ -221,5 +225,44 @@ fn translucent_navigation_applies_alpha_to_the_theme_sidebar() {
     assert_eq!(
         NavigationSurfaceAppearance::Translucent.test_navigation_background(sidebar),
         sidebar.opacity(NavigationSurfaceAppearance::test_opacity())
+    );
+}
+
+struct BlankView;
+
+impl Render for BlankView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+fn root_surface_background(
+    appearance: NavigationSurfaceAppearance,
+    cx: &mut TestAppContext,
+) -> Option<Fill> {
+    cx.update(gpui_kit::init);
+    let window = cx.add_window(move |window, cx| {
+        appearance.root_surface(base::Root::new(cx.new(|_| BlankView), window, cx))
+    });
+    window
+        .update(cx, |root, _, _| root.style().background.clone())
+        .expect("the test window is open")
+}
+
+#[gpui_kit::test]
+fn translucent_root_surface_paints_no_background_under_the_navigation_pane(
+    cx: &mut TestAppContext,
+) {
+    assert_eq!(
+        root_surface_background(NavigationSurfaceAppearance::Translucent, cx),
+        Some(Fill::from(transparent_black()))
+    );
+}
+
+#[gpui_kit::test]
+fn opaque_root_surface_keeps_the_theme_background(cx: &mut TestAppContext) {
+    assert_eq!(
+        root_surface_background(NavigationSurfaceAppearance::Opaque, cx),
+        None
     );
 }

@@ -136,6 +136,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
                     .min_h_0()
                     .h_full()
                     .overflow_hidden()
+                    .bg(colors.background)
                     .child(self.render_workspace_content(colors, cx)),
             )
             .into_any_element()
