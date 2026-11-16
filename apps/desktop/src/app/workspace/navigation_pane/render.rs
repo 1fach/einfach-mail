@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 
 use crate::components::{AppIcon, NavItem, NavigationPaneMode};
+use crate::features::render_section_navigation;
 
 use super::super::Workspace;
 use super::super::state::{WorkspaceContent, WorkspaceSection};
@@ -93,11 +94,10 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .flex_shrink_0()
             .text_color(theme.sidebar_foreground);
         let pane = match placement {
-            FullPanePlacement::Beside => {
-                pane.border_r_1().border_color(theme.sidebar_border).bg(self
-                    .navigation_surface_appearance
-                    .navigation_background(theme.tokens.sidebar.into()))
-            }
+            FullPanePlacement::Beside => pane
+                .border_r_1()
+                .border_color(theme.sidebar_border)
+                .bg(self.navigation_background(theme.tokens.sidebar.into())),
             FullPanePlacement::Overlay => pane
                 .popover_style(cx)
                 .rounded_tl_none()
@@ -115,7 +115,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         #[cfg(test)]
         let pane = pane.test_support();
         pane.child(self.render_pane_header(placement, cx))
-            .child(self.render_contextual_navigation())
+            .child(self.render_contextual_navigation(cx))
             .child(self.render_destination_switcher(SwitcherLayout::Row, cx))
             .into_any_element()
     }
@@ -180,9 +180,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .bg(self
-                .navigation_surface_appearance
-                .navigation_background(theme.tokens.sidebar.into()))
+            .bg(self.navigation_background(theme.tokens.sidebar.into()))
             .text_color(theme.sidebar_foreground)
             .border_r_1()
             .border_color(theme.sidebar_border)
@@ -211,18 +209,38 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
                 navigation.read(cx).render_rail_action(window, cx)
             }
             WorkspaceContent::Accounts
-            | WorkspaceContent::Settings
+            | WorkspaceContent::Settings(_)
             | WorkspaceContent::Opening(_) => None,
         }
     }
 
-    fn render_contextual_navigation(&self) -> AnyElement {
+    fn navigation_background(&self, sidebar: gpui_kit::Background) -> gpui_kit::Background {
+        self.appearance_settings
+            .settings()
+            .navigation_surface
+            .navigation_background(sidebar)
+    }
+
+    fn render_contextual_navigation(&self, cx: &mut Context<Self>) -> AnyElement {
         match &self.content {
             WorkspaceContent::Mail {
                 folder_navigation, ..
             } => folder_navigation.clone().into_any_element(),
             WorkspaceContent::Calendar { navigation, .. } => navigation.clone().into_any_element(),
-            _ => div().flex_1().into_any_element(),
+            WorkspaceContent::Settings(section) => {
+                let on_select = cx.listener(|workspace, section, _, cx| {
+                    workspace.close_navigation_overlay(FocusAfterClose::Toggle, cx);
+                    workspace.select_settings_section(*section, cx);
+                });
+                render_section_navigation(
+                    *section,
+                    move |section, window, cx| on_select(&section, window, cx),
+                    cx,
+                )
+            }
+            WorkspaceContent::Accounts | WorkspaceContent::Opening(_) => {
+                div().flex_1().into_any_element()
+            }
         }
     }
 

@@ -4,7 +4,7 @@ use einfach_mail_application::AccountProvider;
 use gpui_kit::{Context, Entity, Window};
 
 use crate::app::preview::PreviewDestination;
-use crate::features::MailView;
+use crate::features::{MailView, SettingsSection};
 
 use super::Workspace;
 use super::state::WorkspaceSection;
@@ -24,7 +24,7 @@ impl PreviewDestination {
             Self::Accounts => WorkspaceSection::Accounts,
             Self::Mail | Self::MailReader | Self::MailNavigation => WorkspaceSection::Mail,
             Self::Calendar | Self::CalendarNavigation => WorkspaceSection::Calendar,
-            Self::Settings => WorkspaceSection::Settings,
+            Self::Settings | Self::SettingsExperimental => WorkspaceSection::Settings,
         }
     }
 }
@@ -73,6 +73,9 @@ impl<P: AccountProvider + 'static> Workspace<P> {
             self.navigation_pane.request_open_for_preview();
         }
         self.navigate_to(section, cx);
+        if destination == PreviewDestination::SettingsExperimental {
+            self.select_settings_section(SettingsSection::Experimental, cx);
+        }
     }
 
     /// Opens the first message as soon as the new Mail view has one to select.

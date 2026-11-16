@@ -7,7 +7,9 @@ use gpui_kit::{
 use tempfile::tempdir;
 
 use crate::components::{StatusTone, install_theme, status_colors};
-use crate::features::{AppearancePreference, AppearanceSettingsNotice, AppearanceSettingsStore};
+use crate::features::{
+    AppearancePreference, AppearanceSettings, AppearanceSettingsNotice, AppearanceSettingsStore,
+};
 use crate::test_support::focus_ring::focus_ring_surrounds;
 
 use super::*;
@@ -61,7 +63,8 @@ fn settings_navigation_applies_and_persists_appearance_preferences(cx: &mut Test
         assert_eq!(
             AppearanceSettingsStore::at_path(settings_path.clone())
                 .load()
-                .expect("saved appearance can be reloaded"),
+                .expect("saved appearance can be reloaded")
+                .appearance,
             preference
         );
     }
@@ -77,7 +80,8 @@ fn settings_navigation_applies_and_persists_appearance_preferences(cx: &mut Test
     assert_eq!(
         AppearanceSettingsStore::at_path(settings_path)
             .load()
-            .expect("System preference can be reloaded"),
+            .expect("System preference can be reloaded")
+            .appearance,
         AppearancePreference::System
     );
 }
@@ -88,7 +92,10 @@ fn saved_appearance_is_applied_when_the_window_opens(cx: &mut TestAppContext) {
     let directory = tempdir().expect("temporary settings directory is created");
     let settings_path = directory.path().join("preferences.json");
     AppearanceSettingsStore::at_path(settings_path.clone())
-        .save(AppearancePreference::Dark)
+        .save(AppearanceSettings {
+            appearance: AppearancePreference::Dark,
+            ..AppearanceSettings::default()
+        })
         .expect("saved appearance fixture is written");
     let workflow = Arc::new(AccountWorkflow::new(TestProvider::default()));
     let factory = unused_account_session_factory();

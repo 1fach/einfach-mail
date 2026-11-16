@@ -19,12 +19,11 @@ use einfach_mail_application::{
 use gpui_kit::{AppContext, Context, Entity, FocusHandle, Subscription, Task, Window};
 
 use crate::features::{
-    AccountServices, AccountView, AccountViewEvent, AppearancePreference, AppearanceSettingsNotice,
-    AppearanceSettingsStore, MailPermissionRequester, SetupIssue,
+    AccountServices, AccountView, AccountViewEvent, AppearancePreference, AppearanceSettingsState,
+    MailPermissionRequester, SetupIssue,
 };
 
 pub(super) use navigation_pane::bind_navigation_pane_keys;
-pub(crate) use state::NavigationSurfaceAppearance;
 use state::WorkspaceContent;
 #[cfg(test)]
 pub(crate) use test_access::{WorkspaceTestContent, WorkspaceTestSection};
@@ -35,11 +34,8 @@ pub(crate) struct Workspace<P: AccountProvider + 'static> {
     mail_permission_requester: Option<Arc<dyn MailPermissionRequester>>,
     account_session: Option<Arc<dyn AccountSession>>,
     session_open_error: Option<AccountCacheOpenError>,
-    navigation_surface_appearance: NavigationSurfaceAppearance,
     content: WorkspaceContent,
-    appearance_preference: AppearancePreference,
-    appearance_settings_store: Option<AppearanceSettingsStore>,
-    appearance_settings_notice: Option<AppearanceSettingsNotice>,
+    appearance_settings: AppearanceSettingsState,
     _appearance_subscription: Option<Subscription>,
     _account_view_subscription: Subscription,
     _account_view_observation: Subscription,
@@ -58,8 +54,19 @@ pub(crate) struct Workspace<P: AccountProvider + 'static> {
 }
 
 impl<P: AccountProvider + 'static> Workspace<P> {
+    /// Creates a workspace with no saved settings, so a settings change reports that it was not
+    /// saved.
+    #[cfg(test)]
     pub(crate) fn new(
         services: Result<AccountServices<P>, SetupIssue>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(services, AppearanceSettingsState::default(), cx)
+    }
+
+    fn build(
+        services: Result<AccountServices<P>, SetupIssue>,
+        appearance_settings: AppearanceSettingsState,
         cx: &mut Context<Self>,
     ) -> Self {
         let account_view = cx.new(|cx| AccountView::new(services, cx));
@@ -84,11 +91,8 @@ impl<P: AccountProvider + 'static> Workspace<P> {
             mail_permission_requester,
             account_session: None,
             session_open_error: None,
-            navigation_surface_appearance: NavigationSurfaceAppearance::Opaque,
             content: WorkspaceContent::Accounts,
-            appearance_preference: AppearancePreference::System,
-            appearance_settings_store: None,
-            appearance_settings_notice: None,
+            appearance_settings,
             _appearance_subscription: None,
             _account_view_subscription: account_view_subscription,
             _account_view_observation: account_view_observation,
@@ -109,28 +113,22 @@ impl<P: AccountProvider + 'static> Workspace<P> {
 }
 
 impl<P: AccountProvider + 'static> Workspace<P> {
+    /// Creates the workspace for `window` and applies the theme of `appearance_settings`. The
+    /// System appearance then follows the window's appearance.
     pub(crate) fn new_for_window(
         services: Result<AccountServices<P>, SetupIssue>,
-        store: std::io::Result<AppearanceSettingsStore>,
+        appearance_settings: AppearanceSettingsState,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::new_with_appearance_store(services, store, window, cx)
-    }
-
-    fn new_with_appearance_store(
-        services: Result<AccountServices<P>, SetupIssue>,
-        store: std::io::Result<AppearanceSettingsStore>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut workspace = Self::new(services, cx);
-        workspace.load_appearance_settings(store);
+        let mut workspace = Self::build(services, appearance_settings, cx);
         workspace.apply_appearance(window, cx);
         workspace._appearance_subscription = Some(cx.observe_window_appearance(
             window,
             |workspace, window, cx| {
-                if workspace.appearance_preference == AppearancePreference::System {
+                if workspace.appearance_settings.settings().appearance
+                    == AppearancePreference::System
+                {
                     workspace.apply_appearance(window, cx);
                 }
             },
@@ -141,42 +139,19 @@ impl<P: AccountProvider + 'static> Workspace<P> {
     #[cfg(test)]
     pub(crate) fn new_with_appearance_store_for_test(
         services: Result<AccountServices<P>, SetupIssue>,
-        store: std::io::Result<AppearanceSettingsStore>,
+        store: std::io::Result<crate::features::AppearanceSettingsStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::new_with_appearance_store(services, store, window, cx)
-    }
-
-    fn load_appearance_settings(&mut self, store: std::io::Result<AppearanceSettingsStore>) {
-        match store {
-            Ok(store) => {
-                self.appearance_preference = match store.load() {
-                    Ok(appearance) => appearance,
-                    Err(_) => {
-                        self.appearance_settings_notice =
-                            Some(AppearanceSettingsNotice::LoadFailed);
-                        AppearancePreference::System
-                    }
-                };
-                self.appearance_settings_store = Some(store);
-            }
-            Err(_) => {
-                self.appearance_settings_notice = Some(AppearanceSettingsNotice::LoadFailed);
-            }
-        }
+        Self::new_for_window(services, AppearanceSettingsState::load(store), window, cx)
     }
 
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mode = self.appearance_preference.theme_mode(window.appearance());
+        let mode = self
+            .appearance_settings
+            .settings()
+            .appearance
+            .theme_mode(window.appearance());
         gpui_kit::component::Theme::change(mode, Some(window), cx);
-    }
-
-    pub(crate) fn with_navigation_surface_appearance(
-        mut self,
-        appearance: NavigationSurfaceAppearance,
-    ) -> Self {
-        self.navigation_surface_appearance = appearance;
-        self
     }
 }

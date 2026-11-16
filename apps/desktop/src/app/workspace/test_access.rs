@@ -7,10 +7,12 @@ use einfach_mail_application::{
 use einfach_mail_domain::AccountId;
 use gpui_kit::{App, Background, FocusHandle};
 
-use crate::features::{AppearancePreference, AppearanceSettingsNotice};
+use crate::features::{
+    AppearancePreference, AppearanceSettingsNotice, NavigationSurfaceAppearance, SettingsSection,
+};
 
+use super::Workspace;
 use super::state::{OpeningContent, WorkspaceContent, WorkspaceSection};
-use super::{NavigationSurfaceAppearance, Workspace};
 use crate::features::{CalendarView, MailView};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -40,7 +42,7 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         match &self.content {
             WorkspaceContent::Mail { view, .. } => Some(view.clone()),
             WorkspaceContent::Accounts
-            | WorkspaceContent::Settings
+            | WorkspaceContent::Settings(_)
             | WorkspaceContent::Opening(_)
             | WorkspaceContent::Calendar { .. } => None,
         }
@@ -50,7 +52,7 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         match &self.content {
             WorkspaceContent::Calendar { view, .. } => Some(view.clone()),
             WorkspaceContent::Accounts
-            | WorkspaceContent::Settings
+            | WorkspaceContent::Settings(_)
             | WorkspaceContent::Opening(_)
             | WorkspaceContent::Mail { .. } => None,
         }
@@ -80,7 +82,7 @@ impl<P: AccountProvider + 'static> Workspace<P> {
     pub(crate) fn test_content(&self) -> WorkspaceTestContent {
         match self.content {
             WorkspaceContent::Accounts => WorkspaceTestContent::Accounts,
-            WorkspaceContent::Settings => WorkspaceTestContent::Settings,
+            WorkspaceContent::Settings(_) => WorkspaceTestContent::Settings,
             WorkspaceContent::Opening(OpeningContent::Mail) => WorkspaceTestContent::OpeningMail,
             WorkspaceContent::Opening(OpeningContent::Calendar) => {
                 WorkspaceTestContent::OpeningCalendar
@@ -157,11 +159,23 @@ impl<P: AccountProvider + 'static> Workspace<P> {
     }
 
     pub(crate) fn test_appearance_preference(&self) -> AppearancePreference {
-        self.appearance_preference
+        self.appearance_settings.settings().appearance
+    }
+
+    pub(crate) fn test_navigation_surface(&self) -> NavigationSurfaceAppearance {
+        self.appearance_settings.settings().navigation_surface
     }
 
     pub(crate) fn test_appearance_settings_notice(&self) -> Option<AppearanceSettingsNotice> {
-        self.appearance_settings_notice
+        self.appearance_settings.notice()
+    }
+
+    /// The open Settings section, or `None` when Settings is not open.
+    pub(crate) fn test_settings_section(&self) -> Option<SettingsSection> {
+        match self.content {
+            WorkspaceContent::Settings(section) => Some(section),
+            _ => None,
+        }
     }
 
     pub(crate) fn test_navigation_disabled_reason(

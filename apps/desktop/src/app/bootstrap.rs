@@ -19,19 +19,18 @@ use einfach_mail_microsoft_graph::{CallbackPort, MicrosoftGraphProvider};
 use einfach_mail_persistence::{SqliteAccountCacheFactory, XdgExchangeEwsAccountSettingsStore};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
-use std::ffi::OsStr;
 #[cfg(feature = "ui-preview")]
 use tempfile::TempDir;
 #[cfg(not(feature = "ui-preview"))]
 use uuid::Uuid;
 
+use super::Workspace;
 use super::workspace::bind_navigation_pane_keys;
-use super::{NavigationSurfaceAppearance, Workspace};
 use crate::components::{AppAssets, NavigationPaneMode, install_theme};
 use crate::features::{
-    AccountServices, AppearanceSettingsStore, MAIL_MINIMUM_WIDTH, SetupIssue,
-    bind_calendar_event_navigation_keys, bind_event_composer_keys, bind_mail_composer_keys,
-    bind_message_navigation_keys,
+    AccountServices, AppearanceSettingsState, AppearanceSettingsStore, MAIL_MINIMUM_WIDTH,
+    NavigationSurfaceAppearance, SetupIssue, bind_calendar_event_navigation_keys,
+    bind_event_composer_keys, bind_mail_composer_keys, bind_message_navigation_keys,
 };
 
 const WINDOW_MINIMUM_HEIGHT: Rems = rems(30.);
@@ -39,32 +38,8 @@ const WINDOW_MINIMUM_HEIGHT: Rems = rems(30.);
 const CLIENT_ID_ENV: &str = "EINFACH_MAIL_ENTRA_CLIENT_ID";
 #[cfg(not(feature = "ui-preview"))]
 const CALLBACK_PORT_ENV: &str = "EINFACH_MAIL_ENTRA_CALLBACK_PORT";
-const EXPERIMENTAL_TRANSLUCENCY_ENV: &str = "EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY";
 #[cfg(feature = "ui-preview")]
 const PREVIEW_SCENARIO_ENV: &str = "EINFACH_MAIL_UI_PREVIEW_SCENARIO";
-
-fn navigation_surface_appearance_from_environment(
-    experimental_opt_in: Option<&OsStr>,
-) -> NavigationSurfaceAppearance {
-    if experimental_opt_in == Some(OsStr::new("1")) {
-        NavigationSurfaceAppearance::Translucent
-    } else {
-        NavigationSurfaceAppearance::Opaque
-    }
-}
-
-fn configured_navigation_surface_appearance() -> NavigationSurfaceAppearance {
-    #[cfg(target_os = "linux")]
-    {
-        navigation_surface_appearance_from_environment(
-            env::var_os(EXPERIMENTAL_TRANSLUCENCY_ENV).as_deref(),
-        )
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        NavigationSurfaceAppearance::Opaque
-    }
-}
 
 /// The smallest window that fits the full navigation pane beside Mail's narrowest layout. The
 /// window can be narrower than that only while the pane is a rail, so the minimum stays here to
@@ -162,7 +137,6 @@ fn configured_callback_port(port_text: Option<&str>) -> Result<CallbackPort, Set
 struct ApplicationSetup<P: AccountProvider + 'static> {
     services: Result<AccountServices<P>, SetupIssue>,
     appearance_settings_store: io::Result<AppearanceSettingsStore>,
-    navigation_surface_appearance: NavigationSurfaceAppearance,
     #[cfg(feature = "ui-preview")]
     preview_settings_directory: Option<Arc<TempDir>>,
     #[cfg(feature = "ui-preview")]
@@ -185,7 +159,6 @@ pub(crate) fn run_application() -> io::Result<()> {
     run_application_with(ApplicationSetup {
         services: configured_account_services(),
         appearance_settings_store: AppearanceSettingsStore::new(),
-        navigation_surface_appearance: configured_navigation_surface_appearance(),
     })
 }
 
@@ -196,14 +169,11 @@ pub(crate) fn run_preview_application() -> io::Result<()> {
     let directory = Arc::new(tempfile::tempdir()?);
     let appearance_settings_store =
         AppearanceSettingsStore::at_path(directory.path().join("preferences.json"));
-    if let Some(appearance) = preview_start.appearance {
-        appearance_settings_store.save(appearance)?;
-    }
+    appearance_settings_store.save(preview_start.appearance_settings)?;
 
     run_application_with(ApplicationSetup {
         services: Ok(super::preview::account_services(scenario)),
         appearance_settings_store: Ok(appearance_settings_store),
-        navigation_surface_appearance: configured_navigation_surface_appearance(),
         preview_settings_directory: Some(directory),
         preview_start,
         preview_scenario: scenario,
@@ -227,16 +197,21 @@ fn preview_scenario_from_environment() -> io::Result<super::preview::PreviewScen
 
 #[cfg(feature = "ui-preview")]
 fn preview_start_from_environment() -> io::Result<super::preview::PreviewStart> {
-    use super::preview::{APPEARANCE_ENV, DESTINATION_ENV, PreviewStart, WINDOW_SIZE_ENV};
+    use super::preview::{
+        APPEARANCE_ENV, DESTINATION_ENV, NAVIGATION_SURFACE_ENV, PreviewStart, PreviewStartValues,
+        WINDOW_SIZE_ENV,
+    };
 
     let destination = preview_environment_value(DESTINATION_ENV)?;
     let appearance = preview_environment_value(APPEARANCE_ENV)?;
+    let navigation_surface = preview_environment_value(NAVIGATION_SURFACE_ENV)?;
     let window_size = preview_environment_value(WINDOW_SIZE_ENV)?;
-    PreviewStart::parse(
-        destination.as_deref(),
-        appearance.as_deref(),
-        window_size.as_deref(),
-    )
+    PreviewStart::parse(PreviewStartValues {
+        destination: destination.as_deref(),
+        appearance: appearance.as_deref(),
+        navigation_surface: navigation_surface.as_deref(),
+        window_size: window_size.as_deref(),
+    })
 }
 
 #[cfg(feature = "ui-preview")]
@@ -286,14 +261,14 @@ fn open_workspace_window<P: AccountProvider + 'static>(
         });
     }
     let account_services = setup.services;
-    let appearance_settings_store = setup.appearance_settings_store;
-    let navigation_surface_appearance = setup.navigation_surface_appearance;
+    let appearance_settings = AppearanceSettingsState::load(setup.appearance_settings_store);
+    let navigation_surface = appearance_settings.settings().navigation_surface;
     #[cfg(feature = "ui-preview")]
     let preview_start = setup.preview_start;
     #[cfg(feature = "ui-preview")]
     let preview_scenario = setup.preview_scenario;
     #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
-    let mut options = window_options(navigation_surface_appearance, cx.theme().font_size);
+    let mut options = window_options(navigation_surface, cx.theme().font_size);
     #[cfg(feature = "ui-preview")]
     if let Some(window_size) = preview_start.window_size {
         options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
@@ -302,30 +277,24 @@ fn open_workspace_window<P: AccountProvider + 'static>(
             cx,
         )));
     }
-    let window_open_attempt =
-        open_workspace_root(options, navigation_surface_appearance, cx, |window, cx| {
-            cx.new(|cx| {
-                #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
-                let mut workspace = Workspace::new_for_window(
-                    account_services,
-                    appearance_settings_store,
-                    window,
-                    cx,
-                )
-                .with_navigation_surface_appearance(navigation_surface_appearance);
-                #[cfg(feature = "ui-preview")]
-                {
-                    workspace.start_at_preview_destination(preview_start.destination);
-                    if preview_scenario.opens_exchange_form() {
-                        workspace.open_exchange_form_at_preview_start(window, cx);
-                    }
+    let window_open_attempt = open_workspace_root(options, navigation_surface, cx, |window, cx| {
+        cx.new(|cx| {
+            #[cfg_attr(not(feature = "ui-preview"), allow(unused_mut))]
+            let mut workspace =
+                Workspace::new_for_window(account_services, appearance_settings, window, cx);
+            #[cfg(feature = "ui-preview")]
+            {
+                workspace.start_at_preview_destination(preview_start.destination);
+                if preview_scenario.opens_exchange_form() {
+                    workspace.open_exchange_form_at_preview_start(window, cx);
                 }
-                workspace
-            })
+            }
+            workspace
         })
-        .map_err(|error| {
-            io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
-        });
+    })
+    .map_err(|error| {
+        io::Error::other(format!("failed to open the Einfach Mail window: {error:#}"))
+    });
     if window_open_attempt.is_err() {
         cx.quit();
     }
@@ -345,7 +314,11 @@ fn open_workspace_root<V: Render>(
 ) -> gpui_kit::Result<()> {
     cx.open_window(options, |window, cx| {
         let view = build(window, cx);
-        cx.new(|cx| appearance.root_surface(base::Root::new(view, window, cx)))
+        cx.new(|cx| {
+            let mut root = base::Root::new(view, window, cx);
+            appearance.apply_to_root(&mut root);
+            root
+        })
     })
     .map(|_| ())
 }

@@ -17,13 +17,10 @@ use einfach_mail_domain::{AccountCapabilities, AccountId, AccountProfile};
 use gpui_kit::test::TestQueryExt as _;
 use gpui_kit::{Background, Hsla, TestAppContext, VisualTestContext, px};
 
-use crate::features::AccountServices;
+use crate::features::{AccountServices, NavigationSurfaceAppearance};
 use crate::test_support::account::*;
 
-use super::{
-    NavigationSurfaceAppearance, Workspace, WorkspaceTestContent, WorkspaceTestSection,
-    bind_navigation_pane_keys,
-};
+use super::{Workspace, WorkspaceTestContent, WorkspaceTestSection, bind_navigation_pane_keys};
 
 mod appearance;
 mod calendar_navigation;
@@ -33,3 +30,4 @@ mod navigation_rail;
 #[cfg(feature = "ui-preview")]
 mod preview_start;
 mod session_lifecycle;
+mod settings_sections;

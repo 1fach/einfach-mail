@@ -19,7 +19,10 @@ pub(super) use mail::{
     MAIL_MINIMUM_WIDTH, MailFolderNavigation, MailPermissionRequester, MailView, MailViewEvent,
     bind_mail_composer_keys, bind_message_navigation_keys,
 };
+#[cfg(test)]
+pub(crate) use settings::AppearanceSettingsNotice;
 pub(crate) use settings::{
-    AppearancePreference, AppearanceSettingsNotice, AppearanceSettingsStore, SettingsViewState,
+    AppearancePreference, AppearanceSettings, AppearanceSettingsState, AppearanceSettingsStore,
+    NavigationSurfaceAppearance, SettingsSection, SettingsViewState, render_section_navigation,
     render_settings,
 };
