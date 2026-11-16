@@ -57,12 +57,12 @@ Copy [the ADR template](TEMPLATE.md) for each decision. Name new files `NNNN-sho
 | [0050](0050-name-gpui-date-pickers-through-component-patch.md) | Name styled GPUI DatePickers through a local API patch | Superseded by ADR 0055 |
 | [0051](0051-defer-calendar-id.md) | Defer a calendar identifier until calendar selection exists | Accepted |
 | [0052](0052-persist-calendar-event-write-recovery.md) | Persist calendar event write recovery | Accepted |
-| [0053](0053-linux-read-only-exchange-ews.md) | Add Linux read-only Exchange Server mail through EWS | Accepted |
+| [0053](0053-linux-read-only-exchange-ews.md) | Add Linux read-only Exchange Server mail through EWS | Accepted; read-only mail scope amended by ADR 0068 |
 | [0054](0054-linux-exchange-ews-autodiscover.md) | Discover Linux EWS endpoints with Autodiscover | Accepted |
 | [0055](0055-defer-date-picker-accessible-names.md) | Defer DatePicker accessible names without local vendoring | Accepted |
 | [0056](0056-pin-patched-sqlcipher-integration.md) | Pin the patched SQLCipher integration while upstream releases catch up | Accepted |
 | [0057](0057-read-only-ews-calendar-snapshots.md) | Read-only EWS calendar snapshots | Accepted |
-| [0058](0058-per-operation-ews-mail-capabilities.md) | Gate EWS mail actions by operation | Accepted; implementation tracked in issue #267 |
+| [0058](0058-per-operation-ews-mail-capabilities.md) | Gate EWS mail actions by operation | Accepted; implementation tracked in issue #267; limit to read state amended by ADR 0068 |
 | [0059](0059-native-mail-and-calendar-workspace.md) | Use a shared, adaptive mail and calendar workspace | Accepted; implementation tracked in M10 issues #268–#274; navigation selection and destination placement amended by ADR 0066 |
 | [0060](0060-one-active-account-first-release.md) | Support one active account in the first release | Accepted; Accounts UI tracked in #272 |
 | [0061](0061-feature-first-module-layout-and-test-placement.md) | Use a feature-first module layout and colocated tests | Accepted; refactor tracked in issue #282 |
@@ -72,3 +72,4 @@ Copy [the ADR template](TEMPLATE.md) for each decision. Name new files `NNNN-sho
 | [0065](0065-safe-ews-calendar-event-writes.md) | Define safe EWS calendar event writes | Accepted; implementation decomposition tracked in issue #389 |
 | [0066](0066-fluent-visual-language-and-navigation.md) | Use a Fluent visual language and a destination switcher | Accepted; amends ADR 0059; implementation tracked in issues #452–#457 |
 | [0067](0067-message-previews-folder-unread-counts-and-kinds.md) | Show message previews, folder unread counts, and folder kinds | Accepted; amends ADR 0011; implementation tracked in issues #458–#460 |
+| [0068](0068-allow-ews-mail-writes-under-one-safety-contract.md) | Allow EWS mail writes under one write-safety contract | Accepted; amends the product brief and ADRs 0053 and 0058; implementation tracked in issues #492 and #493 |

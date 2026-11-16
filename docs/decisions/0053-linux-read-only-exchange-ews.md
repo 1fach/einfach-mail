@@ -1,6 +1,6 @@
 # ADR 0053: Add Linux read-only Exchange Server mail through EWS
 
-- Status: Accepted
+- Status: Accepted; the read-only mail scope and the deferral of EWS mail writes are amended by [ADR 0068](0068-allow-ews-mail-writes-under-one-safety-contract.md)
 - Date: 2026-11-09
 - Owners: Einfach Mail maintainers
 
@@ -20,6 +20,8 @@ Use the maintained `ews` crate for EWS SOAP types and XML serialization. Guard i
 
 Accept only a user-entered HTTPS EWS endpoint without embedded credentials. Do not follow redirects or send credentials to a new URL. Defer Autodiscover to issue #258. Defer EWS writes to the follow-up scope in ADR 0058, calendar operations, Exchange Online EWS, ADFS OAuth, Windows, and macOS.
 
+Amendment, 2026-11-16: [ADR 0068](0068-allow-ews-mail-writes-under-one-safety-contract.md) amends this decision where it marks EWS mail as read-only and where it defers EWS writes. EWS mail writes are now allowed one operation at a time, each behind its own capability and the write-safety contract in that ADR. The provider boundary, the authentication and TLS rules, and the deferral of calendar writes, Exchange Online EWS, ADFS OAuth, Windows, and macOS stand.
+
 Store the password only in Linux Secret Service. Store the endpoint and mailbox identity in application configuration without a password. Keep EWS message sync state in the existing encrypted SQLCipher cache and reuse the application's 90-day initial mail cutoff and page-commit rules.
 
 ## Alternatives
@@ -38,7 +40,7 @@ Store the password only in Linux Secret Service. Store the endpoint and mailbox 
 
 - The application adds an Exchange account form and keeps Graph sign-in available when its public-client configuration is present.
 - EWS uses the existing account cache, message sanitizer, and native GPUI renderer.
-- The account model and views gate the initial read-only mail scope and unavailable calendar features. EWS writes remain unsupported until the operation-specific capability in ADR 0058 is implemented; calendar writes remain unsupported.
+- The account model and views gate the initial read-only mail scope and unavailable calendar features. EWS writes remain unsupported until the operation-specific capability in ADR 0058 is implemented; calendar writes remain unsupported. Amendment, 2026-11-16: ADR 0068 allows further EWS mail writes, and each stays unsupported until its own capability is implemented.
 - EWS authentication is enabled only for a validated HTTPS endpoint. A failed certificate check, redirect, malformed challenge, or connection change ends the request without sending another NTLM token.
 - SSPI 0.23.1 and Picky 7.0.0-rc.27 pin `rsa 0.10.0-rc.18`. Stable `rsa 0.10.0` was released on 2026-11-08 and fixes RUSTSEC-2023-0071. The SSPI release predates stable RSA and still requires the prerelease. Upstream issue [#504](https://github.com/Devolutions/sspi-rs/issues/504) remains open. This application uses SSPI's NTLM provider and has no RSA private key or private-key operation in its EWS path. `.cargo/audit.toml` therefore ignores only this advisory. Keep the rest of the RustSec audit active. [Issue #259](https://github.com/1fach/einfach-mail/issues/259) tracks removing the exception when a maintained SSPI and Picky release adopts stable RSA.
 - The first implementation has no live-server evidence. Keep issue #257 open until a real Exchange Server or sanitized recording verifies authentication, hierarchy paging, message paging, and body retrieval.

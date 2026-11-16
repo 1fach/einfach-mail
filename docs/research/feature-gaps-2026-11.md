@@ -4,7 +4,7 @@ Date: 2026-11-14. This research compares Einfach Mail with Thunderbird's EWS cli
 
 ## Owner decisions
 
-- Lift the product brief's exclusion of EWS mail writes. An ADR amends the brief and ADRs 0053 and 0058. EWS writes follow Thunderbird's EWS behavior and keep the same guards as the existing EWS read-state write: version gates, receipt safety, no replay of uncertain writes, and recovery markers. [#491](https://github.com/1fach/einfach-mail/issues/491) blocks every EWS write issue.
+- Lift the product brief's exclusion of EWS mail writes. An ADR amends the brief and ADRs 0053 and 0058. EWS writes follow Thunderbird's EWS behavior and keep the same guards as the existing EWS read-state write: version gates, receipt safety, no replay of uncertain writes, and recovery markers. [#491](https://github.com/1fach/einfach-mail/issues/491) blocks every EWS write issue. [ADR 0068](../decisions/0068-allow-ews-mail-writes-under-one-safety-contract.md) records the decision and the write-safety contract.
 - File contacts (recipient suggestions) as a design issue that needs an ADR. Tasks stay out of scope.
 
 ## Matrix

@@ -1,6 +1,6 @@
 # ADR 0058: Gate EWS mail actions by operation
 
-- Status: Accepted
+- Status: Accepted; the limit to read state as the only EWS mail action is amended by [ADR 0068](0068-allow-ews-mail-writes-under-one-safety-contract.md)
 - Date: 2026-11-09
 - Owners: Einfach Mail maintainers
 
@@ -31,6 +31,8 @@ For each requested read-state update, fetch the current item by its exact, case-
 Accept only one `ResponseClass::Success` containing exactly one item whose case-sensitive ID matches the requested ID and whose returned change key is present and non-empty. Do not require the returned change key to differ: setting an already-current state may be a no-op. A valid explicit EWS `ResponseClass::Error` with a non-`NoError` response code is a known rejection. Treat a warning, contradictory or unparseable response code, missing or extra response messages/items, malformed or mismatched confirmation, and any transport failure after the authenticated write may have been dispatched as `MessageUpdateOutcomeUnknown`. Never retry that outcome. This lets the existing application workflow retain its folder sync marker until a complete sync reconciles cached state. Errors proven to occur before write dispatch remain ordinary provider errors.
 
 Do not change Graph behavior or enable any other EWS mail or calendar action in this decision.
+
+Amendment, 2026-11-16: [ADR 0068](0068-allow-ews-mail-writes-under-one-safety-contract.md) amends the statements above and below that keep every EWS mail action except `SetReadState` hidden or unavailable. Other EWS mail actions are now allowed one at a time under the write-safety contract in that ADR, which restates the rules of this decision. The read-state design, the per-operation capability model, and the version gate stand. Calendar actions stay under ADR 0065. ADR 0068 also corrects the Context above: the pinned Thunderbird snapshot has EWS mail `UpdateItem` workflows for read state and flags.
 
 ## Alternatives
 
@@ -73,4 +75,4 @@ For the missing `SuppressReadReceipts` request field:
 - [Thunderbird `ews-rs`](https://github.com/thunderbird/ews-rs)
 - [`ews` 0.1.2 `UpdateItem` source](https://docs.rs/crate/ews/0.1.2/source/src/types/update_item.rs)
 - [Upstream `ews-rs` `UpdateItem` source](https://github.com/thunderbird/ews-rs/blob/main/ews/src/types/update_item.rs)
-- [Graph read-state request and response handling](../../crates/providers/microsoft-graph/src/graph/mail.rs)
+- [Graph read-state request and response handling](../../crates/providers/microsoft-graph/src/wire/mail.rs)
