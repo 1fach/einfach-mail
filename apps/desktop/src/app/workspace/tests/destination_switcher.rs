@@ -1,14 +1,19 @@
 use einfach_mail_application::{
-    AccountCacheRemovalError, AccountSessionFuture, CalendarSession, MailSession, MailWorkflow,
+    AccountCacheRemovalError, AccountSessionFuture, CalendarSession, CalendarWorkflow, MailSession,
+    MailWorkflow,
 };
+use einfach_mail_domain::CalendarOccurrence;
 use gpui_kit::Role;
 use gpui_kit::test::TestWindowExt as _;
 
 use super::initial_focus::open_like_bootstrap;
 use super::navigation_rail::{is_focused, press_binding};
 use super::*;
+use crate::test_support::calendar::{
+    TestCache as CalendarTestCache, TestProvider as CalendarTestProvider,
+};
 use crate::test_support::focus_ring::focus_ring_is_painted_around;
-use crate::test_support::mail::{OfflineProvider, fixture};
+use crate::test_support::mail::{OfflineProvider, append_synthetic_messages, fixture};
 use crate::test_support::wait_for_ui_condition;
 
 const DESTINATIONS: [(&str, &str, &str); 4] = [
@@ -87,6 +92,7 @@ fn the_destination_switcher_names_each_destination_and_shows_no_pill(cx: &mut Te
 
 struct FolderAccountSession {
     mail: Arc<dyn MailSession>,
+    calendar: Arc<dyn CalendarSession>,
 }
 
 impl AccountSession for FolderAccountSession {
@@ -95,7 +101,7 @@ impl AccountSession for FolderAccountSession {
     }
 
     fn calendar_session(&self) -> Arc<dyn CalendarSession> {
-        Arc::new(TestCalendarSession)
+        Arc::clone(&self.calendar)
     }
 
     fn remove_account_cache(
@@ -107,7 +113,17 @@ impl AccountSession for FolderAccountSession {
 
 /// A session factory whose mail session has synthetic folders, and the profile that owns them.
 pub(super) fn folder_session_factory() -> (Arc<dyn AccountSessionFactory>, AccountProfile) {
+    session_factory_with_lists(1, None)
+}
+
+/// Like `folder_session_factory`, with `message_count` messages in the Inbox. Given `events`, the
+/// calendar session serves them from its cache instead of failing every call.
+pub(super) fn session_factory_with_lists(
+    message_count: usize,
+    events: Option<Vec<CalendarOccurrence>>,
+) -> (Arc<dyn AccountSessionFactory>, AccountProfile) {
     let (profile, cache, _) = fixture(synthetic_account_id());
+    append_synthetic_messages(&cache, message_count);
     let mail: Arc<dyn MailSession> = Arc::new(MailWorkflow::new(
         profile.id().clone(),
         OfflineProvider {
@@ -115,8 +131,20 @@ pub(super) fn folder_session_factory() -> (Arc<dyn AccountSessionFactory>, Accou
         },
         cache,
     ));
+    let calendar: Arc<dyn CalendarSession> = match events {
+        Some(events) => {
+            let provider = CalendarTestProvider::default();
+            provider.allow_calendar_sync();
+            Arc::new(CalendarWorkflow::new(
+                profile.id().clone(),
+                provider,
+                CalendarTestCache::with_events(events),
+            ))
+        }
+        None => Arc::new(TestCalendarSession),
+    };
     let factory: Arc<dyn AccountSessionFactory> = Arc::new(TestAccountSessionFactory {
-        session: Arc::new(FolderAccountSession { mail }),
+        session: Arc::new(FolderAccountSession { mail, calendar }),
         fallback_removals: Arc::new(AtomicBool::new(false)),
         session_open_attempts: Arc::new(AtomicUsize::new(0)),
         opened_account_ids: Arc::new(Mutex::new(Vec::new())),

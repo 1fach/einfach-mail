@@ -1,13 +1,16 @@
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Bounds, Entity, WindowBounds, WindowOptions};
+use gpui_kit::{
+    AppContext as _, Bounds, Entity, Modifiers, WindowBounds, WindowOptions, point, px,
+};
 
-use super::destination_switcher::{connect, folder_session_factory};
+use super::destination_switcher::{connect, folder_session_factory, session_factory_with_lists};
 use super::navigation_rail::{
     RAIL_WINDOW, is_focused, open_overlay_with_keyboard, press, press_binding, resize,
 };
 use super::*;
 use crate::app::bootstrap::{initialize_application, open_workspace_root};
 use crate::app::workspace::state::WorkspaceSection;
+use crate::test_support::calendar::timed_event_with_id;
 use crate::test_support::focus_ring::focus_ring_surrounds;
 use crate::test_support::wait_for_ui_condition;
 use gpui_kit::Role;
@@ -263,4 +266,136 @@ async fn closing_the_composer_opened_from_the_pane_keeps_focus_in_the_workspace(
         !focused_labels(context).is_empty(),
         "Tab still moves focus after the sheet closed"
     );
+}
+
+const AGENDA_WINDOW: f32 = 700.;
+
+fn option_labels(context: &mut VisualTestContext) -> Vec<String> {
+    context.update(|window, _| {
+        window
+            .find_all_by_role(Role::ListBoxOption)
+            .into_iter()
+            .filter_map(|option| option.label().map(str::to_owned))
+            .collect()
+    })
+}
+
+fn selected_option_labels(context: &mut VisualTestContext) -> Vec<String> {
+    context.update(|window, _| {
+        window
+            .find_all_by_role(Role::ListBoxOption)
+            .into_iter()
+            .filter(|option| option.selected() == Some(true))
+            .filter_map(|option| option.label().map(str::to_owned))
+            .collect()
+    })
+}
+
+fn click_option(context: &mut VisualTestContext, index: usize) {
+    let bounds =
+        context.update(|window, _| window.find_all_by_role(Role::ListBoxOption)[index].bounds());
+    context.simulate_click(bounds.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_account_view(context);
+}
+
+/// Clicks the empty space at the bottom of the navigation pane, which holds no control.
+fn click_inert_area(context: &mut VisualTestContext) {
+    let pane = context.update(|window, _| window.find_by_label("Main navigation").bounds());
+    let blank = point(pane.center().x, pane.bottom() - px(8.));
+    context.simulate_click(blank, Modifiers::default());
+    context.run_until_parked();
+    draw_account_view(context);
+}
+
+fn assert_down_moves_the_selection_after_an_inert_click(context: &mut VisualTestContext) {
+    let labels = option_labels(context);
+    assert!(labels.len() >= 3, "the fixture lists at least three rows");
+
+    click_option(context, 0);
+    assert_eq!(selected_option_labels(context), [labels[0].clone()]);
+
+    click_inert_area(context);
+    press_binding(context, "down");
+
+    assert_eq!(
+        selected_option_labels(context),
+        [labels[1].clone()],
+        "Down still moves the selection after a click on an inert area"
+    );
+}
+
+#[gpui_kit::test]
+async fn an_inert_click_after_a_message_row_keeps_the_arrow_keys_on_the_list(
+    cx: &mut TestAppContext,
+) {
+    let (factory, profile) = session_factory_with_lists(3, None);
+    let (view, context) = open_like_bootstrap(cx, factory);
+    connect(&view, profile, context);
+    navigate(&view, WorkspaceSection::Mail, context);
+    wait_for_ui_condition(context, |window, _| {
+        window.find_all_by_role(Role::ListBoxOption).len() == 3
+    })
+    .await;
+
+    assert_down_moves_the_selection_after_an_inert_click(context);
+}
+
+#[gpui_kit::test]
+async fn an_inert_click_after_an_agenda_row_keeps_the_arrow_keys_on_the_agenda(
+    cx: &mut TestAppContext,
+) {
+    let week = crate::features::CalendarWeek::for_system(&synthetic_account_id());
+    let week_start = week.view().range().start();
+    let events = (0..3)
+        .map(|index| {
+            let start = week_start + time::Duration::hours(9) + time::Duration::minutes(5 * index);
+            timed_event_with_id(
+                &format!("agenda-event-{index}"),
+                start,
+                start + time::Duration::minutes(30),
+            )
+        })
+        .collect();
+    let (factory, profile) = session_factory_with_lists(1, Some(events));
+    let (view, context) = open_like_bootstrap(cx, factory);
+    connect(&view, profile, context);
+    resize(context, AGENDA_WINDOW);
+    navigate(&view, WorkspaceSection::Calendar, context);
+    wait_for_ui_condition(context, |window, _| {
+        window.find_all_by_role(Role::ListBoxOption).len() == 3
+    })
+    .await;
+
+    assert_down_moves_the_selection_after_an_inert_click(context);
+}
+
+#[gpui_kit::test]
+async fn a_click_on_a_button_leaves_focus_in_the_message_list(cx: &mut TestAppContext) {
+    let (factory, profile) = session_factory_with_lists(3, None);
+    let (view, context) = open_like_bootstrap(cx, factory);
+    connect(&view, profile, context);
+    navigate(&view, WorkspaceSection::Mail, context);
+    wait_for_ui_condition(context, |window, _| {
+        window.find_all_by_role(Role::ListBoxOption).len() == 3
+    })
+    .await;
+    click_option(context, 0);
+    let list_is_focused = |context: &mut VisualTestContext| {
+        context
+            .update(|window, _| window.find_all_by_role(Role::ListBox)[0].focused() == Some(true))
+    };
+    assert!(list_is_focused(context), "a row click focuses the list");
+
+    let sync = context.update(|window, _| window.find_by_label("Sync"));
+    assert_ne!(sync.disabled(), Some(true), "Sync is available to click");
+    context.simulate_click(sync.bounds().center(), Modifiers::default());
+    context.run_until_parked();
+    draw_account_view(context);
+
+    assert!(
+        list_is_focused(context),
+        "clicking Sync leaves focus in the list"
+    );
+    assert!(!anchor_is_focused(&view, context));
 }

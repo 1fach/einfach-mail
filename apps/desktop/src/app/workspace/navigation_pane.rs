@@ -116,9 +116,6 @@ impl PaneOverlayState {
     }
 
     /// Returns whether the overlay is open and focus has moved out of it after being inside.
-    ///
-    /// GPUI offers one focus listener per window, which other components already use, so the
-    /// workspace checks each frame instead of subscribing.
     pub(super) fn focus_left_overlay(&mut self, window: &Window, cx: &App) -> bool {
         if !self.open {
             return false;
