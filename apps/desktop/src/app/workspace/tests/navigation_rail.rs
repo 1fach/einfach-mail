@@ -6,6 +6,7 @@ use super::calendar_navigation::open_calendar_workspace;
 use super::destination_switcher::open_mail_workspace;
 use super::*;
 use crate::components::NavigationPaneMode;
+use crate::test_support::focus_ring::focus_ring_is_painted_around;
 
 const WINDOW_HEIGHT: f32 = 720.;
 /// 69rem at the 16px test rem size: the narrowest window with the expanded pane.
@@ -252,6 +253,34 @@ async fn choosing_a_folder_closes_the_pane_and_returns_focus_to_the_toggle(
         is_focused(context, "Open navigation"),
         "focus returns to the toggle"
     );
+}
+
+#[gpui_kit::test]
+async fn the_toggle_shows_no_ring_when_a_click_returned_focus_to_it(cx: &mut TestAppContext) {
+    let (view, context) = open_mail_workspace(cx).await;
+    resize(context, RAIL_WINDOW);
+    open_overlay_with_keyboard(&view, context);
+
+    click(context, "folder:archive");
+
+    assert!(is_focused(context, "Open navigation"));
+    assert!(!focus_ring_is_painted_around(context, "nav-pane-toggle"));
+}
+
+#[gpui_kit::test]
+async fn the_toggle_shows_a_ring_when_a_key_press_returned_focus_to_it(cx: &mut TestAppContext) {
+    let (view, context) = open_mail_workspace(cx).await;
+    resize(context, RAIL_WINDOW);
+    open_overlay_with_keyboard(&view, context);
+    for _ in 0..3 {
+        context.update(|window, cx| window.focus_next(cx));
+    }
+    assert!(is_focused(context, "Archive"));
+
+    press(context, "enter");
+
+    assert!(is_focused(context, "Open navigation"));
+    assert!(focus_ring_is_painted_around(context, "nav-pane-toggle"));
 }
 
 #[gpui_kit::test]

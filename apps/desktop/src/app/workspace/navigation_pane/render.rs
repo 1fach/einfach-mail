@@ -3,7 +3,9 @@
 use gpui_kit::component::{ActiveTheme, ColorTokens, StyledExt, ThemeStyled as _, avatar::Avatar};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
-use gpui_kit::{AnyElement, Context, IntoElement, MouseButton, Role, deferred, div, prelude::*};
+use gpui_kit::{
+    AnyElement, Context, IntoElement, MouseButton, Role, Window, deferred, div, prelude::*,
+};
 
 use crate::components::{AppIcon, NavItem, NavigationPaneMode};
 
@@ -33,11 +35,12 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     pub(in crate::app::workspace) fn render_navigation(
         &self,
         presentation: PanePresentation,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match presentation {
             PanePresentation::Expanded => self.render_full_pane(FullPanePlacement::Beside, cx),
-            PanePresentation::Rail => self.render_rail(cx),
+            PanePresentation::Rail => self.render_rail(window, cx),
             PanePresentation::RailWithOverlay => self.render_rail_behind_overlay(cx),
         }
     }
@@ -144,7 +147,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     }
 
     /// The rail: the pane toggle, the section's primary action, and the destinations.
-    fn render_rail(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_rail(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let rail = self
             .rail_shell(cx)
             .id("workspace-navigation")
@@ -155,7 +158,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         #[cfg(test)]
         let rail = rail.test_support();
         rail.child(self.render_pane_toggle(cx))
-            .children(self.render_rail_action(cx))
+            .children(self.render_rail_action(window, cx))
             .child(div().flex_1())
             .child(self.render_destination_switcher(SwitcherLayout::Column, cx))
             .into_any_element()
@@ -199,13 +202,13 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     }
 
     /// The primary action of the open section, as an icon, when the account can do it.
-    fn render_rail_action(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_rail_action(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         match &self.content {
             WorkspaceContent::Mail {
                 folder_navigation, ..
-            } => folder_navigation.read(cx).render_rail_action(cx),
+            } => folder_navigation.read(cx).render_rail_action(window, cx),
             WorkspaceContent::Calendar { navigation, .. } => {
-                navigation.read(cx).render_rail_action(cx)
+                navigation.read(cx).render_rail_action(window, cx)
             }
             WorkspaceContent::Accounts
             | WorkspaceContent::Settings

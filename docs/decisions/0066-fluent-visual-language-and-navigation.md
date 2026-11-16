@@ -1,6 +1,6 @@
 # ADR 0066: Use a Fluent visual language and a destination switcher
 
-- Status: Accepted; implementation tracked in issues #452–#457. Amended 2026-11-14 by the compact navigation rail ([#477](https://github.com/1fach/einfach-mail/issues/477), decision 9) and by the static-weight UI font on Linux ([#521](https://github.com/1fach/einfach-mail/issues/521), decision 10).
+- Status: Accepted; implementation tracked in issues #452–#457. Amended 2026-11-14 by the compact navigation rail ([#477](https://github.com/1fach/einfach-mail/issues/477), decision 9) by the static-weight UI font on Linux ([#521](https://github.com/1fach/einfach-mail/issues/521), decision 10) and by keyboard-only focus rings ([#544](https://github.com/1fach/einfach-mail/issues/544), decision 11).
 - Date: 2026-11-13
 - Owners: Einfach Mail maintainers
 
@@ -47,6 +47,11 @@ The full design, token table, and per-screen layout live in [the Fluent workspac
     - **Upstream.** No release fixes it. `gpui-pre` 0.3.12 is the latest, `gpui-fast-wgpu` 0.1.15 has the same `cosmic_text_system.rs` (GPUI Fast is not in the Linux build graph), and Zed's `main` has no variation handling. [zed-industries/zed#64783](https://github.com/zed-industries/zed/issues/64783) tracks the same root cause for fonts added through `add_fonts`.
     - **Rule.** After `Theme::change` has resolved `.SystemUIFont`, `components/theme/ui_font.rs` asks GPUI's text system whether the theme's UI family returns different faces for NORMAL, SEMIBOLD and BOLD. If it does, the platform font stays. If it does not, the theme's `font_family` becomes the first installed family from Noto Sans, Cantarell, Ubuntu, DejaVu Sans and Liberation Sans that does. If none does, the family stays. Only Linux runs this, and only the decision, a pure function over each family's weight support, is unit-tested; the probe reads GPUI's own font resolution, so no font parser or fontconfig binding is added.
     - **Exit.** Delete `ui_font.rs` and this decision when a GPUI release applies variable-font weights. The probe compares face identity, and a variable font is one face, so it would keep overriding a font that renders weights correctly after such a release.
+11. **Keyboard-only focus rings (amendment).** A focus ring shows only while the last input was the keyboard, as in WinUI and Wino Mail. A ring after a mouse click made the app look like a web page.
+    - **Rule.** `Window::last_input_was_keyboard()` decides. A key press sets it. A mouse move, a mouse press or a touch clears it, and the window redraws when it changes. A click therefore leaves no ring on a control the app focused for the user, such as the pane toggle after a folder choice. The next Tab or arrow key shows the ring on the control that takes focus. Moving the mouse after a key press hides the ring until the next key press, which is how GPUI's own `focus_visible` behaves.
+    - **Structure.** `components/keyboard_focus.rs` builds every GPUI Kit control that draws a ring (`button`, `radio`, `date_picker`) and passes the rule to Kit's `focus_ring(bool)`. `keyboard_ring` does the same for a control that Kit builds and hands to a callback, such as the close button of a dialog footer. `apps/desktop/clippy.toml` lists the direct constructors of those controls, and of `Checkbox`, `Switch`, `Select` and `Combobox`, as `disallowed-methods`, so a call site that skips the rule fails `cargo clippy -- -D warnings`. A new ring-drawing control gets its constructor in that module first. Custom elements keep using `focus_visible` or `last_input_was_keyboard()` (the message list, the agenda list and the mini month cursor).
+    - **Text fields.** `Input` and `Textarea` keep their ring after a click. The ring and the caret are the only cue for where typing goes, and WinUI text boxes and the web's `:focus-visible` rule do the same. The `a_text_field_keeps_its_ring_after_a_click` test pins the exception.
+    - **Gaps.** GPUI Kit builds a few buttons with no `focus_ring` option, namely the close button of `Sheet` (`gpui-component` 0.9.1 `sheet.rs:209`) and of notifications (`notification.rs:463`). They keep Kit's ring behavior until Kit adds the option.
 
 This ADR amends the navigation-selection bullet and the destination placement in ADR 0059. The rest of ADR 0059 stands.
 
@@ -66,6 +71,9 @@ This ADR amends the navigation-selection bullet and the destination placement in
 | Keep the platform UI font and accept Regular for every weight on variable-only desktops | Matches GNOME's own look. No code. | Unread rows, the selected folder and every page title lose their emphasis on GNOME 47 and later. Rejected. |
 | Bundle one static UI font with the app | The same look on every Linux desktop. | Adds font files and their license to the app, and ignores the user's desktop font even when it renders weights. Rejected for now. |
 | Read each font file's `fvar` table with `fontdb` or `ttf-parser` to detect variable fonts | Names the cause directly. | Adds a direct dependency and a second font scan, and still needs a file path for the family. Asking GPUI whether weights resolve to different faces tests the symptom with the same API that draws the text. |
+| Call `focus_ring(bool)` at each site, with no lint | No constructors and no `clippy.toml`. | A new control or a missed site brings the web-style ring back, and nothing fails. Rejected. |
+| Set `Theme::focus_ring` to false | One switch. | Kit then tints the border or draws a 1 px line, so a clicked control still shows focus. Rejected. |
+| Skip the app's own focus moves after a mouse choice | No ring to hide. | The next Tab starts from the top of the window, and keyboard users who also use the mouse lose their place. Rejected. |
 
 ## Consequences
 
@@ -78,6 +86,7 @@ This ADR amends the navigation-selection bullet and the destination placement in
 - The design depends on a GPUI Kit pin. Re-run the theme tests on each GPUI Kit upgrade.
 - Mail and Calendar breakpoints no longer subtract a fixed pane width. They subtract the width of the current mode, so tests that resize a window must pick the mode they mean. Mail goes to one column below 900 px, not 1104 px.
 - On a Linux desktop whose UI font is variable-only, the app draws in a static family (Noto Sans first) instead of the desktop font. A desktop whose UI font renders weights keeps it. `docs/project/evidence/font-weights-*.png` shows the result at 1280x800.
+- A pointer-focused control shows no ring, so a person who only clicks never sees one. Keyboard users see it from their first key press. The ring is not drawn for touch.
 - Verify by running `scripts/preview-shots.sh` on Hyprland and by reading the screenshots under `docs/project/evidence/`, plus the headless desktop tests.
 
 ## Sources

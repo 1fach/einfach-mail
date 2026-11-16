@@ -1,18 +1,16 @@
 use einfach_mail_application::MailSendProviderError;
 use einfach_mail_domain::MailSendTarget;
-use gpui_kit::component::{
-    ColorTokens, Disableable,
-    button::{Button, ButtonVariants},
-};
+use gpui_kit::component::{ColorTokens, Disableable, button::ButtonVariants};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
-use gpui_kit::{AnyElement, Context, IntoElement, Role, div, prelude::*};
+use gpui_kit::{AnyElement, Context, IntoElement, Role, Window, div, prelude::*};
 
 use super::copy::{
     cache_error_text, draft_error_text, format_system_time, pending_send_copy,
     permission_error_text, send_error_text,
 };
 use super::{ComposerStatus, MailComposer};
+use crate::components::keyboard_focus;
 
 struct ComposerStatusPresentation {
     role: Role,
@@ -113,6 +111,7 @@ impl MailComposer {
     pub(super) fn render_pending(
         &self,
         colors: &ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(marker) = self.pending_send.marker() else {
@@ -150,7 +149,7 @@ impl MailComposer {
                 format_system_time(pending.created_at())
             ))
             .child(
-                Button::new("resolve-pending-mail-send")
+                keyboard_focus::button("resolve-pending-mail-send", window)
                     .debug_selector(|| "resolve-pending-mail-send".to_owned())
                     .ghost()
                     .label(copy.button_label)
@@ -165,6 +164,7 @@ impl MailComposer {
     pub(super) fn render_status(
         &self,
         colors: &ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let presentation = composer_status_presentation(self.status)?;
@@ -172,10 +172,10 @@ impl MailComposer {
         match presentation.action {
             Some(ComposerStatusAction::ReviewPermission) => {
                 children.push(" The request is limited to sending as the signed-in account. Microsoft may show a consent screen in your system browser; approval grants permission but does not send this message. Return here and press Send to submit it.".into_any_element());
-                children.push(self.permission_review_button(cx));
+                children.push(self.permission_review_button(window, cx));
             }
             Some(ComposerStatusAction::ConfirmDuplicateRisk) => {
-                children.push(self.duplicate_confirmation_button(cx));
+                children.push(self.duplicate_confirmation_button(window, cx));
             }
             None => {}
         }
@@ -195,8 +195,8 @@ impl MailComposer {
         Some(feedback.into_any_element())
     }
 
-    fn permission_review_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        Button::new("review-send-permission")
+    fn permission_review_button(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        keyboard_focus::button("review-send-permission", window)
             .ghost()
             .debug_selector(|| "review-send-permission".to_owned())
             .label("Review Microsoft send permission…")
@@ -205,8 +205,8 @@ impl MailComposer {
             .into_any_element()
     }
 
-    fn duplicate_confirmation_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        Button::new("confirm-duplicate-risk")
+    fn duplicate_confirmation_button(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        keyboard_focus::button("confirm-duplicate-risk", window)
             .debug_selector(|| "confirm-duplicate-risk".to_owned())
             .label("Allow another send")
             .disabled(self.task.is_some())

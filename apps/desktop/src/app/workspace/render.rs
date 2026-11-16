@@ -1,7 +1,7 @@
-use gpui_kit::component::{ActiveTheme, ColorTokens, Disableable, button::Button};
+use gpui_kit::component::{ActiveTheme, ColorTokens, Disableable};
 use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*, rems};
 
-use crate::components::{InfoBar, NavigationPaneMode};
+use crate::components::{InfoBar, NavigationPaneMode, keyboard_focus};
 use crate::features::{
     AppearancePreference, SettingsViewState, account_cache_open_error_message, render_settings,
 };
@@ -15,6 +15,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     fn render_workspace_content(
         &self,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         match &self.content {
@@ -24,15 +25,19 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             WorkspaceContent::Calendar { view, .. } => {
                 div().size_full().child(view.clone()).into_any_element()
             }
-            WorkspaceContent::Settings => self.render_settings_workspace_content(cx),
+            WorkspaceContent::Settings => self.render_settings_workspace_content(window, cx),
             WorkspaceContent::Accounts | WorkspaceContent::Opening(_) => {
-                self.render_account_workspace_content(colors)
+                self.render_account_workspace_content(colors, window)
             }
         }
     }
 
-    fn render_account_workspace_content(&self, colors: ColorTokens) -> gpui_kit::AnyElement {
-        let notices = self.account_workspace_notices();
+    fn render_account_workspace_content(
+        &self,
+        colors: ColorTokens,
+        window: &Window,
+    ) -> gpui_kit::AnyElement {
+        let notices = self.account_workspace_notices(window);
         div()
             .size_full()
             .flex()
@@ -43,7 +48,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .into_any_element()
     }
 
-    fn account_workspace_notices(&self) -> Option<gpui_kit::Div> {
+    fn account_workspace_notices(&self, window: &Window) -> Option<gpui_kit::Div> {
         let error = self.session_open_error;
         let opening = self.content.opening_kind();
         if error.is_none() && opening.is_none() {
@@ -60,7 +65,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
                 .px_8()
                 .pb_8()
                 .children(error.map(Self::render_session_open_error))
-                .children(opening.map(Self::render_opening_progress)),
+                .children(opening.map(|opening| Self::render_opening_progress(opening, window))),
         )
     }
 
@@ -71,13 +76,16 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         )
     }
 
-    fn render_opening_progress(opening: super::state::OpeningContent) -> impl IntoElement {
+    fn render_opening_progress(
+        opening: super::state::OpeningContent,
+        window: &Window,
+    ) -> impl IntoElement {
         let label = match opening {
             super::state::OpeningContent::Mail => "Opening mail…",
             super::state::OpeningContent::Calendar => "Opening calendar…",
         };
         div().flex().child(
-            Button::new("account-operation-progress")
+            keyboard_focus::button("account-operation-progress", window)
                 .debug_selector(|| "account-operation-progress".to_owned())
                 .label(label)
                 .loading(true)
@@ -85,7 +93,11 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         )
     }
 
-    fn render_settings_workspace_content(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_settings_workspace_content(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let on_change = cx.listener(|workspace, index, window, cx| {
             if let Some(appearance) = AppearancePreference::from_radio_index(*index) {
                 workspace.change_appearance(appearance, window, cx);
@@ -95,6 +107,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .size_full()
             .child(render_settings(
                 SettingsViewState::new(self.appearance_preference, self.appearance_settings_notice),
+                window,
                 on_change,
             ))
             .into_any_element()
@@ -128,7 +141,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
                 presentation == PanePresentation::RailWithOverlay,
                 |workspace| workspace.child(self.render_navigation_overlay(cx)),
             )
-            .child(self.render_navigation(presentation, cx))
+            .child(self.render_navigation(presentation, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -137,7 +150,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
                     .h_full()
                     .overflow_hidden()
                     .bg(colors.background)
-                    .child(self.render_workspace_content(colors, cx)),
+                    .child(self.render_workspace_content(colors, window, cx)),
             )
             .into_any_element()
     }

@@ -26,6 +26,8 @@ pub(crate) fn test_element_is_visible(window: &Window, id: &'static str) -> bool
 
 #[cfg(test)]
 pub(crate) mod account;
+#[cfg(test)]
+pub(crate) mod focus_ring;
 
 pub(crate) mod calendar;
 pub(crate) mod mail;

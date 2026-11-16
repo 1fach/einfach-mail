@@ -11,7 +11,9 @@ use gpui_kit::{
 };
 use jiff::civil;
 
-use crate::components::{ActionPresentation, AppIcon, NavigationChosen, pane_action_button};
+use crate::components::{
+    ActionPresentation, AppIcon, NavigationChosen, PaneAction, pane_action_button,
+};
 
 use super::CalendarView;
 use super::copy::{event_creation_action_copy, full_date_label, month_title};
@@ -82,14 +84,18 @@ struct NewEventControl {
     disabled: bool,
 }
 
-fn new_event_button(control: &NewEventControl, presentation: ActionPresentation) -> Button {
-    pane_action_button(
-        "calendar-new-event",
-        AppIcon::NewEvent,
-        control.label,
-        control.disabled,
-        presentation,
-    )
+fn new_event_button(
+    control: &NewEventControl,
+    presentation: ActionPresentation,
+    window: &Window,
+) -> Button {
+    let action = PaneAction {
+        id: "calendar-new-event",
+        icon: AppIcon::NewEvent,
+        label: control.label,
+        disabled: control.disabled,
+    };
+    pane_action_button(&action, presentation, window)
 }
 
 /// The month being drawn, with what each of its days needs to know about the frame.
@@ -183,7 +189,7 @@ where
     /// New event as an icon-only button for the navigation rail, or `None` when the account cannot
     /// create events. The rail has no mini month, so nothing in it needs to hear that the button
     /// was used.
-    pub(crate) fn render_rail_action(&self, cx: &App) -> Option<AnyElement> {
+    pub(crate) fn render_rail_action(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         let control = self.calendar.read(cx).navigation_state().new_event?;
         let calendar = self.calendar.downgrade();
         Some(
@@ -191,7 +197,7 @@ where
                 .w_full()
                 .debug_selector(|| "calendar-new-event".to_owned())
                 .child(
-                    new_event_button(&control, ActionPresentation::IconOnly).on_click(
+                    new_event_button(&control, ActionPresentation::IconOnly, window).on_click(
                         move |_, window, cx| {
                             if let Some(calendar) = calendar.upgrade() {
                                 calendar
@@ -207,25 +213,31 @@ where
     fn render_new_event_button(
         &self,
         control: &NewEventControl,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         div()
             .w_full()
             .debug_selector(|| "calendar-new-event".to_owned())
             .child(
-                new_event_button(control, ActionPresentation::Labeled).on_click(cx.listener(
-                    |navigation, _, window, cx| {
+                new_event_button(control, ActionPresentation::Labeled, window).on_click(
+                    cx.listener(|navigation, _, window, cx| {
                         navigation
                             .calendar
                             .update(cx, |view, cx| view.open_event_composer(window, cx));
                         let chosen = NavigationChosen::after_action(window, cx);
                         cx.emit(chosen);
-                    },
-                )),
+                    }),
+                ),
             )
     }
 
-    fn render_month_header(&self, grid: &MonthGrid, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_month_header(
+        &self,
+        grid: &MonthGrid,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         h_flex()
             .w_full()
             .items_center()
@@ -247,6 +259,7 @@ where
                             icon: AppIcon::ChevronLeft,
                         },
                         CursorMove::PreviousMonth,
+                        window,
                         cx,
                     ))
                     .child(self.render_month_step_button(
@@ -256,6 +269,7 @@ where
                             icon: AppIcon::ChevronRight,
                         },
                         CursorMove::NextMonth,
+                        window,
                         cx,
                     )),
             )
@@ -265,10 +279,11 @@ where
         &self,
         control: IconControl,
         movement: CursorMove,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         div().debug_selector(move || control.id.to_owned()).child(
-            control.button().small().on_click(
+            control.button(window).small().on_click(
                 cx.listener(move |navigation, _, _, cx| navigation.show_month(movement, cx)),
             ),
         )
@@ -325,7 +340,7 @@ where
             .aria_label("Month")
             .w_full()
             .gap_1()
-            .child(self.render_month_header(&grid, cx))
+            .child(self.render_month_header(&grid, window, cx))
             .child(
                 Self::on_cursor_actions(days, cx)
                     .w_full()
@@ -468,7 +483,7 @@ where
             .px_2()
             .py_2()
             .when_some(state.new_event.as_ref(), |navigation, control| {
-                navigation.child(self.render_new_event_button(control, cx))
+                navigation.child(self.render_new_event_button(control, window, cx))
             })
             .child(mini_month);
         #[cfg(test)]

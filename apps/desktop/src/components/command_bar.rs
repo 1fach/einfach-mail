@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::base::Toolbar;
 use gpui_kit::component::{
     Disableable as _, Icon,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui_kit::{
@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::icon::AppIcon;
+use super::keyboard_focus;
 
 const MORE_ACTIONS_LABEL: &str = "More actions";
 
@@ -118,9 +119,9 @@ impl Command {
         }
     }
 
-    fn render_button(self) -> AnyElement {
+    fn render_button(self, window: &Window) -> AnyElement {
         let id = self.id;
-        let button = Button::new(id)
+        let button = keyboard_focus::button(id, window)
             .debug_selector(|| id.to_owned())
             .ghost()
             .icon(Icon::new(self.icon))
@@ -203,11 +204,11 @@ impl CommandBar {
         self
     }
 
-    fn render_more_button(&self, folded: Vec<FoldedItem>) -> AnyElement {
+    fn render_more_button(&self, folded: Vec<FoldedItem>, window: &Window) -> AnyElement {
         let more_id = SharedString::from(format!("{}-more", self.id));
         let selector = more_id.to_string();
         let folded = Rc::new(folded);
-        Button::new(more_id)
+        keyboard_focus::button(more_id, window)
             .debug_selector(move || selector)
             .ghost()
             .icon(Icon::new(AppIcon::More))
@@ -223,13 +224,13 @@ impl CommandBar {
 }
 
 impl RenderOnce for CommandBar {
-    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let commands = std::mem::take(&mut self.commands);
         let (kept, folded): (Vec<_>, Vec<_>) = commands
             .into_iter()
             .partition(|command| !self.overflow || command.priority() == CommandPriority::Primary);
         let folded: Vec<_> = folded.iter().filter_map(Command::folded_item).collect();
-        let more = (!folded.is_empty()).then(|| self.render_more_button(folded));
+        let more = (!folded.is_empty()).then(|| self.render_more_button(folded, window));
         Toolbar::new(self.id)
             .aria_label(self.label.clone())
             .flex()
@@ -237,7 +238,10 @@ impl RenderOnce for CommandBar {
             .items_center()
             .gap_1()
             .min_w_0()
-            .children(kept.into_iter().map(Command::render_button))
+            .children(
+                kept.into_iter()
+                    .map(|command| command.render_button(window)),
+            )
             .children(more)
     }
 }

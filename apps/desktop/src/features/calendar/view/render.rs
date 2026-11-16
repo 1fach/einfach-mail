@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use crate::components::{
     AppIcon, GroupHeader, InfoBar, OptionFill, PaneHeader, SetPosition, StatusTone,
-    filled_list_option, list_option,
+    filled_list_option, keyboard_focus, list_option,
 };
 
 use super::CalendarView;
@@ -31,7 +31,7 @@ impl<S> CalendarView<S>
 where
     S: CalendarSession + ?Sized + 'static,
 {
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let caption = (self.layout == CalendarLayout::Grid)
             .then(|| self.render_sync_caption(cx.theme().semantic_tokens().colors))
             .flatten();
@@ -47,10 +47,11 @@ where
                 },
             )
             .when_some(caption, |header, caption| header.status(caption))
-            .when_some(self.render_selected_event_action(cx), |header, action| {
-                header.action(action)
-            })
-            .action(self.render_today_button(cx))
+            .when_some(
+                self.render_selected_event_action(window, cx),
+                |header, action| header.action(action),
+            )
+            .action(self.render_today_button(window, cx))
             .action(week_navigation_button(
                 IconControl {
                     id: "calendar-previous-week",
@@ -58,6 +59,7 @@ where
                     icon: AppIcon::ChevronLeft,
                 },
                 -1,
+                window,
                 cx,
             ))
             .action(week_navigation_button(
@@ -67,18 +69,19 @@ where
                     icon: AppIcon::ChevronRight,
                 },
                 1,
+                window,
                 cx,
             ))
-            .action(self.render_sync_button(cx))
+            .action(self.render_sync_button(window, cx))
     }
 
-    fn render_today_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_today_button(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_shrink_0()
             .debug_selector(|| "calendar-today".to_owned())
             .child(
-                Button::new("calendar-today")
+                keyboard_focus::button("calendar-today", window)
                     .ghost()
                     .label("Today")
                     .disabled(self.shows_today())
@@ -86,7 +89,7 @@ where
             )
     }
 
-    fn render_sync_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sync_button(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_shrink_0()
@@ -97,7 +100,7 @@ where
                     label: "Sync",
                     icon: AppIcon::Sync,
                 }
-                .button()
+                .button(window)
                 .loading(self.status.is_sync_active())
                 .disabled(self.status.is_sync_active())
                 .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
@@ -318,7 +321,11 @@ where
         Some(render_event_option(event, option_state, presentation, cx))
     }
 
-    fn render_selected_event_action(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_selected_event_action(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let action = self.selected_event_action()?;
         let cached_event = self.selected_calendar_event()?;
         if !matches!(cached_event.time(), CalendarOccurrenceTime::Timed { .. }) {
@@ -326,7 +333,7 @@ where
         }
 
         Some(
-            Button::new("calendar-event-open")
+            keyboard_focus::button("calendar-event-open", window)
                 .debug_selector(|| "calendar-event-open".to_owned())
                 .ghost()
                 .flex_shrink_0()
@@ -361,7 +368,7 @@ where
             .flex_col()
             .bg(colors.background)
             .text_color(colors.foreground)
-            .child(self.render_header(cx))
+            .child(self.render_header(window, cx))
             .children(self.render_agenda_caption(colors))
             .children(self.render_notices())
             .child(self.render_week(cx))
@@ -377,8 +384,8 @@ pub(super) struct IconControl {
 }
 
 impl IconControl {
-    pub(super) fn button(self) -> Button {
-        Button::new(self.id)
+    pub(super) fn button(self, window: &Window) -> Button {
+        keyboard_focus::button(self.id, window)
             .ghost()
             .icon(Icon::new(self.icon))
             .accessibility_label(self.label)
@@ -389,6 +396,7 @@ impl IconControl {
 fn week_navigation_button<S>(
     control: IconControl,
     week_offset: i64,
+    window: &Window,
     cx: &mut Context<CalendarView<S>>,
 ) -> impl IntoElement
 where
@@ -400,7 +408,7 @@ where
         .debug_selector(move || control.id.to_owned())
         .child(
             control
-                .button()
+                .button(window)
                 .on_click(cx.listener(move |view, _, _, cx| view.change_week(week_offset, cx))),
         )
 }

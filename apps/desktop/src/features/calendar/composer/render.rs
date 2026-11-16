@@ -2,9 +2,10 @@ use super::copy::*;
 use super::state::*;
 use super::time::*;
 use super::*;
+use crate::components::keyboard_focus;
 
 impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
-    fn render_fields(&self, colors: ColorTokens) -> impl IntoElement {
+    fn render_fields(&self, colors: ColorTokens, window: &Window) -> impl IntoElement {
         let fields = div()
             .id("event-composer-fields")
             .debug_selector(|| "event-composer-fields".to_owned())
@@ -12,8 +13,8 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
             .flex_col()
             .gap_4()
             .child(self.render_subject_field())
-            .child(self.render_start_field())
-            .child(self.render_end_field())
+            .child(self.render_start_field(window))
+            .child(self.render_end_field(window))
             .child(self.render_time_zone(colors))
             .when_some(
                 self.render_draft_validation(colors),
@@ -40,22 +41,22 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
             )
     }
 
-    fn render_start_field(&self) -> impl IntoElement {
+    fn render_start_field(&self, window: &Window) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(div().text_sm().font_bold().child("Starts"))
-            .child(DatePicker::new(&self.start).w_full())
+            .child(keyboard_focus::date_picker(&self.start, window).w_full())
     }
 
-    fn render_end_field(&self) -> impl IntoElement {
+    fn render_end_field(&self, window: &Window) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(div().text_sm().font_bold().child("Ends"))
-            .child(DatePicker::new(&self.end).w_full())
+            .child(keyboard_focus::date_picker(&self.end, window).w_full())
     }
 
     fn render_time_zone(&self, colors: ColorTokens) -> impl IntoElement {
@@ -152,7 +153,12 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
         pending
     }
 
-    fn render_status(&self, colors: ColorTokens, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_status(
+        &self,
+        colors: ColorTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if let Some(status) = self
             .render_draft_validation(colors)
             .or_else(|| self.render_recovery_status(colors))
@@ -162,7 +168,7 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
         let status_text = self.state.status_text()?;
         let message = render_status_message(status_text, self.state.status_style(), colors);
         if self.state.requires_calendar_write_permission_review() {
-            Some(render_calendar_permission_review(message, cx))
+            Some(render_calendar_permission_review(message, window, cx))
         } else {
             Some(message)
         }
@@ -184,24 +190,26 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
         }
     }
 
-    fn render_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_actions(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.state.action_is_terminal() {
-            return render_close_action();
+            return render_close_action(window);
         }
         match &self.state {
-            ComposerState::Create(CreateState::Pending { .. }) => self.render_submit_action(cx),
+            ComposerState::Create(CreateState::Pending { .. }) => {
+                self.render_submit_action(window, cx)
+            }
             ComposerState::Create(_) => {
                 if self.capabilities.supports(CalendarAction::CreateEvent) {
-                    self.render_submit_action(cx)
+                    self.render_submit_action(window, cx)
                 } else {
                     div().into_any_element()
                 }
             }
-            ComposerState::Edit(_) => self.render_existing_event_actions(cx),
+            ComposerState::Edit(_) => self.render_existing_event_actions(window, cx),
         }
     }
 
-    fn render_existing_event_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_existing_event_actions(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let can_update = self.capabilities.supports(CalendarAction::UpdateEvent);
         let can_delete = self.capabilities.supports(CalendarAction::DeleteEvent);
         if !can_update && !can_delete {
@@ -217,18 +225,18 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
             .when(can_update != can_delete, |element| element.justify_end())
             .gap_3();
         if can_delete {
-            actions = actions.child(self.render_delete_action(cx));
+            actions = actions.child(self.render_delete_action(window, cx));
         }
         if can_update {
-            actions = actions.child(self.render_submit_action(cx));
+            actions = actions.child(self.render_submit_action(window, cx));
         }
         #[cfg(test)]
         let actions = actions.id("event-composer-actions").test_support();
         actions.into_any_element()
     }
 
-    fn render_delete_action(&self, cx: &mut Context<Self>) -> AnyElement {
-        Button::new("event-composer-delete")
+    fn render_delete_action(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        keyboard_focus::button("event-composer-delete", window)
             .debug_selector(|| "event-composer-delete".to_owned())
             .danger()
             .label("Delete…")
@@ -239,11 +247,11 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
             .into_any_element()
     }
 
-    fn render_submit_action(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_submit_action(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(label) = self.state.submit_label() else {
-            return render_close_action();
+            return render_close_action(window);
         };
-        Button::new("event-composer-submit")
+        keyboard_focus::button("event-composer-submit", window)
             .debug_selector(|| "event-composer-submit".to_owned())
             .primary()
             .label(label)
@@ -275,7 +283,7 @@ fn event_detail_fields(
 }
 
 impl<S: CalendarSession + ?Sized + 'static> Render for EventComposer<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().semantic_tokens().colors;
         let write_in_progress = self.edit_write_in_progress();
         let pending_creation = self.state.pending_creation();
@@ -294,7 +302,7 @@ impl<S: CalendarSession + ?Sized + 'static> Render for EventComposer<S> {
             .when(pending_creation.is_none(), |element| {
                 element
                     .when(self.should_render_fields(), |element| {
-                        element.child(self.render_fields(colors))
+                        element.child(self.render_fields(colors, window))
                     })
                     .when_some(self.render_event_details(colors), |element, details| {
                         element.child(details)
@@ -304,10 +312,10 @@ impl<S: CalendarSession + ?Sized + 'static> Render for EventComposer<S> {
                 matches!(&self.state, ComposerState::Edit(EditState::Loading)),
                 |element| element.child(render_edit_loading(colors)),
             )
-            .when_some(self.render_status(colors, cx), |element, status| {
+            .when_some(self.render_status(colors, window, cx), |element, status| {
                 element.child(status)
             })
-            .child(self.render_actions(cx))
+            .child(self.render_actions(window, cx))
     }
 }
 
@@ -471,6 +479,7 @@ pub(super) fn render_status_message(
 
 pub(super) fn render_calendar_permission_review<S: CalendarSession + ?Sized + 'static>(
     status_message: AnyElement,
+    window: &Window,
     cx: &mut Context<EventComposer<S>>,
 ) -> AnyElement {
     div()
@@ -480,7 +489,7 @@ pub(super) fn render_calendar_permission_review<S: CalendarSession + ?Sized + 's
         .child(status_message)
         .child("Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar events. Reviewing it does not repeat the failed event action.")
         .child(
-            Button::new("review-calendar-write-permission")
+            keyboard_focus::button("review-calendar-write-permission", window)
                 .debug_selector(|| "review-calendar-write-permission".to_owned())
                 .ghost()
                 .label("Review Calendars.ReadWrite…")
@@ -494,8 +503,8 @@ pub(super) fn render_calendar_permission_review<S: CalendarSession + ?Sized + 's
         .into_any_element()
 }
 
-pub(super) fn render_close_action() -> AnyElement {
-    Button::new("event-composer-close")
+pub(super) fn render_close_action(window: &Window) -> AnyElement {
+    keyboard_focus::button("event-composer-close", window)
         .debug_selector(|| "event-composer-close".to_owned())
         .label("Done")
         .on_click(|_, window, cx| {

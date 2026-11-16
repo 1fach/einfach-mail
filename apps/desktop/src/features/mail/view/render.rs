@@ -7,7 +7,7 @@ use gpui_kit::component::{
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{AnyElement, Context, IntoElement, Pixels, Render, Role, Window, div, prelude::*};
 
-use crate::components::{AppIcon, NavigationPaneMode, PaneHeader};
+use crate::components::{AppIcon, NavigationPaneMode, PaneHeader, keyboard_focus};
 
 use super::message_list::{MessageListLayout, record_resized_message_list_width};
 use super::message_reader::ReaderLayout;
@@ -17,7 +17,12 @@ use super::{
 };
 
 impl MailView {
-    fn render_header(&self, colors: ColorTokens, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(
+        &self,
+        colors: ColorTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let status = self.sync_status_label();
         let status_role = if matches!(self.sync_status, SyncStatus::Failed(_)) {
             Role::Alert
@@ -37,7 +42,7 @@ impl MailView {
             .debug_selector(|| "mail-sync-status".to_owned())
             .test_support();
 
-        let sync_button = Button::new("sync-mail")
+        let sync_button = keyboard_focus::button("sync-mail", window)
             .ghost()
             .icon(Icon::new(AppIcon::Sync))
             .accessibility_label("Sync")
@@ -62,6 +67,7 @@ impl MailView {
         rem_size: Pixels,
         reader: ReaderLayout,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let resizable_state = self.pane_layout.resizable_state.clone();
@@ -84,7 +90,7 @@ impl MailView {
             .child(
                 resizable_panel()
                     .size_range(MESSAGE_READER_MIN_WIDTH.to_pixels(rem_size)..Pixels::MAX)
-                    .child(self.render_message_detail(&colors, reader, cx)),
+                    .child(self.render_message_detail(&colors, reader, window, cx)),
             )
             .into_any_element()
     }
@@ -95,15 +101,18 @@ impl MailView {
         reader: ReaderLayout,
         rem_size: Pixels,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.pane_layout.sync_rem_size(rem_size, cx);
         self.update_message_row_sizes(rem_size);
 
         match layout {
-            MessageListLayout::Compact => self.render_compact_message_pane(reader, colors, cx),
+            MessageListLayout::Compact => {
+                self.render_compact_message_pane(reader, colors, window, cx)
+            }
             MessageListLayout::Split => {
-                self.render_resizable_message_panes(rem_size, reader, colors, cx)
+                self.render_resizable_message_panes(rem_size, reader, colors, window, cx)
             }
         }
     }
@@ -112,6 +121,7 @@ impl MailView {
         &self,
         reader: ReaderLayout,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.compact_pane {
@@ -125,7 +135,7 @@ impl MailView {
                 .child(self.render_message_list(&colors, cx))
                 .into_any_element(),
             CompactMailPane::MessageReader => {
-                self.render_compact_message_reader(reader, colors, cx)
+                self.render_compact_message_reader(reader, colors, window, cx)
             }
         }
     }
@@ -149,6 +159,7 @@ impl MailView {
         &self,
         reader: ReaderLayout,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
@@ -161,8 +172,8 @@ impl MailView {
             .bg(colors.background)
             .key_context(MESSAGE_READER_CONTEXT)
             .on_action(cx.listener(Self::on_return_to_message_list))
-            .child(self.render_compact_reader_toolbar(reader, colors, cx))
-            .child(self.render_message_detail(&colors, reader, cx))
+            .child(self.render_compact_reader_toolbar(reader, colors, window, cx))
+            .child(self.render_message_detail(&colors, reader, window, cx))
             .into_any_element()
     }
 
@@ -170,6 +181,7 @@ impl MailView {
         &self,
         reader: ReaderLayout,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let toolbar = div()
@@ -185,12 +197,12 @@ impl MailView {
         #[cfg(test)]
         let toolbar = toolbar.test_support();
         toolbar
-            .child(self.render_back_to_messages_button(cx))
+            .child(self.render_back_to_messages_button(window, cx))
             .children(self.message_command_bar(reader, cx))
     }
 
-    fn render_back_to_messages_button(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("mail-reader-back")
+    fn render_back_to_messages_button(&self, window: &Window, cx: &mut Context<Self>) -> Button {
+        keyboard_focus::button("mail-reader-back", window)
             .ghost()
             .icon(Icon::new(AppIcon::Back))
             .accessibility_label("Back to messages")
@@ -212,14 +224,14 @@ impl Render for MailView {
             rem_size,
             matches!(layout, MessageListLayout::Compact),
         );
-        let panes = self.render_message_panes(layout, reader, rem_size, colors, cx);
+        let panes = self.render_message_panes(layout, reader, rem_size, colors, window, cx);
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(colors.background)
             .text_color(colors.foreground)
-            .child(self.render_header(colors, cx))
+            .child(self.render_header(colors, window, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(panes))
     }
 }
