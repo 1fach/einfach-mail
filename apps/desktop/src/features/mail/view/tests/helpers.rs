@@ -148,6 +148,24 @@ pub(super) fn message_list_width(context: &mut VisualTestContext) -> gpui_kit::P
     context.update(|window, _| window.find("mail-message-list").bounds().size.width)
 }
 
+pub(super) fn drag_message_list_splitter(context: &mut VisualTestContext, delta: gpui_kit::Pixels) {
+    let handle = context.update(|window, _| window.find(("resizable-handle", 0usize)).bounds());
+    let start = handle.center();
+    let end = point(start.x + delta, start.y);
+    let step = delta / 4.;
+    context.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    for index in 1..=4 {
+        context.simulate_mouse_move(
+            point(start.x + step * index as f32, start.y),
+            Some(MouseButton::Left),
+            Modifiers::default(),
+        );
+    }
+    context.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+}
+
 pub(super) fn open_cached_html_message(
     cx: &mut TestAppContext,
     content: String,

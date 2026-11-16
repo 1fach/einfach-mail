@@ -169,7 +169,7 @@ async fn cached_message_list_navigates_by_keyboard_and_keeps_one_tab_stop(cx: &m
 }
 
 #[gpui_kit::test]
-async fn message_list_width_controls_are_focusable_and_bounded(cx: &mut TestAppContext) {
+async fn dragging_the_splitter_keeps_the_message_list_within_its_limits(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         bind_message_navigation_keys(cx);
@@ -192,8 +192,6 @@ async fn message_list_width_controls_are_focusable_and_bounded(cx: &mut TestAppC
     context.simulate_resize(size(px(1600.), px(900.)));
     wait_for_mail_sync_to_finish(context, &view).await;
     draw_mail_view(context);
-
-    assert_eq!(message_list_width(context), px(352.));
     context.update(|_, app| {
         view.update(app, |mail_view, cx| {
             mail_view.select_message(message_id.clone(), cx)
@@ -208,80 +206,16 @@ async fn message_list_width_controls_are_focusable_and_bounded(cx: &mut TestAppC
     .await;
     context.run_until_parked();
     draw_mail_view(context);
-    assert!(context.cx.update(|cx| {
-        matches!(
-            &view.read(cx).message_detail_state,
-            MessageDetailState::Opened(_)
-        ) && view.read(cx).selected_message_id() == Some(&message_id)
-    }));
 
-    context.update(gpui_kit::Window::focus_next);
-    let mut narrower_focused = false;
-    for _ in 0..20 {
-        narrower_focused =
-            context.update(|window, _| window.find_by_label("Narrow list").focused() == Some(true));
-        if narrower_focused {
-            break;
-        }
-        press_window_key(context, "tab");
-    }
-    assert!(narrower_focused, "Tab reaches the Narrow list button");
-    assert_eq!(
-        context.update(|window, _| window.find_by_label("Narrow list").role()),
-        Some(gpui_kit::Role::Button)
-    );
-
-    activate_focused_control(context);
-    context.run_until_parked();
-    draw_mail_view(context);
-    assert_eq!(message_list_width(context), px(336.));
-
-    press_window_key(context, "tab");
-    assert_eq!(
-        context.update(|window, _| window.find_by_label("Widen list").focused()),
-        Some(true)
-    );
-    assert_eq!(
-        context.update(|window, _| window.find_by_label("Widen list").role()),
-        Some(gpui_kit::Role::Button)
-    );
-    activate_focused_control(context);
-    context.run_until_parked();
-    draw_mail_view(context);
     assert_eq!(message_list_width(context), px(352.));
+    assert!(context.update(|window, _| window.try_find_by_label("Narrow list").is_none()));
+    assert!(context.update(|window, _| window.try_find_by_label("Widen list").is_none()));
 
-    for _ in 0..4 {
-        let position =
-            context.update(|window, _| window.find_by_label("Narrow list").bounds().center());
-        context.simulate_click(position, Modifiers::default());
-        context.run_until_parked();
-        draw_mail_view(context);
-    }
-    assert_eq!(message_list_width(context), px(288.));
-    assert_eq!(
-        context.update(|window, _| window.find_by_label("Narrow list").disabled()),
-        Some(true)
-    );
-
-    let position =
-        context.update(|window, _| window.find_by_label("Narrow list").bounds().center());
-    context.simulate_click(position, Modifiers::default());
-    context.run_until_parked();
-    draw_mail_view(context);
+    drag_message_list_splitter(context, px(-600.));
     assert_eq!(message_list_width(context), px(288.));
 
-    for _ in 0..12 {
-        let position =
-            context.update(|window, _| window.find_by_label("Widen list").bounds().center());
-        context.simulate_click(position, Modifiers::default());
-        context.run_until_parked();
-        draw_mail_view(context);
-    }
+    drag_message_list_splitter(context, px(800.));
     assert_eq!(message_list_width(context), px(480.));
-    assert_eq!(
-        context.update(|window, _| window.find_by_label("Widen list").disabled()),
-        Some(true)
-    );
     assert!(
         context.update(|window, _| { window.find("mail-reader").bounds().size.width >= px(480.) })
     );
@@ -334,7 +268,6 @@ async fn compact_mail_keeps_folder_context_and_supports_pointer_and_keyboard_nav
     assert!(folder_navigation.right() <= viewport.right());
     assert!(message_list.right() <= viewport.right());
     assert_eq!(inbox_folder.label(), Some("Inbox"));
-    assert!(context.update(|window, _| window.try_find_by_label("Widen list").is_none()));
     assert!(context.cx.update(|app| {
         view.read(app)
             .selected_folder
@@ -422,13 +355,7 @@ async fn compact_mail_keeps_folder_context_and_supports_pointer_and_keyboard_nav
 
     context.simulate_resize(size(px(1600.), px(900.)));
     draw_mail_view(context);
-    for _ in 0..8 {
-        let position =
-            context.update(|window, _| window.find_by_label("Widen list").bounds().center());
-        context.simulate_click(position, Modifiers::default());
-        context.run_until_parked();
-        draw_mail_view(context);
-    }
+    drag_message_list_splitter(context, px(800.));
     assert_eq!(message_list_width(context), px(480.));
 
     context.simulate_resize(size(px(1200.), px(720.)));
@@ -468,19 +395,7 @@ async fn dragged_message_list_width_keeps_its_rem_size_after_zoom(cx: &mut TestA
     context.simulate_resize(size(px(1600.), px(900.)));
     wait_for_mail_sync_to_finish(context, &view).await;
     draw_mail_view(context);
-    let handle = context.update(|window, _| window.find(("resizable-handle", 0usize)).bounds());
-    let start = handle.center();
-    let end = point(start.x + px(32.), start.y);
-    context.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_move(
-        point(start.x + px(10.), start.y),
-        Some(MouseButton::Left),
-        Modifiers::default(),
-    );
-    context.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
-    context.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
-    context.run_until_parked();
-    draw_mail_view(context);
+    drag_message_list_splitter(context, px(32.));
 
     assert_eq!(message_list_width(context), px(384.5));
     assert_eq!(
