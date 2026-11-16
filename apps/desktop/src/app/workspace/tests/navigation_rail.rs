@@ -12,7 +12,7 @@ const WINDOW_HEIGHT: f32 = 720.;
 /// 69rem at the 16px test rem size: the narrowest window with the expanded pane.
 const EXPANDED_THRESHOLD: f32 = 1104.;
 /// A rail window wide enough for Mail to keep its list and reader side by side.
-const RAIL_WINDOW: f32 = 1000.;
+pub(super) const RAIL_WINDOW: f32 = 1000.;
 
 const DESTINATIONS: [(&str, &str); 4] = [
     ("Mail", "nav-mail"),
@@ -21,7 +21,7 @@ const DESTINATIONS: [(&str, &str); 4] = [
     ("Settings", "nav-settings"),
 ];
 
-fn resize(context: &mut VisualTestContext, width: f32) {
+pub(super) fn resize(context: &mut VisualTestContext, width: f32) {
     context.simulate_resize(size(px(width), px(WINDOW_HEIGHT)));
     context.run_until_parked();
     draw_account_view(context);
@@ -43,7 +43,7 @@ fn focus_toggle(view: &WorkspaceTestView, context: &mut VisualTestContext) {
     context.update(|window, cx| toggle.focus(window, cx));
 }
 
-fn press(context: &mut VisualTestContext, key: &'static str) {
+pub(super) fn press(context: &mut VisualTestContext, key: &'static str) {
     let keystroke = gpui_kit::Keystroke::parse(key).expect("the keystroke is valid");
     context.simulate_event(gpui_kit::KeyDownEvent {
         keystroke: keystroke.clone(),
@@ -56,17 +56,20 @@ fn press(context: &mut VisualTestContext, key: &'static str) {
 }
 
 /// Presses a key that a key binding handles, which `press` does not route.
-fn press_binding(context: &mut VisualTestContext, key: &'static str) {
+pub(super) fn press_binding(context: &mut VisualTestContext, key: &'static str) {
     context.simulate_keystrokes(key);
     context.run_until_parked();
     draw_account_view(context);
 }
 
-fn is_focused(context: &mut VisualTestContext, label: &str) -> bool {
+pub(super) fn is_focused(context: &mut VisualTestContext, label: &str) -> bool {
     context.update(|window, _| window.find_by_label(label).focused()) == Some(true)
 }
 
-fn open_overlay_with_keyboard(view: &WorkspaceTestView, context: &mut VisualTestContext) {
+pub(super) fn open_overlay_with_keyboard(
+    view: &WorkspaceTestView,
+    context: &mut VisualTestContext,
+) {
     focus_toggle(view, context);
     press(context, "enter");
     assert!(

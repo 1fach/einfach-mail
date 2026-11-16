@@ -144,6 +144,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
         let presentation = PanePresentation::new(mode, self.navigation_pane.is_open());
         div()
             .id("workspace")
+            .track_focus(&self.focus_anchor)
             .relative()
             .size_full()
             .flex()

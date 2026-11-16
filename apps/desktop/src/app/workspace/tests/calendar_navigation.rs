@@ -1,3 +1,4 @@
+use super::initial_focus::open_like_bootstrap;
 use super::*;
 
 /// A workspace on Calendar for a full-access synthetic account.
@@ -7,9 +8,6 @@ pub(super) fn open_calendar_workspace(
     gpui_kit::Entity<Workspace<TestProvider>>,
     &mut VisualTestContext,
 ) {
-    cx.update(gpui_kit::init);
-    cx.update(bind_navigation_pane_keys);
-    let workflow = Arc::new(AccountWorkflow::new(TestProvider::default()));
     let session: Arc<dyn AccountSession> = Arc::new(TestAccountSession {
         account_id: synthetic_account_id(),
         removal_attempts: Arc::new(Mutex::new(Vec::new())),
@@ -20,8 +18,7 @@ pub(super) fn open_calendar_workspace(
         session_open_attempts: Arc::new(AtomicUsize::new(0)),
         opened_account_ids: Arc::new(Mutex::new(Vec::new())),
     });
-    let (view, context) =
-        cx.add_window_view(|_, cx| Workspace::new(Ok(AccountServices::new(workflow, factory)), cx));
+    let (view, context) = open_like_bootstrap(cx, factory);
     let profile = synthetic_account_profile(
         synthetic_account_id(),
         Some("ada@tenant.example.test".to_owned()),
