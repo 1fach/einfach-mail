@@ -59,7 +59,7 @@ The [synthetic layout comparison](../design/native-workspace-options.svg) sketch
 
 ### 2026-11-16: Plain GPUI transparency, no blur, no display-server gate
 
-Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are corrected in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable).
+Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are checked against `gpui-pre-linux` 0.3.12 in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable). The code matches, and the cited line numbers are off by one or two. The citations themselves are not rewritten.
 
 The owner decided on [#274](https://github.com/1fach/einfach-mail/issues/274) that the opt-in translucent navigation pane uses only GPUI's own `WindowBackgroundAppearance::Transparent`. This supersedes the two bullets above about a blurred backdrop and the Wayland-only prototype. Issue [#538](https://github.com/1fach/einfach-mail/issues/538) carries it out.
 
@@ -77,7 +77,7 @@ What gpui-fast 0.1.14 (a version that `Cargo.lock` lists and the Linux build doe
 
 ### 2026-11-16: Native `Blurred` backdrop, still no app-side compositor code
 
-Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are corrected in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable).
+Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are checked against `gpui-pre-linux` 0.3.12 in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable). The code matches, and the cited line numbers are off by one or two. The citations themselves are not rewritten.
 
 The owner approved GPUI's native blurred backdrop on 2026-11-16, because GPUI provides it and the app adds nothing of its own. Issue [#541](https://github.com/1fach/einfach-mail/issues/541) carries it out. This supersedes the "No blur" bullet in the amendment above. The opt-in translucent navigation pane now requests `WindowBackgroundAppearance::Blurred` instead of `Transparent`.
 
