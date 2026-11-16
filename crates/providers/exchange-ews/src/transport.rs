@@ -1,5 +1,5 @@
 use std::{
-    sync::{Mutex as SyncMutex, OnceLock, mpsc as sync_mpsc},
+    sync::{Arc, Mutex as SyncMutex, OnceLock, mpsc as sync_mpsc},
     thread::{self, JoinHandle},
 };
 
@@ -14,9 +14,11 @@ use url::Url;
 use self::worker::{EwsTransportState, build_client_builder, run_worker};
 use crate::error::EwsError;
 
+mod pause;
 mod soap;
 #[cfg(test)]
 mod tests;
+mod throttle;
 mod tls;
 mod worker;
 
@@ -27,7 +29,9 @@ const MAX_NTLM_TOKEN_BYTES: usize = 16 * 1024;
 const REQUEST_CHANNEL_CAPACITY: usize = 16;
 pub(crate) const SOAP_NAMESPACE: &[u8] = b"http://schemas.xmlsoap.org/soap/envelope/";
 
+use self::pause::{Pause, SystemPause};
 pub(crate) use self::soap::{parse_soap_response, serialize_soap_request, validate_soap_header};
+pub(crate) use self::throttle::Throttle;
 #[cfg(test)]
 use self::tls::{DigestAlgorithm, digest_for_hash_oid, digest_for_signature_oid, map_status};
 
@@ -62,34 +66,52 @@ impl WorkerReaper {
     }
 }
 
-struct EwsCommand {
+enum EwsCommand {
+    Read(ReadCommand),
+    Write(WriteCommand),
+}
+
+/// A request that cannot change the mailbox, so the worker may send it again.
+struct ReadCommand {
     document: Vec<u8>,
-    mode: EwsRequestMode,
-    response: oneshot::Sender<Result<Vec<u8>, EwsRequestError>>,
+    reply: oneshot::Sender<Result<Vec<u8>, EwsError>>,
 }
 
-#[derive(Clone, Copy)]
-enum EwsRequestMode {
-    Read,
-    Write,
+/// A request that may change the mailbox. The worker sends it at most once.
+struct WriteCommand {
+    document: Vec<u8>,
+    reply: oneshot::Sender<Result<Vec<u8>, EwsStateWriteError>>,
 }
 
-#[derive(Clone, Copy)]
-enum EwsRequestPhase {
-    Queued,
-    Executing,
-}
-
-enum EwsRequestError {
-    Read(EwsError),
-    NotDispatched(EwsError),
-    OutcomeUnknown,
-}
-
+/// The outcome of a write whose request is not safe to repeat.
 #[derive(Debug)]
 pub(crate) enum EwsWriteError {
     NotDispatched(EwsError),
     OutcomeUnknown,
+}
+
+/// The outcome of a write that sets an absolute value, such as read state.
+///
+/// A throttled response is a failure here because repeating the write
+/// converges to the same state. The user starts any repeat.
+#[derive(Debug)]
+pub(crate) enum EwsStateWriteError {
+    NotDispatched(EwsError),
+    OutcomeUnknown,
+    Throttled(Throttle),
+}
+
+impl From<EwsStateWriteError> for EwsWriteError {
+    /// Treats a throttled response as unknown, because Microsoft does not say
+    /// that the server skipped the request (ADR 0068, point 4).
+    fn from(error: EwsStateWriteError) -> Self {
+        match error {
+            EwsStateWriteError::NotDispatched(error) => Self::NotDispatched(error),
+            EwsStateWriteError::OutcomeUnknown | EwsStateWriteError::Throttled(_) => {
+                Self::OutcomeUnknown
+            }
+        }
+    }
 }
 
 pub(crate) struct EwsSoapResponse<M> {
@@ -116,6 +138,22 @@ impl EwsTransport {
         username: String,
         password: SecretString,
         client_builder: reqwest::ClientBuilder,
+    ) -> Result<Self, EwsError> {
+        Self::launch(
+            endpoint,
+            username,
+            password,
+            client_builder,
+            Arc::new(SystemPause),
+        )
+    }
+
+    fn launch(
+        endpoint: &str,
+        username: String,
+        password: SecretString,
+        client_builder: reqwest::ClientBuilder,
+        pause: Arc<dyn Pause>,
     ) -> Result<Self, EwsError> {
         let endpoint = parse_endpoint(endpoint)?;
         let target_name = endpoint
@@ -152,6 +190,7 @@ impl EwsTransport {
                     password,
                     client,
                     authenticated_connection: None,
+                    pause,
                 };
                 if ready_sender.send(Ok(())).is_err() {
                     return;
@@ -251,10 +290,7 @@ impl EwsRequestSequence<'_> {
         O: Operation,
     {
         let document = serialize_soap_request(operation)?;
-        let response = self
-            .request(&document, EwsRequestMode::Read)
-            .await
-            .map_err(read_request_error)?;
+        let response = self.read_request(&document).await?;
         let response_size = response.len();
         Ok((parse_soap_response::<O>(&response)?, response_size))
     }
@@ -273,67 +309,61 @@ impl EwsRequestSequence<'_> {
     }
 
     pub(crate) async fn execute_xml_read(&self, document: &[u8]) -> Result<Vec<u8>, EwsError> {
-        self.request(document, EwsRequestMode::Read)
-            .await
-            .map_err(read_request_error)
+        self.read_request(document).await
     }
 
+    /// Sends one write that is not idempotent, at most once.
     pub(crate) async fn execute_xml_write(
         &self,
         document: &[u8],
     ) -> Result<Vec<u8>, EwsWriteError> {
-        self.request(document, EwsRequestMode::Write)
+        self.write_request(document)
             .await
-            .map_err(write_request_error)
+            .map_err(EwsWriteError::from)
     }
 
-    async fn request(
+    /// Sends one write that sets an absolute state, at most once.
+    pub(crate) async fn execute_xml_state_write(
         &self,
         document: &[u8],
-        mode: EwsRequestMode,
-    ) -> Result<Vec<u8>, EwsRequestError> {
-        let before_dispatch = match mode {
-            EwsRequestMode::Read => EwsRequestError::Read(EwsError::ResourceLimitExceeded),
-            EwsRequestMode::Write => {
-                EwsRequestError::NotDispatched(EwsError::ResourceLimitExceeded)
-            }
-        };
+    ) -> Result<Vec<u8>, EwsStateWriteError> {
+        self.write_request(document).await
+    }
+
+    async fn read_request(&self, document: &[u8]) -> Result<Vec<u8>, EwsError> {
         if document.is_empty() || document.len() > MAX_REQUEST_BYTES {
-            return Err(before_dispatch);
+            return Err(EwsError::ResourceLimitExceeded);
         }
-        let (response_sender, response_receiver) = oneshot::channel();
+        let (reply, receiver) = oneshot::channel();
         self.transport
             .commands
-            .send(EwsCommand {
+            .send(EwsCommand::Read(ReadCommand {
                 document: document.to_vec(),
-                mode,
-                response: response_sender,
-            })
+                reply,
+            }))
             .await
-            .map_err(|_| match mode {
-                EwsRequestMode::Read => EwsRequestError::Read(EwsError::ServiceUnavailable),
-                EwsRequestMode::Write => {
-                    EwsRequestError::NotDispatched(EwsError::ServiceUnavailable)
-                }
-            })?;
-        response_receiver.await.map_err(|_| match mode {
-            EwsRequestMode::Read => EwsRequestError::Read(EwsError::ServiceUnavailable),
-            EwsRequestMode::Write => EwsRequestError::OutcomeUnknown,
-        })?
+            .map_err(|_| EwsError::ServiceUnavailable)?;
+        receiver.await.map_err(|_| EwsError::ServiceUnavailable)?
     }
-}
 
-fn read_request_error(error: EwsRequestError) -> EwsError {
-    match error {
-        EwsRequestError::Read(error) | EwsRequestError::NotDispatched(error) => error,
-        EwsRequestError::OutcomeUnknown => EwsError::ServiceUnavailable,
-    }
-}
-
-fn write_request_error(error: EwsRequestError) -> EwsWriteError {
-    match error {
-        EwsRequestError::NotDispatched(error) => EwsWriteError::NotDispatched(error),
-        EwsRequestError::OutcomeUnknown | EwsRequestError::Read(_) => EwsWriteError::OutcomeUnknown,
+    async fn write_request(&self, document: &[u8]) -> Result<Vec<u8>, EwsStateWriteError> {
+        if document.is_empty() || document.len() > MAX_REQUEST_BYTES {
+            return Err(EwsStateWriteError::NotDispatched(
+                EwsError::ResourceLimitExceeded,
+            ));
+        }
+        let (reply, receiver) = oneshot::channel();
+        self.transport
+            .commands
+            .send(EwsCommand::Write(WriteCommand {
+                document: document.to_vec(),
+                reply,
+            }))
+            .await
+            .map_err(|_| EwsStateWriteError::NotDispatched(EwsError::ServiceUnavailable))?;
+        receiver
+            .await
+            .map_err(|_| EwsStateWriteError::OutcomeUnknown)?
     }
 }
 
@@ -366,16 +396,6 @@ fn worker_reaper_sender() -> Result<sync_mpsc::Sender<JoinHandle<()>>, EwsError>
     let sender = reaper_worker.sender.clone();
     *reaper = Some(reaper_worker);
     Ok(sender)
-}
-
-fn shutdown_error(mode: EwsRequestMode, phase: EwsRequestPhase) -> EwsRequestError {
-    match mode {
-        EwsRequestMode::Read => EwsRequestError::Read(EwsError::ServiceUnavailable),
-        EwsRequestMode::Write if matches!(phase, EwsRequestPhase::Executing) => {
-            EwsRequestError::OutcomeUnknown
-        }
-        EwsRequestMode::Write => EwsRequestError::NotDispatched(EwsError::ServiceUnavailable),
-    }
 }
 
 pub(crate) fn parse_endpoint(endpoint: &str) -> Result<Url, EwsError> {

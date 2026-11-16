@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use reqwest::{
     Client, StatusCode,
@@ -10,8 +10,10 @@ use tokio::sync::{mpsc, oneshot};
 use url::Url;
 
 use super::{
-    EwsCommand, EwsRequestError, EwsRequestMode, EwsRequestPhase, shutdown_error,
+    EwsCommand, EwsStateWriteError, ReadCommand, WriteCommand,
+    pause::Pause,
     soap::{ReceivedResponse, receive_response},
+    throttle::{RetryBudget, Throttle},
     tls::{ConnectionIdentity, map_status, ntlm_challenge, ntlm_header, tls_server_end_point},
 };
 use crate::{
@@ -26,34 +28,70 @@ pub(super) struct EwsTransportState {
     pub(super) password: SecretString,
     pub(super) client: Client,
     pub(super) authenticated_connection: Option<ConnectionIdentity>,
+    pub(super) pause: Arc<dyn Pause>,
 }
 
-impl EwsTransportState {
-    async fn post_soap(
-        &mut self,
-        document: &[u8],
-        mode: EwsRequestMode,
-    ) -> Result<Vec<u8>, EwsRequestError> {
-        match mode {
-            EwsRequestMode::Read => self
-                .post_soap_read(document)
-                .await
-                .map_err(EwsRequestError::Read),
-            EwsRequestMode::Write => self.post_soap_write(document).await,
+enum ReadAttempt {
+    Body(Vec<u8>),
+    Throttled(Throttle),
+}
+
+impl ReadAttempt {
+    fn from_ok_body(body: Vec<u8>) -> Self {
+        match Throttle::from_response(StatusCode::OK, &body) {
+            Some(throttle) => Self::Throttled(throttle),
+            None => Self::Body(body),
         }
     }
 
-    async fn post_soap_read(&mut self, document: &[u8]) -> Result<Vec<u8>, EwsError> {
+    fn from_failure(response: &ReceivedResponse) -> Result<Self, EwsError> {
+        match Throttle::from_response(response.status, &response.body) {
+            Some(throttle) => Ok(Self::Throttled(throttle)),
+            None => Err(map_status(response.status)),
+        }
+    }
+}
+
+impl EwsTransportState {
+    /// Sends a read, and sends it again after a throttling response.
+    ///
+    /// Only [`ReadCommand`] reaches this loop. The attempts and the total wait
+    /// are bounded by [`RetryBudget`]. Returns `None` when the caller dropped
+    /// its reply channel during a wait.
+    async fn read_with_back_off(
+        &mut self,
+        command: &mut ReadCommand,
+    ) -> Option<Result<Vec<u8>, EwsError>> {
+        let mut budget = RetryBudget::default();
+        loop {
+            let throttle = match self.post_soap_read(&command.document).await {
+                Ok(ReadAttempt::Body(body)) => return Some(Ok(body)),
+                Ok(ReadAttempt::Throttled(throttle)) => throttle,
+                Err(error) => return Some(Err(error)),
+            };
+            let Ok(wait) = budget.next_wait(throttle) else {
+                return Some(Err(EwsError::Throttled(throttle)));
+            };
+            let pause = Arc::clone(&self.pause);
+            tokio::select! {
+                biased;
+                () = command.reply.closed() => return None,
+                () = pause.pause(wait) => {}
+            }
+        }
+    }
+
+    async fn post_soap_read(&mut self, document: &[u8]) -> Result<ReadAttempt, EwsError> {
         let first = self.send(document, None).await?;
         if first.status == StatusCode::OK {
             if self.authenticated_connection.as_ref() != Some(&first.identity) {
                 self.authenticated_connection = None;
                 return Err(EwsError::AccessDenied);
             }
-            return Ok(first.body);
+            return Ok(ReadAttempt::from_ok_body(first.body));
         }
         if first.status != StatusCode::UNAUTHORIZED {
-            return Err(map_status(first.status));
+            return ReadAttempt::from_failure(&first);
         }
 
         let mut handshake = NtlmHandshake::new(&self.username, &self.password)?;
@@ -61,7 +99,7 @@ impl EwsTransportState {
         let initial_header = ntlm_header(&initial_token)?;
         let type_two = self.send(document, Some(initial_header)).await?;
         if type_two.status != StatusCode::UNAUTHORIZED {
-            return Err(map_status(type_two.status));
+            return ReadAttempt::from_failure(&type_two);
         }
         let challenge = ntlm_challenge(&type_two.headers)?;
         let challenge_token = decode_challenge(challenge)?;
@@ -75,29 +113,42 @@ impl EwsTransportState {
             return Err(EwsError::InvalidResponse);
         }
         if authenticated.status != StatusCode::OK {
-            self.authenticated_connection = None;
-            return Err(map_status(authenticated.status));
+            let attempt = ReadAttempt::from_failure(&authenticated);
+            self.authenticated_connection =
+                matches!(attempt, Ok(ReadAttempt::Throttled(_))).then_some(authenticated.identity);
+            return attempt;
         }
 
         self.authenticated_connection = Some(authenticated.identity);
-        Ok(authenticated.body)
+        Ok(ReadAttempt::from_ok_body(authenticated.body))
     }
 
-    async fn post_soap_write(&mut self, document: &[u8]) -> Result<Vec<u8>, EwsRequestError> {
+    async fn post_soap_write(&mut self, document: &[u8]) -> Result<Vec<u8>, EwsStateWriteError> {
         let Some(authenticated_connection) = self.authenticated_connection.clone() else {
-            return Err(EwsRequestError::NotDispatched(EwsError::ServiceUnavailable));
+            return Err(EwsStateWriteError::NotDispatched(
+                EwsError::ServiceUnavailable,
+            ));
         };
         let response = self
             .send(document, None)
             .await
-            .map_err(|_| EwsRequestError::OutcomeUnknown)?;
+            .map_err(|_| EwsStateWriteError::OutcomeUnknown)?;
         if response.status == StatusCode::UNAUTHORIZED {
             self.authenticated_connection = None;
-            return Err(EwsRequestError::NotDispatched(EwsError::ServiceUnavailable));
+            return Err(EwsStateWriteError::NotDispatched(
+                EwsError::ServiceUnavailable,
+            ));
         }
-        if response.status != StatusCode::OK || response.identity != authenticated_connection {
+        if response.identity != authenticated_connection {
             self.authenticated_connection = None;
-            return Err(EwsRequestError::OutcomeUnknown);
+            return Err(EwsStateWriteError::OutcomeUnknown);
+        }
+        if let Some(throttle) = Throttle::from_response(response.status, &response.body) {
+            return Err(EwsStateWriteError::Throttled(throttle));
+        }
+        if response.status != StatusCode::OK {
+            self.authenticated_connection = None;
+            return Err(EwsStateWriteError::OutcomeUnknown);
         }
         Ok(response.body)
     }
@@ -139,28 +190,63 @@ pub(super) async fn run_worker(
                 let Some(command) = command else {
                     break;
                 };
-                let response = tokio::select! {
-                    biased;
-                    _ = &mut shutdown => {
-                        let _ = command.response.send(Err(shutdown_error(
-                            command.mode,
-                            EwsRequestPhase::Executing,
-                        )));
-                        fail_queued_commands(&mut commands);
-                        break;
-                    }
-                    response = state.post_soap(&command.document, command.mode) => response,
+                let keep_running = match command {
+                    EwsCommand::Read(read) => serve_read(&mut state, read, &mut shutdown).await,
+                    EwsCommand::Write(write) => serve_write(&mut state, write, &mut shutdown).await,
                 };
-                let _ = command.response.send(response);
+                if !keep_running {
+                    fail_queued_commands(&mut commands);
+                    break;
+                }
             }
         }
     }
 }
 
+/// Runs one read and returns `false` when shutdown interrupted it.
+async fn serve_read(
+    state: &mut EwsTransportState,
+    mut read: ReadCommand,
+    shutdown: &mut oneshot::Receiver<()>,
+) -> bool {
+    let (result, keep_running) = tokio::select! {
+        biased;
+        _ = &mut *shutdown => (Some(Err(EwsError::ServiceUnavailable)), false),
+        result = state.read_with_back_off(&mut read) => (result, true),
+    };
+    if let Some(result) = result {
+        let _ = read.reply.send(result);
+    }
+    keep_running
+}
+
+/// Runs one write and returns `false` when shutdown interrupted it.
+async fn serve_write(
+    state: &mut EwsTransportState,
+    write: WriteCommand,
+    shutdown: &mut oneshot::Receiver<()>,
+) -> bool {
+    let (result, keep_running) = tokio::select! {
+        biased;
+        _ = &mut *shutdown => (Err(EwsStateWriteError::OutcomeUnknown), false),
+        result = state.post_soap_write(&write.document) => (result, true),
+    };
+    let _ = write.reply.send(result);
+    keep_running
+}
+
 fn fail_queued_commands(commands: &mut mpsc::Receiver<EwsCommand>) {
     while let Ok(command) = commands.try_recv() {
-        let response = Err(shutdown_error(command.mode, EwsRequestPhase::Queued));
-        let _ = command.response.send(response);
+        match command {
+            EwsCommand::Read(read) => {
+                let _ = read.reply.send(Err(EwsError::ServiceUnavailable));
+            }
+            EwsCommand::Write(write) => {
+                let _ = write.reply.send(Err(EwsStateWriteError::NotDispatched(
+                    EwsError::ServiceUnavailable,
+                )));
+            }
+        }
     }
 }
 

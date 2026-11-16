@@ -33,7 +33,7 @@ use crate::{
         current_item_version, get_item_request, parse_get_item_response,
         parse_update_item_response, serialize_update_item_request,
     },
-    transport::{EwsRequestSequence, EwsWriteError},
+    transport::{EwsRequestSequence, EwsStateWriteError},
     wire::ExchangeProductVersion,
 };
 
@@ -257,15 +257,10 @@ pub(super) async fn update_message_read_state(
     let current = current_message_version_for_write(&sequence, message_id).await?;
     let request =
         serialize_update_item_request(&current, requested).map_err(MailOperationError::from)?;
-    let response = match sequence.execute_xml_write(&request).await {
-        Ok(response) => response,
-        Err(EwsWriteError::NotDispatched(error)) => {
-            return Err(MailOperationError::from(error));
-        }
-        Err(EwsWriteError::OutcomeUnknown) => {
-            return Err(MailOperationError::MessageUpdateOutcomeUnknown);
-        }
-    };
+    let response = sequence
+        .execute_xml_state_write(&request)
+        .await
+        .map_err(read_state_write_failure)?;
     let parsed_response = parse_update_item_response(&response)
         .map_err(|_| MailOperationError::MessageUpdateOutcomeUnknown)?;
     match confirm_update(parsed_response, message_id, requested) {
@@ -274,6 +269,20 @@ pub(super) async fn update_message_read_state(
         Err(UpdateConfirmationError::Unknown) => {
             Err(MailOperationError::MessageUpdateOutcomeUnknown)
         }
+    }
+}
+
+/// Maps a write that never reached a confirmed result to the workflow's outcome.
+///
+/// A throttled read-state write is a known failure. Repeating it converges to
+/// the same state, so the user may start a new attempt (ADR 0068, point 4).
+pub(super) fn read_state_write_failure(error: EwsStateWriteError) -> MailOperationError {
+    match error {
+        EwsStateWriteError::NotDispatched(error) => MailOperationError::from(error),
+        EwsStateWriteError::Throttled(throttle) => {
+            MailOperationError::from(EwsError::Throttled(throttle))
+        }
+        EwsStateWriteError::OutcomeUnknown => MailOperationError::MessageUpdateOutcomeUnknown,
     }
 }
 

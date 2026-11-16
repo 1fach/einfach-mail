@@ -19,6 +19,18 @@ fn active_mail_operation_explains_when_to_retry() {
 }
 
 #[test]
+fn throttled_mail_service_is_not_reported_as_a_generic_failure() {
+    let throttled = MailWorkflowError::Provider(MailOperationError::RateLimited {
+        retry_after: Some(std::time::Duration::from_secs(30)),
+    });
+
+    assert_eq!(
+        mail_error_message(throttled),
+        "The mail server asked Einfach Mail to wait. Try again in a few minutes."
+    );
+}
+
+#[test]
 fn empty_message_detail_copy_reflects_message_availability() {
     let account = synthetic_account_id();
     let (_, cache, _) = fixture(account);
