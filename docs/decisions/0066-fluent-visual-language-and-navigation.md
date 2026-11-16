@@ -1,6 +1,6 @@
 # ADR 0066: Use a Fluent visual language and a destination switcher
 
-- Status: Accepted; implementation tracked in issues #452–#457. Amended 2026-11-14 by the compact navigation rail ([#477](https://github.com/1fach/einfach-mail/issues/477), decision 9) by the static-weight UI font on Linux ([#521](https://github.com/1fach/einfach-mail/issues/521), decision 10) by keyboard-only focus rings ([#544](https://github.com/1fach/einfach-mail/issues/544), decision 11) and by initial and restored focus ([#529](https://github.com/1fach/einfach-mail/issues/529), decision 12).
+- Status: Accepted; implementation tracked in issues #452–#457. Amended 2026-11-14 by the compact navigation rail ([#477](https://github.com/1fach/einfach-mail/issues/477), decision 9), by the static-weight UI font on Linux ([#521](https://github.com/1fach/einfach-mail/issues/521), decision 10), by keyboard-only focus rings ([#544](https://github.com/1fach/einfach-mail/issues/544), decision 11), and by initial and restored focus ([#529](https://github.com/1fach/einfach-mail/issues/529), decision 12).
 - Date: 2026-11-13
 - Owners: Einfach Mail maintainers
 
