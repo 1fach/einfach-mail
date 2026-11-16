@@ -3,7 +3,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use ews::{Operation, OperationResponse};
+use ews::OperationResponse;
 use secrecy::SecretString;
 use tokio::{
     runtime::Builder,
@@ -15,6 +15,7 @@ use self::worker::{EwsTransportState, build_client_builder, run_worker};
 use crate::error::EwsError;
 
 mod pause;
+mod read_operation;
 mod soap;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ const REQUEST_CHANNEL_CAPACITY: usize = 16;
 pub(crate) const SOAP_NAMESPACE: &[u8] = b"http://schemas.xmlsoap.org/soap/envelope/";
 
 use self::pause::{Pause, SystemPause};
+pub(crate) use self::read_operation::{ReadOperation, ReadRequest};
 pub(crate) use self::soap::{parse_soap_response, serialize_soap_request, validate_soap_header};
 pub(crate) use self::throttle::Throttle;
 #[cfg(test)]
@@ -231,7 +233,7 @@ impl EwsTransport {
         operation: O,
     ) -> Result<EwsSoapResponse<<O::Response as OperationResponse>::Message>, EwsError>
     where
-        O: Operation,
+        O: ReadOperation,
     {
         self.sequence().await.execute(operation).await
     }
@@ -247,7 +249,7 @@ impl EwsTransport {
         EwsError,
     >
     where
-        O: Operation,
+        O: ReadOperation,
     {
         self.sequence().await.execute_with_size(operation).await
     }
@@ -257,7 +259,7 @@ impl EwsTransport {
         operation: O,
     ) -> Result<(Vec<u8>, usize), EwsError>
     where
-        O: Operation,
+        O: ReadOperation,
     {
         self.sequence().await.execute_xml_with_size(operation).await
     }
@@ -269,7 +271,7 @@ impl EwsRequestSequence<'_> {
         operation: O,
     ) -> Result<EwsSoapResponse<<O::Response as OperationResponse>::Message>, EwsError>
     where
-        O: Operation,
+        O: ReadOperation,
     {
         self.execute_with_size(operation)
             .await
@@ -287,10 +289,10 @@ impl EwsRequestSequence<'_> {
         EwsError,
     >
     where
-        O: Operation,
+        O: ReadOperation,
     {
-        let document = serialize_soap_request(operation)?;
-        let response = self.read_request(&document).await?;
+        let document = ReadRequest::new(operation)?;
+        let response = self.read_request(document.as_bytes()).await?;
         let response_size = response.len();
         Ok((parse_soap_response::<O>(&response)?, response_size))
     }
@@ -300,16 +302,19 @@ impl EwsRequestSequence<'_> {
         operation: O,
     ) -> Result<(Vec<u8>, usize), EwsError>
     where
-        O: Operation,
+        O: ReadOperation,
     {
-        let document = serialize_soap_request(operation)?;
+        let document = ReadRequest::new(operation)?;
         let response = self.execute_xml_read(&document).await?;
         let response_size = response.len();
         Ok((response, response_size))
     }
 
-    pub(crate) async fn execute_xml_read(&self, document: &[u8]) -> Result<Vec<u8>, EwsError> {
-        self.read_request(document).await
+    pub(crate) async fn execute_xml_read(
+        &self,
+        request: &ReadRequest,
+    ) -> Result<Vec<u8>, EwsError> {
+        self.read_request(request.as_bytes()).await
     }
 
     /// Sends one write that is not idempotent, at most once.

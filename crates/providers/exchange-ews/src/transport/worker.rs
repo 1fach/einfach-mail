@@ -114,6 +114,9 @@ impl EwsTransportState {
         }
         if authenticated.status != StatusCode::OK {
             let attempt = ReadAttempt::from_failure(&authenticated);
+            // A throttle on the final leg may follow a finished handshake, and the retry's
+            // first send needs this identity. If the handshake had not finished, the next
+            // write gets HTTP 401 and is not dispatched.
             self.authenticated_connection =
                 matches!(attempt, Ok(ReadAttempt::Throttled(_))).then_some(authenticated.identity);
             return attempt;

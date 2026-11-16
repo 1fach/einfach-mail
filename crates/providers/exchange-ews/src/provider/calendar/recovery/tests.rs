@@ -60,7 +60,7 @@ fn creation() -> CalendarEventCreation {
 #[test]
 fn recovery_find_item_request_is_a_bounded_exact_primary_calendar_marker_search() {
     let request = find_item_request(&creation()).expect("synthetic recovery request serializes");
-    let xml = String::from_utf8(request).expect("serialized request is UTF-8");
+    let xml = str::from_utf8(request.as_bytes()).expect("serialized request is UTF-8");
 
     assert!(xml.contains("<FindItem"), "{xml}");
     assert!(xml.contains("Traversal=\"Shallow\""));

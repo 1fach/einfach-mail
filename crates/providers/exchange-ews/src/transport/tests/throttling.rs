@@ -201,6 +201,73 @@ async fn mock_response<'a>(
         .await
 }
 
+/// The three mocks of one NTLM exchange for a marker. The final leg answers
+/// with `final_status` and `final_body`.
+struct HandshakeMocks<'a> {
+    anonymous: Mock<'a>,
+    negotiate: Mock<'a>,
+    authenticate: Mock<'a>,
+}
+
+impl HandshakeMocks<'_> {
+    async fn assert_each_called(&self, calls: usize) {
+        self.anonymous.assert_calls_async(calls).await;
+        self.negotiate.assert_calls_async(calls).await;
+        self.authenticate.assert_calls_async(calls).await;
+    }
+}
+
+async fn mock_handshake<'a>(
+    server: &'a MockServer,
+    marker: &str,
+    final_status: u16,
+    final_body: &[u8],
+) -> HandshakeMocks<'a> {
+    let challenge = STANDARD.encode(synthetic_type_two_challenge());
+    let anonymous = server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path("/EWS/Exchange.asmx")
+                .body_includes(marker)
+                .header_missing("Authorization");
+            then.status(401).header("WWW-Authenticate", "NTLM");
+        })
+        .await;
+    let negotiate = server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path("/EWS/Exchange.asmx")
+                .body_includes(marker)
+                .header_matches("Authorization", r"^NTLM TlRMTVNTUAAB");
+            then.status(401)
+                .header("WWW-Authenticate", format!("NTLM {challenge}"));
+        })
+        .await;
+    let authenticate = server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path("/EWS/Exchange.asmx")
+                .body_includes(marker)
+                .header_matches("Authorization", r"^NTLM TlRMTVNTUAAD");
+            then.status(final_status).body(final_body);
+        })
+        .await;
+    HandshakeMocks {
+        anonymous,
+        negotiate,
+        authenticate,
+    }
+}
+
+async fn next_pause(
+    pauses: &mut mpsc::UnboundedReceiver<PauseRequest>,
+) -> (Duration, oneshot::Sender<()>) {
+    tokio::time::timeout(REACTION_LIMIT, pauses.recv())
+        .await
+        .expect("worker pauses after the throttled response")
+        .expect("pause request arrives")
+}
+
 fn immediate() -> TestPause {
     TestPause::Immediate(Mutex::new(Vec::new()))
 }
@@ -349,6 +416,119 @@ async fn huge_back_off_is_clamped_and_never_waited_out() {
         throttle_error(result).retry_after(),
         Some(Duration::from_secs(300))
     );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_new_handshake_inside_a_retry_stays_within_the_attempt_budget() {
+    let (requests, mut pauses) = mpsc::unbounded_channel();
+    let harness = Harness::start(TestPause::Gated(requests)).await;
+    let throttled = mock_response(&harness.server, "rehandshake", 500, HTTP_500_SERVER_BUSY).await;
+
+    let reply = harness.read("rehandshake").await;
+    let (_, release) = next_pause(&mut pauses).await;
+    throttled.assert_calls_async(1).await;
+    throttled.delete_async().await;
+    let handshake = mock_handshake(&harness.server, "rehandshake", 500, HTTP_500_SERVER_BUSY).await;
+    release.send(()).expect("worker waits for the release");
+
+    let (_, release) = next_pause(&mut pauses).await;
+    handshake.assert_each_called(1).await;
+    release.send(()).expect("worker waits for the release");
+
+    let throttle = throttle_error(answer(reply).await);
+    assert_eq!(throttle.retry_after(), Some(Duration::from_millis(1500)));
+    handshake.assert_each_called(2).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_throttle_on_a_handshake_leg_is_retried_and_the_retry_authenticates() {
+    let (requests, mut pauses) = mpsc::unbounded_channel();
+    let harness = Harness::start(TestPause::Gated(requests)).await;
+    let anonymous = mock_response(&harness.server, "handshake-leg", 401, b"").await;
+    let busy_negotiate = harness
+        .server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path("/EWS/Exchange.asmx")
+                .body_includes("handshake-leg")
+                .header_matches("Authorization", r"^NTLM TlRMTVNTUAAB");
+            then.status(503);
+        })
+        .await;
+
+    let reply = harness.read("handshake-leg").await;
+    let (delay, release) = next_pause(&mut pauses).await;
+    assert_eq!(delay, Duration::from_secs(2));
+    busy_negotiate.assert_calls_async(1).await;
+    busy_negotiate.delete_async().await;
+    anonymous.delete_async().await;
+    let handshake = mock_handshake(&harness.server, "handshake-leg", 200, SYNC_PAGE).await;
+    release.send(()).expect("worker waits for the release");
+
+    assert_eq!(answer(reply).await.expect("retry succeeds"), SYNC_PAGE);
+    handshake.assert_each_called(1).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_zero_advised_wait_gives_three_immediate_sends_and_then_stops() {
+    let harness = Harness::start(immediate()).await;
+    let throttled = mock_response(&harness.server, "zero-wait", 500, &server_busy_fault("0")).await;
+
+    let result = answer(harness.read("zero-wait").await).await;
+
+    throttled.assert_calls_async(3).await;
+    assert_eq!(harness.recorded_delays(), vec![Duration::ZERO; 2]);
+    assert_eq!(throttle_error(result).retry_after(), Some(Duration::ZERO));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_retry_after_a_throttled_final_handshake_leg_reuses_the_authenticated_connection() {
+    let (requests, mut pauses) = mpsc::unbounded_channel();
+    let harness = Harness::start(TestPause::Gated(requests)).await;
+    let handshake = mock_handshake(&harness.server, "final-leg", 500, HTTP_500_SERVER_BUSY).await;
+
+    let reply = harness.read("final-leg").await;
+    let (_, release) = next_pause(&mut pauses).await;
+    handshake.assert_each_called(1).await;
+    handshake.anonymous.delete_async().await;
+    let authenticated = mock_response(&harness.server, "final-leg", 200, SYNC_PAGE).await;
+    release.send(()).expect("worker waits for the release");
+
+    assert_eq!(answer(reply).await.expect("retry succeeds"), SYNC_PAGE);
+    authenticated.assert_calls_async(1).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_write_after_an_unfinished_handshake_is_not_dispatched() {
+    let harness = Harness::start(immediate()).await;
+    let handshake = mock_handshake(&harness.server, "unfinished", 503, b"").await;
+    let result = answer(harness.read("unfinished").await).await;
+    assert!(matches!(result, Err(EwsError::Throttled(_))));
+    handshake.assert_each_called(3).await;
+    let unauthorized_write = mock_response(&harness.server, "late-write", 401, b"").await;
+
+    let write = harness.write("late-write").await;
+
+    assert!(matches!(
+        write,
+        Err(EwsStateWriteError::NotDispatched(
+            EwsError::ServiceUnavailable
+        ))
+    ));
+    unauthorized_write.assert_calls_async(1).await;
+    let second = harness.write("late-write").await;
+    assert!(matches!(
+        second,
+        Err(EwsStateWriteError::NotDispatched(
+            EwsError::ServiceUnavailable
+        ))
+    ));
+    unauthorized_write.assert_calls_async(1).await;
     harness.stop().await;
 }
 
