@@ -16,7 +16,7 @@ mod tests;
 use einfach_mail_application::{
     AccountCacheOpenError, AccountProvider, AccountSession, AccountSessionFactory,
 };
-use gpui_kit::{AppContext, Context, Entity, FocusHandle, Subscription, Task, Window};
+use gpui_kit::{App, AppContext, Context, Entity, FocusHandle, Subscription, Task, Window};
 
 use crate::features::{
     AccountServices, AccountView, AccountViewEvent, AppearancePreference, AppearanceSettingsState,
@@ -39,6 +39,10 @@ pub(crate) struct Workspace<P: AccountProvider + 'static> {
     _appearance_subscription: Option<Subscription>,
     _account_view_subscription: Subscription,
     _account_view_observation: Subscription,
+    /// The workspace's own focus target. It paints no ring and is no Tab stop, so focus can rest
+    /// here without showing anything, and Tab then reaches the first control.
+    focus_anchor: FocusHandle,
+    _focus_lost_subscription: Option<Subscription>,
     mail_navigation_focus: FocusHandle,
     calendar_navigation_focus: FocusHandle,
     accounts_navigation_focus: FocusHandle,
@@ -96,6 +100,8 @@ impl<P: AccountProvider + 'static> Workspace<P> {
             _appearance_subscription: None,
             _account_view_subscription: account_view_subscription,
             _account_view_observation: account_view_observation,
+            focus_anchor: cx.focus_handle(),
+            _focus_lost_subscription: None,
             mail_navigation_focus: cx.focus_handle().tab_stop(true),
             calendar_navigation_focus: cx.focus_handle().tab_stop(true),
             accounts_navigation_focus: cx.focus_handle().tab_stop(true),
@@ -115,6 +121,11 @@ impl<P: AccountProvider + 'static> Workspace<P> {
 impl<P: AccountProvider + 'static> Workspace<P> {
     /// Creates the workspace for `window` and applies the theme of `appearance_settings`. The
     /// System appearance then follows the window's appearance.
+    ///
+    /// Focus starts on the workspace's anchor. When the focused element is no longer rendered,
+    /// focus moves to its nearest rendered focusable ancestor, or to the anchor. GPUI starts key
+    /// dispatch at the tree root while nothing has focus, so the root's Tab handling needs one of
+    /// the two to run.
     pub(crate) fn new_for_window(
         services: Result<AccountServices<P>, SetupIssue>,
         appearance_settings: AppearanceSettingsState,
@@ -123,6 +134,11 @@ impl<P: AccountProvider + 'static> Workspace<P> {
     ) -> Self {
         let mut workspace = Self::build(services, appearance_settings, cx);
         workspace.apply_appearance(window, cx);
+        workspace.focus_anchor.focus(window, cx);
+        workspace._focus_lost_subscription =
+            Some(cx.on_focus_lost(window, |workspace, window, cx| {
+                workspace.restore_focus(window, cx);
+            }));
         workspace._appearance_subscription = Some(cx.observe_window_appearance(
             window,
             |workspace, window, cx| {
@@ -144,6 +160,13 @@ impl<P: AccountProvider + 'static> Workspace<P> {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::new_for_window(services, AppearanceSettingsState::load(store), window, cx)
+    }
+
+    fn restore_focus(&self, window: &mut Window, cx: &mut App) {
+        window
+            .focus_lost_restore_target(cx)
+            .unwrap_or_else(|| self.focus_anchor.clone())
+            .focus(window, cx);
     }
 
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {

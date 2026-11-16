@@ -239,7 +239,7 @@ fn run_application_with<P: AccountProvider + 'static>(
     receive_window_open_attempt(window_open_attempt_receiver)
 }
 
-fn initialize_application(cx: &mut App) {
+pub(super) fn initialize_application(cx: &mut App) {
     init(cx);
     install_theme(cx);
     bind_message_navigation_keys(cx);
@@ -306,7 +306,7 @@ fn open_workspace_window<P: AccountProvider + 'static>(
 /// Opens the window the way [`open_window`] does, except that the appearance can leave the
 /// root surface unpainted. The root paints the theme background across the whole window by
 /// default, which would sit beneath the translucent navigation surface.
-fn open_workspace_root<V: Render>(
+pub(super) fn open_workspace_root<V: Render>(
     options: WindowOptions,
     appearance: NavigationSurfaceAppearance,
     cx: &mut App,

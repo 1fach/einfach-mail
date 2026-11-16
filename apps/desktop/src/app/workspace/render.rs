@@ -124,6 +124,18 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     }
 }
 
+impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
+    /// The element that tracks `focus_anchor`. It has no size, so no click lands on it and GPUI's
+    /// click-to-focus cannot move focus to it.
+    fn render_focus_anchor(&self) -> impl IntoElement {
+        div()
+            .id("focus-anchor")
+            .track_focus(&self.focus_anchor)
+            .absolute()
+            .size_0()
+    }
+}
+
 impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspace<P> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().semantic_tokens().colors;
@@ -147,6 +159,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Render for Workspac
             .relative()
             .size_full()
             .flex()
+            .child(self.render_focus_anchor())
             .when(
                 presentation == PanePresentation::RailWithOverlay,
                 |workspace| workspace.child(self.render_navigation_overlay(cx)),

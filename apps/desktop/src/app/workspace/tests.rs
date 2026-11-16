@@ -20,11 +20,12 @@ use gpui_kit::{Background, Hsla, TestAppContext, VisualTestContext, px};
 use crate::features::{AccountServices, NavigationSurfaceAppearance};
 use crate::test_support::account::*;
 
-use super::{Workspace, WorkspaceTestContent, WorkspaceTestSection, bind_navigation_pane_keys};
+use super::{Workspace, WorkspaceTestContent, WorkspaceTestSection};
 
 mod appearance;
 mod calendar_navigation;
 mod destination_switcher;
+mod initial_focus;
 mod navigation;
 mod navigation_rail;
 #[cfg(feature = "ui-preview")]

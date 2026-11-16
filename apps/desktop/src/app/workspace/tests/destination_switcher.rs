@@ -1,13 +1,20 @@
 use einfach_mail_application::{
-    AccountCacheRemovalError, AccountSessionFuture, CalendarSession, MailSession, MailWorkflow,
+    AccountCacheRemovalError, AccountSessionFuture, CalendarSession, CalendarWorkflow, MailSession,
+    MailWorkflow,
 };
+use einfach_mail_domain::CalendarOccurrence;
 use gpui_kit::Role;
 use gpui_kit::test::TestWindowExt as _;
 
+use super::initial_focus::open_like_bootstrap;
+use super::navigation_rail::{is_focused, press_binding};
 use super::*;
-use crate::test_support::mail::{OfflineProvider, fixture};
+use crate::test_support::calendar::{
+    TestCache as CalendarTestCache, TestProvider as CalendarTestProvider,
+};
+use crate::test_support::focus_ring::focus_ring_is_painted_around;
+use crate::test_support::mail::{OfflineProvider, append_synthetic_messages, fixture};
 use crate::test_support::wait_for_ui_condition;
-use gpui_kit::AppContext as _;
 
 const DESTINATIONS: [(&str, &str, &str); 4] = [
     ("Mail", "nav-mail", "nav-mail-pill"),
@@ -25,7 +32,11 @@ fn full_access_profile() -> AccountProfile {
     .expect("synthetic account profile is valid")
 }
 
-fn connect(view: &WorkspaceTestView, profile: AccountProfile, context: &mut VisualTestContext) {
+pub(super) fn connect(
+    view: &WorkspaceTestView,
+    profile: AccountProfile,
+    context: &mut VisualTestContext,
+) {
     context.cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.test_set_connected_account(connected_account(profile), cx);
@@ -81,6 +92,7 @@ fn the_destination_switcher_names_each_destination_and_shows_no_pill(cx: &mut Te
 
 struct FolderAccountSession {
     mail: Arc<dyn MailSession>,
+    calendar: Arc<dyn CalendarSession>,
 }
 
 impl AccountSession for FolderAccountSession {
@@ -89,7 +101,7 @@ impl AccountSession for FolderAccountSession {
     }
 
     fn calendar_session(&self) -> Arc<dyn CalendarSession> {
-        Arc::new(TestCalendarSession)
+        Arc::clone(&self.calendar)
     }
 
     fn remove_account_cache(
@@ -99,13 +111,19 @@ impl AccountSession for FolderAccountSession {
     }
 }
 
-/// A workspace on Mail with synthetic folders, once the Inbox has loaded and sending is allowed.
-pub(super) async fn open_mail_workspace(
-    cx: &mut TestAppContext,
-) -> (WorkspaceTestView, &mut VisualTestContext) {
-    cx.update(gpui_kit::init);
-    cx.update(bind_navigation_pane_keys);
+/// A session factory whose mail session has synthetic folders, and the profile that owns them.
+pub(super) fn folder_session_factory() -> (Arc<dyn AccountSessionFactory>, AccountProfile) {
+    session_factory_with_lists(1, None)
+}
+
+/// Like `folder_session_factory`, with `message_count` messages in the Inbox. Given `events`, the
+/// calendar session serves them from its cache instead of failing every call.
+pub(super) fn session_factory_with_lists(
+    message_count: usize,
+    events: Option<Vec<CalendarOccurrence>>,
+) -> (Arc<dyn AccountSessionFactory>, AccountProfile) {
     let (profile, cache, _) = fixture(synthetic_account_id());
+    append_synthetic_messages(&cache, message_count);
     let mail: Arc<dyn MailSession> = Arc::new(MailWorkflow::new(
         profile.id().clone(),
         OfflineProvider {
@@ -113,20 +131,33 @@ pub(super) async fn open_mail_workspace(
         },
         cache,
     ));
+    let calendar: Arc<dyn CalendarSession> = match events {
+        Some(events) => {
+            let provider = CalendarTestProvider::default();
+            provider.allow_calendar_sync();
+            Arc::new(CalendarWorkflow::new(
+                profile.id().clone(),
+                provider,
+                CalendarTestCache::with_events(events),
+            ))
+        }
+        None => Arc::new(TestCalendarSession),
+    };
     let factory: Arc<dyn AccountSessionFactory> = Arc::new(TestAccountSessionFactory {
-        session: Arc::new(FolderAccountSession { mail }),
+        session: Arc::new(FolderAccountSession { mail, calendar }),
         fallback_removals: Arc::new(AtomicBool::new(false)),
         session_open_attempts: Arc::new(AtomicUsize::new(0)),
         opened_account_ids: Arc::new(Mutex::new(Vec::new())),
     });
-    let workflow = Arc::new(AccountWorkflow::new(TestProvider::default()));
-    let mut workspace = None;
-    let (_, context) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| Workspace::new(Ok(AccountServices::new(workflow, factory)), cx));
-        workspace = Some(view.clone());
-        gpui_kit::base::Root::new(view, window, cx)
-    });
-    let view = workspace.expect("the workspace is created with the test window");
+    (factory, profile)
+}
+
+/// A workspace on Mail with synthetic folders, once the Inbox has loaded and sending is allowed.
+pub(super) async fn open_mail_workspace(
+    cx: &mut TestAppContext,
+) -> (WorkspaceTestView, &mut VisualTestContext) {
+    let (factory, profile) = folder_session_factory();
+    let (view, context) = open_like_bootstrap(cx, factory);
     connect(&view, profile, context);
     click(context, "nav-mail");
     wait_for_ui_condition(context, |window, _| {
@@ -191,4 +222,19 @@ async fn tab_order_follows_the_pane_from_top_to_bottom(cx: &mut TestAppContext) 
         let focused = context.update(|window, _| window.find_by_label(label).focused());
         assert_eq!(focused, Some(true), "Tab reaches {label} in pane order");
     }
+}
+
+#[gpui_kit::test]
+async fn clicking_another_folder_after_keyboard_focus_leaves_no_ring(cx: &mut TestAppContext) {
+    let (_view, context) = open_mail_workspace(cx).await;
+    for _ in 0..3 {
+        press_binding(context, "tab");
+    }
+    assert!(is_focused(context, "Archive"), "Tab reached Archive");
+    assert!(focus_ring_is_painted_around(context, "folder:archive"));
+
+    click(context, "folder:inbox");
+
+    assert!(!focus_ring_is_painted_around(context, "folder:inbox"));
+    assert!(!focus_ring_is_painted_around(context, "folder:archive"));
 }
