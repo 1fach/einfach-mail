@@ -222,6 +222,108 @@ fn maps_a_synthetic_expired_cursor_response_to_a_reset() {
 }
 
 #[test]
+fn a_documented_error_response_with_an_empty_sync_state_maps_to_a_reset() {
+    let responses = parse_soap_response::<SyncFolderItems>(SYNC_STATE_EXPIRED_DOCUMENTED_SHAPE)
+        .expect("documented-shape expired-state fixture parses");
+    let response = map_sync_responses(
+        responses.messages,
+        "synthetic-folder",
+        SYNC_STATE_EXPIRED_DOCUMENTED_SHAPE.len(),
+    )
+    .expect("an empty SyncState in the error response does not hide the reset");
+    let MessageDeltaResponse::Reset(link) = response else {
+        panic!("expired EWS cursor maps to a reset link");
+    };
+    let cursor = decode_cursor(link.as_str()).expect("reset cursor decodes");
+    assert_eq!(cursor.folder_id, "synthetic-folder");
+    assert_eq!(cursor.sync_state, None);
+}
+
+/// Runs one request through the provider's real request, SOAP, and response mapping code.
+///
+/// The synthetic server rejects any request that carries a sync state and serves
+/// a page for a request without one.
+fn exchange_with_synthetic_server(
+    folder_id: &FolderId,
+    request: MessageDeltaRequest,
+    sent_requests: &mut Vec<String>,
+) -> MessageDeltaResponse {
+    let sync_state =
+        request_sync_state(folder_id, request).expect("synthetic request names this folder");
+    let document = serialize_soap_request(message_sync_request(folder_id, sync_state))
+        .expect("synthetic SyncFolderItems request serializes");
+    let xml = String::from_utf8(document).expect("SOAP request is UTF-8");
+    let reply = if xml.contains("SyncState") {
+        SYNC_STATE_EXPIRED_DOCUMENTED_SHAPE
+    } else {
+        SYNC_FOLDER_ITEMS_PAGE
+    };
+    sent_requests.push(xml);
+    let responses =
+        parse_soap_response::<SyncFolderItems>(reply).expect("synthetic server reply parses");
+    map_sync_responses(responses.messages, folder_id.as_str(), reply.len())
+        .expect("synthetic server reply maps")
+}
+
+#[test]
+fn a_rejected_page_state_resets_to_a_request_without_sync_state() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    let page_cursor = encode_cursor(
+        folder_id.as_str(),
+        Some("synthetic-stored-page-state".to_owned()),
+    )
+    .expect("synthetic page cursor encodes");
+    let mut sent_requests = Vec::new();
+
+    let first = exchange_with_synthetic_server(
+        &folder_id,
+        MessageDeltaRequest::Continue(page_cursor),
+        &mut sent_requests,
+    );
+    let MessageDeltaResponse::Reset(reset_link) = first else {
+        panic!("the server rejected the stored page state");
+    };
+    let second = exchange_with_synthetic_server(
+        &folder_id,
+        MessageDeltaRequest::Continue(reset_link),
+        &mut sent_requests,
+    );
+
+    assert!(
+        matches!(second, MessageDeltaResponse::Page(_)),
+        "the state-less request starts a fresh enumeration"
+    );
+    assert_eq!(sent_requests.len(), 2);
+    assert!(
+        sent_requests[0].contains("synthetic-stored-page-state"),
+        "the first request carried the stored state: {}",
+        sent_requests[0]
+    );
+    assert!(
+        !sent_requests[1].contains("SyncState"),
+        "the replacement scan carries no state: {}",
+        sent_requests[1]
+    );
+}
+
+#[test]
+fn an_initial_request_sends_no_sync_state_and_a_foreign_cursor_is_refused() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    assert_eq!(
+        request_sync_state(&folder_id, MessageDeltaRequest::Initial),
+        Ok(None)
+    );
+    let foreign = encode_cursor("synthetic-other-folder", Some("synthetic-state".to_owned()))
+        .expect("synthetic cursor encodes");
+    assert_eq!(
+        request_sync_state(&folder_id, MessageDeltaRequest::Continue(foreign)),
+        Err(MailOperationError::InvalidResponse)
+    );
+}
+
+#[test]
 fn maps_access_denied_codes_and_preserves_other_mail_response_errors() {
     for (response_code, expected_error) in [
         ("ErrorAccessDenied", MailOperationError::AccessDenied),
