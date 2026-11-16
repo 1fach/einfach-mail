@@ -59,13 +59,15 @@ The [synthetic layout comparison](../design/native-workspace-options.svg) sketch
 
 ### 2026-11-16: Plain GPUI transparency, no blur, no display-server gate
 
+Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are corrected in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable).
+
 The owner decided on [#274](https://github.com/1fach/einfach-mail/issues/274) that the opt-in translucent navigation pane uses only GPUI's own `WindowBackgroundAppearance::Transparent`. This supersedes the two bullets above about a blurred backdrop and the Wayland-only prototype. Issue [#538](https://github.com/1fach/einfach-mail/issues/538) carries it out.
 
 - No blur. Einfach Mail does not request `Blurred`, a compositor blur protocol, or any compositor-specific effect.
 - No display-server or compositor-specific handling. `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` alone decides on every Linux session. The `WAYLAND_DISPLAY` check is removed. Opaque stays the default, and non-Linux targets stay opaque.
 - The content panes stay opaque. Only the navigation pane and rail are tinted.
 
-What gpui-fast 0.1.14 (the version `Cargo.lock` pins) does for `Transparent` and `Blurred` on X11, read from source and not tried in a session:
+What gpui-fast 0.1.14 (a version that `Cargo.lock` lists and the Linux build does not use) does for `Transparent` and `Blurred` on X11, read from source and not tried in a session:
 
 - `Transparent` and `Blurred` take the same path. `X11WindowState::is_transparent` is true for anything but `Opaque` (`gpui-fast-linux-0.1.14/src/linux/x11/window.rs:300-302`). The X11 backend has no blur.
 - Every X11 window asks for a 32-bit ARGB visual at creation, whatever the appearance. It logs a warning and falls back to the inherited visual when the screen has none (`window.rs:489-497`, visual search `find_visuals` at `window.rs:173-225`).
@@ -75,9 +77,11 @@ What gpui-fast 0.1.14 (the version `Cargo.lock` pins) does for `Transparent` and
 
 ### 2026-11-16: Native `Blurred` backdrop, still no app-side compositor code
 
+Correction: the Linux build uses `gpui-pre-linux` 0.3.12, not GPUI Fast. The `gpui-fast` file citations in this section are corrected in [the Settings switch amendment](#2026-11-16-a-settings-switch-replaces-the-environment-variable).
+
 The owner approved GPUI's native blurred backdrop on 2026-11-16, because GPUI provides it and the app adds nothing of its own. Issue [#541](https://github.com/1fach/einfach-mail/issues/541) carries it out. This supersedes the "No blur" bullet in the amendment above. The opt-in translucent navigation pane now requests `WindowBackgroundAppearance::Blurred` instead of `Transparent`.
 
-- Einfach Mail still contains no compositor-specific code. It sets one window appearance, and GPUI Fast decides how to ask the compositor. The `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` opt-in, the opaque default, the opaque content panes, and the lack of a display-server gate are unchanged.
+- Einfach Mail still contains no compositor-specific code. It sets one window appearance, and GPUI decides how to ask the compositor. The `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` opt-in, the opaque default, the opaque content panes, and the lack of a display-server gate are unchanged.
 - Where the compositor lacks the protocol, `Blurred` falls back to plain see-through, the same as `Transparent` today. On X11 it is always plain see-through.
 
 What gpui-fast 0.1.14 does for `Blurred`, read from source and not tried in a session:
