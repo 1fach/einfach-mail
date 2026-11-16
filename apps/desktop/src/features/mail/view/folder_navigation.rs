@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use crate::components::{
-    ActionPresentation, AppIcon, NavItem, NavigationChosen, pane_action_button,
+    ActionPresentation, AppIcon, NavItem, NavigationChosen, PaneAction, pane_action_button,
 };
 
 use super::folder_kind::{folder_icon, navigation_order};
@@ -96,11 +96,11 @@ impl MailView {
 }
 
 impl Render for MailFolderNavigation {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.folder_navigation_state(cx);
         let colors = cx.theme().semantic_tokens().colors;
         let folder_list = self.render_folder_list(&state, colors, cx);
-        self.render_folder_navigation(&state, folder_list, colors, cx)
+        self.render_folder_navigation(&state, folder_list, colors, window, cx)
     }
 }
 
@@ -118,15 +118,19 @@ struct NewMailControl {
     disabled: bool,
 }
 
-fn new_mail_button(control: &NewMailControl, presentation: ActionPresentation) -> Button {
-    pane_action_button(
-        "new-mail-message",
-        AppIcon::NewMail,
-        control.label,
-        control.disabled,
-        presentation,
-    )
-    .debug_selector(|| "new-mail-message".to_owned())
+fn new_mail_button(
+    control: &NewMailControl,
+    presentation: ActionPresentation,
+    window: &Window,
+) -> Button {
+    let action = PaneAction {
+        id: "new-mail-message",
+        icon: AppIcon::NewMail,
+        label: control.label,
+        disabled: control.disabled,
+    };
+    pane_action_button(&action, presentation, window)
+        .debug_selector(|| "new-mail-message".to_owned())
 }
 
 fn new_mail_control(mail_view: &MailView) -> Option<NewMailControl> {
@@ -165,11 +169,11 @@ impl MailFolderNavigation {
 
     /// New mail as an icon-only button for the navigation rail, or `None` when the account cannot
     /// send. The rail has no folder list, so nothing in it needs to hear that the button was used.
-    pub(crate) fn render_rail_action(&self, cx: &App) -> Option<AnyElement> {
+    pub(crate) fn render_rail_action(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         let control = new_mail_control(self.mail_view.read(cx))?;
         let mail_view = self.mail_view.downgrade();
         Some(
-            new_mail_button(&control, ActionPresentation::IconOnly)
+            new_mail_button(&control, ActionPresentation::IconOnly, window)
                 .on_click(move |_, window, cx| {
                     if let Some(mail_view) = mail_view.upgrade() {
                         mail_view.update(cx, |view, cx| view.open_composer(window, cx));
@@ -182,9 +186,10 @@ impl MailFolderNavigation {
     fn render_new_mail_button(
         &self,
         control: &NewMailControl,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        new_mail_button(control, ActionPresentation::Labeled).on_click(cx.listener(
+        new_mail_button(control, ActionPresentation::Labeled, window).on_click(cx.listener(
             |navigation, _, window, cx| {
                 navigation
                     .mail_view
@@ -265,6 +270,7 @@ impl MailFolderNavigation {
         state: &FolderNavigationState,
         folder_list: AnyElement,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let folders = div()
@@ -299,7 +305,7 @@ impl MailFolderNavigation {
             .px_2()
             .py_2()
             .when_some(state.new_mail.as_ref(), |navigation, control| {
-                navigation.child(self.render_new_mail_button(control, cx))
+                navigation.child(self.render_new_mail_button(control, window, cx))
             })
             .child(folders);
         #[cfg(test)]

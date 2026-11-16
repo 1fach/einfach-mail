@@ -1,8 +1,8 @@
-use gpui_kit::component::radio::{Radio, RadioGroup};
+use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::{App, IntoElement, Window, prelude::*};
 
 use super::{AppearancePreference, AppearanceSettingsNotice};
-use crate::components::{AppIcon, InfoBar, Page, SettingsCard, StatusTone};
+use crate::components::{AppIcon, InfoBar, Page, SettingsCard, StatusTone, keyboard_focus};
 
 pub(crate) struct SettingsViewState {
     appearance: AppearancePreference,
@@ -20,12 +20,17 @@ impl SettingsViewState {
 
 pub(crate) fn render(
     state: SettingsViewState,
+    window: &Window,
     on_change: impl Fn(&usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let appearance = SettingsCard::new("settings-appearance-group", "Appearance")
         .icon(AppIcon::Appearance)
         .description("Follow the desktop theme or choose light or dark.")
-        .trailing(render_appearance_options(state.appearance, on_change));
+        .trailing(render_appearance_options(
+            state.appearance,
+            window,
+            on_change,
+        ));
     Page::new("settings-scroll-viewport", "Settings")
         .description("Choose how Einfach Mail displays its workspace.")
         .child(appearance)
@@ -46,14 +51,15 @@ fn notice_tone(notice: AppearanceSettingsNotice) -> StatusTone {
 
 fn render_appearance_options(
     appearance: AppearancePreference,
+    window: &Window,
     on_change: impl Fn(&usize, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     RadioGroup::horizontal("appearance-preference")
         .selected_index(Some(appearance.radio_index()))
         .children([
-            Radio::new("appearance-system").label("System"),
-            Radio::new("appearance-light").label("Light"),
-            Radio::new("appearance-dark").label("Dark"),
+            keyboard_focus::radio("appearance-system", window).label("System"),
+            keyboard_focus::radio("appearance-light", window).label("Light"),
+            keyboard_focus::radio("appearance-dark", window).label("Dark"),
         ])
         .on_change(on_change)
 }

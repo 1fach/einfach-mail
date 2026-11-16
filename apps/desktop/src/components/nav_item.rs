@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use super::icon::AppIcon;
+use super::keyboard_focus;
 
 const ITEM_HEIGHT: Rems = rems(2.25);
 const PILL_WIDTH: Rems = rems(0.1875);
@@ -136,9 +137,9 @@ impl NavItem {
         }
     }
 
-    fn render_button(&self, cx: &App) -> Button {
+    fn render_button(&self, window: &Window, cx: &App) -> Button {
         let selector = self.id.to_string();
-        let button = Button::new(self.id.clone())
+        let button = keyboard_focus::button(self.id.clone(), window)
             .debug_selector(move || selector)
             .ghost()
             .selected(self.is_selected())
@@ -239,11 +240,11 @@ fn unread_count_text(count: u32) -> String {
 }
 
 impl RenderOnce for NavItem {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_click = self.on_click.take();
         let focus = self.focus.take();
         let button = self
-            .render_button(cx)
+            .render_button(window, cx)
             .when_some(self.tooltip(), |button, tooltip| button.tooltip(tooltip))
             .when_some(focus, |button, focus| button.track_focus(&focus))
             .when_some(on_click, |button, on_click| button.on_click(on_click));

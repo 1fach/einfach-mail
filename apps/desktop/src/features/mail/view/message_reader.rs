@@ -1,13 +1,13 @@
 use einfach_mail_application::{MailWorkflowError, OpenedMessage};
 use einfach_mail_domain::{FolderReference, MailAction, MailFolderKind};
-use gpui_kit::component::{ColorTokens, StyledExt, button::Button};
+use gpui_kit::component::{ColorTokens, StyledExt};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
     AnyElement, Context, IntoElement, Pixels, Rems, Role, Window, div, prelude::*, rems,
 };
 
-use crate::components::{CommandBar, InfoBar, NavigationPaneMode};
+use crate::components::{CommandBar, InfoBar, NavigationPaneMode, keyboard_focus};
 
 use super::super::body::render_message_body;
 use super::{
@@ -69,16 +69,17 @@ impl MailView {
         &self,
         colors: &ColorTokens,
         layout: ReaderLayout,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let detail = match &self.message_detail_state {
-            MessageDetailState::Empty => self.render_empty_message_detail(colors, cx),
+            MessageDetailState::Empty => self.render_empty_message_detail(colors, window, cx),
             MessageDetailState::Loading(_) => Self::render_loading_message_detail(colors),
             MessageDetailState::Failed { error, .. } => {
-                self.render_failed_message_detail(*error, cx)
+                self.render_failed_message_detail(*error, window, cx)
             }
             MessageDetailState::Opened(opened) => {
-                self.render_opened_message_detail(opened, colors, layout, cx)
+                self.render_opened_message_detail(opened, colors, layout, window, cx)
             }
             MessageDetailState::MoveCompleted {
                 destination_folder,
@@ -88,6 +89,7 @@ impl MailView {
                 destination_folder,
                 destination_label,
                 open_action_label,
+                window,
                 cx,
             ),
             MessageDetailState::DeleteCompleted => Self::render_delete_completed_detail(),
@@ -98,6 +100,7 @@ impl MailView {
     fn render_empty_message_detail(
         &self,
         colors: &ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let empty_state = empty_message_detail_copy(
@@ -115,7 +118,7 @@ impl MailView {
             .justify_center()
             .gap_3()
             .text_color(colors.muted_foreground);
-        if let Some(notice) = self.render_move_recovery_notice(cx) {
+        if let Some(notice) = self.render_move_recovery_notice(window, cx) {
             panel
                 .child(div().w_full().max_w(rems(32.)).px_6().child(notice))
                 .into_any_element()
@@ -142,6 +145,7 @@ impl MailView {
     fn render_failed_message_detail(
         &self,
         error: MailWorkflowError,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
@@ -156,7 +160,7 @@ impl MailView {
                 InfoBar::alert("mail-message-error", mail_error_message(error))
                     .accessible_label(mail_error_message(error)),
             )
-            .children(self.render_move_recovery_notice(cx))
+            .children(self.render_move_recovery_notice(window, cx))
             .into_any_element()
     }
 
@@ -165,10 +169,11 @@ impl MailView {
         opened: &OpenedMessage,
         colors: &ColorTokens,
         layout: ReaderLayout,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let body = render_message_body(opened.body(), *colors);
-        let header = self.render_opened_message_header(opened, colors, cx);
+        let body = render_message_body(opened.body(), *colors, window);
+        let header = self.render_opened_message_header(opened, colors, window, cx);
         let command_bar = if layout.compact {
             None
         } else {
@@ -198,6 +203,7 @@ impl MailView {
         &self,
         opened: &OpenedMessage,
         colors: &ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let message_id = opened.message().id();
@@ -225,12 +231,12 @@ impl MailView {
             .children(
                 self.read_state_update
                     .feedback_for(message_id)
-                    .map(|feedback| self.render_read_state_feedback_element(feedback, cx)),
+                    .map(|feedback| self.render_read_state_feedback_element(feedback, window, cx)),
             )
-            .children(self.render_follow_up_flag_feedback(message_id, cx))
-            .children(self.render_message_move_feedback(message_id, cx))
-            .children(self.render_well_known_folder_action_feedback(message_id, cx))
-            .children(self.render_move_recovery_notice(cx))
+            .children(self.render_follow_up_flag_feedback(message_id, window, cx))
+            .children(self.render_message_move_feedback(message_id, window, cx))
+            .children(self.render_well_known_folder_action_feedback(message_id, window, cx))
+            .children(self.render_move_recovery_notice(window, cx))
             .children(self.render_read_state_reconciliation_notice())
             .into_any_element()
     }
@@ -282,6 +288,7 @@ impl MailView {
         destination_folder: &FolderReference,
         destination_label: &str,
         open_action_label: &str,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let completed = div()
@@ -298,7 +305,7 @@ impl MailView {
             .role(Role::Status)
             .child(format!("Moved to {destination_label}."))
             .child(
-                Button::new("open-moved-message-folder")
+                keyboard_focus::button("open-moved-message-folder", window)
                     .debug_selector(|| "open-moved-message-folder".to_owned())
                     .label(open_action_label)
                     .on_click(cx.listener({

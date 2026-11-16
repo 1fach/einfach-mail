@@ -8,6 +8,7 @@ use tempfile::tempdir;
 
 use crate::components::{StatusTone, install_theme, status_colors};
 use crate::features::{AppearancePreference, AppearanceSettingsNotice, AppearanceSettingsStore};
+use crate::test_support::focus_ring::focus_ring_surrounds;
 
 use super::*;
 
@@ -216,6 +217,47 @@ fn settings_appearance_keeps_text_contrast_focus_and_layout_across_themes(cx: &m
     let light_layouts = settings_layouts_for_theme(context, "Light", ThemeMode::Light);
     let dark_layouts = settings_layouts_for_theme(context, "Dark", ThemeMode::Dark);
     assert_layouts_stable_across_themes(light_layouts, dark_layouts);
+}
+
+#[gpui_kit::test]
+fn the_focused_appearance_radio_shows_a_ring_only_after_a_key_press(cx: &mut TestAppContext) {
+    init_fluent_app(cx);
+    let directory = tempdir().expect("temporary settings directory is created");
+    let store = AppearanceSettingsStore::at_path(directory.path().join("preferences.json"));
+    let (view, context) = settings_view(cx, store);
+    draw_account_view(context);
+    click(context, "nav-settings");
+    focus_settings_radio(&view, context);
+
+    click_radio(context, "Dark");
+
+    let dark = focused_radio_bounds(context);
+    assert!(
+        !focus_ring_surrounds(context, dark),
+        "a radio the pointer chose shows no ring"
+    );
+
+    context.simulate_keystrokes("tab");
+    context.simulate_keystrokes("shift-tab");
+    context.run_until_parked();
+
+    let dark = focused_radio_bounds(context);
+    assert!(
+        focus_ring_surrounds(context, dark),
+        "Tab and Shift-Tab bring the ring back"
+    );
+}
+
+fn focused_radio_bounds(context: &mut VisualTestContext) -> Bounds<Pixels> {
+    draw_account_view(context);
+    context.update(|window, _| {
+        window
+            .find_all_by_role(Role::RadioButton)
+            .iter()
+            .find(|radio| radio.focused() == Some(true))
+            .expect("one appearance radio has focus")
+            .bounds()
+    })
 }
 
 const SETTINGS_VIEWPORT_WIDTHS: [f32; 2] = [1280., 560.];

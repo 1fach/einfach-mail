@@ -1,0 +1,12 @@
+# A GPUI Kit control draws its focus ring whenever it holds focus. The desktop app builds each one
+# through `components::keyboard_focus`, which shows the ring only after keyboard input (ADR 0066,
+# decision 11). To use another ring-drawing control, add its constructor there first.
+disallowed-methods = [
+    { path = "gpui_kit::component::button::Button::new", reason = "use components::keyboard_focus::button" },
+    { path = "gpui_kit::component::radio::Radio::new", reason = "use components::keyboard_focus::radio" },
+    { path = "gpui_kit::component::date_picker::DatePicker::new", reason = "use components::keyboard_focus::date_picker" },
+    { path = "gpui_kit::component::checkbox::Checkbox::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
+    { path = "gpui_kit::component::switch::Switch::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
+    { path = "gpui_kit::component::select::Select::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
+    { path = "gpui_kit::component::combobox::Combobox::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
+]

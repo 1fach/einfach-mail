@@ -8,10 +8,10 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants},
     menu::{PopupMenu, PopupMenuItem},
 };
-use gpui_kit::{AnyElement, Context, IntoElement, Role, WeakEntity, prelude::*};
+use gpui_kit::{AnyElement, Context, IntoElement, Role, WeakEntity, Window, prelude::*};
 
 use super::message_write::{MessageWriteFeedback, MessageWriteFeedbackAction};
-use crate::components::{AppIcon, Command, InfoBar, StatusTone};
+use crate::components::{AppIcon, Command, InfoBar, StatusTone, keyboard_focus};
 
 use super::{
     MailView, MailViewEvent, MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason,
@@ -128,6 +128,7 @@ impl MailView {
     pub(super) fn render_message_move_feedback(
         &self,
         message_id: &MessageId,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         match self.message_move_status_for(message_id)? {
@@ -141,6 +142,7 @@ impl MailView {
                 "message-move-error",
                 "review-permissions-from-move",
                 *error,
+                window,
                 cx,
             )),
             MessageMoveStatus::Idle => None,
@@ -150,6 +152,7 @@ impl MailView {
     pub(super) fn render_well_known_folder_action_feedback(
         &self,
         message_id: &MessageId,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         match self.well_known_folder_action_status_for(message_id)? {
@@ -158,7 +161,7 @@ impl MailView {
             }
             WellKnownFolderActionStatus::Failed {
                 destination, error, ..
-            } => Some(self.render_well_known_folder_action_error(*destination, *error, cx)),
+            } => Some(self.render_well_known_folder_action_error(*destination, *error, window, cx)),
             WellKnownFolderActionStatus::Idle => None,
         }
     }
@@ -179,6 +182,7 @@ impl MailView {
         &self,
         destination: MailFolderKind,
         error: MailWorkflowError,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (error_id, permission_button_id) = match destination {
@@ -188,7 +192,7 @@ impl MailView {
             }
             _ => ("message-move-error", "review-permissions-from-move"),
         };
-        self.render_message_action_error(error_id, permission_button_id, error, cx)
+        self.render_message_action_error(error_id, permission_button_id, error, window, cx)
     }
 
     fn render_message_action_error(
@@ -196,6 +200,7 @@ impl MailView {
         error_id: &'static str,
         permission_button_id: &'static str,
         error: MailWorkflowError,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let can_review_permission = error
@@ -209,7 +214,7 @@ impl MailView {
         InfoBar::alert(error_id, mail_error_message(error))
             .when(can_review_permission, |bar| {
                 bar.action(
-                    Button::new(permission_button_id)
+                    keyboard_focus::button(permission_button_id, window)
                         .ghost()
                         .debug_selector(|| permission_button_id.to_owned())
                         .label("Review permissions…")
@@ -221,25 +226,30 @@ impl MailView {
             .into_any_element()
     }
 
-    pub(super) fn render_move_recovery_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_move_recovery_notice(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let reason = self.move_recovery_reason?;
         if self.sync_status.is_sync_active()
             && matches!(reason, MoveRecoveryReason::InitialSyncRequired)
         {
             return None;
         }
-        Some(self.render_move_recovery_notice_element(reason, cx))
+        Some(self.render_move_recovery_notice_element(reason, window, cx))
     }
 
     fn render_move_recovery_notice_element(
         &self,
         reason: MoveRecoveryReason,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         InfoBar::alert("message-move-recovery", move_recovery_message(reason))
             .tone(StatusTone::Warning)
             .action(
-                Button::new("sync-after-message-move")
+                keyboard_focus::button("sync-after-message-move", window)
                     .debug_selector(|| "sync-after-message-move".to_owned())
                     .ghost()
                     .label("Sync mail")
@@ -324,12 +334,14 @@ impl MailView {
     pub(super) fn render_read_state_feedback_element(
         &self,
         feedback: MessageWriteFeedback,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.render_message_write_feedback(
             feedback,
             "message-read-state-feedback",
             "review-mail-permissions-from-message",
+            window,
             cx,
         )
     }
@@ -339,6 +351,7 @@ impl MailView {
         feedback: MessageWriteFeedback,
         feedback_id: &'static str,
         permission_review_id: &'static str,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let MessageWriteFeedback {
@@ -358,13 +371,21 @@ impl MailView {
                     .can_review_mail_write_permission()
             });
         bar.when(offers_permission_review, |bar| {
-            bar.action(Self::permission_review_button(permission_review_id, cx))
+            bar.action(Self::permission_review_button(
+                permission_review_id,
+                window,
+                cx,
+            ))
         })
         .into_any_element()
     }
 
-    fn permission_review_button(id: &'static str, cx: &mut Context<Self>) -> Button {
-        Button::new(id)
+    fn permission_review_button(
+        id: &'static str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        keyboard_focus::button(id, window)
             .ghost()
             .debug_selector(move || id.to_owned())
             .label("Review mail permissions…")
@@ -376,6 +397,7 @@ impl MailView {
     pub(super) fn render_follow_up_flag_feedback(
         &self,
         message_id: &MessageId,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let feedback = self.follow_up_flag_update.feedback_for(message_id)?;
@@ -383,6 +405,7 @@ impl MailView {
             feedback,
             "message-follow-up-flag-feedback",
             "review-mail-permissions-from-flag",
+            window,
             cx,
         ))
     }

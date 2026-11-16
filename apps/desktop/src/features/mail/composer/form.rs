@@ -1,12 +1,13 @@
 use gpui_kit::component::{
     ActiveTheme, ColorTokens, Disableable, StyledExt,
-    button::{Button, ButtonVariants},
+    button::ButtonVariants,
     input::{Input, Textarea},
     scroll::ScrollableElement,
 };
 use gpui_kit::{AnyElement, Context, IntoElement, Rems, Render, Window, div, prelude::*, rems};
 
 use super::{ComposerStatus, ComposerTarget, MAIL_COMPOSER_WRITE_PENDING_CONTEXT, MailComposer};
+use crate::components::keyboard_focus;
 
 const MAIL_COMPOSER_BODY_HEIGHT: Rems = rems(13.75);
 
@@ -67,6 +68,7 @@ impl MailComposer {
     fn render_composer_content(
         &mut self,
         field_availability: FieldAvailability,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = cx.theme().semantic_tokens().colors;
@@ -82,21 +84,22 @@ impl MailComposer {
             .gap_4()
             .p_4()
             .overflow_y_scrollbar()
-            .children(self.render_composer_children(&colors, field_availability, cx))
+            .children(self.render_composer_children(&colors, field_availability, window, cx))
     }
 
     fn render_composer_children(
         &mut self,
         colors: &ColorTokens,
         field_availability: FieldAvailability,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let mut children = vec![self.render_pending(colors, cx)];
+        let mut children = vec![self.render_pending(colors, window, cx)];
         children.extend(self.render_target_fields(field_availability));
         children.push(self.render_body_field(field_availability));
-        children.extend(self.render_status(colors, cx));
+        children.extend(self.render_status(colors, window, cx));
         children.push(self.render_disclaimer(colors));
-        children.push(self.render_send_action(cx));
+        children.push(self.render_send_action(window, cx));
         children
     }
 
@@ -200,13 +203,13 @@ impl MailComposer {
             .into_any_element()
     }
 
-    fn render_send_action(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_send_action(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .justify_end()
             .gap_2()
             .child(
-                Button::new("mail-send")
+                keyboard_focus::button("mail-send", window)
                     .primary()
                     .debug_selector(|| "mail-send-button".to_owned())
                     .label(if matches!(self.status, ComposerStatus::Sending) {
@@ -223,8 +226,8 @@ impl MailComposer {
 }
 
 impl Render for MailComposer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field_availability = self.field_availability();
-        self.render_composer_content(field_availability, cx)
+        self.render_composer_content(field_availability, window, cx)
     }
 }

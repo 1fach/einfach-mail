@@ -1,5 +1,6 @@
 use super::state::*;
 use super::*;
+use crate::components::keyboard_focus;
 
 impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
     pub(super) fn start_edit_load(
@@ -256,7 +257,7 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
             .unwrap_or("this appointment")
             .to_owned();
         let composer = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        window.open_alert_dialog(cx, move |alert, window, _| {
             let composer = composer.clone();
             alert
                 .title(format!("Delete “{subject}”?"))
@@ -264,13 +265,16 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
                 .footer(
                     DialogFooter::new()
                         .child(DialogClose::new().trigger(|button| {
-                            button
-                                .debug_selector(|| "event-delete-dialog-cancel".to_owned())
-                                .label("Cancel")
+                            keyboard_focus::keyboard_ring(
+                                button
+                                    .debug_selector(|| "event-delete-dialog-cancel".to_owned())
+                                    .label("Cancel"),
+                                window,
+                            )
                         }))
                         .child(
                             DialogAction::new().child(
-                                Button::new("event-delete-dialog-confirm")
+                                keyboard_focus::button("event-delete-dialog-confirm", window)
                                     .debug_selector(|| "event-delete-dialog-confirm".to_owned())
                                     .danger()
                                     .label("Delete"),

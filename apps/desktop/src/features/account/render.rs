@@ -6,7 +6,9 @@ use super::state::{
     AccountStatus, EwsDiscoveryState, ExchangeEwsConnectionForm, SavedCredentialState,
 };
 use super::{AccountView, SetupIssue};
-use crate::components::{AppIcon, InfoBar, Page, SettingsCard, StatusTone, status_colors};
+use crate::components::{
+    AppIcon, InfoBar, Page, SettingsCard, StatusTone, keyboard_focus, status_colors,
+};
 use einfach_mail_application::{
     AccountOperationError, AccountPermissionRequest, AccountProvider, AccountProviderKind,
     ConnectedAccount, ExchangeEwsDiscoveryConfirmation,
@@ -15,13 +17,13 @@ use einfach_mail_domain::AccountProfile;
 use gpui_kit::component::{
     ColorTokens, Disableable, Icon,
     avatar::Avatar,
-    button::{Button, ButtonVariants},
+    button::ButtonVariants,
     form::{Field, Form},
     h_flex,
     input::Input,
     v_flex,
 };
-use gpui_kit::{AnyElement, Context, Div, IntoElement, Role, Stateful, div, prelude::*};
+use gpui_kit::{AnyElement, Context, Div, IntoElement, Role, Stateful, Window, div, prelude::*};
 
 impl<P: AccountProvider + 'static> AccountView<P> {
     fn account_identity(&self, profile: &AccountProfile, cx: &Context<Self>) -> SettingsCard {
@@ -130,20 +132,21 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         &self,
         sign_out_label: Option<&'static str>,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let account = self.status.connected_account()?;
         let profile = account.profile();
         let mut identity = self.account_identity(profile, cx);
         if let Some(label) = sign_out_label {
-            identity = identity.trailing(self.render_saved_sign_out(cx, label));
+            identity = identity.trailing(self.render_saved_sign_out(window, cx, label));
         }
         let identity = Self::with_account_detail_rows(identity, account, colors);
         let can_review_permissions = matches!(
             &self.status,
             AccountStatus::Connected(_) | AccountStatus::ReauthorizationFailed { .. }
         ) && profile.capabilities().can_review_mail_write_permission();
-        let permissions = can_review_permissions.then(|| self.render_permission_review(cx));
+        let permissions = can_review_permissions.then(|| self.render_permission_review(window, cx));
         Some(v_flex().gap_1().child(identity).children(permissions))
     }
 
@@ -208,13 +211,14 @@ impl<P: AccountProvider + 'static> AccountView<P> {
 
     fn render_saved_sign_out(
         &self,
+        window: &Window,
         cx: &mut Context<Self>,
         label: &'static str,
     ) -> impl IntoElement {
         Self::action_slot()
             .debug_selector(|| "sign-out".to_owned())
             .child(
-                Button::new("sign-out")
+                keyboard_focus::button("sign-out", window)
                     .danger()
                     .label(label)
                     .disabled(self.workspace_is_opening)
@@ -222,12 +226,12 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             )
     }
 
-    fn render_permission_review(&self, cx: &mut Context<Self>) -> SettingsCard {
+    fn render_permission_review(&self, window: &Window, cx: &mut Context<Self>) -> SettingsCard {
         let card =
             SettingsCard::new("account-permissions", "Permissions").icon(AppIcon::Permissions);
         let Some(request) = self.pending_permission_review else {
             return card.trailing(
-                Button::new("review-app-permissions")
+                keyboard_focus::button("review-app-permissions", window)
                     .debug_selector(|| "review-app-permissions".to_owned())
                     .label("Review sign-in permissions")
                     .disabled(self.workspace_is_opening || self.task.is_some())
@@ -247,7 +251,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                     h_flex()
                         .gap_2()
                         .child(
-                            Button::new("continue-permission-review")
+                            keyboard_focus::button("continue-permission-review", window)
                                 .debug_selector(|| "continue-permission-review".to_owned())
                                 .primary()
                                 .label("Continue to Microsoft")
@@ -257,7 +261,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                                 })),
                         )
                         .child(
-                            Button::new("cancel-permission-review")
+                            keyboard_focus::button("cancel-permission-review", window)
                                 .debug_selector(|| "cancel-permission-review".to_owned())
                                 .ghost()
                                 .label("Cancel")
@@ -270,10 +274,10 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         )
     }
 
-    fn render_progress_action(label: &'static str) -> AnyElement {
+    fn render_progress_action(label: &'static str, window: &Window) -> AnyElement {
         Self::action_slot()
             .child(
-                Button::new("account-operation-progress")
+                keyboard_focus::button("account-operation-progress", window)
                     .debug_selector(|| "account-operation-progress".to_owned())
                     .label(label)
                     .loading(true)
@@ -282,21 +286,26 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             .into_any_element()
     }
 
-    fn render_primary_action(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_primary_action(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         match &self.status {
-            AccountStatus::Restoring => Some(Self::render_progress_action("Checking account…")),
-            AccountStatus::SigningOut { .. } => Some(Self::render_progress_action("Signing out…")),
+            AccountStatus::Restoring => {
+                Some(Self::render_progress_action("Checking account…", window))
+            }
+            AccountStatus::SigningOut { .. } => {
+                Some(Self::render_progress_action("Signing out…", window))
+            }
             AccountStatus::CancellingConnect => {
-                Some(Self::render_progress_action("Finishing sign-in…"))
+                Some(Self::render_progress_action("Finishing sign-in…", window))
             }
-            AccountStatus::CancellingReauthorization { .. } => {
-                Some(Self::render_progress_action("Finishing permission review…"))
-            }
+            AccountStatus::CancellingReauthorization { .. } => Some(Self::render_progress_action(
+                "Finishing permission review…",
+                window,
+            )),
             AccountStatus::Reauthorizing { .. } => Some(
                 Self::action_slot()
                     .debug_selector(|| "cancel-permission-update".to_owned())
                     .child(
-                        Button::new("cancel-permission-update")
+                        keyboard_focus::button("cancel-permission-update", window)
                             .ghost()
                             .label("Cancel permission review")
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -309,7 +318,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                 Self::action_slot()
                     .debug_selector(|| "cancel-sign-in".to_owned())
                     .child(
-                        Button::new("cancel-sign-in")
+                        keyboard_focus::button("cancel-sign-in", window)
                             .ghost()
                             .label("Cancel sign-in")
                             .on_click(cx.listener(|view, _, _, cx| view.cancel_connect(cx))),
@@ -323,7 +332,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                 Self::action_slot()
                     .debug_selector(|| "retry-account-restore".to_owned())
                     .child(
-                        Button::new("retry-account-restore")
+                        keyboard_focus::button("retry-account-restore", window)
                             .primary()
                             .label("Retry account restore")
                             .on_click(cx.listener(|view, _, _, cx| view.start_restore(cx))),
@@ -334,22 +343,22 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             | AccountStatus::Failed {
                 saved_credential_state: SavedCredentialState::Absent,
                 ..
-            } => Some(self.render_connect_options(cx).into_any_element()),
+            } => Some(self.render_connect_options(window, cx).into_any_element()),
             AccountStatus::SignOutFailed { .. }
             | AccountStatus::Connected(_)
             | AccountStatus::ReauthorizationFailed { .. } => None,
         }
     }
 
-    fn render_connect_options(&self, cx: &mut Context<Self>) -> Div {
+    fn render_connect_options(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         v_flex()
             .w_full()
             .gap_6()
-            .child(self.render_microsoft365_choice(cx))
-            .child(self.render_exchange_ews_choice(cx))
+            .child(self.render_microsoft365_choice(window, cx))
+            .child(self.render_exchange_ews_choice(window, cx))
     }
 
-    fn render_microsoft365_choice(&self, cx: &mut Context<Self>) -> Div {
+    fn render_microsoft365_choice(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let card = SettingsCard::new("microsoft365-provider", "Microsoft 365")
             .icon(AppIcon::Mail)
             .description(Self::render_microsoft365_provider_description());
@@ -359,7 +368,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                 .child(card)
                 .child(Self::render_microsoft365_setup_status(issue)),
             None => group
-                .child(card.trailing(self.render_microsoft365_connect_button(cx)))
+                .child(card.trailing(self.render_microsoft365_connect_button(window, cx)))
                 .child(Self::render_requested_access()),
         }
     }
@@ -380,11 +389,11 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             )
     }
 
-    fn render_exchange_ews_choice(&self, cx: &mut Context<Self>) -> SettingsCard {
+    fn render_exchange_ews_choice(&self, window: &Window, cx: &mut Context<Self>) -> SettingsCard {
         SettingsCard::new("exchange-ews-provider", "Exchange Server")
             .icon(AppIcon::Server)
             .description(Self::render_exchange_ews_provider_description())
-            .trailing(self.render_ews_connect_button(cx))
+            .trailing(self.render_ews_connect_button(window, cx))
     }
 
     fn render_exchange_ews_provider_description() -> Stateful<Div> {
@@ -400,15 +409,23 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         InfoBar::status("microsoft365-setup-status", issue.message()).tone(StatusTone::Warning)
     }
 
-    fn render_microsoft365_connect_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Button::new("connect-account")
+    fn render_microsoft365_connect_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        keyboard_focus::button("connect-account", window)
             .debug_selector(|| "connect-account".to_owned())
             .label("Connect Microsoft 365 account")
             .on_click(cx.listener(|view, _, _, cx| view.connect(cx)))
     }
 
-    fn render_ews_connect_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Button::new("connect-exchange-ews")
+    fn render_ews_connect_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        keyboard_focus::button("connect-exchange-ews", window)
             .debug_selector(|| "connect-exchange-ews".to_owned())
             .label("Connect Exchange Server…")
             .disabled(self.task.is_some())
@@ -420,6 +437,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_exchange_ews_form(
         &self,
         form: &ExchangeEwsConnectionForm,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> SettingsCard {
         SettingsCard::new("exchange-ews-form", "Exchange Server")
@@ -427,19 +445,25 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             .child(
                 "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery sends the mailbox address without credentials. Review the endpoint before connecting; your NTLM username and password are sent only after you press Connect.",
             )
-            .child(self.render_ews_form(form, cx))
+            .child(self.render_ews_form(form, window, cx))
     }
 
-    fn render_ews_form(&self, form: &ExchangeEwsConnectionForm, cx: &mut Context<Self>) -> Form {
+    fn render_ews_form(
+        &self,
+        form: &ExchangeEwsConnectionForm,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Form {
         Form::new()
-            .child(self.render_ews_endpoint_field(form, cx))
+            .child(self.render_ews_endpoint_field(form, window, cx))
             .children(self.render_ews_identity_fields(form))
-            .footer(self.render_ews_form_footer(form, cx))
+            .footer(self.render_ews_form_footer(form, window, cx))
     }
 
     fn render_ews_endpoint_field(
         &self,
         form: &ExchangeEwsConnectionForm,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Field {
         Field::new().label("EWS endpoint").required(true).child(
@@ -448,8 +472,8 @@ impl<P: AccountProvider + 'static> AccountView<P> {
                 .flex_col()
                 .gap_2()
                 .child(self.render_ews_endpoint_input(form))
-                .child(self.render_ews_discovery_button(form, cx))
-                .children(self.render_ews_discovery_feedback(&form.discovery, cx)),
+                .child(self.render_ews_discovery_button(form, window, cx))
+                .children(self.render_ews_discovery_feedback(&form.discovery, window, cx)),
         )
     }
 
@@ -468,10 +492,11 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_ews_discovery_button(
         &self,
         form: &ExchangeEwsConnectionForm,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         div().flex().child(
-            Button::new("discover-ews-endpoint")
+            keyboard_focus::button("discover-ews-endpoint", window)
                 .debug_selector(|| "discover-ews-endpoint".to_owned())
                 .outline()
                 .label(form.discovery.button_label())
@@ -493,11 +518,12 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_ews_discovery_feedback(
         &self,
         state: &EwsDiscoveryState,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let EwsDiscoveryState::Confirmation(confirmation) = state {
             return Some(
-                self.render_ews_discovery_confirmation(confirmation, cx)
+                self.render_ews_discovery_confirmation(confirmation, window, cx)
                     .into_any_element(),
             );
         }
@@ -516,6 +542,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_ews_discovery_confirmation(
         &self,
         confirmation: &ExchangeEwsDiscoveryConfirmation,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         div()
@@ -524,7 +551,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             .flex_col()
             .gap_2()
             .child(Self::render_ews_confirmation_prompt(confirmation))
-            .child(self.render_ews_confirmation_actions(cx))
+            .child(self.render_ews_confirmation_actions(window, cx))
     }
 
     fn render_ews_confirmation_prompt(confirmation: &ExchangeEwsDiscoveryConfirmation) -> InfoBar {
@@ -538,16 +565,24 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         )
     }
 
-    fn render_ews_confirmation_actions(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn render_ews_confirmation_actions(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
         div()
             .flex()
             .gap_2()
-            .child(self.render_continue_ews_discovery_button(cx))
-            .child(self.render_cancel_ews_discovery_button(cx))
+            .child(self.render_continue_ews_discovery_button(window, cx))
+            .child(self.render_cancel_ews_discovery_button(window, cx))
     }
 
-    fn render_continue_ews_discovery_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Button::new("continue-ews-discovery")
+    fn render_continue_ews_discovery_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        keyboard_focus::button("continue-ews-discovery", window)
             .debug_selector(|| "continue-ews-discovery".to_owned())
             .primary()
             .label("Continue")
@@ -556,8 +591,12 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             }))
     }
 
-    fn render_cancel_ews_discovery_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Button::new("cancel-ews-discovery")
+    fn render_cancel_ews_discovery_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        keyboard_focus::button("cancel-ews-discovery", window)
             .debug_selector(|| "cancel-ews-discovery".to_owned())
             .outline()
             .label("Cancel")
@@ -613,16 +652,21 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_ews_form_footer(
         &self,
         form: &ExchangeEwsConnectionForm,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         div()
             .flex()
             .gap_2()
-            .child(self.render_cancel_ews_connection_button(cx))
-            .child(self.render_submit_ews_connection_button(form, cx))
+            .child(self.render_cancel_ews_connection_button(window, cx))
+            .child(self.render_submit_ews_connection_button(form, window, cx))
     }
 
-    fn render_cancel_ews_connection_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_cancel_ews_connection_button(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let connecting = self.ews_connection_busy();
         let cancelling = matches!(&self.status, AccountStatus::CancellingConnect);
         let label = if cancelling {
@@ -632,7 +676,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         } else {
             "Cancel"
         };
-        Button::new("cancel-ews-connection-form")
+        keyboard_focus::button("cancel-ews-connection-form", window)
             .outline()
             .label(label)
             .disabled(cancelling)
@@ -644,10 +688,11 @@ impl<P: AccountProvider + 'static> AccountView<P> {
     fn render_submit_ews_connection_button(
         &self,
         form: &ExchangeEwsConnectionForm,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let connecting = matches!(&self.status, AccountStatus::Connecting { .. });
-        Button::new("submit-ews-connection")
+        keyboard_focus::button("submit-ews-connection", window)
             .debug_selector(|| "submit-ews-connection".to_owned())
             .primary()
             .label(self.ews_submit_label())
@@ -765,7 +810,12 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             .accessible_label(message)
     }
 
-    fn render_account_content(&self, colors: ColorTokens, cx: &mut Context<Self>) -> Page {
+    fn render_account_content(
+        &self,
+        colors: ColorTokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Page {
         let page = Page::new("account-scroll-viewport", "Accounts")
             .description(self.account_header_description());
         if let Err(issue) = &self.services {
@@ -780,34 +830,37 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         let page = page
             .children(self.render_status())
             .children(cache_removal_error);
-        self.render_account_actions(page, colors, cx)
+        self.render_account_actions(page, colors, window, cx)
     }
 
     fn render_account_actions(
         &self,
         page: Page,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Page {
         if let Some(form) = &self.exchange_ews_form {
-            return page.child(self.render_exchange_ews_form(form, cx));
+            return page.child(self.render_exchange_ews_form(form, window, cx));
         }
         let sign_out_label = self.sign_out_label();
-        let details = self.render_account_details(sign_out_label, colors, cx);
+        let details = self.render_account_details(sign_out_label, colors, window, cx);
         let has_details = details.is_some();
         let standalone_sign_out = sign_out_label
             .filter(|_| !has_details)
-            .map(|label| self.render_saved_sign_out(cx, label));
+            .map(|label| self.render_saved_sign_out(window, cx, label));
         page.children(details)
             .children(standalone_sign_out)
-            .children(self.render_primary_action(cx))
+            .children(self.render_primary_action(window, cx))
     }
 
     pub(super) fn render_account_feature_content(
         &self,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        self.render_account_content(colors, cx).into_any_element()
+        self.render_account_content(colors, window, cx)
+            .into_any_element()
     }
 }

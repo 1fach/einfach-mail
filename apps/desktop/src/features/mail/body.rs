@@ -7,19 +7,25 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{
     ColorTokens,
-    button::{Button, ButtonVariants},
+    button::ButtonVariants,
     menu::{DropdownMenu, PopupMenu, PopupMenuItem},
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ImageSource, IntoElement, Role, SharedString,
+    AnyElement, App, ClickEvent, ImageSource, IntoElement, Role, SharedString, Window,
     base::TextSelectionLayer, div,
 };
 
-pub(super) fn render_message_body(body: &MessageBodyForDisplay, colors: ColorTokens) -> AnyElement {
+use crate::components::keyboard_focus;
+
+pub(super) fn render_message_body(
+    body: &MessageBodyForDisplay,
+    colors: ColorTokens,
+    window: &Window,
+) -> AnyElement {
     match body {
         MessageBodyForDisplay::PlainText(text) => render_plain_text_body(text),
-        MessageBodyForDisplay::SanitizedHtml(html) => render_sanitized_html_body(html),
+        MessageBodyForDisplay::SanitizedHtml(html) => render_sanitized_html_body(html, window),
         MessageBodyForDisplay::PlainTextFallback(content) => {
             render_plain_text_fallback(content, colors)
         }
@@ -86,7 +92,7 @@ fn render_plain_text_fallback_content(content: &SanitizedEmailHtml) -> AnyElemen
         .into_any_element()
 }
 
-fn render_sanitized_html_body(html: &SanitizedEmailHtml) -> AnyElement {
+fn render_sanitized_html_body(html: &SanitizedEmailHtml, window: &Window) -> AnyElement {
     div()
         .id("mail-message-html-body")
         .debug_selector(|| "mail-message-html-body".into())
@@ -96,7 +102,7 @@ fn render_sanitized_html_body(html: &SanitizedEmailHtml) -> AnyElement {
         .flex()
         .flex_col()
         .children(render_message_links_tools(render_message_links_action(
-            html,
+            html, window,
         )))
         .child(render_html_content_region(html))
         .into_any_element()
@@ -138,13 +144,13 @@ fn render_html_content_region(html: &SanitizedEmailHtml) -> AnyElement {
         .into_any_element()
 }
 
-fn render_message_links_action(html: &SanitizedEmailHtml) -> Option<AnyElement> {
+fn render_message_links_action(html: &SanitizedEmailHtml, window: &Window) -> Option<AnyElement> {
     if html.external_links().is_empty() {
         return None;
     }
     let html = html.clone();
     Some(
-        Button::new("mail-message-links")
+        keyboard_focus::button("mail-message-links", window)
             .debug_selector(|| "mail-message-links".to_owned())
             .ghost()
             .label("Links")

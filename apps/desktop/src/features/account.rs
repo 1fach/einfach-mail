@@ -139,8 +139,8 @@ impl<P: AccountProvider + 'static> AccountView<P> {
 impl<P: AccountProvider + 'static> EventEmitter<AccountViewEvent> for AccountView<P> {}
 
 impl<P: AccountProvider + 'static> Render for AccountView<P> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_account_feature_content(cx.theme().semantic_tokens().colors, cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_account_feature_content(cx.theme().semantic_tokens().colors, window, cx)
     }
 }
 
