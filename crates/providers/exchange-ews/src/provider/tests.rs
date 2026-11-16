@@ -3,7 +3,7 @@ use std::{future::Future, future::ready};
 use einfach_mail_application::{
     CalendarOperationError, CalendarProvider, ExchangeEwsAccountSettings,
     ExchangeEwsAccountSettingsStore, ExchangeEwsSettingsError, MailOperationError, MailProvider,
-    MessageDeltaResponse,
+    MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, CalendarCapabilities, CalendarEventCreation,
@@ -30,7 +30,7 @@ use super::{
     ExchangeEwsProvider,
     mail::{
         decode_cursor, encode_cursor, map_folder_change, map_item_change, map_sync_responses,
-        message_sync_request, read_state_write_failure,
+        message_sync_request, read_state_write_failure, request_sync_state,
     },
     session::{EwsSession, profile_for},
 };
@@ -38,6 +38,8 @@ use crate::auth::decode_password;
 
 const SYNC_FOLDER_ITEMS_PAGE: &[u8] = include_bytes!("..//fixtures/sync-folder-items-page.xml");
 const SYNC_STATE_EXPIRED: &[u8] = include_bytes!("..//fixtures/sync-state-expired.xml");
+const SYNC_STATE_EXPIRED_DOCUMENTED_SHAPE: &[u8] =
+    include_bytes!("..//fixtures/sync-state-expired-documented-shape.xml");
 const SYNC_FOLDER_ITEMS_PREVIEWS: &[u8] =
     include_bytes!("..//fixtures/sync-folder-items-previews.xml");
 const SYNC_FOLDER_HIERARCHY_UNREAD_COUNTS: &[u8] =

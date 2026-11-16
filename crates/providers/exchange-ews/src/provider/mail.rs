@@ -80,16 +80,7 @@ where
         async move {
             let session = session_for_mail(&session_store, folder.account_id()).await?;
             worker::run(move |_cancellation: CancellationToken| async move {
-                let request_state = match request {
-                    MessageDeltaRequest::Initial => None,
-                    MessageDeltaRequest::Continue(link) => {
-                        let cursor = decode_cursor(link.as_str())?;
-                        if cursor.folder_id != folder.folder_id().as_str() {
-                            return Err(MailOperationError::InvalidResponse);
-                        }
-                        cursor.sync_state
-                    }
-                };
+                let request_state = request_sync_state(folder.folder_id(), request)?;
                 let (response, response_bytes) = session
                     .transport
                     .execute_with_size(message_sync_request(folder.folder_id(), request_state))
@@ -455,6 +446,26 @@ fn map_folder(account_id: &AccountId, folder: Folder) -> Result<Option<MailFolde
         .map_err(|_| EwsError::InvalidResponse)?
         .with_unread_count(unread_count);
     Ok(Some(folder))
+}
+
+/// Returns the sync state to send for `request`, or `None` for a full enumeration.
+///
+/// A cursor that names another folder is rejected, so a state is never sent to a
+/// folder that did not issue it.
+pub(super) fn request_sync_state(
+    folder_id: &FolderId,
+    request: MessageDeltaRequest,
+) -> Result<Option<String>, MailOperationError> {
+    match request {
+        MessageDeltaRequest::Initial => Ok(None),
+        MessageDeltaRequest::Continue(link) => {
+            let cursor = decode_cursor(link.as_str())?;
+            if cursor.folder_id != folder_id.as_str() {
+                return Err(MailOperationError::InvalidResponse);
+            }
+            Ok(cursor.sync_state)
+        }
+    }
 }
 
 pub(super) fn message_sync_request(
