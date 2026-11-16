@@ -110,7 +110,7 @@ pub(crate) fn status_colors(tone: StatusTone, cx: &App) -> StatusColors { todo!(
 #[derive(Clone, Copy)]
 pub(crate) enum AppIcon { Mail, Calendar, Accounts, Settings, NewMail, Folder, Reply, Archive,
     Move, Delete, MarkRead, MarkUnread, Flag, Unflag, Sync, More, Back, Appearance,
-    Info, Warning, Error, NarrowList, WidenList }
+    Info, Warning, Error }
 impl IconNamed for AppIcon { fn path(self) -> SharedString { todo!() } } // -> gpui_kit::assets::IconName::X.path()
 
 // components/nav_item.rs: replaces render_navigation_button and render_folder_button
@@ -220,7 +220,7 @@ Interface depth: six primitives with 3–7 builder methods each. Behind them sit
 
 `WindowOptions.window_min_size` becomes NAVIGATION_PANE_WIDTH + MESSAGE_LIST_MIN_WIDTH + handle reserve, so the pane never squeezes. `uses_compact_mail_layout` reads `components::shell::NAVIGATION_PANE_WIDTH`, and `MAIL_SHELL_NAVIGATION_WIDTH` is deleted. No rail mode in this effort.
 
-**Message list header** (it replaces the "Mail" header): selected folder name (`text_xl` semibold), Read-only text, `mail-sync-status` caption, and icon buttons for Sync, Narrow list, and Widen list. Their `accessibility_label`s stay "Sync", "Narrow list", and "Widen list", with tooltips. **Rows** stay one fixed height (4.5rem, two lines):
+**Message list header** (it replaces the "Mail" header): selected folder name (`text_xl` semibold), Read-only text, `mail-sync-status` caption, and an icon button for Sync. Its `accessibility_label` stays "Sync", with a tooltip. The list width changes only by dragging the splitter (2026-11-16, [#543](https://github.com/1fach/einfach-mail/issues/543)). **Rows** stay one fixed height (4.5rem, two lines):
 `[Avatar 2rem] sender display name ……… time` / `subject ……… flag icon`.
 Unread rows show the sender in semibold and the subject and time in semibold `primary`. Read rows use regular weight with `muted_foreground` for the time. Weight differs, not only color, and `aria_description` says "Unread". The time shows HH:MM for today, a weekday name within the last 7 days, and "Oct 25" (plus the year when it differs) for older mail. A group item is header height (1.75rem) plus row height.
 

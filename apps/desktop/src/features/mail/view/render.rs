@@ -13,16 +13,11 @@ use super::message_list::{MessageListLayout, record_resized_message_list_width};
 use super::message_reader::ReaderLayout;
 use super::{
     CompactMailPane, MAIL_SPLIT_HANDLE_RESERVE, MESSAGE_LIST_MAX_WIDTH, MESSAGE_LIST_MIN_WIDTH,
-    MESSAGE_READER_CONTEXT, MESSAGE_READER_MIN_WIDTH, MailView, MessageListWidthChange, SyncStatus,
+    MESSAGE_READER_CONTEXT, MESSAGE_READER_MIN_WIDTH, MailView, SyncStatus,
 };
 
 impl MailView {
-    fn render_header(
-        &self,
-        layout: MessageListLayout,
-        colors: ColorTokens,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_header(&self, colors: ColorTokens, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.sync_status_label();
         let status_role = if matches!(self.sync_status, SyncStatus::Failed(_)) {
             Role::Alert
@@ -60,35 +55,6 @@ impl MailView {
             )
             .status(sync_status)
             .action(sync_button)
-            .when(layout == MessageListLayout::Split, |header| {
-                header
-                    .action(
-                        self.render_message_list_width_button(MessageListWidthChange::Narrower, cx),
-                    )
-                    .action(
-                        self.render_message_list_width_button(MessageListWidthChange::Wider, cx),
-                    )
-            })
-    }
-
-    fn render_message_list_width_button(
-        &self,
-        change: MessageListWidthChange,
-        cx: &mut Context<Self>,
-    ) -> Button {
-        let icon = match change {
-            MessageListWidthChange::Narrower => AppIcon::NarrowList,
-            MessageListWidthChange::Wider => AppIcon::WidenList,
-        };
-        Button::new(change.button_id())
-            .ghost()
-            .icon(Icon::new(icon))
-            .accessibility_label(change.button_label())
-            .tooltip(change.button_label())
-            .disabled(self.pane_layout.message_list_width.is_disabled_for(change))
-            .on_click(cx.listener(move |view, _, window, cx| {
-                view.pane_layout.resize(change, window, cx);
-            }))
     }
 
     fn render_resizable_message_panes(
@@ -253,7 +219,7 @@ impl Render for MailView {
             .flex_col()
             .bg(colors.background)
             .text_color(colors.foreground)
-            .child(self.render_header(layout, colors, cx))
+            .child(self.render_header(colors, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(panes))
     }
 }

@@ -308,11 +308,9 @@ async fn the_pane_header_names_the_selected_folder_and_keeps_its_actions(cx: &mu
         "Inbox"
     );
     assert!(bounds_of(context, "mail-folder-title").is_some());
-    for label in ["Sync", "Narrow list", "Widen list"] {
-        assert_eq!(
-            context.update(|window, _| window.find_by_label(label).role()),
-            Some(gpui_kit::Role::Button),
-            "{label} is a named button"
-        );
-    }
+    assert_eq!(
+        context.update(|window, _| window.find_by_label("Sync").role()),
+        Some(gpui_kit::Role::Button),
+        "Sync is a named button"
+    );
 }

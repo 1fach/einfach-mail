@@ -62,8 +62,6 @@ app_icons! {
     Info => Info,
     Warning => TriangleAlert,
     Error => CircleX,
-    NarrowList => PanelLeftClose,
-    WidenList => PanelLeftOpen,
     Success => CircleCheck,
     Permissions => ShieldCheck,
     Server => Server,
