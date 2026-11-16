@@ -59,6 +59,7 @@ app_icons! {
     More => Ellipsis,
     Back => ArrowLeft,
     Appearance => Palette,
+    Experimental => FlaskConical,
     Info => Info,
     Warning => TriangleAlert,
     Error => CircleX,

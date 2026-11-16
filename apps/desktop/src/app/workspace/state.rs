@@ -1,8 +1,13 @@
 use gpui_kit::base::Root;
-use gpui_kit::{Background, Styled as _, WindowBackgroundAppearance, transparent_black};
+use gpui_kit::{
+    App, Background, Styled as _, Window, WindowBackgroundAppearance, transparent_black,
+};
 
 use crate::components::AppIcon;
-use crate::features::{CalendarNavigation, CalendarView, MailFolderNavigation, MailView};
+use crate::features::{
+    CalendarNavigation, CalendarView, MailFolderNavigation, MailView, NavigationSurfaceAppearance,
+    SettingsSection,
+};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum OpeningContent {
@@ -18,12 +23,6 @@ pub(super) enum WorkspaceSection {
     Settings,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum NavigationSurfaceAppearance {
-    Opaque,
-    Translucent,
-}
-
 impl NavigationSurfaceAppearance {
     pub(super) fn navigation_background(self, sidebar: Background) -> Background {
         match self {
@@ -32,12 +31,29 @@ impl NavigationSurfaceAppearance {
         }
     }
 
-    /// The window root paints the theme background under the whole window by default, so the
-    /// translucent appearance clears it and leaves each content region to paint its own.
-    pub(crate) fn root_surface(self, root: Root) -> Root {
-        match self {
-            Self::Opaque => root,
-            Self::Translucent => root.bg(transparent_black()),
+    /// Sets the window root's own background for this appearance.
+    ///
+    /// The root paints the theme background under the whole window by default, so the
+    /// translucent appearance clears it and leaves each content region to paint its own. The
+    /// opaque appearance removes the override, which restores the theme background.
+    pub(crate) fn apply_to_root(self, root: &mut Root) {
+        root.style().background = match self {
+            Self::Opaque => None,
+            Self::Translucent => Some(transparent_black().into()),
+        };
+    }
+
+    /// Applies this appearance to an open window: its platform background and its root surface.
+    ///
+    /// The root is left alone when the window's root view is not a GPUI Kit [`Root`], as in
+    /// headless tests that open the workspace directly.
+    pub(crate) fn apply_to_window(self, window: &mut Window, cx: &mut App) {
+        window.set_background_appearance(self.window_background());
+        if let Some(root) = window.root::<Root>().flatten() {
+            root.update(cx, |root, cx| {
+                self.apply_to_root(root);
+                cx.notify();
+            });
         }
     }
 
@@ -64,7 +80,7 @@ impl WorkspaceSection {
 
 pub(super) enum WorkspaceContent {
     Accounts,
-    Settings,
+    Settings(SettingsSection),
     Opening(OpeningContent),
     Mail {
         view: gpui_kit::Entity<MailView>,
@@ -82,7 +98,7 @@ impl WorkspaceContent {
     pub(super) fn opening_kind(&self) -> Option<OpeningContent> {
         match self {
             Self::Opening(opening) => Some(*opening),
-            Self::Accounts | Self::Settings | Self::Mail { .. } | Self::Calendar { .. } => None,
+            Self::Accounts | Self::Settings(_) | Self::Mail { .. } | Self::Calendar { .. } => None,
         }
     }
 
@@ -90,7 +106,7 @@ impl WorkspaceContent {
         match self {
             Self::Mail { .. } => WorkspaceSection::Mail,
             Self::Calendar { .. } => WorkspaceSection::Calendar,
-            Self::Settings => WorkspaceSection::Settings,
+            Self::Settings(_) => WorkspaceSection::Settings,
             Self::Opening(OpeningContent::Mail) => WorkspaceSection::Mail,
             Self::Opening(OpeningContent::Calendar) => WorkspaceSection::Calendar,
             Self::Accounts => WorkspaceSection::Accounts,

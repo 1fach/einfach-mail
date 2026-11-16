@@ -242,7 +242,9 @@ fn root_surface_background(
 ) -> Option<Fill> {
     cx.update(gpui_kit::init);
     let window = cx.add_window(move |window, cx| {
-        appearance.root_surface(base::Root::new(cx.new(|_| BlankView), window, cx))
+        let mut root = base::Root::new(cx.new(|_| BlankView), window, cx);
+        appearance.apply_to_root(&mut root);
+        root
     });
     window
         .update(cx, |root, _, _| root.style().background.clone())

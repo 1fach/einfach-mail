@@ -19,6 +19,7 @@ use gpui_kit::component::{
     button::Button,
     date_picker::{DatePicker, DatePickerState},
     radio::Radio,
+    switch::Switch,
 };
 use gpui_kit::{ElementId, Entity, Window};
 
@@ -38,6 +39,11 @@ pub(crate) fn button(id: impl Into<ElementId>, window: &Window) -> Button {
 /// A radio option that draws its focus ring only after keyboard input.
 pub(crate) fn radio(id: impl Into<ElementId>, window: &Window) -> Radio {
     keyboard_ring(Radio::new(id), window)
+}
+
+/// A switch that draws its focus ring only after keyboard input.
+pub(crate) fn switch(id: impl Into<ElementId>, window: &Window) -> Switch {
+    keyboard_ring(Switch::new(id), window)
 }
 
 /// A date field that draws its focus ring only after keyboard input.

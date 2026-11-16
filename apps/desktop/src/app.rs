@@ -7,4 +7,4 @@ mod workspace;
 pub(super) use bootstrap::run_application;
 #[cfg(feature = "ui-preview")]
 pub(super) use bootstrap::run_preview_application;
-pub(crate) use workspace::{NavigationSurfaceAppearance, Workspace};
+pub(crate) use workspace::Workspace;

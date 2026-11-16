@@ -152,7 +152,12 @@ fn open_unrestored_preview_workspace(
         AppearanceSettingsStore::at_path(settings_directory.path().join("preferences.json"));
     let services = account_services(scenario);
     let (workspace, context) = cx.add_window_view(move |window, cx| {
-        let mut workspace = Workspace::new_for_window(Ok(services), Ok(settings_store), window, cx);
+        let mut workspace = Workspace::new_with_appearance_store_for_test(
+            Ok(services),
+            Ok(settings_store),
+            window,
+            cx,
+        );
         if scenario.opens_exchange_form() {
             workspace.open_exchange_form_at_preview_start(window, cx);
         }

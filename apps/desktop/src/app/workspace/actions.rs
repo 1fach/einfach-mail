@@ -6,8 +6,9 @@ use gpui_kit::{App, AppContext, AsyncApp, Context, Subscription, Task, Window};
 
 use crate::components::NavigationChosen;
 use crate::features::{
-    AccountViewEvent, CalendarNavigation, CalendarView, CalendarViewEvent, MailFolderNavigation,
-    MailView, MailViewEvent, SignOutSessionDisposition,
+    AccountViewEvent, AppearancePreference, AppearanceSettings, CalendarNavigation, CalendarView,
+    CalendarViewEvent, MailFolderNavigation, MailView, MailViewEvent, NavigationSurfaceAppearance,
+    SettingsSection, SignOutSessionDisposition,
 };
 
 use super::Workspace;
@@ -26,7 +27,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         match section {
             WorkspaceSection::Accounts => cx.notify(),
             WorkspaceSection::Settings => {
-                self.content = WorkspaceContent::Settings;
+                self.content = WorkspaceContent::Settings(SettingsSection::default());
                 cx.notify();
             }
             WorkspaceSection::Mail => self.open_mail(cx),
@@ -69,7 +70,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         match &self.content {
             WorkspaceContent::Mail { view, .. } => view.read(cx).can_navigate_away(),
             WorkspaceContent::Accounts
-            | WorkspaceContent::Settings
+            | WorkspaceContent::Settings(_)
             | WorkspaceContent::Opening(_)
             | WorkspaceContent::Calendar { .. } => true,
         }
@@ -351,21 +352,51 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         }
     }
 
+    /// Opens `section` when Settings is the open destination.
+    pub(super) fn select_settings_section(
+        &mut self,
+        section: SettingsSection,
+        cx: &mut Context<Self>,
+    ) {
+        if let WorkspaceContent::Settings(open_section) = &mut self.content
+            && *open_section != section
+        {
+            *open_section = section;
+            cx.notify();
+        }
+    }
+
     pub(super) fn change_appearance(
         &mut self,
-        appearance: super::AppearancePreference,
+        appearance: AppearancePreference,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.appearance_preference == appearance && self.appearance_settings_notice.is_none() {
-            return;
-        }
-        self.appearance_preference = appearance;
-        self.appearance_settings_notice = match &self.appearance_settings_store {
-            Some(store) if store.save(appearance).is_ok() => None,
-            Some(_) | None => Some(super::AppearanceSettingsNotice::SaveFailed),
+        let settings = AppearanceSettings {
+            appearance,
+            ..self.appearance_settings.settings()
         };
-        self.apply_appearance(window, cx);
-        cx.notify();
+        if self.appearance_settings.change(settings) {
+            self.apply_appearance(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Saves `navigation_surface` and applies it to the open window at once: the platform background, the
+    /// root surface and the navigation pane.
+    pub(super) fn change_navigation_surface(
+        &mut self,
+        navigation_surface: NavigationSurfaceAppearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = AppearanceSettings {
+            navigation_surface,
+            ..self.appearance_settings.settings()
+        };
+        if self.appearance_settings.change(settings) {
+            navigation_surface.apply_to_window(window, cx);
+            cx.notify();
+        }
     }
 }

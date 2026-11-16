@@ -1,4 +1,5 @@
 use crate::app::preview::PreviewDestination;
+use crate::features::SettingsSection;
 
 use super::*;
 
@@ -40,6 +41,28 @@ fn preview_starts_on_settings_after_the_account_view_updates(cx: &mut TestAppCon
     connect_account(&view, context);
 
     assert_eq!(content(&view, context), WorkspaceTestContent::Settings);
+    assert_eq!(
+        context
+            .cx
+            .update(|cx| view.read(cx).test_settings_section()),
+        Some(SettingsSection::Appearance)
+    );
+}
+
+#[gpui_kit::test]
+fn preview_can_start_on_the_experimental_settings_section(cx: &mut TestAppContext) {
+    let (view, context) =
+        workspace_waiting_for_account(cx, PreviewDestination::SettingsExperimental);
+
+    connect_account(&view, context);
+
+    assert_eq!(content(&view, context), WorkspaceTestContent::Settings);
+    assert_eq!(
+        context
+            .cx
+            .update(|cx| view.read(cx).test_settings_section()),
+        Some(SettingsSection::Experimental)
+    );
 }
 
 #[gpui_kit::test]

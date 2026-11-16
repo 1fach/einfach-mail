@@ -1,6 +1,6 @@
 # ADR 0059: Use a shared, adaptive mail and calendar workspace
 
-- Status: Accepted; the navigation selection and destination placement are amended by [ADR 0066](0066-fluent-visual-language-and-navigation.md); the translucency decision is amended on 2026-11-16 (see Amendments)
+- Status: Accepted; the navigation selection and destination placement are amended by [ADR 0066](0066-fluent-visual-language-and-navigation.md); the translucency decision is amended on 2026-11-16, and the same day a Settings switch replaces its environment variable (see Amendments)
 - Date: 2026-11-10
 - Owners: Einfach Mail maintainers
 
@@ -88,6 +88,26 @@ What gpui-fast 0.1.14 does for `Blurred`, read from source and not tried in a se
 - Switching back to another appearance destroys the effect object (`:2541-2543`, `:2552-2555`).
 - X11 treats `Blurred` like `Transparent`. `is_transparent` is true for anything but `Opaque` (`x11/window.rs:300-302`), and nothing else reads `Blurred` there. There is no blur on X11.
 - Hyprland 0.57 support for `ext-background-effect` is unknown. Without it the pane looks as it did under `Transparent`.
+
+### 2026-11-16: A Settings switch replaces the environment variable
+
+The owner decided on [#545](https://github.com/1fach/einfach-mail/issues/545) that people turn the translucent navigation pane on in Settings, not with an environment variable that nobody can find. This supersedes every mention of `EINFACH_MAIL_EXPERIMENTAL_TRANSLUCENCY=1` above. The variable, its constant and its tests are removed.
+
+- Settings has a sidebar in the navigation pane, like Mail's folders and modeled on Wino Mail's sectioned settings pane. Its sections are Appearance, with the existing theme choice, and Experimental, with one switch, **Translucent navigation pane**. A section is listed only when it holds a working setting, so Experimental is listed only on Linux.
+- The switch is off by default. It is saved with the appearance in the same XDG file, `preferences.json`, as `"navigation_surface": "opaque"` or `"translucent"`. A file without the field loads as opaque. A file that cannot be read, including one with an unknown value, loads as System and opaque with the existing warning, and the file is kept until the next change saves over it.
+- The switch applies at once. It sets the window background, clears or restores the GPUI Kit `Root` surface, and repaints the pane and rail. No restart is needed.
+- Everything else from the amendments above stands: the `Blurred` request, no compositor-specific code, no display-server gate, and opaque content panes.
+- The `ui-preview` build starts translucent with `EINFACH_MAIL_UI_PREVIEW_NAVIGATION_SURFACE=translucent`, which seeds its temporary settings file like `EINFACH_MAIL_UI_PREVIEW_APPEARANCE`.
+
+The Linux build does not use GPUI Fast. `cargo tree -i gpui-fast` is empty for the desktop crate, and `gpui-kit` 0.9.1 takes its Linux platform from `gpui-pre-linux` 0.3.12. The two amendments above cite `gpui-fast-linux` 0.1.14, whose Linux window code matches `gpui-pre-linux` 0.3.12 in the parts they describe. Runtime changes in `gpui-pre`, read from source:
+
+- `Window::set_background_appearance` forwards to the platform window at any time (`gpui-pre-0.3.12/src/window.rs:3295-3298`). GPUI uses the same call when it opens a window (`window.rs:1727`).
+- Wayland. The window stores the new value, calls `update_window` and requests a redraw (`gpui-pre-linux-0.3.12/src/linux/wayland/window.rs:1917-1925`). `update_window` switches the renderer's alpha mode (`:2439-2444`), sets or clears the opaque region (`:2470-2476`), creates or destroys the `ext-background-effect` blur (`:2483-2505`), or uses the KDE blur protocol instead (`:2507-2519`).
+- X11. The window stores the new value and calls `update_transparency` (`x11/window.rs:1625-1629`), which switches the renderer's alpha mode (`:298-307`). The ARGB visual is chosen when the window is created, whatever the background (`:487-494`), so a later switch to `Blurred` has an alpha channel to use. X11 does not request a redraw itself. The workspace notifies after the change, which redraws the window.
+- The renderer reconfigures the surface with the new alpha mode and rebuilds its pipelines (`gpui-pre-wgpu-0.3.12/src/wgpu_renderer.rs:1085-1114`).
+- GPUI Kit's `Root` keeps its style as a public `StyleRefinement` (`gpui-base-0.9.1/src/root.rs:120-123`, `:241-245`) and applies it on every render (`:272`). Setting `background` to transparent, or back to `None` for the theme background, takes effect on the next frame.
+
+Headless GPUI tests pin the switch: it is off by default, it saves the setting, and it clears and restores the `Root` background. The window background itself is not observable headless, because the test platform ignores `set_background_appearance`. A real-window check of the live switch on Wayland and X11 is still open.
 
 ## Sources
 

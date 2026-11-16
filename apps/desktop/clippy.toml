@@ -6,7 +6,7 @@ disallowed-methods = [
     { path = "gpui_kit::component::radio::Radio::new", reason = "use components::keyboard_focus::radio" },
     { path = "gpui_kit::component::date_picker::DatePicker::new", reason = "use components::keyboard_focus::date_picker" },
     { path = "gpui_kit::component::checkbox::Checkbox::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
-    { path = "gpui_kit::component::switch::Switch::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
+    { path = "gpui_kit::component::switch::Switch::new", reason = "use components::keyboard_focus::switch" },
     { path = "gpui_kit::component::select::Select::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
     { path = "gpui_kit::component::combobox::Combobox::new", reason = "add a keyboard-only constructor to components::keyboard_focus" },
 ]

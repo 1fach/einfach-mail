@@ -3,7 +3,7 @@ use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*, rems};
 
 use crate::components::{InfoBar, NavigationPaneMode, keyboard_focus};
 use crate::features::{
-    AppearancePreference, SettingsViewState, account_cache_open_error_message, render_settings,
+    SettingsSection, SettingsViewState, account_cache_open_error_message, render_settings,
 };
 use einfach_mail_application::AccountCacheOpenError;
 
@@ -25,7 +25,9 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             WorkspaceContent::Calendar { view, .. } => {
                 div().size_full().child(view.clone()).into_any_element()
             }
-            WorkspaceContent::Settings => self.render_settings_workspace_content(window, cx),
+            WorkspaceContent::Settings(section) => {
+                self.render_settings_workspace_content(*section, window, cx)
+            }
             WorkspaceContent::Accounts | WorkspaceContent::Opening(_) => {
                 self.render_account_workspace_content(colors, window)
             }
@@ -95,20 +97,28 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
 
     fn render_settings_workspace_content(
         &self,
+        section: SettingsSection,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let on_change = cx.listener(|workspace, index, window, cx| {
-            if let Some(appearance) = AppearancePreference::from_radio_index(*index) {
-                workspace.change_appearance(appearance, window, cx);
-            }
+        let state = SettingsViewState::new(
+            section,
+            self.appearance_settings.settings(),
+            self.appearance_settings.notice(),
+        );
+        let on_appearance_change = cx.listener(|workspace, appearance, window, cx| {
+            workspace.change_appearance(*appearance, window, cx);
+        });
+        let on_navigation_surface_change = cx.listener(|workspace, surface, window, cx| {
+            workspace.change_navigation_surface(*surface, window, cx);
         });
         div()
             .size_full()
             .child(render_settings(
-                SettingsViewState::new(self.appearance_preference, self.appearance_settings_notice),
+                state,
                 window,
-                on_change,
+                move |appearance, window, cx| on_appearance_change(&appearance, window, cx),
+                move |surface, window, cx| on_navigation_surface_change(&surface, window, cx),
             ))
             .into_any_element()
     }
