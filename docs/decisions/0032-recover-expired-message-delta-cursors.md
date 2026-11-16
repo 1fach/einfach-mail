@@ -36,8 +36,24 @@ Allow one reset response per synchronization attempt. If Graph resets the replac
 - Synthetic Graph and SQLCipher tests cover reset mapping, URL validation, interruption, restart, cached-body retention, repeated resets, and final reconciliation.
 - No Microsoft 365 test tenant is available. Issue #8's full initial-sync proof remains open.
 
+## Amendment 2026-11-16: Exchange Web Services
+
+The reset rules above also cover an EWS account. They apply to the port signal, so the workflow and the cache needed no change.
+
+- EWS reports a rejected sync state as a `SyncFolderItems` response of class `Error` with `ErrorInvalidSyncStateData`. Microsoft says to fix it by resynchronizing without the sync state. The provider maps it to `MessageDeltaResponse::Reset` for any request, whether the rejected state came from a completed round or from a page in progress (`crates/providers/exchange-ews/src/provider/mail.rs`).
+- The reset link is an EWS cursor for the same folder with no sync state. A request built from it carries no `SyncState` element, so the server enumerates the folder from the start. The provider adds no other reset code. Any other error response stays an error.
+- The one-reset bound, the replacement generation, the final reconcile, and the cache checkpoints are the Graph rules. A second rejected state in one attempt saves its checkpoint and fails with `RepeatedDeltaReset`. The next attempt resumes the saved rescan.
+- The rescan is a read, so it inherits the throttle back-off of [ADR 0068](0068-allow-ews-mail-writes-under-one-safety-contract.md). The reset adds no retry layer.
+- A reset leaves the folder's write-recovery marker in place, and the final page of the rescan clears it like any complete round. Pending send markers and calendar rebuild state are not written by a mail reset.
+- The unread count follows the cached rows during the rescan. The final page re-baselines `unread_uncached` from the folder count of the same attempt ([ADR 0067](0067-message-previews-folder-unread-counts-and-kinds.md)).
+- `SyncFolderHierarchy` stores no sync state, so it has nothing to reset. Each listing starts without one.
+- A full EWS enumeration returns every item in the folder, not only the last 90 days. The cache applies the cutoff, as in the first synchronization. The per-attempt page and response limits bound the work, and a limit leaves a resumable checkpoint.
+- Live Exchange behavior is unverified. Fixtures and tests are synthetic, and no Exchange host has confirmed the response or the rescan.
+
 ## Sources
 
 - [Microsoft Graph delta query overview](https://learn.microsoft.com/en-us/graph/delta-query-overview#synchronization-reset)
 - [ADR 0004: Local cache and synchronization](0004-local-data-and-sync.md)
 - [ADR 0011: Initial mail synchronization scope](0011-initial-mail-sync-scope.md)
+- [EWS ResponseCode](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/responsecode) and [SyncFolderItems operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderitems-operation)
+- Thunderbird lists `ErrorInvalidSyncStateData` and does not recover (`repos/thunderbird/third_party/rust/ews/src/types/common/response.rs`, `repos/thunderbird/rust/ews_xpcom/src/client/sync_messages_for_folder.rs`), read for behavior only
