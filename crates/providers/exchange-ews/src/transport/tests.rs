@@ -1,6 +1,7 @@
+use super::pause::SystemPause;
 use super::{
-    DigestAlgorithm, EwsCommand, EwsRequestError, EwsRequestMode, EwsTransport, EwsWriteError,
-    MAX_SOAP_DEPTH, build_client_builder, digest_for_hash_oid, digest_for_signature_oid,
+    DigestAlgorithm, EwsCommand, EwsStateWriteError, EwsTransport, EwsWriteError, MAX_SOAP_DEPTH,
+    ReadCommand, WriteCommand, build_client_builder, digest_for_hash_oid, digest_for_signature_oid,
     map_status, parse_endpoint, parse_soap_response, serialize_soap_request, validate_soap_header,
 };
 use super::{tls::ConnectionIdentity, worker::EwsTransportState};
@@ -20,8 +21,11 @@ use ews::{
 use httpmock::{Mock, MockServer};
 use reqwest::{Certificate, StatusCode, header::AUTHORIZATION};
 use secrecy::SecretString;
+use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 use url::Url;
+
+mod throttling;
 
 const SYNC_FOLDER_ITEMS_PAGE: &[u8] = include_bytes!("..//fixtures/sync-folder-items-page.xml");
 const GET_ITEM_VERSIONED: &[u8] = include_bytes!("..//fixtures/get-item-versioned.xml");
@@ -353,20 +357,18 @@ async fn queued_requests_are_classified_before_shutdown_dispatch() {
     let (shutdown_sender, shutdown_receiver) = oneshot::channel();
     let (read_response_sender, read_response_receiver) = oneshot::channel();
     commands
-        .send(EwsCommand {
+        .send(EwsCommand::Read(ReadCommand {
             document: b"synthetic read request".to_vec(),
-            mode: EwsRequestMode::Read,
-            response: read_response_sender,
-        })
+            reply: read_response_sender,
+        }))
         .await
         .expect("queued command is accepted");
     let (update_response_sender, update_response_receiver) = oneshot::channel();
     commands
-        .send(EwsCommand {
+        .send(EwsCommand::Write(WriteCommand {
             document: b"synthetic UpdateItem".to_vec(),
-            mode: EwsRequestMode::Write,
-            response: update_response_sender,
-        })
+            reply: update_response_sender,
+        }))
         .await
         .expect("queued update is accepted");
     shutdown_sender
@@ -383,36 +385,42 @@ async fn queued_requests_are_classified_before_shutdown_dispatch() {
     let read_response = read_response_receiver
         .await
         .expect("worker answers queued read request");
-    assert!(matches!(
-        read_response,
-        Err(EwsRequestError::Read(EwsError::ServiceUnavailable))
-    ));
+    assert!(matches!(read_response, Err(EwsError::ServiceUnavailable)));
     let update_response = update_response_receiver
         .await
         .expect("worker answers queued update");
     assert!(matches!(
         update_response,
-        Err(EwsRequestError::NotDispatched(EwsError::ServiceUnavailable))
+        Err(EwsStateWriteError::NotDispatched(
+            EwsError::ServiceUnavailable
+        ))
     ));
 }
 
 #[tokio::test]
 async fn shutdown_interrupts_in_flight_read_without_waiting_for_http_timeout() {
-    let error = shutdown_in_flight_request(EwsRequestMode::Read, None).await;
+    let result = shutdown_in_flight_request(None, |reply| {
+        EwsCommand::Read(ReadCommand {
+            document: b"synthetic SOAP request".to_vec(),
+            reply,
+        })
+    })
+    .await;
 
-    assert!(matches!(
-        error,
-        EwsRequestError::Read(EwsError::ServiceUnavailable)
-    ));
+    assert!(matches!(result, Err(EwsError::ServiceUnavailable)));
 }
 
 #[tokio::test]
 async fn shutdown_marks_a_dispatched_write_outcome_unknown() {
-    let error =
-        shutdown_in_flight_request(EwsRequestMode::Write, Some(synthetic_connection_identity()))
-            .await;
+    let result = shutdown_in_flight_request(Some(synthetic_connection_identity()), |reply| {
+        EwsCommand::Write(WriteCommand {
+            document: b"synthetic SOAP request".to_vec(),
+            reply,
+        })
+    })
+    .await;
 
-    assert!(matches!(error, EwsRequestError::OutcomeUnknown));
+    assert!(matches!(result, Err(EwsStateWriteError::OutcomeUnknown)));
 }
 
 #[tokio::test]
@@ -435,11 +443,10 @@ async fn dropping_a_transport_during_a_read_does_not_wait_for_the_response() {
     let (response_sender, response_receiver) = oneshot::channel();
     transport
         .commands
-        .send(EwsCommand {
+        .send(EwsCommand::Read(ReadCommand {
             document: b"synthetic SOAP request".to_vec(),
-            mode: EwsRequestMode::Read,
-            response: response_sender,
-        })
+            reply: response_sender,
+        }))
         .await
         .expect("worker accepts request");
     wait_for_mock_call(&pending_request).await;
@@ -454,16 +461,13 @@ async fn dropping_a_transport_during_a_read_does_not_wait_for_the_response() {
     let response = response_receiver
         .await
         .expect("worker returns the shutdown result");
-    assert!(matches!(
-        response,
-        Err(EwsRequestError::Read(EwsError::ServiceUnavailable))
-    ));
+    assert!(matches!(response, Err(EwsError::ServiceUnavailable)));
 }
 
-async fn shutdown_in_flight_request(
-    mode: EwsRequestMode,
+async fn shutdown_in_flight_request<T>(
     authenticated_connection: Option<ConnectionIdentity>,
-) -> EwsRequestError {
+    command: impl FnOnce(oneshot::Sender<T>) -> EwsCommand,
+) -> T {
     let server = MockServer::start_async().await;
     let pending_request = server
         .mock_async(|when, then| {
@@ -483,11 +487,7 @@ async fn shutdown_in_flight_request(
         state,
     ));
     commands
-        .send(EwsCommand {
-            document: b"synthetic SOAP request".to_vec(),
-            mode,
-            response: response_sender,
-        })
+        .send(command(response_sender))
         .await
         .expect("worker accepts request");
     wait_for_mock_call(&pending_request).await;
@@ -500,13 +500,9 @@ async fn shutdown_in_flight_request(
         .await
         .expect("worker cancels the pending request")
         .expect("worker exits without panicking");
-    let response = response_receiver
+    response_receiver
         .await
-        .expect("worker returns the shutdown result");
-    match response {
-        Err(error) => error,
-        Ok(_) => panic!("pending HTTP response should be interrupted"),
-    }
+        .expect("worker returns the shutdown result")
 }
 
 async fn wait_for_mock_call(mock: &Mock<'_>) {
@@ -539,6 +535,7 @@ fn synthetic_worker_state(
         password: SecretString::from("synthetic-only"),
         client,
         authenticated_connection,
+        pause: Arc::new(SystemPause),
     }
 }
 

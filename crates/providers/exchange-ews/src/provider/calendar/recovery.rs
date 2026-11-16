@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use crate::{
     error::EwsError,
-    transport::{EwsRequestSequence, serialize_soap_request},
+    transport::{EwsRequestSequence, ReadRequest},
 };
 
 use super::{
@@ -40,7 +40,7 @@ fn unknown_creation_outcome() -> CalendarOperationError {
     CalendarOperationError::CreationOutcomeUnknown
 }
 
-pub(super) fn find_item_request(creation: &CalendarEventCreation) -> Result<Vec<u8>, EwsError> {
+pub(super) fn find_item_request(creation: &CalendarEventCreation) -> Result<ReadRequest, EwsError> {
     let request = FindItem {
         traversal: Traversal::Shallow,
         item_shape: ItemShape {
@@ -55,8 +55,8 @@ pub(super) fn find_item_request(creation: &CalendarEventCreation) -> Result<Vec<
         }),
         parent_folder_ids: vec![BaseFolderId::new_distinguished("calendar")],
     };
-    let document = serialize_soap_request(request)?;
-    add_marker_restriction(&document, &creation.id().as_uuid().to_string())
+    let operation_id = creation.id().as_uuid().to_string();
+    ReadRequest::new(request)?.rewrite(|document| add_marker_restriction(document, &operation_id))
 }
 
 fn add_marker_restriction(document: &[u8], operation_id: &str) -> Result<Vec<u8>, EwsError> {

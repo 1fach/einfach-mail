@@ -1,3 +1,25 @@
+#[test]
+fn a_throttled_read_state_write_is_a_known_failure_and_never_unknown() {
+    let throttled = EwsStateWriteError::Throttled(Throttle::advised(Duration::from_secs(4)));
+
+    assert_eq!(
+        read_state_write_failure(throttled),
+        MailOperationError::RateLimited {
+            retry_after: Some(Duration::from_secs(4)),
+        }
+    );
+    assert_eq!(
+        read_state_write_failure(EwsStateWriteError::OutcomeUnknown),
+        MailOperationError::MessageUpdateOutcomeUnknown
+    );
+    assert_eq!(
+        read_state_write_failure(EwsStateWriteError::NotDispatched(
+            EwsError::ServiceUnavailable
+        )),
+        MailOperationError::ServiceUnavailable
+    );
+}
+
 #[tokio::test]
 async fn ews_read_state_rejects_accounts_without_capability_before_network_access() {
     let settings = ExchangeEwsAccountSettings::new(

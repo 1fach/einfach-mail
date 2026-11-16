@@ -4,6 +4,8 @@ use einfach_mail_application::{
     AccountOperationError, CalendarOperationError, MailOperationError, MailSendProviderError,
 };
 
+use crate::transport::Throttle;
+
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub(crate) enum EwsError {
     #[error("Exchange connection details are invalid")]
@@ -22,6 +24,8 @@ pub(crate) enum EwsError {
     ServiceUnavailable,
     #[error("the Exchange synchronization state expired")]
     SyncStateExpired,
+    #[error("the Exchange service asked clients to back off")]
+    Throttled(Throttle),
 }
 
 impl From<EwsError> for AccountOperationError {
@@ -35,7 +39,7 @@ impl From<EwsError> for AccountOperationError {
             EwsError::ResourceLimitExceeded | EwsError::ServiceUnavailable => {
                 Self::ServiceUnavailable
             }
-            EwsError::SyncStateExpired => Self::ServiceUnavailable,
+            EwsError::SyncStateExpired | EwsError::Throttled(_) => Self::ServiceUnavailable,
         }
     }
 }
@@ -51,6 +55,9 @@ impl From<EwsError> for MailOperationError {
                 Self::ServiceUnavailable
             }
             EwsError::AutodiscoverFailed => Self::ServiceUnavailable,
+            EwsError::Throttled(throttle) => Self::RateLimited {
+                retry_after: throttle.retry_after(),
+            },
         }
     }
 }
@@ -59,6 +66,9 @@ impl From<EwsError> for MailSendProviderError {
     fn from(error: EwsError) -> Self {
         match error {
             EwsError::AccessDenied => Self::PermissionRequired,
+            EwsError::Throttled(throttle) => Self::RateLimited {
+                retry_after: throttle.retry_after(),
+            },
             EwsError::CredentialStoreUnavailable
             | EwsError::InvalidConnectionDetails
             | EwsError::InvalidResponse
@@ -76,6 +86,9 @@ impl From<EwsError> for CalendarOperationError {
             EwsError::AccessDenied => Self::AccessDenied,
             EwsError::InvalidResponse => Self::InvalidResponse,
             EwsError::ResourceLimitExceeded => Self::ResourceLimitExceeded,
+            EwsError::Throttled(throttle) => Self::RateLimited {
+                retry_after: throttle.retry_after(),
+            },
             EwsError::InvalidConnectionDetails
             | EwsError::CredentialStoreUnavailable
             | EwsError::ServiceUnavailable

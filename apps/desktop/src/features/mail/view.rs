@@ -495,6 +495,9 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         MailWorkflowError::Provider(MailOperationError::SignInRequired) => {
             "Your Microsoft sign-in needs attention. Return to Accounts and connect again."
         }
+        MailWorkflowError::Provider(MailOperationError::RateLimited { .. }) => {
+            "The mail server asked Einfach Mail to wait. Try again in a few minutes."
+        }
         MailWorkflowError::Provider(MailOperationError::MoveOutcomeUnknown) => {
             "The message may have moved. Sync mail before trying again."
         }

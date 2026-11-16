@@ -17,18 +17,20 @@ use ews::server_version::ServerVersionInfo;
 use ews::sync_folder_hierarchy::SyncFolderHierarchy;
 use ews::sync_folder_items::{Change, SyncFolderItems};
 use secrecy::SecretString;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use time::{Date, Month, PrimitiveDateTime, Time};
 
 use crate::error::EwsError;
-use crate::transport::{EwsTransport, parse_soap_response, serialize_soap_request};
+use crate::transport::{
+    EwsStateWriteError, EwsTransport, Throttle, parse_soap_response, serialize_soap_request,
+};
 use crate::wire::ExchangeProductVersion;
 
 use super::{
     ExchangeEwsProvider,
     mail::{
         decode_cursor, encode_cursor, map_folder_change, map_item_change, map_sync_responses,
-        message_sync_request,
+        message_sync_request, read_state_write_failure,
     },
     session::{EwsSession, profile_for},
 };
