@@ -150,7 +150,9 @@ impl MailView {
         &self,
         destination: MailFolderKind,
     ) -> Option<WellKnownFolderActionRequest> {
-        if !self.message_move_allowed(MailAction::for_move_to(Some(destination))) {
+        if !self.well_known_folder_offered(destination)
+            || !self.message_move_allowed(MailAction::for_move_to(Some(destination)))
+        {
             return None;
         }
         Some(WellKnownFolderActionRequest {
@@ -158,6 +160,18 @@ impl MailView {
             message_id: self.selected_message_id()?.clone(),
             destination,
         })
+    }
+
+    /// Returns whether the command for a well-known destination is offered at all.
+    ///
+    /// Archive needs a visible cached folder of that kind, because an account has an Archive
+    /// folder only as mailbox data. Every other destination is always offered.
+    pub(super) fn well_known_folder_offered(&self, destination: MailFolderKind) -> bool {
+        destination != MailFolderKind::Archive
+            || self
+                .folders
+                .iter()
+                .any(|folder| folder.kind() == Some(MailFolderKind::Archive))
     }
 
     /// Returns the action that a move into `destination` needs, from the cached kind of that

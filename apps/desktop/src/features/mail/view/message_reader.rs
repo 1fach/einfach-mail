@@ -261,7 +261,13 @@ impl MailView {
             commands.push(self.reply_command(message_id, cx));
         }
         if mail.supports(MailAction::Move) {
-            commands.push(self.well_known_folder_command(MailFolderKind::Archive, message_id, cx));
+            if self.well_known_folder_offered(MailFolderKind::Archive) {
+                commands.push(self.well_known_folder_command(
+                    MailFolderKind::Archive,
+                    message_id,
+                    cx,
+                ));
+            }
             commands.push(self.move_command(message_id, cx));
         }
         if mail.supports(MailAction::Delete) {

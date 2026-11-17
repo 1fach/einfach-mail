@@ -8,9 +8,9 @@ use einfach_mail_application::{
     AccountCache, AccountCacheRemovalError, MailCache, MailCacheError, MailSyncState,
 };
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKinds, MailMessage,
-    MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress,
-    MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
+    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind, MailFolderKinds,
+    MailMessage, MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage,
+    MessageDeltaProgress, MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
 };
 
 #[cfg(test)]
@@ -568,7 +568,8 @@ pub(crate) fn fixture(profile_account: AccountId) -> (AccountProfile, FixtureCac
         FolderId::try_from("archive".to_owned()).expect("synthetic folder ID is valid"),
     );
     let archive = MailFolder::new(archive_reference, None, "Archive".to_owned())
-        .expect("synthetic archive folder is valid");
+        .expect("synthetic archive folder is valid")
+        .with_kind(Some(MailFolderKind::Archive));
     let message_id =
         MessageId::try_from("message-1".to_owned()).expect("synthetic message ID is valid");
     let sender = Mailbox::try_new(
