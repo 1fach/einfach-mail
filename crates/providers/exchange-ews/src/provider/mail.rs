@@ -5,9 +5,10 @@ use einfach_mail_application::{
     MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderId, FolderReference, MailAction, MailFolder, MailFolderKind, MailFolderKinds,
-    Mailbox, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage,
-    MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
+    AccountId, FolderId, FolderReference, MailAction, MailCapabilities, MailFolder, MailFolderKind,
+    MailFolderKinds, Mailbox, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
+    MessageDeltaPage, MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview,
+    ReadState, UnreadCount,
 };
 use einfach_mail_provider_runtime as worker;
 use ews::{
@@ -52,6 +53,18 @@ impl<S> MailProvider for ExchangeEwsProvider<S>
 where
     S: ExchangeEwsAccountSettingsStore + 'static,
 {
+    fn mail_capabilities(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            Ok(session.profile.capabilities().mail())
+        }
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,

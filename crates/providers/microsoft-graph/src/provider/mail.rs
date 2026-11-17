@@ -1,4 +1,7 @@
-use std::{future::Future, sync::Arc};
+use std::{
+    future::{Future, ready},
+    sync::Arc,
+};
 
 use huskarl::token::AccessToken;
 use tokio_util::sync::CancellationToken;
@@ -9,8 +12,8 @@ use einfach_mail_application::{
     MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder, MailFolderKind,
-    MailFolderKinds, MailReplyDraft, MessageBody, MessageId, ReadState,
+    AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
+    MailFolderKind, MailFolderKinds, MailReplyDraft, MessageBody, MessageId, ReadState,
 };
 use einfach_mail_provider_runtime as worker;
 
@@ -45,6 +48,13 @@ impl From<AccessTokenError> for MailSendProviderError {
 }
 
 impl MailProvider for MicrosoftGraphProvider {
+    fn mail_capabilities(
+        &self,
+        _account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(Ok(MailCapabilities::full_access()))
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,

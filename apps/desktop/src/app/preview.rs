@@ -250,6 +250,7 @@ impl AccountSession for PreviewAccountSession {
 
 struct PreviewMailProvider {
     account_id: AccountId,
+    capabilities: MailCapabilities,
     folders: Vec<MailFolder>,
     fail_next_mail_sync: AtomicBool,
 }
@@ -259,12 +260,24 @@ impl PreviewMailProvider {
         Self {
             folders: preview_mail_folders(&account_id),
             account_id,
+            capabilities: preview_capabilities(scenario).mail(),
             fail_next_mail_sync: AtomicBool::new(scenario == PreviewScenario::MailSyncRecovery),
         }
     }
 }
 
 impl MailProvider for PreviewMailProvider {
+    fn mail_capabilities(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(if account_id == &self.account_id {
+            Ok(self.capabilities)
+        } else {
+            Err(MailOperationError::AccountMismatch)
+        })
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,

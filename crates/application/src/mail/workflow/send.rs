@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use einfach_mail_domain::{
-    AccountId, MailDraft, MailReplyDraft, MailSendOperationId, PendingMailSend,
+    AccountId, MailAction, MailDraft, MailReplyDraft, MailSendOperationId, PendingMailSend,
 };
 
 use crate::shared::reservations::{AccountReservationError, OperationReservation};
@@ -30,8 +30,9 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     ///
     /// # Errors
     ///
-    /// Returns a provider error for a definitive rejection, a cache error
-    /// before dispatch, [`MailSendWorkflowError::PendingResolutionRequired`]
+    /// Returns [`MailSendProviderError::UnsupportedOperation`] before any reservation or marker
+    /// when the provider lacks the send action, a provider error for a definitive rejection,
+    /// a cache error before dispatch, [`MailSendWorkflowError::PendingResolutionRequired`]
     /// when another send remains unresolved, or
     /// [`MailSendWorkflowError::OperationInProgress`] when the account is busy.
     pub async fn send_message(
@@ -39,6 +40,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         draft: MailDraft,
         created_at: SystemTime,
     ) -> Result<MailSendOutcome, MailSendWorkflowError> {
+        self.ensure_send_action(MailAction::Send).await?;
         let _reservation = self.reserve_send(&self.account_id)?;
         self.ensure_no_pending_send().await?;
         let pending = draft.pending_send(
@@ -60,8 +62,9 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     ///
     /// Returns [`MailSendWorkflowError::ReplySourceNotCached`] when the source
     /// has left the cache, [`MailSendWorkflowError::Provider`] for an account
-    /// mismatch or definitive provider rejection, a cache error before dispatch,
-    /// or the same unresolved-operation errors as [`Self::send_message`].
+    /// mismatch, a provider that lacks the reply action, or definitive provider rejection,
+    /// a cache error before dispatch, or the same unresolved-operation errors as
+    /// [`Self::send_message`].
     pub async fn reply_to_message(
         &self,
         draft: MailReplyDraft,
@@ -70,6 +73,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         if draft.source().account_id() != &self.account_id {
             return Err(MailSendProviderError::AccountMismatch.into());
         }
+        self.ensure_send_action(MailAction::Reply).await?;
         let _reservation = self.reserve_send(&self.account_id)?;
         self.ensure_no_pending_send().await?;
         let pending = self.stage_reply_send(&draft, created_at).await?;
@@ -97,6 +101,22 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         );
         self.stage_send_marker(&pending).await?;
         Ok(pending)
+    }
+
+    /// Rejects `action` before any reservation, marker, or provider write when the provider's
+    /// capabilities lack it.
+    async fn ensure_send_action(&self, action: MailAction) -> Result<(), MailSendWorkflowError> {
+        if self
+            .provider
+            .mail_capabilities(&self.account_id)
+            .await
+            .map_err(MailSendProviderError::from)?
+            .supports(action)
+        {
+            Ok(())
+        } else {
+            Err(MailSendProviderError::UnsupportedOperation.into())
+        }
     }
 
     async fn ensure_no_pending_send(&self) -> Result<(), MailSendWorkflowError> {

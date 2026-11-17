@@ -15,8 +15,8 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
     CalendarOccurrence, CalendarViewReference, FolderId, FolderReference, FollowUpFlagStatus,
-    MailDraft, MailFolder, MailFolderKind, MailFolderKinds, MessageBody, MessageId, ReadState,
-    VersionedCalendarEvent,
+    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKinds, MessageBody,
+    MessageId, ReadState, VersionedCalendarEvent,
 };
 
 pub(crate) type PageQueue = VecDeque<Result<MessageDeltaResponse, MailOperationError>>;
@@ -38,6 +38,7 @@ pub(crate) enum FollowUpFlagResponse {
 #[derive(Clone)]
 pub(crate) struct FixtureProvider {
     pub(crate) account_id: AccountId,
+    pub(crate) mail_capabilities: MailCapabilities,
     pub(crate) folders: Vec<MailFolder>,
     pub(crate) folder_list_gate: Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>,
     pub(crate) folder_snapshots: Arc<Mutex<VecDeque<Vec<MailFolder>>>>,
@@ -100,6 +101,7 @@ impl FixtureProvider {
     ) -> Self {
         Self {
             account_id,
+            mail_capabilities: MailCapabilities::full_access(),
             folders,
             folder_list_gate: None,
             folder_snapshots: Arc::new(Mutex::new(VecDeque::new())),
@@ -215,6 +217,11 @@ impl FixtureProvider {
         (started_rx, release_tx)
     }
 
+    pub(crate) fn with_mail_capabilities(mut self, capabilities: MailCapabilities) -> Self {
+        self.mail_capabilities = capabilities;
+        self
+    }
+
     pub(crate) fn with_send_result(mut self, result: Result<(), MailSendProviderError>) -> Self {
         self.send_result = result;
         self
@@ -222,6 +229,17 @@ impl FixtureProvider {
 }
 
 impl MailProvider for FixtureProvider {
+    fn mail_capabilities(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(if account_id == &self.account_id {
+            Ok(self.mail_capabilities)
+        } else {
+            Err(MailOperationError::AccountMismatch)
+        })
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,

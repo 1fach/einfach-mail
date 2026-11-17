@@ -11,9 +11,9 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
-    CalendarOccurrence, CalendarViewReference, FolderReference, FollowUpFlagStatus, MailDraft,
-    MailFolder, MailFolderKind, MailFolderKinds, MailReplyDraft, MessageBody, MessageId, ReadState,
-    VersionedCalendarEvent,
+    CalendarOccurrence, CalendarViewReference, FolderReference, FollowUpFlagStatus,
+    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKinds, MailReplyDraft,
+    MessageBody, MessageId, ReadState, VersionedCalendarEvent,
 };
 use einfach_mail_exchange_ews::ExchangeEwsProvider;
 use einfach_mail_microsoft_graph::MicrosoftGraphProvider;
@@ -193,6 +193,22 @@ impl<E> MailProvider for AccountProviderRouter<E>
 where
     E: einfach_mail_application::ExchangeEwsAccountSettingsStore + 'static,
 {
+    fn mail_capabilities(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        async move {
+            match require_selected_provider(
+                self.selected_provider().await,
+                MailOperationError::SignInRequired,
+            )? {
+                ProviderKind::MicrosoftGraph => self.graph.mail_capabilities(&account_id).await,
+                ProviderKind::ExchangeEws => self.ews.mail_capabilities(&account_id).await,
+            }
+        }
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,
@@ -547,7 +563,7 @@ mod tests {
         ExchangeEwsAccountSettings, ExchangeEwsAccountSettingsStore, ExchangeEwsSettingsError,
         MailOperationError, MailProvider,
     };
-    use einfach_mail_domain::{AccountId, CalendarCapabilities};
+    use einfach_mail_domain::{AccountId, CalendarCapabilities, MailCapabilities};
     use einfach_mail_exchange_ews::ExchangeEwsProvider;
     use einfach_mail_microsoft_graph::MicrosoftGraphProvider;
 
@@ -616,6 +632,33 @@ mod tests {
 
         assert_eq!(
             router.folder_kinds(&account_id).await,
+            Err(MailOperationError::SignInRequired)
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_the_selected_provider_mail_capabilities() {
+        let router = AccountProviderRouter::new(
+            MicrosoftGraphProvider::new_unconfigured(),
+            ExchangeEwsProvider::new(EmptySettingsStore),
+            false,
+        );
+        let account_id = AccountId::try_from("synthetic-account".to_owned())
+            .expect("synthetic account ID is valid");
+        assert_eq!(
+            router.mail_capabilities(&account_id).await,
+            Err(MailOperationError::SignInRequired)
+        );
+
+        *router.active_provider.write().await = Some(ProviderKind::MicrosoftGraph);
+        assert_eq!(
+            router.mail_capabilities(&account_id).await,
+            Ok(MailCapabilities::full_access())
+        );
+
+        *router.active_provider.write().await = Some(ProviderKind::ExchangeEws);
+        assert_eq!(
+            router.mail_capabilities(&account_id).await,
             Err(MailOperationError::SignInRequired)
         );
     }
