@@ -219,6 +219,7 @@ pub(super) fn follow_up_flag_failure_message(
         MailWorkflowError::FolderSyncRequired => {
             "Sync this folder before changing message state again.".to_owned()
         }
+        MailWorkflowError::AccountSyncRequired => super::ACCOUNT_SYNC_REQUIRED_MESSAGE.to_owned(),
         MailWorkflowError::Provider(MailOperationError::ServiceUnavailable) => {
             "Couldn’t update the follow-up flag. Check your connection and try again.".to_owned()
         }

@@ -59,7 +59,8 @@ const MAIL_SPLIT_HANDLE_RESERVE: Rems = rems(1.);
 pub(crate) const MAIL_MINIMUM_WIDTH: Rems =
     rems(MESSAGE_LIST_MIN_WIDTH.0 + MAIL_SPLIT_HANDLE_RESERVE.0);
 const MAIL_COMPOSER_SHEET_WIDTH: Rems = rems(30.);
-const ACCOUNT_SYNC_REQUIRED_MESSAGE: &str = "Complete a successful mail sync for this account before archiving, moving, or deleting messages.";
+const ACCOUNT_SYNC_REQUIRED_MESSAGE: &str =
+    "Complete a successful mail sync for this account before changing messages.";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CompactMailPane {
@@ -304,6 +305,7 @@ impl MailView {
 
     fn can_update_message_in(&self, folder: &FolderReference, action: MailAction) -> bool {
         self.profile.capabilities().mail().supports(action)
+            && self.move_recovery_reason.is_none()
             && !self.sync_status.is_sync_active()
             && !self.message_update_in_progress()
             && !matches!(self.sync_status, SyncStatus::Failed(_))
@@ -538,9 +540,7 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         MailWorkflowError::WellKnownFolderUnavailable(_) => {
             "That folder is not available in the visible folder list. Sync mail and try again."
         }
-        MailWorkflowError::FolderSyncRequired => {
-            "Sync this folder before archiving, moving, or deleting messages."
-        }
+        MailWorkflowError::FolderSyncRequired => "Sync this folder before changing messages.",
         MailWorkflowError::RepeatedCursor => {
             "Sync stopped because the service repeated a page. Try syncing again."
         }
