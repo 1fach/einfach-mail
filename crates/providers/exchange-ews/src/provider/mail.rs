@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use self::{
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
     folder_kinds::{folder_kinds_request, map_folder_kinds},
+    move_item::move_message_in_session,
 };
 use super::{
     ExchangeEwsProvider, map_access_denied_response_code,
@@ -52,7 +53,10 @@ const EWS_PAGE_SIZE: u16 = 512;
 
 mod flag;
 mod folder_kinds;
+mod move_item;
 pub(crate) mod read_state;
+#[cfg(test)]
+mod write_rig;
 
 impl<S> MailProvider for ExchangeEwsProvider<S>
 where
@@ -218,11 +222,33 @@ where
 
     fn move_message(
         &self,
-        _source_folder: &FolderReference,
-        _message_id: &MessageId,
-        _destination_folder: &FolderReference,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
-        std::future::ready(Err(MailOperationError::UnsupportedOperation))
+        let source_folder = source_folder.clone();
+        let message_id = message_id.clone();
+        let destination_folder = destination_folder.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, source_folder.account_id()).await?;
+            if destination_folder.account_id() != source_folder.account_id() {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            // The provider does not know whether the destination is Deleted Items, so either
+            // action admits the move. The workflow checks the action of the destination.
+            let capabilities = session.profile.capabilities().mail();
+            if !(capabilities.supports(MailAction::Move)
+                || capabilities.supports(MailAction::Delete))
+            {
+                return Err(MailOperationError::UnsupportedOperation);
+            }
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                move_message_in_session(&session, &message_id, destination_folder.folder_id()).await
+            })
+            .await
+        }
     }
 
     fn well_known_folder(

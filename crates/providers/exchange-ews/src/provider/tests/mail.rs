@@ -258,6 +258,76 @@ async fn ews_mail_capabilities_require_the_signed_in_account() {
     );
 }
 
+#[tokio::test]
+async fn ews_move_rejects_accounts_without_capability_before_network_access() {
+    for version in [None, Some(product_version(("847", "32")))] {
+        let (provider, account_id) = provider_with_session(version).await;
+        let capabilities = provider
+            .mail_capabilities(&account_id)
+            .await
+            .expect("the signed-in account has mail capabilities");
+        assert!(!capabilities.supports(MailAction::Move), "{version:?}");
+        assert!(!capabilities.supports(MailAction::Delete), "{version:?}");
+        let source = FolderReference::new(
+            account_id.clone(),
+            FolderId::try_from("synthetic-source".to_owned())
+                .expect("synthetic folder ID is valid"),
+        );
+        let destination = FolderReference::new(
+            account_id,
+            FolderId::try_from("synthetic-destination".to_owned())
+                .expect("synthetic folder ID is valid"),
+        );
+        let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+            .expect("synthetic message ID is valid");
+
+        assert_eq!(
+            provider
+                .move_message(&source, &message_id, &destination)
+                .await,
+            Err(MailOperationError::UnsupportedOperation),
+            "{version:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ews_move_requires_both_folders_in_the_signed_in_account() {
+    let (provider, account_id) = provider_with_session(Some(product_version(("847", "32")))).await;
+    let other_account = AccountId::try_from("synthetic-other-account".to_owned())
+        .expect("synthetic account ID is valid");
+    let folder_in = |account: &AccountId| {
+        FolderReference::new(
+            account.clone(),
+            FolderId::try_from("synthetic-folder".to_owned())
+                .expect("synthetic folder ID is valid"),
+        )
+    };
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    for (name, source, destination) in [
+        (
+            "source elsewhere",
+            folder_in(&other_account),
+            folder_in(&account_id),
+        ),
+        (
+            "destination elsewhere",
+            folder_in(&account_id),
+            folder_in(&other_account),
+        ),
+    ] {
+        assert_eq!(
+            provider
+                .move_message(&source, &message_id, &destination)
+                .await,
+            Err(MailOperationError::AccountMismatch),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn cursor_is_scoped_to_one_folder_and_rejects_unknown_versions() {
     let cursor = encode_cursor("folder-1", Some("server-state".to_owned()))

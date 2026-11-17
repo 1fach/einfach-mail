@@ -47,7 +47,7 @@ const SYNC_FOLDER_ITEMS_FLAGS: &[u8] = include_bytes!("..//fixtures/sync-folder-
 const SYNC_FOLDER_HIERARCHY_UNREAD_COUNTS: &[u8] =
     include_bytes!("..//fixtures/sync-folder-hierarchy-unread-counts.xml");
 
-struct EmptySettingsStore;
+pub(super) struct EmptySettingsStore;
 
 impl ExchangeEwsAccountSettingsStore for EmptySettingsStore {
     fn load(

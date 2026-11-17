@@ -373,6 +373,7 @@ impl MailProvider for ReadStateProvider {
 pub(crate) enum MessageMoveActionResponse {
     Confirm,
     AccessDenied,
+    ReadReceiptRisk,
     Unknown,
     Pending,
 }
@@ -476,6 +477,9 @@ impl MailProvider for MessageMoveProvider {
             match response {
                 MessageMoveActionResponse::Confirm => Ok(message_id),
                 MessageMoveActionResponse::AccessDenied => Err(MailOperationError::AccessDenied),
+                MessageMoveActionResponse::ReadReceiptRisk => {
+                    Err(MailOperationError::ReadReceiptRisk)
+                }
                 MessageMoveActionResponse::Unknown => Err(MailOperationError::MoveOutcomeUnknown),
                 MessageMoveActionResponse::Pending => std::future::pending().await,
             }

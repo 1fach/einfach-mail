@@ -3,22 +3,20 @@ use std::{
     time::Duration,
 };
 
-use base64::{Engine, engine::general_purpose::STANDARD};
-use einfach_mail_application::{ExchangeEwsAccountSettings, MailOperationError};
-use einfach_mail_domain::{FolderId, FollowUpFlagStatus};
-use httpmock::{Mock, MockServer, Then};
+use einfach_mail_application::MailOperationError;
+use einfach_mail_domain::FollowUpFlagStatus;
+use httpmock::{Mock, MockServer};
 
 use super::{
     FlagWrite, GET_ITEM_ABSENT, GET_ITEM_FLAGGED, GET_ITEM_NOT_FLAGGED, flag_update_request,
     synthetic_message_id,
 };
-use crate::{
-    auth::synthetic_type_two_challenge,
-    provider::{
-        mail::{flag::update_message_follow_up_flag, message_sync_request},
-        session::{EwsSession, profile_for},
+use crate::provider::{
+    mail::{
+        flag::update_message_follow_up_flag,
+        write_rig::{ENDPOINT_PATH, LONG_TIMEOUT, Reply, authenticated_session},
     },
-    transport::EwsTransport,
+    session::EwsSession,
 };
 
 const UPDATE_ITEM_SUCCESS: &[u8] = include_bytes!("../../../../fixtures/update-item-success.xml");
@@ -26,45 +24,9 @@ const UPDATE_ITEM_CONFLICT: &[u8] = include_bytes!("../../../../fixtures/update-
 const UPDATE_ITEM_IRRESOLVABLE_CONFLICT: &[u8] =
     include_bytes!("../../../../fixtures/update-item-irresolvable-conflict.xml");
 const UPDATE_ITEM_WARNING: &[u8] = include_bytes!("../../../../fixtures/update-item-warning.xml");
-const SYNC_PAGE: &[u8] = include_bytes!("../../../../fixtures/sync-folder-items-page.xml");
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
 const UPDATE_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../../../fixtures/throttle-update-item-http-200-internal-server-error.xml");
-
-const ENDPOINT_PATH: &str = "/EWS/Exchange.asmx";
-const LONG_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// One canned HTTP answer from the mock server.
-struct Reply {
-    status: u16,
-    body: Vec<u8>,
-    delay: Option<Duration>,
-}
-
-impl Reply {
-    fn ok(body: &[u8]) -> Self {
-        Self::status(200, body)
-    }
-
-    fn status(status: u16, body: &[u8]) -> Self {
-        Self {
-            status,
-            body: body.to_vec(),
-            delay: None,
-        }
-    }
-
-    fn respond(&self, then: Then) -> Then {
-        let then = then
-            .status(self.status)
-            .header("Content-Type", "text/xml; charset=utf-8")
-            .body(&self.body);
-        match self.delay {
-            Some(delay) => then.delay(delay),
-            None => then,
-        }
-    }
-}
 
 /// A mock Exchange server that answers the three requests of one flag write.
 ///
@@ -97,61 +59,8 @@ impl FlagRig {
         }
     }
 
-    /// Returns a session whose connection finished the NTLM exchange, so later requests
-    /// reach the server without an authorization header.
     async fn authenticated_session(&self, timeout: Duration) -> EwsSession {
-        let settings = ExchangeEwsAccountSettings::new(
-            self.server.url(ENDPOINT_PATH),
-            "ada@example.test".to_owned(),
-            "EXAMPLE\\ada".to_owned(),
-        );
-        let transport = EwsTransport::for_mock_server(settings.endpoint(), timeout)
-            .expect("synthetic EWS transport starts with the mock server CA");
-        let profile = profile_for(&settings, None).expect("synthetic EWS profile is valid");
-        let session = EwsSession { profile, transport };
-        self.mock_handshake().await;
-        let folder_id =
-            FolderId::try_from("synthetic-folder".to_owned()).expect("synthetic folder ID");
-        session
-            .transport
-            .sequence()
-            .await
-            .execute_xml_with_size(message_sync_request(&folder_id, None))
-            .await
-            .expect("synthetic NTLM exchange authenticates the connection");
-        session
-    }
-
-    async fn mock_handshake(&self) {
-        let challenge = STANDARD.encode(synthetic_type_two_challenge());
-        self.server
-            .mock_async(|when, then| {
-                when.method("POST")
-                    .path(ENDPOINT_PATH)
-                    .body_includes("SyncFolderItems")
-                    .header_missing("Authorization");
-                then.status(401).header("WWW-Authenticate", "NTLM");
-            })
-            .await;
-        self.server
-            .mock_async(|when, then| {
-                when.method("POST")
-                    .path(ENDPOINT_PATH)
-                    .body_includes("SyncFolderItems")
-                    .header_matches("Authorization", r"^NTLM TlRMTVNTUAAB");
-                then.status(401)
-                    .header("WWW-Authenticate", format!("NTLM {challenge}"));
-            })
-            .await;
-        self.server
-            .mock_async(|when, then| {
-                when.method("POST")
-                    .path(ENDPOINT_PATH)
-                    .body_includes("SyncFolderItems")
-                    .header_matches("Authorization", r"^NTLM TlRMTVNTUAAD");
-                then.status(200).body(SYNC_PAGE);
-            })
-            .await;
+        authenticated_session(&self.server, timeout).await
     }
 
     async fn mock_flag_write(
