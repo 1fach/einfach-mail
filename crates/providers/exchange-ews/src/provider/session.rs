@@ -18,6 +18,11 @@ use crate::{
     wire::ExchangeProductVersion,
 };
 
+/// The EWS mail writes that are implemented and enabled.
+///
+/// A server at or above the write minimum advertises each of them (ADR 0068, point 2).
+const EWS_MAIL_ACTIONS: &[MailAction] = &[MailAction::SetReadState];
+
 pub(super) struct EwsSession {
     pub(super) profile: AccountProfile,
     pub(super) transport: EwsTransport,
@@ -54,6 +59,15 @@ pub(super) async fn session_for_calendar(
 }
 
 impl EwsSession {
+    /// Returns `UnsupportedOperation` when the session profile lacks `action`.
+    pub(super) fn require_mail_action(&self, action: MailAction) -> Result<(), MailOperationError> {
+        if self.profile.capabilities().mail().supports(action) {
+            Ok(())
+        } else {
+            Err(MailOperationError::UnsupportedOperation)
+        }
+    }
+
     pub(super) fn new(
         settings: ExchangeEwsAccountSettings,
         password: SecretString,
@@ -113,8 +127,8 @@ pub(super) fn profile_for(
     let id = AccountId::try_from(format!("ews:{}", hex::encode(Sha256::digest(account_key))))
         .map_err(|_| EwsError::InvalidConnectionDetails)?;
     let mail_capabilities =
-        if server_version.is_some_and(ExchangeProductVersion::supports_read_receipt_suppression) {
-            MailCapabilities::from_actions([MailAction::SetReadState])
+        if server_version.is_some_and(ExchangeProductVersion::meets_mail_write_minimum) {
+            MailCapabilities::from_actions(EWS_MAIL_ACTIONS.iter().copied())
         } else {
             MailCapabilities::read_only()
         };

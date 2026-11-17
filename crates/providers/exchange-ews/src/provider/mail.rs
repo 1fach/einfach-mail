@@ -12,17 +12,21 @@ use einfach_mail_domain::{
 };
 use einfach_mail_provider_runtime as worker;
 use ews::{
-    BaseFolderId, BaseItemId, BaseShape, Folder, FolderShape, ItemShape, PathToElement,
+    BaseFolderId, BaseItemId, BaseShape, Folder, FolderShape, ItemShape, Message, PathToElement,
     ResponseClass,
     get_item::GetItem,
     response::ResponseCode,
+    server_version::ServerVersionInfo,
     sync_folder_hierarchy::{Change as FolderChange, SyncFolderHierarchy},
     sync_folder_items::{Change as ItemChange, SyncFolderItems, SyncScope},
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use self::folder_kinds::{folder_kinds_request, map_folder_kinds};
+use self::{
+    flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
+    folder_kinds::{folder_kinds_request, map_folder_kinds},
+};
 use super::{
     ExchangeEwsProvider, map_access_denied_response_code,
     session::{EwsSession, session_for_mail},
@@ -31,8 +35,8 @@ use crate::{
     error::EwsError,
     provider::read_state::{
         CurrentEwsItemVersion, GetItemError, UpdateConfirmationError, confirm_update,
-        current_item_version, get_item_request, parse_get_item_response,
-        parse_update_item_response, serialize_update_item_request,
+        fresh_message, get_item_request, parse_get_item_response, parse_update_item_response,
+        serialize_update_item_request,
     },
     transport::{EwsRequestSequence, EwsStateWriteError},
     wire::ExchangeProductVersion,
@@ -46,6 +50,7 @@ const MAX_HIERARCHY_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MESSAGE_BODY_BYTES: usize = 2 * 1024 * 1024;
 const EWS_PAGE_SIZE: u16 = 512;
 
+mod flag;
 mod folder_kinds;
 pub(crate) mod read_state;
 
@@ -181,14 +186,7 @@ where
         let session_store = Arc::clone(&self.session);
         async move {
             let session = session_for_mail(&session_store, folder.account_id()).await?;
-            if !session
-                .profile
-                .capabilities()
-                .mail()
-                .supports(MailAction::SetReadState)
-            {
-                return Err(MailOperationError::UnsupportedOperation);
-            }
+            session.require_mail_action(MailAction::SetReadState)?;
 
             worker::run(move |_cancellation: CancellationToken| async move {
                 update_message_read_state(&session, &message_id, requested).await
@@ -199,13 +197,23 @@ where
 
     fn set_message_follow_up_flag_status(
         &self,
-        _folder: &FolderReference,
-        _message_id: &MessageId,
-        _status: einfach_mail_domain::FollowUpFlagStatus,
-    ) -> impl Future<Output = Result<einfach_mail_domain::FollowUpFlagStatus, MailOperationError>>
-    + Send
-    + '_ {
-        std::future::ready(Err(MailOperationError::UnsupportedOperation))
+        folder: &FolderReference,
+        message_id: &MessageId,
+        status: FollowUpFlagStatus,
+    ) -> impl Future<Output = Result<FollowUpFlagStatus, MailOperationError>> + Send + '_ {
+        let folder = folder.clone();
+        let message_id = message_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, folder.account_id()).await?;
+            session.require_mail_action(MailAction::SetFollowUpFlagStatus)?;
+            let requested = FlagWrite::from_status(status)?;
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                update_message_follow_up_flag(&session, &message_id, requested).await
+            })
+            .await
+        }
     }
 
     fn move_message(
@@ -264,17 +272,30 @@ pub(super) async fn update_message_read_state(
     requested: ReadState,
 ) -> Result<ReadState, MailOperationError> {
     let sequence = session.transport.sequence().await;
-    let current = current_message_version_for_write(&sequence, message_id).await?;
+    let (current, _) = fresh_message_for_write(&sequence, message_id, &[]).await?;
     let request =
         serialize_update_item_request(&current, requested).map_err(MailOperationError::from)?;
+    send_state_update(&sequence, &request, message_id).await?;
+    Ok(requested)
+}
+
+/// Sends one state write and confirms that the server applied it to `message_id`.
+///
+/// The write is sent once. A response that does not confirm the item is an unknown
+/// outcome, and a valid rejection is a known failure.
+async fn send_state_update(
+    sequence: &EwsRequestSequence<'_>,
+    request: &[u8],
+    message_id: &MessageId,
+) -> Result<(), MailOperationError> {
     let response = sequence
-        .execute_xml_state_write(&request)
+        .execute_xml_state_write(request)
         .await
-        .map_err(read_state_write_failure)?;
+        .map_err(state_write_failure)?;
     let parsed_response = parse_update_item_response(&response)
         .map_err(|_| MailOperationError::MessageUpdateOutcomeUnknown)?;
-    match confirm_update(parsed_response, message_id, requested) {
-        Ok(state) => Ok(state),
+    match confirm_update(parsed_response, message_id) {
+        Ok(()) => Ok(()),
         Err(UpdateConfirmationError::Rejected(code)) => Err(map_response_code(code).into()),
         Err(UpdateConfirmationError::Unknown) => {
             Err(MailOperationError::MessageUpdateOutcomeUnknown)
@@ -284,9 +305,10 @@ pub(super) async fn update_message_read_state(
 
 /// Maps a write that never reached a confirmed result to the workflow's outcome.
 ///
-/// A throttled read-state write is a known failure. Repeating it converges to
-/// the same state, so the user may start a new attempt (ADR 0068, point 4).
-pub(super) fn read_state_write_failure(error: EwsStateWriteError) -> MailOperationError {
+/// A throttled state write, such as read state or a follow-up flag, is a known failure.
+/// Repeating it converges to the same state, so the user may start a new attempt
+/// (ADR 0068, point 4).
+pub(super) fn state_write_failure(error: EwsStateWriteError) -> MailOperationError {
     match error {
         EwsStateWriteError::NotDispatched(error) => MailOperationError::from(error),
         EwsStateWriteError::Throttled(throttle) => {
@@ -296,27 +318,41 @@ pub(super) fn read_state_write_failure(error: EwsStateWriteError) -> MailOperati
     }
 }
 
-pub(super) async fn current_message_version_for_write(
+/// Reads one message in `sequence`. `properties` are field URIs to request besides the ID.
+async fn read_fresh_message(
     sequence: &EwsRequestSequence<'_>,
     message_id: &MessageId,
-) -> Result<CurrentEwsItemVersion, MailOperationError> {
+    properties: &[&'static str],
+) -> Result<(Option<ServerVersionInfo>, CurrentEwsItemVersion, Message), MailOperationError> {
     let (document, _) = sequence
-        .execute_xml_with_size(get_item_request(message_id))
+        .execute_xml_with_size(get_item_request(message_id, properties))
         .await
         .map_err(MailOperationError::from)?;
     let parsed_response = parse_get_item_response(&document).map_err(MailOperationError::from)?;
-    let (server_version_info, current) = match current_item_version(parsed_response, message_id) {
-        Ok(current) => current,
-        Err(GetItemError::Rejected(code)) => return Err(map_response_code(code).into()),
-        Err(GetItemError::InvalidResponse) => return Err(MailOperationError::InvalidResponse),
-    };
+    match fresh_message(parsed_response, message_id) {
+        Ok(fresh) => Ok(fresh),
+        Err(GetItemError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(GetItemError::InvalidResponse) => Err(MailOperationError::InvalidResponse),
+    }
+}
+
+/// Reads the message that a write targets and checks the version gate on that read.
+///
+/// The gate applies to the connection that will carry the write (ADR 0068, point 2).
+async fn fresh_message_for_write(
+    sequence: &EwsRequestSequence<'_>,
+    message_id: &MessageId,
+    properties: &[&'static str],
+) -> Result<(CurrentEwsItemVersion, Message), MailOperationError> {
+    let (server_version_info, current, message) =
+        read_fresh_message(sequence, message_id, properties).await?;
     let server_version = server_version_info
         .as_ref()
         .and_then(ExchangeProductVersion::from_server_version_info);
-    if !server_version.is_some_and(ExchangeProductVersion::supports_read_receipt_suppression) {
+    if !server_version.is_some_and(ExchangeProductVersion::meets_mail_write_minimum) {
         return Err(MailOperationError::UnsupportedOperation);
     }
-    Ok(current)
+    Ok((current, message))
 }
 
 pub(super) struct EwsFolderCollection {
@@ -645,19 +681,6 @@ fn map_message(item: ews::RealItem) -> Result<Option<MessageDeltaChange>, EwsErr
     });
     patch.set_follow_up_flag_status(Some(flag_status));
     Ok(Some(MessageDeltaChange::Upsert { id, patch }))
-}
-
-/// Maps the `Flag` of a message. A message without a `FlagStatus` is not flagged.
-fn follow_up_flag_status(message: &ews::Message) -> FollowUpFlagStatus {
-    match message
-        .flag
-        .as_ref()
-        .and_then(|flag| flag.flag_status.as_ref())
-    {
-        Some(ews::FlagStatus::Flagged) => FollowUpFlagStatus::Flagged,
-        Some(ews::FlagStatus::Complete) => FollowUpFlagStatus::Complete,
-        Some(ews::FlagStatus::NotFlagged) | None => FollowUpFlagStatus::NotFlagged,
-    }
 }
 
 fn map_recipient(recipient: Option<ews::Recipient>) -> Option<Mailbox> {

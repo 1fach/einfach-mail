@@ -8,7 +8,7 @@ use super::{tls::ConnectionIdentity, worker::EwsTransportState};
 use crate::auth::synthetic_type_two_challenge;
 use crate::error::EwsError;
 use crate::provider::read_state::{
-    confirm_update, current_item_version, get_item_request, parse_get_item_response,
+    confirm_update, fresh_message, get_item_request, parse_get_item_response,
     parse_update_item_response, serialize_update_item_request,
 };
 use crate::wire::ExchangeProductVersion;
@@ -252,18 +252,18 @@ async fn updates_read_state_after_a_fresh_authenticated_item_read() {
         .expect("synthetic message ID is valid");
     let sequence = transport.sequence().await;
     let (get_item_xml, _) = sequence
-        .execute_xml_with_size(get_item_request(&message_id))
+        .execute_xml_with_size(get_item_request(&message_id, &[]))
         .await
         .expect("synthetic NTLMv2 exchange returns a GetItem response");
     let parsed_get_item =
         parse_get_item_response(&get_item_xml).expect("synthetic GetItem response parses");
-    let (server_version, current) = current_item_version(parsed_get_item, &message_id)
+    let (server_version, current, _) = fresh_message(parsed_get_item, &message_id)
         .expect("synthetic GetItem confirms the requested message");
     let product_version = server_version
         .as_ref()
         .and_then(ExchangeProductVersion::from_server_version_info)
         .expect("synthetic server version is complete");
-    assert!(product_version.supports_read_receipt_suppression());
+    assert!(product_version.meets_mail_write_minimum());
     let request = serialize_update_item_request(&current, ReadState::Read)
         .expect("synthetic read-state UpdateItem serializes");
     let update_response = sequence
@@ -272,10 +272,7 @@ async fn updates_read_state_after_a_fresh_authenticated_item_read() {
         .expect("authenticated connection accepts one UpdateItem request");
     let confirmation = parse_update_item_response(&update_response)
         .expect("synthetic UpdateItem confirmation parses");
-    assert_eq!(
-        confirm_update(confirmation, &message_id, ReadState::Read),
-        Ok(ReadState::Read)
-    );
+    assert_eq!(confirm_update(confirmation, &message_id), Ok(()));
     let stale_request = String::from_utf8(request)
         .expect("synthetic UpdateItem request is UTF-8")
         .replace("synthetic-change-key", "synthetic-stale-change-key");

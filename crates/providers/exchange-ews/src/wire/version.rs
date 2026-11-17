@@ -18,7 +18,11 @@ impl ExchangeProductVersion {
         })
     }
 
-    pub(crate) fn supports_read_receipt_suppression(self) -> bool {
+    /// Returns whether the build meets the minimum for every EWS mail write.
+    ///
+    /// The minimum is Exchange Server 2013 SP1, the schema that every request names
+    /// and the first with receipt suppression (ADR 0068, point 2).
+    pub(crate) fn meets_mail_write_minimum(self) -> bool {
         self >= Self {
             major: 15,
             minor: 0,

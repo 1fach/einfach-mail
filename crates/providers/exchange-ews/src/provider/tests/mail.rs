@@ -3,17 +3,17 @@ fn a_throttled_read_state_write_is_a_known_failure_and_never_unknown() {
     let throttled = EwsStateWriteError::Throttled(Throttle::advised(Duration::from_secs(4)));
 
     assert_eq!(
-        read_state_write_failure(throttled),
+        state_write_failure(throttled),
         MailOperationError::RateLimited {
             retry_after: Some(Duration::from_secs(4)),
         }
     );
     assert_eq!(
-        read_state_write_failure(EwsStateWriteError::OutcomeUnknown),
+        state_write_failure(EwsStateWriteError::OutcomeUnknown),
         MailOperationError::MessageUpdateOutcomeUnknown
     );
     assert_eq!(
-        read_state_write_failure(EwsStateWriteError::NotDispatched(
+        state_write_failure(EwsStateWriteError::NotDispatched(
             EwsError::ServiceUnavailable
         )),
         MailOperationError::ServiceUnavailable
