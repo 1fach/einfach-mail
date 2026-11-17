@@ -40,26 +40,61 @@ pub(super) fn folder_kinds_request() -> GetFolder {
 pub(super) fn map_folder_kinds(
     responses: Vec<ResponseClass<GetFolderResponseMessage>>,
 ) -> Result<MailFolderKinds, EwsError> {
+    let mut kinds = MailFolderKinds::new();
+    for (kind, folder_id) in resolve_each_kind(responses)? {
+        if let Some(folder_id) = folder_id {
+            kinds.assign(kind, folder_id);
+        }
+    }
+    Ok(kinds)
+}
+
+/// Returns the folder that the response of [`folder_kinds_request`] names for `kind`.
+///
+/// `None` means that the server answered `ErrorFolderNotFound` or `ErrorSchemaValidation` for
+/// that kind. It is never the result of a folder that another kind already claimed. Every
+/// response must be valid, so a failure on any kind fails the lookup.
+pub(super) fn map_well_known_folder(
+    responses: Vec<ResponseClass<GetFolderResponseMessage>>,
+    kind: MailFolderKind,
+) -> Result<Option<FolderId>, EwsError> {
+    resolve_each_kind(responses)?
+        .into_iter()
+        .find_map(|(resolved_kind, folder_id)| (resolved_kind == kind).then_some(folder_id))
+        .ok_or(EwsError::InvalidResponse)
+}
+
+/// Pairs each requested kind with the folder its response names, or `None` when it is absent.
+fn resolve_each_kind(
+    responses: Vec<ResponseClass<GetFolderResponseMessage>>,
+) -> Result<Vec<(MailFolderKind, Option<FolderId>)>, EwsError> {
     if responses.len() != DISTINGUISHED_FOLDER_KINDS.len() {
         return Err(EwsError::InvalidResponse);
     }
-    let mut kinds = MailFolderKinds::new();
-    for ((_, kind), response) in DISTINGUISHED_FOLDER_KINDS.into_iter().zip(responses) {
-        let message = match response {
-            ResponseClass::Success(message) | ResponseClass::Warning(message) => message,
-            ResponseClass::Error(error)
-                if matches!(
-                    error.response_code,
-                    ResponseCode::ErrorFolderNotFound | ResponseCode::ErrorSchemaValidation
-                ) =>
-            {
-                continue;
-            }
-            ResponseClass::Error(error) => return Err(map_response_code(error.response_code)),
-        };
-        kinds.assign(kind, resolved_folder_id(message)?);
+    DISTINGUISHED_FOLDER_KINDS
+        .into_iter()
+        .zip(responses)
+        .map(|((_, kind), response)| Ok((kind, resolved_response(response)?)))
+        .collect()
+}
+
+fn resolved_response(
+    response: ResponseClass<GetFolderResponseMessage>,
+) -> Result<Option<FolderId>, EwsError> {
+    match response {
+        ResponseClass::Success(message) | ResponseClass::Warning(message) => {
+            resolved_folder_id(message).map(Some)
+        }
+        ResponseClass::Error(error)
+            if matches!(
+                error.response_code,
+                ResponseCode::ErrorFolderNotFound | ResponseCode::ErrorSchemaValidation
+            ) =>
+        {
+            Ok(None)
+        }
+        ResponseClass::Error(error) => Err(map_response_code(error.response_code)),
     }
-    Ok(kinds)
 }
 
 fn resolved_folder_id(message: GetFolderResponseMessage) -> Result<FolderId, EwsError> {

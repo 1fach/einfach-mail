@@ -202,8 +202,8 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// the action for `destination`, [`MailWorkflowError::AccountSyncRequired`] before a successful
     /// account sync, [`MailWorkflowError::AlreadyInWellKnownFolder`] when the
     /// source is already the requested folder,
-    /// [`MailWorkflowError::WellKnownFolderUnavailable`] when the resolved
-    /// destination is not visible in this account,
+    /// [`MailWorkflowError::WellKnownFolderUnavailable`] when the provider reports that the
+    /// mailbox has no such folder or the resolved destination is not visible in this account,
     /// [`MailWorkflowError::FolderSyncRequired`] when either folder needs
     /// reconciliation, a cache or provider error when the message cannot be
     /// moved, or [`MailWorkflowError::OperationInProgress`] when an affected
@@ -255,7 +255,8 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         let destination_folder = self
             .provider
             .well_known_folder(source_folder.account_id(), destination)
-            .await?;
+            .await?
+            .ok_or(MailWorkflowError::WellKnownFolderUnavailable(destination))?;
         if destination_folder.account_id() != source_folder.account_id() {
             return Err(MailWorkflowError::WellKnownFolderUnavailable(destination));
         }
@@ -306,7 +307,9 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     ///
     /// A destination without a cached kind may still be Deleted Items, because kinds stay
     /// unresolved after a failed resolution. A provider without [`MailAction::Delete`] is asked
-    /// for its Deleted Items folder, and an answer other than "no such folder" ends the move.
+    /// for its Deleted Items folder. The move goes on only when the provider confirms that the
+    /// destination is not that folder or that the mailbox has none. Any lookup error ends the
+    /// move, so an uncertain lookup never allows a delete.
     async fn ensure_move_destination_action(
         &self,
         visible_folders: &[MailFolder],
@@ -333,10 +336,10 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
             .well_known_folder(&self.account_id, MailFolderKind::DeletedItems)
             .await
         {
-            Ok(deleted_items) if &deleted_items == destination => {
+            Ok(Some(deleted_items)) if &deleted_items == destination => {
                 Err(MailOperationError::UnsupportedOperation.into())
             }
-            Ok(_) | Err(MailOperationError::UnsupportedOperation) => Ok(()),
+            Ok(Some(_) | None) => Ok(()),
             Err(error) => Err(error.into()),
         }
     }

@@ -56,7 +56,7 @@ pub(super) async fn response_result(
         {
             Some(Err(GraphError::CalendarEventChanged))
         }
-        GraphRequestOperation::Get(GraphReadOperation::FolderKind)
+        GraphRequestOperation::Get(GraphReadOperation::FolderAlias)
             if response.status() == StatusCode::NOT_FOUND =>
         {
             Some(Ok(GraphResponse::FolderNotFound))
@@ -64,7 +64,7 @@ pub(super) async fn response_result(
         GraphRequestOperation::Get(
             GraphReadOperation::Profile
             | GraphReadOperation::Folders
-            | GraphReadOperation::FolderKind
+            | GraphReadOperation::FolderAlias
             | GraphReadOperation::MessageBody
             | GraphReadOperation::CalendarEventRead,
         )

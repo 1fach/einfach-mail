@@ -42,13 +42,14 @@ struct MoveFixture {
 
 impl MoveFixture {
     async fn open(capabilities: MailCapabilities, deleted_items_kind: DeletedItemsKind) -> Self {
-        Self::open_with_lookup_error(capabilities, deleted_items_kind, None).await
+        Self::open_with_provider(capabilities, deleted_items_kind, |provider| provider).await
     }
 
-    async fn open_with_lookup_error(
+    /// Opens the fixture with `configure` applied to the provider before the first sync.
+    async fn open_with_provider(
         capabilities: MailCapabilities,
         deleted_items_kind: DeletedItemsKind,
-        lookup_error: Option<MailOperationError>,
+        configure: impl FnOnce(FixtureProvider) -> FixtureProvider,
     ) -> Self {
         let directory = TempDir::new().expect("temporary directory is created");
         let account = account_id();
@@ -83,18 +84,17 @@ impl MoveFixture {
                 Vec::new(),
             )))
         });
-        let mut provider = FixtureProvider::new(
-            account.clone(),
-            vec![inbox, archive, deleted_items, plain],
-            [Ok(page_response(source_page))]
-                .into_iter()
-                .chain(empty_pages),
-            Err(MailOperationError::ServiceUnavailable),
-        )
-        .with_mail_capabilities(capabilities);
-        if let Some(error) = lookup_error {
-            provider = provider.with_well_known_folder_error(error);
-        }
+        let provider = configure(
+            FixtureProvider::new(
+                account.clone(),
+                vec![inbox, archive, deleted_items, plain],
+                [Ok(page_response(source_page))]
+                    .into_iter()
+                    .chain(empty_pages),
+                Err(MailOperationError::ServiceUnavailable),
+            )
+            .with_mail_capabilities(capabilities),
+        );
         *provider
             .folder_kinds_result
             .lock()
@@ -465,10 +465,10 @@ fn generic_move_to_a_folder_other_than_the_unresolved_deleted_items_folder_proce
 #[test]
 fn generic_move_proceeds_when_the_provider_has_no_deleted_items_folder() {
     smol::block_on(async {
-        let fixture = MoveFixture::open_with_lookup_error(
+        let fixture = MoveFixture::open_with_provider(
             only([MailAction::Move]),
             DeletedItemsKind::Unresolved,
-            Some(MailOperationError::UnsupportedOperation),
+            |provider| provider.with_absent_well_known_folder(MailFolderKind::DeletedItems),
         )
         .await;
 
@@ -484,17 +484,41 @@ fn generic_move_proceeds_when_the_provider_has_no_deleted_items_folder() {
 }
 
 #[test]
+fn generic_move_is_refused_when_the_deleted_items_lookup_is_unsupported() {
+    smol::block_on(async {
+        let fixture = MoveFixture::open_with_provider(
+            only([MailAction::Move]),
+            DeletedItemsKind::Unresolved,
+            |provider| {
+                provider.with_well_known_folder_error(MailOperationError::UnsupportedOperation)
+            },
+        )
+        .await;
+
+        for destination in [&fixture.deleted_items, &fixture.plain] {
+            assert_eq!(fixture.move_to(destination).await, UNSUPPORTED);
+        }
+
+        assert_eq!(fixture.lookup_count(), 2);
+        fixture.assert_nothing_moved().await;
+        fixture.close().await;
+    });
+}
+
+#[test]
 fn generic_move_ends_with_the_error_of_a_failed_deleted_items_lookup() {
     smol::block_on(async {
         for error in [
             MailOperationError::ServiceUnavailable,
             MailOperationError::RateLimited { retry_after: None },
             MailOperationError::InvalidResponse,
+            MailOperationError::AccessDenied,
+            MailOperationError::ResourceLimitExceeded,
         ] {
-            let fixture = MoveFixture::open_with_lookup_error(
+            let fixture = MoveFixture::open_with_provider(
                 only([MailAction::Move]),
                 DeletedItemsKind::Unresolved,
-                Some(error),
+                |provider| provider.with_well_known_folder_error(error),
             )
             .await;
 
@@ -535,5 +559,123 @@ fn generic_move_with_every_action_never_looks_up_deleted_items() {
             assert_eq!(fixture.provider_move_count(), 1);
             fixture.close().await;
         }
+    });
+}
+
+#[test]
+fn a_well_known_move_to_a_folder_the_mailbox_lacks_is_unavailable_and_changes_nothing() {
+    smol::block_on(async {
+        for destination in [MailFolderKind::Archive, MailFolderKind::DeletedItems] {
+            let fixture = MoveFixture::open_with_provider(
+                MailCapabilities::full_access(),
+                DeletedItemsKind::Resolved,
+                |provider| provider.with_absent_well_known_folder(destination),
+            )
+            .await;
+
+            assert_eq!(
+                fixture
+                    .workflow
+                    .move_message_to_well_known_folder(&fixture.source, &message_id(), destination)
+                    .await,
+                Err(MailWorkflowError::WellKnownFolderUnavailable(destination)),
+                "{destination:?}"
+            );
+
+            assert_eq!(fixture.lookup_count(), 1);
+            fixture.assert_nothing_moved().await;
+            fixture
+                .assert_the_refusal_left_nothing_reserved(&fixture.plain)
+                .await;
+            fixture.close().await;
+        }
+    });
+}
+
+/// The mail actions that an EWS profile advertises after unit U8: everything but delete.
+fn ews_actions_while_delete_is_off() -> MailCapabilities {
+    only([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+    ])
+}
+
+#[test]
+fn ews_generic_move_to_deleted_items_is_refused_while_delete_is_off() {
+    smol::block_on(async {
+        for (name, kind, expected_lookups) in [
+            ("cached kind", DeletedItemsKind::Resolved, 0),
+            ("no cached kind", DeletedItemsKind::Unresolved, 1),
+        ] {
+            let fixture = MoveFixture::open(ews_actions_while_delete_is_off(), kind).await;
+
+            assert_eq!(
+                fixture.move_to(&fixture.deleted_items).await,
+                UNSUPPORTED,
+                "{name}"
+            );
+
+            assert_eq!(fixture.lookup_count(), expected_lookups, "{name}");
+            fixture.assert_nothing_moved().await;
+            fixture
+                .assert_the_refusal_left_nothing_reserved(&fixture.archive)
+                .await;
+            fixture.close().await;
+        }
+    });
+}
+
+#[test]
+fn ews_moves_to_other_folders_and_archive_proceed_while_delete_is_off() {
+    smol::block_on(async {
+        for destination in [
+            (|fixture: &MoveFixture| fixture.archive.clone())
+                as fn(&MoveFixture) -> FolderReference,
+            |fixture| fixture.plain.clone(),
+        ] {
+            let fixture = MoveFixture::open(
+                ews_actions_while_delete_is_off(),
+                DeletedItemsKind::Unresolved,
+            )
+            .await;
+
+            assert_eq!(
+                fixture.move_to(&destination(&fixture)).await,
+                Ok(MessageMoveOutcome::ConfirmedAndCached)
+            );
+
+            assert_eq!(fixture.provider_move_count(), 1);
+            fixture.close().await;
+        }
+    });
+}
+
+#[test]
+fn ews_well_known_delete_is_refused_while_delete_is_off() {
+    smol::block_on(async {
+        let fixture = MoveFixture::open(
+            ews_actions_while_delete_is_off(),
+            DeletedItemsKind::Resolved,
+        )
+        .await;
+
+        assert_eq!(
+            fixture
+                .workflow
+                .move_message_to_well_known_folder(
+                    &fixture.source,
+                    &message_id(),
+                    MailFolderKind::DeletedItems
+                )
+                .await,
+            Err(MailWorkflowError::Provider(
+                MailOperationError::UnsupportedOperation
+            ))
+        );
+
+        assert_eq!(fixture.lookup_count(), 0);
+        fixture.assert_nothing_moved().await;
+        fixture.close().await;
     });
 }

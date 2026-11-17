@@ -505,6 +505,9 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         MailWorkflowError::Provider(MailOperationError::ReadReceiptRisk) => {
             "Exchange might send a read receipt when this unread message moves. Mark the message as read, then try again."
         }
+        MailWorkflowError::Provider(MailOperationError::MessageChanged) => {
+            "This message changed or was moved elsewhere. Sync mail and try again."
+        }
         MailWorkflowError::Cache(MailCacheError::MissingEncryptionKey) => {
             "The encrypted mail cache key is missing. Remove the local cache and sync again."
         }

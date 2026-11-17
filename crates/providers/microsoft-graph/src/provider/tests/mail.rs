@@ -189,7 +189,8 @@ async fn well_known_folder_lookup_is_account_scoped() {
     let folder = provider
         .well_known_folder(&account, MailFolderKind::DeletedItems)
         .await
-        .expect("synthetic Deleted Items folder resolves");
+        .expect("synthetic Deleted Items folder lookup succeeds")
+        .expect("synthetic Deleted Items folder exists");
     let other_account =
         AccountId::try_from("other-account".to_owned()).expect("synthetic account ID is valid");
 
@@ -202,6 +203,52 @@ async fn well_known_folder_lookup_is_account_scoped() {
         Err(MailOperationError::AccountMismatch)
     );
     lookup.assert_calls_async(1).await;
+}
+
+#[tokio::test]
+async fn well_known_folder_lookup_reports_only_a_missing_alias_as_absent() {
+    let server = MockServer::start_async().await;
+    let missing = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/v1.0/me/mailFolders/archive");
+            then.status(404)
+                .header("content-type", "application/json")
+                .body(r#"{"error":{"code":"ErrorFolderNotFound"}}"#);
+        })
+        .await;
+    let failing = server
+        .mock_async(|when, then| {
+            when.method(GET).path("/v1.0/me/mailFolders/deleteditems");
+            then.status(500);
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("account-123".to_owned()).expect("synthetic account ID is valid");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account.clone(),
+        access_token: Some(access_token("synthetic-absent-access")),
+    });
+
+    assert_eq!(
+        provider
+            .well_known_folder(&account, MailFolderKind::Archive)
+            .await,
+        Ok(None)
+    );
+    assert_eq!(
+        provider
+            .well_known_folder(&account, MailFolderKind::DeletedItems)
+            .await,
+        Err(MailOperationError::ServiceUnavailable)
+    );
+    missing.assert_calls_async(1).await;
+    failing.assert_calls_async(1).await;
 }
 
 #[tokio::test]

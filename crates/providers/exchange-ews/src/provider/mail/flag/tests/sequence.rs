@@ -318,12 +318,12 @@ async fn a_flag_conflict_is_rejected_and_a_warning_is_unknown() {
         (
             "conflict",
             UPDATE_ITEM_CONFLICT.to_vec(),
-            MailOperationError::InvalidResponse,
+            MailOperationError::MessageChanged,
         ),
         (
             "irresolvable conflict",
             UPDATE_ITEM_IRRESOLVABLE_CONFLICT.to_vec(),
-            MailOperationError::InvalidResponse,
+            MailOperationError::MessageChanged,
         ),
         (
             "warning",

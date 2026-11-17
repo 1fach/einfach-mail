@@ -361,7 +361,7 @@ impl MailProvider for PreviewMailProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let requested_account_id = account_id.clone();
         async move {
             if requested_account_id != self.account_id {
@@ -375,11 +375,11 @@ impl MailProvider for PreviewMailProvider {
                 MailFolderKind::DeletedItems => "deleted-items",
                 MailFolderKind::JunkEmail => "junk-email",
             };
-            Ok(FolderReference::new(
+            Ok(Some(FolderReference::new(
                 self.account_id.clone(),
                 FolderId::try_from(folder_id.to_owned())
                     .expect("synthetic well-known folder ID is valid"),
-            ))
+            )))
         }
     }
 

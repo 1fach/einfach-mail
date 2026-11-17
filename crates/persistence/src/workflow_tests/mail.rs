@@ -1,5 +1,6 @@
 use super::*;
 
+mod archive_recovery;
 mod capabilities;
 mod delete_recovery;
 mod folder_actions;

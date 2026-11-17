@@ -3,11 +3,12 @@ use std::{
     time::Duration,
 };
 
-use einfach_mail_application::{MailOperationError, MailProvider};
+use einfach_mail_application::{ExchangeEwsAccountSettings, MailOperationError, MailProvider};
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, FolderId,
     FolderReference, MailAction, MailCapabilities, MessageId,
 };
+use ews::server_version::ServerVersionInfo;
 use httpmock::{Mock, MockServer};
 
 use super::{
@@ -23,9 +24,10 @@ use crate::provider::{
         move_item::move_message_in_session,
         write_rig::{ENDPOINT_PATH, LONG_TIMEOUT, Reply, authenticated_session},
     },
-    session::EwsSession,
+    session::{EwsSession, profile_for},
     tests::EmptySettingsStore,
 };
+use crate::wire::ExchangeProductVersion;
 
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
 const UPDATE_INTERNAL_SERVER_ERROR: &[u8] =
@@ -278,17 +280,25 @@ async fn a_rejected_or_invalid_fresh_read_receives_no_move_item() {
         " ChangeKey=\"synthetic-change-key\"",
         "",
     );
-    for (name, fresh) in [
-        ("rejected", rejected),
-        ("wrong ID", wrong_id),
-        ("missing change key", missing_change_key),
-        ("malformed", b"<not-soap".to_vec()),
+    for (name, fresh, expected) in [
+        ("rejected", rejected, MailOperationError::MessageChanged),
+        ("wrong ID", wrong_id, MailOperationError::InvalidResponse),
+        (
+            "missing change key",
+            missing_change_key,
+            MailOperationError::InvalidResponse,
+        ),
+        (
+            "malformed",
+            b"<not-soap".to_vec(),
+            MailOperationError::InvalidResponse,
+        ),
     ] {
         let rig = MoveRig::start().await;
 
         let (result, mocks) = run_move(&rig, &Reply::ok(&fresh), &Reply::ok(MOVE_SUCCESS)).await;
 
-        assert_eq!(result, Err(MailOperationError::InvalidResponse), "{name}");
+        assert_eq!(result, Err(expected), "{name}");
         mocks.assert_calls(1, 0).await;
     }
 }
@@ -332,12 +342,12 @@ async fn each_move_response_maps_to_its_outcome_class() {
         (
             "item not found",
             Reply::ok(MOVE_REJECTED),
-            Err(MailOperationError::InvalidResponse),
+            Err(MailOperationError::MessageChanged),
         ),
         (
             "stale change key",
             Reply::ok(MOVE_STALE_CHANGE_KEY),
-            Err(MailOperationError::InvalidResponse),
+            Err(MailOperationError::MessageChanged),
         ),
         (
             "access denied",
@@ -520,4 +530,52 @@ async fn the_provider_moves_when_the_profile_has_move_or_delete() {
         mocks.assert_calls(1, 1).await;
         assert_eq!(rig.bodies("MoveItem"), [expected_move()], "{actions:?}");
     }
+}
+
+#[tokio::test]
+async fn an_ews_profile_at_the_minimum_build_moves_through_the_port_and_stops_before_delete() {
+    let rig = MoveRig::start().await;
+    let session = authenticated_session(&rig.server, LONG_TIMEOUT).await;
+    let settings = ExchangeEwsAccountSettings::new(
+        rig.server.url(ENDPOINT_PATH),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let version = ExchangeProductVersion::from_server_version_info(&ServerVersionInfo {
+        major_version: Some("15".to_owned()),
+        minor_version: Some("0".to_owned()),
+        major_build_number: Some("847".to_owned()),
+        minor_build_number: Some("32".to_owned()),
+        version: Some("Exchange2013_SP1".to_owned()),
+    })
+    .expect("synthetic Exchange product version parses");
+    let profile = profile_for(&settings, Some(version)).expect("synthetic EWS profile is valid");
+    let account_id = profile.id().clone();
+    let provider = ExchangeEwsProvider::new(EmptySettingsStore);
+    *provider.session.write().await = Some(Arc::new(EwsSession {
+        profile,
+        transport: session.transport,
+    }));
+    let mocks = rig
+        .mock_move(&Reply::ok(RECEIPT_READ_NO_VALUE), &Reply::ok(MOVE_SUCCESS))
+        .await;
+    let source = FolderReference::new(
+        account_id.clone(),
+        FolderId::try_from("synthetic-source-folder".to_owned())
+            .expect("synthetic folder ID is valid"),
+    );
+    let destination = FolderReference::new(account_id.clone(), synthetic_destination());
+
+    let capabilities = provider
+        .mail_capabilities(&account_id)
+        .await
+        .expect("the signed-in account has mail capabilities");
+    let result = provider
+        .move_message(&source, &synthetic_message_id(), &destination)
+        .await;
+
+    assert!(capabilities.supports(MailAction::Move));
+    assert!(!capabilities.supports(MailAction::Delete));
+    assert_eq!(result, Ok(moved_id()));
+    mocks.assert_calls(1, 1).await;
 }

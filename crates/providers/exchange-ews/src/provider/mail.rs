@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use self::{
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
-    folder_kinds::{folder_kinds_request, map_folder_kinds},
+    folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     move_item::move_message_in_session,
 };
 use super::{
@@ -253,10 +253,21 @@ where
 
     fn well_known_folder(
         &self,
-        _account_id: &AccountId,
-        _folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
-        std::future::ready(Err(MailOperationError::UnsupportedOperation))
+        account_id: &AccountId,
+        folder: MailFolderKind,
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            worker::run(move |_cancellation: CancellationToken| async move {
+                let response = session.transport.execute(folder_kinds_request()).await?;
+                let folder_id = map_well_known_folder(response.messages, folder)
+                    .map_err(MailOperationError::from)?;
+                Ok(folder_id.map(|folder_id| FolderReference::new(account_id, folder_id)))
+            })
+            .await
+        }
     }
 
     fn folder_kinds(
@@ -322,7 +333,7 @@ async fn send_state_update(
         .map_err(|_| MailOperationError::MessageUpdateOutcomeUnknown)?;
     match confirm_update(parsed_response, message_id) {
         Ok(()) => Ok(()),
-        Err(UpdateConfirmationError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(UpdateConfirmationError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(UpdateConfirmationError::Unknown) => {
             Err(MailOperationError::MessageUpdateOutcomeUnknown)
         }
@@ -357,7 +368,7 @@ async fn read_fresh_message(
     let parsed_response = parse_get_item_response(&document).map_err(MailOperationError::from)?;
     match fresh_message(parsed_response, message_id) {
         Ok(fresh) => Ok(fresh),
-        Err(GetItemError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(GetItemError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(GetItemError::InvalidResponse) => Err(MailOperationError::InvalidResponse),
     }
 }
@@ -769,6 +780,20 @@ pub(super) struct EwsSyncCursor {
     pub(super) version: u8,
     pub(super) folder_id: String,
     pub(super) sync_state: Option<String>,
+}
+
+/// Maps the rejection code of a read or write that names one item.
+///
+/// An item that is gone, or that changed since the fresh read, is
+/// [`MailOperationError::MessageChanged`].
+fn map_item_response_code(code: ResponseCode) -> MailOperationError {
+    match code {
+        ResponseCode::ErrorItemNotFound
+        | ResponseCode::ErrorStaleObject
+        | ResponseCode::ErrorInvalidChangeKey
+        | ResponseCode::ErrorIrresolvableConflict => MailOperationError::MessageChanged,
+        _ => map_response_code(code).into(),
+    }
 }
 
 fn map_response_code(code: ResponseCode) -> EwsError {

@@ -75,25 +75,28 @@ impl GraphApi {
         Ok(tree.folders)
     }
 
+    /// Resolves one folder through its well-known Graph alias.
+    ///
+    /// Returns `None` when the alias answers `404 Not Found`, which means the mailbox has no
+    /// folder of that kind.
     pub(crate) async fn well_known_folder(
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
         token: Arc<AccessToken>,
-    ) -> Result<FolderReference, GraphError> {
-        let response = self
+    ) -> Result<Option<FolderReference>, GraphError> {
+        let Some(response) = self
             .transport
-            .get(
-                GraphReadOperation::Folders,
-                self.authority.well_known_folder_path(folder)?,
-                token,
-            )
-            .await?;
+            .get_folder_alias(self.authority.well_known_folder_path(folder)?, token)
+            .await?
+        else {
+            return Ok(None);
+        };
         let wire_folder = serde_json::from_slice::<WireFolder>(&response)
             .map_err(|_| GraphError::InvalidResponse)?;
         wire_folder
             .into_domain(account_id, None)?
-            .map(|folder| folder.reference().clone())
+            .map(|folder| Some(folder.reference().clone()))
             .ok_or(GraphError::InvalidResponse)
     }
 
@@ -110,7 +113,7 @@ impl GraphApi {
             let url = self.authority.folder_kind_path(kind)?;
             let Some(response) = self
                 .transport
-                .get_folder_kind(url, Arc::clone(&token))
+                .get_folder_alias(url, Arc::clone(&token))
                 .await?
             else {
                 continue;

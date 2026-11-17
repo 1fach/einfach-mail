@@ -65,6 +65,8 @@ pub(crate) struct FixtureProvider {
     pub(crate) deleted_items_folder_id: FolderId,
     pub(crate) well_known_folder_calls: Arc<AtomicUsize>,
     pub(crate) well_known_folder_error: Option<MailOperationError>,
+    /// The kinds for which the lookup confirms that the mailbox has no folder.
+    pub(crate) absent_well_known_folders: Vec<MailFolderKind>,
     pub(crate) well_known_folder_gate: ProviderGate,
     pub(crate) folder_kinds_result: Arc<Mutex<Result<MailFolderKinds, MailOperationError>>>,
     pub(crate) folder_kinds_calls: Arc<AtomicUsize>,
@@ -132,6 +134,7 @@ impl FixtureProvider {
                 .expect("synthetic Deleted Items ID is valid"),
             well_known_folder_calls: Arc::new(AtomicUsize::new(0)),
             well_known_folder_error: None,
+            absent_well_known_folders: Vec::new(),
             well_known_folder_gate: Arc::new(Mutex::new(None)),
             folder_kinds_result: Arc::new(Mutex::new(Err(
                 MailOperationError::UnsupportedOperation,
@@ -229,6 +232,11 @@ impl FixtureProvider {
 
     pub(crate) fn with_well_known_folder_error(mut self, error: MailOperationError) -> Self {
         self.well_known_folder_error = Some(error);
+        self
+    }
+
+    pub(crate) fn with_absent_well_known_folder(mut self, kind: MailFolderKind) -> Self {
+        self.absent_well_known_folders.push(kind);
         self
     }
 
@@ -481,9 +489,10 @@ impl MailProvider for FixtureProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let account_matches = account_id == &self.account_id;
         let folder_id = match folder {
+            _ if self.absent_well_known_folders.contains(&folder) => None,
             MailFolderKind::Archive => Some(self.archive_folder_id.clone()),
             MailFolderKind::DeletedItems => Some(self.deleted_items_folder_id.clone()),
             _ => None,
@@ -514,7 +523,7 @@ impl MailProvider for FixtureProvider {
             }
             match lookup_error {
                 Some(error) => Err(error),
-                None => folder_reference.ok_or(MailOperationError::UnsupportedOperation),
+                None => Ok(folder_reference),
             }
         }
     }
