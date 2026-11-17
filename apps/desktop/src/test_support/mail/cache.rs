@@ -8,9 +8,9 @@ use einfach_mail_application::{
     AccountCache, AccountCacheRemovalError, MailCache, MailCacheError, MailSyncState,
 };
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind, MailFolderKinds,
-    MailMessage, MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage,
-    MessageDeltaProgress, MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
+    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKinds, MailMessage,
+    MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress,
+    MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
 };
 
 #[cfg(test)]
@@ -18,7 +18,7 @@ use super::super::synthetic_account_profile;
 #[cfg(test)]
 use einfach_mail_domain::{AccountCapabilities, AccountProfile};
 #[cfg(test)]
-use einfach_mail_domain::{FolderId, Mailbox, MessageBodyType};
+use einfach_mail_domain::{FolderId, MailFolderKind, Mailbox, MessageBodyType};
 #[cfg(test)]
 use std::time::{Duration, UNIX_EPOCH};
 
