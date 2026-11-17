@@ -67,17 +67,14 @@ async fn read_only_account_hides_mail_mutations_and_rejects_composer_entry(
     });
 }
 
-#[gpui_kit::test]
-async fn partial_mail_capabilities_render_and_allow_only_supported_actions(
+async fn open_first_message_with_capabilities(
     cx: &mut TestAppContext,
-) {
+    capabilities: MailCapabilities,
+) -> (Entity<MailView>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
     let account = synthetic_account_id();
     let (_, cache, _) = fixture(account.clone());
-    let profile = mail_profile_with_capabilities(
-        account,
-        MailCapabilities::from_actions([MailAction::SetReadState]),
-    );
+    let profile = mail_profile_with_capabilities(account, capabilities);
     let workflow = Arc::new(MailWorkflow::new(
         profile.id().clone(),
         OfflineProvider {
@@ -91,10 +88,9 @@ async fn partial_mail_capabilities_render_and_allow_only_supported_actions(
         mail_view = Some(view);
         root
     });
-    let view = mail_view.expect("partial-capability mail view is created with the test window");
+    let view = mail_view.expect("mail view is created with the test window");
 
     wait_for_mail_sync_to_finish(context, &view).await;
-    assert!(context.debug_bounds("new-mail-message").is_none());
     let message_row = context
         .debug_bounds("message-row-message-1")
         .expect("cached message is visible");
@@ -107,7 +103,19 @@ async fn partial_mail_capabilities_render_and_allow_only_supported_actions(
     })
     .await;
     draw_mail_view(context);
+    (view, context)
+}
 
+#[gpui_kit::test]
+async fn partial_mail_capabilities_render_and_allow_only_supported_actions(
+    cx: &mut TestAppContext,
+) {
+    let (view, context) = open_first_message_with_capabilities(
+        cx,
+        MailCapabilities::from_actions([MailAction::SetReadState]),
+    )
+    .await;
+    assert!(context.debug_bounds("new-mail-message").is_none());
     assert!(context.debug_bounds("message-read-state").is_some());
     for selector in [
         "message-follow-up-flag",
@@ -148,6 +156,31 @@ async fn partial_mail_capabilities_render_and_allow_only_supported_actions(
         });
         assert!(!window.has_active_sheet(app));
     });
+}
+
+#[gpui_kit::test]
+async fn flag_capability_shows_the_flag_command_and_no_move_archive_or_delete(
+    cx: &mut TestAppContext,
+) {
+    let (_, context) = open_first_message_with_capabilities(
+        cx,
+        MailCapabilities::from_actions([
+            MailAction::SetReadState,
+            MailAction::SetFollowUpFlagStatus,
+        ]),
+    )
+    .await;
+
+    assert!(context.debug_bounds("message-read-state").is_some());
+    assert!(context.debug_bounds("message-follow-up-flag").is_some());
+    for selector in [
+        "message-move",
+        "message-archive",
+        "message-reply",
+        "message-delete",
+    ] {
+        assert!(context.debug_bounds(selector).is_none(), "{selector}");
+    }
 }
 
 #[gpui_kit::test]

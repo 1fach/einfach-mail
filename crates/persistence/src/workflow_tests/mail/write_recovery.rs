@@ -444,3 +444,77 @@ fn failure_to_commit_flag_recovery_marker_prevents_provider_dispatch() {
         cache.close_for_tests().await;
     });
 }
+
+#[test]
+fn confirmed_flag_with_a_cache_failure_keeps_the_marker() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let cached_folder = folder(&account);
+        let folder_reference = cached_folder.reference().clone();
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Synthetic message".to_owned(), started_at),
+            }],
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-initial"
+                    .to_owned(),
+            )),
+        );
+        let provider = FixtureProvider::new(
+            account.clone(),
+            vec![cached_folder],
+            [Ok(page_response(page))],
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        let updates = Arc::clone(&provider.follow_up_flag_updates);
+        let cache = open_cache(&directory, account.clone()).await;
+        let workflow = MailWorkflow::new(account.clone(), provider, cache.clone());
+        workflow
+            .synchronize_account(started_at, &ignore_sync_progress)
+            .await
+            .expect("synthetic message is cached before the flag action");
+        cache
+            .execute_batch_for_tests(
+                "CREATE TRIGGER fail_flag_cache_update
+                 BEFORE UPDATE OF flag_status ON mail_messages
+                 BEGIN SELECT RAISE(ABORT, 'synthetic flag cache failure'); END;",
+            )
+            .await
+            .expect("synthetic failure trigger is installed");
+
+        assert_eq!(
+            workflow
+                .set_message_follow_up_flag_status(
+                    &folder_reference,
+                    &message_id(),
+                    FollowUpFlagStatus::Flagged,
+                )
+                .await,
+            Ok(
+                einfach_mail_application::FollowUpFlagUpdateOutcome::ConfirmedNeedsSync {
+                    status: FollowUpFlagStatus::Flagged,
+                    cache_error: MailCacheError::Unavailable,
+                }
+            )
+        );
+        assert!(
+            cache
+                .folder_write_sync_required(&folder_reference)
+                .await
+                .expect("the marker stays readable after the failed cache update")
+        );
+        assert_eq!(
+            updates
+                .lock()
+                .expect("synthetic flag update log mutex is healthy")
+                .as_slice(),
+            [(message_id(), FollowUpFlagStatus::Flagged)]
+        );
+
+        drop(workflow);
+        cache.close_for_tests().await;
+    });
+}

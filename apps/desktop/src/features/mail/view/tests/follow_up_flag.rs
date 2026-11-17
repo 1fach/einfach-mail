@@ -128,6 +128,6 @@ fn uncertain_follow_up_flag_failure_explains_sync_recovery() {
             FollowUpFlagStatus::Flagged,
             MailWorkflowError::Provider(MailOperationError::MessageUpdateOutcomeUnknown),
         ),
-        "Microsoft may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again."
+        "The mail server may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again."
     );
 }

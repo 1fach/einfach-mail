@@ -127,7 +127,117 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
     let (with_evidence, account_id) = provider_with_session(Some(version)).await;
     assert_eq!(
         with_evidence.mail_capabilities(&account_id).await,
-        Ok(MailCapabilities::from_actions([MailAction::SetReadState]))
+        Ok(MailCapabilities::from_actions([
+            MailAction::SetReadState,
+            MailAction::SetFollowUpFlagStatus
+        ]))
+    );
+}
+
+fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
+    let info = ServerVersionInfo {
+        major_version: Some("15".to_owned()),
+        minor_version: Some("0".to_owned()),
+        major_build_number: Some(build.0.to_owned()),
+        minor_build_number: Some(build.1.to_owned()),
+        version: Some("Exchange2013_SP1".to_owned()),
+    };
+    ExchangeProductVersion::from_server_version_info(&info)
+        .expect("synthetic Exchange product version parses")
+}
+
+#[test]
+fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let capabilities = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+    };
+    let enabled = MailCapabilities::from_actions([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+    ]);
+
+    assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
+    assert_eq!(capabilities(Some(product_version(("2507", "10")))), enabled);
+    for below in [
+        Some(product_version(("847", "31"))),
+        Some(product_version(("516", "32"))),
+        None,
+    ] {
+        assert_eq!(capabilities(below), MailCapabilities::read_only());
+    }
+    for action in [
+        MailAction::Move,
+        MailAction::Delete,
+        MailAction::Send,
+        MailAction::Reply,
+    ] {
+        assert!(!capabilities(Some(product_version(("847", "32")))).supports(action));
+    }
+}
+
+#[tokio::test]
+async fn ews_flag_write_rejects_accounts_without_capability_before_network_access() {
+    let (provider, account_id) = provider_with_session(None).await;
+    let folder = FolderReference::new(
+        account_id,
+        FolderId::try_from("synthetic-folder".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    for status in [FollowUpFlagStatus::Flagged, FollowUpFlagStatus::NotFlagged] {
+        assert_eq!(
+            provider
+                .set_message_follow_up_flag_status(&folder, &message_id, status)
+                .await,
+            Err(MailOperationError::UnsupportedOperation)
+        );
+    }
+}
+
+#[tokio::test]
+async fn complete_status_is_unsupported_before_network_access() {
+    let (provider, account_id) = provider_with_session(Some(product_version(("847", "32")))).await;
+    let folder = FolderReference::new(
+        account_id,
+        FolderId::try_from("synthetic-folder".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    assert_eq!(
+        provider
+            .set_message_follow_up_flag_status(&folder, &message_id, FollowUpFlagStatus::Complete)
+            .await,
+        Err(MailOperationError::UnsupportedOperation)
+    );
+}
+
+#[tokio::test]
+async fn ews_flag_write_requires_the_signed_in_account() {
+    let (provider, _) = provider_with_session(Some(product_version(("847", "32")))).await;
+    let other_account = AccountId::try_from("synthetic-other-account".to_owned())
+        .expect("synthetic account ID is valid");
+    let folder = FolderReference::new(
+        other_account,
+        FolderId::try_from("synthetic-folder".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    assert_eq!(
+        provider
+            .set_message_follow_up_flag_status(&folder, &message_id, FollowUpFlagStatus::Flagged)
+            .await,
+        Err(MailOperationError::AccountMismatch)
     );
 }
 

@@ -21,7 +21,8 @@ use crate::{
 /// The EWS mail writes that are implemented and enabled.
 ///
 /// A server at or above the write minimum advertises each of them (ADR 0068, point 2).
-const EWS_MAIL_ACTIONS: &[MailAction] = &[MailAction::SetReadState];
+const EWS_MAIL_ACTIONS: &[MailAction] =
+    &[MailAction::SetReadState, MailAction::SetFollowUpFlagStatus];
 
 pub(super) struct EwsSession {
     pub(super) profile: AccountProfile,
