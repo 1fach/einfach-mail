@@ -54,6 +54,10 @@ pub enum MailOperationError {
     /// The provider cannot rule out a read receipt for this unread message and sent nothing.
     #[error("moving this unread message could send a read receipt")]
     ReadReceiptRisk,
+    /// The provider rejected the request because the message was changed or moved elsewhere
+    /// after the application last read it.
+    #[error("the message changed or is no longer in this folder")]
+    MessageChanged,
     /// The response or traversal exceeded the provider's bounded work limits.
     #[error("the mail request exceeded its resource limits")]
     ResourceLimitExceeded,
@@ -131,6 +135,7 @@ impl From<MailOperationError> for MailSendProviderError {
             | MailOperationError::ServiceUnavailable
             | MailOperationError::InvalidResponse
             | MailOperationError::ReadReceiptRisk
+            | MailOperationError::MessageChanged
             | MailOperationError::ResourceLimitExceeded => Self::ServiceUnavailable,
         }
     }
@@ -297,8 +302,9 @@ pub trait MailProvider: Send + Sync {
     /// outside the signed-in account, [`MailOperationError::MoveOutcomeUnknown`]
     /// when the provider may have moved the message without exact confirmation,
     /// [`MailOperationError::ReadReceiptRisk`] when the provider sent nothing because the
-    /// move could send a read receipt for an unread message, or another provider error when
-    /// it rejects the request.
+    /// move could send a read receipt for an unread message,
+    /// [`MailOperationError::MessageChanged`] when the message changed or left the source folder
+    /// after the last sync, or another provider error when it rejects the request.
     fn move_message(
         &self,
         source_folder: &FolderReference,

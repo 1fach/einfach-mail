@@ -278,17 +278,25 @@ async fn a_rejected_or_invalid_fresh_read_receives_no_move_item() {
         " ChangeKey=\"synthetic-change-key\"",
         "",
     );
-    for (name, fresh) in [
-        ("rejected", rejected),
-        ("wrong ID", wrong_id),
-        ("missing change key", missing_change_key),
-        ("malformed", b"<not-soap".to_vec()),
+    for (name, fresh, expected) in [
+        ("rejected", rejected, MailOperationError::MessageChanged),
+        ("wrong ID", wrong_id, MailOperationError::InvalidResponse),
+        (
+            "missing change key",
+            missing_change_key,
+            MailOperationError::InvalidResponse,
+        ),
+        (
+            "malformed",
+            b"<not-soap".to_vec(),
+            MailOperationError::InvalidResponse,
+        ),
     ] {
         let rig = MoveRig::start().await;
 
         let (result, mocks) = run_move(&rig, &Reply::ok(&fresh), &Reply::ok(MOVE_SUCCESS)).await;
 
-        assert_eq!(result, Err(MailOperationError::InvalidResponse), "{name}");
+        assert_eq!(result, Err(expected), "{name}");
         mocks.assert_calls(1, 0).await;
     }
 }
@@ -332,12 +340,12 @@ async fn each_move_response_maps_to_its_outcome_class() {
         (
             "item not found",
             Reply::ok(MOVE_REJECTED),
-            Err(MailOperationError::InvalidResponse),
+            Err(MailOperationError::MessageChanged),
         ),
         (
             "stale change key",
             Reply::ok(MOVE_STALE_CHANGE_KEY),
-            Err(MailOperationError::InvalidResponse),
+            Err(MailOperationError::MessageChanged),
         ),
         (
             "access denied",

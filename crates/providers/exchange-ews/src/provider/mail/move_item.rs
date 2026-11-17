@@ -7,7 +7,7 @@ use ews::{
 use quick_xml::de::from_reader;
 use serde::{Deserialize, de::IgnoredAny};
 
-use super::{fresh_message_for_write, map_response_code, read_state::CurrentEwsItemVersion};
+use super::{fresh_message_for_write, map_item_response_code, read_state::CurrentEwsItemVersion};
 use crate::{
     error::EwsError,
     provider::session::EwsSession,
@@ -166,7 +166,7 @@ async fn send_move(
         parse_move_item_response(&response).map_err(|_| MailOperationError::MoveOutcomeUnknown)?;
     match confirm_move(parsed_response) {
         Ok(moved_id) => Ok(moved_id),
-        Err(MoveConfirmationError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(MoveConfirmationError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(MoveConfirmationError::Unknown) => Err(MailOperationError::MoveOutcomeUnknown),
     }
 }

@@ -626,3 +626,19 @@ async fn read_receipt_refusal_explains_how_to_move_and_needs_no_sync(cx: &mut Te
             .is_some()
     );
 }
+
+#[test]
+fn a_message_that_changed_or_moved_elsewhere_has_its_own_copy() {
+    let changed = mail_error_message(MailWorkflowError::Provider(
+        MailOperationError::MessageChanged,
+    ));
+    let invalid = mail_error_message(MailWorkflowError::Provider(
+        MailOperationError::InvalidResponse,
+    ));
+
+    assert_eq!(
+        changed,
+        "This message changed or was moved elsewhere. Sync mail and try again."
+    );
+    assert_ne!(changed, invalid, "the generic copy blames the connection");
+}

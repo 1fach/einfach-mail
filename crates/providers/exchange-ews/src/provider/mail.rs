@@ -333,7 +333,7 @@ async fn send_state_update(
         .map_err(|_| MailOperationError::MessageUpdateOutcomeUnknown)?;
     match confirm_update(parsed_response, message_id) {
         Ok(()) => Ok(()),
-        Err(UpdateConfirmationError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(UpdateConfirmationError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(UpdateConfirmationError::Unknown) => {
             Err(MailOperationError::MessageUpdateOutcomeUnknown)
         }
@@ -368,7 +368,7 @@ async fn read_fresh_message(
     let parsed_response = parse_get_item_response(&document).map_err(MailOperationError::from)?;
     match fresh_message(parsed_response, message_id) {
         Ok(fresh) => Ok(fresh),
-        Err(GetItemError::Rejected(code)) => Err(map_response_code(code).into()),
+        Err(GetItemError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(GetItemError::InvalidResponse) => Err(MailOperationError::InvalidResponse),
     }
 }
@@ -780,6 +780,20 @@ pub(super) struct EwsSyncCursor {
     pub(super) version: u8,
     pub(super) folder_id: String,
     pub(super) sync_state: Option<String>,
+}
+
+/// Maps the rejection code of a read or write that names one item.
+///
+/// An item that is gone, or that changed since the fresh read, is
+/// [`MailOperationError::MessageChanged`].
+fn map_item_response_code(code: ResponseCode) -> MailOperationError {
+    match code {
+        ResponseCode::ErrorItemNotFound
+        | ResponseCode::ErrorStaleObject
+        | ResponseCode::ErrorInvalidChangeKey
+        | ResponseCode::ErrorIrresolvableConflict => MailOperationError::MessageChanged,
+        _ => map_response_code(code).into(),
+    }
 }
 
 fn map_response_code(code: ResponseCode) -> EwsError {
