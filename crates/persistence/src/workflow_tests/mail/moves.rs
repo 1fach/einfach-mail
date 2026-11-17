@@ -421,3 +421,120 @@ fn confirmed_move_with_a_new_id_follows_the_message_and_survives_a_reopen() {
         reopened.close_for_tests().await;
     });
 }
+
+/// A moved row has no replacement generation, so it must never land in a folder whose rescan is
+/// still open. A rescan stays open only while an account sync is unfinished, and a move needs a
+/// finished one.
+#[test]
+fn a_move_into_a_folder_with_an_unfinished_rescan_waits_for_the_rescan_to_complete() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account);
+        let archive = archive_folder(&account);
+        let inbox_reference = inbox.reference().clone();
+        let archive_reference = archive.reference().clone();
+        let moved_id = MessageId::try_from("synthetic-moved-message".to_owned())
+            .expect("synthetic message ID is valid");
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let cutoff = started_at - Duration::from_secs(90 * 24 * 60 * 60);
+        let complete = |folder: &str, round: &str| {
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(format!(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-{folder}-{round}"
+            )))
+        };
+        let source_page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Source subject".to_owned(), cutoff),
+            }],
+            complete("inbox", "1"),
+        );
+        let empty_page = |progress: MessageDeltaProgress| {
+            Ok(page_response(MessageDeltaPage::new(Vec::new(), progress)))
+        };
+        let rescan_link = MessageDeltaLink::from_opaque(
+            "https://graph.microsoft.com/v1.0/messages?$skiptoken=synthetic-archive-rescan"
+                .to_owned(),
+        );
+        let provider = FixtureProvider::new(
+            account.clone(),
+            vec![inbox, archive],
+            [
+                Ok(page_response(source_page)),
+                empty_page(complete("archive", "1")),
+                empty_page(complete("inbox", "2")),
+                Ok(MessageDeltaResponse::Reset(MessageDeltaLink::from_opaque(
+                    "https://graph.microsoft.com/v1.0/messages?$deltatoken=".to_owned(),
+                ))),
+                empty_page(MessageDeltaProgress::Next(rescan_link)),
+                Err(MailOperationError::ServiceUnavailable),
+                empty_page(complete("inbox", "3")),
+                empty_page(complete("archive", "3")),
+            ],
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        *provider
+            .moved_message_id
+            .lock()
+            .expect("synthetic moved-ID mutex is not poisoned") = Some(moved_id.clone());
+        let move_calls = Arc::clone(&provider.message_moves);
+        let cache = open_cache(&directory, account.clone()).await;
+        let workflow = MailWorkflow::new(account.clone(), provider, cache.clone());
+        workflow
+            .synchronize_account(started_at, &ignore_sync_progress)
+            .await
+            .expect("the first account sync completes");
+        assert_eq!(
+            workflow
+                .synchronize_account(started_at, &ignore_sync_progress)
+                .await,
+            Err(MailWorkflowError::Provider(
+                MailOperationError::ServiceUnavailable
+            ))
+        );
+        let open_rescan = workflow
+            .cached_sync_state(&archive_reference)
+            .await
+            .expect("the archive checkpoint is readable")
+            .expect("the archive has a checkpoint");
+        assert!(open_rescan.is_rebuilding());
+
+        assert_eq!(
+            workflow
+                .move_message(&inbox_reference, &message_id(), &archive_reference)
+                .await,
+            Err(MailWorkflowError::AccountSyncRequired)
+        );
+        assert!(
+            move_calls
+                .lock()
+                .expect("synthetic move log mutex is not poisoned")
+                .is_empty()
+        );
+
+        workflow
+            .synchronize_account(started_at, &ignore_sync_progress)
+            .await
+            .expect("the next account sync completes the rescan");
+        let closed_rescan = workflow
+            .cached_sync_state(&archive_reference)
+            .await
+            .expect("the archive checkpoint is readable")
+            .expect("the archive has a checkpoint");
+        assert!(!closed_rescan.is_rebuilding());
+        assert_eq!(
+            workflow
+                .move_message(&inbox_reference, &message_id(), &archive_reference)
+                .await,
+            Ok(einfach_mail_application::MessageMoveOutcome::ConfirmedAndCached)
+        );
+        assert!(
+            cache
+                .read_message(&archive_reference, &moved_id)
+                .await
+                .expect("destination lookup succeeds")
+                .is_some()
+        );
+    });
+}
