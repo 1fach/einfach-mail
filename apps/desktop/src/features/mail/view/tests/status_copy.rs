@@ -1,4 +1,5 @@
 use super::*;
+use crate::features::mail::view::ACCOUNT_SYNC_REQUIRED_MESSAGE;
 
 #[test]
 fn sync_activity_matches_mail_status() {
@@ -109,4 +110,26 @@ fn follow_up_flag_action_label_matches_cached_state() {
         "Flag"
     );
     assert_eq!(idle.action_label(&message_id, None), "Flag");
+}
+
+#[test]
+fn account_sync_required_copy_covers_read_state_and_flag() {
+    let required = MailWorkflowError::AccountSyncRequired;
+    let shown = [
+        read_state_failure_message(ReadState::Read, required),
+        follow_up_flag_failure_message(FollowUpFlagStatus::Flagged, required),
+        mail_error_message(required).to_owned(),
+        ACCOUNT_SYNC_REQUIRED_MESSAGE.to_owned(),
+    ];
+
+    for message in &shown {
+        assert_eq!(message, ACCOUNT_SYNC_REQUIRED_MESSAGE);
+        for move_only_action in ["archiving", "moving", "deleting"] {
+            assert!(
+                !message.contains(move_only_action),
+                "{message:?} names {move_only_action}"
+            );
+        }
+        assert!(message.contains("changing messages"));
+    }
 }

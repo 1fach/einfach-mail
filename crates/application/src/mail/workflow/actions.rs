@@ -49,9 +49,10 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// [`MailOperationError::UnsupportedOperation`] before any reservation or marker when the
     /// provider lacks this action, a provider error when the request is rejected, a cache
     /// error when the message is absent or the marker cannot be committed,
-    /// [`MailWorkflowError::FolderSyncRequired`] while an earlier update awaits
-    /// reconciliation, or [`MailWorkflowError::OperationInProgress`] when another operation
-    /// owns the account or folder.
+    /// [`MailWorkflowError::AccountSyncRequired`] before a successful account sync or after a
+    /// move whose outcome is unknown, [`MailWorkflowError::FolderSyncRequired`] while an earlier
+    /// update awaits reconciliation, or [`MailWorkflowError::OperationInProgress`] when another
+    /// operation owns the account or folder.
     pub async fn set_message_read_state(
         &self,
         folder: &FolderReference,
@@ -105,9 +106,10 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// [`MailOperationError::UnsupportedOperation`] before any reservation or marker when the
     /// provider lacks this action, a provider error when the request is rejected, a cache
     /// error when the message is absent or the marker cannot be committed,
-    /// [`MailWorkflowError::FolderSyncRequired`] while an earlier update awaits
-    /// reconciliation, or [`MailWorkflowError::OperationInProgress`] when another operation
-    /// owns the account or folder.
+    /// [`MailWorkflowError::AccountSyncRequired`] before a successful account sync or after a
+    /// move whose outcome is unknown, [`MailWorkflowError::FolderSyncRequired`] while an earlier
+    /// update awaits reconciliation, or [`MailWorkflowError::OperationInProgress`] when another
+    /// operation owns the account or folder.
     pub async fn set_message_follow_up_flag_status(
         &self,
         folder: &FolderReference,
@@ -386,6 +388,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         message_id: &MessageId,
     ) -> Result<OperationReservation, MailWorkflowError> {
         let reservation = self.reserve_folders(std::slice::from_ref(folder))?;
+        self.ensure_account_sync_ready()?;
         if self.cache.folder_write_sync_required(folder).await? {
             return Err(MailWorkflowError::FolderSyncRequired);
         }

@@ -257,6 +257,76 @@ async fn unknown_message_move_shows_sync_recovery_and_keeps_source_cached(cx: &m
 }
 
 #[gpui_kit::test]
+async fn read_state_and_flag_commands_are_disabled_while_a_move_awaits_sync(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_kit::init);
+    let account = synthetic_account_id();
+    let (profile, cache, _) = fixture(account);
+    let destination = cache
+        .0
+        .lock()
+        .expect("fixture cache mutex is healthy")
+        .folders
+        .iter()
+        .find(|folder| folder.display_name() == "Archive")
+        .expect("fixture cache contains a visible archive folder")
+        .reference()
+        .clone();
+    let provider = message_move_provider(
+        &cache,
+        MessageMoveActionResponse::Unknown,
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let workflow = Arc::new(MailWorkflow::new(
+        profile.id().clone(),
+        provider,
+        cache.clone(),
+    ));
+    let mut mail_view = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| test_mail_view(profile, workflow, cx));
+        mail_view = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    let view = mail_view.expect("mail view is created with the test window");
+
+    wait_for_mail_sync_to_finish(context, &view).await;
+    let row = context
+        .debug_bounds("message-row-message-1")
+        .expect("source message is visible in the cached inbox");
+    context.simulate_click(row.center(), Modifiers::default());
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-actions")
+    })
+    .await;
+    let field_writes_allowed = |context: &mut VisualTestContext| {
+        context.cx.update(|cx| {
+            let view = view.read(cx);
+            let folder = view
+                .selected_folder
+                .clone()
+                .expect("a folder is selected while a message is open");
+            [MailAction::SetReadState, MailAction::SetFollowUpFlagStatus]
+                .map(|action| view.can_update_message_in(&folder, action))
+        })
+    };
+    assert_eq!(field_writes_allowed(context), [true, true]);
+
+    context.cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.move_selected_message_to(destination, "Archive".to_owned(), cx);
+        });
+    });
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-move-recovery")
+    })
+    .await;
+
+    assert_eq!(field_writes_allowed(context), [false, false]);
+}
+
+#[gpui_kit::test]
 async fn confirmed_message_move_with_cache_failure_requests_sync(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let account = synthetic_account_id();

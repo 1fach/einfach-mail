@@ -197,6 +197,7 @@ fn read_state_failure_detail(error: MailWorkflowError) -> Option<&'static str> {
         MailWorkflowError::Provider(MailOperationError::MessageUpdateOutcomeUnknown) => Some(
             "The mail server may have changed this message's read state, but Einfach Mail could not confirm it. Sync mail before trying again.",
         ),
+        MailWorkflowError::AccountSyncRequired => Some(super::ACCOUNT_SYNC_REQUIRED_MESSAGE),
         _ => None,
     }
 }

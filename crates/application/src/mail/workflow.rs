@@ -35,8 +35,8 @@ pub enum MailWorkflowError {
     /// The destination is not another visible folder in the same account.
     #[error("the selected destination folder is unavailable")]
     InvalidMoveDestination,
-    /// A successful mail sync is required before moving messages for this account.
-    #[error("mail must sync successfully before moving messages for this account")]
+    /// A successful mail sync is required before this account accepts a message write.
+    #[error("mail must sync successfully before changing messages for this account")]
     AccountSyncRequired,
     /// The message already belongs to the requested well-known folder.
     #[error("the message is already in the requested folder")]

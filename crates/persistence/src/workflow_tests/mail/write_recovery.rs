@@ -518,3 +518,243 @@ fn confirmed_flag_with_a_cache_failure_keeps_the_marker() {
         cache.close_for_tests().await;
     });
 }
+
+type FixtureWorkflow = MailWorkflow<FixtureProvider, SqliteAccountCache>;
+
+struct FieldWriteSyncFixture {
+    directory: TempDir,
+    account: AccountId,
+    inbox: FolderReference,
+    archive: FolderReference,
+    provider: FixtureProvider,
+}
+
+impl FieldWriteSyncFixture {
+    fn new(move_result: Result<(), MailOperationError>) -> Self {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account);
+        let archive = archive_folder(&account);
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let cached_page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Synthetic message".to_owned(), started_at),
+            }],
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-inbox".to_owned(),
+            )),
+        );
+        let unchanged_page = |token: &str| {
+            MessageDeltaPage::new(
+                Vec::new(),
+                MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(format!(
+                    "https://graph.microsoft.com/v1.0/messages?$deltatoken={token}"
+                ))),
+            )
+        };
+        let provider = FixtureProvider::new(
+            account.clone(),
+            vec![inbox.clone(), archive.clone()],
+            [
+                Ok(page_response(cached_page)),
+                Ok(page_response(unchanged_page("synthetic-archive"))),
+                Ok(page_response(unchanged_page("synthetic-inbox-next"))),
+                Ok(page_response(unchanged_page("synthetic-archive-next"))),
+            ],
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        *provider
+            .move_result
+            .lock()
+            .expect("synthetic move result mutex is not poisoned") = move_result;
+        Self {
+            directory,
+            account,
+            inbox: inbox.reference().clone(),
+            archive: archive.reference().clone(),
+            provider,
+        }
+    }
+
+    async fn open_session(&self) -> (FixtureWorkflow, SqliteAccountCache) {
+        let cache = open_cache(&self.directory, self.account.clone()).await;
+        let workflow =
+            MailWorkflow::new(self.account.clone(), self.provider.clone(), cache.clone());
+        (workflow, cache)
+    }
+
+    async fn sync(workflow: &FixtureWorkflow) {
+        workflow
+            .synchronize_account(
+                UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+                &ignore_sync_progress,
+            )
+            .await
+            .expect("synthetic account sync completes");
+    }
+
+    async fn unknown_move(&self, workflow: &FixtureWorkflow) {
+        assert_eq!(
+            workflow
+                .move_message(&self.inbox, &message_id(), &self.archive)
+                .await,
+            Err(MailWorkflowError::Provider(
+                MailOperationError::MoveOutcomeUnknown
+            ))
+        );
+    }
+
+    fn field_write_count(&self) -> usize {
+        self.provider
+            .read_state_updates
+            .lock()
+            .expect("synthetic read-state log mutex is healthy")
+            .len()
+            + self
+                .provider
+                .follow_up_flag_updates
+                .lock()
+                .expect("synthetic flag log mutex is healthy")
+                .len()
+    }
+
+    async fn assert_field_writes_are_refused(
+        &self,
+        workflow: &FixtureWorkflow,
+        cache: &SqliteAccountCache,
+    ) {
+        assert_eq!(
+            workflow
+                .set_message_read_state(&self.inbox, &message_id(), ReadState::Read)
+                .await,
+            Err(MailWorkflowError::AccountSyncRequired)
+        );
+        assert_eq!(
+            workflow
+                .set_message_follow_up_flag_status(
+                    &self.inbox,
+                    &message_id(),
+                    FollowUpFlagStatus::Flagged,
+                )
+                .await,
+            Err(MailWorkflowError::AccountSyncRequired)
+        );
+        assert!(
+            !cache
+                .folder_write_sync_required(&self.inbox)
+                .await
+                .expect("folder marker is readable"),
+            "a refused field write commits no marker"
+        );
+        assert_eq!(
+            self.field_write_count(),
+            0,
+            "the provider received no write"
+        );
+    }
+
+    async fn assert_field_writes_succeed(&self, workflow: &FixtureWorkflow) {
+        assert_eq!(
+            workflow
+                .set_message_read_state(&self.inbox, &message_id(), ReadState::Read)
+                .await,
+            Ok(
+                einfach_mail_application::ReadStateUpdateOutcome::ConfirmedAndCached(
+                    ReadState::Read
+                )
+            )
+        );
+        assert_eq!(
+            workflow
+                .set_message_follow_up_flag_status(
+                    &self.inbox,
+                    &message_id(),
+                    FollowUpFlagStatus::Flagged,
+                )
+                .await,
+            Ok(
+                einfach_mail_application::FollowUpFlagUpdateOutcome::ConfirmedAndCached(
+                    FollowUpFlagStatus::Flagged
+                )
+            )
+        );
+        assert_eq!(self.field_write_count(), 2);
+    }
+}
+
+#[test]
+fn field_writes_wait_for_an_account_sync_after_an_unknown_move() {
+    smol::block_on(async {
+        let fixture = FieldWriteSyncFixture::new(Err(MailOperationError::MoveOutcomeUnknown));
+        let (workflow, cache) = fixture.open_session().await;
+        FieldWriteSyncFixture::sync(&workflow).await;
+        fixture.unknown_move(&workflow).await;
+
+        fixture
+            .assert_field_writes_are_refused(&workflow, &cache)
+            .await;
+
+        FieldWriteSyncFixture::sync(&workflow).await;
+        fixture.assert_field_writes_succeed(&workflow).await;
+
+        drop(workflow);
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
+fn field_writes_are_not_blocked_after_a_sync_and_before_any_uncertain_move() {
+    smol::block_on(async {
+        let fixture = FieldWriteSyncFixture::new(Ok(()));
+        let (workflow, cache) = fixture.open_session().await;
+        FieldWriteSyncFixture::sync(&workflow).await;
+
+        fixture.assert_field_writes_succeed(&workflow).await;
+
+        drop(workflow);
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
+fn field_writes_need_one_account_sync_in_a_new_session() {
+    smol::block_on(async {
+        let fixture = FieldWriteSyncFixture::new(Err(MailOperationError::MoveOutcomeUnknown));
+        let (workflow, cache) = fixture.open_session().await;
+        FieldWriteSyncFixture::sync(&workflow).await;
+        fixture.unknown_move(&workflow).await;
+        drop(workflow);
+        cache.close_for_tests().await;
+
+        let (restarted, reopened) = fixture.open_session().await;
+        fixture
+            .assert_field_writes_are_refused(&restarted, &reopened)
+            .await;
+
+        FieldWriteSyncFixture::sync(&restarted).await;
+        fixture.assert_field_writes_succeed(&restarted).await;
+
+        drop(restarted);
+        reopened.close_for_tests().await;
+    });
+}
+
+#[test]
+fn field_writes_are_refused_in_a_new_session_that_has_not_synced() {
+    smol::block_on(async {
+        let fixture = FieldWriteSyncFixture::new(Ok(()));
+        let (workflow, cache) = fixture.open_session().await;
+        FieldWriteSyncFixture::sync(&workflow).await;
+        drop(workflow);
+        cache.close_for_tests().await;
+
+        let (restarted, reopened) = fixture.open_session().await;
+        fixture
+            .assert_field_writes_are_refused(&restarted, &reopened)
+            .await;
+
+        drop(restarted);
+        reopened.close_for_tests().await;
+    });
+}
