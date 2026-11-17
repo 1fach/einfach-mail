@@ -61,6 +61,7 @@ pub(crate) const MAIL_MINIMUM_WIDTH: Rems =
 const MAIL_COMPOSER_SHEET_WIDTH: Rems = rems(30.);
 const ACCOUNT_SYNC_REQUIRED_MESSAGE: &str =
     "Complete a successful mail sync for this account before changing messages.";
+const UNSUPPORTED_ITEM_KIND_MESSAGE: &str = "Einfach Mail can't change this meeting message on this server yet. Use Outlook or Outlook on the web.";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CompactMailPane {
@@ -495,6 +496,9 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         }
         MailWorkflowError::Provider(MailOperationError::SignInRequired) => {
             "Your account sign-in needs attention. Return to Accounts and connect again."
+        }
+        MailWorkflowError::Provider(MailOperationError::UnsupportedItemKind) => {
+            UNSUPPORTED_ITEM_KIND_MESSAGE
         }
         MailWorkflowError::Provider(MailOperationError::RateLimited { .. }) => {
             "The mail server asked Einfach Mail to wait. Try again in a few minutes."

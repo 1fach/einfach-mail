@@ -216,6 +216,9 @@ pub(super) fn follow_up_flag_failure_message(
         MailWorkflowError::Provider(MailOperationError::MessageUpdateOutcomeUnknown) => {
             "The mail server may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again.".to_owned()
         }
+        MailWorkflowError::Provider(MailOperationError::UnsupportedItemKind) => {
+            super::UNSUPPORTED_ITEM_KIND_MESSAGE.to_owned()
+        }
         MailWorkflowError::FolderSyncRequired => {
             "Sync this folder before changing message state again.".to_owned()
         }

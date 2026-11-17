@@ -374,6 +374,7 @@ pub(crate) enum MessageMoveActionResponse {
     Confirm,
     AccessDenied,
     ReadReceiptRisk,
+    UnsupportedItemKind,
     Unknown,
     Pending,
 }
@@ -479,6 +480,9 @@ impl MailProvider for MessageMoveProvider {
                 MessageMoveActionResponse::AccessDenied => Err(MailOperationError::AccessDenied),
                 MessageMoveActionResponse::ReadReceiptRisk => {
                     Err(MailOperationError::ReadReceiptRisk)
+                }
+                MessageMoveActionResponse::UnsupportedItemKind => {
+                    Err(MailOperationError::UnsupportedItemKind)
                 }
                 MessageMoveActionResponse::Unknown => Err(MailOperationError::MoveOutcomeUnknown),
                 MessageMoveActionResponse::Pending => std::future::pending().await,

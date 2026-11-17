@@ -218,7 +218,9 @@ impl MailView {
                 .profile
                 .capabilities()
                 .can_review_mail_write_permission();
-        InfoBar::alert(error_id, mail_error_message(error))
+        let message = mail_error_message(error);
+        InfoBar::alert(error_id, message)
+            .accessible_label(message)
             .when(can_review_permission, |bar| {
                 bar.action(
                     keyboard_focus::button(permission_button_id, window)
