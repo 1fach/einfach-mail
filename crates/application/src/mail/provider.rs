@@ -309,18 +309,25 @@ pub trait MailProvider: Send + Sync {
     /// Resolves a well-known folder for the signed-in account.
     ///
     /// Implementations use the provider's locale-independent folder identity and reject an
-    /// account that does not match the active session. The returned reference has the same
+    /// account that does not match the active session. A returned reference has the same
     /// account ID as `account_id`.
+    ///
+    /// `Ok(None)` means that the provider confirmed the mailbox has no folder of this kind. An
+    /// implementation returns it only on that confirmation: a lookup that is not implemented,
+    /// that fails, or whose answer cannot be read is an error. Callers treat every error,
+    /// [`MailOperationError::UnsupportedOperation`] included, as "the folder may exist" and
+    /// refuse any action that depends on the answer.
     ///
     /// # Errors
     ///
     /// Returns [`MailOperationError::AccountMismatch`] when `account_id` is not the signed-in
-    /// account, or another provider error when the folder cannot be resolved.
+    /// account, [`MailOperationError::UnsupportedOperation`] when the provider cannot look up
+    /// this kind, or another provider error when the lookup fails or its answer is invalid.
     fn well_known_folder(
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_;
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_;
 
     /// Resolves which folder the mailbox of `account_id` uses for each [`MailFolderKind`].
     ///

@@ -41,7 +41,8 @@ pub enum MailWorkflowError {
     /// The message already belongs to the requested well-known folder.
     #[error("the message is already in the requested folder")]
     AlreadyInWellKnownFolder(MailFolderKind),
-    /// The requested well-known folder is not visible in the account's folder list.
+    /// The provider reports no such well-known folder, or it is not visible in the account's
+    /// folder list.
     #[error("the requested well-known folder is unavailable")]
     WellKnownFolderUnavailable(MailFolderKind),
     /// Another mail operation already owns this account or folder.

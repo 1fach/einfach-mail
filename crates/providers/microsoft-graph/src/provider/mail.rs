@@ -75,7 +75,7 @@ impl MailProvider for MicrosoftGraphProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let config = Arc::clone(&self.config);
         let account_id = account_id.clone();
         worker::run(move |_cancellation: CancellationToken| async move {

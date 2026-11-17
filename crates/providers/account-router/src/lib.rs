@@ -344,7 +344,7 @@ where
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let account_id = account_id.clone();
         async move {
             match require_selected_provider(

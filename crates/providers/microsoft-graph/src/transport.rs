@@ -40,7 +40,7 @@ use self::{
 pub(super) enum GraphReadOperation {
     Profile,
     Folders,
-    FolderKind,
+    FolderAlias,
     MessageBody,
     CalendarEventRead,
 }
@@ -85,7 +85,7 @@ impl GraphRequestOperation {
             Self::Get(
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
-                | GraphReadOperation::FolderKind
+                | GraphReadOperation::FolderAlias
                 | GraphReadOperation::MessageBody
                 | GraphReadOperation::CalendarEventRead,
             )
@@ -102,7 +102,7 @@ impl GraphRequestOperation {
             Self::Get(
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
-                | GraphReadOperation::FolderKind,
+                | GraphReadOperation::FolderAlias,
             )
             | Self::SendMail(_) => false,
             Self::Get(GraphReadOperation::MessageBody | GraphReadOperation::CalendarEventRead)
@@ -230,14 +230,14 @@ impl GraphTransportHandle {
     ///
     /// Returns `None` when Graph answers `404 Not Found`, which means the mailbox has no
     /// folder for that alias.
-    pub(super) async fn get_folder_kind(
+    pub(super) async fn get_folder_alias(
         &self,
         url: GraphUrl,
         token: Arc<AccessToken>,
     ) -> Result<Option<Vec<u8>>, GraphError> {
         match self
             .request(
-                GraphRequestOperation::Get(GraphReadOperation::FolderKind),
+                GraphRequestOperation::Get(GraphReadOperation::FolderAlias),
                 url,
                 token,
             )

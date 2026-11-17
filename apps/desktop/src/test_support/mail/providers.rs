@@ -87,7 +87,7 @@ impl MailProvider for OfflineProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let folder_id = match folder {
             MailFolderKind::Inbox => "inbox",
             MailFolderKind::SentItems => "sent-items",
@@ -96,11 +96,11 @@ impl MailProvider for OfflineProvider {
             MailFolderKind::DeletedItems => "deleted-items",
             MailFolderKind::JunkEmail => "junk-email",
         };
-        ready(Ok(FolderReference::new(
+        ready(Ok(Some(FolderReference::new(
             account_id.clone(),
             FolderId::try_from(folder_id.to_owned())
                 .expect("synthetic well-known folder ID is valid"),
-        )))
+        ))))
     }
 
     fn send_mail(
@@ -348,7 +348,7 @@ impl MailProvider for ReadStateProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         self.offline.well_known_folder(account_id, folder)
     }
 
@@ -490,7 +490,7 @@ impl MailProvider for MessageMoveProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         let folder_id = match folder {
             MailFolderKind::Inbox => "inbox",
             MailFolderKind::SentItems => "sent-items",
@@ -500,11 +500,11 @@ impl MailProvider for MessageMoveProvider {
             MailFolderKind::JunkEmail => "junk-email",
         };
         if account_id == &self.account_id {
-            ready(Ok(FolderReference::new(
+            ready(Ok(Some(FolderReference::new(
                 account_id.clone(),
                 FolderId::try_from(folder_id.to_owned())
                     .expect("synthetic well-known folder ID is valid"),
-            )))
+            ))))
         } else {
             ready(Err(MailOperationError::AccountMismatch))
         }
@@ -627,7 +627,7 @@ impl MailProvider for PermissionProvider {
         &self,
         account_id: &AccountId,
         folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         self.offline.well_known_folder(account_id, folder)
     }
 

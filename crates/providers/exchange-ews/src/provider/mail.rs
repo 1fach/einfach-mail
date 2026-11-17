@@ -255,7 +255,7 @@ where
         &self,
         _account_id: &AccountId,
         _folder: MailFolderKind,
-    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
         std::future::ready(Err(MailOperationError::UnsupportedOperation))
     }
 

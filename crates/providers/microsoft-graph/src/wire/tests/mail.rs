@@ -230,7 +230,8 @@ async fn resolves_archive_and_deleted_items_from_well_known_names() {
             synthetic_access_token(),
         )
         .await
-        .expect("localized synthetic Archive folder is resolved");
+        .expect("localized synthetic Archive folder lookup succeeds")
+        .expect("localized synthetic Archive folder exists");
     let deleted_items_folder = graph_api
         .well_known_folder(
             &account_id,
@@ -238,7 +239,8 @@ async fn resolves_archive_and_deleted_items_from_well_known_names() {
             synthetic_access_token(),
         )
         .await
-        .expect("localized synthetic Deleted Items folder is resolved");
+        .expect("localized synthetic Deleted Items folder lookup succeeds")
+        .expect("localized synthetic Deleted Items folder exists");
 
     assert_eq!(archive_folder.account_id(), &account_id);
     assert_eq!(
