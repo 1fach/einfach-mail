@@ -53,6 +53,8 @@ const EWS_PAGE_SIZE: u16 = 512;
 mod flag;
 mod folder_kinds;
 pub(crate) mod read_state;
+#[cfg(test)]
+mod write_rig;
 
 impl<S> MailProvider for ExchangeEwsProvider<S>
 where
