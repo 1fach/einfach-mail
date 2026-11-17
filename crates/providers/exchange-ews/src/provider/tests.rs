@@ -9,9 +9,9 @@ use einfach_mail_domain::{
     AccountCapabilities, AccountId, CalendarCapabilities, CalendarEventCreation,
     CalendarEventDraft, CalendarEventUpdate, CalendarEventUpdateDraft, CalendarEventVersion,
     CalendarOccurrencePatch, CalendarOccurrenceTimePatch, CalendarTimeZoneId, CalendarViewRange,
-    CalendarViewReference, EventId, FolderId, FolderReference, MailAction, MailCapabilities,
-    MessageDeltaChange, MessageDeltaProgress, MessageId, MessageMetadata, MessageOrigin,
-    MessagePreview, ReadState, UnreadCount, VersionedCalendarEvent,
+    CalendarViewReference, EventId, FolderId, FolderReference, FollowUpFlagStatus, MailAction,
+    MailCapabilities, MessageDeltaChange, MessageDeltaLink, MessageDeltaProgress, MessageId,
+    MessageMetadata, MessageOrigin, MessagePreview, ReadState, UnreadCount, VersionedCalendarEvent,
 };
 use ews::server_version::ServerVersionInfo;
 use ews::sync_folder_hierarchy::SyncFolderHierarchy;
@@ -29,8 +29,9 @@ use crate::wire::ExchangeProductVersion;
 use super::{
     ExchangeEwsProvider,
     mail::{
-        decode_cursor, encode_cursor, map_folder_change, map_item_change, map_sync_responses,
-        message_sync_request, read_state_write_failure, request_sync_state,
+        EwsSyncCursor, SyncRequestState, decode_cursor, encode_cursor, map_folder_change,
+        map_item_change, map_sync_responses, message_sync_request, read_state_write_failure,
+        request_sync_state,
     },
     session::{EwsSession, profile_for},
 };
@@ -42,6 +43,7 @@ const SYNC_STATE_EXPIRED_DOCUMENTED_SHAPE: &[u8] =
     include_bytes!("..//fixtures/sync-state-expired-documented-shape.xml");
 const SYNC_FOLDER_ITEMS_PREVIEWS: &[u8] =
     include_bytes!("..//fixtures/sync-folder-items-previews.xml");
+const SYNC_FOLDER_ITEMS_FLAGS: &[u8] = include_bytes!("..//fixtures/sync-folder-items-flags.xml");
 const SYNC_FOLDER_HIERARCHY_UNREAD_COUNTS: &[u8] =
     include_bytes!("..//fixtures/sync-folder-hierarchy-unread-counts.xml");
 

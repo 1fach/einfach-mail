@@ -299,3 +299,174 @@ fn a_reset_keeps_the_pending_read_state_marker_until_the_rescan_commits() {
         cache.close_for_tests().await;
     });
 }
+
+fn flagged_message(id: &str, status: FollowUpFlagStatus) -> MessageDeltaChange {
+    let mut patch = complete_patch("Synthetic subject".to_owned(), started_at());
+    patch.set_follow_up_flag_status(Some(status));
+    MessageDeltaChange::Upsert {
+        id: message(id),
+        patch,
+    }
+}
+
+fn read_flag_change(id: &str) -> MessageDeltaChange {
+    let mut patch = einfach_mail_domain::MessageMetadataPatch::new();
+    patch.set_read_state(ReadState::Read);
+    MessageDeltaChange::Upsert {
+        id: message(id),
+        patch,
+    }
+}
+
+fn flag_page(
+    changes: Vec<MessageDeltaChange>,
+    progress: MessageDeltaProgress,
+) -> Result<MessageDeltaResponse, MailOperationError> {
+    Ok(page_response(MessageDeltaPage::new(changes, progress)))
+}
+
+async fn cached_flag(
+    cache: &SqliteAccountCache,
+    folder: &MailFolder,
+    id: &str,
+) -> Option<FollowUpFlagStatus> {
+    cache
+        .read_message(folder.reference(), &message(id))
+        .await
+        .expect("cached message is readable")
+        .and_then(|(message, _)| message.metadata().follow_up_flag_status())
+}
+
+fn recorded(
+    requests: &Arc<std::sync::Mutex<Vec<MessageDeltaRequest>>>,
+) -> Vec<MessageDeltaRequest> {
+    requests
+        .lock()
+        .expect("synthetic request log mutex is healthy")
+        .clone()
+}
+
+#[test]
+fn a_cursor_upgrade_reset_rescans_each_folder_once_and_the_flags_follow_the_provider() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let cache = open_cache(&directory, account_id()).await;
+        let inbox = folder(&account_id());
+        let archive = archive_folder(&account_id());
+        let folders = vec![inbox.clone(), archive.clone()];
+        let provider = |pages: Vec<Result<MessageDeltaResponse, MailOperationError>>| {
+            FixtureProvider::new(
+                account_id(),
+                folders.clone(),
+                pages,
+                Err(MailOperationError::ServiceUnavailable),
+            )
+        };
+
+        let before_upgrade = provider(vec![
+            page(
+                &["inbox-flagged", "inbox-plain"],
+                MessageDeltaProgress::Complete(cursor("v1-inbox")),
+            ),
+            page(
+                &["archive-flagged"],
+                MessageDeltaProgress::Complete(cursor("v1-archive")),
+            ),
+        ]);
+        MailWorkflow::new(account_id(), before_upgrade, cache.clone())
+            .synchronize_account(started_at(), &ignore_sync_progress)
+            .await
+            .expect("the pre-upgrade round completes");
+
+        let upgraded = provider(vec![
+            Ok(MessageDeltaResponse::Reset(cursor("restart-inbox"))),
+            flag_page(
+                vec![
+                    flagged_message("inbox-flagged", FollowUpFlagStatus::Flagged),
+                    flagged_message("inbox-plain", FollowUpFlagStatus::NotFlagged),
+                ],
+                MessageDeltaProgress::Complete(cursor("v2-inbox")),
+            ),
+            Ok(MessageDeltaResponse::Reset(cursor("restart-archive"))),
+            flag_page(
+                vec![flagged_message(
+                    "archive-flagged",
+                    FollowUpFlagStatus::Flagged,
+                )],
+                MessageDeltaProgress::Complete(cursor("v2-archive")),
+            ),
+        ]);
+        let upgraded_requests = Arc::clone(&upgraded.requests);
+        let workflow = MailWorkflow::new(account_id(), upgraded, cache.clone());
+        let rebuilds = AtomicUsize::new(0);
+        workflow
+            .synchronize_account(started_at() + Duration::from_secs(1), &|progress| {
+                if progress == MailSyncProgress::Rebuilding {
+                    rebuilds.fetch_add(1, Ordering::Relaxed);
+                }
+            })
+            .await
+            .expect("the upgrade sync rescans both folders");
+
+        assert_eq!(
+            recorded(&upgraded_requests),
+            [
+                MessageDeltaRequest::Continue(cursor("v1-inbox")),
+                MessageDeltaRequest::Continue(cursor("restart-inbox")),
+                MessageDeltaRequest::Continue(cursor("v1-archive")),
+                MessageDeltaRequest::Continue(cursor("restart-archive")),
+            ],
+            "each folder resets once and then rescans from the reset cursor"
+        );
+        assert_eq!(rebuilds.load(Ordering::Relaxed), 2);
+        for (folder, id, expected) in [
+            (&inbox, "inbox-flagged", FollowUpFlagStatus::Flagged),
+            (&inbox, "inbox-plain", FollowUpFlagStatus::NotFlagged),
+            (&archive, "archive-flagged", FollowUpFlagStatus::Flagged),
+        ] {
+            assert_eq!(
+                cached_flag(&cache, folder, id).await,
+                Some(expected),
+                "{id}"
+            );
+        }
+
+        let steady = provider(vec![
+            flag_page(
+                vec![read_flag_change("inbox-flagged")],
+                MessageDeltaProgress::Complete(cursor("v2-inbox-next")),
+            ),
+            flag_page(
+                vec![],
+                MessageDeltaProgress::Complete(cursor("v2-archive-next")),
+            ),
+        ]);
+        let steady_requests = Arc::clone(&steady.requests);
+        let workflow = MailWorkflow::new(account_id(), steady, cache.clone());
+        let steady_rebuilds = AtomicUsize::new(0);
+        workflow
+            .synchronize_account(started_at() + Duration::from_secs(2), &|progress| {
+                if progress == MailSyncProgress::Rebuilding {
+                    steady_rebuilds.fetch_add(1, Ordering::Relaxed);
+                }
+            })
+            .await
+            .expect("the second sync is an ordinary delta round");
+
+        assert_eq!(
+            recorded(&steady_requests),
+            [
+                MessageDeltaRequest::Continue(cursor("v2-inbox")),
+                MessageDeltaRequest::Continue(cursor("v2-archive")),
+            ],
+            "the second sync resumes the saved cursors and rescans nothing"
+        );
+        assert_eq!(steady_rebuilds.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            cached_flag(&cache, &inbox, "inbox-flagged").await,
+            Some(FollowUpFlagStatus::Flagged),
+            "a read flag change keeps the stored flag"
+        );
+        cache.close_for_tests().await;
+    });
+}
