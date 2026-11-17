@@ -51,6 +51,9 @@ pub enum MailOperationError {
     /// The provider may have moved a message but did not return exact confirmation.
     #[error("the message move outcome is unknown")]
     MoveOutcomeUnknown,
+    /// The provider cannot rule out a read receipt for this unread message and sent nothing.
+    #[error("moving this unread message could send a read receipt")]
+    ReadReceiptRisk,
     /// The response or traversal exceeded the provider's bounded work limits.
     #[error("the mail request exceeded its resource limits")]
     ResourceLimitExceeded,
@@ -127,6 +130,7 @@ impl From<MailOperationError> for MailSendProviderError {
             MailOperationError::CredentialStoreUnavailable
             | MailOperationError::ServiceUnavailable
             | MailOperationError::InvalidResponse
+            | MailOperationError::ReadReceiptRisk
             | MailOperationError::ResourceLimitExceeded => Self::ServiceUnavailable,
         }
     }
@@ -292,7 +296,9 @@ pub trait MailProvider: Send + Sync {
     /// Returns [`MailOperationError::AccountMismatch`] when either folder is
     /// outside the signed-in account, [`MailOperationError::MoveOutcomeUnknown`]
     /// when the provider may have moved the message without exact confirmation,
-    /// or another provider error when it rejects the request.
+    /// [`MailOperationError::ReadReceiptRisk`] when the provider sent nothing because the
+    /// move could send a read receipt for an unread message, or another provider error when
+    /// it rejects the request.
     fn move_message(
         &self,
         source_folder: &FolderReference,
