@@ -129,7 +129,8 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
         with_evidence.mail_capabilities(&account_id).await,
         Ok(MailCapabilities::from_actions([
             MailAction::SetReadState,
-            MailAction::SetFollowUpFlagStatus
+            MailAction::SetFollowUpFlagStatus,
+            MailAction::Move
         ]))
     );
 }
@@ -162,6 +163,7 @@ fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build
     let enabled = MailCapabilities::from_actions([
         MailAction::SetReadState,
         MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
@@ -173,13 +175,37 @@ fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build
     ] {
         assert_eq!(capabilities(below), MailCapabilities::read_only());
     }
-    for action in [
-        MailAction::Move,
-        MailAction::Delete,
-        MailAction::Send,
-        MailAction::Reply,
+    for action in [MailAction::Delete, MailAction::Send, MailAction::Reply] {
+        assert!(
+            !capabilities(Some(product_version(("847", "32")))).supports(action),
+            "{action:?} stays off"
+        );
+    }
+}
+
+#[test]
+fn ews_profile_advertises_move_only_at_or_above_the_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let supports_move = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+            .supports(MailAction::Move)
+    };
+
+    assert!(supports_move(Some(product_version(("847", "32")))));
+    assert!(supports_move(Some(product_version(("2507", "10")))));
+    for below in [
+        Some(product_version(("847", "31"))),
+        Some(product_version(("516", "32"))),
+        None,
     ] {
-        assert!(!capabilities(Some(product_version(("847", "32")))).supports(action));
+        assert!(!supports_move(below));
     }
 }
 
@@ -260,7 +286,7 @@ async fn ews_mail_capabilities_require_the_signed_in_account() {
 
 #[tokio::test]
 async fn ews_move_rejects_accounts_without_capability_before_network_access() {
-    for version in [None, Some(product_version(("847", "32")))] {
+    for version in [None, Some(product_version(("847", "31")))] {
         let (provider, account_id) = provider_with_session(version).await;
         let capabilities = provider
             .mail_capabilities(&account_id)
