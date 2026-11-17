@@ -33,8 +33,8 @@ pub(super) fn follow_up_flag_status(message: &Message) -> FollowUpFlagStatus {
 
 /// A follow-up flag status that the write can set.
 ///
-/// `Complete` needs a completion date that no source read for the design states, so the
-/// write does not accept it.
+/// `Complete` is not one of them, because it needs a `CompleteDate` and the request sends
+/// no dates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum FlagWrite {
     Flagged,
@@ -87,6 +87,7 @@ pub(super) async fn update_message_follow_up_flag(
         serialize_flag_update_request(&current, requested).map_err(MailOperationError::from)?;
     send_state_update(&sequence, &request, message_id).await?;
 
+    // The update was dispatched, so any failure of the read-back leaves the outcome unknown.
     let (_, _, message) = read_fresh_message(&sequence, message_id, FLAG_PROPERTIES)
         .await
         .map_err(|_| MailOperationError::MessageUpdateOutcomeUnknown)?;
@@ -149,13 +150,14 @@ fn qualify_flag_status(document: &[u8]) -> Result<Vec<u8>, EwsError> {
         let (namespace, event) = reader
             .read_resolved_event()
             .map_err(|_| EwsError::InvalidResponse)?;
-        let event = match event {
+        let (next, event) = match event {
             Event::Eof => break,
             Event::Start(element) => scan.start(&namespace, element)?,
             Event::Empty(element) => scan.empty(&namespace, element)?,
             Event::End(element) => scan.end(element),
-            event => event,
+            event => (scan, event),
         };
+        scan = next;
         writer
             .write_event(event.into_owned())
             .map_err(|_| EwsError::InvalidResponse)?;
@@ -168,58 +170,66 @@ fn qualify_flag_status(document: &[u8]) -> Result<Vec<u8>, EwsError> {
 }
 
 impl FlagScan {
+    /// Moves past a start tag and returns the event to write for it.
     fn start<'a>(
-        &mut self,
+        self,
         namespace: &ResolveResult<'_>,
         element: BytesStart<'a>,
-    ) -> Result<Event<'a>, EwsError> {
+    ) -> Result<(Self, Event<'a>), EwsError> {
         match self {
             Self::Outside { seen } if is_types_element(namespace, &element, b"Flag") => {
-                if *seen {
+                if seen {
                     return Err(EwsError::InvalidResponse);
                 }
-                let prefix = element_prefix(&element)?;
-                *self = Self::InFlag {
-                    prefix,
+                let scan = Self::InFlag {
+                    prefix: element_prefix(&element)?,
                     status_seen: false,
                 };
-                Ok(Event::Start(element))
+                Ok((scan, Event::Start(element)))
             }
-            Self::Outside { .. } => Ok(Event::Start(element)),
+            Self::Outside { .. } => Ok((self, Event::Start(element))),
             Self::InFlag {
                 prefix,
                 status_seen: false,
             } if element.local_name().as_ref() == b"FlagStatus" => {
-                let prefix = std::mem::take(prefix);
-                if is_types_element(namespace, &element, b"FlagStatus") {
-                    *self = Self::InStatus {
-                        prefix,
-                        renamed: false,
-                    };
-                    return Ok(Event::Start(element));
-                }
-                if element.attributes().next().is_some() {
-                    return Err(EwsError::InvalidResponse);
-                }
-                let renamed = BytesStart::new(format!("{prefix}:FlagStatus"));
-                *self = Self::InStatus {
-                    prefix,
-                    renamed: true,
-                };
-                Ok(Event::Start(renamed))
+                Self::open_status(prefix, namespace, element)
             }
             Self::InFlag { .. } | Self::InStatus { .. } => Err(EwsError::InvalidResponse),
         }
     }
 
-    fn empty<'a>(
-        &self,
+    fn open_status<'a>(
+        prefix: String,
         namespace: &ResolveResult<'_>,
         element: BytesStart<'a>,
-    ) -> Result<Event<'a>, EwsError> {
+    ) -> Result<(Self, Event<'a>), EwsError> {
+        if is_types_element(namespace, &element, b"FlagStatus") {
+            let scan = Self::InStatus {
+                prefix,
+                renamed: false,
+            };
+            return Ok((scan, Event::Start(element)));
+        }
+        if element.attributes().next().is_some() {
+            return Err(EwsError::InvalidResponse);
+        }
+        let renamed = BytesStart::new(format!("{prefix}:FlagStatus"));
+        let scan = Self::InStatus {
+            prefix,
+            renamed: true,
+        };
+        Ok((scan, Event::Start(renamed)))
+    }
+
+    /// Passes an empty element outside `Flag`. An empty element in `Flag` has no status.
+    fn empty<'a>(
+        self,
+        namespace: &ResolveResult<'_>,
+        element: BytesStart<'a>,
+    ) -> Result<(Self, Event<'a>), EwsError> {
         match self {
             Self::Outside { .. } if !is_types_element(namespace, &element, b"Flag") => {
-                Ok(Event::Empty(element))
+                Ok((self, Event::Empty(element)))
             }
             Self::Outside { .. } | Self::InFlag { .. } | Self::InStatus { .. } => {
                 Err(EwsError::InvalidResponse)
@@ -227,23 +237,25 @@ impl FlagScan {
         }
     }
 
-    fn end<'a>(&mut self, element: BytesEnd<'a>) -> Event<'a> {
+    /// Moves past an end tag and returns the event to write for it.
+    fn end(self, element: BytesEnd<'_>) -> (Self, Event<'_>) {
         match self {
             Self::InStatus { prefix, renamed } => {
-                let renamed_end = (*renamed).then(|| BytesEnd::new(format!("{prefix}:FlagStatus")));
-                *self = Self::InFlag {
-                    prefix: std::mem::take(prefix),
+                let event = if renamed {
+                    Event::End(BytesEnd::new(format!("{prefix}:FlagStatus")))
+                } else {
+                    Event::End(element)
+                };
+                let scan = Self::InFlag {
+                    prefix,
                     status_seen: true,
                 };
-                Event::End(renamed_end.unwrap_or(element))
+                (scan, event)
             }
             Self::InFlag {
                 status_seen: true, ..
-            } => {
-                *self = Self::Outside { seen: true };
-                Event::End(element)
-            }
-            Self::InFlag { .. } | Self::Outside { .. } => Event::End(element),
+            } => (Self::Outside { seen: true }, Event::End(element)),
+            Self::InFlag { .. } | Self::Outside { .. } => (self, Event::End(element)),
         }
     }
 }
@@ -265,5 +277,6 @@ fn element_prefix(element: &BytesStart<'_>) -> Result<String, EwsError> {
         .into_inner();
     String::from_utf8(prefix.to_vec()).map_err(|_| EwsError::InvalidResponse)
 }
+
 #[cfg(test)]
 mod tests;
