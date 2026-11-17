@@ -140,7 +140,9 @@ enum FlagScan {
 /// types namespace passes unchanged.
 ///
 /// Fails unless the document has exactly one `Flag` element in the types namespace with a
-/// prefix and exactly one `FlagStatus` child that holds text and has no attributes.
+/// prefix and exactly one `FlagStatus` child with no element children. The child may be
+/// empty. It must have no attributes when it is renamed; an already-qualified child keeps
+/// its attributes.
 fn qualify_flag_status(document: &[u8]) -> Result<Vec<u8>, EwsError> {
     let mut reader = NsReader::from_reader(document);
     let mut writer = Writer::new(Vec::with_capacity(document.len() + 16));

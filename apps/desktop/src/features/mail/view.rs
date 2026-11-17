@@ -489,10 +489,10 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
 
     match error {
         MailWorkflowError::Provider(MailOperationError::AccessDenied) => {
-            "Microsoft denied mail access. Review account permissions and try again."
+            "The mail server denied mail access. Review account permissions and try again."
         }
         MailWorkflowError::Provider(MailOperationError::SignInRequired) => {
-            "Your Microsoft sign-in needs attention. Return to Accounts and connect again."
+            "Your account sign-in needs attention. Return to Accounts and connect again."
         }
         MailWorkflowError::Provider(MailOperationError::RateLimited { .. }) => {
             "The mail server asked Einfach Mail to wait. Try again in a few minutes."
