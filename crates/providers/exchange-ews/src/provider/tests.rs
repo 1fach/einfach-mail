@@ -30,8 +30,8 @@ use super::{
     ExchangeEwsProvider,
     mail::{
         EwsSyncCursor, SyncRequestState, decode_cursor, encode_cursor, map_folder_change,
-        map_item_change, map_sync_responses, message_sync_request, read_state_write_failure,
-        request_sync_state,
+        map_item_change, map_sync_responses, message_sync_request, request_sync_state,
+        state_write_failure,
     },
     session::{EwsSession, profile_for},
 };

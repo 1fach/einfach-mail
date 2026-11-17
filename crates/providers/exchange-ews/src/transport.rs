@@ -135,6 +135,29 @@ impl EwsTransport {
         Self::new_with_client_builder(endpoint, username, password, build_client_builder())
     }
 
+    /// Starts a transport that trusts the HTTP mock server's test CA.
+    ///
+    /// A request that gets no response within `timeout` fails as a send error.
+    #[cfg(test)]
+    pub(crate) fn for_mock_server(
+        endpoint: &str,
+        timeout: std::time::Duration,
+    ) -> Result<Self, EwsError> {
+        let certificate =
+            reqwest::Certificate::from_pem(httpmock::server::DEFAULT_CA_CERTIFICATE.as_bytes())
+                .map_err(|_| EwsError::ServiceUnavailable)?;
+        let client_builder = build_client_builder()
+            .no_proxy()
+            .add_root_certificate(certificate)
+            .timeout(timeout);
+        Self::new_with_client_builder(
+            endpoint,
+            "EXAMPLE\\ada".to_owned(),
+            SecretString::from("synthetic-only"),
+            client_builder,
+        )
+    }
+
     fn new_with_client_builder(
         endpoint: &str,
         username: String,

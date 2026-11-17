@@ -45,6 +45,14 @@ impl CurrentEwsItemVersion {
             change_key: change_key.to_owned(),
         })
     }
+
+    /// Names the item at this version, so a write fails when another client changed it.
+    pub(crate) fn versioned_item_id(&self) -> BaseItemId {
+        BaseItemId::ItemId {
+            id: self.id.clone(),
+            change_key: Some(self.change_key.clone()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,12 +77,24 @@ pub(crate) enum GetItemError {
     InvalidResponse,
 }
 
-pub(crate) fn get_item_request(message_id: &MessageId) -> GetItem {
+/// Builds the `GetItem` request that precedes a write.
+///
+/// `properties` are field URIs that the response must also carry. An empty list asks for the
+/// item ID and change key only.
+pub(crate) fn get_item_request(message_id: &MessageId, properties: &[&'static str]) -> GetItem {
+    let additional_properties = (!properties.is_empty()).then(|| {
+        properties
+            .iter()
+            .map(|field_uri| PathToElement::FieldURI {
+                field_URI: (*field_uri).to_owned(),
+            })
+            .collect()
+    });
     GetItem {
         item_shape: ItemShape {
             base_shape: BaseShape::IdOnly,
             include_mime_content: Some(false),
-            additional_properties: None,
+            additional_properties,
         },
         item_ids: vec![BaseItemId::ItemId {
             id: message_id.as_str().to_owned(),
@@ -104,15 +124,19 @@ pub(crate) fn parse_get_item_response(document: &[u8]) -> Result<ParsedGetItemRe
     })
 }
 
-pub(crate) fn current_item_version(
+/// Returns the version evidence, the ID with its change key, and the message.
+///
+/// The response must be one `Success` with `NoError` that holds one `Message` with the
+/// requested ID and a non-empty change key, or one matching `Error`.
+pub(crate) fn fresh_message(
     response: ParsedGetItemResponse,
     requested_id: &MessageId,
-) -> Result<(Option<ServerVersionInfo>, CurrentEwsItemVersion), GetItemError> {
+) -> Result<(Option<ServerVersionInfo>, CurrentEwsItemVersion, Message), GetItemError> {
     let EwsSoapResponse {
         messages,
         server_version,
     } = response.response;
-    let [response_message] = messages.as_slice() else {
+    let Ok([response_message]) = <[_; 1]>::try_from(messages) else {
         return Err(GetItemError::InvalidResponse);
     };
     let [Some(response_code)] = response.response_codes.as_slice() else {
@@ -120,12 +144,13 @@ pub(crate) fn current_item_version(
     };
     match (response_message, response_code) {
         (ResponseClass::Success(response), ResponseCode::NoError) => {
-            let [ews::RealItem::Message(message)] = response.items.inner.as_slice() else {
+            let Ok([ews::RealItem::Message(message)]) = <[_; 1]>::try_from(response.items.inner)
+            else {
                 return Err(GetItemError::InvalidResponse);
             };
-            let version = CurrentEwsItemVersion::from_message(message, requested_id)
+            let version = CurrentEwsItemVersion::from_message(&message, requested_id)
                 .map_err(|_| GetItemError::InvalidResponse)?;
-            Ok((server_version, version))
+            Ok((server_version, version, message))
         }
         (ResponseClass::Error(error), response_code)
             if *response_code != ResponseCode::NoError && error.response_code == *response_code =>
@@ -136,42 +161,57 @@ pub(crate) fn current_item_version(
     }
 }
 
+/// Builds the one `UpdateItem` that sets `field_uri` of the item at `current`.
+///
+/// Every state write shares these settings. The write is saved without sending, and the
+/// server rejects it when another client changed the item since `current` was read.
+pub(crate) fn state_update_request(
+    current: &CurrentEwsItemVersion,
+    field_uri: &str,
+    value: Message,
+) -> UpdateItem {
+    UpdateItem {
+        message_disposition: MessageDisposition::SaveOnly,
+        conflict_resolution: Some(ConflictResolution::NeverOverwrite),
+        item_changes: vec![ItemChange {
+            item_change: ItemChangeInner {
+                item_id: current.versioned_item_id(),
+                updates: Updates {
+                    inner: vec![ItemChangeDescription::SetItemField {
+                        field_uri: PathToElement::FieldURI {
+                            field_URI: field_uri.to_owned(),
+                        },
+                        message: value,
+                    }],
+                },
+            },
+        }],
+    }
+}
+
 pub(crate) fn serialize_update_item_request(
     current: &CurrentEwsItemVersion,
     requested: ReadState,
 ) -> Result<Vec<u8>, EwsError> {
     let is_read = matches!(requested, ReadState::Read);
-    let request = UpdateItem {
-        message_disposition: MessageDisposition::SaveOnly,
-        conflict_resolution: Some(ConflictResolution::NeverOverwrite),
-        item_changes: vec![ItemChange {
-            item_change: ItemChangeInner {
-                item_id: BaseItemId::ItemId {
-                    id: current.id.clone(),
-                    change_key: Some(current.change_key.clone()),
-                },
-                updates: Updates {
-                    inner: vec![ItemChangeDescription::SetItemField {
-                        field_uri: PathToElement::FieldURI {
-                            field_URI: "message:IsRead".to_owned(),
-                        },
-                        message: Message {
-                            is_read: Some(is_read),
-                            ..Message::default()
-                        },
-                    }],
-                },
-            },
-        }],
-    };
+    let request = state_update_request(
+        current,
+        "message:IsRead",
+        Message {
+            is_read: Some(is_read),
+            ..Message::default()
+        },
+    );
     add_suppress_read_receipts(&serialize_soap_request(request)?)
 }
 
+/// Confirms that the server applied one state write to the requested item.
+///
+/// A state write sets an absolute value, and the response names the item without the value.
 pub(crate) fn confirm_update(
     response: ParsedUpdateItemResponse,
     requested_id: &MessageId,
-    requested: ReadState,
-) -> Result<ReadState, UpdateConfirmationError> {
+) -> Result<(), UpdateConfirmationError> {
     let ParsedUpdateItemResponse {
         response,
         response_codes,
@@ -198,7 +238,7 @@ pub(crate) fn confirm_update(
             {
                 return Err(UpdateConfirmationError::Unknown);
             }
-            Ok(requested)
+            Ok(())
         }
         (ResponseClass::Error(error), response_code)
             if *response_code != ResponseCode::NoError && error.response_code == *response_code =>

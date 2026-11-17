@@ -9,7 +9,7 @@ use crate::transport::EwsSoapResponse;
 
 use super::{
     CurrentEwsItemVersion, GetItemError, ParsedUpdateItemResponse, UpdateConfirmationError,
-    confirm_update, current_item_version, parse_get_item_response, parse_update_item_response,
+    confirm_update, fresh_message, parse_get_item_response, parse_update_item_response,
     serialize_update_item_request,
 };
 
@@ -100,8 +100,8 @@ fn rejects_a_change_key_for_a_different_or_unversioned_item() {
 fn requires_an_explicit_no_error_code_for_a_fresh_get_item_version() {
     let parsed =
         parse_get_item_response(GET_ITEM_VERSIONED).expect("synthetic GetItem response parses");
-    let (server_version, current) =
-        current_item_version(parsed, &synthetic_message_id()).expect("GetItem is successful");
+    let (server_version, current, _) =
+        fresh_message(parsed, &synthetic_message_id()).expect("GetItem is successful");
     assert_eq!(
         server_version.and_then(|version| version.major_version),
         Some("15".to_owned())
@@ -118,7 +118,7 @@ fn requires_an_explicit_no_error_code_for_a_fresh_get_item_version() {
     let parsed = parse_get_item_response(contradictory_response.as_bytes())
         .expect("contradictory response remains structurally valid");
     assert!(matches!(
-        current_item_version(parsed, &synthetic_message_id()),
+        fresh_message(parsed, &synthetic_message_id()),
         Err(GetItemError::InvalidResponse)
     ));
 }
@@ -139,20 +139,12 @@ fn confirms_only_one_matching_item_with_a_new_or_current_change_key() {
     };
 
     assert_eq!(
-        confirm_update(
-            response("synthetic-change-key"),
-            &synthetic_message_id(),
-            ReadState::Read
-        ),
-        Ok(ReadState::Read)
+        confirm_update(response("synthetic-change-key"), &synthetic_message_id()),
+        Ok(())
     );
     assert_eq!(
-        confirm_update(
-            response("next-change-key"),
-            &synthetic_message_id(),
-            ReadState::Unread
-        ),
-        Ok(ReadState::Unread)
+        confirm_update(response("next-change-key"), &synthetic_message_id()),
+        Ok(())
     );
 }
 
@@ -161,10 +153,7 @@ fn parses_and_confirms_a_synthetic_update_item_soap_response() {
     let response = parse_update_item_response(UPDATE_ITEM_SUCCESS)
         .expect("synthetic UpdateItem response parses");
 
-    assert_eq!(
-        confirm_update(response, &synthetic_message_id(), ReadState::Read),
-        Ok(ReadState::Read)
-    );
+    assert_eq!(confirm_update(response, &synthetic_message_id()), Ok(()));
 }
 
 #[test]
@@ -180,7 +169,7 @@ fn rejects_mismatched_success_and_ambiguous_update_responses() {
         ResponseCode::NoError,
     );
     assert_eq!(
-        confirm_update(wrong_id, &synthetic_message_id(), ReadState::Read),
+        confirm_update(wrong_id, &synthetic_message_id()),
         Err(UpdateConfirmationError::Unknown)
     );
     assert_eq!(
@@ -192,8 +181,7 @@ fn rejects_mismatched_success_and_ambiguous_update_responses() {
                 },
                 response_codes: Vec::new(),
             },
-            &synthetic_message_id(),
-            ReadState::Read
+            &synthetic_message_id()
         ),
         Err(UpdateConfirmationError::Unknown)
     );
@@ -212,7 +200,7 @@ fn requires_no_error_response_code_for_success() {
         ResponseCode::ErrorInvalidChangeKey,
     );
     assert_eq!(
-        confirm_update(success, &synthetic_message_id(), ReadState::Read),
+        confirm_update(success, &synthetic_message_id()),
         Err(UpdateConfirmationError::Unknown)
     );
 
@@ -228,7 +216,7 @@ fn requires_no_error_response_code_for_success() {
         response_codes: vec![Some(ResponseCode::ErrorInvalidChangeKey)],
     };
     assert_eq!(
-        confirm_update(rejected, &synthetic_message_id(), ReadState::Read),
+        confirm_update(rejected, &synthetic_message_id()),
         Err(UpdateConfirmationError::Rejected(
             ResponseCode::ErrorInvalidChangeKey
         ))
@@ -240,7 +228,7 @@ fn parses_an_explicit_conflict_as_rejected_and_a_warning_as_unknown() {
     let conflict = parse_update_item_response(UPDATE_ITEM_CONFLICT)
         .expect("synthetic conflict response parses");
     assert_eq!(
-        confirm_update(conflict, &synthetic_message_id(), ReadState::Read),
+        confirm_update(conflict, &synthetic_message_id()),
         Err(UpdateConfirmationError::Rejected(
             ResponseCode::ErrorInvalidChangeKey
         ))
@@ -249,7 +237,7 @@ fn parses_an_explicit_conflict_as_rejected_and_a_warning_as_unknown() {
     let warning =
         parse_update_item_response(UPDATE_ITEM_WARNING).expect("synthetic warning response parses");
     assert_eq!(
-        confirm_update(warning, &synthetic_message_id(), ReadState::Read),
+        confirm_update(warning, &synthetic_message_id()),
         Err(UpdateConfirmationError::Unknown)
     );
 }

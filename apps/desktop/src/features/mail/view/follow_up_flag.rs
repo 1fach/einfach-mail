@@ -188,13 +188,13 @@ pub(super) fn follow_up_flag_confirmed_message(status: FollowUpFlagStatus) -> &'
 pub(super) fn follow_up_flag_cache_sync_message(status: FollowUpFlagStatus) -> &'static str {
     match status {
         FollowUpFlagStatus::NotFlagged => {
-            "Microsoft cleared the follow-up flag. Sync this folder to update the encrypted cache."
+            "The mail server cleared the follow-up flag. Sync this folder to update the encrypted cache."
         }
         FollowUpFlagStatus::Flagged => {
-            "Microsoft flagged this message. Sync this folder to update the encrypted cache."
+            "The mail server flagged this message. Sync this folder to update the encrypted cache."
         }
         FollowUpFlagStatus::Complete => {
-            "Microsoft marked follow-up complete. Sync this folder to update the encrypted cache."
+            "The mail server marked follow-up complete. Sync this folder to update the encrypted cache."
         }
     }
 }
@@ -205,16 +205,16 @@ pub(super) fn follow_up_flag_failure_message(
 ) -> String {
     match error {
         MailWorkflowError::Provider(MailOperationError::AccessDenied) => {
-            "Microsoft denied the flag change. Review mail permissions or check your organization's consent policies.".to_owned()
+            "The mail server denied the flag change. Review mail permissions or check your organization's access policies.".to_owned()
         }
         MailWorkflowError::Provider(MailOperationError::SignInRequired) => {
-            "Your Microsoft sign-in needs attention. Return to Accounts and reconnect.".to_owned()
+            "Your account sign-in needs attention. Return to Accounts and reconnect.".to_owned()
         }
         MailWorkflowError::Provider(MailOperationError::RateLimited { .. }) => {
-            "Microsoft asked Einfach Mail to wait before retrying. Try again later.".to_owned()
+            "The mail server asked Einfach Mail to wait before retrying. Try again later.".to_owned()
         }
         MailWorkflowError::Provider(MailOperationError::MessageUpdateOutcomeUnknown) => {
-            "Microsoft may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again.".to_owned()
+            "The mail server may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again.".to_owned()
         }
         MailWorkflowError::FolderSyncRequired => {
             "Sync this folder before changing message state again.".to_owned()

@@ -26,7 +26,7 @@ fn recognizes_exchange_2013_sp1_and_later_product_builds() {
     ] {
         assert!(
             ExchangeProductVersion::from_server_version_info(&info)
-                .is_some_and(ExchangeProductVersion::supports_read_receipt_suppression)
+                .is_some_and(ExchangeProductVersion::meets_mail_write_minimum)
         );
     }
 }
@@ -43,7 +43,7 @@ fn rejects_older_incomplete_malformed_and_overflowing_product_versions() {
     ] {
         assert!(
             ExchangeProductVersion::from_server_version_info(&info)
-                .is_none_or(|version| !version.supports_read_receipt_suppression())
+                .is_none_or(|version| !version.meets_mail_write_minimum())
         );
     }
 }
