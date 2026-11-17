@@ -158,13 +158,132 @@ fn cursor_is_scoped_to_one_folder_and_rejects_unknown_versions() {
             .folder_id,
         "folder-1"
     );
-    assert_eq!(
-        decode_cursor(r#"{"version":2,"folder_id":"folder-1","sync_state":null}"#),
-        Err(MailOperationError::InvalidResponse)
-    );
+    for version in [0, 3] {
+        assert_eq!(
+            decode_cursor(&format!(
+                r#"{{"version":{version},"folder_id":"folder-1","sync_state":null}}"#
+            )),
+            Err(MailOperationError::InvalidResponse),
+            "version {version}"
+        );
+    }
     assert_eq!(
         decode_cursor("x".repeat(300_000).as_str()),
         Err(MailOperationError::ResourceLimitExceeded)
+    );
+}
+
+#[test]
+fn new_cursors_carry_version_2_and_round_trip() {
+    let cursor = encode_cursor("folder-1", Some("server-state".to_owned()))
+        .expect("synthetic server cursor is encoded");
+    assert_eq!(
+        decode_cursor(cursor.as_str()),
+        Ok(EwsSyncCursor {
+            version: 2,
+            folder_id: "folder-1".to_owned(),
+            sync_state: Some("server-state".to_owned()),
+        })
+    );
+    let reset = encode_cursor("folder-1", None).expect("reset cursor is encoded");
+    assert!(reset.as_str().contains(r#""version":2"#), "{}", reset.as_str());
+}
+
+fn version_1_cursor(folder_id: &str, sync_state: Option<&str>) -> MessageDeltaLink {
+    MessageDeltaLink::from_opaque(
+        serde_json::json!({"version": 1, "folder_id": folder_id, "sync_state": sync_state})
+            .to_string(),
+    )
+}
+
+#[test]
+fn a_version_1_cursor_with_a_sync_state_resets_and_the_next_request_has_no_state() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    let stored = version_1_cursor("synthetic-folder", Some("synthetic-old-state"));
+    assert_eq!(
+        request_sync_state(&folder_id, MessageDeltaRequest::Continue(stored)),
+        Ok(SyncRequestState::Reset)
+    );
+
+    let reset = encode_cursor("synthetic-folder", None).expect("reset cursor encodes");
+    let SyncRequestState::Send(sync_state) =
+        request_sync_state(&folder_id, MessageDeltaRequest::Continue(reset))
+            .expect("the reset cursor names this folder")
+    else {
+        panic!("the reset cursor is sent as an enumeration");
+    };
+    let document = serialize_soap_request(message_sync_request(&folder_id, sync_state))
+        .expect("synthetic SyncFolderItems request serializes");
+    let xml = String::from_utf8(document).expect("SOAP request is UTF-8");
+    assert!(!xml.contains("SyncState"), "{xml}");
+    assert!(xml.contains("FieldURI=\"item:Flag\""), "{xml}");
+}
+
+#[test]
+fn a_version_1_cursor_without_a_sync_state_continues_the_enumeration() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    let stored = version_1_cursor("synthetic-folder", None);
+    assert_eq!(
+        request_sync_state(&folder_id, MessageDeltaRequest::Continue(stored)),
+        Ok(SyncRequestState::Send(None))
+    );
+}
+
+#[test]
+fn a_version_2_cursor_sends_its_sync_state() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    let stored = encode_cursor("synthetic-folder", Some("synthetic-state".to_owned()))
+        .expect("synthetic cursor encodes");
+    assert_eq!(
+        request_sync_state(&folder_id, MessageDeltaRequest::Continue(stored)),
+        Ok(SyncRequestState::Send(Some("synthetic-state".to_owned())))
+    );
+}
+
+#[test]
+fn a_foreign_or_malformed_version_1_cursor_is_refused_not_reset() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    for stored in [
+        version_1_cursor("synthetic-other-folder", Some("synthetic-old-state")),
+        MessageDeltaLink::from_opaque(
+            r#"{"version":1,"folder_id":"synthetic-folder","sync_state":5}"#.to_owned(),
+        ),
+        MessageDeltaLink::from_opaque("not a cursor".to_owned()),
+    ] {
+        assert_eq!(
+            request_sync_state(&folder_id, MessageDeltaRequest::Continue(stored)),
+            Err(MailOperationError::InvalidResponse)
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_provider_answers_a_version_1_cursor_with_a_reset_before_any_request() {
+    let (provider, account_id) = provider_with_session(None).await;
+    let folder = FolderReference::new(
+        account_id,
+        FolderId::try_from("synthetic-folder".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let stored = version_1_cursor("synthetic-folder", Some("synthetic-old-state"));
+
+    let response = provider
+        .message_delta_page(&folder, MessageDeltaRequest::Continue(stored))
+        .await
+        .expect("the reset needs no connection to the unreachable synthetic host");
+    let MessageDeltaResponse::Reset(link) = response else {
+        panic!("a version 1 cursor with a sync state resets the folder");
+    };
+    assert_eq!(
+        decode_cursor(link.as_str()),
+        Ok(EwsSyncCursor {
+            version: 2,
+            folder_id: "synthetic-folder".to_owned(),
+            sync_state: None,
+        })
     );
 }
 
@@ -196,6 +315,7 @@ fn initial_cursor_has_no_sync_state_and_message_requests_omit_bodies() {
         "message:From",
         "message:Sender",
         "message:IsRead",
+        "item:Flag",
     ];
     for field in fields {
         assert!(xml.contains(&format!("FieldURI=\"{field}\"")), "{xml}");
@@ -311,8 +431,11 @@ fn exchange_with_synthetic_server(
     request: MessageDeltaRequest,
     sent_requests: &mut Vec<String>,
 ) -> MessageDeltaResponse {
-    let sync_state =
-        request_sync_state(folder_id, request).expect("synthetic request names this folder");
+    let SyncRequestState::Send(sync_state) =
+        request_sync_state(folder_id, request).expect("synthetic request names this folder")
+    else {
+        panic!("the synthetic cursor holds a version 2 state");
+    };
     let document = serialize_soap_request(message_sync_request(folder_id, sync_state))
         .expect("synthetic SyncFolderItems request serializes");
     let xml = String::from_utf8(document).expect("SOAP request is UTF-8");
@@ -376,7 +499,7 @@ fn an_initial_request_sends_no_sync_state_and_a_foreign_cursor_is_refused() {
         .expect("synthetic folder ID is valid");
     assert_eq!(
         request_sync_state(&folder_id, MessageDeltaRequest::Initial),
-        Ok(None)
+        Ok(SyncRequestState::Send(None))
     );
     let foreign = encode_cursor("synthetic-other-folder", Some("synthetic-state".to_owned()))
         .expect("synthetic cursor encodes");
@@ -469,6 +592,76 @@ fn message_changes_set_a_sanitized_preview_and_read_flag_changes_keep_it() {
             ),
             ("synthetic-emptied-id".to_owned(), None, ReadState::Unread),
         ]
+    );
+}
+
+#[test]
+fn message_requests_ask_for_the_follow_up_flag() {
+    let folder_id = FolderId::try_from("synthetic-folder".to_owned())
+        .expect("synthetic folder ID is valid");
+    let document = serialize_soap_request(message_sync_request(&folder_id, None))
+        .expect("synthetic SyncFolderItems request serializes");
+    let xml = String::from_utf8(document).expect("SOAP request is UTF-8");
+    assert_eq!(xml.matches("FieldURI=\"item:Flag\"").count(), 1, "{xml}");
+}
+
+#[test]
+fn message_changes_set_the_follow_up_flag_and_read_flag_changes_keep_it() {
+    let responses = parse_soap_response::<SyncFolderItems>(SYNC_FOLDER_ITEMS_FLAGS)
+        .expect("synthetic EWS flag page parses");
+    let response = map_sync_responses(
+        responses.messages,
+        "synthetic-folder",
+        SYNC_FOLDER_ITEMS_FLAGS.len(),
+    )
+    .expect("synthetic EWS flag page maps");
+    let MessageDeltaResponse::Page(response) = response else {
+        panic!("successful EWS page maps to a message page");
+    };
+    let (page, _) = response.into_parts();
+    let (changes, _) = page.into_parts();
+
+    let mut flags = Vec::new();
+    for change in changes {
+        let MessageDeltaChange::Upsert { id, patch } = change else {
+            panic!("fixture holds only message upserts");
+        };
+        let mut cached = MessageMetadata::new(
+            None,
+            MessageOrigin::new(None, None),
+            SystemTime::UNIX_EPOCH,
+            ReadState::Unread,
+            Some(FollowUpFlagStatus::Complete),
+        );
+        cached.apply_patch(patch);
+        flags.push((id.as_str().to_owned(), cached.follow_up_flag_status()));
+    }
+
+    assert_eq!(
+        flags,
+        [
+            (
+                "synthetic-flagged-id".to_owned(),
+                Some(FollowUpFlagStatus::Flagged)
+            ),
+            (
+                "synthetic-cleared-id".to_owned(),
+                Some(FollowUpFlagStatus::NotFlagged)
+            ),
+            (
+                "synthetic-unflagged-id".to_owned(),
+                Some(FollowUpFlagStatus::NotFlagged)
+            ),
+            (
+                "synthetic-complete-id".to_owned(),
+                Some(FollowUpFlagStatus::Complete)
+            ),
+            (
+                "synthetic-read-change-id".to_owned(),
+                Some(FollowUpFlagStatus::Complete)
+            ),
+        ],
+        "the read flag change keeps the cached status, which the fixture sets to Complete"
     );
 }
 

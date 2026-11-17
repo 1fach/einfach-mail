@@ -5,10 +5,10 @@ use einfach_mail_application::{
     MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderId, FolderReference, MailAction, MailCapabilities, MailFolder, MailFolderKind,
-    MailFolderKinds, Mailbox, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
-    MessageDeltaPage, MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview,
-    ReadState, UnreadCount,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities,
+    MailFolder, MailFolderKind, MailFolderKinds, Mailbox, MessageBody, MessageBodyType,
+    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
+    MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
 };
 use einfach_mail_provider_runtime as worker;
 use ews::{
@@ -93,7 +93,13 @@ where
         async move {
             let session = session_for_mail(&session_store, folder.account_id()).await?;
             worker::run(move |_cancellation: CancellationToken| async move {
-                let request_state = request_sync_state(folder.folder_id(), request)?;
+                let request_state = match request_sync_state(folder.folder_id(), request)? {
+                    SyncRequestState::Send(state) => state,
+                    SyncRequestState::Reset => {
+                        let link = encode_cursor(folder.folder_id().as_str(), None)?;
+                        return Ok(MessageDeltaResponse::Reset(link));
+                    }
+                };
                 let (response, response_bytes) = session
                     .transport
                     .execute_with_size(message_sync_request(folder.folder_id(), request_state))
@@ -461,22 +467,36 @@ fn map_folder(account_id: &AccountId, folder: Folder) -> Result<Option<MailFolde
     Ok(Some(folder))
 }
 
-/// Returns the sync state to send for `request`, or `None` for a full enumeration.
+/// What to do with the sync state that a message delta request carries.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum SyncRequestState {
+    /// Send this sync state, or none for a full enumeration.
+    Send(Option<String>),
+    /// Send nothing and report a reset, so the folder is enumerated again.
+    Reset,
+}
+
+/// Decides how to start the sync request for `request`.
 ///
 /// A cursor that names another folder is rejected, so a state is never sent to a
-/// folder that did not issue it.
+/// folder that did not issue it. A version 1 cursor holding a sync state was issued
+/// before sync requested `item:Flag`, and that state never reports a flag that was set
+/// earlier, so it resets the folder.
 pub(super) fn request_sync_state(
     folder_id: &FolderId,
     request: MessageDeltaRequest,
-) -> Result<Option<String>, MailOperationError> {
+) -> Result<SyncRequestState, MailOperationError> {
     match request {
-        MessageDeltaRequest::Initial => Ok(None),
+        MessageDeltaRequest::Initial => Ok(SyncRequestState::Send(None)),
         MessageDeltaRequest::Continue(link) => {
             let cursor = decode_cursor(link.as_str())?;
             if cursor.folder_id != folder_id.as_str() {
                 return Err(MailOperationError::InvalidResponse);
             }
-            Ok(cursor.sync_state)
+            if cursor.version == FLAGLESS_CURSOR_VERSION && cursor.sync_state.is_some() {
+                return Ok(SyncRequestState::Reset);
+            }
+            Ok(SyncRequestState::Send(cursor.sync_state))
         }
     }
 }
@@ -508,6 +528,7 @@ fn message_metadata_shape() -> ItemShape {
                 "message:From",
                 "message:Sender",
                 "message:IsRead",
+                "item:Flag",
             ]
             .into_iter()
             .map(|field_uri| PathToElement::FieldURI {
@@ -598,6 +619,7 @@ fn map_message(item: ews::RealItem) -> Result<Option<MessageDeltaChange>, EwsErr
     }) {
         return Ok(None);
     }
+    let flag_status = follow_up_flag_status(&message);
     let item_id = message.item_id.ok_or(EwsError::InvalidResponse)?;
     let received_at = message
         .date_time_received
@@ -621,7 +643,21 @@ fn map_message(item: ews::RealItem) -> Result<Option<MessageDeltaChange>, EwsErr
     } else {
         ReadState::Unread
     });
+    patch.set_follow_up_flag_status(Some(flag_status));
     Ok(Some(MessageDeltaChange::Upsert { id, patch }))
+}
+
+/// Maps the `Flag` of a message. A message without a `FlagStatus` is not flagged.
+fn follow_up_flag_status(message: &ews::Message) -> FollowUpFlagStatus {
+    match message
+        .flag
+        .as_ref()
+        .and_then(|flag| flag.flag_status.as_ref())
+    {
+        Some(ews::FlagStatus::Flagged) => FollowUpFlagStatus::Flagged,
+        Some(ews::FlagStatus::Complete) => FollowUpFlagStatus::Complete,
+        Some(ews::FlagStatus::NotFlagged) | None => FollowUpFlagStatus::NotFlagged,
+    }
 }
 
 fn map_recipient(recipient: Option<ews::Recipient>) -> Option<Mailbox> {
@@ -642,7 +678,7 @@ pub(super) fn encode_cursor(
         return Err(MailOperationError::ResourceLimitExceeded);
     }
     let encoded = serde_json::to_string(&EwsSyncCursor {
-        version: 1,
+        version: CURSOR_VERSION,
         folder_id: folder_id.to_owned(),
         sync_state,
     })
@@ -659,7 +695,7 @@ pub(super) fn decode_cursor(link: &str) -> Result<EwsSyncCursor, MailOperationEr
     }
     let cursor: EwsSyncCursor =
         serde_json::from_str(link).map_err(|_| MailOperationError::InvalidResponse)?;
-    if cursor.version != 1
+    if !(FLAGLESS_CURSOR_VERSION..=CURSOR_VERSION).contains(&cursor.version)
         || cursor.folder_id.is_empty()
         || cursor.folder_id.len() > 1024
         || cursor
@@ -671,6 +707,12 @@ pub(super) fn decode_cursor(link: &str) -> Result<EwsSyncCursor, MailOperationEr
     }
     Ok(cursor)
 }
+
+/// The cursor version that sync requests with `item:Flag` issue.
+const CURSOR_VERSION: u8 = 2;
+
+/// The cursor version that sync issued before it requested `item:Flag`.
+const FLAGLESS_CURSOR_VERSION: u8 = 1;
 
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
