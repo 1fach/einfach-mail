@@ -32,6 +32,22 @@ fn throttled_mail_service_is_not_reported_as_a_generic_failure() {
 }
 
 #[test]
+fn unsupported_meeting_item_copy_is_shared_by_all_write_feedback() {
+    let refusal = MailWorkflowError::Provider(MailOperationError::UnsupportedItemKind);
+    let expected = "Einfach Mail can't change this meeting message on this server yet. Use Outlook or Outlook on the web.";
+
+    assert_eq!(mail_error_message(refusal), expected);
+    assert_eq!(
+        read_state_failure_message(ReadState::Read, refusal),
+        expected
+    );
+    assert_eq!(
+        follow_up_flag_failure_message(FollowUpFlagStatus::Flagged, refusal),
+        expected
+    );
+}
+
+#[test]
 fn empty_message_detail_copy_reflects_message_availability() {
     let account = synthetic_account_id();
     let (_, cache, _) = fixture(account);

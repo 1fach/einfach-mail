@@ -75,6 +75,7 @@ pub(crate) struct ParsedGetItemResponse {
 pub(crate) enum GetItemError {
     Rejected(ResponseCode),
     InvalidResponse,
+    UnsupportedItemKind,
 }
 
 /// Builds the `GetItem` request that precedes a write.
@@ -126,8 +127,10 @@ pub(crate) fn parse_get_item_response(document: &[u8]) -> Result<ParsedGetItemRe
 
 /// Returns the version evidence, the ID with its change key, and the message.
 ///
-/// The response must be one `Success` with `NoError` that holds one `Message` with the
-/// requested ID and a non-empty change key, or one matching `Error`.
+/// A successful response must contain one `Message` with the requested ID and a non-empty change
+/// key. `MeetingRequest`, `MeetingResponse`, and `MeetingCancellation` return
+/// [`GetItemError::UnsupportedItemKind`]. Other item variants and malformed responses return
+/// [`GetItemError::InvalidResponse`]. A matching server error returns [`GetItemError::Rejected`].
 pub(crate) fn fresh_message(
     response: ParsedGetItemResponse,
     requested_id: &MessageId,
@@ -144,9 +147,17 @@ pub(crate) fn fresh_message(
     };
     match (response_message, response_code) {
         (ResponseClass::Success(response), ResponseCode::NoError) => {
-            let Ok([ews::RealItem::Message(message)]) = <[_; 1]>::try_from(response.items.inner)
-            else {
+            let Ok([item]) = <[_; 1]>::try_from(response.items.inner) else {
                 return Err(GetItemError::InvalidResponse);
+            };
+            let message = match item {
+                ews::RealItem::Message(message) => message,
+                ews::RealItem::MeetingRequest(_)
+                | ews::RealItem::MeetingResponse(_)
+                | ews::RealItem::MeetingCancellation(_) => {
+                    return Err(GetItemError::UnsupportedItemKind);
+                }
+                _ => return Err(GetItemError::InvalidResponse),
             };
             let version = CurrentEwsItemVersion::from_message(&message, requested_id)
                 .map_err(|_| GetItemError::InvalidResponse)?;

@@ -370,6 +370,7 @@ async fn read_fresh_message(
         Ok(fresh) => Ok(fresh),
         Err(GetItemError::Rejected(code)) => Err(map_item_response_code(code)),
         Err(GetItemError::InvalidResponse) => Err(MailOperationError::InvalidResponse),
+        Err(GetItemError::UnsupportedItemKind) => Err(MailOperationError::UnsupportedItemKind),
     }
 }
 

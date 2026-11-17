@@ -27,6 +27,12 @@ const RECEIPT_UNREAD_NO_VALUE: &[u8] =
     include_bytes!("../../../fixtures/get-item-receipt-unread-no-value.xml");
 const RECEIPT_NO_READ_STATE: &[u8] =
     include_bytes!("../../../fixtures/get-item-receipt-no-read-state.xml");
+const GET_ITEM_MEETING_REQUEST: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-request.xml");
+const GET_ITEM_MEETING_RESPONSE: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-response.xml");
+const GET_ITEM_MEETING_CANCELLATION: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-cancellation.xml");
 const MOVE_SUCCESS: &[u8] = include_bytes!("../../../fixtures/move-item-success.xml");
 const MOVE_REJECTED: &[u8] = include_bytes!("../../../fixtures/move-item-rejected.xml");
 const MOVE_STALE_CHANGE_KEY: &[u8] =

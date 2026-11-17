@@ -627,6 +627,62 @@ async fn read_receipt_refusal_explains_how_to_move_and_needs_no_sync(cx: &mut Te
     );
 }
 
+#[gpui_kit::test]
+async fn meeting_item_refusal_shows_provider_neutral_copy(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let account = synthetic_account_id();
+    let (profile, cache, _) = fixture(account);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = message_move_provider(
+        &cache,
+        MessageMoveActionResponse::UnsupportedItemKind,
+        Arc::clone(&calls),
+    );
+    let workflow = Arc::new(MailWorkflow::new(profile.id().clone(), provider, cache));
+    let mut mail_view = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| test_mail_view(profile, workflow, cx));
+        mail_view = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    let view = mail_view.expect("mail view is created with the test window");
+
+    wait_for_mail_sync_to_finish(context, &view).await;
+    let row = context
+        .debug_bounds("message-row-message-1")
+        .expect("source message is visible in the cached inbox");
+    context.simulate_click(row.center(), Modifiers::default());
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-actions")
+    })
+    .await;
+    let delete_action = context
+        .debug_bounds("message-delete")
+        .expect("opened message exposes its native Delete action");
+    context.simulate_click(delete_action.center(), Modifiers::default());
+
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-delete-error")
+    })
+    .await;
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    let refusal = MailWorkflowError::Provider(MailOperationError::UnsupportedItemKind);
+    assert!(context.cx.update(|cx| {
+        matches!(
+            &view.read(cx).well_known_folder_action_status,
+            WellKnownFolderActionStatus::Failed {
+                destination: MailFolderKind::DeletedItems,
+                error,
+                ..
+            } if *error == refusal
+        )
+    }));
+    assert_eq!(
+        accessible_alert_count(context, super::super::UNSUPPORTED_ITEM_KIND_MESSAGE),
+        1
+    );
+}
+
 #[test]
 fn a_message_that_changed_or_moved_elsewhere_has_its_own_copy() {
     let changed = mail_error_message(MailWorkflowError::Provider(
