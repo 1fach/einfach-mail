@@ -113,7 +113,8 @@ impl From<AccountOperationError> for MailSendProviderError {
 }
 
 impl From<MailOperationError> for MailSendProviderError {
-    /// Maps a failure from a read that precedes a send; no send request has been dispatched.
+    /// Maps a failure from a read that precedes a send, where no send request has been
+    /// dispatched. An outcome that is already unknown stays unknown.
     fn from(error: MailOperationError) -> Self {
         match error {
             MailOperationError::SignInRequired => Self::SignInRequired,
@@ -122,10 +123,10 @@ impl From<MailOperationError> for MailSendProviderError {
             MailOperationError::UnsupportedOperation => Self::UnsupportedOperation,
             MailOperationError::RateLimited { retry_after } => Self::RateLimited { retry_after },
             MailOperationError::MessageUpdateOutcomeUnknown
-            | MailOperationError::CredentialStoreUnavailable
+            | MailOperationError::MoveOutcomeUnknown => Self::OutcomeUnknown,
+            MailOperationError::CredentialStoreUnavailable
             | MailOperationError::ServiceUnavailable
             | MailOperationError::InvalidResponse
-            | MailOperationError::MoveOutcomeUnknown
             | MailOperationError::ResourceLimitExceeded => Self::ServiceUnavailable,
         }
     }
@@ -388,3 +389,6 @@ impl From<AccountOperationError> for MailOperationError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

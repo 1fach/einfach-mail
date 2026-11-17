@@ -15,7 +15,7 @@ use crate::components::{AppIcon, Command, InfoBar, StatusTone, keyboard_focus};
 
 use super::{
     MailView, MailViewEvent, MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason,
-    SyncStatus, WellKnownFolderActionStatus, mail_error_message, well_known_folder_mail_action,
+    SyncStatus, WellKnownFolderActionStatus, mail_error_message,
 };
 
 impl MailView {
@@ -76,7 +76,7 @@ impl MailView {
             }
             _ => ("message-move", "Move", "Moving…", AppIcon::Move),
         };
-        let action = well_known_folder_mail_action(destination);
+        let action = MailAction::for_move_to(Some(destination));
         Command::invoke(
             command_id,
             if pending { pending_label } else { label },
@@ -91,12 +91,19 @@ impl MailView {
         )
     }
 
-    fn move_destinations(&self, source_folder: &FolderReference) -> Vec<(FolderReference, String)> {
+    /// Lists the folders the open message can move to, with the labels the Move menu shows.
+    /// A folder is omitted when the account lacks the action that a move into it needs.
+    pub(super) fn move_destinations(
+        &self,
+        source_folder: &FolderReference,
+    ) -> Vec<(FolderReference, String)> {
+        let mail = self.profile.capabilities().mail();
         self.folders
             .iter()
             .filter(|folder| {
                 folder.reference() != source_folder
                     && folder.reference().account_id() == source_folder.account_id()
+                    && mail.supports(MailAction::for_move_to(folder.kind()))
             })
             .map(|folder| (folder.reference().clone(), self.folder_menu_label(folder)))
             .collect()

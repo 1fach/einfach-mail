@@ -1,3 +1,5 @@
+use einfach_mail_domain::MailFolder;
+
 use super::*;
 
 #[gpui_kit::test]
@@ -333,4 +335,155 @@ async fn confirmed_message_move_with_cache_failure_requests_sync(cx: &mut TestAp
             .expect("source cache lookup succeeds")
             .is_some()
     );
+}
+
+const DELETED_ITEMS_LABEL: &str = "Gelöschte Elemente";
+const KINDLESS_FOLDER_LABEL: &str = "Projects";
+
+fn actions(actions: impl IntoIterator<Item = MailAction>) -> MailCapabilities {
+    MailCapabilities::from_actions(actions)
+}
+
+/// Opens the first cached message in an account that has `capabilities`.
+///
+/// The cache holds Inbox, Archive, and a kindless Projects folder, and `keep_folder` selects which
+/// of them stay. The provider adds a Deleted Items folder with its kind.
+async fn open_message_with_capabilities(
+    cx: &mut TestAppContext,
+    capabilities: MailCapabilities,
+    keep_folder: impl Fn(&MailFolder) -> bool,
+) -> (Entity<MailView>, &mut VisualTestContext, MessageId) {
+    cx.update(gpui_kit::init);
+    let account = synthetic_account_id();
+    let (_, cache, message_id) = fixture(account.clone());
+    {
+        let mut data = cache.0.lock().expect("fixture cache mutex is healthy");
+        data.folders.push(
+            MailFolder::new(
+                FolderReference::new(
+                    account.clone(),
+                    FolderId::try_from("projects".to_owned())
+                        .expect("synthetic folder ID is valid"),
+                ),
+                None,
+                KINDLESS_FOLDER_LABEL.to_owned(),
+            )
+            .expect("synthetic kindless folder is valid"),
+        );
+        data.folders.retain(|folder| keep_folder(folder));
+    }
+    let profile = mail_profile_with_capabilities(account, capabilities);
+    let provider = message_move_provider(
+        &cache,
+        MessageMoveActionResponse::Confirm,
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let workflow = Arc::new(MailWorkflow::new(
+        profile.id().clone(),
+        provider,
+        cache.clone(),
+    ));
+    let mut mail_view = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| test_mail_view(profile, workflow, cx));
+        mail_view = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    let view = mail_view.expect("mail view is created with the test window");
+    wait_for_mail_sync_to_finish(context, &view).await;
+    open_first_cached_message(context);
+    (view, context, message_id)
+}
+
+fn open_move_menu(context: &mut VisualTestContext) {
+    let trigger = context
+        .debug_bounds("message-move")
+        .expect("opened message exposes its native move menu");
+    context.simulate_click(trigger.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+}
+
+fn menu_lists(context: &mut VisualTestContext, label: &str) -> bool {
+    context.update(|window, _| window.try_find_by_label(label).is_some())
+}
+
+#[gpui_kit::test]
+async fn move_menu_omits_deleted_items_without_the_delete_action(cx: &mut TestAppContext) {
+    let (_, context, _) = open_message_with_capabilities(
+        cx,
+        actions([MailAction::SetReadState, MailAction::Move]),
+        |_| true,
+    )
+    .await;
+
+    open_move_menu(context);
+
+    assert!(menu_lists(context, KINDLESS_FOLDER_LABEL));
+    assert!(!menu_lists(context, DELETED_ITEMS_LABEL));
+}
+
+#[gpui_kit::test]
+async fn move_menu_lists_every_folder_with_move_and_delete(cx: &mut TestAppContext) {
+    let (_, context, _) =
+        open_message_with_capabilities(cx, MailCapabilities::full_access(), |_| true).await;
+
+    open_move_menu(context);
+
+    assert!(menu_lists(context, KINDLESS_FOLDER_LABEL));
+    assert!(menu_lists(context, DELETED_ITEMS_LABEL));
+}
+
+#[gpui_kit::test]
+async fn move_menu_is_disabled_when_no_destination_remains(cx: &mut TestAppContext) {
+    let only_inbox = |folder: &MailFolder| folder.display_name() == "Inbox";
+    let (view, context, message_id) =
+        open_message_with_capabilities(cx, actions([MailAction::Move]), only_inbox).await;
+
+    assert!(context.cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.selected_folder
+                .as_ref()
+                .is_some_and(|source| view.move_destinations(source).is_empty())
+                && view.move_command(&message_id, cx).is_disabled()
+        })
+    }));
+    open_move_menu(context);
+    assert!(!menu_lists(context, DELETED_ITEMS_LABEL));
+}
+
+#[gpui_kit::test]
+async fn prepare_message_move_checks_the_destination_action(cx: &mut TestAppContext) {
+    let (view, _, _) = open_message_with_capabilities(
+        cx,
+        actions([MailAction::SetReadState, MailAction::Move]),
+        |_| true,
+    )
+    .await;
+    let reference_of = |view: &MailView, label: &str| {
+        view.folders
+            .iter()
+            .find(|folder| folder.display_name() == label)
+            .unwrap_or_else(|| panic!("fixture cache lists {label}"))
+            .reference()
+            .clone()
+    };
+
+    cx.update(|cx| {
+        let view = view.read(cx);
+        let deleted_items = reference_of(view, DELETED_ITEMS_LABEL);
+        assert!(
+            view.prepare_message_move(deleted_items, DELETED_ITEMS_LABEL.to_owned())
+                .is_none(),
+            "Move alone cannot reach Deleted Items"
+        );
+        for label in ["Archive", KINDLESS_FOLDER_LABEL] {
+            let destination = reference_of(view, label);
+            assert!(
+                view.prepare_message_move(destination, label.to_owned())
+                    .is_some(),
+                "{label} needs only Move"
+            );
+        }
+    });
 }
