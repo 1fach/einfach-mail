@@ -562,7 +562,8 @@ pub(crate) fn fixture(profile_account: AccountId) -> (AccountProfile, FixtureCac
         FolderId::try_from("inbox".to_owned()).expect("synthetic folder ID is valid"),
     );
     let folder = MailFolder::new(folder_reference.clone(), None, "Inbox".to_owned())
-        .expect("synthetic folder is valid");
+        .expect("synthetic folder is valid")
+        .with_kind(Some(MailFolderKind::Inbox));
     let archive_reference = FolderReference::new(
         profile_account.clone(),
         FolderId::try_from("archive".to_owned()).expect("synthetic folder ID is valid"),
