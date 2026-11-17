@@ -1,6 +1,6 @@
 # ADR 0068: Allow EWS mail writes under one write-safety contract
 
-- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); implementation tracked in issues #492 and #493 and the EWS parts of epic #490
+- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); amended on 2026-11-17 by the design for issue #492; implementation tracked in issues #492 and #493 and the EWS parts of epic #490
 - Date: 2026-11-16
 - Owners: Einfach Mail maintainers
 
@@ -180,6 +180,18 @@ Issue #493 must design these parts.
 Einfach Mail takes the operation for each write from Thunderbird: `UpdateItem` for the flag, `MoveItem` with `ReturnNewItemIds` for move, delete, and archive, and `CreateItem` for send and reply. It also takes the sync as the fallback when a move returns no ID.
 
 It is stricter in seven places, because a wrong write costs more than an unavailable one. It reads a fresh `ChangeKey` and never overwrites a conflict, where Thunderbird sends no `ChangeKey` and `AlwaysOverwrite`. It treats a `Warning` as uncertain. It checks response counts exactly. It never resends a write after throttling or HTTP 401. It gates on the numeric product build, not on the `Version` string. It keeps item IDs out of logs. It requests no delivery receipt on a send, where Thunderbird sets `IsDeliveryReceiptRequested` when its caller asks for one (`client/send_message.rs:65`).
+
+### Amendment 2026-11-17: rules settled by the design for issue #492
+
+The [design for issue #492](../design/ews-mail-writes/492-flag-move-delete-archive.md) settles the parts that section 3 left to that issue. These rules bind its pull requests. The design holds the reasons and the evidence.
+
+1. **Archive is a move destination, not a capability.** This rule resolves identity rule 6. `MailAction::Move` gates archive. The desktop offers Archive only when the cached folder list has a visible folder whose kind is `Archive`, for both providers. A capability describes the provider for a whole session, and the presence of an Archive folder is mailbox data that each sync refreshes.
+2. **One move port for both providers.** `MailProvider::move_message` returns the `MessageId` that the provider confirmed in the destination folder. `MailCache::move_message` takes the source ID and the destination ID and moves the row and the body in one transaction. Graph returns the requested ID, and its confirmation does not change.
+3. **A returned ID need not differ from the source ID.** In contract point 3, "a new non-empty ID" means the ID of the item after the move.
+4. **Field writes wait for the account sync guard.** A read-state or flag write requires the same successful account sync that a move requires. The workflow enforces identity rule 5 this way, and the guard is enough after a restart because it starts unset in every process. This is the one place where Graph behavior changes: after an uncertain move, a Graph account must also sync before its next read-state or flag write.
+5. **The flag write sends only the documented `Flag` element.** It sends no `PidTagFlagStatus` property and accepts only `Flagged` and `NotFlagged`. It sends nothing when the fresh read already shows the requested status. Until a host run shows that the update applies, Confirmed also requires a read of the item after the update that shows the requested status. That requirement adds to contract point 3 and removes nothing.
+6. **A receipt refusal has its own error.** Under contract point 10, an unread message that requests a receipt returns `MailOperationError::ReadReceiptRisk`, and a missing value returns `InvalidResponse`. Both are failures before dispatch.
+7. **Every mail write workflow checks `MailCapabilities` first.** The check comes before a reservation, a marker, or a provider write, and it covers send and reply.
 
 ## Alternatives
 
