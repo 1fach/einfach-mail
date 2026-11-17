@@ -23,6 +23,8 @@ use crate::{
 
 const UPDATE_ITEM_SUCCESS: &[u8] = include_bytes!("../../../../fixtures/update-item-success.xml");
 const UPDATE_ITEM_CONFLICT: &[u8] = include_bytes!("../../../../fixtures/update-item-conflict.xml");
+const UPDATE_ITEM_IRRESOLVABLE_CONFLICT: &[u8] =
+    include_bytes!("../../../../fixtures/update-item-irresolvable-conflict.xml");
 const UPDATE_ITEM_WARNING: &[u8] = include_bytes!("../../../../fixtures/update-item-warning.xml");
 const SYNC_PAGE: &[u8] = include_bytes!("../../../../fixtures/sync-folder-items-page.xml");
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
@@ -403,10 +405,15 @@ async fn a_flag_conflict_is_rejected_and_a_warning_is_unknown() {
     let item = "<t:Message>\n              <t:ItemId Id=\"synthetic-message-id\" ChangeKey=\"synthetic-change-key\" />\n            </t:Message>";
     let extra_item = success.replace(item, &format!("{item}{item}"));
     let incomplete = &success[..success.len() / 2];
-    let cases: [(&str, Vec<u8>, MailOperationError); 8] = [
+    let cases: [(&str, Vec<u8>, MailOperationError); 9] = [
         (
             "conflict",
             UPDATE_ITEM_CONFLICT.to_vec(),
+            MailOperationError::InvalidResponse,
+        ),
+        (
+            "irresolvable conflict",
+            UPDATE_ITEM_IRRESOLVABLE_CONFLICT.to_vec(),
             MailOperationError::InvalidResponse,
         ),
         (

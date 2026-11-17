@@ -157,10 +157,10 @@ fn read_state_confirmed_message(state: ReadState) -> &'static str {
 fn read_state_cache_sync_message(state: ReadState) -> &'static str {
     match state {
         ReadState::Read => {
-            "Microsoft marked this message read. Sync mail to update the encrypted cache."
+            "The mail server marked this message read. Sync mail to update the encrypted cache."
         }
         ReadState::Unread => {
-            "Microsoft marked this message unread. Sync mail to update the encrypted cache."
+            "The mail server marked this message unread. Sync mail to update the encrypted cache."
         }
     }
 }
@@ -186,16 +186,16 @@ pub(super) fn read_state_failure_message(state: ReadState, error: MailWorkflowEr
 fn read_state_failure_detail(error: MailWorkflowError) -> Option<&'static str> {
     match error {
         MailWorkflowError::Provider(MailOperationError::AccessDenied) => Some(
-            "Microsoft denied the change. Review mail permissions or check your organization's consent policies.",
+            "The mail server denied the change. Review mail permissions or check your organization's access policies.",
         ),
         MailWorkflowError::Provider(MailOperationError::SignInRequired) => {
-            Some("Your Microsoft sign-in needs attention. Return to Accounts and reconnect.")
+            Some("Your account sign-in needs attention. Return to Accounts and reconnect.")
         }
         MailWorkflowError::Provider(MailOperationError::RateLimited { .. }) => {
-            Some("Microsoft asked Einfach Mail to wait before retrying. Try again later.")
+            Some("The mail server asked Einfach Mail to wait before retrying. Try again later.")
         }
         MailWorkflowError::Provider(MailOperationError::MessageUpdateOutcomeUnknown) => Some(
-            "Microsoft may have changed this message's read state, but Einfach Mail could not confirm it. Sync mail before trying again.",
+            "The mail server may have changed this message's read state, but Einfach Mail could not confirm it. Sync mail before trying again.",
         ),
         _ => None,
     }
