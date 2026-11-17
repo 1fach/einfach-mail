@@ -21,6 +21,12 @@ const GET_ITEM_FLAGGED: &[u8] = include_bytes!("../../../fixtures/get-item-flag-
 const GET_ITEM_NOT_FLAGGED: &[u8] =
     include_bytes!("../../../fixtures/get-item-flag-not-flagged.xml");
 const GET_ITEM_ABSENT: &[u8] = include_bytes!("../../../fixtures/get-item-flag-absent.xml");
+const GET_ITEM_MEETING_REQUEST: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-request.xml");
+const GET_ITEM_MEETING_RESPONSE: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-response.xml");
+const GET_ITEM_MEETING_CANCELLATION: &[u8] =
+    include_bytes!("../../../fixtures/get-item-meeting-cancellation.xml");
 
 const SYNTHETIC_ID: &str = "synthetic-message-id";
 const SYNTHETIC_CHANGE_KEY: &str = "synthetic-change-key";

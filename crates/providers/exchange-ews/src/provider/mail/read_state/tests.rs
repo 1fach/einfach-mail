@@ -13,10 +13,18 @@ use super::{
     serialize_update_item_request,
 };
 
+mod sequence;
+
 const UPDATE_ITEM_SUCCESS: &[u8] = include_bytes!("../../..//fixtures/update-item-success.xml");
 const UPDATE_ITEM_CONFLICT: &[u8] = include_bytes!("../../..//fixtures/update-item-conflict.xml");
 const UPDATE_ITEM_WARNING: &[u8] = include_bytes!("../../..//fixtures/update-item-warning.xml");
 const GET_ITEM_VERSIONED: &[u8] = include_bytes!("../../..//fixtures/get-item-versioned.xml");
+const GET_ITEM_MEETING_REQUEST: &[u8] =
+    include_bytes!("../../..//fixtures/get-item-meeting-request.xml");
+const GET_ITEM_MEETING_RESPONSE: &[u8] =
+    include_bytes!("../../..//fixtures/get-item-meeting-response.xml");
+const GET_ITEM_MEETING_CANCELLATION: &[u8] =
+    include_bytes!("../../..//fixtures/get-item-meeting-cancellation.xml");
 
 fn synthetic_message_id() -> MessageId {
     MessageId::try_from("synthetic-message-id".to_owned()).expect("synthetic message ID is valid")
@@ -117,6 +125,35 @@ fn requires_an_explicit_no_error_code_for_a_fresh_get_item_version() {
         );
     let parsed = parse_get_item_response(contradictory_response.as_bytes())
         .expect("contradictory response remains structurally valid");
+    assert!(matches!(
+        fresh_message(parsed, &synthetic_message_id()),
+        Err(GetItemError::InvalidResponse)
+    ));
+}
+
+#[test]
+fn fresh_message_rejects_meeting_request_response_and_cancellation_as_unsupported_item_kind() {
+    for (name, fixture) in [
+        ("meeting request", GET_ITEM_MEETING_REQUEST),
+        ("meeting response", GET_ITEM_MEETING_RESPONSE),
+        ("meeting cancellation", GET_ITEM_MEETING_CANCELLATION),
+    ] {
+        let parsed = parse_get_item_response(fixture).expect("synthetic GetItem response parses");
+        assert!(
+            matches!(
+                fresh_message(parsed, &synthetic_message_id()),
+                Err(GetItemError::UnsupportedItemKind)
+            ),
+            "{name} is refused with its own error"
+        );
+    }
+
+    let meeting_message = String::from_utf8(GET_ITEM_VERSIONED.to_vec())
+        .expect("synthetic GetItem fixture is UTF-8")
+        .replace("<t:Message>", "<t:MeetingMessage>")
+        .replace("</t:Message>", "</t:MeetingMessage>");
+    let parsed = parse_get_item_response(meeting_message.as_bytes())
+        .expect("synthetic MeetingMessage response parses");
     assert!(matches!(
         fresh_message(parsed, &synthetic_message_id()),
         Err(GetItemError::InvalidResponse)

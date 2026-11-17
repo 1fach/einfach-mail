@@ -48,6 +48,9 @@ pub enum MailOperationError {
     /// The provider returned data that cannot be mapped to mail domain values.
     #[error("the mail service returned invalid data")]
     InvalidResponse,
+    /// The provider cannot change this kind of mail item.
+    #[error("the mail provider cannot change this kind of item")]
+    UnsupportedItemKind,
     /// The provider may have moved a message but did not return exact confirmation.
     #[error("the message move outcome is unknown")]
     MoveOutcomeUnknown,
@@ -134,6 +137,7 @@ impl From<MailOperationError> for MailSendProviderError {
             MailOperationError::CredentialStoreUnavailable
             | MailOperationError::ServiceUnavailable
             | MailOperationError::InvalidResponse
+            | MailOperationError::UnsupportedItemKind
             | MailOperationError::ReadReceiptRisk
             | MailOperationError::MessageChanged
             | MailOperationError::ResourceLimitExceeded => Self::ServiceUnavailable,

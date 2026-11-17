@@ -8,7 +8,8 @@ use einfach_mail_domain::FollowUpFlagStatus;
 use httpmock::{Mock, MockServer};
 
 use super::{
-    FlagWrite, GET_ITEM_ABSENT, GET_ITEM_FLAGGED, GET_ITEM_NOT_FLAGGED, flag_update_request,
+    FlagWrite, GET_ITEM_ABSENT, GET_ITEM_FLAGGED, GET_ITEM_MEETING_CANCELLATION,
+    GET_ITEM_MEETING_REQUEST, GET_ITEM_MEETING_RESPONSE, GET_ITEM_NOT_FLAGGED, flag_update_request,
     synthetic_message_id,
 };
 use crate::provider::{
@@ -479,6 +480,34 @@ async fn a_server_below_the_gate_or_with_an_unknown_version_receives_no_flag_upd
         assert_eq!(
             result,
             Err(MailOperationError::UnsupportedOperation),
+            "{name}"
+        );
+        mocks.assert_calls(1, 0, 0).await;
+    }
+}
+
+#[tokio::test]
+async fn meeting_items_stop_flag_before_update() {
+    for (name, fresh) in [
+        ("meeting request", GET_ITEM_MEETING_REQUEST),
+        ("meeting response", GET_ITEM_MEETING_RESPONSE),
+        ("meeting cancellation", GET_ITEM_MEETING_CANCELLATION),
+    ] {
+        let rig = FlagRig::start().await;
+        let session = rig.authenticated_session(LONG_TIMEOUT).await;
+        let mocks = rig
+            .mock_flag_write(
+                &Reply::ok(fresh),
+                &Reply::ok(UPDATE_ITEM_SUCCESS),
+                &Reply::ok(GET_ITEM_FLAGGED),
+            )
+            .await;
+
+        let result = write_flag(&session, FlagWrite::Flagged).await;
+
+        assert_eq!(
+            result,
+            Err(MailOperationError::UnsupportedItemKind),
             "{name}"
         );
         mocks.assert_calls(1, 0, 0).await;

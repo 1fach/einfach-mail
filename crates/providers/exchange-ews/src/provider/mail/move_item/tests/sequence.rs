@@ -12,6 +12,7 @@ use ews::server_version::ServerVersionInfo;
 use httpmock::{Mock, MockServer};
 
 use super::{
+    GET_ITEM_MEETING_CANCELLATION, GET_ITEM_MEETING_REQUEST, GET_ITEM_MEETING_RESPONSE,
     MOVE_INCOMPLETE, MOVE_MALFORMED, MOVE_REJECTED, MOVE_STALE_CHANGE_KEY, MOVE_SUCCESS,
     MOVE_SUCCESS_WITHOUT_ID, MOVE_TWO_ITEMS, MOVE_TWO_MESSAGES, MOVE_WARNING, MOVED_ID,
     RECEIPT_NO_READ_STATE, RECEIPT_READ_NO_VALUE, RECEIPT_READ_REQUESTED, RECEIPT_UNREAD_NO_VALUE,
@@ -244,23 +245,24 @@ async fn a_read_message_is_moved_whether_or_not_it_requests_a_receipt() {
 }
 
 #[tokio::test]
-async fn a_meeting_message_receives_no_move_item() {
-    let meeting_request = mutated(
-        &mutated(
-            RECEIPT_UNREAD_NOT_REQUESTED,
-            "<t:Message>",
-            "<t:MeetingRequest>",
-        ),
-        "</t:Message>",
-        "</t:MeetingRequest>",
-    );
-    let rig = MoveRig::start().await;
+async fn meeting_items_stop_move_before_move_item() {
+    for (name, fresh) in [
+        ("meeting request", GET_ITEM_MEETING_REQUEST),
+        ("meeting response", GET_ITEM_MEETING_RESPONSE),
+        ("meeting cancellation", GET_ITEM_MEETING_CANCELLATION),
+    ] {
+        let rig = MoveRig::start().await;
 
-    let (result, mocks) =
-        run_move(&rig, &Reply::ok(&meeting_request), &Reply::ok(MOVE_SUCCESS)).await;
+        let (result, mocks) = run_move(&rig, &Reply::ok(fresh), &Reply::ok(MOVE_SUCCESS)).await;
 
-    assert_eq!(result, Err(MailOperationError::InvalidResponse));
-    mocks.assert_calls(1, 0).await;
+        assert_eq!(
+            result,
+            Err(MailOperationError::UnsupportedItemKind),
+            "{name}"
+        );
+        mocks.assert_calls(1, 0).await;
+        assert_eq!(rig.operations(), ["GetItem"], "{name}");
+    }
 }
 
 #[tokio::test]
