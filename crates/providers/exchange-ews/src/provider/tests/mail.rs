@@ -85,6 +85,69 @@ async fn ews_folder_kinds_require_the_signed_in_account_before_network_access() 
     );
 }
 
+async fn provider_with_session(
+    server_version: Option<ExchangeProductVersion>,
+) -> (ExchangeEwsProvider<EmptySettingsStore>, AccountId) {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let profile = profile_for(&settings, server_version).expect("synthetic EWS profile is valid");
+    let account_id = profile.id().clone();
+    let transport = EwsTransport::new(
+        settings.endpoint(),
+        settings.username().to_owned(),
+        SecretString::from("synthetic-only"),
+    )
+    .expect("synthetic EWS transport starts without connecting");
+    let provider = ExchangeEwsProvider::new(EmptySettingsStore);
+    *provider.session.write().await =
+        Some(std::sync::Arc::new(EwsSession { profile, transport }));
+    (provider, account_id)
+}
+
+#[tokio::test]
+async fn ews_mail_capabilities_follow_the_session_profile() {
+    let (without_evidence, account_id) = provider_with_session(None).await;
+    assert_eq!(
+        without_evidence.mail_capabilities(&account_id).await,
+        Ok(MailCapabilities::read_only())
+    );
+
+    let info = ServerVersionInfo {
+        major_version: Some("15".to_owned()),
+        minor_version: Some("0".to_owned()),
+        major_build_number: Some("847".to_owned()),
+        minor_build_number: Some("32".to_owned()),
+        version: Some("Exchange2013_SP1".to_owned()),
+    };
+    let version = ExchangeProductVersion::from_server_version_info(&info)
+        .expect("synthetic Exchange product version parses");
+    let (with_evidence, account_id) = provider_with_session(Some(version)).await;
+    assert_eq!(
+        with_evidence.mail_capabilities(&account_id).await,
+        Ok(MailCapabilities::from_actions([MailAction::SetReadState]))
+    );
+}
+
+#[tokio::test]
+async fn ews_mail_capabilities_require_the_signed_in_account() {
+    let signed_out = ExchangeEwsProvider::new(EmptySettingsStore);
+    let other_account = AccountId::try_from("synthetic-other-account".to_owned())
+        .expect("synthetic account ID is valid");
+    assert_eq!(
+        signed_out.mail_capabilities(&other_account).await,
+        Err(MailOperationError::SignInRequired)
+    );
+
+    let (provider, _) = provider_with_session(None).await;
+    assert_eq!(
+        provider.mail_capabilities(&other_account).await,
+        Err(MailOperationError::AccountMismatch)
+    );
+}
+
 #[test]
 fn cursor_is_scoped_to_one_folder_and_rejects_unknown_versions() {
     let cursor = encode_cursor("folder-1", Some("server-state".to_owned()))

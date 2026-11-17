@@ -11,8 +11,8 @@ use einfach_mail_application::{
     MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder,
-    MailFolderKind, MailReplyDraft, MessageBody, MessageDeltaLink, MessageDeltaPage,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft,
+    MailFolder, MailFolderKind, MailReplyDraft, MessageBody, MessageDeltaLink, MessageDeltaPage,
     MessageDeltaProgress, MessageId, ReadState,
 };
 
@@ -25,6 +25,13 @@ pub(crate) struct OfflineProvider {
 }
 
 impl MailProvider for OfflineProvider {
+    fn mail_capabilities(
+        &self,
+        _: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(Ok(MailCapabilities::full_access()))
+    }
+
     fn list_folders(
         &self,
         _: &AccountId,
@@ -195,6 +202,13 @@ impl ReadStateProvider {
 }
 
 impl MailProvider for ReadStateProvider {
+    fn mail_capabilities(
+        &self,
+        _: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(Ok(MailCapabilities::full_access()))
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,
@@ -373,6 +387,13 @@ pub(crate) struct MessageMoveProvider {
 }
 
 impl MailProvider for MessageMoveProvider {
+    fn mail_capabilities(
+        &self,
+        _: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(Ok(MailCapabilities::full_access()))
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,
@@ -537,6 +558,13 @@ impl PermissionProvider {
 }
 
 impl MailProvider for PermissionProvider {
+    fn mail_capabilities(
+        &self,
+        _: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        ready(Ok(MailCapabilities::full_access()))
+    }
+
     fn list_folders(
         &self,
         account_id: &AccountId,

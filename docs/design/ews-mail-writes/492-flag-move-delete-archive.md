@@ -502,6 +502,10 @@ The units merge in number order, one at a time. U2, U5, and U6 have no code depe
 | U8 | EWS well-known folders, move, and archive | U5, U6, U7 | `Move` | Sonnet high |
 | U9 | EWS delete to Deleted Items | U8 | `Delete` | Sonnet medium |
 
+Progress:
+
+- 2026-11-17: U1a done, the capability check for read state, flag, send and reply ([PR #555](https://github.com/1fach/einfach-mail/pull/555)). U1b remains, with `MailAction::for_move_to`, the generic-move check and its Deleted Items lookup, and the Move menu.
+
 U7 starts on Fable at high effort, because it is the first write that cannot be repeated and the owner uses no Opus for this work. U3 stays on Sonnet at high effort. Its riskiest parts are the `quick-xml` rewrite and the read-back, so escalate it to Fable if a test contradicts the design. Give each pull request an independent verifier. The verifier of U3 reads the serialized request bytes, not only the test results.
 
 ### U1. Check mail capabilities in the workflows

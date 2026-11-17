@@ -6,9 +6,9 @@ use std::{
 };
 
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder, MailFolderKind,
-    MailFolderKinds, MailReplyDraft, MessageBody, MessageDeltaLink, MessageDeltaPage, MessageId,
-    ReadState,
+    AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
+    MailFolderKind, MailFolderKinds, MailReplyDraft, MessageBody, MessageDeltaLink,
+    MessageDeltaPage, MessageId, ReadState,
 };
 use thiserror::Error;
 
@@ -112,6 +112,25 @@ impl From<AccountOperationError> for MailSendProviderError {
     }
 }
 
+impl From<MailOperationError> for MailSendProviderError {
+    /// Maps a failure from a read that precedes a send; no send request has been dispatched.
+    fn from(error: MailOperationError) -> Self {
+        match error {
+            MailOperationError::SignInRequired => Self::SignInRequired,
+            MailOperationError::AccountMismatch => Self::AccountMismatch,
+            MailOperationError::AccessDenied => Self::PermissionRequired,
+            MailOperationError::UnsupportedOperation => Self::UnsupportedOperation,
+            MailOperationError::RateLimited { retry_after } => Self::RateLimited { retry_after },
+            MailOperationError::MessageUpdateOutcomeUnknown
+            | MailOperationError::CredentialStoreUnavailable
+            | MailOperationError::ServiceUnavailable
+            | MailOperationError::InvalidResponse
+            | MailOperationError::MoveOutcomeUnknown
+            | MailOperationError::ResourceLimitExceeded => Self::ServiceUnavailable,
+        }
+    }
+}
+
 /// Selects the initial request or the opaque provider link to resume.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MessageDeltaRequest {
@@ -156,6 +175,22 @@ pub enum MessageDeltaResponse {
 
 /// Mail operations the application needs from a connected-account provider.
 pub trait MailProvider: Send + Sync {
+    /// Returns the mail actions that the provider supports for `account_id`.
+    ///
+    /// Workflows read this before they reserve a folder, commit a recovery marker, or call a
+    /// write method, and they reject an action that the set lacks. The method has no default
+    /// implementation, so each provider states its own set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::SignInRequired`] when no valid session exists,
+    /// [`MailOperationError::AccountMismatch`] when `account_id` is outside that session, or
+    /// another provider error when the session cannot be read.
+    fn mail_capabilities(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_;
+
     /// Lists the provider's folders for `account_id`.
     ///
     /// The returned list contains provider-independent folder values. The

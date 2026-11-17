@@ -1,7 +1,8 @@
 use std::future::Future;
 
 use einfach_mail_domain::{
-    FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind, MessageId, ReadState,
+    FolderReference, FollowUpFlagStatus, MailAction, MailFolder, MailFolderKind, MessageId,
+    ReadState,
 };
 
 use crate::shared::recovery::AccountWorkflowRecovery;
@@ -45,10 +46,12 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// # Errors
     ///
     /// Returns [`MailWorkflowError::AccountMismatch`] when the folder belongs to another account,
-    /// a provider error when the request is rejected, a cache error when the message is
-    /// absent or the marker cannot be committed, [`MailWorkflowError::FolderSyncRequired`] while
-    /// an earlier update awaits reconciliation, or [`MailWorkflowError::OperationInProgress`]
-    /// when another operation owns the account or folder.
+    /// [`MailOperationError::UnsupportedOperation`] before any reservation or marker when the
+    /// provider lacks this action, a provider error when the request is rejected, a cache
+    /// error when the message is absent or the marker cannot be committed,
+    /// [`MailWorkflowError::FolderSyncRequired`] while an earlier update awaits
+    /// reconciliation, or [`MailWorkflowError::OperationInProgress`] when another operation
+    /// owns the account or folder.
     pub async fn set_message_read_state(
         &self,
         folder: &FolderReference,
@@ -56,6 +59,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         requested: ReadState,
     ) -> Result<ReadStateUpdateOutcome, MailWorkflowError> {
         self.ensure_folder_account(folder)?;
+        self.ensure_mail_action(MailAction::SetReadState).await?;
         let _reservation = self.prepare_message_write(folder, message_id).await?;
 
         let confirmed = self
@@ -98,10 +102,12 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// # Errors
     ///
     /// Returns [`MailWorkflowError::AccountMismatch`] when the folder belongs to another account,
-    /// a provider error when the request is rejected, a cache error when the message is
-    /// absent or the marker cannot be committed, [`MailWorkflowError::FolderSyncRequired`] while
-    /// an earlier update awaits reconciliation, or [`MailWorkflowError::OperationInProgress`]
-    /// when another operation owns the account or folder.
+    /// [`MailOperationError::UnsupportedOperation`] before any reservation or marker when the
+    /// provider lacks this action, a provider error when the request is rejected, a cache
+    /// error when the message is absent or the marker cannot be committed,
+    /// [`MailWorkflowError::FolderSyncRequired`] while an earlier update awaits
+    /// reconciliation, or [`MailWorkflowError::OperationInProgress`] when another operation
+    /// owns the account or folder.
     pub async fn set_message_follow_up_flag_status(
         &self,
         folder: &FolderReference,
@@ -109,6 +115,8 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         requested: FollowUpFlagStatus,
     ) -> Result<FollowUpFlagUpdateOutcome, MailWorkflowError> {
         self.ensure_folder_account(folder)?;
+        self.ensure_mail_action(MailAction::SetFollowUpFlagStatus)
+            .await?;
         let _reservation = self.prepare_message_write(folder, message_id).await?;
         let confirmed = self
             .confirm_message_update(
@@ -269,6 +277,21 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
             }
         }
         Ok(())
+    }
+
+    /// Rejects `action` before any reservation, marker, cache write, or provider write when the
+    /// provider's capabilities lack it.
+    async fn ensure_mail_action(&self, action: MailAction) -> Result<(), MailWorkflowError> {
+        if self
+            .provider
+            .mail_capabilities(&self.account_id)
+            .await?
+            .supports(action)
+        {
+            Ok(())
+        } else {
+            Err(MailOperationError::UnsupportedOperation.into())
+        }
     }
 
     fn ensure_account_sync_ready(&self) -> Result<(), MailWorkflowError> {
