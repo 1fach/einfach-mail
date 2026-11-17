@@ -53,9 +53,11 @@ fn ews_profile_advertises_the_enabled_mail_writes_after_receipt_safe_version_evi
     let capabilities = profile.capabilities();
 
     assert!(capabilities.mail().supports(MailAction::SetReadState));
+    assert!(capabilities.mail().supports(MailAction::SetFollowUpFlagStatus));
     assert!(capabilities.mail().supports(MailAction::Move));
+    assert!(capabilities.mail().supports(MailAction::Delete));
     assert!(!capabilities.mail().supports(MailAction::Send));
-    assert!(!capabilities.mail().supports(MailAction::Delete));
+    assert!(!capabilities.mail().supports(MailAction::Reply));
     assert!(!capabilities.can_review_mail_write_permission());
     assert_eq!(capabilities.calendar(), CalendarCapabilities::view_only());
 }

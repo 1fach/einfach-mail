@@ -130,7 +130,8 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
         Ok(MailCapabilities::from_actions([
             MailAction::SetReadState,
             MailAction::SetFollowUpFlagStatus,
-            MailAction::Move
+            MailAction::Move,
+            MailAction::Delete,
         ]))
     );
 }
@@ -148,7 +149,7 @@ fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
 }
 
 #[test]
-fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build() {
+fn ews_profile_advertises_delete_only_at_or_above_the_minimum_build() {
     let settings = ExchangeEwsAccountSettings::new(
         "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
         "ada@example.test".to_owned(),
@@ -164,6 +165,7 @@ fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build
         MailAction::SetReadState,
         MailAction::SetFollowUpFlagStatus,
         MailAction::Move,
+        MailAction::Delete,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
@@ -175,7 +177,7 @@ fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build
     ] {
         assert_eq!(capabilities(below), MailCapabilities::read_only());
     }
-    for action in [MailAction::Delete, MailAction::Send, MailAction::Reply] {
+    for action in [MailAction::Send, MailAction::Reply] {
         assert!(
             !capabilities(Some(product_version(("847", "32")))).supports(action),
             "{action:?} stays off"
@@ -184,7 +186,7 @@ fn mail_capabilities_hold_each_enabled_action_only_at_or_above_the_minimum_build
 }
 
 #[test]
-fn ews_profile_advertises_move_only_at_or_above_the_minimum_build() {
+fn ews_profile_advertises_move_at_or_above_the_minimum_build() {
     let settings = ExchangeEwsAccountSettings::new(
         "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
         "ada@example.test".to_owned(),

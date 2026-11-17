@@ -546,7 +546,9 @@ async fn unknown_message_delete_requires_sync_and_keeps_source_cached(cx: &mut T
 }
 
 #[gpui_kit::test]
-async fn read_receipt_refusal_explains_how_to_move_and_needs_no_sync(cx: &mut TestAppContext) {
+async fn delete_of_an_unread_message_that_requests_a_receipt_is_refused_and_explained(
+    cx: &mut TestAppContext,
+) {
     cx.update(gpui_kit::init);
     let account = synthetic_account_id();
     let (profile, cache, message_id) = fixture(account.clone());
@@ -599,11 +601,10 @@ async fn read_receipt_refusal_explains_how_to_move_and_needs_no_sync(cx: &mut Te
             } if *error == refusal
         )
     }));
-    assert_eq!(
-        mail_error_message(refusal),
-        "Exchange might send a read receipt when this unread message moves. \
-         Mark the message as read, then try again."
-    );
+    let copy = "Exchange might send a read receipt when this unread message moves. \
+                Mark the message as read, then try again.";
+    assert_eq!(mail_error_message(refusal), copy);
+    assert_eq!(accessible_alert_count(context, copy), 1);
     assert!(
         context
             .debug_bounds("review-permissions-from-delete")

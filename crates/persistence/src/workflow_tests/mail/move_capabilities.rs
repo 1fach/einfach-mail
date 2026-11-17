@@ -601,6 +601,15 @@ fn ews_actions_while_delete_is_off() -> MailCapabilities {
     ])
 }
 
+fn ews_actions_with_delete_enabled() -> MailCapabilities {
+    only([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+        MailAction::Delete,
+    ])
+}
+
 #[test]
 fn ews_generic_move_to_deleted_items_is_refused_while_delete_is_off() {
     smol::block_on(async {
@@ -621,6 +630,45 @@ fn ews_generic_move_to_deleted_items_is_refused_while_delete_is_off() {
             fixture
                 .assert_the_refusal_left_nothing_reserved(&fixture.archive)
                 .await;
+            fixture.close().await;
+        }
+    });
+}
+
+#[test]
+fn ews_generic_move_to_deleted_items_follows_the_delete_capability() {
+    smol::block_on(async {
+        for (name, kind) in [
+            ("cached kind", DeletedItemsKind::Resolved),
+            ("no cached kind", DeletedItemsKind::Unresolved),
+        ] {
+            let fixture = MoveFixture::open(ews_actions_with_delete_enabled(), kind).await;
+
+            assert_eq!(
+                fixture.move_to(&fixture.deleted_items).await,
+                Ok(MessageMoveOutcome::ConfirmedAndCached),
+                "{name}"
+            );
+            assert_eq!(fixture.lookup_count(), 0, "{name}");
+            assert_eq!(fixture.provider_move_count(), 1, "{name}");
+            assert!(
+                fixture
+                    .cache
+                    .read_message(&fixture.source, &message_id())
+                    .await
+                    .expect("source cache lookup succeeds")
+                    .is_none(),
+                "{name}"
+            );
+            assert!(
+                fixture
+                    .cache
+                    .read_message(&fixture.deleted_items, &message_id())
+                    .await
+                    .expect("Deleted Items cache lookup succeeds")
+                    .is_some(),
+                "{name}"
+            );
             fixture.close().await;
         }
     });
