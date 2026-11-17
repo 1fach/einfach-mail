@@ -229,7 +229,7 @@ impl GraphApi {
         message_id: &MessageId,
         destination_folder: &FolderReference,
         token: Arc<AccessToken>,
-    ) -> Result<(), GraphError> {
+    ) -> Result<MessageId, GraphError> {
         let url = self.authority.message_move_path(message_id.as_str())?;
         let response = self
             .transport
@@ -680,7 +680,7 @@ pub(super) fn confirmed_message_move(
     response: &[u8],
     requested_message_id: &MessageId,
     requested_destination_id: &str,
-) -> Result<(), GraphError> {
+) -> Result<MessageId, GraphError> {
     let moved = serde_json::from_slice::<WireMovedMessage>(response)
         .map_err(|_| GraphError::MessageMoveOutcomeUnknown)?;
     if moved.id != requested_message_id.as_str()
@@ -688,7 +688,7 @@ pub(super) fn confirmed_message_move(
     {
         return Err(GraphError::MessageMoveOutcomeUnknown);
     }
-    Ok(())
+    Ok(requested_message_id.clone())
 }
 
 #[derive(Deserialize)]

@@ -183,7 +183,7 @@ impl MailProvider for MicrosoftGraphProvider {
         source_folder: &FolderReference,
         message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         let config = Arc::clone(&self.config);
         let source_folder = source_folder.clone();
         let message_id = message_id.clone();

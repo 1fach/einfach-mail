@@ -436,7 +436,8 @@ impl MailCache for FixtureCache {
         &self,
         source_folder: &FolderReference,
         destination_folder: &FolderReference,
-        message_id: &MessageId,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
         let mut data = self.0.lock().expect("fixture cache mutex is healthy");
         if let Some(error) = data.move_error {
@@ -458,11 +459,9 @@ impl MailCache for FixtureCache {
         {
             return ready(Err(MailCacheError::InvalidData));
         }
-        let Some(index) = data
-            .messages
-            .iter()
-            .position(|message| message.folder() == source_folder && message.id() == message_id)
-        else {
+        let Some(index) = data.messages.iter().position(|message| {
+            message.folder() == source_folder && message.id() == source_message_id
+        }) else {
             return ready(Err(MailCacheError::MessageNotCached));
         };
         let source = data.messages.remove(index);
@@ -472,7 +471,7 @@ impl MailCache for FixtureCache {
         }
         data.messages.push(MailMessage::new(
             destination_folder.clone(),
-            source.id().clone(),
+            destination_message_id.clone(),
             source.metadata().clone(),
         ));
         ready(Ok(()))

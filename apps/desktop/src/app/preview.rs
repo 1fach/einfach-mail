@@ -353,7 +353,7 @@ impl MailProvider for PreviewMailProvider {
         _source_folder: &FolderReference,
         _message_id: &MessageId,
         _destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         ready(Err(MailOperationError::UnsupportedOperation))
     }
 

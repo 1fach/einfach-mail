@@ -79,7 +79,7 @@ impl MailProvider for OfflineProvider {
         _: &FolderReference,
         _: &MessageId,
         _: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         ready(Err(MailOperationError::ServiceUnavailable))
     }
 
@@ -340,7 +340,7 @@ impl MailProvider for ReadStateProvider {
         _: &FolderReference,
         _: &MessageId,
         _: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         ready(Err(MailOperationError::ServiceUnavailable))
     }
 
@@ -461,19 +461,20 @@ impl MailProvider for MessageMoveProvider {
     fn move_message(
         &self,
         source_folder: &FolderReference,
-        _: &MessageId,
+        message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         let account_matches = source_folder.account_id() == destination_folder.account_id();
         let calls = Arc::clone(&self.calls);
         let response = self.response;
+        let message_id = message_id.clone();
         async move {
             if !account_matches {
                 return Err(MailOperationError::AccountMismatch);
             }
             calls.fetch_add(1, Ordering::Relaxed);
             match response {
-                MessageMoveActionResponse::Confirm => Ok(()),
+                MessageMoveActionResponse::Confirm => Ok(message_id),
                 MessageMoveActionResponse::AccessDenied => Err(MailOperationError::AccessDenied),
                 MessageMoveActionResponse::Unknown => Err(MailOperationError::MoveOutcomeUnknown),
                 MessageMoveActionResponse::Pending => std::future::pending().await,
@@ -613,7 +614,7 @@ impl MailProvider for PermissionProvider {
         source_folder: &FolderReference,
         message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         self.offline
             .move_message(source_folder, message_id, destination_folder)
     }

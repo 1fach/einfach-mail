@@ -58,6 +58,8 @@ pub(crate) struct FixtureProvider {
     pub(crate) follow_up_flag_response: FollowUpFlagResponse,
     pub(crate) message_moves: Arc<Mutex<Vec<(FolderReference, MessageId, FolderReference)>>>,
     pub(crate) move_result: Arc<Mutex<Result<(), MailOperationError>>>,
+    /// The ID a successful move returns. `None` returns the source ID.
+    pub(crate) moved_message_id: Arc<Mutex<Option<MessageId>>>,
     pub(crate) move_gate: ProviderGate,
     pub(crate) archive_folder_id: FolderId,
     pub(crate) deleted_items_folder_id: FolderId,
@@ -122,6 +124,7 @@ impl FixtureProvider {
             follow_up_flag_response: FollowUpFlagResponse::Confirm,
             message_moves: Arc::new(Mutex::new(Vec::new())),
             move_result: Arc::new(Mutex::new(Ok(()))),
+            moved_message_id: Arc::new(Mutex::new(None)),
             move_gate: Arc::new(Mutex::new(None)),
             archive_folder_id: FolderId::try_from("folder-archive".to_owned())
                 .expect("synthetic Archive ID is valid"),
@@ -427,7 +430,7 @@ impl MailProvider for FixtureProvider {
         source_folder: &FolderReference,
         message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         let account_matches = source_folder.account_id() == &self.account_id
             && destination_folder.account_id() == &self.account_id;
         let request = (
@@ -437,6 +440,8 @@ impl MailProvider for FixtureProvider {
         );
         let message_moves = Arc::clone(&self.message_moves);
         let result = Arc::clone(&self.move_result);
+        let moved_message_id = Arc::clone(&self.moved_message_id);
+        let source_message_id = message_id.clone();
         let gate = Arc::clone(&self.move_gate);
         async move {
             if !account_matches {
@@ -460,9 +465,15 @@ impl MailProvider for FixtureProvider {
                     .await
                     .map_err(|_| MailOperationError::ServiceUnavailable)?;
             }
-            *result
+            let confirmed = *result
                 .lock()
-                .expect("synthetic message-move result mutex is not poisoned")
+                .expect("synthetic message-move result mutex is not poisoned");
+            confirmed?;
+            let override_id = moved_message_id
+                .lock()
+                .expect("synthetic moved-ID mutex is not poisoned")
+                .clone();
+            Ok(override_id.unwrap_or(source_message_id))
         }
     }
 

@@ -280,10 +280,12 @@ pub trait MailProvider: Send + Sync {
         status: FollowUpFlagStatus,
     ) -> impl Future<Output = Result<FollowUpFlagStatus, MailOperationError>> + Send + '_;
 
-    /// Moves one message from `source_folder` into `destination_folder`.
+    /// Moves one message from `source_folder` into `destination_folder` and returns its ID there.
     ///
     /// Implementations confirm the returned message ID and destination and do
-    /// not retry a request whose outcome is uncertain.
+    /// not retry a request whose outcome is uncertain. The returned ID equals
+    /// `message_id` when the provider keeps IDs across a move and differs when
+    /// the provider assigns a new one. A success always carries an ID.
     ///
     /// # Errors
     ///
@@ -296,7 +298,7 @@ pub trait MailProvider: Send + Sync {
         source_folder: &FolderReference,
         message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> impl Future<Output = Result<(), MailOperationError>> + Send + '_;
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_;
 
     /// Resolves a well-known folder for the signed-in account.
     ///

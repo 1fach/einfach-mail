@@ -4,7 +4,8 @@ pub(super) fn move_cached_message(
     transaction: &Transaction<'_>,
     source_folder: &FolderReference,
     destination_folder: &FolderReference,
-    message_id: &MessageId,
+    source_message_id: &MessageId,
+    destination_message_id: &MessageId,
 ) -> MailCacheResult<()> {
     if !folder_exists(transaction, destination_folder)? {
         return Err(CacheFailure::InvalidData.into());
@@ -13,24 +14,27 @@ pub(super) fn move_cached_message(
         transaction,
         source_folder,
         destination_folder,
-        message_id,
+        source_message_id,
+        destination_message_id,
     )?;
-    remove_source_message(transaction, source_folder, message_id)
+    remove_source_message(transaction, source_folder, source_message_id)
 }
 
 fn insert_or_merge_destination_message(
     transaction: &Transaction<'_>,
     source_folder: &FolderReference,
     destination_folder: &FolderReference,
-    message_id: &MessageId,
+    source_message_id: &MessageId,
+    destination_message_id: &MessageId,
 ) -> MailCacheResult<()> {
     let inserted = transaction.execute(
         &MOVE_CACHED_MESSAGE_SQL,
         params![
             source_folder.account_id().as_str(),
             source_folder.folder_id().as_str(),
-            message_id.as_str(),
-            destination_folder.folder_id().as_str()
+            source_message_id.as_str(),
+            destination_folder.folder_id().as_str(),
+            destination_message_id.as_str()
         ],
     )?;
     if inserted != 1 {
@@ -59,16 +63,16 @@ fn remove_source_message(
     Ok(())
 }
 
-/// Copies a message into the destination folder.
+/// Copies a message into the destination folder under the destination message ID.
 ///
-/// When the destination already holds the message, the destination row keeps its values. It
+/// When the destination already holds a row with that ID, the destination row keeps its values. It
 /// takes the source value only for a nullable column that is NULL in the destination row.
 static MOVE_CACHED_MESSAGE_SQL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "INSERT INTO mail_messages (
             account_id, folder_id, message_id, {columns}, body_type, body_content
          )
-         SELECT account_id, ?4, message_id, {columns}, body_type, body_content
+         SELECT account_id, ?4, ?5, {columns}, body_type, body_content
          FROM mail_messages
          WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3
          ON CONFLICT (account_id, folder_id, message_id) DO UPDATE SET

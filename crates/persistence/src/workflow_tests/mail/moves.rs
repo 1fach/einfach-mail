@@ -325,3 +325,99 @@ fn unknown_message_move_does_not_change_the_cached_folder() {
         cache.close_for_tests().await;
     });
 }
+
+#[test]
+fn confirmed_move_with_a_new_id_follows_the_message_and_survives_a_reopen() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account);
+        let archive = archive_folder(&account);
+        let inbox_reference = inbox.reference().clone();
+        let archive_reference = archive.reference().clone();
+        let moved_id = MessageId::try_from("synthetic-moved-message".to_owned())
+            .expect("synthetic message ID is valid");
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let cutoff = started_at - Duration::from_secs(90 * 24 * 60 * 60);
+        let source_page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Source subject".to_owned(), cutoff),
+            }],
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-inbox".to_owned(),
+            )),
+        );
+        let empty_destination_page = MessageDeltaPage::new(
+            Vec::new(),
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-archive"
+                    .to_owned(),
+            )),
+        );
+        let provider = FixtureProvider::new(
+            account.clone(),
+            vec![inbox, archive],
+            [
+                Ok(page_response(source_page)),
+                Ok(page_response(empty_destination_page)),
+            ],
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        *provider
+            .moved_message_id
+            .lock()
+            .expect("synthetic moved-ID mutex is not poisoned") = Some(moved_id.clone());
+        let cache = open_cache(&directory, account.clone()).await;
+        let workflow = MailWorkflow::new(account.clone(), provider, cache.clone());
+        workflow
+            .synchronize_account(started_at, &ignore_sync_progress)
+            .await
+            .expect("synthetic source message is cached");
+        cache
+            .store_message_body(
+                &inbox_reference,
+                &message_id(),
+                MessageBody::new(MessageBodyType::Text, "Synthetic cached body".to_owned()),
+            )
+            .await
+            .expect("source body is stored before the move");
+
+        assert_eq!(
+            workflow
+                .move_message(&inbox_reference, &message_id(), &archive_reference)
+                .await,
+            Ok(einfach_mail_application::MessageMoveOutcome::ConfirmedAndCached)
+        );
+        drop(workflow);
+        cache.close_for_tests().await;
+
+        let reopened = open_cache(&directory, account).await;
+        assert_eq!(
+            reopened
+                .read_message(&inbox_reference, &message_id())
+                .await
+                .expect("source lookup succeeds"),
+            None
+        );
+        assert_eq!(
+            reopened
+                .read_message(&archive_reference, &message_id())
+                .await
+                .expect("destination lookup by the old ID succeeds"),
+            None
+        );
+        let (moved, body) = reopened
+            .read_message(&archive_reference, &moved_id)
+            .await
+            .expect("destination lookup by the new ID succeeds")
+            .expect("message follows the confirmed ID into the destination folder");
+        assert_eq!(moved.id(), &moved_id);
+        assert_eq!(moved.metadata().subject(), Some("Source subject"));
+        assert_eq!(
+            body.expect("moved body persists after reopening").content(),
+            "Synthetic cached body"
+        );
+        reopened.close_for_tests().await;
+    });
+}

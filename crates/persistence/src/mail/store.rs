@@ -604,14 +604,16 @@ impl MailCache for SqliteAccountCache {
         &self,
         source_folder: &FolderReference,
         destination_folder: &FolderReference,
-        message_id: &MessageId,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
         let validation = self
             .check_folder(source_folder)
             .and_then(|()| self.check_folder(destination_folder));
         let source_folder = source_folder.clone();
         let destination_folder = destination_folder.clone();
-        let message_id = message_id.clone();
+        let source_message_id = source_message_id.clone();
+        let destination_message_id = destination_message_id.clone();
         let client = self.client.clone();
         async move {
             validation?;
@@ -625,7 +627,8 @@ impl MailCache for SqliteAccountCache {
                         &transaction,
                         &source_folder,
                         &destination_folder,
-                        &message_id,
+                        &source_message_id,
+                        &destination_message_id,
                     )?;
                     transaction.commit()?;
                     Ok(())
