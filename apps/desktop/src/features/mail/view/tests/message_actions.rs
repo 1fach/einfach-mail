@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::mail::FixtureCache;
 
 #[gpui_kit::test]
 async fn read_only_account_hides_mail_mutations_and_rejects_composer_entry(
@@ -71,9 +72,18 @@ async fn open_first_message_with_capabilities(
     cx: &mut TestAppContext,
     capabilities: MailCapabilities,
 ) -> (Entity<MailView>, &mut VisualTestContext) {
+    open_first_message_in_cache(cx, capabilities, |_| {}).await
+}
+
+pub(super) async fn open_first_message_in_cache(
+    cx: &mut TestAppContext,
+    capabilities: MailCapabilities,
+    prepare_cache: impl FnOnce(&FixtureCache),
+) -> (Entity<MailView>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
     let account = synthetic_account_id();
     let (_, cache, _) = fixture(account.clone());
+    prepare_cache(&cache);
     let profile = mail_profile_with_capabilities(account, capabilities);
     let workflow = Arc::new(MailWorkflow::new(
         profile.id().clone(),

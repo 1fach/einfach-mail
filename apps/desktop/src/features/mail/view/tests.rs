@@ -44,6 +44,7 @@ use crate::test_support::mail::{
 use crate::test_support::synthetic_account_id;
 use crate::test_support::{test_element_is_visible, wait_for_ui_condition};
 
+mod archive_command;
 mod body_rendering;
 mod composer;
 mod day_groups;
