@@ -568,6 +568,27 @@ fn ews_actions_while_delete_is_off() -> MailCapabilities {
     ])
 }
 
+fn ews_actions_with_delete_enabled() -> MailCapabilities {
+    actions([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+        MailAction::Delete,
+    ])
+}
+
+#[gpui_kit::test]
+async fn an_ews_profile_with_delete_shows_delete_and_deleted_items_in_the_move_menu(
+    cx: &mut TestAppContext,
+) {
+    let (_, context, _) =
+        open_message_with_capabilities(cx, ews_actions_with_delete_enabled(), |_| true).await;
+
+    assert!(context.debug_bounds("message-delete").is_some());
+    open_move_menu(context);
+    assert!(menu_lists(context, DELETED_ITEMS_LABEL));
+}
+
 #[gpui_kit::test]
 async fn an_account_with_move_but_not_delete_moves_one_message_then_archives_another(
     cx: &mut TestAppContext,

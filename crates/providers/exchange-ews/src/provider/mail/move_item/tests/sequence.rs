@@ -535,7 +535,7 @@ async fn the_provider_moves_when_the_profile_has_move_or_delete() {
 }
 
 #[tokio::test]
-async fn an_ews_profile_at_the_minimum_build_moves_through_the_port_and_stops_before_delete() {
+async fn an_ews_profile_at_the_minimum_build_advertises_delete_and_moves_through_the_port() {
     let rig = MoveRig::start().await;
     let session = authenticated_session(&rig.server, LONG_TIMEOUT).await;
     let settings = ExchangeEwsAccountSettings::new(
@@ -577,7 +577,7 @@ async fn an_ews_profile_at_the_minimum_build_moves_through_the_port_and_stops_be
         .await;
 
     assert!(capabilities.supports(MailAction::Move));
-    assert!(!capabilities.supports(MailAction::Delete));
+    assert!(capabilities.supports(MailAction::Delete));
     assert_eq!(result, Ok(moved_id()));
     mocks.assert_calls(1, 1).await;
 }
