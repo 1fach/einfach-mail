@@ -354,19 +354,22 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         destination_folder: &FolderReference,
     ) -> Result<MessageMoveOutcome, MailWorkflowError> {
         let mut reconciliation = MoveReconciliationGuard::new(&self.recovery);
-        if let Err(error) = self
+        let confirmed_id = match self
             .provider
             .move_message(source_folder, message_id, destination_folder)
             .await
         {
-            if error != MailOperationError::MoveOutcomeUnknown {
-                reconciliation.complete();
+            Ok(confirmed_id) => confirmed_id,
+            Err(error) => {
+                if error != MailOperationError::MoveOutcomeUnknown {
+                    reconciliation.complete();
+                }
+                return Err(error.into());
             }
-            return Err(error.into());
-        }
+        };
         match self
             .cache
-            .move_message(source_folder, destination_folder, message_id)
+            .move_message(source_folder, destination_folder, message_id, &confirmed_id)
             .await
         {
             Ok(()) => {

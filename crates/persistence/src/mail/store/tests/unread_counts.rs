@@ -104,7 +104,12 @@ fn a_move_carries_an_unread_message_to_the_destination_count() {
         complete_round(&cache, &archive, Vec::new()).await;
 
         cache
-            .move_message(&inbox, &archive, &message("message-1"))
+            .move_message(
+                &inbox,
+                &archive,
+                &message("message-1"),
+                &message("message-1"),
+            )
             .await
             .expect("synthetic unread message moves");
 
@@ -133,7 +138,12 @@ fn a_move_onto_an_existing_copy_keeps_the_destination_read_state_in_the_count() 
         complete_round(&cache, &archive, vec![read_message("message-1")]).await;
 
         cache
-            .move_message(&inbox, &archive, &message("message-1"))
+            .move_message(
+                &inbox,
+                &archive,
+                &message("message-1"),
+                &message("message-1"),
+            )
             .await
             .expect("synthetic message moves onto its destination copy");
 
@@ -236,6 +246,64 @@ fn a_replacement_scan_takes_the_provider_count_after_it_deletes_unseen_messages(
             1
         );
         assert_eq!(unread_count(&cache, &inbox).await, Some(40));
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
+fn a_move_under_a_new_id_carries_an_unread_message_to_the_destination_count() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account).reference().clone();
+        let archive = archive_folder(&account).reference().clone();
+        let cache = cache_with_folders(
+            &directory,
+            vec![
+                reporting(folder(&account), 40),
+                reporting(archive_folder(&account), 5),
+            ],
+        )
+        .await;
+        complete_round(&cache, &inbox, three_unread_messages()).await;
+        complete_round(&cache, &archive, Vec::new()).await;
+
+        cache
+            .move_message(&inbox, &archive, &message("message-1"), &message("moved-1"))
+            .await
+            .expect("synthetic unread message moves under a new ID");
+
+        assert_eq!(unread_count(&cache, &inbox).await, Some(39));
+        assert_eq!(unread_count(&cache, &archive).await, Some(6));
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
+fn a_move_under_a_new_id_onto_an_existing_copy_keeps_the_destination_read_state_in_the_count() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account).reference().clone();
+        let archive = archive_folder(&account).reference().clone();
+        let cache = cache_with_folders(
+            &directory,
+            vec![
+                reporting(folder(&account), 40),
+                reporting(archive_folder(&account), 5),
+            ],
+        )
+        .await;
+        complete_round(&cache, &inbox, three_unread_messages()).await;
+        complete_round(&cache, &archive, vec![read_message("moved-1")]).await;
+
+        cache
+            .move_message(&inbox, &archive, &message("message-1"), &message("moved-1"))
+            .await
+            .expect("synthetic message moves onto its destination copy");
+
+        assert_eq!(unread_count(&cache, &inbox).await, Some(39));
+        assert_eq!(unread_count(&cache, &archive).await, Some(5));
         cache.close_for_tests().await;
     });
 }

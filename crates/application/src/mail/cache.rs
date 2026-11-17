@@ -420,7 +420,12 @@ pub trait MailCache: Send + Sync {
 
     /// Moves a cached message between folders without dropping its body.
     ///
-    /// When the destination already contains the same message ID,
+    /// The row leaves `source_folder` under `source_message_id` and arrives in
+    /// `destination_folder` under `destination_message_id`, which the provider
+    /// confirmed and which may equal the source ID. Metadata, read and flag
+    /// state, and the body move with the row.
+    ///
+    /// When the destination folder already holds `destination_message_id`,
     /// the implementation keeps destination metadata and body values, fills
     /// missing nullable metadata from the source, and copies the source body
     /// only when the destination has no body. It then removes the source row in
@@ -432,12 +437,14 @@ pub trait MailCache: Send + Sync {
     /// to another account, [`MailCacheError::MessageNotCached`] when the source
     /// message is absent, [`MailCacheError::InvalidData`] when the destination
     /// folder is not in the cache or both folder references are equal, or
-    /// [`MailCacheError::Unavailable`] when the transaction fails.
+    /// [`MailCacheError::Unavailable`] when the transaction fails. After an
+    /// error the source row is unchanged.
     fn move_message(
         &self,
         source_folder: &FolderReference,
         destination_folder: &FolderReference,
-        message_id: &MessageId,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
 
     /// Stores an opened raw body only when its message remains in the folder cache.

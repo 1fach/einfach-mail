@@ -142,7 +142,7 @@ async fn message_move_is_account_scoped_and_uses_graph_confirmation() {
         provider
             .move_message(&source, &message_id, &destination)
             .await,
-        Ok(())
+        Ok(message_id.clone())
     );
     let other_account =
         AccountId::try_from("other-account".to_owned()).expect("synthetic account ID is valid");

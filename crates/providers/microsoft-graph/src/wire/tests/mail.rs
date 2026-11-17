@@ -189,7 +189,7 @@ async fn move_message_sends_one_immutable_id_request_and_checks_destination() {
         .move_message(&message_id, &destination, synthetic_access_token())
         .await;
 
-    assert_eq!(result, Ok(()));
+    assert_eq!(result, Ok(message_id));
     post.assert_calls_async(1).await;
     drop(transport);
 }
@@ -386,7 +386,7 @@ fn message_move_confirmation_requires_matching_message_and_folder() {
             &message_id,
             "archive"
         ),
-        Ok(())
+        Ok(message_id.clone())
     );
     for response in [
         br#"{}"#.as_slice(),
