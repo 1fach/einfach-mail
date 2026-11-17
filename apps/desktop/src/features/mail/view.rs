@@ -40,7 +40,6 @@ use follow_up_flag::FollowUpFlagUpdateStatus;
 use follow_up_flag::follow_up_flag_failure_message;
 use message_move::{
     MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason, WellKnownFolderActionStatus,
-    well_known_folder_mail_action,
 };
 pub(crate) use message_navigation::bind_message_navigation_keys;
 use message_navigation::{MESSAGE_LIST_CONTEXT, MESSAGE_READER_CONTEXT};

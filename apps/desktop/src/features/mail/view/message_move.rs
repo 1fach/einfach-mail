@@ -3,7 +3,7 @@ use std::sync::Arc;
 use einfach_mail_application::{
     MailOperationError, MailWorkflowError, MessageMoveOutcome, WellKnownFolderMoveOutcome,
 };
-use einfach_mail_domain::{FolderReference, MailAction, MailFolderKind, MessageId};
+use einfach_mail_domain::{FolderReference, MailAction, MailFolder, MailFolderKind, MessageId};
 use gpui_kit::{AsyncApp, Context};
 
 use super::{MailView, MessageDetailState, SyncStatus};
@@ -60,17 +60,6 @@ pub(super) struct MessageMoveMenuAction {
     pub(super) destination_label: String,
 }
 
-pub(super) fn well_known_folder_mail_action(destination: MailFolderKind) -> MailAction {
-    match destination {
-        MailFolderKind::DeletedItems => MailAction::Delete,
-        MailFolderKind::Inbox
-        | MailFolderKind::SentItems
-        | MailFolderKind::Drafts
-        | MailFolderKind::Archive
-        | MailFolderKind::JunkEmail => MailAction::Move,
-    }
-}
-
 impl MailView {
     pub(super) fn move_selected_message_to(
         &mut self,
@@ -100,7 +89,7 @@ impl MailView {
         destination_folder: FolderReference,
         destination_label: String,
     ) -> Option<MessageMoveRequest> {
-        if !self.message_move_allowed(MailAction::Move) {
+        if !self.message_move_allowed(self.move_destination_action(&destination_folder)) {
             return None;
         }
         let source_folder = self.selected_folder.clone()?;
@@ -161,7 +150,7 @@ impl MailView {
         &self,
         destination: MailFolderKind,
     ) -> Option<WellKnownFolderActionRequest> {
-        if !self.message_move_allowed(well_known_folder_mail_action(destination)) {
+        if !self.message_move_allowed(MailAction::for_move_to(Some(destination))) {
             return None;
         }
         Some(WellKnownFolderActionRequest {
@@ -169,6 +158,17 @@ impl MailView {
             message_id: self.selected_message_id()?.clone(),
             destination,
         })
+    }
+
+    /// Returns the action that a move into `destination` needs, from the cached kind of that
+    /// folder.
+    pub(super) fn move_destination_action(&self, destination: &FolderReference) -> MailAction {
+        MailAction::for_move_to(
+            self.folders
+                .iter()
+                .find(|folder| folder.reference() == destination)
+                .and_then(MailFolder::kind),
+        )
     }
 
     pub(super) fn message_move_allowed(&self, action: MailAction) -> bool {

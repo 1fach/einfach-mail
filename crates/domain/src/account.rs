@@ -5,7 +5,7 @@ use std::fmt;
 use enumset::{EnumSet, EnumSetType};
 use thiserror::Error;
 
-use crate::{AccountId, Mailbox};
+use crate::{AccountId, MailFolderKind, Mailbox};
 
 /// The profile has no non-empty field that can identify the account to a user.
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
@@ -92,6 +92,28 @@ pub enum MailAction {
     Move,
     /// Move a message to Deleted Items.
     Delete,
+}
+
+impl MailAction {
+    /// Returns the action that a move into a folder of `kind` needs.
+    ///
+    /// A move into Deleted Items is the delete write, so it needs [`MailAction::Delete`]. Every
+    /// other destination, Archive included, needs [`MailAction::Move`]. `None` is a folder whose
+    /// kind is unresolved or ordinary, and it needs [`MailAction::Move`] too.
+    #[must_use]
+    pub const fn for_move_to(kind: Option<MailFolderKind>) -> Self {
+        match kind {
+            Some(MailFolderKind::DeletedItems) => Self::Delete,
+            Some(
+                MailFolderKind::Inbox
+                | MailFolderKind::SentItems
+                | MailFolderKind::Drafts
+                | MailFolderKind::Archive
+                | MailFolderKind::JunkEmail,
+            )
+            | None => Self::Move,
+        }
+    }
 }
 
 /// The mail operations supported by an account's provider.

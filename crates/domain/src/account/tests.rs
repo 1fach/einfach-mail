@@ -2,7 +2,7 @@ use super::{
     AccountCapabilities, AccountProfile, CalendarAction, CalendarCapabilities, MailAction,
     MailCapabilities, MissingAccountLabel,
 };
-use crate::AccountId;
+use crate::{AccountId, MailFolderKind};
 
 fn account_id() -> AccountId {
     AccountId::try_from("account-id".to_owned()).expect("synthetic ID is non-empty")
@@ -124,6 +124,28 @@ fn mail_capabilities_only_include_the_requested_actions() {
 
     let account = AccountCapabilities::new(capabilities, CalendarCapabilities::view_only());
     assert!(!account.can_review_mail_write_permission());
+}
+
+#[test]
+fn move_action_is_delete_only_for_deleted_items() {
+    assert_eq!(
+        MailAction::for_move_to(Some(MailFolderKind::DeletedItems)),
+        MailAction::Delete
+    );
+    for kind in [
+        MailFolderKind::Inbox,
+        MailFolderKind::SentItems,
+        MailFolderKind::Drafts,
+        MailFolderKind::Archive,
+        MailFolderKind::JunkEmail,
+    ] {
+        assert_eq!(
+            MailAction::for_move_to(Some(kind)),
+            MailAction::Move,
+            "{kind:?}"
+        );
+    }
+    assert_eq!(MailAction::for_move_to(None), MailAction::Move);
 }
 
 #[test]

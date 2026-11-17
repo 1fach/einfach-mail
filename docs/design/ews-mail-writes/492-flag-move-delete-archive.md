@@ -62,15 +62,19 @@ Domain, in `crates/domain/src/account.rs`:
 
 ```rust
 impl MailAction {
-	/// Returns the action that a move into the folder of `kind` needs.
-	pub const fn for_move_to(kind: MailFolderKind) -> Self {
+	/// Returns the action that a move into a folder of `kind` needs. `None` is a folder whose
+	/// kind is unresolved or ordinary.
+	pub const fn for_move_to(kind: Option<MailFolderKind>) -> Self {
 		match kind {
-			MailFolderKind::DeletedItems => Self::Delete,
-			MailFolderKind::Inbox
-			| MailFolderKind::SentItems
-			| MailFolderKind::Drafts
-			| MailFolderKind::Archive
-			| MailFolderKind::JunkEmail => Self::Move,
+			Some(MailFolderKind::DeletedItems) => Self::Delete,
+			Some(
+				MailFolderKind::Inbox
+				| MailFolderKind::SentItems
+				| MailFolderKind::Drafts
+				| MailFolderKind::Archive
+				| MailFolderKind::JunkEmail,
+			)
+			| None => Self::Move,
 		}
 	}
 }

@@ -62,6 +62,7 @@ pub(crate) struct FixtureProvider {
     pub(crate) archive_folder_id: FolderId,
     pub(crate) deleted_items_folder_id: FolderId,
     pub(crate) well_known_folder_calls: Arc<AtomicUsize>,
+    pub(crate) well_known_folder_error: Option<MailOperationError>,
     pub(crate) well_known_folder_gate: ProviderGate,
     pub(crate) folder_kinds_result: Arc<Mutex<Result<MailFolderKinds, MailOperationError>>>,
     pub(crate) folder_kinds_calls: Arc<AtomicUsize>,
@@ -127,6 +128,7 @@ impl FixtureProvider {
             deleted_items_folder_id: FolderId::try_from("deleted-items".to_owned())
                 .expect("synthetic Deleted Items ID is valid"),
             well_known_folder_calls: Arc::new(AtomicUsize::new(0)),
+            well_known_folder_error: None,
             well_known_folder_gate: Arc::new(Mutex::new(None)),
             folder_kinds_result: Arc::new(Mutex::new(Err(
                 MailOperationError::UnsupportedOperation,
@@ -219,6 +221,11 @@ impl FixtureProvider {
 
     pub(crate) fn with_mail_capabilities(mut self, capabilities: MailCapabilities) -> Self {
         self.mail_capabilities = capabilities;
+        self
+    }
+
+    pub(crate) fn with_well_known_folder_error(mut self, error: MailOperationError) -> Self {
+        self.well_known_folder_error = Some(error);
         self
     }
 
@@ -473,6 +480,7 @@ impl MailProvider for FixtureProvider {
         let folder_reference =
             folder_id.map(|folder_id| FolderReference::new(account_id.clone(), folder_id));
         let calls = Arc::clone(&self.well_known_folder_calls);
+        let lookup_error = self.well_known_folder_error;
         let gate = Arc::clone(&self.well_known_folder_gate);
         async move {
             if !account_matches {
@@ -493,7 +501,10 @@ impl MailProvider for FixtureProvider {
                     .await
                     .map_err(|_| MailOperationError::ServiceUnavailable)?;
             }
-            folder_reference.ok_or(MailOperationError::UnsupportedOperation)
+            match lookup_error {
+                Some(error) => Err(error),
+                None => folder_reference.ok_or(MailOperationError::UnsupportedOperation),
+            }
         }
     }
 

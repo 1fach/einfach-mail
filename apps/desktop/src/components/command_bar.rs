@@ -106,6 +106,11 @@ impl Command {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
     /// Shows the command as busy and blocks it, so its label should say what is in progress.
     pub(crate) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;

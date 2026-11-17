@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use einfach_mail_domain::{
-    FolderReference, FollowUpFlagStatus, MailAction, MailFolder, MailFolderKind, MessageId,
-    ReadState,
+    FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities, MailFolder, MailFolderKind,
+    MessageId, ReadState,
 };
 
 use crate::shared::recovery::AccountWorkflowRecovery;
@@ -146,11 +146,19 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// and the cache transaction. A confirmed provider move remains successful
     /// when the cache transaction fails; the caller then synchronizes.
     ///
+    /// The destination decides the required action ([`MailAction::for_move_to`]). A destination
+    /// with no cached kind needs [`MailAction::Move`], and a provider without
+    /// [`MailAction::Delete`] must also report that the destination is not its Deleted Items
+    /// folder. The check runs before any marker, cache write, or provider move.
+    ///
     /// # Errors
     ///
     /// Returns [`MailWorkflowError::AccountMismatch`] when either folder belongs
     /// to another account, [`MailWorkflowError::InvalidMoveDestination`] for identical,
-    /// cross-account, or non-visible folders, a cache error when the folder
+    /// cross-account, or non-visible folders,
+    /// [`MailOperationError::UnsupportedOperation`] when the provider lacks the destination's
+    /// action or the destination is its Deleted Items folder, the provider error when the
+    /// Deleted Items lookup fails for any other reason, a cache error when the folder
     /// tree or source message is unavailable, or a provider error when Graph
     /// does not confirm the move,
     /// or [`MailWorkflowError::OperationInProgress`] when an affected scope is busy.
@@ -169,6 +177,8 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         let visible_folders = self.cache.list_folders(source_folder.account_id()).await?;
         validate_visible_move_folders(&visible_folders, source_folder, destination_folder)
             .map_err(|_| MailWorkflowError::InvalidMoveDestination)?;
+        self.ensure_move_destination_action(&visible_folders, destination_folder)
+            .await?;
         self.ensure_move_folders_writable(source_folder, destination_folder)
             .await?;
         self.ensure_cached_message(source_folder, message_id)
@@ -179,13 +189,15 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
 
     /// Moves a cached message into a well-known folder in the active account.
     ///
-    /// The workflow reserves the source before resolving the destination, then
-    /// holds both folder reservations through provider confirmation and cache reconciliation.
+    /// The workflow rejects a provider that lacks the action for `destination` before it reserves
+    /// anything. It then reserves the source before resolving the destination, and holds both
+    /// folder reservations through provider confirmation and cache reconciliation.
     ///
     /// # Errors
     ///
     /// Returns [`MailWorkflowError::AccountMismatch`] when the source belongs to
-    /// another account, [`MailWorkflowError::AccountSyncRequired`] before a successful
+    /// another account, [`MailOperationError::UnsupportedOperation`] when the provider lacks
+    /// the action for `destination`, [`MailWorkflowError::AccountSyncRequired`] before a successful
     /// account sync, [`MailWorkflowError::AlreadyInWellKnownFolder`] when the
     /// source is already the requested folder,
     /// [`MailWorkflowError::WellKnownFolderUnavailable`] when the resolved
@@ -201,6 +213,8 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         destination: MailFolderKind,
     ) -> Result<WellKnownFolderMoveOutcome, MailWorkflowError> {
         self.ensure_folder_account(source_folder)?;
+        self.ensure_mail_action(MailAction::for_move_to(Some(destination)))
+            .await?;
         let _source_reservation = self.reserve_folders(std::slice::from_ref(source_folder))?;
         self.ensure_account_sync_ready()?;
         self.ensure_cached_message(source_folder, message_id)
@@ -282,15 +296,46 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// Rejects `action` before any reservation, marker, cache write, or provider write when the
     /// provider's capabilities lack it.
     async fn ensure_mail_action(&self, action: MailAction) -> Result<(), MailWorkflowError> {
-        if self
+        let capabilities = self.provider.mail_capabilities(&self.account_id).await?;
+        require_mail_action(capabilities, action)
+    }
+
+    /// Rejects a move whose destination needs an action that the provider lacks.
+    ///
+    /// A destination without a cached kind may still be Deleted Items, because kinds stay
+    /// unresolved after a failed resolution. A provider without [`MailAction::Delete`] is asked
+    /// for its Deleted Items folder, and an answer other than "no such folder" ends the move.
+    async fn ensure_move_destination_action(
+        &self,
+        visible_folders: &[MailFolder],
+        destination: &FolderReference,
+    ) -> Result<(), MailWorkflowError> {
+        let kind = visible_folders
+            .iter()
+            .find(|folder| folder.reference() == destination)
+            .and_then(MailFolder::kind);
+        let capabilities = self.provider.mail_capabilities(&self.account_id).await?;
+        require_mail_action(capabilities, MailAction::for_move_to(kind))?;
+        if kind.is_none() && !capabilities.supports(MailAction::Delete) {
+            self.ensure_not_deleted_items(destination).await?;
+        }
+        Ok(())
+    }
+
+    async fn ensure_not_deleted_items(
+        &self,
+        destination: &FolderReference,
+    ) -> Result<(), MailWorkflowError> {
+        match self
             .provider
-            .mail_capabilities(&self.account_id)
-            .await?
-            .supports(action)
+            .well_known_folder(&self.account_id, MailFolderKind::DeletedItems)
+            .await
         {
-            Ok(())
-        } else {
-            Err(MailOperationError::UnsupportedOperation.into())
+            Ok(deleted_items) if &deleted_items == destination => {
+                Err(MailOperationError::UnsupportedOperation.into())
+            }
+            Ok(_) | Err(MailOperationError::UnsupportedOperation) => Ok(()),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -378,6 +423,17 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         (confirmed == requested)
             .then_some(confirmed)
             .ok_or_else(|| MailOperationError::MessageUpdateOutcomeUnknown.into())
+    }
+}
+
+fn require_mail_action(
+    capabilities: MailCapabilities,
+    action: MailAction,
+) -> Result<(), MailWorkflowError> {
+    if capabilities.supports(action) {
+        Ok(())
+    } else {
+        Err(MailOperationError::UnsupportedOperation.into())
     }
 }
 

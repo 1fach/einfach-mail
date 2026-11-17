@@ -733,7 +733,8 @@ pub(crate) fn message_move_provider(
             None,
             "Gelöschte Elemente".to_owned(),
         )
-        .expect("synthetic Deleted Items folder is valid"),
+        .expect("synthetic Deleted Items folder is valid")
+        .with_kind(Some(MailFolderKind::DeletedItems)),
     );
     MessageMoveProvider {
         account_id,
