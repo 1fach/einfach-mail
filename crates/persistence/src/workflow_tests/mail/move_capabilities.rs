@@ -512,6 +512,8 @@ fn generic_move_ends_with_the_error_of_a_failed_deleted_items_lookup() {
             MailOperationError::ServiceUnavailable,
             MailOperationError::RateLimited { retry_after: None },
             MailOperationError::InvalidResponse,
+            MailOperationError::AccessDenied,
+            MailOperationError::ResourceLimitExceeded,
         ] {
             let fixture = MoveFixture::open_with_provider(
                 only([MailAction::Move]),

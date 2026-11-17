@@ -6,12 +6,16 @@ use crate::{
     transport::{parse_soap_response, serialize_soap_request},
 };
 
-use super::{folder_kinds_request, map_folder_kinds};
+use super::{folder_kinds_request, map_folder_kinds, map_well_known_folder};
+
+mod lookup;
 
 const GET_FOLDER_KINDS_RESOLVED: &[u8] =
     include_bytes!("../../../fixtures/get-folder-kinds-resolved.xml");
 const GET_FOLDER_KINDS_ARCHIVE_MISSING: &[u8] =
     include_bytes!("../../../fixtures/get-folder-kinds-archive-missing.xml");
+const GET_FOLDER_KINDS_DELETED_ITEMS_SCHEMA_VALIDATION: &[u8] =
+    include_bytes!("../../../fixtures/get-folder-kinds-deleted-items-schema-validation.xml");
 
 fn kinds_from(document: &[u8]) -> Result<MailFolderKinds, EwsError> {
     let response =
@@ -168,4 +172,108 @@ fn a_success_without_exactly_one_plain_folder_fails_the_resolution() {
 
         assert_eq!(kinds_from_text(&document), Err(EwsError::InvalidResponse));
     }
+}
+
+fn lookup_from(document: &[u8], kind: MailFolderKind) -> Result<Option<FolderId>, EwsError> {
+    let response =
+        parse_soap_response::<GetFolder>(document).expect("synthetic GetFolder response parses");
+    map_well_known_folder(response.messages, kind)
+}
+
+#[test]
+fn a_lookup_returns_the_folder_that_the_response_names_for_the_kind() {
+    for (kind, expected) in [
+        (MailFolderKind::DeletedItems, "synthetic-deleted-items-id"),
+        (MailFolderKind::Archive, "synthetic-archive-id"),
+        (MailFolderKind::Inbox, "synthetic-inbox-id"),
+    ] {
+        assert_eq!(
+            lookup_from(GET_FOLDER_KINDS_RESOLVED, kind),
+            Ok(Some(folder_id(expected))),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_lookup_reads_a_per_folder_not_found_or_schema_validation_error_as_absent() {
+    let archive_missing = String::from_utf8_lossy(GET_FOLDER_KINDS_ARCHIVE_MISSING);
+    let archive_invalid = archive_missing.replace("ErrorFolderNotFound", "ErrorSchemaValidation");
+    let deleted_items_invalid =
+        String::from_utf8_lossy(GET_FOLDER_KINDS_DELETED_ITEMS_SCHEMA_VALIDATION);
+    for (name, document, absent, resolved) in [
+        (
+            "archive not found",
+            archive_missing.to_string(),
+            MailFolderKind::Archive,
+            MailFolderKind::DeletedItems,
+        ),
+        (
+            "archive schema validation",
+            archive_invalid,
+            MailFolderKind::Archive,
+            MailFolderKind::DeletedItems,
+        ),
+        (
+            "deleted items schema validation",
+            deleted_items_invalid.to_string(),
+            MailFolderKind::DeletedItems,
+            MailFolderKind::Archive,
+        ),
+    ] {
+        assert_eq!(lookup_from(document.as_bytes(), absent), Ok(None), "{name}");
+        assert!(
+            matches!(lookup_from(document.as_bytes(), resolved), Ok(Some(_))),
+            "{name}: the other kinds still resolve"
+        );
+    }
+}
+
+#[test]
+fn a_lookup_fails_on_any_other_response_so_that_it_is_never_read_as_absent() {
+    let resolved = String::from_utf8_lossy(GET_FOLDER_KINDS_RESOLVED);
+    let archive_missing = String::from_utf8_lossy(GET_FOLDER_KINDS_ARCHIVE_MISSING);
+    for (response_code, expected_error) in [
+        ("ErrorInternalServerError", EwsError::InvalidResponse),
+        ("ErrorAccessDenied", EwsError::AccessDenied),
+        ("ErrorServerBusy", EwsError::InvalidResponse),
+    ] {
+        let document = archive_missing.replace("ErrorFolderNotFound", response_code);
+        for kind in [MailFolderKind::DeletedItems, MailFolderKind::Archive] {
+            assert_eq!(
+                lookup_from(document.as_bytes(), kind),
+                Err(expected_error),
+                "{response_code} for {kind:?}"
+            );
+        }
+    }
+
+    let mut responses = parse_soap_response::<GetFolder>(GET_FOLDER_KINDS_RESOLVED)
+        .expect("synthetic GetFolder response parses")
+        .messages;
+    responses.pop();
+    assert_eq!(
+        map_well_known_folder(responses, MailFolderKind::DeletedItems),
+        Err(EwsError::InvalidResponse)
+    );
+    let no_folder = resolved.replace(
+        "<t:Folder>\n              <t:FolderId Id=\"synthetic-deleted-items-id\" ChangeKey=\"synthetic-change-key\"/>\n            </t:Folder>",
+        "",
+    );
+    assert_ne!(no_folder, resolved, "the replacement matched");
+    assert_eq!(
+        lookup_from(no_folder.as_bytes(), MailFolderKind::DeletedItems),
+        Err(EwsError::InvalidResponse)
+    );
+}
+
+#[test]
+fn a_lookup_does_not_read_a_folder_claimed_by_an_earlier_kind_as_absent() {
+    let document = String::from_utf8_lossy(GET_FOLDER_KINDS_RESOLVED)
+        .replace("synthetic-archive-id", "synthetic-inbox-id");
+
+    assert_eq!(
+        lookup_from(document.as_bytes(), MailFolderKind::Archive),
+        Ok(Some(folder_id("synthetic-inbox-id")))
+    );
 }

@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use self::{
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
-    folder_kinds::{folder_kinds_request, map_folder_kinds},
+    folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     move_item::move_message_in_session,
 };
 use super::{
@@ -253,10 +253,21 @@ where
 
     fn well_known_folder(
         &self,
-        _account_id: &AccountId,
-        _folder: MailFolderKind,
+        account_id: &AccountId,
+        folder: MailFolderKind,
     ) -> impl Future<Output = Result<Option<FolderReference>, MailOperationError>> + Send + '_ {
-        std::future::ready(Err(MailOperationError::UnsupportedOperation))
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            worker::run(move |_cancellation: CancellationToken| async move {
+                let response = session.transport.execute(folder_kinds_request()).await?;
+                let folder_id = map_well_known_folder(response.messages, folder)
+                    .map_err(MailOperationError::from)?;
+                Ok(folder_id.map(|folder_id| FolderReference::new(account_id, folder_id)))
+            })
+            .await
+        }
     }
 
     fn folder_kinds(
