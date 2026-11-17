@@ -410,6 +410,18 @@ async fn confirmed_message_move_with_cache_failure_requests_sync(cx: &mut TestAp
 const DELETED_ITEMS_LABEL: &str = "Gelöschte Elemente";
 const KINDLESS_FOLDER_LABEL: &str = "Projects";
 
+fn kindless_folder(account: &AccountId) -> MailFolder {
+    MailFolder::new(
+        FolderReference::new(
+            account.clone(),
+            FolderId::try_from("projects".to_owned()).expect("synthetic folder ID is valid"),
+        ),
+        None,
+        KINDLESS_FOLDER_LABEL.to_owned(),
+    )
+    .expect("synthetic kindless folder is valid")
+}
+
 fn actions(actions: impl IntoIterator<Item = MailAction>) -> MailCapabilities {
     MailCapabilities::from_actions(actions)
 }
@@ -428,18 +440,7 @@ async fn open_message_with_capabilities(
     let (_, cache, message_id) = fixture(account.clone());
     {
         let mut data = cache.0.lock().expect("fixture cache mutex is healthy");
-        data.folders.push(
-            MailFolder::new(
-                FolderReference::new(
-                    account.clone(),
-                    FolderId::try_from("projects".to_owned())
-                        .expect("synthetic folder ID is valid"),
-                ),
-                None,
-                KINDLESS_FOLDER_LABEL.to_owned(),
-            )
-            .expect("synthetic kindless folder is valid"),
-        );
+        data.folders.push(kindless_folder(&account));
         data.folders.retain(|folder| keep_folder(folder));
     }
     let profile = mail_profile_with_capabilities(account, capabilities);
@@ -556,4 +557,138 @@ async fn prepare_message_move_checks_the_destination_action(cx: &mut TestAppCont
             );
         }
     });
+}
+
+/// The mail actions that an EWS profile advertises after unit U8: everything but delete.
+fn ews_actions_while_delete_is_off() -> MailCapabilities {
+    actions([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+    ])
+}
+
+#[gpui_kit::test]
+async fn an_account_with_move_but_not_delete_moves_one_message_then_archives_another(
+    cx: &mut TestAppContext,
+) {
+    cx.update(gpui_kit::init);
+    let account = synthetic_account_id();
+    let (_, cache, _) = fixture(account.clone());
+    let message_ids = append_synthetic_messages(&cache, 2);
+    let projects = kindless_folder(&account);
+    cache
+        .0
+        .lock()
+        .expect("fixture cache mutex is healthy")
+        .folders
+        .push(projects.clone());
+    let profile =
+        mail_profile_with_capabilities(account.clone(), ews_actions_while_delete_is_off());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = message_move_provider(
+        &cache,
+        MessageMoveActionResponse::Confirm,
+        Arc::clone(&calls),
+    );
+    let workflow = Arc::new(MailWorkflow::new(
+        profile.id().clone(),
+        provider,
+        cache.clone(),
+    ));
+    let mut mail_view = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| test_mail_view(profile, workflow, cx));
+        mail_view = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    let view = mail_view.expect("mail view is created with the test window");
+    wait_for_mail_sync_to_finish(context, &view).await;
+
+    open_cached_message_row(context, "message-row-message-1").await;
+    assert!(context.debug_bounds("message-move").is_some());
+    assert!(context.debug_bounds("message-archive").is_some());
+    assert!(
+        context.debug_bounds("message-delete").is_none(),
+        "Delete stays hidden while the account cannot delete"
+    );
+    open_move_menu(context);
+    assert!(menu_lists(context, KINDLESS_FOLDER_LABEL));
+    assert!(!menu_lists(context, DELETED_ITEMS_LABEL));
+    context.cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.apply_message_move_menu_action(
+                MessageMoveMenuAction {
+                    selected_message_id: message_ids[0].clone(),
+                    destination_folder: projects.reference().clone(),
+                    destination_label: KINDLESS_FOLDER_LABEL.to_owned(),
+                },
+                cx,
+            );
+        });
+    });
+    wait_for_ui_condition(context, |_, app| {
+        matches!(
+            view.read(app).message_detail_state,
+            MessageDetailState::MoveCompleted { .. }
+        )
+    })
+    .await;
+
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert!(context.cx.update(|cx| {
+        let listed: Vec<_> = view.read(cx).messages.iter().map(MailMessage::id).collect();
+        listed == [&message_ids[1]]
+    }));
+    let projects_messages = cache
+        .list_messages(projects.reference())
+        .await
+        .expect("Projects list is readable");
+    assert_eq!(
+        projects_messages
+            .iter()
+            .map(MailMessage::id)
+            .collect::<Vec<_>>(),
+        [&message_ids[0]]
+    );
+
+    open_cached_message_row(context, "message-row-message-2").await;
+    let archive = context
+        .debug_bounds("message-archive")
+        .expect("the second message offers Archive");
+    context.simulate_click(archive.center(), Modifiers::default());
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-move-completed")
+    })
+    .await;
+
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    assert!(context.cx.update(|cx| view.read(cx).messages.is_empty()));
+    let archive_reference = FolderReference::new(
+        account,
+        FolderId::try_from("archive".to_owned()).expect("synthetic Archive ID is valid"),
+    );
+    assert_eq!(
+        cache
+            .list_messages(&archive_reference)
+            .await
+            .expect("Archive list is readable")
+            .iter()
+            .map(MailMessage::id)
+            .collect::<Vec<_>>(),
+        [&message_ids[1]]
+    );
+}
+
+/// Clicks the list row with the debug selector `row` and waits until its actions are shown.
+async fn open_cached_message_row(context: &mut VisualTestContext, row: &'static str) {
+    let row = context
+        .debug_bounds(row)
+        .expect("message row is visible in the cached list");
+    context.simulate_click(row.center(), Modifiers::default());
+    wait_for_ui_condition(context, |window, _| {
+        test_element_is_visible(window, "message-actions")
+    })
+    .await;
+    draw_mail_view(context);
 }

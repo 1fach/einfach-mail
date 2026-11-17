@@ -591,3 +591,91 @@ fn a_well_known_move_to_a_folder_the_mailbox_lacks_is_unavailable_and_changes_no
         }
     });
 }
+
+/// The mail actions that an EWS profile advertises after unit U8: everything but delete.
+fn ews_actions_while_delete_is_off() -> MailCapabilities {
+    only([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+    ])
+}
+
+#[test]
+fn ews_generic_move_to_deleted_items_is_refused_while_delete_is_off() {
+    smol::block_on(async {
+        for (name, kind, expected_lookups) in [
+            ("cached kind", DeletedItemsKind::Resolved, 0),
+            ("no cached kind", DeletedItemsKind::Unresolved, 1),
+        ] {
+            let fixture = MoveFixture::open(ews_actions_while_delete_is_off(), kind).await;
+
+            assert_eq!(
+                fixture.move_to(&fixture.deleted_items).await,
+                UNSUPPORTED,
+                "{name}"
+            );
+
+            assert_eq!(fixture.lookup_count(), expected_lookups, "{name}");
+            fixture.assert_nothing_moved().await;
+            fixture
+                .assert_the_refusal_left_nothing_reserved(&fixture.archive)
+                .await;
+            fixture.close().await;
+        }
+    });
+}
+
+#[test]
+fn ews_moves_to_other_folders_and_archive_proceed_while_delete_is_off() {
+    smol::block_on(async {
+        for destination in [
+            (|fixture: &MoveFixture| fixture.archive.clone())
+                as fn(&MoveFixture) -> FolderReference,
+            |fixture| fixture.plain.clone(),
+        ] {
+            let fixture = MoveFixture::open(
+                ews_actions_while_delete_is_off(),
+                DeletedItemsKind::Unresolved,
+            )
+            .await;
+
+            assert_eq!(
+                fixture.move_to(&destination(&fixture)).await,
+                Ok(MessageMoveOutcome::ConfirmedAndCached)
+            );
+
+            assert_eq!(fixture.provider_move_count(), 1);
+            fixture.close().await;
+        }
+    });
+}
+
+#[test]
+fn ews_well_known_delete_is_refused_while_delete_is_off() {
+    smol::block_on(async {
+        let fixture = MoveFixture::open(
+            ews_actions_while_delete_is_off(),
+            DeletedItemsKind::Resolved,
+        )
+        .await;
+
+        assert_eq!(
+            fixture
+                .workflow
+                .move_message_to_well_known_folder(
+                    &fixture.source,
+                    &message_id(),
+                    MailFolderKind::DeletedItems
+                )
+                .await,
+            Err(MailWorkflowError::Provider(
+                MailOperationError::UnsupportedOperation
+            ))
+        );
+
+        assert_eq!(fixture.lookup_count(), 0);
+        fixture.assert_nothing_moved().await;
+        fixture.close().await;
+    });
+}
