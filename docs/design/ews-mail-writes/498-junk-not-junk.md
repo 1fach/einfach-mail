@@ -286,6 +286,7 @@ Planned synthetic tests and mutation checks:
 
 - 2026-11-18: Design proposed and ADR 0068 amended. No live Exchange host or Microsoft 365 tenant ran.
 - 2026-11-18: J1 implements a dedicated Graph `SetJunkStatus` capability and reader command. Graph sends a v1.0 move to the resolved Junk Email or Inbox folder through immutable-ID transport and caches the confirmed message ID. Synthetic provider, cache, capability, EWS-off, and headless reader checks pass. EWS `SetJunkStatus` remains absent from `EWS_MAIL_ACTIONS`, and its provider returns `UnsupportedOperation`. No live Microsoft 365 tenant ran; the app sends no sender report or explicit filter-training instruction, and passive server-side learning from folder placement remains unverified.
+- 2026-11-18: J2 adds EWS `MarkAsJunk` behind the existing `SetJunkStatus` provider gate. The provider reads fresh item identity and receipt state, sends one write, and returns only the validated destination ID. Synthetic tests cover receipt refusals, response outcomes, cache identity, behavior when the capability is off, and no retry. `EWS_MAIL_ACTIONS` remains unchanged, so EWS still returns `UnsupportedOperation`. No live Exchange host ran.
 
 ## Sources
 
