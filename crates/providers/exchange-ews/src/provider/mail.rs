@@ -6,7 +6,7 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities,
-    MailFolder, MailFolderKind, MailFolderKinds, Mailbox, MessageBody, MessageBodyType,
+    MailFolder, MailFolderKind, MailFolderKindResolution, Mailbox, MessageBody, MessageBodyType,
     MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
     MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
 };
@@ -273,7 +273,8 @@ where
     fn folder_kinds(
         &self,
         account_id: &AccountId,
-    ) -> impl Future<Output = Result<MailFolderKinds, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MailFolderKindResolution, MailOperationError>> + Send + '_
+    {
         let account_id = account_id.clone();
         let session_store = Arc::clone(&self.session);
         async move {

@@ -67,7 +67,7 @@ The Graph wire count is `unreadItemCount` in `FOLDER_SELECT`. EWS reads `UnreadC
 
 The domain owns `MailFolderKind`, with the variants `Inbox`, `SentItems`, `Drafts`, `Archive`, `DeletedItems`, and `JunkEmail`. It replaces `WellKnownMailFolder` in one change: the move workflow, the `well_known_folder` port, the `MailWorkflowError` variants, the account router, and the desktop. No second list of kinds exists. The variant order carries no presentation meaning.
 
-`MailFolderKinds` holds one resolution: at most one folder for each kind, and at most one kind for each folder. Both providers build it, so the one-to-one rule has one owner.
+`MailFolderKindResolution` holds one outcome for each kind: an assigned folder, confirmed absence, or an unresolved lookup. Its assigned folders remain one-to-one: at most one folder for each kind, and at most one kind for each folder. The domain owns this invariant, and both providers build the same type.
 
 The `well_known_folder` port keeps serving moves as it does today. Graph adds the four new aliases to `well_known_folder_path` in an exhaustive `match`. EWS keeps returning `UnsupportedOperation`, because EWS moves are not supported (ADR 0058).
 
@@ -75,15 +75,17 @@ The `well_known_folder` port keeps serving moves as it does today. Graph adds th
 
 `mail_folders.kind` holds one of `inbox`, `sent_items`, `drafts`, `archive`, `deleted_items`, `junk_email`, or `other`. `NULL` means the kind is not resolved yet. `other` means the folder is resolved as a plain folder. A unique partial index allows one folder per kind for each account and excludes `NULL` and `other`.
 
-`MailProvider` gains `folder_kinds`, which returns a `MailFolderKinds` for the account. Its default implementation returns `UnsupportedOperation`. The sync workflow calls it after `replace_folders`, and only when some folder in the account has a `NULL` kind. That happens on the first sync, after a new folder appears, and after migration 15. An app restart therefore costs no extra request. The resolution step writes the kind of every cached folder in the account in one transaction. A folder that the resolution names gets its kind, and every other folder gets `other`. `replace_folders` inserts new folders with a `NULL` kind and never overwrites a stored kind. Only the resolution step writes kinds.
+`MailProvider` gains `folder_kinds`, which returns a `MailFolderKindResolution` for the account. Its default implementation returns `UnsupportedOperation`. The sync workflow calls it after `replace_folders` when any folder is `NULL` or the account has a persisted retry marker. A new `mail_folder_kind_retries` row records an incomplete lookup even when no folder row is `NULL`, and survives process restart. The request is still skipped on ordinary syncs after a complete resolution.
+
+The cache applies a partial resolution in one transaction. An assigned kind clears its old row to `other`, then assigns the new cached folder if it is visible. A confirmed-absent kind clears its old row to `other`. An unresolved kind clears its previous assignment to `NULL`. Unrelated ordinary rows keep their prior value, and unmatched new rows remain `NULL` while any kind is unresolved. The cache retains the retry marker until every kind is assigned or confirmed absent. A complete resolution first marks unmatched folders `other`, applies assigned kinds, and clears the marker in the same transaction. `replace_folders` inserts new folders with a `NULL` kind and never overwrites a stored kind. Only the resolution step writes kinds.
 
 ### 5. Kind resolution never fails a sync
 
-Kinds are cosmetic. When `folder_kinds` returns any error, the workflow leaves the kinds unresolved, continues with the delta rounds, and retries the resolution on the next sync. A kind that the provider reports as absent is part of a successful resolution, not an error.
+Folder kinds support navigation and kind-aware actions, but their resolution does not gate delta synchronization. A whole-attempt provider error leaves cached kinds and retry state unchanged; a partial result stores every assigned and confirmed-absent outcome while keeping unresolved kinds pending. In either case the workflow continues with the delta rounds. A cache write failure still fails the synchronization. Confirmed absence is distinct from a failed lookup: it resolves the kind and makes its prior folder ordinary.
 
 ### 6. Resolve Graph kinds through aliases
 
-Graph `folder_kinds` sends `GET /me/mailFolders/{alias}?$select=id` for each of `inbox`, `sentitems`, `drafts`, `archive`, `deleteditems`, and `junkemail`. A `404` means that the mailbox has no folder of that kind. Any other failure fails the resolution. A resolved id that is not in the visible folder listing, such as a hidden folder, gets no kind. A JSON `$batch` request could reduce the six requests to one, but it needs a new response parser, so it is deferred.
+Graph `folder_kinds` sends `GET /me/mailFolders/{alias}?$select=id` for each of `inbox`, `sentitems`, `drafts`, `archive`, `deleteditems`, and `junkemail`, at most six requests per attempt. A `404` confirms that the mailbox has no folder of that kind. A per-alias request error or invalid alias response leaves only that kind unresolved, and the resolver continues through the remaining aliases so successful and absent results survive. Provider-wide authentication, worker, rate-limit, or path failures fail the whole attempt, as in section 5. A resolved ID that is not in the visible folder listing, such as a hidden folder, gets no cached kind. A JSON `$batch` request could reduce the six requests to one, but it needs a new response parser, so it is deferred.
 
 ### 7. Resolve EWS kinds with one batched `GetFolder`
 
@@ -92,10 +94,12 @@ EWS `folder_kinds` follows the behavior of Thunderbird's EWS client (`repos/thun
 - Send one `GetFolder` request with `BaseShape::IdOnly` over the distinguished ids `inbox`, `deleteditems`, `drafts`, `sentitems`, `junkemail`, and `archive`.
 - `archive` is undocumented. Thunderbird found that it returns the account's archive folder and that the documented `archive*` ids return folder-not-found.
 - Require the response count to equal the request count, and map each response to its id by request order.
-- Treat an id whose response is `ErrorFolderNotFound` or `ErrorSchemaValidation` as absent. Its folder shows as a plain folder.
-- Treat any other error response, a count mismatch, a SOAP fault, or a transport failure as a failed resolution. Section 5 applies.
+- Treat `ErrorFolderNotFound` or `ErrorSchemaValidation` as confirmed absence for non-Inbox kinds. Their previous folder becomes ordinary.
+- Treat another per-ID error as unresolved for that kind and retain its siblings' results. The complete attempt still uses one batch.
+- Inbox is mandatory for an EWS mailbox. Either absence response code for Inbox invalidates the whole batch, even when sibling responses contain valid folders; no partial assignments from that batch reach the cache.
+- A count mismatch, SOAP fault, transport failure, or malformed successful folder response fails the whole attempt. Section 5 applies.
 
-Thunderbird also requests the root folder, and its client fails the folder sync on other errors. Einfach Mail needs no root folder, and its kinds are cosmetic, so it differs from Thunderbird in those two points.
+Thunderbird also requests the root folder and fails its folder sync on other errors. Einfach Mail needs no root folder and treats folder kinds as optional metadata that never gates delta sync, so the EWS path differs in those two points.
 
 ### 8. Migration 15 resets message checkpoints
 
@@ -170,8 +174,9 @@ The rest of ADR 0011 stands.
 
 - After the upgrade, every folder rescans its message metadata once. Cached opened bodies are discarded once by the delta upserts under [ADR 0034](0034-invalidate-cached-message-bodies-after-delta-updates.md), and they reload when the user opens the message. Counts stay hidden until each folder completes its rescan.
 - The cache holds up to 256 characters of body text for every message in the 90-day window, where before it held only opened bodies. The text is encrypted at rest, redacted in `Debug` output, and never logged.
-- Graph sends 6 extra requests and EWS sends 1, but only when a folder kind is unresolved. Previews and counts ride on requests that already happen.
-- If an Exchange server rejects the whole batched `GetFolder`, for example because it does not accept `archive`, kinds stay unresolved and the request repeats on each sync. A recorded, sanitized response from a real Exchange Server should confirm the per-id behavior before anyone claims it.
+- Graph sends at most 6 alias requests and EWS sends 1 batch, and only while the cache has an unresolved folder row or retry marker. Previews and counts ride on requests that already happen.
+- Partial results keep every confirmed kind. Failed kinds remain `NULL` and the account retry marker survives restart, even when no folder row is currently `NULL`; the next sync retries without querying on ordinary syncs after a complete resolution.
+- An EWS response that reports either absence code for Inbox is invalid, and its sibling assignments are discarded. Live Exchange behavior remains unverified.
 - A folder that the mailbox reassigns to a kind after resolution keeps its stored kind until a new folder triggers a resolution. A later change can add a periodic resolution if that matters.
 - Message rows are 22% taller.
 - `MailFolder::unread_count` carries the reported count when a provider builds the folder and the displayed count when the cache returns it. The port rustdoc states this.
@@ -191,3 +196,9 @@ The rest of ADR 0011 stands.
 - [Microsoft Graph mailFolder resource](https://learn.microsoft.com/en-us/graph/api/resources/mailfolder?view=graph-rest-1.0)
 - [EWS DistinguishedFolderId](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/distinguishedfolderid)
 - Thunderbird's EWS client in `repos/thunderbird/rust/`, read for behavior only
+
+## Amendments
+
+### 2026-11-18 — Partial folder-kind resolution (#563)
+
+Sections 3–7 and the folder-kind consequences above were amended to distinguish assigned, absent, and unresolved outcomes. Partial provider results now persist confirmed siblings, clear the prior row for an unresolved kind to `NULL`, and retain an account-scoped retry marker until a complete resolution. EWS also rejects an absent Inbox response for the whole batch. The existing request shapes and Thunderbird reference remain unchanged; no new upstream behavior reference was needed for this amendment.

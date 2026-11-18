@@ -270,7 +270,7 @@ const FOLDER_KIND_ALIASES: [(&str, MailFolderKind); 6] = [
 /// Returns the resolution and the number of alias requests Graph received.
 async fn resolve_folder_kinds_with(
     alias_response: impl Fn(&str) -> Result<String, u16>,
-) -> (Result<MailFolderKinds, GraphError>, usize) {
+) -> (Result<MailFolderKindResolution, GraphError>, usize) {
     let server = MockServer::start_async().await;
     let mut lookups = Vec::new();
     for (alias, _) in FOLDER_KIND_ALIASES {
@@ -305,8 +305,11 @@ async fn resolve_folder_kinds_with(
     (kinds, requests)
 }
 
-fn resolved_folder(kinds: &MailFolderKinds, kind: MailFolderKind) -> Option<&str> {
-    kinds.folder_of(kind).map(FolderId::as_str)
+fn resolved_folder(resolution: &MailFolderKindResolution, kind: MailFolderKind) -> Option<&str> {
+    match resolution.status(kind) {
+        MailFolderKindStatus::Assigned(folder_id) => Some(folder_id.as_str()),
+        MailFolderKindStatus::Absent | MailFolderKindStatus::Unresolved => None,
+    }
 }
 
 #[tokio::test]
@@ -333,6 +336,10 @@ async fn folder_kinds_leave_out_an_alias_that_answers_not_found() {
     .await;
     let kinds = kinds.expect("a missing Archive folder is not an error");
 
+    assert_eq!(
+        kinds.status(MailFolderKind::Archive),
+        &MailFolderKindStatus::Absent
+    );
     assert_eq!(resolved_folder(&kinds, MailFolderKind::Archive), None);
     assert_eq!(
         resolved_folder(&kinds, MailFolderKind::JunkEmail),
@@ -343,15 +350,27 @@ async fn folder_kinds_leave_out_an_alias_that_answers_not_found() {
 }
 
 #[tokio::test]
-async fn folder_kinds_fail_when_an_alias_answers_another_error() {
+async fn folder_kinds_keep_other_aliases_when_one_alias_answers_another_error() {
     for status in [400, 403, 500, 503] {
-        let (kinds, _) = resolve_folder_kinds_with(|alias| match alias {
+        let (kinds, requests) = resolve_folder_kinds_with(|alias| match alias {
             "drafts" => Err(status),
             _ => Ok(format!("synthetic-{alias}-folder")),
         })
         .await;
+        let kinds = kinds.expect("one failed alias does not discard successful siblings");
 
-        assert!(kinds.is_err(), "status {status} fails the resolution");
+        assert_eq!(
+            kinds.status(MailFolderKind::Drafts),
+            &MailFolderKindStatus::Unresolved,
+            "status {status} leaves Drafts unresolved"
+        );
+        assert_eq!(
+            resolved_folder(&kinds, MailFolderKind::JunkEmail),
+            Some("synthetic-junkemail-folder"),
+            "status {status} does not stop later aliases"
+        );
+        assert_eq!(kinds.assignments().count(), 5, "status {status}");
+        assert_eq!(requests, 6, "status {status}");
     }
 }
 
@@ -366,8 +385,14 @@ async fn folder_kinds_keep_the_first_kind_when_two_aliases_name_one_folder() {
     let inbox = FolderId::try_from("synthetic-inbox-folder".to_owned())
         .expect("synthetic folder ID is valid");
 
-    assert_eq!(kinds.kind_of(&inbox), Some(MailFolderKind::Inbox));
-    assert_eq!(resolved_folder(&kinds, MailFolderKind::Archive), None);
+    assert_eq!(
+        kinds.status(MailFolderKind::Inbox),
+        &MailFolderKindStatus::Assigned(inbox.clone())
+    );
+    assert_eq!(
+        kinds.status(MailFolderKind::Archive),
+        &MailFolderKindStatus::Absent
+    );
     assert_eq!(kinds.assignments().count(), 5);
     assert_eq!(requests, 6);
 }

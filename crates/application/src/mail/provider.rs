@@ -7,7 +7,7 @@ use std::{
 
 use einfach_mail_domain::{
     AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKinds, MailReplyDraft, MessageBody, MessageDeltaLink,
+    MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody, MessageDeltaLink,
     MessageDeltaPage, MessageId, ReadState,
 };
 use thiserror::Error;
@@ -341,9 +341,9 @@ pub trait MailProvider: Send + Sync {
 
     /// Resolves which folder the mailbox of `account_id` uses for each [`MailFolderKind`].
     ///
-    /// The result holds a kind only when the mailbox has a folder of that kind. A missing
-    /// kind is not an error. Implementations use the provider's locale-independent folder
-    /// identity and reject an account that does not match the active session.
+    /// The result distinguishes assigned, confirmed-absent, and unresolved kinds. Implementations
+    /// use the provider's locale-independent folder identity and reject an account that does not
+    /// match the active session.
     ///
     /// The default implementation resolves nothing and returns
     /// [`MailOperationError::UnsupportedOperation`].
@@ -356,7 +356,8 @@ pub trait MailProvider: Send + Sync {
     fn folder_kinds(
         &self,
         account_id: &AccountId,
-    ) -> impl Future<Output = Result<MailFolderKinds, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MailFolderKindResolution, MailOperationError>> + Send + '_
+    {
         let _ = account_id;
         ready(Err(MailOperationError::UnsupportedOperation))
     }

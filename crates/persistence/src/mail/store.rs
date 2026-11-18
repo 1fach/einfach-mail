@@ -7,10 +7,10 @@ use async_sqlite::rusqlite::{
 use einfach_mail_application::{MailCache, MailCacheError, MailSyncState};
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind,
-    MailFolderKinds, MailMessage, MailRecipient, MailReplySource, MailSendOperationId,
-    MailSendTarget, MailSubject, Mailbox, MessageBody, MessageBodyType, MessageDeltaChange,
-    MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId, MessageMetadata,
-    MessageOrigin, MessagePreview, PendingMailSend, ReadState, UnreadCount,
+    MailFolderKindResolution, MailFolderKindStatus, MailMessage, MailRecipient, MailReplySource,
+    MailSendOperationId, MailSendTarget, MailSubject, Mailbox, MessageBody, MessageBodyType,
+    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
+    MessageMetadata, MessageOrigin, MessagePreview, PendingMailSend, ReadState, UnreadCount,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -152,7 +152,7 @@ impl MailCache for SqliteAccountCache {
     fn store_folder_kinds(
         &self,
         account_id: &AccountId,
-        kinds: MailFolderKinds,
+        resolution: MailFolderKindResolution,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
         let validation = self.check_mail_account(account_id);
         let account_id = account_id.as_str().to_owned();
@@ -162,7 +162,7 @@ impl MailCache for SqliteAccountCache {
             client
                 .conn_mut_and_then(move |connection| {
                     let transaction = connection.transaction()?;
-                    store_folder_kind_rows(&transaction, &account_id, &kinds)?;
+                    store_folder_kind_rows(&transaction, &account_id, &resolution)?;
                     transaction.commit()?;
                     Ok(())
                 })

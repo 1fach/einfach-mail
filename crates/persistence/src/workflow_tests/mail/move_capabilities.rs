@@ -1,5 +1,5 @@
 use einfach_mail_application::MessageMoveOutcome;
-use einfach_mail_domain::{MailAction, MailCapabilities, MailFolder, MailFolderKinds};
+use einfach_mail_domain::{MailAction, MailCapabilities, MailFolder, MailFolderKindResolution};
 
 use super::*;
 
@@ -63,7 +63,15 @@ impl MoveFixture {
             deleted_items.reference().clone(),
             plain.reference().clone(),
         );
-        let mut kinds = MailFolderKinds::new();
+        let mut kinds = MailFolderKindResolution::new();
+        for kind in [
+            MailFolderKind::Inbox,
+            MailFolderKind::SentItems,
+            MailFolderKind::Drafts,
+            MailFolderKind::JunkEmail,
+        ] {
+            kinds.confirm_absent(kind);
+        }
         assert!(kinds.assign(MailFolderKind::Archive, references.1.folder_id().clone()));
         if matches!(deleted_items_kind, DeletedItemsKind::Resolved) {
             assert!(kinds.assign(

@@ -13,7 +13,7 @@ use thiserror::Error;
 use self::mailbox::Mailbox;
 use crate::{AccountId, FolderId, MessageId};
 
-pub use folder_kind::{MailFolderKind, MailFolderKinds};
+pub use folder_kind::{MailFolderKind, MailFolderKindResolution, MailFolderKindStatus};
 pub use preview::MessagePreview;
 pub use send::{
     InvalidMailRecipient, InvalidMailSubject, MailDraft, MailRecipient, MailReplyDraft,

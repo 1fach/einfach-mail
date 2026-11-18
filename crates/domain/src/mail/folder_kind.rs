@@ -17,59 +17,105 @@ pub enum MailFolderKind {
     JunkEmail,
 }
 
-/// A provider's assignment of folder kinds to folders.
-///
-/// Each kind names at most one folder, and each folder has at most one kind.
+const ALL_MAIL_FOLDER_KINDS: [MailFolderKind; 6] = [
+    MailFolderKind::Inbox,
+    MailFolderKind::SentItems,
+    MailFolderKind::Drafts,
+    MailFolderKind::Archive,
+    MailFolderKind::DeletedItems,
+    MailFolderKind::JunkEmail,
+];
+
+/// The provider's outcome for one mailbox folder kind.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct MailFolderKinds {
-    assignments: Vec<(MailFolderKind, FolderId)>,
+pub enum MailFolderKindStatus {
+    /// The provider resolved the kind to this folder.
+    Assigned(FolderId),
+    /// The provider confirmed that the mailbox has no folder of this kind.
+    Absent,
+    /// The provider could not resolve this kind in the current attempt.
+    #[default]
+    Unresolved,
 }
 
-impl MailFolderKinds {
-    /// Creates an assignment with no folders.
+/// The provider's outcome for every supported mailbox folder kind.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct MailFolderKindResolution {
+    outcomes: [MailFolderKindStatus; 6],
+}
+
+impl MailFolderKindResolution {
+    /// Creates a resolution in which every kind is unresolved.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Assigns `kind` to `folder`.
+    /// Assigns `kind` to `folder` when the kind and folder are not already assigned.
     ///
-    /// Returns `false` and leaves the assignment unchanged when `kind` already names a folder
-    /// or `folder` already has a kind.
+    /// Returns `false` without changing an existing assignment for `kind`. If an earlier kind
+    /// already names `folder`, this kind becomes absent to preserve the one-to-one resolution.
     pub fn assign(&mut self, kind: MailFolderKind, folder: FolderId) -> bool {
-        let taken = self
-            .assignments
-            .iter()
-            .any(|(assigned_kind, assigned_folder)| {
-                *assigned_kind == kind || *assigned_folder == folder
-            });
-        if !taken {
-            self.assignments.push((kind, folder));
+        let index = kind_index(kind);
+        if matches!(self.outcomes[index], MailFolderKindStatus::Assigned(_)) {
+            return false;
         }
-        !taken
+        if self.folder_is_assigned(&folder) {
+            self.outcomes[index] = MailFolderKindStatus::Absent;
+            return false;
+        }
+
+        self.outcomes[index] = MailFolderKindStatus::Assigned(folder);
+        true
     }
 
-    /// Returns the kind assigned to `folder`, when it has one.
+    fn folder_is_assigned(&self, folder: &FolderId) -> bool {
+        self.outcomes.iter().any(
+            |outcome| matches!(outcome, MailFolderKindStatus::Assigned(assigned) if assigned == folder),
+        )
+    }
+
+    /// Records that the provider confirmed that `kind` is absent.
+    pub fn confirm_absent(&mut self, kind: MailFolderKind) {
+        self.outcomes[kind_index(kind)] = MailFolderKindStatus::Absent;
+    }
+
+    /// Returns the provider's outcome for `kind`.
     #[must_use]
-    pub fn kind_of(&self, folder: &FolderId) -> Option<MailFolderKind> {
-        self.assignments
-            .iter()
-            .find_map(|(kind, assigned)| (assigned == folder).then_some(*kind))
+    pub fn status(&self, kind: MailFolderKind) -> &MailFolderKindStatus {
+        &self.outcomes[kind_index(kind)]
     }
 
-    /// Returns the folder assigned to `kind`, when there is one.
-    #[must_use]
-    pub fn folder_of(&self, kind: MailFolderKind) -> Option<&FolderId> {
-        self.assignments
-            .iter()
-            .find_map(|(assigned_kind, folder)| (*assigned_kind == kind).then_some(folder))
+    /// Returns each kind and its outcome in the domain's stable iteration order.
+    pub fn outcomes(&self) -> impl Iterator<Item = (MailFolderKind, &MailFolderKindStatus)> {
+        ALL_MAIL_FOLDER_KINDS.into_iter().zip(&self.outcomes)
     }
 
-    /// Returns each assigned kind with its folder.
+    /// Returns each kind that the provider assigned to a folder.
     pub fn assignments(&self) -> impl Iterator<Item = (MailFolderKind, &FolderId)> {
-        self.assignments
+        self.outcomes().filter_map(|(kind, status)| match status {
+            MailFolderKindStatus::Assigned(folder) => Some((kind, folder)),
+            MailFolderKindStatus::Absent | MailFolderKindStatus::Unresolved => None,
+        })
+    }
+
+    /// Returns whether at least one kind still needs another provider lookup.
+    #[must_use]
+    pub fn has_unresolved(&self) -> bool {
+        self.outcomes
             .iter()
-            .map(|(kind, folder)| (*kind, folder))
+            .any(|status| matches!(status, MailFolderKindStatus::Unresolved))
+    }
+}
+
+fn kind_index(kind: MailFolderKind) -> usize {
+    match kind {
+        MailFolderKind::Inbox => 0,
+        MailFolderKind::SentItems => 1,
+        MailFolderKind::Drafts => 2,
+        MailFolderKind::Archive => 3,
+        MailFolderKind::DeletedItems => 4,
+        MailFolderKind::JunkEmail => 5,
     }
 }
 

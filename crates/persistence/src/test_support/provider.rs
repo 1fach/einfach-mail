@@ -15,7 +15,7 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
     CalendarOccurrence, CalendarViewReference, FolderId, FolderReference, FollowUpFlagStatus,
-    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKinds, MessageBody,
+    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MessageBody,
     MessageId, ReadState, VersionedCalendarEvent,
 };
 
@@ -68,7 +68,8 @@ pub(crate) struct FixtureProvider {
     /// The kinds for which the lookup confirms that the mailbox has no folder.
     pub(crate) absent_well_known_folders: Vec<MailFolderKind>,
     pub(crate) well_known_folder_gate: ProviderGate,
-    pub(crate) folder_kinds_result: Arc<Mutex<Result<MailFolderKinds, MailOperationError>>>,
+    pub(crate) folder_kinds_result:
+        Arc<Mutex<Result<MailFolderKindResolution, MailOperationError>>>,
     pub(crate) folder_kinds_calls: Arc<AtomicUsize>,
     pub(crate) send_gate: ProviderGate,
     pub(crate) calendar_gate: Option<CalendarSyncGate>,
@@ -531,7 +532,8 @@ impl MailProvider for FixtureProvider {
     fn folder_kinds(
         &self,
         account_id: &AccountId,
-    ) -> impl Future<Output = Result<MailFolderKinds, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MailFolderKindResolution, MailOperationError>> + Send + '_
+    {
         let account_matches = account_id == &self.account_id;
         let calls = Arc::clone(&self.folder_kinds_calls);
         let result = Arc::clone(&self.folder_kinds_result);

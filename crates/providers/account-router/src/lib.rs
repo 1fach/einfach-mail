@@ -12,8 +12,8 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
     CalendarOccurrence, CalendarViewReference, FolderReference, FollowUpFlagStatus,
-    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKinds, MailReplyDraft,
-    MessageBody, MessageId, ReadState, VersionedCalendarEvent,
+    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
+    MailReplyDraft, MessageBody, MessageId, ReadState, VersionedCalendarEvent,
 };
 use einfach_mail_exchange_ews::ExchangeEwsProvider;
 use einfach_mail_microsoft_graph::MicrosoftGraphProvider;
@@ -362,7 +362,8 @@ where
     fn folder_kinds(
         &self,
         account_id: &AccountId,
-    ) -> impl Future<Output = Result<MailFolderKinds, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MailFolderKindResolution, MailOperationError>> + Send + '_
+    {
         let account_id = account_id.clone();
         async move {
             match require_selected_provider(

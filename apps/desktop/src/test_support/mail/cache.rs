@@ -8,9 +8,9 @@ use einfach_mail_application::{
     AccountCache, AccountCacheRemovalError, MailCache, MailCacheError, MailSyncState,
 };
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKinds, MailMessage,
-    MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress,
-    MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
+    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKindResolution,
+    MailMessage, MailSendOperationId, MessageBody, MessageDeltaLink, MessageDeltaPage,
+    MessageDeltaProgress, MessageId, MessageMetadataPatch, PendingMailSend, ReadState, UnreadCount,
 };
 
 #[cfg(test)]
@@ -120,7 +120,7 @@ impl MailCache for FixtureCache {
     fn store_folder_kinds(
         &self,
         _: &AccountId,
-        _: MailFolderKinds,
+        _: MailFolderKindResolution,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
         ready(Ok(()))
     }
