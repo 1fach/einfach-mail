@@ -1,5 +1,5 @@
 use super::*;
-use einfach_mail_application::{MessageCopyOutcome, ReadStateUpdateOutcome};
+use einfach_mail_application::{MailSyncState, MessageCopyOutcome, ReadStateUpdateOutcome};
 use einfach_mail_domain::{MailAction, MailCapabilities, MessageMetadataPatch, MessagePreview};
 
 const STARTED_AT_SECS: u64 = 1_800_000_000;
@@ -14,6 +14,228 @@ struct CopyFixture {
     cache: SqliteAccountCache,
     provider: FixtureProvider,
     workflow: Arc<MailWorkflow<FixtureProvider, SqliteAccountCache>>,
+}
+
+struct CopyVisibilityCache {
+    inner: SqliteAccountCache,
+    visible_folders: Vec<MailFolder>,
+}
+
+impl MailCache for CopyVisibilityCache {
+    fn replace_folders(
+        &self,
+        account_id: &AccountId,
+        folders: Vec<MailFolder>,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.replace_folders(account_id, folders)
+    }
+
+    fn has_unresolved_folder_kinds(
+        &self,
+        account_id: &AccountId,
+    ) -> impl std::future::Future<Output = Result<bool, MailCacheError>> + Send + '_ {
+        self.inner.has_unresolved_folder_kinds(account_id)
+    }
+
+    fn store_folder_kinds(
+        &self,
+        account_id: &AccountId,
+        resolution: einfach_mail_domain::MailFolderKindResolution,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.store_folder_kinds(account_id, resolution)
+    }
+
+    fn ensure_account_sync_scope(
+        &self,
+        account_id: &AccountId,
+        initial_cutoff: std::time::SystemTime,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner
+            .ensure_account_sync_scope(account_id, initial_cutoff)
+    }
+
+    fn ensure_sync_state(
+        &self,
+        folder: &FolderReference,
+        initial_cutoff: std::time::SystemTime,
+    ) -> impl std::future::Future<Output = Result<MailSyncState, MailCacheError>> + Send + '_ {
+        self.inner.ensure_sync_state(folder, initial_cutoff)
+    }
+
+    fn load_sync_state(
+        &self,
+        folder: &FolderReference,
+    ) -> impl std::future::Future<Output = Result<Option<MailSyncState>, MailCacheError>> + Send + '_
+    {
+        self.inner.load_sync_state(folder)
+    }
+
+    fn commit_delta_page(
+        &self,
+        folder: &FolderReference,
+        expected_state: &MailSyncState,
+        page: einfach_mail_domain::MessageDeltaPage,
+        completed_at: std::time::SystemTime,
+    ) -> impl std::future::Future<Output = Result<MailSyncState, MailCacheError>> + Send + '_ {
+        self.inner
+            .commit_delta_page(folder, expected_state, page, completed_at)
+    }
+
+    fn begin_full_resync(
+        &self,
+        folder: &FolderReference,
+        expected_state: &MailSyncState,
+        reset_link: MessageDeltaLink,
+    ) -> impl std::future::Future<Output = Result<MailSyncState, MailCacheError>> + Send + '_ {
+        self.inner
+            .begin_full_resync(folder, expected_state, reset_link)
+    }
+
+    fn list_folders(
+        &self,
+        _account_id: &AccountId,
+    ) -> impl std::future::Future<Output = Result<Vec<MailFolder>, MailCacheError>> + Send + '_
+    {
+        std::future::ready(Ok(self.visible_folders.clone()))
+    }
+
+    fn list_messages(
+        &self,
+        folder: &FolderReference,
+    ) -> impl std::future::Future<
+        Output = Result<Vec<einfach_mail_domain::MailMessage>, MailCacheError>,
+    > + Send
+    + '_ {
+        self.inner.list_messages(folder)
+    }
+
+    fn read_message(
+        &self,
+        folder: &FolderReference,
+        message_id: &MessageId,
+    ) -> impl std::future::Future<
+        Output = Result<
+            Option<(einfach_mail_domain::MailMessage, Option<MessageBody>)>,
+            MailCacheError,
+        >,
+    > + Send
+    + '_ {
+        self.inner.read_message(folder, message_id)
+    }
+
+    fn message_read_state(
+        &self,
+        folder: &FolderReference,
+        message_id: &MessageId,
+    ) -> impl std::future::Future<Output = Result<Option<ReadState>, MailCacheError>> + Send + '_
+    {
+        self.inner.message_read_state(folder, message_id)
+    }
+
+    fn set_message_read_state(
+        &self,
+        folder: &FolderReference,
+        message_id: &MessageId,
+        read_state: ReadState,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner
+            .set_message_read_state(folder, message_id, read_state)
+    }
+
+    fn folder_write_sync_required(
+        &self,
+        folder: &FolderReference,
+    ) -> impl std::future::Future<Output = Result<bool, MailCacheError>> + Send + '_ {
+        self.inner.folder_write_sync_required(folder)
+    }
+
+    fn require_folder_write_sync(
+        &self,
+        folder: &FolderReference,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.require_folder_write_sync(folder)
+    }
+
+    fn clear_folder_write_sync_requirement(
+        &self,
+        folder: &FolderReference,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.clear_folder_write_sync_requirement(folder)
+    }
+
+    fn set_message_follow_up_flag_status(
+        &self,
+        folder: &FolderReference,
+        message_id: &MessageId,
+        status: FollowUpFlagStatus,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner
+            .set_message_follow_up_flag_status(folder, message_id, status)
+    }
+
+    fn move_message(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.move_message(
+            source_folder,
+            destination_folder,
+            source_message_id,
+            destination_message_id,
+        )
+    }
+
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.copy_message(
+            source_folder,
+            destination_folder,
+            source_message_id,
+            destination_message_id,
+        )
+    }
+
+    fn store_message_body(
+        &self,
+        folder: &FolderReference,
+        message_id: &MessageId,
+        body: MessageBody,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.store_message_body(folder, message_id, body)
+    }
+
+    fn load_pending_send(
+        &self,
+        account_id: &AccountId,
+    ) -> impl std::future::Future<
+        Output = Result<Option<einfach_mail_domain::PendingMailSend>, MailCacheError>,
+    > + Send
+    + '_ {
+        self.inner.load_pending_send(account_id)
+    }
+
+    fn stage_pending_send(
+        &self,
+        pending: &einfach_mail_domain::PendingMailSend,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.stage_pending_send(pending)
+    }
+
+    fn clear_pending_send(
+        &self,
+        account_id: &AccountId,
+        operation_id: einfach_mail_domain::MailSendOperationId,
+    ) -> impl std::future::Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        self.inner.clear_pending_send(account_id, operation_id)
+    }
 }
 
 impl CopyFixture {
@@ -360,6 +582,110 @@ fn copy_rejects_invisible_destination_before_provider() {
                 .expect("source remains readable"),
             source_before
         );
+        fixture.close().await;
+    });
+}
+
+#[test]
+fn copy_rejects_invisible_source_before_provider() {
+    smol::block_on(async {
+        let fixture = CopyFixture::open(
+            MailCapabilities::full_access(),
+            Ok(copy_message_id()),
+            complete_patch(
+                "Synthetic source".to_owned(),
+                UNIX_EPOCH + Duration::from_secs(STARTED_AT_SECS),
+            ),
+            Vec::new(),
+            [],
+        )
+        .await;
+        let workflow = MailWorkflow::new(
+            fixture.account.clone(),
+            fixture.provider.clone(),
+            CopyVisibilityCache {
+                inner: fixture.cache.clone(),
+                visible_folders: vec![archive_folder(&fixture.account)],
+            },
+        );
+        {
+            let mut pages = fixture
+                .provider
+                .pages
+                .lock()
+                .expect("synthetic delta-page queue mutex is healthy");
+            pages.clear();
+            pages.extend([
+                Ok(page_response(completed_page(
+                    "copy-source-visibility-check",
+                    Vec::new(),
+                ))),
+                Ok(page_response(completed_page(
+                    "copy-destination-visibility-check",
+                    Vec::new(),
+                ))),
+            ]);
+        }
+        workflow
+            .synchronize_account(
+                fixture.started_at + Duration::from_secs(1),
+                &ignore_sync_progress,
+            )
+            .await
+            .expect("synthetic sync readies the copy workflow");
+        let source_before = fixture
+            .cache
+            .read_message(&fixture.source, &message_id())
+            .await
+            .expect("cached source is readable")
+            .expect("source remains cached when hidden from the visible folder list");
+        let provider_calls_before = fixture
+            .provider
+            .junk_status_provider_calls
+            .lock()
+            .expect("synthetic provider call log mutex is healthy")
+            .clone();
+
+        assert_eq!(
+            workflow
+                .copy_message(&fixture.source, &message_id(), &fixture.destination)
+                .await,
+            Err(MailWorkflowError::InvalidCopyDestination)
+        );
+        assert_eq!(
+            *fixture
+                .provider
+                .junk_status_provider_calls
+                .lock()
+                .expect("synthetic provider call log mutex is healthy"),
+            provider_calls_before
+        );
+        assert!(
+            fixture
+                .provider
+                .message_copies
+                .lock()
+                .expect("synthetic copy-call log mutex is healthy")
+                .is_empty(),
+            "an invisible source must not dispatch a copy"
+        );
+        assert_eq!(
+            fixture
+                .cache
+                .read_message(&fixture.source, &message_id())
+                .await
+                .expect("cached source remains readable"),
+            Some(source_before)
+        );
+        assert_eq!(
+            fixture
+                .cache
+                .read_message(&fixture.destination, &copy_message_id())
+                .await
+                .expect("destination remains readable"),
+            None
+        );
+        drop(workflow);
         fixture.close().await;
     });
 }
