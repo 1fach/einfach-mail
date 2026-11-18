@@ -32,7 +32,15 @@ async fn reply_composer_uses_the_cached_source_and_requires_an_explicit_send(
     let workflow = Arc::new(MailWorkflow::new(profile.id().clone(), provider, cache));
     let mut mail_view = None;
     let (_, context) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| MailView::new(profile, workflow, requester, cx));
+        let view = cx.new(|cx| {
+            MailView::new(
+                profile,
+                einfach_mail_application::AccountProviderKind::MicrosoftGraph,
+                workflow,
+                requester,
+                cx,
+            )
+        });
         mail_view = Some(view.clone());
         gpui_kit::base::Root::new(view, window, cx)
     });

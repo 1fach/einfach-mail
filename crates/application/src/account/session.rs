@@ -10,7 +10,7 @@ use std::{
 
 use einfach_mail_domain::{
     AccountId, CalendarEventCreation, CalendarEventUpdate, CalendarOccurrence,
-    CalendarViewReference, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder,
+    CalendarViewReference, FolderReference, FollowUpFlagStatus, JunkStatus, MailDraft, MailFolder,
     MailFolderKind, MailMessage, MailReplyDraft, MailSendOperationId, MessageId, PendingMailSend,
     ReadState, VersionedCalendarEvent,
 };
@@ -171,6 +171,22 @@ pub trait MailSession: Send + Sync {
         source_folder: &'a FolderReference,
         message_id: &'a MessageId,
         destination: MailFolderKind,
+    ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>>;
+
+    /// Sets the selected message's junk status and reports its cache result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] for a foreign source folder,
+    /// [`crate::MailOperationError::UnsupportedOperation`] when the account lacks the action,
+    /// [`MailWorkflowError::AlreadyInWellKnownFolder`] when the requested destination is already
+    /// selected, or another provider, cache, synchronization, or reservation error when the
+    /// operation cannot complete.
+    fn set_junk_status<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        status: JunkStatus,
     ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>>;
 
     /// Sends a plain-text message and saves a body-free marker before dispatch.
@@ -639,6 +655,20 @@ where
             source_folder,
             message_id,
             destination,
+        ))
+    }
+
+    fn set_junk_status<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        status: JunkStatus,
+    ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::set_junk_status(
+            self,
+            source_folder,
+            message_id,
+            status,
         ))
     }
 

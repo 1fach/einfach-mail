@@ -355,7 +355,7 @@ impl MailView {
         )
     }
 
-    fn render_message_write_feedback(
+    pub(super) fn render_message_write_feedback(
         &self,
         feedback: MessageWriteFeedback,
         feedback_id: &'static str,

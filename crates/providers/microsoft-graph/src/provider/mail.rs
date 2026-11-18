@@ -12,8 +12,9 @@ use einfach_mail_application::{
     MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody, MessageId, ReadState,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
+    MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody,
+    MessageId, ReadState,
 };
 use einfach_mail_provider_runtime as worker;
 
@@ -185,22 +186,31 @@ impl MailProvider for MicrosoftGraphProvider {
         message_id: &MessageId,
         destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
-        let config = Arc::clone(&self.config);
-        let source_folder = source_folder.clone();
-        let message_id = message_id.clone();
-        let destination_folder = destination_folder.clone();
-        worker::run(move |_cancellation: CancellationToken| async move {
-            if source_folder.account_id() != destination_folder.account_id() {
-                return Err(MailOperationError::AccountMismatch);
-            }
-            let account_id = source_folder.account_id();
-            let token = ensure_access_token(&config, account_id).await?;
-            let graph_api = config.graph_api().map_err(map_graph_error)?;
-            let result = graph_api
-                .move_message(&message_id, &destination_folder, Arc::clone(&token))
-                .await;
-            map_mail_result(&config, account_id, &token, result).await
-        })
+        move_message_with_config(
+            Arc::clone(&self.config),
+            source_folder.clone(),
+            message_id.clone(),
+            destination_folder.clone(),
+        )
+    }
+
+    fn set_junk_status(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        _status: JunkStatus,
+        destination_folder_id: &FolderId,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let destination_folder = FolderReference::new(
+            source_folder.account_id().clone(),
+            destination_folder_id.clone(),
+        );
+        move_message_with_config(
+            Arc::clone(&self.config),
+            source_folder.clone(),
+            message_id.clone(),
+            destination_folder,
+        )
     }
 
     fn send_mail(
@@ -235,6 +245,26 @@ impl MailProvider for MicrosoftGraphProvider {
             map_send_submission_result(&config, &account_id, &token, result).await
         })
     }
+}
+
+fn move_message_with_config(
+    config: Arc<ProviderConfig>,
+    source_folder: FolderReference,
+    message_id: MessageId,
+    destination_folder: FolderReference,
+) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send {
+    worker::run(move |_cancellation: CancellationToken| async move {
+        if source_folder.account_id() != destination_folder.account_id() {
+            return Err(MailOperationError::AccountMismatch);
+        }
+        let account_id = source_folder.account_id();
+        let token = ensure_access_token(&config, account_id).await?;
+        let graph_api = config.graph_api().map_err(map_graph_error)?;
+        let result = graph_api
+            .move_message(&message_id, &destination_folder, Arc::clone(&token))
+            .await;
+        map_mail_result(&config, account_id, &token, result).await
+    })
 }
 
 async fn map_mail_result<T>(

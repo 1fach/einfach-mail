@@ -1,8 +1,8 @@
 use std::future::Future;
 
 use einfach_mail_domain::{
-    FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities, MailFolder, MailFolderKind,
-    MessageId, ReadState,
+    FolderReference, FollowUpFlagStatus, JunkStatus, MailAction, MailCapabilities, MailFolder,
+    MailFolderKind, MessageId, ReadState,
 };
 
 use crate::shared::recovery::AccountWorkflowRecovery;
@@ -21,6 +21,29 @@ fn mail_folder_is_visible(folders: &[MailFolder], reference: &FolderReference) -
 enum MissingMoveFolder {
     Source,
     Destination,
+}
+
+#[derive(Clone, Copy)]
+enum WellKnownFolderMoveIntent {
+    Move(MailFolderKind),
+    Junk(JunkStatus),
+}
+
+impl WellKnownFolderMoveIntent {
+    fn destination_kind(self) -> MailFolderKind {
+        match self {
+            Self::Move(destination) => destination,
+            Self::Junk(JunkStatus::Junk) => MailFolderKind::JunkEmail,
+            Self::Junk(JunkStatus::NotJunk) => MailFolderKind::Inbox,
+        }
+    }
+
+    fn required_action(self) -> MailAction {
+        match self {
+            Self::Move(destination) => MailAction::for_move_to(Some(destination)),
+            Self::Junk(_) => MailAction::SetJunkStatus,
+        }
+    }
 }
 
 fn validate_visible_move_folders(
@@ -185,8 +208,11 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
             .await?;
         self.ensure_cached_message(source_folder, message_id)
             .await?;
-        self.confirm_and_cache_move(source_folder, message_id, destination_folder)
-            .await
+        self.confirm_and_cache_move(source_folder, message_id, destination_folder, || {
+            self.provider
+                .move_message(source_folder, message_id, destination_folder)
+        })
+        .await
     }
 
     /// Moves a cached message into a well-known folder in the active account.
@@ -214,37 +240,166 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         message_id: &MessageId,
         destination: MailFolderKind,
     ) -> Result<WellKnownFolderMoveOutcome, MailWorkflowError> {
-        self.ensure_folder_account(source_folder)?;
-        self.ensure_mail_action(MailAction::for_move_to(Some(destination)))
-            .await?;
-        let _source_reservation = self.reserve_folders(std::slice::from_ref(source_folder))?;
-        self.ensure_account_sync_ready()?;
-        self.ensure_cached_message(source_folder, message_id)
-            .await?;
+        self.move_cached_message_to_well_known_folder(
+            source_folder,
+            message_id,
+            WellKnownFolderMoveIntent::Move(destination),
+        )
+        .await
+    }
 
-        let destination_folder = self
-            .resolve_well_known_folder(source_folder, destination)
-            .await?;
+    /// Sets junk status for a cached message using the provider's dedicated operation.
+    ///
+    /// The capability check happens before any reservation. The workflow resolves and reserves
+    /// the destination, then uses the existing move confirmation, recovery, and cache transaction
+    /// path. Graph moves to Junk Email or Inbox; a provider-specific junk operation may apply
+    /// additional sender rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] when the source belongs to another account,
+    /// [`MailOperationError::UnsupportedOperation`] before any reservation or write when the
+    /// provider lacks junk status, [`MailWorkflowError::AccountSyncRequired`] before a successful
+    /// account sync, [`MailWorkflowError::AlreadyInWellKnownFolder`] when the message is already
+    /// in the requested destination, [`MailWorkflowError::WellKnownFolderUnavailable`] when the
+    /// provider reports that target unavailable or it is not visible in the account,
+    /// [`MailWorkflowError::FolderSyncRequired`] while either folder needs reconciliation, a
+    /// cache or provider error when the message cannot be moved, or
+    /// [`MailWorkflowError::OperationInProgress`] when an affected scope is busy.
+    pub async fn set_junk_status(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        status: JunkStatus,
+    ) -> Result<WellKnownFolderMoveOutcome, MailWorkflowError> {
+        self.move_cached_message_to_well_known_folder(
+            source_folder,
+            message_id,
+            WellKnownFolderMoveIntent::Junk(status),
+        )
+        .await
+    }
 
-        let _destination_reservation =
-            self.reserve_folders(std::slice::from_ref(&destination_folder))?;
-        let visible_folders = self.cache.list_folders(source_folder.account_id()).await?;
-        validate_visible_move_folders(&visible_folders, source_folder, &destination_folder)
-            .map_err(|missing| match missing {
-                MissingMoveFolder::Source => MailWorkflowError::InvalidMoveDestination,
-                MissingMoveFolder::Destination => {
-                    MailWorkflowError::WellKnownFolderUnavailable(destination)
-                }
-            })?;
-        self.ensure_move_folders_writable(source_folder, &destination_folder)
+    async fn move_cached_message_to_well_known_folder(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        intent: WellKnownFolderMoveIntent,
+    ) -> Result<WellKnownFolderMoveOutcome, MailWorkflowError> {
+        let (destination_folder, _source_reservation, _destination_reservation) = self
+            .prepare_well_known_folder_move(source_folder, message_id, intent)
             .await?;
         let cache_outcome = self
-            .confirm_and_cache_move(source_folder, message_id, &destination_folder)
+            .confirm_well_known_folder_move(source_folder, message_id, &destination_folder, intent)
             .await?;
         Ok(WellKnownFolderMoveOutcome {
             destination_folder,
             cache_outcome,
         })
+    }
+
+    async fn confirm_well_known_folder_move(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+        intent: WellKnownFolderMoveIntent,
+    ) -> Result<MessageMoveOutcome, MailWorkflowError> {
+        self.confirm_and_cache_move(source_folder, message_id, destination_folder, || {
+            self.dispatch_well_known_folder_move(
+                source_folder,
+                message_id,
+                destination_folder,
+                intent,
+            )
+        })
+        .await
+    }
+
+    async fn dispatch_well_known_folder_move(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+        intent: WellKnownFolderMoveIntent,
+    ) -> Result<MessageId, MailOperationError> {
+        match intent {
+            WellKnownFolderMoveIntent::Move(_) => {
+                self.provider
+                    .move_message(source_folder, message_id, destination_folder)
+                    .await
+            }
+            WellKnownFolderMoveIntent::Junk(status) => {
+                self.provider
+                    .set_junk_status(
+                        source_folder,
+                        message_id,
+                        status,
+                        destination_folder.folder_id(),
+                    )
+                    .await
+            }
+        }
+    }
+
+    async fn prepare_well_known_folder_move(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        intent: WellKnownFolderMoveIntent,
+    ) -> Result<(FolderReference, OperationReservation, OperationReservation), MailWorkflowError>
+    {
+        self.ensure_folder_account(source_folder)?;
+        self.ensure_mail_action(intent.required_action()).await?;
+        let _source_reservation = self.reserve_move_source(source_folder, message_id).await?;
+        let destination_kind = intent.destination_kind();
+        let destination_folder = self
+            .resolve_well_known_folder(source_folder, destination_kind)
+            .await?;
+        let _destination_reservation = self
+            .reserve_and_validate_move_destination(
+                source_folder,
+                &destination_folder,
+                destination_kind,
+            )
+            .await?;
+        Ok((
+            destination_folder,
+            _source_reservation,
+            _destination_reservation,
+        ))
+    }
+
+    async fn reserve_move_source(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        let reservation = self.reserve_folders(std::slice::from_ref(source_folder))?;
+        self.ensure_account_sync_ready()?;
+        self.ensure_cached_message(source_folder, message_id)
+            .await?;
+        Ok(reservation)
+    }
+
+    async fn reserve_and_validate_move_destination(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        destination_kind: MailFolderKind,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        let reservation = self.reserve_folders(std::slice::from_ref(destination_folder))?;
+        let visible_folders = self.cache.list_folders(source_folder.account_id()).await?;
+        validate_visible_move_folders(&visible_folders, source_folder, destination_folder)
+            .map_err(|missing| match missing {
+                MissingMoveFolder::Source => MailWorkflowError::InvalidMoveDestination,
+                MissingMoveFolder::Destination => {
+                    MailWorkflowError::WellKnownFolderUnavailable(destination_kind)
+                }
+            })?;
+        self.ensure_move_folders_writable(source_folder, destination_folder)
+            .await?;
+        Ok(reservation)
     }
 
     async fn resolve_well_known_folder(
@@ -352,18 +507,19 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         }
     }
 
-    async fn confirm_and_cache_move(
+    async fn confirm_and_cache_move<F, Fut>(
         &self,
         source_folder: &FolderReference,
         message_id: &MessageId,
         destination_folder: &FolderReference,
-    ) -> Result<MessageMoveOutcome, MailWorkflowError> {
+        provider_move: F,
+    ) -> Result<MessageMoveOutcome, MailWorkflowError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<MessageId, MailOperationError>> + Send,
+    {
         let mut reconciliation = MoveReconciliationGuard::new(&self.recovery);
-        let confirmed_id = match self
-            .provider
-            .move_message(source_folder, message_id, destination_folder)
-            .await
-        {
+        let confirmed_id = match provider_move().await {
             Ok(confirmed_id) => confirmed_id,
             Err(error) => {
                 if error != MailOperationError::MoveOutcomeUnknown {

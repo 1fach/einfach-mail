@@ -63,7 +63,13 @@ pub(super) fn test_mail_view(
     workflow: Arc<dyn MailSession>,
     cx: &mut gpui_kit::Context<MailView>,
 ) -> MailView {
-    MailView::new(profile, workflow, unexpected_permission_requester(), cx)
+    MailView::new(
+        profile,
+        einfach_mail_application::AccountProviderKind::MicrosoftGraph,
+        workflow,
+        unexpected_permission_requester(),
+        cx,
+    )
 }
 
 struct TestMailWorkspace {
@@ -119,7 +125,15 @@ pub(super) fn test_mail_workspace_with_requester(
     window: &mut gpui_kit::Window,
     cx: &mut gpui_kit::Context<gpui_kit::base::Root>,
 ) -> (gpui_kit::base::Root, Entity<MailView>) {
-    let view = cx.new(|cx| MailView::new(profile, workflow, requester, cx));
+    let view = cx.new(|cx| {
+        MailView::new(
+            profile,
+            einfach_mail_application::AccountProviderKind::MicrosoftGraph,
+            workflow,
+            requester,
+            cx,
+        )
+    });
     let navigation = cx.new(|cx| MailFolderNavigation::new(view.clone(), cx));
     let workspace = cx.new(|_| TestMailWorkspace {
         folder_navigation: navigation,

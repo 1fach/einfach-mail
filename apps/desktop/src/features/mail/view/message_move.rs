@@ -250,7 +250,7 @@ impl MailView {
         }
     }
 
-    fn show_message_move_completion(
+    pub(super) fn show_message_move_completion(
         &mut self,
         destination_folder: FolderReference,
         destination_label: String,
@@ -263,7 +263,7 @@ impl MailView {
         };
     }
 
-    fn require_move_sync(&mut self, reason: MoveRecoveryReason) {
+    pub(super) fn require_move_sync(&mut self, reason: MoveRecoveryReason) {
         self.message_detail_state = MessageDetailState::Empty;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
@@ -358,7 +358,7 @@ impl MailView {
         }
     }
 
-    fn remove_confirmed_message(&mut self, message_id: &MessageId) {
+    pub(super) fn remove_confirmed_message(&mut self, message_id: &MessageId) {
         let messages = self
             .messages
             .drain(..)
@@ -426,6 +426,6 @@ impl MailView {
     }
 }
 
-fn message_move_outcome_is_unknown(error: &MailWorkflowError) -> bool {
+pub(super) fn message_move_outcome_is_unknown(error: &MailWorkflowError) -> bool {
     error == &MailWorkflowError::Provider(MailOperationError::MoveOutcomeUnknown)
 }

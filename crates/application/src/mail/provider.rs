@@ -6,9 +6,9 @@ use std::{
 };
 
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody, MessageDeltaLink,
-    MessageDeltaPage, MessageId, ReadState,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
+    MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody,
+    MessageDeltaLink, MessageDeltaPage, MessageId, ReadState,
 };
 use thiserror::Error;
 
@@ -315,6 +315,30 @@ pub trait MailProvider: Send + Sync {
         message_id: &MessageId,
         destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_;
+
+    /// Sets junk status by moving the message to the already-resolved destination folder.
+    ///
+    /// Implementations return the ID confirmed at the destination and do not retry a request
+    /// whose outcome is uncertain. `status` is provider-specific intent; Graph uses the resolved
+    /// folder ID, while providers with a junk operation may use both values.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when the provider does not implement
+    /// junk status, [`MailOperationError::AccountMismatch`] when the source belongs to another
+    /// account, [`MailOperationError::ReadReceiptRisk`] or
+    /// [`MailOperationError::MessageChanged`] when the provider refuses an unsafe or stale
+    /// request, [`MailOperationError::MoveOutcomeUnknown`] when the provider may have moved the
+    /// message without exact confirmation, or another provider error when it rejects the request.
+    fn set_junk_status(
+        &self,
+        _source_folder: &FolderReference,
+        _message_id: &MessageId,
+        _status: JunkStatus,
+        _destination_folder_id: &FolderId,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
 
     /// Resolves a well-known folder for the signed-in account.
     ///

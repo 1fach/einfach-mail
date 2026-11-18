@@ -92,6 +92,8 @@ pub enum MailAction {
     Move,
     /// Move a message to Deleted Items.
     Delete,
+    /// Set whether a message is considered junk.
+    SetJunkStatus,
 }
 
 impl MailAction {

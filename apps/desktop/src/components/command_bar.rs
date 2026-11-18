@@ -42,6 +42,7 @@ pub(crate) struct Command {
     id: &'static str,
     label: SharedString,
     icon: AppIcon,
+    tooltip: Option<SharedString>,
     disabled: bool,
     loading: bool,
     kind: CommandKind,
@@ -86,6 +87,7 @@ impl Command {
             id,
             label: label.into(),
             icon,
+            tooltip: None,
             disabled: false,
             loading: false,
             kind,
@@ -103,6 +105,11 @@ impl Command {
 
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub(crate) fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
         self
     }
 
@@ -133,6 +140,10 @@ impl Command {
             .label(self.label)
             .loading(self.loading)
             .disabled(self.disabled);
+        let button = match self.tooltip {
+            Some(tooltip) => button.tooltip(tooltip),
+            None => button,
+        };
         match self.kind {
             CommandKind::Invoke { handler, .. } => button
                 .on_click(move |event, window, cx| handler(event, window, cx))

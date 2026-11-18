@@ -160,6 +160,154 @@ async fn message_move_is_account_scoped_and_uses_graph_confirmation() {
 }
 
 #[tokio::test]
+async fn graph_junk_status_moves_to_resolved_junk_email() {
+    let server = MockServer::start_async().await;
+    let junk_move = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message/move")
+                .header("prefer", "IdType=\"ImmutableId\"")
+                .body(r#"{"destinationId":"synthetic-junk-folder"}"#);
+            then.status(201)
+                .header("content-type", "application/json")
+                .body(
+                    r#"{"id":"synthetic-message","parentFolderId":"synthetic-junk-folder"}"#,
+                );
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("account-123".to_owned()).expect("synthetic account ID is valid");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account.clone(),
+        access_token: Some(access_token("synthetic-junk-access")),
+    });
+    let source = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-inbox-folder".to_owned())
+            .expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message".to_owned())
+        .expect("synthetic message ID is valid");
+    let junk_folder_id = FolderId::try_from("synthetic-junk-folder".to_owned())
+        .expect("synthetic Junk Email ID is valid");
+
+    assert_eq!(
+        provider
+            .set_junk_status(&source, &message_id, JunkStatus::Junk, &junk_folder_id)
+            .await,
+        Ok(message_id)
+    );
+    junk_move.assert_calls_async(1).await;
+}
+
+#[tokio::test]
+async fn graph_not_junk_status_moves_to_resolved_inbox() {
+    let server = MockServer::start_async().await;
+    let inbox_move = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message/move")
+                .header("prefer", "IdType=\"ImmutableId\"")
+                .body(r#"{"destinationId":"synthetic-inbox-folder"}"#);
+            then.status(201)
+                .header("content-type", "application/json")
+                .body(
+                    r#"{"id":"synthetic-message","parentFolderId":"synthetic-inbox-folder"}"#,
+                );
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("account-123".to_owned()).expect("synthetic account ID is valid");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account.clone(),
+        access_token: Some(access_token("synthetic-not-junk-access")),
+    });
+    let source = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-junk-folder".to_owned())
+            .expect("synthetic Junk Email ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message".to_owned())
+        .expect("synthetic message ID is valid");
+    let inbox_folder_id = FolderId::try_from("synthetic-inbox-folder".to_owned())
+        .expect("synthetic Inbox ID is valid");
+
+    assert_eq!(
+        provider
+            .set_junk_status(&source, &message_id, JunkStatus::NotJunk, &inbox_folder_id)
+            .await,
+        Ok(message_id)
+    );
+    inbox_move.assert_calls_async(1).await;
+}
+
+#[tokio::test]
+async fn graph_junk_status_uses_v1_move_without_report_message() {
+    let server = MockServer::start_async().await;
+    let v1_move = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message/move")
+                .header("prefer", "IdType=\"ImmutableId\"")
+                .body(r#"{"destinationId":"synthetic-junk-folder"}"#);
+            then.status(201)
+                .header("content-type", "application/json")
+                .body(
+                    r#"{"id":"synthetic-message","parentFolderId":"synthetic-junk-folder"}"#,
+                );
+        })
+        .await;
+    let beta_report = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/beta/me/messages/synthetic-message/reportMessage");
+            then.status(202);
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("account-123".to_owned()).expect("synthetic account ID is valid");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account.clone(),
+        access_token: Some(access_token("synthetic-junk-access")),
+    });
+    let source = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-inbox-folder".to_owned())
+            .expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message".to_owned())
+        .expect("synthetic message ID is valid");
+    let junk_folder_id = FolderId::try_from("synthetic-junk-folder".to_owned())
+        .expect("synthetic Junk Email ID is valid");
+
+    let result = provider
+        .set_junk_status(&source, &message_id, JunkStatus::Junk, &junk_folder_id)
+        .await;
+
+    assert_eq!(result, Ok(message_id));
+    v1_move.assert_calls_async(1).await;
+    beta_report.assert_calls_async(0).await;
+}
+
+#[tokio::test]
 async fn well_known_folder_lookup_is_account_scoped() {
     let server = MockServer::start_async().await;
     let lookup = server

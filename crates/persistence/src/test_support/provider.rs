@@ -15,8 +15,8 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
     CalendarOccurrence, CalendarViewReference, FolderId, FolderReference, FollowUpFlagStatus,
-    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MessageBody,
-    MessageId, ReadState, VersionedCalendarEvent,
+    JunkStatus, MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
+    MessageBody, MessageId, ReadState, VersionedCalendarEvent,
 };
 
 pub(crate) type PageQueue = VecDeque<Result<MessageDeltaResponse, MailOperationError>>;
@@ -61,6 +61,10 @@ pub(crate) struct FixtureProvider {
     /// The ID a successful move returns. `None` returns the source ID.
     pub(crate) moved_message_id: Arc<Mutex<Option<MessageId>>>,
     pub(crate) move_gate: ProviderGate,
+    pub(crate) junk_status_calls:
+        Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>,
+    pub(crate) inbox_folder_id: FolderId,
+    pub(crate) junk_email_folder_id: FolderId,
     pub(crate) archive_folder_id: FolderId,
     pub(crate) deleted_items_folder_id: FolderId,
     pub(crate) well_known_folder_calls: Arc<AtomicUsize>,
@@ -129,6 +133,11 @@ impl FixtureProvider {
             move_result: Arc::new(Mutex::new(Ok(()))),
             moved_message_id: Arc::new(Mutex::new(None)),
             move_gate: Arc::new(Mutex::new(None)),
+            junk_status_calls: Arc::new(Mutex::new(Vec::new())),
+            inbox_folder_id: FolderId::try_from("folder-inbox".to_owned())
+                .expect("synthetic Inbox ID is valid"),
+            junk_email_folder_id: FolderId::try_from("folder-junk".to_owned())
+                .expect("synthetic Junk Email ID is valid"),
             archive_folder_id: FolderId::try_from("folder-archive".to_owned())
                 .expect("synthetic Archive ID is valid"),
             deleted_items_folder_id: FolderId::try_from("deleted-items".to_owned())
@@ -486,6 +495,34 @@ impl MailProvider for FixtureProvider {
         }
     }
 
+    fn set_junk_status(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        status: JunkStatus,
+        destination_folder_id: &FolderId,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let account_matches = source_folder.account_id() == &self.account_id;
+        let request = (
+            source_folder.clone(),
+            message_id.clone(),
+            status,
+            destination_folder_id.clone(),
+        );
+        let calls = Arc::clone(&self.junk_status_calls);
+        let confirmed_id = message_id.clone();
+        async move {
+            if !account_matches {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic junk-status log mutex is not poisoned")
+                .push(request);
+            Ok(confirmed_id)
+        }
+    }
+
     fn well_known_folder(
         &self,
         account_id: &AccountId,
@@ -494,6 +531,8 @@ impl MailProvider for FixtureProvider {
         let account_matches = account_id == &self.account_id;
         let folder_id = match folder {
             _ if self.absent_well_known_folders.contains(&folder) => None,
+            MailFolderKind::Inbox => Some(self.inbox_folder_id.clone()),
+            MailFolderKind::JunkEmail => Some(self.junk_email_folder_id.clone()),
             MailFolderKind::Archive => Some(self.archive_folder_id.clone()),
             MailFolderKind::DeletedItems => Some(self.deleted_items_folder_id.clone()),
             _ => None,

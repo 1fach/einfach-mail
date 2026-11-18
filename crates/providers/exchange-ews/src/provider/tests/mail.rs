@@ -136,6 +136,24 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
     );
 }
 
+#[tokio::test]
+async fn ews_junk_status_remains_out_of_enabled_mail_actions() {
+    let (provider, account_id) = provider_with_session(Some(product_version(("847", "32")))).await;
+
+    assert_eq!(
+        provider
+        .mail_capabilities(&account_id)
+        .await
+            .expect("synthetic EWS session exposes its enabled mail actions"),
+        MailCapabilities::from_actions([
+            MailAction::SetReadState,
+            MailAction::SetFollowUpFlagStatus,
+            MailAction::Move,
+            MailAction::Delete,
+        ])
+    );
+}
+
 fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
     let info = ServerVersionInfo {
         major_version: Some("15".to_owned()),

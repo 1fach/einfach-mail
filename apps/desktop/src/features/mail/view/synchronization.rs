@@ -91,6 +91,7 @@ impl MailView {
         self.message_task = None;
         self.read_state_update = ReadStateUpdateStatus::Idle;
         self.follow_up_flag_update = FollowUpFlagUpdateStatus::Idle;
+        self.junk_status_update = super::JunkStatusUpdateStatus::Idle;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
     }
@@ -133,6 +134,7 @@ impl MailView {
             self.move_recovery_reason = None;
             self.message_move_status = MessageMoveStatus::Idle;
             self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
+            self.junk_status_update = super::JunkStatusUpdateStatus::Idle;
         }
         self.sync_status = status;
         message_to_reopen

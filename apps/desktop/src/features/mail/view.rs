@@ -6,7 +6,8 @@ use super::composer::{
 #[cfg(test)]
 use einfach_mail_application::MailSyncProgress;
 use einfach_mail_application::{
-    MailCacheError, MailSession, MailSyncState, MailWorkflowError, OpenedMessage,
+    AccountProviderKind, MailCacheError, MailSession, MailSyncState, MailWorkflowError,
+    OpenedMessage,
 };
 use einfach_mail_domain::{
     AccountProfile, FolderReference, MailAction, MailFolder, MailFolderKind, MailMessage,
@@ -24,6 +25,7 @@ use gpui_kit::{
 mod day_groups;
 mod folder_kind;
 mod follow_up_flag;
+mod junk_status;
 mod message_actions;
 mod message_list;
 mod message_move;
@@ -38,6 +40,7 @@ use day_groups::{MessageDay, message_days, row_sizes};
 use follow_up_flag::FollowUpFlagUpdateStatus;
 #[cfg(test)]
 use follow_up_flag::follow_up_flag_failure_message;
+use junk_status::JunkStatusUpdateStatus;
 use message_move::{
     MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason, WellKnownFolderActionStatus,
 };
@@ -75,6 +78,7 @@ pub(crate) enum MailViewEvent {
 
 pub(crate) struct MailView {
     profile: AccountProfile,
+    provider_kind: AccountProviderKind,
     workflow: Arc<dyn MailSession>,
     permission_requester: Arc<dyn MailPermissionRequester>,
     pending_send: Result<Option<PendingMailSend>, MailCacheError>,
@@ -100,6 +104,7 @@ pub(crate) struct MailView {
     read_state_update: ReadStateUpdateStatus,
     message_update_task: Option<Task<()>>,
     follow_up_flag_update: FollowUpFlagUpdateStatus,
+    junk_status_update: JunkStatusUpdateStatus,
     message_move_status: MessageMoveStatus,
     well_known_folder_action_status: WellKnownFolderActionStatus,
     move_recovery_reason: Option<MoveRecoveryReason>,
@@ -197,12 +202,14 @@ struct MailFolderSnapshot {
 impl MailView {
     pub(crate) fn new(
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         workflow: Arc<dyn MailSession>,
         permission_requester: Arc<dyn MailPermissionRequester>,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self {
             profile,
+            provider_kind,
             workflow,
             permission_requester,
             pending_send: Err(MailCacheError::Unavailable),
@@ -228,6 +235,7 @@ impl MailView {
             read_state_update: ReadStateUpdateStatus::Idle,
             message_update_task: None,
             follow_up_flag_update: FollowUpFlagUpdateStatus::Idle,
+            junk_status_update: JunkStatusUpdateStatus::Idle,
             message_move_status: MessageMoveStatus::Idle,
             well_known_folder_action_status: WellKnownFolderActionStatus::Idle,
             move_recovery_reason: Some(MoveRecoveryReason::InitialSyncRequired),
@@ -290,6 +298,7 @@ impl MailView {
         self.message_detail_state = MessageDetailState::Empty;
         self.read_state_update = ReadStateUpdateStatus::Idle;
         self.follow_up_flag_update = FollowUpFlagUpdateStatus::Idle;
+        self.junk_status_update = JunkStatusUpdateStatus::Idle;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
         self.move_recovery_reason = None;

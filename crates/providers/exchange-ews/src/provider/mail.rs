@@ -5,10 +5,10 @@ use einfach_mail_application::{
     MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities,
-    MailFolder, MailFolderKind, MailFolderKindResolution, Mailbox, MessageBody, MessageBodyType,
-    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
-    MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
+    MailCapabilities, MailFolder, MailFolderKind, MailFolderKindResolution, Mailbox, MessageBody,
+    MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress,
+    MessageId, MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
 };
 use einfach_mail_provider_runtime as worker;
 use ews::{
@@ -248,6 +248,22 @@ where
                 move_message_in_session(&session, &message_id, destination_folder.folder_id()).await
             })
             .await
+        }
+    }
+
+    fn set_junk_status(
+        &self,
+        source_folder: &FolderReference,
+        _message_id: &MessageId,
+        _status: JunkStatus,
+        _destination_folder_id: &FolderId,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let account_id = source_folder.account_id().clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            session.require_mail_action(MailAction::SetJunkStatus)?;
+            Err(MailOperationError::UnsupportedOperation)
         }
     }
 
