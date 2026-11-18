@@ -27,6 +27,8 @@ pub(crate) type ReadStateGate =
     Arc<Mutex<Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>>>;
 pub(crate) type FollowUpFlagGate =
     Arc<Mutex<Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>>>;
+pub(crate) type JunkStatusCallLog =
+    Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum FollowUpFlagResponse {
@@ -61,8 +63,7 @@ pub(crate) struct FixtureProvider {
     /// The ID a successful move returns. `None` returns the source ID.
     pub(crate) moved_message_id: Arc<Mutex<Option<MessageId>>>,
     pub(crate) move_gate: ProviderGate,
-    pub(crate) junk_status_calls:
-        Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>,
+    pub(crate) junk_status_calls: JunkStatusCallLog,
     pub(crate) inbox_folder_id: FolderId,
     pub(crate) junk_email_folder_id: FolderId,
     pub(crate) archive_folder_id: FolderId,

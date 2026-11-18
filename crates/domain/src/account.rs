@@ -145,6 +145,7 @@ impl MailCapabilities {
             MailAction::Reply,
             MailAction::Move,
             MailAction::Delete,
+            MailAction::SetJunkStatus,
         ])
     }
 

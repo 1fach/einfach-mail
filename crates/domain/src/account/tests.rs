@@ -179,7 +179,7 @@ fn every_calendar_write_capability_also_enables_event_viewing() {
 }
 
 #[test]
-fn full_access_includes_all_currently_enabled_actions_and_permission_review() {
+fn full_access_includes_all_actions_and_permission_review() {
     let capabilities = AccountCapabilities::full_access();
     let mail = capabilities.mail();
 
@@ -189,7 +189,7 @@ fn full_access_includes_all_currently_enabled_actions_and_permission_review() {
     assert!(mail.supports(MailAction::Reply));
     assert!(mail.supports(MailAction::Move));
     assert!(mail.supports(MailAction::Delete));
-    assert!(!mail.supports(MailAction::SetJunkStatus));
+    assert!(mail.supports(MailAction::SetJunkStatus));
     assert!(capabilities.can_review_mail_write_permission());
 
     let calendar = capabilities.calendar();
