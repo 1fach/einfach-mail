@@ -514,5 +514,10 @@ pub(super) fn migrations() -> Migrations<'static> {
 
             UPDATE mail_messages SET full_sync_generation = NULL;",
         ),
+        M::up(
+            "CREATE TABLE mail_folder_kind_retries (
+                account_id TEXT PRIMARY KEY
+            );",
+        ),
     ])
 }

@@ -17,9 +17,9 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKinds, MailReplyDraft, Mailbox, MessageBody, MessageBodyType,
-    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
-    MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
+    MailFolderKind, MailFolderKindResolution, MailFolderKindStatus, MailReplyDraft, Mailbox,
+    MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage,
+    MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
 };
 
 use super::{
@@ -102,29 +102,45 @@ impl GraphApi {
 
     /// Resolves each folder kind through its well-known Graph alias, one request per kind.
     ///
-    /// A kind whose alias answers `404 Not Found` is absent from the result. Any other failure
-    /// stops the resolution and returns the error.
+    /// A kind whose alias answers `404 Not Found` is absent. An error or invalid response for one
+    /// alias leaves that kind unresolved while the resolver continues through the remaining
+    /// aliases.
     pub(crate) async fn folder_kinds(
         &self,
         token: Arc<AccessToken>,
-    ) -> Result<MailFolderKinds, GraphError> {
-        let mut kinds = MailFolderKinds::new();
+    ) -> Result<MailFolderKindResolution, GraphError> {
+        let mut resolution = MailFolderKindResolution::new();
         for kind in FOLDER_KIND_PRECEDENCE {
-            let url = self.authority.folder_kind_path(kind)?;
-            let Some(response) = self
-                .transport
-                .get_folder_alias(url, Arc::clone(&token))
-                .await?
-            else {
-                continue;
-            };
-            let folder = serde_json::from_slice::<WireFolderId>(&response)
-                .map_err(|_| GraphError::InvalidResponse)?;
-            let folder_id = FolderId::try_from(folder.id).map_err(|_| GraphError::InvalidRecord)?;
-            // `assign` keeps the earlier kind when an earlier alias already named this folder.
-            kinds.assign(kind, folder_id);
+            match self.folder_kind_outcome(kind, Arc::clone(&token)).await? {
+                MailFolderKindStatus::Assigned(folder_id) => {
+                    // Keep the earlier kind when an earlier alias named this folder.
+                    resolution.assign(kind, folder_id);
+                }
+                MailFolderKindStatus::Absent => resolution.confirm_absent(kind),
+                MailFolderKindStatus::Unresolved => {}
+            }
         }
-        Ok(kinds)
+        Ok(resolution)
+    }
+
+    async fn folder_kind_outcome(
+        &self,
+        kind: MailFolderKind,
+        token: Arc<AccessToken>,
+    ) -> Result<MailFolderKindStatus, GraphError> {
+        let url = self.authority.folder_kind_path(kind)?;
+        let response = match self.transport.get_folder_alias(url, token).await {
+            Ok(response) => response,
+            Err(
+                GraphError::Transport
+                | GraphError::AccessDenied
+                | GraphError::InvalidResponse
+                | GraphError::InvalidRecord
+                | GraphError::ResponseTooLarge,
+            ) => return Ok(MailFolderKindStatus::Unresolved),
+            Err(error) => return Err(error),
+        };
+        Ok(parse_folder_kind_alias_response(response))
     }
 
     pub(crate) async fn message_delta_page(
@@ -423,6 +439,19 @@ impl WireFolder {
             .map(|folder| Some(folder.with_unread_count(self.unread_item_count)))
             .map_err(|_| GraphError::InvalidRecord)
     }
+}
+
+fn parse_folder_kind_alias_response(response: Option<Vec<u8>>) -> MailFolderKindStatus {
+    let Some(response) = response else {
+        return MailFolderKindStatus::Absent;
+    };
+    let Ok(folder) = serde_json::from_slice::<WireFolderId>(&response) else {
+        return MailFolderKindStatus::Unresolved;
+    };
+    let Ok(folder_id) = FolderId::try_from(folder.id) else {
+        return MailFolderKindStatus::Unresolved;
+    };
+    MailFolderKindStatus::Assigned(folder_id)
 }
 
 #[derive(Deserialize)]

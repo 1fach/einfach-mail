@@ -13,7 +13,7 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKinds, MailReplyDraft, MessageBody, MessageId, ReadState,
+    MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody, MessageId, ReadState,
 };
 use einfach_mail_provider_runtime as worker;
 
@@ -91,7 +91,8 @@ impl MailProvider for MicrosoftGraphProvider {
     fn folder_kinds(
         &self,
         account_id: &AccountId,
-    ) -> impl Future<Output = Result<MailFolderKinds, MailOperationError>> + Send + '_ {
+    ) -> impl Future<Output = Result<MailFolderKindResolution, MailOperationError>> + Send + '_
+    {
         let config = Arc::clone(&self.config);
         let account_id = account_id.clone();
         worker::run(move |_cancellation: CancellationToken| async move {

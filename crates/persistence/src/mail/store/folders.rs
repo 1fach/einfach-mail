@@ -159,6 +159,8 @@ pub(super) fn has_unresolved_folder_kinds(
     let unresolved = connection.query_row(
         "SELECT EXISTS (
             SELECT 1 FROM mail_folders WHERE account_id = ?1 AND kind IS NULL
+        ) OR EXISTS (
+            SELECT 1 FROM mail_folder_kind_retries WHERE account_id = ?1
         )",
         [account_id],
         |row| row.get(0),
@@ -169,18 +171,79 @@ pub(super) fn has_unresolved_folder_kinds(
 pub(super) fn store_folder_kind_rows(
     transaction: &Transaction<'_>,
     account_id: &str,
-    kinds: &MailFolderKinds,
+    resolution: &MailFolderKindResolution,
 ) -> CacheResult<()> {
-    // Every folder becomes ordinary first. A kind that moves to another folder would
-    // otherwise break the one-folder-per-kind index while its earlier folder still has it.
+    if resolution.has_unresolved() {
+        store_partial_folder_kinds(transaction, account_id, resolution)?;
+    } else {
+        store_complete_folder_kinds(transaction, account_id, resolution)?;
+    }
+
+    update_folder_kind_retry(transaction, account_id, resolution)
+}
+
+fn store_partial_folder_kinds(
+    transaction: &Transaction<'_>,
+    account_id: &str,
+    resolution: &MailFolderKindResolution,
+) -> CacheResult<()> {
+    for (kind, status) in resolution.outcomes() {
+        let stored_kind = match status {
+            MailFolderKindStatus::Assigned(_) | MailFolderKindStatus::Absent => {
+                Some(ORDINARY_FOLDER_KIND)
+            }
+            MailFolderKindStatus::Unresolved => None,
+        };
+        transaction.execute(
+            "UPDATE mail_folders SET kind = ?2 WHERE account_id = ?1 AND kind = ?3",
+            params![account_id, stored_kind, folder_kind_name(kind)],
+        )?;
+    }
+
+    assign_folder_kinds(transaction, account_id, resolution)
+}
+
+fn store_complete_folder_kinds(
+    transaction: &Transaction<'_>,
+    account_id: &str,
+    resolution: &MailFolderKindResolution,
+) -> CacheResult<()> {
     transaction.execute(
         "UPDATE mail_folders SET kind = ?2 WHERE account_id = ?1",
         params![account_id, ORDINARY_FOLDER_KIND],
     )?;
-    for (kind, folder_id) in kinds.assignments() {
+    assign_folder_kinds(transaction, account_id, resolution)
+}
+
+fn assign_folder_kinds(
+    transaction: &Transaction<'_>,
+    account_id: &str,
+    resolution: &MailFolderKindResolution,
+) -> CacheResult<()> {
+    for (kind, folder_id) in resolution.assignments() {
         transaction.execute(
             "UPDATE mail_folders SET kind = ?3 WHERE account_id = ?1 AND folder_id = ?2",
             params![account_id, folder_id.as_str(), folder_kind_name(kind)],
+        )?;
+    }
+    Ok(())
+}
+
+fn update_folder_kind_retry(
+    transaction: &Transaction<'_>,
+    account_id: &str,
+    resolution: &MailFolderKindResolution,
+) -> CacheResult<()> {
+    if resolution.has_unresolved() {
+        transaction.execute(
+            "INSERT INTO mail_folder_kind_retries (account_id) VALUES (?1)
+             ON CONFLICT (account_id) DO NOTHING",
+            [account_id],
+        )?;
+    } else {
+        transaction.execute(
+            "DELETE FROM mail_folder_kind_retries WHERE account_id = ?1",
+            [account_id],
         )?;
     }
     Ok(())

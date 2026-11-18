@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
+use crate::shared::store::CacheFailure;
 use einfach_mail_application::ReadStateUpdateOutcome;
-use einfach_mail_domain::{MailFolder, MailFolderKinds, UnreadCount};
+use einfach_mail_domain::{MailFolder, MailFolderKind, MailFolderKindResolution, UnreadCount};
 
 use super::*;
 
@@ -138,20 +139,32 @@ fn empty_final_pages(
     })
 }
 
-fn kinds(assignments: &[(MailFolderKind, &MailFolder)]) -> MailFolderKinds {
-    let mut kinds = MailFolderKinds::new();
+const ALL_FOLDER_KINDS: [MailFolderKind; 6] = [
+    MailFolderKind::Inbox,
+    MailFolderKind::SentItems,
+    MailFolderKind::Drafts,
+    MailFolderKind::Archive,
+    MailFolderKind::DeletedItems,
+    MailFolderKind::JunkEmail,
+];
+
+fn kinds(assignments: &[(MailFolderKind, &MailFolder)]) -> MailFolderKindResolution {
+    let mut resolution = MailFolderKindResolution::new();
+    for kind in ALL_FOLDER_KINDS {
+        resolution.confirm_absent(kind);
+    }
     for (kind, folder) in assignments {
         assert!(
-            kinds.assign(*kind, folder.reference().folder_id().clone()),
+            resolution.assign(*kind, folder.reference().folder_id().clone()),
             "synthetic assignments are one-to-one"
         );
     }
-    kinds
+    resolution
 }
 
 fn set_folder_kinds_result(
-    result: &Mutex<Result<MailFolderKinds, MailOperationError>>,
-    next: Result<MailFolderKinds, MailOperationError>,
+    result: &Mutex<Result<MailFolderKindResolution, MailOperationError>>,
+    next: Result<MailFolderKindResolution, MailOperationError>,
 ) {
     *result
         .lock()
@@ -167,6 +180,24 @@ async fn cached_kind(workflow: &FixtureWorkflow, folder: &MailFolder) -> Option<
         .find(|cached| cached.reference() == folder.reference())
         .expect("synthetic folder is cached")
         .kind()
+}
+
+async fn stored_kinds(
+    cache: &SqliteAccountCache,
+    account_id: &AccountId,
+) -> Vec<(String, Option<String>)> {
+    let account_id = account_id.as_str().to_owned();
+    cache
+        .client
+        .conn_and_then(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT folder_id, kind FROM mail_folders WHERE account_id = ?1 ORDER BY folder_id",
+            )?;
+            let rows = statement.query_map([account_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok::<_, CacheFailure>(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+        .expect("synthetic folder kinds are readable from storage")
 }
 
 #[test]
@@ -242,6 +273,150 @@ fn folder_kinds_resolve_once_and_again_only_when_a_new_folder_appears() {
             Some(MailFolderKind::Inbox)
         );
         assert_eq!(cached_kind(&workflow, &added).await, None);
+
+        drop(workflow);
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
+fn partial_kind_resolution_keeps_delta_sync_and_retries_until_complete() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let inbox = folder(&account);
+        let archive = archive_folder(&account);
+        let added = MailFolder::new(
+            FolderReference::new(
+                account.clone(),
+                FolderId::try_from("synthetic-added-folder".to_owned())
+                    .expect("synthetic folder ID is valid"),
+            ),
+            None,
+            "Synthetic added folder".to_owned(),
+        )
+        .expect("synthetic folder is valid");
+        let first_listing = vec![inbox.clone(), archive.clone()];
+        let later_listing = [first_listing.clone(), vec![added.clone()]].concat();
+        let provider = FixtureProvider::new(
+            account.clone(),
+            later_listing.clone(),
+            empty_final_pages(8),
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        provider
+            .folder_snapshots
+            .lock()
+            .expect("synthetic folder snapshot mutex is not poisoned")
+            .extend([first_listing, later_listing.clone(), later_listing]);
+        let resolutions = Arc::clone(&provider.folder_kinds_calls);
+        let folder_results = Arc::clone(&provider.folder_kinds_result);
+        let delta_requests = Arc::clone(&provider.requests);
+        set_folder_kinds_result(
+            &folder_results,
+            Ok(kinds(&[(MailFolderKind::Inbox, &inbox)])),
+        );
+        let cache = open_cache(&directory, account.clone()).await;
+        let workflow = MailWorkflow::new(account.clone(), provider, cache.clone());
+
+        let initial = workflow
+            .synchronize_account(started_at(), &ignore_sync_progress)
+            .await
+            .expect("initial complete kind resolution and delta sync succeed");
+        assert_eq!((initial.folder_count(), initial.page_count()), (2, 2));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            delta_requests
+                .lock()
+                .expect("synthetic delta request log mutex is not poisoned")
+                .len(),
+            2
+        );
+        assert!(
+            !cache
+                .has_unresolved_folder_kinds(&account)
+                .await
+                .expect("initial kind retry state is readable")
+        );
+
+        let mut partial = MailFolderKindResolution::new();
+        for kind in ALL_FOLDER_KINDS {
+            if kind != MailFolderKind::Archive && kind != MailFolderKind::Inbox {
+                partial.confirm_absent(kind);
+            }
+        }
+        partial.assign(MailFolderKind::Inbox, added.reference().folder_id().clone());
+        set_folder_kinds_result(&folder_results, Ok(partial));
+
+        let second = workflow
+            .synchronize_account(started_at(), &ignore_sync_progress)
+            .await
+            .expect("partial kind resolution does not fail delta sync");
+        assert_eq!((second.folder_count(), second.page_count()), (3, 3));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 2);
+        assert_eq!(
+            delta_requests
+                .lock()
+                .expect("synthetic delta request log mutex is not poisoned")
+                .len(),
+            5,
+            "the second sync reaches every folder's delta work"
+        );
+        assert_eq!(cached_kind(&workflow, &inbox).await, None);
+        assert_eq!(
+            cached_kind(&workflow, &added).await,
+            Some(MailFolderKind::Inbox)
+        );
+        assert!(
+            stored_kinds(&cache, &account)
+                .await
+                .iter()
+                .all(|(_, kind)| kind.is_some())
+        );
+        assert!(
+            cache
+                .has_unresolved_folder_kinds(&account)
+                .await
+                .expect("partial kind retry state is readable")
+        );
+
+        set_folder_kinds_result(
+            &folder_results,
+            Ok(kinds(&[
+                (MailFolderKind::Inbox, &added),
+                (MailFolderKind::Archive, &archive),
+            ])),
+        );
+        let third = workflow
+            .synchronize_account(started_at(), &ignore_sync_progress)
+            .await
+            .expect("the pending kind lookup retries and delta sync succeeds");
+        assert_eq!((third.folder_count(), third.page_count()), (3, 3));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 3);
+        assert_eq!(
+            delta_requests
+                .lock()
+                .expect("synthetic delta request log mutex is not poisoned")
+                .len(),
+            8,
+            "the retry sync reaches every folder's delta work"
+        );
+        assert_eq!(
+            cached_kind(&workflow, &archive).await,
+            Some(MailFolderKind::Archive)
+        );
+        assert!(
+            !cache
+                .has_unresolved_folder_kinds(&account)
+                .await
+                .expect("complete kind retry state is readable")
+        );
+        assert!(
+            stored_kinds(&cache, &account)
+                .await
+                .iter()
+                .all(|(_, kind)| kind.is_some())
+        );
 
         drop(workflow);
         cache.close_for_tests().await;

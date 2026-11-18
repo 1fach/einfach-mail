@@ -3,8 +3,9 @@
 use std::{future::Future, time::SystemTime};
 
 use einfach_mail_domain::{
-    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKinds, MailMessage,
-    MailSendOperationId, MessageBody, MessageDeltaLink, MessageId, PendingMailSend, ReadState,
+    AccountId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKindResolution,
+    MailMessage, MailSendOperationId, MessageBody, MessageDeltaLink, MessageId, PendingMailSend,
+    ReadState,
 };
 use thiserror::Error;
 
@@ -184,7 +185,10 @@ pub trait MailCache: Send + Sync {
         folders: Vec<MailFolder>,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
 
-    /// Returns whether a cached folder of `account_id` has no resolved kind.
+    /// Returns whether folder-kind resolution for `account_id` needs another provider attempt.
+    ///
+    /// This includes unresolved folder rows and a pending account-level retry marker, which
+    /// remains useful when every cached folder already has an assigned or ordinary kind.
     ///
     /// # Errors
     ///
@@ -195,11 +199,13 @@ pub trait MailCache: Send + Sync {
         account_id: &AccountId,
     ) -> impl Future<Output = Result<bool, MailCacheError>> + Send + '_;
 
-    /// Stores a provider's kind resolution for every cached folder of `account_id`.
+    /// Stores the provider's assigned, absent, and unresolved kind outcomes for `account_id`.
     ///
-    /// A cached folder that `kinds` names gets that kind. Every other cached folder becomes
-    /// resolved as an ordinary folder, which replaces a kind that it had before. A folder
-    /// that `kinds` names and the cache does not hold is ignored.
+    /// Assigned and absent outcomes update only their kinds. An unresolved outcome clears that
+    /// kind's previous folder to unresolved. A partial resolution keeps unrelated ordinary
+    /// folders unchanged and schedules a retry. A complete resolution marks all unmatched folders
+    /// ordinary and clears the retry state. A folder named by the provider but not cached is
+    /// ignored.
     ///
     /// # Errors
     ///
@@ -208,7 +214,7 @@ pub trait MailCache: Send + Sync {
     fn store_folder_kinds(
         &self,
         account_id: &AccountId,
-        kinds: MailFolderKinds,
+        resolution: MailFolderKindResolution,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
 
     /// Stores the account's initial cutoff once, including when it has no visible folders.

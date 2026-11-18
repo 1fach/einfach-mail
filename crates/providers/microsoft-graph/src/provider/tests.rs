@@ -37,8 +37,8 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, CalendarEventCreation, CalendarEventDraft, CalendarOccurrenceTime,
     CalendarViewRange, CalendarViewReference, FolderId, FolderReference, MailFolderKind,
-    MailReplyDraft, MailReplySource, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
-    MessageDeltaProgress, MessageId,
+    MailFolderKindStatus, MailReplyDraft, MailReplySource, MessageBodyType, MessageDeltaChange,
+    MessageDeltaLink, MessageDeltaProgress, MessageId,
 };
 use time::{Date, Month, PrimitiveDateTime, Time};
 

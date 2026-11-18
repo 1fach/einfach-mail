@@ -1,4 +1,6 @@
-use einfach_mail_domain::{FolderId, MailFolderKind, MailFolderKinds};
+use einfach_mail_domain::{
+    FolderId, MailFolderKind, MailFolderKindResolution, MailFolderKindStatus,
+};
 use ews::get_folder::GetFolder;
 
 use crate::{
@@ -17,18 +19,18 @@ const GET_FOLDER_KINDS_ARCHIVE_MISSING: &[u8] =
 const GET_FOLDER_KINDS_DELETED_ITEMS_SCHEMA_VALIDATION: &[u8] =
     include_bytes!("../../../fixtures/get-folder-kinds-deleted-items-schema-validation.xml");
 
-fn kinds_from(document: &[u8]) -> Result<MailFolderKinds, EwsError> {
+fn kinds_from(document: &[u8]) -> Result<MailFolderKindResolution, EwsError> {
     let response =
         parse_soap_response::<GetFolder>(document).expect("synthetic GetFolder response parses");
     map_folder_kinds(response.messages)
 }
 
-fn kinds_from_text(document: &str) -> Result<MailFolderKinds, EwsError> {
+fn kinds_from_text(document: &str) -> Result<MailFolderKindResolution, EwsError> {
     kinds_from(document.as_bytes())
 }
 
-fn assignments(kinds: &MailFolderKinds) -> Vec<(MailFolderKind, String)> {
-    kinds
+fn assignments(resolution: &MailFolderKindResolution) -> Vec<(MailFolderKind, String)> {
+    resolution
         .assignments()
         .map(|(kind, folder)| (kind, folder.as_str().to_owned()))
         .collect()
@@ -36,6 +38,57 @@ fn assignments(kinds: &MailFolderKinds) -> Vec<(MailFolderKind, String)> {
 
 fn folder_id(id: &str) -> FolderId {
     FolderId::try_from(id.to_owned()).expect("synthetic folder ID is valid")
+}
+
+fn error_response_message(response_code: &str) -> String {
+    format!(
+        "<m:GetFolderResponseMessage ResponseClass=\"Error\">\n          \
+        <m:MessageText>The synthetic folder was not found.</m:MessageText>\n          \
+        <m:ResponseCode>{response_code}</m:ResponseCode>\n          \
+        <m:DescriptiveLinkKey>0</m:DescriptiveLinkKey>\n        \
+        </m:GetFolderResponseMessage>"
+    )
+}
+
+fn inbox_absent_response(response_code: &str) -> String {
+    let resolved = String::from_utf8_lossy(GET_FOLDER_KINDS_RESOLVED);
+    let start = resolved
+        .find("<m:GetFolderResponseMessage ResponseClass=\"Success\">")
+        .expect("synthetic response has an Inbox message");
+    let end = start
+        + resolved[start..]
+            .find("</m:GetFolderResponseMessage>")
+            .expect("synthetic Inbox message closes")
+        + "</m:GetFolderResponseMessage>".len();
+    assert!(resolved[start..end].contains("synthetic-inbox-id"));
+    format!(
+        "{}{}{}",
+        &resolved[..start],
+        error_response_message(response_code),
+        &resolved[end..]
+    )
+}
+
+fn all_folder_kinds_error_response(response_code: &str) -> String {
+    const SUCCESS_OPEN: &str = "<m:GetFolderResponseMessage ResponseClass=\"Success\">";
+    const RESPONSE_CLOSE: &str = "</m:GetFolderResponseMessage>";
+
+    let mut response = String::from_utf8_lossy(GET_FOLDER_KINDS_RESOLVED).into_owned();
+    let mut replaced = 0;
+    while let Some(start) = response.find(SUCCESS_OPEN) {
+        let end = start
+            + response[start..]
+                .find(RESPONSE_CLOSE)
+                .expect("synthetic folder response closes")
+            + RESPONSE_CLOSE.len();
+        response.replace_range(start..end, &error_response_message(response_code));
+        replaced += 1;
+    }
+    assert_eq!(
+        replaced, 6,
+        "the synthetic response has six folder outcomes"
+    );
+    response
 }
 
 #[test]
@@ -65,29 +118,24 @@ fn request_names_six_distinguished_folders_once_with_ids_only() {
 }
 
 #[test]
-fn maps_each_resolved_folder_to_its_kind_by_request_order() {
+fn maps_response_order_to_the_matching_folder_kind_assignments() {
     let kinds = kinds_from(GET_FOLDER_KINDS_RESOLVED).expect("every folder kind resolves");
 
-    assert_eq!(
-        assignments(&kinds),
-        [
-            (MailFolderKind::Inbox, "synthetic-inbox-id".to_owned()),
-            (
-                MailFolderKind::DeletedItems,
-                "synthetic-deleted-items-id".to_owned()
-            ),
-            (MailFolderKind::Drafts, "synthetic-drafts-id".to_owned()),
-            (
-                MailFolderKind::SentItems,
-                "synthetic-sent-items-id".to_owned()
-            ),
-            (
-                MailFolderKind::JunkEmail,
-                "synthetic-junk-email-id".to_owned()
-            ),
-            (MailFolderKind::Archive, "synthetic-archive-id".to_owned()),
-        ]
-    );
+    for (kind, expected_id) in [
+        (MailFolderKind::Inbox, "synthetic-inbox-id"),
+        (MailFolderKind::DeletedItems, "synthetic-deleted-items-id"),
+        (MailFolderKind::Drafts, "synthetic-drafts-id"),
+        (MailFolderKind::SentItems, "synthetic-sent-items-id"),
+        (MailFolderKind::JunkEmail, "synthetic-junk-email-id"),
+        (MailFolderKind::Archive, "synthetic-archive-id"),
+    ] {
+        assert_eq!(
+            kinds.status(kind),
+            &MailFolderKindStatus::Assigned(folder_id(expected_id)),
+            "the response at this request position maps to {kind:?}"
+        );
+    }
+    assert_eq!(assignments(&kinds).len(), 6);
 }
 
 #[test]
@@ -99,27 +147,63 @@ fn a_folder_the_mailbox_lacks_is_absent_and_the_other_kinds_resolve() {
     ] {
         let kinds = kinds_from_text(&document).expect("a missing folder is not an error");
 
-        assert_eq!(kinds.folder_of(MailFolderKind::Archive), None);
-        assert_eq!(kinds.kind_of(&folder_id("synthetic-archive-id")), None);
         assert_eq!(
-            kinds.folder_of(MailFolderKind::JunkEmail),
-            Some(&folder_id("synthetic-junk-email-id"))
+            kinds.status(MailFolderKind::Archive),
+            &MailFolderKindStatus::Absent
+        );
+        assert_eq!(
+            kinds.status(MailFolderKind::JunkEmail),
+            &MailFolderKindStatus::Assigned(folder_id("synthetic-junk-email-id"))
         );
         assert_eq!(assignments(&kinds).len(), 5);
     }
 }
 
 #[test]
-fn any_other_error_response_fails_the_whole_resolution() {
+fn another_per_id_error_leaves_only_that_kind_unresolved() {
     let archive_missing = String::from_utf8_lossy(GET_FOLDER_KINDS_ARCHIVE_MISSING);
-    for (response_code, expected_error) in [
-        ("ErrorInternalServerError", EwsError::InvalidResponse),
-        ("ErrorAccessDenied", EwsError::AccessDenied),
-    ] {
+    for response_code in ["ErrorInternalServerError", "ErrorAccessDenied"] {
         let document = archive_missing.replace("ErrorFolderNotFound", response_code);
+        let resolution = kinds_from_text(&document).expect("one per-ID error is unresolved");
 
-        assert_eq!(kinds_from_text(&document), Err(expected_error));
+        assert_eq!(
+            resolution.status(MailFolderKind::Archive),
+            &MailFolderKindStatus::Unresolved,
+            "{response_code}"
+        );
+        assert!(
+            matches!(
+                resolution.status(MailFolderKind::Inbox),
+                MailFolderKindStatus::Assigned(_)
+            ),
+            "{response_code} preserves the Inbox result"
+        );
+        assert_eq!(assignments(&resolution).len(), 5, "{response_code}");
     }
+}
+
+#[test]
+fn an_absent_inbox_invalidates_the_batch_even_when_sibling_folders_resolve() {
+    for response_code in ["ErrorFolderNotFound", "ErrorSchemaValidation"] {
+        let document = inbox_absent_response(response_code);
+
+        assert_eq!(
+            kinds_from_text(&document),
+            Err(EwsError::InvalidResponse),
+            "{response_code} rejects the batch before it yields partial assignments"
+        );
+    }
+}
+
+#[test]
+fn six_schema_validation_errors_still_make_an_absent_inbox_invalid() {
+    let document = all_folder_kinds_error_response("ErrorSchemaValidation");
+
+    assert_eq!(
+        kinds_from_text(&document),
+        Err(EwsError::InvalidResponse),
+        "a batch that says every distinguished folder is absent cannot omit Inbox"
+    );
 }
 
 #[test]
@@ -147,10 +231,13 @@ fn a_folder_named_by_two_ids_keeps_the_earlier_kind() {
     let kinds = kinds_from_text(&document).expect("a repeated folder is not an error");
 
     assert_eq!(
-        kinds.kind_of(&folder_id("synthetic-inbox-id")),
-        Some(MailFolderKind::Inbox)
+        kinds.status(MailFolderKind::Inbox),
+        &MailFolderKindStatus::Assigned(folder_id("synthetic-inbox-id"))
     );
-    assert_eq!(kinds.folder_of(MailFolderKind::Archive), None);
+    assert_eq!(
+        kinds.status(MailFolderKind::Archive),
+        &MailFolderKindStatus::Absent
+    );
     assert_eq!(assignments(&kinds).len(), 5);
 }
 

@@ -24,8 +24,9 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     /// and every delta request.
     /// The handler receives `Rebuilding` after a replacement checkpoint is saved.
     ///
-    /// When a cached folder has no resolved kind, the provider resolves the folder kinds
-    /// once. A provider failure in that step does not fail the synchronization.
+    /// When the cache has unresolved folder kinds or a pending kind retry, the provider resolves
+    /// the folder kinds once. A provider failure or partial result in that step does not fail the
+    /// synchronization.
     ///
     /// # Panics
     ///
@@ -70,11 +71,11 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         })
     }
 
-    /// Stores the provider's folder kinds when a cached folder has no resolved kind.
+    /// Stores the provider's assigned, absent, and unresolved kind outcomes when a retry is due.
     ///
-    /// A kind only selects a folder's icon and position. When the provider cannot resolve
-    /// the kinds, the cached folders therefore stay unresolved and the next synchronization
-    /// asks again. Only a cache failure is returned.
+    /// Folder kinds support navigation and kind-aware actions. Unresolved outcomes do not fail
+    /// sync; the cache keeps them pending so the next synchronization asks again. Only a cache
+    /// failure is returned.
     async fn resolve_folder_kinds(&self) -> Result<(), MailCacheError> {
         if !self
             .cache

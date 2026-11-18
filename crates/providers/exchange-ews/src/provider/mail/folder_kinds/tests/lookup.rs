@@ -15,7 +15,8 @@ use crate::provider::{
 
 use super::{
     GET_FOLDER_KINDS_ARCHIVE_MISSING, GET_FOLDER_KINDS_DELETED_ITEMS_SCHEMA_VALIDATION,
-    GET_FOLDER_KINDS_RESOLVED,
+    GET_FOLDER_KINDS_RESOLVED, MailFolderKindStatus, all_folder_kinds_error_response,
+    inbox_absent_response,
 };
 
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
@@ -112,6 +113,64 @@ async fn ews_well_known_folder_resolves_deleted_items_and_archive_with_one_get_f
             );
         }
     }
+}
+
+#[tokio::test]
+async fn ews_folder_kinds_keep_sibling_results_after_a_per_id_error_in_one_batch() {
+    let archive_error = String::from_utf8_lossy(GET_FOLDER_KINDS_ARCHIVE_MISSING)
+        .replace("ErrorFolderNotFound", "ErrorAccessDenied");
+    let rig = LookupRig::start().await;
+    let (provider, account_id) = rig.provider().await;
+    let mock = rig
+        .mock_get_folder(&Reply::ok(archive_error.as_bytes()))
+        .await;
+
+    let resolution = provider
+        .folder_kinds(&account_id)
+        .await
+        .expect("one per-ID error leaves a partial resolution");
+
+    assert_eq!(
+        resolution.status(MailFolderKind::Archive),
+        &MailFolderKindStatus::Unresolved
+    );
+    assert_eq!(resolution.assignments().count(), 5);
+    mock.assert_calls_async(1).await;
+    assert_eq!(rig.bodies().len(), 1);
+}
+
+#[tokio::test]
+async fn ews_folder_kinds_reject_an_absent_inbox_before_returning_sibling_results() {
+    for response_code in ["ErrorFolderNotFound", "ErrorSchemaValidation"] {
+        let document = inbox_absent_response(response_code);
+        let rig = LookupRig::start().await;
+        let (provider, account_id) = rig.provider().await;
+        let mock = rig.mock_get_folder(&Reply::ok(document.as_bytes())).await;
+
+        assert_eq!(
+            provider.folder_kinds(&account_id).await,
+            Err(MailOperationError::InvalidResponse),
+            "{response_code} cannot return partial assignments"
+        );
+        mock.assert_calls_async(1).await;
+        assert_eq!(rig.bodies().len(), 1, "{response_code}");
+    }
+}
+
+#[tokio::test]
+async fn ews_folder_kinds_reject_six_schema_validation_responses_in_one_batch() {
+    let document = all_folder_kinds_error_response("ErrorSchemaValidation");
+    let rig = LookupRig::start().await;
+    let (provider, account_id) = rig.provider().await;
+    let mock = rig.mock_get_folder(&Reply::ok(document.as_bytes())).await;
+
+    assert_eq!(
+        provider.folder_kinds(&account_id).await,
+        Err(MailOperationError::InvalidResponse),
+        "schema validation for Inbox invalidates the otherwise empty batch"
+    );
+    mock.assert_calls_async(1).await;
+    assert_eq!(rig.bodies().len(), 1);
 }
 
 #[tokio::test]

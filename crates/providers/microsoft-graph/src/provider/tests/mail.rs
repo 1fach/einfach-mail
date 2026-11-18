@@ -343,8 +343,8 @@ async fn only_folder_kind_resolution_requests_the_folder_aliases() {
         .await
         .expect("first sync reads the synthetic folder");
     assert_eq!(
-        kinds.kind_of(inbox.folder_id()),
-        Some(MailFolderKind::Inbox)
+        kinds.status(MailFolderKind::Inbox),
+        &MailFolderKindStatus::Assigned(inbox.folder_id().clone())
     );
     assert_eq!(alias_requests().await, 6);
 

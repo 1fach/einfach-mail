@@ -1,4 +1,6 @@
-use einfach_mail_domain::{FolderId, MailFolderKind, MailFolderKinds};
+use einfach_mail_domain::{
+    FolderId, MailFolderKind, MailFolderKindResolution, MailFolderKindStatus,
+};
 use ews::{
     BaseFolderId, BaseShape, Folder, FolderShape, ResponseClass,
     get_folder::{GetFolder, GetFolderResponseMessage},
@@ -35,18 +37,50 @@ pub(super) fn folder_kinds_request() -> GetFolder {
 
 /// Maps the response messages of [`folder_kinds_request`] to folder kinds by request order.
 ///
-/// A kind whose response is `ErrorFolderNotFound` or `ErrorSchemaValidation` is absent. A folder
-/// that two IDs name keeps the kind of the earlier ID.
+/// A non-Inbox kind whose response is `ErrorFolderNotFound` or `ErrorSchemaValidation` is absent.
+/// Another per-ID error leaves only that kind unresolved. Inbox must be present in every mailbox.
 pub(super) fn map_folder_kinds(
     responses: Vec<ResponseClass<GetFolderResponseMessage>>,
-) -> Result<MailFolderKinds, EwsError> {
-    let mut kinds = MailFolderKinds::new();
-    for (kind, folder_id) in resolve_each_kind(responses)? {
-        if let Some(folder_id) = folder_id {
-            kinds.assign(kind, folder_id);
+) -> Result<MailFolderKindResolution, EwsError> {
+    if responses.len() != DISTINGUISHED_FOLDER_KINDS.len() {
+        return Err(EwsError::InvalidResponse);
+    }
+
+    let mut resolution = MailFolderKindResolution::new();
+    for ((_, kind), response) in DISTINGUISHED_FOLDER_KINDS.into_iter().zip(responses) {
+        match resolve_folder_kind(kind, response)? {
+            MailFolderKindStatus::Assigned(folder_id) => {
+                resolution.assign(kind, folder_id);
+            }
+            MailFolderKindStatus::Absent => resolution.confirm_absent(kind),
+            MailFolderKindStatus::Unresolved => {}
         }
     }
-    Ok(kinds)
+    Ok(resolution)
+}
+
+fn resolve_folder_kind(
+    kind: MailFolderKind,
+    response: ResponseClass<GetFolderResponseMessage>,
+) -> Result<MailFolderKindStatus, EwsError> {
+    match response {
+        ResponseClass::Success(message) | ResponseClass::Warning(message) => {
+            resolved_folder_id(message).map(MailFolderKindStatus::Assigned)
+        }
+        ResponseClass::Error(error)
+            if matches!(
+                error.response_code,
+                ResponseCode::ErrorFolderNotFound | ResponseCode::ErrorSchemaValidation
+            ) =>
+        {
+            if kind == MailFolderKind::Inbox {
+                Err(EwsError::InvalidResponse)
+            } else {
+                Ok(MailFolderKindStatus::Absent)
+            }
+        }
+        ResponseClass::Error(_) => Ok(MailFolderKindStatus::Unresolved),
+    }
 }
 
 /// Returns the folder that the response of [`folder_kinds_request`] names for `kind`.
