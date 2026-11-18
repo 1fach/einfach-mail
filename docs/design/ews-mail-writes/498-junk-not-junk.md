@@ -10,7 +10,7 @@
 | Decision | Choice | Reason |
 | --- | --- | --- |
 | D1 | Add a distinct `JunkStatus` domain enum with `Junk` and `NotJunk`, and a distinct `MailAction::SetJunkStatus`. | A status enum states intent without a context-dependent boolean. Junk is not a generic move: EWS `MarkAsJunk` also changes the sender’s Blocked Senders List. |
-| D2 | Graph uses only the v1.0 message `move` endpoint, to the resolved Junk Email folder for `Junk` and Inbox for `NotJunk`. | The issue excludes beta `reportMessage`. Einfach Mail sends no spam report or filter-training instruction. Whether Microsoft applies passive learning from folder placement is unverified. |
+| D2 | Graph uses only the v1.0 message `move` endpoint, to the resolved Junk Email folder for `Junk` and Inbox for `NotJunk`. | The issue excludes beta `reportMessage`. Einfach Mail sends a folder-move request with no sender report or explicit filter-training signal. Whether Microsoft applies passive learning from folder placement is unverified. |
 | D3 | EWS uses `MarkAsJunk` with `MoveItem=true` for both statuses on every supported EWS build. It sets `IsJunk=true` for `Junk` and `false` for `NotJunk`. | Microsoft documents that this moves to Junk Email or Inbox and adds or removes the sender from the Blocked Senders List. A plain `MoveItem` changes only the folder. |
 | D4 | Do not use Thunderbird’s pre-2013 `MoveItem` fallback. Keep the EWS capability off below build `15.0.847.32`, the existing `Exchange2013_SP1` schema floor. | ADR 0068 point 2 disables every EWS write below that floor and does not allow lowering it without a new decision. An older fallback would contradict the accepted gate and omit sender blocking. |
 | D5 | Resolve the destination before dispatch. The application maps `Junk` to `MailFolderKind::JunkEmail` and `NotJunk` to `MailFolderKind::Inbox`. | Graph needs the destination ID in its request. EWS chooses the destination from `IsJunk`, but the cache needs the matching folder reference. If the folder is absent or unresolved, fail before dispatch. |
@@ -18,7 +18,7 @@
 | D7 | EWS applies ADR 0068 point 10 before `MarkAsJunk`. The fresh read requests `IsRead`, `IsReadReceiptRequested`, and the current `ChangeKey`; unsafe unread cases are refused before dispatch. | `MarkAsJunk` moves unread messages. Microsoft Learn does not document whether it sends a read receipt, so the conservative move rule remains. |
 | D8 | Confirm a write only with exact provider evidence and one usable destination ID. On uncertainty, do not replay; require account sync and reconcile through normal deltas. | EWS returns `MovedItemId`; Graph returns the moved message resource. Both can end the source ID, and a second error would not establish what happened first. |
 | D9 | The reader shows `Not junk` in Junk Email. It shows `Mark as junk` only for a non-draft message in a known folder other than Sent Items. Hide both for unresolved folder kinds. | This avoids treating an unresolved folder as Inbox or Junk Email and follows the reference command’s exclusion of drafts and sent messages. Both commands perform their stated action. |
-| D10 | Explain provider behavior beside the real command. Graph says it moves to Junk Email but does not report the sender or train the filter. EWS says it also adds or removes the sender in Exchange’s Blocked Senders List. | A folder move and sender blocking are different outcomes. The list is not discoverable through EWS, and removing a sender requires a message from that sender to remain in the mailbox. The UI must not imply that Graph reports spam or EWS merely changes one folder. |
+| D10 | Explain provider behavior beside the real command. Graph says it moves to Junk Email and that Einfach Mail sends no sender report or explicit filter-training signal. EWS says it also adds or removes the sender in Exchange’s Blocked Senders List. | A folder move and sender blocking are different outcomes. Passive server-side learning from folder placement remains unverified. The list is not discoverable through EWS, and removing a sender requires a message from that sender to remain in the mailbox. The UI must not imply that Graph reports spam or EWS merely changes one folder. |
 
 A generic move to Junk Email remains governed by `MailAction::Move`; it does not become a junk report. The dedicated junk command requires `SetJunkStatus`. This keeps EWS `MarkAsJunk` out of the generic Move menu.
 
@@ -187,7 +187,7 @@ Junk status is not safe to replay as a network write. Although `IsJunk` names a 
 ### What the user sees
 
 - In Junk Email, the reader offers `Not junk`. In a known non-junk folder, it offers `Mark as junk` only for a non-draft message outside Sent Items. With an unresolved source kind, sync must resolve the kind first.
-- Graph moves to the selected folder only. Its explanation says the action does not report the sender or train the filter; the app does not call beta `reportMessage`.
+- Graph moves to the selected folder with a v1.0 request. Its explanation says Einfach Mail sends no sender report or explicit filter-training signal and does not call beta `reportMessage`; passive server-side learning from folder placement remains unverified.
 - EWS moves the item and changes the sender’s Blocked Senders List: marking junk adds the sender, and marking not junk removes the sender. Attach this explanation to the real command, not a separate control that does nothing.
 - The EWS `Not junk` action uses the selected message as the reference for removing its sender. It cannot remove a blocked sender when no message from that sender remains in the mailbox.
 - An unavailable destination or unsupported capability produces the existing typed failure before a write. An uncertain outcome shows the existing sync-required state and its working Sync mail action.
@@ -203,7 +203,7 @@ The references are read-only behavior evidence; no code, comments, or file layou
 | Graph junk action | Thunderbird’s Graph helper moves to a caller-selected folder (`repos/thunderbird/rust/graph_xpcom/src/client/mark_as_junk.rs:34-38,61-73`). Wino uses beta `reportMessage` (`repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3427-3441`). | Use the v1.0 move to Junk Email or Inbox; never call beta `reportMessage`. | The issue requires Graph v1.0. A folder move carries no explicit report/training instruction. |
 | Target folder | Wino selects Junk Email or Inbox (`repos/wino-mail/src/Wino.Core/Services/WinoRequestProcessor.cs:279-311`). | Resolve the well-known folder before dispatch and use it for the Graph request and cache transaction. EWS uses the server-selected folder and matching resolved cache reference. | The cache must know the destination before a write whose outcome may be uncertain. |
 | Reader command | Wino maps its junk command to “not junk” in Junk Email and “move to junk” elsewhere, except for drafts and Sent Items (`repos/wino-mail/src/Wino.Core.Domain/Models/Reader/ReaderCommandLayout.cs:136-138`). | Show one real command based on a resolved folder kind; hide both for unresolved kinds, drafts and Sent Items. | Do not guess the current state or expose a control that will refuse every click. |
-| Sender blocking | Microsoft documents that EWS `MarkAsJunk` adds or removes the sender from the Blocked Senders List. Graph move is only the move request. | Explain the provider difference in the command surface. | Graph must not be described as reporting the sender. |
+| Sender blocking | Microsoft documents that EWS `MarkAsJunk` adds or removes the sender from the Blocked Senders List. The Graph request names a destination folder and contains no sender report or explicit training signal. | Explain the provider difference in the command surface. | Graph must not be described as reporting the sender. Passive server-side learning from folder placement remains unverified. |
 
 ### Unverified statements
 
@@ -241,15 +241,45 @@ Each unit is independently mergeable. A provider capability stays off until the 
 
 ### J1. Add Graph junk status
 
-Add `JunkStatus`, `MailAction::SetJunkStatus`, the application workflow and provider port, then Graph v1.0 moves and reader commands. Keep EWS out of `EWS_MAIL_ACTIONS`; its provider method returns `UnsupportedOperation` while the capability is absent. Add synthetic Graph response and workflow/cache tests, a headless desktop test for both commands and their explanation, and mutation checks for the capability gate and target-folder mapping. Turn on the Graph action only in the final code commit of J1. Update current-state docs to describe Graph’s v1.0 folder-only behavior and its unverified tenant check.
+Add `JunkStatus`, `MailAction::SetJunkStatus`, the application workflow and provider port, then Graph v1.0 moves and reader commands. Keep EWS out of `EWS_MAIL_ACTIONS`; its provider method returns `UnsupportedOperation` while the capability is absent. Turn on the Graph action only in the final code commit of J1. Update current-state docs to describe Graph’s v1.0 folder-move request and its unverified tenant check.
+
+Planned synthetic tests and mutation checks:
+
+| Test | Observable assertion | Mutation that must fail the test |
+| --- | --- | --- |
+| `graph_junk_status_moves_to_resolved_junk_email` | The captured request is `POST /v1.0/me/messages/{id}/move` with the immutable-ID preference and resolved Junk Email `destinationId`; the confirmed ID and destination are reflected in cache. | Map `Junk` to Inbox or omit the immutable-ID preference. |
+| `graph_not_junk_status_moves_to_resolved_inbox` | The captured move names the resolved Inbox ID and the confirmed message is cached in Inbox. | Map `NotJunk` to Junk Email. |
+| `graph_junk_status_uses_v1_move_without_report_message` | The only request is the v1.0 move with a destination ID; no `/beta/reportMessage`, sender report, or training field is sent. | Replace the v1.0 move with beta `reportMessage`. |
+| `reader_junk_status_commands_require_resolved_eligible_source` | Headless reader actions match the resolved source kind and capability; unresolved folders, drafts, and Sent Items expose neither command. | Expose a command for an unresolved or excluded message. |
+| `junk_status_write_requires_capability` | Without `SetJunkStatus`, the workflow sends zero provider writes and leaves the cached message unchanged. | Dispatch before checking the capability. |
 
 ### J2. Implement EWS MarkAsJunk with the capability off
 
-Add the fresh read and receipt rule, one-item `MarkAsJunk` request, typed and response-code validation, `MovedItemId` mapping, and synthetic tests for success, explicit error, warning, malformed/incomplete response, missing or extra ID/message, stale change key, all receipt cases, and request counts. Exercise the application new-ID cache path with a provider that returns a different ID. Do not add `SetJunkStatus` to `EWS_MAIL_ACTIONS`.
+Add the fresh read and receipt rule, one-item `MarkAsJunk` request, typed and response-code validation, and `MovedItemId` mapping. Keep the capability out of `EWS_MAIL_ACTIONS`. Use these synthetic tests and mutation checks:
+
+| Test | Observable assertion | Mutation that must fail the test |
+| --- | --- | --- |
+| `ews_mark_as_junk_request_moves_item_and_returns_moved_id` | The fresh item ID and `ChangeKey` are sent with `IsJunk=true` and `MoveItem=true`; one `NoError` response returns the new ID. | Send `MoveItem=false` or the wrong `IsJunk` value. |
+| `ews_mark_as_not_junk_request_moves_item_and_returns_moved_id` | The request sends `IsJunk=false` and `MoveItem=true`, and maps the returned `MovedItemId`. | Send `IsJunk=true`. |
+| `ews_mark_as_junk_refuses_unread_receipt_risk_before_write` | For unread messages with receipt `true` or missing, the provider returns `ReadReceiptRisk` after the fresh read and sends zero `MarkAsJunk` requests. | Remove the receipt guard. |
+| `ews_mark_as_junk_rejects_missing_read_state_before_write` | Missing `IsRead` returns `InvalidResponse` and sends zero `MarkAsJunk` requests. | Treat missing `IsRead` as a safe value. |
+| `ews_mark_as_junk_requires_one_confirmed_moved_item_id` | Missing, empty, multiple, or non-`NoError` response identity is not confirmed; a valid single response exposes its `MovedItemId`. | Accept a response without exactly one usable ID and one successful response message. |
+| `junk_status_with_new_provider_id_updates_cache` | A provider-returned ID different from the source ID becomes the cache key in the destination folder with the message body preserved. | Keep the source ID or discard the returned ID. |
+| `ews_mark_as_junk_does_not_retry_uncertain_write` | A post-dispatch transport loss yields an uncertain result after exactly one write request. | Retry the write after an uncertain response. |
+
+Also cover explicit EWS errors, warnings, malformed or incomplete responses, stale change keys, and the allowed read/unread receipt cases with synthetic responses and request-count assertions.
 
 ### J3. Enable EWS junk status
 
-After J2 passes review, add only `MailAction::SetJunkStatus` to `EWS_MAIL_ACTIONS` under the existing `meets_mail_write_minimum` gate as the last code commit. Add capability-floor and end-to-end UI/workflow tests, including zero-write behavior when capability is off. Update status, architecture, product brief, roadmap, README, and this design’s Progress list to say the feature is implemented and remains unverified against a live Exchange host. Merge with `Refs #498`, leave the issue open, then add `needs-exchange-host` and the live checklist above.
+After J2 passes review, add only `MailAction::SetJunkStatus` to `EWS_MAIL_ACTIONS` under the existing `meets_mail_write_minimum` gate as the last code commit. Update status, architecture, product brief, roadmap, README, and this design’s Progress list to say the feature is implemented and remains unverified against a live Exchange host. Merge with `Refs #498`, leave the issue open, then add `needs-exchange-host` and the live checklist above.
+
+Planned synthetic tests and mutation checks:
+
+| Test | Observable assertion | Mutation that must fail the test |
+| --- | --- | --- |
+| `ews_profile_advertises_junk_status_only_at_or_above_minimum_build` | The capability is absent for unknown and below-minimum builds and present at and above `15.0.847.32`. | Remove or lower the `meets_mail_write_minimum` gate. |
+| `ews_junk_status_with_capability_off_sends_no_write` | An unsupported account returns the existing capability refusal, sends zero `MarkAsJunk` requests, and leaves cache unchanged. | Bypass the application capability check. |
+| `headless_ews_junk_status_commands_require_the_capability` | With the EWS capability present, the eligible reader command appears; without it, neither junk command appears. | Remove `SetJunkStatus` from the EWS action set or show the command without the capability. |
 
 ### Progress
 
