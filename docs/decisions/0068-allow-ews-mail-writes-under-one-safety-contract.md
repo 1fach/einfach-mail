@@ -1,6 +1,6 @@
 # ADR 0068: Allow EWS mail writes under one write-safety contract
 
-- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); amended on 2026-11-17 by the design for issue #492 and on 2026-11-18 by the design for issue #498; implementation tracked in issues #492, #493, #498, and the EWS parts of epic #490
+- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); amended on 2026-11-17 by the design for issue #492 and on 2026-11-18 by the designs for issues #498 and #499; implementation tracked in issues #492, #493, #498, #499, and the EWS parts of epic #490
 - Date: 2026-11-16
 - Owners: Einfach Mail maintainers
 
@@ -204,6 +204,19 @@ The [design for issue #498](../design/ews-mail-writes/498-junk-not-junk.md) sett
 4. Identity rule 3 includes `MarkAsJunk`. The response’s `MovedItemId` is the destination ID used by the existing cache transaction. Any non-exact response is uncertain and requires account sync; it is never replayed.
 5. Microsoft documents that EWS does not expose the Blocked Senders List for reading and that removing a sender needs a message from that sender that still exists. The `NotJunk` operation uses its selected source message; if it is absent, the fresh read refuses the operation.
 6. Graph uses the v1.0 folder move only. It sends no `reportMessage` request or explicit filter-training instruction. Whether the service applies passive filter learning from folder placement remains unverified.
+
+### Amendment 2026-11-18: copy a message for issue #499
+
+The [design for issue #499](../design/ews-mail-writes/499-copy-message.md) settles copy identity, cache behavior, and recovery. These rules apply ADR 0068's write-safety contract to Copy; they do not change the accepted scope or the existing build floor.
+
+1. Add `MailAction::Copy` as a distinct per-operation capability. A copy leaves the source item in place, so it is not `MailAction::Move`.
+2. Copy one message to one different, visible folder in the same account and mailbox. Validate account identity, reject the source folder as its own destination, and check cached folder visibility before any provider call. Cross-account, cross-mailbox, and public-folder copies remain out of scope.
+3. Graph uses v1.0 `POST /me/messages/{id}/copy` with `destinationId` and the existing immutable-ID preference. Accept `200 OK` or `201 Created` only when the response has a non-empty ID different from the source and `parentFolderId` matching the requested destination. The API reference conflicts on the success status and does not establish that every tenant returns both fields; both details remain unverified until a tenant check.
+4. EWS uses one `CopyItem` with `ReturnNewItemIds=true`. Confirm only one `Success` response with `NoError`, one message item, and a non-empty ID different from the source. The typed and raw response counts must agree. Require a same-mailbox destination because EWS can omit new IDs for cross-mailbox and public-folder copies. Keep the existing `15.0.847.32` EWS write floor.
+5. The provider returns the confirmed destination ID. One cache transaction inserts the copy under that ID and retains the source row and body. If sync already inserted the destination row, preserve its existing values and reconcile by `(account_id, folder_id, message_id)`. Never store a destination row with the source ID.
+6. Copy is non-idempotent and is never replayed after an uncertain result. Graph and EWS map a dispatched request without exact confirmation to `MailOperationError::CopyOutcomeUnknown`. The application returns that error without completing `MailSyncReconciliationGuard`, so account sync is required before another copy attempt. A known rejection completes the guard. A confirmed provider copy whose cache transaction fails returns `MessageCopyOutcome::ConfirmedNeedsSync`; it remains distinct from `CopyOutcomeUnknown` and also leaves the guard unresolved. Both unresolved cases keep the source row.
+7. The guard is not a durable copy marker. After restart, account recovery begins with mail writes not ready; a successful account sync must finish before Copy is available. The sync delta may reconcile a completed copy by its returned ID without creating a duplicate row.
+8. Do not add Copy to `EWS_MAIL_ACTIONS` in the design or provider implementation unit. Add it only in the final EWS implementation commit, after the request and synthetic response checks pass. Graph advertises Copy only in its final implementation unit.
 
 ## Alternatives
 
