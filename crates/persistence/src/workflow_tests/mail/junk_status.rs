@@ -17,6 +17,16 @@ struct JunkStatusFixture {
     junk_email: FolderReference,
 }
 
+fn configure_new_junk_message_id(provider: &FixtureProvider) -> MessageId {
+    let moved_id = MessageId::try_from("synthetic-moved-junk-message-id".to_owned())
+        .expect("synthetic moved message ID is valid");
+    *provider
+        .moved_message_id
+        .lock()
+        .expect("synthetic moved-ID mutex is not poisoned") = Some(moved_id.clone());
+    moved_id
+}
+
 impl JunkStatusFixture {
     async fn open(source_kind: MailFolderKind, capabilities: MailCapabilities) -> Self {
         let directory = TempDir::new().expect("temporary directory is created");
@@ -247,6 +257,59 @@ fn graph_not_junk_status_moves_to_resolved_inbox() {
         );
         assert_eq!(fixture.cached_message(&fixture.junk_email).await, None);
         assert!(fixture.cached_message(&fixture.inbox).await.is_some());
+        fixture.close().await;
+    });
+}
+
+#[test]
+fn junk_status_with_new_provider_id_updates_cache() {
+    smol::block_on(async {
+        let fixture = JunkStatusFixture::open(
+            MailFolderKind::Inbox,
+            MailCapabilities::from_actions([MailAction::SetJunkStatus]),
+        )
+        .await;
+        let returned_id = configure_new_junk_message_id(&fixture.provider);
+        let body = MessageBody::new(MessageBodyType::Text, "Synthetic cached body".to_owned());
+        fixture
+            .cache
+            .store_message_body(&fixture.inbox, &message_id(), body.clone())
+            .await
+            .expect("synthetic message body is cached before the write");
+
+        let outcome = fixture
+            .workflow
+            .set_junk_status(&fixture.inbox, &message_id(), JunkStatus::Junk)
+            .await
+            .expect("synthetic junk status is confirmed");
+
+        assert_eq!(
+            outcome.cache_outcome(),
+            einfach_mail_application::MessageMoveOutcome::ConfirmedAndCached
+        );
+        assert_eq!(
+            fixture
+                .cache
+                .read_message(&fixture.inbox, &message_id())
+                .await
+                .expect("source lookup succeeds"),
+            None
+        );
+        assert_eq!(
+            fixture
+                .cache
+                .read_message(&fixture.junk_email, &message_id())
+                .await
+                .expect("destination source-ID lookup succeeds"),
+            None
+        );
+        let (_, cached_body) = fixture
+            .cache
+            .read_message(&fixture.junk_email, &returned_id)
+            .await
+            .expect("destination lookup succeeds")
+            .expect("returned ID is cached in the destination");
+        assert_eq!(cached_body, Some(body));
         fixture.close().await;
     });
 }

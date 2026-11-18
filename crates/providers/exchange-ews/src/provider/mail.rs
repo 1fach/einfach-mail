@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use self::{
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
     folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
+    junk_status::set_junk_status_in_session,
     move_item::move_message_in_session,
 };
 use super::{
@@ -53,6 +54,7 @@ const EWS_PAGE_SIZE: u16 = 512;
 
 mod flag;
 mod folder_kinds;
+mod junk_status;
 mod move_item;
 pub(crate) mod read_state;
 #[cfg(test)]
@@ -254,16 +256,21 @@ where
     fn set_junk_status(
         &self,
         source_folder: &FolderReference,
-        _message_id: &MessageId,
-        _status: JunkStatus,
+        message_id: &MessageId,
+        status: JunkStatus,
         _destination_folder_id: &FolderId,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         let account_id = source_folder.account_id().clone();
+        let message_id = message_id.clone();
         let session_store = Arc::clone(&self.session);
         async move {
             let session = session_for_mail(&session_store, &account_id).await?;
             session.require_mail_action(MailAction::SetJunkStatus)?;
-            Err(MailOperationError::UnsupportedOperation)
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                set_junk_status_in_session(&session, &message_id, status).await
+            })
+            .await
         }
     }
 
