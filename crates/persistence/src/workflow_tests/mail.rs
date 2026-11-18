@@ -2,6 +2,7 @@ use super::*;
 
 mod archive_recovery;
 mod capabilities;
+mod copy;
 mod delete_recovery;
 mod folder_actions;
 mod folder_metadata;

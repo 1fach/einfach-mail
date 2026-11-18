@@ -357,6 +357,15 @@ impl MailProvider for PreviewMailProvider {
         ready(Err(MailOperationError::UnsupportedOperation))
     }
 
+    fn copy_message(
+        &self,
+        _source_folder: &FolderReference,
+        _message_id: &MessageId,
+        _destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
+
     fn well_known_folder(
         &self,
         account_id: &AccountId,

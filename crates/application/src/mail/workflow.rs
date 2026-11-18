@@ -35,6 +35,9 @@ pub enum MailWorkflowError {
     /// The destination is not another visible folder in the same account.
     #[error("the selected destination folder is unavailable")]
     InvalidMoveDestination,
+    /// The copy destination is not another visible folder in the same account.
+    #[error("the selected copy destination folder is unavailable")]
+    InvalidCopyDestination,
     /// A successful mail sync is required before this account accepts a message write.
     #[error("mail must sync successfully before changing messages for this account")]
     AccountSyncRequired,
@@ -224,6 +227,15 @@ pub enum MessageMoveOutcome {
     /// The provider and encrypted cache both contain the moved message.
     ConfirmedAndCached,
     /// The provider confirmed the move, but a later account sync must repair the cache.
+    ConfirmedNeedsSync,
+}
+
+/// Describes the local cache state after the provider confirms a message copy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageCopyOutcome {
+    /// The provider and encrypted cache both contain the copied message.
+    ConfirmedAndCached,
+    /// The provider confirmed the copy, but account sync must repair the cache.
     ConfirmedNeedsSync,
 }
 

@@ -1,4 +1,9 @@
-use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
+use std::{
+    collections::HashSet,
+    future::{Future, ready},
+    sync::Arc,
+    time::SystemTime,
+};
 
 use einfach_mail_application::{
     ExchangeEwsAccountSettingsStore, MailOperationError, MailProvider, MailSendProviderError,
@@ -251,6 +256,15 @@ where
             })
             .await
         }
+    }
+
+    fn copy_message(
+        &self,
+        _source_folder: &FolderReference,
+        _message_id: &MessageId,
+        _destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
     }
 
     fn set_junk_status(

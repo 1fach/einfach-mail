@@ -8,7 +8,20 @@ use crate::{
     error::GraphError,
     transport::{GraphAuthority, GraphReadOperation, GraphTransportHandle},
 };
-use einfach_mail_domain::{AccountCapabilities, AccountId, AccountProfile};
+use einfach_mail_domain::{
+    AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, MailAction,
+    MailCapabilities,
+};
+
+pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 7] = [
+    MailAction::SetReadState,
+    MailAction::SetFollowUpFlagStatus,
+    MailAction::Send,
+    MailAction::Reply,
+    MailAction::Move,
+    MailAction::Delete,
+    MailAction::SetJunkStatus,
+];
 
 mod calendar;
 mod mail;
@@ -69,7 +82,11 @@ impl TryFrom<GraphUserProfile> for AccountProfile {
             profile.display_name,
             profile.mail,
             profile.user_principal_name,
-            AccountCapabilities::full_access(),
+            AccountCapabilities::new(
+                MailCapabilities::from_actions(GRAPH_MAIL_ACTIONS),
+                CalendarCapabilities::full_access(),
+            )
+            .with_mail_write_permission_review(),
         )
         .map_err(|_| GraphError::InvalidRecord)
     }

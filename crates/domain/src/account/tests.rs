@@ -122,6 +122,7 @@ fn mail_capabilities_only_include_the_requested_actions() {
     assert!(!capabilities.supports(MailAction::Move));
     assert!(!capabilities.supports(MailAction::Delete));
     assert!(!capabilities.supports(MailAction::SetJunkStatus));
+    assert!(!capabilities.supports(MailAction::Copy));
 
     let account = AccountCapabilities::new(capabilities, CalendarCapabilities::view_only());
     assert!(!account.can_review_mail_write_permission());
@@ -190,6 +191,7 @@ fn full_access_includes_all_actions_and_permission_review() {
     assert!(mail.supports(MailAction::Move));
     assert!(mail.supports(MailAction::Delete));
     assert!(mail.supports(MailAction::SetJunkStatus));
+    assert!(mail.supports(MailAction::Copy));
     assert!(capabilities.can_review_mail_write_permission());
 
     let calendar = capabilities.calendar();

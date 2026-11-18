@@ -179,12 +179,41 @@ fn ews_profile_advertises_junk_status_only_at_or_above_minimum_build() {
     ] {
         assert_eq!(capabilities(below), MailCapabilities::read_only());
     }
-    for action in [MailAction::Send, MailAction::Reply] {
+    for action in [MailAction::Send, MailAction::Reply, MailAction::Copy] {
         assert!(
             !capabilities(Some(product_version(("847", "32")))).supports(action),
             "{action:?} stays off"
         );
     }
+}
+
+#[tokio::test]
+async fn ews_copy_stays_unsupported_without_soap() {
+    let (provider, account_id) = provider_with_session(None).await;
+    let source = FolderReference::new(
+        account_id.clone(),
+        FolderId::try_from("synthetic-source-folder".to_owned())
+            .expect("synthetic folder ID is valid"),
+    );
+    let destination = FolderReference::new(
+        account_id.clone(),
+        FolderId::try_from("synthetic-destination-folder".to_owned())
+            .expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    assert!(!provider
+        .mail_capabilities(&account_id)
+        .await
+        .expect("EWS capabilities are available")
+        .supports(MailAction::Copy));
+    assert_eq!(
+        provider
+            .copy_message(&source, &message_id, &destination)
+            .await,
+        Err(MailOperationError::UnsupportedOperation)
+    );
 }
 
 #[test]

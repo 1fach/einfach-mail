@@ -1,5 +1,27 @@
 use super::*;
 
+pub(super) fn copy_cached_message(
+    transaction: &Transaction<'_>,
+    source_folder: &FolderReference,
+    destination_folder: &FolderReference,
+    source_message_id: &MessageId,
+    destination_message_id: &MessageId,
+) -> MailCacheResult<()> {
+    if source_folder == destination_folder || source_message_id == destination_message_id {
+        return Err(CacheFailure::InvalidData.into());
+    }
+    if !folder_exists(transaction, destination_folder)? {
+        return Err(CacheFailure::InvalidData.into());
+    }
+    insert_or_merge_destination_message(
+        transaction,
+        source_folder,
+        destination_folder,
+        source_message_id,
+        destination_message_id,
+    )
+}
+
 pub(super) fn move_cached_message(
     transaction: &Transaction<'_>,
     source_folder: &FolderReference,
@@ -28,7 +50,7 @@ fn insert_or_merge_destination_message(
     destination_message_id: &MessageId,
 ) -> MailCacheResult<()> {
     let inserted = transaction.execute(
-        &MOVE_CACHED_MESSAGE_SQL,
+        &COPY_OR_MERGE_CACHED_MESSAGE_SQL,
         params![
             source_folder.account_id().as_str(),
             source_folder.folder_id().as_str(),
@@ -67,7 +89,7 @@ fn remove_source_message(
 ///
 /// When the destination already holds a row with that ID, the destination row keeps its values. It
 /// takes the source value only for a nullable column that is NULL in the destination row.
-static MOVE_CACHED_MESSAGE_SQL: LazyLock<String> = LazyLock::new(|| {
+static COPY_OR_MERGE_CACHED_MESSAGE_SQL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "INSERT INTO mail_messages (
             account_id, folder_id, message_id, {columns}, body_type, body_content

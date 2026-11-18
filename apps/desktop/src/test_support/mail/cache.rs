@@ -477,6 +477,16 @@ impl MailCache for FixtureCache {
         ready(Ok(()))
     }
 
+    fn copy_message(
+        &self,
+        _: &FolderReference,
+        _: &FolderReference,
+        _: &MessageId,
+        _: &MessageId,
+    ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        ready(Err(MailCacheError::Unavailable))
+    }
+
     fn store_message_body(
         &self,
         _: &FolderReference,

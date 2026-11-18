@@ -14,6 +14,6 @@ pub use provider::{
 };
 pub use workflow::{
     FollowUpFlagUpdateOutcome, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError,
-    MailSyncProgress, MailSyncReport, MailWorkflow, MailWorkflowError, MessageMoveOutcome,
-    OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailSyncProgress, MailSyncReport, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
+    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };

@@ -10,7 +10,19 @@ fn graph_profile_advertises_all_current_calendar_actions() {
 
     let capabilities = profile.capabilities();
     assert!(capabilities.can_review_mail_write_permission());
-    assert_eq!(capabilities.mail(), MailCapabilities::full_access());
+    assert_eq!(
+        capabilities.mail(),
+        MailCapabilities::from_actions([
+            MailAction::SetReadState,
+            MailAction::SetFollowUpFlagStatus,
+            MailAction::Send,
+            MailAction::Reply,
+            MailAction::Move,
+            MailAction::Delete,
+            MailAction::SetJunkStatus,
+        ])
+    );
+    assert!(!capabilities.mail().supports(MailAction::Copy));
     assert_eq!(capabilities.calendar(), CalendarCapabilities::full_access());
 }
 

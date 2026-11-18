@@ -94,6 +94,8 @@ pub enum MailAction {
     Delete,
     /// Set whether a message is considered junk.
     SetJunkStatus,
+    /// Copy a message to another folder.
+    Copy,
 }
 
 impl MailAction {
@@ -146,6 +148,7 @@ impl MailCapabilities {
             MailAction::Move,
             MailAction::Delete,
             MailAction::SetJunkStatus,
+            MailAction::Copy,
         ])
     }
 

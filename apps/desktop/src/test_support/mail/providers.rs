@@ -11,13 +11,25 @@ use einfach_mail_application::{
     MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
-    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailCapabilities, MailDraft,
-    MailFolder, MailFolderKind, MailReplyDraft, MessageBody, MessageDeltaLink, MessageDeltaPage,
-    MessageDeltaProgress, MessageId, ReadState,
+    AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities,
+    MailDraft, MailFolder, MailFolderKind, MailReplyDraft, MessageBody, MessageDeltaLink,
+    MessageDeltaPage, MessageDeltaProgress, MessageId, ReadState,
 };
 
 use super::super::synthetic_account_id;
 use super::cache::FixtureCache;
+
+fn mail_capabilities_without_copy() -> MailCapabilities {
+    MailCapabilities::from_actions([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Send,
+        MailAction::Reply,
+        MailAction::Move,
+        MailAction::Delete,
+        MailAction::SetJunkStatus,
+    ])
+}
 
 #[derive(Clone)]
 pub(crate) struct OfflineProvider {
@@ -29,7 +41,7 @@ impl MailProvider for OfflineProvider {
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(MailCapabilities::full_access()))
+        ready(Ok(mail_capabilities_without_copy()))
     }
 
     fn list_folders(
@@ -81,6 +93,15 @@ impl MailProvider for OfflineProvider {
         _: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         ready(Err(MailOperationError::ServiceUnavailable))
+    }
+
+    fn copy_message(
+        &self,
+        _: &FolderReference,
+        _: &MessageId,
+        _: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
     }
 
     fn well_known_folder(
@@ -206,7 +227,7 @@ impl MailProvider for ReadStateProvider {
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(MailCapabilities::full_access()))
+        ready(Ok(mail_capabilities_without_copy()))
     }
 
     fn list_folders(
@@ -344,6 +365,16 @@ impl MailProvider for ReadStateProvider {
         ready(Err(MailOperationError::ServiceUnavailable))
     }
 
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        self.offline
+            .copy_message(source_folder, message_id, destination_folder)
+    }
+
     fn well_known_folder(
         &self,
         account_id: &AccountId,
@@ -393,7 +424,7 @@ impl MailProvider for MessageMoveProvider {
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(MailCapabilities::full_access()))
+        ready(Ok(mail_capabilities_without_copy()))
     }
 
     fn list_folders(
@@ -490,6 +521,16 @@ impl MailProvider for MessageMoveProvider {
         }
     }
 
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        self.offline
+            .copy_message(source_folder, message_id, destination_folder)
+    }
+
     fn well_known_folder(
         &self,
         account_id: &AccountId,
@@ -571,7 +612,7 @@ impl MailProvider for PermissionProvider {
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(MailCapabilities::full_access()))
+        ready(Ok(mail_capabilities_without_copy()))
     }
 
     fn list_folders(
@@ -625,6 +666,16 @@ impl MailProvider for PermissionProvider {
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
         self.offline
             .move_message(source_folder, message_id, destination_folder)
+    }
+
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        self.offline
+            .copy_message(source_folder, message_id, destination_folder)
     }
 
     fn well_known_folder(

@@ -10,8 +10,8 @@ use crate::shared::reservations::OperationReservation;
 use crate::{MailCache, MailCacheError, MailOperationError, MailProvider};
 
 use super::{
-    FollowUpFlagUpdateOutcome, MailWorkflow, MailWorkflowError, MessageMoveOutcome,
-    ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    FollowUpFlagUpdateOutcome, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
+    MessageMoveOutcome, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
 
 fn mail_folder_is_visible(folders: &[MailFolder], reference: &FolderReference) -> bool {
@@ -213,6 +213,71 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
                 .move_message(source_folder, message_id, destination_folder)
         })
         .await
+    }
+
+    /// Copies a cached message to another visible folder in the same account.
+    ///
+    /// The source remains cached with its body. The provider capability is checked before folder
+    /// reservations; after reservation, the workflow revalidates the visible folders and source.
+    /// A successful provider response is cached under its returned destination ID. The workflow
+    /// never retries an uncertain copy. Cancellation after dispatch or a cache failure requires a
+    /// successful account sync before another write.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] when either folder belongs to another
+    /// account, [`MailWorkflowError::InvalidCopyDestination`] when the folders are identical or
+    /// either is not visible, [`MailOperationError::UnsupportedOperation`] before reserving when
+    /// the provider lacks Copy, [`MailWorkflowError::AccountSyncRequired`] until account sync has
+    /// completed, [`MailWorkflowError::FolderSyncRequired`] while either folder needs
+    /// reconciliation, a cache or provider error when the source or copy cannot be confirmed, or
+    /// [`MailWorkflowError::OperationInProgress`] when another operation owns either folder.
+    pub async fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> Result<MessageCopyOutcome, MailWorkflowError> {
+        self.validate_copy_preflight(source_folder, message_id, destination_folder)
+            .await?;
+        self.ensure_mail_action(MailAction::Copy).await?;
+        let _reservation = self
+            .reserve_copy_folders(source_folder, message_id, destination_folder)
+            .await?;
+        self.confirm_and_cache_copy(source_folder, message_id, destination_folder)
+            .await
+    }
+
+    async fn validate_copy_preflight(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> Result<(), MailWorkflowError> {
+        self.ensure_folder_account(source_folder)?;
+        self.ensure_folder_account(destination_folder)?;
+        validate_copy_folder_pair(source_folder, destination_folder)?;
+        self.ensure_copy_folders_visible(source_folder, destination_folder)
+            .await?;
+        self.ensure_cached_message(source_folder, message_id).await
+    }
+
+    async fn reserve_copy_folders(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        let reservation =
+            self.reserve_folders(&[source_folder.clone(), destination_folder.clone()])?;
+        self.ensure_account_sync_ready()?;
+        self.ensure_copy_folders_visible(source_folder, destination_folder)
+            .await?;
+        self.ensure_cached_message(source_folder, message_id)
+            .await?;
+        self.ensure_move_folders_writable(source_folder, destination_folder)
+            .await?;
+        Ok(reservation)
     }
 
     /// Moves a cached message into a well-known folder in the active account.
@@ -518,7 +583,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<MessageId, MailOperationError>> + Send,
     {
-        let mut reconciliation = MoveReconciliationGuard::new(&self.recovery);
+        let mut reconciliation = MailSyncReconciliationGuard::new(&self.recovery);
         let confirmed_id = match provider_move().await {
             Ok(confirmed_id) => confirmed_id,
             Err(error) => {
@@ -538,6 +603,72 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
                 Ok(MessageMoveOutcome::ConfirmedAndCached)
             }
             Err(_) => Ok(MessageMoveOutcome::ConfirmedNeedsSync),
+        }
+    }
+
+    async fn confirm_and_cache_copy(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> Result<MessageCopyOutcome, MailWorkflowError> {
+        let mut reconciliation = MailSyncReconciliationGuard::new(&self.recovery);
+        let confirmed_id = self
+            .confirm_copy(
+                source_folder,
+                message_id,
+                destination_folder,
+                &mut reconciliation,
+            )
+            .await?;
+        match self
+            .cache
+            .copy_message(source_folder, destination_folder, message_id, &confirmed_id)
+            .await
+        {
+            Ok(()) => {
+                reconciliation.complete();
+                Ok(MessageCopyOutcome::ConfirmedAndCached)
+            }
+            Err(_) => Ok(MessageCopyOutcome::ConfirmedNeedsSync),
+        }
+    }
+
+    async fn confirm_copy(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+        reconciliation: &mut MailSyncReconciliationGuard<'_>,
+    ) -> Result<MessageId, MailWorkflowError> {
+        match self
+            .provider
+            .copy_message(source_folder, message_id, destination_folder)
+            .await
+        {
+            Ok(confirmed_id) if &confirmed_id != message_id => Ok(confirmed_id),
+            Ok(_) => Err(MailOperationError::CopyOutcomeUnknown.into()),
+            Err(error) => {
+                if error != MailOperationError::CopyOutcomeUnknown {
+                    reconciliation.complete();
+                }
+                Err(error.into())
+            }
+        }
+    }
+
+    async fn ensure_copy_folders_visible(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+    ) -> Result<(), MailWorkflowError> {
+        let folders = self.cache.list_folders(source_folder.account_id()).await?;
+        if mail_folder_is_visible(&folders, source_folder)
+            && mail_folder_is_visible(&folders, destination_folder)
+        {
+            Ok(())
+        } else {
+            Err(MailWorkflowError::InvalidCopyDestination)
         }
     }
 
@@ -615,14 +746,25 @@ fn validate_move_folder_pair(
     }
 }
 
-/// Requires another successful account sync when a move ends without a definitive outcome.
-#[must_use = "dropping an unresolved move guard blocks message moves until sync"]
-struct MoveReconciliationGuard<'a> {
+fn validate_copy_folder_pair(
+    source_folder: &FolderReference,
+    destination_folder: &FolderReference,
+) -> Result<(), MailWorkflowError> {
+    if source_folder == destination_folder {
+        Err(MailWorkflowError::InvalidCopyDestination)
+    } else {
+        Ok(())
+    }
+}
+
+/// Requires another successful account sync when a move or copy needs reconciliation.
+#[must_use = "dropping an unresolved mail sync guard blocks writes until sync"]
+struct MailSyncReconciliationGuard<'a> {
     recovery: &'a AccountWorkflowRecovery,
     complete: bool,
 }
 
-impl<'a> MoveReconciliationGuard<'a> {
+impl<'a> MailSyncReconciliationGuard<'a> {
     fn new(recovery: &'a AccountWorkflowRecovery) -> Self {
         Self {
             recovery,
@@ -635,7 +777,7 @@ impl<'a> MoveReconciliationGuard<'a> {
     }
 }
 
-impl Drop for MoveReconciliationGuard<'_> {
+impl Drop for MailSyncReconciliationGuard<'_> {
     fn drop(&mut self) {
         if !self.complete {
             self.recovery.mark_mail_sync_required();
