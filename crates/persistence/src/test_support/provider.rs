@@ -511,7 +511,8 @@ impl MailProvider for FixtureProvider {
             destination_folder_id.clone(),
         );
         let calls = Arc::clone(&self.junk_status_calls);
-        let confirmed_id = message_id.clone();
+        let moved_message_id = Arc::clone(&self.moved_message_id);
+        let source_message_id = message_id.clone();
         async move {
             if !account_matches {
                 return Err(MailOperationError::AccountMismatch);
@@ -520,7 +521,11 @@ impl MailProvider for FixtureProvider {
                 .lock()
                 .expect("synthetic junk-status log mutex is not poisoned")
                 .push(request);
-            Ok(confirmed_id)
+            Ok(moved_message_id
+                .lock()
+                .expect("synthetic moved-ID mutex is not poisoned")
+                .clone()
+                .unwrap_or(source_message_id))
         }
     }
 
