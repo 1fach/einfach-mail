@@ -580,16 +580,17 @@ async fn ews_mark_as_junk_provider_gate_refuses_when_capability_off() {
 
     let result = set_junk_status(&provider, &account_id, JunkStatus::Junk).await;
 
-    assert_eq!(result, Err(MailOperationError::UnsupportedOperation));
-    assert!(
-        rig.operations().is_empty(),
-        "the provider refuses before GetItem"
+    assert_eq!(
+        rig.operations(),
+        Vec::<&'static str>::new(),
+        "the provider refuses before GetItem or MarkAsJunk"
     );
     assert!(
         rig.bodies("MarkAsJunk").is_empty(),
         "the provider sends no MarkAsJunk request"
     );
     mocks.assert_calls(0, 0).await;
+    assert_eq!(result, Err(MailOperationError::UnsupportedOperation));
 }
 
 #[tokio::test]
