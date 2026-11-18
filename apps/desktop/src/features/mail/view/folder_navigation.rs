@@ -58,6 +58,7 @@ impl MailView {
         self.message_detail_state = MessageDetailState::Empty;
         self.read_state_update = ReadStateUpdateStatus::Idle;
         self.follow_up_flag_update = FollowUpFlagUpdateStatus::Idle;
+        self.junk_status_update = super::JunkStatusUpdateStatus::Idle;
         self.set_messages(Vec::new());
         let workflow = Arc::clone(&self.workflow);
         self.message_task = Some(cx.spawn(async move |this, cx: &mut AsyncApp| {

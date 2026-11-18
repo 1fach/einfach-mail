@@ -7,7 +7,7 @@ mod state;
 
 use einfach_mail_application::{
     AccountCacheOpenError, AccountCacheRemovalError, AccountPermissionRequest, AccountProvider,
-    AccountSessionFactory, AccountWorkflow,
+    AccountSessionFactory, AccountWorkflow, ConnectedAccount,
 };
 use einfach_mail_domain::{AccountId, AccountProfile, CalendarAction};
 use gpui_kit::component::ActiveTheme;
@@ -67,9 +67,9 @@ impl<P: AccountProvider + 'static> AccountView<P> {
         view
     }
 
-    pub(crate) fn connected_profile_for_workspace(&self) -> Option<AccountProfile> {
+    pub(crate) fn connected_account_for_workspace(&self) -> Option<ConnectedAccount> {
         match &self.status {
-            AccountStatus::Connected(account) => Some(account.profile().clone()),
+            AccountStatus::Connected(account) => Some(account.clone()),
             _ => None,
         }
     }

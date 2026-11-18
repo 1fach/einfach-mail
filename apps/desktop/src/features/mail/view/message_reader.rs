@@ -234,6 +234,7 @@ impl MailView {
                     .map(|feedback| self.render_read_state_feedback_element(feedback, window, cx)),
             )
             .children(self.render_follow_up_flag_feedback(message_id, window, cx))
+            .children(self.render_junk_status_feedback(message_id, window, cx))
             .children(self.render_message_move_feedback(message_id, window, cx))
             .children(self.render_well_known_folder_action_feedback(message_id, window, cx))
             .children(self.render_move_recovery_notice(window, cx))
@@ -282,6 +283,11 @@ impl MailView {
         }
         if mail.supports(MailAction::SetFollowUpFlagStatus) {
             commands.push(self.follow_up_flag_command(message_id, cx));
+        }
+        if mail.supports(MailAction::SetJunkStatus)
+            && let Some(status) = self.selected_junk_status()
+        {
+            commands.push(self.junk_status_command(message_id, status, cx));
         }
         (!commands.is_empty()).then(|| {
             CommandBar::new("message-actions", "Message actions")

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use einfach_mail_application::{AccountCacheOpenError, AccountPermissionRequest, AccountSession};
+use einfach_mail_application::{
+    AccountCacheOpenError, AccountPermissionRequest, AccountProviderKind, AccountSession,
+};
 use einfach_mail_domain::AccountProfile;
 use gpui_kit::{App, AppContext, AsyncApp, Context, Subscription, Task, Window};
 
@@ -91,19 +93,25 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         if !matches!(&self.content, WorkspaceContent::Accounts) {
             return;
         }
-        let Some(profile) = self.account_view.read(cx).connected_profile_for_workspace() else {
+        let Some(account) = self.account_view.read(cx).connected_account_for_workspace() else {
             return;
         };
         if self.account_session.is_none() && self.account_session_factory.is_none() {
             return;
         }
-        self.begin_content_open(opening, profile, cx);
+        self.begin_content_open(
+            opening,
+            account.profile().clone(),
+            account.provider_kind(),
+            cx,
+        );
     }
 
     fn begin_content_open(
         &mut self,
         opening: OpeningContent,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         cx: &mut Context<Self>,
     ) {
         let retained_session = self.account_session.clone();
@@ -117,6 +125,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         self.task = Some(Self::open_content_task(
             opening,
             profile,
+            provider_kind,
             retained_session,
             account_session_factory,
             cx,
@@ -127,6 +136,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     fn open_content_task(
         opening: OpeningContent,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         retained_session: Option<Arc<dyn AccountSession>>,
         account_session_factory: Option<Arc<dyn einfach_mail_application::AccountSessionFactory>>,
         cx: &mut Context<Self>,
@@ -135,7 +145,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             let session =
                 Self::open_session(retained_session, account_session_factory, &profile, cx).await;
             let _ = this.update(cx, move |workspace, cx| {
-                workspace.finish_open_content(opening, profile, session, cx);
+                workspace.finish_open_content(opening, profile, provider_kind, session, cx);
             });
         })
     }
@@ -163,6 +173,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         &mut self,
         opening: OpeningContent,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         session: Result<Arc<dyn AccountSession>, AccountCacheOpenError>,
         cx: &mut Context<Self>,
     ) {
@@ -176,7 +187,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         self.account_view.update(cx, |account_view, cx| {
             account_view.set_workspace_opening(false, cx)
         });
-        self.install_open_content(opening, profile, session, cx);
+        self.install_open_content(opening, profile, provider_kind, session, cx);
         cx.notify();
     }
 
@@ -184,12 +195,19 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         &mut self,
         opening: OpeningContent,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         session: Result<Arc<dyn AccountSession>, AccountCacheOpenError>,
         cx: &mut Context<Self>,
     ) {
         match session {
             Ok(session) => {
-                self.content = self.build_open_content(opening, profile, Arc::clone(&session), cx);
+                self.content = self.build_open_content(
+                    opening,
+                    profile,
+                    provider_kind,
+                    Arc::clone(&session),
+                    cx,
+                );
                 self.account_session = Some(session);
             }
             Err(error) => self.session_open_error = Some(error),
@@ -200,11 +218,12 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
         &mut self,
         opening: OpeningContent,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         session: Arc<dyn AccountSession>,
         cx: &mut Context<Self>,
     ) -> WorkspaceContent {
         match opening {
-            OpeningContent::Mail => self.build_mail_content(profile, session, cx),
+            OpeningContent::Mail => self.build_mail_content(profile, provider_kind, session, cx),
             OpeningContent::Calendar => self.build_calendar_content(profile, session, cx),
         }
     }
@@ -212,6 +231,7 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
     fn build_mail_content(
         &mut self,
         profile: AccountProfile,
+        provider_kind: AccountProviderKind,
         session: Arc<dyn AccountSession>,
         cx: &mut Context<Self>,
     ) -> WorkspaceContent {
@@ -221,7 +241,15 @@ impl<P: einfach_mail_application::AccountProvider + 'static> Workspace<P> {
             .as_ref()
             .expect("mail navigation has an account permission requester")
             .clone();
-        let mail_view = cx.new(|cx| MailView::new(profile, mail_session, permission_requester, cx));
+        let mail_view = cx.new(|cx| {
+            MailView::new(
+                profile,
+                provider_kind,
+                mail_session,
+                permission_requester,
+                cx,
+            )
+        });
         let folder_navigation = cx.new(|cx| MailFolderNavigation::new(mail_view.clone(), cx));
         #[cfg(feature = "ui-preview")]
         self.watch_mail_for_preview_start(&mail_view, cx);

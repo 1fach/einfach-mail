@@ -27,9 +27,9 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, CalendarEventCreation,
     CalendarEventUpdate, CalendarOccurrence, CalendarViewReference, FolderReference,
-    FollowUpFlagStatus, MailAction, MailCapabilities, MailDraft, MailFolder, MailFolderKind,
-    MailMessage, MailReplyDraft, MailSendOperationId, MessageId, MissingAccountLabel,
-    PendingMailSend, ReadState, VersionedCalendarEvent,
+    FollowUpFlagStatus, JunkStatus, MailAction, MailCapabilities, MailDraft, MailFolder,
+    MailFolderKind, MailMessage, MailReplyDraft, MailSendOperationId, MessageId,
+    MissingAccountLabel, PendingMailSend, ReadState, VersionedCalendarEvent,
 };
 
 pub(crate) fn mail_only_profile() -> AccountProfile {
@@ -186,6 +186,15 @@ impl MailSession for TestMailSession {
         _: &'a FolderReference,
         _: &'a MessageId,
         _: MailFolderKind,
+    ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
+    fn set_junk_status<'a>(
+        &'a self,
+        _: &'a FolderReference,
+        _: &'a MessageId,
+        _: JunkStatus,
     ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>> {
         pending_mail_call()
     }

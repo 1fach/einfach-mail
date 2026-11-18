@@ -11,8 +11,8 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
-    CalendarOccurrence, CalendarViewReference, FolderReference, FollowUpFlagStatus,
-    MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
+    CalendarOccurrence, CalendarViewReference, FolderId, FolderReference, FollowUpFlagStatus,
+    JunkStatus, MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
     MailReplyDraft, MessageBody, MessageId, ReadState, VersionedCalendarEvent,
 };
 use einfach_mail_exchange_ews::ExchangeEwsProvider;
@@ -334,6 +334,45 @@ where
                 ProviderKind::ExchangeEws => {
                     self.ews
                         .move_message(&source_folder, &message_id, &destination_folder)
+                        .await
+                }
+            }
+        }
+    }
+
+    fn set_junk_status(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        status: JunkStatus,
+        destination_folder_id: &FolderId,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let source_folder = source_folder.clone();
+        let message_id = message_id.clone();
+        let destination_folder_id = destination_folder_id.clone();
+        async move {
+            match require_selected_provider(
+                self.selected_provider().await,
+                MailOperationError::SignInRequired,
+            )? {
+                ProviderKind::MicrosoftGraph => {
+                    self.graph
+                        .set_junk_status(
+                            &source_folder,
+                            &message_id,
+                            status,
+                            &destination_folder_id,
+                        )
+                        .await
+                }
+                ProviderKind::ExchangeEws => {
+                    self.ews
+                        .set_junk_status(
+                            &source_folder,
+                            &message_id,
+                            status,
+                            &destination_folder_id,
+                        )
                         .await
                 }
             }

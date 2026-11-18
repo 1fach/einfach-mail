@@ -1,6 +1,7 @@
 //! Provider-independent mail concepts used by cached browsing and synchronization.
 
 mod folder_kind;
+mod junk_status;
 pub(super) mod mailbox;
 mod preview;
 mod send;
@@ -14,6 +15,7 @@ use self::mailbox::Mailbox;
 use crate::{AccountId, FolderId, MessageId};
 
 pub use folder_kind::{MailFolderKind, MailFolderKindResolution, MailFolderKindStatus};
+pub use junk_status::JunkStatus;
 pub use preview::MessagePreview;
 pub use send::{
     InvalidMailRecipient, InvalidMailSubject, MailDraft, MailRecipient, MailReplyDraft,

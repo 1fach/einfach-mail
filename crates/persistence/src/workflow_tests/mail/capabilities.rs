@@ -4,13 +4,14 @@ use einfach_mail_domain::{MailAction, MailCapabilities};
 use super::*;
 
 const STARTED_AT_SECS: u64 = 1_800_000_000;
-const ALL_ACTIONS: [MailAction; 6] = [
+const ALL_ACTIONS: [MailAction; 7] = [
     MailAction::SetReadState,
     MailAction::SetFollowUpFlagStatus,
     MailAction::Send,
     MailAction::Reply,
     MailAction::Move,
     MailAction::Delete,
+    MailAction::SetJunkStatus,
 ];
 
 fn without(action: MailAction) -> MailCapabilities {

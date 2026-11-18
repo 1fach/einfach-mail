@@ -1,7 +1,7 @@
 # Junk and not junk
 
-- Status: proposed design for [issue #498](https://github.com/1fach/einfach-mail/issues/498), written on 2026-11-18. This file changes no product code. [ADR 0068](../../decisions/0068-allow-ews-mail-writes-under-one-safety-contract.md) governs every EWS write.
-- Verification: no live Exchange host or Microsoft 365 tenant ran. Implementation and tests must use synthetic fixtures only.
+- Status: accepted design for [issue #498](https://github.com/1fach/einfach-mail/issues/498); J1 Graph implementation is complete. EWS junk status remains disabled. [ADR 0068](../../decisions/0068-allow-ews-mail-writes-under-one-safety-contract.md) governs every EWS write.
+- Verification: implementation and tests use synthetic fixtures only. No live Exchange host or Microsoft 365 tenant ran.
 
 ## Part 1. Design
 
@@ -284,7 +284,8 @@ Planned synthetic tests and mutation checks:
 
 ### Progress
 
-- 2026-11-18: Design proposed and ADR 0068 amended. No implementation has started. No live Exchange host or Microsoft 365 tenant ran.
+- 2026-11-18: Design proposed and ADR 0068 amended. No live Exchange host or Microsoft 365 tenant ran.
+- 2026-11-18: J1 implements a dedicated Graph `SetJunkStatus` capability and reader command. Graph sends a v1.0 move to the resolved Junk Email or Inbox folder through immutable-ID transport and caches the confirmed message ID. Synthetic provider, cache, capability, EWS-off, and headless reader checks pass. EWS `SetJunkStatus` remains absent from `EWS_MAIL_ACTIONS`, and its provider returns `UnsupportedOperation`. No live Microsoft 365 tenant ran; the app sends no sender report or explicit filter-training instruction, and passive server-side learning from folder placement remains unverified.
 
 ## Sources
 

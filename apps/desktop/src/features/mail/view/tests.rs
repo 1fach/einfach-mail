@@ -14,8 +14,8 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, AccountProfile, FolderId, FolderReference, FollowUpFlagStatus, MailAction,
-    MailCapabilities, MailFolderKind, MailMessage, Mailbox, MessageBody, MessageBodyType,
-    MessageDeltaLink, MessageId, ReadState,
+    MailCapabilities, MailFolder, MailFolderKind, MailMessage, Mailbox, MessageBody,
+    MessageBodyType, MessageDeltaLink, MessageId, ReadState,
 };
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::WindowExt as _;
@@ -51,6 +51,7 @@ mod day_groups;
 mod folder_navigation;
 mod follow_up_flag;
 mod helpers;
+mod junk_status;
 mod layout;
 mod loading_sync;
 mod message_actions;

@@ -5,6 +5,7 @@ mod capabilities;
 mod delete_recovery;
 mod folder_actions;
 mod folder_metadata;
+mod junk_status;
 mod move_capabilities;
 mod moves;
 mod rebuild;
