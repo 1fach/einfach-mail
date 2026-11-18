@@ -29,6 +29,7 @@ pub(crate) type FollowUpFlagGate =
     Arc<Mutex<Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>>>;
 pub(crate) type JunkStatusCallLog =
     Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>;
+pub(crate) type JunkStatusProviderCallLog = Arc<Mutex<Vec<&'static str>>>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum FollowUpFlagResponse {
@@ -64,6 +65,7 @@ pub(crate) struct FixtureProvider {
     pub(crate) moved_message_id: Arc<Mutex<Option<MessageId>>>,
     pub(crate) move_gate: ProviderGate,
     pub(crate) junk_status_calls: JunkStatusCallLog,
+    pub(crate) junk_status_provider_calls: JunkStatusProviderCallLog,
     pub(crate) inbox_folder_id: FolderId,
     pub(crate) junk_email_folder_id: FolderId,
     pub(crate) archive_folder_id: FolderId,
@@ -135,6 +137,7 @@ impl FixtureProvider {
             moved_message_id: Arc::new(Mutex::new(None)),
             move_gate: Arc::new(Mutex::new(None)),
             junk_status_calls: Arc::new(Mutex::new(Vec::new())),
+            junk_status_provider_calls: Arc::new(Mutex::new(Vec::new())),
             inbox_folder_id: FolderId::try_from("folder-inbox".to_owned())
                 .expect("synthetic Inbox ID is valid"),
             junk_email_folder_id: FolderId::try_from("folder-junk".to_owned())
@@ -262,6 +265,10 @@ impl MailProvider for FixtureProvider {
         &self,
         account_id: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
+        self.junk_status_provider_calls
+            .lock()
+            .expect("synthetic junk-status provider call log mutex is not poisoned")
+            .push("mail_capabilities");
         ready(if account_id == &self.account_id {
             Ok(self.mail_capabilities)
         } else {
@@ -511,12 +518,17 @@ impl MailProvider for FixtureProvider {
             destination_folder_id.clone(),
         );
         let calls = Arc::clone(&self.junk_status_calls);
+        let provider_calls = Arc::clone(&self.junk_status_provider_calls);
         let moved_message_id = Arc::clone(&self.moved_message_id);
         let source_message_id = message_id.clone();
         async move {
             if !account_matches {
                 return Err(MailOperationError::AccountMismatch);
             }
+            provider_calls
+                .lock()
+                .expect("synthetic junk-status provider call log mutex is not poisoned")
+                .push("set_junk_status");
             calls
                 .lock()
                 .expect("synthetic junk-status log mutex is not poisoned")
@@ -546,12 +558,17 @@ impl MailProvider for FixtureProvider {
         let folder_reference =
             folder_id.map(|folder_id| FolderReference::new(account_id.clone(), folder_id));
         let calls = Arc::clone(&self.well_known_folder_calls);
+        let provider_calls = Arc::clone(&self.junk_status_provider_calls);
         let lookup_error = self.well_known_folder_error;
         let gate = Arc::clone(&self.well_known_folder_gate);
         async move {
             if !account_matches {
                 return Err(MailOperationError::AccountMismatch);
             }
+            provider_calls
+                .lock()
+                .expect("synthetic junk-status provider call log mutex is not poisoned")
+                .push("well_known_folder");
             calls.fetch_add(1, Ordering::Relaxed);
             let gate = gate
                 .lock()
