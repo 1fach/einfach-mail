@@ -63,9 +63,23 @@ pub(super) fn test_mail_view(
     workflow: Arc<dyn MailSession>,
     cx: &mut gpui_kit::Context<MailView>,
 ) -> MailView {
-    MailView::new(
+    test_mail_view_with_provider(
         profile,
         einfach_mail_application::AccountProviderKind::MicrosoftGraph,
+        workflow,
+        cx,
+    )
+}
+
+pub(super) fn test_mail_view_with_provider(
+    profile: AccountProfile,
+    provider_kind: einfach_mail_application::AccountProviderKind,
+    workflow: Arc<dyn MailSession>,
+    cx: &mut gpui_kit::Context<MailView>,
+) -> MailView {
+    MailView::new(
+        profile,
+        provider_kind,
         workflow,
         unexpected_permission_requester(),
         cx,

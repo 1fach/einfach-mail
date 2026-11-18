@@ -132,25 +132,8 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
             MailAction::SetFollowUpFlagStatus,
             MailAction::Move,
             MailAction::Delete,
+            MailAction::SetJunkStatus,
         ]))
-    );
-}
-
-#[tokio::test]
-async fn ews_junk_status_remains_out_of_enabled_mail_actions() {
-    let (provider, account_id) = provider_with_session(Some(product_version(("847", "32")))).await;
-
-    assert_eq!(
-        provider
-        .mail_capabilities(&account_id)
-        .await
-            .expect("synthetic EWS session exposes its enabled mail actions"),
-        MailCapabilities::from_actions([
-            MailAction::SetReadState,
-            MailAction::SetFollowUpFlagStatus,
-            MailAction::Move,
-            MailAction::Delete,
-        ])
     );
 }
 
@@ -167,7 +150,7 @@ fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
 }
 
 #[test]
-fn ews_profile_advertises_delete_only_at_or_above_the_minimum_build() {
+fn ews_profile_advertises_junk_status_only_at_or_above_minimum_build() {
     let settings = ExchangeEwsAccountSettings::new(
         "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
         "ada@example.test".to_owned(),
@@ -184,6 +167,7 @@ fn ews_profile_advertises_delete_only_at_or_above_the_minimum_build() {
         MailAction::SetFollowUpFlagStatus,
         MailAction::Move,
         MailAction::Delete,
+        MailAction::SetJunkStatus,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);

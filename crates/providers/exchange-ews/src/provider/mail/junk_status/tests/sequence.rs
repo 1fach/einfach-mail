@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use einfach_mail_application::{MailOperationError, MailProvider};
+use einfach_mail_application::{ExchangeEwsAccountSettings, MailOperationError, MailProvider};
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, FolderId,
     FolderReference, JunkStatus, MailAction, MailCapabilities, MessageId,
@@ -13,7 +13,7 @@ use httpmock::{Mock, MockServer};
 use crate::provider::{
     ExchangeEwsProvider,
     mail::write_rig::{ENDPOINT_PATH, Reply, authenticated_session},
-    session::EwsSession,
+    session::{EwsSession, profile_for},
     tests::EmptySettingsStore,
 };
 
@@ -552,19 +552,45 @@ async fn ews_mark_as_junk_requires_the_fresh_item_identity_before_write() {
 }
 
 #[tokio::test]
-async fn ews_mark_as_junk_provider_gate_refuses_when_capability_is_off() {
-    let (result, operations, read_requests, write_requests) = run_junk_status(
-        &Reply::ok(READ_REPLY),
-        &Reply::ok(SUCCESS_REPLY),
-        JunkStatus::Junk,
-        &[],
-    )
-    .await;
+async fn ews_mark_as_junk_provider_gate_refuses_when_capability_off() {
+    let rig = JunkStatusRig::start().await;
+    let settings = ExchangeEwsAccountSettings::new(
+        rig.server.url(ENDPOINT_PATH),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let profile = profile_for(&settings, None).expect("synthetic EWS profile is valid");
+    assert!(
+        !profile
+            .capabilities()
+            .mail()
+            .supports(MailAction::SetJunkStatus),
+        "an unknown server build does not advertise junk status"
+    );
+    let session = authenticated_session(&rig.server, Duration::from_secs(2)).await;
+    let account_id = profile.id().clone();
+    let provider = ExchangeEwsProvider::new(EmptySettingsStore);
+    *provider.session.write().await = Some(Arc::new(EwsSession {
+        profile,
+        transport: session.transport,
+    }));
+    let mocks = rig
+        .mock_junk_status(&Reply::ok(READ_REPLY), &Reply::ok(SUCCESS_REPLY))
+        .await;
 
+    let result = set_junk_status(&provider, &account_id, JunkStatus::Junk).await;
+
+    assert_eq!(
+        rig.operations(),
+        Vec::<&'static str>::new(),
+        "the provider refuses before GetItem or MarkAsJunk"
+    );
+    assert!(
+        rig.bodies("MarkAsJunk").is_empty(),
+        "the provider sends no MarkAsJunk request"
+    );
+    mocks.assert_calls(0, 0).await;
     assert_eq!(result, Err(MailOperationError::UnsupportedOperation));
-    assert!(operations.is_empty());
-    assert!(read_requests.is_empty());
-    assert!(write_requests.is_empty());
 }
 
 #[tokio::test]

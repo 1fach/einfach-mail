@@ -25,8 +25,8 @@ const JUNK_STATUS_PROPERTIES: &[&str] = &["message:IsRead", "message:IsReadRecei
 
 /// The workflow needs the returned ID to relocate cached content after Exchange moves the item.
 ///
-/// A confirmed response returns only the new message ID. An ambiguous response or transport
-/// failure returns `MoveOutcomeUnknown` so the workflow can reconcile the move with sync.
+/// A confirmed response returns only the new message ID. An ambiguous response or post-dispatch
+/// transport failure returns `MoveOutcomeUnknown` so the workflow can reconcile the move with sync.
 pub(super) async fn set_junk_status_in_session(
     session: &EwsSession,
     message_id: &MessageId,

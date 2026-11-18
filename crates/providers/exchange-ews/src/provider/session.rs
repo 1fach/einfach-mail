@@ -26,6 +26,7 @@ const EWS_MAIL_ACTIONS: &[MailAction] = &[
     MailAction::SetFollowUpFlagStatus,
     MailAction::Move,
     MailAction::Delete,
+    MailAction::SetJunkStatus,
 ];
 
 pub(super) struct EwsSession {

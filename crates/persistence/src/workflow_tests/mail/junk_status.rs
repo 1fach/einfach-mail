@@ -126,7 +126,7 @@ impl JunkStatusFixture {
 }
 
 #[test]
-fn junk_status_write_requires_capability() {
+fn ews_junk_status_with_capability_off_sends_no_write() {
     smol::block_on(async {
         let fixture = JunkStatusFixture::open(
             MailFolderKind::Inbox,
@@ -140,7 +140,20 @@ fn junk_status_write_requires_capability() {
             ]),
         )
         .await;
+        assert!(
+            !fixture
+                .provider
+                .mail_capabilities
+                .supports(MailAction::SetJunkStatus),
+            "the fixture provider omits the junk-status capability"
+        );
         let cached_before = fixture.cached_message(&fixture.inbox).await;
+        let provider_call_start = fixture
+            .provider
+            .junk_status_provider_calls
+            .lock()
+            .expect("synthetic junk-status provider call log mutex is not poisoned")
+            .len();
 
         assert_eq!(
             fixture
@@ -150,6 +163,18 @@ fn junk_status_write_requires_capability() {
             UNSUPPORTED
         );
 
+        {
+            let provider_calls = fixture
+                .provider
+                .junk_status_provider_calls
+                .lock()
+                .expect("synthetic junk-status provider call log mutex is not poisoned");
+            assert_eq!(
+                &provider_calls[provider_call_start..],
+                &["mail_capabilities"],
+                "the workflow reads capabilities before refusing the write"
+            );
+        }
         assert!(
             fixture
                 .provider
