@@ -273,6 +273,8 @@ fn map_profile_graph_error(error: GraphError) -> AccountOperationError {
         | GraphError::ResponseTooLarge
         | GraphError::PaginationLimitExceeded => AccountOperationError::ProfileUnavailable,
         GraphError::MessageUpdateOutcomeUnknown
+        | GraphError::FolderReadBatchOutcomeUnknown
+        | GraphError::ReadReceiptRisk
         | GraphError::WorkerStart
         | GraphError::WorkerClosed
         | GraphError::Transport

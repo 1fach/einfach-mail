@@ -41,6 +41,7 @@ pub(super) enum GraphReadOperation {
     Profile,
     Folders,
     FolderAlias,
+    UnreadMessages,
     MessageBody,
     CalendarEventRead,
 }
@@ -55,6 +56,7 @@ pub(super) enum GraphCalendarDeltaOperation {
 pub(super) enum GraphPostJsonOperation {
     MessageMove,
     MessageCopy,
+    FolderReadBatch,
     CalendarEventCreate,
 }
 
@@ -87,6 +89,7 @@ impl GraphRequestOperation {
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
                 | GraphReadOperation::FolderAlias
+                | GraphReadOperation::UnreadMessages
                 | GraphReadOperation::MessageBody
                 | GraphReadOperation::CalendarEventRead,
             )
@@ -103,9 +106,14 @@ impl GraphRequestOperation {
             Self::Get(
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
-                | GraphReadOperation::FolderAlias,
+                | GraphReadOperation::FolderAlias
+                | GraphReadOperation::UnreadMessages,
             )
             | Self::SendMail(_) => false,
+            Self::PostJson {
+                operation: GraphPostJsonOperation::FolderReadBatch,
+                ..
+            } => false,
             Self::Get(GraphReadOperation::MessageBody | GraphReadOperation::CalendarEventRead)
             | Self::MessageDelta
             | Self::CalendarViewDelta(_)
@@ -136,6 +144,10 @@ impl GraphRequestOperation {
                 operation: GraphPostJsonOperation::MessageCopy,
                 ..
             } => Some(GraphError::MessageCopyOutcomeUnknown),
+            Self::PostJson {
+                operation: GraphPostJsonOperation::FolderReadBatch,
+                ..
+            } => Some(GraphError::FolderReadBatchOutcomeUnknown),
             Self::PostJson {
                 operation: GraphPostJsonOperation::CalendarEventCreate,
                 ..

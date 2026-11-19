@@ -44,6 +44,10 @@ pub(super) async fn response_result(
             ..
         } => message_copy_response_result(response, reply).await,
         GraphRequestOperation::PostJson {
+            operation: GraphPostJsonOperation::FolderReadBatch,
+            ..
+        } => folder_read_batch_response_result(response, reply).await,
+        GraphRequestOperation::PostJson {
             operation: GraphPostJsonOperation::CalendarEventCreate,
             ..
         } => calendar_event_create_response_result(response, reply).await,
@@ -69,6 +73,7 @@ pub(super) async fn response_result(
             GraphReadOperation::Profile
             | GraphReadOperation::Folders
             | GraphReadOperation::FolderAlias
+            | GraphReadOperation::UnreadMessages
             | GraphReadOperation::MessageBody
             | GraphReadOperation::CalendarEventRead,
         )
@@ -212,6 +217,19 @@ async fn message_copy_response_result(
             message_copy_error_response_result(response, reply).await
         }
         _ => Some(Err(GraphError::MessageCopyOutcomeUnknown)),
+    }
+}
+
+async fn folder_read_batch_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    if response.status() != StatusCode::OK {
+        return Some(Err(GraphError::FolderReadBatchOutcomeUnknown));
+    }
+    match read_limited_body(response, reply).await? {
+        Ok(body) => Some(Ok(body)),
+        Err(_) => Some(Err(GraphError::FolderReadBatchOutcomeUnknown)),
     }
 }
 
