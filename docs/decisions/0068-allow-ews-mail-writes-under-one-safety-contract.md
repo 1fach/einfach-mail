@@ -1,6 +1,6 @@
 # ADR 0068: Allow EWS mail writes under one write-safety contract
 
-- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); amended on 2026-11-17 by the design for issue #492 and on 2026-11-18 by the designs for issues #498 and #499; implementation tracked in issues #492, #493, #498, #499, and the EWS parts of epic #490
+- Status: Accepted; amends the product brief and ADRs [0053](0053-linux-read-only-exchange-ews.md) and [0058](0058-per-operation-ews-mail-capabilities.md); amended on 2026-11-17 by the design for issue #492, on 2026-11-18 by the designs for issues #498 and #499, and on 2026-11-19 by the design for issue #497; implementation tracked in issues #492, #493, #497, #498, #499, and the EWS parts of epic #490
 - Date: 2026-11-16
 - Owners: Einfach Mail maintainers
 
@@ -74,7 +74,7 @@ These statements were read on 2026-11-16 from the Microsoft pages in Sources, ex
 
 ## Decision
 
-Allow EWS mail writes that Thunderbird's EWS client performs. Each write ships on its own issue, behind its own capability, and only when its pull request satisfies the write-safety contract below. The contract belongs to the EWS provider and the application workflows. Graph behavior does not change.
+Allow EWS mail writes that Thunderbird's EWS client performs. Each write ships on its own issue, behind its own capability, and only when its pull request satisfies the write-safety contract below. The contract belongs to the EWS provider and the application workflows. The original decision did not change Graph behavior; later amendments record cross-provider choices required by their issues.
 
 ### 1. Scope
 
@@ -84,7 +84,7 @@ Allow EWS mail writes that Thunderbird's EWS client performs. Each write ships o
 | [#492](https://github.com/1fach/einfach-mail/issues/492) | Follow-up flag, move, delete to Deleted Items, archive | Allowed now. It is the next EWS write issue. |
 | [#493](https://github.com/1fach/einfach-mail/issues/493) | Send a new plain-text message, reply | Allowed now, after #492. |
 | [#494](https://github.com/1fach/einfach-mail/issues/494) | Reply all, forward | Allowed. It uses the send rules of this contract. |
-| [#497](https://github.com/1fach/einfach-mail/issues/497) | Mark all messages in a folder read | Allowed. It is a batch write, so its pull request must define partial outcomes and receipt suppression first. |
+| [#497](https://github.com/1fach/einfach-mail/issues/497) | Mark all messages in a folder read | Allowed under the 2026-11-19 amendment below. Each provider keeps this capability off until its final implementation unit. |
 | [#498](https://github.com/1fach/einfach-mail/issues/498) | Junk and not junk | Allowed. It changes the item ID, so the identity rules apply. |
 | [#499](https://github.com/1fach/einfach-mail/issues/499) | Copy a message | Allowed. A copy is not idempotent. |
 | [#500](https://github.com/1fach/einfach-mail/issues/500) | Create, rename, delete, move, and empty a folder | Allowed. Delete and empty cannot be undone, so they need explicit confirmation and a named recovery marker. |
@@ -218,6 +218,23 @@ The [design for issue #499](../design/ews-mail-writes/499-copy-message.md) settl
 7. The guard is not a durable copy marker. After restart, account recovery begins with mail writes not ready; a successful account sync must finish before Copy is available. The sync delta may reconcile a completed copy by its returned ID without creating a duplicate row.
 8. Do not add Copy to `EWS_MAIL_ACTIONS` in the design or provider implementation unit. Add it only in the final EWS implementation commit, after the request and synthetic response checks pass. Graph advertises Copy only in its final implementation unit.
 
+### Amendment 2026-11-19: mark a folder read for issue #497
+
+The [design for issue #497](../design/ews-mail-writes/497-mark-folder-read.md) settles the provider contracts, partial outcomes, and cache recovery for marking one selected folder read. These rules bind its implementation pull requests. The design holds the request examples, test plan, reference comparison, and live checks.
+
+1. **Use a separate capability.** Add `MailAction::MarkFolderRead`. Graph and EWS advertise it only in their respective final implementation units, after the request and response checks pass. The design and earlier implementation units leave both capabilities off. Do not change any other capability.
+2. **EWS sends one folder operation.** Send one `MarkAllItemsAsRead` request for the selected folder, with `ReadFlag=true` and `SuppressReadReceipts=true`. Microsoft documents the operation as introduced in Exchange Server 2013. Keep point 2's authenticated numeric product-version floor at `15.0.847.32` and the existing `Exchange2013_SP1` request schema; do not infer the product version from `RequestServerVersion`, lower the floor, or add a per-message fallback. The pinned `ews` 0.1.2 crate provides both the request and an empty typed response-message type; the provider must also parse the raw response code.
+3. **Classify the EWS folder result strictly.** Confirm only when the typed and raw parsers each report exactly one response message, the typed class is `Success`, and the raw code is `NoError`. One matching `Error` with the same non-`NoError` code is `Failed`. A warning, contradictory class and code, missing or extra response, parse or count mismatch, or post-dispatch transport loss is `Uncertain`. The response has no per-message result and Microsoft does not document atomicity, so retain the folder marker after every dispatched EWS outcome, including a valid error. Do not claim that an EWS error left every message unchanged.
+4. **Enumerate Graph's server-side unread set before writing.** Use Graph v1.0 `GET /me/mailFolders/{folder-id}/messages` with `$filter=isRead eq false`, `$select=id,isReadReceiptRequested`, and `$top=1000`. Follow validated `@odata.nextLink` values through the existing 1,000-page and 64 MiB response limits. Collect and validate every page before sending a PATCH. A read, parse, continuation, page-limit, or byte-limit failure sends no PATCH and clears the marker.
+5. **Refuse Graph writes when receipt state is unsafe.** Before dispatch, return the existing `ReadReceiptRisk` error and send zero PATCH requests if any unread item's `isReadReceiptRequested` is `true`, missing, null, or invalid. Do not change that property. Graph's update reference documents no receipt-suppression control and does not settle whether `PATCH isRead=true` sends a receipt when the property is false; that behavior remains unverified and requires a synthetic tenant check before enabling Graph. This refusal is not waived by the user's confirmation.
+6. **Batch Graph writes within the documented limit.** Send sequential JSON batches of at most 20 subrequests. Each subrequest is `PATCH /me/messages/{id}` with `{"isRead":true}`. Correlate unordered responses by unique request ID and validate the complete response set before assigning per-item results. A matching subresponse with status `200` and a parsed body containing `isRead=true` is `Confirmed`. A valid known `4xx`, including `429`, is `Failed`. A `5xx`, unknown status, missing or malformed confirmation, malformed/missing/duplicate/unexpected subresponse, outer failure, or transport loss after dispatch is `Uncertain`. If a batch response set is invalid, treat every request in that batch as uncertain. After the first batch with a failed or uncertain item, send no later batch and count its messages as `not_attempted`. Never retry a dispatched subrequest, including after `429`; point 4's no-replay rule governs.
+7. **Keep operation outcome separate from cache reconciliation.** Graph reports `total`, `confirmed`, `failed`, `uncertain`, and `not_attempted`, whose sum equals `total`. EWS reports only folder-level `Confirmed`, `Failed`, or `Uncertain`. A Graph no-unread result and any pre-dispatch refusal or failure clear the marker. A complete all-failed result clears it only when every unread item has an explicit failed response (`failed = total`, `not_attempted = 0`) and there are no confirmed or uncertain items. Keep it after any confirmation, uncertainty, partial or unattempted result, and after full provider confirmation. EWS keeps it after every dispatched result. The existing complete folder delta transaction remains the only cache reconciliation path and clears the marker only when the folder's page chain completes. Do not mutate cached read state optimistically or add durable state or a migration.
+8. **Let the user start retries after reconciliation.** Setting `isRead=true` is an absolute idempotent state change, but no layer replays a dispatched request. When the marker clears, the user may explicitly start a new attempt; if a dispatched result kept the marker, a complete folder delta must clear it first. Graph enumerates the unread set again. A Graph enumeration is not an atomic snapshot; concurrent changes by another client can race, and its counts describe only the completed enumeration.
+9. **Confirm the folder scope and keep feedback honest.** Gate the folder command by `MarkFolderRead`, not by the cached unread count. The confirmation names the selected folder and says all currently unread messages in it will be marked read; `Cancel` sends no provider request. Confirmation from the provider must say that cached unread counts still need folder sync. Partial or uncertain results say some messages may have changed and show Graph counts when available. A receipt-risk refusal says that nothing changed. Do not show optimistic counts.
+10. **Keep meeting actions out of scope.** Add no meeting accept, reply, or cancel behavior. The precise effect of `MarkAllItemsAsRead` on `MeetingRequest` read state is not established by the reviewed documentation and remains a synthetic Exchange host check before enabling EWS.
+
+Microsoft documents the EWS operation and Graph request contracts, while the pinned clients inform behavior only. Thunderbird checks Exchange 2013 and has a legacy fallback (`repos/thunderbird/rust/ews_xpcom/src/client/change_read_status_all.rs:40-76,90-102`, MPL-2.0); Einfach Mail keeps ADR 0068's stricter numeric floor and has no fallback. Wino expands folder mark-read into per-message `IsRead` updates (`repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3485-3495,3947-3948`, `repos/wino-mail/src/Wino.Core/Requests/Mail/MarkReadRequest.cs:13-30`, GPL-3.0); it does not establish full server-side enumeration or a JSON batch wrapper. Follow Microsoft Learn for Graph paging, batch limits, response correlation, and subrequest outcomes. No reference source is copied.
+
 ## Alternatives
 
 | Option | Benefits | Costs and risks |
@@ -259,7 +276,7 @@ These statements are not fully confirmed by a document read for this ADR or by a
 - The `archive` distinguished folder ID resolves on the supported on-premises versions. Microsoft's `DistinguishedFolderId` list does not include it.
 - On-premises EWS has no option that keeps an item ID stable across a move, as Graph's immutable IDs do.
 - `ReplyToItem` in `CreateItem` lets the server select reply recipients.
-- `MarkAllItemsAsRead` was introduced in Exchange Server 2013, and `CopyItem` and `MoveItem` exist since Exchange Server 2007.
+- `CopyItem` and `MoveItem` exist since Exchange Server 2007.
 - A `CreateItem` response for `SendOnly` or `SendAndSaveCopy` has exactly one response message without an item.
 - Thunderbird archives an EWS message with a move. Issue #492 says so, and the generic archive code was not traced.
 
@@ -288,6 +305,17 @@ These statements are not fully confirmed by a document read for this ADR or by a
 - [Thunderbird Exchange folder](../../repos/thunderbird/mailnews/protocols/exchange/src/ExchangeFolder.cpp)
 - [Microsoft: EWS identifiers in Exchange](https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/ews-identifiers-in-exchange)
 - [Microsoft: MoveItem operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/moveitem-operation)
+- [Microsoft: `MarkAllItemsAsRead`](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/markallitemsasread), read 2026-11-19
+- [Microsoft: `MarkAllItemsAsRead` operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/markallitemsasread-operation), read 2026-11-19
+- [Microsoft: List messages in a folder, Graph v1.0](https://learn.microsoft.com/en-us/graph/api/mailfolder-list-messages?view=graph-rest-1.0), read 2026-11-19
+- [Microsoft: Update a message, Graph v1.0](https://learn.microsoft.com/en-us/graph/api/message-update?view=graph-rest-1.0), read 2026-11-19
+- [Microsoft: Message resource, Graph v1.0](https://learn.microsoft.com/en-us/graph/api/resources/message?view=graph-rest-1.0), read 2026-11-19
+- [Microsoft: JSON batching](https://learn.microsoft.com/en-us/graph/json-batching), read 2026-11-19
+- [Microsoft: Graph paging](https://learn.microsoft.com/en-us/graph/paging), read 2026-11-19
+- [Microsoft: Filter query parameter, Graph v1.0](https://learn.microsoft.com/en-us/graph/filter-query-parameter), read 2026-11-19
+- [Microsoft: Graph throttling](https://learn.microsoft.com/en-us/graph/throttling), read 2026-11-19
+- [Microsoft: EWS `MeetingRequest`](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/meetingrequest), read 2026-11-19
+- [Design for issue #497: Mark a folder read](../design/ews-mail-writes/497-mark-folder-read.md)
 - [Microsoft: ReturnNewItemIds](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/returnnewitemids)
 - [Microsoft: CreateItem](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/createitem)
 - [Microsoft: Flag](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/flag)
