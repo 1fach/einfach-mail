@@ -344,7 +344,7 @@ fn empty_account_sync_pages(scope: &str) -> [MessageDeltaPage; 2] {
 }
 
 #[test]
-fn copy_without_capability_returns_before_write() {
+fn ews_copy_workflow_refuses_when_action_is_unavailable() {
     smol::block_on(async {
         let fixture = CopyFixture::open(
             no_copy_capabilities(),
@@ -357,12 +357,33 @@ fn copy_without_capability_returns_before_write() {
             [],
         )
         .await;
+        let source_body =
+            MessageBody::new(MessageBodyType::Text, "Synthetic cached body".to_owned());
+        fixture
+            .cache
+            .store_message_body(&fixture.source, &message_id(), source_body.clone())
+            .await
+            .expect("synthetic source body is cached");
         let source_before = fixture
             .cache
             .read_message(&fixture.source, &message_id())
             .await
             .expect("source is readable")
             .expect("source is cached");
+        let write_recovery_before = (
+            fixture
+                .cache
+                .folder_write_sync_required(&fixture.source)
+                .await
+                .expect("source write-recovery state is readable"),
+            fixture
+                .cache
+                .folder_write_sync_required(&fixture.destination)
+                .await
+                .expect("destination write-recovery state is readable"),
+        );
+        assert_eq!(source_before.1, Some(source_body));
+        assert_eq!(write_recovery_before, (false, false));
 
         assert_eq!(
             fixture
@@ -397,6 +418,21 @@ fn copy_without_capability_returns_before_write() {
                 .await
                 .expect("source remains readable"),
             Some(source_before)
+        );
+        assert_eq!(
+            (
+                fixture
+                    .cache
+                    .folder_write_sync_required(&fixture.source)
+                    .await
+                    .expect("source write-recovery state remains readable"),
+                fixture
+                    .cache
+                    .folder_write_sync_required(&fixture.destination)
+                    .await
+                    .expect("destination write-recovery state remains readable"),
+            ),
+            write_recovery_before
         );
         assert_eq!(
             fixture

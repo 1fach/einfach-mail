@@ -48,8 +48,24 @@ async fn open_copy_fixture(
     crate::test_support::mail::FixtureCache,
     Arc<AtomicUsize>,
 ) {
+    let profile = mail_profile_with_capabilities(synthetic_account_id(), capabilities);
+    open_copy_fixture_with_profile(cx, profile, response, include_projects).await
+}
+
+async fn open_copy_fixture_with_profile(
+    cx: &mut TestAppContext,
+    profile: AccountProfile,
+    response: MessageCopyActionResponse,
+    include_projects: bool,
+) -> (
+    Entity<MailView>,
+    &mut VisualTestContext,
+    MessageId,
+    crate::test_support::mail::FixtureCache,
+    Arc<AtomicUsize>,
+) {
     cx.update(gpui_kit::init);
-    let account = synthetic_account_id();
+    let account = profile.id().clone();
     let (_, cache, message_id) = fixture(account.clone());
     if include_projects {
         cache
@@ -59,7 +75,6 @@ async fn open_copy_fixture(
             .folders
             .push(projects_folder(&account));
     }
-    let profile = mail_profile_with_capabilities(account, capabilities);
     let calls = Arc::new(AtomicUsize::new(0));
     let provider = message_copy_provider(&cache, response, Arc::clone(&calls));
     let workflow = Arc::new(MailWorkflow::new(
@@ -231,6 +246,75 @@ async fn graph_copy_command_requires_copy_capability(cx: &mut TestAppContext) {
             .mail()
             .supports(MailAction::Copy)
     }));
+}
+
+#[gpui_kit::test]
+async fn headless_ews_copy_picker_requires_capability(cx: &mut TestAppContext) {
+    let account = AccountId::try_from("ews:synthetic-copy-account".to_owned())
+        .expect("synthetic EWS account ID is valid");
+    {
+        let profile = mail_profile_with_capabilities(
+            account.clone(),
+            MailCapabilities::from_actions([MailAction::SetReadState]),
+        );
+        let (_, context, _, _, _) = open_copy_fixture_with_profile(
+            cx,
+            profile,
+            MessageCopyActionResponse::Confirm(
+                MessageId::try_from(COPIED_MESSAGE_ID.to_owned())
+                    .expect("synthetic copied message ID is valid"),
+            ),
+            true,
+        )
+        .await;
+        let accessible_copy_command = context.update(|window, _| {
+            window
+                .find_all_by_role(Role::Button)
+                .iter()
+                .any(|button| button.label() == Some("Copy to…"))
+        });
+
+        assert!(context.debug_bounds("message-copy").is_none());
+        assert!(!accessible_copy_command);
+        assert!(menu_labels(context).is_empty());
+    }
+
+    let profile = mail_profile_with_capabilities(account, copy_capabilities());
+    let (view, context, _, _, calls) = open_copy_fixture_with_profile(
+        cx,
+        profile,
+        MessageCopyActionResponse::Confirm(
+            MessageId::try_from(COPIED_MESSAGE_ID.to_owned())
+                .expect("synthetic copied message ID is valid"),
+        ),
+        true,
+    )
+    .await;
+    let profile_supports_copy = context.cx.update(|cx| {
+        view.read(cx)
+            .profile
+            .capabilities()
+            .mail()
+            .supports(MailAction::Copy)
+    });
+    let accessible_copy_command = context.update(|window, _| {
+        window
+            .find_all_by_role(Role::Button)
+            .iter()
+            .any(|button| button.label() == Some("Copy to…"))
+    });
+
+    assert!(profile_supports_copy);
+    assert!(context.debug_bounds("message-copy").is_some());
+    assert!(accessible_copy_command);
+    open_copy_menu(context);
+    let labels = menu_labels(context);
+    assert!(labels.contains(&"Archive".to_owned()));
+    assert!(labels.contains(&PROJECTS_LABEL.to_owned()));
+    assert!(labels.contains(&DELETED_ITEMS_LABEL.to_owned()));
+    assert!(!labels.contains(&"Inbox".to_owned()));
+    assert!(!labels.contains(&"Other account".to_owned()));
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
 }
 
 #[gpui_kit::test]

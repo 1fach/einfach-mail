@@ -3,14 +3,20 @@ use std::{
     time::Duration,
 };
 
-use einfach_mail_application::MailOperationError;
-use einfach_mail_domain::{FolderId, MessageId};
+use einfach_mail_application::{ExchangeEwsAccountSettings, MailOperationError, MailProvider};
+use einfach_mail_domain::{FolderId, FolderReference, MessageId};
+use ews::server_version::ServerVersionInfo;
 use httpmock::{Mock, MockServer};
 
 use crate::provider::mail::{
     copy_item::copy_message_in_session,
     write_rig::{ENDPOINT_PATH, LONG_TIMEOUT, Reply, authenticated_session},
 };
+use crate::provider::{
+    ExchangeEwsProvider,
+    session::{EwsSession, profile_for},
+};
+use crate::wire::ExchangeProductVersion;
 
 use super::{
     COPY_REJECTED, COPY_SUCCESS, copied_message_id, expected_copy_request, mutated,
@@ -85,6 +91,69 @@ async fn run_copy<'rig>(
     let result =
         copy_message_in_session(&session, &source_message_id(), &destination_folder_id()).await;
     (result, mock)
+}
+
+#[tokio::test]
+async fn ews_copy_provider_refuses_before_soap_when_gate_is_off() {
+    let below_minimum = ExchangeProductVersion::from_server_version_info(&ServerVersionInfo {
+        major_version: Some("15".to_owned()),
+        minor_version: Some("0".to_owned()),
+        major_build_number: Some("847".to_owned()),
+        minor_build_number: Some("31".to_owned()),
+        version: Some("Exchange2013_SP1".to_owned()),
+    })
+    .expect("synthetic Exchange product version parses");
+
+    for server_version in [None, Some(below_minimum)] {
+        let rig = CopyRig::start().await;
+        let authenticated = authenticated_session(&rig.server, LONG_TIMEOUT).await;
+        let settings = ExchangeEwsAccountSettings::new(
+            rig.server.url(ENDPOINT_PATH),
+            "ada@example.test".to_owned(),
+            "EXAMPLE\\ada".to_owned(),
+        );
+        let profile =
+            profile_for(&settings, server_version).expect("synthetic EWS profile is valid");
+        let account_id = profile.id().clone();
+        let provider = ExchangeEwsProvider::new(crate::provider::tests::EmptySettingsStore);
+        *provider.session.write().await = Some(Arc::new(EwsSession {
+            profile,
+            transport: authenticated.transport,
+        }));
+        let soap_requests = rig
+            .server
+            .mock_async(|when, then| {
+                when.method("POST").path(ENDPOINT_PATH);
+                then.status(500);
+            })
+            .await;
+        let copy_item_requests = rig.mock_copy(&Reply::ok(COPY_SUCCESS)).await;
+        let source = FolderReference::new(
+            account_id.clone(),
+            FolderId::try_from("synthetic-source-folder".to_owned())
+                .expect("synthetic source folder ID is valid"),
+        );
+        let destination = FolderReference::new(account_id.clone(), destination_folder_id());
+
+        assert!(
+            !provider
+                .mail_capabilities(&account_id)
+                .await
+                .expect("EWS capabilities are available")
+                .supports(einfach_mail_domain::MailAction::Copy)
+        );
+        let result = provider
+            .copy_message(&source, &source_message_id(), &destination)
+            .await;
+        soap_requests.assert_calls_async(0).await;
+        copy_item_requests.assert_calls_async(0).await;
+        assert!(rig.request_bodies().is_empty());
+        assert_eq!(
+            result,
+            Err(MailOperationError::UnsupportedOperation),
+            "{server_version:?}"
+        );
+    }
 }
 
 #[tokio::test]

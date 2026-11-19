@@ -133,6 +133,7 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
             MailAction::Move,
             MailAction::Delete,
             MailAction::SetJunkStatus,
+            MailAction::Copy,
         ]))
     );
 }
@@ -150,7 +151,7 @@ fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
 }
 
 #[test]
-fn ews_profile_advertises_junk_status_only_at_or_above_minimum_build() {
+fn ews_copy_capability_requires_known_minimum_build() {
     let settings = ExchangeEwsAccountSettings::new(
         "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
         "ada@example.test".to_owned(),
@@ -168,6 +169,7 @@ fn ews_profile_advertises_junk_status_only_at_or_above_minimum_build() {
         MailAction::Move,
         MailAction::Delete,
         MailAction::SetJunkStatus,
+        MailAction::Copy,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
@@ -179,41 +181,12 @@ fn ews_profile_advertises_junk_status_only_at_or_above_minimum_build() {
     ] {
         assert_eq!(capabilities(below), MailCapabilities::read_only());
     }
-    for action in [MailAction::Send, MailAction::Reply, MailAction::Copy] {
+    for action in [MailAction::Send, MailAction::Reply] {
         assert!(
             !capabilities(Some(product_version(("847", "32")))).supports(action),
             "{action:?} stays off"
         );
     }
-}
-
-#[tokio::test]
-async fn ews_copy_stays_unsupported_without_soap() {
-    let (provider, account_id) = provider_with_session(None).await;
-    let source = FolderReference::new(
-        account_id.clone(),
-        FolderId::try_from("synthetic-source-folder".to_owned())
-            .expect("synthetic folder ID is valid"),
-    );
-    let destination = FolderReference::new(
-        account_id.clone(),
-        FolderId::try_from("synthetic-destination-folder".to_owned())
-            .expect("synthetic folder ID is valid"),
-    );
-    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
-        .expect("synthetic message ID is valid");
-
-    assert!(!provider
-        .mail_capabilities(&account_id)
-        .await
-        .expect("EWS capabilities are available")
-        .supports(MailAction::Copy));
-    assert_eq!(
-        provider
-            .copy_message(&source, &message_id, &destination)
-            .await,
-        Err(MailOperationError::UnsupportedOperation)
-    );
 }
 
 #[test]
