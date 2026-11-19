@@ -24,6 +24,7 @@ use gpui_kit::{
 
 mod day_groups;
 mod folder_kind;
+mod folder_read;
 mod follow_up_flag;
 mod junk_status;
 mod message_actions;
@@ -38,6 +39,7 @@ mod synchronization;
 
 use crate::components::LocalClock;
 use day_groups::{MessageDay, message_days, row_sizes};
+use folder_read::FolderReadStatus;
 use follow_up_flag::FollowUpFlagUpdateStatus;
 #[cfg(test)]
 use follow_up_flag::follow_up_flag_failure_message;
@@ -104,6 +106,7 @@ pub(crate) struct MailView {
     message_detail_state: MessageDetailState,
     message_task: Option<Task<()>>,
     read_state_update: ReadStateUpdateStatus,
+    folder_read_status: FolderReadStatus,
     message_update_task: Option<Task<()>>,
     follow_up_flag_update: FollowUpFlagUpdateStatus,
     junk_status_update: JunkStatusUpdateStatus,
@@ -236,6 +239,7 @@ impl MailView {
             message_detail_state: MessageDetailState::Empty,
             message_task: None,
             read_state_update: ReadStateUpdateStatus::Idle,
+            folder_read_status: FolderReadStatus::Idle,
             message_update_task: None,
             follow_up_flag_update: FollowUpFlagUpdateStatus::Idle,
             junk_status_update: JunkStatusUpdateStatus::Idle,

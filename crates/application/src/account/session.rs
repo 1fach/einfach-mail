@@ -23,8 +23,9 @@ use crate::{
     CalendarProvider, CalendarSnapshot, CalendarSyncReport, CalendarWorkflow,
     CalendarWorkflowError, FollowUpFlagUpdateOutcome, MailCache, MailCacheError, MailProvider,
     MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSyncProgress,
-    MailSyncReport, MailSyncState, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
-    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailSyncReport, MailSyncState, MailWorkflow, MailWorkflowError, MarkFolderReadOutcome,
+    MessageCopyOutcome, MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome,
+    WellKnownFolderMoveOutcome,
 };
 
 /// A boxed future returned by an account-scoped application session.
@@ -89,6 +90,15 @@ pub trait MailSession: Send + Sync {
         &'a self,
         folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>>;
+
+    /// Marks all currently unread messages in one folder as read.
+    ///
+    /// The outcome keeps the provider report separate from cache reconciliation. Cached unread
+    /// state changes only after a complete folder delta sync.
+    fn mark_folder_read<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MarkFolderReadOutcome, MailWorkflowError>>;
 
     /// Opens a cached message and fetches its body only when it is not cached.
     ///
@@ -615,6 +625,13 @@ where
         folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>> {
         Box::pin(MailWorkflow::folder_write_sync_required(self, folder))
+    }
+
+    fn mark_folder_read<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MarkFolderReadOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::mark_folder_read(self, folder))
     }
 
     fn open_message<'a>(

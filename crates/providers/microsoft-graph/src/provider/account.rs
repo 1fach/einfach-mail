@@ -274,6 +274,7 @@ fn map_profile_graph_error(error: GraphError) -> AccountOperationError {
         | GraphError::PaginationLimitExceeded => AccountOperationError::ProfileUnavailable,
         GraphError::MessageUpdateOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknown
+        | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
         | GraphError::ReadReceiptRisk
         | GraphError::WorkerStart
         | GraphError::WorkerClosed

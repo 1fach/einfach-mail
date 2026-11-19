@@ -21,8 +21,8 @@ use einfach_mail_application::{
     CalendarWorkflowError, ConnectedAccount, ExchangeEwsDiscoveryConfirmation,
     ExchangeEwsDiscoveryRequest, ExchangeEwsDiscoveryResult, FollowUpFlagUpdateOutcome,
     MailCacheError, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSession,
-    MailSyncProgress, MailSyncReport, MailSyncState, MailWorkflowError, MessageMoveOutcome,
-    ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailSyncProgress, MailSyncReport, MailSyncState, MailWorkflowError, MarkFolderReadOutcome,
+    MessageMoveOutcome, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, CalendarEventCreation,
@@ -142,6 +142,13 @@ impl MailSession for TestMailSession {
         &'a self,
         _: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
+    fn mark_folder_read<'a>(
+        &'a self,
+        _: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MarkFolderReadOutcome, MailWorkflowError>> {
         pending_mail_call()
     }
 

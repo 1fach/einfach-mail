@@ -232,6 +232,47 @@ async fn rejected_graph_result_only_invalidates_the_request_token() {
 }
 
 #[tokio::test]
+async fn folder_read_batch_auth_uncertainty_only_invalidates_the_request_token() {
+    let server = MockServer::start_async().await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account_id =
+        AccountId::try_from("synthetic-folder-read-account".to_owned())
+            .expect("synthetic account ID is valid");
+    let request_token = access_token("synthetic-folder-read-request-token");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account_id.clone(),
+        access_token: Some(Arc::clone(&request_token)),
+    });
+
+    invalidate_access_token_if_current(&provider.config, &account_id, &request_token).await;
+    let cleared_session = provider.config.session.lock().await;
+    assert!(cleared_session.as_ref().is_some_and(|session| {
+        session.account_id == account_id && session.access_token.is_none()
+    }));
+    drop(cleared_session);
+
+    let replacement_token = access_token("synthetic-folder-read-replacement-token");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account_id.clone(),
+        access_token: Some(Arc::clone(&replacement_token)),
+    });
+    invalidate_access_token_if_current(&provider.config, &account_id, &request_token).await;
+    let preserved_session = provider.config.session.lock().await;
+    assert!(preserved_session.as_ref().is_some_and(|session| {
+        session.account_id == account_id
+            && session
+                .access_token
+                .as_ref()
+                .is_some_and(|cached| Arc::ptr_eq(cached, &replacement_token))
+    }));
+}
+
+#[tokio::test]
 async fn restore_maps_invalid_grant_to_an_expired_sign_in() {
     let server = MockServer::start_async().await;
     let token_refresh = server

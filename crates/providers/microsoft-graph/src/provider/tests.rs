@@ -44,7 +44,7 @@ use time::{Date, Month, PrimitiveDateTime, Time};
 
 use super::{
     MicrosoftGraphProvider, ProviderConfig, ProviderSession,
-    session::invalidate_rejected_access_token,
+    session::{invalidate_access_token_if_current, invalidate_rejected_access_token},
 };
 
 struct MemoryRefreshTokenStore {

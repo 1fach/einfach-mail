@@ -12,7 +12,7 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{FolderReference, MessageId};
 
-use super::{GraphApi, pagination::PageTraversal, shared::WireField};
+use super::{GraphApi, GraphMarkFolderReadResult, pagination::PageTraversal, shared::WireField};
 
 const BATCH_MAX_SUBREQUESTS: usize = 20;
 
@@ -24,12 +24,15 @@ impl GraphApi {
         &self,
         folder: &FolderReference,
         token: std::sync::Arc<AccessToken>,
-    ) -> Result<MarkFolderReadReport, GraphError> {
+    ) -> Result<GraphMarkFolderReadResult, GraphError> {
         let messages = self
             .collect_unread_messages(folder, std::sync::Arc::clone(&token))
             .await?;
         if messages.is_empty() {
-            return Ok(MarkFolderReadReport::NoUnread);
+            return Ok(GraphMarkFolderReadResult {
+                report: MarkFolderReadReport::NoUnread,
+                invalidate_access_token: false,
+            });
         }
         self.mark_unread_messages(messages, token).await
     }
@@ -54,7 +57,7 @@ impl GraphApi {
         &self,
         messages: Vec<UnreadMessage>,
         token: std::sync::Arc<AccessToken>,
-    ) -> Result<MarkFolderReadReport, GraphError> {
+    ) -> Result<GraphMarkFolderReadResult, GraphError> {
         let mut progress = FolderReadProgress::new(messages.len());
         let batch_url = self.authority.batch_path()?;
         for batch in messages.chunks(BATCH_MAX_SUBREQUESTS) {
@@ -88,6 +91,11 @@ impl GraphApi {
         match response {
             Ok(response) => Ok(progress.record_response(&response, &request_ids)),
             Err(GraphError::FolderReadBatchOutcomeUnknown) => {
+                progress.record_uncertain(batch.len());
+                Ok(false)
+            }
+            Err(GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken) => {
+                progress.invalidate_access_token = true;
                 progress.record_uncertain(batch.len());
                 Ok(false)
             }
@@ -137,6 +145,7 @@ struct FolderReadProgress {
     failed: usize,
     uncertain: usize,
     attempted: usize,
+    invalidate_access_token: bool,
 }
 
 impl FolderReadProgress {
@@ -147,6 +156,7 @@ impl FolderReadProgress {
             failed: 0,
             uncertain: 0,
             attempted: 0,
+            invalidate_access_token: false,
         }
     }
 
@@ -178,7 +188,7 @@ impl FolderReadProgress {
         self.uncertain += count;
     }
 
-    fn into_report(self) -> Result<MarkFolderReadReport, GraphError> {
+    fn into_report(self) -> Result<GraphMarkFolderReadResult, GraphError> {
         let not_attempted = self
             .total
             .checked_sub(self.attempted)
@@ -193,7 +203,10 @@ impl FolderReadProgress {
             ),
         )
         .map_err(|_| GraphError::InvalidRecord)?;
-        Ok(MarkFolderReadReport::Items(counts))
+        Ok(GraphMarkFolderReadResult {
+            report: MarkFolderReadReport::Items(counts),
+            invalidate_access_token: self.invalidate_access_token,
+        })
     }
 }
 

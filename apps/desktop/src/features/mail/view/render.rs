@@ -60,6 +60,9 @@ impl MailView {
             )
             .status(sync_status)
             .action(sync_button)
+            .when_some(self.folder_read_command(window, cx), |header, command| {
+                header.action(command)
+            })
     }
 
     fn render_resizable_message_panes(
@@ -232,6 +235,7 @@ impl Render for MailView {
             .bg(colors.background)
             .text_color(colors.foreground)
             .child(self.render_header(colors, window, cx))
+            .children(self.render_folder_read_feedback())
             .child(div().flex_1().min_h_0().min_w_0().child(panes))
     }
 }
