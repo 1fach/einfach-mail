@@ -536,10 +536,9 @@ impl MailProvider for FixtureProvider {
                     .await
                     .map_err(|_| MailOperationError::ServiceUnavailable)?;
             }
-            result
+            *result
                 .lock()
                 .expect("synthetic folder read result mutex is healthy")
-                .clone()
         }
     }
 
