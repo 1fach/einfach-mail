@@ -27,6 +27,7 @@ const EWS_MAIL_ACTIONS: &[MailAction] = &[
     MailAction::Move,
     MailAction::Delete,
     MailAction::SetJunkStatus,
+    MailAction::Copy,
 ];
 
 pub(super) struct EwsSession {
