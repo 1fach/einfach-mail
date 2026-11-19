@@ -191,6 +191,125 @@ pub enum MessageDeltaResponse {
     Reset(MessageDeltaLink),
 }
 
+/// Reports a provider's result for marking one folder read.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkFolderReadReport {
+    /// The provider found no unread messages in the selected folder.
+    NoUnread,
+    /// The provider returned one status for the folder-wide operation.
+    FolderLevel(MarkFolderReadStatus),
+    /// The provider returned per-message counts for the unread set.
+    Items(MarkFolderReadCounts),
+}
+
+/// Reports the status returned for one folder-wide mark-read operation.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkFolderReadStatus {
+    /// The provider confirmed the folder-wide request.
+    Confirmed,
+    /// The provider explicitly reported that the request failed.
+    Failed,
+    /// The provider could not establish whether the request took effect.
+    Uncertain,
+}
+
+/// Counts each outcome category for the provider's unread set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkFolderReadBreakdown {
+    confirmed: usize,
+    failed: usize,
+    uncertain: usize,
+    not_attempted: usize,
+}
+
+impl MarkFolderReadBreakdown {
+    /// Creates a breakdown of confirmed, failed, uncertain, and unattempted messages.
+    #[must_use]
+    pub const fn new(
+        confirmed: usize,
+        failed: usize,
+        uncertain: usize,
+        not_attempted: usize,
+    ) -> Self {
+        Self {
+            confirmed,
+            failed,
+            uncertain,
+            not_attempted,
+        }
+    }
+}
+
+/// Counts the results for the provider's complete server-side unread set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkFolderReadCounts {
+    total: usize,
+    breakdown: MarkFolderReadBreakdown,
+}
+
+impl MarkFolderReadCounts {
+    /// Creates counts whose outcome categories partition the complete unread set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::InvalidResponse`] when `total` is zero, the outcome counts do
+    /// not add to `total`, or their sum exceeds the supported integer range. An empty unread set
+    /// must use [`MarkFolderReadReport::NoUnread`].
+    pub fn try_new(
+        total: usize,
+        breakdown: MarkFolderReadBreakdown,
+    ) -> Result<Self, MailOperationError> {
+        let outcome_total = breakdown
+            .confirmed
+            .checked_add(breakdown.failed)
+            .and_then(|count| count.checked_add(breakdown.uncertain))
+            .and_then(|count| count.checked_add(breakdown.not_attempted));
+        if total == 0 || outcome_total != Some(total) {
+            return Err(MailOperationError::InvalidResponse);
+        }
+        Ok(Self { total, breakdown })
+    }
+
+    /// Returns the number of unread messages in the provider's result set.
+    #[must_use]
+    pub const fn total(self) -> usize {
+        self.total
+    }
+
+    /// Returns the number of messages confirmed read by the provider.
+    #[must_use]
+    pub const fn confirmed(self) -> usize {
+        self.breakdown.confirmed
+    }
+
+    /// Returns the number of messages explicitly rejected by the provider.
+    #[must_use]
+    pub const fn failed(self) -> usize {
+        self.breakdown.failed
+    }
+
+    /// Returns the number of messages whose outcome could not be established.
+    #[must_use]
+    pub const fn uncertain(self) -> usize {
+        self.breakdown.uncertain
+    }
+
+    /// Returns the number of unread messages for which the provider sent no write.
+    #[must_use]
+    pub const fn not_attempted(self) -> usize {
+        self.breakdown.not_attempted
+    }
+
+    pub(crate) const fn is_complete_all_failed(self) -> bool {
+        self.failed() == self.total
+            && self.confirmed() == 0
+            && self.uncertain() == 0
+            && self.not_attempted() == 0
+    }
+}
+
 /// Mail operations the application needs from a connected-account provider.
 pub trait MailProvider: Send + Sync {
     /// Returns the mail actions that the provider supports for `account_id`.
@@ -277,6 +396,27 @@ pub trait MailProvider: Send + Sync {
         message_id: &MessageId,
         requested: ReadState,
     ) -> impl Future<Output = Result<ReadState, MailOperationError>> + Send + '_;
+
+    /// Marks all currently unread messages in the selected folder as read.
+    ///
+    /// The report describes the provider's response; the application keeps cached state unchanged
+    /// until a complete folder delta sync reconciles it. Implementations must not retry a write
+    /// whose outcome is uncertain.
+    ///
+    /// The default implementation reports that the provider does not support this operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when the provider has not implemented
+    /// folder-wide mark-read, [`MailOperationError::ReadReceiptRisk`] when it refuses before any
+    /// write because receipt behavior is unsafe, or another provider error for a pre-dispatch
+    /// failure.
+    fn mark_folder_read(
+        &self,
+        _folder: &FolderReference,
+    ) -> impl Future<Output = Result<MarkFolderReadReport, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
 
     /// Sets a message's follow-up flag and returns the status confirmed by the provider.
     ///

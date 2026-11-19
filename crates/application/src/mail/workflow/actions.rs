@@ -10,8 +10,9 @@ use crate::shared::reservations::OperationReservation;
 use crate::{MailCache, MailCacheError, MailOperationError, MailProvider};
 
 use super::{
-    FollowUpFlagUpdateOutcome, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
-    MessageMoveOutcome, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    FollowUpFlagUpdateOutcome, MailWorkflow, MailWorkflowError, MarkFolderReadOutcome,
+    MarkFolderReadReconciliation, MarkFolderReadReport, MessageCopyOutcome, MessageMoveOutcome,
+    ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
 
 fn mail_folder_is_visible(folders: &[MailFolder], reference: &FolderReference) -> bool {
@@ -97,6 +98,63 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
 
         self.store_confirmed_read_state(folder, message_id, confirmed)
             .await
+    }
+
+    /// Marks all currently unread messages in one folder as read.
+    ///
+    /// The provider report is preserved separately from cache reconciliation. This workflow does
+    /// not update cached message states or unread counts; a complete folder delta sync does that.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] when the folder belongs to another account,
+    /// [`MailOperationError::UnsupportedOperation`] before reservation or marker creation when the
+    /// provider lacks this action, a provider error for a pre-dispatch refusal, a cache error when
+    /// the marker cannot be committed or cleared, [`MailWorkflowError::AccountSyncRequired`] before
+    /// a successful account sync, [`MailWorkflowError::FolderSyncRequired`] while an earlier write
+    /// awaits reconciliation, or [`MailWorkflowError::OperationInProgress`] when another operation
+    /// owns the account or folder.
+    pub async fn mark_folder_read(
+        &self,
+        folder: &FolderReference,
+    ) -> Result<MarkFolderReadOutcome, MailWorkflowError> {
+        self.ensure_folder_account(folder)?;
+        self.ensure_mail_action(MailAction::MarkFolderRead).await?;
+        let _reservation = self.prepare_folder_write(folder).await?;
+        let report = self.request_mark_folder_read(folder).await?;
+        self.apply_mark_folder_read_report(folder, report).await
+    }
+
+    async fn request_mark_folder_read(
+        &self,
+        folder: &FolderReference,
+    ) -> Result<MarkFolderReadReport, MailWorkflowError> {
+        match self.provider.mark_folder_read(folder).await {
+            Ok(report) => Ok(report),
+            Err(error) => {
+                self.cache
+                    .clear_folder_write_sync_requirement(folder)
+                    .await?;
+                Err(error.into())
+            }
+        }
+    }
+
+    async fn apply_mark_folder_read_report(
+        &self,
+        folder: &FolderReference,
+        report: MarkFolderReadReport,
+    ) -> Result<MarkFolderReadOutcome, MailWorkflowError> {
+        let reconciliation = mark_folder_read_reconciliation(report);
+        if reconciliation == MarkFolderReadReconciliation::NotRequired {
+            self.cache
+                .clear_folder_write_sync_requirement(folder)
+                .await?;
+        }
+        Ok(MarkFolderReadOutcome {
+            report,
+            reconciliation,
+        })
     }
 
     async fn store_confirmed_read_state(
@@ -677,11 +735,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         folder: &FolderReference,
         message_id: &MessageId,
     ) -> Result<OperationReservation, MailWorkflowError> {
-        let reservation = self.reserve_folders(std::slice::from_ref(folder))?;
-        self.ensure_account_sync_ready()?;
-        if self.cache.folder_write_sync_required(folder).await? {
-            return Err(MailWorkflowError::FolderSyncRequired);
-        }
+        let reservation = self.reserve_folder_for_write(folder).await?;
         if self
             .cache
             .message_read_state(folder, message_id)
@@ -691,6 +745,27 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
             return Err(MailCacheError::MessageNotCached.into());
         }
         self.cache.require_folder_write_sync(folder).await?;
+        Ok(reservation)
+    }
+
+    async fn prepare_folder_write(
+        &self,
+        folder: &FolderReference,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        let reservation = self.reserve_folder_for_write(folder).await?;
+        self.cache.require_folder_write_sync(folder).await?;
+        Ok(reservation)
+    }
+
+    async fn reserve_folder_for_write(
+        &self,
+        folder: &FolderReference,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        let reservation = self.reserve_folders(std::slice::from_ref(folder))?;
+        self.ensure_account_sync_ready()?;
+        if self.cache.folder_write_sync_required(folder).await? {
+            return Err(MailWorkflowError::FolderSyncRequired);
+        }
         Ok(reservation)
     }
 
@@ -719,6 +794,18 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         (confirmed == requested)
             .then_some(confirmed)
             .ok_or_else(|| MailOperationError::MessageUpdateOutcomeUnknown.into())
+    }
+}
+
+fn mark_folder_read_reconciliation(report: MarkFolderReadReport) -> MarkFolderReadReconciliation {
+    match report {
+        MarkFolderReadReport::NoUnread => MarkFolderReadReconciliation::NotRequired,
+        MarkFolderReadReport::Items(counts) if counts.is_complete_all_failed() => {
+            MarkFolderReadReconciliation::NotRequired
+        }
+        MarkFolderReadReport::FolderLevel(_) | MarkFolderReadReport::Items(_) => {
+            MarkFolderReadReconciliation::FolderDeltaRequired
+        }
     }
 }
 

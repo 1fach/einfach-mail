@@ -7,6 +7,7 @@ mod delete_recovery;
 mod folder_actions;
 mod folder_metadata;
 mod junk_status;
+mod mark_folder_read;
 mod move_capabilities;
 mod moves;
 mod rebuild;

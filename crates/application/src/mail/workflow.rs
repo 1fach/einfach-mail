@@ -13,6 +13,7 @@ use einfach_mail_domain::{
 };
 use thiserror::Error;
 
+use super::provider::MarkFolderReadReport;
 use crate::shared::recovery::AccountWorkflowRecovery;
 use crate::{
     MailCache, MailCacheError, MailOperationError, MailProvider, MailSendProviderError,
@@ -205,6 +206,37 @@ pub enum ReadStateUpdateOutcome {
         /// The cache error that prevented the confirmed state from being stored.
         cache_error: MailCacheError,
     },
+}
+
+/// Reports whether a complete folder delta sync is needed after marking a folder read.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkFolderReadReconciliation {
+    /// No folder delta sync is needed to reconcile this result.
+    NotRequired,
+    /// A complete folder delta sync must reconcile cached read states and unread counts.
+    FolderDeltaRequired,
+}
+
+/// Preserves the provider report and the cache reconciliation requirement.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarkFolderReadOutcome {
+    report: MarkFolderReadReport,
+    reconciliation: MarkFolderReadReconciliation,
+}
+
+impl MarkFolderReadOutcome {
+    /// Returns the provider's report without changing cached message or folder state.
+    #[must_use]
+    pub const fn report(self) -> MarkFolderReadReport {
+        self.report
+    }
+
+    /// Returns whether the selected folder needs a complete delta sync.
+    #[must_use]
+    pub const fn reconciliation(self) -> MarkFolderReadReconciliation {
+        self.reconciliation
+    }
 }
 
 /// Describes the result after the provider confirms a message's follow-up flag status.

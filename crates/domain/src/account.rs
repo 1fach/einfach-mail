@@ -96,6 +96,8 @@ pub enum MailAction {
     SetJunkStatus,
     /// Copy a message to another folder.
     Copy,
+    /// Mark every currently unread message in one folder as read.
+    MarkFolderRead,
 }
 
 impl MailAction {
@@ -149,6 +151,7 @@ impl MailCapabilities {
             MailAction::Delete,
             MailAction::SetJunkStatus,
             MailAction::Copy,
+            MailAction::MarkFolderRead,
         ])
     }
 

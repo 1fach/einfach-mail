@@ -9,11 +9,13 @@ pub use email_html::{
     prepare_message_body_for_display,
 };
 pub use provider::{
-    MailOperationError, MailProvider, MailSendProviderError, MessageDeltaPageResponse,
+    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadBreakdown,
+    MarkFolderReadCounts, MarkFolderReadReport, MarkFolderReadStatus, MessageDeltaPageResponse,
     MessageDeltaRequest, MessageDeltaResponse,
 };
 pub use workflow::{
     FollowUpFlagUpdateOutcome, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError,
-    MailSyncProgress, MailSyncReport, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
-    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailSyncProgress, MailSyncReport, MailWorkflow, MailWorkflowError, MarkFolderReadOutcome,
+    MarkFolderReadReconciliation, MessageCopyOutcome, MessageMoveOutcome, OpenedMessage,
+    ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
