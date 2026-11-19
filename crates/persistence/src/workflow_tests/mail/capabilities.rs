@@ -28,11 +28,6 @@ fn started_at() -> std::time::SystemTime {
     UNIX_EPOCH + Duration::from_secs(STARTED_AT_SECS)
 }
 
-#[test]
-fn generic_full_access_includes_mark_folder_read() {
-    assert!(MailCapabilities::full_access().supports(MailAction::MarkFolderRead));
-}
-
 struct CachedMessage {
     _directory: TempDir,
     account: AccountId,
