@@ -13,6 +13,7 @@ pub(super) enum GraphError {
     SendRejected,
     SendOutcomeUnknown,
     MessageMoveOutcomeUnknown,
+    MessageCopyOutcomeUnknown,
     CalendarEventCreationRejected,
     CalendarEventCreationOutcomeUnknown,
     CalendarEventUpdateOutcomeUnknown,

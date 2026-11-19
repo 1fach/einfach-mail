@@ -142,6 +142,44 @@ async fn message_move_post_never_retries_uncertain_statuses() {
 }
 
 #[tokio::test]
+async fn graph_copy_requires_a_valid_graph_error_body_for_known_rejection() {
+    for (body, expected) in [
+        (
+            r#"{"error":{"code":"ErrorFolderNotFound","message":"Synthetic folder is unavailable"}}"#,
+            Err(GraphError::Transport),
+        ),
+        (r#"{"error":{"code":"ErrorFolderNotFound"}}"#, Err(GraphError::MessageCopyOutcomeUnknown)),
+        ("not-json", Err(GraphError::MessageCopyOutcomeUnknown)),
+    ] {
+        let server = MockServer::start_async().await;
+        let copy = server
+            .mock_async(move |when, then| {
+                when.method(POST)
+                    .path("/v1.0/me/messages/synthetic-message-id/copy");
+                then.status(400).body(body);
+            })
+            .await;
+        let transport = GraphTransport::start_for_fixtures().expect("fixture worker starts");
+
+        let result = transport
+            .handle()
+            .post_json(
+                GraphPostJsonOperation::MessageCopy,
+                graph_url(&http_url(
+                    &server,
+                    "/v1.0/me/messages/synthetic-message-id/copy",
+                )),
+                synthetic_access_token(),
+                br#"{"destinationId":"synthetic-destination-folder-id"}"#.to_vec(),
+            )
+            .await;
+
+        assert_eq!(result, expected, "copy error response body {body:?}");
+        copy.assert_calls_async(1).await;
+    }
+}
+
+#[tokio::test]
 async fn message_read_state_patch_does_not_retry_throttle_responses() {
     let server = MockServer::start_async().await;
     let calls = Arc::new(AtomicUsize::new(0));

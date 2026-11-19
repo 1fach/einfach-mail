@@ -201,6 +201,7 @@ fn map_calendar_graph_error(error: GraphError) -> CalendarOperationError {
         | GraphError::SendRejected
         | GraphError::SendOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown
+        | GraphError::MessageCopyOutcomeUnknown
         | GraphError::InvalidToken => CalendarOperationError::ServiceUnavailable,
     }
 }

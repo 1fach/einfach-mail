@@ -197,11 +197,16 @@ impl MailProvider for MicrosoftGraphProvider {
 
     fn copy_message(
         &self,
-        _source_folder: &FolderReference,
-        _message_id: &MessageId,
-        _destination_folder: &FolderReference,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
-        ready(Err(MailOperationError::UnsupportedOperation))
+        copy_message_with_config(
+            Arc::clone(&self.config),
+            source_folder.clone(),
+            message_id.clone(),
+            destination_folder.clone(),
+        )
     }
 
     fn set_junk_status(
@@ -277,6 +282,26 @@ fn move_message_with_config(
     })
 }
 
+fn copy_message_with_config(
+    config: Arc<ProviderConfig>,
+    source_folder: FolderReference,
+    message_id: MessageId,
+    destination_folder: FolderReference,
+) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send {
+    worker::run(move |_cancellation: CancellationToken| async move {
+        if source_folder.account_id() != destination_folder.account_id() {
+            return Err(MailOperationError::AccountMismatch);
+        }
+        let account_id = source_folder.account_id();
+        let token = ensure_access_token(&config, account_id).await?;
+        let graph_api = config.graph_api().map_err(map_graph_error)?;
+        let copy_result = graph_api
+            .copy_message(&message_id, &destination_folder, Arc::clone(&token))
+            .await;
+        map_mail_result(&config, account_id, &token, copy_result).await
+    })
+}
+
 async fn map_mail_result<T>(
     config: &ProviderConfig,
     account_id: &AccountId,
@@ -311,6 +336,7 @@ fn map_graph_error(error: GraphError) -> MailOperationError {
             MailOperationError::InvalidResponse
         }
         GraphError::MessageMoveOutcomeUnknown => MailOperationError::MoveOutcomeUnknown,
+        GraphError::MessageCopyOutcomeUnknown => MailOperationError::CopyOutcomeUnknown,
         GraphError::WorkerStart
         | GraphError::WorkerClosed
         | GraphError::Transport
@@ -347,6 +373,7 @@ fn map_send_graph_error(error: GraphError) -> MailSendProviderError {
         | GraphError::PaginationLimitExceeded
         | GraphError::MessageUpdateOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown
+        | GraphError::MessageCopyOutcomeUnknown
         | GraphError::CalendarEventCreationRejected
         | GraphError::CalendarEventCreationOutcomeUnknown
         | GraphError::CalendarEventUpdateOutcomeUnknown

@@ -1,5 +1,5 @@
 #[tokio::test]
-async fn graph_copy_capability_and_provider_method_stay_off_before_g2() {
+async fn graph_copy_capability_stays_off_before_g2() {
     let server = MockServer::start_async().await;
     let unexpected_copy = server
         .mock_async(|when, then| {
@@ -18,17 +18,6 @@ async fn graph_copy_capability_and_provider_method_stay_off_before_g2() {
     );
     let account =
         AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account ID is valid");
-    let source = FolderReference::new(
-        account.clone(),
-        FolderId::try_from("inbox".to_owned()).expect("synthetic folder ID is valid"),
-    );
-    let destination = FolderReference::new(
-        account.clone(),
-        FolderId::try_from("archive".to_owned()).expect("synthetic folder ID is valid"),
-    );
-    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
-        .expect("synthetic message ID is valid");
-
     let capabilities = provider
         .mail_capabilities(&account)
         .await
@@ -46,11 +35,150 @@ async fn graph_copy_capability_and_provider_method_stay_off_before_g2() {
         ])
     );
     assert!(!capabilities.supports(MailAction::Copy));
+    unexpected_copy.assert_calls_async(0).await;
+}
+
+#[tokio::test]
+async fn graph_copy_never_retries_an_uncertain_write() {
+    let server = MockServer::start_async().await;
+    let copy = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message-id/copy")
+                .header("authorization", "Bearer synthetic-copy-access")
+                .header("content-type", "application/json")
+                .header("prefer", "IdType=\"ImmutableId\"")
+                .body(r#"{"destinationId":"synthetic-destination-folder-id"}"#);
+            then.status(429)
+                .header("retry-after", "0")
+                .body("synthetic throttled response");
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    *provider.config.session.lock().await = Some(ProviderSession {
+        account_id: account.clone(),
+        access_token: Some(access_token("synthetic-copy-access")),
+    });
+    let source = FolderReference::new(
+        account.clone(),
+        FolderId::try_from("synthetic-source-folder-id".to_owned())
+            .expect("synthetic source folder is valid"),
+    );
+    let destination = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination folder is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    let result = provider
+        .copy_message(&source, &message_id, &destination)
+        .await;
+    copy.assert_calls_async(1).await;
+    assert_eq!(result, Err(MailOperationError::CopyOutcomeUnknown));
+}
+
+#[tokio::test]
+async fn graph_copy_rejects_missing_or_malformed_identity_as_copy_outcome_unknown() {
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    let source = FolderReference::new(
+        account.clone(),
+        FolderId::try_from("synthetic-source-folder-id".to_owned())
+            .expect("synthetic source folder is valid"),
+    );
+    let destination = FolderReference::new(
+        account.clone(),
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination folder is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+    let responses = [
+        "{}",
+        r#"{"id":"","parentFolderId":"synthetic-destination-folder-id"}"#,
+        r#"{"id":"synthetic-copy-id"}"#,
+        r#"{"id":"synthetic-message-id","parentFolderId":"synthetic-destination-folder-id"}"#,
+        r#"{"id":"synthetic-copy-id","parentFolderId":"synthetic-other-folder-id"}"#,
+        "not-json",
+    ];
+
+    for response in responses {
+        let server = MockServer::start_async().await;
+        let copy = server
+            .mock_async(move |when, then| {
+                when.method(POST)
+                    .path("/v1.0/me/messages/synthetic-message-id/copy");
+                then.status(201).body(response);
+            })
+            .await;
+        let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+        let provider = synthetic_provider(
+            &server,
+            browser_sender,
+            Arc::new(MemoryRefreshTokenStore::new(None)),
+        );
+        *provider.config.session.lock().await = Some(ProviderSession {
+            account_id: account.clone(),
+            access_token: Some(access_token("synthetic-copy-access")),
+        });
+
+        let result = provider.copy_message(&source, &message_id, &destination).await;
+        copy.assert_calls_async(1).await;
+        assert_eq!(
+            result,
+            Err(MailOperationError::CopyOutcomeUnknown),
+            "response does not prove a distinct copy in the requested folder: {response}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn graph_copy_rejects_cross_account_before_transport() {
+    let server = MockServer::start_async().await;
+    let unexpected_copy = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message-id/copy");
+            then.status(201);
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    let other_account =
+        AccountId::try_from("synthetic-other-account".to_owned()).expect("account is valid");
+    let source = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-source-folder-id".to_owned())
+            .expect("synthetic source folder is valid"),
+    );
+    let destination = FolderReference::new(
+        other_account,
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination folder is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
     assert_eq!(
         provider
             .copy_message(&source, &message_id, &destination)
             .await,
-        Err(MailOperationError::UnsupportedOperation)
+        Err(MailOperationError::AccountMismatch)
     );
     unexpected_copy.assert_calls_async(0).await;
 }

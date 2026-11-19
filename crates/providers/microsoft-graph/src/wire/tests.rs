@@ -29,9 +29,9 @@ use super::{
     GraphApi,
     calendar::{WireCalendarEvent, calendar_event_update_body, create_calendar_event_body},
     mail::{
-        WireFolder, WireMessageChange, confirmed_follow_up_flag_status, confirmed_message_move,
-        confirmed_read_state, follow_up_flag_patch_body, mail_reply_body, message_move_body,
-        read_state_patch_body,
+        WireFolder, WireMessageChange, confirmed_follow_up_flag_status, confirmed_message_copy,
+        confirmed_message_move, confirmed_read_state, follow_up_flag_patch_body, mail_reply_body,
+        message_destination_body, read_state_patch_body,
     },
     pagination::{MAX_PAGINATION_PAGES, MAX_PAGINATION_RESPONSE_BYTES, PaginationBudget},
 };
