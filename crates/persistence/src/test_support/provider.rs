@@ -10,7 +10,7 @@ use std::{
 use einfach_mail_application::{
     CalendarDeltaRequest, CalendarDeltaResponse, CalendarOperationError, CalendarProvider,
     CalendarSyncStrategy, MailOperationError, MailProvider, MailSendProviderError,
-    MessageDeltaRequest, MessageDeltaResponse,
+    MarkFolderReadReport, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, CalendarCapabilities, CalendarEventCreation, CalendarEventUpdate,
@@ -54,6 +54,10 @@ pub(crate) struct FixtureProvider {
     pub(crate) body_fetches: Arc<AtomicUsize>,
     pub(crate) read_state_updates: Arc<Mutex<Vec<(MessageId, ReadState)>>>,
     pub(crate) read_state_gate: ReadStateGate,
+    pub(crate) mark_folder_read_calls: Arc<Mutex<Vec<FolderReference>>>,
+    pub(crate) mark_folder_read_result:
+        Arc<Mutex<Result<MarkFolderReadReport, MailOperationError>>>,
+    pub(crate) mark_folder_read_gate: ProviderGate,
     pub(crate) send_calls: Arc<AtomicUsize>,
     pub(crate) send_result: Result<(), MailSendProviderError>,
     pub(crate) body_gate: Option<BodyFetchGate>,
@@ -131,6 +135,11 @@ impl FixtureProvider {
             body_fetches: Arc::new(AtomicUsize::new(0)),
             read_state_updates: Arc::new(Mutex::new(Vec::new())),
             read_state_gate: Arc::new(Mutex::new(None)),
+            mark_folder_read_calls: Arc::new(Mutex::new(Vec::new())),
+            mark_folder_read_result: Arc::new(Mutex::new(Err(
+                MailOperationError::UnsupportedOperation,
+            ))),
+            mark_folder_read_gate: Arc::new(Mutex::new(None)),
             send_calls: Arc::new(AtomicUsize::new(0)),
             send_result: Err(MailSendProviderError::ServiceUnavailable),
             body_gate: None,
@@ -264,6 +273,18 @@ impl FixtureProvider {
         (started_rx, release_tx)
     }
 
+    pub(crate) fn hold_next_mark_folder_read(
+        &self,
+    ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
+        let (started_tx, started_rx) = smol::channel::bounded(1);
+        let (release_tx, release_rx) = smol::channel::bounded(1);
+        *self
+            .mark_folder_read_gate
+            .lock()
+            .expect("synthetic folder read gate mutex is healthy") = Some((started_tx, release_rx));
+        (started_rx, release_tx)
+    }
+
     pub(crate) fn hold_next_follow_up_flag(
         &self,
     ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
@@ -278,6 +299,14 @@ impl FixtureProvider {
 
     pub(crate) fn with_mail_capabilities(mut self, capabilities: MailCapabilities) -> Self {
         self.mail_capabilities = capabilities;
+        self
+    }
+
+    pub(crate) fn with_mark_folder_read_result(
+        mut self,
+        result: Result<MarkFolderReadReport, MailOperationError>,
+    ) -> Self {
+        self.mark_folder_read_result = Arc::new(Mutex::new(result));
         self
     }
 
@@ -470,6 +499,46 @@ impl MailProvider for FixtureProvider {
                 .expect("synthetic read-state log mutex is healthy")
                 .push((message_id, requested));
             Ok(requested)
+        }
+    }
+
+    fn mark_folder_read(
+        &self,
+        folder: &FolderReference,
+    ) -> impl Future<Output = Result<MarkFolderReadReport, MailOperationError>> + Send + '_ {
+        let matches_account = folder.account_id() == &self.account_id;
+        let folder = folder.clone();
+        let calls = Arc::clone(&self.mark_folder_read_calls);
+        let result = Arc::clone(&self.mark_folder_read_result);
+        let gate = if matches_account {
+            self.mark_folder_read_gate
+                .lock()
+                .expect("synthetic folder read gate mutex is healthy")
+                .take()
+        } else {
+            None
+        };
+        async move {
+            if !matches_account {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic folder read call log mutex is healthy")
+                .push(folder);
+            if let Some((started, release)) = gate {
+                started
+                    .send(())
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+                release
+                    .recv()
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+            }
+            *result
+                .lock()
+                .expect("synthetic folder read result mutex is healthy")
         }
     }
 
