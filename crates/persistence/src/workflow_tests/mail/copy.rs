@@ -343,7 +343,7 @@ fn empty_account_sync_pages(scope: &str) -> [MessageDeltaPage; 2] {
     ]
 }
 
+mod cache;
 mod capability_refusal;
 mod destination_validation;
-mod cache;
 mod recovery;
