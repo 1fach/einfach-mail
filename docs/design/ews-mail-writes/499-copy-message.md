@@ -290,7 +290,7 @@ Add `MailAction::Copy` to `EWS_MAIL_ACTIONS` as the final code commit of the EWS
 
 - [Issue #499: Copy a message](https://github.com/1fach/einfach-mail/issues/499), open with no comments when this design brief was prepared. Its scope is one cached message copied to another folder, with sync reconciliation and no duplicate source row.
 - ADR 0068, points 1-12, identity rules 1-7, and the 2026-11-17 and 2026-11-18 amendments.
-- `crates/application/src/mail/workflow/actions.rs:190-233,454-459,510-550,620-645` and `crates/application/src/shared/reservations.rs:32-64` for folder action checks, capability lookup order, confirmed-ID cache flow, reservation behavior, and the in-memory recovery guard.
+- `crates/application/src/mail/workflow/actions.rs:190-233,454-459,510-550,620-645` and `crates/application/src/shared/reservations.rs:32-64,72-78` for folder action checks, capability lookup order, confirmed-ID cache flow, reservation behavior, the folder reservation conflict check, and the in-memory recovery guard.
 - `crates/application/src/mail/cache.rs:448-468` and `crates/persistence/src/mail/store.rs:603-632` for the current move cache contract and transaction entry point.
 - `crates/persistence/src/mail/store/sync.rs:149-231` for sync upsert identity and body invalidation.
 - `crates/application/src/mail/workflow/sync.rs:16-68` and `crates/application/src/shared/recovery.rs:24-44` for the persisted account-wide 90-day cutoff and account recovery state.
