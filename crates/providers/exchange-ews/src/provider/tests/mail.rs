@@ -138,6 +138,33 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
     );
 }
 
+#[test]
+fn ews_folder_read_capability_stays_off_at_and_above_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let capabilities = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+    };
+
+    for (case, version) in [
+        ("unknown version", None),
+        ("below minimum", Some(product_version(("847", "31")))),
+        ("minimum build", Some(product_version(("847", "32")))),
+        ("newer build", Some(product_version(("2507", "10")))),
+    ] {
+        assert!(
+            !capabilities(version).supports(MailAction::MarkFolderRead),
+            "MarkFolderRead stays off for {case}"
+        );
+    }
+}
+
 fn product_version(build: (&str, &str)) -> ExchangeProductVersion {
     let info = ServerVersionInfo {
         major_version: Some("15".to_owned()),

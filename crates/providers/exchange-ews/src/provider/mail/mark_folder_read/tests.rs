@@ -1,5 +1,7 @@
-use einfach_mail_application::{MarkFolderReadReport, MarkFolderReadStatus};
-use einfach_mail_domain::FolderId;
+use einfach_mail_application::{
+    MailOperationError, MailProvider, MarkFolderReadReport, MarkFolderReadStatus,
+};
+use einfach_mail_domain::{FolderId, FolderReference};
 use httpmock::MockServer;
 
 use super::{
@@ -209,6 +211,29 @@ fn ews_folder_read_serializes_one_receipt_suppressed_folder_request() {
         String::from_utf8(request).expect("serialized SOAP is UTF-8"),
         expected_request()
     );
+}
+
+#[tokio::test]
+async fn ews_folder_read_gate_off_sends_no_soap() {
+    let server = MockServer::start_async().await;
+    let session = authenticated_session(&server, LONG_TIMEOUT).await;
+    let folder = FolderReference::new(session.profile.id().clone(), synthetic_folder_id());
+    let provider =
+        crate::provider::ExchangeEwsProvider::new(crate::provider::tests::EmptySettingsStore);
+    *provider.session.write().await = Some(std::sync::Arc::new(session));
+    let write_request = server
+        .mock_async(|when, then| {
+            when.method("POST")
+                .path(ENDPOINT_PATH)
+                .body_includes("MarkAllItemsAsRead");
+            Reply::ok(SUCCESS_RESPONSE).respond(then);
+        })
+        .await;
+
+    let result = provider.mark_folder_read(&folder).await;
+
+    write_request.assert_calls_async(0).await;
+    assert_eq!(result, Err(MailOperationError::UnsupportedOperation));
 }
 
 #[tokio::test]
