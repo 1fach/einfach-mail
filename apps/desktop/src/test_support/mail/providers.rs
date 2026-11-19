@@ -7,8 +7,8 @@ use std::{
 };
 
 use einfach_mail_application::{
-    MailOperationError, MailProvider, MailSendProviderError, MessageDeltaPageResponse,
-    MessageDeltaRequest, MessageDeltaResponse,
+    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
+    MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailAction, MailCapabilities,
@@ -159,6 +159,8 @@ pub(crate) struct ReadStateProvider {
     folders: Option<Vec<MailFolder>>,
     sync_gate: Mutex<Option<SyncGate>>,
     offline: OfflineProvider,
+    folder_read_response: Option<FolderReadActionResponse>,
+    pub(crate) folder_read_calls: Arc<AtomicUsize>,
 }
 
 struct SyncGate {
@@ -182,7 +184,14 @@ impl ReadStateProvider {
             offline: OfflineProvider {
                 body_fetches: Arc::new(AtomicUsize::new(0)),
             },
+            folder_read_response: None,
+            folder_read_calls: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    pub(crate) fn with_folder_read(mut self, response: FolderReadActionResponse) -> Self {
+        self.folder_read_response = Some(response);
+        self
     }
 
     pub(crate) fn with_folders(mut self, folders: Vec<MailFolder>) -> Self {
@@ -222,12 +231,32 @@ impl ReadStateProvider {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum FolderReadActionResponse {
+    Report(MarkFolderReadReport),
+    Error(MailOperationError),
+    Pending,
+}
+
 impl MailProvider for ReadStateProvider {
     fn mail_capabilities(
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(mail_capabilities_without_copy()))
+        ready(Ok(if self.folder_read_response.is_some() {
+            MailCapabilities::from_actions([
+                MailAction::SetReadState,
+                MailAction::SetFollowUpFlagStatus,
+                MailAction::Send,
+                MailAction::Reply,
+                MailAction::Move,
+                MailAction::Delete,
+                MailAction::SetJunkStatus,
+                MailAction::MarkFolderRead,
+            ])
+        } else {
+            mail_capabilities_without_copy()
+        }))
     }
 
     fn list_folders(
@@ -324,6 +353,27 @@ impl MailProvider for ReadStateProvider {
                 }
                 ReadStateActionResponse::Deny => Err(MailOperationError::AccessDenied),
                 ReadStateActionResponse::Offline => Err(MailOperationError::ServiceUnavailable),
+            }
+        }
+    }
+
+    fn mark_folder_read(
+        &self,
+        _: &FolderReference,
+    ) -> impl Future<Output = Result<MarkFolderReadReport, MailOperationError>> + Send + '_ {
+        let response = self.folder_read_response;
+        let calls = Arc::clone(&self.folder_read_calls);
+        async move {
+            let Some(response) = response else {
+                return Err(MailOperationError::UnsupportedOperation);
+            };
+            calls.fetch_add(1, Ordering::Relaxed);
+            match response {
+                FolderReadActionResponse::Report(report) => Ok(report),
+                FolderReadActionResponse::Error(error) => Err(error),
+                FolderReadActionResponse::Pending => {
+                    pending::<Result<MarkFolderReadReport, MailOperationError>>().await
+                }
             }
         }
     }

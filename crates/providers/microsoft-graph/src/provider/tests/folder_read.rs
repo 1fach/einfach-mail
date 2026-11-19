@@ -796,3 +796,50 @@ async fn graph_folder_read_no_unread_sends_no_batch() {
     listing.assert_calls_async(1).await;
     patch.assert_calls_async(0).await;
 }
+
+async fn assert_folder_read_batch_auth_failure_is_uncertain(status: u16) {
+    let server = MockServer::start_async().await;
+    let unread = unread_page(vec![unread_message("synthetic-auth-failure-message")], None);
+    let listing = server
+        .mock_async(move |when, then| {
+            when.method(GET).path(FOLDER_READ_PATH);
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(unread.to_string());
+        })
+        .await;
+    let batch = server
+        .mock_async(move |when, then| {
+            when.method(POST)
+                .path("/v1.0/$batch")
+                .header(
+                    "authorization",
+                    format!("Bearer {FOLDER_READ_ACCESS_TOKEN}"),
+                );
+            then.status(status);
+        })
+        .await;
+    let (provider, folder) = folder_read_provider(&server).await;
+
+    let report = provider
+        .mark_folder_read(&folder)
+        .await
+        .expect("outer auth response keeps the caller-visible outcome uncertain");
+    assert_mark_folder_read_counts(report, (1, 0, 0, 1, 0));
+    listing.assert_calls_async(1).await;
+    batch.assert_calls_async(1).await;
+    let session = provider.config.session.lock().await;
+    assert!(session
+        .as_ref()
+        .is_some_and(|session| session.access_token.is_none()));
+}
+
+#[tokio::test]
+async fn graph_folder_read_outer_401_keeps_unknown_outcome_and_invalidates_token_once() {
+    assert_folder_read_batch_auth_failure_is_uncertain(401).await;
+}
+
+#[tokio::test]
+async fn graph_folder_read_outer_403_keeps_unknown_outcome_and_invalidates_token_once() {
+    assert_folder_read_batch_auth_failure_is_uncertain(403).await;
+}

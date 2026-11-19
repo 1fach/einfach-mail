@@ -112,17 +112,25 @@ pub(super) async fn invalidate_rejected_access_token<T>(
     if !matches!(&graph_result, Err(GraphError::AccessTokenRejected)) {
         return graph_result;
     }
+    invalidate_access_token_if_current(config, account_id, rejected_token).await;
+    graph_result
+}
+
+pub(super) async fn invalidate_access_token_if_current(
+    config: &ProviderConfig,
+    account_id: &AccountId,
+    request_token: &Arc<AccessToken>,
+) {
     let mut session = config.session.lock().await;
     let Some(account_session) = session.as_mut() else {
-        return graph_result;
+        return;
     };
     if &account_session.account_id == account_id
         && account_session
             .access_token
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, rejected_token))
+            .is_some_and(|current| Arc::ptr_eq(current, request_token))
     {
         account_session.access_token = None;
     }
-    graph_result
 }

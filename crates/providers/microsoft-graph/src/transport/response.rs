@@ -224,6 +224,14 @@ async fn folder_read_batch_response_result(
     response: Response,
     reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
 ) -> Option<Result<GraphResponse, GraphError>> {
+    if matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ) {
+        return Some(Err(
+            GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken,
+        ));
+    }
     if response.status() != StatusCode::OK {
         return Some(Err(GraphError::FolderReadBatchOutcomeUnknown));
     }

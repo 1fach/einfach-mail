@@ -8,6 +8,7 @@ use crate::{
     error::GraphError,
     transport::{GraphAuthority, GraphReadOperation, GraphTransportHandle},
 };
+use einfach_mail_application::MarkFolderReadReport;
 use einfach_mail_domain::{
     AccountCapabilities, AccountId, AccountProfile, CalendarCapabilities, MailAction,
     MailCapabilities,
@@ -23,6 +24,11 @@ pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 8] = [
     MailAction::SetJunkStatus,
     MailAction::Copy,
 ];
+
+pub(crate) struct GraphMarkFolderReadResult {
+    pub(crate) report: MarkFolderReadReport,
+    pub(crate) invalidate_access_token: bool,
+}
 
 mod calendar;
 mod mail;

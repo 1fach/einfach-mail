@@ -20,7 +20,10 @@ use einfach_mail_provider_runtime as worker;
 
 use super::{
     MicrosoftGraphProvider, ProviderConfig,
-    session::{AccessTokenError, ensure_access_token, invalidate_rejected_access_token},
+    session::{
+        AccessTokenError, ensure_access_token, invalidate_access_token_if_current,
+        invalidate_rejected_access_token,
+    },
 };
 use crate::wire::GRAPH_MAIL_ACTIONS;
 
@@ -174,7 +177,15 @@ impl MailProvider for MicrosoftGraphProvider {
             let result = graph_api
                 .mark_folder_read(&folder, Arc::clone(&token))
                 .await;
-            map_mail_result(&config, account_id, &token, result).await
+            match result {
+                Ok(folder_read) => {
+                    if folder_read.invalidate_access_token {
+                        invalidate_access_token_if_current(&config, account_id, &token).await;
+                    }
+                    Ok(folder_read.report)
+                }
+                Err(error) => map_mail_result(&config, account_id, &token, Err(error)).await,
+            }
         })
     }
 
@@ -359,6 +370,7 @@ fn map_graph_error(error: GraphError) -> MailOperationError {
         | GraphError::WorkerClosed
         | GraphError::Transport
         | GraphError::FolderReadBatchOutcomeUnknown
+        | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
         | GraphError::SendRejected
         | GraphError::SendOutcomeUnknown
         | GraphError::CalendarEventCreationRejected
@@ -391,6 +403,7 @@ fn map_send_graph_error(error: GraphError) -> MailSendProviderError {
         | GraphError::ResponseTooLarge
         | GraphError::PaginationLimitExceeded
         | GraphError::FolderReadBatchOutcomeUnknown
+        | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
         | GraphError::ReadReceiptRisk
         | GraphError::MessageUpdateOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown

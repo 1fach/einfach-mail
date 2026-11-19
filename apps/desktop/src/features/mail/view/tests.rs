@@ -50,6 +50,7 @@ mod body_rendering;
 mod composer;
 mod day_groups;
 mod folder_navigation;
+mod folder_read;
 mod follow_up_flag;
 mod helpers;
 mod junk_status;

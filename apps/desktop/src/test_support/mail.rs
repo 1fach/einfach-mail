@@ -14,6 +14,7 @@ pub(crate) use fixtures::{
 };
 #[cfg(test)]
 pub(crate) use providers::{
-    MessageCopyActionResponse, MessageMoveActionResponse, OfflineProvider, PermissionProvider,
-    ReadStateActionResponse, ReadStateProvider, message_copy_provider, message_move_provider,
+    FolderReadActionResponse, MessageCopyActionResponse, MessageMoveActionResponse,
+    OfflineProvider, PermissionProvider, ReadStateActionResponse, ReadStateProvider,
+    message_copy_provider, message_move_provider,
 };
