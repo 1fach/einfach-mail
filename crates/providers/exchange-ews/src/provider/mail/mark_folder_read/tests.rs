@@ -27,6 +27,21 @@ const SUCCESS_RESPONSE: &[u8] =
   </soap:Body>
 </soap:Envelope>"#;
 
+const WRONG_MESSAGES_NAMESPACE_RESPONSE: &[u8] =
+    br#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Header />
+  <soap:Body xmlns:m="urn:wrong-ews-namespace"
+             xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+    <m:MarkAllItemsAsReadResponse>
+      <m:ResponseMessages>
+        <m:MarkAllItemsAsReadResponseMessage ResponseClass="Success">
+          <m:ResponseCode>NoError</m:ResponseCode>
+        </m:MarkAllItemsAsReadResponseMessage>
+      </m:ResponseMessages>
+    </m:MarkAllItemsAsReadResponse>
+  </soap:Body>
+</soap:Envelope>"#;
+
 const ERROR_RESPONSE: &[u8] =
     br#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
   <soap:Header />
@@ -96,9 +111,42 @@ fn assert_uncertain_class_and_code_shapes() {
 }
 
 fn assert_uncertain_response_shapes() {
+    assert_wrong_namespace_responses_are_uncertain();
     assert_missing_code_is_uncertain();
     assert_missing_and_extra_responses_are_uncertain();
     assert_malformed_response_is_uncertain();
+}
+
+fn assert_wrong_namespace_responses_are_uncertain() {
+    assert_uncertain(
+        WRONG_MESSAGES_NAMESPACE_RESPONSE,
+        "wrong EWS messages namespace",
+    );
+    let wrong_body_namespace = mutated(
+        SUCCESS_RESPONSE,
+        "<soap:Body xmlns:m=",
+        "<soap:Body xmlns:soap=\"urn:wrong-soap-namespace\" xmlns:m=",
+    );
+    assert_uncertain(&wrong_body_namespace, "wrong SOAP Body namespace");
+
+    for element_name in [
+        "MarkAllItemsAsReadResponse",
+        "ResponseMessages",
+        "MarkAllItemsAsReadResponseMessage",
+        "ResponseCode",
+    ] {
+        let wrong_namespace = with_wrong_ews_element_namespace(SUCCESS_RESPONSE, element_name);
+        assert_uncertain(&wrong_namespace, element_name);
+    }
+}
+
+fn with_wrong_ews_element_namespace(document: &[u8], element_name: &str) -> Vec<u8> {
+    let opening = format!("<m:{element_name}");
+    let wrong_opening = format!("<x:{element_name} xmlns:x=\"urn:wrong-ews-namespace\"");
+    let document = mutated(document, &opening, &wrong_opening);
+    let closing = format!("</m:{element_name}>");
+    let wrong_closing = format!("</x:{element_name}>");
+    mutated(&document, &closing, &wrong_closing)
 }
 
 fn assert_missing_code_is_uncertain() {
