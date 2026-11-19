@@ -22,6 +22,7 @@ use super::{
     MicrosoftGraphProvider, ProviderConfig,
     session::{AccessTokenError, ensure_access_token, invalidate_rejected_access_token},
 };
+use crate::wire::GRAPH_MAIL_ACTIONS;
 
 impl From<AccessTokenError> for MailOperationError {
     fn from(error: AccessTokenError) -> Self {
@@ -53,7 +54,7 @@ impl MailProvider for MicrosoftGraphProvider {
         &self,
         _account_id: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(MailCapabilities::full_access()))
+        ready(Ok(MailCapabilities::from_actions(GRAPH_MAIL_ACTIONS)))
     }
 
     fn list_folders(
@@ -192,6 +193,15 @@ impl MailProvider for MicrosoftGraphProvider {
             message_id.clone(),
             destination_folder.clone(),
         )
+    }
+
+    fn copy_message(
+        &self,
+        _source_folder: &FolderReference,
+        _message_id: &MessageId,
+        _destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
     }
 
     fn set_junk_status(

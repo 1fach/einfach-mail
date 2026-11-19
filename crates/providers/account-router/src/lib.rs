@@ -340,6 +340,34 @@ where
         }
     }
 
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let source_folder = source_folder.clone();
+        let message_id = message_id.clone();
+        let destination_folder = destination_folder.clone();
+        async move {
+            match require_selected_provider(
+                self.selected_provider().await,
+                MailOperationError::SignInRequired,
+            )? {
+                ProviderKind::MicrosoftGraph => {
+                    self.graph
+                        .copy_message(&source_folder, &message_id, &destination_folder)
+                        .await
+                }
+                ProviderKind::ExchangeEws => {
+                    self.ews
+                        .copy_message(&source_folder, &message_id, &destination_folder)
+                        .await
+                }
+            }
+        }
+    }
+
     fn set_junk_status(
         &self,
         source_folder: &FolderReference,
@@ -603,7 +631,7 @@ mod tests {
         ExchangeEwsAccountSettings, ExchangeEwsAccountSettingsStore, ExchangeEwsSettingsError,
         MailOperationError, MailProvider,
     };
-    use einfach_mail_domain::{AccountId, CalendarCapabilities, MailCapabilities};
+    use einfach_mail_domain::{AccountId, CalendarCapabilities, MailAction, MailCapabilities};
     use einfach_mail_exchange_ews::ExchangeEwsProvider;
     use einfach_mail_microsoft_graph::MicrosoftGraphProvider;
 
@@ -693,7 +721,15 @@ mod tests {
         *router.active_provider.write().await = Some(ProviderKind::MicrosoftGraph);
         assert_eq!(
             router.mail_capabilities(&account_id).await,
-            Ok(MailCapabilities::full_access())
+            Ok(MailCapabilities::from_actions([
+                MailAction::SetReadState,
+                MailAction::SetFollowUpFlagStatus,
+                MailAction::Send,
+                MailAction::Reply,
+                MailAction::Move,
+                MailAction::Delete,
+                MailAction::SetJunkStatus,
+            ]))
         );
 
         *router.active_provider.write().await = Some(ProviderKind::ExchangeEws);

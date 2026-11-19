@@ -54,6 +54,9 @@ pub enum MailOperationError {
     /// The provider may have moved a message but did not return exact confirmation.
     #[error("the message move outcome is unknown")]
     MoveOutcomeUnknown,
+    /// The provider may have copied a message but did not return exact confirmation.
+    #[error("the message copy outcome is unknown")]
+    CopyOutcomeUnknown,
     /// The provider cannot rule out a read receipt for this unread message and sent nothing.
     #[error("moving this unread message could send a read receipt")]
     ReadReceiptRisk,
@@ -133,7 +136,8 @@ impl From<MailOperationError> for MailSendProviderError {
             MailOperationError::UnsupportedOperation => Self::UnsupportedOperation,
             MailOperationError::RateLimited { retry_after } => Self::RateLimited { retry_after },
             MailOperationError::MessageUpdateOutcomeUnknown
-            | MailOperationError::MoveOutcomeUnknown => Self::OutcomeUnknown,
+            | MailOperationError::MoveOutcomeUnknown
+            | MailOperationError::CopyOutcomeUnknown => Self::OutcomeUnknown,
             MailOperationError::CredentialStoreUnavailable
             | MailOperationError::ServiceUnavailable
             | MailOperationError::InvalidResponse
@@ -310,6 +314,25 @@ pub trait MailProvider: Send + Sync {
     /// [`MailOperationError::MessageChanged`] when the message changed or left the source folder
     /// after the last sync, or another provider error when it rejects the request.
     fn move_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_;
+
+    /// Copies one message to `destination_folder` and returns the confirmed destination ID.
+    ///
+    /// A successful result contains a non-empty ID different from `message_id`. Implementations
+    /// validate the provider response against the requested destination and never replay a
+    /// request whose outcome is uncertain.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::AccountMismatch`] when either folder is outside the signed-in
+    /// account, [`MailOperationError::CopyOutcomeUnknown`] when the provider may have created a
+    /// copy without exact confirmation, [`MailOperationError::UnsupportedOperation`] when the
+    /// provider has not implemented Copy, or another provider error when it rejects the request.
+    fn copy_message(
         &self,
         source_folder: &FolderReference,
         message_id: &MessageId,

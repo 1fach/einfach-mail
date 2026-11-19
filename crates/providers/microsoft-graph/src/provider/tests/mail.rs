@@ -1,4 +1,59 @@
+#[tokio::test]
+async fn graph_copy_capability_and_provider_method_stay_off_before_g2() {
+    let server = MockServer::start_async().await;
+    let unexpected_copy = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message-id/copy");
+            then.status(201)
+                .header("content-type", "application/json")
+                .body(r#"{"id":"synthetic-copy-id","parentFolderId":"archive"}"#);
+        })
+        .await;
+    let (browser_sender, _browser_receiver) = mpsc::unbounded_channel();
+    let provider = synthetic_provider(
+        &server,
+        browser_sender,
+        Arc::new(MemoryRefreshTokenStore::new(None)),
+    );
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account ID is valid");
+    let source = FolderReference::new(
+        account.clone(),
+        FolderId::try_from("inbox".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let destination = FolderReference::new(
+        account.clone(),
+        FolderId::try_from("archive".to_owned()).expect("synthetic folder ID is valid"),
+    );
+    let message_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
 
+    let capabilities = provider
+        .mail_capabilities(&account)
+        .await
+        .expect("Graph capabilities are available");
+    assert_eq!(
+        capabilities,
+        MailCapabilities::from_actions([
+            MailAction::SetReadState,
+            MailAction::SetFollowUpFlagStatus,
+            MailAction::Send,
+            MailAction::Reply,
+            MailAction::Move,
+            MailAction::Delete,
+            MailAction::SetJunkStatus,
+        ])
+    );
+    assert!(!capabilities.supports(MailAction::Copy));
+    assert_eq!(
+        provider
+            .copy_message(&source, &message_id, &destination)
+            .await,
+        Err(MailOperationError::UnsupportedOperation)
+    );
+    unexpected_copy.assert_calls_async(0).await;
+}
 
 #[tokio::test]
 async fn reply_to_message_preserves_accepted_and_unknown_post_outcomes() {

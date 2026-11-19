@@ -30,6 +30,7 @@ pub(crate) type FollowUpFlagGate =
 pub(crate) type JunkStatusCallLog =
     Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>;
 pub(crate) type JunkStatusProviderCallLog = Arc<Mutex<Vec<&'static str>>>;
+pub(crate) type CopyCallLog = Arc<Mutex<Vec<(FolderReference, MessageId, FolderReference)>>>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum FollowUpFlagResponse {
@@ -42,6 +43,7 @@ pub(crate) enum FollowUpFlagResponse {
 pub(crate) struct FixtureProvider {
     pub(crate) account_id: AccountId,
     pub(crate) mail_capabilities: MailCapabilities,
+    pub(crate) mail_capabilities_gate: ProviderGate,
     pub(crate) folders: Vec<MailFolder>,
     pub(crate) folder_list_gate: Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>,
     pub(crate) folder_snapshots: Arc<Mutex<VecDeque<Vec<MailFolder>>>>,
@@ -64,6 +66,9 @@ pub(crate) struct FixtureProvider {
     /// The ID a successful move returns. `None` returns the source ID.
     pub(crate) moved_message_id: Arc<Mutex<Option<MessageId>>>,
     pub(crate) move_gate: ProviderGate,
+    pub(crate) message_copies: CopyCallLog,
+    pub(crate) copy_result: Arc<Mutex<Result<MessageId, MailOperationError>>>,
+    pub(crate) copy_gate: ProviderGate,
     pub(crate) junk_status_calls: JunkStatusCallLog,
     pub(crate) junk_status_provider_calls: JunkStatusProviderCallLog,
     pub(crate) inbox_folder_id: FolderId,
@@ -115,6 +120,7 @@ impl FixtureProvider {
         Self {
             account_id,
             mail_capabilities: MailCapabilities::full_access(),
+            mail_capabilities_gate: Arc::new(Mutex::new(None)),
             folders,
             folder_list_gate: None,
             folder_snapshots: Arc::new(Mutex::new(VecDeque::new())),
@@ -136,6 +142,12 @@ impl FixtureProvider {
             move_result: Arc::new(Mutex::new(Ok(()))),
             moved_message_id: Arc::new(Mutex::new(None)),
             move_gate: Arc::new(Mutex::new(None)),
+            message_copies: Arc::new(Mutex::new(Vec::new())),
+            copy_result: Arc::new(Mutex::new(Ok(MessageId::try_from(
+                "synthetic-copy-message-id".to_owned(),
+            )
+            .expect("synthetic copy message ID is valid")))),
+            copy_gate: Arc::new(Mutex::new(None)),
             junk_status_calls: Arc::new(Mutex::new(Vec::new())),
             junk_status_provider_calls: Arc::new(Mutex::new(Vec::new())),
             inbox_folder_id: FolderId::try_from("folder-inbox".to_owned())
@@ -202,6 +214,31 @@ impl FixtureProvider {
         (started_rx, release_tx)
     }
 
+    pub(crate) fn hold_next_mail_capabilities(
+        &self,
+    ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
+        let (started_tx, started_rx) = smol::channel::bounded(1);
+        let (release_tx, release_rx) = smol::channel::bounded(1);
+        *self
+            .mail_capabilities_gate
+            .lock()
+            .expect("synthetic mail-capability gate mutex is healthy") =
+            Some((started_tx, release_rx));
+        (started_rx, release_tx)
+    }
+
+    pub(crate) fn hold_next_message_copy(
+        &self,
+    ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
+        let (started_tx, started_rx) = smol::channel::bounded(1);
+        let (release_tx, release_rx) = smol::channel::bounded(1);
+        *self
+            .copy_gate
+            .lock()
+            .expect("synthetic copy gate mutex is healthy") = Some((started_tx, release_rx));
+        (started_rx, release_tx)
+    }
+
     pub(crate) fn hold_next_well_known_folder_lookup(
         &self,
     ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
@@ -244,6 +281,14 @@ impl FixtureProvider {
         self
     }
 
+    pub(crate) fn with_copy_result(
+        mut self,
+        result: Result<MessageId, MailOperationError>,
+    ) -> Self {
+        self.copy_result = Arc::new(Mutex::new(result));
+        self
+    }
+
     pub(crate) fn with_well_known_folder_error(mut self, error: MailOperationError) -> Self {
         self.well_known_folder_error = Some(error);
         self
@@ -265,15 +310,35 @@ impl MailProvider for FixtureProvider {
         &self,
         account_id: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        self.junk_status_provider_calls
+        let calls = Arc::clone(&self.junk_status_provider_calls);
+        let gate = self
+            .mail_capabilities_gate
             .lock()
-            .expect("synthetic junk-status provider call log mutex is not poisoned")
-            .push("mail_capabilities");
-        ready(if account_id == &self.account_id {
-            Ok(self.mail_capabilities)
-        } else {
-            Err(MailOperationError::AccountMismatch)
-        })
+            .expect("synthetic mail-capability gate mutex is healthy")
+            .take();
+        let account_matches = account_id == &self.account_id;
+        let capabilities = self.mail_capabilities;
+        async move {
+            calls
+                .lock()
+                .expect("synthetic provider call log mutex is healthy")
+                .push("mail_capabilities");
+            if let Some((started, release)) = gate {
+                started
+                    .send(())
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+                release
+                    .recv()
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+            }
+            if account_matches {
+                Ok(capabilities)
+            } else {
+                Err(MailOperationError::AccountMismatch)
+            }
+        }
     }
 
     fn list_folders(
@@ -500,6 +565,51 @@ impl MailProvider for FixtureProvider {
                 .expect("synthetic moved-ID mutex is not poisoned")
                 .clone();
             Ok(override_id.unwrap_or(source_message_id))
+        }
+    }
+
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+    ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
+        let account_matches = source_folder.account_id() == &self.account_id
+            && destination_folder.account_id() == &self.account_id;
+        let request = (
+            source_folder.clone(),
+            message_id.clone(),
+            destination_folder.clone(),
+        );
+        let calls = Arc::clone(&self.message_copies);
+        let result = Arc::clone(&self.copy_result);
+        let gate = self
+            .copy_gate
+            .lock()
+            .expect("synthetic copy gate mutex is healthy")
+            .take();
+        async move {
+            if !account_matches {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic copy call log mutex is healthy")
+                .push(request);
+            if let Some((started, release)) = gate {
+                started
+                    .send(())
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+                release
+                    .recv()
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+            }
+            result
+                .lock()
+                .expect("synthetic copy result mutex is healthy")
+                .clone()
         }
     }
 

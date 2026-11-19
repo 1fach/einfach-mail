@@ -49,7 +49,7 @@ use self::{
         apply_delta_change, begin_checkpoint_write, begin_full_resync_transaction, body_type_name,
         ensure_account_scope_row, read_sync_state, update_sync_progress,
     },
-    writes::move_cached_message,
+    writes::{copy_cached_message, move_cached_message},
 };
 
 type MailCacheResult<T> = Result<T, MailCacheFailure>;
@@ -103,6 +103,31 @@ impl SqliteAccountCache {
 
     fn check_folder(&self, folder: &FolderReference) -> Result<(), MailCacheError> {
         self.check_mail_account(folder.account_id())
+    }
+
+    async fn commit_cached_message_copy(
+        &self,
+        source_folder: FolderReference,
+        destination_folder: FolderReference,
+        source_message_id: MessageId,
+        destination_message_id: MessageId,
+    ) -> Result<(), MailCacheError> {
+        let client = self.client.clone();
+        client
+            .conn_mut_and_then(move |connection| {
+                let transaction = connection.transaction()?;
+                copy_cached_message(
+                    &transaction,
+                    &source_folder,
+                    &destination_folder,
+                    &source_message_id,
+                    &destination_message_id,
+                )?;
+                transaction.commit()?;
+                Ok(())
+            })
+            .await
+            .map_err(MailCacheFailure::public)
     }
 }
 
@@ -635,6 +660,35 @@ impl MailCache for SqliteAccountCache {
                 })
                 .await
                 .map_err(MailCacheFailure::public)
+        }
+    }
+
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
+    ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        let validation = self
+            .check_folder(source_folder)
+            .and_then(|()| self.check_folder(destination_folder));
+        let source_folder = source_folder.clone();
+        let destination_folder = destination_folder.clone();
+        let source_message_id = source_message_id.clone();
+        let destination_message_id = destination_message_id.clone();
+        async move {
+            validation?;
+            if source_folder == destination_folder {
+                return Err(MailCacheError::InvalidData);
+            }
+            self.commit_cached_message_copy(
+                source_folder,
+                destination_folder,
+                source_message_id,
+                destination_message_id,
+            )
+            .await
         }
     }
 

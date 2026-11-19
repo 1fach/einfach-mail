@@ -279,7 +279,7 @@ Add `MailAction::Copy` to `EWS_MAIL_ACTIONS` as the final code commit of the EWS
 
 ### Progress
 
-- 2026-11-18: Design and ADR 0068 updated for fix round 1. No Graph tenant or live Exchange host ran. No Copy capability or provider code changed.
+- 2026-11-18: C1 adds the domain, workflow, provider-port, and transactional cache contract. Graph and EWS Copy capabilities remain off; no Graph tenant or live Exchange host ran.
 
 ## Sources
 

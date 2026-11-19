@@ -453,6 +453,27 @@ pub trait MailCache: Send + Sync {
         destination_message_id: &MessageId,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
 
+    /// Copies a cached message to another folder under its provider-confirmed ID.
+    ///
+    /// The transaction retains the source row and body. If synchronization already inserted the
+    /// destination ID, destination values win and missing nullable metadata or body values are
+    /// filled from the source.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailCacheError::AccountMismatch`] when either folder belongs to another account,
+    /// [`MailCacheError::MessageNotCached`] when the source message is absent,
+    /// [`MailCacheError::InvalidData`] when the destination folder is absent or both folders are
+    /// equal, or the destination ID equals the source ID, or [`MailCacheError::Unavailable`] when
+    /// the transaction fails. An error leaves the source row unchanged.
+    fn copy_message(
+        &self,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
+    ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
+
     /// Stores an opened raw body only when its message remains in the folder cache.
     ///
     /// # Errors
