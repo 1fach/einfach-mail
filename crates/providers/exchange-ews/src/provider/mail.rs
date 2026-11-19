@@ -2,7 +2,7 @@ use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
     ExchangeEwsAccountSettingsStore, MailOperationError, MailProvider, MailSendProviderError,
-    MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
+    MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -28,6 +28,7 @@ use self::{
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
     folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     junk_status::set_junk_status_in_session,
+    mark_folder_read::mark_folder_read_in_session,
     move_item::move_message_in_session,
 };
 use super::{
@@ -57,6 +58,7 @@ mod copy_item;
 mod flag;
 mod folder_kinds;
 mod junk_status;
+mod mark_folder_read;
 mod move_item;
 pub(crate) mod read_state;
 #[cfg(test)]
@@ -198,6 +200,24 @@ where
 
             worker::run(move |_cancellation: CancellationToken| async move {
                 update_message_read_state(&session, &message_id, requested).await
+            })
+            .await
+        }
+    }
+
+    fn mark_folder_read(
+        &self,
+        folder: &FolderReference,
+    ) -> impl Future<Output = Result<MarkFolderReadReport, MailOperationError>> + Send + '_ {
+        let folder = folder.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, folder.account_id()).await?;
+            session.require_mail_action(MailAction::MarkFolderRead)?;
+            let folder_id = folder.folder_id().clone();
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                mark_folder_read_in_session(&session, &folder_id).await
             })
             .await
         }
