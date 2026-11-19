@@ -41,7 +41,6 @@ const FOLDER_KIND_PRECEDENCE: [MailFolderKind; 6] = [
     MailFolderKind::JunkEmail,
     MailFolderKind::Archive,
 ];
-
 impl GraphApi {
     pub(crate) async fn list_folders(
         &self,

@@ -105,6 +105,32 @@ impl GraphAuthority {
         self.validated_url(self.message_path(message_id)?)
     }
 
+    pub fn folder_unread_messages_path(&self, folder_id: &str) -> Result<GraphUrl, GraphError> {
+        let mut url = self.folder_path(folder_id, "messages")?;
+        url.query_pairs_mut()
+            .append_pair("$filter", "isRead eq false")
+            .append_pair("$select", "id,isReadReceiptRequested")
+            .append_pair("$top", "1000");
+        self.validated_url(url)
+    }
+
+    pub fn batch_path(&self) -> Result<GraphUrl, GraphError> {
+        let url = self
+            .base_url
+            .join("$batch")
+            .map_err(|_| GraphError::UnsafeLink)?;
+        self.validated_url(url)
+    }
+
+    pub fn message_batch_update_path(&self, message_id: &str) -> Result<String, GraphError> {
+        let url = self.message_path(message_id)?;
+        let api_prefix = GRAPH_API_PATH_PREFIX.trim_end_matches('/');
+        url.path()
+            .strip_prefix(api_prefix)
+            .map(str::to_owned)
+            .ok_or(GraphError::UnsafeLink)
+    }
+
     pub fn message_move_path(&self, message_id: &str) -> Result<GraphUrl, GraphError> {
         let mut url = self.message_path(message_id)?;
         url.path_segments_mut()

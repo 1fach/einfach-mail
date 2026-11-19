@@ -10,6 +10,8 @@ pub(super) enum GraphError {
     AccessDenied,
     RateLimited { retry_after: Option<Duration> },
     MessageUpdateOutcomeUnknown,
+    FolderReadBatchOutcomeUnknown,
+    ReadReceiptRisk,
     SendRejected,
     SendOutcomeUnknown,
     MessageMoveOutcomeUnknown,

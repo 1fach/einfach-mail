@@ -26,6 +26,7 @@ pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 8] = [
 
 mod calendar;
 mod mail;
+mod mark_folder_read;
 mod pagination;
 mod shared;
 

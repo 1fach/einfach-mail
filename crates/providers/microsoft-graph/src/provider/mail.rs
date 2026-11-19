@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::GraphError;
 use einfach_mail_application::{
-    MailOperationError, MailProvider, MailSendProviderError, MessageDeltaRequest,
-    MessageDeltaResponse,
+    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
+    MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
@@ -156,6 +156,23 @@ impl MailProvider for MicrosoftGraphProvider {
             let graph_api = config.graph_api().map_err(map_graph_error)?;
             let result = graph_api
                 .set_message_read_state(&message_id, requested, Arc::clone(&token))
+                .await;
+            map_mail_result(&config, account_id, &token, result).await
+        })
+    }
+
+    fn mark_folder_read(
+        &self,
+        folder: &FolderReference,
+    ) -> impl Future<Output = Result<MarkFolderReadReport, MailOperationError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let folder = folder.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            let account_id = folder.account_id();
+            let token = ensure_access_token(&config, account_id).await?;
+            let graph_api = config.graph_api().map_err(map_graph_error)?;
+            let result = graph_api
+                .mark_folder_read(&folder, Arc::clone(&token))
                 .await;
             map_mail_result(&config, account_id, &token, result).await
         })
@@ -329,6 +346,7 @@ fn map_graph_error(error: GraphError) -> MailOperationError {
         GraphError::AccessDenied => MailOperationError::AccessDenied,
         GraphError::RateLimited { retry_after } => MailOperationError::RateLimited { retry_after },
         GraphError::MessageUpdateOutcomeUnknown => MailOperationError::MessageUpdateOutcomeUnknown,
+        GraphError::ReadReceiptRisk => MailOperationError::ReadReceiptRisk,
         GraphError::ResponseTooLarge | GraphError::PaginationLimitExceeded => {
             MailOperationError::ResourceLimitExceeded
         }
@@ -340,6 +358,7 @@ fn map_graph_error(error: GraphError) -> MailOperationError {
         GraphError::WorkerStart
         | GraphError::WorkerClosed
         | GraphError::Transport
+        | GraphError::FolderReadBatchOutcomeUnknown
         | GraphError::SendRejected
         | GraphError::SendOutcomeUnknown
         | GraphError::CalendarEventCreationRejected
@@ -371,6 +390,8 @@ fn map_send_graph_error(error: GraphError) -> MailSendProviderError {
         | GraphError::InvalidRecord
         | GraphError::ResponseTooLarge
         | GraphError::PaginationLimitExceeded
+        | GraphError::FolderReadBatchOutcomeUnknown
+        | GraphError::ReadReceiptRisk
         | GraphError::MessageUpdateOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown
         | GraphError::MessageCopyOutcomeUnknown
