@@ -62,11 +62,11 @@ pub enum MarkFolderReadStatus {
 }
 
 pub struct MarkFolderReadCounts {
-	pub total: usize,
-	pub confirmed: usize,
-	pub failed: usize,
-	pub uncertain: usize,
-	pub not_attempted: usize,
+	total: usize,
+	confirmed: usize,
+	failed: usize,
+	uncertain: usize,
+	not_attempted: usize,
 }
 
 pub enum MarkFolderReadReconciliation {
@@ -75,12 +75,12 @@ pub enum MarkFolderReadReconciliation {
 }
 
 pub struct MarkFolderReadOutcome {
-	pub report: MarkFolderReadReport,
-	pub reconciliation: MarkFolderReadReconciliation,
+	report: MarkFolderReadReport,
+	reconciliation: MarkFolderReadReconciliation,
 }
 ```
 
-The application port takes one `FolderReference` and returns `Result<MarkFolderReadReport, MailOperationError>`. `MailWorkflow::mark_folder_read` returns `Result<MarkFolderReadOutcome, MailWorkflowError>`. Graph preflight errors such as `ReadReceiptRisk` remain errors because no item write has started. Graph and EWS reports cover dispatched results. Keep fields private in implementation and expose only readers needed by the desktop.
+The application port takes one `FolderReference` and returns `Result<MarkFolderReadReport, MailOperationError>`. `MailWorkflow::mark_folder_read` returns `Result<MarkFolderReadOutcome, MailWorkflowError>`. Graph preflight errors such as `ReadReceiptRisk` remain errors because no item write has started. Graph and EWS reports cover dispatched results. Keep a provider-neutral type public only when a provider adapter or the desktop needs it across the application boundary. Keep struct fields private and expose only the read-only accessors the desktop needs.
 
 The domain owns the capability. The application owns capability checks, folder reservations, marker transitions, and the workflow result. Each provider parses its own external responses and returns the provider-neutral report. Persistence owns the existing folder marker and delta transaction. The desktop renders the selected folder, confirmation, pending state, and result. It does not call a provider or write the cache directly.
 
@@ -109,11 +109,11 @@ GET /v1.0/me/mailFolders/folder-a/messages?$filter=isRead%20eq%20false&$select=i
     { "id": "message-a", "isReadReceiptRequested": false },
     { "id": "message-b", "isReadReceiptRequested": false }
   ],
-  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/folder-a/messages?$skip=1000"
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/folder-a/messages?$filter=isRead%20eq%20false&$select=id,isReadReceiptRequested&$top=1000&$skiptoken=synthetic-continuation-token-01"
 }
 ```
 
-The IDs and receipt values are synthetic. Follow the full continuation URL through the existing `PageTraversal` and `GraphAuthority::opaque_link` checks (`crates/providers/microsoft-graph/src/wire/pagination.rs:13-120`). A repeated or invalid link, response parse failure, or page/byte limit failure stops before any PATCH and clears the marker. Do not start writes until every page has been collected and every unread record passes receipt preflight.
+The IDs, receipt values, and continuation token are synthetic. This `@odata.nextLink` is an opaque example that retains the initial `$filter`, `$select`, and `$top` parameters. Follow the entire server-provided URL unchanged through the existing `PageTraversal` and `GraphAuthority::opaque_link` checks (`crates/providers/microsoft-graph/src/wire/pagination.rs:13-120`). Do not extract or construct `$skip` or other continuation values. A repeated or invalid link, response parse failure, or page/byte limit failure stops before any PATCH and clears the marker. Do not start writes until every page has been collected and every unread record passes receipt preflight.
 
 Send sequential batches of at most 20:
 
@@ -220,14 +220,15 @@ The confirmation names the selected folder and says: “All currently unread mes
 | Result | Feedback |
 | --- | --- |
 | Graph has no unread items | “This folder has no unread messages.” |
+| A provider request is in flight | “Marking all currently unread messages in {folder} as read…” |
 | Provider confirms the request | “The server confirmed the request for {folder}. Sync this folder to update cached unread counts.” |
 | Graph has a complete all-failed result | Say that each attempted request failed and no message was confirmed. Show all five counts. |
 | Graph returns confirmed or uncertain items | Say that some messages may have changed. Show total, confirmed, failed, uncertain, and not-attempted counts. Require folder sync before a retry. |
 | Graph has only failed and not-attempted items, with none confirmed or uncertain | Say that no message was confirmed, show all five counts, and state that some messages were not attempted. Require folder sync before a retry. |
-| EWS returns a valid error | Say that the server reported a failure but did not return per-message results. Some messages may have changed. Require folder sync before a retry. |
+| EWS returns a valid error | “The server reported a failure for {folder}. Some messages may have changed. Sync this folder before trying again.” |
 | EWS or Graph returns an uncertain dispatched result | Say that some messages may have changed and require folder sync before a retry. Show Graph counts when available. |
 | Graph refuses for receipt risk | Say that nothing changed and that at least one unread message requested a receipt or had an unverified receipt setting. |
-| Graph read or pagination fails before dispatch | Say that the unread set could not be read and nothing was changed by this operation. |
+| Graph read or pagination fails before dispatch | “The unread messages in {folder} could not be read. Nothing changed through this action, and you can retry without syncing.” |
 
 Keep pending, error, and completed feedback near the selected folder. Do not show updated unread counts until sync applies provider deltas. While the marker remains, the application blocks another write to that folder.
 
@@ -296,8 +297,13 @@ Every implementation unit keeps both provider capabilities off until that provid
 | `ews_folder_read_gate_off_sends_no_soap` | A provider without `MarkFolderRead` refuses before SOAP dispatch. | Send the operation when the capability is absent. |
 | `ews_folder_read_uses_authenticated_numeric_version_floor` | Unknown or lower numeric product versions do not advertise or send the operation; `15.0.847.32` and later may. | Use `RequestServerVersion`, lower the floor, or add a fallback. |
 | `headless_folder_read_command_requires_capability` | The selected-folder command is visible only with `MarkFolderRead`, regardless of cached unread count. | Gate it by the count or expose it without the capability. |
-| `headless_folder_read_confirmation_names_folder_and_cancel_sends_no_write` | The dialog names the selected folder, states the unread scope, exposes `Cancel` and `Mark all as read`, and cancel makes no write call. | Omit the folder name, hide the command from keyboard access, or dispatch on cancel. |
+| `headless_folder_read_confirmation_names_folder_and_cancel_sends_no_write` | The dialog names the selected folder, states the unread scope, exposes `Cancel` and `Mark all as read`, and cancel makes no write call. | Omit the folder name or unread scope, or dispatch on cancel. |
+| `headless_folder_read_confirmation_is_keyboard_reachable_and_cancel_sends_no_write` | Tab reaches the folder command and shows visible focus. Enter opens confirmation. Keyboard activation of `Cancel` closes it with no provider write call. | Remove the command's keyboard reachability, visible focus, or keyboard activation. |
+| `headless_folder_read_no_unread_feedback` | Graph `NoUnread` displays “This folder has no unread messages.” | Replace the no-unread message with write-success or write-failure feedback. |
+| `headless_folder_read_pending_feedback` | While the provider future is pending, show the pending message near the folder and prevent duplicate submission. | Hide the pending message or allow another submission while the request is in flight. |
 | `headless_folder_read_feedback_covers_confirmed_failed_partial_and_receipt_refusal` | Success requires sync for cached counts; a complete Graph failure reports no confirmation; partial and uncertain copy shows Graph counts and requires sync before retry; receipt refusal says nothing changed. | Claim the cache changed optimistically, omit counts, or omit recovery instructions. |
+| `headless_folder_read_ews_error_feedback` | A dispatched EWS `Error` says the server reported a failure, some messages may have changed, and folder sync is required before retry. | Show a no-change message or omit the folder-sync instruction for a valid EWS error. |
+| `headless_folder_read_pre_dispatch_failure_feedback` | Graph read and pagination failures before dispatch say that this action changed nothing and can be retried without folder sync. | Claim that messages may have changed or require sync after a pre-dispatch failure. |
 | `folder_delta_applies_read_changes_and_clears_marker_on_completion` | A complete next delta updates read state and unread count and clears the marker in the same transaction. | Clear the marker before the complete page chain or skip the read-state update. |
 | `interrupted_folder_delta_retains_mark_read_marker` | An interrupted or incomplete page chain retains the marker and blocks another write. | Clear the marker after a partial delta. |
 
