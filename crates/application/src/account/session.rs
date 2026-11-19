@@ -23,8 +23,8 @@ use crate::{
     CalendarProvider, CalendarSnapshot, CalendarSyncReport, CalendarWorkflow,
     CalendarWorkflowError, FollowUpFlagUpdateOutcome, MailCache, MailCacheError, MailProvider,
     MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSyncProgress,
-    MailSyncReport, MailSyncState, MailWorkflow, MailWorkflowError, MessageMoveOutcome,
-    OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailSyncReport, MailSyncState, MailWorkflow, MailWorkflowError, MessageCopyOutcome,
+    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
 
 /// A boxed future returned by an account-scoped application session.
@@ -151,6 +151,23 @@ pub trait MailSession: Send + Sync {
         message_id: &'a MessageId,
         destination_folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<MessageMoveOutcome, MailWorkflowError>>;
+
+    /// Copies one cached message to another visible folder in the same account.
+    ///
+    /// The source remains cached. A confirmed copy reports whether its returned ID was cached.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] for a foreign folder,
+    /// [`MailWorkflowError::InvalidCopyDestination`] when either folder is not visible or both
+    /// folders are identical, or a provider, cache, synchronization, or reservation error when
+    /// the copy cannot complete.
+    fn copy_message<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        destination_folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MessageCopyOutcome, MailWorkflowError>>;
 
     /// Moves a cached message into a well-known folder in the signed-in account.
     ///
@@ -637,6 +654,20 @@ where
         destination_folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<MessageMoveOutcome, MailWorkflowError>> {
         Box::pin(MailWorkflow::move_message(
+            self,
+            source_folder,
+            message_id,
+            destination_folder,
+        ))
+    }
+
+    fn copy_message<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        destination_folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MessageCopyOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::copy_message(
             self,
             source_folder,
             message_id,

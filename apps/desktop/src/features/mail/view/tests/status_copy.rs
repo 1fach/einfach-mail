@@ -149,3 +149,31 @@ fn account_sync_required_copy_covers_read_state_and_flag() {
         assert!(message.contains("changing messages"));
     }
 }
+
+#[test]
+fn copy_unknown_outcome_explains_sync_without_recommending_a_retry() {
+    let guidance = mail_error_message(MailWorkflowError::Provider(
+        MailOperationError::CopyOutcomeUnknown,
+    ));
+
+    assert_eq!(
+        guidance,
+        "The copy may have completed. Sync mail before trying again."
+    );
+    assert!(guidance.contains("may have completed"));
+    assert!(guidance.contains("Sync mail"));
+}
+
+#[test]
+fn invalid_copy_destination_text_covers_source_and_destination_visibility() {
+    let error = MailWorkflowError::InvalidCopyDestination;
+
+    assert_eq!(
+        error.to_string(),
+        "the source or destination folder is unavailable, or both folders are identical"
+    );
+    assert_eq!(
+        mail_error_message(error),
+        "The source or destination folder is unavailable, or both folders are the same. Sync mail and try again."
+    );
+}

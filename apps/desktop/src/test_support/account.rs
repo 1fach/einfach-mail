@@ -181,6 +181,18 @@ impl MailSession for TestMailSession {
         pending_mail_call()
     }
 
+    fn copy_message<'a>(
+        &'a self,
+        _: &'a FolderReference,
+        _: &'a MessageId,
+        _: &'a FolderReference,
+    ) -> AccountSessionFuture<
+        'a,
+        Result<einfach_mail_application::MessageCopyOutcome, MailWorkflowError>,
+    > {
+        pending_mail_call()
+    }
+
     fn move_message_to_well_known_folder<'a>(
         &'a self,
         _: &'a FolderReference,

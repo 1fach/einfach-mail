@@ -41,6 +41,7 @@ pub(crate) struct FixtureData {
     pub(crate) fail_next_pending_send_stage: bool,
     pub(crate) fail_next_pending_send_clear: bool,
     pub(crate) move_error: Option<MailCacheError>,
+    pub(crate) copy_error: Option<MailCacheError>,
 }
 
 /// Moves the unread count of `folder` by `delta`, the way the persistence cache derives it from
@@ -479,12 +480,48 @@ impl MailCache for FixtureCache {
 
     fn copy_message(
         &self,
-        _: &FolderReference,
-        _: &FolderReference,
-        _: &MessageId,
-        _: &MessageId,
+        source_folder: &FolderReference,
+        destination_folder: &FolderReference,
+        source_message_id: &MessageId,
+        destination_message_id: &MessageId,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
-        ready(Err(MailCacheError::Unavailable))
+        let mut fixture = self.0.lock().expect("fixture cache mutex is healthy");
+        if let Some(error) = fixture.copy_error {
+            return ready(Err(error));
+        }
+        if fixture
+            .account_id
+            .as_ref()
+            .is_some_and(|saved| saved != source_folder.account_id())
+            || source_folder.account_id() != destination_folder.account_id()
+        {
+            return ready(Err(MailCacheError::AccountMismatch));
+        }
+        if source_folder == destination_folder
+            || !fixture
+                .folders
+                .iter()
+                .any(|folder| folder.reference() == destination_folder)
+        {
+            return ready(Err(MailCacheError::InvalidData));
+        }
+        let Some(source) = fixture
+            .messages
+            .iter()
+            .find(|message| message.folder() == source_folder && message.id() == source_message_id)
+            .cloned()
+        else {
+            return ready(Err(MailCacheError::MessageNotCached));
+        };
+        if source.metadata().read_state() == ReadState::Unread {
+            adjust_unread_count(&mut fixture.folders, destination_folder, 1);
+        }
+        fixture.messages.push(MailMessage::new(
+            destination_folder.clone(),
+            destination_message_id.clone(),
+            source.metadata().clone(),
+        ));
+        ready(Ok(()))
     }
 
     fn store_message_body(

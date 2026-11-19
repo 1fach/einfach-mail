@@ -118,7 +118,7 @@ impl MailView {
             .justify_center()
             .gap_3()
             .text_color(colors.muted_foreground);
-        if let Some(notice) = self.render_move_recovery_notice(window, cx) {
+        if let Some(notice) = self.render_mail_write_recovery_notice(window, cx) {
             panel
                 .child(div().w_full().max_w(rems(32.)).px_6().child(notice))
                 .into_any_element()
@@ -160,7 +160,7 @@ impl MailView {
                 InfoBar::alert("mail-message-error", mail_error_message(error))
                     .accessible_label(mail_error_message(error)),
             )
-            .children(self.render_move_recovery_notice(window, cx))
+            .children(self.render_mail_write_recovery_notice(window, cx))
             .into_any_element()
     }
 
@@ -235,9 +235,10 @@ impl MailView {
             )
             .children(self.render_follow_up_flag_feedback(message_id, window, cx))
             .children(self.render_junk_status_feedback(message_id, window, cx))
+            .children(self.render_message_copy_feedback(message_id, window, cx))
             .children(self.render_message_move_feedback(message_id, window, cx))
             .children(self.render_well_known_folder_action_feedback(message_id, window, cx))
-            .children(self.render_move_recovery_notice(window, cx))
+            .children(self.render_mail_write_recovery_notice(window, cx))
             .children(self.render_read_state_reconciliation_notice())
             .into_any_element()
     }
@@ -260,6 +261,9 @@ impl MailView {
         let mut commands = Vec::new();
         if mail.supports(MailAction::Reply) {
             commands.push(self.reply_command(message_id, cx));
+        }
+        if mail.supports(MailAction::Copy) && self.selected_message_is_cached(message_id) {
+            commands.push(self.copy_command(message_id, cx));
         }
         if mail.supports(MailAction::Move) {
             if self.well_known_folder_offered(MailFolderKind::Archive) {

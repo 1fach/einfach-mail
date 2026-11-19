@@ -1,4 +1,4 @@
-use einfach_mail_application::MailWorkflowError;
+use einfach_mail_application::{MailOperationError, MailWorkflowError};
 use einfach_mail_domain::{
     FolderReference, FollowUpFlagStatus, MailAction, MailFolder, MailFolderKind, MessageId,
     ReadState,
@@ -13,10 +13,15 @@ use gpui_kit::{AnyElement, Context, IntoElement, Role, WeakEntity, Window, prelu
 use super::message_write::{MessageWriteFeedback, MessageWriteFeedbackAction};
 use crate::components::{AppIcon, Command, InfoBar, StatusTone, keyboard_focus};
 
+use super::message_copy::{MessageCopyMenuAction, MessageCopyStatus};
+use super::message_move::MailWriteRecoveryReason;
 use super::{
-    MailView, MailViewEvent, MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason,
-    SyncStatus, WellKnownFolderActionStatus, mail_error_message,
+    MailView, MailViewEvent, MessageMoveMenuAction, MessageMoveStatus, SyncStatus,
+    WellKnownFolderActionStatus, mail_error_message,
 };
+
+const COPY_NO_DESTINATION_REASON: &str =
+    "Copy is unavailable because no other visible folder is available.";
 
 impl MailView {
     pub(super) fn reply_command(&self, message_id: &MessageId, cx: &mut Context<Self>) -> Command {
@@ -47,7 +52,7 @@ impl MailView {
         let selected_message_id = message_id.clone();
         let entity = cx.entity().downgrade();
         let pending = self.message_move_pending_for(message_id);
-        let disabled = !self.message_move_allowed(MailAction::Move) || destinations.is_empty();
+        let disabled = !self.mail_write_allowed(MailAction::Move) || destinations.is_empty();
         Command::menu(
             "message-move",
             if pending { "Moving…" } else { "Move to…" },
@@ -58,6 +63,44 @@ impl MailView {
         )
         .loading(pending)
         .disabled(disabled)
+    }
+
+    pub(super) fn copy_command(&self, message_id: &MessageId, cx: &mut Context<Self>) -> Command {
+        let Some(source_folder) = self.selected_folder.as_ref() else {
+            return Command::menu("message-copy", "Copy to…", AppIcon::Copy, |menu, _, _| {
+                menu
+            })
+            .disabled(true)
+            .tooltip(COPY_NO_DESTINATION_REASON);
+        };
+        let destinations = self.copy_destinations(source_folder);
+        let no_destination = destinations.is_empty();
+        let selected_message_id = message_id.clone();
+        let entity = cx.entity().downgrade();
+        let pending = self.message_copy_pending_for(message_id);
+        let disabled = !self.mail_write_allowed(MailAction::Copy)
+            || self.selected_message_id() != Some(message_id)
+            || destinations.is_empty();
+        let command = Command::menu(
+            "message-copy",
+            if pending { "Copying…" } else { "Copy to…" },
+            AppIcon::Copy,
+            move |menu, window, cx| {
+                let menu = if let Some(focus) = window.focused(cx) {
+                    menu.action_context(focus)
+                } else {
+                    menu
+                };
+                build_message_copy_menu(menu, destinations.clone(), &entity, &selected_message_id)
+            },
+        )
+        .loading(pending)
+        .disabled(disabled);
+        if no_destination {
+            command.tooltip(COPY_NO_DESTINATION_REASON)
+        } else {
+            command
+        }
     }
 
     pub(super) fn well_known_folder_command(
@@ -87,7 +130,7 @@ impl MailView {
         )
         .loading(pending)
         .disabled(
-            !self.message_move_allowed(action) || self.selected_message_id() != Some(message_id),
+            !self.mail_write_allowed(action) || self.selected_message_id() != Some(message_id),
         )
     }
 
@@ -104,6 +147,21 @@ impl MailView {
                 folder.reference() != source_folder
                     && folder.reference().account_id() == source_folder.account_id()
                     && mail.supports(MailAction::for_move_to(folder.kind()))
+            })
+            .map(|folder| (folder.reference().clone(), self.folder_menu_label(folder)))
+            .collect()
+    }
+
+    /// Lists other visible folders in the same account without Move or Delete capability checks.
+    pub(super) fn copy_destinations(
+        &self,
+        source_folder: &FolderReference,
+    ) -> Vec<(FolderReference, String)> {
+        self.folders
+            .iter()
+            .filter(|folder| {
+                folder.reference() != source_folder
+                    && folder.reference().account_id() == source_folder.account_id()
             })
             .map(|folder| (folder.reference().clone(), self.folder_menu_label(folder)))
             .collect()
@@ -153,6 +211,36 @@ impl MailView {
                 cx,
             )),
             MessageMoveStatus::Idle => None,
+        }
+    }
+
+    pub(super) fn render_message_copy_feedback(
+        &self,
+        message_id: &MessageId,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        match self.message_copy_status_for(message_id)? {
+            MessageCopyStatus::Pending {
+                destination_label, ..
+            } => Some(render_message_pending_feedback(
+                "message-copy-pending",
+                format!("Copying to {destination_label}…"),
+            )),
+            MessageCopyStatus::Confirmed {
+                destination_label, ..
+            } => Some(render_message_pending_feedback(
+                "message-copy-confirmed",
+                format!("Copied to {destination_label}."),
+            )),
+            MessageCopyStatus::Failed { error, .. } => Some(self.render_message_action_error(
+                "message-copy-error",
+                "review-permissions-from-copy",
+                *error,
+                window,
+                cx,
+            )),
+            MessageCopyStatus::Idle => None,
         }
     }
 
@@ -235,31 +323,33 @@ impl MailView {
             .into_any_element()
     }
 
-    pub(super) fn render_move_recovery_notice(
+    pub(super) fn render_mail_write_recovery_notice(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let reason = self.move_recovery_reason?;
+        let reason = self.mail_write_recovery_reason?;
         if self.sync_status.is_sync_active()
-            && matches!(reason, MoveRecoveryReason::InitialSyncRequired)
+            && matches!(reason, MailWriteRecoveryReason::InitialSyncRequired)
         {
             return None;
         }
-        Some(self.render_move_recovery_notice_element(reason, window, cx))
+        Some(self.render_mail_write_recovery_notice_element(reason, window, cx))
     }
 
-    fn render_move_recovery_notice_element(
+    fn render_mail_write_recovery_notice_element(
         &self,
-        reason: MoveRecoveryReason,
+        reason: MailWriteRecoveryReason,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        InfoBar::alert("message-move-recovery", move_recovery_message(reason))
+        let message = mail_write_recovery_message(reason);
+        InfoBar::alert("mail-write-recovery", message)
+            .accessible_label(message)
             .tone(StatusTone::Warning)
             .action(
-                keyboard_focus::button("sync-after-message-move", window)
-                    .debug_selector(|| "sync-after-message-move".to_owned())
+                keyboard_focus::button("sync-after-mail-write", window)
+                    .debug_selector(|| "sync-after-mail-write".to_owned())
                     .ghost()
                     .label("Sync mail")
                     .disabled(self.sync_status.is_sync_active())
@@ -423,6 +513,7 @@ impl MailView {
         let message = self.read_state_reconciliation_message()?;
         Some(
             InfoBar::alert("read-state-reconciliation", message)
+                .accessible_label(message)
                 .tone(StatusTone::Warning)
                 .into_any_element(),
         )
@@ -432,11 +523,11 @@ impl MailView {
         self.selected_folder.as_ref()?;
         if self.selected_folder_write_sync_required {
             Some(
-                "A message change in this folder needs syncing. Sync mail before changing read state, follow-up flags, moving, archiving, or deleting messages again.",
+                "A message change in this folder needs syncing. Sync mail before changing read state, follow-up flags, copying, moving, archiving, or deleting messages again.",
             )
         } else if matches!(self.sync_status, SyncStatus::Failed(_)) {
             Some(
-                "Mail sync failed. Retry sync before changing read state, follow-up flags, moving, archiving, or deleting messages.",
+                "Mail sync failed. Retry sync before changing read state, follow-up flags, copying, moving, archiving, or deleting messages.",
             )
         } else {
             None
@@ -454,6 +545,23 @@ fn build_message_move_menu(
         .into_iter()
         .fold(menu.scrollable(true), |menu, destination| {
             menu.item(message_move_menu_item(
+                destination,
+                entity,
+                selected_message_id,
+            ))
+        })
+}
+
+fn build_message_copy_menu(
+    menu: PopupMenu,
+    destinations: Vec<(FolderReference, String)>,
+    entity: &WeakEntity<MailView>,
+    selected_message_id: &MessageId,
+) -> PopupMenu {
+    destinations
+        .into_iter()
+        .fold(menu.scrollable(true), |menu, destination| {
+            menu.item(message_copy_menu_item(
                 destination,
                 entity,
                 selected_message_id,
@@ -481,20 +589,49 @@ fn message_move_menu_item(
     })
 }
 
-fn move_recovery_message(reason: MoveRecoveryReason) -> &'static str {
-    match reason {
-        MoveRecoveryReason::InitialSyncRequired => super::ACCOUNT_SYNC_REQUIRED_MESSAGE,
-        MoveRecoveryReason::OutcomeUnknown => {
-            "The message may have moved. Sync mail before trying again."
+fn message_copy_menu_item(
+    (destination_folder, destination_label): (FolderReference, String),
+    entity: &WeakEntity<MailView>,
+    selected_message_id: &MessageId,
+) -> PopupMenuItem {
+    let action = MessageCopyMenuAction {
+        selected_message_id: selected_message_id.clone(),
+        destination_folder,
+        destination_label,
+    };
+    let entity = entity.clone();
+    PopupMenuItem::new(action.destination_label.clone()).on_click(move |_, _, cx| {
+        if let Some(view) = entity.upgrade() {
+            view.update(cx, |view, cx| {
+                view.apply_message_copy_menu_action(action.clone(), cx);
+            });
         }
-        MoveRecoveryReason::CacheNeedsSync => {
+    })
+}
+
+fn mail_write_recovery_message(reason: MailWriteRecoveryReason) -> &'static str {
+    match reason {
+        MailWriteRecoveryReason::InitialSyncRequired => super::ACCOUNT_SYNC_REQUIRED_MESSAGE,
+        MailWriteRecoveryReason::MoveOutcomeUnknown => super::mail_error_message(
+            MailWorkflowError::Provider(MailOperationError::MoveOutcomeUnknown),
+        ),
+        MailWriteRecoveryReason::CopyOutcomeUnknown => super::mail_error_message(
+            MailWorkflowError::Provider(MailOperationError::CopyOutcomeUnknown),
+        ),
+        MailWriteRecoveryReason::MoveCacheNeedsSync => {
             "The message move was confirmed, but the local cache needs synchronization."
+        }
+        MailWriteRecoveryReason::CopyCacheNeedsSync => {
+            "The copy was confirmed, but the local cache needs synchronization."
         }
     }
 }
 
 fn render_message_pending_feedback(id: &'static str, message: String) -> AnyElement {
-    InfoBar::status(id, message).into_any_element()
+    let accessible_label = message.clone();
+    InfoBar::status(id, message)
+        .accessible_label(accessible_label)
+        .into_any_element()
 }
 
 fn well_known_folder_progress_message(folder: MailFolderKind) -> &'static str {

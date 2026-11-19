@@ -97,7 +97,7 @@ async fn assert_empty_reader_state_is_centered(
     wait_for_mail_sync_to_finish(context, &view).await;
     view.update(context, |view, cx| {
         // The offline fixture never reconciles, so clear the notice a reconciled sync clears.
-        view.move_recovery_reason = None;
+        view.mail_write_recovery_reason = None;
         if compact {
             view.compact_pane = CompactMailPane::MessageReader;
         }

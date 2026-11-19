@@ -34,10 +34,12 @@ pub(super) enum WellKnownFolderActionStatus {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum MoveRecoveryReason {
+pub(super) enum MailWriteRecoveryReason {
     InitialSyncRequired,
-    OutcomeUnknown,
-    CacheNeedsSync,
+    MoveOutcomeUnknown,
+    CopyOutcomeUnknown,
+    MoveCacheNeedsSync,
+    CopyCacheNeedsSync,
 }
 
 pub(super) struct MessageMoveRequest {
@@ -89,7 +91,7 @@ impl MailView {
         destination_folder: FolderReference,
         destination_label: String,
     ) -> Option<MessageMoveRequest> {
-        if !self.message_move_allowed(self.move_destination_action(&destination_folder)) {
+        if !self.mail_write_allowed(self.move_destination_action(&destination_folder)) {
             return None;
         }
         let source_folder = self.selected_folder.clone()?;
@@ -151,7 +153,7 @@ impl MailView {
         destination: MailFolderKind,
     ) -> Option<WellKnownFolderActionRequest> {
         if !self.well_known_folder_offered(destination)
-            || !self.message_move_allowed(MailAction::for_move_to(Some(destination)))
+            || !self.mail_write_allowed(MailAction::for_move_to(Some(destination)))
         {
             return None;
         }
@@ -185,12 +187,12 @@ impl MailView {
         )
     }
 
-    pub(super) fn message_move_allowed(&self, action: MailAction) -> bool {
+    pub(super) fn mail_write_allowed(&self, action: MailAction) -> bool {
         self.profile.capabilities().mail().supports(action)
             && matches!(&self.sync_status, SyncStatus::UpToDate)
             && !self.selected_folder_write_sync_required
             && !self.message_update_in_progress()
-            && self.move_recovery_reason.is_none()
+            && self.mail_write_recovery_reason.is_none()
     }
 
     fn start_message_move(&mut self, request: MessageMoveRequest, cx: &mut Context<Self>) {
@@ -245,7 +247,7 @@ impl MailView {
                 );
             }
             MessageMoveOutcome::ConfirmedNeedsSync => {
-                self.require_move_sync(MoveRecoveryReason::CacheNeedsSync);
+                self.require_move_sync(MailWriteRecoveryReason::MoveCacheNeedsSync);
             }
         }
     }
@@ -263,16 +265,16 @@ impl MailView {
         };
     }
 
-    pub(super) fn require_move_sync(&mut self, reason: MoveRecoveryReason) {
+    pub(super) fn require_move_sync(&mut self, reason: MailWriteRecoveryReason) {
         self.message_detail_state = MessageDetailState::Empty;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
-        self.move_recovery_reason = Some(reason);
+        self.mail_write_recovery_reason = Some(reason);
     }
 
     fn finish_failed_message_move(&mut self, message_id: MessageId, error: &MailWorkflowError) {
         if message_move_outcome_is_unknown(error) {
-            self.move_recovery_reason = Some(MoveRecoveryReason::OutcomeUnknown);
+            self.mail_write_recovery_reason = Some(MailWriteRecoveryReason::MoveOutcomeUnknown);
             self.message_move_status = MessageMoveStatus::Idle;
         } else {
             self.message_move_status = MessageMoveStatus::Failed {
@@ -311,7 +313,7 @@ impl MailView {
                 );
             }
             MessageMoveOutcome::ConfirmedNeedsSync => {
-                self.require_move_sync(MoveRecoveryReason::CacheNeedsSync);
+                self.require_move_sync(MailWriteRecoveryReason::MoveCacheNeedsSync);
             }
         }
     }
@@ -347,7 +349,7 @@ impl MailView {
         error: &MailWorkflowError,
     ) {
         if message_move_outcome_is_unknown(error) {
-            self.move_recovery_reason = Some(MoveRecoveryReason::OutcomeUnknown);
+            self.mail_write_recovery_reason = Some(MailWriteRecoveryReason::MoveOutcomeUnknown);
             self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
         } else {
             self.well_known_folder_action_status = WellKnownFolderActionStatus::Failed {

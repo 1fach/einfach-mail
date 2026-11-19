@@ -8,7 +8,7 @@ use einfach_mail_domain::{JunkStatus, MailAction, MailFolder, MailFolderKind, Me
 use gpui_kit::{AsyncApp, Context};
 
 use super::message_write::{MessageWriteFeedbackText, MessageWriteRequest, MessageWriteStatus};
-use super::{MailView, MessageDetailState, MoveRecoveryReason};
+use super::{MailView, MailWriteRecoveryReason, MessageDetailState};
 use crate::components::{AppIcon, Command};
 
 pub(super) type JunkStatusUpdateStatus = MessageWriteStatus<JunkStatus>;
@@ -203,7 +203,7 @@ impl MailView {
                 );
             }
             MessageMoveOutcome::ConfirmedNeedsSync => {
-                self.require_move_sync(MoveRecoveryReason::CacheNeedsSync);
+                self.require_move_sync(MailWriteRecoveryReason::MoveCacheNeedsSync);
                 self.junk_status_update = JunkStatusUpdateStatus::Idle;
             }
         }
@@ -217,7 +217,7 @@ impl MailView {
         if super::message_move::message_move_outcome_is_unknown(&error) {
             self.message_detail_state = MessageDetailState::Empty;
             self.junk_status_update = JunkStatusUpdateStatus::Idle;
-            self.move_recovery_reason = Some(MoveRecoveryReason::OutcomeUnknown);
+            self.mail_write_recovery_reason = Some(MailWriteRecoveryReason::MoveOutcomeUnknown);
         } else {
             self.junk_status_update = JunkStatusUpdateStatus::Failed {
                 message_id: request.message_id,
