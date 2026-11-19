@@ -339,7 +339,7 @@ fn mark_folder_read_cancellation_after_dispatch_keeps_marker() {
         drop(release_provider);
 
         let FolderReadFixture {
-            _directory,
+            _directory: directory,
             account,
             folder,
             cache,
@@ -349,7 +349,7 @@ fn mark_folder_read_cancellation_after_dispatch_keeps_marker() {
         drop(workflow);
         cache.close_for_tests().await;
 
-        let reopened_cache = open_cache(&_directory, account.clone()).await;
+        let reopened_cache = open_cache(&directory, account.clone()).await;
         assert!(
             reopened_cache
                 .folder_write_sync_required(&folder)
