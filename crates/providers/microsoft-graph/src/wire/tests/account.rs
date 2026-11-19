@@ -1,5 +1,5 @@
 #[test]
-fn graph_profile_advertises_all_current_calendar_actions() {
+fn graph_profile_advertises_the_expected_mail_and_calendar_actions() {
     let profile = AccountProfile::try_from(super::GraphUserProfile {
         id: Some("synthetic-account".to_owned()),
         display_name: Some("Ada Example".to_owned()),
@@ -20,9 +20,10 @@ fn graph_profile_advertises_all_current_calendar_actions() {
             MailAction::Move,
             MailAction::Delete,
             MailAction::SetJunkStatus,
+            MailAction::Copy,
         ])
     );
-    assert!(!capabilities.mail().supports(MailAction::Copy));
+    assert!(capabilities.mail().supports(MailAction::Copy));
     assert_eq!(capabilities.calendar(), CalendarCapabilities::full_access());
 }
 

@@ -1,5 +1,5 @@
 #[tokio::test]
-async fn graph_copy_capability_stays_off_before_g2() {
+async fn graph_copy_command_requires_copy_capability() {
     let server = MockServer::start_async().await;
     let unexpected_copy = server
         .mock_async(|when, then| {
@@ -32,9 +32,10 @@ async fn graph_copy_capability_stays_off_before_g2() {
             MailAction::Move,
             MailAction::Delete,
             MailAction::SetJunkStatus,
+            MailAction::Copy,
         ])
     );
-    assert!(!capabilities.supports(MailAction::Copy));
+    assert!(capabilities.supports(MailAction::Copy));
     unexpected_copy.assert_calls_async(0).await;
 }
 
