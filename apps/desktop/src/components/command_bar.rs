@@ -118,6 +118,11 @@ impl Command {
         self.disabled
     }
 
+    #[cfg(test)]
+    pub(crate) fn tooltip_text(&self) -> Option<String> {
+        self.tooltip.as_ref().map(ToString::to_string)
+    }
+
     /// Shows the command as busy and blocks it, so its label should say what is in progress.
     pub(crate) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;

@@ -13,7 +13,7 @@ use einfach_mail_domain::{
     MailCapabilities,
 };
 
-pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 7] = [
+pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 8] = [
     MailAction::SetReadState,
     MailAction::SetFollowUpFlagStatus,
     MailAction::Send,
@@ -21,6 +21,7 @@ pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 7] = [
     MailAction::Move,
     MailAction::Delete,
     MailAction::SetJunkStatus,
+    MailAction::Copy,
 ];
 
 mod calendar;

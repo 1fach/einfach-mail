@@ -161,7 +161,7 @@ async fn folder_write_sync_requirement_disables_and_blocks_message_move(cx: &mut
     assert!(context.debug_bounds("read-state-reconciliation").is_some());
     assert!(context.cx.update(|cx| {
         let view = view.read(cx);
-        !view.message_move_allowed(MailAction::Move)
+        !view.mail_write_allowed(MailAction::Move)
             && view
                 .prepare_message_move(destination.clone(), "Archive".to_owned())
                 .is_none()
@@ -232,15 +232,15 @@ async fn unknown_message_move_shows_sync_recovery_and_keeps_source_cached(cx: &m
     });
 
     wait_for_ui_condition(context, |window, _| {
-        test_element_is_visible(window, "message-move-recovery")
+        test_element_is_visible(window, "mail-write-recovery")
     })
     .await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert!(context.debug_bounds("message-move-recovery").is_some());
-    assert!(context.debug_bounds("sync-after-message-move").is_some());
+    assert!(context.debug_bounds("mail-write-recovery").is_some());
+    assert!(context.debug_bounds("sync-after-mail-write").is_some());
     assert!(context.cx.update(|cx| {
         let view = view.read(cx);
-        view.move_recovery_reason.is_some()
+        view.mail_write_recovery_reason.is_some()
             && matches!(view.message_detail_state, MessageDetailState::Opened(_))
     }));
     let source = FolderReference::new(
@@ -319,7 +319,7 @@ async fn read_state_and_flag_commands_are_disabled_while_a_move_awaits_sync(
         });
     });
     wait_for_ui_condition(context, |window, _| {
-        test_element_is_visible(window, "message-move-recovery")
+        test_element_is_visible(window, "mail-write-recovery")
     })
     .await;
 
@@ -381,17 +381,17 @@ async fn confirmed_message_move_with_cache_failure_requests_sync(cx: &mut TestAp
     });
 
     wait_for_ui_condition(context, |window, _| {
-        test_element_is_visible(window, "message-move-recovery")
+        test_element_is_visible(window, "mail-write-recovery")
     })
     .await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert!(context.debug_bounds("message-move-recovery").is_some());
+    assert!(context.debug_bounds("mail-write-recovery").is_some());
     assert!(context.cx.update(|cx| {
         let view = view.read(cx);
         matches!(view.message_detail_state, MessageDetailState::Empty)
             && matches!(
-                view.move_recovery_reason,
-                Some(MoveRecoveryReason::CacheNeedsSync)
+                view.mail_write_recovery_reason,
+                Some(MailWriteRecoveryReason::MoveCacheNeedsSync)
             )
     }));
     let source = FolderReference::new(

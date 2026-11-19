@@ -411,11 +411,20 @@ pub(crate) enum MessageMoveActionResponse {
 }
 
 #[derive(Clone)]
+pub(crate) enum MessageCopyActionResponse {
+    Confirm(MessageId),
+    AccessDenied,
+    Unknown,
+    Pending,
+}
+
+#[derive(Clone)]
 pub(crate) struct MessageMoveProvider {
     account_id: AccountId,
     folders: Vec<MailFolder>,
     offline: OfflineProvider,
     response: MessageMoveActionResponse,
+    copy_response: Option<MessageCopyActionResponse>,
     calls: Arc<AtomicUsize>,
 }
 
@@ -424,7 +433,11 @@ impl MailProvider for MessageMoveProvider {
         &self,
         _: &AccountId,
     ) -> impl Future<Output = Result<MailCapabilities, MailOperationError>> + Send + '_ {
-        ready(Ok(mail_capabilities_without_copy()))
+        ready(Ok(if self.copy_response.is_some() {
+            MailCapabilities::full_access()
+        } else {
+            mail_capabilities_without_copy()
+        }))
     }
 
     fn list_folders(
@@ -524,11 +537,29 @@ impl MailProvider for MessageMoveProvider {
     fn copy_message(
         &self,
         source_folder: &FolderReference,
-        message_id: &MessageId,
+        _message_id: &MessageId,
         destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
-        self.offline
-            .copy_message(source_folder, message_id, destination_folder)
+        let account_matches = source_folder.account_id() == destination_folder.account_id();
+        let calls = Arc::clone(&self.calls);
+        let response = self.copy_response.clone();
+        async move {
+            if !account_matches {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            let Some(response) = response else {
+                return Err(MailOperationError::UnsupportedOperation);
+            };
+            calls.fetch_add(1, Ordering::Relaxed);
+            match response {
+                MessageCopyActionResponse::Confirm(copied_id) => Ok(copied_id),
+                MessageCopyActionResponse::AccessDenied => Err(MailOperationError::AccessDenied),
+                MessageCopyActionResponse::Unknown => Err(MailOperationError::CopyOutcomeUnknown),
+                MessageCopyActionResponse::Pending => {
+                    pending::<Result<MessageId, MailOperationError>>().await
+                }
+            }
+        }
     }
 
     fn well_known_folder(
@@ -803,6 +834,17 @@ pub(crate) fn message_move_provider(
             body_fetches: Arc::new(AtomicUsize::new(0)),
         },
         response,
+        copy_response: None,
         calls,
     }
+}
+
+pub(crate) fn message_copy_provider(
+    cache: &FixtureCache,
+    response: MessageCopyActionResponse,
+    calls: Arc<AtomicUsize>,
+) -> MessageMoveProvider {
+    let mut provider = message_move_provider(cache, MessageMoveActionResponse::Confirm, calls);
+    provider.copy_response = Some(response);
+    provider
 }

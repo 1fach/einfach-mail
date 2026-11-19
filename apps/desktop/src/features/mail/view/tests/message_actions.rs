@@ -346,7 +346,7 @@ async fn denied_message_delete_shows_permission_recovery_and_keeps_source(cx: &m
                 error,
                 ..
             } if *error == MailWorkflowError::Provider(MailOperationError::AccessDenied)
-        ) && view.read(cx).move_recovery_reason.is_none()
+        ) && view.read(cx).mail_write_recovery_reason.is_none()
     }));
 }
 
@@ -518,19 +518,19 @@ async fn unknown_message_delete_requires_sync_and_keeps_source_cached(cx: &mut T
     context.simulate_click(delete_action.center(), Modifiers::default());
 
     wait_for_ui_condition(context, |window, _| {
-        test_element_is_visible(window, "message-move-recovery")
+        test_element_is_visible(window, "mail-write-recovery")
     })
     .await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
-    assert!(context.debug_bounds("message-move-recovery").is_some());
-    assert!(context.debug_bounds("sync-after-message-move").is_some());
+    assert!(context.debug_bounds("mail-write-recovery").is_some());
+    assert!(context.debug_bounds("sync-after-mail-write").is_some());
     assert!(context.cx.update(|cx| {
         let view = view.read(cx);
         matches!(
-            view.move_recovery_reason,
-            Some(MoveRecoveryReason::OutcomeUnknown)
+            view.mail_write_recovery_reason,
+            Some(MailWriteRecoveryReason::MoveOutcomeUnknown)
         ) && matches!(view.message_detail_state, MessageDetailState::Opened(_))
-            && !view.message_move_allowed(MailAction::Move)
+            && !view.mail_write_allowed(MailAction::Move)
     }));
     let source = FolderReference::new(
         account,
@@ -610,10 +610,10 @@ async fn delete_of_an_unread_message_that_requests_a_receipt_is_refused_and_expl
             .debug_bounds("review-permissions-from-delete")
             .is_none()
     );
-    assert!(context.debug_bounds("message-move-recovery").is_none());
+    assert!(context.debug_bounds("mail-write-recovery").is_none());
     assert!(context.cx.update(|cx| {
         let view = view.read(cx);
-        view.move_recovery_reason.is_none() && view.message_move_allowed(MailAction::Move)
+        view.mail_write_recovery_reason.is_none() && view.mail_write_allowed(MailAction::Move)
     }));
     let source = FolderReference::new(
         account,

@@ -729,6 +729,7 @@ mod tests {
                 MailAction::Move,
                 MailAction::Delete,
                 MailAction::SetJunkStatus,
+                MailAction::Copy,
             ]))
         );
 

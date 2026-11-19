@@ -24,22 +24,23 @@ use gpui_kit::test::TestEventExt as _;
 use gpui_kit::test::TestQueryExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    Entity, Modifiers, MouseButton, ScrollStrategy, TestAppContext, VisualTestContext, point, px,
-    size,
+    Entity, Modifiers, MouseButton, Role, ScrollStrategy, TestAppContext, VisualTestContext, point,
+    px, size,
 };
 
 use super::super::composer::bind_mail_composer_keys;
 use super::{
     CompactMailPane, FollowUpFlagUpdateStatus, MailFolderNavigation, MailPermissionRequester,
-    MailSyncProgress, MailView, MailViewEvent, MessageDetailState, MessageListState,
-    MessageMoveMenuAction, MoveRecoveryReason, ReadStateUpdateStatus, SyncStatus,
+    MailSyncProgress, MailView, MailViewEvent, MailWriteRecoveryReason, MessageDetailState,
+    MessageListState, MessageMoveMenuAction, ReadStateUpdateStatus, SyncStatus,
     WellKnownFolderActionStatus, bind_message_navigation_keys, empty_message_detail_copy,
     follow_up_flag_failure_message, mail_error_message, read_state_failure_message,
 };
 use crate::test_support::mail::{
-    MessageMoveActionResponse, OfflineProvider, PermissionProvider, ReadStateActionResponse,
-    ReadStateProvider, SYNTHETIC_MESSAGE_LABEL_PREFIX, append_synthetic_messages, fixture,
-    mail_profile_with_capabilities, message_move_provider,
+    MessageCopyActionResponse, MessageMoveActionResponse, OfflineProvider, PermissionProvider,
+    ReadStateActionResponse, ReadStateProvider, SYNTHETIC_MESSAGE_LABEL_PREFIX,
+    append_synthetic_messages, fixture, mail_profile_with_capabilities, message_copy_provider,
+    message_move_provider,
 };
 use crate::test_support::synthetic_account_id;
 use crate::test_support::{test_element_is_visible, wait_for_ui_condition};
@@ -55,6 +56,7 @@ mod junk_status;
 mod layout;
 mod loading_sync;
 mod message_actions;
+mod message_copy;
 mod message_list;
 mod message_move;
 mod message_preview;

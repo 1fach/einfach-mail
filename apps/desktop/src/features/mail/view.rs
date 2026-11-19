@@ -27,6 +27,7 @@ mod folder_kind;
 mod follow_up_flag;
 mod junk_status;
 mod message_actions;
+mod message_copy;
 mod message_list;
 mod message_move;
 mod message_navigation;
@@ -41,8 +42,9 @@ use follow_up_flag::FollowUpFlagUpdateStatus;
 #[cfg(test)]
 use follow_up_flag::follow_up_flag_failure_message;
 use junk_status::JunkStatusUpdateStatus;
+use message_copy::MessageCopyStatus;
 use message_move::{
-    MessageMoveMenuAction, MessageMoveStatus, MoveRecoveryReason, WellKnownFolderActionStatus,
+    MailWriteRecoveryReason, MessageMoveMenuAction, MessageMoveStatus, WellKnownFolderActionStatus,
 };
 pub(crate) use message_navigation::bind_message_navigation_keys;
 use message_navigation::{MESSAGE_LIST_CONTEXT, MESSAGE_READER_CONTEXT};
@@ -105,9 +107,10 @@ pub(crate) struct MailView {
     message_update_task: Option<Task<()>>,
     follow_up_flag_update: FollowUpFlagUpdateStatus,
     junk_status_update: JunkStatusUpdateStatus,
+    message_copy_status: MessageCopyStatus,
     message_move_status: MessageMoveStatus,
     well_known_folder_action_status: WellKnownFolderActionStatus,
-    move_recovery_reason: Option<MoveRecoveryReason>,
+    mail_write_recovery_reason: Option<MailWriteRecoveryReason>,
     selected_folder_write_sync_required: bool,
 }
 
@@ -236,9 +239,10 @@ impl MailView {
             message_update_task: None,
             follow_up_flag_update: FollowUpFlagUpdateStatus::Idle,
             junk_status_update: JunkStatusUpdateStatus::Idle,
+            message_copy_status: MessageCopyStatus::Idle,
             message_move_status: MessageMoveStatus::Idle,
             well_known_folder_action_status: WellKnownFolderActionStatus::Idle,
-            move_recovery_reason: Some(MoveRecoveryReason::InitialSyncRequired),
+            mail_write_recovery_reason: Some(MailWriteRecoveryReason::InitialSyncRequired),
             selected_folder_write_sync_required: true,
         };
         view.load_cache_and_sync(cx);
@@ -299,9 +303,10 @@ impl MailView {
         self.read_state_update = ReadStateUpdateStatus::Idle;
         self.follow_up_flag_update = FollowUpFlagUpdateStatus::Idle;
         self.junk_status_update = JunkStatusUpdateStatus::Idle;
+        self.message_copy_status = MessageCopyStatus::Idle;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
-        self.move_recovery_reason = None;
+        self.mail_write_recovery_reason = None;
         self.selected_folder_write_sync_required = true;
     }
 
@@ -315,7 +320,7 @@ impl MailView {
 
     fn can_update_message_in(&self, folder: &FolderReference, action: MailAction) -> bool {
         self.profile.capabilities().mail().supports(action)
-            && self.move_recovery_reason.is_none()
+            && self.mail_write_recovery_reason.is_none()
             && !self.sync_status.is_sync_active()
             && !self.message_update_in_progress()
             && !matches!(self.sync_status, SyncStatus::Failed(_))
@@ -515,6 +520,9 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         MailWorkflowError::Provider(MailOperationError::MoveOutcomeUnknown) => {
             "The message may have moved. Sync mail before trying again."
         }
+        MailWorkflowError::Provider(MailOperationError::CopyOutcomeUnknown) => {
+            "The copy may have completed. Sync mail before trying again."
+        }
         MailWorkflowError::Provider(MailOperationError::ReadReceiptRisk) => {
             "Exchange might send a read receipt when this unread message moves. Mark the message as read, then try again."
         }
@@ -535,6 +543,9 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         }
         MailWorkflowError::AccountMismatch => {
             "This folder belongs to another account. Open the matching account and try again."
+        }
+        MailWorkflowError::InvalidCopyDestination => {
+            "The source or destination folder is unavailable, or both folders are the same. Sync mail and try again."
         }
         MailWorkflowError::OperationInProgress => {
             "Another mail operation is active. Try again shortly."

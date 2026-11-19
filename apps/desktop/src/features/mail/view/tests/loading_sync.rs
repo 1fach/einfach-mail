@@ -236,8 +236,8 @@ fn offline_mail_view_opens_cached_message_without_provider_body_request(cx: &mut
     assert!(opened_offline);
     assert!(context.cx.update(|cx| {
         matches!(
-            view.read(cx).move_recovery_reason,
-            Some(MoveRecoveryReason::InitialSyncRequired)
+            view.read(cx).mail_write_recovery_reason,
+            Some(MailWriteRecoveryReason::InitialSyncRequired)
         )
     }));
     assert_eq!(body_fetches.load(Ordering::Relaxed), 0);
