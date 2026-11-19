@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-/// Serializes one `CopyItem` with a request for the destination message ID.
+/// Requests a new ID so the caller can reconcile the copied message.
 fn serialize_copy_item_request(
     source_message_id: &MessageId,
     destination_folder_id: &FolderId,
@@ -34,7 +34,7 @@ fn serialize_copy_item_request(
     })
 }
 
-/// A `CopyItem` response parsed by both the EWS model and the response-code envelope.
+/// Stores both response views so confirmation cannot rely on either parse alone.
 pub(super) struct ParsedCopyItemResponse {
     response: EwsSoapResponse<ItemResponseMessage>,
     response_messages: Vec<CopyItemSoapResponseMessage>,
@@ -120,7 +120,7 @@ fn is_throttled_response_code(code: ResponseCode) -> bool {
     )
 }
 
-/// Sends one copy and returns its ID only after exact response confirmation.
+/// Returns an ID only after EWS confirms one new message.
 pub(super) async fn copy_message_in_session(
     session: &EwsSession,
     source_message_id: &MessageId,
@@ -135,7 +135,10 @@ pub(super) async fn copy_message_in_session(
 fn map_unconfirmed_ews_copy(error: EwsWriteError) -> MailOperationError {
     match error {
         EwsWriteError::NotDispatched(error) => error.into(),
-        EwsWriteError::OutcomeUnknown => MailOperationError::CopyOutcomeUnknown,
+        EwsWriteError::OutcomeUnknown => {
+            // A dispatched copy may exist, so callers must sync before retrying.
+            MailOperationError::CopyOutcomeUnknown
+        }
     }
 }
 
