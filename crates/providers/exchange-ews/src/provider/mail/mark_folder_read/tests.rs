@@ -1,7 +1,9 @@
 use einfach_mail_application::{
-    MailOperationError, MailProvider, MarkFolderReadReport, MarkFolderReadStatus,
+    ExchangeEwsAccountSettings, MailOperationError, MailProvider, MarkFolderReadReport,
+    MarkFolderReadStatus,
 };
-use einfach_mail_domain::{FolderId, FolderReference};
+use einfach_mail_domain::{FolderId, FolderReference, MailAction};
+use ews::server_version::ServerVersionInfo;
 use httpmock::MockServer;
 
 use super::{
@@ -12,6 +14,7 @@ use super::{
 use crate::{
     provider::mail::write_rig::{ENDPOINT_PATH, LONG_TIMEOUT, Reply, authenticated_session},
     transport::{EwsStateWriteError, Throttle},
+    wire::ExchangeProductVersion,
 };
 
 const SUCCESS_RESPONSE: &[u8] =
@@ -216,7 +219,38 @@ fn ews_folder_read_serializes_one_receipt_suppressed_folder_request() {
 #[tokio::test]
 async fn ews_folder_read_gate_off_sends_no_soap() {
     let server = MockServer::start_async().await;
-    let session = authenticated_session(&server, LONG_TIMEOUT).await;
+    let mut session = authenticated_session(&server, LONG_TIMEOUT).await;
+    let settings = ExchangeEwsAccountSettings::new(
+        server.url(ENDPOINT_PATH),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let version = ExchangeProductVersion::from_server_version_info(&ServerVersionInfo {
+        major_version: Some("15".to_owned()),
+        minor_version: Some("0".to_owned()),
+        major_build_number: Some("847".to_owned()),
+        minor_build_number: Some("32".to_owned()),
+        version: Some("Exchange2013_SP1".to_owned()),
+    })
+    .expect("synthetic Exchange product version parses");
+    session.profile = crate::provider::session::profile_for(&settings, Some(version))
+        .expect("synthetic EWS profile at the minimum build is valid");
+    assert!(
+        session
+            .profile
+            .capabilities()
+            .mail()
+            .supports(MailAction::Move),
+        "the minimum build advertises Move"
+    );
+    assert!(
+        !session
+            .profile
+            .capabilities()
+            .mail()
+            .supports(MailAction::MarkFolderRead),
+        "the minimum build keeps MarkFolderRead off"
+    );
     let folder = FolderReference::new(session.profile.id().clone(), synthetic_folder_id());
     let provider =
         crate::provider::ExchangeEwsProvider::new(crate::provider::tests::EmptySettingsStore);
