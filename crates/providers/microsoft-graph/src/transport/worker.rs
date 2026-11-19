@@ -232,6 +232,10 @@ async fn request_with_retry(
                     operation: GraphPostJsonOperation::MessageMove,
                     ..
                 }
+                | GraphRequestOperation::PostJson {
+                    operation: GraphPostJsonOperation::MessageCopy,
+                    ..
+                }
                 | GraphRequestOperation::PatchJson {
                     operation: GraphPatchOperation::MessageUpdate,
                     ..

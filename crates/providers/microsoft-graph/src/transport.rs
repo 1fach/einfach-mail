@@ -54,6 +54,7 @@ pub(super) enum GraphCalendarDeltaOperation {
 #[derive(Clone, Copy)]
 pub(super) enum GraphPostJsonOperation {
     MessageMove,
+    MessageCopy,
     CalendarEventCreate,
 }
 
@@ -110,7 +111,9 @@ impl GraphRequestOperation {
             | Self::CalendarViewDelta(_)
             | Self::PostJson {
                 operation:
-                    GraphPostJsonOperation::MessageMove | GraphPostJsonOperation::CalendarEventCreate,
+                    GraphPostJsonOperation::MessageMove
+                    | GraphPostJsonOperation::MessageCopy
+                    | GraphPostJsonOperation::CalendarEventCreate,
                 ..
             }
             | Self::PatchJson {
@@ -129,6 +132,10 @@ impl GraphRequestOperation {
                 operation: GraphPostJsonOperation::MessageMove,
                 ..
             } => Some(GraphError::MessageMoveOutcomeUnknown),
+            Self::PostJson {
+                operation: GraphPostJsonOperation::MessageCopy,
+                ..
+            } => Some(GraphError::MessageCopyOutcomeUnknown),
             Self::PostJson {
                 operation: GraphPostJsonOperation::CalendarEventCreate,
                 ..

@@ -280,6 +280,7 @@ fn map_profile_graph_error(error: GraphError) -> AccountOperationError {
         | GraphError::SendRejected
         | GraphError::SendOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown
+        | GraphError::MessageCopyOutcomeUnknown
         | GraphError::CalendarEventCreationRejected
         | GraphError::CalendarEventCreationOutcomeUnknown
         | GraphError::CalendarEventUpdateOutcomeUnknown

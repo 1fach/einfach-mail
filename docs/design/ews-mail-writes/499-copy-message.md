@@ -90,6 +90,8 @@ Content-Type: application/json
 
 The same response body with `200 OK` is also eligible for confirmation. The API reference does not settle which status a tenant returns or whether every successful response includes both fields. If either identity field is absent, malformed, equal to the source, or names another folder, classify the dispatched request as uncertain. Do not infer success from the status alone.
 
+Microsoft Learn's Graph errors reference says an error response contains an `error` object with string `code` and `message` fields. Treat another client-error status as a known rejection only when that envelope is valid. A missing or malformed error envelope leaves the dispatched copy uncertain. Keep `429 Too Many Requests` uncertain even when it has a valid error body because the documentation does not establish whether this copy was applied.
+
 ### EWS `CopyItem` request and response
 
 The provider sends one `CopyItem` in the authenticated session. The source ID and destination folder ID were validated against the same mailbox before dispatch. A copy does not modify the source item, so it needs no fresh `GetItem` or `ChangeKey`.
@@ -187,6 +189,7 @@ The pinned clients are read-only evidence. This design copies no implementation.
 6. Whether EWS copies retain every message property and body representation expected by the cache. The cache initially copies the source's sanitized metadata and encrypted body; destination sync remains authoritative for server metadata.
 7. Whether EWS `CopyItem` affects read state, receipt state, or other server-side message behavior. The reviewed operation references do not settle those effects.
 8. Whether Graph and EWS preserve the original received timestamp on a copy near the 90-day retention boundary. Live verification must include a cached item inside that boundary.
+9. Whether a Graph `429 Too Many Requests` response can follow an applied copy. Microsoft Learn documents throttling but does not establish whether this operation was applied; observe only if a `429` occurs naturally.
 
 ### Live checks
 
@@ -198,6 +201,7 @@ Graph tenant:
 2. Confirm the source remains in its folder and one distinct copy appears in the destination after sync.
 3. Sync the destination a second time and confirm the cache still has exactly one copy row under the returned ID.
 4. Repeat with a cached message just inside the persisted account-wide 90-day cutoff. Confirm its copy remains visible after destination sync.
+5. If a copy request naturally receives `429 Too Many Requests`, do not retry it. Record its `Retry-After` header, then sync and record whether one destination copy exists; never induce throttling for this check.
 
 Exchange host:
 
@@ -240,8 +244,8 @@ Add the exact Graph request, response validation, and provider mapping. Do not a
 | --- | --- | --- |
 | `graph_copy_posts_v1_copy_with_destination_and_immutable_id` | One request uses `/v1.0/me/messages/{id}/copy`, JSON `destinationId`, and `Prefer: IdType="ImmutableId"`. | Use `/move`, omit the destination, or omit the preference. |
 | `graph_copy_accepts_200_and_201_with_matching_new_identity` | Both documented status candidates confirm only with a non-empty new ID and matching `parentFolderId`. | Reject one status or accept a same-source ID or wrong folder. |
-| `graph_copy_rejects_missing_or_malformed_identity_as_copy_outcome_unknown` | Missing ID, missing target, malformed body, and target mismatch return `MailOperationError::CopyOutcomeUnknown` after one request. | Treat status alone as success or map an unconfirmed dispatched request to a different error. |
-| `graph_copy_never_retries_an_uncertain_write` | A synthetic post-dispatch timeout or HTTP 429 response returns `MailOperationError::CopyOutcomeUnknown` after exactly one Copy request; the workflow leaves account sync required. | Retry after a timeout or classify HTTP 429 as a known failure. |
+| `graph_copy_rejects_missing_or_malformed_identity_as_copy_outcome_unknown` | Missing ID, missing target, malformed body, same-source ID, and target mismatch map to `MailOperationError::CopyOutcomeUnknown` after one provider request. | Treat status alone as success or map an unconfirmed dispatched request to a different error. |
+| `graph_copy_never_retries_an_uncertain_write` | A synthetic HTTP 429 maps to `MailOperationError::CopyOutcomeUnknown` after exactly one Graph Copy request. The C1 workflow test `copy_outcome_unknown_preserves_error_and_requires_account_sync` separately verifies that this error leaves account sync required. | Retry after HTTP 429 or classify it as a known failure. |
 
 ### G2. Enable Graph Copy and the native command
 
@@ -280,12 +284,13 @@ Add `MailAction::Copy` to `EWS_MAIL_ACTIONS` as the final code commit of the EWS
 ### Progress
 
 - 2026-11-18: C1 adds the domain, workflow, provider-port, and transactional cache contract. Graph and EWS Copy capabilities remain off; no Graph tenant or live Exchange host ran.
+- 2026-11-19: G1 implements Graph Copy request and response validation while leaving Graph and EWS Copy capabilities off. No Graph tenant or live Exchange host ran.
 
 ## Sources
 
 - [Issue #499: Copy a message](https://github.com/1fach/einfach-mail/issues/499), open with no comments when this design brief was prepared. Its scope is one cached message copied to another folder, with sync reconciliation and no duplicate source row.
 - ADR 0068, points 1-12, identity rules 1-7, and the 2026-11-17 and 2026-11-18 amendments.
-- `crates/application/src/mail/workflow/actions.rs:190-233,454-459,510-550,620-645` and `crates/application/src/shared/reservations.rs:32-64` for folder action checks, capability lookup order, confirmed-ID cache flow, reservation behavior, and the in-memory recovery guard.
+- `crates/application/src/mail/workflow/actions.rs:190-233,454-459,510-550,620-645` and `crates/application/src/shared/reservations.rs:32-64,72-78` for folder action checks, capability lookup order, confirmed-ID cache flow, reservation behavior, the folder reservation conflict check, and the in-memory recovery guard.
 - `crates/application/src/mail/cache.rs:448-468` and `crates/persistence/src/mail/store.rs:603-632` for the current move cache contract and transaction entry point.
 - `crates/persistence/src/mail/store/sync.rs:149-231` for sync upsert identity and body invalidation.
 - `crates/application/src/mail/workflow/sync.rs:16-68` and `crates/application/src/shared/recovery.rs:24-44` for the persisted account-wide 90-day cutoff and account recovery state.
@@ -296,7 +301,8 @@ Add `MailAction::Copy` to `EWS_MAIL_ACTIONS` as the final code commit of the EWS
 - `repos/thunderbird/rust/graph_xpcom/src/client/copy_message.rs:42-68,74-88,98-110` for Graph copy request batching, ID collection, count fallback, and the operation entry point.
 - `repos/msgraph-sdk-go/users/item_messages_item_copy_request_builder.go:26-30,41-47` for the Graph Go SDK route and returned `Message`; `repos/msgraph-sdk-go/users/item_messages_item_copy_post_request_body.go:50-60,110-115` for its `destinationId` field; `repos/io-msgraph/src/v1/rest/users/messages/copy.rs:1-42` for the Rust route, body, and response shape.
 - Wino's generated Graph request builder uses the `copy` path (`repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/Messages/Item/Copy/CopyRequestBuilder.cs:26-48`) and destination body (`repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/Messages/Item/Copy/CopyPostRequestBody.cs:12-24`). No message-copy call was found in `repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs`.
-- Microsoft Learn, read 2026-11-18: [Graph message copy v1.0](https://learn.microsoft.com/en-us/graph/api/message-copy?view=graph-rest-1.0), [EWS CopyItem operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/copyitem-operation), [EWS CopyItemResponseMessage](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/copyitemresponsemessage), [EWS ReturnNewItemIds](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/returnnewitemids), [EWS SyncFolderItems operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderitems-operation), and [Graph message delta v1.0](https://learn.microsoft.com/en-us/graph/api/message-delta?view=graph-rest-1.0).
+- Microsoft Learn: [Graph message copy v1.0](https://learn.microsoft.com/en-us/graph/api/message-copy?view=graph-rest-1.0), read 2026-11-18 and rechecked 2026-11-19; [EWS CopyItem operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/copyitem-operation), [EWS CopyItemResponseMessage](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/copyitemresponsemessage), [EWS ReturnNewItemIds](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/returnnewitemids), [EWS SyncFolderItems operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderitems-operation), and [Graph message delta v1.0](https://learn.microsoft.com/en-us/graph/api/message-delta?view=graph-rest-1.0), read 2026-11-18.
+- Microsoft Learn, read 2026-11-19: [Graph errors](https://learn.microsoft.com/en-us/graph/errors). It documents `429` throttling and retry delay, but does not establish whether a copy may already have been applied.
 
 ## Skill findings for the implementation PR
 

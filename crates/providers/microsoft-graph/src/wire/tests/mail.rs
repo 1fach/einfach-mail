@@ -402,7 +402,7 @@ fn message_move_confirmation_requires_matching_message_and_folder() {
     let message_id =
         MessageId::try_from("synthetic-message".to_owned()).expect("synthetic message ID is valid");
     assert_eq!(
-        message_move_body("archive")
+        message_destination_body("archive")
             .expect("synthetic move body serializes")
             .as_ref(),
         br#"{"destinationId":"archive"}"#
@@ -425,6 +425,138 @@ fn message_move_confirmation_requires_matching_message_and_folder() {
             Err(GraphError::MessageMoveOutcomeUnknown)
         );
     }
+}
+
+#[tokio::test]
+async fn graph_copy_posts_v1_copy_with_destination_and_immutable_id() {
+    let server = MockServer::start_async().await;
+    let post = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/messages/synthetic-message-id/copy")
+                .header("authorization", "Bearer synthetic-calendar-access-token")
+                .header("content-type", "application/json")
+                .header("prefer", "IdType=\"ImmutableId\"")
+                .body(r#"{"destinationId":"synthetic-destination-folder-id"}"#);
+            then.status(201).body(
+                r#"{"id":"synthetic-copy-id","parentFolderId":"synthetic-destination-folder-id"}"#,
+            );
+        })
+        .await;
+    let (api, transport) = synthetic_graph_api(&server);
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    let folder = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination is valid"),
+    );
+    let source_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+    let expected_copy_id = MessageId::try_from("synthetic-copy-id".to_owned())
+        .expect("synthetic copy ID is valid");
+
+    assert_eq!(
+        api.copy_message(&source_id, &folder, synthetic_access_token())
+            .await,
+        Ok(expected_copy_id)
+    );
+    post.assert_calls_async(1).await;
+    drop(transport);
+}
+
+#[tokio::test]
+async fn graph_copy_accepts_200_and_201_with_matching_new_identity() {
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    let destination = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination is valid"),
+    );
+    let source_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+    let copy_id = MessageId::try_from("synthetic-copy-id".to_owned())
+        .expect("synthetic copy ID is valid");
+
+    for status in [200, 201] {
+        let server = MockServer::start_async().await;
+        let copy = server
+            .mock_async(move |when, then| {
+                when.method(POST)
+                    .path("/v1.0/me/messages/synthetic-message-id/copy");
+                then.status(status).body(
+                    r#"{"id":"synthetic-copy-id","parentFolderId":"synthetic-destination-folder-id"}"#,
+                );
+            })
+            .await;
+        let (api, transport) = synthetic_graph_api(&server);
+
+        assert_eq!(
+            api.copy_message(&source_id, &destination, synthetic_access_token())
+                .await,
+            Ok(copy_id.clone()),
+            "HTTP {status} with exact copy identity is confirmed"
+        );
+        copy.assert_calls_async(1).await;
+        drop(transport);
+    }
+}
+
+#[tokio::test]
+async fn graph_copy_rejects_unlisted_success_statuses_as_unknown() {
+    let account =
+        AccountId::try_from("synthetic-account".to_owned()).expect("synthetic account is valid");
+    let destination = FolderReference::new(
+        account,
+        FolderId::try_from("synthetic-destination-folder-id".to_owned())
+            .expect("synthetic destination is valid"),
+    );
+    let source_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+
+    for status in [202, 204] {
+        let server = MockServer::start_async().await;
+        let copy = server
+            .mock_async(move |when, then| {
+                when.method(POST)
+                    .path("/v1.0/me/messages/synthetic-message-id/copy");
+                then.status(status).body(
+                    r#"{"id":"synthetic-copy-id","parentFolderId":"synthetic-destination-folder-id"}"#,
+                );
+            })
+            .await;
+        let (api, transport) = synthetic_graph_api(&server);
+
+        assert_eq!(
+            api.copy_message(&source_id, &destination, synthetic_access_token())
+                .await,
+            Err(GraphError::MessageCopyOutcomeUnknown),
+            "HTTP {status} is not one of the two confirmed Copy statuses"
+        );
+        copy.assert_calls_async(1).await;
+        drop(transport);
+    }
+}
+
+#[test]
+fn message_copy_confirmation_requires_a_distinct_id_and_matching_folder() {
+    let source_id = MessageId::try_from("synthetic-message-id".to_owned())
+        .expect("synthetic message ID is valid");
+    assert_eq!(
+        message_destination_body("synthetic-destination-folder-id")
+            .expect("synthetic destination body serializes")
+            .as_ref(),
+        br#"{"destinationId":"synthetic-destination-folder-id"}"#
+    );
+    assert_eq!(
+        confirmed_message_copy(
+            br#"{"id":"synthetic-copy-id","parentFolderId":"synthetic-destination-folder-id"}"#,
+            &source_id,
+            "synthetic-destination-folder-id"
+        ),
+        Ok(MessageId::try_from("synthetic-copy-id".to_owned()).expect("copy ID is valid"))
+    );
 }
 
 #[test]

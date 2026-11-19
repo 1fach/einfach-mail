@@ -40,6 +40,10 @@ pub(super) async fn response_result(
             ..
         } => message_move_response_result(response, reply).await,
         GraphRequestOperation::PostJson {
+            operation: GraphPostJsonOperation::MessageCopy,
+            ..
+        } => message_copy_response_result(response, reply).await,
+        GraphRequestOperation::PostJson {
             operation: GraphPostJsonOperation::CalendarEventCreate,
             ..
         } => calendar_event_create_response_result(response, reply).await,
@@ -189,6 +193,71 @@ async fn message_move_response_result(
         _ => Err(GraphError::Transport),
     };
     Some(error)
+}
+
+async fn message_copy_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match response.status() {
+        StatusCode::OK | StatusCode::CREATED => {
+            message_copy_success_response_result(response, reply).await
+        }
+        StatusCode::UNAUTHORIZED => Some(Err(GraphError::AccessTokenRejected)),
+        StatusCode::FORBIDDEN => Some(Err(GraphError::AccessDenied)),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT => {
+            Some(Err(GraphError::MessageCopyOutcomeUnknown))
+        }
+        status if status.is_client_error() => {
+            message_copy_error_response_result(response, reply).await
+        }
+        _ => Some(Err(GraphError::MessageCopyOutcomeUnknown)),
+    }
+}
+
+async fn message_copy_success_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match read_limited_body(response, reply).await? {
+        Ok(body) => Some(Ok(body)),
+        Err(_) => Some(Err(GraphError::MessageCopyOutcomeUnknown)),
+    }
+}
+
+async fn message_copy_error_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match read_limited_body(response, reply).await? {
+        Ok(GraphResponse::Body(body)) if is_valid_graph_error_response(&body) => {
+            Some(Err(GraphError::Transport))
+        }
+        _ => Some(Err(GraphError::MessageCopyOutcomeUnknown)),
+    }
+}
+
+fn is_valid_graph_error_response(body: &[u8]) -> bool {
+    let Ok(response) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    let Some(response_fields) = response.as_object() else {
+        return false;
+    };
+    response_fields.len() == 1
+        && response_fields
+            .get("error")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|error| {
+                error
+                    .get("code")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|code| !code.trim().is_empty())
+                    && error
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some()
+            })
 }
 
 async fn message_update_response_result(

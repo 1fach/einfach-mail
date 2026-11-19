@@ -256,10 +256,32 @@ impl GraphApi {
                 GraphPostJsonOperation::MessageMove,
                 url,
                 token,
-                message_move_body(destination_folder.folder_id().as_str())?,
+                message_destination_body(destination_folder.folder_id().as_str())?,
             )
             .await?;
         confirmed_message_move(
+            &response,
+            message_id,
+            destination_folder.folder_id().as_str(),
+        )
+    }
+
+    pub(crate) async fn copy_message(
+        &self,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
+        token: Arc<AccessToken>,
+    ) -> Result<MessageId, GraphError> {
+        let response = self
+            .transport
+            .post_json(
+                GraphPostJsonOperation::MessageCopy,
+                self.authority.message_copy_path(message_id.as_str())?,
+                token,
+                message_destination_body(destination_folder.folder_id().as_str())?,
+            )
+            .await?;
+        confirmed_message_copy(
             &response,
             message_id,
             destination_folder.folder_id().as_str(),
@@ -691,19 +713,19 @@ pub(super) fn follow_up_flag_patch_body(status: FollowUpFlagStatus) -> Arc<[u8]>
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WireMessageMoveRequest<'a> {
+struct WireMessageDestinationRequest<'a> {
     destination_id: &'a str,
 }
 
-pub(super) fn message_move_body(destination_id: &str) -> Result<Arc<[u8]>, GraphError> {
-    serde_json::to_vec(&WireMessageMoveRequest { destination_id })
+pub(super) fn message_destination_body(destination_id: &str) -> Result<Arc<[u8]>, GraphError> {
+    serde_json::to_vec(&WireMessageDestinationRequest { destination_id })
         .map(Arc::from)
         .map_err(|_| GraphError::InvalidRecord)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WireMovedMessage {
+struct WireMessageFolderIdentity {
     id: String,
     parent_folder_id: String,
 }
@@ -713,7 +735,7 @@ pub(super) fn confirmed_message_move(
     requested_message_id: &MessageId,
     requested_destination_id: &str,
 ) -> Result<MessageId, GraphError> {
-    let moved = serde_json::from_slice::<WireMovedMessage>(response)
+    let moved = serde_json::from_slice::<WireMessageFolderIdentity>(response)
         .map_err(|_| GraphError::MessageMoveOutcomeUnknown)?;
     if moved.id != requested_message_id.as_str()
         || moved.parent_folder_id != requested_destination_id
@@ -721,6 +743,21 @@ pub(super) fn confirmed_message_move(
         return Err(GraphError::MessageMoveOutcomeUnknown);
     }
     Ok(requested_message_id.clone())
+}
+
+pub(super) fn confirmed_message_copy(
+    response: &[u8],
+    requested_message_id: &MessageId,
+    requested_destination_id: &str,
+) -> Result<MessageId, GraphError> {
+    let copied = serde_json::from_slice::<WireMessageFolderIdentity>(response)
+        .map_err(|_| GraphError::MessageCopyOutcomeUnknown)?;
+    let copied_id =
+        MessageId::try_from(copied.id).map_err(|_| GraphError::MessageCopyOutcomeUnknown)?;
+    if copied_id == *requested_message_id || copied.parent_folder_id != requested_destination_id {
+        return Err(GraphError::MessageCopyOutcomeUnknown);
+    }
+    Ok(copied_id)
 }
 
 #[derive(Deserialize)]
