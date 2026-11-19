@@ -1,9 +1,4 @@
-use std::{
-    collections::HashSet,
-    future::{Future, ready},
-    sync::Arc,
-    time::SystemTime,
-};
+use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
     ExchangeEwsAccountSettingsStore, MailOperationError, MailProvider, MailSendProviderError,
@@ -29,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use self::{
+    copy_item::copy_message_in_session,
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
     folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     junk_status::set_junk_status_in_session,
@@ -57,6 +53,7 @@ const MAX_HIERARCHY_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MESSAGE_BODY_BYTES: usize = 2 * 1024 * 1024;
 const EWS_PAGE_SIZE: u16 = 512;
 
+mod copy_item;
 mod flag;
 mod folder_kinds;
 mod junk_status;
@@ -260,11 +257,26 @@ where
 
     fn copy_message(
         &self,
-        _source_folder: &FolderReference,
-        _message_id: &MessageId,
-        _destination_folder: &FolderReference,
+        source_folder: &FolderReference,
+        message_id: &MessageId,
+        destination_folder: &FolderReference,
     ) -> impl Future<Output = Result<MessageId, MailOperationError>> + Send + '_ {
-        ready(Err(MailOperationError::UnsupportedOperation))
+        let source_folder = source_folder.clone();
+        let message_id = message_id.clone();
+        let destination_folder = destination_folder.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, source_folder.account_id()).await?;
+            if destination_folder.account_id() != source_folder.account_id() {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            session.require_mail_action(MailAction::Copy)?;
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                copy_message_in_session(&session, &message_id, destination_folder.folder_id()).await
+            })
+            .await
+        }
     }
 
     fn set_junk_status(

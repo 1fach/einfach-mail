@@ -286,6 +286,7 @@ Add `MailAction::Copy` to `EWS_MAIL_ACTIONS` as the final code commit of the EWS
 - 2026-11-18: C1 adds the domain, workflow, provider-port, and transactional cache contract. Graph and EWS Copy capabilities remain off; no Graph tenant or live Exchange host ran.
 - 2026-11-19: G1 implements Graph Copy request and response validation while leaving Graph and EWS Copy capabilities off. No Graph tenant or live Exchange host ran.
 - 2026-11-19: G2 adds the Copy-capability-gated native picker, same-account visible destinations, and copy-specific pending, failure, and sync-recovery feedback. Graph advertises Copy as the final code change; EWS stays disabled. Headless synthetic tests cover cancellation, source retention, exact returned-ID caching, and recovery. No live Graph or EWS host ran. The two final-review notes on #499 are applied: the C1 concurrency evidence uses `set_message_read_state` at `crates/persistence/src/workflow_tests/mail/write_recovery.rs:43`, InvalidCopyDestination covers both folders, and the reservation-conflict branch is cited at `crates/application/src/shared/reservations.rs:72-78`.
+- 2026-11-19: E1 implements one-item EWS `CopyItem` with `ReturnNewItemIds`, typed and raw response-count validation, strict copied-ID confirmation, and known-rejection versus unknown-outcome mapping. Synthetic request, response, rejection, and uncertain-dispatch tests pass. The required mutations each fail their targeted test. EWS Copy remains disabled; no live Exchange host ran.
 
 ## Sources
 
