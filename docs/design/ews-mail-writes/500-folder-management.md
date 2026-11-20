@@ -607,7 +607,7 @@ Microsoft Learn links read 2026-11-19:
 
 ## Part 2. Pull request plan
 
-The non-destructive implementation plan uses three MailAction capabilities: CreateFolder, RenameFolder, and MoveFolder. Each provider keeps each capability off until that operation's final unit. DeleteFolder and EmptyFolder variants and request/result types enter in D-F1 after owner acceptance. All tests use synthetic fixtures and assert exact requests, provider-call counts, results, and cache state per ADR 0061.
+The non-destructive implementation plan uses three MailAction capabilities: CreateFolder, RenameFolder, and MoveFolder. Each provider keeps each capability off until that operation's final unit. DeleteFolder and EmptyFolder variants and request and result types enter in D-F1 after owner acceptance. All tests use synthetic fixtures and assert exact requests, provider-call counts, results, and cache state per ADR 0061.
 
 | Unit | Scope | Capability |
 | --- | --- | --- |
