@@ -10,9 +10,9 @@
 
 | Decision | Choice | Reason |
 | --- | --- | --- |
-| D1 | Add separate MailAction variants CreateFolder, RenameFolder, MoveFolder, DeleteFolder, and EmptyFolder. | Folder actions must not inherit message Move or Delete capability. |
+| D1 | Add separate MailAction variants CreateFolder, RenameFolder, and MoveFolder for non-destructive folder operations. Add DeleteFolder and EmptyFolder only in D-F1 after explicit owner acceptance. | Folder actions must not inherit message Move or Delete capability. |
 | D2 | Split non-destructive create/rename/move from destructive delete/empty. Implement only the first part after design review. | Delete and empty may remove mail and folder structure and need explicit owner acceptance. |
-| D3 | Model create with optional parent and display name; rename with folder reference and name; move with folder and destination references; delete/empty with one target reference. | These use the account-scoped FolderReference and MailFolder parent concepts in crates/domain/src/mail.rs:171-220. Provider IDs and change keys stay outside domain types. |
+| D3 | Model create with an optional parent and display name; rename with a folder reference and name; move with folder and destination references; delete and empty with one target reference after owner acceptance. | These use the account-scoped FolderReference and MailFolder parent concepts in crates/domain/src/mail.rs:171-220. Provider IDs and change keys stay outside domain types. |
 | D4 | Validate account, visibility, and a fresh complete folder tree before each write. For move, reject the target itself and any descendant as destination. | A stale or partial tree cannot prove a destination is safe, and a cycle would corrupt navigation. |
 | D5 | If cached MailFolderKind is unresolved, resolve and compare all six provider identities before rename, move, or delete; if any identity is unresolved, fail closed. For Empty, resolve the Deleted Items identity and refuse if unresolved. Compare target and affected descendants against Inbox, Sent Items, Drafts, Deleted Items, Junk Email, and Archive by ID, never display name. | ADR 0067 owns these six kinds. An unresolved kind does not prove a folder is ordinary. |
 | D6 | Advertise one capability only after that operation is implemented and tested. Graph uses existing delegated Mail.ReadWrite consent. EWS checks the authenticated product build and enables an action only in its final unit at or above 15.0.847.32. | ADRs 0058 and 0068 require per-operation gates; EWS uses the Exchange 2013 SP1 schema floor. |
@@ -28,13 +28,13 @@
 
 ### Data shapes and ownership
 
-- The domain owns the five new MailAction variants.
-- Application requests use operation-specific values: FolderCreateRequest { parent: Option<FolderReference>, display_name: FolderDisplayName }, FolderRenameRequest { folder, display_name }, FolderMoveRequest { folder, destination }, FolderDeleteRequest { folder }, and FolderEmptyRequest { folder }. None parent means mailbox root.
+- The domain owns the three non-destructive MailAction variants. D-F1 adds DeleteFolder and EmptyFolder after owner acceptance.
+- Non-destructive application requests use operation-specific values: FolderCreateRequest { parent: Option<FolderReference>, display_name: FolderDisplayName }, FolderRenameRequest { folder, display_name }, and FolderMoveRequest { folder, destination }. None parent means mailbox root.
 - FolderDisplayName is a domain newtype. Reject an empty value and unrepresentable control characters before a provider call. Do not trim or rewrite text. Provider-specific maximum lengths and normalization remain unverified.
 - The application owns account validation, capability checks, fresh-tree validation, well-known protection, confirmation, reservations, recovery, and sync readiness. Providers own Graph JSON or EWS SOAP, response validation, version checks, and ID conversion.
 - The encrypted MailCache stays authoritative. Successful synchronize_account lists a full folder snapshot, calls replace_folders, then syncs every listed folder (crates/application/src/mail/workflow/sync.rs:50-67). The schema cascades removed folder rows to message/body and delta rows (crates/persistence/src/shared/schema/migrations.rs:8-42,58-71; crates/persistence/src/mail/store/folders.rs:29-45). If a move changes IDs, sync removes rows under missing IDs and reimports messages under provider-returned IDs; never map identities by name.
 - If full sync fails after replacing the tree, AccountWorkflowRecovery remains not-ready. The next successful full sync rebuilds the current view; no write can proceed in between. The design does not promise stale messages remain visible during failed/incomplete sync.
-- Use the account reservation and MailSyncReconciliationGuard pattern (crates/application/src/mail/workflow/actions.rs:849-871). Leave the guard unresolved after uncertain, partial, cancelled-after-dispatch, or confirmed-but-unsynced results. Folder operations return ConfirmedNeedsSync, ConfirmedAndSynced, PartialNeedsSync { confirmed, total }, or OutcomeUnknownNeedsSync. EWS bulk calls never invent per-message counts from a folder response.
+- Use the account reservation and MailSyncReconciliationGuard pattern (crates/application/src/mail/workflow/actions.rs:849-871). Leave the guard unresolved after uncertain, partial, cancelled-after-dispatch, or confirmed-but-unsynced results. Create, Rename, and Move return ConfirmedNeedsSync, ConfirmedAndSynced, or OutcomeUnknownNeedsSync. D-F1 defines destructive result types, including PartialNeedsSync { confirmed, total }, after owner acceptance. EWS bulk calls never invent per-message counts from a folder response.
 
 ### Validation and failure mapping
 
@@ -607,11 +607,11 @@ Microsoft Learn links read 2026-11-19:
 
 ## Part 2. Pull request plan
 
-Capabilities remain off until each operation's final implementation unit. All tests use synthetic fixtures and assert exact requests, provider-call counts, results, and cache state per ADR 0061.
+The non-destructive implementation plan uses three MailAction capabilities: CreateFolder, RenameFolder, and MoveFolder. Each provider keeps each capability off until that operation's final unit. DeleteFolder and EmptyFolder variants and request and result types enter in D-F1 after owner acceptance. All tests use synthetic fixtures and assert exact requests, provider-call counts, results, and cache state per ADR 0061.
 
 | Unit | Scope | Capability |
 | --- | --- | --- |
-| F1 | Domain requests/results, application ports/workflows, account recovery and cache-convergence tests; no provider write. | All five off. |
+| F1 | Non-destructive domain requests/results, application ports/workflows, account recovery and cache-convergence tests; no provider write. | All three off. |
 | G-C1 | Graph Create v1.0 implementation and synthetic response tests. | Create off. |
 | G-C2 | Native Create command, headless tests, final Graph Create unit. | Enable CreateFolder only. |
 | E-C1 | EWS CreateFolder, build gate, response checks, synthetic fixtures. | Create off. |
@@ -627,7 +627,7 @@ These units are a plan only. None may start until the owner explicitly accepts d
 
 | Unit | Scope | Status | Capability |
 | --- | --- | --- | --- |
-| D-F1 | Destructive application foundation: request/outcome types, provider type-classification results (provider-specific raw variants stay in adapters), sync recovery, and workflow tests. No delete/empty provider call. | Not started; owner acceptance required. | Both DeleteFolder and EmptyFolder remain absent. |
+| D-F1 | After owner acceptance, add DeleteFolder and EmptyFolder MailAction variants, FolderDeleteRequest and FolderEmptyRequest, and destructive result types including PartialNeedsSync { confirmed, total }. Add provider type-classification results (provider-specific raw variants stay in adapters), sync recovery, and workflow tests. Do not call a destructive provider method in this unit. | Not started; owner acceptance required. | Both provider capabilities remain absent. |
 | G-D1 | Graph Delete v1.0 adapter and workflow: fresh raw type inventory, target/subtree guards, request/outcome validation, sync recovery, and synthetic tests. | Not started; owner acceptance required. | Graph MailAction::DeleteFolder remains absent. |
 | G-E1 | Graph Empty v1.0 adapter and workflow: direct message inventory, search-folder target guard, batch correlation/partial outcomes, sync recovery, and synthetic tests. | Not started; owner acceptance required. | Graph MailAction::EmptyFolder remains absent. |
 | E-D1 | EWS DeleteFolder adapter and workflow: raw hierarchy variants/classes, search-folder subtree guard, full affected-item receipt preflight, response checks, sync recovery, and synthetic tests. | Not started; owner acceptance required. | EWS MailAction::DeleteFolder remains absent. |
