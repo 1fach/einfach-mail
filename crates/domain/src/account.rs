@@ -98,6 +98,12 @@ pub enum MailAction {
     Copy,
     /// Mark every currently unread message in one folder as read.
     MarkFolderRead,
+    /// Create a mail folder.
+    CreateFolder,
+    /// Rename a mail folder.
+    RenameFolder,
+    /// Move a mail folder within its account.
+    MoveFolder,
 }
 
 impl MailAction {
