@@ -767,6 +767,7 @@ Each hierarchy guard has a mutation that must fail its named test:
 - [x] Research issue, current code, pinned EWS types, references, and Microsoft Learn.
 - [x] Create/rename/move design complete; destructive design complete but implementation blocked on explicit owner acceptance.
 - [x] No implementation or capability enablement in this design PR.
+- [x] G-H1 adds the read-only Graph hierarchy adapter and synthetic request/response coverage. No folder capability changed; no live Graph tenant or Exchange host ran this read. E-H1 is next.
 
 ## ADR 0068 amendment
 
