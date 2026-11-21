@@ -1,5 +1,6 @@
 mod cache;
 mod email_html;
+mod folder_hierarchy;
 mod provider;
 mod workflow;
 
@@ -7,6 +8,10 @@ pub use cache::{MailCache, MailCacheError, MailSyncState};
 pub use email_html::{
     ExternalMessageLink, MessageBodyForDisplay, SanitizedEmailHtml, allowed_external_message_url,
     prepare_message_body_for_display,
+};
+pub use folder_hierarchy::{
+    FolderHierarchyEntry, FolderHierarchyEntryKind, FolderHierarchySnapshot,
+    FolderHierarchySnapshotError,
 };
 pub use provider::{
     MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadBreakdown,

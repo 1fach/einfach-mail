@@ -12,6 +12,7 @@ use einfach_mail_domain::{
 };
 use thiserror::Error;
 
+use super::FolderHierarchySnapshot;
 use crate::AccountOperationError;
 
 /// A user-safe category for a mail operation failure.
@@ -344,6 +345,28 @@ pub trait MailProvider: Send + Sync {
         &self,
         account_id: &AccountId,
     ) -> impl Future<Output = Result<Vec<MailFolder>, MailOperationError>> + Send + '_;
+
+    /// Reads the complete folder hierarchy for `account_id` as a provider-neutral snapshot.
+    ///
+    /// This read includes hidden folders and folders whose provider-specific type the application
+    /// does not support. Implementations return only after the complete hierarchy has been read
+    /// and validated.
+    ///
+    /// The default implementation fails closed. Providers must explicitly implement this read
+    /// before folder management can be enabled for their accounts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when the provider has not implemented
+    /// a complete hierarchy read, [`MailOperationError::AccountMismatch`] when `account_id` is not
+    /// the signed-in account, [`MailOperationError::InvalidResponse`] for malformed or incomplete
+    /// hierarchy data, or another provider error when the read fails.
+    fn fresh_folder_hierarchy(
+        &self,
+        _account_id: &AccountId,
+    ) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
 
     /// Loads one page of changes for `folder` or reports that its cursor expired.
     ///

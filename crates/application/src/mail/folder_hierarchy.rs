@@ -1,0 +1,189 @@
+//! Provider-neutral complete folder hierarchy values.
+
+use std::collections::{HashMap, HashSet};
+
+use einfach_mail_domain::{AccountId, FolderReference};
+use thiserror::Error;
+
+/// The provider-neutral type of one folder in a complete hierarchy snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FolderHierarchyEntryKind {
+    /// A normal mail folder that supports mail operations.
+    OrdinaryMailFolder,
+    /// A virtual folder that represents a search.
+    SearchFolder,
+    /// A provider folder type the application does not support.
+    Unsupported,
+}
+
+/// One folder and its parent relationship in a complete hierarchy snapshot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FolderHierarchyEntry {
+    reference: FolderReference,
+    parent: Option<FolderReference>,
+    hidden: bool,
+    kind: FolderHierarchyEntryKind,
+}
+
+impl FolderHierarchyEntry {
+    /// Creates a provider-neutral hierarchy entry.
+    #[must_use]
+    pub fn new(
+        reference: FolderReference,
+        parent: Option<FolderReference>,
+        hidden: bool,
+        kind: FolderHierarchyEntryKind,
+    ) -> Self {
+        Self {
+            reference,
+            parent,
+            hidden,
+            kind,
+        }
+    }
+
+    /// Returns the account-scoped reference for this folder.
+    #[must_use]
+    pub fn reference(&self) -> &FolderReference {
+        &self.reference
+    }
+
+    /// Returns this folder's parent, or `None` when it is directly under mailbox root.
+    #[must_use]
+    pub fn parent(&self) -> Option<&FolderReference> {
+        self.parent.as_ref()
+    }
+
+    /// Returns whether the provider marks this folder as hidden.
+    #[must_use]
+    pub const fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Returns the provider-neutral folder type.
+    #[must_use]
+    pub const fn kind(&self) -> FolderHierarchyEntryKind {
+        self.kind
+    }
+}
+
+/// A complete, validated hierarchy for one connected account.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FolderHierarchySnapshot {
+    account_id: AccountId,
+    entries: Vec<FolderHierarchyEntry>,
+}
+
+impl FolderHierarchySnapshot {
+    /// Creates a complete hierarchy snapshot after validating every folder relationship.
+    ///
+    /// `None` parents identify direct children of the mailbox root. Every other parent must be
+    /// present in this snapshot and belong to `account_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for duplicate folder IDs, cross-account references, missing or dangling
+    /// parents, self-parenting, or a cycle in the folder hierarchy.
+    pub fn try_new(
+        account_id: AccountId,
+        entries: Vec<FolderHierarchyEntry>,
+    ) -> Result<Self, FolderHierarchySnapshotError> {
+        let mut parents = HashMap::with_capacity(entries.len());
+
+        for entry in &entries {
+            if entry.reference.account_id() != &account_id
+                || entry
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| parent.account_id() != &account_id)
+            {
+                return Err(FolderHierarchySnapshotError::AccountMismatch);
+            }
+
+            let folder_id = entry.reference.folder_id().clone();
+            let parent_id = entry
+                .parent
+                .as_ref()
+                .map(|parent| parent.folder_id().clone());
+
+            if parent_id.as_ref() == Some(&folder_id) {
+                return Err(FolderHierarchySnapshotError::SelfParent);
+            }
+
+            if parents.insert(folder_id, parent_id).is_some() {
+                return Err(FolderHierarchySnapshotError::DuplicateFolderId);
+            }
+        }
+
+        for parent_id in parents.values().flatten() {
+            if !parents.contains_key(parent_id) {
+                return Err(FolderHierarchySnapshotError::MissingParent);
+            }
+        }
+
+        let mut completed = HashSet::with_capacity(parents.len());
+        for folder_id in parents.keys() {
+            if completed.contains(folder_id) {
+                continue;
+            }
+
+            let mut path = HashSet::new();
+            let mut chain = Vec::new();
+            let mut current_id = folder_id.clone();
+            loop {
+                if completed.contains(&current_id) {
+                    break;
+                }
+                if !path.insert(current_id.clone()) {
+                    return Err(FolderHierarchySnapshotError::Cycle);
+                }
+                chain.push(current_id.clone());
+                match parents.get(&current_id).and_then(Option::as_ref) {
+                    Some(parent_id) => current_id = parent_id.clone(),
+                    None => break,
+                }
+            }
+            completed.extend(chain);
+        }
+
+        Ok(Self {
+            account_id,
+            entries,
+        })
+    }
+
+    /// Returns the account covered by this complete hierarchy.
+    #[must_use]
+    pub fn account_id(&self) -> &AccountId {
+        &self.account_id
+    }
+
+    /// Returns all entries in provider order.
+    #[must_use]
+    pub fn entries(&self) -> &[FolderHierarchyEntry] {
+        &self.entries
+    }
+}
+
+/// Why a provider-neutral folder hierarchy snapshot is invalid.
+#[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+pub enum FolderHierarchySnapshotError {
+    /// At least two entries have the same provider folder ID.
+    #[error("folder hierarchy contains duplicate folder IDs")]
+    DuplicateFolderId,
+    /// A folder or parent reference belongs to another account.
+    #[error("folder hierarchy contains a reference from another account")]
+    AccountMismatch,
+    /// A parent reference does not resolve to an entry in this snapshot.
+    #[error("folder hierarchy contains a missing parent")]
+    MissingParent,
+    /// A folder refers to itself as its parent.
+    #[error("folder hierarchy contains a self-parent")]
+    SelfParent,
+    /// Parent relationships contain a cycle.
+    #[error("folder hierarchy contains a cycle")]
+    Cycle,
+}
+
+#[cfg(test)]
+mod tests;
