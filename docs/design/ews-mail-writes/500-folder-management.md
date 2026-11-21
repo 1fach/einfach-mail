@@ -150,13 +150,17 @@ Content-Type: application/json
 {"displayName":"Projects"}
 ~~~
 
-Microsoft documents 201 Created and a mailFolder body. Require non-empty id, exact displayName, and the expected parentFolderId for child creation. A missing or mismatched response after dispatch is uncertain. Root parent is established by the next full sync.
+Microsoft's root Create page says 201 Created in both its response text and example. Confirm root creation only on 201. The child Create page says 201 Created in its response text but shows 200 OK in its example. Confirm child creation on either 200 or 201, because both appear on that operation page. The documentation does not establish which status a tenant returns.
+
+For either request, require a non-empty `id` and the exact `displayName`. For child creation, also require the requested `parentFolderId`. Map any other dispatched status, a missing or mismatched body, or transport uncertainty to `MailOperationError::FolderWriteOutcomeUnknown`; the application returns `OutcomeUnknownNeedsSync`. Do not replay. Root parent is established by the next full sync.
+
+Example root response:
 
 ~~~
 HTTP/1.1 201 Created
 Content-Type: application/json
 
-{"id":"synthetic-created-folder-id","displayName":"Projects","parentFolderId":"synthetic-parent-id"}
+{"id":"synthetic-created-folder-id","displayName":"Projects"}
 ~~~
 
 #### Rename
@@ -530,7 +534,7 @@ The response has no item IDs. Only one exact Success/NoError confirms the folder
 
 | Operation | Provider | Confirmed | Failed | Uncertain or partial | Marker/cache action |
 | --- | --- | --- | --- | --- | --- |
-| Create | Graph | 201 with exact folder ID/name/parent | Proven before dispatch only | Missing/mismatched body or any ambiguous post-dispatch result | No optimistic cache write; require full account sync; no replay |
+| Create | Graph | Root: 201 with non-empty ID and exact name. Child: 200 or 201 with non-empty ID, exact name, and requested parent ID. | Proven before dispatch only | Any other dispatched status, missing/mismatched body, or transport uncertainty | No optimistic cache write; require full account sync; no replay |
 | Create | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
 | Rename | Graph | 200 with exact folder body/name | Proven before dispatch only | Missing/mismatched response or ambiguous post-dispatch result | No optimistic cache write; require full account sync; no replay |
 | Rename | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
@@ -541,7 +545,7 @@ The response has no item IDs. Only one exact Success/NoError confirms the folder
 | Empty | Graph | Each message has a matching 204 subresponse | Preflight rejection before dispatch only | 429, any other non-204 status, malformed/missing response, or lost request is uncertain for that item | Keep confirmed/uncertain counts; stop later batches; require full account sync; no replay |
 | Empty | EWS | One exact Success/NoError confirms the folder-level operation only | Proven before dispatch only | Any dispatched non-success or response mismatch leaves the whole folder uncertain | No per-message count; require full account sync; no replay |
 
-Graph confirms only the exact documented success status and required body. A Graph response that does not meet that contract is uncertain unless it is proven to precede dispatch. For EWS Create, Rename, and Move, ADR 0068 point 3 permits a definite rejection only when the typed and raw parsers agree on one matching Error response with a non-NoError code and no returned folder. The point 12 exception for folder-wide EWS Delete/Empty treats every dispatched non-success as uncertain. A successful response never proves receipt behavior. A full account sync is the only cache reconciliation path.
+For Graph Create, root success requires 201. Child success accepts 200 or 201 because Microsoft Learn lists both on the child-operation page. Both require the exact identity fields above. A response that does not meet its operation's contract is uncertain unless it is proven to precede dispatch. For Graph Rename, Move, and Delete, the design requires the exact documented success status and response checks. For EWS Create, Rename, and Move, ADR 0068 point 3 permits a definite rejection only when the typed and raw parsers agree on one matching Error response with a non-NoError code and no returned folder. The point 12 exception for folder-wide EWS Delete/Empty treats every dispatched non-success as uncertain. A successful response never proves receipt behavior. A full account sync is the only cache reconciliation path.
 
 ### EWS receipt preflight and item allowlist
 
@@ -580,6 +584,7 @@ The binding issue comment extends ADR 0068 point 10 to folder removal. Delete af
 | Graph hierarchy typing | Microsoft Learn's root collection example includes an unannotated base mailFolder and an explicit `#microsoft.graph.mailSearchFolder` (https://learn.microsoft.com/en-us/graph/api/user-list-mailfolders?view=graph-rest-1.0). The existing WireFolder drops `@odata.type` (crates/providers/microsoft-graph/src/wire/mail.rs:436-462). | Preserve explicit annotations in G-H1. Treat a missing annotation as the base type only as an inference from the collection type and Learn examples. |
 | EWS hierarchy typing | Pinned ews 0.1.2 has a distinct `Folder::SearchFolder` variant (common.rs:430-568). Thunderbird's hierarchy sync keeps only `Folder::Folder` variants (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:83-103). | Preserve and classify every raw variant in E-H1. Thunderbird's projection does not prove that search folders are absent or safe. |
 | Graph create/rename/move/delete | Thunderbird has each v1 operation; its move helper filters missing IDs (repos/thunderbird/rust/graph_xpcom/src/client/create_folder.rs:33-53, update_folder.rs:34-50, move_folder.rs:37-82, delete_folder.rs:32-55). | Follow v1.0 request routes but demand exact confirmation and sync recovery. |
+| Graph Create status | Microsoft's [root Create page](https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0) says 201 in its response text and example. Its [child Create page](https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0) says 201 in its response text but shows 200 in its example. Wino's generated root and child builders return `MailFolder` models (repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/MailFolders/MailFoldersRequestBuilder.cs:97-109; repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/MailFolders/Item/ChildFolders/ChildFoldersRequestBuilder.cs:97-109). The Go SDK root builder returns a parsed folder model (repos/msgraph-sdk-go/users/item_mail_folders_request_builder.go:120-137). io-msgraph parses a folder model and accepts any success status (repos/io-msgraph/src/v1/rest/users/mail_folders/create.rs:1-54; repos/io-msgraph/src/v1/send.rs:157-163,300-325). | Require 201 for root Create. Accept 200 or 201 for child Create only with the exact required body fields. The generated clients do not enforce status-specific contracts, and none resolves the Learn discrepancy or establishes a tenant's response. |
 | Graph Empty | Thunderbird deletes child folders and messages (repos/thunderbird/rust/graph_xpcom/src/client/empty_folder.rs:38-79). Wino empties only MailsToDelete (repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3944-3945). | Follow the narrower direct-message scope and preserve children. |
 | Search-folder behavior | Graph folder listings include mailSearchFolder; the type is virtual, and the generic Delete endpoint accepts it. EWS SearchFolder is a separate element with SearchParameters. | The clients do not establish safe physical-content semantics. Reject search-folder targets and Delete subtrees containing them before writes. |
 | Folder moves in Graph | Thunderbird implements Graph MoveFolder (repos/thunderbird/rust/graph_xpcom/src/client/move_folder.rs:37-82); no Wino folder move was found. | Follow Microsoft Graph v1.0 and Thunderbird behavior. |
@@ -608,6 +613,7 @@ No live provider run confirms these. Microsoft Learn sources for the existing fo
 16. Whether Graph returns required `parentFolderId` and `isHidden` fields on every root/child page, and how the root collection enumerates folders. Microsoft's List mailFolders prose says the collection contains direct root children, while Example 1 includes a `mailSearchFolder` whose `parentFolderId` is Inbox. Learn does not reconcile this conflict. G-H1 preserves each parent ID, maps only the single unresolved root sentinel to `None`, and rejects multiple unresolved parents or conflicting repeated records. A Graph host must verify the collection shape, sentinel, and repeated publication across root and child collections.
 17. Whether EWS SyncFolderHierarchy returns the requested PidTagAttributeHidden value for every relevant Folder variant, whether any variant omits that property, and whether root-level parent IDs consistently identify one mailbox-folder-root parent. Missing or malformed hidden values remain invalid; no absent-value default is assumed.
 18. Whether EWS root/child ancestry, search-folder parent IDs, full paging, and configured resource limits behave as required on every supported Exchange build.
+19. Which status a real Graph tenant returns for child-folder Create. Microsoft Learn's child-operation page says 201 in its response text but shows 200 OK in its example. Accept either status only with a non-empty returned ID, the exact name, and the requested parent ID. Record the status during the Graph tenant check.
 
 ### Live checks
 
@@ -615,7 +621,7 @@ Record only date, provider/build, operation result, and receipt result. Never re
 
 Graph tenant:
 1. Verify the fresh root and child reads request `includeHiddenFolders=true`, follow opaque `@odata.nextLink` values, return required parent and hidden fields, and preserve hidden and search-folder entries. Check the actual parent IDs from the root collection and child collections, identify one consistent root-parent sentinel, and confirm whether the root response repeats entries returned by a parent's `childFolders` collection. Learn's root-list prose and Example 1 disagree about whether root results can include a nested search folder; do not treat the design's synthetic duplicate fixture as host evidence.
-2. Create at root/child; check ID/name/parent and full sync.
+2. Create at root and under a child. Record each returned status. Require 201 at the root and accept 200 or 201 for the child; check the non-empty ID and exact name, the requested child parent ID, and full-sync convergence.
 3. Rename/move; record ID changes, descendant identities, and cache convergence.
 4. Verify client rejects self/descendant moves before dispatch.
 5. Verify all six aliases and ensure well-known folders cannot be renamed/moved/deleted; Empty is allowed with confirmation for a non-Deleted well-known folder and refused for Deleted Items (#501). Unresolved kinds disable the relevant actions.
@@ -648,8 +654,8 @@ Exchange host:
 
 Microsoft Learn links for the existing operation design read 2026-11-19. The hierarchy links below were read 2026-11-21:
 
-- Graph root Create: https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0
-- Graph child Create: https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0
+- Graph root Create, read 2026-11-21: https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0
+- Graph child Create, read 2026-11-21: https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0
 - Graph Rename: https://learn.microsoft.com/en-us/graph/api/mailfolder-update?view=graph-rest-1.0
 - Graph Move folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-move?view=graph-rest-1.0
 - Graph Delete folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-delete?view=graph-rest-1.0
