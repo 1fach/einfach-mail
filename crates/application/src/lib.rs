@@ -26,14 +26,16 @@ pub use calendar::{
     CalendarSyncStrategy, CalendarViewSnapshotResponse, CalendarWorkflow, CalendarWorkflowError,
 };
 pub use mail::{
-    ExternalMessageLink, FollowUpFlagUpdateOutcome, MailCache, MailCacheError, MailOperationError,
-    MailProvider, MailSendOutcome, MailSendProviderError, MailSendResolutionError,
-    MailSendWorkflowError, MailSyncProgress, MailSyncReport, MailSyncState, MailWorkflow,
-    MailWorkflowError, MarkFolderReadBreakdown, MarkFolderReadCounts, MarkFolderReadOutcome,
-    MarkFolderReadReconciliation, MarkFolderReadReport, MarkFolderReadStatus,
-    MessageBodyForDisplay, MessageCopyOutcome, MessageDeltaPageResponse, MessageDeltaRequest,
-    MessageDeltaResponse, MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome,
-    SanitizedEmailHtml, WellKnownFolderMoveOutcome, allowed_external_message_url,
-    prepare_message_body_for_display,
+    ExternalMessageLink, FolderCreateRequest, FolderHierarchyEntry, FolderHierarchyEntryKind,
+    FolderHierarchySnapshot, FolderHierarchySnapshotError, FolderMoveRequest,
+    FolderMutationOutcome, FolderRenameRequest, FollowUpFlagUpdateOutcome, MailCache,
+    MailCacheError, MailOperationError, MailProvider, MailSendOutcome, MailSendProviderError,
+    MailSendResolutionError, MailSendWorkflowError, MailSyncProgress, MailSyncReport,
+    MailSyncState, MailWorkflow, MailWorkflowError, MarkFolderReadBreakdown, MarkFolderReadCounts,
+    MarkFolderReadOutcome, MarkFolderReadReconciliation, MarkFolderReadReport,
+    MarkFolderReadStatus, MessageBodyForDisplay, MessageCopyOutcome, MessageDeltaPageResponse,
+    MessageDeltaRequest, MessageDeltaResponse, MessageMoveOutcome, OpenedMessage,
+    ReadStateUpdateOutcome, SanitizedEmailHtml, WellKnownFolderMoveOutcome,
+    allowed_external_message_url, prepare_message_body_for_display,
 };
 pub use shared::recovery::CalendarWriteReadiness;

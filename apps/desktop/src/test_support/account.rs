@@ -19,7 +19,8 @@ use einfach_mail_application::{
     CalendarCacheError, CalendarEventCreationOutcome, CalendarEventDeletionOutcome,
     CalendarEventUpdateOutcome, CalendarSession, CalendarSnapshot, CalendarSyncReport,
     CalendarWorkflowError, ConnectedAccount, ExchangeEwsDiscoveryConfirmation,
-    ExchangeEwsDiscoveryRequest, ExchangeEwsDiscoveryResult, FollowUpFlagUpdateOutcome,
+    ExchangeEwsDiscoveryRequest, ExchangeEwsDiscoveryResult, FolderCreateRequest,
+    FolderMoveRequest, FolderMutationOutcome, FolderRenameRequest, FollowUpFlagUpdateOutcome,
     MailCacheError, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSession,
     MailSyncProgress, MailSyncReport, MailSyncState, MailWorkflowError, MarkFolderReadOutcome,
     MessageMoveOutcome, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
@@ -142,6 +143,27 @@ impl MailSession for TestMailSession {
         &'a self,
         _: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
+    fn create_folder<'a>(
+        &'a self,
+        _: FolderCreateRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        _: FolderRenameRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
+    fn move_folder<'a>(
+        &'a self,
+        _: FolderMoveRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
         pending_mail_call()
     }
 

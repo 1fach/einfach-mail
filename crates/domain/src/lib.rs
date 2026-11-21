@@ -34,12 +34,12 @@ pub use calendar_edit::{
 };
 pub use identifiers::{AccountId, EmptyIdentifier, EventId, FolderId, MessageId};
 pub use mail::{
-    FolderParentError, FolderReference, FollowUpFlagStatus, InvalidMailRecipient,
-    InvalidMailSubject, JunkStatus, MailDraft, MailFolder, MailFolderKind,
-    MailFolderKindResolution, MailFolderKindStatus, MailMessage, MailRecipient, MailReplyDraft,
-    MailReplySource, MailSendOperationId, MailSendTarget, MailSubject, MessageBody,
-    MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress,
-    MessageMetadata, MessageMetadataPatch, MessageOrigin, MessagePreview, PendingMailSend,
-    ReadState, UnreadCount,
+    FolderDisplayName, FolderParentError, FolderReference, FollowUpFlagStatus,
+    InvalidFolderDisplayName, InvalidMailRecipient, InvalidMailSubject, JunkStatus, MailDraft,
+    MailFolder, MailFolderKind, MailFolderKindResolution, MailFolderKindStatus, MailMessage,
+    MailRecipient, MailReplyDraft, MailReplySource, MailSendOperationId, MailSendTarget,
+    MailSubject, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
+    MessageDeltaPage, MessageDeltaProgress, MessageMetadata, MessageMetadataPatch, MessageOrigin,
+    MessagePreview, PendingMailSend, ReadState, UnreadCount,
 };
 pub use mailbox::{EmptyMailboxAddress, Mailbox};

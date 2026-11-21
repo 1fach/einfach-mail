@@ -12,6 +12,7 @@ use einfach_mail_domain::{
 };
 use thiserror::Error;
 
+use super::{FolderCreateRequest, FolderHierarchySnapshot, FolderMoveRequest, FolderRenameRequest};
 use crate::AccountOperationError;
 
 /// A user-safe category for a mail operation failure.
@@ -39,6 +40,9 @@ pub enum MailOperationError {
     /// The message change may have reached the provider without exact confirmation.
     #[error("the message update outcome is unknown")]
     MessageUpdateOutcomeUnknown,
+    /// A folder change may have reached the provider without exact confirmation.
+    #[error("the folder change outcome is unknown")]
+    FolderWriteOutcomeUnknown,
     /// The Linux credential service could not read or rotate a token.
     #[error("the Linux credential service is unavailable")]
     CredentialStoreUnavailable,
@@ -136,6 +140,7 @@ impl From<MailOperationError> for MailSendProviderError {
             MailOperationError::UnsupportedOperation => Self::UnsupportedOperation,
             MailOperationError::RateLimited { retry_after } => Self::RateLimited { retry_after },
             MailOperationError::MessageUpdateOutcomeUnknown
+            | MailOperationError::FolderWriteOutcomeUnknown
             | MailOperationError::MoveOutcomeUnknown
             | MailOperationError::CopyOutcomeUnknown => Self::OutcomeUnknown,
             MailOperationError::CredentialStoreUnavailable
@@ -344,6 +349,97 @@ pub trait MailProvider: Send + Sync {
         &self,
         account_id: &AccountId,
     ) -> impl Future<Output = Result<Vec<MailFolder>, MailOperationError>> + Send + '_;
+
+    /// Reads the complete folder hierarchy for `account_id` as a provider-neutral snapshot.
+    ///
+    /// This read includes hidden folders and folders whose provider-specific type the application
+    /// does not support. Implementations return only after the complete hierarchy has been read
+    /// and validated.
+    ///
+    /// The default implementation fails closed. Providers must explicitly implement this read
+    /// before folder management can be enabled for their accounts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when the provider has not implemented
+    /// a complete hierarchy read, [`MailOperationError::AccountMismatch`] when `account_id` is not
+    /// the signed-in account, [`MailOperationError::InvalidResponse`] for malformed or incomplete
+    /// hierarchy data, or another provider error when the read fails.
+    fn fresh_folder_hierarchy(
+        &self,
+        _account_id: &AccountId,
+    ) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
+
+    /// Creates one folder for `account_id` and returns the provider-confirmed folder reference.
+    ///
+    /// Implementations submit one request and return
+    /// [`MailOperationError::FolderWriteOutcomeUnknown`] when the provider may have applied it
+    /// without exact confirmation. They must not retry an uncertain request.
+    ///
+    /// The default implementation fails closed until a provider explicitly implements folder
+    /// creation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when folder creation is not
+    /// implemented, [`MailOperationError::AccountMismatch`] when `account_id` does not match the
+    /// provider session, [`MailOperationError::FolderWriteOutcomeUnknown`] without exact
+    /// confirmation, or another provider error for a definitive refusal.
+    fn create_folder(
+        &self,
+        _account_id: &AccountId,
+        _request: FolderCreateRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
+
+    /// Renames one folder and returns the provider-confirmed folder reference.
+    ///
+    /// Implementations submit one request and return
+    /// [`MailOperationError::FolderWriteOutcomeUnknown`] when the provider may have applied it
+    /// without exact confirmation. They must not retry an uncertain request.
+    ///
+    /// The default implementation fails closed until a provider explicitly implements folder
+    /// renaming.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when folder renaming is not
+    /// implemented, [`MailOperationError::AccountMismatch`] when `account_id` does not match the
+    /// provider session, [`MailOperationError::FolderWriteOutcomeUnknown`] without exact
+    /// confirmation, or another provider error for a definitive refusal.
+    fn rename_folder(
+        &self,
+        _account_id: &AccountId,
+        _request: FolderRenameRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
+
+    /// Moves one folder below another and returns the provider-confirmed destination reference.
+    ///
+    /// Implementations submit one request and return
+    /// [`MailOperationError::FolderWriteOutcomeUnknown`] when the provider may have applied it
+    /// without exact confirmation. They must not retry an uncertain request.
+    ///
+    /// The default implementation fails closed until a provider explicitly implements folder
+    /// moves.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] when folder moves are not implemented,
+    /// [`MailOperationError::AccountMismatch`] when `account_id` does not match the provider
+    /// session, [`MailOperationError::FolderWriteOutcomeUnknown`] without exact confirmation, or
+    /// another provider error for a definitive refusal.
+    fn move_folder(
+        &self,
+        _account_id: &AccountId,
+        _request: FolderMoveRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
 
     /// Loads one page of changes for `folder` or reports that its cursor expired.
     ///

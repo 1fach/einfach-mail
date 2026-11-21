@@ -200,3 +200,12 @@ fn full_access_includes_all_actions_and_permission_review() {
     assert!(calendar.supports(CalendarAction::UpdateEvent));
     assert!(calendar.supports(CalendarAction::DeleteEvent));
 }
+
+#[test]
+fn full_access_keeps_unimplemented_folder_actions_disabled() {
+    let capabilities = AccountCapabilities::full_access().mail();
+
+    assert!(!capabilities.supports(MailAction::CreateFolder));
+    assert!(!capabilities.supports(MailAction::RenameFolder));
+    assert!(!capabilities.supports(MailAction::MoveFolder));
+}

@@ -9,7 +9,8 @@ use std::{
 
 use einfach_mail_application::{
     CalendarDeltaRequest, CalendarDeltaResponse, CalendarOperationError, CalendarProvider,
-    CalendarSyncStrategy, MailOperationError, MailProvider, MailSendProviderError,
+    CalendarSyncStrategy, FolderCreateRequest, FolderHierarchySnapshot, FolderMoveRequest,
+    FolderRenameRequest, MailOperationError, MailProvider, MailSendProviderError,
     MarkFolderReadReport, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
@@ -31,6 +32,21 @@ pub(crate) type JunkStatusCallLog =
     Arc<Mutex<Vec<(FolderReference, MessageId, JunkStatus, FolderId)>>>;
 pub(crate) type JunkStatusProviderCallLog = Arc<Mutex<Vec<&'static str>>>;
 pub(crate) type CopyCallLog = Arc<Mutex<Vec<(FolderReference, MessageId, FolderReference)>>>;
+pub(crate) type FreshHierarchyGate = Arc<Mutex<Option<HierarchyReadGate>>>;
+
+#[derive(Clone)]
+pub(crate) struct HierarchyReadGate {
+    pub(crate) request_index_to_block: usize,
+    pub(crate) started: smol::channel::Sender<()>,
+    pub(crate) release: smol::channel::Receiver<()>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum FolderWriteCall {
+    Create(AccountId, FolderCreateRequest),
+    Rename(AccountId, FolderRenameRequest),
+    Move(AccountId, FolderMoveRequest),
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum FollowUpFlagResponse {
@@ -48,6 +64,14 @@ pub(crate) struct FixtureProvider {
     pub(crate) folder_list_gate: Option<(smol::channel::Sender<()>, smol::channel::Receiver<()>)>,
     pub(crate) folder_snapshots: Arc<Mutex<VecDeque<Vec<MailFolder>>>>,
     pub(crate) folder_list_calls: Arc<AtomicUsize>,
+    pub(crate) folder_list_failure: Arc<Mutex<Option<MailOperationError>>>,
+    pub(crate) fresh_hierarchy_snapshots:
+        Arc<Mutex<VecDeque<Result<FolderHierarchySnapshot, MailOperationError>>>>,
+    pub(crate) fresh_hierarchy_calls: Arc<AtomicUsize>,
+    pub(crate) fresh_hierarchy_gate: FreshHierarchyGate,
+    pub(crate) folder_write_calls: Arc<Mutex<Vec<FolderWriteCall>>>,
+    pub(crate) folder_write_results:
+        Arc<Mutex<VecDeque<Result<FolderReference, MailOperationError>>>>,
     pub(crate) pages: Arc<Mutex<PageQueue>>,
     pub(crate) requests: Arc<Mutex<Vec<MessageDeltaRequest>>>,
     pub(crate) body_result: Result<MessageBody, MailOperationError>,
@@ -129,6 +153,12 @@ impl FixtureProvider {
             folder_list_gate: None,
             folder_snapshots: Arc::new(Mutex::new(VecDeque::new())),
             folder_list_calls: Arc::new(AtomicUsize::new(0)),
+            folder_list_failure: Arc::new(Mutex::new(None)),
+            fresh_hierarchy_snapshots: Arc::new(Mutex::new(VecDeque::new())),
+            fresh_hierarchy_calls: Arc::new(AtomicUsize::new(0)),
+            fresh_hierarchy_gate: Arc::new(Mutex::new(None)),
+            folder_write_calls: Arc::new(Mutex::new(Vec::new())),
+            folder_write_results: Arc::new(Mutex::new(VecDeque::new())),
             pages: Arc::new(Mutex::new(pages.into_iter().collect())),
             requests: Arc::new(Mutex::new(Vec::new())),
             body_result,
@@ -220,6 +250,23 @@ impl FixtureProvider {
             .move_gate
             .lock()
             .expect("synthetic move gate mutex is healthy") = Some((started_tx, release_rx));
+        (started_rx, release_tx)
+    }
+
+    pub(crate) fn hold_fresh_hierarchy_call(
+        &self,
+        request_index_to_block: usize,
+    ) -> (smol::channel::Receiver<()>, smol::channel::Sender<()>) {
+        let (started_tx, started_rx) = smol::channel::bounded(1);
+        let (release_tx, release_rx) = smol::channel::bounded(1);
+        *self
+            .fresh_hierarchy_gate
+            .lock()
+            .expect("synthetic hierarchy-read gate mutex is healthy") = Some(HierarchyReadGate {
+            request_index_to_block,
+            started: started_tx,
+            release: release_rx,
+        });
         (started_rx, release_tx)
     }
 
@@ -332,6 +379,14 @@ impl FixtureProvider {
         self.send_result = result;
         self
     }
+
+    pub(crate) fn with_folder_kinds_result(
+        mut self,
+        result: Result<MailFolderKindResolution, MailOperationError>,
+    ) -> Self {
+        self.folder_kinds_result = Arc::new(Mutex::new(result));
+        self
+    }
 }
 
 impl MailProvider for FixtureProvider {
@@ -377,6 +432,7 @@ impl MailProvider for FixtureProvider {
         let folders = self.folders.clone();
         let snapshots = Arc::clone(&self.folder_snapshots);
         let calls = Arc::clone(&self.folder_list_calls);
+        let failure = Arc::clone(&self.folder_list_failure);
         let matches_account = account_id == &self.account_id;
         let folder_list_gate = self.folder_list_gate.clone();
         async move {
@@ -392,6 +448,13 @@ impl MailProvider for FixtureProvider {
                         .map_err(|_| MailOperationError::ServiceUnavailable)?;
                 }
                 calls.fetch_add(1, Ordering::Relaxed);
+                if let Some(error) = failure
+                    .lock()
+                    .expect("synthetic folder-list failure mutex is healthy")
+                    .take()
+                {
+                    return Err(error);
+                }
                 Ok(snapshots
                     .lock()
                     .expect("synthetic folder snapshot mutex is not poisoned")
@@ -400,6 +463,131 @@ impl MailProvider for FixtureProvider {
             } else {
                 Err(MailOperationError::AccountMismatch)
             }
+        }
+    }
+
+    fn fresh_folder_hierarchy(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+        let matches_account = account_id == &self.account_id;
+        let calls = Arc::clone(&self.fresh_hierarchy_calls);
+        let snapshots = Arc::clone(&self.fresh_hierarchy_snapshots);
+        let gate = Arc::clone(&self.fresh_hierarchy_gate);
+        async move {
+            if !matches_account {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            let request_index = calls.fetch_add(1, Ordering::Relaxed);
+            let gate = {
+                let mut gate = gate
+                    .lock()
+                    .expect("synthetic hierarchy-read gate mutex is healthy");
+                if gate
+                    .as_ref()
+                    .is_some_and(|gate| gate.request_index_to_block == request_index)
+                {
+                    gate.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(gate) = gate {
+                gate.started
+                    .send(())
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+                gate.release
+                    .recv()
+                    .await
+                    .map_err(|_| MailOperationError::ServiceUnavailable)?;
+            }
+            snapshots
+                .lock()
+                .expect("synthetic hierarchy snapshot mutex is healthy")
+                .pop_front()
+                .unwrap_or(Err(MailOperationError::ServiceUnavailable))
+        }
+    }
+
+    fn create_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderCreateRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let matches_account = account_id == &self.account_id
+            && request
+                .parent()
+                .is_none_or(|parent| parent.account_id() == &self.account_id);
+        let account_id = account_id.clone();
+        let calls = Arc::clone(&self.folder_write_calls);
+        let results = Arc::clone(&self.folder_write_results);
+        async move {
+            if !matches_account {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic folder-write log mutex is healthy")
+                .push(FolderWriteCall::Create(account_id, request));
+            results
+                .lock()
+                .expect("synthetic folder-write result mutex is healthy")
+                .pop_front()
+                .unwrap_or(Err(MailOperationError::ServiceUnavailable))
+        }
+    }
+
+    fn rename_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderRenameRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let matches_account =
+            account_id == &self.account_id && request.folder().account_id() == &self.account_id;
+        let account_id = account_id.clone();
+        let calls = Arc::clone(&self.folder_write_calls);
+        let results = Arc::clone(&self.folder_write_results);
+        async move {
+            if !matches_account {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic folder-write log mutex is healthy")
+                .push(FolderWriteCall::Rename(account_id, request));
+            results
+                .lock()
+                .expect("synthetic folder-write result mutex is healthy")
+                .pop_front()
+                .unwrap_or(Err(MailOperationError::ServiceUnavailable))
+        }
+    }
+
+    fn move_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderMoveRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let matches_account = account_id == &self.account_id
+            && request.folder().account_id() == &self.account_id
+            && request.destination().account_id() == &self.account_id;
+        let account_id = account_id.clone();
+        let calls = Arc::clone(&self.folder_write_calls);
+        let results = Arc::clone(&self.folder_write_results);
+        async move {
+            if !matches_account {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            calls
+                .lock()
+                .expect("synthetic folder-write log mutex is healthy")
+                .push(FolderWriteCall::Move(account_id, request));
+            results
+                .lock()
+                .expect("synthetic folder-write result mutex is healthy")
+                .pop_front()
+                .unwrap_or(Err(MailOperationError::ServiceUnavailable))
         }
     }
 
