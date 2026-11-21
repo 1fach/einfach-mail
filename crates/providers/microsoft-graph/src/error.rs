@@ -12,6 +12,8 @@ pub(super) enum GraphError {
     MessageUpdateOutcomeUnknown,
     FolderReadBatchOutcomeUnknown,
     FolderReadBatchOutcomeUnknownInvalidateAccessToken,
+    FolderWriteOutcomeUnknown,
+    FolderCreateOutcomeUnknownInvalidateAccessToken,
     ReadReceiptRisk,
     SendRejected,
     SendOutcomeUnknown,

@@ -48,6 +48,12 @@ pub(super) async fn response_result(
             ..
         } => folder_read_batch_response_result(response, reply).await,
         GraphRequestOperation::PostJson {
+            operation:
+                operation @ (GraphPostJsonOperation::FolderCreateRoot
+                | GraphPostJsonOperation::FolderCreateChild),
+            ..
+        } => folder_create_response_result(*operation, response, reply).await,
+        GraphRequestOperation::PostJson {
             operation: GraphPostJsonOperation::CalendarEventCreate,
             ..
         } => calendar_event_create_response_result(response, reply).await,
@@ -239,6 +245,37 @@ async fn folder_read_batch_response_result(
     match read_limited_body(response, reply).await? {
         Ok(body) => Some(Ok(body)),
         Err(_) => Some(Err(GraphError::FolderReadBatchOutcomeUnknown)),
+    }
+}
+
+async fn folder_create_response_result(
+    operation: GraphPostJsonOperation,
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    if matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ) {
+        return Some(Err(
+            GraphError::FolderCreateOutcomeUnknownInvalidateAccessToken,
+        ));
+    }
+
+    let accepted_status = match operation {
+        GraphPostJsonOperation::FolderCreateRoot => response.status() == StatusCode::CREATED,
+        GraphPostJsonOperation::FolderCreateChild => {
+            matches!(response.status(), StatusCode::OK | StatusCode::CREATED)
+        }
+        _ => false,
+    };
+    if !accepted_status {
+        return Some(Err(GraphError::FolderWriteOutcomeUnknown));
+    }
+
+    match read_limited_body(response, reply).await? {
+        Ok(body) => Some(Ok(body)),
+        Err(_) => Some(Err(GraphError::FolderWriteOutcomeUnknown)),
     }
 }
 

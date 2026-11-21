@@ -375,3 +375,4 @@ include!("tests/permissions.rs");
 include!("tests/mail.rs");
 include!("tests/calendar.rs");
 include!("tests/folder_read.rs");
+include!("tests/folder_create.rs");

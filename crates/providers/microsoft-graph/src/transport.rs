@@ -58,6 +58,8 @@ pub(super) enum GraphPostJsonOperation {
     MessageMove,
     MessageCopy,
     FolderReadBatch,
+    FolderCreateRoot,
+    FolderCreateChild,
     CalendarEventCreate,
 }
 
@@ -114,7 +116,10 @@ impl GraphRequestOperation {
             )
             | Self::SendMail(_) => false,
             Self::PostJson {
-                operation: GraphPostJsonOperation::FolderReadBatch,
+                operation:
+                    GraphPostJsonOperation::FolderReadBatch
+                    | GraphPostJsonOperation::FolderCreateRoot
+                    | GraphPostJsonOperation::FolderCreateChild,
                 ..
             } => false,
             Self::Get(GraphReadOperation::MessageBody | GraphReadOperation::CalendarEventRead)
@@ -151,6 +156,11 @@ impl GraphRequestOperation {
                 operation: GraphPostJsonOperation::FolderReadBatch,
                 ..
             } => Some(GraphError::FolderReadBatchOutcomeUnknown),
+            Self::PostJson {
+                operation:
+                    GraphPostJsonOperation::FolderCreateRoot | GraphPostJsonOperation::FolderCreateChild,
+                ..
+            } => Some(GraphError::FolderWriteOutcomeUnknown),
             Self::PostJson {
                 operation: GraphPostJsonOperation::CalendarEventCreate,
                 ..

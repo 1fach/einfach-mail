@@ -275,6 +275,8 @@ fn map_profile_graph_error(error: GraphError) -> AccountOperationError {
         GraphError::MessageUpdateOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
+        | GraphError::FolderWriteOutcomeUnknown
+        | GraphError::FolderCreateOutcomeUnknownInvalidateAccessToken
         | GraphError::ReadReceiptRisk
         | GraphError::WorkerStart
         | GraphError::WorkerClosed

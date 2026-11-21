@@ -364,6 +364,54 @@ async fn connection_closed_after_a_send_request_has_unknown_outcome() {
 }
 
 #[tokio::test]
+async fn connection_closed_after_folder_create_request_has_unknown_outcome() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("synthetic loopback listener binds");
+    let address = listener
+        .local_addr()
+        .expect("synthetic loopback listener has an address");
+    let accept_and_close = tokio::spawn(async move {
+        let (mut stream, _) = listener
+            .accept()
+            .await
+            .expect("synthetic folder-create request connects");
+        let mut request = [0_u8; 2048];
+        let received = stream
+            .read(&mut request)
+            .await
+            .expect("synthetic folder-create request bytes are readable");
+        assert!(received > 0);
+        drop(stream);
+        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    });
+    let transport = GraphTransport::start_for_fixtures().expect("fixture worker starts");
+
+    let folder_create_outcome = transport
+        .handle()
+        .post_json(
+            GraphPostJsonOperation::FolderCreateRoot,
+            graph_url(&format!("http://{address}/v1.0/me/mailFolders")),
+            synthetic_access_token(),
+            br#"{"displayName":"Projects"}"#.to_vec(),
+        )
+        .await;
+
+    assert_eq!(
+        folder_create_outcome,
+        Err(GraphError::FolderWriteOutcomeUnknown)
+    );
+    assert!(
+        accept_and_close
+            .await
+            .expect("synthetic server observes folder-create attempts"),
+        "the uncertain folder-create request is not replayed"
+    );
+}
+
+#[tokio::test]
 async fn post_throttle_response_is_not_retried() {
     let server = MockServer::start_async().await;
     let calls = Arc::new(AtomicUsize::new(0));
