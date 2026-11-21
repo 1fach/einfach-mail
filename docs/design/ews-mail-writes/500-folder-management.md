@@ -94,7 +94,11 @@ Use the configured Graph authority and the existing Prefer: IdType="ImmutableId"
 
 G-H1 implements the read-only adapter for the application snapshot. It adds no write method and changes no capability. Keep the existing `list_folders` and its visible-only mapping unchanged. The new traversal must retain hidden folders and raw `@odata.type` long enough to classify each entry.
 
-The first request gets direct children of the mailbox folder root. Require `id`, `parentFolderId`, and Boolean `isHidden` on every entry. The root collection returns only direct children, so map its common `parentFolderId` to `parent: None` after checking that the parent ID is present and consistent across its pages. For a child collection, require each `parentFolderId` to match the requested parent and store that account-scoped parent reference.
+The first request reads the mailbox `mailFolders` collection. Microsoft Learn's prose says that this collection contains direct children of the mailbox root. Example 1 says the same response includes a `mailSearchFolder` under Inbox and gives that folder Inbox's `parentFolderId`. These claims conflict. Preserve every entry's actual `parentFolderId`; do not normalize every entry from the root collection to `None`. Require `id`, `parentFolderId`, and Boolean `isHidden` on every entry. For a child collection, require each `parentFolderId` to match the requested parent ID. Keep raw parent IDs until the root pages and every recursive child collection finish.
+
+Reconcile entries by ID after the full traversal. The same folder may appear in the root collection and again in its parent's `childFolders` collection. Deduplicate those records only when the ID, raw `@odata.type` annotation, `parentFolderId`, and `isHidden` value all match. Treat an absent annotation and an explicit annotation as different raw values. If any record with the same ID differs in one of these fields, return `InvalidResponse`; do not choose one version or discard the other.
+
+After deduplication, find the single unresolved parent ID reported by the root collection. Treat that ID as the mailbox-root sentinel and map it to `parent: None`. Every other parent ID must resolve to an account-scoped reference in the complete snapshot. Missing parent IDs, multiple unresolved parent IDs, an unresolved parent that is not the root sentinel, self-parenting, cycles, or any other inconsistent ancestry invalidate the whole snapshot. The exact collection enumeration semantics and root sentinel are not settled by Learn's conflicting prose and example, so G-H1's rule remains subject to a Graph host check.
 
 ~~~
 GET /v1.0/me/mailFolders?includeHiddenFolders=true
@@ -103,12 +107,13 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {"value":[
-  {"id":"synthetic-inbox-id","parentFolderId":"synthetic-root-id","displayName":"Inbox","isHidden":false},
-  {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"synthetic-search-id","parentFolderId":"synthetic-root-id","displayName":"Synthetic search","isHidden":true}
-],"@odata.nextLink":"https://graph.example.test/v1.0/me/mailFolders?includeHiddenFolders=true&$skiptoken=synthetic-root-page-2"}
+  {"id":"synthetic-inbox-id","parentFolderId":"synthetic-root-id","displayName":"Synthetic Inbox","isHidden":false},
+  {"id":"synthetic-sent-id","parentFolderId":"synthetic-root-id","displayName":"Synthetic folder","isHidden":false},
+  {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"synthetic-search-id","parentFolderId":"synthetic-inbox-id","displayName":"Synthetic search","isHidden":false}
+]}
 ~~~
 
-Follow `@odata.nextLink` as an opaque URL through the configured authority validator. Do not add or rewrite query parameters on a continuation URL. After paging the root collection, recursively page `childFolders` for every returned folder, including hidden and search folders:
+This synthetic root response follows the shape in Learn Example 1: root-level folders share one synthetic root parent ID, and the search folder keeps Inbox as its parent. Learn does not show the corresponding `childFolders` response. The synthetic response below models the same search folder appearing in Inbox's child collection so the adapter can test reconciliation; it does not claim that every tenant publishes the record twice.
 
 ~~~
 GET /v1.0/me/mailFolders/synthetic-inbox-id/childFolders?includeHiddenFolders=true
@@ -117,11 +122,13 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {"value":[
-  {"id":"synthetic-child-id","parentFolderId":"synthetic-inbox-id","displayName":"Synthetic child","isHidden":false}
+  {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"synthetic-search-id","parentFolderId":"synthetic-inbox-id","displayName":"Synthetic search","isHidden":false}
 ]}
 ~~~
 
-Page each collection to completion. Apply the Graph page-count and response-byte limits to the whole traversal, and reject repeated links, duplicate IDs, malformed or missing required fields, invalid ancestry, and incomplete walks. Return no snapshot after any such error. The collection response in Microsoft Learn includes an unannotated base folder and an explicit `#microsoft.graph.mailSearchFolder`. Treat an absent `@odata.type` as `OrdinaryMailFolder` only as an inference from the base collection type and Learn examples. Map explicit `#microsoft.graph.mailFolder` to `OrdinaryMailFolder`, `#microsoft.graph.mailSearchFolder` to `SearchFolder`, and every other string type to `Unsupported`. A present but null or non-string annotation is malformed and invalidates the response.
+Recursively page `childFolders` for every unique folder entry, including hidden and search folders. In this fixture, the synthetic sibling and search-folder child collections return empty pages. Follow every `@odata.nextLink` as an opaque URL through the configured authority validator. Do not add or rewrite query parameters on a continuation URL. Apply the Graph page-count and response-byte limits to the whole traversal. The complete fixture produces three entries: Inbox and the synthetic sibling have no parent, while the search folder occurs once with Inbox as its parent. Return no snapshot until every page and child collection completes.
+
+Reject repeated links, malformed or missing required fields, parent mismatches, unresolved parents, invalid ancestry, and incomplete walks. Microsoft Learn's collection response includes an unannotated base folder and an explicit `#microsoft.graph.mailSearchFolder`. Treat an absent `@odata.type` as `OrdinaryMailFolder` only as an inference from the base collection type and Learn examples. Map explicit `#microsoft.graph.mailFolder` to `OrdinaryMailFolder`, `#microsoft.graph.mailSearchFolder` to `SearchFolder`, and every other string type to `Unsupported`. A present but null or non-string annotation is malformed and invalidates the response.
 
 #### Create
 
@@ -598,7 +605,7 @@ No live provider run confirms these. Microsoft Learn sources for the existing fo
 13. Whether Graph emits @odata.type for every derived folder in every root/child page and tenant response. G-H1 treats an omitted annotation as the base type only as an inference from the base collection and Learn examples; it fails closed on explicit unknown or derived types.
 14. Graph permits Delete on mailSearchFolder, but the API and resource documentation do not establish whether listing/deleting its matching messages or deleting the virtual folder can affect only the virtual folder. This design rejects the operation.
 15. Whether EWS SyncFolderHierarchy returns every SearchFolder node with its parent relation on all supported Exchange builds. The Learn operation example shows a full initial hierarchy but does not settle search-folder coverage.
-16. Whether Graph returns required `parentFolderId` and `isHidden` fields on every root/child page, and whether the root collection uses one consistent parent ID across all pages. G-H1 requires both properties and normalizes the root collection's common parent to `None`.
+16. Whether Graph returns required `parentFolderId` and `isHidden` fields on every root/child page, and how the root collection enumerates folders. Microsoft's List mailFolders prose says the collection contains direct root children, while Example 1 includes a `mailSearchFolder` whose `parentFolderId` is Inbox. Learn does not reconcile this conflict. G-H1 preserves each parent ID, maps only the single unresolved root sentinel to `None`, and rejects multiple unresolved parents or conflicting repeated records. A Graph host must verify the collection shape, sentinel, and repeated publication across root and child collections.
 17. Whether EWS SyncFolderHierarchy returns the requested PidTagAttributeHidden value for every relevant Folder variant, whether any variant omits that property, and whether root-level parent IDs consistently identify one mailbox-folder-root parent. Missing or malformed hidden values remain invalid; no absent-value default is assumed.
 18. Whether EWS root/child ancestry, search-folder parent IDs, full paging, and configured resource limits behave as required on every supported Exchange build.
 
@@ -607,7 +614,7 @@ No live provider run confirms these. Microsoft Learn sources for the existing fo
 Record only date, provider/build, operation result, and receipt result. Never record IDs, addresses, mail content, or tokens.
 
 Graph tenant:
-1. Verify the fresh root and child reads request `includeHiddenFolders=true`, follow opaque `@odata.nextLink` values, return required parent and hidden fields, and preserve hidden and search-folder entries.
+1. Verify the fresh root and child reads request `includeHiddenFolders=true`, follow opaque `@odata.nextLink` values, return required parent and hidden fields, and preserve hidden and search-folder entries. Check the actual parent IDs from the root collection and child collections, identify one consistent root-parent sentinel, and confirm whether the root response repeats entries returned by a parent's `childFolders` collection. Learn's root-list prose and Example 1 disagree about whether root results can include a nested search folder; do not treat the design's synthetic duplicate fixture as host evidence.
 2. Create at root/child; check ID/name/parent and full sync.
 3. Rename/move; record ID changes, descendant identities, and cache convergence.
 4. Verify client rejects self/descendant moves before dispatch.
@@ -646,7 +653,7 @@ Microsoft Learn links for the existing operation design read 2026-11-19. The hie
 - Graph Rename: https://learn.microsoft.com/en-us/graph/api/mailfolder-update?view=graph-rest-1.0
 - Graph Move folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-move?view=graph-rest-1.0
 - Graph Delete folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-delete?view=graph-rest-1.0
-- Graph root folder listing and hidden folders: https://learn.microsoft.com/en-us/graph/api/user-list-mailfolders?view=graph-rest-1.0
+- Graph root folder listing and hidden folders: https://learn.microsoft.com/en-us/graph/api/user-list-mailfolders?view=graph-rest-1.0. Its prose says the collection contains direct root children, but Example 1 includes a `mailSearchFolder` with Inbox as its `parentFolderId`; Learn does not resolve this conflict.
 - Graph child folder list / hidden folders: https://learn.microsoft.com/en-us/graph/api/mailfolder-list-childfolders?view=graph-rest-1.0
 - Graph mailSearchFolder type and virtual/search semantics: https://learn.microsoft.com/en-us/graph/api/resources/mailsearchfolder?view=graph-rest-1.0
 - Graph Delete mailFolder (including mailSearchFolder): https://learn.microsoft.com/en-us/graph/api/mailfolder-delete?view=graph-rest-1.0
@@ -717,7 +724,8 @@ Tests live beside workflow/provider behavior and observe outputs, exact syntheti
 - F1 type and identity tests refuse hidden, search, or unsupported targets, destinations, and non-root create parents. They refuse unresolved protected folder identities. Compare protected IDs, not names. A visible ordinary folder named `Inbox` is not protected by its name, while a protected ID remains protected after a rename. Self and descendant Move destinations refuse with zero writes.
 - F1 stale-tree tests give the fake provider a valid first snapshot and then a second snapshot that changes the destination into a descendant of the Move target; the cycle check refuses with two reads and zero writes. A separate test makes the second hierarchy read return an error and asserts two reads and zero writes. Mutation: remove the second fresh read or skip the repeated checks; both tests must fail.
 - G-H1 tests assert the exact root URL and each child URL, with `includeHiddenFolders=true` on both. They follow each synthetic `@odata.nextLink` unchanged, recurse into hidden/search parents, and classify ordinary, search, unsupported, and hidden entries. Fixtures assert that an absent `@odata.type` maps to ordinary only under the documented inference, an explicit unknown type maps to unsupported, and a null/non-string annotation fails.
-- G-H1 malformed-response tests reject missing or malformed IDs, parent IDs, or `isHidden`; a child whose parent does not match the requested parent; duplicate IDs; dangling parents; repeated links; incomplete pages; and page, response-byte, or folder limits. No fixture may yield a partial snapshot.
+- A synthetic fixture matching Microsoft Learn List mailFolders Example 1 gives root-level folders one synthetic root parent ID and gives a `mailSearchFolder` the Inbox parent ID. Inbox's `childFolders` response repeats the exact search-folder record. Assert that the complete snapshot maps Inbox and its sibling to `None`, contains the search folder once with Inbox as its parent, and returns no snapshot before every child collection completes. The Learn example documents the root response shape; the duplicate child response is synthetic test input.
+- G-H1 malformed-response tests reject missing or malformed IDs, parent IDs, or `isHidden`; a child whose parent does not match the requested parent; unresolved or dangling parents; multiple unresolved parent IDs; cycles; repeated links; incomplete pages; and page, response-byte, or folder limits. Exact repeats with matching ID, raw type annotation, parent ID, and hidden value are deduplicated. A repeated ID with a different raw type annotation, parent ID, or hidden value returns `InvalidResponse` and no snapshot. No fixture may yield a partial snapshot.
 - E-H1 request tests assert `BaseShape=AllProperties`, `msgfolderroot`, no initial SyncState, the exact AdditionalProperties `ExtendedFieldURI` with `PropertyTag="0x10F4"` and `PropertyType="Boolean"`, and continuation using each returned SyncState until last=true. They assert one read operation per page and no capability change.
 - E-H1 response tests classify `Folder` with exact `FolderClass=IPF.Note` as ordinary, `SearchFolder` as search, and other variants/classes or a missing class as unsupported. They check true and false hidden values, root-parent normalization, and resolved child parents. Missing/malformed hidden properties, missing IDs/parents, duplicate IDs, bad parents, cycles, repeated states, warning/error responses, and page/folder/byte/state limits fail closed without a partial snapshot.
 
@@ -735,8 +743,11 @@ Each hierarchy guard has a mutation that must fail its named test:
 | Remove self/descendant checks for Move. | F1 self/descendant destination test. |
 | Omit `includeHiddenFolders=true` from the Graph root or child URL. | G-H1 exact-URL test for that collection. |
 | Stop paging or skip recursive child requests. | G-H1 `nextLink`/child traversal test and incomplete-snapshot test. |
+| Normalize every root-collection `parentFolderId` to `None`. | G-H1 Learn-shaped fixture; the search-folder parent and complete snapshot assertion fail. |
+| Reject all repeated IDs instead of deduplicating exact records. | G-H1 duplicate Learn-shaped fixture; the search folder must appear once under Inbox. |
+| Keep the first/last record for a conflicting ID or ignore a differing raw type, parent, or hidden value. | G-H1 conflicting-duplicate fixture; the adapter must return `InvalidResponse` and no snapshot. |
 | Drop Graph `@odata.type`, map an explicit unknown type to ordinary, treat a null annotation as absent, or default missing `isHidden` to false. | G-H1 search/unknown/malformed-field classification test. |
-| Remove Graph duplicate, parent, repeated-link, or work-limit checks. | G-H1 duplicate, dangling-parent, repeated-link, or limit test. |
+| Remove Graph root-sentinel, unresolved-parent, repeated-link, or work-limit checks. | G-H1 root-parent, dangling-parent, repeated-link, or limit test. |
 | Remove the EWS SOAP rewrite, request the wrong property tag/type, or use `BaseShape=Default`. | E-H1 exact-request test. |
 | Include SyncState in the first EWS request, omit a returned state from a continuation, or stop before last=true. | E-H1 request-sequence test. |
 | Map every EWS variant to ordinary or default missing hidden data to false. | E-H1 type-classification or missing-hidden-property test. |
