@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::GraphError;
 use einfach_mail_application::{
-    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
-    MessageDeltaRequest, MessageDeltaResponse,
+    FolderHierarchySnapshot, MailOperationError, MailProvider, MailSendProviderError,
+    MarkFolderReadReport, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
@@ -73,6 +73,22 @@ impl MailProvider for MicrosoftGraphProvider {
                 .list_folders(&account_id, Arc::clone(&token))
                 .await;
             map_mail_result(&config, &account_id, &token, folders).await
+        })
+    }
+
+    fn fresh_folder_hierarchy(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_graph_error)?;
+            let hierarchy = graph_api
+                .fresh_folder_hierarchy(&account_id, Arc::clone(&token))
+                .await;
+            map_mail_result(&config, &account_id, &token, hierarchy).await
         })
     }
 

@@ -40,6 +40,7 @@ use self::{
 pub(super) enum GraphReadOperation {
     Profile,
     Folders,
+    FolderHierarchy,
     FolderAlias,
     UnreadMessages,
     MessageBody,
@@ -88,6 +89,7 @@ impl GraphRequestOperation {
             Self::Get(
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
+                | GraphReadOperation::FolderHierarchy
                 | GraphReadOperation::FolderAlias
                 | GraphReadOperation::UnreadMessages
                 | GraphReadOperation::MessageBody
@@ -106,6 +108,7 @@ impl GraphRequestOperation {
             Self::Get(
                 GraphReadOperation::Profile
                 | GraphReadOperation::Folders
+                | GraphReadOperation::FolderHierarchy
                 | GraphReadOperation::FolderAlias
                 | GraphReadOperation::UnreadMessages,
             )

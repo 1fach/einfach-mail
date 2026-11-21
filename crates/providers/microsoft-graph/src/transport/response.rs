@@ -72,6 +72,7 @@ pub(super) async fn response_result(
         GraphRequestOperation::Get(
             GraphReadOperation::Profile
             | GraphReadOperation::Folders
+            | GraphReadOperation::FolderHierarchy
             | GraphReadOperation::FolderAlias
             | GraphReadOperation::UnreadMessages
             | GraphReadOperation::MessageBody

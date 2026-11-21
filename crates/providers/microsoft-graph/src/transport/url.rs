@@ -51,6 +51,16 @@ impl GraphAuthority {
         self.validated_url(url)
     }
 
+    pub fn folder_hierarchy_root_path(&self) -> Result<GraphUrl, GraphError> {
+        let mut url = self
+            .base_url
+            .join("me/mailFolders")
+            .map_err(|_| GraphError::UnsafeLink)?;
+        url.query_pairs_mut()
+            .append_pair("includeHiddenFolders", "true");
+        self.validated_url(url)
+    }
+
     pub fn well_known_folder_path(&self, folder: MailFolderKind) -> Result<GraphUrl, GraphError> {
         let mut url = self.folder_alias_url(folder)?;
         url.query_pairs_mut().append_pair("$select", FOLDER_SELECT);
@@ -83,6 +93,13 @@ impl GraphAuthority {
     pub fn child_folders_path(&self, folder_id: &str) -> Result<GraphUrl, GraphError> {
         let mut url = self.folder_path(folder_id, "childFolders")?;
         url.query_pairs_mut().append_pair("$select", FOLDER_SELECT);
+        self.validated_url(url)
+    }
+
+    pub fn folder_hierarchy_children_path(&self, folder_id: &str) -> Result<GraphUrl, GraphError> {
+        let mut url = self.folder_path(folder_id, "childFolders")?;
+        url.query_pairs_mut()
+            .append_pair("includeHiddenFolders", "true");
         self.validated_url(url)
     }
 
