@@ -198,6 +198,8 @@ fn map_calendar_graph_error(error: GraphError) -> CalendarOperationError {
         | GraphError::MessageUpdateOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
+        | GraphError::FolderWriteOutcomeUnknown
+        | GraphError::FolderCreateOutcomeUnknownInvalidateAccessToken
         | GraphError::ReadReceiptRisk
         | GraphError::WorkerClosed
         | GraphError::Transport

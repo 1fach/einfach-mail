@@ -252,6 +252,14 @@ async fn request_with_retry(
                 } => {
                     return Some(Err(GraphError::CalendarEventCreationOutcomeUnknown));
                 }
+                GraphRequestOperation::PostJson {
+                    operation:
+                        GraphPostJsonOperation::FolderCreateRoot
+                        | GraphPostJsonOperation::FolderCreateChild,
+                    ..
+                } => {
+                    return Some(Err(GraphError::FolderWriteOutcomeUnknown));
+                }
                 GraphRequestOperation::PatchJson {
                     operation: GraphPatchOperation::CalendarEventUpdate,
                     ..

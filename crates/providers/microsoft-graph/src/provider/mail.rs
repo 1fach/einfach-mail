@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::GraphError;
 use einfach_mail_application::{
-    FolderHierarchySnapshot, MailOperationError, MailProvider, MailSendProviderError,
-    MarkFolderReadReport, MessageDeltaRequest, MessageDeltaResponse,
+    FolderCreateRequest, FolderHierarchySnapshot, MailOperationError, MailProvider,
+    MailSendProviderError, MarkFolderReadReport, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
@@ -89,6 +89,34 @@ impl MailProvider for MicrosoftGraphProvider {
                 .fresh_folder_hierarchy(&account_id, Arc::clone(&token))
                 .await;
             map_mail_result(&config, &account_id, &token, hierarchy).await
+        })
+    }
+
+    fn create_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderCreateRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            if request
+                .parent()
+                .is_some_and(|parent| parent.account_id() != &account_id)
+            {
+                return Err(MailOperationError::AccountMismatch);
+            }
+
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_graph_error)?;
+            let folder_create = graph_api
+                .create_folder(&account_id, &request, Arc::clone(&token))
+                .await
+                .map_err(map_graph_error)?;
+            if folder_create.invalidate_access_token {
+                invalidate_access_token_if_current(&config, &account_id, &token).await;
+            }
+            map_mail_result(&config, &account_id, &token, folder_create.outcome).await
         })
     }
 
@@ -373,6 +401,10 @@ fn map_graph_error(error: GraphError) -> MailOperationError {
         GraphError::AccessDenied => MailOperationError::AccessDenied,
         GraphError::RateLimited { retry_after } => MailOperationError::RateLimited { retry_after },
         GraphError::MessageUpdateOutcomeUnknown => MailOperationError::MessageUpdateOutcomeUnknown,
+        GraphError::FolderWriteOutcomeUnknown
+        | GraphError::FolderCreateOutcomeUnknownInvalidateAccessToken => {
+            MailOperationError::FolderWriteOutcomeUnknown
+        }
         GraphError::ReadReceiptRisk => MailOperationError::ReadReceiptRisk,
         GraphError::ResponseTooLarge | GraphError::PaginationLimitExceeded => {
             MailOperationError::ResourceLimitExceeded
@@ -420,6 +452,8 @@ fn map_send_graph_error(error: GraphError) -> MailSendProviderError {
         | GraphError::PaginationLimitExceeded
         | GraphError::FolderReadBatchOutcomeUnknown
         | GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken
+        | GraphError::FolderWriteOutcomeUnknown
+        | GraphError::FolderCreateOutcomeUnknownInvalidateAccessToken
         | GraphError::ReadReceiptRisk
         | GraphError::MessageUpdateOutcomeUnknown
         | GraphError::MessageMoveOutcomeUnknown

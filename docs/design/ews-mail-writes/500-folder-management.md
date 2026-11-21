@@ -794,7 +794,8 @@ Each hierarchy guard has a mutation that must fail its named test:
 - [x] Create/rename/move design complete; destructive design complete but implementation blocked on explicit owner acceptance.
 - [x] No implementation or capability enablement in this design PR.
 - [x] G-H1 adds the read-only Graph hierarchy adapter and synthetic request/response coverage. No folder capability changed; no live Graph tenant or Exchange host ran this read.
-- [x] E-H1 adds the read-only EWS hierarchy adapter and synthetic SOAP request/response coverage. No folder capability changed; no live Exchange host ran this read. G-C1 is next.
+- [x] E-H1 adds the read-only EWS hierarchy adapter and synthetic SOAP request/response coverage. No folder capability changed; no live Exchange host ran this read.
+- [x] G-C1 adds Graph v1.0 root/child Create provider groundwork with exact request/status handling, response validation, unknown-outcome preservation, separate 401/403 token invalidation, and synthetic request/response tests. Create remains off and no folder capability changed; no live Microsoft 365 tenant or Exchange host ran Create. G-C2 is next.
 
 ## ADR 0068 amendment
 

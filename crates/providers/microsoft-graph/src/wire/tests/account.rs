@@ -10,6 +10,7 @@ fn graph_profile_advertises_the_expected_mail_and_calendar_actions() {
 
     let capabilities = profile.capabilities();
     assert!(capabilities.can_review_mail_write_permission());
+    assert!(!capabilities.mail().supports(MailAction::CreateFolder));
     assert_eq!(
         capabilities.mail(),
         MailCapabilities::from_actions([
