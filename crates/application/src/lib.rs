@@ -26,9 +26,10 @@ pub use calendar::{
     CalendarSyncStrategy, CalendarViewSnapshotResponse, CalendarWorkflow, CalendarWorkflowError,
 };
 pub use mail::{
-    ExternalMessageLink, FolderHierarchyEntry, FolderHierarchyEntryKind, FolderHierarchySnapshot,
-    FolderHierarchySnapshotError, FollowUpFlagUpdateOutcome, MailCache, MailCacheError,
-    MailOperationError, MailProvider, MailSendOutcome, MailSendProviderError,
+    ExternalMessageLink, FolderCreateRequest, FolderHierarchyEntry, FolderHierarchyEntryKind,
+    FolderHierarchySnapshot, FolderHierarchySnapshotError, FolderMoveRequest,
+    FolderMutationOutcome, FolderRenameRequest, FollowUpFlagUpdateOutcome, MailCache,
+    MailCacheError, MailOperationError, MailProvider, MailSendOutcome, MailSendProviderError,
     MailSendResolutionError, MailSendWorkflowError, MailSyncProgress, MailSyncReport,
     MailSyncState, MailWorkflow, MailWorkflowError, MarkFolderReadBreakdown, MarkFolderReadCounts,
     MarkFolderReadOutcome, MarkFolderReadReconciliation, MarkFolderReadReport,

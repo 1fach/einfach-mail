@@ -21,7 +21,8 @@ use crate::{
     AccountCache, AccountCacheOpenError, AccountCacheRemovalError, CalendarCache,
     CalendarEventCreationOutcome, CalendarEventDeletionOutcome, CalendarEventUpdateOutcome,
     CalendarProvider, CalendarSnapshot, CalendarSyncReport, CalendarWorkflow,
-    CalendarWorkflowError, FollowUpFlagUpdateOutcome, MailCache, MailCacheError, MailProvider,
+    CalendarWorkflowError, FolderCreateRequest, FolderMoveRequest, FolderMutationOutcome,
+    FolderRenameRequest, FollowUpFlagUpdateOutcome, MailCache, MailCacheError, MailProvider,
     MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSyncProgress,
     MailSyncReport, MailSyncState, MailWorkflow, MailWorkflowError, MarkFolderReadOutcome,
     MessageCopyOutcome, MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome,
@@ -90,6 +91,41 @@ pub trait MailSession: Send + Sync {
         &'a self,
         folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>>;
+
+    /// Creates a folder and reports provider confirmation and cache convergence.
+    ///
+    /// # Errors
+    ///
+    /// Returns a workflow error for a foreign or unavailable parent, an unsupported action, an
+    /// unresolved account state, or a provider, cache, or reservation failure.
+    fn create_folder<'a>(
+        &'a self,
+        request: FolderCreateRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>>;
+
+    /// Renames a folder and reports provider confirmation and cache convergence.
+    ///
+    /// # Errors
+    ///
+    /// Returns a workflow error for a foreign, unavailable, unsupported, or protected folder, an
+    /// unresolved well-known identity, an unsupported action, or a provider, cache, or reservation
+    /// failure.
+    fn rename_folder<'a>(
+        &'a self,
+        request: FolderRenameRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>>;
+
+    /// Moves a folder below another folder and reports provider confirmation and cache convergence.
+    ///
+    /// # Errors
+    ///
+    /// Returns a workflow error for a foreign, unavailable, unsupported, or protected folder, an
+    /// unresolved well-known identity, an invalid destination, an unsupported action, or a
+    /// provider, cache, or reservation failure.
+    fn move_folder<'a>(
+        &'a self,
+        request: FolderMoveRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>>;
 
     /// Marks all currently unread messages in one folder as read.
     ///
@@ -625,6 +661,27 @@ where
         folder: &'a FolderReference,
     ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>> {
         Box::pin(MailWorkflow::folder_write_sync_required(self, folder))
+    }
+
+    fn create_folder<'a>(
+        &'a self,
+        request: FolderCreateRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::create_folder(self, request))
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        request: FolderRenameRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::rename_folder(self, request))
+    }
+
+    fn move_folder<'a>(
+        &'a self,
+        request: FolderMoveRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        Box::pin(MailWorkflow::move_folder(self, request))
     }
 
     fn mark_folder_read<'a>(

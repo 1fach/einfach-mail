@@ -576,7 +576,10 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
 
     /// Rejects `action` before any reservation, marker, cache write, or provider write when the
     /// provider's capabilities lack it.
-    async fn ensure_mail_action(&self, action: MailAction) -> Result<(), MailWorkflowError> {
+    pub(super) async fn ensure_mail_action(
+        &self,
+        action: MailAction,
+    ) -> Result<(), MailWorkflowError> {
         let capabilities = self.provider.mail_capabilities(&self.account_id).await?;
         require_mail_action(capabilities, action)
     }
@@ -622,7 +625,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         }
     }
 
-    fn ensure_account_sync_ready(&self) -> Result<(), MailWorkflowError> {
+    pub(super) fn ensure_account_sync_ready(&self) -> Result<(), MailWorkflowError> {
         if self.recovery.mail_sync_ready() {
             Ok(())
         } else {
@@ -846,20 +849,20 @@ fn validate_copy_folder_pair(
 
 /// Requires another successful account sync when a move or copy needs reconciliation.
 #[must_use = "dropping an unresolved mail sync guard blocks writes until sync"]
-struct MailSyncReconciliationGuard<'a> {
+pub(super) struct MailSyncReconciliationGuard<'a> {
     recovery: &'a AccountWorkflowRecovery,
     complete: bool,
 }
 
 impl<'a> MailSyncReconciliationGuard<'a> {
-    fn new(recovery: &'a AccountWorkflowRecovery) -> Self {
+    pub(super) fn new(recovery: &'a AccountWorkflowRecovery) -> Self {
         Self {
             recovery,
             complete: false,
         }
     }
 
-    fn complete(&mut self) {
+    pub(super) fn complete(&mut self) {
         self.complete = true;
     }
 }

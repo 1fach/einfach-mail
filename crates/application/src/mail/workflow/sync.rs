@@ -3,9 +3,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use einfach_mail_domain::{AccountId, FolderReference, MailFolder, MessageDeltaProgress};
+use einfach_mail_domain::{FolderReference, MailFolder, MessageDeltaProgress};
 
-use crate::shared::reservations::OperationReservation;
 use crate::shared::sync_budget::{
     MAX_DELTA_PAGES_PER_ATTEMPT, MAX_DELTA_RESETS_PER_ATTEMPT, response_bytes_after,
 };
@@ -161,15 +160,6 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
                 }
             }
         }
-    }
-
-    fn reserve_account(
-        &self,
-        account: &AccountId,
-    ) -> Result<OperationReservation, MailWorkflowError> {
-        self.reservations
-            .reserve_account(account)
-            .map_err(MailWorkflowError::from)
     }
 }
 

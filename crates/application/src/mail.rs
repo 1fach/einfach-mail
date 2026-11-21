@@ -1,6 +1,7 @@
 mod cache;
 mod email_html;
 mod folder_hierarchy;
+mod folder_management;
 mod provider;
 mod workflow;
 
@@ -12,6 +13,9 @@ pub use email_html::{
 pub use folder_hierarchy::{
     FolderHierarchyEntry, FolderHierarchyEntryKind, FolderHierarchySnapshot,
     FolderHierarchySnapshotError,
+};
+pub use folder_management::{
+    FolderCreateRequest, FolderMoveRequest, FolderMutationOutcome, FolderRenameRequest,
 };
 pub use provider::{
     MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadBreakdown,

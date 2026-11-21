@@ -5,6 +5,7 @@ mod capabilities;
 mod copy;
 mod delete_recovery;
 mod folder_actions;
+mod folder_management;
 mod folder_metadata;
 mod junk_status;
 mod mark_folder_read;

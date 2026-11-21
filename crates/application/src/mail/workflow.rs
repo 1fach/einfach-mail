@@ -1,6 +1,7 @@
 //! Account-scoped synchronization and cached mail workflows.
 
 mod actions;
+mod folder_management;
 mod read;
 mod send;
 mod sync;
@@ -36,6 +37,21 @@ pub enum MailWorkflowError {
     /// The destination is not another visible folder in the same account.
     #[error("the selected destination folder is unavailable")]
     InvalidMoveDestination,
+    /// A folder is absent or hidden in the current complete hierarchy.
+    #[error("the selected folder is unavailable")]
+    FolderNotFound,
+    /// A folder is not a supported ordinary mail folder.
+    #[error("the selected folder type is not supported")]
+    UnsupportedFolderType,
+    /// A well-known folder identity could not be resolved safely.
+    #[error("the mailbox folder identities could not be resolved safely")]
+    FolderKindsUnresolved,
+    /// The requested folder is a protected well-known folder.
+    #[error("the selected well-known folder cannot be changed")]
+    WellKnownFolder,
+    /// The requested destination is the folder itself or one of its descendants.
+    #[error("the selected folder destination is invalid")]
+    InvalidFolderDestination,
     /// The source is not visible, or the destination is not a different visible folder.
     #[error("the source or destination folder is unavailable, or both folders are identical")]
     InvalidCopyDestination,
@@ -390,6 +406,16 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     ) -> Result<OperationReservation, MailWorkflowError> {
         self.reservations
             .reserve_folders(folders)
+            .map_err(MailWorkflowError::from)
+    }
+
+    /// Reserves every operation on this account until the reservation is dropped.
+    fn reserve_account(
+        &self,
+        account: &AccountId,
+    ) -> Result<OperationReservation, MailWorkflowError> {
+        self.reservations
+            .reserve_account(account)
             .map_err(MailWorkflowError::from)
     }
 }
