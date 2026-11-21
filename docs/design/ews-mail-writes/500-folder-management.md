@@ -2,7 +2,7 @@
 
 - Status: proposed design for [issue #500](https://github.com/1fach/einfach-mail/issues/500). No capability is enabled by this document. ADR 0068 governs every EWS write.
 - Verification: synthetic fixtures only are planned. No Microsoft 365 tenant or live Exchange host ran these operations.
-- Scope: create, rename, move, delete, and empty folders on Graph v1.0 and EWS. Only create, rename, and move may proceed to implementation after this design merges. Delete and empty remain blocked until explicit owner acceptance.
+- Scope: create, rename, move, delete, and empty folders on Graph v1.0 and EWS. This amendment defines a separate fresh hierarchy read for non-destructive preflight. It leaves the existing sync listing and mapping unchanged. Only create, rename, and move may proceed to implementation after this design merges. Delete and empty remain blocked until explicit owner acceptance.
 
 ## Part 1. Design
 
@@ -13,7 +13,7 @@
 | D1 | Add separate MailAction variants CreateFolder, RenameFolder, and MoveFolder for non-destructive folder operations. Add DeleteFolder and EmptyFolder only in D-F1 after explicit owner acceptance. | Folder actions must not inherit message Move or Delete capability. |
 | D2 | Split non-destructive create/rename/move from destructive delete/empty. Implement only the first part after design review. | Delete and empty may remove mail and folder structure and need explicit owner acceptance. |
 | D3 | Model create with an optional parent and display name; rename with a folder reference and name; move with folder and destination references; delete and empty with one target reference after owner acceptance. | These use the account-scoped FolderReference and MailFolder parent concepts in crates/domain/src/mail.rs:171-220. Provider IDs and change keys stay outside domain types. |
-| D4 | Validate account, visibility, and a fresh complete folder tree before each write. For move, reject the target itself and any descendant as destination. | A stale or partial tree cannot prove a destination is safe, and a cycle would corrupt navigation. |
+| D4 | Check the account and exact action capability before markers or writes. Take a complete fresh hierarchy snapshot for the initial preflight, then take another while holding the account reservation and repeat preflight immediately before dispatch. Require a visible ordinary mail folder for every target, destination, and non-root create parent. For move, reject the target itself and any descendant as destination. | A cached or partial tree cannot prove that a folder is a safe target, parent, or destination. |
 | D5 | If cached MailFolderKind is unresolved, resolve and compare all six provider identities before rename, move, or delete; if any identity is unresolved, fail closed. For Empty, resolve the Deleted Items identity and refuse if unresolved. Compare target and affected descendants against Inbox, Sent Items, Drafts, Deleted Items, Junk Email, and Archive by ID, never display name. | ADR 0067 owns these six kinds. An unresolved kind does not prove a folder is ordinary. |
 | D6 | Advertise one capability only after that operation is implemented and tested. Graph uses existing delegated Mail.ReadWrite consent. EWS checks the authenticated product build and enables an action only in its final unit at or above 15.0.847.32. | ADRs 0058 and 0068 require per-operation gates; EWS uses the Exchange 2013 SP1 schema floor. |
 | D7 | After a confirmed folder write, require a successful full account sync before any next mail or folder write. Do not optimistically edit the local tree. | A response does not establish the complete hierarchy, and a move may return a new ID. |
@@ -25,16 +25,36 @@
 | D13 | Graph Empty batches at most 20 independent message deletions. Correlate every response by request ID. On any failed, missing, duplicate, malformed, or uncertain response, stop later batches, report confirmed and unresolved counts, and require sync. Never replay a batch. | Microsoft documents a 20-request limit, unordered subresponses, and a batch-level 200 that does not mean all requests succeeded. |
 | D14 | Never automatically retry. Create, Delete, and Empty are non-idempotent. Rename and Move are desired-state operations, but an unknown result is not proof that replay is safe. | A retry can duplicate a folder, repeat a move/delete, or compound a partial destructive operation. A new user action requires successful sync first. |
 | D15 | Destructive preflight retains and classifies raw folder types. Graph accepts only the declared base mailFolder type and rejects mailSearchFolder or any other derived/unknown type. EWS accepts only the known base Folder variant with FolderClass IPF.Note; it rejects SearchFolder and unsupported/unknown variants or classes. Delete refuses a target subtree containing any search or unsupported type; Empty refuses such a target. Search results are never treated as physical folder contents. | Graph search folders are virtual and can contain messages matching criteria in source folders. EWS SearchFolder is a distinct folder element with SearchParameters. Neither provider's folder-wide mutation semantics for search folders are established. |
+| D16 | Add a read-only `MailProvider::fresh_folder_hierarchy` port beside `list_folders`. F1 owns the provider-neutral snapshot and the Create/Rename/Move preflight. Add read-only Graph G-H1 and EWS E-H1 before G-C1 and E-C1. | The 2026-11-20 owner sequencing decision recorded under #500 assigns the missing read boundary before provider writes. The issue comment remains the receipt-safety constraint for future destructive work. |
 
 ### Data shapes and ownership
 
 - The domain owns the three non-destructive MailAction variants. D-F1 adds DeleteFolder and EmptyFolder after owner acceptance.
 - Non-destructive application requests use operation-specific values: FolderCreateRequest { parent: Option<FolderReference>, display_name: FolderDisplayName }, FolderRenameRequest { folder, display_name }, and FolderMoveRequest { folder, destination }. None parent means mailbox root.
 - FolderDisplayName is a domain newtype. Reject an empty value and unrepresentable control characters before a provider call. Do not trim or rewrite text. Provider-specific maximum lengths and normalization remain unverified.
-- The application owns account validation, capability checks, fresh-tree validation, well-known protection, confirmation, reservations, recovery, and sync readiness. Providers own Graph JSON or EWS SOAP, response validation, version checks, and ID conversion.
+- The application owns account validation, capability checks, fresh-tree validation, well-known protection, confirmation, reservations, recovery, and sync readiness. The application port owns the provider-neutral hierarchy snapshot. Providers own Graph JSON or EWS SOAP, paging, raw-type classification, response validation, version checks, and ID conversion.
 - The encrypted MailCache stays authoritative. Successful synchronize_account lists a full folder snapshot, calls replace_folders, then syncs every listed folder (crates/application/src/mail/workflow/sync.rs:50-67). The schema cascades removed folder rows to message/body and delta rows (crates/persistence/src/shared/schema/migrations.rs:8-42,58-71; crates/persistence/src/mail/store/folders.rs:29-45). If a move changes IDs, sync removes rows under missing IDs and reimports messages under provider-returned IDs; never map identities by name.
 - If full sync fails after replacing the tree, AccountWorkflowRecovery remains not-ready. The next successful full sync rebuilds the current view; no write can proceed in between. The design does not promise stale messages remain visible during failed/incomplete sync.
 - Use the account reservation and MailSyncReconciliationGuard pattern (crates/application/src/mail/workflow/actions.rs:849-871). Leave the guard unresolved after uncertain, partial, cancelled-after-dispatch, or confirmed-but-unsynced results. Create, Rename, and Move return ConfirmedNeedsSync, ConfirmedAndSynced, or OutcomeUnknownNeedsSync. D-F1 defines destructive result types, including PartialNeedsSync { confirmed, total }, after owner acceptance. EWS bulk calls never invent per-message counts from a folder response.
+
+#### Fresh hierarchy port and snapshot
+
+Add this read-only method beside `list_folders`; keep the existing `Vec<MailFolder>` contract and sync mapper unchanged. The workflow calls it once before initial preflight and again under the account reservation before repeating preflight:
+
+~~~rust
+fn fresh_folder_hierarchy(
+    &self,
+    _account_id: &AccountId,
+) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+    std::future::ready(Err(MailOperationError::UnsupportedOperation))
+}
+~~~
+
+The default returns `UnsupportedOperation` so F1 does not require provider changes and callers fail closed until G-H1 or E-H1 overrides it. The fake provider overrides the method in workflow tests. The application port owns `FolderHierarchySnapshot`, `FolderHierarchyEntry`, and the closed `FolderHierarchyEntryKind` enum. Each entry contains an account-scoped `FolderReference`, an optional parent `FolderReference`, `hidden: bool`, and one kind: `OrdinaryMailFolder`, `SearchFolder`, or `Unsupported`. `None` means that the folder is a direct child of the mailbox folder root. Every non-root parent must resolve to an entry in the same account and snapshot. Do not expose Graph `@odata.type`, EWS `Folder` variants, `FolderClass`, SOAP, or JSON through this type.
+
+Keep snapshot fields private. A fallible constructor such as `FolderHierarchySnapshot::try_new(account_id, entries)` rejects duplicate folder IDs, references from another account, missing or dangling parents, self-parenting, and cycles. Adapter parsing rejects absent or malformed required fields before construction. Adapters own paging, repeated-cursor checks, and work limits. Return a snapshot only after the full walk completes. A malformed response or incomplete walk is an error, never an empty or partial snapshot.
+
+F1 adds the port method, the snapshot and entry types, and non-destructive application preflight. Test the workflow through a fake `MailProvider` that records fresh-read and provider-write calls. F1 adds no Graph or EWS provider implementation. Keep `list_folders` and its visible-only sync mapping unchanged. Today Graph's `WireFolder::into_domain` omits hidden entries (`crates/providers/microsoft-graph/src/wire/mail.rs:438-462`), and EWS maps only selected ordinary folders (`crates/providers/exchange-ews/src/provider/mail.rs:527-585`). The new read is separate from both mappings.
 
 ### Validation and failure mapping
 
@@ -58,17 +78,50 @@ Only a refusal proven to occur before dispatch is a definite failure. Never show
 
 ### Fresh hierarchy and well-known-folder preflight
 
-1. Validate the cached account-scoped reference and operation capability.
-2. Obtain the complete raw provider hierarchy. Graph recursively pages root and childFolders collections with includeHiddenFolders=true and retains any @odata.type annotation before mapping an entry to MailFolder. The collection declares the base mailFolder type, so an omitted annotation is the base type; an explicit mailSearchFolder or any other derived/unknown type is not. EWS starts SyncFolderHierarchy at msgfolderroot with SyncState=None and continues until IncludesLastFolderInRange=true, retaining the raw Folder variant and FolderClass before normal mapping. Any missing page, repeated cursor, duplicate ID, invalid parent, unsupported type/class, or resource limit refuses the write.
-3. For Delete, every folder in the fresh target subtree must have a supported ordinary mail-folder type. A search folder or unsupported/unknown type anywhere in that subtree refuses before item enumeration or folder-write dispatch. For Empty, the fresh target itself must have a supported ordinary mail-folder type; reject a search folder or unsupported/unknown type before listing messages. Empty preserves child folders, so their contents are outside its operation.
-4. For Rename, Move, and Delete, resolve all six protected aliases. An explicitly absent optional Archive is distinct from unresolved. Any unresolved result disables the operation. Compare IDs, not display names. For Empty, resolve the Deleted Items alias and refuse if unresolved.
-5. Rename, Move, and Delete must not target any protected well-known folder. Delete also refuses if its affected subtree contains a protected identity. Empty may target other well-known folders, but Deleted Items remains outside #501 and must be refused; Empty preserves child folders.
-6. For Move, the target cannot equal the destination and cannot appear in the destination's ancestor chain. Require the destination in the same fresh tree and account.
-7. Repeat preflight under the account reservation immediately before dispatch. External clients can still change the tree or items between preflight and write; no provider conditional write ties the folder mutation to this snapshot. This race is unverified and is a live check.
+1. Check the signed-in account and exact operation capability before provider hierarchy reads, recovery markers, or writes. Validate every request reference against that account.
+2. Obtain one complete `FolderHierarchySnapshot` from `fresh_folder_hierarchy` before preflight. The snapshot includes hidden folders and provider-neutral type classifications. A read or validation error refuses the operation without a write.
+3. For Create, allow `parent: None` at mailbox root. Require any non-root parent to be visible and `OrdinaryMailFolder`. For Rename, require the target to be visible and `OrdinaryMailFolder`. For Move, require both the target and destination to be visible and `OrdinaryMailFolder`. A hidden, search, or unsupported entry refuses before dispatch.
+4. For Rename and Move, resolve all six protected aliases. An explicitly absent optional Archive is distinct from unresolved. Any unresolved result disables the operation. Compare folder IDs, not display names. A protected identity cannot be renamed or moved; a folder's display name does not make it protected.
+5. For Move, reject a target equal to the destination and any destination in the target's descendant set. Require both references to resolve in the same fresh snapshot and account.
+6. Keep destructive type checks in the accepted D-F1 work. Delete still requires a supported ordinary type throughout its target subtree; Empty still requires an ordinary type for its target and refuses Deleted Items. Those checks do not enter F1.
+7. Acquire the account reservation. Recheck the account and exact capability before calling `fresh_folder_hierarchy` for a second complete snapshot. Then repeat steps 3-6 against the second snapshot immediately before dispatch. Do not create the recovery marker until this second preflight passes. A provider-read or validation error sends no write and changes no recovery marker. An external client can still change the tree after this second read. No provider conditional write binds the mutation to the snapshot, so that remaining race is unverified and belongs in the live checks.
 
 ### Graph v1.0 requests and responses
 
 Use the configured Graph authority and the existing Prefer: IdType="ImmutableId" transport header. Never use beta. IDs below are synthetic and path-encoded by the existing authority builder.
+
+#### Fresh folder hierarchy read (G-H1)
+
+G-H1 implements the read-only adapter for the application snapshot. It adds no write method and changes no capability. Keep the existing `list_folders` and its visible-only mapping unchanged. The new traversal must retain hidden folders and raw `@odata.type` long enough to classify each entry.
+
+The first request gets direct children of the mailbox folder root. Require `id`, `parentFolderId`, and Boolean `isHidden` on every entry. The root collection returns only direct children, so map its common `parentFolderId` to `parent: None` after checking that the parent ID is present and consistent across its pages. For a child collection, require each `parentFolderId` to match the requested parent and store that account-scoped parent reference.
+
+~~~
+GET /v1.0/me/mailFolders?includeHiddenFolders=true
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"value":[
+  {"id":"synthetic-inbox-id","parentFolderId":"synthetic-root-id","displayName":"Inbox","isHidden":false},
+  {"@odata.type":"#microsoft.graph.mailSearchFolder","id":"synthetic-search-id","parentFolderId":"synthetic-root-id","displayName":"Synthetic search","isHidden":true}
+],"@odata.nextLink":"https://graph.example.test/v1.0/me/mailFolders?includeHiddenFolders=true&$skiptoken=synthetic-root-page-2"}
+~~~
+
+Follow `@odata.nextLink` as an opaque URL through the configured authority validator. Do not add or rewrite query parameters on a continuation URL. After paging the root collection, recursively page `childFolders` for every returned folder, including hidden and search folders:
+
+~~~
+GET /v1.0/me/mailFolders/synthetic-inbox-id/childFolders?includeHiddenFolders=true
+
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"value":[
+  {"id":"synthetic-child-id","parentFolderId":"synthetic-inbox-id","displayName":"Synthetic child","isHidden":false}
+]}
+~~~
+
+Page each collection to completion. Apply the Graph page-count and response-byte limits to the whole traversal, and reject repeated links, duplicate IDs, malformed or missing required fields, invalid ancestry, and incomplete walks. Return no snapshot after any such error. The collection response in Microsoft Learn includes an unannotated base folder and an explicit `#microsoft.graph.mailSearchFolder`. Treat an absent `@odata.type` as `OrdinaryMailFolder` only as an inference from the base collection type and Learn examples. Map explicit `#microsoft.graph.mailFolder` to `OrdinaryMailFolder`, `#microsoft.graph.mailSearchFolder` to `SearchFolder`, and every other string type to `Unsupported`. A present but null or non-string annotation is malformed and invalidates the response.
 
 #### Create
 
@@ -190,49 +243,9 @@ Require one matching response for each request ID and status 204 for each confir
 
 Do not offer Empty for Deleted Items. Emptying Inbox, Sent Items, Drafts, Junk Email, or Archive remains allowed after confirmation because #500 prohibits rename/move/delete of well-known folders and #501 alone owns emptying Deleted Items.
 
-#### Folder and message inventory pages
+#### Future destructive message inventory
 
-Microsoft Graph lists top-level folders separately from each folder's children. Include hidden folders on both collection routes and recursively follow every exact `@odata.nextLink` until it is absent. Do not treat counts as an inventory. The examples use synthetic `graph.example.test` next links and shortened page data; production follows the exact `@odata.nextLink` returned by Graph.
-
-The destructive inventory preserves raw @odata.type values before ordinary MailFolder mapping. Microsoft Learn's response example omits the annotation for base mailFolder entries and includes #microsoft.graph.mailSearchFolder for a search folder. An omitted annotation is therefore treated as the collection's declared base type; an explicit mailSearchFolder or any other derived/unknown type is refused for destructive work. Do not let the JSON deserializer discard annotations. The current Graph WireFolder in crates/providers/microsoft-graph/src/wire/mail.rs:438-462 keeps only ordinary folder fields and drops @odata.type, so future destructive inventory must retain this provider-only type evidence before normal mapping.
-
-Root folder page:
-
-~~~
-GET /v1.0/me/mailFolders/?includeHiddenFolders=true&$top=2
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{"value":[
-  {"id":"synthetic-folder-1","parentFolderId":"synthetic-root-id","displayName":"Synthetic folder 1","isHidden":false},
-  {"id":"synthetic-folder-2","parentFolderId":"synthetic-root-id","displayName":"Synthetic folder 2","isHidden":false}
-],"@odata.nextLink":"https://graph.example.test/v1.0/me/mailFolders/?includeHiddenFolders=true&$skiptoken=synthetic-root-page-2"}
-~~~
-
-For each returned folder, page its children using the same hidden-folder option:
-
-~~~
-GET /v1.0/me/mailFolders/synthetic-folder-1/childFolders?includeHiddenFolders=true&$top=2
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{"value":[
-  {"id":"synthetic-child-1","parentFolderId":"synthetic-folder-1","displayName":"Synthetic child","isHidden":false}
-],"@odata.nextLink":"https://graph.example.test/v1.0/me/mailFolders/synthetic-folder-1/childFolders?includeHiddenFolders=true&$skiptoken=synthetic-child-page-2"}
-~~~
-
-The same collection can contain a search folder. Preserve its explicit type annotation for the destructive preflight:
-
-~~~
-GET /v1.0/me/mailFolders/synthetic-folder-1/childFolders?includeHiddenFolders=true
-
-HTTP/1.1 200 OK
-Content-Type: application/json
-
-{"value":[{"@odata.type":"#microsoft.graph.mailSearchFolder","id":"synthetic-search-folder-id","parentFolderId":"synthetic-folder-1","displayName":"Synthetic search folder","childFolderCount":0,"unreadItemCount":0,"totalItemCount":0,"isHidden":false}]}
-~~~
+G-H1 returns the fresh provider-neutral folder snapshot. D-F1 and the later destructive provider units may use it only after owner acceptance. They must still enumerate every direct message page in each affected folder. Do not treat folder counts as an inventory. Request only ID and the properties needed by the receipt guard; absent required values fail closed.
 
 Enumerate every direct message page in each affected folder. Request only ID and the properties needed by the receipt guard; absent required values fail closed.
 
@@ -260,27 +273,55 @@ Cargo.lock pins ews 0.1.2 under ~/.cargo/registry/src/index.crates.io-1949cf8c6b
 - delete_folder.rs:12-30 and empty_folder.rs:12-35 define the requests and typed empty response messages.
 - sync_folder_hierarchy.rs:18-33,40-47 supports full descendant enumeration with no SyncState and paginated state.
 - find_item.rs:12-40,47-79 supports Shallow and Associated traversal, ItemShape, and the RootFolder paging response; common.rs:1268-1348 defines IndexedPageItemView and BasePoint.
-- common.rs:35-55 provides AdditionalProperties and FieldURI; common.rs:305-363 provides distinguished and concrete folder IDs; common.rs:388-392 provides DeleteType; common.rs:430-580 provides folder variants; common.rs:593-605 provides RealItem; common.rs:812-830 contains IsReadReceiptRequested and IsRead.
+- common.rs:35-55 defines ItemShape with item additional properties; common.rs:57-131 defines PathToElement; common.rs:141 onward defines ExtendedFieldURI. These request types do not add `AdditionalProperties` to FolderShape. common.rs:305-363 provides distinguished and concrete folder IDs; common.rs:388-392 provides DeleteType; common.rs:430-580 provides folder variants; common.rs:593-605 provides RealItem; common.rs:812-830 contains IsReadReceiptRequested and IsRead.
+- `FolderShape` at common.rs:26-29 exposes only `base_shape`; it has no `AdditionalProperties` field. Do not claim the pinned request type can set this field. The response `Folder` variants already carry `FolderClass` and `ExtendedProperty` at common.rs:427-568, and `SyncFolderHierarchy` carries the returned state and last-page flag at sync_folder_hierarchy.rs:18-52.
 - FindFolder is absent from ews 0.1.2 but unnecessary here. Existing provider already uses SyncFolderHierarchy (crates/providers/exchange-ews/src/provider/mail.rs:471-524). Destructive preflight must retain all folder IDs and classes; the ordinary mapper deliberately drops non-mail types (provider/mail.rs:540-585).
-- Every request/response, hierarchy, paging, and receipt type needed by this design exists. No new crate type is required. No direct FindFolder request is proposed.
+- The application already has a custom read-request path. `ReadRequest::rewrite` accepts only a request initially built from a sealed `ReadOperation` (crates/providers/exchange-ews/src/transport/read_operation.rs:21-56), and `execute_xml_read` sends that request through the read transport (crates/providers/exchange-ews/src/transport.rs:323-341). The calendar recovery adapter uses a namespace-aware `quick-xml` rewriter on this path (crates/providers/exchange-ews/src/provider/calendar/recovery.rs:43-75). E-H1 can use an adapter-local rewriter that adds only the required `AdditionalProperties` element to the serialized `SyncFolderHierarchy` request, checks that the operation and folder shape remain intact, and then calls `execute_xml_read`. A fixture must assert the exact SOAP request and that no other operation reaches the read path. Keep the pinned dependency unchanged.
+- The response types needed for hierarchy paging and classification exist. The missing request field requires the custom adapter-local SOAP rewrite above; no direct FindFolder request or dependency change is proposed.
 
-#### Fresh folder and item inventory
+#### Fresh folder hierarchy read (E-H1)
 
-Preserve the raw EWS Folder variant and FolderClass during destructive preflight. The pinned ews 0.1.2 type has a distinct Folder::SearchFolder variant (common.rs:430-580). Do not pass destructive inventory through the ordinary EWS mapper first: crates/providers/exchange-ews/src/provider/mail.rs:540-585 groups SearchFolder with other variants and can project an IPF.Note search folder into MailFolder. For this design, only Folder::Folder with the exact IPF.Note class is a supported destructive target; reject SearchFolder, other folder variants, a missing class, IPF.Note subclasses, or any unknown class before FindItem or a folder-write request. Keep this type evidence in provider-private inventory, not in the domain MailFolder.
+E-H1 implements the read-only EWS adapter for `FolderHierarchySnapshot`. It does not add or change a capability. Keep the response `Folder` variant, `FolderClass`, and hidden property in the adapter until each entry has a provider-neutral kind. The current ordinary mapper filters non-mail classes and may project an IPF.Note `SearchFolder` to `MailFolder` (`crates/providers/exchange-ews/src/provider/mail.rs:539-611`); the new adapter must not call that mapper.
 
-Begin with a full hierarchy request from `msgfolderroot`, omitting SyncState. The response returns folder IDs, parent IDs and classes in Changes, plus the new state token and terminal-page flag. Reuse the returned SyncState in the next identical request until IncludesLastFolderInRange is true. Accumulate all changes and keep raw folder types. This is the existing SyncFolderHierarchy operation used by the provider; the example requests AllProperties so the safety preflight has the metadata it needs.
-
-First-page request:
+The initial `SyncFolderHierarchy` request starts at distinguished `msgfolderroot` with no `SyncState`. Use `BaseShape=AllProperties` so the response includes `ParentFolderId` and `FolderClass`, then request the exact `PidTagAttributeHidden` extended property. Microsoft Learn defines this tag as `0x10F4`, Boolean, allows `AdditionalProperties` in the `FolderShape` used by `SyncFolderHierarchy`, and does not list `ParentFolderId` or `FolderClass` among `BaseShape=Default` properties. The pinned crate cannot serialize the extra field, so the EWS adapter rewrites only the serialized read request as described above.
 
 ~~~
-<m:SyncFolderHierarchy xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
-                       xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-  <m:FolderShape><t:BaseShape>AllProperties</t:BaseShape></m:FolderShape>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+               xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+               xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+  <soap:Header>
+    <t:RequestServerVersion Version="Exchange2013_SP1"/>
+  </soap:Header>
+  <soap:Body>
+    <m:SyncFolderHierarchy>
+      <m:FolderShape>
+        <t:BaseShape>AllProperties</t:BaseShape>
+        <t:AdditionalProperties>
+          <t:ExtendedFieldURI PropertyTag="0x10F4" PropertyType="Boolean"/>
+        </t:AdditionalProperties>
+      </m:FolderShape>
+      <m:SyncFolderId><t:DistinguishedFolderId Id="msgfolderroot"/></m:SyncFolderId>
+    </m:SyncFolderHierarchy>
+  </soap:Body>
+</soap:Envelope>
+~~~
+
+There is no `SyncState` element in the first request. Require one successful response message with `NoError`, a non-empty new `SyncState`, a Boolean `IncludesLastFolderInRange`, and complete folder changes. Continue with the same request and the returned state until the response says `IncludesLastFolderInRange=true`:
+
+~~~
+<m:SyncFolderHierarchy>
+  <m:FolderShape>
+    <t:BaseShape>AllProperties</t:BaseShape>
+    <t:AdditionalProperties>
+      <t:ExtendedFieldURI PropertyTag="0x10F4" PropertyType="Boolean"/>
+    </t:AdditionalProperties>
+  </m:FolderShape>
   <m:SyncFolderId><t:DistinguishedFolderId Id="msgfolderroot"/></m:SyncFolderId>
+  <m:SyncState>synthetic-hierarchy-state-1</m:SyncState>
 </m:SyncFolderHierarchy>
 ~~~
 
-Response:
+Response excerpt:
 
 ~~~
 <m:SyncFolderHierarchyResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
@@ -290,18 +331,30 @@ Response:
       <m:ResponseCode>NoError</m:ResponseCode>
       <m:SyncState>synthetic-hierarchy-state-1</m:SyncState>
       <m:IncludesLastFolderInRange>false</m:IncludesLastFolderInRange>
-      <m:Changes><t:Create><t:Folder>
-        <t:FolderId Id="synthetic-folder-id"/>
-        <t:ParentFolderId Id="synthetic-root-id"/>
-        <t:FolderClass>IPF.Note</t:FolderClass>
-        <t:DisplayName>Synthetic folder</t:DisplayName>
-      </t:Folder></t:Create></m:Changes>
+      <m:Changes>
+        <t:Create><t:Folder>
+          <t:FolderId Id="synthetic-folder-id"/>
+          <t:ParentFolderId Id="synthetic-root-id"/>
+          <t:FolderClass>IPF.Note</t:FolderClass>
+          <t:DisplayName>Synthetic folder</t:DisplayName>
+          <t:ExtendedProperty>
+            <t:ExtendedFieldURI PropertyTag="0x10F4" PropertyType="Boolean"/>
+            <t:Value>false</t:Value>
+          </t:ExtendedProperty>
+        </t:Folder></t:Create>
+      </m:Changes>
     </m:SyncFolderHierarchyResponseMessage>
   </m:ResponseMessages>
 </m:SyncFolderHierarchyResponse>
 ~~~
 
-The continuation repeats the request with `<m:SyncState>synthetic-hierarchy-state-1</m:SyncState>` and accumulates its changes. Accept only one exact Success/NoError response. Any non-Success response, repeated state, malformed change, missing folder/parent identity, or exhausted resource limit refuses before any write.
+For each entry, require a non-empty folder ID, a parent ID, and exactly one well-formed Boolean value for the requested property tag. The single parent ID outside the returned folder IDs is the `msgfolderroot` parent from this complete hierarchy request and maps to `None`; every other parent must resolve to a folder in the same snapshot and account. Reject a second external parent ID, a duplicate ID, a cycle, or a child whose parent is absent. Map `Folder::Folder` with exact class `IPF.Note` to `OrdinaryMailFolder`; map `Folder::SearchFolder` to `SearchFolder`; map every other variant, missing class, or other class to `Unsupported`. The hidden property sets `hidden`. Missing or malformed hidden-property data invalidates the response; no safe default is established.
+
+Accumulate all pages in memory and return only after `IncludesLastFolderInRange=true`. Reject warning/error responses, repeated or oversized SyncState values, malformed changes, missing IDs/parents, duplicate IDs, invalid ancestry, or a page/folder/response-byte limit. The existing provider uses 100 pages, 10,000 folders, 32 MiB of hierarchy responses, and a 128 KiB SyncState limit (`crates/providers/exchange-ews/src/provider/mail.rs:49-53,471-524`). E-H1 keeps bounded work and adds synthetic SOAP fixtures for the request and every result kind. No SOAP request is sent to a live host in this design PR.
+
+#### Future destructive item inventory
+
+After owner acceptance, destructive EWS preflight uses the same fresh provider-neutral snapshot. Before `DeleteFolder`, require every folder in the target subtree to be an ordinary supported mail folder. Before `EmptyFolder`, require the target to be ordinary. Refuse unsupported, search, hidden, or incomplete hierarchy before `FindItem` or a folder write. The #500 issue comment remains the receipt-safety constraint for this later work; EWS Delete and Empty must keep ADR 0068's fresh receipt checks and stay in D-F1/later destructive units.
 
 For each affected folder, run FindItem twice, once with `Traversal="Shallow"` for normal items and once with `Traversal="Associated"` for associated items. Page each traversal from Offset 0, then use the returned IndexedPagingOffset. Continue until IncludesLastItemInRange is true; a non-terminal response without a strictly advancing offset refuses. Include only ItemId, IsRead, and IsReadReceiptRequested. Every returned object must deserialize as `RealItem::Message`.
 
@@ -514,17 +567,21 @@ The binding issue comment extends ADR 0068 point 10 to folder removal. Delete af
 | EWS rename | Thunderbird uses UpdateFolder and folder:DisplayName (repos/thunderbird/rust/ews_xpcom/src/client/update_folder.rs:35-68). | Follow field update; full sync follows. |
 | EWS move | Thunderbird MoveFolder helper expects IDs stable (repos/thunderbird/rust/ews_xpcom/src/client/copy_move_operations/copy_move_folder.rs:119-140). | Do not assume stable IDs; returned ID is authoritative and full sync reconciles. |
 | EWS erase | Thunderbird uses HardDelete and deletes children during Empty (repos/thunderbird/rust/ews_xpcom/src/client/erase_folder.rs:89-104). | Do not follow destructive settings: use MoveToDeletedItems and preserve child folders. |
-| EWS hierarchy typing | ews 0.1.2 has a distinct Folder::SearchFolder variant (common.rs:430-580). Thunderbird's hierarchy sync only keeps Folder::Folder variants (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:85-103). | Preserve the raw variant for destructive preflight. Thunderbird's lossy projection does not prove that search folders are absent or safe. |
+| EWS hierarchy and hidden folders | Thunderbird starts SyncFolderHierarchy at `msgfolderroot`, passes each returned SyncState, and stops at IncludesLastFolderInRange (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:52-75,123-130). It retains only Folder::Folder variants (same file:83-103). Microsoft Learn's hidden-folder example requests PidTagAttributeHidden as an extended property (https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-work-with-hidden-folders-by-using-ews-in-exchange). | Follow the paging and mail-root behavior. Keep and classify every EWS variant instead of copying Thunderbird's lossy projection. Request the hidden property in E-H1. |
+| EWS distinguished root | The Microsoft Learn synchronization how-to uses distinguished `root` (https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-synchronize-folders-by-using-ews-in-exchange). Thunderbird selects `msgfolderroot` and explains that `root` includes calendars and contacts (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:56-64). | Use `msgfolderroot` because Einfach Mail's hierarchy is mail-only. `root` covers the wider mailbox tree. |
+| Graph hidden hierarchy | Thunderbird's generated root and child collection docs say hidden folders are excluded by default and use `includeHiddenFolders` to include them (repos/thunderbird/rust/ms_graph_tb/src/paths/me/mail_folders.rs:26; repos/thunderbird/rust/ms_graph_tb/src/paths/me/mail_folders/mail_folder_id/child_folders.rs:28). Wino adds `includehiddenfolders=true` to its initial folder delta request (repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3201-3211) and maps `IsHidden` (repos/wino-mail/src/Wino.Core/Extensions/OutlookIntegratorExtensions.cs:19-30). | Use the owner's fresh recursive root/child contract and Graph v1.0 `includeHiddenFolders=true`. Wino uses delta synchronization, which does not supply this fresh recursive read contract. |
+| Graph hierarchy typing | Microsoft Learn's root collection example includes an unannotated base mailFolder and an explicit `#microsoft.graph.mailSearchFolder` (https://learn.microsoft.com/en-us/graph/api/user-list-mailfolders?view=graph-rest-1.0). The existing WireFolder drops `@odata.type` (crates/providers/microsoft-graph/src/wire/mail.rs:436-462). | Preserve explicit annotations in G-H1. Treat a missing annotation as the base type only as an inference from the collection type and Learn examples. |
+| EWS hierarchy typing | Pinned ews 0.1.2 has a distinct `Folder::SearchFolder` variant (common.rs:430-568). Thunderbird's hierarchy sync keeps only `Folder::Folder` variants (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:83-103). | Preserve and classify every raw variant in E-H1. Thunderbird's projection does not prove that search folders are absent or safe. |
 | Graph create/rename/move/delete | Thunderbird has each v1 operation; its move helper filters missing IDs (repos/thunderbird/rust/graph_xpcom/src/client/create_folder.rs:33-53, update_folder.rs:34-50, move_folder.rs:37-82, delete_folder.rs:32-55). | Follow v1.0 request routes but demand exact confirmation and sync recovery. |
 | Graph Empty | Thunderbird deletes child folders and messages (repos/thunderbird/rust/graph_xpcom/src/client/empty_folder.rs:38-79). Wino empties only MailsToDelete (repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3944-3945). | Follow the narrower direct-message scope and preserve children. |
 | Search-folder behavior | Graph folder listings include mailSearchFolder; the type is virtual, and the generic Delete endpoint accepts it. EWS SearchFolder is a separate element with SearchParameters. | The clients do not establish safe physical-content semantics. Reject search-folder targets and Delete subtrees containing them before writes. |
 | Folder moves in Graph | Thunderbird implements Graph MoveFolder (repos/thunderbird/rust/graph_xpcom/src/client/move_folder.rs:37-82); no Wino folder move was found. | Follow Microsoft Graph v1.0 and Thunderbird behavior. |
 
-No code or comments are copied from reference trees. Microsoft Learn is authoritative for requests; reference clients show observed behavior only.
+The 2026-11-20 owner sequencing decision under #500 is the scope source for this amendment. The #500 issue comment remains the receipt-safety constraint for future destructive work. No code or comments are copied from reference trees. Microsoft Learn is authoritative for requests; reference clients show observed behavior only.
 
 ### Unverified statements
 
-No live provider run confirms these. Microsoft Learn pages were read 2026-11-19.
+No live provider run confirms these. Microsoft Learn sources for the existing folder-write design were read 2026-11-19. The fresh hierarchy sources below were read 2026-11-21.
 
 1. Graph folder DELETE's effect on descendants/messages and whether folder or content is recoverable. The API documents 204 with no body.
 2. Graph message DELETE's Deleted Items behavior and read-receipt behavior for unread messages.
@@ -538,44 +595,51 @@ No live provider run confirms these. Microsoft Learn pages were read 2026-11-19.
 10. Whether another client can change tree/items during EWS preflight.
 11. Provider folder-name normalization and maximum lengths.
 12. Whether all six well-known aliases resolve, except an explicit absent Archive.
-13. Whether Graph emits @odata.type for every derived folder in every root/child page and tenant response. Preserve any annotation received; fail closed on explicit unknown or derived types.
+13. Whether Graph emits @odata.type for every derived folder in every root/child page and tenant response. G-H1 treats an omitted annotation as the base type only as an inference from the base collection and Learn examples; it fails closed on explicit unknown or derived types.
 14. Graph permits Delete on mailSearchFolder, but the API and resource documentation do not establish whether listing/deleting its matching messages or deleting the virtual folder can affect only the virtual folder. This design rejects the operation.
 15. Whether EWS SyncFolderHierarchy returns every SearchFolder node with its parent relation on all supported Exchange builds. The Learn operation example shows a full initial hierarchy but does not settle search-folder coverage.
+16. Whether Graph returns required `parentFolderId` and `isHidden` fields on every root/child page, and whether the root collection uses one consistent parent ID across all pages. G-H1 requires both properties and normalizes the root collection's common parent to `None`.
+17. Whether EWS SyncFolderHierarchy returns the requested PidTagAttributeHidden value for every relevant Folder variant, whether any variant omits that property, and whether root-level parent IDs consistently identify one mailbox-folder-root parent. Missing or malformed hidden values remain invalid; no absent-value default is assumed.
+18. Whether EWS root/child ancestry, search-folder parent IDs, full paging, and configured resource limits behave as required on every supported Exchange build.
 
 ### Live checks
 
 Record only date, provider/build, operation result, and receipt result. Never record IDs, addresses, mail content, or tokens.
 
 Graph tenant:
-1. Create at root/child; check ID/name/parent and full sync.
-2. Rename/move; record ID changes, descendant identities, and cache convergence.
-3. Verify client rejects self/descendant moves before dispatch.
-4. Verify all six aliases and ensure well-known folders cannot be renamed/moved/deleted; Empty is allowed with confirmation for a non-Deleted well-known folder and refused for Deleted Items (#501). Unresolved kinds disable the relevant actions.
-5. Verify full raw root/child inventory returns a synthetic mailSearchFolder annotation and preserves it through preflight. An Empty target or a Delete subtree containing that type must refuse before message enumeration or any Graph message DELETE request.
-6. Delete a synthetic ordinary folder with messages and child folders; record exact remaining objects and recovery behavior.
-7. Empty ordinary folders with 0, 1, >20 messages and child folders; check direct-only scope, subresponse counts, batch stopping, Deleted Items, and sync.
-8. Check receipt behavior for an unread message requesting one; until confirmed, the conservative Graph Empty preflight refuses it.
-9. Interrupt after dispatch; confirm no replay and full account sync convergence.
-10. Record accepted display-name characters, normalization, and length.
+1. Verify the fresh root and child reads request `includeHiddenFolders=true`, follow opaque `@odata.nextLink` values, return required parent and hidden fields, and preserve hidden and search-folder entries.
+2. Create at root/child; check ID/name/parent and full sync.
+3. Rename/move; record ID changes, descendant identities, and cache convergence.
+4. Verify client rejects self/descendant moves before dispatch.
+5. Verify all six aliases and ensure well-known folders cannot be renamed/moved/deleted; Empty is allowed with confirmation for a non-Deleted well-known folder and refused for Deleted Items (#501). Unresolved kinds disable the relevant actions.
+6. Verify full raw root/child inventory returns a synthetic mailSearchFolder annotation and preserves it through preflight. An Empty target or a Delete subtree containing that type must refuse before message enumeration or any Graph message DELETE request.
+7. Delete a synthetic ordinary folder with messages and child folders; record exact remaining objects and recovery behavior.
+8. Empty ordinary folders with 0, 1, >20 messages and child folders; check direct-only scope, subresponse counts, batch stopping, Deleted Items, and sync.
+9. Check receipt behavior for an unread message requesting one; until confirmed, the conservative Graph Empty preflight refuses it.
+10. Interrupt after dispatch; confirm no replay and full account sync convergence.
+11. Record accepted display-name characters, normalization, and length.
 
 Exchange host:
 1. Record numeric build; verify unknown/older versions keep each action unavailable and enabled actions use expected schema.
-2. Create at root/child; verify returned ID and hierarchy sync.
-3. Rename/move; record returned IDs and final parent/descendant relationships.
-4. Resolve Inbox, Sent, Drafts, Deleted, Junk, Archive; test absent Archive and unresolved results.
-5. Confirm well-known folders cannot be renamed, moved, or deleted and self/descendant moves are refused before SOAP dispatch. Empty is allowed with confirmation for Inbox or another non-Deleted well-known folder and refused for Deleted Items (#501).
-6. Verify SyncFolderHierarchy exposes SearchFolder variants and their parent relations. Confirm Empty refuses a SearchFolder target and Delete refuses a subtree containing one before FindItem, EmptyFolder, or DeleteFolder.
-7. Verify IsRead and IsReadReceiptRequested on unread/read messages; requested/unknown unread messages send no destructive request.
-8. Verify meeting request/response/cancellation, other item types, and associated items refuse before Delete/Empty.
-9. Empty ordinary mail-folder direct messages; verify DeleteSubFolders=false, child folders stay, intended messages move, and no receipt is sent.
-10. Delete a nested ordinary mail folder; record affected content, Deleted Items behavior, and recovery.
-11. Exercise success, error, warning, malformed/multiple response, transport-loss, and partial outcomes; confirm uncertain outcomes are not replayed and require full sync.
-12. Change an unread message/tree from another client during preflight; record whether unchecked content can be affected.
-13. Verify full sync removes old IDs, refreshes tree, reimports within the 90-day scope, and leaves no orphan rows.
+2. Verify each initial SyncFolderHierarchy request starts at `msgfolderroot` without SyncState; verify each continuation sends the previous response state until IncludesLastFolderInRange=true.
+3. Verify FolderShape.AdditionalProperties returns PidTagAttributeHidden (`0x10F4`, Boolean) for every relevant Folder variant. Record only whether the value is present and parsed as true/false; a missing or malformed value fails closed.
+4. Verify SearchFolder coverage and parent IDs, the single root-parent normalization, complete paging, repeated-state rejection, and resource limits.
+5. Create at root/child; verify returned ID and hierarchy sync.
+6. Rename/move; record returned IDs and final parent/descendant relationships.
+7. Resolve Inbox, Sent, Drafts, Deleted, Junk, Archive; test absent Archive and unresolved results.
+8. Confirm well-known folders cannot be renamed, moved, or deleted and self/descendant moves are refused before SOAP dispatch. Empty is allowed with confirmation for Inbox or another non-Deleted well-known folder and refused for Deleted Items (#501).
+9. Verify SyncFolderHierarchy exposes SearchFolder variants and their parent relations. Confirm Empty refuses a SearchFolder target and Delete refuses a subtree containing one before FindItem, EmptyFolder, or DeleteFolder.
+10. Verify IsRead and IsReadReceiptRequested on unread/read messages; requested/unknown unread messages send no destructive request.
+11. Verify meeting request/response/cancellation, other item types, and associated items refuse before Delete/Empty.
+12. Empty ordinary mail-folder direct messages; verify DeleteSubFolders=false, child folders stay, intended messages move, and no receipt is sent.
+13. Delete a nested ordinary mail folder; record affected content, Deleted Items behavior, and recovery.
+14. Exercise success, error, warning, malformed/multiple response, transport-loss, and partial outcomes; confirm uncertain outcomes are not replayed and require full sync.
+15. Change an unread message/tree from another client during preflight; record whether unchecked content can be affected.
+16. Verify full sync removes old IDs, refreshes tree, reimports within the 90-day scope, and leaves no orphan rows.
 
 ### Sources
 
-Microsoft Learn links read 2026-11-19:
+Microsoft Learn links for the existing operation design read 2026-11-19. The hierarchy links below were read 2026-11-21:
 
 - Graph root Create: https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0
 - Graph child Create: https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0
@@ -601,6 +665,10 @@ Microsoft Learn links read 2026-11-19:
 - EWS FolderClass parent variants: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/folderclass
 - EWS SyncFolderHierarchy: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderhierarchy
 - EWS SyncFolderHierarchy operation and paged response fields: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderhierarchy-operation
+- EWS FolderShape AdditionalProperties, including SyncFolderHierarchy: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/foldershape
+- EWS BaseShape values and returned properties: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/baseshape
+- EWS SyncFolderHierarchy initial request and `root` example: https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-synchronize-folders-by-using-ews-in-exchange
+- EWS hidden folders and PidTagAttributeHidden (`0x10F4`, Boolean): https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-work-with-hidden-folders-by-using-ews-in-exchange
 - EWS FindItem/indexed paging: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/finditem-operation and https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/indexedpageitemview
 - EWS item shape and FieldURI: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/itemshape and https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/fielduri
 - EWS IsRead and receipt behavior: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/isread and https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/isreadreceiptrequested
@@ -611,7 +679,9 @@ The non-destructive implementation plan uses three MailAction capabilities: Crea
 
 | Unit | Scope | Capability |
 | --- | --- | --- |
-| F1 | Non-destructive domain requests/results, application ports/workflows, account recovery and cache-convergence tests; no provider write. | All three off. |
+| F1 | Non-destructive domain requests and results, the application hierarchy port and snapshot, Create/Rename/Move preflight, and fake-provider call-count tests; no provider implementation. | All three off. |
+| G-H1 | Read-only Graph fresh hierarchy adapter: root and child paging with `includeHiddenFolders=true`, raw type classification, and synthetic request/response tests. | No capability change. |
+| E-H1 | Read-only EWS fresh hierarchy adapter: `SyncFolderHierarchy` from `msgfolderroot`, adapter-local SOAP rewrite for PidTagAttributeHidden, raw variant/classification, and synthetic SOAP tests. | No capability change. |
 | G-C1 | Graph Create v1.0 implementation and synthetic response tests. | Create off. |
 | G-C2 | Native Create command, headless tests, final Graph Create unit. | Enable CreateFolder only. |
 | E-C1 | EWS CreateFolder, build gate, response checks, synthetic fixtures. | Create off. |
@@ -627,7 +697,7 @@ These units are a plan only. None may start until the owner explicitly accepts d
 
 | Unit | Scope | Status | Capability |
 | --- | --- | --- | --- |
-| D-F1 | After owner acceptance, add DeleteFolder and EmptyFolder MailAction variants, FolderDeleteRequest and FolderEmptyRequest, and destructive result types including PartialNeedsSync { confirmed, total }. Add provider type-classification results (provider-specific raw variants stay in adapters), sync recovery, and workflow tests. Do not call a destructive provider method in this unit. | Not started; owner acceptance required. | Both provider capabilities remain absent. |
+| D-F1 | After owner acceptance, add DeleteFolder and EmptyFolder MailAction variants, FolderDeleteRequest and FolderEmptyRequest, destructive result types including PartialNeedsSync { confirmed, total }, sync recovery, and workflow tests that consume the F1 hierarchy snapshot. Keep provider-specific response types in adapters. Do not call a destructive provider method in this unit. | Not started; owner acceptance required. | Both provider capabilities remain absent. |
 | G-D1 | Graph Delete v1.0 adapter and workflow: fresh raw type inventory, target/subtree guards, request/outcome validation, sync recovery, and synthetic tests. | Not started; owner acceptance required. | Graph MailAction::DeleteFolder remains absent. |
 | G-E1 | Graph Empty v1.0 adapter and workflow: direct message inventory, search-folder target guard, batch correlation/partial outcomes, sync recovery, and synthetic tests. | Not started; owner acceptance required. | Graph MailAction::EmptyFolder remains absent. |
 | E-D1 | EWS DeleteFolder adapter and workflow: raw hierarchy variants/classes, search-folder subtree guard, full affected-item receipt preflight, response checks, sync recovery, and synthetic tests. | Not started; owner acceptance required. | EWS MailAction::DeleteFolder remains absent. |
@@ -642,6 +712,36 @@ These units are a plan only. None may start until the owner explicitly accepts d
 
 Tests live beside workflow/provider behavior and observe outputs, exact synthetic bytes, provider call counts, capability sets, and cache state after sync.
 
+- F1 default-method test asserts that a provider which has not implemented `fresh_folder_hierarchy` gets `UnsupportedOperation`. The fake provider overrides the default with synthetic snapshots for workflow tests. G-H1 and E-H1 override the default only in their read-only adapter units.
+- F1 fake-provider tests assert fresh-hierarchy and write call counts, and inspect recovery markers after refusals. Unsupported capability and account mismatch refuse before hierarchy reads, markers, or writes. A hidden/search/unsupported entry in the initial snapshot reads once and sends zero writes. A refusal against the reservation-held snapshot reads twice, sends zero writes, and leaves the recovery marker unchanged. A valid Create, Rename, or Move reads two complete snapshots, revalidates under the reservation, then calls one matching provider write. Test root Create and child Create with a visible ordinary parent, Rename with a visible ordinary target, and Move with visible ordinary target and destination.
+- F1 type and identity tests refuse hidden, search, or unsupported targets, destinations, and non-root create parents. They refuse unresolved protected folder identities. Compare protected IDs, not names. A visible ordinary folder named `Inbox` is not protected by its name, while a protected ID remains protected after a rename. Self and descendant Move destinations refuse with zero writes.
+- F1 stale-tree tests give the fake provider a valid first snapshot and then a second snapshot that changes the destination into a descendant of the Move target; the cycle check refuses with two reads and zero writes. A separate test makes the second hierarchy read return an error and asserts two reads and zero writes. Mutation: remove the second fresh read or skip the repeated checks; both tests must fail.
+- G-H1 tests assert the exact root URL and each child URL, with `includeHiddenFolders=true` on both. They follow each synthetic `@odata.nextLink` unchanged, recurse into hidden/search parents, and classify ordinary, search, unsupported, and hidden entries. Fixtures assert that an absent `@odata.type` maps to ordinary only under the documented inference, an explicit unknown type maps to unsupported, and a null/non-string annotation fails.
+- G-H1 malformed-response tests reject missing or malformed IDs, parent IDs, or `isHidden`; a child whose parent does not match the requested parent; duplicate IDs; dangling parents; repeated links; incomplete pages; and page, response-byte, or folder limits. No fixture may yield a partial snapshot.
+- E-H1 request tests assert `BaseShape=AllProperties`, `msgfolderroot`, no initial SyncState, the exact AdditionalProperties `ExtendedFieldURI` with `PropertyTag="0x10F4"` and `PropertyType="Boolean"`, and continuation using each returned SyncState until last=true. They assert one read operation per page and no capability change.
+- E-H1 response tests classify `Folder` with exact `FolderClass=IPF.Note` as ordinary, `SearchFolder` as search, and other variants/classes or a missing class as unsupported. They check true and false hidden values, root-parent normalization, and resolved child parents. Missing/malformed hidden properties, missing IDs/parents, duplicate IDs, bad parents, cycles, repeated states, warning/error responses, and page/folder/byte/state limits fail closed without a partial snapshot.
+
+Each hierarchy guard has a mutation that must fail its named test:
+
+| Mutation | Test that fails |
+| --- | --- |
+| Change the default hierarchy method from `UnsupportedOperation` to a successful empty snapshot. | F1 default-method test. |
+| Remove the account or exact-capability check before hierarchy reads and marker creation. | F1 unsupported-capability or account-mismatch call-count test. |
+| Create a recovery marker before the reservation-held snapshot passes preflight. | F1 reservation-stage refusal test and its marker-state assertion. |
+| Use the cached sync tree or skip the first `fresh_folder_hierarchy` call. | F1 fresh-read call-count and stale-tree test. |
+| Skip the reservation-held fresh read or its repeated preflight. | F1 changed-destination and second-read-error tests. |
+| Accept a hidden, search, or unsupported target, destination, or create parent. | F1 type-refusal test for that role, including its expected fresh-read and zero-write counts. |
+| Treat an unresolved protected identity as ordinary or compare display names instead of IDs. | F1 protected-identity test. |
+| Remove self/descendant checks for Move. | F1 self/descendant destination test. |
+| Omit `includeHiddenFolders=true` from the Graph root or child URL. | G-H1 exact-URL test for that collection. |
+| Stop paging or skip recursive child requests. | G-H1 `nextLink`/child traversal test and incomplete-snapshot test. |
+| Drop Graph `@odata.type`, map an explicit unknown type to ordinary, treat a null annotation as absent, or default missing `isHidden` to false. | G-H1 search/unknown/malformed-field classification test. |
+| Remove Graph duplicate, parent, repeated-link, or work-limit checks. | G-H1 duplicate, dangling-parent, repeated-link, or limit test. |
+| Remove the EWS SOAP rewrite, request the wrong property tag/type, or use `BaseShape=Default`. | E-H1 exact-request test. |
+| Include SyncState in the first EWS request, omit a returned state from a continuation, or stop before last=true. | E-H1 request-sequence test. |
+| Map every EWS variant to ordinary or default missing hidden data to false. | E-H1 type-classification or missing-hidden-property test. |
+| Remove EWS duplicate, parent, repeated-state, response-class, or work-limit checks. | E-H1 duplicate, bad-parent, repeated-state, warning-response, or limit test. |
+
 - Create: root/child request shapes; exactly one valid ID; malformed/empty/wrong-parent response uncertain; unsupported capability and old/unknown EWS build cause zero writes; full sync shows created folder.
 - Rename: only displayName changes; protected folder refuses; wrong response is uncertain; sync converges.
 - Move: cross-account/invisible/self/descendant destinations refuse; all six identities remain protected with unresolved cached kinds; server-returned ID is used; cache cascades old IDs and sync reimports new content; uncertain result blocks writes.
@@ -649,7 +749,7 @@ Tests live beside workflow/provider behavior and observe outputs, exact syntheti
 - Empty well-known scope: synthetic workflow test allows Empty on a non-Deleted well-known folder only after confirmation, and rejects Deleted Items with zero provider writes as #501 scope.
 - Empty: direct messages only, children stay; Graph response ID correlation, counts and stop-on-partial behavior; EWS preflight covers direct items and never sends HardDelete or DeleteSubFolders=true.
 - Search-folder refusal: synthetic Graph root/child responses preserve mailSearchFolder @odata.type, and EWS fixtures preserve Folder::SearchFolder. Empty rejects a search-folder target; Delete rejects a target or any descendant search folder; both providers reject unknown/unsupported derived types or classes. Assert exactly zero calls to the destructive provider operation and zero Graph folder/message DELETE, EWS DeleteFolder, or EWS EmptyFolder requests. Read-only hierarchy inventory calls needed to classify the folder are allowed. Empty target refusals also happen before message/FindItem enumeration.
-- Each mutation must fail its test: remove either provider's search-folder/type guard; drop Graph @odata.type during parsing or treat unknown derived types as base mailFolder; map EWS hierarchy variants to MailFolder before preflight; accept EWS SearchFolder or an unknown FolderClass; remove per-action capability check; treat unresolved kind as ordinary; remove cycle validation; trust cached hierarchy; treat missing EWS receipt flag as false; allow MeetingRequest; skip continuation page; change DeleteType to HardDelete; set DeleteSubFolders=true; treat Graph batch 200 as all-success; continue batches after a failed subresponse; drop the account-sync guard before convergence.
+- Future write and destructive mutations must each fail their named test: remove either provider's search-folder/type guard; treat unresolved well-known kind as ordinary; remove the move-cycle validation; trust cached hierarchy; treat missing EWS receipt flags as false; allow MeetingRequest; skip a destructive continuation page; change DeleteType to HardDelete; set DeleteSubFolders=true; treat Graph batch 200 as all-success; continue batches after a failed subresponse; drop the account-sync guard before convergence. These tests remain future implementation requirements.
 
 ### Progress
 
