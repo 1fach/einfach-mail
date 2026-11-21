@@ -152,7 +152,18 @@ Content-Type: application/json
 
 Microsoft's root Create page says 201 Created in both its response text and example. Confirm root creation only on 201. The child Create page says 201 Created in its response text but shows 200 OK in its example. Confirm child creation on either 200 or 201, because both appear on that operation page. The documentation does not establish which status a tenant returns.
 
-For either request, require a non-empty `id` and the exact `displayName`. For child creation, also require the requested `parentFolderId`. Map any other dispatched status, a missing or mismatched body, or transport uncertainty to `MailOperationError::FolderWriteOutcomeUnknown`; the application returns `OutcomeUnknownNeedsSync`. Do not replay. Root parent is established by the next full sync.
+Microsoft's [Graph error response documentation](https://learn.microsoft.com/en-us/graph/errors), read 2026-11-21, defines 401 as missing or invalid authentication information and 403 as access denied. It does not establish whether either response proves that Graph left a dispatched Create unchanged. Treat a dispatched 401 or 403 as `MailOperationError::FolderWriteOutcomeUnknown`. The application returns `OutcomeUnknownNeedsSync`. Do not replay Create. Require a successful full account sync before the user can start another write action.
+
+For either request, require a non-empty `id` and the exact `displayName`. For child creation, also require the requested `parentFolderId`. Map any other dispatched status, a missing or mismatched body, or transport uncertainty to `MailOperationError::FolderWriteOutcomeUnknown`. Do not pass a dispatched 401 or 403 through generic `map_mail_result` as `SignInRequired` or `AccessDenied` before preserving the unknown result (`crates/providers/microsoft-graph/src/provider/mail.rs:349-379`).
+
+Keep access-token invalidation separate from the write outcome. Follow the folder-read batch pattern:
+
+- The response handler returns `GraphError::FolderReadBatchOutcomeUnknownInvalidateAccessToken` for 401 or 403 (`crates/providers/microsoft-graph/src/transport/response.rs:226-235`).
+- The wire handler records uncertainty and carries token invalidation in a separate progress flag (`crates/providers/microsoft-graph/src/wire/mark_folder_read.rs:97-100`).
+- The provider invalidates the token after it collects the report (`crates/providers/microsoft-graph/src/provider/mail.rs:183-204`).
+- The session invalidates only the matching current token (`crates/providers/microsoft-graph/src/provider/session.rs:119-136`).
+
+ADR 0068's HTTP 401 pre-dispatch rule describes the EWS transport. It does not establish Graph behavior (`docs/decisions/0068-allow-ews-mail-writes-under-one-safety-contract.md:22,103-117`). Root parent is established by the next full sync.
 
 Example root response:
 
@@ -534,7 +545,7 @@ The response has no item IDs. Only one exact Success/NoError confirms the folder
 
 | Operation | Provider | Confirmed | Failed | Uncertain or partial | Marker/cache action |
 | --- | --- | --- | --- | --- | --- |
-| Create | Graph | Root: 201 with non-empty ID and exact name. Child: 200 or 201 with non-empty ID, exact name, and requested parent ID. | Proven before dispatch only | Any other dispatched status, missing/mismatched body, or transport uncertainty | No optimistic cache write; require full account sync; no replay |
+| Create | Graph | Root: 201 with non-empty ID and exact name. Child: 200 or 201 with non-empty ID, exact name, and requested parent ID. | Proven before dispatch only | Any other dispatched status, including 401 or 403; missing or mismatched body; transport uncertainty | No optimistic cache write; return `FolderWriteOutcomeUnknown` and `OutcomeUnknownNeedsSync`; signal token invalidation separately for 401 or 403; require full account sync before another write; no replay |
 | Create | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
 | Rename | Graph | 200 with exact folder body/name | Proven before dispatch only | Missing/mismatched response or ambiguous post-dispatch result | No optimistic cache write; require full account sync; no replay |
 | Rename | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
@@ -585,6 +596,7 @@ The binding issue comment extends ADR 0068 point 10 to folder removal. Delete af
 | EWS hierarchy typing | Pinned ews 0.1.2 has a distinct `Folder::SearchFolder` variant (common.rs:430-568). Thunderbird's hierarchy sync keeps only `Folder::Folder` variants (repos/thunderbird/rust/ews_xpcom/src/client/sync_folder_hierarchy.rs:83-103). | Preserve and classify every raw variant in E-H1. Thunderbird's projection does not prove that search folders are absent or safe. |
 | Graph create/rename/move/delete | Thunderbird has each v1 operation; its move helper filters missing IDs (repos/thunderbird/rust/graph_xpcom/src/client/create_folder.rs:33-53, update_folder.rs:34-50, move_folder.rs:37-82, delete_folder.rs:32-55). | Follow v1.0 request routes but demand exact confirmation and sync recovery. |
 | Graph Create status | Microsoft's [root Create page](https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0) says 201 in its response text and example. Its [child Create page](https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0) says 201 in its response text but shows 200 in its example. Wino's generated root and child builders return `MailFolder` models (repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/MailFolders/MailFoldersRequestBuilder.cs:97-109; repos/wino-mail/src/Wino.Core/Outlook/Generated/Me/MailFolders/Item/ChildFolders/ChildFoldersRequestBuilder.cs:97-109). The Go SDK root builder returns a parsed folder model (repos/msgraph-sdk-go/users/item_mail_folders_request_builder.go:120-137). io-msgraph parses a folder model and accepts any success status (repos/io-msgraph/src/v1/rest/users/mail_folders/create.rs:1-54; repos/io-msgraph/src/v1/send.rs:157-163,300-325). | Require 201 for root Create. Accept 200 or 201 for child Create only with the exact required body fields. The generated clients do not enforce status-specific contracts, and none resolves the Learn discrepancy or establishes a tenant's response. |
+| Graph Create 401 or 403 | Microsoft Learn defines 401 as missing or invalid authentication information and 403 as access denied, but gives no Create side-effect guarantee (https://learn.microsoft.com/en-us/graph/errors, read 2026-11-21). Wino handles 401 or 403 as authentication attention in these synchronizer paths (repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:247-253; repos/wino-mail/src/Wino.Core/Synchronizers/Errors/Outlook/OutlookAuthenticationFailedHandler.cs:22-44). | Preserve an unknown Create outcome and signal token invalidation separately. Wino's authentication handling does not settle whether Create changed the folder tree. |
 | Graph Empty | Thunderbird deletes child folders and messages (repos/thunderbird/rust/graph_xpcom/src/client/empty_folder.rs:38-79). Wino empties only MailsToDelete (repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs:3944-3945). | Follow the narrower direct-message scope and preserve children. |
 | Search-folder behavior | Graph folder listings include mailSearchFolder; the type is virtual, and the generic Delete endpoint accepts it. EWS SearchFolder is a separate element with SearchParameters. | The clients do not establish safe physical-content semantics. Reject search-folder targets and Delete subtrees containing them before writes. |
 | Folder moves in Graph | Thunderbird implements Graph MoveFolder (repos/thunderbird/rust/graph_xpcom/src/client/move_folder.rs:37-82); no Wino folder move was found. | Follow Microsoft Graph v1.0 and Thunderbird behavior. |
@@ -593,7 +605,7 @@ The 2026-11-20 owner sequencing decision under #500 is the scope source for this
 
 ### Unverified statements
 
-No live provider run confirms these. Microsoft Learn sources for the existing folder-write design were read 2026-11-19. The fresh hierarchy sources below were read 2026-11-21.
+No live provider run confirms these. Microsoft Learn sources for the existing folder-write design were read 2026-11-19. The Graph error response page and fresh hierarchy sources below were read 2026-11-21.
 
 1. Graph folder DELETE's effect on descendants/messages and whether folder or content is recoverable. The API documents 204 with no body.
 2. Graph message DELETE's Deleted Items behavior and read-receipt behavior for unread messages.
@@ -614,6 +626,7 @@ No live provider run confirms these. Microsoft Learn sources for the existing fo
 17. Whether EWS SyncFolderHierarchy returns the requested PidTagAttributeHidden value for every relevant Folder variant, whether any variant omits that property, and whether root-level parent IDs consistently identify one mailbox-folder-root parent. Missing or malformed hidden values remain invalid; no absent-value default is assumed.
 18. Whether EWS root/child ancestry, search-folder parent IDs, full paging, and configured resource limits behave as required on every supported Exchange build.
 19. Which status a real Graph tenant returns for child-folder Create. Microsoft Learn's child-operation page says 201 in its response text but shows 200 OK in its example. Accept either status only with a non-empty returned ID, the exact name, and the requested parent ID. Record the status during the Graph tenant check.
+20. Whether a dispatched root or child Graph Create that returns 401 or 403 can still create a folder. Microsoft Learn defines the authentication and access errors but does not state their mutation effects.
 
 ### Live checks
 
@@ -631,6 +644,7 @@ Graph tenant:
 9. Check receipt behavior for an unread message requesting one; until confirmed, the conservative Graph Empty preflight refuses it.
 10. Interrupt after dispatch; confirm no replay and full account sync convergence.
 11. Record accepted display-name characters, normalization, and length.
+12. For each dispatched root or child Create in the approved non-production Microsoft 365 tenant that returns 401 or 403, record the status. Restore authorization if needed, then run a read-only full hierarchy sync before deciding whether the folder exists. Never retry Create before that sync.
 
 Exchange host:
 1. Record numeric build; verify unknown/older versions keep each action unavailable and enabled actions use expected schema.
@@ -656,6 +670,7 @@ Microsoft Learn links for the existing operation design read 2026-11-19. The hie
 
 - Graph root Create, read 2026-11-21: https://learn.microsoft.com/en-us/graph/api/user-post-mailfolders?view=graph-rest-1.0
 - Graph child Create, read 2026-11-21: https://learn.microsoft.com/en-us/graph/api/mailfolder-post-childfolders?view=graph-rest-1.0
+- Graph error responses and resource types, read 2026-11-21: https://learn.microsoft.com/en-us/graph/errors
 - Graph Rename: https://learn.microsoft.com/en-us/graph/api/mailfolder-update?view=graph-rest-1.0
 - Graph Move folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-move?view=graph-rest-1.0
 - Graph Delete folder: https://learn.microsoft.com/en-us/graph/api/mailfolder-delete?view=graph-rest-1.0
