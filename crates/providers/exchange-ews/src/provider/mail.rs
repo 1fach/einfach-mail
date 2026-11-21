@@ -1,8 +1,9 @@
 use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
-    ExchangeEwsAccountSettingsStore, MailOperationError, MailProvider, MailSendProviderError,
-    MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
+    ExchangeEwsAccountSettingsStore, FolderHierarchySnapshot, MailOperationError, MailProvider,
+    MailSendProviderError, MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest,
+    MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -56,6 +57,7 @@ const EWS_PAGE_SIZE: u16 = 512;
 
 mod copy_item;
 mod flag;
+mod folder_hierarchy;
 mod folder_kinds;
 mod junk_status;
 mod mark_folder_read;
@@ -92,6 +94,23 @@ where
                 collect_folders(&session)
                     .await
                     .map(|collection| collection.folders)
+                    .map_err(MailOperationError::from)
+            })
+            .await
+        }
+    }
+
+    fn fresh_folder_hierarchy(
+        &self,
+        account_id: &AccountId,
+    ) -> impl Future<Output = Result<FolderHierarchySnapshot, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            worker::run(move |_cancellation: CancellationToken| async move {
+                folder_hierarchy::read(&session)
+                    .await
                     .map_err(MailOperationError::from)
             })
             .await

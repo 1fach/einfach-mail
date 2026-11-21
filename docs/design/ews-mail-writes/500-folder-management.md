@@ -629,7 +629,7 @@ Graph tenant:
 Exchange host:
 1. Record numeric build; verify unknown/older versions keep each action unavailable and enabled actions use expected schema.
 2. Verify each initial SyncFolderHierarchy request starts at `msgfolderroot` without SyncState; verify each continuation sends the previous response state until IncludesLastFolderInRange=true.
-3. Verify FolderShape.AdditionalProperties returns PidTagAttributeHidden (`0x10F4`, Boolean) for every relevant Folder variant. Record only whether the value is present and parsed as true/false; a missing or malformed value fails closed.
+3. Verify FolderShape.AdditionalProperties returns PidTagAttributeHidden (`0x10F4`, Boolean) for every relevant Folder variant. The parser accepts the documented hexadecimal or decimal tag representation; record which representation the host returns, and whether the value is present and parsed as true/false. A missing or malformed value fails closed.
 4. Verify SearchFolder coverage and parent IDs, the single root-parent normalization, complete paging, repeated-state rejection, and resource limits.
 5. Create at root/child; verify returned ID and hierarchy sync.
 6. Rename/move; record returned IDs and final parent/descendant relationships.
@@ -673,6 +673,7 @@ Microsoft Learn links for the existing operation design read 2026-11-19. The hie
 - EWS SyncFolderHierarchy: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderhierarchy
 - EWS SyncFolderHierarchy operation and paged response fields: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/syncfolderhierarchy-operation
 - EWS FolderShape AdditionalProperties, including SyncFolderHierarchy: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/foldershape
+- EWS ExtendedFieldURI tag representations (hexadecimal or short integer): https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/extendedfielduri
 - EWS BaseShape values and returned properties: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/baseshape
 - EWS SyncFolderHierarchy initial request and `root` example: https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-synchronize-folders-by-using-ews-in-exchange
 - EWS hidden folders and PidTagAttributeHidden (`0x10F4`, Boolean): https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/how-to-work-with-hidden-folders-by-using-ews-in-exchange
@@ -767,7 +768,8 @@ Each hierarchy guard has a mutation that must fail its named test:
 - [x] Research issue, current code, pinned EWS types, references, and Microsoft Learn.
 - [x] Create/rename/move design complete; destructive design complete but implementation blocked on explicit owner acceptance.
 - [x] No implementation or capability enablement in this design PR.
-- [x] G-H1 adds the read-only Graph hierarchy adapter and synthetic request/response coverage. No folder capability changed; no live Graph tenant or Exchange host ran this read. E-H1 is next.
+- [x] G-H1 adds the read-only Graph hierarchy adapter and synthetic request/response coverage. No folder capability changed; no live Graph tenant or Exchange host ran this read.
+- [x] E-H1 adds the read-only EWS hierarchy adapter and synthetic SOAP request/response coverage. No folder capability changed; no live Exchange host ran this read. G-C1 is next.
 
 ## ADR 0068 amendment
 
