@@ -244,6 +244,58 @@ fn create_folder_reads_fresh_hierarchy_twice_and_syncs_provider_result() {
 }
 
 #[test]
+fn child_create_uses_visible_parent_and_converges_through_sync() {
+    smol::block_on(async {
+        let account = account_id();
+        let parent = account_folder(&account, "synthetic-create-parent");
+        let existing_parent = mail_folder(parent.clone(), None, "Projects");
+        let harness = FolderWorkflow::ready(
+            capabilities([MailAction::CreateFolder]),
+            vec![existing_parent.clone()],
+        )
+        .await;
+        let snapshot = hierarchy(&account, vec![ordinary_entry(&parent)]);
+        harness.queue_hierarchies([Ok(snapshot.clone()), Ok(snapshot)]);
+
+        let created = account_folder(&account, "synthetic-created-child");
+        let request = FolderCreateRequest::new(Some(parent.clone()), display_name("Research"));
+        harness.queue_write_results([Ok(created.clone())]);
+        harness.queue_sync(
+            vec![
+                existing_parent,
+                mail_folder(created.clone(), Some(parent.clone()), "Research"),
+            ],
+            &["child-create-parent", "child-create-child"],
+        );
+
+        let outcome = harness
+            .workflow
+            .create_folder(request.clone())
+            .await
+            .expect("synthetic child folder creation succeeds");
+
+        assert_eq!(
+            outcome,
+            FolderMutationOutcome::ConfirmedAndSynced(created.clone())
+        );
+        assert_eq!(harness.fresh_read_count(), 2);
+        assert_eq!(
+            harness.writes(),
+            vec![FolderWriteCall::Create(harness.account.clone(), request)]
+        );
+
+        let cached = harness.cached_folders().await;
+        assert_eq!(cached.len(), 2);
+        let cached_child = cached
+            .iter()
+            .find(|entry| entry.reference() == &created)
+            .expect("full account sync caches the created child");
+        assert_eq!(cached_child.parent(), Some(&parent));
+        assert_eq!(cached_child.display_name(), "Research");
+    });
+}
+
+#[test]
 fn second_fresh_hierarchy_read_holds_the_account_reservation() {
     smol::block_on(async {
         let account = account_id();
