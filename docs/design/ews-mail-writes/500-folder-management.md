@@ -88,7 +88,7 @@ Only a refusal proven to occur before dispatch is a definite failure. Never show
 
 ### Graph v1.0 requests and responses
 
-Use the configured Graph authority and the existing Prefer: IdType="ImmutableId" transport header. Never use beta. IDs below are synthetic and path-encoded by the existing authority builder.
+Use the configured Graph authority. Add `Prefer: IdType="ImmutableId"` only to message and event requests. Do not add it to folder hierarchy reads or folder create, rename, and move requests. Microsoft Learn says `mailFolder` container types do not support immutable IDs and their regular IDs are already constant (https://learn.microsoft.com/en-us/graph/outlook-immutable-id, read 2026-11-21). The existing `GraphReadOperation::Folders` case also returns `false` from `uses_immutable_ids` (`crates/providers/microsoft-graph/src/transport.rs:104-123`). Any new folder operation must use an explicit `false` arm in that match. G-H1's request test must assert that the folder hierarchy read sends no `Prefer` header. Never use beta. IDs below are synthetic and path-encoded by the existing authority builder.
 
 #### Fresh folder hierarchy read (G-H1)
 
