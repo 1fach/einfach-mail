@@ -14,7 +14,7 @@ use einfach_mail_domain::{
     MailCapabilities,
 };
 
-pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 9] = [
+pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 8] = [
     MailAction::SetReadState,
     MailAction::SetFollowUpFlagStatus,
     MailAction::Send,
@@ -23,7 +23,6 @@ pub(crate) const GRAPH_MAIL_ACTIONS: [MailAction; 9] = [
     MailAction::Delete,
     MailAction::SetJunkStatus,
     MailAction::Copy,
-    MailAction::CreateFolder,
 ];
 
 pub(crate) struct GraphMarkFolderReadResult {
