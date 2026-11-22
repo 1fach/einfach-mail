@@ -2,8 +2,8 @@ use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
     ExchangeEwsAccountSettingsStore, FolderCreateRequest, FolderHierarchySnapshot,
-    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
-    MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
+    FolderRenameRequest, MailOperationError, MailProvider, MailSendProviderError,
+    MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -32,6 +32,7 @@ use self::{
     junk_status::set_junk_status_in_session,
     mark_folder_read::mark_folder_read_in_session,
     move_item::move_message_in_session,
+    rename_folder::rename_folder_in_session,
 };
 use super::{
     ExchangeEwsProvider, map_access_denied_response_code,
@@ -65,6 +66,7 @@ mod junk_status;
 mod mark_folder_read;
 mod move_item;
 pub(crate) mod read_state;
+mod rename_folder;
 #[cfg(test)]
 mod write_rig;
 
@@ -138,6 +140,30 @@ where
 
             worker::run(move |_cancellation: CancellationToken| async move {
                 create_folder_in_session(&session, request).await
+            })
+            .await
+        }
+    }
+
+    fn rename_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderRenameRequest,
+        expected_parent: FolderReference,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            if request.folder().account_id() != &account_id
+                || expected_parent.account_id() != &account_id
+            {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            session.require_mail_action(MailAction::RenameFolder)?;
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                rename_folder_in_session(&session, request).await
             })
             .await
         }
