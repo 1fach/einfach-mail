@@ -44,7 +44,7 @@ pub(crate) struct HierarchyReadGate {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum FolderWriteCall {
     Create(AccountId, FolderCreateRequest),
-    Rename(AccountId, FolderRenameRequest),
+    Rename(AccountId, FolderRenameRequest, FolderReference),
     Move(AccountId, FolderMoveRequest),
 }
 
@@ -542,9 +542,11 @@ impl MailProvider for FixtureProvider {
         &self,
         account_id: &AccountId,
         request: FolderRenameRequest,
+        expected_parent: FolderReference,
     ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
-        let matches_account =
-            account_id == &self.account_id && request.folder().account_id() == &self.account_id;
+        let matches_account = account_id == &self.account_id
+            && request.folder().account_id() == &self.account_id
+            && expected_parent.account_id() == &self.account_id;
         let account_id = account_id.clone();
         let calls = Arc::clone(&self.folder_write_calls);
         let results = Arc::clone(&self.folder_write_results);
@@ -555,7 +557,11 @@ impl MailProvider for FixtureProvider {
             calls
                 .lock()
                 .expect("synthetic folder-write log mutex is healthy")
-                .push(FolderWriteCall::Rename(account_id, request));
+                .push(FolderWriteCall::Rename(
+                    account_id,
+                    request,
+                    expected_parent,
+                ));
             results
                 .lock()
                 .expect("synthetic folder-write result mutex is healthy")

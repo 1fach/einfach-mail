@@ -402,18 +402,21 @@ pub trait MailProvider: Send + Sync {
     /// without exact confirmation. They must not retry an uncertain request.
     ///
     /// The default implementation fails closed until a provider explicitly implements folder
-    /// renaming.
+    /// renaming. `expected_parent` comes from the target in the reservation-held second hierarchy
+    /// snapshot; a root child uses that snapshot's `mailbox_root` reference.
     ///
     /// # Errors
     ///
     /// Returns [`MailOperationError::UnsupportedOperation`] when folder renaming is not
-    /// implemented, [`MailOperationError::AccountMismatch`] when `account_id` does not match the
-    /// provider session, [`MailOperationError::FolderWriteOutcomeUnknown`] without exact
-    /// confirmation, or another provider error for a definitive refusal.
+    /// implemented, [`MailOperationError::AccountMismatch`] when `account_id` or
+    /// `expected_parent` does not match the provider session,
+    /// [`MailOperationError::FolderWriteOutcomeUnknown`] without exact confirmation, or another
+    /// provider error for a definitive refusal.
     fn rename_folder(
         &self,
         _account_id: &AccountId,
         _request: FolderRenameRequest,
+        _expected_parent: FolderReference,
     ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
         ready(Err(MailOperationError::UnsupportedOperation))
     }

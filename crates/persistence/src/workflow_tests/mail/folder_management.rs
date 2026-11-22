@@ -163,7 +163,15 @@ fn hierarchy_entry(
 }
 
 fn hierarchy(account: &AccountId, entries: Vec<FolderHierarchyEntry>) -> FolderHierarchySnapshot {
-    FolderHierarchySnapshot::try_new(account.clone(), entries)
+    hierarchy_with_root(account, "synthetic-mailbox-root", entries)
+}
+
+fn hierarchy_with_root(
+    account: &AccountId,
+    root_id: &str,
+    entries: Vec<FolderHierarchyEntry>,
+) -> FolderHierarchySnapshot {
+    FolderHierarchySnapshot::try_new(account.clone(), account_folder(account, root_id), entries)
         .expect("synthetic hierarchy is complete and valid")
 }
 
@@ -392,13 +400,102 @@ fn rename_folder_reads_twice_and_converges_through_full_sync() {
         assert_eq!(harness.fresh_read_count(), 2);
         assert_eq!(
             harness.writes(),
-            vec![FolderWriteCall::Rename(harness.account.clone(), request)]
+            vec![FolderWriteCall::Rename(
+                harness.account.clone(),
+                request,
+                account_folder(&harness.account, "synthetic-mailbox-root"),
+            )]
         );
         assert_eq!(
             harness.provider.folder_kinds_calls.load(Ordering::Relaxed),
             3
         );
         assert_eq!(harness.cached_folders().await[0].display_name(), "Renamed");
+    });
+}
+
+#[test]
+fn rename_passes_expected_parent_from_second_snapshot() {
+    smol::block_on(async {
+        let account = account_id();
+        let target = account_folder(&account, "synthetic-rename-target");
+        let first_parent = account_folder(&account, "synthetic-first-parent");
+        let second_parent = account_folder(&account, "synthetic-second-parent");
+        let original = mail_folder(target.clone(), None, "Original");
+        let harness =
+            FolderWorkflow::ready(capabilities([MailAction::RenameFolder]), vec![original]).await;
+        let first = hierarchy(
+            &account,
+            vec![
+                ordinary_entry(&first_parent),
+                hierarchy_entry(
+                    &target,
+                    Some(first_parent),
+                    false,
+                    FolderHierarchyEntryKind::OrdinaryMailFolder,
+                ),
+            ],
+        );
+        let second = hierarchy(
+            &account,
+            vec![
+                ordinary_entry(&second_parent),
+                hierarchy_entry(
+                    &target,
+                    Some(second_parent.clone()),
+                    false,
+                    FolderHierarchyEntryKind::OrdinaryMailFolder,
+                ),
+            ],
+        );
+        harness.queue_hierarchies([Ok(first), Ok(second)]);
+        let request = FolderRenameRequest::new(target, display_name("Renamed"));
+        harness.queue_write_results([Err(MailOperationError::ServiceUnavailable)]);
+
+        let outcome = harness.workflow.rename_folder(request.clone()).await;
+
+        assert_eq!(outcome, Err(MailOperationError::ServiceUnavailable.into()));
+        assert_eq!(harness.fresh_read_count(), 2);
+        assert_eq!(
+            harness.writes(),
+            vec![FolderWriteCall::Rename(account, request, second_parent,)]
+        );
+    });
+}
+
+#[test]
+fn rename_of_root_child_passes_mailbox_root_from_second_snapshot() {
+    smol::block_on(async {
+        let account = account_id();
+        let target = account_folder(&account, "synthetic-root-child");
+        let first_root = account_folder(&account, "synthetic-first-root");
+        let second_root = account_folder(&account, "synthetic-second-root");
+        let original = mail_folder(target.clone(), None, "Original");
+        let harness =
+            FolderWorkflow::ready(capabilities([MailAction::RenameFolder]), vec![original]).await;
+        let first = hierarchy_with_root(
+            &account,
+            "synthetic-first-root",
+            vec![ordinary_entry(&target)],
+        );
+        let second = hierarchy_with_root(
+            &account,
+            "synthetic-second-root",
+            vec![ordinary_entry(&target)],
+        );
+        harness.queue_hierarchies([Ok(first), Ok(second)]);
+        let request = FolderRenameRequest::new(target, display_name("Renamed"));
+        harness.queue_write_results([Err(MailOperationError::ServiceUnavailable)]);
+
+        let outcome = harness.workflow.rename_folder(request.clone()).await;
+
+        assert_eq!(outcome, Err(MailOperationError::ServiceUnavailable.into()));
+        assert_eq!(harness.fresh_read_count(), 2);
+        assert_ne!(first_root, second_root);
+        assert_eq!(
+            harness.writes(),
+            vec![FolderWriteCall::Rename(account, request, second_root)]
+        );
     });
 }
 
