@@ -429,6 +429,8 @@ The next request uses `Offset="1"`; repeat independently for Associated traversa
 
 For root, use distinguished msgfolderroot. Confirm one Success/NoError response and exactly one Folder::Folder with a non-empty returned ID.
 
+Microsoft Learn's [CreateFolder success example](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/createfolder-operation) returns `FolderId` and omits `ParentFolderId`. The [Folder type](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/folder) lists `ParentFolderId` as a child field but does not say whether CreateFolder responses include it. The design infers from the success example that omission is acceptable. If a child response includes `ParentFolderId`, require it to equal the requested parent ID. A root response with `ParentFolderId` cannot be compared with distinguished `msgfolderroot`, so treat it as an unknown outcome. The E-C1 adapter implements this inference by accepting omission, validating a returned child parent, and mapping a returned root parent to unknown (`crates/providers/exchange-ews/src/provider/mail/create_folder.rs:131-152,181-187`). Verify actual root and child placement through a full hierarchy sync. Do not retry an uncertain Create until a successful account sync reconciles whether the folder exists. See Unverified statement 21 and Exchange host check 5.
+
 ~~~
 <m:CreateFolderResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
                          xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
@@ -546,7 +548,7 @@ The response has no item IDs. Only one exact Success/NoError confirms the folder
 | Operation | Provider | Confirmed | Failed | Uncertain or partial | Marker/cache action |
 | --- | --- | --- | --- | --- | --- |
 | Create | Graph | Root: 201 with non-empty ID and exact name. Child: 200 or 201 with non-empty ID, exact name, and requested parent ID. | Proven before dispatch only | Any other dispatched status, including 401 or 403; missing or mismatched body; transport uncertainty | No optimistic cache write; return `FolderWriteOutcomeUnknown` and `OutcomeUnknownNeedsSync`; signal token invalidation separately for 401 or 403; require full account sync before another write; no replay |
-| Create | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
+| Create | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing; a present child `ParentFolderId` matches the requested parent, and a root response has no `ParentFolderId` | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, mismatched present child parent, any root `ParentFolderId`, or transport loss | No optimistic cache write; require full account sync; no replay |
 | Rename | Graph | 200 with exact folder body/name | Proven before dispatch only | Missing/mismatched response or ambiguous post-dispatch result | No optimistic cache write; require full account sync; no replay |
 | Rename | EWS | One Success/NoError and one returned folder ID, with typed/raw counts agreeing | One matching Error response and raw code with no returned folder | Warning, count/parse disagreement, missing/extra response or ID, or transport loss | No optimistic cache write; require full account sync; no replay |
 | Move | Graph | 200, non-empty returned ID, requested parent | Proven before dispatch only | Missing/mismatched response or ambiguous post-dispatch result | Returned ID is authoritative; require full account sync; no replay |
@@ -627,10 +629,11 @@ No live provider run confirms these. Microsoft Learn sources for the existing fo
 18. Whether EWS root/child ancestry, search-folder parent IDs, full paging, and configured resource limits behave as required on every supported Exchange build.
 19. Which status a real Graph tenant returns for child-folder Create. Microsoft Learn's child-operation page says 201 in its response text but shows 200 OK in its example. Accept either status only with a non-empty returned ID, the exact name, and the requested parent ID. Record the status during the Graph tenant check.
 20. Whether a dispatched root or child Graph Create that returns 401 or 403 can still create a folder. Microsoft Learn defines the authentication and access errors but does not state their mutation effects.
+21. Whether supported Exchange hosts include `ParentFolderId` in successful root or child CreateFolder responses. The Microsoft Learn success example returns `FolderId` without `ParentFolderId`. The Folder type page lists `ParentFolderId` as a child field but does not establish whether CreateFolder responses include it. The design infers that omission is acceptable, requires any returned child parent to match the requested parent, and treats any returned root parent as an unknown outcome. Exchange host check 5 records field presence and uses hierarchy sync to verify placement.
 
 ### Live checks
 
-Record only date, provider/build, operation result, and receipt result. Never record IDs, addresses, mail content, or tokens.
+Record only date, provider/build, operation result, response-field presence, hierarchy-sync result, and receipt result. Never record IDs, addresses, mail content, or tokens.
 
 Graph tenant:
 1. **Pre-enable gate.** The [binding owner comment on #500](https://github.com/1fach/einfach-mail/issues/500#issuecomment-7067482422) requires this live hierarchy check before enabling a folder write. Verify the fresh root and child reads request `includeHiddenFolders=true`, follow opaque `@odata.nextLink` values, return required parent and hidden fields, and preserve hidden and search-folder entries. Check the actual `parentFolderId` values from the root and child collections, identify one consistent root-parent sentinel, and confirm that any search-folder record repeated across the root collection and a parent's `childFolders` collection matches on ID, raw `@odata.type`, `parentFolderId`, and `isHidden`. Learn's root-list prose and Example 1 disagree about whether root results can include a nested search folder; do not treat the design's synthetic duplicate fixture as host evidence. The gate passes only when this check succeeds and its result is recorded. Until then, keep `CreateFolder`, `RenameFolder`, and `MoveFolder` out of `GRAPH_MAIL_ACTIONS`. After a recorded pass, enable each capability only in a separate final commit.
@@ -651,7 +654,7 @@ Exchange host:
 2. Verify each initial SyncFolderHierarchy request starts at `msgfolderroot` without SyncState; verify each continuation sends the previous response state until IncludesLastFolderInRange=true.
 3. Verify FolderShape.AdditionalProperties returns PidTagAttributeHidden (`0x10F4`, Boolean) for every relevant Folder variant. The parser accepts the documented hexadecimal or decimal tag representation; record which representation the host returns, and whether the value is present and parsed as true/false. A missing or malformed value fails closed.
 4. Verify SearchFolder coverage and parent IDs, the single root-parent normalization, complete paging, repeated-state rejection, and resource limits.
-5. Create at root/child; verify returned ID and hierarchy sync.
+5. Create at root and under a child. For each response, record whether `ParentFolderId` is present, verify the returned ID, and confirm actual placement through a full `SyncFolderHierarchy` read. If a child response includes `ParentFolderId`, require it to match the requested parent. If a root response includes `ParentFolderId`, treat the provider result as unknown because it cannot be compared with distinguished `msgfolderroot`. Run a successful account sync to reconcile whether the folder exists before any retry.
 6. Rename/move; record returned IDs and final parent/descendant relationships.
 7. Resolve Inbox, Sent, Drafts, Deleted, Junk, Archive; test absent Archive and unresolved results.
 8. Confirm well-known folders cannot be renamed, moved, or deleted and self/descendant moves are refused before SOAP dispatch. Empty is allowed with confirmation for Inbox or another non-Deleted well-known folder and refused for Deleted Items (#501).
@@ -684,7 +687,8 @@ Microsoft Learn links for the existing operation design read 2026-11-19. The hie
 - Graph throttling in JSON batches (Microsoft says 429 subrequests fail and includes Retry-After; it does not establish that no server-side effect occurred, so this design classifies 429 as uncertain): https://learn.microsoft.com/en-us/graph/throttling
 - Graph paging: https://learn.microsoft.com/en-us/graph/paging
 - Graph mailFolder and message types: https://learn.microsoft.com/en-us/graph/api/resources/mailfolder?view=graph-rest-1.0 and https://learn.microsoft.com/en-us/graph/api/resources/message?view=graph-rest-1.0
-- EWS CreateFolder: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/createfolder-operation
+- EWS CreateFolder success response example, read 2026-11-22: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/createfolder-operation
+- EWS Folder type and ParentFolderId field, read 2026-11-22: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/folder
 - EWS UpdateFolder: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/updatefolder-operation
 - EWS MoveFolder: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/movefolder-operation
 - EWS DeleteFolder/DeleteType: https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/deletefolder
