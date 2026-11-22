@@ -1,9 +1,9 @@
 use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
-    ExchangeEwsAccountSettingsStore, FolderHierarchySnapshot, MailOperationError, MailProvider,
-    MailSendProviderError, MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest,
-    MessageDeltaResponse,
+    ExchangeEwsAccountSettingsStore, FolderCreateRequest, FolderHierarchySnapshot,
+    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
+    MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use self::{
     copy_item::copy_message_in_session,
+    create_folder::create_folder_in_session,
     flag::{FlagWrite, follow_up_flag_status, update_message_follow_up_flag},
     folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     junk_status::set_junk_status_in_session,
@@ -56,6 +57,7 @@ const MAX_MESSAGE_BODY_BYTES: usize = 2 * 1024 * 1024;
 const EWS_PAGE_SIZE: u16 = 512;
 
 mod copy_item;
+mod create_folder;
 mod flag;
 mod folder_hierarchy;
 mod folder_kinds;
@@ -112,6 +114,30 @@ where
                 folder_hierarchy::read(&session)
                     .await
                     .map_err(MailOperationError::from)
+            })
+            .await
+        }
+    }
+
+    fn create_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderCreateRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            if request
+                .parent()
+                .is_some_and(|parent| parent.account_id() != &account_id)
+            {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            session.require_mail_action(MailAction::CreateFolder)?;
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                create_folder_in_session(&session, request).await
             })
             .await
         }
