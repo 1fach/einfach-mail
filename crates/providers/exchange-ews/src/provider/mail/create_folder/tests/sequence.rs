@@ -327,8 +327,10 @@ async fn ews_create_folder_capability_stays_off_and_refuses_before_soap() {
     for (case, version) in [
         ("unknown build", None),
         ("below minimum", Some(product_version(("847", "31")))),
-        ("minimum build", Some(product_version(("847", "32")))),
-        ("newer build", Some(product_version(("2507", "10")))),
+        (
+            "earlier Exchange 2013 build",
+            Some(product_version(("516", "32"))),
+        ),
     ] {
         let rig = CreateFolderRig::start().await;
         let authenticated = authenticated_session(&rig.server, LONG_TIMEOUT).await;
@@ -366,6 +368,47 @@ async fn ews_create_folder_capability_stays_off_and_refuses_before_soap() {
         mock.assert_calls_async(0).await;
         assert!(rig.request_bodies().is_empty(), "{case}");
     }
+}
+
+#[tokio::test]
+async fn ews_create_folder_supported_profile_sends_one_post_and_confirms_scoped_folder_id() {
+    let rig = CreateFolderRig::start().await;
+    let authenticated = authenticated_session(&rig.server, LONG_TIMEOUT).await;
+    let settings = ExchangeEwsAccountSettings::new(
+        rig.server.url(ENDPOINT_PATH),
+        "synthetic-user@example.test".to_owned(),
+        "EXAMPLE\\synthetic-user".to_owned(),
+    );
+    let profile = profile_for(&settings, Some(product_version(("847", "32"))))
+        .expect("synthetic supported EWS profile is valid");
+    let account_id = profile.id().clone();
+    let provider = ExchangeEwsProvider::new(EmptySettingsStore);
+    *provider.session.write().await = Some(Arc::new(EwsSession {
+        profile,
+        transport: authenticated.transport,
+    }));
+    let mock = rig
+        .mock_create_folder(&Reply::ok(CREATE_ROOT_SUCCESS))
+        .await;
+
+    assert!(
+        provider
+            .mail_capabilities(&account_id)
+            .await
+            .expect("EWS capabilities are available")
+            .supports(MailAction::CreateFolder)
+    );
+    assert_eq!(
+        provider
+            .create_folder(&account_id, create_request(None, "Projects"))
+            .await,
+        Ok(FolderReference::new(
+            account_id,
+            folder_id("synthetic-created-folder-id"),
+        )),
+    );
+    mock.assert_calls_async(1).await;
+    assert_eq!(rig.request_bodies(), [expected_root_request()]);
 }
 
 #[tokio::test]
