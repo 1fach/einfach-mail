@@ -154,7 +154,7 @@ fn folder_reference(account_id: &AccountId, id: &str) -> FolderReference {
 }
 
 #[tokio::test]
-async fn fresh_folder_hierarchy_rewrites_exact_read_request() {
+async fn ews_fresh_hierarchy_preserves_msgfolderroot() {
     let rig = HierarchyRig::start().await;
     let (provider, account_id) = rig.provider().await;
     let reply = response(
@@ -175,6 +175,11 @@ async fn fresh_folder_hierarchy_rewrites_exact_read_request() {
         .expect("a complete synthetic hierarchy is returned");
 
     assert_eq!(snapshot.entries().len(), 1);
+    assert_eq!(
+        snapshot.mailbox_root(),
+        &folder_reference(&account_id, "synthetic-root-id")
+    );
+    assert_eq!(snapshot.entries()[0].parent(), None);
     assert_eq!(
         provider.mail_capabilities(&account_id).await,
         Ok(MailCapabilities::read_only())

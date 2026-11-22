@@ -73,29 +73,38 @@ impl FolderHierarchyEntry {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FolderHierarchySnapshot {
     account_id: AccountId,
+    mailbox_root: FolderReference,
     entries: Vec<FolderHierarchyEntry>,
 }
 
 impl FolderHierarchySnapshot {
     /// Creates a complete hierarchy snapshot after validating every folder relationship.
     ///
-    /// `None` parents identify direct children of the mailbox root. Every other parent must be
-    /// present in this snapshot and belong to `account_id`.
+    /// `mailbox_root` and every entry must belong to `account_id`. `None` parents identify direct
+    /// children of `mailbox_root`; every other parent must be present in this snapshot.
     ///
     /// # Errors
     ///
-    /// Returns an error for duplicate folder IDs, cross-account references, missing or dangling
-    /// parents, self-parenting, or a cycle in the folder hierarchy.
+    /// Returns an error for duplicate folder IDs, a root ID also present as an entry,
+    /// cross-account references, missing or dangling parents, self-parenting, or a cycle.
     pub fn try_new(
         account_id: AccountId,
+        mailbox_root: FolderReference,
         entries: Vec<FolderHierarchyEntry>,
     ) -> Result<Self, FolderHierarchySnapshotError> {
+        if mailbox_root.account_id() != &account_id {
+            return Err(FolderHierarchySnapshotError::AccountMismatch);
+        }
         let parents = collect_folder_parents(&account_id, &entries)?;
+        if parents.contains_key(mailbox_root.folder_id()) {
+            return Err(FolderHierarchySnapshotError::DuplicateFolderId);
+        }
         validate_folder_parents(&parents)?;
         validate_folder_parent_cycles(&parents)?;
 
         Ok(Self {
             account_id,
+            mailbox_root,
             entries,
         })
     }
@@ -104,6 +113,12 @@ impl FolderHierarchySnapshot {
     #[must_use]
     pub fn account_id(&self) -> &AccountId {
         &self.account_id
+    }
+
+    /// Returns the account-scoped reference for the mailbox root.
+    #[must_use]
+    pub fn mailbox_root(&self) -> &FolderReference {
+        &self.mailbox_root
     }
 
     /// Returns all entries in provider order.
@@ -197,7 +212,7 @@ fn validate_folder_parent_chain(
 /// Why a provider-neutral folder hierarchy snapshot is invalid.
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum FolderHierarchySnapshotError {
-    /// At least two entries have the same provider folder ID.
+    /// The mailbox root and an entry share an ID, or multiple entries share one.
     #[error("folder hierarchy contains duplicate folder IDs")]
     DuplicateFolderId,
     /// A folder or parent reference belongs to another account.

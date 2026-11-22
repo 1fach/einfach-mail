@@ -436,7 +436,8 @@ fn build_snapshot(
         .into_iter()
         .map(|folder| folder.into_entry(account_id, &root_parent))
         .collect::<Result<Vec<_>, _>>()?;
-    FolderHierarchySnapshot::try_new(account_id.clone(), entries)
+    let mailbox_root = FolderReference::new(account_id.clone(), root_parent);
+    FolderHierarchySnapshot::try_new(account_id.clone(), mailbox_root, entries)
         .map_err(|_| EwsError::InvalidResponse)
 }
 

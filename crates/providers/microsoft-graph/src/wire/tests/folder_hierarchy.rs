@@ -26,8 +26,19 @@ fn hierarchy_entry(
     FolderHierarchyEntry::new(reference, parent, hidden, kind)
 }
 
-fn hierarchy_snapshot(entries: Vec<FolderHierarchyEntry>) -> FolderHierarchySnapshot {
-    FolderHierarchySnapshot::try_new(hierarchy_account_id(), entries)
+fn hierarchy_reference(folder_id: &str) -> FolderReference {
+    FolderReference::new(
+        hierarchy_account_id(),
+        FolderId::try_from(folder_id.to_owned()).expect("synthetic folder ID is valid"),
+    )
+}
+
+fn hierarchy_snapshot(root_id: &str, entries: Vec<FolderHierarchyEntry>) -> FolderHierarchySnapshot {
+    FolderHierarchySnapshot::try_new(
+        hierarchy_account_id(),
+        hierarchy_reference(root_id),
+        entries,
+    )
         .expect("synthetic hierarchy snapshot is valid")
 }
 
@@ -147,7 +158,7 @@ async fn fresh_folder_hierarchy_requests_hidden_root_and_children_without_immuta
 
     assert_eq!(
         hierarchy,
-        hierarchy_snapshot(vec![
+        hierarchy_snapshot("synthetic-root-id", vec![
             hierarchy_entry(
                 "synthetic-inbox-id",
                 None,
@@ -165,6 +176,26 @@ async fn fresh_folder_hierarchy_requests_hidden_root_and_children_without_immuta
     root.assert_async().await;
     inbox.assert_async().await;
     sent.assert_async().await;
+}
+
+#[tokio::test]
+async fn graph_fresh_hierarchy_preserves_discovered_mailbox_root() {
+    let hierarchy = read_hierarchy_fixture(
+        vec![root_folder(
+            "synthetic-inbox",
+            "synthetic-discovered-root",
+            false,
+        )],
+        vec![("synthetic-inbox".to_owned(), json!({"value": []}))],
+    )
+    .await
+    .expect("complete synthetic hierarchy is read");
+
+    assert_eq!(
+        hierarchy.mailbox_root(),
+        &hierarchy_reference("synthetic-discovered-root")
+    );
+    assert_eq!(hierarchy.entries()[0].parent(), None);
 }
 
 #[tokio::test]
@@ -254,7 +285,7 @@ async fn fresh_folder_hierarchy_follows_root_and_child_pages() {
 
     assert_eq!(
         hierarchy,
-        hierarchy_snapshot(vec![
+        hierarchy_snapshot("synthetic-root", vec![
             hierarchy_entry(
                 "synthetic-inbox",
                 None,
@@ -318,7 +349,7 @@ async fn fresh_folder_hierarchy_reconciles_learn_nested_search_folder() {
 
     assert_eq!(
         hierarchy,
-        hierarchy_snapshot(vec![
+        hierarchy_snapshot("synthetic-root-id", vec![
             hierarchy_entry(
                 "synthetic-inbox-id",
                 None,

@@ -38,8 +38,9 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
 
     /// Renames a visible ordinary folder after two fresh hierarchy preflights.
     ///
-    /// All six well-known folder identities must be resolved on both reads. The cache changes only
-    /// through a full account sync after provider confirmation.
+    /// All six well-known folder identities must be resolved on both reads. The provider receives
+    /// the target's parent from the second snapshot, or that snapshot's mailbox root for a root
+    /// child. The cache changes only through a full account sync after provider confirmation.
     ///
     /// # Errors
     ///
@@ -54,10 +55,11 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         &self,
         request: FolderRenameRequest,
     ) -> Result<FolderMutationOutcome, MailWorkflowError> {
-        let reservation = self.prepare_folder_rename(&request).await?;
+        let (reservation, expected_parent) = self.prepare_folder_rename(&request).await?;
         self.finish_folder_write(
             reservation,
-            self.provider.rename_folder(&self.account_id, request),
+            self.provider
+                .rename_folder(&self.account_id, request, expected_parent),
         )
         .await
     }
@@ -115,7 +117,7 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
     async fn prepare_folder_rename(
         &self,
         request: &FolderRenameRequest,
-    ) -> Result<OperationReservation, MailWorkflowError> {
+    ) -> Result<(OperationReservation, FolderReference), MailWorkflowError> {
         self.ensure_folder_account(request.folder())?;
         self.ensure_folder_write_ready(MailAction::RenameFolder)
             .await?;
@@ -125,14 +127,25 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
             .await?;
         self.preflight_rename(&first, request).await?;
         let reservation = self.reserve_account(&self.account_id)?;
+        let expected_parent = self.prepare_reserved_rename_parent(request).await?;
+        Ok((reservation, expected_parent))
+    }
+
+    async fn prepare_reserved_rename_parent(
+        &self,
+        request: &FolderRenameRequest,
+    ) -> Result<FolderReference, MailWorkflowError> {
         self.ensure_folder_write_ready(MailAction::RenameFolder)
             .await?;
         let second = self
             .provider
             .fresh_folder_hierarchy(&self.account_id)
             .await?;
-        self.preflight_rename(&second, request).await?;
-        Ok(reservation)
+        let target = self.preflight_rename(&second, request).await?;
+        Ok(target
+            .parent()
+            .cloned()
+            .unwrap_or_else(|| second.mailbox_root().clone()))
     }
 
     async fn prepare_folder_move(
@@ -187,15 +200,16 @@ impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
         Ok(())
     }
 
-    async fn preflight_rename(
+    async fn preflight_rename<'snapshot>(
         &self,
-        snapshot: &FolderHierarchySnapshot,
+        snapshot: &'snapshot FolderHierarchySnapshot,
         request: &FolderRenameRequest,
-    ) -> Result<(), MailWorkflowError> {
+    ) -> Result<&'snapshot FolderHierarchyEntry, MailWorkflowError> {
         self.ensure_folder_account(request.folder())?;
         self.ensure_snapshot_account(snapshot)?;
-        require_visible_ordinary(snapshot, request.folder())?;
-        self.ensure_not_well_known(request.folder()).await
+        let target = require_visible_ordinary(snapshot, request.folder())?;
+        self.ensure_not_well_known(request.folder()).await?;
+        Ok(target)
     }
 
     async fn preflight_move(

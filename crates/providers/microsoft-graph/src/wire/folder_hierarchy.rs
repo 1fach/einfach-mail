@@ -174,12 +174,13 @@ impl FolderHierarchyRecords {
     fn into_snapshot(self, account_id: &AccountId) -> Result<FolderHierarchySnapshot, GraphError> {
         let root_sentinel = self.root_sentinel()?;
         self.validate_parent_ids(&root_sentinel)?;
+        let mailbox_root = FolderReference::new(account_id.clone(), root_sentinel.clone());
         let entries = self
             .records
             .into_iter()
             .map(|folder| folder.into_entry(account_id, &root_sentinel))
             .collect();
-        FolderHierarchySnapshot::try_new(account_id.clone(), entries)
+        FolderHierarchySnapshot::try_new(account_id.clone(), mailbox_root, entries)
             .map_err(|_| GraphError::InvalidResponse)
     }
 }

@@ -30,8 +30,10 @@ fn entry(account: &AccountId, id: &str, parent: Option<FolderReference>) -> Fold
 fn snapshot_accepts_complete_rooted_tree_and_preserves_provider_order() {
     let account = account_id("synthetic-account");
     let root_child = folder(&account, "synthetic-root-child");
+    let mailbox_root = folder(&account, "synthetic-mailbox-root");
     let snapshot = FolderHierarchySnapshot::try_new(
         account.clone(),
+        mailbox_root.clone(),
         vec![
             entry(&account, "synthetic-root-child", None),
             entry(&account, "synthetic-child", Some(root_child.clone())),
@@ -40,6 +42,7 @@ fn snapshot_accepts_complete_rooted_tree_and_preserves_provider_order() {
     .expect("valid hierarchy is accepted");
 
     assert_eq!(snapshot.account_id(), &account);
+    assert_eq!(snapshot.mailbox_root(), &mailbox_root);
     assert_eq!(snapshot.entries().len(), 2);
     assert_eq!(snapshot.entries()[0].reference(), &root_child);
     assert_eq!(snapshot.entries()[0].parent(), None);
@@ -51,6 +54,7 @@ fn snapshot_rejects_duplicate_folder_ids() {
     let account = account_id("synthetic-account");
     let result = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![
             entry(&account, "synthetic-folder", None),
             entry(&account, "synthetic-folder", None),
@@ -67,6 +71,7 @@ fn snapshot_rejects_folder_and_parent_references_from_another_account() {
 
     let foreign_folder = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![FolderHierarchyEntry::new(
             folder(&foreign_account, "synthetic-folder"),
             None,
@@ -81,6 +86,7 @@ fn snapshot_rejects_folder_and_parent_references_from_another_account() {
 
     let foreign_parent = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![FolderHierarchyEntry::new(
             folder(&account, "synthetic-child"),
             Some(folder(&foreign_account, "synthetic-parent")),
@@ -99,6 +105,7 @@ fn snapshot_rejects_missing_and_dangling_parents() {
     let account = account_id("synthetic-account");
     let result = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![entry(
             &account,
             "synthetic-child",
@@ -115,6 +122,7 @@ fn snapshot_rejects_self_parenting() {
     let self_reference = folder(&account, "synthetic-folder");
     let result = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![FolderHierarchyEntry::new(
             self_reference.clone(),
             Some(self_reference),
@@ -133,6 +141,7 @@ fn snapshot_rejects_multi_folder_cycles() {
     let second = folder(&account, "synthetic-second");
     let result = FolderHierarchySnapshot::try_new(
         account.clone(),
+        folder(&account, "synthetic-mailbox-root"),
         vec![
             entry(&account, "synthetic-first", Some(second.clone())),
             entry(&account, "synthetic-second", Some(first)),
@@ -140,4 +149,31 @@ fn snapshot_rejects_multi_folder_cycles() {
     );
 
     assert_eq!(result, Err(FolderHierarchySnapshotError::Cycle));
+}
+
+#[test]
+fn folder_hierarchy_snapshot_validates_account_scoped_mailbox_root() {
+    let account = account_id("synthetic-account");
+    let foreign_account = account_id("synthetic-foreign-account");
+
+    let foreign_root = FolderHierarchySnapshot::try_new(
+        account.clone(),
+        folder(&foreign_account, "synthetic-mailbox-root"),
+        Vec::new(),
+    );
+    assert_eq!(
+        foreign_root,
+        Err(FolderHierarchySnapshotError::AccountMismatch)
+    );
+
+    let root = folder(&account, "synthetic-mailbox-root");
+    let duplicate_root_entry = FolderHierarchySnapshot::try_new(
+        account.clone(),
+        root,
+        vec![entry(&account, "synthetic-mailbox-root", None)],
+    );
+    assert_eq!(
+        duplicate_root_entry,
+        Err(FolderHierarchySnapshotError::DuplicateFolderId)
+    );
 }
