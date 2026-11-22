@@ -65,6 +65,10 @@ pub(super) async fn response_result(
             operation: GraphPatchOperation::CalendarEventUpdate,
             ..
         } => calendar_event_update_response_result(response, reply).await,
+        GraphRequestOperation::PatchJson {
+            operation: GraphPatchOperation::FolderRename,
+            ..
+        } => folder_rename_response_result(response, reply).await,
         GraphRequestOperation::Get(GraphReadOperation::CalendarEventRead)
             if response.status() == StatusCode::NOT_FOUND =>
         {
@@ -276,6 +280,21 @@ async fn folder_create_response_result(
     match read_limited_body(response, reply).await? {
         Ok(body) => Some(Ok(body)),
         Err(_) => Some(Err(GraphError::FolderWriteOutcomeUnknown)),
+    }
+}
+
+async fn folder_rename_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Some(Err(GraphError::AccessTokenRejected)),
+        StatusCode::FORBIDDEN => Some(Err(GraphError::AccessDenied)),
+        StatusCode::OK => match read_limited_body(response, reply).await? {
+            Ok(body) => Some(Ok(body)),
+            Err(_) => Some(Err(GraphError::FolderWriteOutcomeUnknown)),
+        },
+        _ => Some(Err(GraphError::FolderWriteOutcomeUnknown)),
     }
 }
 

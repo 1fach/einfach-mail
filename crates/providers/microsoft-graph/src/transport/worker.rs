@@ -246,6 +246,12 @@ async fn request_with_retry(
                 } => {
                     return response_result(&request.operation, response, reply).await;
                 }
+                GraphRequestOperation::PatchJson {
+                    operation: GraphPatchOperation::FolderRename,
+                    ..
+                } => {
+                    return Some(Err(GraphError::FolderWriteOutcomeUnknown));
+                }
                 GraphRequestOperation::PostJson {
                     operation: GraphPostJsonOperation::CalendarEventCreate,
                     ..
