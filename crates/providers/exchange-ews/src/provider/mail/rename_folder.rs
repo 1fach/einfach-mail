@@ -208,7 +208,7 @@ fn expected_rename_messages_namespace(
 }
 
 fn expected_rename_types_namespace(path: &[Vec<u8>], local_name: &[u8]) -> Option<&'static [u8]> {
-    let in_folder_variant = path.len() >= RESPONSE_FOLDERS_PATH.len() + 1
+    let in_folder_variant = path.len() > RESPONSE_FOLDERS_PATH.len()
         && path_is(&path[..RESPONSE_FOLDERS_PATH.len()], RESPONSE_FOLDERS_PATH)
         && FOLDER_VARIANTS.contains(&path[RESPONSE_FOLDERS_PATH.len()].as_slice());
     let folder_variant =
