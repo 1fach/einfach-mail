@@ -19,6 +19,8 @@ use gpui_kit::component::{
     button::Button,
     date_picker::{DatePicker, DatePickerState},
     radio::Radio,
+    searchable_list::{SearchableListDelegate, SearchableListItem},
+    select::{Select, SelectState},
     switch::Switch,
 };
 use gpui_kit::{ElementId, Entity, Window};
@@ -34,6 +36,15 @@ pub(crate) fn keyboard_ring<C: FocusableExt>(control: C, window: &Window) -> C {
 /// A button that draws its focus ring only after keyboard input.
 pub(crate) fn button(id: impl Into<ElementId>, window: &Window) -> Button {
     keyboard_ring(Button::new(id), window)
+}
+
+/// Keep select focus feedback consistent with other keyboard-aware controls.
+pub(crate) fn select<D>(state: &Entity<SelectState<D>>, window: &Window) -> Select<D>
+where
+    D: SearchableListDelegate + 'static,
+    <D::Item as SearchableListItem>::Value: PartialEq + Clone,
+{
+    keyboard_ring(Select::new(state), window)
 }
 
 /// A radio option that draws its focus ring only after keyboard input.

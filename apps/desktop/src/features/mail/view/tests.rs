@@ -49,6 +49,7 @@ mod archive_command;
 mod body_rendering;
 mod composer;
 mod day_groups;
+mod folder_create;
 mod folder_navigation;
 mod folder_read;
 mod follow_up_flag;

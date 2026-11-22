@@ -2,19 +2,21 @@ use std::sync::Arc;
 
 use einfach_mail_domain::{FolderReference, MailAction, MailFolder, UnreadCount};
 use gpui_kit::component::{
-    ActiveTheme, ColorTokens, StyledExt, button::Button, scroll::ScrollableElement,
+    ActiveTheme, ColorTokens, Disableable, StyledExt, button::Button, scroll::ScrollableElement,
 };
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, IntoElement, Render, Role,
-    Subscription, Window, div, prelude::*,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
+    Role, Subscription, Window, div, prelude::*,
 };
 
+use crate::components::keyboard_focus;
 use crate::components::{
     ActionPresentation, AppIcon, NavItem, NavigationChosen, PaneAction, pane_action_button,
 };
 
+use super::folder_create::FolderCreateControl;
 use super::folder_kind::{folder_icon, navigation_order};
 use super::{
     CompactMailPane, FollowUpFlagUpdateStatus, MailView, MessageDetailState, MessageListState,
@@ -24,6 +26,7 @@ use super::{
 
 pub(crate) struct MailFolderNavigation {
     mail_view: Entity<MailView>,
+    create_folder_focus: FocusHandle,
     _subscription: Subscription,
 }
 
@@ -34,6 +37,7 @@ impl MailFolderNavigation {
         let _subscription = cx.observe(&mail_view, |_, _, cx| cx.notify());
         Self {
             mail_view,
+            create_folder_focus: cx.focus_handle().tab_stop(true),
             _subscription,
         }
     }
@@ -111,6 +115,7 @@ struct FolderNavigationState {
     folder_actions_disabled: bool,
     empty_state_label: &'static str,
     new_mail: Option<NewMailControl>,
+    create_folder: Option<FolderCreateControl>,
 }
 
 /// The "New mail" button, present only when the account can send.
@@ -165,6 +170,7 @@ impl MailFolderNavigation {
                     SyncStatus::Idle | SyncStatus::UpToDate => "No visible folders.",
                 },
                 new_mail: new_mail_control(mail_view),
+                create_folder: mail_view.folder_create_control(),
             })
     }
 
@@ -199,6 +205,26 @@ impl MailFolderNavigation {
                 cx.emit(chosen);
             },
         ))
+    }
+
+    fn render_create_folder_button(
+        &self,
+        control: &FolderCreateControl,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        keyboard_focus::button("mail-folder-create", window)
+            .track_focus(&self.create_folder_focus)
+            .debug_selector(|| "mail-folder-create".to_owned())
+            .label(control.label)
+            .loading(control.loading)
+            .disabled(control.disabled)
+            .on_click(cx.listener(|navigation, _, window, cx| {
+                navigation.create_folder_focus.focus(window, cx);
+                navigation
+                    .mail_view
+                    .update(cx, |view, cx| view.open_folder_create_dialog(window, cx));
+            }))
     }
 
     fn render_folder_list(
@@ -307,6 +333,9 @@ impl MailFolderNavigation {
             .py_2()
             .when_some(state.new_mail.as_ref(), |navigation, control| {
                 navigation.child(self.render_new_mail_button(control, window, cx))
+            })
+            .when_some(state.create_folder.as_ref(), |navigation, control| {
+                navigation.child(self.render_create_folder_button(control, window, cx))
             })
             .child(folders);
         #[cfg(test)]

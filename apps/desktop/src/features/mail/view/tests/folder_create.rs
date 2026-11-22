@@ -1,0 +1,713 @@
+use super::*;
+use crate::test_support::mail::{
+    FixtureCache, ReadStateActionResponse, ReadStateProvider, fixture,
+    mail_profile_with_capabilities,
+};
+use einfach_mail_application::{
+    AccountSessionFuture, FolderCreateRequest, FolderMutationOutcome, FollowUpFlagUpdateOutcome,
+    MailCacheError, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSession,
+    MailSyncReport, MailWorkflowError, MarkFolderReadOutcome, MessageCopyOutcome,
+    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+};
+use einfach_mail_domain::{
+    FolderId, FolderReference, JunkStatus, MailDraft, MailFolder, MailFolderKind, MailMessage,
+    MailReplyDraft, MailSendOperationId, PendingMailSend, ReadState,
+};
+use std::{collections::VecDeque, time::SystemTime};
+
+#[derive(Clone, Copy)]
+enum CreateResponse {
+    Confirmed,
+    ConfirmedNeedsSync,
+    Unknown,
+    AccessDenied,
+}
+
+struct CreateGate {
+    started: tokio::sync::oneshot::Sender<()>,
+    release: tokio::sync::oneshot::Receiver<()>,
+}
+
+struct CreateSessionState {
+    account: AccountId,
+    folders: Vec<MailFolder>,
+    folder_reads: usize,
+    requests: Vec<FolderCreateRequest>,
+    responses: VecDeque<CreateResponse>,
+    gate: Option<CreateGate>,
+}
+
+struct CreateSession {
+    delegate: Arc<dyn MailSession>,
+    state: Arc<Mutex<CreateSessionState>>,
+}
+
+impl CreateSession {
+    fn new(
+        delegate: Arc<dyn MailSession>,
+        account: AccountId,
+        cache: &FixtureCache,
+        responses: impl IntoIterator<Item = CreateResponse>,
+        gate: Option<CreateGate>,
+    ) -> Self {
+        let folders = cache
+            .0
+            .lock()
+            .expect("fixture cache mutex is healthy")
+            .folders
+            .clone();
+        Self {
+            delegate,
+            state: Arc::new(Mutex::new(CreateSessionState {
+                account,
+                folders,
+                folder_reads: 0,
+                requests: Vec::new(),
+                responses: responses.into_iter().collect(),
+                gate,
+            })),
+        }
+    }
+
+    fn requests(&self) -> Vec<FolderCreateRequest> {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .requests
+            .clone()
+    }
+
+    fn folder_reads(&self) -> usize {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .folder_reads
+    }
+}
+
+impl MailSession for CreateSession {
+    fn synchronize_account<'a>(
+        &'a self,
+        sync_started_at: SystemTime,
+        progress_handler: &'a (dyn Fn(MailSyncProgress) + Send + Sync),
+    ) -> AccountSessionFuture<'a, Result<MailSyncReport, MailWorkflowError>> {
+        self.delegate
+            .synchronize_account(sync_started_at, progress_handler)
+    }
+
+    fn list_cached_folders(
+        &self,
+    ) -> AccountSessionFuture<'_, Result<Vec<MailFolder>, MailWorkflowError>> {
+        let folders = {
+            let mut state = self.state.lock().expect("create-session mutex is healthy");
+            state.folder_reads += 1;
+            state.folders.clone()
+        };
+        Box::pin(async move { Ok(folders) })
+    }
+
+    fn list_cached_messages<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailMessage>, MailWorkflowError>> {
+        self.delegate.list_cached_messages(folder)
+    }
+
+    fn cached_sync_state<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Option<MailSyncState>, MailWorkflowError>> {
+        self.delegate.cached_sync_state(folder)
+    }
+
+    fn folder_write_sync_required<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<bool, MailWorkflowError>> {
+        self.delegate.folder_write_sync_required(folder)
+    }
+
+    fn create_folder<'a>(
+        &'a self,
+        request: FolderCreateRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        let state = Arc::clone(&self.state);
+        Box::pin(async move {
+            let (gate, response, reference) = {
+                let mut state = state.lock().expect("create-session mutex is healthy");
+                state.requests.push(request.clone());
+                let response = state
+                    .responses
+                    .pop_front()
+                    .unwrap_or(CreateResponse::AccessDenied);
+                let reference = FolderReference::new(
+                    state.account.clone(),
+                    FolderId::try_from(format!("synthetic-folder-{}", state.requests.len()))
+                        .expect("synthetic folder ID is valid"),
+                );
+                (state.gate.take(), response, reference)
+            };
+            if let Some(gate) = gate {
+                gate.started
+                    .send(())
+                    .expect("folder-create test waits for the pending write");
+                gate.release
+                    .await
+                    .expect("folder-create test releases the pending write");
+            }
+            match response {
+                CreateResponse::Confirmed => {
+                    let folder = MailFolder::new(
+                        reference.clone(),
+                        request.parent().cloned(),
+                        request.display_name().as_str().to_owned(),
+                    )
+                    .expect("synthetic created folder is valid");
+                    state
+                        .lock()
+                        .expect("create-session mutex is healthy")
+                        .folders
+                        .push(folder);
+                    Ok(FolderMutationOutcome::ConfirmedAndSynced(reference))
+                }
+                CreateResponse::ConfirmedNeedsSync => {
+                    Ok(FolderMutationOutcome::ConfirmedNeedsSync(reference))
+                }
+                CreateResponse::Unknown => Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync),
+                CreateResponse::AccessDenied => Err(MailWorkflowError::Provider(
+                    MailOperationError::AccessDenied,
+                )),
+            }
+        })
+    }
+
+    fn rename_folder<'a>(
+        &'a self,
+        request: einfach_mail_application::FolderRenameRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        self.delegate.rename_folder(request)
+    }
+
+    fn move_folder<'a>(
+        &'a self,
+        request: einfach_mail_application::FolderMoveRequest,
+    ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
+        self.delegate.move_folder(request)
+    }
+
+    fn mark_folder_read<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MarkFolderReadOutcome, MailWorkflowError>> {
+        self.delegate.mark_folder_read(folder)
+    }
+
+    fn open_message<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+        message_id: &'a MessageId,
+    ) -> AccountSessionFuture<'a, Result<OpenedMessage, MailWorkflowError>> {
+        self.delegate.open_message(folder, message_id)
+    }
+
+    fn set_message_read_state<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        requested: ReadState,
+    ) -> AccountSessionFuture<'a, Result<ReadStateUpdateOutcome, MailWorkflowError>> {
+        self.delegate
+            .set_message_read_state(folder, message_id, requested)
+    }
+
+    fn set_message_follow_up_flag_status<'a>(
+        &'a self,
+        folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        status: einfach_mail_domain::FollowUpFlagStatus,
+    ) -> AccountSessionFuture<'a, Result<FollowUpFlagUpdateOutcome, MailWorkflowError>> {
+        self.delegate
+            .set_message_follow_up_flag_status(folder, message_id, status)
+    }
+
+    fn move_message<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        destination_folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MessageMoveOutcome, MailWorkflowError>> {
+        self.delegate
+            .move_message(source_folder, message_id, destination_folder)
+    }
+
+    fn copy_message<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        destination_folder: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<MessageCopyOutcome, MailWorkflowError>> {
+        self.delegate
+            .copy_message(source_folder, message_id, destination_folder)
+    }
+
+    fn move_message_to_well_known_folder<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        destination: MailFolderKind,
+    ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>> {
+        self.delegate
+            .move_message_to_well_known_folder(source_folder, message_id, destination)
+    }
+
+    fn set_junk_status<'a>(
+        &'a self,
+        source_folder: &'a FolderReference,
+        message_id: &'a MessageId,
+        status: JunkStatus,
+    ) -> AccountSessionFuture<'a, Result<WellKnownFolderMoveOutcome, MailWorkflowError>> {
+        self.delegate
+            .set_junk_status(source_folder, message_id, status)
+    }
+
+    fn send_message<'a>(
+        &'a self,
+        draft: MailDraft,
+        created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        self.delegate.send_message(draft, created_at)
+    }
+
+    fn reply_to_message<'a>(
+        &'a self,
+        draft: MailReplyDraft,
+        created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        self.delegate.reply_to_message(draft, created_at)
+    }
+
+    fn load_pending_send(
+        &self,
+    ) -> AccountSessionFuture<'_, Result<Option<PendingMailSend>, MailCacheError>> {
+        self.delegate.load_pending_send()
+    }
+
+    fn resolve_pending_send<'a>(
+        &'a self,
+        operation_id: MailSendOperationId,
+    ) -> AccountSessionFuture<'a, Result<(), MailSendResolutionError>> {
+        self.delegate.resolve_pending_send(operation_id)
+    }
+}
+
+fn create_capabilities() -> MailCapabilities {
+    MailCapabilities::from_actions([MailAction::CreateFolder])
+}
+
+async fn open_create_fixture(
+    cx: &mut TestAppContext,
+    capabilities: MailCapabilities,
+    responses: impl IntoIterator<Item = CreateResponse>,
+    gate: Option<CreateGate>,
+) -> (Entity<MailView>, Arc<CreateSession>, &mut VisualTestContext) {
+    cx.update(gpui_kit::init);
+    let account = synthetic_account_id();
+    let profile = mail_profile_with_capabilities(account.clone(), capabilities);
+    let (_, cache, _) = fixture(account.clone());
+    let folders = cache
+        .0
+        .lock()
+        .expect("fixture cache mutex is healthy")
+        .folders
+        .clone();
+    let provider = ReadStateProvider::new(
+        ReadStateActionResponse::Confirm,
+        Arc::new(Mutex::new(Vec::new())),
+    )
+    .with_folders(folders);
+    let delegate: Arc<dyn MailSession> = Arc::new(MailWorkflow::new(
+        profile.id().clone(),
+        provider,
+        cache.clone(),
+    ));
+    let session = Arc::new(CreateSession::new(
+        delegate, account, &cache, responses, gate,
+    ));
+    let workflow: Arc<dyn MailSession> = session.clone();
+    let mut mail_view = None;
+    let (_, context) = cx.add_window_view(|window, cx| {
+        let (root, view) = test_mail_workspace(profile, workflow, window, cx);
+        mail_view = Some(view);
+        root
+    });
+    let view = mail_view.expect("folder-create view is retained for assertions");
+    wait_for_mail_sync_to_finish(context, &view).await;
+    draw_mail_view(context);
+    if capabilities.supports(MailAction::CreateFolder) {
+        let ready = context.cx.update(|app| {
+            let view = view.read(app);
+            (
+                matches!(view.sync_status, SyncStatus::UpToDate),
+                view.mail_write_recovery_reason.is_none(),
+                view.selected_folder_write_sync_required,
+                view.account_write_allowed(MailAction::CreateFolder),
+            )
+        });
+        assert!(
+            ready.3,
+            "folder creation account preflight state: {ready:?}"
+        );
+    }
+    (view, session, context)
+}
+
+fn open_create_dialog(context: &mut VisualTestContext) {
+    let trigger = context
+        .debug_bounds("mail-folder-create")
+        .expect("Create folder is offered for the enabled profile");
+    context.simulate_click(trigger.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+}
+
+async fn wait_for_create_status(
+    context: &mut VisualTestContext,
+    view: &Entity<MailView>,
+    status: super::super::folder_create::FolderCreateStatus,
+) {
+    wait_for_ui_condition(context, |_, app| {
+        view.read(app).folder_create_status == status
+    })
+    .await;
+}
+
+fn enter_folder_name(context: &mut VisualTestContext, name: &str) {
+    assert!(context.update(|window, _| {
+        window
+            .within("dialog")
+            .try_find_by_label("Folder name")
+            .is_some()
+    }));
+    context.simulate_input(name);
+    draw_mail_view(context);
+}
+
+fn submit_folder_create(context: &mut VisualTestContext) {
+    let submit = context
+        .debug_bounds("mail-folder-create-submit")
+        .expect("dialog exposes the Create action");
+    context.simulate_click(submit.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+}
+
+fn focus_create_submit_with_tab(context: &mut VisualTestContext) {
+    for _ in 0..6 {
+        if context.update(|window, _| window.find("mail-folder-create-submit").focused())
+            == Some(true)
+        {
+            return;
+        }
+        context.simulate_keystrokes("tab");
+        context.run_until_parked();
+        draw_mail_view(context);
+    }
+    panic!("Tab traversal reaches the Create folder action");
+}
+
+#[gpui_kit::test]
+async fn folder_navigation_offers_create_only_for_create_folder_capability(
+    cx: &mut TestAppContext,
+) {
+    let (_, _, context) = open_create_fixture(cx, MailCapabilities::read_only(), [], None).await;
+    assert!(context.debug_bounds("mail-folder-create").is_none());
+
+    let (view, _, context) = open_create_fixture(cx, create_capabilities(), [], None).await;
+    assert!(context.debug_bounds("mail-folder-create").is_some());
+    for selector in [
+        "mail-folder-rename",
+        "mail-folder-move",
+        "mail-folder-delete",
+        "mail-folder-empty",
+    ] {
+        assert!(context.debug_bounds(selector).is_none());
+    }
+    context.cx.update(|cx| {
+        view.update(cx, |view, _| {
+            view.sync_status = SyncStatus::Failed(MailWorkflowError::AccountSyncRequired);
+        });
+    });
+    draw_mail_view(context);
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create").disabled()),
+        Some(true),
+        "folder creation stays disabled until account sync is safe"
+    );
+    open_create_dialog(context);
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+}
+
+#[gpui_kit::test]
+async fn create_folder_dialog_submits_root_and_selected_parent(cx: &mut TestAppContext) {
+    let (view, session, context) = open_create_fixture(
+        cx,
+        create_capabilities(),
+        [CreateResponse::Confirmed, CreateResponse::Confirmed],
+        None,
+    )
+    .await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create-name").focused()),
+        Some(true),
+        "the folder-name input receives initial focus"
+    );
+    enter_folder_name(context, "Synthetic root folder");
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Confirmed,
+    )
+    .await;
+    assert_eq!(session.requests()[0].parent(), None);
+    assert_eq!(
+        session.requests()[0].display_name().as_str(),
+        "Synthetic root folder"
+    );
+
+    let close = context
+        .debug_bounds("mail-folder-create-submit")
+        .expect("completed create offers Done");
+    context.simulate_click(close.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic child folder");
+    context.simulate_keystrokes("tab");
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create-parent").focused()),
+        Some(true),
+        "Tab reaches the parent picker"
+    );
+    context.simulate_keystrokes("enter");
+    context.run_until_parked();
+    draw_mail_view(context);
+    context.simulate_keystrokes("down down enter");
+    context.run_until_parked();
+    draw_mail_view(context);
+    focus_create_submit_with_tab(context);
+    context.simulate_keystrokes("enter");
+    context.run_until_parked();
+    draw_mail_view(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Confirmed,
+    )
+    .await;
+    let requests = session.requests();
+    let archive = requests[1]
+        .parent()
+        .expect("selected parent remains an exact folder reference");
+    assert_eq!(archive.folder_id().as_str(), "archive");
+    assert_eq!(
+        requests[1].display_name().as_str(),
+        "Synthetic child folder"
+    );
+}
+
+#[gpui_kit::test]
+async fn create_folder_pending_state_blocks_duplicate_submission(cx: &mut TestAppContext) {
+    let (started, wait_started) = tokio::sync::oneshot::channel();
+    let (release, wait_release) = tokio::sync::oneshot::channel();
+    let (view, session, context) = open_create_fixture(
+        cx,
+        create_capabilities(),
+        [CreateResponse::Confirmed],
+        Some(CreateGate {
+            started,
+            release: wait_release,
+        }),
+    )
+    .await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic pending folder");
+    submit_folder_create(context);
+    wait_started
+        .await
+        .expect("the test waits until the workflow receives Create");
+    assert_eq!(
+        context.cx.update(|app| view.read(app).folder_create_status),
+        super::super::folder_create::FolderCreateStatus::Pending
+    );
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create-submit").disabled()),
+        Some(true),
+        "Create is disabled while the workflow is pending"
+    );
+    submit_folder_create(context);
+    assert_eq!(session.requests().len(), 1);
+    release
+        .send(())
+        .expect("pending Create is released by the test");
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Confirmed,
+    )
+    .await;
+}
+
+#[gpui_kit::test]
+async fn confirmed_folder_create_refreshes_navigation(cx: &mut TestAppContext) {
+    let (view, _, context) =
+        open_create_fixture(cx, create_capabilities(), [CreateResponse::Confirmed], None).await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic visible folder");
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Confirmed,
+    )
+    .await;
+    draw_mail_view(context);
+    assert!(context.update(|window, _| {
+        window
+            .try_find_by_label("Synthetic visible folder")
+            .is_some()
+    }));
+    assert!(context.update(|window, _| window.try_find_by_label("Folder created.").is_some()));
+}
+
+#[gpui_kit::test]
+async fn folder_create_sync_failure_explains_refresh_before_retry(cx: &mut TestAppContext) {
+    let (view, session, context) = open_create_fixture(
+        cx,
+        create_capabilities(),
+        [CreateResponse::ConfirmedNeedsSync],
+        None,
+    )
+    .await;
+    let folder_reads_before_create = session.folder_reads();
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic uncertain cache folder");
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::NeedsSync,
+    )
+    .await;
+    assert!(context.update(|window, _| {
+        window
+            .within("dialog")
+            .try_find_by_label(super::super::folder_create::FOLDER_CREATE_REFRESH_FAILED_MESSAGE)
+            .is_some()
+    }));
+    assert_eq!(session.requests().len(), 1);
+    assert_eq!(session.folder_reads(), folder_reads_before_create);
+}
+
+#[gpui_kit::test]
+async fn unknown_folder_create_requires_sync_without_claiming_success(cx: &mut TestAppContext) {
+    let (view, session, context) =
+        open_create_fixture(cx, create_capabilities(), [CreateResponse::Unknown], None).await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic unknown folder");
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::OutcomeUnknown,
+    )
+    .await;
+    assert!(context.update(|window, _| {
+        window
+            .within("dialog")
+            .try_find_by_label(super::super::folder_create::FOLDER_CREATE_OUTCOME_UNKNOWN_MESSAGE)
+            .is_some()
+    }));
+    assert!(context.update(|window, _| {
+        window
+            .within("dialog")
+            .try_find_by_label("Folder created.")
+            .is_none()
+    }));
+    assert_eq!(session.requests().len(), 1);
+}
+
+#[gpui_kit::test]
+async fn folder_create_failure_preserves_name_and_shows_safe_feedback(cx: &mut TestAppContext) {
+    let (view, session, context) = open_create_fixture(
+        cx,
+        create_capabilities(),
+        [CreateResponse::AccessDenied, CreateResponse::Confirmed],
+        None,
+    )
+    .await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    enter_folder_name(context, "Synthetic retry name");
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Failed(
+            "The mail server denied mail access. Review account permissions and try again.",
+        ),
+    )
+    .await;
+    assert!(context.update(|window, _| {
+        window
+            .try_find_by_label(
+                "The mail server denied mail access. Review account permissions and try again.",
+            )
+            .is_some()
+    }));
+    assert!(context.update(|window, _| {
+        window
+            .try_find_by_label("synthetic provider detail")
+            .is_none()
+    }));
+    submit_folder_create(context);
+    wait_for_create_status(
+        context,
+        &view,
+        super::super::folder_create::FolderCreateStatus::Confirmed,
+    )
+    .await;
+    assert_eq!(session.requests().len(), 2);
+    assert_eq!(
+        session.requests()[1].display_name().as_str(),
+        "Synthetic retry name"
+    );
+}
+
+#[gpui_kit::test]
+async fn folder_create_dialog_escape_restores_focus(cx: &mut TestAppContext) {
+    let (_, _, context) = open_create_fixture(cx, create_capabilities(), [], None).await;
+    open_create_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create-name").focused()),
+        Some(true),
+        "the name field receives initial focus"
+    );
+    context.simulate_keystrokes("escape");
+    context.run_until_parked();
+    draw_mail_view(context);
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create").focused()),
+        Some(true),
+        "Escape returns focus to the folder-create command"
+    );
+}
