@@ -136,7 +136,7 @@ fn expected_request() -> String {
         r#"xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">"#,
         r#"<soap:Header><t:RequestServerVersion Version="Exchange2013_SP1"/></soap:Header>"#,
         r#"<soap:Body><UpdateFolder xmlns="http://schemas.microsoft.com/exchange/services/2006/messages">"#,
-        r#"<FolderChanges><t:FolderChange><t:FolderId Id="synthetic-target-folder-id"></t:FolderId>"#,
+        r#"<FolderChanges><t:FolderChange><t:FolderId Id="synthetic-target-folder-id"/>"#,
         r#"<t:Updates><t:SetFolderField><t:FieldURI FieldURI="folder:DisplayName"/>"#,
         r#"<t:Folder><t:DisplayName>Renamed Projects</t:DisplayName></t:Folder>"#,
         r#"</t:SetFolderField></t:Updates></t:FolderChange></FolderChanges>"#,
@@ -193,6 +193,11 @@ async fn assert_unknown_response_once(response: &[u8], case: &str) {
     );
     mock.assert_calls_async(1).await;
     assert_eq!(rig.request_bodies().len(), 1, "{case}");
+}
+
+#[tokio::test]
+async fn ews_rename_folder_malformed_dual_parse_is_unknown_after_one_post() {
+    assert_unknown_response_once(b"<not-xml", "malformed typed/raw response").await;
 }
 
 #[tokio::test]
@@ -273,12 +278,6 @@ async fn ews_rename_folder_treats_ambiguous_responses_as_unknown_without_replay(
         "<m:Folders><t:Folder><t:FolderId Id=\"synthetic-authoritative-folder-id\" /></t:Folder></m:Folders>",
         "<m:Folders />",
     );
-    let missing_id = mutated(
-        UPDATE_SUCCESS,
-        "<t:FolderId Id=\"synthetic-authoritative-folder-id\" />",
-        "",
-    );
-    let empty_id = mutated(UPDATE_SUCCESS, "synthetic-authoritative-folder-id", "");
     let extra_folder = mutated(
         UPDATE_SUCCESS,
         "</m:Folders>",
@@ -300,11 +299,26 @@ async fn ews_rename_folder_treats_ambiguous_responses_as_unknown_without_replay(
         ("missing response", missing_response.as_slice()),
         ("multiple responses", multiple_responses.as_slice()),
         ("missing folder", missing_folder.as_slice()),
-        ("missing folder ID", missing_id.as_slice()),
-        ("empty folder ID", empty_id.as_slice()),
         ("extra folder", extra_folder.as_slice()),
         ("extra folder ID", extra_id.as_slice()),
         ("malformed response", malformed),
+    ] {
+        assert_unknown_response_once(response, case).await;
+    }
+}
+
+#[tokio::test]
+async fn ews_rename_folder_success_requires_nonempty_returned_id() {
+    let missing_id = mutated(
+        UPDATE_SUCCESS,
+        "<t:FolderId Id=\"synthetic-authoritative-folder-id\" />",
+        "",
+    );
+    let empty_id = mutated(UPDATE_SUCCESS, "synthetic-authoritative-folder-id", "");
+
+    for (case, response) in [
+        ("missing returned folder ID", missing_id.as_slice()),
+        ("empty returned folder ID", empty_id.as_slice()),
     ] {
         assert_unknown_response_once(response, case).await;
     }
