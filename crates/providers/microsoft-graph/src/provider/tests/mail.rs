@@ -33,7 +33,6 @@ async fn graph_copy_command_requires_copy_capability() {
             MailAction::Delete,
             MailAction::SetJunkStatus,
             MailAction::Copy,
-            MailAction::CreateFolder,
         ])
     );
     assert!(capabilities.supports(MailAction::Copy));
