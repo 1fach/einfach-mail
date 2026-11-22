@@ -217,6 +217,7 @@ include!("tests/account.rs");
 include!("tests/folders.rs");
 include!("tests/folder_hierarchy.rs");
 include!("tests/folder_create.rs");
+include!("tests/folder_rename.rs");
 include!("tests/pagination.rs");
 include!("tests/mail.rs");
 include!("tests/calendar.rs");

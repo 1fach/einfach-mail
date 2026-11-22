@@ -67,6 +67,7 @@ pub(super) enum GraphPostJsonOperation {
 pub(super) enum GraphPatchOperation {
     MessageUpdate,
     CalendarEventUpdate,
+    FolderRename,
 }
 
 enum GraphRequestOperation {
@@ -138,6 +139,10 @@ impl GraphRequestOperation {
                 ..
             }
             | Self::DeleteCalendarEvent(_) => true,
+            Self::PatchJson {
+                operation: GraphPatchOperation::FolderRename,
+                ..
+            } => false,
         }
     }
 
@@ -173,6 +178,10 @@ impl GraphRequestOperation {
                 operation: GraphPatchOperation::CalendarEventUpdate,
                 ..
             } => Some(GraphError::CalendarEventUpdateOutcomeUnknown),
+            Self::PatchJson {
+                operation: GraphPatchOperation::FolderRename,
+                ..
+            } => Some(GraphError::FolderWriteOutcomeUnknown),
             Self::DeleteCalendarEvent(_) => Some(GraphError::CalendarEventDeletionOutcomeUnknown),
             Self::Get(_) | Self::MessageDelta | Self::CalendarViewDelta(_) => None,
         }

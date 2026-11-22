@@ -69,6 +69,10 @@ impl GraphAuthority {
         self.validated_url(url)
     }
 
+    pub fn folder_rename_path(&self, folder_id: &str) -> Result<GraphUrl, GraphError> {
+        self.validated_url(self.folder_item_url(folder_id)?)
+    }
+
     pub fn well_known_folder_path(&self, folder: MailFolderKind) -> Result<GraphUrl, GraphError> {
         let mut url = self.folder_alias_url(folder)?;
         url.query_pairs_mut().append_pair("$select", FOLDER_SELECT);
@@ -344,6 +348,14 @@ impl GraphAuthority {
     }
 
     fn folder_path(&self, folder_id: &str, tail: &str) -> Result<Url, GraphError> {
+        let mut url = self.folder_item_url(folder_id)?;
+        url.path_segments_mut()
+            .map_err(|()| GraphError::UnsafeLink)?
+            .push(tail);
+        Ok(url)
+    }
+
+    fn folder_item_url(&self, folder_id: &str) -> Result<Url, GraphError> {
         if folder_id.is_empty() {
             return Err(GraphError::InvalidRecord);
         }
@@ -351,7 +363,7 @@ impl GraphAuthority {
         url.path_segments_mut()
             .map_err(|()| GraphError::UnsafeLink)?
             .pop_if_empty()
-            .extend(["me", "mailFolders", folder_id, tail]);
+            .extend(["me", "mailFolders", folder_id]);
         Ok(url)
     }
 
