@@ -1,23 +1,27 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use einfach_mail_domain::{FolderReference, MailAction, MailFolder, UnreadCount};
 use gpui_kit::component::{
-    ActiveTheme, ColorTokens, Disableable, StyledExt, button::Button, scroll::ScrollableElement,
+    ActiveTheme, ColorTokens, Disableable, Icon, StyledExt,
+    button::{Button, ButtonVariants},
+    menu::{DropdownMenu as _, PopupMenuItem},
+    scroll::ScrollableElement,
 };
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
-    Role, Subscription, Window, div, prelude::*,
+    Role, Subscription, WeakEntity, Window, div, prelude::*,
 };
 
-use crate::components::keyboard_focus;
 use crate::components::{
-    ActionPresentation, AppIcon, NavItem, NavigationChosen, PaneAction, pane_action_button,
+    ActionPresentation, AppIcon, NavItem, NavigationChosen, PaneAction, keyboard_focus,
+    pane_action_button,
 };
 
 use super::folder_create::FolderCreateControl;
 use super::folder_kind::{folder_icon, navigation_order};
+use super::folder_rename::FolderRenameControl;
 use super::{
     CompactMailPane, FollowUpFlagUpdateStatus, MailView, MessageDetailState, MessageListState,
     MessageMoveStatus, ReadStateUpdateStatus, SyncStatus, WellKnownFolderActionStatus,
@@ -27,6 +31,7 @@ use super::{
 pub(crate) struct MailFolderNavigation {
     mail_view: Entity<MailView>,
     create_folder_focus: FocusHandle,
+    rename_folder_focus: HashMap<String, FocusHandle>,
     _subscription: Subscription,
 }
 
@@ -38,6 +43,7 @@ impl MailFolderNavigation {
         Self {
             mail_view,
             create_folder_focus: cx.focus_handle().tab_stop(true),
+            rename_folder_focus: HashMap::new(),
             _subscription,
         }
     }
@@ -104,8 +110,7 @@ impl Render for MailFolderNavigation {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.folder_navigation_state(cx);
         let colors = cx.theme().semantic_tokens().colors;
-        let folder_list = self.render_folder_list(&state, colors, cx);
-        self.render_folder_navigation(&state, folder_list, colors, window, cx)
+        self.render_folder_navigation(&state, colors, window, cx)
     }
 }
 
@@ -116,6 +121,7 @@ struct FolderNavigationState {
     empty_state_label: &'static str,
     new_mail: Option<NewMailControl>,
     create_folder: Option<FolderCreateControl>,
+    rename_folder: Option<FolderRenameControl>,
 }
 
 /// The "New mail" button, present only when the account can send.
@@ -171,6 +177,7 @@ impl MailFolderNavigation {
                 },
                 new_mail: new_mail_control(mail_view),
                 create_folder: mail_view.folder_create_control(),
+                rename_folder: mail_view.folder_rename_control(),
             })
     }
 
@@ -228,9 +235,10 @@ impl MailFolderNavigation {
     }
 
     fn render_folder_list(
-        &self,
+        &mut self,
         state: &FolderNavigationState,
         colors: ColorTokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut folder_list = div()
@@ -243,7 +251,7 @@ impl MailFolderNavigation {
             folder_list = folder_list.child(self.render_empty_folder_status(state, colors));
         }
         for folder in &state.folders {
-            folder_list = folder_list.child(self.render_folder_item(folder, state, cx));
+            folder_list = folder_list.child(self.render_folder_item(folder, state, window, cx));
         }
         folder_list.flex_1().min_h_0().into_any_element()
     }
@@ -264,14 +272,46 @@ impl MailFolderNavigation {
     }
 
     fn render_folder_item(
-        &self,
+        &mut self,
         folder: &MailFolder,
         state: &FolderNavigationState,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        let folder_id = folder.reference().folder_id().as_str().to_owned();
+        let selected = state.selected_folder.as_ref() == Some(folder.reference());
+        let row = div()
+            .id(format!("folder-row:{folder_id}"))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.render_folder_destination(
+                        folder,
+                        selected,
+                        state.folder_actions_disabled,
+                        cx,
+                    )),
+            );
+        match state.rename_folder {
+            Some(control) => row
+                .child(self.render_folder_rename_button(folder, control, window, cx))
+                .into_any_element(),
+            None => row.into_any_element(),
+        }
+    }
+
+    fn render_folder_destination(
+        &self,
+        folder: &MailFolder,
+        selected: bool,
+        folder_actions_disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> NavItem {
         let reference = folder.reference().clone();
         let selector = format!("folder:{}", reference.folder_id().as_str());
-        let selected = state.selected_folder.as_ref() == Some(&reference);
         NavItem::new(
             selector,
             folder.display_name().to_owned(),
@@ -280,9 +320,7 @@ impl MailFolderNavigation {
         .selected(selected)
         .unread_count(folder.unread_count().map(UnreadCount::get))
         .unavailable(
-            state
-                .folder_actions_disabled
-                .then_some("Wait for the current mail update to finish."),
+            folder_actions_disabled.then_some("Wait for the current mail update to finish."),
         )
         .on_click(cx.listener(move |navigation, _, _, cx| {
             navigation.mail_view.update(cx, |view, cx| {
@@ -292,14 +330,61 @@ impl MailFolderNavigation {
         }))
     }
 
+    fn render_folder_rename_button(
+        &mut self,
+        folder: &MailFolder,
+        control: FolderRenameControl,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let action = self.folder_rename_menu_action(folder, control, cx);
+        let action_id = action.id.clone();
+        let action_label = action.accessible_label.clone();
+        let disabled = action.disabled;
+        let loading = action.loading;
+        keyboard_focus::button(action_id.clone(), window)
+            .debug_selector(move || action_id.clone())
+            .ghost()
+            .icon(Icon::new(AppIcon::More))
+            .accessibility_label(action_label.clone())
+            .tooltip(action_label)
+            .track_focus(&action.focus)
+            .disabled(disabled)
+            .loading(loading)
+            .dropdown_menu(move |menu, _, _| menu.item(action.menu_item()))
+    }
+
+    fn folder_rename_menu_action(
+        &mut self,
+        folder: &MailFolder,
+        control: FolderRenameControl,
+        cx: &mut Context<Self>,
+    ) -> FolderRenameMenuAction {
+        let folder_id = folder.reference().folder_id().as_str().to_owned();
+        let trigger_focus = self
+            .rename_folder_focus
+            .entry(folder_id.clone())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
+        FolderRenameMenuAction {
+            id: format!("mail-folder-options:{folder_id}"),
+            accessible_label: format!("Options for {}", folder.display_name()),
+            folder: folder.reference().clone(),
+            focus: trigger_focus,
+            mail_view: self.mail_view.downgrade(),
+            disabled: control.disabled,
+            loading: control.loading,
+        }
+    }
+
     fn render_folder_navigation(
-        &self,
+        &mut self,
         state: &FolderNavigationState,
-        folder_list: AnyElement,
         colors: ColorTokens,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let folder_list = self.render_folder_list(state, colors, window, cx);
         let folders = div()
             .id("mail-folders")
             .role(Role::Group)
@@ -341,5 +426,32 @@ impl MailFolderNavigation {
         #[cfg(test)]
         let navigation = navigation.test_support();
         navigation.into_any_element()
+    }
+}
+
+#[derive(Clone)]
+struct FolderRenameMenuAction {
+    id: String,
+    accessible_label: String,
+    folder: FolderReference,
+    focus: FocusHandle,
+    mail_view: WeakEntity<MailView>,
+    disabled: bool,
+    loading: bool,
+}
+
+impl FolderRenameMenuAction {
+    fn menu_item(&self) -> PopupMenuItem {
+        let folder = self.folder.clone();
+        let focus = self.focus.clone();
+        let mail_view = self.mail_view.clone();
+        PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+            focus.focus(window, cx);
+            if let Some(mail_view) = mail_view.upgrade() {
+                mail_view.update(cx, |view, cx| {
+                    view.open_folder_rename_dialog(folder.clone(), focus.clone(), window, cx);
+                });
+            }
+        })
     }
 }

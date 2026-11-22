@@ -5,9 +5,10 @@ use crate::test_support::mail::{
 };
 use einfach_mail_application::{
     AccountSessionFuture, FolderCreateRequest, FolderMutationOutcome, FollowUpFlagUpdateOutcome,
-    MailCacheError, MailSendOutcome, MailSendResolutionError, MailSendWorkflowError, MailSession,
-    MailSyncReport, MailWorkflowError, MarkFolderReadOutcome, MessageCopyOutcome,
-    MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
+    MailCacheError, MailOperationError, MailSendOutcome, MailSendResolutionError,
+    MailSendWorkflowError, MailSession, MailSyncReport, MailWorkflowError, MarkFolderReadOutcome,
+    MessageCopyOutcome, MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome,
+    WellKnownFolderMoveOutcome,
 };
 use einfach_mail_domain::{
     FolderId, FolderReference, JunkStatus, MailDraft, MailFolder, MailFolderKind, MailMessage,
@@ -16,16 +17,29 @@ use einfach_mail_domain::{
 use std::{collections::VecDeque, time::SystemTime};
 
 #[derive(Clone, Copy)]
-enum CreateResponse {
+pub(super) enum CreateResponse {
     Confirmed,
     ConfirmedNeedsSync,
     Unknown,
     AccessDenied,
 }
 
-struct CreateGate {
+pub(super) struct CreateGate {
     started: tokio::sync::oneshot::Sender<()>,
     release: tokio::sync::oneshot::Receiver<()>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum RenameResponse {
+    Confirmed,
+    ConfirmedNeedsSync,
+    Unknown,
+    AccessDenied,
+}
+
+pub(super) struct RenameGate {
+    pub(super) started: tokio::sync::oneshot::Sender<()>,
+    pub(super) release: tokio::sync::oneshot::Receiver<()>,
 }
 
 struct CreateSessionState {
@@ -35,15 +49,20 @@ struct CreateSessionState {
     requests: Vec<FolderCreateRequest>,
     responses: VecDeque<CreateResponse>,
     gate: Option<CreateGate>,
+    rename_requests: Vec<einfach_mail_application::FolderRenameRequest>,
+    rename_responses: VecDeque<RenameResponse>,
+    rename_gate: Option<RenameGate>,
+    fail_refresh_after_rename: bool,
+    fail_next_folder_read: bool,
 }
 
-struct CreateSession {
+pub(super) struct CreateSession {
     delegate: Arc<dyn MailSession>,
     state: Arc<Mutex<CreateSessionState>>,
 }
 
 impl CreateSession {
-    fn new(
+    pub(super) fn new(
         delegate: Arc<dyn MailSession>,
         account: AccountId,
         cache: &FixtureCache,
@@ -65,8 +84,35 @@ impl CreateSession {
                 requests: Vec::new(),
                 responses: responses.into_iter().collect(),
                 gate,
+                rename_requests: Vec::new(),
+                rename_responses: VecDeque::new(),
+                rename_gate: None,
+                fail_refresh_after_rename: false,
+                fail_next_folder_read: false,
             })),
         }
+    }
+
+    pub(super) fn with_rename(
+        self,
+        responses: impl IntoIterator<Item = RenameResponse>,
+        gate: Option<RenameGate>,
+        fail_refresh_after_rename: bool,
+    ) -> Self {
+        let mut state = self.state.lock().expect("create-session mutex is healthy");
+        state.rename_responses = responses.into_iter().collect();
+        state.rename_gate = gate;
+        state.fail_refresh_after_rename = fail_refresh_after_rename;
+        drop(state);
+        self
+    }
+
+    pub(super) fn rename_requests(&self) -> Vec<einfach_mail_application::FolderRenameRequest> {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .rename_requests
+            .clone()
     }
 
     fn requests(&self) -> Vec<FolderCreateRequest> {
@@ -98,12 +144,19 @@ impl MailSession for CreateSession {
     fn list_cached_folders(
         &self,
     ) -> AccountSessionFuture<'_, Result<Vec<MailFolder>, MailWorkflowError>> {
-        let folders = {
+        let result = {
             let mut state = self.state.lock().expect("create-session mutex is healthy");
             state.folder_reads += 1;
-            state.folders.clone()
+            if state.fail_next_folder_read {
+                state.fail_next_folder_read = false;
+                Err(MailWorkflowError::Provider(
+                    MailOperationError::ServiceUnavailable,
+                ))
+            } else {
+                Ok(state.folders.clone())
+            }
         };
-        Box::pin(async move { Ok(folders) })
+        Box::pin(async move { result })
     }
 
     fn list_cached_messages<'a>(
@@ -185,7 +238,68 @@ impl MailSession for CreateSession {
         &'a self,
         request: einfach_mail_application::FolderRenameRequest,
     ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
-        self.delegate.rename_folder(request)
+        let state = Arc::clone(&self.state);
+        Box::pin(async move {
+            let (gate, response) = {
+                let mut state = state.lock().expect("create-session mutex is healthy");
+                state.rename_requests.push(request.clone());
+                (
+                    state.rename_gate.take(),
+                    state
+                        .rename_responses
+                        .pop_front()
+                        .unwrap_or(RenameResponse::AccessDenied),
+                )
+            };
+            if let Some(gate) = gate {
+                gate.started
+                    .send(())
+                    .expect("folder-rename test waits for the pending write");
+                gate.release
+                    .await
+                    .expect("folder-rename test releases the pending write");
+            }
+            match response {
+                RenameResponse::Confirmed => {
+                    let mut state = state.lock().expect("create-session mutex is healthy");
+                    let current = state
+                        .folders
+                        .iter()
+                        .find(|folder| folder.reference() == request.folder())
+                        .cloned();
+                    if let Some(current) = current {
+                        let renamed = MailFolder::new(
+                            request.folder().clone(),
+                            current.parent().cloned(),
+                            request.display_name().as_str().to_owned(),
+                        )
+                        .expect("synthetic renamed folder is valid")
+                        .with_kind(current.kind())
+                        .with_unread_count(current.unread_count());
+                        if let Some(entry) = state
+                            .folders
+                            .iter_mut()
+                            .find(|folder| folder.reference() == request.folder())
+                        {
+                            *entry = renamed;
+                        }
+                    }
+                    if state.fail_refresh_after_rename {
+                        state.fail_next_folder_read = true;
+                    }
+                    Ok(FolderMutationOutcome::ConfirmedAndSynced(
+                        request.folder().clone(),
+                    ))
+                }
+                RenameResponse::ConfirmedNeedsSync => Ok(
+                    FolderMutationOutcome::ConfirmedNeedsSync(request.folder().clone()),
+                ),
+                RenameResponse::Unknown => Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync),
+                RenameResponse::AccessDenied => Err(MailWorkflowError::Provider(
+                    MailOperationError::AccessDenied,
+                )),
+            }
+        })
     }
 
     fn move_folder<'a>(
@@ -608,7 +722,7 @@ async fn folder_create_sync_failure_explains_refresh_before_retry(cx: &mut TestA
     assert!(context.update(|window, _| {
         window
             .within("dialog")
-            .try_find_by_label(super::super::folder_create::FOLDER_CREATE_REFRESH_FAILED_MESSAGE)
+            .try_find_by_label(super::super::folder_change::FOLDER_CHANGE_REFRESH_FAILED_MESSAGE)
             .is_some()
     }));
     assert_eq!(session.requests().len(), 1);

@@ -52,6 +52,7 @@ mod day_groups;
 mod folder_create;
 mod folder_navigation;
 mod folder_read;
+mod folder_rename;
 mod follow_up_flag;
 mod helpers;
 mod junk_status;

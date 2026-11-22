@@ -625,10 +625,16 @@ fn mail_write_recovery_message(reason: MailWriteRecoveryReason) -> &'static str 
             "The copy was confirmed, but the local cache needs synchronization."
         }
         MailWriteRecoveryReason::FolderCreateNeedsSync => {
-            super::folder_create::FOLDER_CREATE_REFRESH_FAILED_MESSAGE
+            super::folder_change::FOLDER_CHANGE_REFRESH_FAILED_MESSAGE
         }
         MailWriteRecoveryReason::FolderCreateOutcomeUnknown => {
             super::folder_create::FOLDER_CREATE_OUTCOME_UNKNOWN_MESSAGE
+        }
+        MailWriteRecoveryReason::FolderRenameNeedsSync => {
+            super::folder_change::FOLDER_CHANGE_REFRESH_FAILED_MESSAGE
+        }
+        MailWriteRecoveryReason::FolderRenameOutcomeUnknown => {
+            super::folder_rename::FOLDER_RENAME_OUTCOME_UNKNOWN_MESSAGE
         }
     }
 }

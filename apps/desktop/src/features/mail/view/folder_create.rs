@@ -1,8 +1,6 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use einfach_mail_application::{
-    FolderCreateRequest, FolderMutationOutcome, MailSession, MailWorkflowError,
-};
+use einfach_mail_application::{FolderCreateRequest, FolderMutationOutcome, MailWorkflowError};
 use einfach_mail_domain::{FolderDisplayName, FolderReference, MailAction, MailFolder};
 use gpui_kit::component::{
     Disableable, WindowExt,
@@ -20,9 +18,11 @@ use gpui_kit::{
 
 use crate::components::{InfoBar, keyboard_focus};
 
+use super::folder_change::{
+    FOLDER_CHANGE_REFRESH_FAILED_MESSAGE, refreshed_folder_list_after_confirmed_change,
+};
 use super::{MailView, MailWriteRecoveryReason, mail_error_message};
 
-pub(super) const FOLDER_CREATE_REFRESH_FAILED_MESSAGE: &str = "The folder change was accepted, but the folder list could not be refreshed. Sync before changing folders again.";
 pub(super) const FOLDER_CREATE_OUTCOME_UNKNOWN_MESSAGE: &str =
     "The folder change may have been applied. Sync mail before trying again.";
 
@@ -314,7 +314,9 @@ impl MailView {
         let workflow = Arc::clone(&self.workflow);
         self.message_update_task = Some(cx.spawn(async move |this, cx: &mut AsyncApp| {
             let create_outcome = workflow.create_folder(request).await;
-            let refreshed_folders = refreshed_folder_list(workflow.as_ref(), &create_outcome).await;
+            let refreshed_folders =
+                refreshed_folder_list_after_confirmed_change(workflow.as_ref(), &create_outcome)
+                    .await;
             let _ = this.update(cx, |view, cx| {
                 view.finish_folder_create(create_outcome, refreshed_folders);
                 cx.notify();
@@ -434,20 +436,6 @@ fn folder_create_submit_handler(
     }
 }
 
-async fn refreshed_folder_list(
-    workflow: &dyn MailSession,
-    create_outcome: &Result<FolderMutationOutcome, MailWorkflowError>,
-) -> Option<Vec<MailFolder>> {
-    match create_outcome {
-        Ok(FolderMutationOutcome::ConfirmedAndSynced(_)) => {
-            workflow.list_cached_folders().await.ok()
-        }
-        Ok(FolderMutationOutcome::ConfirmedNeedsSync(_))
-        | Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync)
-        | Err(_) => None,
-    }
-}
-
 fn folder_create_footer_labels(status: FolderCreateStatus) -> (&'static str, &'static str) {
     match status {
         FolderCreateStatus::Pending => ("Cancel", "Creating…"),
@@ -463,7 +451,7 @@ fn folder_create_status_message(status: FolderCreateStatus) -> Option<(&'static 
         FolderCreateStatus::Pending => Some(("Creating folder…", true)),
         FolderCreateStatus::Failed(message) => Some((message, false)),
         FolderCreateStatus::Confirmed => Some(("Folder created.", true)),
-        FolderCreateStatus::NeedsSync => Some((FOLDER_CREATE_REFRESH_FAILED_MESSAGE, false)),
+        FolderCreateStatus::NeedsSync => Some((FOLDER_CHANGE_REFRESH_FAILED_MESSAGE, false)),
         FolderCreateStatus::OutcomeUnknown => Some((FOLDER_CREATE_OUTCOME_UNKNOWN_MESSAGE, false)),
     }
 }
