@@ -100,6 +100,30 @@ fn mutated(document: &[u8], needle: &str, replacement: &str) -> Vec<u8> {
     document.replace(needle, replacement).into_bytes()
 }
 
+fn wrong_messages_namespace_response() -> Vec<u8> {
+    mutated(
+        CREATE_ROOT_SUCCESS,
+        "http://schemas.microsoft.com/exchange/services/2006/messages",
+        "urn:wrong-messages",
+    )
+}
+
+fn wrong_types_namespace_response() -> Vec<u8> {
+    mutated(
+        CREATE_ROOT_SUCCESS,
+        "http://schemas.microsoft.com/exchange/services/2006/types",
+        "urn:wrong-types",
+    )
+}
+
+fn wrong_nested_parent_id_namespace_response() -> Vec<u8> {
+    mutated(
+        CREATE_SUCCESS,
+        "<t:ParentFolderId Id=\"synthetic-parent-folder-id\" />",
+        "<t:ParentFolderId Id=\"synthetic-parent-folder-id\"><x:FolderId xmlns:x=\"urn:wrong-types\" Id=\"synthetic-parent-folder-id\" /></t:ParentFolderId>",
+    )
+}
+
 #[test]
 fn ews_create_folder_confirms_one_folder_id_and_matching_child_parent() {
     let parsed = parse_create_folder_response(CREATE_SUCCESS)
@@ -113,6 +137,34 @@ fn ews_create_folder_confirms_one_folder_id_and_matching_child_parent() {
     assert_eq!(
         classify(CREATE_ROOT_SUCCESS, None),
         Ok(folder_id("synthetic-created-folder-id")),
+    );
+}
+
+#[test]
+fn ews_create_folder_rejects_wrong_messages_and_types_namespaces() {
+    for (case, response) in [
+        (
+            "wrong messages namespace",
+            wrong_messages_namespace_response(),
+        ),
+        ("wrong types namespace", wrong_types_namespace_response()),
+    ] {
+        assert_eq!(
+            classify(&response, None),
+            Err(CreateConfirmationError::Unknown),
+            "{case}",
+        );
+    }
+}
+
+#[test]
+fn ews_create_folder_rejects_wrong_nested_parent_id_namespace() {
+    assert_eq!(
+        classify(
+            &wrong_nested_parent_id_namespace_response(),
+            Some(&parent_folder())
+        ),
+        Err(CreateConfirmationError::Unknown),
     );
 }
 

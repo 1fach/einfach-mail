@@ -4,15 +4,52 @@ use ews::{
     BaseFolderId, Folder, FolderResponseMessage, ResponseClass, create_folder::CreateFolder,
     response::ResponseCode,
 };
-use quick_xml::de::from_reader;
+use quick_xml::{NsReader, de::from_reader, events::Event, name::ResolveResult};
 use serde::{Deserialize, de::IgnoredAny};
 
 use super::map_response_code;
 use crate::{
     error::EwsError,
     provider::session::EwsSession,
-    transport::{EwsSoapResponse, EwsWriteError, parse_soap_response, serialize_soap_request},
+    transport::{
+        EwsSoapResponse, EwsWriteError, SOAP_NAMESPACE, parse_soap_response, serialize_soap_request,
+    },
 };
+
+const EWS_MESSAGES_NAMESPACE: &[u8] =
+    b"http://schemas.microsoft.com/exchange/services/2006/messages";
+const EWS_TYPES_NAMESPACE: &[u8] = b"http://schemas.microsoft.com/exchange/services/2006/types";
+const SOAP_ENVELOPE_PATH: &[&[u8]] = &[b"Envelope"];
+const SOAP_BODY_PATH: &[&[u8]] = &[b"Envelope", b"Body"];
+const CREATE_FOLDER_RESPONSE_PATH: &[&[u8]] = &[b"Envelope", b"Body", b"CreateFolderResponse"];
+const RESPONSE_MESSAGES_PATH: &[&[u8]] = &[
+    b"Envelope",
+    b"Body",
+    b"CreateFolderResponse",
+    b"ResponseMessages",
+];
+const RESPONSE_MESSAGE_PATH: &[&[u8]] = &[
+    b"Envelope",
+    b"Body",
+    b"CreateFolderResponse",
+    b"ResponseMessages",
+    b"CreateFolderResponseMessage",
+];
+const RESPONSE_FOLDERS_PATH: &[&[u8]] = &[
+    b"Envelope",
+    b"Body",
+    b"CreateFolderResponse",
+    b"ResponseMessages",
+    b"CreateFolderResponseMessage",
+    b"Folders",
+];
+const FOLDER_VARIANTS: [&[u8]; 5] = [
+    b"Folder",
+    b"CalendarFolder",
+    b"ContactsFolder",
+    b"SearchFolder",
+    b"TasksFolder",
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CreateConfirmationError {
@@ -48,6 +85,7 @@ fn serialize_create_folder_request(request: &FolderCreateRequest) -> Result<Vec<
 
 fn parse_create_folder_response(document: &[u8]) -> Result<ParsedCreateFolderResponse, EwsError> {
     let response = parse_soap_response::<CreateFolder>(document)?;
+    validate_create_folder_response_namespaces(document)?;
     let envelope: CreateFolderSoapEnvelope =
         from_reader(document).map_err(|_| EwsError::InvalidResponse)?;
     let raw_messages = envelope.body.create_folder_response.response_messages.inner;
@@ -58,6 +96,136 @@ fn parse_create_folder_response(document: &[u8]) -> Result<ParsedCreateFolderRes
         response,
         raw_messages,
     })
+}
+
+fn validate_create_folder_response_namespaces(document: &[u8]) -> Result<(), EwsError> {
+    let mut reader = NsReader::from_reader(document);
+    let mut path = Vec::new();
+    loop {
+        if read_create_folder_namespace_event(&mut reader, &mut path)? {
+            return path
+                .is_empty()
+                .then_some(())
+                .ok_or(EwsError::InvalidResponse);
+        }
+    }
+}
+
+fn read_create_folder_namespace_event(
+    reader: &mut NsReader<&[u8]>,
+    path: &mut Vec<Vec<u8>>,
+) -> Result<bool, EwsError> {
+    let (namespace, event) = reader
+        .read_resolved_event()
+        .map_err(|_| EwsError::InvalidResponse)?;
+    process_create_folder_namespace_event(path, namespace, event)
+}
+
+fn process_create_folder_namespace_event(
+    path: &mut Vec<Vec<u8>>,
+    namespace: ResolveResult<'_>,
+    event: Event<'_>,
+) -> Result<bool, EwsError> {
+    match event {
+        Event::Start(element) => {
+            push_create_folder_element(path, element.local_name().as_ref(), namespace)?
+        }
+        Event::Empty(element) => validate_create_folder_element_namespace(
+            path,
+            element.local_name().as_ref(),
+            namespace,
+        )?,
+        Event::End(_) => path.pop().ok_or(EwsError::InvalidResponse).map(|_| ())?,
+        Event::Eof => return Ok(true),
+        _ => {}
+    }
+    Ok(false)
+}
+
+fn push_create_folder_element(
+    path: &mut Vec<Vec<u8>>,
+    local_name: &[u8],
+    namespace: ResolveResult<'_>,
+) -> Result<(), EwsError> {
+    validate_create_folder_element_namespace(path, local_name, namespace)?;
+    path.push(local_name.to_vec());
+    Ok(())
+}
+
+fn validate_create_folder_element_namespace(
+    path: &[Vec<u8>],
+    local_name: &[u8],
+    namespace: ResolveResult<'_>,
+) -> Result<(), EwsError> {
+    if let Some(expected) = expected_create_folder_namespace(path, local_name) {
+        require_create_folder_namespace(namespace, expected)?;
+    }
+    Ok(())
+}
+
+fn expected_create_folder_namespace(path: &[Vec<u8>], local_name: &[u8]) -> Option<&'static [u8]> {
+    expected_soap_namespace(path, local_name)
+        .or_else(|| expected_ews_messages_namespace(path, local_name))
+        .or_else(|| expected_ews_types_namespace(path, local_name))
+}
+
+fn expected_soap_namespace(path: &[Vec<u8>], local_name: &[u8]) -> Option<&'static [u8]> {
+    ((path.is_empty() && local_name == b"Envelope")
+        || (local_name == b"Body" && path_is(path, SOAP_ENVELOPE_PATH)))
+    .then_some(SOAP_NAMESPACE)
+}
+
+fn expected_ews_messages_namespace(path: &[Vec<u8>], local_name: &[u8]) -> Option<&'static [u8]> {
+    let expected = match local_name {
+        b"CreateFolderResponse" => path_is(path, SOAP_BODY_PATH),
+        b"ResponseMessages" => path_is(path, CREATE_FOLDER_RESPONSE_PATH),
+        b"CreateFolderResponseMessage" => path_is(path, RESPONSE_MESSAGES_PATH),
+        b"ResponseCode" | b"Folders" => path_is(path, RESPONSE_MESSAGE_PATH),
+        _ => false,
+    };
+    expected.then_some(EWS_MESSAGES_NAMESPACE)
+}
+
+fn expected_ews_types_namespace(path: &[Vec<u8>], local_name: &[u8]) -> Option<&'static [u8]> {
+    let is_folder_variant =
+        path_is(path, RESPONSE_FOLDERS_PATH) && FOLDER_VARIANTS.contains(&local_name);
+    let is_folder_field = is_create_folder_variant_path(path)
+        && matches!(local_name, b"FolderId" | b"ParentFolderId" | b"FolderClass");
+    let is_nested_parent_id = local_name == b"FolderId" && is_nested_parent_folder_id_path(path);
+    (is_folder_variant || is_folder_field || is_nested_parent_id).then_some(EWS_TYPES_NAMESPACE)
+}
+
+fn is_create_folder_variant_path(path: &[Vec<u8>]) -> bool {
+    let Some(variant) = path.last() else {
+        return false;
+    };
+    path.len() == RESPONSE_FOLDERS_PATH.len() + 1
+        && path_is(&path[..RESPONSE_FOLDERS_PATH.len()], RESPONSE_FOLDERS_PATH)
+        && FOLDER_VARIANTS.contains(&variant.as_slice())
+}
+
+fn is_nested_parent_folder_id_path(path: &[Vec<u8>]) -> bool {
+    path.len() == RESPONSE_FOLDERS_PATH.len() + 2
+        && path_is(&path[..RESPONSE_FOLDERS_PATH.len()], RESPONSE_FOLDERS_PATH)
+        && FOLDER_VARIANTS.contains(&path[RESPONSE_FOLDERS_PATH.len()].as_slice())
+        && path.last().is_some_and(|name| name == b"ParentFolderId")
+}
+
+fn path_is(path: &[Vec<u8>], expected: &[&[u8]]) -> bool {
+    path.len() == expected.len()
+        && path
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| actual.as_slice() == *expected)
+}
+
+fn require_create_folder_namespace(
+    namespace: ResolveResult<'_>,
+    expected: &[u8],
+) -> Result<(), EwsError> {
+    matches!(namespace, ResolveResult::Bound(value) if value.as_ref() == expected)
+        .then_some(())
+        .ok_or(EwsError::InvalidResponse)
 }
 
 fn confirm_create_folder(

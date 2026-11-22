@@ -23,7 +23,11 @@ use crate::{
     wire::ExchangeProductVersion,
 };
 
-use super::{CREATE_REJECTED, CREATE_ROOT_SUCCESS, CREATE_SUCCESS, parent_folder};
+use super::{
+    CREATE_REJECTED, CREATE_ROOT_SUCCESS, CREATE_SUCCESS, parent_folder,
+    wrong_messages_namespace_response, wrong_nested_parent_id_namespace_response,
+    wrong_types_namespace_response,
+};
 
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
 const INTERNAL_SERVER_ERROR: &[u8] =
@@ -127,6 +131,24 @@ async fn run_create_folder<'rig>(
     (result, account_id, mock)
 }
 
+async fn assert_unknown_create_folder_response_once(
+    response: &[u8],
+    request: FolderCreateRequest,
+    case: &str,
+) {
+    let rig = CreateFolderRig::start().await;
+    let (result, _, mock) =
+        run_create_folder(&rig, &Reply::ok(response), request, LONG_TIMEOUT).await;
+
+    assert_eq!(
+        result,
+        Err(MailOperationError::FolderWriteOutcomeUnknown),
+        "{case}",
+    );
+    mock.assert_calls_async(1).await;
+    assert_eq!(rig.request_bodies().len(), 1, "{case}");
+}
+
 #[tokio::test]
 async fn ews_create_folder_root_request_uses_msgfolderroot_and_confirms_id() {
     let rig = CreateFolderRig::start().await;
@@ -220,6 +242,35 @@ async fn ews_create_folder_keeps_ambiguous_responses_unknown_without_replay() {
         mock.assert_calls_async(1).await;
         assert_eq!(rig.request_bodies().len(), 1, "{case}");
     }
+}
+
+#[tokio::test]
+async fn ews_create_folder_wrong_namespaces_are_unknown_after_one_post() {
+    for (case, response) in [
+        (
+            "wrong messages namespace",
+            wrong_messages_namespace_response(),
+        ),
+        ("wrong types namespace", wrong_types_namespace_response()),
+    ] {
+        assert_unknown_create_folder_response_once(
+            &response,
+            create_request(None, "Projects"),
+            case,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn ews_create_folder_wrong_nested_parent_id_namespace_is_unknown_after_one_post() {
+    let response = wrong_nested_parent_id_namespace_response();
+    assert_unknown_create_folder_response_once(
+        &response,
+        create_request(Some(parent_folder()), "Subfolder"),
+        "wrong nested ParentFolderId namespace",
+    )
+    .await;
 }
 
 #[tokio::test]
