@@ -134,6 +134,7 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
             MailAction::Delete,
             MailAction::SetJunkStatus,
             MailAction::Copy,
+            MailAction::CreateFolder,
         ]))
     );
 }
@@ -197,6 +198,7 @@ fn ews_copy_capability_requires_known_minimum_build() {
         MailAction::Delete,
         MailAction::SetJunkStatus,
         MailAction::Copy,
+        MailAction::CreateFolder,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
@@ -239,6 +241,32 @@ fn ews_profile_advertises_move_at_or_above_the_minimum_build() {
         None,
     ] {
         assert!(!supports_move(below));
+    }
+}
+
+#[test]
+fn ews_profile_advertises_create_folder_only_at_or_above_the_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let supports_create_folder = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+            .supports(MailAction::CreateFolder)
+    };
+
+    assert!(supports_create_folder(Some(product_version(("847", "32")))));
+    assert!(supports_create_folder(Some(product_version(("2507", "10")))));
+    for below in [
+        Some(product_version(("847", "31"))),
+        Some(product_version(("516", "32"))),
+        None,
+    ] {
+        assert!(!supports_create_folder(below));
     }
 }
 
