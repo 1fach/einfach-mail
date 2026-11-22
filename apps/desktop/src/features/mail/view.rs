@@ -23,6 +23,7 @@ use gpui_kit::{
 };
 
 mod day_groups;
+mod folder_create;
 mod folder_kind;
 mod folder_read;
 mod follow_up_flag;
@@ -39,6 +40,7 @@ mod synchronization;
 
 use crate::components::LocalClock;
 use day_groups::{MessageDay, message_days, row_sizes};
+use folder_create::FolderCreateStatus;
 use folder_read::FolderReadStatus;
 use follow_up_flag::FollowUpFlagUpdateStatus;
 #[cfg(test)]
@@ -113,6 +115,7 @@ pub(crate) struct MailView {
     message_copy_status: MessageCopyStatus,
     message_move_status: MessageMoveStatus,
     well_known_folder_action_status: WellKnownFolderActionStatus,
+    folder_create_status: FolderCreateStatus,
     mail_write_recovery_reason: Option<MailWriteRecoveryReason>,
     selected_folder_write_sync_required: bool,
 }
@@ -246,6 +249,7 @@ impl MailView {
             message_copy_status: MessageCopyStatus::Idle,
             message_move_status: MessageMoveStatus::Idle,
             well_known_folder_action_status: WellKnownFolderActionStatus::Idle,
+            folder_create_status: FolderCreateStatus::Ready,
             mail_write_recovery_reason: Some(MailWriteRecoveryReason::InitialSyncRequired),
             selected_folder_write_sync_required: true,
         };

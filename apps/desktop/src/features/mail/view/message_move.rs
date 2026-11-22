@@ -40,6 +40,8 @@ pub(super) enum MailWriteRecoveryReason {
     CopyOutcomeUnknown,
     MoveCacheNeedsSync,
     CopyCacheNeedsSync,
+    FolderCreateNeedsSync,
+    FolderCreateOutcomeUnknown,
 }
 
 pub(super) struct MessageMoveRequest {
@@ -188,9 +190,12 @@ impl MailView {
     }
 
     pub(super) fn mail_write_allowed(&self, action: MailAction) -> bool {
+        self.account_write_allowed(action) && !self.selected_folder_write_sync_required
+    }
+
+    pub(super) fn account_write_allowed(&self, action: MailAction) -> bool {
         self.profile.capabilities().mail().supports(action)
             && matches!(&self.sync_status, SyncStatus::UpToDate)
-            && !self.selected_folder_write_sync_required
             && !self.message_update_in_progress()
             && self.mail_write_recovery_reason.is_none()
     }
