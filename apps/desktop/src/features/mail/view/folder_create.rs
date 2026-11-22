@@ -1,6 +1,8 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use einfach_mail_application::{FolderCreateRequest, FolderMutationOutcome, MailWorkflowError};
+use einfach_mail_application::{
+    FolderCreateRequest, FolderMutationOutcome, MailSession, MailWorkflowError,
+};
 use einfach_mail_domain::{FolderDisplayName, FolderReference, MailAction, MailFolder};
 use gpui_kit::component::{
     Disableable, WindowExt,
@@ -9,11 +11,11 @@ use gpui_kit::component::{
     form::{Field, Form},
     input::{Input, InputState},
     searchable_list::{SearchableListItem, SearchableVec},
-    select::{Select, SelectState},
+    select::SelectState,
 };
 use gpui_kit::{
-    App, AsyncApp, Context, Entity, Focusable, IntoElement, Render, Subscription, Window, div,
-    prelude::*,
+    App, AsyncApp, ClickEvent, Context, Entity, Focusable, IntoElement, Render, Subscription,
+    WeakEntity, Window, div, prelude::*,
 };
 
 use crate::components::{InfoBar, keyboard_focus};
@@ -32,6 +34,15 @@ pub(super) enum FolderCreateStatus {
     Confirmed,
     NeedsSync,
     OutcomeUnknown,
+}
+
+impl FolderCreateStatus {
+    fn should_close_dialog(self) -> bool {
+        matches!(
+            self,
+            Self::Confirmed | Self::NeedsSync | Self::OutcomeUnknown
+        )
+    }
 }
 
 pub(super) struct FolderCreateControl {
@@ -73,14 +84,7 @@ impl FolderCreateDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
-        let parent = cx.new(|cx| {
-            SelectState::new(
-                SearchableVec::new(folder_create_parent_options(folders)),
-                Some(gpui_kit::component::IndexPath::new(0)),
-                window,
-                cx,
-            )
-        });
+        let parent = Self::new_parent_picker(folders, window, cx);
         let _subscription = cx.observe(&mail_view, |_, _, cx| cx.notify());
         Self {
             mail_view,
@@ -90,30 +94,52 @@ impl FolderCreateDialog {
         }
     }
 
+    fn new_parent_picker(
+        folders: &[MailFolder],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SelectState<SearchableVec<FolderCreateParentOption>>> {
+        cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(folder_create_parent_options(folders)),
+                Some(gpui_kit::component::IndexPath::new(0)),
+                window,
+                cx,
+            )
+        })
+    }
+
     fn request(&self, cx: &App) -> Result<FolderCreateRequest, &'static str> {
-        let display_name =
-            FolderDisplayName::new(self.name.read(cx).value().to_string()).map_err(|error| {
-                match error {
-                    einfach_mail_domain::InvalidFolderDisplayName::Empty => "Enter a folder name.",
-                    einfach_mail_domain::InvalidFolderDisplayName::ControlCharacter => {
-                        "Folder names cannot contain control characters."
-                    }
+        Ok(FolderCreateRequest::new(
+            self.selected_parent(cx),
+            self.display_name(cx)?,
+        ))
+    }
+
+    fn display_name(&self, cx: &App) -> Result<FolderDisplayName, &'static str> {
+        FolderDisplayName::new(self.name.read(cx).value().to_string()).map_err(
+            |error| match error {
+                einfach_mail_domain::InvalidFolderDisplayName::Empty => "Enter a folder name.",
+                einfach_mail_domain::InvalidFolderDisplayName::ControlCharacter => {
+                    "Folder names cannot contain control characters."
                 }
-            })?;
-        let parent = self
-            .parent
+            },
+        )
+    }
+
+    fn selected_parent(&self, cx: &App) -> Option<FolderReference> {
+        self.parent
             .read(cx)
             .selected_value()
             .cloned()
-            .unwrap_or(None);
-        Ok(FolderCreateRequest::new(parent, display_name))
+            .unwrap_or(None)
     }
 }
 
 impl Render for FolderCreateDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.mail_view.read(cx).folder_create_status;
-        let mut form = folder_create_fields(&self.name, &self.parent, status);
+        let mut form = folder_create_fields(&self.name, &self.parent, status, window);
 
         if let Some((message, pending)) = folder_create_status_message(status) {
             form = form.footer(folder_create_feedback(message, pending));
@@ -144,6 +170,7 @@ fn folder_create_fields(
     name: &Entity<InputState>,
     parent: &Entity<SelectState<SearchableVec<FolderCreateParentOption>>>,
     status: FolderCreateStatus,
+    window: &Window,
 ) -> Form {
     let disabled = matches!(
         status,
@@ -154,7 +181,7 @@ fn folder_create_fields(
     );
     Form::new()
         .child(folder_create_name_field(name, disabled))
-        .child(folder_create_parent_field(parent, disabled))
+        .child(folder_create_parent_field(parent, disabled, window))
 }
 
 fn folder_create_name_field(name: &Entity<InputState>, disabled: bool) -> Field {
@@ -170,9 +197,10 @@ fn folder_create_name_field(name: &Entity<InputState>, disabled: bool) -> Field 
 fn folder_create_parent_field(
     parent: &Entity<SelectState<SearchableVec<FolderCreateParentOption>>>,
     disabled: bool,
+    window: &Window,
 ) -> Field {
     Field::new().label("Parent folder").child(
-        Select::new(parent)
+        keyboard_focus::select(parent, window)
             .id("mail-folder-create-parent")
             .placeholder("Mailbox root")
             .accessibility_label("Parent folder")
@@ -236,21 +264,15 @@ impl MailView {
         let weak_view = cx.entity().downgrade();
         let form_for_submit = form.clone();
         window.open_dialog(cx, move |dialog, window, cx| {
-            if first_render.replace(false) {
-                focus_name.focus_handle(cx).focus(window, cx);
-            }
-            let footer = folder_create_footer(&form, window, cx);
-            let weak_view = weak_view.clone();
-            let form = form_for_submit.clone();
+            focus_folder_create_name_once(&first_render, &focus_name, window, cx);
             dialog
                 .title("Create folder")
                 .child(form_for_submit.clone())
-                .footer(footer)
-                .on_ok(move |_, _, cx| {
-                    weak_view.upgrade().is_some_and(|view| {
-                        view.update(cx, |view, cx| view.submit_folder_create(&form, cx))
-                    })
-                })
+                .footer(folder_create_footer(&form, window, cx))
+                .on_ok(folder_create_submit_handler(
+                    weak_view.clone(),
+                    form_for_submit.clone(),
+                ))
         });
     }
 
@@ -259,16 +281,22 @@ impl MailView {
         form: &Entity<FolderCreateDialog>,
         cx: &mut Context<Self>,
     ) -> bool {
-        match self.folder_create_status {
-            FolderCreateStatus::Confirmed
-            | FolderCreateStatus::NeedsSync
-            | FolderCreateStatus::OutcomeUnknown => return true,
-            FolderCreateStatus::Pending => return false,
-            FolderCreateStatus::Ready | FolderCreateStatus::Failed(_) => {}
+        if self.folder_create_status.should_close_dialog() {
+            return true;
         }
-        if !self.account_write_allowed(MailAction::CreateFolder) {
+        if self.folder_create_status == FolderCreateStatus::Pending
+            || !self.account_write_allowed(MailAction::CreateFolder)
+        {
             return false;
         }
+        self.submit_folder_create_form(form, cx)
+    }
+
+    fn submit_folder_create_form(
+        &mut self,
+        form: &Entity<FolderCreateDialog>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let request = match form.read(cx).request(cx) {
             Ok(request) => request,
             Err(message) => {
@@ -285,17 +313,10 @@ impl MailView {
         self.folder_create_status = FolderCreateStatus::Pending;
         let workflow = Arc::clone(&self.workflow);
         self.message_update_task = Some(cx.spawn(async move |this, cx: &mut AsyncApp| {
-            let result = workflow.create_folder(request).await;
-            let refreshed_folders = match result {
-                Ok(FolderMutationOutcome::ConfirmedAndSynced(_)) => {
-                    workflow.list_cached_folders().await.ok()
-                }
-                Ok(FolderMutationOutcome::ConfirmedNeedsSync(_))
-                | Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync)
-                | Err(_) => None,
-            };
+            let create_outcome = workflow.create_folder(request).await;
+            let refreshed_folders = refreshed_folder_list(workflow.as_ref(), &create_outcome).await;
             let _ = this.update(cx, |view, cx| {
-                view.finish_folder_create(result, refreshed_folders);
+                view.finish_folder_create(create_outcome, refreshed_folders);
                 cx.notify();
             });
         }));
@@ -304,28 +325,22 @@ impl MailView {
 
     fn finish_folder_create(
         &mut self,
-        result: Result<FolderMutationOutcome, MailWorkflowError>,
+        create_outcome: Result<FolderMutationOutcome, MailWorkflowError>,
         refreshed_folders: Option<Vec<MailFolder>>,
     ) {
         self.message_update_task = None;
-        match result {
+        match create_outcome {
             Ok(FolderMutationOutcome::ConfirmedAndSynced(_)) => {
-                self.finish_confirmed_folder_create(refreshed_folders);
+                self.finish_confirmed_folder_create(refreshed_folders)
             }
             Ok(FolderMutationOutcome::ConfirmedNeedsSync(_)) => {
-                self.require_folder_create_sync(
-                    FolderCreateStatus::NeedsSync,
-                    MailWriteRecoveryReason::FolderCreateNeedsSync,
-                );
+                self.mark_folder_create_needs_sync()
             }
             Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync) => {
-                self.require_folder_create_sync(
-                    FolderCreateStatus::OutcomeUnknown,
-                    MailWriteRecoveryReason::FolderCreateOutcomeUnknown,
-                );
+                self.mark_folder_create_outcome_unknown()
             }
             Err(error) => {
-                self.folder_create_status = FolderCreateStatus::Failed(mail_error_message(error));
+                self.folder_create_status = FolderCreateStatus::Failed(mail_error_message(error))
             }
         }
     }
@@ -350,6 +365,20 @@ impl MailView {
         self.folder_create_status = status;
         self.mail_write_recovery_reason = Some(reason);
     }
+
+    fn mark_folder_create_needs_sync(&mut self) {
+        self.require_folder_create_sync(
+            FolderCreateStatus::NeedsSync,
+            MailWriteRecoveryReason::FolderCreateNeedsSync,
+        );
+    }
+
+    fn mark_folder_create_outcome_unknown(&mut self) {
+        self.require_folder_create_sync(
+            FolderCreateStatus::OutcomeUnknown,
+            MailWriteRecoveryReason::FolderCreateOutcomeUnknown,
+        );
+    }
 }
 
 fn folder_create_footer(
@@ -360,20 +389,63 @@ fn folder_create_footer(
     let status = form.read(cx).mail_view.read(cx).folder_create_status;
     let (close_label, action_label) = folder_create_footer_labels(status);
     DialogFooter::new()
-        .child(
-            DialogClose::new()
-                .trigger(|button| keyboard_focus::keyboard_ring(button.label(close_label), window)),
-        )
-        .child(
-            DialogAction::new().child(
-                keyboard_focus::button("mail-folder-create-submit", window)
-                    .debug_selector(|| "mail-folder-create-submit".to_owned())
-                    .label(action_label)
-                    .primary()
-                    .loading(status == FolderCreateStatus::Pending)
-                    .disabled(status == FolderCreateStatus::Pending),
-            ),
-        )
+        .child(folder_create_close_action(close_label, window))
+        .child(folder_create_submit_action(action_label, status, window))
+}
+
+fn folder_create_close_action(label: &'static str, window: &Window) -> DialogClose {
+    DialogClose::new().trigger(|button| keyboard_focus::keyboard_ring(button.label(label), window))
+}
+
+fn folder_create_submit_action(
+    label: &'static str,
+    status: FolderCreateStatus,
+    window: &Window,
+) -> DialogAction {
+    DialogAction::new().child(
+        keyboard_focus::button("mail-folder-create-submit", window)
+            .debug_selector(|| "mail-folder-create-submit".to_owned())
+            .label(label)
+            .primary()
+            .loading(status == FolderCreateStatus::Pending)
+            .disabled(status == FolderCreateStatus::Pending),
+    )
+}
+
+fn focus_folder_create_name_once(
+    first_render: &Cell<bool>,
+    name: &Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if first_render.replace(false) {
+        name.focus_handle(cx).focus(window, cx);
+    }
+}
+
+fn folder_create_submit_handler(
+    weak_view: WeakEntity<MailView>,
+    form: Entity<FolderCreateDialog>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) -> bool + 'static {
+    move |_, _, cx| {
+        weak_view
+            .upgrade()
+            .is_some_and(|view| view.update(cx, |view, cx| view.submit_folder_create(&form, cx)))
+    }
+}
+
+async fn refreshed_folder_list(
+    workflow: &dyn MailSession,
+    create_outcome: &Result<FolderMutationOutcome, MailWorkflowError>,
+) -> Option<Vec<MailFolder>> {
+    match create_outcome {
+        Ok(FolderMutationOutcome::ConfirmedAndSynced(_)) => {
+            workflow.list_cached_folders().await.ok()
+        }
+        Ok(FolderMutationOutcome::ConfirmedNeedsSync(_))
+        | Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync)
+        | Err(_) => None,
+    }
 }
 
 fn folder_create_footer_labels(status: FolderCreateStatus) -> (&'static str, &'static str) {

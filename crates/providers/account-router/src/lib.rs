@@ -730,6 +730,7 @@ mod tests {
                 MailAction::Delete,
                 MailAction::SetJunkStatus,
                 MailAction::Copy,
+                MailAction::CreateFolder,
             ]))
         );
 

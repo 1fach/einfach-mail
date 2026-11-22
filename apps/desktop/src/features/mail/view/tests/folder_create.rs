@@ -353,8 +353,8 @@ async fn open_create_fixture(
                 view.account_write_allowed(MailAction::CreateFolder),
             )
         });
-        assert_eq!(
-            ready.3, true,
+        assert!(
+            ready.3,
             "folder creation account preflight state: {ready:?}"
         );
     }
@@ -543,6 +543,11 @@ async fn create_folder_pending_state_blocks_duplicate_submission(cx: &mut TestAp
     assert_eq!(
         context.cx.update(|app| view.read(app).folder_create_status),
         super::super::folder_create::FolderCreateStatus::Pending
+    );
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-create-submit").disabled()),
+        Some(true),
+        "Create is disabled while the workflow is pending"
     );
     submit_folder_create(context);
     assert_eq!(session.requests().len(), 1);
