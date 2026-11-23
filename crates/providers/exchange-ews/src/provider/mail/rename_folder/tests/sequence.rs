@@ -72,6 +72,18 @@ const INTERNAL_SERVER_ERROR_WITH_SERVER_BUSY: &[u8] =
   </m:UpdateFolderResponseMessage>
  </m:ResponseMessages></m:UpdateFolderResponse></s:Body>
 </s:Envelope>"#;
+const WARNING_WITH_STANDALONE_SERVER_BUSY: &[u8] =
+    br#"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+ xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"
+ xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+ <s:Body><m:UpdateFolderResponse><m:ResponseMessages>
+  <m:UpdateFolderResponseMessage ResponseClass="Warning">
+   <m:MessageText>Synthetic warning response</m:MessageText>
+   <m:ResponseCode>ErrorServerBusy</m:ResponseCode>
+   <m:Folders />
+  </m:UpdateFolderResponseMessage>
+ </m:ResponseMessages></m:UpdateFolderResponse></s:Body>
+</s:Envelope>"#;
 
 struct RenameFolderRig {
     server: MockServer,
@@ -305,6 +317,26 @@ async fn ews_rename_folder_treats_ambiguous_responses_as_unknown_without_replay(
     ] {
         assert_unknown_response_once(response, case).await;
     }
+}
+
+#[tokio::test]
+async fn ews_rename_folder_warning_with_standalone_server_busy_is_unknown_without_replay() {
+    let rig = RenameFolderRig::start().await;
+    let (result, _, mock) = run_rename_folder(
+        &rig,
+        &Reply::ok(WARNING_WITH_STANDALONE_SERVER_BUSY),
+        "Renamed Projects",
+        LONG_TIMEOUT,
+    )
+    .await;
+
+    assert_eq!(
+        result,
+        Err(MailOperationError::FolderWriteOutcomeUnknown),
+        "a warning with standalone ErrorServerBusy leaves the dispatched Rename uncertain",
+    );
+    mock.assert_calls_async(1).await;
+    assert_eq!(rig.request_bodies(), [expected_request()]);
 }
 
 #[tokio::test]
