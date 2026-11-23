@@ -44,6 +44,7 @@ pub(super) enum GraphReadOperation {
     FolderAlias,
     UnreadMessages,
     MessageBody,
+    ForwardSource,
     CalendarEventRead,
 }
 
@@ -62,6 +63,8 @@ pub(super) enum GraphPostJsonOperation {
     FolderCreateChild,
     FolderMove,
     CalendarEventCreate,
+    ReplyAllDraftCreate,
+    ForwardDraftCreate,
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +79,7 @@ enum GraphRequestOperation {
     MessageDelta,
     CalendarViewDelta(GraphCalendarDeltaOperation),
     SendMail(Arc<[u8]>),
+    SendDraft,
     PostJson {
         operation: GraphPostJsonOperation,
         body: Arc<[u8]>,
@@ -97,9 +101,11 @@ impl GraphRequestOperation {
                 | GraphReadOperation::FolderAlias
                 | GraphReadOperation::UnreadMessages
                 | GraphReadOperation::MessageBody
+                | GraphReadOperation::ForwardSource
                 | GraphReadOperation::CalendarEventRead,
             )
             | Self::SendMail(_)
+            | Self::SendDraft
             | Self::PostJson { .. }
             | Self::PatchJson { .. }
             | Self::DeleteCalendarEvent(_) => false,
@@ -125,16 +131,23 @@ impl GraphRequestOperation {
                     | GraphPostJsonOperation::FolderMove,
                 ..
             } => false,
-            Self::Get(GraphReadOperation::MessageBody | GraphReadOperation::CalendarEventRead)
+            Self::Get(
+                GraphReadOperation::MessageBody
+                | GraphReadOperation::ForwardSource
+                | GraphReadOperation::CalendarEventRead,
+            )
             | Self::MessageDelta
             | Self::CalendarViewDelta(_)
             | Self::PostJson {
                 operation:
                     GraphPostJsonOperation::MessageMove
                     | GraphPostJsonOperation::MessageCopy
-                    | GraphPostJsonOperation::CalendarEventCreate,
+                    | GraphPostJsonOperation::CalendarEventCreate
+                    | GraphPostJsonOperation::ReplyAllDraftCreate
+                    | GraphPostJsonOperation::ForwardDraftCreate,
                 ..
             }
+            | Self::SendDraft
             | Self::PatchJson {
                 operation:
                     GraphPatchOperation::MessageUpdate | GraphPatchOperation::CalendarEventUpdate,
@@ -150,7 +163,7 @@ impl GraphRequestOperation {
 
     fn uncertain_write_error(&self) -> Option<GraphError> {
         match self {
-            Self::SendMail(_) => Some(GraphError::SendOutcomeUnknown),
+            Self::SendMail(_) | Self::SendDraft => Some(GraphError::SendOutcomeUnknown),
             Self::PostJson {
                 operation: GraphPostJsonOperation::MessageMove,
                 ..
@@ -174,6 +187,12 @@ impl GraphRequestOperation {
                 operation: GraphPostJsonOperation::CalendarEventCreate,
                 ..
             } => Some(GraphError::CalendarEventCreationOutcomeUnknown),
+            Self::PostJson {
+                operation:
+                    GraphPostJsonOperation::ReplyAllDraftCreate
+                    | GraphPostJsonOperation::ForwardDraftCreate,
+                ..
+            } => Some(GraphError::SendOutcomeUnknown),
             Self::PatchJson {
                 operation: GraphPatchOperation::MessageUpdate,
                 ..
@@ -188,6 +207,16 @@ impl GraphRequestOperation {
             } => Some(GraphError::FolderWriteOutcomeUnknown),
             Self::DeleteCalendarEvent(_) => Some(GraphError::CalendarEventDeletionOutcomeUnknown),
             Self::Get(_) | Self::MessageDelta | Self::CalendarViewDelta(_) => None,
+        }
+    }
+
+    fn preference_header(&self) -> Option<&'static str> {
+        match self {
+            Self::Get(GraphReadOperation::ForwardSource) => {
+                Some("IdType=\"ImmutableId\", outlook.body-content-type=\"text\"")
+            }
+            _ if self.uses_immutable_ids() => Some("IdType=\"ImmutableId\""),
+            _ => None,
         }
     }
 }
@@ -222,6 +251,10 @@ struct GraphCommand {
 #[derive(Eq, PartialEq)]
 pub(super) enum GraphResponse {
     Body(Vec<u8>),
+    ForwardSource {
+        body: Vec<u8>,
+        preference_applied: Vec<String>,
+    },
     FolderNotFound,
     MessageDeltaReset(Option<String>),
     CalendarViewDeltaReset {
@@ -234,6 +267,7 @@ impl std::fmt::Debug for GraphResponse {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Body(_) => formatter.write_str("Body(<redacted>)"),
+            Self::ForwardSource { .. } => formatter.write_str("ForwardSource(<redacted>)"),
             Self::FolderNotFound => formatter.write_str("FolderNotFound"),
             Self::MessageDeltaReset(_) => formatter.write_str("MessageDeltaReset(<redacted>)"),
             Self::CalendarViewDeltaReset { .. } => {
@@ -248,6 +282,7 @@ impl GraphResponse {
         match self {
             Self::Body(body) => Ok(body),
             Self::FolderNotFound
+            | Self::ForwardSource { .. }
             | Self::MessageDeltaReset(_)
             | Self::CalendarViewDeltaReset { .. } => Err(GraphError::InvalidResponse),
         }
@@ -293,6 +328,27 @@ impl GraphTransportHandle {
         }
     }
 
+    pub(super) async fn get_forward_source(
+        &self,
+        url: GraphUrl,
+        token: Arc<AccessToken>,
+    ) -> Result<(Vec<u8>, Vec<String>), GraphError> {
+        match self
+            .request(
+                GraphRequestOperation::Get(GraphReadOperation::ForwardSource),
+                url,
+                token,
+            )
+            .await?
+        {
+            GraphResponse::ForwardSource {
+                body,
+                preference_applied,
+            } => Ok((body, preference_applied)),
+            _ => Err(GraphError::InvalidResponse),
+        }
+    }
+
     pub(super) async fn post_mail(
         &self,
         url: GraphUrl,
@@ -305,6 +361,20 @@ impl GraphTransportHandle {
         {
             GraphResponse::Body(body) if body.is_empty() => Ok(()),
             _ => Err(GraphError::InvalidResponse),
+        }
+    }
+
+    pub(super) async fn send_draft(
+        &self,
+        url: GraphUrl,
+        token: Arc<AccessToken>,
+    ) -> Result<(), GraphError> {
+        match self
+            .request(GraphRequestOperation::SendDraft, url, token)
+            .await?
+        {
+            GraphResponse::Body(body) if body.is_empty() => Ok(()),
+            _ => Err(GraphError::SendOutcomeUnknown),
         }
     }
 

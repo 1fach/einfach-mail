@@ -73,9 +73,9 @@ impl GraphApi {
                     response_bytes,
                 )))
             }
-            GraphResponse::FolderNotFound | GraphResponse::MessageDeltaReset(_) => {
-                Err(GraphError::InvalidResponse)
-            }
+            GraphResponse::FolderNotFound
+            | GraphResponse::ForwardSource { .. }
+            | GraphResponse::MessageDeltaReset(_) => Err(GraphError::InvalidResponse),
         }
     }
 

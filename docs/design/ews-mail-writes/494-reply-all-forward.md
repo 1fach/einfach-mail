@@ -1,8 +1,15 @@
 # Reply all and forward
 
 - Issue: [#494](https://github.com/1fach/einfach-mail/issues/494)
-- Status: design only
+- Status: G2 implementation complete; review pending
 - Date: 2026-11-23
+
+## Progress
+
+- [x] G1 domain, application workflow, and encrypted recovery marker merged in PR #620.
+- [x] G2 Graph v1.0 create, verified Text-source read, and one-shot draft-send paths implemented with synthetic request, workflow, and mutation coverage. ReplyAll and Forward capabilities remain off; no live Microsoft 365 tenant or Exchange host ran these flows.
+- [ ] G3 native compose and recovery UI, with capabilities still off.
+- [ ] G4 separately enable ReplyAll and Forward after final synthetic coverage and the required live Graph checks.
 
 ## Part 1. Design
 

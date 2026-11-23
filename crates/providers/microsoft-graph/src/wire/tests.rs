@@ -221,4 +221,5 @@ include!("tests/folder_rename.rs");
 include!("tests/folder_move.rs");
 include!("tests/pagination.rs");
 include!("tests/mail.rs");
+include!("tests/send_draft.rs");
 include!("tests/calendar.rs");

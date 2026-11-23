@@ -10,6 +10,7 @@ use einfach_mail_domain::{CalendarViewRange, MailFolderKind};
 const GRAPH_API_PATH_PREFIX: &str = "/v1.0/";
 const FOLDER_SELECT: &str = "id,displayName,isHidden,unreadItemCount";
 const MESSAGE_SELECT: &str = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview";
+const FORWARD_SOURCE_SELECT: &str = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body";
 pub const CALENDAR_EVENT_EDIT_SELECT: &str = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,changeKey";
 pub const MAX_GRAPH_CALENDAR_DELTA_URL_BYTES: usize = 16 * 1024;
 
@@ -190,6 +191,33 @@ impl GraphAuthority {
         url.path_segments_mut()
             .map_err(|()| GraphError::UnsafeLink)?
             .push("reply");
+        self.validated_url(url)
+    }
+
+    pub fn message_forward_source_path(&self, message_id: &str) -> Result<GraphUrl, GraphError> {
+        let mut url = self.message_path(message_id)?;
+        url.query_pairs_mut()
+            .append_pair("$select", FORWARD_SOURCE_SELECT);
+        self.validated_url(url)
+    }
+
+    pub fn message_create_reply_all_path(&self, message_id: &str) -> Result<GraphUrl, GraphError> {
+        self.message_action_path(message_id, "createReplyAll")
+    }
+
+    pub fn message_create_forward_path(&self, message_id: &str) -> Result<GraphUrl, GraphError> {
+        self.message_action_path(message_id, "createForward")
+    }
+
+    pub fn message_send_draft_path(&self, message_id: &str) -> Result<GraphUrl, GraphError> {
+        self.message_action_path(message_id, "send")
+    }
+
+    fn message_action_path(&self, message_id: &str, action: &str) -> Result<GraphUrl, GraphError> {
+        let mut url = self.message_path(message_id)?;
+        url.path_segments_mut()
+            .map_err(|()| GraphError::UnsafeLink)?
+            .push(action);
         self.validated_url(url)
     }
 
