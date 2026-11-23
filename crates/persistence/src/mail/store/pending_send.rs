@@ -353,6 +353,61 @@ pub(super) fn insert_pending_send(
         .map_err(Into::into)
 }
 
+pub(super) fn update_pending_send(
+    connection: &Connection,
+    expected: &PendingMailSend,
+    next: &PendingMailSend,
+) -> CacheResult<usize> {
+    let (previous_phase, previous_draft_id, next_phase, next_draft_id) =
+        phase_update_values(expected, next)?;
+    connection
+        .execute(
+            "UPDATE mail_pending_send SET phase = ?1, draft_id = ?2
+             WHERE account_id = ?3 AND operation_id = ?4 AND phase = ?5 AND draft_id IS ?6",
+            params![
+                next_phase,
+                next_draft_id,
+                expected.account_id().as_str(),
+                expected.operation_id().as_uuid().to_string(),
+                previous_phase,
+                previous_draft_id,
+            ],
+        )
+        .map_err(Into::into)
+}
+
+fn phase_update_values<'a>(
+    expected: &'a PendingMailSend,
+    next: &'a PendingMailSend,
+) -> CacheResult<(&'static str, Option<&'a str>, &'static str, Option<&'a str>)> {
+    if expected.account_id() != next.account_id()
+        || expected.operation_id() != next.operation_id()
+        || expected.target() != next.target()
+        || expected.created_at() != next.created_at()
+        || !has_valid_phase_transition(expected.phase(), next.phase())
+    {
+        return Err(CacheFailure::InvalidData);
+    }
+    let (expected_phase, expected_draft_id) = phase_values(expected.phase())?;
+    let (next_phase, next_draft_id) = phase_values(next.phase())?;
+    Ok((expected_phase, expected_draft_id, next_phase, next_draft_id))
+}
+
+fn has_valid_phase_transition(previous: &MailSendPhase, next: &MailSendPhase) -> bool {
+    match (previous, next) {
+        (MailSendPhase::CreateMayHaveDispatched, MailSendPhase::DraftReady { .. }) => true,
+        (
+            MailSendPhase::DraftReady { draft_id: previous },
+            MailSendPhase::SendMayHaveDispatched { draft_id: next },
+        )
+        | (
+            MailSendPhase::SendMayHaveDispatched { draft_id: previous },
+            MailSendPhase::DraftReady { draft_id: next },
+        ) => previous == next,
+        _ => false,
+    }
+}
+
 pub(super) fn read_pending_send(
     connection: &Connection,
     account_id: &str,

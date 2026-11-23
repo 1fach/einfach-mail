@@ -1,7 +1,7 @@
 use super::{
-    InvalidMailRecipients, MailDraft, MailForwardDraft, MailRecipient, MailRecipients,
-    MailReplyAllDraft, MailReplyDraft, MailReplySource, MailSendOperationId, MailSendPhase,
-    MailSubject, PlainTextBody,
+    InvalidMailRecipients, MailDraft, MailForwardDraft, MailForwardHeaders, MailForwardSourceText,
+    MailRecipient, MailRecipients, MailReplyAllDraft, MailReplyDraft, MailReplySource,
+    MailSendOperationId, MailSendPhase, MailSubject, PlainTextBody,
 };
 use crate::{AccountId, FolderId, FolderReference, MessageId};
 
@@ -146,6 +146,14 @@ fn reply_all_forward_target_and_draft_debug_redacts_private_values() {
     let debug_outputs = [
         format!("{reply_all:?}"),
         format!("{forward:?}"),
+        format!(
+            "{:?}",
+            forward.compose(&MailForwardSourceText::new(
+                MailForwardHeaders::default()
+                    .with_from(Some("private-source@example.test".to_owned())),
+                PlainTextBody::new("private forwarded body".to_owned()),
+            ))
+        ),
         format!("{:?}", pending.target()),
         format!("{:?}", pending.phase()),
         format!("{pending:?}"),
@@ -161,6 +169,8 @@ fn reply_all_forward_target_and_draft_debug_redacts_private_values() {
             "private-draft-id",
             "Synthetic private source subject",
             private_body,
+            "private-source@example.test",
+            "private forwarded body",
         ] {
             assert!(
                 !debug_output.contains(private_value),
@@ -168,6 +178,57 @@ fn reply_all_forward_target_and_draft_debug_redacts_private_values() {
             );
         }
     }
+}
+
+#[test]
+fn forward_source_header_fields_cannot_inject_extra_lines() {
+    let account = AccountId::try_from("synthetic-account".to_owned())
+        .expect("synthetic account ID is non-empty");
+    let source = MailReplySource::new(
+        FolderReference::new(
+            account,
+            FolderId::try_from("synthetic-folder-id".to_owned())
+                .expect("synthetic folder ID is non-empty"),
+        ),
+        MessageId::try_from("synthetic-message-id".to_owned())
+            .expect("synthetic message ID is non-empty"),
+    );
+    let recipients = MailRecipients::try_new(vec![
+        "forward-recipient@example.test"
+            .parse()
+            .expect("synthetic recipient is valid"),
+    ])
+    .expect("forward recipient list is non-empty");
+    let draft = MailForwardDraft::new(
+        source,
+        recipients,
+        PlainTextBody::new("Synthetic note\nSubject: note content".to_owned()),
+    );
+    let headers = MailForwardHeaders::default()
+        .with_from(Some(
+            "source@example.test\r\nBcc: injected@example.test".to_owned(),
+        ))
+        .with_date(Some("Mon, 23 Nov\u{0007}\nX-Date: injected".to_owned()))
+        .with_to(Some("original@example.test\rX-To: injected".to_owned()))
+        .with_cc(Some("copy@example.test\nBcc: injected".to_owned()))
+        .with_subject(Some("Synthetic\r\nSubject: injected".to_owned()));
+    let source_text = MailForwardSourceText::new(
+        headers,
+        PlainTextBody::new("Source body\nSubject: body content".to_owned()),
+    );
+    let composed = draft.compose(&source_text);
+    let body = composed.body().as_str();
+
+    assert!(body.contains(
+        "---------- Forwarded message ----------\nFrom: source@example.test Bcc: injected@example.test\nDate: Mon, 23 Nov X-Date: injected\nTo: original@example.test X-To: injected\nCc: copy@example.test Bcc: injected\nSubject: Synthetic Subject: injected\n\nSource body\nSubject: body content"
+    ));
+    let forwarded_headers = body
+        .split("---------- Forwarded message ----------\n")
+        .nth(1)
+        .and_then(|section| section.split("\n\n").next())
+        .expect("forwarded header block exists");
+    assert_eq!(forwarded_headers.lines().count(), 5);
+    assert!(body.ends_with("Source body\nSubject: body content"));
 }
 
 #[test]

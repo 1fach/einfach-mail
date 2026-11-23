@@ -513,6 +513,25 @@ pub trait MailCache: Send + Sync {
         pending: &PendingMailSend,
     ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_;
 
+    /// Atomically advances one matching pending-send marker to its next durable phase.
+    ///
+    /// Implementations preserve its account, operation, target, and creation time. The default
+    /// fails closed for caches that do not support phase updates.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailCacheError::AccountMismatch`] for another account,
+    /// [`MailCacheError::PendingSendMismatch`] when the stored marker differs from `expected` or
+    /// the transition is invalid, [`MailCacheError::PendingSendNotFound`] when the marker is gone,
+    /// or [`MailCacheError::Unavailable`] when the transaction fails.
+    fn advance_pending_send(
+        &self,
+        _expected: &PendingMailSend,
+        _next: &PendingMailSend,
+    ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        std::future::ready(Err(MailCacheError::Unavailable))
+    }
+
     /// Clears only the marker with the matching operation identifier.
     ///
     /// # Errors

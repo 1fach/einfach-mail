@@ -15,9 +15,10 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind,
-    MailForwardDraft, MailRecipient, MailRecipients, MailReplyDraft, MailReplySource,
-    MailSendOperationId, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
-    MessageDeltaPage, MessageDeltaProgress, MessageId, PlainTextBody, ReadState,
+    MailForwardDraft, MailRecipient, MailRecipients, MailReplyAllDraft, MailReplyDraft,
+    MailReplySource, MailSendOperationId, MailSendPhase, MessageBody, MessageBodyType,
+    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
+    PlainTextBody, ReadState,
 };
 use tempfile::TempDir;
 

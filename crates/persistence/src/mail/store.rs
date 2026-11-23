@@ -45,7 +45,7 @@ use self::{
         nullable_message_columns_sql, raw_message_from_row, read_cached_message, read_messages,
         read_state_from_bool,
     },
-    pending_send::{insert_pending_send, read_pending_send},
+    pending_send::{insert_pending_send, read_pending_send, update_pending_send},
     sync::{
         apply_delta_change, begin_checkpoint_write, begin_full_resync_transaction, body_type_name,
         ensure_account_scope_row, read_sync_state, update_sync_progress,
@@ -130,6 +130,25 @@ impl SqliteAccountCache {
             .await
             .map_err(MailCacheFailure::public)
     }
+}
+
+fn advance_pending_send_transaction(
+    connection: &mut Connection,
+    expected: &PendingMailSend,
+    next: &PendingMailSend,
+) -> MailCacheResult<()> {
+    let transaction = connection.transaction()?;
+    let Some(current) = read_pending_send(&transaction, expected.account_id().as_str())? else {
+        return Err(MailCacheFailure::PendingSendNotFound);
+    };
+    if current.operation_id() != expected.operation_id() || current != *expected {
+        return Err(MailCacheFailure::PendingSendMismatch);
+    }
+    if update_pending_send(&transaction, expected, next)? == 0 {
+        return Err(MailCacheFailure::PendingSendMismatch);
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 impl MailCache for SqliteAccountCache {
@@ -782,6 +801,28 @@ impl MailCache for SqliteAccountCache {
                         return Err(MailCacheFailure::SendAlreadyPending);
                     }
                     Ok(())
+                })
+                .await
+                .map_err(MailCacheFailure::public)
+        }
+    }
+
+    fn advance_pending_send(
+        &self,
+        expected: &PendingMailSend,
+        next: &PendingMailSend,
+    ) -> impl Future<Output = Result<(), MailCacheError>> + Send + '_ {
+        let validation = self
+            .check_mail_account(expected.account_id())
+            .and_then(|()| self.check_mail_account(next.account_id()));
+        let expected = expected.clone();
+        let next = next.clone();
+        let client = self.client.clone();
+        async move {
+            validation?;
+            client
+                .conn_mut_and_then(move |connection| {
+                    advance_pending_send_transaction(connection, &expected, &next)
                 })
                 .await
                 .map_err(MailCacheFailure::public)

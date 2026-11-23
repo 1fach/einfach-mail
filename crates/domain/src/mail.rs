@@ -21,9 +21,10 @@ pub use junk_status::JunkStatus;
 pub use preview::MessagePreview;
 pub use send::{
     InvalidMailRecipient, InvalidMailRecipients, InvalidMailSubject, MailDraft, MailForwardDraft,
-    MailRecipient, MailRecipients, MailReplyAllDraft, MailReplyDraft, MailReplySource,
-    MailSendOperationId, MailSendPhase, MailSendPhaseTransitionError, MailSendTarget, MailSubject,
-    PendingMailSend, PlainTextBody,
+    MailForwardHeaders, MailForwardSourceText, MailForwardSubmission, MailRecipient,
+    MailRecipients, MailReplyAllDraft, MailReplyDraft, MailReplySource, MailSendOperationId,
+    MailSendPhase, MailSendPhaseTransitionError, MailSendTarget, MailSubject, PendingMailSend,
+    PlainTextBody,
 };
 pub use unread_count::UnreadCount;
 

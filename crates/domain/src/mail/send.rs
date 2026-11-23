@@ -379,6 +379,177 @@ impl fmt::Debug for MailForwardDraft {
     }
 }
 
+/// Sanitized single-line headers available when composing a plain-text forward.
+#[derive(Clone, Default, Eq, PartialEq)]
+pub struct MailForwardHeaders {
+    from: Option<Box<str>>,
+    date: Option<Box<str>>,
+    to: Option<Box<str>>,
+    cc: Option<Box<str>>,
+    subject: Option<Box<str>>,
+}
+
+impl MailForwardHeaders {
+    /// Adds the source's From value after flattening controls and whitespace.
+    #[must_use]
+    pub fn with_from(mut self, value: Option<String>) -> Self {
+        self.from = sanitize_forward_header(value);
+        self
+    }
+
+    /// Adds the source's Date value after flattening controls and whitespace.
+    #[must_use]
+    pub fn with_date(mut self, value: Option<String>) -> Self {
+        self.date = sanitize_forward_header(value);
+        self
+    }
+
+    /// Adds the source's To value after flattening controls and whitespace.
+    #[must_use]
+    pub fn with_to(mut self, value: Option<String>) -> Self {
+        self.to = sanitize_forward_header(value);
+        self
+    }
+
+    /// Adds the source's Cc value after flattening controls and whitespace.
+    #[must_use]
+    pub fn with_cc(mut self, value: Option<String>) -> Self {
+        self.cc = sanitize_forward_header(value);
+        self
+    }
+
+    /// Adds the source's Subject value after flattening controls and whitespace.
+    #[must_use]
+    pub fn with_subject(mut self, value: Option<String>) -> Self {
+        self.subject = sanitize_forward_header(value);
+        self
+    }
+
+    fn append_to(&self, body: &mut String) {
+        Self::append_line(body, "From", self.from.as_deref());
+        Self::append_line(body, "Date", self.date.as_deref());
+        Self::append_line(body, "To", self.to.as_deref());
+        Self::append_line(body, "Cc", self.cc.as_deref());
+        Self::append_line(body, "Subject", self.subject.as_deref());
+    }
+
+    fn append_line(body: &mut String, name: &str, value: Option<&str>) {
+        if let Some(value) = value {
+            body.push_str(name);
+            body.push_str(": ");
+            body.push_str(value);
+            body.push('\n');
+        }
+    }
+}
+
+impl fmt::Debug for MailForwardHeaders {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("MailForwardHeaders(<redacted>)")
+    }
+}
+
+/// A verified plain-text source snapshot and the safe fields used for forwarding.
+#[derive(Clone, Eq, PartialEq)]
+pub struct MailForwardSourceText {
+    headers: MailForwardHeaders,
+    body: PlainTextBody,
+}
+
+impl MailForwardSourceText {
+    /// Creates a typed source snapshot with sanitized header values.
+    #[must_use]
+    pub fn new(headers: MailForwardHeaders, body: PlainTextBody) -> Self {
+        Self { headers, body }
+    }
+
+    /// Returns the sanitized source headers.
+    #[must_use]
+    pub fn headers(&self) -> &MailForwardHeaders {
+        &self.headers
+    }
+
+    /// Returns the plain-text source body.
+    #[must_use]
+    pub fn body(&self) -> &PlainTextBody {
+        &self.body
+    }
+}
+
+impl fmt::Debug for MailForwardSourceText {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("MailForwardSourceText(<redacted>)")
+    }
+}
+
+/// The transient plain-text forward request passed from the application to a provider.
+#[derive(Eq, PartialEq)]
+pub struct MailForwardSubmission {
+    source: MailReplySource,
+    recipients: MailRecipients,
+    body: PlainTextBody,
+}
+
+impl MailForwardSubmission {
+    /// Returns the cached source identity that the provider must use.
+    #[must_use]
+    pub fn source(&self) -> &MailReplySource {
+        &self.source
+    }
+
+    /// Returns the validated forward recipients.
+    #[must_use]
+    pub fn recipients(&self) -> &MailRecipients {
+        &self.recipients
+    }
+
+    /// Returns the fully composed plain-text body.
+    #[must_use]
+    pub fn body(&self) -> &PlainTextBody {
+        &self.body
+    }
+}
+
+impl fmt::Debug for MailForwardSubmission {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("MailForwardSubmission(<redacted>)")
+    }
+}
+
+impl MailForwardDraft {
+    /// Composes the user note and a verified source snapshot into a transient forward value.
+    #[must_use]
+    pub fn compose(&self, source_text: &MailForwardSourceText) -> MailForwardSubmission {
+        let mut body = self.note.as_str().to_owned();
+        body.push_str("\n\n---------- Forwarded message ----------\n");
+        source_text.headers.append_to(&mut body);
+        body.push('\n');
+        body.push_str(source_text.body.as_str());
+        MailForwardSubmission {
+            source: self.source.clone(),
+            recipients: self.recipients.clone(),
+            body: PlainTextBody::new(body),
+        }
+    }
+}
+
+fn sanitize_forward_header(value: Option<String>) -> Option<Box<str>> {
+    value.and_then(|value| {
+        let flattened = value
+            .chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect::<String>();
+        let flattened = flattened.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!flattened.is_empty()).then(|| flattened.into_boxed_str())
+    })
+}
+
 /// An in-memory plain-text message ready for explicit submission.
 #[derive(Eq, PartialEq)]
 pub struct MailDraft {
@@ -752,6 +923,26 @@ impl PendingMailSend {
         }
         let mut pending = self.clone();
         pending.phase = MailSendPhase::SendMayHaveDispatched {
+            draft_id: draft_id.clone(),
+        };
+        Ok(pending)
+    }
+
+    /// Returns a draft-ready marker after an explicit provider rejection of draft sending.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailSendPhaseTransitionError`] unless this draft operation has a
+    /// `SendMayHaveDispatched` phase.
+    pub fn after_rejected_draft_send(&self) -> Result<Self, MailSendPhaseTransitionError> {
+        let MailSendPhase::SendMayHaveDispatched { draft_id } = &self.phase else {
+            return Err(MailSendPhaseTransitionError);
+        };
+        if !self.target.is_draft_operation() {
+            return Err(MailSendPhaseTransitionError);
+        }
+        let mut pending = self.clone();
+        pending.phase = MailSendPhase::DraftReady {
             draft_id: draft_id.clone(),
         };
         Ok(pending)

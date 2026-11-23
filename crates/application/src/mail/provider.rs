@@ -7,7 +7,8 @@ use std::{
 
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailCapabilities,
-    MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MailReplyDraft, MessageBody,
+    MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution, MailForwardSourceText,
+    MailForwardSubmission, MailReplyAllDraft, MailReplyDraft, MailReplySource, MessageBody,
     MessageDeltaLink, MessageDeltaPage, MessageId, ReadState,
 };
 use thiserror::Error;
@@ -686,6 +687,76 @@ pub trait MailProvider: Send + Sync {
         account_id: &AccountId,
         draft: MailReplyDraft,
     ) -> impl Future<Output = Result<(), MailSendProviderError>> + Send + '_;
+
+    /// Reads a verified plain-text snapshot for a forward before any write marker is staged.
+    ///
+    /// The default fails closed. Implementations must reject unverified source identity or content
+    /// and must not perform a write as part of this preflight.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailOperationError::UnsupportedOperation`] until a provider implements the
+    /// preflight, [`MailOperationError::AccountMismatch`] for another account, or another
+    /// operation error when the source cannot be verified as plain text.
+    fn read_forward_source_text(
+        &self,
+        _account_id: &AccountId,
+        _source: &MailReplySource,
+    ) -> impl Future<Output = Result<MailForwardSourceText, MailOperationError>> + Send + '_ {
+        ready(Err(MailOperationError::UnsupportedOperation))
+    }
+
+    /// Creates one reply-all draft and returns its provider-issued ID.
+    ///
+    /// The default fails closed until the provider implements this operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailSendProviderError::UnsupportedOperation`] until implemented,
+    /// [`MailSendProviderError::AccountMismatch`] for another account, or a definitive or unknown
+    /// send-provider error according to whether the draft may have been created.
+    fn create_reply_all_draft(
+        &self,
+        _account_id: &AccountId,
+        _draft: MailReplyAllDraft,
+    ) -> impl Future<Output = Result<MessageId, MailSendProviderError>> + Send + '_ {
+        ready(Err(MailSendProviderError::UnsupportedOperation))
+    }
+
+    /// Creates one forward draft and returns its provider-issued ID.
+    ///
+    /// The default fails closed until the provider implements this operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailSendProviderError::UnsupportedOperation`] until implemented,
+    /// [`MailSendProviderError::AccountMismatch`] for another account, or a definitive or unknown
+    /// send-provider error according to whether the draft may have been created.
+    fn create_forward_draft(
+        &self,
+        _account_id: &AccountId,
+        _submission: MailForwardSubmission,
+    ) -> impl Future<Output = Result<MessageId, MailSendProviderError>> + Send + '_ {
+        ready(Err(MailSendProviderError::UnsupportedOperation))
+    }
+
+    /// Sends one previously created draft using its provider-issued ID.
+    ///
+    /// Implementations submit exactly one request and do not retry an uncertain outcome. The
+    /// default fails closed until the provider implements draft sending.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailSendProviderError::UnsupportedOperation`] until implemented,
+    /// [`MailSendProviderError::AccountMismatch`] for another account, or a definitive or unknown
+    /// send-provider error.
+    fn send_draft(
+        &self,
+        _account_id: &AccountId,
+        _draft_id: &MessageId,
+    ) -> impl Future<Output = Result<(), MailSendProviderError>> + Send + '_ {
+        ready(Err(MailSendProviderError::UnsupportedOperation))
+    }
 }
 
 impl From<AccountOperationError> for MailOperationError {
