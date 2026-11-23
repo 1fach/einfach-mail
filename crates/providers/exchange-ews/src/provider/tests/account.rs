@@ -57,6 +57,7 @@ fn ews_profile_advertises_the_enabled_mail_writes_after_receipt_safe_version_evi
     assert!(capabilities.mail().supports(MailAction::Move));
     assert!(capabilities.mail().supports(MailAction::Delete));
     assert!(capabilities.mail().supports(MailAction::CreateFolder));
+    assert!(capabilities.mail().supports(MailAction::RenameFolder));
     assert!(!capabilities.mail().supports(MailAction::Send));
     assert!(!capabilities.mail().supports(MailAction::Reply));
     assert!(!capabilities.can_review_mail_write_permission());

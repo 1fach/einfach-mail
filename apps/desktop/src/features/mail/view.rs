@@ -120,6 +120,7 @@ pub(crate) struct MailView {
     well_known_folder_action_status: WellKnownFolderActionStatus,
     folder_create_status: FolderCreateStatus,
     folder_rename_status: FolderRenameStatus,
+    folder_rename_dialog_open: bool,
     mail_write_recovery_reason: Option<MailWriteRecoveryReason>,
     selected_folder_write_sync_required: bool,
 }
@@ -255,6 +256,7 @@ impl MailView {
             well_known_folder_action_status: WellKnownFolderActionStatus::Idle,
             folder_create_status: FolderCreateStatus::Ready,
             folder_rename_status: FolderRenameStatus::Ready,
+            folder_rename_dialog_open: false,
             mail_write_recovery_reason: Some(MailWriteRecoveryReason::InitialSyncRequired),
             selected_folder_write_sync_required: true,
         };
