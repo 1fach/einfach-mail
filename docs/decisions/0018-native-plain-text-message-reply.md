@@ -27,6 +27,20 @@ The existing send workflow writes one encrypted, body-free marker per account be
 - Keep Graph JSON inside the existing provider boundary. Use the existing domain identifiers and Serde. The reply action needs no new general-purpose library.
 - Add synthetic Graph, application, SQLCipher migration/restart, and headless native UI coverage. Keep real consent, `Reply-To` behavior, and Sent Items verification in issue #30. Do not make a live request or launch the GUI as part of implementation.
 
+### Amendment 2026-11-23: add reply-all and forward as separate actions
+
+The original exclusion of reply-all and forwarding applies only to the existing `Reply` action. This amendment supersedes that exclusion for two distinct Graph actions. It does not change the existing `Reply` request or widen its recipient behavior.
+
+1. Keep `Reply` as one Graph v1.0 `POST /me/messages/{id}/reply` with a `Text` message body. Do not route it through draft creation and send.
+2. Add independent `ReplyAll` and `Forward` capabilities. `ReplyAll` uses `POST /me/messages/{source-id}/createReplyAll` with the user's text in `message.body` and `contentType=Text`; Graph chooses reply-all recipients. Before Forward creation, GET the source with `Prefer: outlook.body-content-type="text"` and require a confirming `Preference-Applied` response header, the exact source ID, and `body.contentType=Text`. If the source text cannot be verified, create and send nothing. Compose the full Forward body as plain text from the user's note, available source header fields, and the source body text. Then use `POST /me/messages/{source-id}/createForward` with `message.body.contentType=Text`, that complete body, and validated recipients in `message.toRecipients`; omit `comment`. Microsoft Learn documents `message.body` for JSON `createForward` and a subsequent draft update, but this design avoids a second write by supplying the full body at creation. JSON attachment retention is unverified and must be checked after G4 enables Forward; verify the sent body is Text and source attachments are preserved, and disable Forward in a fix PR if either fails. After sync, ordinary message reading continues through the existing sanitizer and native renderer.
+3. Treat each create endpoint as one non-idempotent draft-creation request. Require one `201 Created` response containing a message with a usable draft ID. Persist the ID before one subsequent `POST /me/messages/{draft-id}/send`. Accept only `202 Accepted` with an empty body as send acceptance.
+4. Extend the existing account-wide body-free pending-send marker with the operation target and durable phase. Keep the original source folder and message IDs immutable. Migrate existing Send and Reply markers to the single-request phase without changing their behavior.
+5. Never replay a dispatched create or send request. Keep an unresolved marker after an uncertain outcome. On restart, require explicit user reconciliation and block another account send or sign-out until the user resolves the marker.
+6. Request delegated `Mail.ReadWrite` to create a draft and delegated `Mail.Send` to send it. Use the existing same-account permission flow. Consent does not submit or retry a message.
+7. Keep EWS `Send`, `Reply`, `ReplyAll`, and `Forward` disabled in issue #494. The #493 design settles EWS disposition and recovery. The owner decision about enabling non-repeatable EWS Send and Reply before host verification remains in #493.
+
+The full data shapes, response classification, UI behavior, test plan, and live checks are specified in [the #494 design](../design/ews-mail-writes/494-reply-all-forward.md). This amendment does not change the original one-request Reply contract.
+
 ## User flow
 
 Open a cached message and choose **Reply**. Enter plain text in the composer. Review the delegated `Mail.Send` permission if Microsoft requests it. Permission approval does not send the reply. Choose **Send** to submit it.
@@ -63,6 +77,8 @@ The operation marker stores the source reference and operation time. It does not
 
 - [Microsoft Graph `message: reply` v1.0](https://learn.microsoft.com/en-us/graph/api/message-reply?view=graph-rest-1.0)
 - [Microsoft Graph `message: createReply` v1.0](https://learn.microsoft.com/en-us/graph/api/message-createreply?view=graph-rest-1.0)
+- [Microsoft Graph `message: get` v1.0](https://learn.microsoft.com/en-us/graph/api/message-get?view=graph-rest-1.0)
+- [Microsoft Graph `message: createForward` v1.0](https://learn.microsoft.com/en-us/graph/api/message-createforward?view=graph-rest-1.0)
 - [Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference?view=graph-rest-1.0)
 - [Microsoft Entra incremental consent](https://learn.microsoft.com/en-us/entra/identity-platform/consent-types-developer)
 - [ADR 0017: Send one plain-text message](0017-safe-plain-text-mail-sending.md)
