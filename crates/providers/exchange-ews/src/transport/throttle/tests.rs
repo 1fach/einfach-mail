@@ -16,6 +16,8 @@ const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
     include_bytes!("../../fixtures/throttle-http-200-warning-server-busy.xml");
 const HTTP_200_NESTED_SERVER_BUSY: &[u8] =
     include_bytes!("../../fixtures/throttle-http-200-nested-server-busy.xml");
+const HTTP_200_FOREIGN_NAMESPACE_RESPONSE_CODE: &[u8] =
+    include_bytes!("../../fixtures/throttle-http-200-foreign-namespace-response-code.xml");
 const SYNC_PAGE: &[u8] = include_bytes!("../../fixtures/sync-folder-items-page.xml");
 const SYNC_STATE_EXPIRED: &[u8] = include_bytes!("../../fixtures/sync-state-expired.xml");
 
@@ -117,6 +119,15 @@ fn a_code_name_outside_a_response_code_element_is_not_a_signal() {
         br#"<m:Item xmlns:m="urn:synthetic"><m:Subject>ErrorServerBusy</m:Subject></m:Item>"#;
 
     assert_eq!(Throttle::from_response(StatusCode::OK, body), None);
+}
+
+#[test]
+fn a_direct_foreign_namespace_response_code_is_not_a_signal() {
+    assert_eq!(
+        Throttle::from_response(StatusCode::OK, HTTP_200_FOREIGN_NAMESPACE_RESPONSE_CODE),
+        None,
+        "the direct response code must use the EWS messages namespace"
+    );
 }
 
 #[test]
