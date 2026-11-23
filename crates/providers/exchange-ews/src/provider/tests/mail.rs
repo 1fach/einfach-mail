@@ -125,17 +125,21 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
     let version = ExchangeProductVersion::from_server_version_info(&info)
         .expect("synthetic Exchange product version parses");
     let (with_evidence, account_id) = provider_with_session(Some(version)).await;
+    let capabilities = with_evidence
+        .mail_capabilities(&account_id)
+        .await
+        .expect("EWS capabilities are available");
     assert!(
-        with_evidence
-            .mail_capabilities(&account_id)
-            .await
-            .expect("EWS capabilities are available")
-            .supports(MailAction::RenameFolder),
+        capabilities.supports(MailAction::RenameFolder),
         "RenameFolder is available at the minimum build",
     );
+    assert!(
+        capabilities.supports(MailAction::MoveFolder),
+        "MoveFolder is available at the minimum build",
+    );
     assert_eq!(
-        with_evidence.mail_capabilities(&account_id).await,
-        Ok(MailCapabilities::from_actions([
+        capabilities,
+        MailCapabilities::from_actions([
             MailAction::SetReadState,
             MailAction::SetFollowUpFlagStatus,
             MailAction::Move,
@@ -144,7 +148,8 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
             MailAction::Copy,
             MailAction::CreateFolder,
             MailAction::RenameFolder,
-        ]))
+            MailAction::MoveFolder,
+        ])
     );
 }
 
@@ -209,16 +214,11 @@ fn ews_copy_capability_requires_known_minimum_build() {
         MailAction::Copy,
         MailAction::CreateFolder,
         MailAction::RenameFolder,
+        MailAction::MoveFolder,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
     assert_eq!(capabilities(Some(product_version(("2507", "10")))), enabled);
-    for version in [product_version(("847", "32")), product_version(("2507", "10"))] {
-        assert!(
-            !capabilities(Some(version)).supports(MailAction::MoveFolder),
-            "MoveFolder stays off at and above the minimum build",
-        );
-    }
     for below in [
         Some(product_version(("847", "31"))),
         Some(product_version(("516", "32"))),
@@ -232,6 +232,39 @@ fn ews_copy_capability_requires_known_minimum_build() {
             "{action:?} stays off"
         );
     }
+}
+
+#[test]
+fn ews_profile_advertises_move_folder_only_at_or_above_the_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let supports_move_folder = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+            .supports(MailAction::MoveFolder)
+    };
+
+    assert!(
+        !supports_move_folder(None),
+        "MoveFolder stays off when the Exchange version is unknown",
+    );
+    assert!(
+        !supports_move_folder(Some(product_version(("847", "31")))),
+        "MoveFolder stays off below the minimum build",
+    );
+    assert!(
+        supports_move_folder(Some(product_version(("847", "32")))),
+        "MoveFolder is available at the minimum build",
+    );
+    assert!(
+        supports_move_folder(Some(product_version(("2507", "10")))),
+        "MoveFolder is available above the minimum build",
+    );
 }
 
 #[test]

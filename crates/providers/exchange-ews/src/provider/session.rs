@@ -30,6 +30,7 @@ const EWS_MAIL_ACTIONS: &[MailAction] = &[
     MailAction::Copy,
     MailAction::CreateFolder,
     MailAction::RenameFolder,
+    MailAction::MoveFolder,
 ];
 
 pub(super) struct EwsSession {
