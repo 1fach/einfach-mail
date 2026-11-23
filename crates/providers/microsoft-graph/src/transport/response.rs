@@ -54,6 +54,10 @@ pub(super) async fn response_result(
             ..
         } => folder_create_response_result(*operation, response, reply).await,
         GraphRequestOperation::PostJson {
+            operation: GraphPostJsonOperation::FolderMove,
+            ..
+        } => folder_write_response_result(response, reply).await,
+        GraphRequestOperation::PostJson {
             operation: GraphPostJsonOperation::CalendarEventCreate,
             ..
         } => calendar_event_create_response_result(response, reply).await,
@@ -68,7 +72,7 @@ pub(super) async fn response_result(
         GraphRequestOperation::PatchJson {
             operation: GraphPatchOperation::FolderRename,
             ..
-        } => folder_rename_response_result(response, reply).await,
+        } => folder_write_response_result(response, reply).await,
         GraphRequestOperation::Get(GraphReadOperation::CalendarEventRead)
             if response.status() == StatusCode::NOT_FOUND =>
         {
@@ -283,7 +287,7 @@ async fn folder_create_response_result(
     }
 }
 
-async fn folder_rename_response_result(
+async fn folder_write_response_result(
     response: Response,
     reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
 ) -> Option<Result<GraphResponse, GraphError>> {

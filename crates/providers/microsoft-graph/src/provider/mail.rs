@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::GraphError;
 use einfach_mail_application::{
-    FolderCreateRequest, FolderHierarchySnapshot, FolderRenameRequest, MailOperationError,
-    MailProvider, MailSendProviderError, MarkFolderReadReport, MessageDeltaRequest,
-    MessageDeltaResponse,
+    FolderCreateRequest, FolderHierarchySnapshot, FolderMoveRequest, FolderRenameRequest,
+    MailOperationError, MailProvider, MailSendProviderError, MarkFolderReadReport,
+    MessageDeltaRequest, MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -132,6 +132,19 @@ impl MailProvider for MicrosoftGraphProvider {
         worker::run(move |_cancellation: CancellationToken| async move {
             ensure_graph_folder_rename_available(&account_id, &request, &expected_parent)?;
             rename_graph_folder(&config, &account_id, &request, &expected_parent).await
+        })
+    }
+
+    fn move_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderMoveRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            ensure_graph_folder_move_available(&account_id, &request)?;
+            move_graph_folder_with_config(&config, &account_id, &request).await
         })
     }
 
@@ -379,6 +392,38 @@ async fn rename_graph_folder(
         invalidate_access_token_if_current(config, account_id, &token).await;
     }
     map_mail_result(config, account_id, &token, folder_rename.outcome).await
+}
+
+fn ensure_graph_folder_move_available(
+    account_id: &AccountId,
+    request: &FolderMoveRequest,
+) -> Result<(), MailOperationError> {
+    if request.folder().account_id() != account_id
+        || request.destination().account_id() != account_id
+    {
+        return Err(MailOperationError::AccountMismatch);
+    }
+    if !GRAPH_MAIL_ACTIONS.contains(&MailAction::MoveFolder) {
+        return Err(MailOperationError::UnsupportedOperation);
+    }
+    Ok(())
+}
+
+pub(super) async fn move_graph_folder_with_config(
+    config: &ProviderConfig,
+    account_id: &AccountId,
+    request: &FolderMoveRequest,
+) -> Result<FolderReference, MailOperationError> {
+    let token = ensure_access_token(config, account_id).await?;
+    let graph_api = config.graph_api().map_err(map_graph_error)?;
+    let folder_move = graph_api
+        .move_folder(account_id, request, Arc::clone(&token))
+        .await
+        .map_err(map_graph_error)?;
+    if folder_move.invalidate_access_token {
+        invalidate_access_token_if_current(config, account_id, &token).await;
+    }
+    map_mail_result(config, account_id, &token, folder_move.outcome).await
 }
 
 fn move_message_with_config(

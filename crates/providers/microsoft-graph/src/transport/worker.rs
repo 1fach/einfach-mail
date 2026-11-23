@@ -261,7 +261,8 @@ async fn request_with_retry(
                 GraphRequestOperation::PostJson {
                     operation:
                         GraphPostJsonOperation::FolderCreateRoot
-                        | GraphPostJsonOperation::FolderCreateChild,
+                        | GraphPostJsonOperation::FolderCreateChild
+                        | GraphPostJsonOperation::FolderMove,
                     ..
                 } => {
                     return Some(Err(GraphError::FolderWriteOutcomeUnknown));
