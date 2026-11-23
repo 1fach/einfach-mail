@@ -260,7 +260,7 @@ impl MailSession for CreateSession {
             state.move_destinations.as_mut().map(|responses| {
                 (
                     gate,
-                    responses.pop_front().unwrap_or_else(|| {
+                    responses.pop_front().unwrap_or({
                         Err(MailWorkflowError::Provider(
                             MailOperationError::UnsupportedOperation,
                         ))

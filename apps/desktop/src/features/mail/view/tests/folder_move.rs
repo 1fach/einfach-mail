@@ -583,13 +583,10 @@ async fn folder_move_pending_submit_cannot_duplicate_and_unknown_outcome_is_not_
         session.move_requests(),
         [FolderMoveRequest::new(source, destination)]
     );
-    assert_eq!(
-        view_state(context, &view, |view| matches!(
-            view.mail_write_recovery_reason,
-            Some(MailWriteRecoveryReason::FolderMoveOutcomeUnknown)
-        )),
-        true
-    );
+    assert!(view_state(context, &view, |view| matches!(
+        view.mail_write_recovery_reason,
+        Some(MailWriteRecoveryReason::FolderMoveOutcomeUnknown)
+    )));
     assert_eq!(
         context.update(|window, _| {
             window

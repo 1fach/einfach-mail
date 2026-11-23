@@ -223,7 +223,7 @@ fn install_folder_move_destinations(
         return;
     }
     let _ = cx.update_window(query.window, move |_, window, cx| {
-        let _ = query.dialog.update(cx, |dialog, cx| {
+        query.dialog.update(cx, |dialog, cx| {
             dialog.set_candidates(folders, window, cx);
         });
     });
