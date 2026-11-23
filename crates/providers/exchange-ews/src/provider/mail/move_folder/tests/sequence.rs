@@ -393,8 +393,9 @@ fn supported_version() -> ExchangeProductVersion {
     .expect("synthetic Exchange product version parses")
 }
 
-async fn supported_provider(
+async fn provider_with_server_version(
     rig: &MoveFolderRig,
+    server_version: Option<ExchangeProductVersion>,
 ) -> (ExchangeEwsProvider<EmptySettingsStore>, AccountId) {
     let authenticated = authenticated_session(&rig.server, LONG_TIMEOUT).await;
     let settings = ExchangeEwsAccountSettings::new(
@@ -402,8 +403,7 @@ async fn supported_provider(
         "ada@example.test".to_owned(),
         "EXAMPLE\\ada".to_owned(),
     );
-    let profile = profile_for(&settings, Some(supported_version()))
-        .expect("synthetic supported EWS profile is valid");
+    let profile = profile_for(&settings, server_version).expect("synthetic EWS profile is valid");
     let account_id = profile.id().clone();
     let provider = ExchangeEwsProvider::new(EmptySettingsStore);
     *provider.session.write().await = Some(Arc::new(EwsSession {
@@ -416,7 +416,7 @@ async fn supported_provider(
 #[tokio::test]
 async fn ews_move_folder_refuses_before_dispatch_without_capability() {
     let rig = MoveFolderRig::start().await;
-    let (provider, account_id) = supported_provider(&rig).await;
+    let (provider, account_id) = provider_with_server_version(&rig, None).await;
     let mock = rig.mock_move_folder(&Reply::status(503, b"")).await;
 
     assert!(
@@ -439,7 +439,8 @@ async fn ews_move_folder_refuses_before_dispatch_without_capability() {
 #[tokio::test]
 async fn ews_move_folder_rejects_foreign_account_context_before_request() {
     let rig = MoveFolderRig::start().await;
-    let (provider, account_id) = supported_provider(&rig).await;
+    let (provider, account_id) =
+        provider_with_server_version(&rig, Some(supported_version())).await;
     let mock = rig.mock_move_folder(&Reply::status(503, b"")).await;
     let other_account = AccountId::try_from("synthetic-other-account".to_owned())
         .expect("synthetic account ID is valid");
