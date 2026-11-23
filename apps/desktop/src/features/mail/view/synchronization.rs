@@ -11,7 +11,8 @@ use gpui_kit::{AsyncApp, Context};
 
 use super::{
     FollowUpFlagUpdateStatus, MailView, MessageDetailState, MessageListState, MessageMoveStatus,
-    ReadStateUpdateStatus, WellKnownFolderActionStatus, load_folder_snapshot, mail_error_message,
+    ReadStateUpdateStatus, WellKnownFolderActionStatus, folder_move::FolderMoveStatus,
+    load_folder_snapshot, mail_error_message,
 };
 
 pub(super) enum SyncStatus {
@@ -109,7 +110,8 @@ impl MailView {
         snapshot: Result<MailSnapshot, MailWorkflowError>,
         requested_folder: Option<FolderReference>,
     ) -> Option<MessageId> {
-        let sync_reconciled = sync_result.is_ok() && snapshot.is_ok();
+        let full_account_sync_succeeded = sync_result.is_ok();
+        let sync_reconciled = full_account_sync_succeeded && snapshot.is_ok();
         let (status, snapshot) = match (sync_result, snapshot) {
             (_, Err(error)) => (SyncStatus::Failed(error), None),
             (Err(error), Ok(snapshot)) => (SyncStatus::Failed(error), Some(snapshot)),
@@ -136,6 +138,12 @@ impl MailView {
             self.message_move_status = MessageMoveStatus::Idle;
             self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
             self.junk_status_update = super::JunkStatusUpdateStatus::Idle;
+        }
+        if full_account_sync_succeeded && self.folder_move_picker_needs_sync {
+            self.folder_move_picker_needs_sync = false;
+            if self.folder_move_status == FolderMoveStatus::StaleHierarchy {
+                self.folder_move_status = FolderMoveStatus::Idle;
+            }
         }
         self.sync_status = status;
         message_to_reopen

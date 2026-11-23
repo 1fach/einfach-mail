@@ -236,6 +236,7 @@ impl Render for MailView {
             .text_color(colors.foreground)
             .child(self.render_header(colors, window, cx))
             .children(self.render_folder_read_feedback())
+            .children(self.render_folder_move_feedback())
             .children(self.render_folder_rename_feedback())
             .child(div().flex_1().min_h_0().min_w_0().child(panes))
     }

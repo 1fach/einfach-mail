@@ -26,6 +26,7 @@ mod day_groups;
 mod folder_change;
 mod folder_create;
 mod folder_kind;
+mod folder_move;
 mod folder_read;
 mod folder_rename;
 mod follow_up_flag;
@@ -43,6 +44,7 @@ mod synchronization;
 use crate::components::LocalClock;
 use day_groups::{MessageDay, message_days, row_sizes};
 use folder_create::FolderCreateStatus;
+use folder_move::FolderMoveStatus;
 use folder_read::FolderReadStatus;
 use folder_rename::FolderRenameStatus;
 use follow_up_flag::FollowUpFlagUpdateStatus;
@@ -119,6 +121,10 @@ pub(crate) struct MailView {
     message_move_status: MessageMoveStatus,
     well_known_folder_action_status: WellKnownFolderActionStatus,
     folder_create_status: FolderCreateStatus,
+    folder_move_status: FolderMoveStatus,
+    folder_move_picker_needs_sync: bool,
+    folder_move_dialog_open: bool,
+    folder_move_query_task: Option<Task<()>>,
     folder_rename_status: FolderRenameStatus,
     folder_rename_dialog_open: bool,
     mail_write_recovery_reason: Option<MailWriteRecoveryReason>,
@@ -255,6 +261,10 @@ impl MailView {
             message_move_status: MessageMoveStatus::Idle,
             well_known_folder_action_status: WellKnownFolderActionStatus::Idle,
             folder_create_status: FolderCreateStatus::Ready,
+            folder_move_status: FolderMoveStatus::Idle,
+            folder_move_picker_needs_sync: false,
+            folder_move_dialog_open: false,
+            folder_move_query_task: None,
             folder_rename_status: FolderRenameStatus::Ready,
             folder_rename_dialog_open: false,
             mail_write_recovery_reason: Some(MailWriteRecoveryReason::InitialSyncRequired),
@@ -308,6 +318,7 @@ impl MailView {
         drop(self.sync_task.take());
         drop(self.message_task.take());
         drop(self.message_update_task.take());
+        drop(self.folder_move_query_task.take());
         self.sync_status = SyncStatus::Idle;
         self.selected_folder = None;
         self.sync_state = None;
@@ -321,6 +332,9 @@ impl MailView {
         self.message_copy_status = MessageCopyStatus::Idle;
         self.message_move_status = MessageMoveStatus::Idle;
         self.well_known_folder_action_status = WellKnownFolderActionStatus::Idle;
+        self.folder_move_status = FolderMoveStatus::Idle;
+        self.folder_move_picker_needs_sync = false;
+        self.folder_move_dialog_open = false;
         self.mail_write_recovery_reason = None;
         self.selected_folder_write_sync_required = true;
     }
@@ -565,7 +579,7 @@ fn mail_error_message(error: MailWorkflowError) -> &'static str {
         MailWorkflowError::OperationInProgress => {
             "Another mail operation is active. Try again shortly."
         }
-        MailWorkflowError::InvalidMoveDestination => {
+        MailWorkflowError::InvalidMoveDestination | MailWorkflowError::FolderHierarchyChanged => {
             "The destination folder is unavailable. Sync mail and try again."
         }
         MailWorkflowError::AccountSyncRequired => ACCOUNT_SYNC_REQUIRED_MESSAGE,

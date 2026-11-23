@@ -44,6 +44,8 @@ pub(super) enum MailWriteRecoveryReason {
     FolderCreateOutcomeUnknown,
     FolderRenameNeedsSync,
     FolderRenameOutcomeUnknown,
+    FolderMoveNeedsSync,
+    FolderMoveOutcomeUnknown,
 }
 
 pub(super) struct MessageMoveRequest {
