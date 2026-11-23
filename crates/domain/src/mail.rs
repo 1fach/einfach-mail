@@ -20,8 +20,10 @@ pub use folder_kind::{MailFolderKind, MailFolderKindResolution, MailFolderKindSt
 pub use junk_status::JunkStatus;
 pub use preview::MessagePreview;
 pub use send::{
-    InvalidMailRecipient, InvalidMailSubject, MailDraft, MailRecipient, MailReplyDraft,
-    MailReplySource, MailSendOperationId, MailSendTarget, MailSubject, PendingMailSend,
+    InvalidMailRecipient, InvalidMailRecipients, InvalidMailSubject, MailDraft, MailForwardDraft,
+    MailRecipient, MailRecipients, MailReplyAllDraft, MailReplyDraft, MailReplySource,
+    MailSendOperationId, MailSendPhase, MailSendPhaseTransitionError, MailSendTarget, MailSubject,
+    PendingMailSend, PlainTextBody,
 };
 pub use unread_count::UnreadCount;
 

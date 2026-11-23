@@ -7,10 +7,11 @@ use async_sqlite::rusqlite::{
 use einfach_mail_application::{MailCache, MailCacheError, MailSyncState};
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailFolder, MailFolderKind,
-    MailFolderKindResolution, MailFolderKindStatus, MailMessage, MailRecipient, MailReplySource,
-    MailSendOperationId, MailSendTarget, MailSubject, Mailbox, MessageBody, MessageBodyType,
-    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageId,
-    MessageMetadata, MessageOrigin, MessagePreview, PendingMailSend, ReadState, UnreadCount,
+    MailFolderKindResolution, MailFolderKindStatus, MailMessage, MailRecipient, MailRecipients,
+    MailReplySource, MailSendOperationId, MailSendPhase, MailSendTarget, MailSubject, Mailbox,
+    MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage,
+    MessageDeltaProgress, MessageId, MessageMetadata, MessageOrigin, MessagePreview,
+    PendingMailSend, ReadState, UnreadCount,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -44,7 +45,7 @@ use self::{
         nullable_message_columns_sql, raw_message_from_row, read_cached_message, read_messages,
         read_state_from_bool,
     },
-    pending_send::read_pending_send,
+    pending_send::{insert_pending_send, read_pending_send},
     sync::{
         apply_delta_change, begin_checkpoint_write, begin_full_resync_transaction, body_type_name,
         ensure_account_scope_row, read_sync_state, update_sync_progress,
@@ -763,25 +764,6 @@ impl MailCache for SqliteAccountCache {
         let database_identity = self.database_identity;
         async move {
             let (created_seconds, created_nanoseconds) = validation?;
-            let account_id = pending.account_id().as_str().to_owned();
-            let operation_id = pending.operation_id().as_uuid().to_string();
-            let (target_kind, recipient, subject, source_folder_id, source_message_id) =
-                match pending.target() {
-                    MailSendTarget::NewMessage { recipient, subject } => (
-                        "new_message",
-                        Some(recipient.as_str().to_owned()),
-                        Some(subject.as_str().to_owned()),
-                        None,
-                        None,
-                    ),
-                    MailSendTarget::Reply { source, subject } => (
-                        "reply",
-                        None,
-                        subject.as_ref().map(|subject| subject.to_string()),
-                        Some(source.folder().folder_id().as_str().to_owned()),
-                        Some(source.message_id().as_str().to_owned()),
-                    ),
-                };
             if !database_identity
                 .matches_path(&database_path)
                 .map_err(CacheLifecycleError::into_mail_cache_error)?
@@ -790,23 +772,11 @@ impl MailCache for SqliteAccountCache {
             }
             client
                 .conn_mut_and_then(move |connection| {
-                    let changed = connection.execute(
-                        "INSERT OR IGNORE INTO mail_pending_send (
-                            account_id, operation_id, target_kind, recipient, subject,
-                            source_folder_id, source_message_id,
-                            created_seconds, created_nanoseconds
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                        params![
-                            account_id,
-                            operation_id,
-                            target_kind,
-                            recipient,
-                            subject,
-                            source_folder_id,
-                            source_message_id,
-                            created_seconds,
-                            created_nanoseconds
-                        ],
+                    let changed = insert_pending_send(
+                        connection,
+                        &pending,
+                        created_seconds,
+                        created_nanoseconds,
                     )?;
                     if changed == 0 {
                         return Err(MailCacheFailure::SendAlreadyPending);

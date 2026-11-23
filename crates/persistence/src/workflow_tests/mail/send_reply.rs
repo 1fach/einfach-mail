@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn reply_all_forward_marker_is_body_free() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("synthetic cache directory is created");
+        let account = account_id();
+        let source = MailReplySource::new(folder(&account).reference().clone(), message_id());
+        let recipients = MailRecipients::try_new(vec![
+            "forward@example.test"
+                .parse::<MailRecipient>()
+                .expect("synthetic forward recipient is valid"),
+        ])
+        .expect("synthetic forward recipient list is non-empty");
+        let note = "synthetic-private-forward-note";
+        let draft = MailForwardDraft::new(source, recipients, PlainTextBody::new(note.to_owned()));
+        let pending = draft.pending_send(
+            MailSendOperationId::new(),
+            Some("Synthetic source subject"),
+            UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        );
+        let cache = open_cache(&directory, account.clone()).await;
+        cache
+            .stage_pending_send(&pending)
+            .await
+            .expect("body-free marker is encrypted in the cache");
+        assert_eq!(cache.load_pending_send(&account).await, Ok(Some(pending)));
+        drop(draft);
+        cache.close_for_tests().await;
+
+        let encrypted_bytes = std::fs::read(directory.path().join("mail.sqlite3"))
+            .expect("encrypted cache remains on disk");
+        assert!(
+            !encrypted_bytes
+                .windows(note.len())
+                .any(|window| window == note.as_bytes())
+        );
+    });
+}
+
+#[test]
 fn unknown_send_marker_survives_encrypted_restart_and_blocks_duplicate_send_and_removal() {
     smol::block_on(async {
         let directory = TempDir::new().expect("synthetic mail cache directory is created");

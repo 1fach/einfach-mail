@@ -119,6 +119,8 @@ fn mail_capabilities_only_include_the_requested_actions() {
     assert!(!capabilities.supports(MailAction::SetFollowUpFlagStatus));
     assert!(!capabilities.supports(MailAction::Send));
     assert!(!capabilities.supports(MailAction::Reply));
+    assert!(!capabilities.supports(MailAction::ReplyAll));
+    assert!(!capabilities.supports(MailAction::Forward));
     assert!(!capabilities.supports(MailAction::Move));
     assert!(!capabilities.supports(MailAction::Delete));
     assert!(!capabilities.supports(MailAction::SetJunkStatus));
@@ -126,6 +128,14 @@ fn mail_capabilities_only_include_the_requested_actions() {
 
     let account = AccountCapabilities::new(capabilities, CalendarCapabilities::view_only());
     assert!(!account.can_review_mail_write_permission());
+}
+
+#[test]
+fn full_access_does_not_enable_unimplemented_reply_all_or_forward() {
+    let capabilities = MailCapabilities::full_access();
+
+    assert!(!capabilities.supports(MailAction::ReplyAll));
+    assert!(!capabilities.supports(MailAction::Forward));
 }
 
 #[test]
