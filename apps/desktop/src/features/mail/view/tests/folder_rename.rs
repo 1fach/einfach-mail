@@ -169,6 +169,19 @@ fn rename_input_value(context: &mut VisualTestContext) -> Option<String> {
     })
 }
 
+fn assert_folder_rename_feedback(
+    context: &mut VisualTestContext,
+    expected_role: Role,
+    expected_message: &str,
+) {
+    let (role, label) = context.update(|window, _| {
+        let feedback = window.find("mail-folder-rename-feedback");
+        (feedback.role(), feedback.label().map(str::to_owned))
+    });
+    assert_eq!(role, Some(expected_role));
+    assert_eq!(label.as_deref(), Some(expected_message));
+}
+
 #[gpui_kit::test]
 async fn folder_rename_command_is_hidden_without_its_capability(cx: &mut TestAppContext) {
     let (_, _, context) =
@@ -275,6 +288,198 @@ async fn folder_rename_disables_duplicate_submission_while_pending(cx: &mut Test
         super::super::folder_rename::FolderRenameStatus::Confirmed,
     )
     .await;
+}
+
+#[gpui_kit::test]
+async fn folder_rename_close_keeps_success_feedback_visible_after_pending_dismissal(
+    cx: &mut TestAppContext,
+) {
+    let (started, wait_started) = tokio::sync::oneshot::channel();
+    let (release, wait_release) = tokio::sync::oneshot::channel();
+    let gate = Some(RenameGate {
+        started,
+        release: wait_release,
+    });
+    let (view, session, context) = open_rename_fixture(
+        cx,
+        rename_capabilities(),
+        [RenameResponse::Confirmed],
+        gate,
+        false,
+    )
+    .await;
+    open_rename_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    replace_rename_name(context, "Synthetic close success");
+    submit_rename(context);
+    wait_started
+        .await
+        .expect("the test waits until Rename reaches the session");
+
+    let (close_labels, cancel_labels) = context.update(|window, _| {
+        let dialog = window.within("dialog");
+        (
+            dialog.find_all_by_label("Close").len(),
+            dialog.find_all_by_label("Cancel").len(),
+        )
+    });
+    assert_eq!(close_labels, 2, "dialog chrome and footer both say Close");
+    assert_eq!(
+        cancel_labels, 0,
+        "pending Rename has no misleading Cancel action"
+    );
+    let close = context.update(|window, _| {
+        window
+            .within("dialog")
+            .find_all_by_label("Close")
+            .last()
+            .expect("the pending dialog exposes its footer Close action")
+            .bounds()
+    });
+    context.simulate_click(close.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_folder_rename_feedback(
+        context,
+        Role::Status,
+        "Renaming folder… Closing this dialog will not cancel the request.",
+    );
+
+    release
+        .send(())
+        .expect("the test releases the pending Rename");
+    wait_for_rename_status(
+        context,
+        &view,
+        super::super::folder_rename::FolderRenameStatus::Confirmed,
+    )
+    .await;
+    draw_mail_view(context);
+
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_folder_rename_feedback(context, Role::Status, "Folder renamed.");
+    assert_eq!(session.rename_requests().len(), 1);
+}
+
+#[gpui_kit::test]
+async fn folder_rename_failure_remains_visible_after_pending_dialog_dismissal(
+    cx: &mut TestAppContext,
+) {
+    let (started, wait_started) = tokio::sync::oneshot::channel();
+    let (release, wait_release) = tokio::sync::oneshot::channel();
+    let gate = Some(RenameGate {
+        started,
+        release: wait_release,
+    });
+    let (view, session, context) = open_rename_fixture(
+        cx,
+        rename_capabilities(),
+        [RenameResponse::AccessDenied],
+        gate,
+        false,
+    )
+    .await;
+    open_rename_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    submit_rename(context);
+    wait_started
+        .await
+        .expect("the test waits until Rename reaches the session");
+
+    let close = context.update(|window, _| {
+        window
+            .within("dialog")
+            .find_all_by_label("Close")
+            .last()
+            .expect("the pending dialog exposes its footer Close action")
+            .bounds()
+    });
+    context.simulate_click(close.center(), Modifiers::default());
+    context.run_until_parked();
+    draw_mail_view(context);
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+
+    release
+        .send(())
+        .expect("the test releases the pending Rename");
+    wait_for_rename_status(
+        context,
+        &view,
+        super::super::folder_rename::FolderRenameStatus::Failed(
+            "The mail server denied mail access. Review account permissions and try again.",
+        ),
+    )
+    .await;
+    draw_mail_view(context);
+
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_folder_rename_feedback(
+        context,
+        Role::Alert,
+        "The mail server denied mail access. Review account permissions and try again.",
+    );
+    assert!(context.update(|window, _| {
+        window
+            .try_find_by_label("synthetic provider detail")
+            .is_none()
+    }));
+    assert_eq!(session.rename_requests().len(), 1);
+}
+
+#[gpui_kit::test]
+async fn folder_rename_unknown_outcome_remains_visible_after_pending_escape_dismissal(
+    cx: &mut TestAppContext,
+) {
+    let (started, wait_started) = tokio::sync::oneshot::channel();
+    let (release, wait_release) = tokio::sync::oneshot::channel();
+    let gate = Some(RenameGate {
+        started,
+        release: wait_release,
+    });
+    let (view, session, context) = open_rename_fixture(
+        cx,
+        rename_capabilities(),
+        [RenameResponse::Unknown],
+        gate,
+        false,
+    )
+    .await;
+    open_rename_dialog(context);
+    wait_for_ui_condition(context, |window, app| window.has_active_dialog(app)).await;
+    submit_rename(context);
+    wait_started
+        .await
+        .expect("the test waits until Rename reaches the session");
+
+    context.simulate_keystrokes("escape");
+    context.run_until_parked();
+    draw_mail_view(context);
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_eq!(
+        context.update(|window, _| window.find("mail-folder-options:projects").focused()),
+        Some(true),
+        "Escape restores focus while the Rename continues"
+    );
+
+    release
+        .send(())
+        .expect("the test releases the pending Rename");
+    wait_for_rename_status(
+        context,
+        &view,
+        super::super::folder_rename::FolderRenameStatus::OutcomeUnknown,
+    )
+    .await;
+    draw_mail_view(context);
+
+    assert!(!context.update(|window, app| window.has_active_dialog(app)));
+    assert_folder_rename_feedback(
+        context,
+        Role::Alert,
+        super::super::folder_rename::FOLDER_RENAME_OUTCOME_UNKNOWN_MESSAGE,
+    );
+    assert_eq!(session.rename_requests().len(), 1);
 }
 
 #[gpui_kit::test]
