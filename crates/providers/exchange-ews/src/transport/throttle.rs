@@ -3,10 +3,15 @@
 use std::{str, time::Duration};
 
 use quick_xml::{
-    Reader,
+    NsReader, Reader,
     events::{BytesStart, Event},
+    name::ResolveResult,
 };
 use reqwest::StatusCode;
+
+const EWS_MESSAGES_NAMESPACE: &[u8] =
+    b"http://schemas.microsoft.com/exchange/services/2006/messages";
+const EWS_RESPONSE_MESSAGE_SUFFIX: &[u8] = b"ResponseMessage";
 
 /// The longest advised interval kept from a server hint.
 ///
@@ -64,16 +69,129 @@ impl Throttle {
     ///
     /// Microsoft documents three shapes. HTTP 503 means requests are queuing
     /// with IIS. HTTP 500 carries an `ErrorServerBusy` fault. HTTP 200 carries
-    /// an error response with `ErrorInternalServerError`, and an inner
-    /// `ErrorServerBusy` may be present. Any other response is not a signal.
+    /// an EWS response message with class `Error` and code
+    /// `ErrorInternalServerError`; an inner `ErrorServerBusy` may be present.
+    /// Any other response is not a signal.
+    ///
+    /// The class, namespace, and direct-child checks identify the outer EWS
+    /// schema response code so a warning or nested value cannot trigger retry.
     pub(super) fn from_response(status: StatusCode, body: &[u8]) -> Option<Self> {
         match status {
             StatusCode::SERVICE_UNAVAILABLE => Some(Self::unadvised()),
             StatusCode::INTERNAL_SERVER_ERROR => scan_body(body, &[SERVER_BUSY]),
-            StatusCode::OK => scan_body(body, &[SERVER_BUSY, INTERNAL_SERVER_ERROR]),
+            StatusCode::OK => scan_http_200_response(body),
             _ => None,
         }
     }
+}
+
+fn scan_http_200_response(body: &[u8]) -> Option<Throttle> {
+    has_http_200_error_response_code(body)
+        .then(|| scan_body(body, &[INTERNAL_SERVER_ERROR]))
+        .flatten()
+}
+
+fn has_http_200_error_response_code(body: &[u8]) -> bool {
+    let mut reader = NsReader::from_reader(body);
+    reader.config_mut().trim_text(true);
+    let mut scan = Http200ResponseScan::default();
+
+    loop {
+        let Ok((namespace, event)) = reader.read_resolved_event() else {
+            return false;
+        };
+        if let Some(found) = scan.visit_event(namespace, event) {
+            return found;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Http200ResponseScan {
+    elements: Vec<Http200ElementContext>,
+    error_code_found: bool,
+}
+
+impl Http200ResponseScan {
+    fn visit_event(&mut self, namespace: ResolveResult<'_>, event: Event<'_>) -> Option<bool> {
+        match event {
+            Event::Eof => Some(self.error_code_found && self.elements.is_empty()),
+            Event::Start(element) => self.push_element(namespace, &element),
+            Event::Empty(_) if self.elements.len() >= super::MAX_SOAP_DEPTH => Some(false),
+            Event::Text(text) => {
+                let text: &[u8] = text.as_ref();
+                self.error_code_found |= self.elements.last().is_some_and(|element| {
+                    element.is_error_response_code && text == INTERNAL_SERVER_ERROR
+                });
+                None
+            }
+            Event::End(_) if self.elements.pop().is_none() => Some(false),
+            _ => None,
+        }
+    }
+
+    fn push_element(
+        &mut self,
+        namespace: ResolveResult<'_>,
+        element: &BytesStart<'_>,
+    ) -> Option<bool> {
+        if self.elements.len() >= super::MAX_SOAP_DEPTH {
+            return Some(false);
+        }
+        let parent = self.elements.last();
+        self.elements.push(Http200ElementContext::from_start(
+            &namespace, element, parent,
+        ));
+        None
+    }
+}
+
+struct Http200ElementContext {
+    is_response_messages: bool,
+    is_error_response_message: bool,
+    is_error_response_code: bool,
+}
+
+impl Http200ElementContext {
+    fn from_start(
+        namespace: &ResolveResult<'_>,
+        element: &BytesStart<'_>,
+        parent: Option<&Self>,
+    ) -> Self {
+        let local_name = element.local_name();
+        let is_messages_namespace = is_ews_messages_element(namespace);
+        let is_response_message = parent.is_some_and(|parent| parent.is_response_messages)
+            && is_messages_namespace
+            && local_name.as_ref().ends_with(EWS_RESPONSE_MESSAGE_SUFFIX);
+        Self {
+            is_response_messages: is_messages_namespace
+                && local_name.as_ref() == b"ResponseMessages",
+            is_error_response_message: is_response_message && has_error_response_class(element),
+            is_error_response_code: is_messages_namespace
+                && local_name.as_ref() == b"ResponseCode"
+                && parent.is_some_and(|parent| parent.is_error_response_message),
+        }
+    }
+}
+
+fn is_ews_messages_element(namespace: &ResolveResult<'_>) -> bool {
+    matches!(namespace, ResolveResult::Bound(uri) if uri.as_ref() == EWS_MESSAGES_NAMESPACE)
+}
+
+fn has_error_response_class(element: &BytesStart<'_>) -> bool {
+    let mut response_class_seen = false;
+    for attribute in element.attributes().with_checks(true) {
+        let Ok(attribute) = attribute else {
+            return false;
+        };
+        if attribute.key.as_ref() == b"ResponseClass" {
+            if response_class_seen || attribute.value.as_ref() != b"Error" {
+                return false;
+            }
+            response_class_seen = true;
+        }
+    }
+    response_class_seen
 }
 
 /// Tracks the attempts and waiting time that one read has used.

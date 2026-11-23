@@ -90,6 +90,99 @@ fn read_state_write_reserves_folder_until_graph_confirmation_and_cache_commit() 
 }
 
 #[test]
+fn unknown_read_state_outcome_keeps_the_folder_blocked_until_a_complete_delta_round() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("temporary directory is created");
+        let account = account_id();
+        let cached_folder = folder(&account);
+        let folder_reference = cached_folder.reference().clone();
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let initial_page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Synthetic message".to_owned(), started_at),
+            }],
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-initial"
+                    .to_owned(),
+            )),
+        );
+        let recovery_page = MessageDeltaPage::new(
+            Vec::new(),
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-reconciled"
+                    .to_owned(),
+            )),
+        );
+        let mut provider = FixtureProvider::new(
+            account.clone(),
+            vec![cached_folder],
+            [
+                Ok(page_response(initial_page)),
+                Ok(page_response(recovery_page)),
+            ],
+            Err(MailOperationError::ServiceUnavailable),
+        );
+        provider.read_state_result = Err(MailOperationError::MessageUpdateOutcomeUnknown);
+        let updates = Arc::clone(&provider.read_state_updates);
+        let cache = open_cache(&directory, account.clone()).await;
+        let workflow = MailWorkflow::new(account.clone(), provider, cache.clone());
+        workflow
+            .synchronize_account(started_at, &ignore_sync_progress)
+            .await
+            .expect("synthetic message is cached before its read-state action");
+
+        assert_eq!(
+            workflow
+                .set_message_read_state(&folder_reference, &message_id(), ReadState::Read)
+                .await,
+            Err(MailWorkflowError::Provider(
+                MailOperationError::MessageUpdateOutcomeUnknown
+            ))
+        );
+        assert!(
+            cache
+                .folder_write_sync_required(&folder_reference)
+                .await
+                .expect("unknown outcome keeps the recovery marker")
+        );
+        assert_eq!(
+            workflow
+                .set_message_read_state(&folder_reference, &message_id(), ReadState::Read)
+                .await,
+            Err(MailWorkflowError::FolderSyncRequired)
+        );
+        assert_eq!(
+            updates
+                .lock()
+                .expect("synthetic read-state update log mutex is healthy")
+                .len(),
+            1
+        );
+        workflow
+            .synchronize_account(started_at + Duration::from_secs(1), &ignore_sync_progress)
+            .await
+            .expect("a complete delta round reconciles the unknown update");
+        assert!(
+            !cache
+                .folder_write_sync_required(&folder_reference)
+                .await
+                .expect("completed delta round clears the recovery marker")
+        );
+        assert_eq!(
+            cache
+                .message_read_state(&folder_reference, &message_id())
+                .await
+                .expect("message remains readable after reconciliation"),
+            Some(ReadState::Unread)
+        );
+
+        drop(workflow);
+        cache.close_for_tests().await;
+    });
+}
+
+#[test]
 fn follow_up_flag_write_reserves_folder_until_confirmation_and_atomic_cache_commit() {
     smol::block_on(async {
         let directory = TempDir::new().expect("temporary directory is created");

@@ -33,6 +33,8 @@ use crate::wire::ExchangeProductVersion;
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
 const UPDATE_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../../../fixtures/throttle-update-item-http-200-internal-server-error.xml");
+const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
+    include_bytes!("../../../../fixtures/throttle-http-200-warning-server-busy.xml");
 
 /// A mock Exchange server that answers the fresh read and the move.
 ///
@@ -447,6 +449,27 @@ async fn a_throttled_move_is_unknown_in_every_shape_and_sent_once() {
         mocks.assert_calls(1, 1).await;
         assert_eq!(rig.operations(), ["GetItem", "MoveItem"], "{name}");
     }
+}
+
+#[tokio::test]
+async fn a_warning_with_standalone_server_busy_keeps_move_unknown_and_sends_once() {
+    let warning_move = mutated(
+        HTTP_200_WARNING_SERVER_BUSY,
+        "UpdateItemResponse",
+        "MoveItemResponse",
+    );
+    let rig = MoveRig::start().await;
+
+    let (result, mocks) = run_move(
+        &rig,
+        &Reply::ok(RECEIPT_READ_NO_VALUE),
+        &Reply::ok(&warning_move),
+    )
+    .await;
+
+    assert_eq!(result, Err(MailOperationError::MoveOutcomeUnknown));
+    mocks.assert_calls(1, 1).await;
+    assert_eq!(rig.operations(), ["GetItem", "MoveItem"]);
 }
 
 #[tokio::test]
