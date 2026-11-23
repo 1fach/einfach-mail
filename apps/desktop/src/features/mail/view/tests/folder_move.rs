@@ -199,6 +199,20 @@ fn view_state<R>(
     context.cx.update(|app| read(view.read(app)))
 }
 
+fn ews_supported_mail_capabilities_with_folder_move() -> MailCapabilities {
+    MailCapabilities::from_actions([
+        MailAction::SetReadState,
+        MailAction::SetFollowUpFlagStatus,
+        MailAction::Move,
+        MailAction::Delete,
+        MailAction::SetJunkStatus,
+        MailAction::Copy,
+        MailAction::CreateFolder,
+        MailAction::RenameFolder,
+        MailAction::MoveFolder,
+    ])
+}
+
 #[gpui_kit::test]
 async fn folder_move_command_is_hidden_without_its_exact_capability(cx: &mut TestAppContext) {
     let fixture = MoveFixture::new(MailCapabilities::from_actions([]), [], []);
@@ -221,7 +235,7 @@ async fn folder_move_picker_uses_the_app_candidates_and_moves_the_exact_selectio
     let destination = folder_reference(&account, "archive");
     let options = vec![visible_folder(&destination, None, "Archive")];
     let fixture = MoveFixture::new(
-        MailCapabilities::from_actions([MailAction::MoveFolder]),
+        ews_supported_mail_capabilities_with_folder_move(),
         [Ok(options)],
         [MoveResponse::Confirmed],
     );
