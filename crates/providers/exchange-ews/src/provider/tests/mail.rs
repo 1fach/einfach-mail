@@ -125,6 +125,14 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
     let version = ExchangeProductVersion::from_server_version_info(&info)
         .expect("synthetic Exchange product version parses");
     let (with_evidence, account_id) = provider_with_session(Some(version)).await;
+    assert!(
+        !with_evidence
+            .mail_capabilities(&account_id)
+            .await
+            .expect("EWS capabilities are available")
+            .supports(MailAction::RenameFolder),
+        "RenameFolder remains off during E-R1",
+    );
     assert_eq!(
         with_evidence.mail_capabilities(&account_id).await,
         Ok(MailCapabilities::from_actions([
