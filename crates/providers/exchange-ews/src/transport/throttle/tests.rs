@@ -8,8 +8,14 @@ const HTTP_500_SERVER_BUSY: &[u8] =
     include_bytes!("../../fixtures/throttle-http-500-server-busy.xml");
 const HTTP_200_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../fixtures/throttle-http-200-internal-server-error.xml");
+const HTTP_200_INTERNAL_SERVER_ERROR_WITH_SERVER_BUSY: &[u8] =
+    include_bytes!("../../fixtures/throttle-http-200-internal-server-error-with-server-busy.xml");
 const HTTP_200_SERVER_BUSY: &[u8] =
     include_bytes!("../../fixtures/throttle-http-200-server-busy.xml");
+const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
+    include_bytes!("../../fixtures/throttle-http-200-warning-server-busy.xml");
+const HTTP_200_NESTED_SERVER_BUSY: &[u8] =
+    include_bytes!("../../fixtures/throttle-http-200-nested-server-busy.xml");
 const SYNC_PAGE: &[u8] = include_bytes!("../../fixtures/sync-folder-items-page.xml");
 const SYNC_STATE_EXPIRED: &[u8] = include_bytes!("../../fixtures/sync-state-expired.xml");
 
@@ -47,14 +53,36 @@ fn reads_http_503_as_a_throttle_without_a_hint() {
 }
 
 #[test]
-fn reads_the_http_200_error_responses_with_their_back_off() {
+fn reads_http_200_internal_server_error_with_or_without_inner_server_busy() {
     assert_eq!(
         Throttle::from_response(StatusCode::OK, HTTP_200_INTERNAL_SERVER_ERROR),
         Some(Throttle::advised(Duration::from_millis(2500)))
     );
     assert_eq!(
+        Throttle::from_response(
+            StatusCode::OK,
+            HTTP_200_INTERNAL_SERVER_ERROR_WITH_SERVER_BUSY
+        ),
+        Some(Throttle::advised(Duration::from_millis(3500)))
+    );
+}
+
+#[test]
+fn standalone_http_200_server_busy_codes_do_not_trigger_throttling() {
+    assert_eq!(
         Throttle::from_response(StatusCode::OK, HTTP_200_SERVER_BUSY),
-        Some(Throttle::advised(Duration::from_millis(3000)))
+        None,
+        "an outer ErrorServerBusy is not the documented HTTP 200 signal"
+    );
+    assert_eq!(
+        Throttle::from_response(StatusCode::OK, HTTP_200_WARNING_SERVER_BUSY),
+        None,
+        "a Warning with standalone ErrorServerBusy is not the documented HTTP 200 signal"
+    );
+    assert_eq!(
+        Throttle::from_response(StatusCode::OK, HTTP_200_NESTED_SERVER_BUSY),
+        None,
+        "a nested ErrorServerBusy is not the outer response code"
     );
 }
 
@@ -89,6 +117,19 @@ fn a_code_name_outside_a_response_code_element_is_not_a_signal() {
         br#"<m:Item xmlns:m="urn:synthetic"><m:Subject>ErrorServerBusy</m:Subject></m:Item>"#;
 
     assert_eq!(Throttle::from_response(StatusCode::OK, body), None);
+}
+
+#[test]
+fn an_http_200_error_code_in_a_warning_response_is_not_a_signal() {
+    let warning = String::from_utf8(HTTP_200_INTERNAL_SERVER_ERROR.to_vec())
+        .expect("synthetic EWS fixture is UTF-8")
+        .replace("ResponseClass=\"Error\"", "ResponseClass=\"Warning\"");
+
+    assert_eq!(
+        Throttle::from_response(StatusCode::OK, warning.as_bytes()),
+        None,
+        "the documented code must be in an Error-class response message"
+    );
 }
 
 #[test]

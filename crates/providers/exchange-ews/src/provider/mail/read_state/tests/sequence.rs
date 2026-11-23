@@ -7,9 +7,14 @@ use crate::provider::mail::{
     write_rig::{ENDPOINT_PATH, LONG_TIMEOUT, Reply, authenticated_session},
 };
 
-use super::{GET_ITEM_MEETING_CANCELLATION, GET_ITEM_MEETING_REQUEST, GET_ITEM_MEETING_RESPONSE};
+use super::{
+    GET_ITEM_MEETING_CANCELLATION, GET_ITEM_MEETING_REQUEST, GET_ITEM_MEETING_RESPONSE,
+    GET_ITEM_VERSIONED,
+};
 
 const UPDATE_ITEM_SUCCESS: &[u8] = include_bytes!("../../../../fixtures/update-item-success.xml");
+const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
+    include_bytes!("../../../../fixtures/throttle-http-200-warning-server-busy.xml");
 const SYNTHETIC_MESSAGE_ID: &str = "synthetic-message-id";
 
 struct ReadStateRig {
@@ -35,7 +40,11 @@ impl ReadStateRig {
         }
     }
 
-    async fn mock_read_state_write(&self, read_reply: &Reply) -> ReadStateMocks<'_> {
+    async fn mock_read_state_write(
+        &self,
+        read_reply: &Reply,
+        update_reply: &Reply,
+    ) -> ReadStateMocks<'_> {
         let get_item = self
             .server
             .mock_async(|when, then| {
@@ -51,7 +60,7 @@ impl ReadStateRig {
                 when.method("POST")
                     .path(ENDPOINT_PATH)
                     .body_includes("<UpdateItem ");
-                then.status(200).body(UPDATE_ITEM_SUCCESS);
+                update_reply.respond(then);
             })
             .await;
         ReadStateMocks {
@@ -74,7 +83,9 @@ async fn meeting_items_stop_read_state_before_update() {
     ] {
         let rig = ReadStateRig::start().await;
         let session = authenticated_session(&rig.server, LONG_TIMEOUT).await;
-        let mocks = rig.mock_read_state_write(&Reply::ok(fixture)).await;
+        let mocks = rig
+            .mock_read_state_write(&Reply::ok(fixture), &Reply::ok(UPDATE_ITEM_SUCCESS))
+            .await;
 
         let result =
             update_message_read_state(&session, &synthetic_message_id(), ReadState::Read).await;
@@ -86,4 +97,26 @@ async fn meeting_items_stop_read_state_before_update() {
         );
         mocks.assert_calls(1, 0).await;
     }
+}
+
+#[tokio::test]
+async fn a_warning_with_standalone_server_busy_is_an_unknown_read_state_outcome_once() {
+    let rig = ReadStateRig::start().await;
+    let session = authenticated_session(&rig.server, LONG_TIMEOUT).await;
+    let mocks = rig
+        .mock_read_state_write(
+            &Reply::ok(GET_ITEM_VERSIONED),
+            &Reply::ok(HTTP_200_WARNING_SERVER_BUSY),
+        )
+        .await;
+
+    let result =
+        update_message_read_state(&session, &synthetic_message_id(), ReadState::Read).await;
+
+    assert_eq!(
+        result,
+        Err(MailOperationError::MessageUpdateOutcomeUnknown),
+        "HTTP 200 Warning with standalone ErrorServerBusy must not become RateLimited"
+    );
+    mocks.assert_calls(1, 1).await;
 }

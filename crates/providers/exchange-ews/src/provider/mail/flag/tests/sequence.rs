@@ -28,6 +28,8 @@ const UPDATE_ITEM_WARNING: &[u8] = include_bytes!("../../../../fixtures/update-i
 const SERVER_BUSY: &[u8] = include_bytes!("../../../../fixtures/throttle-http-500-server-busy.xml");
 const UPDATE_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../../../fixtures/throttle-update-item-http-200-internal-server-error.xml");
+const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
+    include_bytes!("../../../../fixtures/throttle-http-200-warning-server-busy.xml");
 
 /// A mock Exchange server that answers the three requests of one flag write.
 ///
@@ -427,6 +429,29 @@ async fn a_throttled_flag_write_is_a_known_failure() {
         );
         mocks.assert_calls(1, 1, 0).await;
     }
+}
+
+#[tokio::test]
+async fn a_warning_with_standalone_server_busy_is_an_unknown_flag_outcome_once() {
+    let rig = FlagRig::start().await;
+    let session = rig.authenticated_session(LONG_TIMEOUT).await;
+    let mocks = rig
+        .mock_flag_write(
+            &Reply::ok(GET_ITEM_NOT_FLAGGED),
+            &Reply::ok(HTTP_200_WARNING_SERVER_BUSY),
+            &Reply::ok(GET_ITEM_FLAGGED),
+        )
+        .await;
+
+    let result = write_flag(&session, FlagWrite::Flagged).await;
+
+    assert_eq!(
+        result,
+        Err(MailOperationError::MessageUpdateOutcomeUnknown),
+        "HTTP 200 Warning with standalone ErrorServerBusy must not become RateLimited"
+    );
+    assert_eq!(rig.update_requests().len(), 1);
+    mocks.assert_calls(1, 1, 0).await;
 }
 
 #[tokio::test]

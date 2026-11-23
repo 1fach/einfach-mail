@@ -26,6 +26,8 @@ const HTTP_500_SERVER_BUSY: &[u8] =
     include_bytes!("../../fixtures/throttle-http-500-server-busy.xml");
 const HTTP_200_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../fixtures/throttle-http-200-internal-server-error.xml");
+const HTTP_200_WARNING_SERVER_BUSY: &[u8] =
+    include_bytes!("../../fixtures/throttle-http-200-warning-server-busy.xml");
 const UPDATE_ITEM_HTTP_200_INTERNAL_SERVER_ERROR: &[u8] =
     include_bytes!("../../fixtures/throttle-update-item-http-200-internal-server-error.xml");
 const PRIMING_MARKER: &str = "priming-read";
@@ -332,6 +334,25 @@ async fn each_throttling_shape_waits_the_advised_interval_then_succeeds() {
         success.assert_calls_async(1).await;
         harness.stop().await;
     }
+}
+
+#[tokio::test]
+async fn a_warning_with_standalone_server_busy_is_not_retried_for_a_read() {
+    let harness = Harness::start(immediate()).await;
+    let warning = mock_response(
+        &harness.server,
+        "warning-server-busy",
+        200,
+        HTTP_200_WARNING_SERVER_BUSY,
+    )
+    .await;
+
+    let result = answer(harness.read("warning-server-busy").await).await;
+
+    warning.assert_calls_async(1).await;
+    assert_eq!(result, Ok(HTTP_200_WARNING_SERVER_BUSY.to_vec()));
+    assert!(harness.recorded_delays().is_empty());
+    harness.stop().await;
 }
 
 #[tokio::test]

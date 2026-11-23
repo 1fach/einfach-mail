@@ -77,6 +77,7 @@ pub(crate) struct FixtureProvider {
     pub(crate) body_result: Result<MessageBody, MailOperationError>,
     pub(crate) body_fetches: Arc<AtomicUsize>,
     pub(crate) read_state_updates: Arc<Mutex<Vec<(MessageId, ReadState)>>>,
+    pub(crate) read_state_result: Result<(), MailOperationError>,
     pub(crate) read_state_gate: ReadStateGate,
     pub(crate) mark_folder_read_calls: Arc<Mutex<Vec<FolderReference>>>,
     pub(crate) mark_folder_read_result:
@@ -164,6 +165,7 @@ impl FixtureProvider {
             body_result,
             body_fetches: Arc::new(AtomicUsize::new(0)),
             read_state_updates: Arc::new(Mutex::new(Vec::new())),
+            read_state_result: Ok(()),
             read_state_gate: Arc::new(Mutex::new(None)),
             mark_folder_read_calls: Arc::new(Mutex::new(Vec::new())),
             mark_folder_read_result: Arc::new(Mutex::new(Err(
@@ -673,6 +675,7 @@ impl MailProvider for FixtureProvider {
             None
         };
         let updates = Arc::clone(&self.read_state_updates);
+        let response = self.read_state_result;
         let message_id = message_id.clone();
         async move {
             if !matches_account {
@@ -692,6 +695,7 @@ impl MailProvider for FixtureProvider {
                 .lock()
                 .expect("synthetic read-state log mutex is healthy")
                 .push((message_id, requested));
+            response?;
             Ok(requested)
         }
     }
