@@ -419,8 +419,8 @@ async fn ews_rename_folder_is_refused_without_capability_before_request() {
         "synthetic-user@example.test".to_owned(),
         "EXAMPLE\\synthetic-user".to_owned(),
     );
-    let profile = profile_for(&settings, None)
-        .expect("synthetic EWS profile without version is valid");
+    let profile =
+        profile_for(&settings, None).expect("synthetic EWS profile without version is valid");
     let account_id = profile.id().clone();
     let provider = ExchangeEwsProvider::new(EmptySettingsStore);
     *provider.session.write().await = Some(Arc::new(EwsSession {

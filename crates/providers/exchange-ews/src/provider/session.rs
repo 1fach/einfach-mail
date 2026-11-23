@@ -29,6 +29,7 @@ const EWS_MAIL_ACTIONS: &[MailAction] = &[
     MailAction::SetJunkStatus,
     MailAction::Copy,
     MailAction::CreateFolder,
+    MailAction::RenameFolder,
 ];
 
 pub(super) struct EwsSession {
