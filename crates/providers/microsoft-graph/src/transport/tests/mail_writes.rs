@@ -102,6 +102,39 @@ async fn message_move_post_uses_immutable_ids_and_accepts_created_once() {
 }
 
 #[tokio::test]
+async fn folder_move_post_uses_no_immutable_ids_and_does_not_retry_throttling() {
+    let server = MockServer::start_async().await;
+    let post = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/v1.0/me/mailFolders/synthetic-source/move")
+                .header("content-type", "application/json")
+                .header_missing("prefer")
+                .body(r#"{"destinationId":"synthetic-destination"}"#);
+            then.status(429).header("Retry-After", "0");
+        })
+        .await;
+    let transport = GraphTransport::start_for_fixtures().expect("fixture worker starts");
+
+    let outcome = transport
+        .handle()
+        .post_json(
+            GraphPostJsonOperation::FolderMove,
+            graph_url(&http_url(&server, "/v1.0/me/mailFolders/synthetic-source/move")),
+            synthetic_access_token(),
+            br#"{"destinationId":"synthetic-destination"}"#.to_vec(),
+        )
+        .await;
+
+    assert_eq!(
+        outcome,
+        Err(GraphError::FolderWriteOutcomeUnknown),
+        "a throttled folder move remains uncertain"
+    );
+    post.assert_calls_async(1).await;
+}
+
+#[tokio::test]
 async fn message_move_post_never_retries_uncertain_statuses() {
     for status in [200, 503] {
         let server = MockServer::start_async().await;

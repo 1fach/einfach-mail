@@ -377,3 +377,4 @@ include!("tests/calendar.rs");
 include!("tests/folder_read.rs");
 include!("tests/folder_create.rs");
 include!("tests/folder_rename.rs");
+include!("tests/folder_move.rs");

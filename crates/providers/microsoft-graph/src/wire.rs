@@ -33,6 +33,7 @@ pub(crate) struct GraphMarkFolderReadResult {
 mod calendar;
 mod folder_create;
 mod folder_hierarchy;
+mod folder_move;
 mod folder_rename;
 mod mail;
 mod mark_folder_read;

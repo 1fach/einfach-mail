@@ -73,6 +73,10 @@ impl GraphAuthority {
         self.validated_url(self.folder_item_url(folder_id)?)
     }
 
+    pub fn folder_move_path(&self, folder_id: &str) -> Result<GraphUrl, GraphError> {
+        self.validated_url(self.folder_path(folder_id, "move")?)
+    }
+
     pub fn well_known_folder_path(&self, folder: MailFolderKind) -> Result<GraphUrl, GraphError> {
         let mut url = self.folder_alias_url(folder)?;
         url.query_pairs_mut().append_pair("$select", FOLDER_SELECT);
