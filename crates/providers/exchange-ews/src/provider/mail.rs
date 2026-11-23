@@ -2,8 +2,9 @@ use std::{collections::HashSet, future::Future, sync::Arc, time::SystemTime};
 
 use einfach_mail_application::{
     ExchangeEwsAccountSettingsStore, FolderCreateRequest, FolderHierarchySnapshot,
-    FolderRenameRequest, MailOperationError, MailProvider, MailSendProviderError,
-    MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest, MessageDeltaResponse,
+    FolderMoveRequest, FolderRenameRequest, MailOperationError, MailProvider,
+    MailSendProviderError, MarkFolderReadReport, MessageDeltaPageResponse, MessageDeltaRequest,
+    MessageDeltaResponse,
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
@@ -31,6 +32,7 @@ use self::{
     folder_kinds::{folder_kinds_request, map_folder_kinds, map_well_known_folder},
     junk_status::set_junk_status_in_session,
     mark_folder_read::mark_folder_read_in_session,
+    move_folder::move_folder_in_session,
     move_item::move_message_in_session,
     rename_folder::rename_folder_in_session,
 };
@@ -64,6 +66,7 @@ mod folder_hierarchy;
 mod folder_kinds;
 mod junk_status;
 mod mark_folder_read;
+mod move_folder;
 mod move_item;
 pub(crate) mod read_state;
 mod rename_folder;
@@ -164,6 +167,29 @@ where
 
             worker::run(move |_cancellation: CancellationToken| async move {
                 rename_folder_in_session(&session, request).await
+            })
+            .await
+        }
+    }
+
+    fn move_folder(
+        &self,
+        account_id: &AccountId,
+        request: FolderMoveRequest,
+    ) -> impl Future<Output = Result<FolderReference, MailOperationError>> + Send + '_ {
+        let account_id = account_id.clone();
+        let session_store = Arc::clone(&self.session);
+        async move {
+            let session = session_for_mail(&session_store, &account_id).await?;
+            if request.folder().account_id() != &account_id
+                || request.destination().account_id() != &account_id
+            {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            session.require_mail_action(MailAction::MoveFolder)?;
+
+            worker::run(move |_cancellation: CancellationToken| async move {
+                move_folder_in_session(&session, request).await
             })
             .await
         }
