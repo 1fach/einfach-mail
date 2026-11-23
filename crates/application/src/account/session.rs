@@ -11,8 +11,8 @@ use std::{
 use einfach_mail_domain::{
     AccountId, CalendarEventCreation, CalendarEventUpdate, CalendarOccurrence,
     CalendarViewReference, FolderReference, FollowUpFlagStatus, JunkStatus, MailDraft, MailFolder,
-    MailFolderKind, MailMessage, MailReplyDraft, MailSendOperationId, MessageId, PendingMailSend,
-    ReadState, VersionedCalendarEvent,
+    MailFolderKind, MailForwardDraft, MailMessage, MailReplyAllDraft, MailReplyDraft,
+    MailSendOperationId, MessageId, PendingMailSend, ReadState, VersionedCalendarEvent,
 };
 
 use crate::shared::recovery::AccountWorkflowRecovery;
@@ -291,6 +291,36 @@ pub trait MailSession: Send + Sync {
         draft: MailReplyDraft,
         created_at: SystemTime,
     ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>>;
+
+    /// Creates and sends one ReplyAll draft without replaying an uncertain create or send.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unsupported-operation provider error unless this session implements ReplyAll.
+    fn reply_all_to_message<'a>(
+        &'a self,
+        _draft: MailReplyAllDraft,
+        _created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        Box::pin(std::future::ready(Err(MailSendWorkflowError::Provider(
+            crate::MailSendProviderError::UnsupportedOperation,
+        ))))
+    }
+
+    /// Verifies source text before creating and sending one plain-text forward draft.
+    ///
+    /// # Errors
+    ///
+    /// Returns an unsupported-operation provider error unless this session implements Forward.
+    fn forward_message<'a>(
+        &'a self,
+        _draft: MailForwardDraft,
+        _created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        Box::pin(std::future::ready(Err(MailSendWorkflowError::Provider(
+            crate::MailSendProviderError::UnsupportedOperation,
+        ))))
+    }
 
     /// Reads the unresolved send marker without contacting Graph.
     fn load_pending_send(
@@ -818,6 +848,22 @@ where
         created_at: SystemTime,
     ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
         Box::pin(MailWorkflow::reply_to_message(self, draft, created_at))
+    }
+
+    fn reply_all_to_message<'a>(
+        &'a self,
+        draft: MailReplyAllDraft,
+        created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        Box::pin(MailWorkflow::reply_all_to_message(self, draft, created_at))
+    }
+
+    fn forward_message<'a>(
+        &'a self,
+        draft: MailForwardDraft,
+        created_at: SystemTime,
+    ) -> AccountSessionFuture<'a, Result<MailSendOutcome, MailSendWorkflowError>> {
+        Box::pin(MailWorkflow::forward_message(self, draft, created_at))
     }
 
     fn load_pending_send(

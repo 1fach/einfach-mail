@@ -129,7 +129,7 @@ pub enum MailSendWorkflowError {
         pending: Box<PendingMailSend>,
         /// The provider's definitive rejection.
         provider: MailSendProviderError,
-        /// The failure that prevented clearing the marker.
+        /// The cache failure that prevented updating or clearing the marker.
         cache: MailCacheError,
     },
     /// The account already has a send operation that needs user resolution.

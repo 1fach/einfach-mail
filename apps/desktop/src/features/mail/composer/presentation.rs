@@ -142,6 +142,9 @@ impl MailComposer {
                     pending_view.child("Original message has no subject")
                 }
             }
+            // Type-specific recovery context remains deferred while these actions are unsupported.
+            MailSendTarget::ReplyAll { .. } | MailSendTarget::Forward { .. } => pending_view,
+            _ => pending_view,
         };
         let pending_view = pending_view
             .child(format!(

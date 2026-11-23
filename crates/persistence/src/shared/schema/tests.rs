@@ -233,23 +233,30 @@ fn pending_send_schema_contains_only_reconciliation_metadata() {
             "operation_id",
             "target_kind",
             "recipient",
+            "recipients_json",
             "subject",
             "source_folder_id",
             "source_message_id",
+            "phase",
+            "draft_id",
             "created_seconds",
             "created_nanoseconds",
         ]
     );
-    assert!(!columns.iter().any(|column| column.contains("body")));
+    assert!(
+        columns
+            .iter()
+            .all(|column| !column.contains("body") && !column.contains("mime"))
+    );
 }
 
 #[test]
-fn reply_marker_migration_preserves_existing_new_message_markers() {
+fn pending_send_migration_preserves_existing_send_and_reply() {
     let mut connection = Connection::open_in_memory().expect("in-memory database opens");
     let migrations = migrations();
     migrations
         .to_version(&mut connection, 7)
-        .expect("legacy send schema is created");
+        .expect("legacy Send marker schema is created");
     connection
         .execute(
             "INSERT INTO mail_pending_send (
@@ -257,7 +264,7 @@ fn reply_marker_migration_preserves_existing_new_message_markers() {
                     created_seconds, created_nanoseconds
                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
-                "synthetic-account",
+                "synthetic-send-account",
                 "8d719f02-64d5-4c4b-905e-0d8ca42c21a8",
                 "ada@example.test",
                 "Synthetic subject",
@@ -266,16 +273,37 @@ fn reply_marker_migration_preserves_existing_new_message_markers() {
             ],
         )
         .expect("legacy pending marker is stored");
+    migrations
+        .to_version(&mut connection, 8)
+        .expect("tagged Send and Reply marker schema is created");
+    connection
+        .execute(
+            "INSERT INTO mail_pending_send (
+                    account_id, operation_id, target_kind, recipient, subject,
+                    source_folder_id, source_message_id,
+                    created_seconds, created_nanoseconds
+                ) VALUES (?1, ?2, 'reply', NULL, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                "synthetic-reply-account",
+                "cc8822c4-6e76-4ea4-9652-f8ee9d0c5232",
+                "Synthetic reply subject",
+                "inbox",
+                "source-message",
+                1_800_000_001_i64,
+                987_654_321_i64,
+            ],
+        )
+        .expect("legacy reply marker is stored");
 
     migrations
         .to_latest(&mut connection)
-        .expect("tagged marker migration applies");
-    let migrated = connection
+        .expect("phased marker migration applies");
+    let migrated_send = connection
         .query_row(
-            "SELECT target_kind, recipient, subject, source_folder_id,
-                        source_message_id, created_seconds, created_nanoseconds
+            "SELECT target_kind, recipient, recipients_json, subject, source_folder_id,
+                        source_message_id, phase, draft_id
                  FROM mail_pending_send WHERE account_id = ?1",
-            ["synthetic-account"],
+            ["synthetic-send-account"],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -283,23 +311,58 @@ fn reply_marker_migration_preserves_existing_new_message_markers() {
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<String>>(3)?,
                     row.get::<_, Option<String>>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, i64>(6)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             },
         )
-        .expect("migrated pending marker is readable");
+        .expect("migrated send marker is readable");
+    let migrated_reply = connection
+        .query_row(
+            "SELECT target_kind, recipient, recipients_json, subject, source_folder_id,
+                        source_message_id, phase, draft_id
+                 FROM mail_pending_send WHERE account_id = ?1",
+            ["synthetic-reply-account"],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            },
+        )
+        .expect("migrated reply marker is readable");
 
     assert_eq!(
-        migrated,
+        migrated_send,
         (
             "new_message".to_owned(),
             Some("ada@example.test".to_owned()),
+            None,
             Some("Synthetic subject".to_owned()),
             None,
             None,
-            1_800_000_000,
-            123_456_789,
+            "single_request_may_have_dispatched".to_owned(),
+            None,
+        )
+    );
+    assert_eq!(
+        migrated_reply,
+        (
+            "reply".to_owned(),
+            None,
+            None,
+            Some("Synthetic reply subject".to_owned()),
+            Some("inbox".to_owned()),
+            Some("source-message".to_owned()),
+            "single_request_may_have_dispatched".to_owned(),
+            None,
         )
     );
 }

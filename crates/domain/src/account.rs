@@ -88,6 +88,10 @@ pub enum MailAction {
     Send,
     /// Reply to a message.
     Reply,
+    /// Reply to a message using the provider's reply-all recipients.
+    ReplyAll,
+    /// Forward a message to validated recipients.
+    Forward,
     /// Move or archive a message.
     Move,
     /// Move a message to Deleted Items.

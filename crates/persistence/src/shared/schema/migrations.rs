@@ -519,5 +519,75 @@ pub(super) fn migrations() -> Migrations<'static> {
                 account_id TEXT PRIMARY KEY
             );",
         ),
+        M::up(
+            "ALTER TABLE mail_pending_send RENAME TO mail_pending_send_v2;
+
+            CREATE TABLE mail_pending_send (
+                account_id TEXT PRIMARY KEY NOT NULL,
+                operation_id TEXT NOT NULL UNIQUE,
+                target_kind TEXT NOT NULL CHECK (target_kind IN (
+                    'new_message', 'reply', 'reply_all', 'forward'
+                )),
+                recipient TEXT,
+                recipients_json TEXT,
+                subject TEXT,
+                source_folder_id TEXT,
+                source_message_id TEXT,
+                phase TEXT NOT NULL CHECK (phase IN (
+                    'single_request_may_have_dispatched',
+                    'create_may_have_dispatched',
+                    'draft_ready',
+                    'send_may_have_dispatched'
+                )),
+                draft_id TEXT,
+                created_seconds INTEGER NOT NULL,
+                created_nanoseconds INTEGER NOT NULL
+                    CHECK (created_nanoseconds BETWEEN 0 AND 999999999),
+                CHECK (
+                    (target_kind = 'new_message'
+                     AND recipient IS NOT NULL AND length(recipient) > 0
+                     AND recipients_json IS NULL
+                     AND subject IS NOT NULL AND length(subject) > 0
+                     AND source_folder_id IS NULL AND source_message_id IS NULL)
+                    OR
+                    (target_kind IN ('reply', 'reply_all')
+                     AND recipient IS NULL AND recipients_json IS NULL
+                     AND source_folder_id IS NOT NULL AND length(source_folder_id) > 0
+                     AND source_message_id IS NOT NULL AND length(source_message_id) > 0)
+                    OR
+                    (target_kind = 'forward'
+                     AND recipient IS NULL
+                     AND recipients_json IS NOT NULL AND length(recipients_json) > 0
+                     AND source_folder_id IS NOT NULL AND length(source_folder_id) > 0
+                     AND source_message_id IS NOT NULL AND length(source_message_id) > 0)
+                ),
+                CHECK (
+                    (target_kind IN ('new_message', 'reply')
+                     AND phase = 'single_request_may_have_dispatched'
+                     AND draft_id IS NULL)
+                    OR
+                    (target_kind IN ('reply_all', 'forward')
+                     AND phase = 'create_may_have_dispatched'
+                     AND draft_id IS NULL)
+                    OR
+                    (target_kind IN ('reply_all', 'forward')
+                     AND phase IN ('draft_ready', 'send_may_have_dispatched')
+                     AND draft_id IS NOT NULL AND length(draft_id) > 0)
+                )
+            );
+
+            INSERT INTO mail_pending_send (
+                account_id, operation_id, target_kind, recipient, recipients_json,
+                subject, source_folder_id, source_message_id, phase, draft_id,
+                created_seconds, created_nanoseconds
+            )
+            SELECT account_id, operation_id, target_kind, recipient, NULL,
+                   subject, source_folder_id, source_message_id,
+                   'single_request_may_have_dispatched', NULL,
+                   created_seconds, created_nanoseconds
+            FROM mail_pending_send_v2;
+
+            DROP TABLE mail_pending_send_v2;",
+        ),
     ])
 }

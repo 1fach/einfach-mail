@@ -35,11 +35,14 @@ pub use calendar_edit::{
 pub use identifiers::{AccountId, EmptyIdentifier, EventId, FolderId, MessageId};
 pub use mail::{
     FolderDisplayName, FolderParentError, FolderReference, FollowUpFlagStatus,
-    InvalidFolderDisplayName, InvalidMailRecipient, InvalidMailSubject, JunkStatus, MailDraft,
-    MailFolder, MailFolderKind, MailFolderKindResolution, MailFolderKindStatus, MailMessage,
-    MailRecipient, MailReplyDraft, MailReplySource, MailSendOperationId, MailSendTarget,
-    MailSubject, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
-    MessageDeltaPage, MessageDeltaProgress, MessageMetadata, MessageMetadataPatch, MessageOrigin,
-    MessagePreview, PendingMailSend, ReadState, UnreadCount,
+    InvalidFolderDisplayName, InvalidMailRecipient, InvalidMailRecipients, InvalidMailSubject,
+    JunkStatus, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
+    MailFolderKindStatus, MailForwardDraft, MailForwardHeaders, MailForwardSourceText,
+    MailForwardSubmission, MailMessage, MailRecipient, MailRecipients, MailReplyAllDraft,
+    MailReplyDraft, MailReplySource, MailSendOperationId, MailSendPhase,
+    MailSendPhaseTransitionError, MailSendTarget, MailSubject, MessageBody, MessageBodyType,
+    MessageDeltaChange, MessageDeltaLink, MessageDeltaPage, MessageDeltaProgress, MessageMetadata,
+    MessageMetadataPatch, MessageOrigin, MessagePreview, PendingMailSend, PlainTextBody, ReadState,
+    UnreadCount,
 };
 pub use mailbox::{EmptyMailboxAddress, Mailbox};

@@ -1,6 +1,173 @@
 use super::*;
 
 #[test]
+fn reply_all_forward_marker_is_body_free() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("synthetic cache directory is created");
+        let account = account_id();
+        let source = MailReplySource::new(folder(&account).reference().clone(), message_id());
+        let recipients = MailRecipients::try_new(vec![
+            "forward@example.test"
+                .parse::<MailRecipient>()
+                .expect("synthetic forward recipient is valid"),
+        ])
+        .expect("synthetic forward recipient list is non-empty");
+        let note = "synthetic-private-forward-note";
+        let draft = MailForwardDraft::new(source, recipients, PlainTextBody::new(note.to_owned()));
+        let pending = draft.pending_send(
+            MailSendOperationId::new(),
+            Some("Synthetic source subject"),
+            UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+        );
+        let cache = open_cache(&directory, account.clone()).await;
+        cache
+            .stage_pending_send(&pending)
+            .await
+            .expect("body-free marker is encrypted in the cache");
+        let stored = cache
+            .load_pending_send(&account)
+            .await
+            .expect("body-free marker can be decoded")
+            .expect("staged marker remains present");
+        assert_eq!(stored.target().subject(), Some("Synthetic source subject"));
+        assert_eq!(stored.target().recipients().len(), 1);
+        assert!(stored.target().reply_source().is_some());
+        assert_eq!(stored.phase(), &MailSendPhase::CreateMayHaveDispatched);
+        drop(draft);
+        cache.close_for_tests().await;
+
+        let encrypted_bytes = std::fs::read(directory.path().join("mail.sqlite3"))
+            .expect("encrypted cache remains on disk");
+        assert!(
+            !encrypted_bytes
+                .windows(note.len())
+                .any(|window| window == note.as_bytes())
+        );
+    });
+}
+
+#[test]
+fn pending_send_phase_advance_rejects_a_fabricated_target() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("synthetic cache directory is created");
+        let account = account_id();
+        let source_folder = folder(&account).reference().clone();
+        let source = MailReplySource::new(source_folder.clone(), message_id());
+        let other_source = MailReplySource::new(
+            source_folder,
+            MessageId::try_from("synthetic-other-source-id".to_owned())
+                .expect("synthetic message ID is valid"),
+        );
+        let recipients = MailRecipients::try_new(vec![
+            "forward@example.test"
+                .parse::<MailRecipient>()
+                .expect("synthetic forward recipient is valid"),
+        ])
+        .expect("forward recipient list is non-empty");
+        let operation_id = MailSendOperationId::new();
+        let created_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let expected = MailForwardDraft::new(
+            source,
+            recipients.clone(),
+            PlainTextBody::new("Synthetic note".to_owned()),
+        )
+        .pending_send(operation_id, Some("Synthetic subject"), created_at);
+        let fabricated = MailForwardDraft::new(
+            other_source,
+            recipients,
+            PlainTextBody::new("Another synthetic note".to_owned()),
+        )
+        .pending_send(operation_id, Some("Synthetic subject"), created_at);
+        let next = fabricated
+            .with_created_draft(
+                MessageId::try_from("synthetic-draft-id".to_owned())
+                    .expect("synthetic draft ID is valid"),
+            )
+            .expect("draft marker accepts a created draft ID");
+        let cache = open_cache(&directory, account.clone()).await;
+        cache
+            .stage_pending_send(&expected)
+            .await
+            .expect("expected marker is staged");
+
+        assert_eq!(
+            cache.advance_pending_send(&fabricated, &next).await,
+            Err(MailCacheError::PendingSendMismatch)
+        );
+        assert_eq!(cache.load_pending_send(&account).await, Ok(Some(expected)));
+    });
+}
+
+#[test]
+fn pending_reply_source_is_unchanged_after_message_move() {
+    smol::block_on(async {
+        let directory = TempDir::new().expect("synthetic cache directory is created");
+        let account = account_id();
+        let inbox = folder(&account);
+        let archive = archive_folder(&account);
+        let source_folder = inbox.reference().clone();
+        let destination_folder = archive.reference().clone();
+        let started_at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let cutoff = started_at - Duration::from_secs(90 * 24 * 60 * 60);
+        let cache = open_cache(&directory, account.clone()).await;
+        cache
+            .replace_folders(&account, vec![inbox, archive])
+            .await
+            .expect("synthetic folders are cached");
+        let sync_state = cache
+            .ensure_sync_state(&source_folder, cutoff)
+            .await
+            .expect("source sync state is initialized");
+        let page = MessageDeltaPage::new(
+            vec![MessageDeltaChange::Upsert {
+                id: message_id(),
+                patch: complete_patch("Synthetic subject".to_owned(), cutoff),
+            }],
+            MessageDeltaProgress::Complete(MessageDeltaLink::from_opaque(
+                "https://graph.microsoft.com/v1.0/messages?$deltatoken=synthetic-source".to_owned(),
+            )),
+        );
+        cache
+            .commit_delta_page(&source_folder, &sync_state, page, started_at)
+            .await
+            .expect("source message is cached");
+        let source = MailReplySource::new(source_folder.clone(), message_id());
+        let pending = MailReplyAllDraft::new(
+            source.clone(),
+            PlainTextBody::new("Synthetic reply-all".to_owned()),
+        )
+        .pending_send(
+            MailSendOperationId::new(),
+            Some("Synthetic subject"),
+            started_at,
+        );
+        cache
+            .stage_pending_send(&pending)
+            .await
+            .expect("body-free reply-all marker is staged");
+
+        cache
+            .move_message(
+                &source_folder,
+                &destination_folder,
+                &message_id(),
+                &MessageId::try_from("synthetic-moved-message-id".to_owned())
+                    .expect("synthetic moved message ID is valid"),
+            )
+            .await
+            .expect("synthetic message move updates the cache");
+
+        let stored = cache
+            .load_pending_send(&account)
+            .await
+            .expect("pending marker remains readable")
+            .expect("pending marker is unchanged by the move");
+        assert_eq!(stored.target().reply_source(), Some(&source));
+        assert_eq!(stored, pending);
+    });
+}
+
+#[test]
 fn unknown_send_marker_survives_encrypted_restart_and_blocks_duplicate_send_and_removal() {
     smol::block_on(async {
         let directory = TempDir::new().expect("synthetic mail cache directory is created");
