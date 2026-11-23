@@ -651,7 +651,7 @@ impl Default for MailSendOperationId {
 pub struct PendingMailSend {
     account_id: AccountId,
     operation_id: MailSendOperationId,
-    target: MailSendTarget,
+    target: Box<MailSendTarget>,
     phase: MailSendPhase,
     created_at: SystemTime,
 }
@@ -821,7 +821,7 @@ impl PendingMailSend {
         Self {
             account_id,
             operation_id,
-            target: MailSendTarget::NewMessage { recipient, subject },
+            target: Box::new(MailSendTarget::NewMessage { recipient, subject }),
             phase: MailSendPhase::SingleRequestMayHaveDispatched,
             created_at,
         }
@@ -838,7 +838,7 @@ impl PendingMailSend {
         Self {
             account_id: source.account_id().clone(),
             operation_id,
-            target: MailSendTarget::Reply { source, subject },
+            target: Box::new(MailSendTarget::Reply { source, subject }),
             phase: MailSendPhase::SingleRequestMayHaveDispatched,
             created_at,
         }
@@ -855,7 +855,7 @@ impl PendingMailSend {
         Self {
             account_id: source.account_id().clone(),
             operation_id,
-            target: MailSendTarget::ReplyAll { source, subject },
+            target: Box::new(MailSendTarget::ReplyAll { source, subject }),
             phase: MailSendPhase::CreateMayHaveDispatched,
             created_at,
         }
@@ -873,11 +873,11 @@ impl PendingMailSend {
         Self {
             account_id: source.account_id().clone(),
             operation_id,
-            target: MailSendTarget::Forward {
+            target: Box::new(MailSendTarget::Forward {
                 source,
                 recipients,
                 subject,
-            },
+            }),
             phase: MailSendPhase::CreateMayHaveDispatched,
             created_at,
         }
@@ -980,7 +980,7 @@ impl PendingMailSend {
     /// Returns the target details kept for reconciliation.
     #[must_use]
     pub fn target(&self) -> &MailSendTarget {
-        &self.target
+        self.target.as_ref()
     }
 
     /// Returns when the app staged this operation.
