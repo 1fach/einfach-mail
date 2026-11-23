@@ -69,4 +69,5 @@ async fn wait_for_mock_calls(mock: &Mock<'_>, expected_calls: usize) {
 
 include!("tests/worker.rs");
 include!("tests/mail_writes.rs");
+include!("tests/draft_writes.rs");
 include!("tests/calendar_writes.rs");

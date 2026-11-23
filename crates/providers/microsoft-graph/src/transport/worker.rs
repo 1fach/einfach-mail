@@ -7,7 +7,7 @@ use std::{
 use huskarl::token::AccessToken;
 use reqwest::{
     Client, Response, StatusCode,
-    header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, IF_MATCH},
+    header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderValue, IF_MATCH},
 };
 use tokio::{
     runtime::{Builder, Runtime},
@@ -228,6 +228,7 @@ async fn request_with_retry(
                     }
                 }
                 GraphRequestOperation::SendMail(_)
+                | GraphRequestOperation::SendDraft
                 | GraphRequestOperation::PostJson {
                     operation: GraphPostJsonOperation::MessageMove,
                     ..
@@ -238,6 +239,12 @@ async fn request_with_retry(
                 }
                 | GraphRequestOperation::PostJson {
                     operation: GraphPostJsonOperation::FolderReadBatch,
+                    ..
+                }
+                | GraphRequestOperation::PostJson {
+                    operation:
+                        GraphPostJsonOperation::ReplyAllDraftCreate
+                        | GraphPostJsonOperation::ForwardDraftCreate,
                     ..
                 }
                 | GraphRequestOperation::PatchJson {
@@ -300,6 +307,10 @@ async fn send_once(
                 .header(CONTENT_TYPE, "application/json")
                 .body(Arc::clone(body).to_vec())
         }
+        GraphRequestOperation::SendDraft => client
+            .post(request.url.as_str())
+            .header(CONTENT_LENGTH, "0")
+            .body(Vec::new()),
         GraphRequestOperation::PatchJson { body, .. } => client
             .patch(request.url.as_str())
             .header(CONTENT_TYPE, "application/json")
@@ -313,8 +324,8 @@ async fn send_once(
     if request.operation.requires_json_content_type() {
         outbound = outbound.header(CONTENT_TYPE, "application/json");
     }
-    if request.operation.uses_immutable_ids() {
-        outbound = outbound.header("Prefer", "IdType=\"ImmutableId\"");
+    if let Some(preference) = request.operation.preference_header() {
+        outbound = outbound.header("Prefer", preference);
     }
     while_interested(reply, outbound.send())
         .await?

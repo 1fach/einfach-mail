@@ -35,6 +35,12 @@ pub(super) async fn response_result(
             status if status.is_client_error() => Err(GraphError::SendRejected),
             _ => Err(GraphError::SendOutcomeUnknown),
         }),
+        GraphRequestOperation::SendDraft => draft_send_response_result(response, reply).await,
+        GraphRequestOperation::PostJson {
+            operation:
+                GraphPostJsonOperation::ReplyAllDraftCreate | GraphPostJsonOperation::ForwardDraftCreate,
+            ..
+        } => draft_create_response_result(response, reply).await,
         GraphRequestOperation::PostJson {
             operation: GraphPostJsonOperation::MessageMove,
             ..
@@ -83,6 +89,9 @@ pub(super) async fn response_result(
         {
             Some(Ok(GraphResponse::FolderNotFound))
         }
+        GraphRequestOperation::Get(GraphReadOperation::ForwardSource) => {
+            forward_source_response_result(response, reply).await
+        }
         GraphRequestOperation::Get(
             GraphReadOperation::Profile
             | GraphReadOperation::Folders
@@ -110,6 +119,82 @@ pub(super) async fn response_result(
         GraphRequestOperation::DeleteCalendarEvent(_) => {
             calendar_event_delete_response_result(response)
         }
+    }
+}
+
+async fn forward_source_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Some(Err(GraphError::AccessTokenRejected)),
+        StatusCode::FORBIDDEN => Some(Err(GraphError::AccessDenied)),
+        StatusCode::OK => forward_source_success_result(response, reply).await,
+        _ => Some(Err(GraphError::Transport)),
+    }
+}
+
+async fn forward_source_success_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    let preference_applied = response
+        .headers()
+        .get_all("Preference-Applied")
+        .iter()
+        .filter_map(|value| value.to_str().ok().map(str::to_owned))
+        .collect();
+    let body = match read_limited_body(response, reply).await? {
+        Ok(GraphResponse::Body(body)) => body,
+        Ok(_) => return Some(Err(GraphError::InvalidResponse)),
+        Err(error) => return Some(Err(error)),
+    };
+
+    Some(Ok(GraphResponse::ForwardSource {
+        body,
+        preference_applied,
+    }))
+}
+
+async fn draft_create_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Some(Err(GraphError::AccessTokenRejected)),
+        StatusCode::FORBIDDEN => Some(Err(GraphError::AccessDenied)),
+        StatusCode::TOO_MANY_REQUESTS => Some(Err(rate_limit_error(&response))),
+        StatusCode::REQUEST_TIMEOUT => Some(Err(GraphError::SendOutcomeUnknown)),
+        status if status.is_server_error() || status.is_redirection() => {
+            Some(Err(GraphError::SendOutcomeUnknown))
+        }
+        StatusCode::CREATED => match read_limited_body(response, reply).await? {
+            Ok(body) => Some(Ok(body)),
+            Err(_) => Some(Err(GraphError::SendOutcomeUnknown)),
+        },
+        status if status.is_client_error() => Some(Err(GraphError::SendRejected)),
+        _ => Some(Err(GraphError::SendOutcomeUnknown)),
+    }
+}
+
+async fn draft_send_response_result(
+    response: Response,
+    reply: &mut oneshot::Sender<Result<GraphResponse, GraphError>>,
+) -> Option<Result<GraphResponse, GraphError>> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Some(Err(GraphError::AccessTokenRejected)),
+        StatusCode::FORBIDDEN => Some(Err(GraphError::AccessDenied)),
+        StatusCode::TOO_MANY_REQUESTS => Some(Err(rate_limit_error(&response))),
+        StatusCode::ACCEPTED => match read_limited_body(response, reply).await? {
+            Ok(GraphResponse::Body(body)) if body.is_empty() => Some(Ok(GraphResponse::Body(body))),
+            Ok(_) | Err(_) => Some(Err(GraphError::SendOutcomeUnknown)),
+        },
+        StatusCode::REQUEST_TIMEOUT => Some(Err(GraphError::SendOutcomeUnknown)),
+        status if status.is_server_error() || status.is_redirection() || status.is_success() => {
+            Some(Err(GraphError::SendOutcomeUnknown))
+        }
+        status if status.is_client_error() => Some(Err(GraphError::SendRejected)),
+        _ => Some(Err(GraphError::SendOutcomeUnknown)),
     }
 }
 

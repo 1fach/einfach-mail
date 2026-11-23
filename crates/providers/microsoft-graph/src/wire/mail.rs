@@ -17,9 +17,11 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, MailDraft, MailFolder,
-    MailFolderKind, MailFolderKindResolution, MailFolderKindStatus, MailReplyDraft, Mailbox,
-    MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink, MessageDeltaPage,
-    MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview, ReadState, UnreadCount,
+    MailFolderKind, MailFolderKindResolution, MailFolderKindStatus, MailForwardHeaders,
+    MailForwardSourceText, MailForwardSubmission, MailReplyAllDraft, MailReplyDraft,
+    MailReplySource, Mailbox, MessageBody, MessageBodyType, MessageDeltaChange, MessageDeltaLink,
+    MessageDeltaPage, MessageDeltaProgress, MessageId, MessageMetadataPatch, MessagePreview,
+    PlainTextBody, ReadState, UnreadCount,
 };
 
 use super::{
@@ -167,6 +169,7 @@ impl GraphApi {
             }
             GraphResponse::MessageDeltaReset(None)
             | GraphResponse::FolderNotFound
+            | GraphResponse::ForwardSource { .. }
             | GraphResponse::CalendarViewDeltaReset { .. } => {
                 return Err(GraphError::InvalidResponse);
             }
@@ -311,6 +314,73 @@ impl GraphApi {
         self.transport.post_mail(url, token, body).await
     }
 
+    pub(crate) async fn create_reply_all_draft(
+        &self,
+        draft: &MailReplyAllDraft,
+        token: Arc<AccessToken>,
+    ) -> Result<MessageId, GraphError> {
+        let url = self
+            .authority
+            .message_create_reply_all_path(draft.source().message_id().as_str())?;
+        let body = mail_reply_all_body(draft)?;
+        let response = self
+            .transport
+            .post_json(
+                GraphPostJsonOperation::ReplyAllDraftCreate,
+                url,
+                token,
+                body,
+            )
+            .await?;
+        confirmed_created_draft(&response)
+    }
+
+    pub(crate) async fn read_forward_source_text(
+        &self,
+        source: &MailReplySource,
+        token: Arc<AccessToken>,
+    ) -> Result<MailForwardSourceText, GraphError> {
+        let url = self
+            .authority
+            .message_forward_source_path(source.message_id().as_str())?;
+        let (response, preference_applied) = self.transport.get_forward_source(url, token).await?;
+        if !preference_applied_confirms_text(&preference_applied) {
+            return Err(GraphError::InvalidResponse);
+        }
+        let source_text = serde_json::from_slice::<WireForwardSourceText>(&response)
+            .map_err(|_| GraphError::InvalidResponse)?;
+        source_text.into_domain(source.message_id())
+    }
+
+    pub(crate) async fn create_forward_draft(
+        &self,
+        submission: &MailForwardSubmission,
+        token: Arc<AccessToken>,
+    ) -> Result<MessageId, GraphError> {
+        let url = self
+            .authority
+            .message_create_forward_path(submission.source().message_id().as_str())?;
+        let body = mail_forward_body(submission)?;
+        let response = self
+            .transport
+            .post_json(GraphPostJsonOperation::ForwardDraftCreate, url, token, body)
+            .await?;
+        confirmed_created_draft(&response)
+    }
+
+    pub(crate) async fn send_draft(
+        &self,
+        draft_id: &MessageId,
+        token: Arc<AccessToken>,
+    ) -> Result<(), GraphError> {
+        self.transport
+            .send_draft(
+                self.authority.message_send_draft_path(draft_id.as_str())?,
+                token,
+            )
+            .await
+    }
+
     fn delta_progress(
         &self,
         next_link: Option<String>,
@@ -394,15 +464,128 @@ struct ReplyMessage<'a> {
 }
 
 pub(super) fn mail_reply_body(draft: &MailReplyDraft) -> Result<Vec<u8>, GraphError> {
+    mail_reply_body_from_text(draft.body())
+}
+
+fn mail_reply_all_body(draft: &MailReplyAllDraft) -> Result<Vec<u8>, GraphError> {
+    mail_reply_body_from_text(draft.body().as_str())
+}
+
+fn mail_reply_body_from_text(body: &str) -> Result<Vec<u8>, GraphError> {
     serde_json::to_vec(&ReplyRequest {
         message: ReplyMessage {
             body: SendMailBody {
                 content_type: "Text",
-                content: draft.body(),
+                content: body,
             },
         },
     })
     .map_err(|_| GraphError::InvalidRecord)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireForwardSourceText {
+    id: String,
+    from: Option<WireRecipient>,
+    #[serde(default)]
+    to_recipients: Vec<WireRecipient>,
+    #[serde(default)]
+    cc_recipients: Vec<WireRecipient>,
+    subject: Option<String>,
+    sent_date_time: Option<String>,
+    body: WireBodyContent,
+}
+
+impl WireForwardSourceText {
+    fn into_domain(self, expected_id: &MessageId) -> Result<MailForwardSourceText, GraphError> {
+        if self.id != expected_id.as_str() || self.body.content_type != "text" {
+            return Err(GraphError::InvalidRecord);
+        }
+        let headers = MailForwardHeaders::default()
+            .with_from(self.from.map(mailbox_header).transpose()?)
+            .with_date(self.sent_date_time)
+            .with_to(recipient_headers(self.to_recipients)?)
+            .with_cc(recipient_headers(self.cc_recipients)?)
+            .with_subject(self.subject);
+        Ok(MailForwardSourceText::new(
+            headers,
+            PlainTextBody::new(self.body.content),
+        ))
+    }
+}
+
+fn preference_applied_confirms_text(preferences: &[String]) -> bool {
+    preferences
+        .iter()
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|value| value.eq_ignore_ascii_case("outlook.body-content-type=\"text\""))
+}
+
+fn mailbox_header(recipient: WireRecipient) -> Result<String, GraphError> {
+    let mailbox = Mailbox::try_from(recipient).map_err(|_| GraphError::InvalidRecord)?;
+    Ok(match mailbox.display_name() {
+        Some(name) => format!("{name} <{}>", mailbox.address()),
+        None => mailbox.address().to_owned(),
+    })
+}
+
+fn recipient_headers(recipients: Vec<WireRecipient>) -> Result<Option<String>, GraphError> {
+    let headers = recipients
+        .into_iter()
+        .map(mailbox_header)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((!headers.is_empty()).then(|| headers.join(", ")))
+}
+
+#[derive(Deserialize)]
+struct WireCreatedDraft {
+    id: String,
+}
+
+fn confirmed_created_draft(response: &[u8]) -> Result<MessageId, GraphError> {
+    let draft = serde_json::from_slice::<WireCreatedDraft>(response)
+        .map_err(|_| GraphError::SendOutcomeUnknown)?;
+    MessageId::try_from(draft.id).map_err(|_| GraphError::SendOutcomeUnknown)
+}
+
+#[derive(Serialize)]
+struct ForwardDraftCreateRequest<'a> {
+    message: ForwardDraftCreateMessage<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForwardDraftCreateMessage<'a> {
+    body: SendMailBody<'a>,
+    to_recipients: Vec<SendMailRecipient<'a>>,
+}
+
+fn mail_forward_body(submission: &MailForwardSubmission) -> Result<Vec<u8>, GraphError> {
+    serde_json::to_vec(&ForwardDraftCreateRequest {
+        message: ForwardDraftCreateMessage {
+            body: SendMailBody {
+                content_type: "Text",
+                content: submission.body().as_str(),
+            },
+            to_recipients: mail_forward_recipients(submission),
+        },
+    })
+    .map_err(|_| GraphError::InvalidRecord)
+}
+
+fn mail_forward_recipients(submission: &MailForwardSubmission) -> Vec<SendMailRecipient<'_>> {
+    submission
+        .recipients()
+        .as_slice()
+        .iter()
+        .map(|recipient| SendMailRecipient {
+            email_address: SendMailAddress {
+                address: recipient.as_str(),
+            },
+        })
+        .collect()
 }
 
 struct FolderTree {

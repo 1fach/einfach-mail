@@ -15,7 +15,8 @@ use einfach_mail_application::{
 use einfach_mail_domain::{
     AccountId, FolderId, FolderReference, FollowUpFlagStatus, JunkStatus, MailAction,
     MailCapabilities, MailDraft, MailFolder, MailFolderKind, MailFolderKindResolution,
-    MailReplyDraft, MessageBody, MessageId, ReadState,
+    MailForwardSourceText, MailForwardSubmission, MailReplyAllDraft, MailReplyDraft,
+    MailReplySource, MessageBody, MessageId, ReadState,
 };
 use einfach_mail_provider_runtime as worker;
 
@@ -339,7 +340,7 @@ impl MailProvider for MicrosoftGraphProvider {
             let token = ensure_access_token(&config, &account_id).await?;
             let graph_api = config.graph_api().map_err(map_send_graph_error)?;
             let result = graph_api.send_mail(&draft, Arc::clone(&token)).await;
-            map_send_submission_result(&config, &account_id, &token, result).await
+            map_send_provider_result(&config, &account_id, &token, result).await
         })
     }
 
@@ -357,7 +358,84 @@ impl MailProvider for MicrosoftGraphProvider {
             let token = ensure_access_token(&config, &account_id).await?;
             let graph_api = config.graph_api().map_err(map_send_graph_error)?;
             let result = graph_api.reply_to_message(&draft, Arc::clone(&token)).await;
-            map_send_submission_result(&config, &account_id, &token, result).await
+            map_send_provider_result(&config, &account_id, &token, result).await
+        })
+    }
+
+    fn read_forward_source_text(
+        &self,
+        account_id: &AccountId,
+        source: &MailReplySource,
+    ) -> impl Future<Output = Result<MailForwardSourceText, MailOperationError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        let source = source.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            if source.account_id() != &account_id {
+                return Err(MailOperationError::AccountMismatch);
+            }
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_graph_error)?;
+            let source_read = graph_api
+                .read_forward_source_text(&source, Arc::clone(&token))
+                .await;
+            map_mail_result(&config, &account_id, &token, source_read).await
+        })
+    }
+
+    fn create_reply_all_draft(
+        &self,
+        account_id: &AccountId,
+        draft: MailReplyAllDraft,
+    ) -> impl Future<Output = Result<MessageId, MailSendProviderError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            if draft.source().account_id() != &account_id {
+                return Err(MailSendProviderError::AccountMismatch);
+            }
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_send_graph_error)?;
+            let draft_create = graph_api
+                .create_reply_all_draft(&draft, Arc::clone(&token))
+                .await;
+            map_send_provider_result(&config, &account_id, &token, draft_create).await
+        })
+    }
+
+    fn create_forward_draft(
+        &self,
+        account_id: &AccountId,
+        submission: MailForwardSubmission,
+    ) -> impl Future<Output = Result<MessageId, MailSendProviderError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            if submission.source().account_id() != &account_id {
+                return Err(MailSendProviderError::AccountMismatch);
+            }
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_send_graph_error)?;
+            let draft_create = graph_api
+                .create_forward_draft(&submission, Arc::clone(&token))
+                .await;
+            map_send_provider_result(&config, &account_id, &token, draft_create).await
+        })
+    }
+
+    fn send_draft(
+        &self,
+        account_id: &AccountId,
+        draft_id: &MessageId,
+    ) -> impl Future<Output = Result<(), MailSendProviderError>> + Send + '_ {
+        let config = Arc::clone(&self.config);
+        let account_id = account_id.clone();
+        let draft_id = draft_id.clone();
+        worker::run(move |_cancellation: CancellationToken| async move {
+            let token = ensure_access_token(&config, &account_id).await?;
+            let graph_api = config.graph_api().map_err(map_send_graph_error)?;
+            let send_outcome = graph_api.send_draft(&draft_id, Arc::clone(&token)).await;
+            map_send_provider_result(&config, &account_id, &token, send_outcome).await
         })
     }
 }
@@ -477,14 +555,15 @@ async fn map_mail_result<T>(
     mail_result.map_err(map_graph_error)
 }
 
-async fn map_send_submission_result(
+async fn map_send_provider_result<T>(
     config: &ProviderConfig,
     account_id: &AccountId,
     access_token: &Arc<AccessToken>,
-    result: Result<(), GraphError>,
-) -> Result<(), MailSendProviderError> {
-    let result = invalidate_rejected_access_token(config, account_id, access_token, result).await;
-    result.map_err(map_send_graph_error)
+    provider_outcome: Result<T, GraphError>,
+) -> Result<T, MailSendProviderError> {
+    let validated_outcome =
+        invalidate_rejected_access_token(config, account_id, access_token, provider_outcome).await;
+    validated_outcome.map_err(map_send_graph_error)
 }
 
 fn map_graph_error(error: GraphError) -> MailOperationError {
