@@ -126,12 +126,12 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
         .expect("synthetic Exchange product version parses");
     let (with_evidence, account_id) = provider_with_session(Some(version)).await;
     assert!(
-        !with_evidence
+        with_evidence
             .mail_capabilities(&account_id)
             .await
             .expect("EWS capabilities are available")
             .supports(MailAction::RenameFolder),
-        "RenameFolder remains off during E-R1",
+        "RenameFolder is available at the minimum build",
     );
     assert_eq!(
         with_evidence.mail_capabilities(&account_id).await,
@@ -143,6 +143,7 @@ async fn ews_mail_capabilities_follow_the_session_profile() {
             MailAction::SetJunkStatus,
             MailAction::Copy,
             MailAction::CreateFolder,
+            MailAction::RenameFolder,
         ]))
     );
 }
@@ -207,6 +208,7 @@ fn ews_copy_capability_requires_known_minimum_build() {
         MailAction::SetJunkStatus,
         MailAction::Copy,
         MailAction::CreateFolder,
+        MailAction::RenameFolder,
     ]);
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
@@ -275,6 +277,32 @@ fn ews_profile_advertises_create_folder_only_at_or_above_the_minimum_build() {
         None,
     ] {
         assert!(!supports_create_folder(below));
+    }
+}
+
+#[test]
+fn ews_profile_advertises_rename_folder_only_at_or_above_the_minimum_build() {
+    let settings = ExchangeEwsAccountSettings::new(
+        "https://exchange.example.test/EWS/Exchange.asmx".to_owned(),
+        "ada@example.test".to_owned(),
+        "EXAMPLE\\ada".to_owned(),
+    );
+    let supports_rename_folder = |version| {
+        profile_for(&settings, version)
+            .expect("synthetic EWS profile is valid")
+            .capabilities()
+            .mail()
+            .supports(MailAction::RenameFolder)
+    };
+
+    assert!(supports_rename_folder(Some(product_version(("847", "32")))));
+    assert!(supports_rename_folder(Some(product_version(("2507", "10")))));
+    for below in [
+        Some(product_version(("847", "31"))),
+        Some(product_version(("516", "32"))),
+        None,
+    ] {
+        assert!(!supports_rename_folder(below));
     }
 }
 
