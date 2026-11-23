@@ -539,6 +539,8 @@ fn ready_workflow(
     (workflow, provider, cache, source)
 }
 
+mod draft;
+
 #[test]
 fn reply_all_requires_capability_before_provider_calls() {
     let (workflow, provider, _, source) = ready_workflow(&[]);
