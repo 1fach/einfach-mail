@@ -213,6 +213,12 @@ fn ews_copy_capability_requires_known_minimum_build() {
 
     assert_eq!(capabilities(Some(product_version(("847", "32")))), enabled);
     assert_eq!(capabilities(Some(product_version(("2507", "10")))), enabled);
+    for version in [product_version(("847", "32")), product_version(("2507", "10"))] {
+        assert!(
+            !capabilities(Some(version)).supports(MailAction::MoveFolder),
+            "MoveFolder stays off at and above the minimum build",
+        );
+    }
     for below in [
         Some(product_version(("847", "31"))),
         Some(product_version(("516", "32"))),
