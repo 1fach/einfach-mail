@@ -59,6 +59,26 @@ pub trait MailSession: Send + Sync {
         &self,
     ) -> AccountSessionFuture<'_, Result<Vec<MailFolder>, MailWorkflowError>>;
 
+    /// Returns safe destinations for moving `source` in the current folder hierarchy.
+    ///
+    /// The query reads one complete fresh hierarchy and uses cached folders only to attach
+    /// display labels. It does not reserve the account or change recovery state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] for a foreign source,
+    /// [`MailWorkflowError::FolderNotFound`] when the source is absent or hidden,
+    /// [`MailWorkflowError::UnsupportedFolderType`] for a non-ordinary source,
+    /// [`MailWorkflowError::WellKnownFolder`] for a protected source,
+    /// [`MailWorkflowError::FolderKindsUnresolved`] when a protected identity is unresolved,
+    /// [`MailWorkflowError::FolderHierarchyChanged`] when a fresh destination has no matching
+    /// cached reference and parent, [`MailWorkflowError::AccountSyncRequired`] until a successful
+    /// account sync, or a provider or cache error when the query cannot complete.
+    fn list_folder_move_destinations<'a>(
+        &'a self,
+        source: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailFolder>, MailWorkflowError>>;
+
     /// Returns cached message metadata in newest-first order.
     ///
     /// # Errors
@@ -640,6 +660,13 @@ where
         &self,
     ) -> AccountSessionFuture<'_, Result<Vec<MailFolder>, MailWorkflowError>> {
         Box::pin(MailWorkflow::list_cached_folders(self))
+    }
+
+    fn list_folder_move_destinations<'a>(
+        &'a self,
+        source: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailFolder>, MailWorkflowError>> {
+        Box::pin(MailWorkflow::list_folder_move_destinations(self, source))
     }
 
     fn list_cached_messages<'a>(

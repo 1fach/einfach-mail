@@ -125,6 +125,13 @@ impl MailSession for TestMailSession {
         pending_mail_call()
     }
 
+    fn list_folder_move_destinations<'a>(
+        &'a self,
+        _: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailFolder>, MailWorkflowError>> {
+        pending_mail_call()
+    }
+
     fn list_cached_messages<'a>(
         &'a self,
         _: &'a FolderReference,

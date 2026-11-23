@@ -159,6 +159,13 @@ impl MailSession for CreateSession {
         Box::pin(async move { result })
     }
 
+    fn list_folder_move_destinations<'a>(
+        &'a self,
+        source: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailFolder>, MailWorkflowError>> {
+        self.delegate.list_folder_move_destinations(source)
+    }
+
     fn list_cached_messages<'a>(
         &'a self,
         folder: &'a FolderReference,
