@@ -27,6 +27,20 @@ The existing send workflow writes one encrypted, body-free marker per account be
 - Keep Graph JSON inside the existing provider boundary. Use the existing domain identifiers and Serde. The reply action needs no new general-purpose library.
 - Add synthetic Graph, application, SQLCipher migration/restart, and headless native UI coverage. Keep real consent, `Reply-To` behavior, and Sent Items verification in issue #30. Do not make a live request or launch the GUI as part of implementation.
 
+### Amendment 2026-11-23: add reply-all and forward as separate actions
+
+The original exclusion of reply-all and forwarding applies only to the existing `Reply` action. This amendment supersedes that exclusion for two distinct Graph actions. It does not change the existing `Reply` request or widen its recipient behavior.
+
+1. Keep `Reply` as one Graph v1.0 `POST /me/messages/{id}/reply` with a `Text` message body. Do not route it through draft creation and send.
+2. Add independent `ReplyAll` and `Forward` capabilities. `ReplyAll` uses `POST /me/messages/{source-id}/createReplyAll` with the user's text in `message.body` and `contentType=Text`; Graph chooses reply-all recipients. `Forward` uses `POST /me/messages/{source-id}/createForward` with the user's plain-text note in `comment` and validated recipients in `message.toRecipients`. ADR 0017's plain-text rule applies to app-authored compose content. Graph owns the copied source body and attachments, whose format may differ from Text. Do not gate sending on an undocumented returned `body.contentType` or rewrite the server-generated body. While preparing and sending the draft, the app does not inspect or preview/render that generated body. After sync, ordinary message reading continues through the existing sanitizer and native renderer. Whether JSON `comment` retains the generated source content and attachments remains unverified. After G4 enables Forward and the implementation merges, run the post-merge tenant check; if source content or attachments are missing, disable Forward in a fix PR and revise the design.
+3. Treat each create endpoint as one non-idempotent draft-creation request. Require one `201 Created` response containing a message with a usable draft ID. Persist the ID before one subsequent `POST /me/messages/{draft-id}/send`. Accept only `202 Accepted` with an empty body as send acceptance.
+4. Extend the existing account-wide body-free pending-send marker with the operation target and durable phase. Keep the original source folder and message IDs immutable. Migrate existing Send and Reply markers to the single-request phase without changing their behavior.
+5. Never replay a dispatched create or send request. Keep an unresolved marker after an uncertain outcome. On restart, require explicit user reconciliation and block another account send or sign-out until the user resolves the marker.
+6. Request delegated `Mail.ReadWrite` to create a draft and delegated `Mail.Send` to send it. Use the existing same-account permission flow. Consent does not submit or retry a message.
+7. Keep EWS `Send`, `Reply`, `ReplyAll`, and `Forward` disabled in issue #494. The #493 design settles EWS disposition and recovery. The owner decision about enabling non-repeatable EWS Send and Reply before host verification remains in #493.
+
+The full data shapes, response classification, UI behavior, test plan, and live checks are specified in [the #494 design](../design/ews-mail-writes/494-reply-all-forward.md). This amendment does not change the original one-request Reply contract.
+
 ## User flow
 
 Open a cached message and choose **Reply**. Enter plain text in the composer. Review the delegated `Mail.Send` permission if Microsoft requests it. Permission approval does not send the reply. Choose **Send** to submit it.
