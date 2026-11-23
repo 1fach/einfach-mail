@@ -214,10 +214,10 @@ impl MailProvider for OutcomeProvider {
             .expect("synthetic draft-provider mutex is healthy")
             .draft_sends += 1;
         ready(
-            self.send_result
+            *self
+                .send_result
                 .lock()
-                .expect("synthetic draft-send result mutex is healthy")
-                .clone(),
+                .expect("synthetic draft-send result mutex is healthy"),
         )
     }
 }
