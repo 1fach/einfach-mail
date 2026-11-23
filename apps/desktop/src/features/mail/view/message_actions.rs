@@ -636,6 +636,12 @@ fn mail_write_recovery_message(reason: MailWriteRecoveryReason) -> &'static str 
         MailWriteRecoveryReason::FolderRenameOutcomeUnknown => {
             super::folder_rename::FOLDER_RENAME_OUTCOME_UNKNOWN_MESSAGE
         }
+        MailWriteRecoveryReason::FolderMoveNeedsSync => {
+            super::folder_change::FOLDER_CHANGE_REFRESH_FAILED_MESSAGE
+        }
+        MailWriteRecoveryReason::FolderMoveOutcomeUnknown => {
+            super::folder_move::FOLDER_MOVE_OUTCOME_UNKNOWN_MESSAGE
+        }
     }
 }
 

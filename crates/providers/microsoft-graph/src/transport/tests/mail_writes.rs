@@ -445,6 +445,79 @@ async fn connection_closed_after_folder_create_request_has_unknown_outcome() {
 }
 
 #[tokio::test]
+async fn connection_closed_after_folder_move_request_has_unknown_outcome_without_replay() {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("synthetic loopback listener binds");
+    let address = listener
+        .local_addr()
+        .expect("synthetic loopback listener has an address");
+    let (request_finished, mut request_finished_rx) = tokio::sync::oneshot::channel();
+    let accepted_requests = tokio::spawn(async move {
+        let mut request_count = 0;
+        loop {
+            tokio::select! {
+                _ = &mut request_finished_rx => break,
+                accepted = listener.accept() => {
+                    let (mut stream, _) = accepted.expect("synthetic folder-move request connects");
+                    let mut request = Vec::new();
+                    let mut chunk = [0_u8; 2048];
+                    let request_body = br#"{"destinationId":"synthetic-destination"}"#;
+                    loop {
+                        let received = stream
+                            .read(&mut chunk)
+                            .await
+                            .expect("synthetic folder-move request bytes are readable");
+                        assert!(received > 0, "folder-move request includes its body");
+                        request.extend_from_slice(&chunk[..received]);
+                        if request
+                            .windows(request_body.len())
+                            .any(|bytes| bytes == request_body)
+                        {
+                            break;
+                        }
+                    }
+                    assert!(
+                        request.starts_with(
+                            b"POST /v1.0/me/mailFolders/synthetic-source/move HTTP/1.1\r\n"
+                        ),
+                        "connection closes after the Graph MoveFolder POST is dispatched"
+                    );
+                    request_count += 1;
+                    drop(stream);
+                }
+            }
+        }
+        request_count
+    });
+    let transport = GraphTransport::start_for_fixtures().expect("fixture worker starts");
+
+    let outcome = transport
+        .handle()
+        .post_json(
+            GraphPostJsonOperation::FolderMove,
+            graph_url(&format!(
+                "http://{address}/v1.0/me/mailFolders/synthetic-source/move"
+            )),
+            synthetic_access_token(),
+            br#"{"destinationId":"synthetic-destination"}"#.to_vec(),
+        )
+        .await;
+
+    assert_eq!(outcome, Err(GraphError::FolderWriteOutcomeUnknown));
+    request_finished
+        .send(())
+        .expect("synthetic request counter is still listening");
+    assert_eq!(
+        accepted_requests
+            .await
+            .expect("synthetic connection counter completes"),
+        1,
+        "an uncertain folder move sends exactly one POST"
+    );
+}
+
+#[tokio::test]
 async fn post_throttle_response_is_not_retried() {
     let server = MockServer::start_async().await;
     let calls = Arc::new(AtomicUsize::new(0));

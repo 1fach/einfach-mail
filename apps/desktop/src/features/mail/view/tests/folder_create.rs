@@ -4,11 +4,11 @@ use crate::test_support::mail::{
     mail_profile_with_capabilities,
 };
 use einfach_mail_application::{
-    AccountSessionFuture, FolderCreateRequest, FolderMutationOutcome, FollowUpFlagUpdateOutcome,
-    MailCacheError, MailOperationError, MailSendOutcome, MailSendResolutionError,
-    MailSendWorkflowError, MailSession, MailSyncReport, MailWorkflowError, MarkFolderReadOutcome,
-    MessageCopyOutcome, MessageMoveOutcome, OpenedMessage, ReadStateUpdateOutcome,
-    WellKnownFolderMoveOutcome,
+    AccountSessionFuture, FolderCreateRequest, FolderMoveRequest, FolderMutationOutcome,
+    FollowUpFlagUpdateOutcome, MailCacheError, MailOperationError, MailSendOutcome,
+    MailSendResolutionError, MailSendWorkflowError, MailSession, MailSyncReport, MailWorkflowError,
+    MarkFolderReadOutcome, MessageCopyOutcome, MessageMoveOutcome, OpenedMessage,
+    ReadStateUpdateOutcome, WellKnownFolderMoveOutcome,
 };
 use einfach_mail_domain::{
     FolderId, FolderReference, JunkStatus, MailDraft, MailFolder, MailFolderKind, MailMessage,
@@ -42,6 +42,24 @@ pub(super) struct RenameGate {
     pub(super) release: tokio::sync::oneshot::Receiver<()>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum MoveResponse {
+    Confirmed,
+    ConfirmedNeedsSync,
+    Unknown,
+    AccessDenied,
+}
+
+pub(super) struct MoveGate {
+    pub(super) started: tokio::sync::oneshot::Sender<()>,
+    pub(super) release: tokio::sync::oneshot::Receiver<()>,
+}
+
+pub(super) struct MoveQueryGate {
+    pub(super) started: tokio::sync::oneshot::Sender<()>,
+    pub(super) release: tokio::sync::oneshot::Receiver<()>,
+}
+
 struct CreateSessionState {
     account: AccountId,
     folders: Vec<MailFolder>,
@@ -54,6 +72,13 @@ struct CreateSessionState {
     rename_gate: Option<RenameGate>,
     fail_refresh_after_rename: bool,
     fail_next_folder_read: bool,
+    move_destinations: Option<VecDeque<Result<Vec<MailFolder>, MailWorkflowError>>>,
+    move_destination_reads: usize,
+    move_query_gate: Option<MoveQueryGate>,
+    move_requests: Vec<FolderMoveRequest>,
+    move_responses: VecDeque<MoveResponse>,
+    move_gate: Option<MoveGate>,
+    fail_next_sync: bool,
 }
 
 pub(super) struct CreateSession {
@@ -89,6 +114,13 @@ impl CreateSession {
                 rename_gate: None,
                 fail_refresh_after_rename: false,
                 fail_next_folder_read: false,
+                move_destinations: None,
+                move_destination_reads: 0,
+                move_query_gate: None,
+                move_requests: Vec::new(),
+                move_responses: VecDeque::new(),
+                move_gate: None,
+                fail_next_sync: false,
             })),
         }
     }
@@ -115,6 +147,52 @@ impl CreateSession {
             .clone()
     }
 
+    pub(super) fn with_move_destinations(
+        self,
+        responses: impl IntoIterator<Item = Result<Vec<MailFolder>, MailWorkflowError>>,
+        gate: Option<MoveQueryGate>,
+    ) -> Self {
+        let mut state = self.state.lock().expect("create-session mutex is healthy");
+        state.move_destinations = Some(responses.into_iter().collect());
+        state.move_query_gate = gate;
+        drop(state);
+        self
+    }
+
+    pub(super) fn with_move(
+        self,
+        responses: impl IntoIterator<Item = MoveResponse>,
+        gate: Option<MoveGate>,
+    ) -> Self {
+        let mut state = self.state.lock().expect("create-session mutex is healthy");
+        state.move_responses = responses.into_iter().collect();
+        state.move_gate = gate;
+        drop(state);
+        self
+    }
+
+    pub(super) fn fail_next_sync(&self) {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .fail_next_sync = true;
+    }
+
+    pub(super) fn move_requests(&self) -> Vec<FolderMoveRequest> {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .move_requests
+            .clone()
+    }
+
+    pub(super) fn move_destination_reads(&self) -> usize {
+        self.state
+            .lock()
+            .expect("create-session mutex is healthy")
+            .move_destination_reads
+    }
+
     fn requests(&self) -> Vec<FolderCreateRequest> {
         self.state
             .lock()
@@ -123,7 +201,7 @@ impl CreateSession {
             .clone()
     }
 
-    fn folder_reads(&self) -> usize {
+    pub(super) fn folder_reads(&self) -> usize {
         self.state
             .lock()
             .expect("create-session mutex is healthy")
@@ -137,8 +215,20 @@ impl MailSession for CreateSession {
         sync_started_at: SystemTime,
         progress_handler: &'a (dyn Fn(MailSyncProgress) + Send + Sync),
     ) -> AccountSessionFuture<'a, Result<MailSyncReport, MailWorkflowError>> {
-        self.delegate
-            .synchronize_account(sync_started_at, progress_handler)
+        let fail_next_sync = {
+            let mut state = self.state.lock().expect("create-session mutex is healthy");
+            std::mem::take(&mut state.fail_next_sync)
+        };
+        if fail_next_sync {
+            Box::pin(async {
+                Err(MailWorkflowError::Provider(
+                    MailOperationError::ServiceUnavailable,
+                ))
+            })
+        } else {
+            self.delegate
+                .synchronize_account(sync_started_at, progress_handler)
+        }
     }
 
     fn list_cached_folders(
@@ -157,6 +247,42 @@ impl MailSession for CreateSession {
             }
         };
         Box::pin(async move { result })
+    }
+
+    fn list_folder_move_destinations<'a>(
+        &'a self,
+        source: &'a FolderReference,
+    ) -> AccountSessionFuture<'a, Result<Vec<MailFolder>, MailWorkflowError>> {
+        let injected = {
+            let mut state = self.state.lock().expect("create-session mutex is healthy");
+            state.move_destination_reads += 1;
+            let gate = state.move_query_gate.take();
+            state.move_destinations.as_mut().map(|responses| {
+                (
+                    gate,
+                    responses.pop_front().unwrap_or({
+                        Err(MailWorkflowError::Provider(
+                            MailOperationError::UnsupportedOperation,
+                        ))
+                    }),
+                )
+            })
+        };
+        if let Some((gate, result)) = injected {
+            Box::pin(async move {
+                if let Some(gate) = gate {
+                    gate.started
+                        .send(())
+                        .expect("folder-move query test waits at its provider gate");
+                    gate.release
+                        .await
+                        .expect("folder-move query test releases its provider gate");
+                }
+                result
+            })
+        } else {
+            self.delegate.list_folder_move_destinations(source)
+        }
     }
 
     fn list_cached_messages<'a>(
@@ -304,9 +430,67 @@ impl MailSession for CreateSession {
 
     fn move_folder<'a>(
         &'a self,
-        request: einfach_mail_application::FolderMoveRequest,
+        request: FolderMoveRequest,
     ) -> AccountSessionFuture<'a, Result<FolderMutationOutcome, MailWorkflowError>> {
-        self.delegate.move_folder(request)
+        let state = Arc::clone(&self.state);
+        Box::pin(async move {
+            let (gate, response) = {
+                let mut state = state.lock().expect("create-session mutex is healthy");
+                state.move_requests.push(request.clone());
+                (
+                    state.move_gate.take(),
+                    state
+                        .move_responses
+                        .pop_front()
+                        .unwrap_or(MoveResponse::AccessDenied),
+                )
+            };
+            if let Some(gate) = gate {
+                gate.started
+                    .send(())
+                    .expect("folder-move test waits for the pending write");
+                gate.release
+                    .await
+                    .expect("folder-move test releases the pending write");
+            }
+            match response {
+                MoveResponse::Confirmed => {
+                    let mut state = state.lock().expect("create-session mutex is healthy");
+                    if let Some(current) = state
+                        .folders
+                        .iter()
+                        .find(|folder| folder.reference() == request.folder())
+                        .cloned()
+                    {
+                        let moved = MailFolder::new(
+                            request.folder().clone(),
+                            Some(request.destination().clone()),
+                            current.display_name().to_owned(),
+                        )
+                        .expect("synthetic moved folder is valid")
+                        .with_kind(current.kind())
+                        .with_unread_count(current.unread_count());
+                        if let Some(folder) = state
+                            .folders
+                            .iter_mut()
+                            .find(|folder| folder.reference() == request.folder())
+                        {
+                            *folder = moved;
+                        }
+                    }
+                    Ok(FolderMutationOutcome::ConfirmedAndSynced(
+                        request.folder().clone(),
+                    ))
+                }
+                MoveResponse::ConfirmedNeedsSync => Ok(FolderMutationOutcome::ConfirmedNeedsSync(
+                    request.folder().clone(),
+                )),
+                MoveResponse::Unknown => Ok(FolderMutationOutcome::OutcomeUnknownNeedsSync),
+                MoveResponse::AccessDenied => Err(MailWorkflowError::Provider(
+                    MailOperationError::AccessDenied,
+                )),
+            }
+        })
     }
 
     fn mark_folder_read<'a>(

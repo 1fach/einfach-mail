@@ -50,6 +50,7 @@ mod body_rendering;
 mod composer;
 mod day_groups;
 mod folder_create;
+mod folder_move;
 mod folder_navigation;
 mod folder_read;
 mod folder_rename;

@@ -37,6 +37,9 @@ pub enum MailWorkflowError {
     /// The destination is not another visible folder in the same account.
     #[error("the selected destination folder is unavailable")]
     InvalidMoveDestination,
+    /// A fresh folder relationship has no matching cached display row.
+    #[error("the folder hierarchy changed")]
+    FolderHierarchyChanged,
     /// A folder is absent or hidden in the current complete hierarchy.
     #[error("the selected folder is unavailable")]
     FolderNotFound,

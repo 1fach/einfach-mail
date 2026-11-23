@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use einfach_mail_domain::{FolderReference, MailAction, MailFolderKindResolution};
+use einfach_mail_domain::{FolderReference, MailAction, MailFolder, MailFolderKindResolution};
 
 use super::actions::MailSyncReconciliationGuard;
 use super::{MailSyncProgress, MailWorkflow, MailWorkflowError};
@@ -11,6 +11,42 @@ use crate::{
 };
 
 impl<P: MailProvider, C: MailCache> MailWorkflow<P, C> {
+    /// Lists selectable destinations for moving a visible ordinary folder.
+    ///
+    /// The provider supplies one complete fresh hierarchy. Cached folders supply labels only; each
+    /// selectable fresh entry must have the same account-scoped reference and parent in the cache.
+    /// This query does not reserve the account, write to the provider or cache, or change sync
+    /// readiness.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MailWorkflowError::AccountMismatch`] for a foreign source or snapshot,
+    /// [`MailWorkflowError::AccountSyncRequired`] until a successful account sync,
+    /// [`MailWorkflowError::FolderNotFound`] when the source is absent or hidden,
+    /// [`MailWorkflowError::UnsupportedFolderType`] for a non-ordinary source,
+    /// [`MailWorkflowError::WellKnownFolder`] for a protected source,
+    /// [`MailWorkflowError::FolderKindsUnresolved`] when any protected identity is unresolved,
+    /// or [`MailWorkflowError::FolderHierarchyChanged`] when a selectable fresh folder has no
+    /// exact cached reference and parent. Provider and cache read failures are also returned.
+    pub async fn list_folder_move_destinations(
+        &self,
+        source: &FolderReference,
+    ) -> Result<Vec<MailFolder>, MailWorkflowError> {
+        self.ensure_folder_account(source)?;
+        self.ensure_folder_write_ready(MailAction::MoveFolder)
+            .await?;
+        let snapshot = self
+            .provider
+            .fresh_folder_hierarchy(&self.account_id)
+            .await?;
+        self.ensure_snapshot_account(&snapshot)?;
+        require_visible_ordinary(&snapshot, source)?;
+        self.ensure_not_well_known(source).await?;
+
+        let cached_folders = self.cache.list_folders(&self.account_id).await?;
+        move_destination_labels(&snapshot, source, &cached_folders)
+    }
+
     /// Creates a folder after two complete fresh hierarchy preflights.
     ///
     /// The cache changes only through a full account sync after provider confirmation. A provider
@@ -345,6 +381,30 @@ fn require_visible_ordinary<'a>(
     }
 }
 
+fn move_destination_labels(
+    snapshot: &FolderHierarchySnapshot,
+    source: &FolderReference,
+    cached_folders: &[MailFolder],
+) -> Result<Vec<MailFolder>, MailWorkflowError> {
+    let eligible_entries = snapshot.entries().iter().filter(|entry| {
+        !entry.is_hidden()
+            && entry.kind() == FolderHierarchyEntryKind::OrdinaryMailFolder
+            && entry.reference() != source
+            && !is_descendant(snapshot, source, entry.reference())
+    });
+
+    eligible_entries
+        .map(|entry| {
+            let cached = cached_folders
+                .iter()
+                .find(|folder| folder.reference() == entry.reference())
+                .filter(|folder| folder.parent() == entry.parent())
+                .ok_or(MailWorkflowError::FolderHierarchyChanged)?;
+            Ok(cached.clone())
+        })
+        .collect()
+}
+
 fn is_well_known(resolution: &MailFolderKindResolution, reference: &FolderReference) -> bool {
     resolution
         .assignments()
@@ -376,3 +436,6 @@ fn is_descendant(
 }
 
 fn ignore_sync_progress(_: MailSyncProgress) {}
+
+#[cfg(test)]
+mod tests;
