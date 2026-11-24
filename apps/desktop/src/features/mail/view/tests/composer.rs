@@ -177,6 +177,16 @@ async fn unknown_reply_requires_sent_items_review_and_duplicate_confirmation(
     .await;
     assert_eq!(send_calls.load(Ordering::Relaxed), 1);
     assert!(context.debug_bounds("mail-pending-send").is_some());
+    assert!(
+        context.update(|window, _| {
+            window
+                .try_find_by_label(
+                    "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items.",
+                )
+                .is_some()
+        }),
+        "direct Reply preserves the pre-G3 uncertain-outcome copy"
+    );
 
     let send = context
         .debug_bounds("mail-send-button")

@@ -44,6 +44,16 @@ fn pending_operation_label(target: &MailSendTarget) -> &'static str {
     }
 }
 
+fn outcome_unknown_message(pending: Option<&PendingMailSend>) -> String {
+    pending
+        .filter(|pending| super::recovery::is_draft_operation(pending))
+        .map(|pending| pending_send_copy(pending, PendingSendCertainty::Unknown).message)
+        .unwrap_or_else(|| {
+            "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items."
+                .to_owned()
+        })
+}
+
 fn composer_status_presentation(
     status: ComposerStatus,
     target: &super::ComposerTarget,
@@ -75,18 +85,9 @@ fn composer_status_presentation(
             ),
             None,
         ),
-        ComposerStatus::OutcomeUnknown => ComposerStatusPresentation::new(
-            Role::Alert,
-            pending
-                .map(|pending| {
-                    pending_send_copy(pending, PendingSendCertainty::Unknown).message
-                })
-                .unwrap_or_else(|| {
-                    "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items."
-                        .to_owned()
-                }),
-            None,
-        ),
+        ComposerStatus::OutcomeUnknown => {
+            ComposerStatusPresentation::new(Role::Alert, outcome_unknown_message(pending), None)
+        }
         ComposerStatus::PermissionRequired => ComposerStatusPresentation::new(
             Role::Alert,
             send_error_text(MailSendProviderError::PermissionRequired),
@@ -105,9 +106,7 @@ fn composer_status_presentation(
         ComposerStatus::PermissionRenewalFailed(error) => {
             ComposerStatusPresentation::new(Role::Alert, permission_error_text(error), None)
         }
-        ComposerStatus::ProviderFailed(error) => {
-            provider_failed_presentation(error, target)
-        }
+        ComposerStatus::ProviderFailed(error) => provider_failed_presentation(error, target),
         ComposerStatus::ReplySourceUnavailable => reply_source_unavailable_presentation(target),
         ComposerStatus::ResolvedUnknown => ComposerStatusPresentation::new(
             Role::Alert,
