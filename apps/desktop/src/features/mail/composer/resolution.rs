@@ -17,11 +17,12 @@ impl MailComposer {
         let workflow = Arc::clone(&self.workflow);
         let operation_id = marker.pending.operation_id();
         let certainty = marker.certainty;
+        let draft_operation = super::recovery::is_draft_operation(&marker.pending);
         self.status = ComposerStatus::Sending;
         self.task = Some(cx.spawn(async move |this, cx: &mut AsyncApp| {
             let result = workflow.resolve_pending_send(operation_id).await;
             let _ = this.update(cx, |composer, cx| {
-                composer.apply_resolution_result(result, certainty, cx);
+                composer.apply_resolution_result(result, certainty, draft_operation, cx);
             });
         }));
         cx.notify();
@@ -31,11 +32,12 @@ impl MailComposer {
         &mut self,
         result: Result<(), MailSendResolutionError>,
         certainty: PendingSendCertainty,
+        draft_operation: bool,
         cx: &mut Context<Self>,
     ) {
         self.task = None;
         match result {
-            Ok(()) => self.finish_pending_resolution(certainty, cx),
+            Ok(()) => self.finish_pending_resolution(certainty, draft_operation, cx),
             Err(MailSendResolutionError::PendingResolutionRequired(pending)) => {
                 self.pending_send
                     .set_marker(pending, PendingSendCertainty::Unknown);
@@ -57,12 +59,14 @@ impl MailComposer {
     fn finish_pending_resolution(
         &mut self,
         certainty: PendingSendCertainty,
+        draft_operation: bool,
         cx: &mut Context<Self>,
     ) {
         self.pending_send = PendingSendState::Available(None);
         self.status = match certainty {
             PendingSendCertainty::Accepted => ComposerStatus::Accepted,
             PendingSendCertainty::Rejected(error) => status_after_rejection(error),
+            PendingSendCertainty::Unknown if draft_operation => ComposerStatus::ResolvedUnknown,
             PendingSendCertainty::Unknown => ComposerStatus::DuplicateConfirmation,
         };
         cx.emit(MailComposerEvent::PendingSendChanged(None));

@@ -7,7 +7,7 @@ use gpui_kit::component::{
     button::ButtonVariants,
     dialog::{Dialog, DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    input::{Input, InputState},
+    input::InputState,
 };
 use gpui_kit::{
     AnyElement, App, AsyncApp, ClickEvent, Context, Entity, FocusHandle, Focusable, IntoElement,
@@ -122,7 +122,7 @@ fn folder_rename_name_field(name: &Entity<InputState>, status: FolderRenameStatu
             | FolderRenameStatus::OutcomeUnknown
     );
     Field::new().label("Folder name").required(true).child(
-        Input::new(name)
+        keyboard_focus::input(name)
             .id("mail-folder-rename-name")
             .aria_label("Folder name")
             .disabled(disabled)

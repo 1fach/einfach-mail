@@ -37,7 +37,7 @@ impl<S: CalendarSession + ?Sized + 'static> EventComposer<S> {
                 div()
                     .id("event-composer-subject-input")
                     .debug_selector(|| "event-composer-subject-input".to_owned())
-                    .child(Input::new(&self.subject).w_full()),
+                    .child(keyboard_focus::input(&self.subject).w_full()),
             )
     }
 

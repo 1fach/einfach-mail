@@ -1,5 +1,5 @@
 use einfach_mail_application::MailSendProviderError;
-use einfach_mail_domain::MailSendTarget;
+use einfach_mail_domain::{MailSendTarget, PendingMailSend};
 use gpui_kit::component::{ColorTokens, Disableable, button::ButtonVariants};
 #[cfg(test)]
 use gpui_kit::test::TestSupportExt as _;
@@ -9,6 +9,7 @@ use super::copy::{
     cache_error_text, draft_error_text, format_system_time, pending_send_copy,
     permission_error_text, send_error_text,
 };
+use super::recovery::PendingSendCertainty;
 use super::{ComposerStatus, MailComposer};
 use crate::components::keyboard_focus;
 
@@ -33,7 +34,11 @@ enum ComposerStatusAction {
     ConfirmDuplicateRisk,
 }
 
-fn composer_status_presentation(status: ComposerStatus) -> Option<ComposerStatusPresentation> {
+fn composer_status_presentation(
+    status: ComposerStatus,
+    target: &super::ComposerTarget,
+    pending: Option<&PendingMailSend>,
+) -> Option<ComposerStatusPresentation> {
     Some(match status {
         ComposerStatus::Editing => return None,
         ComposerStatus::InvalidDraft(error) => {
@@ -62,7 +67,14 @@ fn composer_status_presentation(status: ComposerStatus) -> Option<ComposerStatus
         ),
         ComposerStatus::OutcomeUnknown => ComposerStatusPresentation::new(
             Role::Alert,
-            "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items.",
+            pending
+                .map(|pending| {
+                    pending_send_copy(pending, PendingSendCertainty::Unknown).message
+                })
+                .unwrap_or_else(|| {
+                    "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items."
+                        .to_owned()
+                }),
             None,
         ),
         ComposerStatus::PermissionRequired => ComposerStatusPresentation::new(
@@ -84,11 +96,12 @@ fn composer_status_presentation(status: ComposerStatus) -> Option<ComposerStatus
             ComposerStatusPresentation::new(Role::Alert, permission_error_text(error), None)
         }
         ComposerStatus::ProviderFailed(error) => {
-            ComposerStatusPresentation::new(Role::Alert, send_error_text(error), None)
+            provider_failed_presentation(error, target)
         }
-        ComposerStatus::ReplySourceUnavailable => ComposerStatusPresentation::new(
+        ComposerStatus::ReplySourceUnavailable => reply_source_unavailable_presentation(target),
+        ComposerStatus::ResolvedUnknown => ComposerStatusPresentation::new(
             Role::Alert,
-            "The original message is no longer in the local cache. Reopen it before replying.",
+            "The unresolved operation was cleared after manual review. This composer will not submit it again.",
             None,
         ),
         ComposerStatus::CacheFailed(error) => {
@@ -107,6 +120,45 @@ fn composer_status_presentation(status: ComposerStatus) -> Option<ComposerStatus
     })
 }
 
+fn provider_failed_presentation(
+    error: MailSendProviderError,
+    target: &super::ComposerTarget,
+) -> ComposerStatusPresentation {
+    let message = if matches!(target, super::ComposerTarget::Forward { .. }) {
+        let detail = if matches!(error, MailSendProviderError::OutcomeUnknown) {
+            "Microsoft could not confirm the original message."
+        } else {
+            send_error_text(error)
+        };
+        format!("Forward could not be prepared. Nothing was sent. {detail}")
+    } else {
+        send_error_text(error).to_owned()
+    };
+    let action = matches!(error, MailSendProviderError::PermissionRequired)
+        .then_some(ComposerStatusAction::ReviewPermission);
+    ComposerStatusPresentation::new(Role::Alert, message, action)
+}
+
+fn reply_source_unavailable_presentation(
+    target: &super::ComposerTarget,
+) -> ComposerStatusPresentation {
+    let message = match target {
+        super::ComposerTarget::Reply { .. } => {
+            "The original message is no longer in the local cache. Reopen it before replying."
+        }
+        super::ComposerTarget::ReplyAll { .. } => {
+            "The original message is no longer in the local cache. Reply all could not be prepared."
+        }
+        super::ComposerTarget::Forward { .. } => {
+            "Forward could not be prepared. Nothing was sent. The original message is no longer in the local cache."
+        }
+        super::ComposerTarget::NewMessage => {
+            "The original message is no longer in the local cache."
+        }
+    };
+    ComposerStatusPresentation::new(Role::Alert, message, None)
+}
+
 impl MailComposer {
     pub(super) fn render_pending(
         &self,
@@ -118,11 +170,12 @@ impl MailComposer {
             return div().into_any_element();
         };
         let pending = &marker.pending;
-        let copy = pending_send_copy(marker.certainty);
+        let copy = pending_send_copy(pending, marker.certainty);
         let mut pending_view = div()
             .id("mail-pending-send")
             .debug_selector(|| "mail-pending-send".to_owned())
             .role(Role::Alert)
+            .aria_label(copy.message.clone())
             .flex()
             .flex_col()
             .gap_2()
@@ -142,8 +195,20 @@ impl MailComposer {
                     pending_view.child("Original message has no subject")
                 }
             }
-            // Type-specific recovery context remains deferred while these actions are unsupported.
-            MailSendTarget::ReplyAll { .. } | MailSendTarget::Forward { .. } => pending_view,
+            MailSendTarget::ReplyAll { subject, .. } => pending_view
+                .child("Reply all to the source message")
+                .children(subject.as_deref().map(|subject| {
+                    div()
+                        .text_sm()
+                        .child(format!("Original subject: {subject}"))
+                })),
+            MailSendTarget::Forward { subject, .. } => pending_view
+                .child("Forward the source message")
+                .children(subject.as_deref().map(|subject| {
+                    div()
+                        .text_sm()
+                        .child(format!("Original subject: {subject}"))
+                })),
             _ => pending_view,
         };
         let pending_view = pending_view
@@ -170,8 +235,9 @@ impl MailComposer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let presentation = composer_status_presentation(self.status)?;
-        let mut children = vec![presentation.text.into_any_element()];
+        let presentation =
+            composer_status_presentation(self.status, &self.target, self.pending_send.pending())?;
+        let mut children = vec![presentation.text.clone().into_any_element()];
         match presentation.action {
             Some(ComposerStatusAction::ReviewPermission) => {
                 children.push(" The request is limited to sending as the signed-in account. Microsoft may show a consent screen in your system browser; approval grants permission but does not send this message. Return here and press Send to submit it.".into_any_element());
@@ -186,6 +252,7 @@ impl MailComposer {
             .id("mail-composer-status")
             .debug_selector(|| "mail-composer-status".to_owned())
             .role(presentation.role)
+            .aria_label(presentation.text.clone())
             .text_sm()
             .text_color(if presentation.role == Role::Alert {
                 colors.destructive

@@ -19,9 +19,7 @@ use gpui_kit::component::{
     avatar::Avatar,
     button::ButtonVariants,
     form::{Field, Form},
-    h_flex,
-    input::Input,
-    v_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::{AnyElement, Context, Div, IntoElement, Role, Stateful, Window, div, prelude::*};
 
@@ -482,7 +480,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             .id("ews-endpoint-input")
             .debug_selector(|| "ews-endpoint-input".to_owned())
             .child(
-                Input::new(&form.endpoint)
+                keyboard_focus::input(&form.endpoint)
                     .aria_label("EWS endpoint")
                     .disabled(self.ews_inputs_disabled(form))
                     .w_full(),
@@ -611,7 +609,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             Self::render_ews_identity_field(
                 "ews-mailbox-address-input",
                 "Mailbox address",
-                Input::new(&form.mailbox_address)
+                keyboard_focus::input(&form.mailbox_address)
                     .aria_label("Mailbox address")
                     .disabled(inputs_disabled)
                     .w_full(),
@@ -619,7 +617,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             Self::render_ews_identity_field(
                 "ews-username-input",
                 "NTLM username",
-                Input::new(&form.username)
+                keyboard_focus::input(&form.username)
                     .aria_label("NTLM username")
                     .disabled(inputs_disabled)
                     .w_full(),
@@ -627,7 +625,7 @@ impl<P: AccountProvider + 'static> AccountView<P> {
             Self::render_ews_identity_field(
                 "ews-password-input",
                 "Password",
-                Input::new(&form.password)
+                keyboard_focus::input(&form.password)
                     .aria_label("Password")
                     .mask_toggle()
                     .disabled(inputs_disabled)

@@ -7,7 +7,7 @@ use gpui_kit::component::{
     button::ButtonVariants,
     dialog::{DialogAction, DialogClose, DialogFooter},
     form::{Field, Form},
-    input::{Input, InputState},
+    input::InputState,
     searchable_list::{SearchableListItem, SearchableVec},
     select::SelectState,
 };
@@ -186,7 +186,7 @@ fn folder_create_fields(
 
 fn folder_create_name_field(name: &Entity<InputState>, disabled: bool) -> Field {
     Field::new().label("Folder name").required(true).child(
-        Input::new(name)
+        keyboard_focus::input(name)
             .id("mail-folder-create-name")
             .aria_label("Folder name")
             .disabled(disabled)

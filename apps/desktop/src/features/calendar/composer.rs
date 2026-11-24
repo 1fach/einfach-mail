@@ -17,7 +17,7 @@ use gpui_kit::component::{
     button::ButtonVariants,
     date_picker::DatePickerState,
     dialog::{DialogAction, DialogClose, DialogFooter},
-    input::{Input, InputState},
+    input::InputState,
     time_field::TimePrecision,
 };
 #[cfg(test)]
