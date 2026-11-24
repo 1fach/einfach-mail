@@ -262,6 +262,12 @@ impl MailView {
         if mail.supports(MailAction::Reply) {
             commands.push(self.reply_command(message_id, cx));
         }
+        if mail.supports(MailAction::ReplyAll) && self.selected_message_is_cached(message_id) {
+            commands.push(self.reply_all_command(message_id, cx));
+        }
+        if mail.supports(MailAction::Forward) && self.selected_message_is_cached(message_id) {
+            commands.push(self.forward_command(message_id, cx));
+        }
         if mail.supports(MailAction::Copy) && self.selected_message_is_cached(message_id) {
             commands.push(self.copy_command(message_id, cx));
         }

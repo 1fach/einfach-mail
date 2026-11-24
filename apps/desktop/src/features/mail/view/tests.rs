@@ -68,6 +68,7 @@ mod message_preview;
 mod preview_start;
 mod read_state;
 mod reader_command_bar;
+mod reply_forward;
 mod status_copy;
 
 use helpers::*;

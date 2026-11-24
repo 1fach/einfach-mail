@@ -16,7 +16,7 @@ use einfach_mail_application::{
 };
 use einfach_mail_domain::{AccountId, MailReplySource, PendingMailSend};
 use gpui_kit::component::input::{InputState, TextareaState};
-use gpui_kit::{App, Context, Entity, EventEmitter, KeyBinding, Task, Window};
+use gpui_kit::{App, Context, Entity, EventEmitter, Focusable, KeyBinding, Task, Window};
 use recovery::PendingSendState;
 
 const MAIL_COMPOSER_WRITE_PENDING_CONTEXT: &str = "MailComposerWritePending";
@@ -64,12 +64,22 @@ pub(crate) struct MailComposer {
     pending_send: PendingSendState,
     status: ComposerStatus,
     task: Option<Task<()>>,
+    #[cfg(test)]
+    workflow_submit_calls: usize,
 }
 
 #[derive(Clone)]
 pub(super) enum ComposerTarget {
     NewMessage,
     Reply {
+        source: MailReplySource,
+        subject: Option<String>,
+    },
+    ReplyAll {
+        source: MailReplySource,
+        subject: Option<String>,
+    },
+    Forward {
         source: MailReplySource,
         subject: Option<String>,
     },
@@ -98,6 +108,7 @@ enum ComposerStatus {
     PermissionRenewalFailed(AccountOperationError),
     ProviderFailed(MailSendProviderError),
     ReplySourceUnavailable,
+    ResolvedUnknown,
     CacheFailed(MailCacheError),
     CacheUnavailable,
     DuplicateConfirmation,
@@ -131,11 +142,30 @@ impl MailComposer {
             pending_send,
             status,
             task: None,
+            #[cfg(test)]
+            workflow_submit_calls: 0,
         }
     }
 
     pub(crate) fn operation_in_progress(&self) -> bool {
         self.task.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn workflow_submit_calls(&self) -> usize {
+        self.workflow_submit_calls
+    }
+
+    pub(crate) fn focus_entry_field(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.target {
+            ComposerTarget::ReplyAll { .. } => {
+                self.body.read(cx).focus_handle(cx).focus(window, cx);
+            }
+            ComposerTarget::Forward { .. } => {
+                self.recipient.read(cx).focus_handle(cx).focus(window, cx);
+            }
+            ComposerTarget::NewMessage | ComposerTarget::Reply { .. } => {}
+        }
     }
 }
 

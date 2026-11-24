@@ -48,6 +48,8 @@ app_icons! {
     DeletedItems => Trash,
     JunkEmail => ShieldAlert,
     Reply => Reply,
+    ReplyAll => ReplyAll,
+    Forward => Forward,
     Copy => Copy,
     Archive => Archive,
     Move => FolderInput,

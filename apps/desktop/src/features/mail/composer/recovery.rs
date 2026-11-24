@@ -1,5 +1,5 @@
 use einfach_mail_application::{MailCacheError, MailSendProviderError};
-use einfach_mail_domain::PendingMailSend;
+use einfach_mail_domain::{MailSendTarget, PendingMailSend};
 
 #[derive(Clone, Copy)]
 pub(super) enum PendingSendCertainty {
@@ -17,6 +17,13 @@ pub(super) enum PendingSendState {
 pub(super) struct PendingSendMarker {
     pub(super) pending: PendingMailSend,
     pub(super) certainty: PendingSendCertainty,
+}
+
+pub(super) fn is_draft_operation(pending: &PendingMailSend) -> bool {
+    matches!(
+        pending.target(),
+        MailSendTarget::ReplyAll { .. } | MailSendTarget::Forward { .. }
+    )
 }
 
 impl PendingSendState {

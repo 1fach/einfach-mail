@@ -393,6 +393,40 @@ impl MailView {
         self.present_composer(presentation, window, cx);
     }
 
+    fn open_reply_all_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_open_draft_composer(MailAction::ReplyAll, window, cx) {
+            return;
+        }
+        let Some(target) = self.selected_draft_target(MailAction::ReplyAll) else {
+            return;
+        };
+        self.present_composer(
+            MailComposerPresentation {
+                title: "Reply all",
+                context: self.composer_context(target),
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn open_forward_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_open_draft_composer(MailAction::Forward, window, cx) {
+            return;
+        }
+        let Some(target) = self.selected_draft_target(MailAction::Forward) else {
+            return;
+        };
+        self.present_composer(
+            MailComposerPresentation {
+                title: "Forward",
+                context: self.composer_context(target),
+            },
+            window,
+            cx,
+        );
+    }
+
     fn can_open_reply(&self, window: &mut Window, cx: &mut App) -> bool {
         self.profile
             .capabilities()
@@ -402,6 +436,20 @@ impl MailView {
             && !self.message_update_in_progress()
             && matches!(&self.pending_send, Ok(None))
             && !window.has_active_sheet(cx)
+    }
+
+    fn can_open_draft_composer(
+        &self,
+        action: MailAction,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        self.profile.capabilities().mail().supports(action)
+            && !self.sync_status.is_sync_active()
+            && !self.message_update_in_progress()
+            && matches!(&self.pending_send, Ok(None))
+            && !window.has_active_sheet(cx)
+            && self.selected_draft_target(action).is_some()
     }
 
     fn selected_reply_target(&self) -> Option<ComposerTarget> {
@@ -416,6 +464,25 @@ impl MailView {
             source: MailReplySource::new(message.folder().clone(), message.id().clone()),
             subject: message.metadata().subject().map(str::to_owned),
         })
+    }
+
+    fn selected_draft_target(&self, action: MailAction) -> Option<ComposerTarget> {
+        let MessageDetailState::Opened(opened) = &self.message_detail_state else {
+            return None;
+        };
+        let message = opened.message();
+        if self.selected_folder.as_ref() != Some(message.folder())
+            || !self.selected_message_is_cached(message.id())
+        {
+            return None;
+        }
+        let source = MailReplySource::new(message.folder().clone(), message.id().clone());
+        let subject = message.metadata().subject().map(str::to_owned);
+        match action {
+            MailAction::ReplyAll => Some(ComposerTarget::ReplyAll { source, subject }),
+            MailAction::Forward => Some(ComposerTarget::Forward { source, subject }),
+            _ => None,
+        }
     }
 
     fn composer_context(&self, target: ComposerTarget) -> MailComposerContext {
@@ -439,7 +506,8 @@ impl MailView {
         let subscription = self.subscribe_to_composer(&composer, cx);
         self.composer = Some(composer.clone());
         self.composer_subscription = Some(subscription);
-        open_composer_sheet(window, cx, title, composer);
+        open_composer_sheet(window, cx, title, composer.clone());
+        composer.update(cx, |composer, cx| composer.focus_entry_field(window, cx));
     }
 
     fn subscribe_to_composer(

@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use einfach_mail_application::{AccountOperationError, MailCacheError, MailSendProviderError};
-use einfach_mail_domain::InvalidMailSubject;
+use einfach_mail_domain::{InvalidMailSubject, MailSendPhase, PendingMailSend};
 
 use super::draft::DraftError;
 use super::recovery::PendingSendCertainty;
@@ -11,7 +11,10 @@ pub(super) struct PendingSendCopy {
     pub(super) button_label: &'static str,
 }
 
-pub(super) fn pending_send_copy(certainty: PendingSendCertainty) -> PendingSendCopy {
+pub(super) fn pending_send_copy(
+    pending: &PendingMailSend,
+    certainty: PendingSendCertainty,
+) -> PendingSendCopy {
     let (message, button_label) = match certainty {
         PendingSendCertainty::Accepted => (
             "Microsoft accepted this message for processing. The local send marker could not be cleared."
@@ -25,15 +28,44 @@ pub(super) fn pending_send_copy(certainty: PendingSendCertainty) -> PendingSendC
             ),
             "Clear rejected send marker",
         ),
-        PendingSendCertainty::Unknown => (
-            "Microsoft may have accepted this message. Check Sent Items before deciding whether to send another copy."
-                .to_owned(),
-            "I checked Sent Items",
-        ),
+        PendingSendCertainty::Unknown => unknown_send_copy(pending),
     };
     PendingSendCopy {
         message,
         button_label,
+    }
+}
+
+fn unknown_send_copy(pending: &PendingMailSend) -> (String, &'static str) {
+    let is_draft_operation = super::recovery::is_draft_operation(pending);
+    let message = if is_draft_operation {
+        draft_operation_unknown_copy(pending.phase())
+    } else {
+        "Microsoft may have accepted this message. Check Sent Items before deciding whether to send another copy."
+            .to_owned()
+    };
+    let button_label = if is_draft_operation {
+        "I checked Drafts and Sent Items"
+    } else {
+        "I checked Sent Items"
+    };
+    (message, button_label)
+}
+
+fn draft_operation_unknown_copy(phase: &MailSendPhase) -> String {
+    let folders = "Check Drafts and Sent Items.";
+    match phase {
+        MailSendPhase::CreateMayHaveDispatched => format!(
+            "Microsoft may have created a draft. {folders} The app will not retry this operation."
+        ),
+        MailSendPhase::DraftReady { .. } => format!(
+            "A draft was created, but sending was not confirmed. {folders} The app will not resend it automatically."
+        ),
+        MailSendPhase::SendMayHaveDispatched { .. } => format!(
+            "Sending may have succeeded. {folders} The app will not resend this operation automatically."
+        ),
+        _ => "Microsoft may have accepted this message. Check Sent Items before deciding whether to send another copy."
+            .to_owned(),
     }
 }
 

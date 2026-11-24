@@ -41,6 +41,50 @@ impl MailView {
         )
     }
 
+    pub(super) fn reply_all_command(
+        &self,
+        message_id: &MessageId,
+        cx: &mut Context<Self>,
+    ) -> Command {
+        Command::invoke(
+            "message-reply-all",
+            "Reply all",
+            AppIcon::ReplyAll,
+            cx.listener(|view, _, window, cx| {
+                view.open_reply_all_composer(window, cx);
+            }),
+        )
+        .disabled(
+            self.sync_status.is_sync_active()
+                || self.message_update_in_progress()
+                || !matches!(&self.pending_send, Ok(None))
+                || self.selected_message_id() != Some(message_id)
+                || !self.selected_message_is_cached(message_id),
+        )
+    }
+
+    pub(super) fn forward_command(
+        &self,
+        message_id: &MessageId,
+        cx: &mut Context<Self>,
+    ) -> Command {
+        Command::invoke(
+            "message-forward",
+            "Forward",
+            AppIcon::Forward,
+            cx.listener(|view, _, window, cx| {
+                view.open_forward_composer(window, cx);
+            }),
+        )
+        .disabled(
+            self.sync_status.is_sync_active()
+                || self.message_update_in_progress()
+                || !matches!(&self.pending_send, Ok(None))
+                || self.selected_message_id() != Some(message_id)
+                || !self.selected_message_is_cached(message_id),
+        )
+    }
+
     pub(super) fn move_command(&self, message_id: &MessageId, cx: &mut Context<Self>) -> Command {
         let Some(source_folder) = self.selected_folder.as_ref() else {
             return Command::menu("message-move", "Move to…", AppIcon::Move, |menu, _, _| {

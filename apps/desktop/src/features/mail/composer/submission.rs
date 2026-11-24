@@ -21,10 +21,28 @@ async fn submit_composer_message(
         ComposerSubmission::Reply(draft) => {
             workflow.reply_to_message(draft, SystemTime::now()).await
         }
+        ComposerSubmission::ReplyAll(draft) => {
+            workflow
+                .reply_all_to_message(draft, SystemTime::now())
+                .await
+        }
+        ComposerSubmission::Forward(draft) => {
+            workflow.forward_message(draft, SystemTime::now()).await
+        }
     }
 }
 
 impl MailComposer {
+    #[cfg(test)]
+    pub(crate) fn apply_test_send_result(
+        &mut self,
+        result: Result<MailSendOutcome, MailSendWorkflowError>,
+        pending_result: Result<Option<PendingMailSend>, MailCacheError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_send_result(result, pending_result, cx);
+    }
+
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
         if !self.can_send() {
             return;
@@ -41,6 +59,10 @@ impl MailComposer {
     }
 
     fn start_submission(&mut self, submission: ComposerSubmission, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.workflow_submit_calls += 1;
+        }
         let workflow = Arc::clone(&self.workflow);
         self.status = ComposerStatus::Sending;
         self.task = Some(cx.spawn(async move |this, cx: &mut AsyncApp| {

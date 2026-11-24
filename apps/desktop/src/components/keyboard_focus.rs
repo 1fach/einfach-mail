@@ -18,6 +18,7 @@ use gpui_kit::component::{
     FocusableExt,
     button::Button,
     date_picker::{DatePicker, DatePickerState},
+    input::{Input, InputState, Textarea, TextareaState},
     radio::Radio,
     searchable_list::{SearchableListDelegate, SearchableListItem},
     select::{Select, SelectState},
@@ -36,6 +37,16 @@ pub(crate) fn keyboard_ring<C: FocusableExt>(control: C, window: &Window) -> C {
 /// A button that draws its focus ring only after keyboard input.
 pub(crate) fn button(id: impl Into<ElementId>, window: &Window) -> Button {
     keyboard_ring(Button::new(id), window)
+}
+
+/// A text input that keeps its focus cue while focused, including after pointer input.
+pub(crate) fn input(state: &Entity<InputState>) -> Input {
+    Input::new(state)
+}
+
+/// A text area that keeps its focus cue while focused, including after pointer input.
+pub(crate) fn textarea(state: &Entity<TextareaState>) -> Textarea {
+    Textarea::new(state)
 }
 
 /// Keep select focus feedback consistent with other keyboard-aware controls.

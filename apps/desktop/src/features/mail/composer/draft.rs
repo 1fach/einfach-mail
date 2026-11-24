@@ -1,5 +1,6 @@
 use einfach_mail_domain::{
-    InvalidMailSubject, MailDraft, MailRecipient, MailReplyDraft, MailSubject,
+    InvalidMailSubject, MailDraft, MailForwardDraft, MailRecipient, MailRecipients,
+    MailReplyAllDraft, MailReplyDraft, MailReplySource, MailSubject, PlainTextBody,
 };
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{AppContext, Context, Entity, Window};
@@ -25,6 +26,8 @@ impl ComposerFields {
                 .placeholder(match target {
                     ComposerTarget::NewMessage => "Write a plain-text message",
                     ComposerTarget::Reply { .. } => "Write a plain-text reply",
+                    ComposerTarget::ReplyAll { .. } => "Write a plain-text reply to all",
+                    ComposerTarget::Forward { .. } => "Add a plain-text note",
                 })
                 .rows(8)
         });
@@ -39,6 +42,8 @@ impl ComposerFields {
 pub(super) enum ComposerSubmission {
     NewMessage(MailDraft),
     Reply(MailReplyDraft),
+    ReplyAll(MailReplyAllDraft),
+    Forward(MailForwardDraft),
 }
 
 #[derive(Clone, Copy)]
@@ -58,7 +63,32 @@ impl MailComposer {
             ComposerTarget::Reply { source, .. } => Ok(ComposerSubmission::Reply(
                 MailReplyDraft::new(source.clone(), body),
             )),
+            ComposerTarget::ReplyAll { source, .. } => Ok(ComposerSubmission::ReplyAll(
+                MailReplyAllDraft::new(source.clone(), PlainTextBody::new(body)),
+            )),
+            ComposerTarget::Forward { source, .. } => self.build_forward(cx, source, body),
         }
+    }
+
+    fn build_forward(
+        &self,
+        cx: &gpui_kit::App,
+        source: &MailReplySource,
+        body: String,
+    ) -> Result<ComposerSubmission, DraftError> {
+        let recipient = self
+            .recipient
+            .read(cx)
+            .value()
+            .parse::<MailRecipient>()
+            .map_err(|_| DraftError::InvalidRecipient)?;
+        let recipients =
+            MailRecipients::try_new(vec![recipient]).map_err(|_| DraftError::InvalidRecipient)?;
+        Ok(ComposerSubmission::Forward(MailForwardDraft::new(
+            source.clone(),
+            recipients,
+            PlainTextBody::new(body),
+        )))
     }
 
     fn build_new_message(

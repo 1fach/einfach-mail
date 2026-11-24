@@ -1,14 +1,10 @@
-use gpui_kit::component::{
-    date_picker::DatePickerState,
-    input::{Input, InputState},
-    radio::RadioGroup,
-};
+use gpui_kit::component::{date_picker::DatePickerState, input::InputState, radio::RadioGroup};
 use gpui_kit::{
     Context, Entity, FocusHandle, IntoElement, Modifiers, Render, TestAppContext,
     VisualTestContext, Window, div, point, prelude::*, px,
 };
 
-use super::{button, date_picker, radio};
+use super::{button, date_picker, input, radio};
 use crate::test_support::focus_ring::focus_ring_is_painted_around;
 
 /// A trigger button that moves focus to the target button when clicked, as the workspace does
@@ -258,7 +254,7 @@ impl Render for TextFieldHarness {
         div().size_full().p_4().child(
             div()
                 .debug_selector(|| "field".to_owned())
-                .child(Input::new(&self.field)),
+                .child(input(&self.field)),
         )
     }
 }
