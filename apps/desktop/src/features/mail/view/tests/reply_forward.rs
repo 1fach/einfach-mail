@@ -377,6 +377,12 @@ async fn uncertain_send_state_names_draft_and_sent_items_recovery(cx: &mut TestA
     assert!(
         alerts
             .iter()
+            .all(|message| !message.to_ascii_lowercase().contains("delivered")),
+        "uncertain send feedback must not claim delivery"
+    );
+    assert!(
+        alerts
+            .iter()
             .all(|message| !message.contains("synthetic-draft-id"))
     );
     assert!(context.debug_bounds("mail-pending-send").is_some());
@@ -457,7 +463,8 @@ async fn pending_marker_after_restart_explains_manual_recovery(cx: &mut TestAppC
 
     let alerts = alert_labels(context);
     assert!(alerts.iter().any(|message| {
-        message.contains("Microsoft may have created a draft")
+        message.starts_with("Forward the source message")
+            && message.contains("Microsoft may have created a draft")
             && message.contains("Drafts and Sent Items")
     }));
     assert!(context.debug_bounds("mail-pending-send").is_some());
@@ -479,4 +486,13 @@ async fn pending_marker_after_restart_explains_manual_recovery(cx: &mut TestAppC
             && !value.contains("recipient@example.test")
             && !value.contains("synthetic-draft-id")
     }));
+    for unavailable_detail in [
+        "Synthetic forward note",
+        "recipient@example.test",
+        "synthetic-draft-id",
+    ] {
+        assert!(
+            context.update(|window, _| { window.try_find_by_label(unavailable_detail).is_none() })
+        );
+    }
 }

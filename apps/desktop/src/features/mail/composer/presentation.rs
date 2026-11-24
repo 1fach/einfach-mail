@@ -34,6 +34,16 @@ enum ComposerStatusAction {
     ConfirmDuplicateRisk,
 }
 
+fn pending_operation_label(target: &MailSendTarget) -> &'static str {
+    match target {
+        MailSendTarget::NewMessage { .. } => "New message",
+        MailSendTarget::Reply { .. } => "Reply to the source message",
+        MailSendTarget::ReplyAll { .. } => "Reply all to the source message",
+        MailSendTarget::Forward { .. } => "Forward the source message",
+        _ => "Mail operation",
+    }
+}
+
 fn composer_status_presentation(
     status: ComposerStatus,
     target: &super::ComposerTarget,
@@ -175,7 +185,11 @@ impl MailComposer {
             .id("mail-pending-send")
             .debug_selector(|| "mail-pending-send".to_owned())
             .role(Role::Alert)
-            .aria_label(copy.message.clone())
+            .aria_label(format!(
+                "{}. {}",
+                pending_operation_label(pending.target()),
+                copy.message
+            ))
             .flex()
             .flex_col()
             .gap_2()
