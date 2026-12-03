@@ -44,7 +44,7 @@ The authoritative Rust/GPUI specification and implementation remain read-only at
     ├── providers/                # Waves 2 & 3 — pure Go HTTP/XML/OAuth/NTLM
     │   ├── runtime/              # Isolated cancellable worker queue / request execution & timeout/shutdown lifecycle
     │   ├── msgraph/              # Graph v1.0 wire, Entra OAuth PKCE loopback, SecretStore credential binding, transport, Account/Mail/Calendar provider
-    │   ├── ews/                  # Exchange EWS SOAP XML wire, Autodiscover, HTTP/1.1 NTLMv2+CBT transport, version gate (15.0.847.32), Account/Mail/Calendar provider
+    │   ├── ews/                  # Clean-room Exchange EWS core & provider (see docs/ews-design.md): SOAP XML (Mail, Calendar, Contacts/GAL), Autodiscover, HTTP/1.1 EPA NTLMv2/Bearer/Basic transport
     │   └── router/               # Selects active Graph or EWS provider and enforces declared AccountCapabilities
     └── ui/                       # Waves 1, 3, & 4 — pure MyGo package ui
         ├── theme/                # Fluent light & dark palette, spacing, typography, translucent nav support
@@ -67,7 +67,7 @@ The authoritative Rust/GPUI specification and implementation remain read-only at
 | `apps/desktop/src/components` | `internal/ui/{theme,components}` | Wave 1 |
 | `crates/application` | `internal/application/{shared,account,mail,calendar}` | Wave 2 |
 | `crates/providers/microsoft-graph/src/{config,auth,transport,wire}` | `internal/providers/msgraph` (wire, auth, transport) | Wave 2 |
-| `crates/providers/exchange-ews/src/{auth,transport,wire}` | `internal/providers/ews` (wire, auth, autodiscover, transport) | Wave 2 |
+| `crates/providers/exchange-ews/src/{auth,transport,wire}` | `internal/providers/ews` (clean-room redesign per `docs/ews-design.md`, superseding Rust EWS bugs) | Wave 2 |
 | `crates/persistence/src/{account,mail,calendar}` | `internal/persistence/{account,mail,calendar}` | Wave 3 |
 | `crates/providers/runtime` | `internal/providers/runtime` | Wave 3 |
 | `crates/providers/microsoft-graph/src/provider` | `internal/providers/msgraph` (provider adapters) | Wave 3 |
@@ -87,7 +87,7 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 | Desktop Windowing, GPU UI, Secrets, Single-Instance, Headless Tests | `gpui-kit`, `keyring`, `std::fs::File::try_lock` | `github.com/egoist/mygo` + `ui` + `mygo.Secrets` + `mygo.App.RequestSingleInstanceLock()` | Pure Go via `purego`, fast incremental builds, built-in `ui.NewTester` + `tt.Access` |
 | Encrypted Local Cache (SQLite + WAL) | `async-sqlite` + SQLCipher 4.20 | `github.com/ncruces/go-sqlite3` (`embed`, `driver`, `vfs/adiantum`) | Pure Go (Wasm2Go), zero CGO, supports Adiantum 4 KiB block + WAL encryption at rest |
 | HTML Sanitization | `ammonia` + `html2text` | `github.com/microcosm-cc/bluemonday` + `golang.org/x/net/html` | Allowlist sanitizer using `x/net/html`, strips scripts/styles/remote loads |
-| NTLMv2 + TLS Channel Binding (EWS) | `sspi` + `x509-parser` + `reqwest` | `github.com/bodgit/ntlmssp` + `github.com/golang-auth/go-channelbinding` | Pure Go NTLMv2 with `MsvChannelBindings` (`tls-server-end-point` RFC 5929) |
+| NTLMv2 + TLS Channel Binding + Auth (EWS) | `sspi` + `x509-parser` + `reqwest` | Pure-Go NTLMv2 EPA (`github.com/bodgit/ntlmssp` + `github.com/golang-auth/go-channelbinding` or audited Type 3 EPA builder) | Pure-Go NTLMv2 with `MsvAvTargetName` (`HTTP/<host>`), RFC 5929 `MsvAvChannelBindings`, `MsvAvFlags`, and MIC; pluggable `Bearer` / TLS `Basic` |
 | Microsoft Graph HTTP & OAuth PKCE | `huskarl` + `reqwest` | Go stdlib `net/http`, `crypto/sha256`, `net`, `encoding/json` | Direct PKCE loopback listener + custom `CheckRedirect` disabling authed redirects |
 | EWS SOAP XML & Autodiscover | `ews` + `quick-xml` + `hickory-resolver` | Go stdlib `encoding/xml`, `net.LookupSRV`, `net/http` | Explicit XML namespaces/attributes, zero CGO DNS SRV lookup |
 | Timezones & Calendar Math | `jiff` + `chrono` + `windows-timezones` | Go stdlib `time` + `time/tzdata` | IANA TZ database embedded cleanly when needed, explicit UTC vs all-day date handling |
@@ -109,7 +109,7 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
    - Check `AccountCapabilities` before acquiring reservations or writing recovery markers.
    - Never auto-retry uncertain POST/PATCH/DELETE/Move/Create/Rename/Copy/MarkAsJunk calls.
    - Graph follows opaque `@odata.nextLink`/`@odata.deltaLink` only after verifying HTTPS and configured Graph authority; redirects are disabled on bearer-authenticated requests.
-   - EWS enforces HTTPS endpoint validation, `15.0.847.32` Exchange build gating per capability, receipt suppression on `IsRead` and `MoveItem`, and typed/raw response agreement.
+   - EWS follows [docs/ews-design.md](ews-design.md) cleanly (superseding Rust `exchange-ews` bugs): HTTPS endpoint validation, origin-confirmed Autodiscover, per-operation server version negotiation (`Exchange2007_SP1` baseline upgraded from `ServerVersionInfo`), full EPA NTLM / pluggable auth, safe `401` re-auth before dispatch, and batched/no-replay write semantics.
 
 ---
 
@@ -122,7 +122,7 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 - **Wave 2 (Application & Protocol Core — Parallel after Wave 1 merges):**
   - `w2-application`: `internal/application/{shared,account,mail,calendar}`
   - `w2-graph-core`: `internal/providers/msgraph` (config, OAuth PKCE, transport, Graph JSON wire types)
-  - `w2-ews-core`: `internal/providers/ews` (Autodiscover, HTTP/1.1 NTLMv2+CBT transport, SOAP XML wire & version parser)
+  - `w2-ews-core`: `internal/providers/ews` (clean-room redesign per `docs/ews-design.md`: auth, HTTP/1.1 transport, Autodiscover, SOAP XML codecs for Mail, Calendar & Contacts/GAL) (`claude` Opus, high)
 - **Wave 3 (Concrete Adapters & App Shell — Parallel after Wave 2 merges):**
   - `w3-persistence-adapters`: `internal/persistence/{account,mail,calendar}`
   - `w3-provider-adapters`: `internal/providers/{runtime,router}` + Graph & EWS provider methods
