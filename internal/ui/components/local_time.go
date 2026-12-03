@@ -1,0 +1,129 @@
+package components
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Date is a calendar date with no time of day and no time zone, as an all-day
+// event has. It never shifts with the viewer's zone.
+type Date struct {
+	Year  int
+	Month time.Month
+	Day   int
+}
+
+// DateOf returns the calendar date t shows in its own location.
+func DateOf(t time.Time) Date {
+	y, m, d := t.Date()
+	return Date{Year: y, Month: m, Day: d}
+}
+
+// AddDays returns the date n days after d, or before it for a negative n.
+func (d Date) AddDays(n int) Date {
+	return DateOf(time.Date(d.Year, d.Month, d.Day+n, 12, 0, 0, 0, time.UTC))
+}
+
+// weekday returns the day of the week of d.
+func (d Date) weekday() time.Weekday {
+	return time.Date(d.Year, d.Month, d.Day, 12, 0, 0, 0, time.UTC).Weekday()
+}
+
+// LocalClock is the local calendar a person reads dates in: a time zone and
+// the moment that counts as now in it. Build one for each frame and pass it to
+// the code that formats dates, so labels such as "Today" are right in a window
+// that stays open past midnight and tests need no real clock.
+type LocalClock struct {
+	zone   *time.Location
+	pinned time.Time
+}
+
+// SystemClock returns a clock in the system time zone that reads the current
+// time on every call. The zone is UTC when the system names none.
+func SystemClock() LocalClock { return LocalClock{zone: time.Local} }
+
+// ClockAt returns a clock in zone that always reports now. A nil zone is UTC.
+func ClockAt(zone *time.Location, now time.Time) LocalClock {
+	if zone == nil {
+		zone = time.UTC
+	}
+	return LocalClock{zone: zone, pinned: now}
+}
+
+// ClockOf returns a clock in zone pinned to the view's current time
+// (Context.Now), which a headless tester moves with Advance. It keeps the
+// time, not the context.
+func ClockOf(c *ui.Context, zone *time.Location) LocalClock {
+	return ClockAt(zone, c.Now())
+}
+
+// Zone returns the clock's time zone.
+func (k LocalClock) Zone() *time.Location {
+	if k.zone == nil {
+		return time.UTC
+	}
+	return k.zone
+}
+
+// Now returns the current instant in the clock's zone.
+func (k LocalClock) Now() time.Time {
+	if k.pinned.IsZero() {
+		return time.Now().In(k.Zone())
+	}
+	return k.pinned.In(k.Zone())
+}
+
+// Today returns the date that counts as today.
+func (k LocalClock) Today() Date { return DateOf(k.Now()) }
+
+// UntilNextDay returns how long until the date that counts as today changes.
+// A view that shows day labels passes it to Context.After, so the labels are
+// rebuilt at midnight.
+func (k LocalClock) UntilNextDay() time.Duration {
+	now := k.Now()
+	next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, k.Zone())
+	return next.Sub(now)
+}
+
+// In returns the wall-clock reading of an instant in the clock's zone.
+func (k LocalClock) In(instant time.Time) time.Time { return instant.In(k.Zone()) }
+
+// FormatTime writes the time of day of an instant in the clock's zone on a
+// 24-hour clock, such as "09:30".
+func (k LocalClock) FormatTime(instant time.Time) string {
+	return k.In(instant).Format("15:04")
+}
+
+// FormatInstant writes an instant in the clock's zone: its day label and its
+// time, such as "Today, 09:30" or "Thu 3 Dec, 21:05".
+func (k LocalClock) FormatInstant(instant time.Time) string {
+	local := k.In(instant)
+	return k.DayLabel(DateOf(local)) + ", " + local.Format("15:04")
+}
+
+// FormatAllDay writes the date of an all-day item, such as "Today" or
+// "Thu 3 Dec". The date is read as it is, in no zone, so it never shifts a day
+// whatever zone the clock is in.
+func (k LocalClock) FormatAllDay(d Date) string { return k.DayLabel(d) }
+
+// DayLabel names a date relative to today: "Yesterday", "Today" or
+// "Tomorrow", else the weekday and date, with the year when it is not the
+// current one.
+func (k LocalClock) DayLabel(d Date) string {
+	today := k.Today()
+	switch d {
+	case today:
+		return "Today"
+	case today.AddDays(-1):
+		return "Yesterday"
+	case today.AddDays(1):
+		return "Tomorrow"
+	}
+	label := d.weekday().String()[:3] + " " + strconv.Itoa(d.Day) + " " + d.Month.String()[:3]
+	if d.Year != today.Year {
+		label += " " + strconv.Itoa(d.Year)
+	}
+	return label
+}
