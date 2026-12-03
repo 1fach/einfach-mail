@@ -10,6 +10,15 @@ Read `docs/port-architecture.md` and `docs/port-progress.md` before changing cod
 - Treat `/home/frenico/Documents/development/hey-mail` as strictly read-only. Never edit files there.
 - Preserve every domain invariant, capability gate, write-safety/no-replay contract, recovery marker flow, and security boundary while writing clean, idiomatic Go.
 
+## Upstream protocol references (READ-ONLY)
+
+- `/home/frenico/Documents/development/einfach-mail-refs/evolution-ews` (LGPL-2.1, `src/EWS/` — EWS mail/`camel`, calendar, contacts/addressbook, GAL/OAB, Autodiscover, auth)
+- `/home/frenico/Documents/development/einfach-mail-refs/davmail` (GPL-2.0, `src/java/davmail/exchange/ews/` — `EwsExchangeSession` mail, calendar, contacts/GAL, Autodiscover, Exchange server quirks)
+- `/home/frenico/Documents/development/hey-mail/repos/thunderbird` (`rust/ews_xpcom`, `rust/graph_xpcom`, `rust/ms_graph_tb`)
+- `/home/frenico/Documents/development/hey-mail/repos/wino-mail` (GPL-3.0 — Graph/UI reference)
+- `/home/frenico/Documents/development/hey-mail/repos/msgraph-sdk-go` and `/home/frenico/Documents/development/hey-mail/repos/io-msgraph`
+- Treat all upstream references as read-only source inspection only. Never copy copyleft code or build against them. Microsoft documentation remains authoritative; cross-check EWS protocol behavior across `evolution-ews`, `davmail`, and `thunderbird` before writing EWS code.
+
 ## Hard rules
 
 1. **`CGO_ENABLED=0` for all desktop builds and tests.**
