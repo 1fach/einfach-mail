@@ -15,11 +15,11 @@ Reference tree (read-only): `/home/frenico/Documents/development/hey-mail`
 - [x] `internal/persistence/{crypto,store}` (`0136c1e59ae`) — `ncruces/go-sqlite3` Adiantum encrypted SQLite store, `SecretStore`, lifecycle locks + flock, migrations 1..17, tests
 - [x] `internal/ui/{theme,components}` (`515c8103b68`) — MyGo `package ui` Fluent light/dark theme tokens, reusable widgets, 94 headless `ui.NewTester` + `tt.Access` tests
 
-## Wave 2: Application Workflows & Provider Wire/Transport (Paused pending EWS audit)
-- Note: Wave 2 is intentionally held until `exchange-ews` is audited and redesigned against `evolution-ews`, `davmail`, `thunderbird`, and Microsoft EWS documentation.
+## Wave 2: Application Workflows & Provider Wire/Transport (In Progress)
+- [x] Author clean-room [docs/ews-design.md](ews-design.md) from comparative EWS audit (`evolution-ews`, `davmail`, `thunderbird`)
 - [ ] `internal/application/{shared,account,mail,calendar}` — ports, reservations, recovery, `bluemonday` HTML sanitization, workflows & tests
 - [ ] `internal/providers/msgraph` (core) — config, Entra PKCE auth/credential store, HTTPS transport, Graph JSON wire & tests
-- [ ] `internal/providers/ews` (core) — Autodiscover, HTTP/1.1 NTLMv2+CBT transport, SOAP XML wire & version parser & tests
+- [ ] `internal/providers/ews` (core) — clean-room EWS per [docs/ews-design.md](ews-design.md): full EPA NTLMv2 + pluggable auth, HTTP/1.1 connection-pinned transport, dual-namespace Autodiscover, SOAP XML codecs (Mail, Calendar, Contacts/GAL primitives) & tests
 
 ## Wave 3: Persistence Adapters, Provider Adapters & UI Shell (Parallel)
 - [ ] `internal/persistence/{account,mail,calendar}` — concrete SQLite repository implementations & workflow recovery tests
