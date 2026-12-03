@@ -1,7 +1,4 @@
-/target/
-*.log
-.env
-.env.*
-!.env.example
-.DS_Store
-Thumbs.db
+/build/
+/.mygo/
+/einfach-mail
+mygo_windows_*.syso

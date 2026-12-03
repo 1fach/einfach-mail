@@ -1,3 +1,0 @@
-# This mozconfig is dummy to make repackage into complete MAR happy
-
-ac_add_options --disable-compile-environment

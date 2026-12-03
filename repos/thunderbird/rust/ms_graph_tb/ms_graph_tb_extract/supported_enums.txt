@@ -1,4 +1,0 @@
-# One Graph enum schema base name per line.
-
-followupFlagStatus
-importance
