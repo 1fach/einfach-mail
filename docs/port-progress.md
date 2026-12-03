@@ -11,11 +11,12 @@ Reference tree (read-only): `/home/frenico/Documents/development/hey-mail`
 - [x] Verify baseline (`CGO_ENABLED=0 go build/vet/test`, `go test -race`, `go tool mygo vet .`) and commit
 
 ## Wave 1: Foundations (Parallel)
-- [ ] `internal/domain/{shared,account,mail,calendar}` — stdlib-only domain types, invariants, capabilities, unit tests
-- [ ] `internal/persistence/{crypto,store}` — `ncruces/go-sqlite3` Adiantum encrypted SQLite store, `SecretStore`, lifecycle locks, migrations 1..15, tests
-- [ ] `internal/ui/{theme,components}` — MyGo `package ui` Fluent light/dark theme tokens, reusable widgets, `ui.NewTester` + `tt.Access` tests
+- [x] `internal/domain/{shared,account,mail,calendar}` (`94a352a890e`) — stdlib-only domain types, invariants, capabilities, 104 unit test functions
+- [x] `internal/persistence/{crypto,store}` (`0136c1e59ae`) — `ncruces/go-sqlite3` Adiantum encrypted SQLite store, `SecretStore`, lifecycle locks + flock, migrations 1..17, tests
+- [x] `internal/ui/{theme,components}` (`515c8103b68`) — MyGo `package ui` Fluent light/dark theme tokens, reusable widgets, 94 headless `ui.NewTester` + `tt.Access` tests
 
-## Wave 2: Application Workflows & Provider Wire/Transport (Parallel)
+## Wave 2: Application Workflows & Provider Wire/Transport (Paused pending EWS audit)
+- Note: Wave 2 is intentionally held until `exchange-ews` is audited and redesigned against `evolution-ews`, `davmail`, `thunderbird`, and Microsoft EWS documentation.
 - [ ] `internal/application/{shared,account,mail,calendar}` — ports, reservations, recovery, `bluemonday` HTML sanitization, workflows & tests
 - [ ] `internal/providers/msgraph` (core) — config, Entra PKCE auth/credential store, HTTPS transport, Graph JSON wire & tests
 - [ ] `internal/providers/ews` (core) — Autodiscover, HTTP/1.1 NTLMv2+CBT transport, SOAP XML wire & version parser & tests
