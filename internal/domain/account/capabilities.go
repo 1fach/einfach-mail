@@ -1,0 +1,283 @@
+// Package account holds provider-independent identity and capability values
+// for one connected account.
+package account
+
+import (
+	"fmt"
+
+	"einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/domain/shared"
+)
+
+// MailAction is a mail operation an account's provider may support.
+type MailAction int
+
+const (
+	// MailActionSetReadState sets a message's read or unread state.
+	MailActionSetReadState MailAction = iota + 1
+	// MailActionSetFollowUpFlagStatus sets or clears a message's follow-up flag.
+	MailActionSetFollowUpFlagStatus
+	// MailActionSend sends a new message.
+	MailActionSend
+	// MailActionReply replies to a message.
+	MailActionReply
+	// MailActionReplyAll replies using the provider's reply-all recipients.
+	MailActionReplyAll
+	// MailActionForward forwards a message to validated recipients.
+	MailActionForward
+	// MailActionMove moves or archives a message.
+	MailActionMove
+	// MailActionDelete moves a message to Deleted Items.
+	MailActionDelete
+	// MailActionSetJunkStatus sets whether a message is considered junk.
+	MailActionSetJunkStatus
+	// MailActionCopy copies a message to another folder.
+	MailActionCopy
+	// MailActionMarkFolderRead marks every currently unread message in one folder as read.
+	MailActionMarkFolderRead
+	// MailActionCreateFolder creates a mail folder.
+	MailActionCreateFolder
+	// MailActionRenameFolder renames a mail folder.
+	MailActionRenameFolder
+	// MailActionMoveFolder moves a mail folder within its account.
+	MailActionMoveFolder
+)
+
+var mailActionNames = map[MailAction]string{
+	MailActionSetReadState:          "SetReadState",
+	MailActionSetFollowUpFlagStatus: "SetFollowUpFlagStatus",
+	MailActionSend:                  "Send",
+	MailActionReply:                 "Reply",
+	MailActionReplyAll:              "ReplyAll",
+	MailActionForward:               "Forward",
+	MailActionMove:                  "Move",
+	MailActionDelete:                "Delete",
+	MailActionSetJunkStatus:         "SetJunkStatus",
+	MailActionCopy:                  "Copy",
+	MailActionMarkFolderRead:        "MarkFolderRead",
+	MailActionCreateFolder:          "CreateFolder",
+	MailActionRenameFolder:          "RenameFolder",
+	MailActionMoveFolder:            "MoveFolder",
+}
+
+func (a MailAction) String() string {
+	if name, ok := mailActionNames[a]; ok {
+		return name
+	}
+	return fmt.Sprintf("MailAction(%d)", int(a))
+}
+
+func (a MailAction) valid() bool {
+	return a >= MailActionSetReadState && a <= MailActionMoveFolder
+}
+
+// MailActionForMoveTo returns the action a move into a folder of kind needs.
+//
+// A move into Deleted Items is the delete write, so it needs MailActionDelete.
+// Every other destination, Archive included, needs MailActionMove. None is a
+// folder whose kind is unresolved or ordinary, and it needs MailActionMove too.
+func MailActionForMoveTo(kind shared.Option[mail.FolderKind]) MailAction {
+	if value, ok := kind.Get(); ok && value == mail.FolderKindDeletedItems {
+		return MailActionDelete
+	}
+	return MailActionMove
+}
+
+// MailCapabilities is the set of mail operations an account's provider supports.
+//
+// The zero value supports no mail write actions: it is read-only.
+type MailCapabilities struct{ actions uint32 }
+
+// NewMailCapabilities creates a set from the actions a provider supports.
+// Actions outside the defined set are ignored.
+func NewMailCapabilities(actions ...MailAction) MailCapabilities {
+	var capabilities MailCapabilities
+	for _, action := range actions {
+		if action.valid() {
+			capabilities.actions |= 1 << action
+		}
+	}
+	return capabilities
+}
+
+// FullMailCapabilities returns the mail actions the app currently implements.
+//
+// Reply-all, forward, and folder create, rename, and move stay disabled until
+// a provider declares them.
+func FullMailCapabilities() MailCapabilities {
+	return NewMailCapabilities(
+		MailActionSetReadState,
+		MailActionSetFollowUpFlagStatus,
+		MailActionSend,
+		MailActionReply,
+		MailActionMove,
+		MailActionDelete,
+		MailActionSetJunkStatus,
+		MailActionCopy,
+		MailActionMarkFolderRead,
+	)
+}
+
+// Supports reports whether the provider supports action.
+func (c MailCapabilities) Supports(action MailAction) bool {
+	return action.valid() && c.actions&(1<<action) != 0
+}
+
+// IsReadOnly reports whether the account has no mail write actions.
+func (c MailCapabilities) IsReadOnly() bool { return c.actions == 0 }
+
+func (c MailCapabilities) String() string {
+	var supported []MailAction
+	for action := MailActionSetReadState; action <= MailActionMoveFolder; action++ {
+		if c.Supports(action) {
+			supported = append(supported, action)
+		}
+	}
+	return fmt.Sprintf("MailCapabilities%v", supported)
+}
+
+// CalendarAction is a calendar operation an account's provider may support.
+type CalendarAction int
+
+const (
+	// CalendarActionViewEvents views calendar events.
+	CalendarActionViewEvents CalendarAction = iota + 1
+	// CalendarActionCreateEvent creates calendar events.
+	CalendarActionCreateEvent
+	// CalendarActionUpdateEvent updates calendar events.
+	CalendarActionUpdateEvent
+	// CalendarActionDeleteEvent deletes calendar events.
+	CalendarActionDeleteEvent
+)
+
+func (a CalendarAction) String() string {
+	switch a {
+	case CalendarActionViewEvents:
+		return "ViewEvents"
+	case CalendarActionCreateEvent:
+		return "CreateEvent"
+	case CalendarActionUpdateEvent:
+		return "UpdateEvent"
+	case CalendarActionDeleteEvent:
+		return "DeleteEvent"
+	default:
+		return fmt.Sprintf("CalendarAction(%d)", int(a))
+	}
+}
+
+func (a CalendarAction) valid() bool {
+	return a >= CalendarActionViewEvents && a <= CalendarActionDeleteEvent
+}
+
+func (a CalendarAction) isWrite() bool {
+	return a == CalendarActionCreateEvent || a == CalendarActionUpdateEvent || a == CalendarActionDeleteEvent
+}
+
+// CalendarCapabilities is the set of calendar operations an account's provider supports.
+//
+// The zero value is empty: calendar data is unavailable. Any write action also
+// includes CalendarActionViewEvents.
+type CalendarCapabilities struct{ actions uint8 }
+
+// NewCalendarCapabilities creates a set from the actions a provider supports.
+//
+// A write action also adds CalendarActionViewEvents. Actions outside the
+// defined set are ignored.
+func NewCalendarCapabilities(actions ...CalendarAction) CalendarCapabilities {
+	var capabilities CalendarCapabilities
+	for _, action := range actions {
+		if !action.valid() {
+			continue
+		}
+		capabilities.actions |= 1 << action
+		if action.isWrite() {
+			capabilities.actions |= 1 << CalendarActionViewEvents
+		}
+	}
+	return capabilities
+}
+
+// ViewOnlyCalendarCapabilities returns a set that can view events without changing them.
+func ViewOnlyCalendarCapabilities() CalendarCapabilities {
+	return NewCalendarCapabilities(CalendarActionViewEvents)
+}
+
+// FullCalendarCapabilities returns every calendar action.
+func FullCalendarCapabilities() CalendarCapabilities {
+	return NewCalendarCapabilities(
+		CalendarActionViewEvents,
+		CalendarActionCreateEvent,
+		CalendarActionUpdateEvent,
+		CalendarActionDeleteEvent,
+	)
+}
+
+// Supports reports whether the provider supports action.
+func (c CalendarCapabilities) Supports(action CalendarAction) bool {
+	return action.valid() && c.actions&(1<<action) != 0
+}
+
+// IsReadOnly reports whether the provider supports viewing events without any writes.
+func (c CalendarCapabilities) IsReadOnly() bool {
+	return c.actions == 1<<CalendarActionViewEvents
+}
+
+func (c CalendarCapabilities) String() string {
+	var supported []CalendarAction
+	for action := CalendarActionViewEvents; action <= CalendarActionDeleteEvent; action++ {
+		if c.Supports(action) {
+			supported = append(supported, action)
+		}
+	}
+	return fmt.Sprintf("CalendarCapabilities%v", supported)
+}
+
+// Capabilities is the mail and calendar actions a connected account supports.
+type Capabilities struct {
+	mail                      MailCapabilities
+	calendar                  CalendarCapabilities
+	mailWritePermissionReview bool
+}
+
+// NewCapabilities creates capabilities for the supported mail and calendar actions,
+// without the mail write permission review.
+func NewCapabilities(mail MailCapabilities, calendar CalendarCapabilities) Capabilities {
+	return Capabilities{mail: mail, calendar: calendar}
+}
+
+// ReadOnlyMailCapabilities returns read-only mail capabilities with no calendar access.
+func ReadOnlyMailCapabilities() Capabilities {
+	return NewCapabilities(MailCapabilities{}, CalendarCapabilities{})
+}
+
+// FullAccessCapabilities returns every current mail and calendar action and
+// enables the mail write permission review.
+func FullAccessCapabilities() Capabilities {
+	return NewCapabilities(FullMailCapabilities(), FullCalendarCapabilities()).WithMailWritePermissionReview()
+}
+
+// WithMailWritePermissionReview returns a copy that enables the Microsoft Graph
+// mail permission review flow.
+func (c Capabilities) WithMailWritePermissionReview() Capabilities {
+	c.mailWritePermissionReview = true
+	return c
+}
+
+// CanReviewMailWritePermission reports whether the account can request Microsoft
+// Graph mail write permission.
+func (c Capabilities) CanReviewMailWritePermission() bool { return c.mailWritePermissionReview }
+
+// Mail returns the supported mail actions.
+func (c Capabilities) Mail() MailCapabilities { return c.mail }
+
+// Calendar returns the supported calendar actions.
+func (c Capabilities) Calendar() CalendarCapabilities { return c.calendar }
+
+func (c Capabilities) String() string {
+	return fmt.Sprintf(
+		"Capabilities{mail: %v, calendar: %v, mail_write_permission_review: %t}",
+		c.mail,
+		c.calendar,
+		c.mailWritePermissionReview,
+	)
+}
