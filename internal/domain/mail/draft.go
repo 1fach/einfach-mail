@@ -1,0 +1,293 @@
+package mail
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"einfach-mail/internal/domain/shared"
+)
+
+const forwardedMessageSeparator = "\n\n---------- Forwarded message ----------\n"
+
+// ReplySource is the account-scoped cached message that a reply, reply-all, or
+// forward is based on.
+type ReplySource struct {
+	folder    FolderReference
+	messageID shared.MessageID
+}
+
+// NewReplySource creates a source reference from its cached folder and message IDs.
+func NewReplySource(folder FolderReference, messageID shared.MessageID) ReplySource {
+	return ReplySource{folder: folder, messageID: messageID}
+}
+
+// AccountID returns the account that owns the source message.
+func (s ReplySource) AccountID() shared.AccountID { return s.folder.accountID }
+
+// Folder returns the cached folder containing the source message.
+func (s ReplySource) Folder() FolderReference { return s.folder }
+
+// MessageID returns the provider-issued ID of the source message.
+func (s ReplySource) MessageID() shared.MessageID { return s.messageID }
+
+func (ReplySource) String() string { return "ReplySource(" + shared.Redacted + ")" }
+
+// Format prints the redacted form for every verb.
+func (s ReplySource) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, s.String()) }
+
+// Draft is an in-memory plain-text message ready for explicit submission.
+type Draft struct {
+	recipient Recipient
+	subject   Subject
+	body      string
+}
+
+// NewDraft creates a message draft with a validated recipient and subject.
+func NewDraft(recipient Recipient, subject Subject, body string) Draft {
+	return Draft{recipient: recipient, subject: subject, body: body}
+}
+
+// Recipient returns the recipient address.
+func (d Draft) Recipient() Recipient { return d.recipient }
+
+// Subject returns the subject.
+func (d Draft) Subject() Subject { return d.subject }
+
+// Body returns the plain-text message body.
+func (d Draft) Body() string { return d.body }
+
+// PendingSend creates the body-free operation marker saved before submission.
+func (d Draft) PendingSend(accountID shared.AccountID, attempt SendAttempt) PendingSend {
+	return NewPendingNewMessage(accountID, attempt, d.recipient, d.subject)
+}
+
+func (Draft) String() string {
+	return "Draft{recipient: " + shared.Redacted + ", subject: " + shared.Redacted +
+		", body: " + shared.Redacted + "}"
+}
+
+// Format prints the redacted form for every verb.
+func (d Draft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
+
+// ReplyDraft is an in-memory plain-text reply to a cached message.
+type ReplyDraft struct {
+	source ReplySource
+	body   string
+}
+
+// NewReplyDraft creates a reply draft with its source message and plain-text body.
+func NewReplyDraft(source ReplySource, body string) ReplyDraft {
+	return ReplyDraft{source: source, body: body}
+}
+
+// Source returns the source whose reply recipients the provider uses.
+func (d ReplyDraft) Source() ReplySource { return d.source }
+
+// Body returns the plain-text reply body.
+func (d ReplyDraft) Body() string { return d.body }
+
+// PendingSend creates the body-free operation marker saved before submission.
+func (d ReplyDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
+	return NewPendingReply(d.source, attempt, sourceSubject)
+}
+
+func (ReplyDraft) String() string {
+	return "ReplyDraft{source: " + shared.Redacted + ", body: " + shared.Redacted + "}"
+}
+
+// Format prints the redacted form for every verb.
+func (d ReplyDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
+
+// ReplyAllDraft is an in-memory plain-text reply-all to a cached message.
+type ReplyAllDraft struct {
+	source ReplySource
+	body   PlainTextBody
+}
+
+// NewReplyAllDraft creates a reply-all draft with its source message and plain-text body.
+func NewReplyAllDraft(source ReplySource, body PlainTextBody) ReplyAllDraft {
+	return ReplyAllDraft{source: source, body: body}
+}
+
+// Source returns the source whose recipients the provider selects.
+func (d ReplyAllDraft) Source() ReplySource { return d.source }
+
+// Body returns the plain-text reply body.
+func (d ReplyAllDraft) Body() PlainTextBody { return d.body }
+
+// PendingSend creates body-free metadata for the reply-all operation.
+func (d ReplyAllDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
+	return NewPendingReplyAll(d.source, attempt, sourceSubject)
+}
+
+func (ReplyAllDraft) String() string {
+	return "ReplyAllDraft{source: " + shared.Redacted + ", body: " + shared.Redacted + "}"
+}
+
+// Format prints the redacted form for every verb.
+func (d ReplyAllDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
+
+// ForwardDraft is an in-memory plain-text forward of a cached message.
+type ForwardDraft struct {
+	source     ReplySource
+	recipients Recipients
+	note       PlainTextBody
+}
+
+// NewForwardDraft creates a forward draft with a cached source, validated
+// recipients, and a plain-text note.
+func NewForwardDraft(source ReplySource, recipients Recipients, note PlainTextBody) ForwardDraft {
+	return ForwardDraft{source: source, recipients: recipients, note: note}
+}
+
+// Source returns the source message to forward.
+func (d ForwardDraft) Source() ReplySource { return d.source }
+
+// Recipients returns the non-empty validated recipient list.
+func (d ForwardDraft) Recipients() Recipients { return d.recipients }
+
+// Note returns the user's plain-text note.
+func (d ForwardDraft) Note() PlainTextBody { return d.note }
+
+// PendingSend creates body-free metadata for the forward operation.
+func (d ForwardDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
+	return NewPendingForward(d.source, d.recipients, attempt, sourceSubject)
+}
+
+// Compose joins the user's note and a verified source snapshot into the
+// transient forward request.
+func (d ForwardDraft) Compose(sourceText ForwardSourceText) ForwardSubmission {
+	var body strings.Builder
+	body.WriteString(d.note.text)
+	body.WriteString(forwardedMessageSeparator)
+	sourceText.headers.appendTo(&body)
+	body.WriteByte('\n')
+	body.WriteString(sourceText.body.text)
+	return ForwardSubmission{
+		source:     d.source,
+		recipients: d.recipients,
+		body:       NewPlainTextBody(body.String()),
+	}
+}
+
+func (ForwardDraft) String() string {
+	return "ForwardDraft{source: " + shared.Redacted + ", recipients: " + shared.Redacted +
+		", note: " + shared.Redacted + "}"
+}
+
+// Format prints the redacted form for every verb.
+func (d ForwardDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
+
+// ForwardHeaders holds sanitized single-line headers for a plain-text forward.
+//
+// Each With method flattens control characters and whitespace runs into single
+// spaces so a source header cannot inject extra lines. A value that is empty
+// after flattening is omitted. The zero value has no headers.
+type ForwardHeaders struct {
+	from, date, to, cc, subject string
+}
+
+// WithFrom returns a copy with the source's From value.
+func (h ForwardHeaders) WithFrom(value string) ForwardHeaders {
+	h.from = sanitizeForwardHeader(value)
+	return h
+}
+
+// WithDate returns a copy with the source's Date value.
+func (h ForwardHeaders) WithDate(value string) ForwardHeaders {
+	h.date = sanitizeForwardHeader(value)
+	return h
+}
+
+// WithTo returns a copy with the source's To value.
+func (h ForwardHeaders) WithTo(value string) ForwardHeaders {
+	h.to = sanitizeForwardHeader(value)
+	return h
+}
+
+// WithCc returns a copy with the source's Cc value.
+func (h ForwardHeaders) WithCc(value string) ForwardHeaders {
+	h.cc = sanitizeForwardHeader(value)
+	return h
+}
+
+// WithSubject returns a copy with the source's Subject value.
+func (h ForwardHeaders) WithSubject(value string) ForwardHeaders {
+	h.subject = sanitizeForwardHeader(value)
+	return h
+}
+
+func (h ForwardHeaders) appendTo(body *strings.Builder) {
+	for _, header := range [...]struct{ name, value string }{
+		{"From", h.from},
+		{"Date", h.date},
+		{"To", h.to},
+		{"Cc", h.cc},
+		{"Subject", h.subject},
+	} {
+		if header.value != "" {
+			body.WriteString(header.name + ": " + header.value + "\n")
+		}
+	}
+}
+
+func (ForwardHeaders) String() string { return "ForwardHeaders(" + shared.Redacted + ")" }
+
+// Format prints the redacted form for every verb.
+func (h ForwardHeaders) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, h.String()) }
+
+func sanitizeForwardHeader(value string) string {
+	flattened := strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) {
+			return ' '
+		}
+		return character
+	}, value)
+	return strings.Join(strings.Fields(flattened), " ")
+}
+
+// ForwardSourceText is a verified plain-text source snapshot and the safe
+// header fields used for forwarding.
+type ForwardSourceText struct {
+	headers ForwardHeaders
+	body    PlainTextBody
+}
+
+// NewForwardSourceText creates a source snapshot from sanitized headers and a plain-text body.
+func NewForwardSourceText(headers ForwardHeaders, body PlainTextBody) ForwardSourceText {
+	return ForwardSourceText{headers: headers, body: body}
+}
+
+// Headers returns the sanitized source headers.
+func (t ForwardSourceText) Headers() ForwardHeaders { return t.headers }
+
+// Body returns the plain-text source body.
+func (t ForwardSourceText) Body() PlainTextBody { return t.body }
+
+func (ForwardSourceText) String() string { return "ForwardSourceText(" + shared.Redacted + ")" }
+
+// Format prints the redacted form for every verb.
+func (t ForwardSourceText) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, t.String()) }
+
+// ForwardSubmission is the transient plain-text forward request passed from
+// the application to a provider. Only ForwardDraft.Compose creates one.
+type ForwardSubmission struct {
+	source     ReplySource
+	recipients Recipients
+	body       PlainTextBody
+}
+
+// Source returns the cached source identity that the provider must use.
+func (s ForwardSubmission) Source() ReplySource { return s.source }
+
+// Recipients returns the validated forward recipients.
+func (s ForwardSubmission) Recipients() Recipients { return s.recipients }
+
+// Body returns the fully composed plain-text body.
+func (s ForwardSubmission) Body() PlainTextBody { return s.body }
+
+func (ForwardSubmission) String() string { return "ForwardSubmission(" + shared.Redacted + ")" }
+
+// Format prints the redacted form for every verb.
+func (s ForwardSubmission) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, s.String()) }
