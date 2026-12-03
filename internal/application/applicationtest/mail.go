@@ -1,0 +1,922 @@
+package applicationtest
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+type cachedEntry struct {
+	message domainmail.Message
+	body    domainshared.Option[domainmail.MessageBody]
+}
+
+// MailCache is an in-memory appmail.MailCache for one account.
+//
+// Failures maps a method name to the error that method returns.
+type MailCache struct {
+	CallLog
+
+	mu              sync.Mutex
+	account         domainshared.AccountID
+	folders         []domainmail.Folder
+	messages        map[domainmail.FolderReference][]cachedEntry
+	states          map[domainmail.FolderReference]appmail.SyncState
+	writeMarkers    map[domainmail.FolderReference]bool
+	pending         domainshared.Option[domainmail.PendingSend]
+	cutoff          domainshared.Option[time.Time]
+	unresolvedKinds bool
+	failures        map[string]error
+}
+
+// NewMailCache returns an empty cache owned by account.
+func NewMailCache(account domainshared.AccountID) *MailCache {
+	return &MailCache{
+		account:         account,
+		messages:        make(map[domainmail.FolderReference][]cachedEntry),
+		states:          make(map[domainmail.FolderReference]appmail.SyncState),
+		writeMarkers:    make(map[domainmail.FolderReference]bool),
+		unresolvedKinds: true,
+		failures:        make(map[string]error),
+	}
+}
+
+// Fail makes method return err until cleared with a nil err.
+func (c *MailCache) Fail(method string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		delete(c.failures, method)
+		return
+	}
+	c.failures[method] = err
+}
+
+// SeedFolders stores folders as if a sync had replaced them.
+func (c *MailCache) SeedFolders(folders ...domainmail.Folder) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.folders = slices.Clone(folders)
+}
+
+// SeedMessage stores a message with an optional body.
+func (c *MailCache) SeedMessage(message domainmail.Message, body domainshared.Option[domainmail.MessageBody]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.messages[message.Folder()] = append(c.messages[message.Folder()], cachedEntry{message: message, body: body})
+}
+
+// SeedPendingSend stores an unresolved send marker.
+func (c *MailCache) SeedPendingSend(pending domainmail.PendingSend) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pending = domainshared.Some(pending)
+}
+
+// WriteMarker reports whether folder has a write recovery marker.
+func (c *MailCache) WriteMarker(folder domainmail.FolderReference) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.writeMarkers[folder]
+}
+
+// Pending returns the stored send marker.
+func (c *MailCache) Pending() (domainmail.PendingSend, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pending.Get()
+}
+
+// Cutoff returns the stored account cutoff.
+func (c *MailCache) Cutoff() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cutoff.Get()
+}
+
+// Entry returns a cached message and its body.
+func (c *MailCache) Entry(
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+) (domainmail.Message, domainshared.Option[domainmail.MessageBody], bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return domainmail.Message{}, domainshared.None[domainmail.MessageBody](), false
+	}
+	entry := c.messages[folder][index]
+	return entry.message, entry.body, true
+}
+
+func (c *MailCache) begin(method string, account domainshared.AccountID) error {
+	c.Record(method)
+	if err := c.failures[method]; err != nil {
+		return err
+	}
+	if account != c.account {
+		return appshared.ErrCacheAccountMismatch
+	}
+	return nil
+}
+
+func (c *MailCache) indexLocked(folder domainmail.FolderReference, id domainshared.MessageID) int {
+	return slices.IndexFunc(c.messages[folder], func(entry cachedEntry) bool { return entry.message.ID() == id })
+}
+
+func (c *MailCache) hasFolderLocked(folder domainmail.FolderReference) bool {
+	return slices.ContainsFunc(c.folders, func(f domainmail.Folder) bool { return f.Reference() == folder })
+}
+
+// ReplaceFolders implements appmail.MailCache.
+func (c *MailCache) ReplaceFolders(_ context.Context, account domainshared.AccountID, folders []domainmail.Folder) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReplaceFolders", account); err != nil {
+		return err
+	}
+	c.folders = slices.Clone(folders)
+	return nil
+}
+
+// HasUnresolvedFolderKinds implements appmail.MailCache.
+func (c *MailCache) HasUnresolvedFolderKinds(_ context.Context, account domainshared.AccountID) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("HasUnresolvedFolderKinds", account); err != nil {
+		return false, err
+	}
+	return c.unresolvedKinds, nil
+}
+
+// StoreFolderKinds implements appmail.MailCache.
+func (c *MailCache) StoreFolderKinds(
+	_ context.Context,
+	account domainshared.AccountID,
+	resolution domainmail.FolderKindResolution,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("StoreFolderKinds", account); err != nil {
+		return err
+	}
+	for kind, folderID := range resolution.Assignments() {
+		for index, folder := range c.folders {
+			if folder.Reference().FolderID() == folderID {
+				c.folders[index] = folder.WithKind(domainshared.Some(kind))
+			}
+		}
+	}
+	c.unresolvedKinds = resolution.HasUnresolved()
+	return nil
+}
+
+// EnsureAccountSyncScope implements appmail.MailCache.
+func (c *MailCache) EnsureAccountSyncScope(_ context.Context, account domainshared.AccountID, cutoff time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("EnsureAccountSyncScope", account); err != nil {
+		return err
+	}
+	if !c.cutoff.IsSome() {
+		c.cutoff = domainshared.Some(cutoff)
+	}
+	return nil
+}
+
+// EnsureFolderSyncState implements appmail.MailCache.
+func (c *MailCache) EnsureFolderSyncState(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	cutoff time.Time,
+) (appmail.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("EnsureFolderSyncState", folder.AccountID()); err != nil {
+		return appmail.SyncState{}, err
+	}
+	if !c.hasFolderLocked(folder) {
+		return appmail.SyncState{}, appshared.ErrCacheInvalidData
+	}
+	state, found := c.states[folder]
+	if !found {
+		stored, _ := c.cutoff.Get()
+		if stored.IsZero() {
+			stored = cutoff
+		}
+		state = appmail.InitialSyncState(stored)
+		c.states[folder] = state
+	}
+	return state, nil
+}
+
+// LoadFolderSyncState implements appmail.MailCache.
+func (c *MailCache) LoadFolderSyncState(
+	_ context.Context,
+	folder domainmail.FolderReference,
+) (appmail.SyncState, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadFolderSyncState", folder.AccountID()); err != nil {
+		return appmail.SyncState{}, false, err
+	}
+	state, found := c.states[folder]
+	return state, found, nil
+}
+
+// CommitMessageDeltaPage implements appmail.MailCache.
+func (c *MailCache) CommitMessageDeltaPage(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	expected appmail.SyncState,
+	page domainmail.DeltaPage,
+	completedAt time.Time,
+) (appmail.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("CommitMessageDeltaPage", folder.AccountID()); err != nil {
+		return appmail.SyncState{}, err
+	}
+	if c.states[folder].CheckpointRevision() != expected.CheckpointRevision() {
+		return appmail.SyncState{}, appmail.ErrSyncStateChanged
+	}
+	for _, change := range page.Changes() {
+		c.applyChangeLocked(folder, change)
+	}
+	checkpoint := expected.Checkpoint()
+	checkpoint.CheckpointRevision++
+	progress := page.Progress()
+	if progress.IsComplete() {
+		checkpoint.DeltaLink = domainshared.Some(progress.Link())
+		checkpoint.NextLink = domainshared.None[domainmail.DeltaLink]()
+		checkpoint.LastSynchronizedAt = domainshared.Some(completedAt)
+		checkpoint.FullSyncGeneration = domainshared.None[uint64]()
+		delete(c.writeMarkers, folder)
+	} else {
+		checkpoint.NextLink = domainshared.Some(progress.Link())
+	}
+	state, err := appmail.RestoreSyncState(checkpoint)
+	if err != nil {
+		return appmail.SyncState{}, err
+	}
+	c.states[folder] = state
+	return state, nil
+}
+
+func (c *MailCache) applyChangeLocked(folder domainmail.FolderReference, change domainmail.DeltaChange) {
+	index := c.indexLocked(folder, change.ID())
+	if change.IsRemoved() {
+		if index >= 0 {
+			c.messages[folder] = slices.Delete(c.messages[folder], index, index+1)
+		}
+		return
+	}
+	patch, _ := change.Upsert()
+	if index >= 0 {
+		c.messages[folder][index].message.ApplyPatch(patch)
+		return
+	}
+	if message, complete := patch.CompleteMessage(folder, change.ID()); complete {
+		c.messages[folder] = append(c.messages[folder], cachedEntry{message: message})
+	}
+}
+
+// BeginMessageFullResync implements appmail.MailCache.
+func (c *MailCache) BeginMessageFullResync(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	expected appmail.SyncState,
+	resetLink domainmail.DeltaLink,
+) (appmail.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("BeginMessageFullResync", folder.AccountID()); err != nil {
+		return appmail.SyncState{}, err
+	}
+	if c.states[folder].CheckpointRevision() != expected.CheckpointRevision() {
+		return appmail.SyncState{}, appmail.ErrSyncStateChanged
+	}
+	checkpoint := expected.Checkpoint()
+	checkpoint.CheckpointRevision++
+	generation, _ := checkpoint.FullSyncGeneration.Get()
+	checkpoint.FullSyncGeneration = domainshared.Some(generation + 1)
+	checkpoint.NextLink = domainshared.Some(resetLink)
+	state, err := appmail.RestoreSyncState(checkpoint)
+	if err != nil {
+		return appmail.SyncState{}, err
+	}
+	c.states[folder] = state
+	return state, nil
+}
+
+// ListFolders implements appmail.MailCache.
+func (c *MailCache) ListFolders(_ context.Context, account domainshared.AccountID) ([]domainmail.Folder, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ListFolders", account); err != nil {
+		return nil, err
+	}
+	return slices.Clone(c.folders), nil
+}
+
+// ListMessages implements appmail.MailCache.
+func (c *MailCache) ListMessages(_ context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ListMessages", folder.AccountID()); err != nil {
+		return nil, err
+	}
+	var messages []domainmail.Message
+	for _, entry := range c.messages[folder] {
+		messages = append(messages, entry.message)
+	}
+	return messages, nil
+}
+
+// ReadMessage implements appmail.MailCache.
+func (c *MailCache) ReadMessage(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+) (appmail.CachedMessage, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReadMessage", folder.AccountID()); err != nil {
+		return appmail.CachedMessage{}, false, err
+	}
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return appmail.CachedMessage{}, false, nil
+	}
+	entry := c.messages[folder][index]
+	return appmail.CachedMessage{Message: entry.message, Body: entry.body}, true, nil
+}
+
+// MessageReadState implements appmail.MailCache.
+func (c *MailCache) MessageReadState(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+) (domainmail.ReadState, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("MessageReadState", folder.AccountID()); err != nil {
+		return 0, false, err
+	}
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return 0, false, nil
+	}
+	return c.messages[folder][index].message.Metadata().ReadState(), true, nil
+}
+
+// SetMessageReadState implements appmail.MailCache.
+func (c *MailCache) SetMessageReadState(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	state domainmail.ReadState,
+) error {
+	return c.patchMessage("SetMessageReadState", folder, id, func(patch *domainmail.MessageMetadataPatch) {
+		patch.SetReadState(state)
+	})
+}
+
+// SetMessageFollowUpFlagStatus implements appmail.MailCache.
+func (c *MailCache) SetMessageFollowUpFlagStatus(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	status domainmail.FollowUpFlagStatus,
+) error {
+	return c.patchMessage("SetMessageFollowUpFlagStatus", folder, id, func(patch *domainmail.MessageMetadataPatch) {
+		patch.SetFollowUpFlagStatus(domainshared.Some(status))
+	})
+}
+
+func (c *MailCache) patchMessage(
+	method string,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	edit func(*domainmail.MessageMetadataPatch),
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin(method, folder.AccountID()); err != nil {
+		return err
+	}
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return appmail.ErrMessageNotCached
+	}
+	var patch domainmail.MessageMetadataPatch
+	edit(&patch)
+	c.messages[folder][index].message.ApplyPatch(patch)
+	delete(c.writeMarkers, folder)
+	return nil
+}
+
+// FolderWriteSyncRequired implements appmail.MailCache.
+func (c *MailCache) FolderWriteSyncRequired(_ context.Context, folder domainmail.FolderReference) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("FolderWriteSyncRequired", folder.AccountID()); err != nil {
+		return false, err
+	}
+	return c.writeMarkers[folder], nil
+}
+
+// RequireFolderWriteSync implements appmail.MailCache.
+func (c *MailCache) RequireFolderWriteSync(_ context.Context, folder domainmail.FolderReference) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("RequireFolderWriteSync", folder.AccountID()); err != nil {
+		return err
+	}
+	if !c.hasFolderLocked(folder) {
+		return appshared.ErrCacheInvalidData
+	}
+	c.writeMarkers[folder] = true
+	return nil
+}
+
+// ClearFolderWriteSyncRequirement implements appmail.MailCache.
+func (c *MailCache) ClearFolderWriteSyncRequirement(_ context.Context, folder domainmail.FolderReference) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ClearFolderWriteSyncRequirement", folder.AccountID()); err != nil {
+		return err
+	}
+	delete(c.writeMarkers, folder)
+	return nil
+}
+
+// MoveCachedMessage implements appmail.MailCache.
+func (c *MailCache) MoveCachedMessage(
+	_ context.Context,
+	source, destination domainmail.FolderReference,
+	sourceID, destinationID domainshared.MessageID,
+) error {
+	return c.transfer("MoveCachedMessage", source, destination, sourceID, destinationID, true)
+}
+
+// CopyCachedMessage implements appmail.MailCache.
+func (c *MailCache) CopyCachedMessage(
+	_ context.Context,
+	source, destination domainmail.FolderReference,
+	sourceID, destinationID domainshared.MessageID,
+) error {
+	if sourceID == destinationID {
+		return appshared.ErrCacheInvalidData
+	}
+	return c.transfer("CopyCachedMessage", source, destination, sourceID, destinationID, false)
+}
+
+func (c *MailCache) transfer(
+	method string,
+	source, destination domainmail.FolderReference,
+	sourceID, destinationID domainshared.MessageID,
+	removeSource bool,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin(method, source.AccountID()); err != nil {
+		return err
+	}
+	if source == destination || !c.hasFolderLocked(destination) {
+		return appshared.ErrCacheInvalidData
+	}
+	index := c.indexLocked(source, sourceID)
+	if index < 0 {
+		return appmail.ErrMessageNotCached
+	}
+	entry := c.messages[source][index]
+	if removeSource {
+		c.messages[source] = slices.Delete(c.messages[source], index, index+1)
+	}
+	if c.indexLocked(destination, destinationID) < 0 {
+		moved := domainmail.NewMessage(destination, destinationID, entry.message.Metadata())
+		c.messages[destination] = append(c.messages[destination], cachedEntry{message: moved, body: entry.body})
+	}
+	return nil
+}
+
+// StoreMessageBody implements appmail.MailCache.
+func (c *MailCache) StoreMessageBody(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	body domainmail.MessageBody,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("StoreMessageBody", folder.AccountID()); err != nil {
+		return err
+	}
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return appmail.ErrMessageNotCached
+	}
+	c.messages[folder][index].body = domainshared.Some(body)
+	return nil
+}
+
+// LoadPendingSend implements appmail.MailCache.
+func (c *MailCache) LoadPendingSend(
+	_ context.Context,
+	account domainshared.AccountID,
+) (domainmail.PendingSend, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadPendingSend", account); err != nil {
+		return domainmail.PendingSend{}, false, err
+	}
+	pending, found := c.pending.Get()
+	return pending, found, nil
+}
+
+// StagePendingSend implements appmail.MailCache.
+func (c *MailCache) StagePendingSend(_ context.Context, pending domainmail.PendingSend) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("StagePendingSend", pending.AccountID()); err != nil {
+		return err
+	}
+	if c.pending.IsSome() {
+		return appmail.ErrSendAlreadyPending
+	}
+	c.pending = domainshared.Some(pending)
+	return nil
+}
+
+// AdvancePendingSend implements appmail.MailCache.
+func (c *MailCache) AdvancePendingSend(_ context.Context, expected, next domainmail.PendingSend) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("AdvancePendingSend", expected.AccountID()); err != nil {
+		return err
+	}
+	stored, found := c.pending.Get()
+	if !found {
+		return appmail.ErrPendingSendNotFound
+	}
+	if stored.OperationID() != expected.OperationID() || stored.Phase().Kind() != expected.Phase().Kind() {
+		return appmail.ErrPendingSendMismatch
+	}
+	c.pending = domainshared.Some(next)
+	return nil
+}
+
+// ClearPendingSend implements appmail.MailCache.
+func (c *MailCache) ClearPendingSend(
+	_ context.Context,
+	account domainshared.AccountID,
+	operationID domainmail.SendOperationID,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ClearPendingSend", account); err != nil {
+		return err
+	}
+	stored, found := c.pending.Get()
+	if !found {
+		return appmail.ErrPendingSendNotFound
+	}
+	if stored.OperationID() != operationID {
+		return appmail.ErrPendingSendMismatch
+	}
+	c.pending = domainshared.None[domainmail.PendingSend]()
+	return nil
+}
+
+// MailProvider is a scriptable in-memory appmail.MailProvider.
+//
+// Set its exported fields before use. Each write calls its function field
+// when set and otherwise confirms the request. Delta pages come from the
+// per-folder queue in Deltas, then default to an empty complete round.
+type MailProvider struct {
+	CallLog
+
+	mu sync.Mutex
+
+	Capabilities   domainaccount.MailCapabilities
+	CapabilitiesFn func() (domainaccount.MailCapabilities, error)
+	Folders        []domainmail.Folder
+	Hierarchy      func() (appmail.FolderHierarchySnapshot, error)
+	Kinds          func() (domainmail.FolderKindResolution, error)
+	WellKnown      map[domainmail.FolderKind]domainmail.FolderReference
+	Deltas         map[domainmail.FolderReference][]DeltaStep
+	Body           domainmail.MessageBody
+
+	SetReadStateFn  func(requested domainmail.ReadState) (domainmail.ReadState, error)
+	SetFlagFn       func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
+	MarkFolderFn    func() (appmail.MarkFolderReadReport, error)
+	MoveFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
+	CopyFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
+	JunkFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
+	FolderWriteFn   func(account domainshared.AccountID) (domainmail.FolderReference, error)
+	SendFn          func() error
+	CreateDraftFn   func() (domainshared.MessageID, error)
+	SendDraftFn     func() error
+	ForwardSourceFn func() (domainmail.ForwardSourceText, error)
+
+	// OnWrite runs at the start of every write, before its function field.
+	OnWrite func(method string)
+}
+
+// DeltaStep is one scripted delta response or error.
+type DeltaStep struct {
+	Response appmail.DeltaResponse
+	Err      error
+}
+
+// NewMailProvider returns a provider that supports every mail action.
+func NewMailProvider() *MailProvider {
+	var actions []domainaccount.MailAction
+	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionMoveFolder; action++ {
+		actions = append(actions, action)
+	}
+	return &MailProvider{
+		Capabilities: domainaccount.NewMailCapabilities(actions...),
+		Body:         domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body"),
+	}
+}
+
+func (p *MailProvider) write(method string) {
+	p.Record(method)
+	p.mu.Lock()
+	hook := p.OnWrite
+	p.mu.Unlock()
+	if hook != nil {
+		hook(method)
+	}
+}
+
+// MailCapabilities implements appmail.MailProvider.
+func (p *MailProvider) MailCapabilities(context.Context, domainshared.AccountID) (domainaccount.MailCapabilities, error) {
+	p.Record("MailCapabilities")
+	if p.CapabilitiesFn != nil {
+		return p.CapabilitiesFn()
+	}
+	return p.Capabilities, nil
+}
+
+// ListFolders implements appmail.MailProvider.
+func (p *MailProvider) ListFolders(context.Context, domainshared.AccountID) ([]domainmail.Folder, error) {
+	p.Record("ListFolders")
+	return slices.Clone(p.Folders), nil
+}
+
+// FreshFolderHierarchy implements appmail.MailProvider.
+func (p *MailProvider) FreshFolderHierarchy(context.Context, domainshared.AccountID) (appmail.FolderHierarchySnapshot, error) {
+	p.Record("FreshFolderHierarchy")
+	if p.Hierarchy == nil {
+		return appmail.FolderHierarchySnapshot{}, appshared.ErrUnsupportedOperation
+	}
+	return p.Hierarchy()
+}
+
+// CreateFolder implements appmail.MailProvider.
+func (p *MailProvider) CreateFolder(
+	_ context.Context,
+	account domainshared.AccountID,
+	_ appmail.FolderCreateRequest,
+) (domainmail.FolderReference, error) {
+	return p.folderWrite("CreateFolder", account)
+}
+
+// RenameFolder implements appmail.MailProvider.
+func (p *MailProvider) RenameFolder(
+	_ context.Context,
+	account domainshared.AccountID,
+	request appmail.FolderRenameRequest,
+	_ domainmail.FolderReference,
+) (domainmail.FolderReference, error) {
+	if p.FolderWriteFn == nil {
+		p.write("RenameFolder")
+		return request.Folder, nil
+	}
+	return p.folderWrite("RenameFolder", account)
+}
+
+// MoveFolder implements appmail.MailProvider.
+func (p *MailProvider) MoveFolder(
+	_ context.Context,
+	account domainshared.AccountID,
+	request appmail.FolderMoveRequest,
+) (domainmail.FolderReference, error) {
+	if p.FolderWriteFn == nil {
+		p.write("MoveFolder")
+		return request.Folder, nil
+	}
+	return p.folderWrite("MoveFolder", account)
+}
+
+func (p *MailProvider) folderWrite(method string, account domainshared.AccountID) (domainmail.FolderReference, error) {
+	p.write(method)
+	if p.FolderWriteFn == nil {
+		return FolderRef(account, "created"), nil
+	}
+	return p.FolderWriteFn(account)
+}
+
+// MessageDeltaPage implements appmail.MailProvider.
+func (p *MailProvider) MessageDeltaPage(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	_ domainshared.Option[domainmail.DeltaLink],
+) (appmail.DeltaResponse, error) {
+	p.Record("MessageDeltaPage")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	queue := p.Deltas[folder]
+	if len(queue) == 0 {
+		link := domainmail.NewDeltaLink("https://example.test/delta/" + folder.FolderID().Value())
+		return appmail.NewDeltaPageResponse(domainmail.NewDeltaPage(nil, domainmail.CompletedDeltaRound(link)), 64), nil
+	}
+	p.Deltas[folder] = queue[1:]
+	return queue[0].Response, queue[0].Err
+}
+
+// FetchMessageBody implements appmail.MailProvider.
+func (p *MailProvider) FetchMessageBody(
+	context.Context,
+	domainmail.FolderReference,
+	domainshared.MessageID,
+) (domainmail.MessageBody, error) {
+	p.Record("FetchMessageBody")
+	return p.Body, nil
+}
+
+// SetMessageReadState implements appmail.MailProvider.
+func (p *MailProvider) SetMessageReadState(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	_ domainshared.MessageID,
+	requested domainmail.ReadState,
+) (domainmail.ReadState, error) {
+	p.write("SetMessageReadState")
+	if p.SetReadStateFn != nil {
+		return p.SetReadStateFn(requested)
+	}
+	return requested, nil
+}
+
+// MarkFolderRead implements appmail.MailProvider.
+func (p *MailProvider) MarkFolderRead(context.Context, domainmail.FolderReference) (appmail.MarkFolderReadReport, error) {
+	p.write("MarkFolderRead")
+	if p.MarkFolderFn != nil {
+		return p.MarkFolderFn()
+	}
+	return appmail.NoUnreadReport(), nil
+}
+
+// SetMessageFollowUpFlagStatus implements appmail.MailProvider.
+func (p *MailProvider) SetMessageFollowUpFlagStatus(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	_ domainshared.MessageID,
+	status domainmail.FollowUpFlagStatus,
+) (domainmail.FollowUpFlagStatus, error) {
+	p.write("SetMessageFollowUpFlagStatus")
+	if p.SetFlagFn != nil {
+		return p.SetFlagFn(status)
+	}
+	return status, nil
+}
+
+// MoveMessage implements appmail.MailProvider.
+func (p *MailProvider) MoveMessage(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	id domainshared.MessageID,
+	_ domainmail.FolderReference,
+) (domainshared.MessageID, error) {
+	p.write("MoveMessage")
+	if p.MoveFn != nil {
+		return p.MoveFn(id)
+	}
+	return id, nil
+}
+
+// CopyMessage implements appmail.MailProvider.
+func (p *MailProvider) CopyMessage(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	id domainshared.MessageID,
+	_ domainmail.FolderReference,
+) (domainshared.MessageID, error) {
+	p.write("CopyMessage")
+	if p.CopyFn != nil {
+		return p.CopyFn(id)
+	}
+	return MessageID("copy-of-" + id.Value()), nil
+}
+
+// SetJunkStatus implements appmail.MailProvider.
+func (p *MailProvider) SetJunkStatus(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	id domainshared.MessageID,
+	_ domainmail.JunkStatus,
+	_ domainshared.FolderID,
+) (domainshared.MessageID, error) {
+	p.write("SetJunkStatus")
+	if p.JunkFn != nil {
+		return p.JunkFn(id)
+	}
+	return id, nil
+}
+
+// WellKnownFolder implements appmail.MailProvider.
+func (p *MailProvider) WellKnownFolder(
+	_ context.Context,
+	_ domainshared.AccountID,
+	kind domainmail.FolderKind,
+) (domainmail.FolderReference, bool, error) {
+	p.Record("WellKnownFolder")
+	folder, found := p.WellKnown[kind]
+	return folder, found, nil
+}
+
+// FolderKinds implements appmail.MailProvider.
+func (p *MailProvider) FolderKinds(context.Context, domainshared.AccountID) (domainmail.FolderKindResolution, error) {
+	p.Record("FolderKinds")
+	if p.Kinds == nil {
+		return domainmail.FolderKindResolution{}, appshared.ErrUnsupportedOperation
+	}
+	return p.Kinds()
+}
+
+// SendMail implements appmail.MailProvider.
+func (p *MailProvider) SendMail(context.Context, domainshared.AccountID, domainmail.Draft) error {
+	return p.send("SendMail")
+}
+
+// ReplyToMessage implements appmail.MailProvider.
+func (p *MailProvider) ReplyToMessage(context.Context, domainshared.AccountID, domainmail.ReplyDraft) error {
+	return p.send("ReplyToMessage")
+}
+
+func (p *MailProvider) send(method string) error {
+	p.write(method)
+	if p.SendFn != nil {
+		return p.SendFn()
+	}
+	return nil
+}
+
+// ReadForwardSourceText implements appmail.MailProvider.
+func (p *MailProvider) ReadForwardSourceText(
+	context.Context,
+	domainshared.AccountID,
+	domainmail.ReplySource,
+) (domainmail.ForwardSourceText, error) {
+	p.Record("ReadForwardSourceText")
+	if p.ForwardSourceFn != nil {
+		return p.ForwardSourceFn()
+	}
+	return domainmail.NewForwardSourceText(domainmail.ForwardHeaders{}, domainmail.NewPlainTextBody("source")), nil
+}
+
+// CreateReplyAllDraft implements appmail.MailProvider.
+func (p *MailProvider) CreateReplyAllDraft(
+	context.Context,
+	domainshared.AccountID,
+	domainmail.ReplyAllDraft,
+) (domainshared.MessageID, error) {
+	return p.createDraft("CreateReplyAllDraft")
+}
+
+// CreateForwardDraft implements appmail.MailProvider.
+func (p *MailProvider) CreateForwardDraft(
+	context.Context,
+	domainshared.AccountID,
+	domainmail.ForwardSubmission,
+) (domainshared.MessageID, error) {
+	return p.createDraft("CreateForwardDraft")
+}
+
+func (p *MailProvider) createDraft(method string) (domainshared.MessageID, error) {
+	p.write(method)
+	if p.CreateDraftFn != nil {
+		return p.CreateDraftFn()
+	}
+	return MessageID("draft"), nil
+}
+
+// SendDraft implements appmail.MailProvider.
+func (p *MailProvider) SendDraft(context.Context, domainshared.AccountID, domainshared.MessageID) error {
+	p.write("SendDraft")
+	if p.SendDraftFn != nil {
+		return p.SendDraftFn()
+	}
+	return nil
+}

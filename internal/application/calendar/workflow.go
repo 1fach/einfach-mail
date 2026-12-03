@@ -1,0 +1,512 @@
+package calendar
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+// SyncReport summarizes a completed view sync.
+type SyncReport struct {
+	// ResponseCount is the number of committed provider responses.
+	ResponseCount int
+}
+
+// Snapshot is a cached view with the state the calendar UI needs.
+type Snapshot struct {
+	Events          []domaincalendar.Occurrence
+	SyncState       SyncState
+	PendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
+	WriteReadiness  appshared.CalendarWriteReadiness
+}
+
+// Format prints the redacted form for every verb.
+func (s Snapshot) Format(state fmt.State, _ rune) {
+	domainshared.WriteFormatted(state, fmt.Sprintf(
+		"Snapshot{events: %d, sync_state: %v, pending_creation: %t, write_readiness: %v}",
+		len(s.Events),
+		s.SyncState,
+		s.PendingCreation.IsSome(),
+		s.WriteReadiness,
+	))
+}
+
+// CreationOutcomeKind is the result of an event creation the provider answered.
+type CreationOutcomeKind int
+
+const (
+	// CreationCached means the provider created the event and the cache stored it.
+	CreationCached CreationOutcomeKind = iota + 1
+	// CreationConfirmedButNotCached means the provider created the event but
+	// the cache could not store it; the creation marker stays for recovery.
+	CreationConfirmedButNotCached
+	// CreationRejected means the provider created nothing and the marker was removed.
+	CreationRejected
+	// CreationRejectedButPending means the provider created nothing but the
+	// marker could not be removed.
+	CreationRejectedButPending
+)
+
+// CreationOutcome is the result of creating or recovering an event.
+type CreationOutcome struct {
+	Kind CreationOutcomeKind
+	// Event is the confirmed event of a Cached or ConfirmedButNotCached outcome.
+	Event domaincalendar.Occurrence
+	// CacheErr is the cache failure of a ConfirmedButNotCached or RejectedButPending outcome.
+	CacheErr error
+}
+
+// UpdateOutcome is a provider-confirmed update. CacheErr is non-nil when the
+// cache could not store it.
+type UpdateOutcome struct {
+	Event    domaincalendar.Occurrence
+	CacheErr error
+}
+
+// DeletionOutcome is a provider-confirmed deletion. CacheErr is non-nil when
+// the cache could not remove the event.
+type DeletionOutcome struct {
+	CacheErr error
+}
+
+// CalendarWorkflow runs one account's calendar view syncs and guarded event writes.
+//
+// Every write checks capabilities and sync readiness, reserves the account,
+// and commits a durable recovery marker before its single provider request.
+// It is safe for concurrent use.
+type CalendarWorkflow struct {
+	accountID    domainshared.AccountID
+	provider     CalendarProvider
+	cache        CalendarCache
+	reservations *appshared.ReservationRegistry
+	recovery     *appshared.AccountRecovery
+}
+
+// NewCalendarWorkflow returns a workflow for accountID sharing reservations
+// and recovery state with the account's other workflows.
+func NewCalendarWorkflow(
+	accountID domainshared.AccountID,
+	provider CalendarProvider,
+	cache CalendarCache,
+	reservations *appshared.ReservationRegistry,
+	recovery *appshared.AccountRecovery,
+) *CalendarWorkflow {
+	return &CalendarWorkflow{
+		accountID:    accountID,
+		provider:     provider,
+		cache:        cache,
+		reservations: reservations,
+		recovery:     recovery,
+	}
+}
+
+// AccountID returns the account this workflow is bound to.
+func (w *CalendarWorkflow) AccountID() domainshared.AccountID { return w.accountID }
+
+// LoadCachedView returns a view's cached events, sync state, pending
+// creation, and write readiness.
+func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalendar.ViewReference) (Snapshot, error) {
+	if err := w.ensureAccount(view.AccountID()); err != nil {
+		return Snapshot{}, err
+	}
+	state, err := w.cache.EnsureView(ctx, view)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("load calendar view state: %w", err)
+	}
+	events, err := w.cache.ListEvents(ctx, view)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("list cached events: %w", err)
+	}
+	pending, found, err := w.cache.PendingEventCreation(ctx, w.accountID)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("load pending event creation: %w", err)
+	}
+	readiness, err := w.writeReadiness(ctx, view)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snapshot := Snapshot{Events: events, SyncState: state, WriteReadiness: readiness}
+	if found {
+		snapshot.PendingCreation = domainshared.Some(pending)
+	}
+	return snapshot, nil
+}
+
+// SyncView synchronizes one view with the provider's strategy and, on
+// success, allows event writes from it in this process.
+func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	if err := w.ensureAccount(view.AccountID()); err != nil {
+		return SyncReport{}, err
+	}
+	reservation, err := w.reservations.ReserveCalendarView(view)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	defer reservation.Release()
+	strategy, err := w.provider.CalendarSyncStrategy(ctx)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("read calendar sync strategy: %w", err)
+	}
+	var report SyncReport
+	switch strategy {
+	case SyncByDelta:
+		report, err = w.syncDelta(ctx, view)
+	case SyncBySnapshot:
+		report, err = w.syncSnapshot(ctx, view)
+	default:
+		err = appshared.ErrUnsupportedOperation
+	}
+	if err != nil {
+		return SyncReport{}, err
+	}
+	w.recovery.MarkCalendarViewSynchronized(view)
+	return report, nil
+}
+
+// CreateEvent stages a creation marker and sends it once. An existing
+// unresolved marker for the same creation is recovered instead of resent.
+func (w *CalendarWorkflow) CreateEvent(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (CreationOutcome, error) {
+	reservation, err := w.reserveWrite(ctx, creation.View(), domainshared.Some(domainaccount.CalendarActionCreateEvent))
+	if err != nil {
+		return CreationOutcome{}, err
+	}
+	defer reservation.Release()
+	stage, err := w.cache.StageEventCreation(ctx, creation)
+	if err != nil {
+		return CreationOutcome{}, fmt.Errorf("stage event creation: %w", err)
+	}
+	var event domaincalendar.Occurrence
+	if stage == CreationNewlyStaged {
+		event, err = w.provider.CreateEvent(ctx, creation)
+	} else {
+		event, err = w.provider.RecoverEventCreation(ctx, creation)
+	}
+	return w.finishCreation(ctx, creation, event, err)
+}
+
+// RecoverEventCreation asks the provider for the outcome of the account's
+// unresolved creation. It performs no new creation request.
+func (w *CalendarWorkflow) RecoverEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (CreationOutcome, error) {
+	reservation, err := w.reserveWrite(ctx, creation.View(), domainshared.None[domainaccount.CalendarAction]())
+	if err != nil {
+		return CreationOutcome{}, err
+	}
+	defer reservation.Release()
+	pending, found, err := w.cache.PendingEventCreation(ctx, w.accountID)
+	if err != nil {
+		return CreationOutcome{}, fmt.Errorf("load pending event creation: %w", err)
+	}
+	if !found || pending.IsRejected() || !sameCreation(pending.Creation(), creation) {
+		return CreationOutcome{}, ErrPendingCreationNotFound
+	}
+	event, err := w.provider.RecoverEventCreation(ctx, creation)
+	return w.finishCreation(ctx, creation, event, err)
+}
+
+// DiscardRejectedEventCreation removes a creation marker after the user
+// accepted that the provider rejected it.
+func (w *CalendarWorkflow) DiscardRejectedEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) error {
+	if err := w.ensureAccount(creation.View().AccountID()); err != nil {
+		return err
+	}
+	reservation, err := w.reservations.ReserveCalendarView(creation.View())
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
+	if err := w.cache.MarkEventCreationRejected(ctx, creation); err != nil {
+		return fmt.Errorf("mark event creation rejected: %w", err)
+	}
+	if err := w.cache.DiscardEventCreation(ctx, creation); err != nil {
+		return fmt.Errorf("discard event creation: %w", err)
+	}
+	return nil
+}
+
+// LoadVersionedEvent loads the provider version of an event before an edit.
+func (w *CalendarWorkflow) LoadVersionedEvent(
+	ctx context.Context,
+	event domaincalendar.Occurrence,
+) (domaincalendar.VersionedEvent, error) {
+	reservation, err := w.reserveWrite(ctx, event.Reference(), domainshared.None[domainaccount.CalendarAction]())
+	if err != nil {
+		return domaincalendar.VersionedEvent{}, err
+	}
+	defer reservation.Release()
+	versioned, err := w.provider.LoadVersionedEvent(ctx, event)
+	if err != nil {
+		return domaincalendar.VersionedEvent{}, fmt.Errorf("load versioned event: %w", err)
+	}
+	loaded := versioned.Occurrence()
+	if !loaded.Reference().Equal(event.Reference()) || loaded.ID() != event.ID() {
+		return domaincalendar.VersionedEvent{}, ErrInvalidVersionedEvent
+	}
+	return versioned, nil
+}
+
+// UpdateEvent updates a versioned event once.
+//
+// Every synced view is marked before dispatch. A definite rejection clears
+// the markers; a changed event or an uncertain outcome keeps them until the
+// views sync.
+func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalendar.EventUpdate) (UpdateOutcome, error) {
+	view := update.Source().Occurrence().Reference()
+	reservation, err := w.reserveMarkedWrite(ctx, view, domainaccount.CalendarActionUpdateEvent)
+	if err != nil {
+		return UpdateOutcome{}, err
+	}
+	defer reservation.Release()
+	event, err := w.provider.UpdateEvent(ctx, update)
+	if err != nil {
+		return UpdateOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("update event: %w", err), ErrUpdateOutcomeUnknown)
+	}
+	if !update.Confirms(event) {
+		return UpdateOutcome{}, ErrInvalidUpdateConfirmation
+	}
+	return UpdateOutcome{Event: event, CacheErr: w.cache.CommitEventUpdate(ctx, update, event)}, nil
+}
+
+// DeleteEvent deletes a versioned event once, with the marker rules of UpdateEvent.
+func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) (DeletionOutcome, error) {
+	view := event.Occurrence().Reference()
+	reservation, err := w.reserveMarkedWrite(ctx, view, domainaccount.CalendarActionDeleteEvent)
+	if err != nil {
+		return DeletionOutcome{}, err
+	}
+	defer reservation.Release()
+	if err := w.provider.DeleteEvent(ctx, event); err != nil {
+		return DeletionOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("delete event: %w", err), ErrDeleteOutcomeUnknown)
+	}
+	return DeletionOutcome{CacheErr: w.cache.CommitEventDeletion(ctx, event)}, nil
+}
+
+// reserveWrite checks the account and the optional capability, reserves the
+// account, and requires the view to be write-ready.
+func (w *CalendarWorkflow) reserveWrite(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	action domainshared.Option[domainaccount.CalendarAction],
+) (*appshared.Reservation, error) {
+	if err := w.ensureAccount(view.AccountID()); err != nil {
+		return nil, err
+	}
+	if err := w.ensureCalendarAction(ctx, action); err != nil {
+		return nil, err
+	}
+	reservation, err := w.reservations.ReserveAccount(w.accountID)
+	if err != nil {
+		return nil, err
+	}
+	readiness, err := w.writeReadiness(ctx, view)
+	if err == nil && readiness != appshared.CalendarWriteReady {
+		err = ErrCalendarWriteSyncRequired
+	}
+	if err != nil {
+		reservation.Release()
+		return nil, err
+	}
+	return reservation, nil
+}
+
+// reserveMarkedWrite is reserveWrite followed by the durable write marker.
+func (w *CalendarWorkflow) reserveMarkedWrite(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	action domainaccount.CalendarAction,
+) (*appshared.Reservation, error) {
+	reservation, err := w.reserveWrite(ctx, view, domainshared.Some(action))
+	if err != nil {
+		return nil, err
+	}
+	if err := w.cache.MarkCalendarWriteSyncRequired(ctx, view); err != nil {
+		reservation.Release()
+		return nil, fmt.Errorf("commit calendar write marker: %w", err)
+	}
+	return reservation, nil
+}
+
+func (w *CalendarWorkflow) ensureCalendarAction(
+	ctx context.Context,
+	action domainshared.Option[domainaccount.CalendarAction],
+) error {
+	required, hasAction := action.Get()
+	if !hasAction {
+		return nil
+	}
+	capabilities, err := w.provider.CalendarCapabilities(ctx)
+	if err != nil {
+		return fmt.Errorf("read calendar capabilities: %w", err)
+	}
+	if !capabilities.Supports(required) {
+		return appshared.ErrUnsupportedOperation
+	}
+	return nil
+}
+
+// writeReadiness combines the durable account markers with this process's
+// view sync state.
+func (w *CalendarWorkflow) writeReadiness(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+) (appshared.CalendarWriteReadiness, error) {
+	replacing, err := w.cache.AccountHasActiveReplacement(ctx, w.accountID)
+	if err != nil {
+		return 0, fmt.Errorf("read calendar replacement state: %w", err)
+	}
+	marked, err := w.cache.AccountHasCalendarWriteSyncRequired(ctx, w.accountID)
+	if err != nil {
+		return 0, fmt.Errorf("read calendar write markers: %w", err)
+	}
+	if replacing || marked {
+		return appshared.CalendarAccountSyncRequired, nil
+	}
+	return w.recovery.CalendarWriteReadiness(view), nil
+}
+
+// finishFailedWrite clears the account's write markers after a definite
+// provider failure. A changed event or an uncertain outcome keeps them.
+func (w *CalendarWorkflow) finishFailedWrite(ctx context.Context, cause, unknown error) error {
+	if errors.Is(cause, ErrEventChanged) || appshared.OutcomeUnknown(cause, unknown) {
+		return cause
+	}
+	if err := w.cache.ClearCalendarWriteSyncRequired(ctx, w.accountID); err != nil {
+		return errors.Join(cause, fmt.Errorf("clear calendar write markers: %w", err))
+	}
+	return cause
+}
+
+func (w *CalendarWorkflow) finishCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+	event domaincalendar.Occurrence,
+	providerErr error,
+) (CreationOutcome, error) {
+	switch {
+	case errors.Is(providerErr, ErrEventCreationRejected):
+		return w.clearRejectedCreation(ctx, creation), nil
+	case providerErr != nil:
+		return CreationOutcome{}, fmt.Errorf("create event: %w", providerErr)
+	case !confirmsCreation(creation, event):
+		return CreationOutcome{}, ErrInvalidConfirmation
+	}
+	if err := w.cache.CommitEventCreation(ctx, creation, event); err != nil {
+		return CreationOutcome{Kind: CreationConfirmedButNotCached, Event: event, CacheErr: err}, nil
+	}
+	return CreationOutcome{Kind: CreationCached, Event: event}, nil
+}
+
+func (w *CalendarWorkflow) clearRejectedCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) CreationOutcome {
+	err := w.cache.MarkEventCreationRejected(ctx, creation)
+	if err == nil {
+		err = w.cache.DiscardEventCreation(ctx, creation)
+	}
+	if err != nil {
+		return CreationOutcome{Kind: CreationRejectedButPending, CacheErr: err}
+	}
+	return CreationOutcome{Kind: CreationRejected}
+}
+
+func (w *CalendarWorkflow) syncSnapshot(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	response, err := w.provider.CalendarViewSnapshot(ctx, view)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("load calendar snapshot: %w", err)
+	}
+	if err := appshared.NewSyncAttempt().AddResponseBytes(response.ResponseBytes); err != nil {
+		return SyncReport{}, err
+	}
+	if _, err := w.cache.ReplaceCalendarSnapshot(ctx, view, response.Occurrences, time.Now().UTC()); err != nil {
+		return SyncReport{}, fmt.Errorf("replace calendar snapshot: %w", err)
+	}
+	return SyncReport{ResponseCount: 1}, nil
+}
+
+func (w *CalendarWorkflow) syncDelta(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	state, err := w.cache.EnsureView(ctx, view)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("load calendar view state: %w", err)
+	}
+	attempt := appshared.NewSyncAttempt()
+	for {
+		request := state.Request()
+		link, resuming := request.Get()
+		if err := attempt.StartRequest(link.Value(), !resuming); err != nil {
+			return SyncReport{}, err
+		}
+		response, err := w.provider.CalendarDeltaPage(ctx, view, request)
+		if err != nil {
+			return SyncReport{}, fmt.Errorf("load calendar delta page: %w", err)
+		}
+		if resetLink, responseBytes, isReset := response.Reset(); isReset {
+			if !resuming {
+				return SyncReport{}, appshared.ErrInvalidResponse
+			}
+			if err := attempt.AddResponseBytes(responseBytes); err != nil {
+				return SyncReport{}, err
+			}
+			if state, err = w.cache.BeginCalendarFullResync(ctx, view, resetLink); err != nil {
+				return SyncReport{}, fmt.Errorf("begin calendar replacement: %w", err)
+			}
+			if err := attempt.RestartAfterReset(); err != nil {
+				return SyncReport{}, err
+			}
+			continue
+		}
+		page, responseBytes, _ := response.Page()
+		next := page.Progress()
+		if err := attempt.AcceptPage(responseBytes, next.Link().Value(), !next.IsComplete()); err != nil {
+			return SyncReport{}, err
+		}
+		if state, err = w.cache.CommitCalendarDeltaPage(ctx, view, page, time.Now().UTC()); err != nil {
+			return SyncReport{}, fmt.Errorf("commit calendar delta page: %w", err)
+		}
+		complete := !state.NextLink().IsSome()
+		if err := attempt.PageCommitted(complete); err != nil {
+			return SyncReport{}, err
+		}
+		if complete {
+			return SyncReport{ResponseCount: attempt.Pages()}, nil
+		}
+	}
+}
+
+func (w *CalendarWorkflow) ensureAccount(accountID domainshared.AccountID) error {
+	if accountID != w.accountID {
+		return appshared.ErrAccountMismatch
+	}
+	return nil
+}
+
+// confirmsCreation reports whether event is the requested creation in its view.
+func confirmsCreation(creation domaincalendar.EventCreation, event domaincalendar.Occurrence) bool {
+	subject, hasSubject := event.Subject().Get()
+	return event.Reference().Equal(creation.View()) &&
+		hasSubject && subject == creation.Draft().Subject() &&
+		event.Time().Equal(creation.Draft().Time()) &&
+		event.OverlapsView()
+}
+
+// sameCreation reports whether two creations are the same operation.
+func sameCreation(a, b domaincalendar.EventCreation) bool {
+	return a.ID() == b.ID() &&
+		a.View().Equal(b.View()) &&
+		a.Draft().Subject() == b.Draft().Subject() &&
+		a.Draft().Time().Equal(b.Draft().Time())
+}

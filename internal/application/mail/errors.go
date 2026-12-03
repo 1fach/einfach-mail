@@ -1,0 +1,135 @@
+package mail
+
+import (
+	"errors"
+
+	domainmail "einfach-mail/internal/domain/mail"
+)
+
+// Provider errors specific to mail. Shared categories such as
+// appshared.ErrSignInRequired and appshared.ErrUnsupportedOperation live in
+// the application shared package.
+var (
+	// ErrMessageUpdateOutcomeUnknown reports a message change that may have
+	// reached the provider without exact confirmation.
+	ErrMessageUpdateOutcomeUnknown = errors.New("the message update outcome is unknown")
+	// ErrFolderWriteOutcomeUnknown reports a folder change that may have reached
+	// the provider without exact confirmation.
+	ErrFolderWriteOutcomeUnknown = errors.New("the folder change outcome is unknown")
+	// ErrUnsupportedItemKind reports a mail item the provider cannot change.
+	ErrUnsupportedItemKind = errors.New("the mail provider cannot change this kind of item")
+	// ErrMoveOutcomeUnknown reports a move that may have happened without exact confirmation.
+	ErrMoveOutcomeUnknown = errors.New("the message move outcome is unknown")
+	// ErrCopyOutcomeUnknown reports a copy that may have happened without exact confirmation.
+	ErrCopyOutcomeUnknown = errors.New("the message copy outcome is unknown")
+	// ErrReadReceiptRisk reports that a provider refused, before any write,
+	// a folder-wide mark-read whose read-receipt behavior it cannot make safe.
+	// Providers must not return it for message moves, deletes, or junk changes.
+	ErrReadReceiptRisk = errors.New("this change could send a read receipt")
+	// ErrMessageChanged reports a message that changed or left the folder after
+	// the application last read it.
+	ErrMessageChanged = errors.New("the message changed or is no longer in this folder")
+)
+
+// Send provider errors specific to mail. Send ports also return the shared
+// sign-in, account-mismatch, unsupported-operation, service, and rate-limit
+// categories.
+var (
+	// ErrSendPermissionRequired reports that the provider denied permission to send mail.
+	ErrSendPermissionRequired = errors.New("the mail service denied permission to send mail")
+	// ErrSendRejected reports that the provider definitively rejected the message.
+	ErrSendRejected = errors.New("the mail service rejected the message")
+	// ErrSendOutcomeUnknown reports a send request that may have reached the
+	// provider without confirmation. It is never retried automatically.
+	ErrSendOutcomeUnknown = errors.New("the send outcome is unknown")
+)
+
+// Cache errors specific to mail. Mail caches also return the shared
+// appshared.ErrCache* categories.
+var (
+	// ErrMessageNotCached reports a message that is not in the cached folder.
+	ErrMessageNotCached = errors.New("the message is not in the local mail cache")
+	// ErrSyncStateChanged reports a folder checkpoint another sync advanced.
+	ErrSyncStateChanged = errors.New("the folder synchronization checkpoint changed")
+	// ErrSendAlreadyPending reports an unresolved send marker for the account.
+	ErrSendAlreadyPending = errors.New("a previous mail send needs to be resolved")
+	// ErrPendingSendMismatch reports a stored marker that differs from the expected one.
+	ErrPendingSendMismatch = errors.New("the pending mail send does not match the requested operation")
+	// ErrPendingSendNotFound reports that the account has no pending send marker.
+	ErrPendingSendNotFound = errors.New("the pending mail send no longer exists")
+)
+
+// Workflow errors returned by MailWorkflow.
+var (
+	// ErrInvalidMoveDestination reports a missing source or destination, or equal folders.
+	ErrInvalidMoveDestination = errors.New("the selected destination folder is unavailable")
+	// ErrFolderHierarchyChanged reports a provider hierarchy that differs from the cache.
+	ErrFolderHierarchyChanged = errors.New("the folder hierarchy changed")
+	// ErrFolderNotFound reports a folder missing from, or hidden in, the provider hierarchy.
+	ErrFolderNotFound = errors.New("the selected folder is unavailable")
+	// ErrUnsupportedFolderType reports a search or unsupported folder.
+	ErrUnsupportedFolderType = errors.New("the selected folder type is not supported")
+	// ErrFolderKindsUnresolved reports mailbox folder roles that could not be resolved safely.
+	ErrFolderKindsUnresolved = errors.New("the mailbox folder identities could not be resolved safely")
+	// ErrWellKnownFolder reports a change to a folder the mailbox gives a role.
+	ErrWellKnownFolder = errors.New("the selected well-known folder cannot be changed")
+	// ErrInvalidFolderDestination reports a folder moved into itself or a descendant.
+	ErrInvalidFolderDestination = errors.New("the selected folder destination is invalid")
+	// ErrInvalidCopyDestination reports a missing folder or identical copy folders.
+	ErrInvalidCopyDestination = errors.New(
+		"the source or destination folder is unavailable, or both folders are identical",
+	)
+	// ErrAccountSyncRequired reports message writes blocked until the account syncs.
+	ErrAccountSyncRequired = errors.New("mail must sync successfully before changing messages for this account")
+	// ErrFolderSyncRequired reports a folder blocked by an unresolved write marker.
+	ErrFolderSyncRequired = errors.New("the folder must sync before another message update")
+	// ErrAlreadyInWellKnownFolder reports a message already in the requested
+	// folder. It is returned inside a *WellKnownFolderError.
+	ErrAlreadyInWellKnownFolder = errors.New("the message is already in the requested folder")
+	// ErrWellKnownFolderUnavailable reports a requested role folder that is
+	// absent or unusable. It is returned inside a *WellKnownFolderError.
+	ErrWellKnownFolderUnavailable = errors.New("the requested well-known folder is unavailable")
+	// ErrReplySourceNotCached reports a reply or forward source no longer in the cache.
+	ErrReplySourceNotCached = errors.New("the reply source is no longer available in the local mail cache")
+)
+
+// WellKnownFolderError names the folder role that a move into a well-known
+// folder could not use. It unwraps to ErrAlreadyInWellKnownFolder or
+// ErrWellKnownFolderUnavailable.
+type WellKnownFolderError struct {
+	Kind domainmail.FolderKind
+	Err  error
+}
+
+func (e *WellKnownFolderError) Error() string { return e.Err.Error() }
+
+func (e *WellKnownFolderError) Unwrap() error { return e.Err }
+
+// PendingResolutionRequiredError reports an unresolved send that must be
+// resolved before another send. It matches ErrSendAlreadyPending.
+type PendingResolutionRequiredError struct {
+	Pending domainmail.PendingSend
+}
+
+func (e *PendingResolutionRequiredError) Error() string {
+	return "a previous send operation must be resolved first"
+}
+
+func (e *PendingResolutionRequiredError) Is(target error) bool {
+	return target == ErrSendAlreadyPending
+}
+
+// RejectedNeedsResolutionError reports a provider rejection whose local send
+// marker could not be cleared or rolled back. The marker stays until the
+// user resolves it. It unwraps to both the provider and the cache error.
+type RejectedNeedsResolutionError struct {
+	Pending  domainmail.PendingSend
+	Provider error
+	Cache    error
+}
+
+func (e *RejectedNeedsResolutionError) Error() string {
+	return "the provider rejected the operation but the local send marker remains"
+}
+
+func (e *RejectedNeedsResolutionError) Unwrap() []error { return []error{e.Provider, e.Cache} }

@@ -1,0 +1,323 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+// SendOutcomeKind is the result of a send-like operation the provider did
+// not definitively reject.
+type SendOutcomeKind int
+
+const (
+	// SendAccepted means the provider accepted the message and its marker was cleared.
+	SendAccepted SendOutcomeKind = iota + 1
+	// SendAcceptedNeedsResolution means the provider accepted the message but
+	// its marker could not be cleared; the user must resolve it.
+	SendAcceptedNeedsResolution
+	// SendOutcomeUnknown means the message may have been sent. Its marker
+	// stays and the send is never retried automatically.
+	SendOutcomeUnknown
+)
+
+// SendOutcome is the result of a send, reply, reply-all, or forward.
+type SendOutcome struct {
+	Kind SendOutcomeKind
+	// Pending is the marker that still needs resolution. It is the zero value
+	// for SendAccepted.
+	Pending domainmail.PendingSend
+}
+
+// LoadPendingSend returns the account's unresolved send marker, if any.
+func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingSend, bool, error) {
+	pending, found, err := w.cache.LoadPendingSend(ctx, w.accountID)
+	if err != nil {
+		return domainmail.PendingSend{}, false, fmt.Errorf("load pending send: %w", err)
+	}
+	return pending, found, nil
+}
+
+// SendMessage sends a new plain-text message.
+//
+// A body-free marker is committed before the single provider request and
+// kept until the provider's answer is known.
+func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, createdAt time.Time) (SendOutcome, error) {
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionSend)
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	defer reservation.Release()
+	pending := draft.PendingSend(w.accountID, newSendAttempt(createdAt))
+	if err := w.stageSendMarker(ctx, pending); err != nil {
+		return SendOutcome{}, err
+	}
+	return w.finishSingleRequest(ctx, pending, w.provider.SendMail(ctx, w.accountID, draft))
+}
+
+// ReplyToMessage replies to a cached message using the provider's reply recipients.
+func (w *MailWorkflow) ReplyToMessage(
+	ctx context.Context,
+	draft domainmail.ReplyDraft,
+	createdAt time.Time,
+) (SendOutcome, error) {
+	if draft.Source().AccountID() != w.accountID {
+		return SendOutcome{}, appshared.ErrAccountMismatch
+	}
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReply)
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	defer reservation.Release()
+	subject, err := w.cachedSourceSubject(ctx, draft.Source())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	pending := draft.PendingSend(newSendAttempt(createdAt), subject)
+	if err := w.stageSendMarker(ctx, pending); err != nil {
+		return SendOutcome{}, err
+	}
+	return w.finishSingleRequest(ctx, pending, w.provider.ReplyToMessage(ctx, w.accountID, draft))
+}
+
+// ReplyAllToMessage creates a reply-all draft and sends it, advancing the
+// durable marker through each phase.
+func (w *MailWorkflow) ReplyAllToMessage(
+	ctx context.Context,
+	draft domainmail.ReplyAllDraft,
+	createdAt time.Time,
+) (SendOutcome, error) {
+	if draft.Source().AccountID() != w.accountID {
+		return SendOutcome{}, appshared.ErrAccountMismatch
+	}
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReplyAll)
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	defer reservation.Release()
+	subject, err := w.cachedSourceSubject(ctx, draft.Source())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	pending := draft.PendingSend(newSendAttempt(createdAt), subject)
+	if err := w.stageSendMarker(ctx, pending); err != nil {
+		return SendOutcome{}, err
+	}
+	draftID, err := w.provider.CreateReplyAllDraft(ctx, w.accountID, draft)
+	return w.finishDraftCreation(ctx, pending, draftID, err)
+}
+
+// ForwardMessage forwards a cached message with a verified plain-text
+// source snapshot read before any marker is staged.
+func (w *MailWorkflow) ForwardMessage(
+	ctx context.Context,
+	draft domainmail.ForwardDraft,
+	createdAt time.Time,
+) (SendOutcome, error) {
+	if draft.Source().AccountID() != w.accountID {
+		return SendOutcome{}, appshared.ErrAccountMismatch
+	}
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionForward)
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	defer reservation.Release()
+	subject, err := w.cachedSourceSubject(ctx, draft.Source())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	sourceText, err := w.provider.ReadForwardSourceText(ctx, w.accountID, draft.Source())
+	if err != nil {
+		return SendOutcome{}, fmt.Errorf("read forward source: %w", err)
+	}
+	pending := draft.PendingSend(newSendAttempt(createdAt), subject)
+	if err := w.stageSendMarker(ctx, pending); err != nil {
+		return SendOutcome{}, err
+	}
+	draftID, err := w.provider.CreateForwardDraft(ctx, w.accountID, draft.Compose(sourceText))
+	return w.finishDraftCreation(ctx, pending, draftID, err)
+}
+
+// ResolvePendingSend clears the account's marker after the user confirmed
+// the send's outcome. An absent marker is already resolved; a different
+// marker is a *PendingResolutionRequiredError.
+func (w *MailWorkflow) ResolvePendingSend(ctx context.Context, operationID domainmail.SendOperationID) error {
+	reservation, err := w.reservations.ReserveAccount(w.accountID)
+	if err != nil {
+		return err
+	}
+	defer reservation.Release()
+	pending, found, err := w.LoadPendingSend(ctx)
+	if err != nil || !found {
+		return err
+	}
+	if pending.OperationID() != operationID {
+		return &PendingResolutionRequiredError{Pending: pending}
+	}
+	if err := w.cache.ClearPendingSend(ctx, w.accountID, operationID); err != nil {
+		return fmt.Errorf("clear pending send: %w", err)
+	}
+	return nil
+}
+
+// reserveSend checks the send capability, reserves the account, and refuses
+// while an earlier send is unresolved.
+func (w *MailWorkflow) reserveSend(ctx context.Context, action domainaccount.MailAction) (*appshared.Reservation, error) {
+	if err := w.ensureMailAction(ctx, action); err != nil {
+		return nil, err
+	}
+	reservation, err := w.reservations.ReserveAccount(w.accountID)
+	if err != nil {
+		return nil, err
+	}
+	pending, found, err := w.LoadPendingSend(ctx)
+	if err == nil && found {
+		err = &PendingResolutionRequiredError{Pending: pending}
+	}
+	if err != nil {
+		reservation.Release()
+		return nil, err
+	}
+	return reservation, nil
+}
+
+func (w *MailWorkflow) cachedSourceSubject(
+	ctx context.Context,
+	source domainmail.ReplySource,
+) (domainshared.Option[string], error) {
+	cached, err := w.readCachedMessage(ctx, source.Folder(), source.MessageID())
+	if errors.Is(err, ErrMessageNotCached) {
+		return domainshared.None[string](), ErrReplySourceNotCached
+	}
+	if err != nil {
+		return domainshared.None[string](), err
+	}
+	return cached.Message.Metadata().Subject(), nil
+}
+
+func (w *MailWorkflow) stageSendMarker(ctx context.Context, pending domainmail.PendingSend) error {
+	err := w.cache.StagePendingSend(ctx, pending)
+	if !errors.Is(err, ErrSendAlreadyPending) {
+		if err != nil {
+			return fmt.Errorf("stage pending send: %w", err)
+		}
+		return nil
+	}
+	existing, found, loadErr := w.LoadPendingSend(ctx)
+	if loadErr != nil {
+		return loadErr
+	}
+	if !found {
+		return ErrSendAlreadyPending
+	}
+	return &PendingResolutionRequiredError{Pending: existing}
+}
+
+// finishSingleRequest interprets the result of a send or reply request.
+func (w *MailWorkflow) finishSingleRequest(
+	ctx context.Context,
+	pending domainmail.PendingSend,
+	providerErr error,
+) (SendOutcome, error) {
+	switch {
+	case providerErr == nil:
+		return w.finishAcceptedSend(ctx, pending), nil
+	case appshared.OutcomeUnknown(providerErr, ErrSendOutcomeUnknown):
+		return SendOutcome{Kind: SendOutcomeUnknown, Pending: pending}, nil
+	default:
+		return SendOutcome{}, w.finishRejectedSend(ctx, pending, providerErr)
+	}
+}
+
+func (w *MailWorkflow) finishDraftCreation(
+	ctx context.Context,
+	pending domainmail.PendingSend,
+	draftID domainshared.MessageID,
+	createErr error,
+) (SendOutcome, error) {
+	switch {
+	case createErr == nil:
+		return w.sendCreatedDraft(ctx, pending, draftID)
+	case appshared.OutcomeUnknown(createErr, ErrSendOutcomeUnknown):
+		return SendOutcome{Kind: SendOutcomeUnknown, Pending: pending}, nil
+	default:
+		return SendOutcome{}, w.finishRejectedSend(ctx, pending, createErr)
+	}
+}
+
+// sendCreatedDraft commits the draft ID and the send phase before sending
+// the draft once.
+func (w *MailWorkflow) sendCreatedDraft(
+	ctx context.Context,
+	pending domainmail.PendingSend,
+	draftID domainshared.MessageID,
+) (SendOutcome, error) {
+	ready, err := pending.WithCreatedDraft(draftID)
+	if err != nil {
+		return SendOutcome{}, fmt.Errorf("record created draft: %w", err)
+	}
+	if err := w.cache.AdvancePendingSend(ctx, pending, ready); err != nil {
+		return SendOutcome{}, fmt.Errorf("record created draft: %w", err)
+	}
+	sending, err := ready.BeforeDraftSend()
+	if err != nil {
+		return SendOutcome{}, fmt.Errorf("record draft send: %w", err)
+	}
+	if err := w.cache.AdvancePendingSend(ctx, ready, sending); err != nil {
+		return SendOutcome{}, fmt.Errorf("record draft send: %w", err)
+	}
+	sendErr := w.provider.SendDraft(ctx, w.accountID, draftID)
+	switch {
+	case sendErr == nil:
+		return w.finishAcceptedSend(ctx, sending), nil
+	case appshared.OutcomeUnknown(sendErr, ErrSendOutcomeUnknown):
+		return SendOutcome{Kind: SendOutcomeUnknown, Pending: sending}, nil
+	default:
+		return SendOutcome{}, w.finishRejectedDraftSend(ctx, sending, sendErr)
+	}
+}
+
+// finishRejectedDraftSend moves the marker back to draft-ready so the user
+// can resolve the existing draft without creating another one.
+func (w *MailWorkflow) finishRejectedDraftSend(
+	ctx context.Context,
+	sending domainmail.PendingSend,
+	providerErr error,
+) error {
+	ready, err := sending.AfterRejectedDraftSend()
+	if err == nil {
+		err = w.cache.AdvancePendingSend(ctx, sending, ready)
+	}
+	if err != nil {
+		return &RejectedNeedsResolutionError{Pending: sending, Provider: providerErr, Cache: err}
+	}
+	return fmt.Errorf("send draft: %w", providerErr)
+}
+
+func (w *MailWorkflow) finishRejectedSend(
+	ctx context.Context,
+	pending domainmail.PendingSend,
+	providerErr error,
+) error {
+	if err := w.cache.ClearPendingSend(ctx, w.accountID, pending.OperationID()); err != nil {
+		return &RejectedNeedsResolutionError{Pending: pending, Provider: providerErr, Cache: err}
+	}
+	return fmt.Errorf("send message: %w", providerErr)
+}
+
+func (w *MailWorkflow) finishAcceptedSend(ctx context.Context, pending domainmail.PendingSend) SendOutcome {
+	if err := w.cache.ClearPendingSend(ctx, w.accountID, pending.OperationID()); err != nil {
+		return SendOutcome{Kind: SendAcceptedNeedsResolution, Pending: pending}
+	}
+	return SendOutcome{Kind: SendAccepted}
+}
+
+func newSendAttempt(createdAt time.Time) domainmail.SendAttempt {
+	return domainmail.SendAttempt{OperationID: domainmail.NewSendOperationID(), CreatedAt: createdAt.UTC()}
+}
