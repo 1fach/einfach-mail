@@ -144,6 +144,9 @@ type folderReadState struct {
 	message string
 	isAlert bool
 	err     error
+	// syncGen is the latest sync generation when the outcome arrived. Only a
+	// later sync can reconcile the folder and retire a non-alert notice.
+	syncGen uint64
 }
 
 type folderMutationKind int

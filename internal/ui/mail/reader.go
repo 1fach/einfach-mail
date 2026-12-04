@@ -1426,6 +1426,7 @@ func (v *View) startMarkFolderRead(folder domainmail.FolderReference) {
 				folder:  folder,
 				message: msg,
 				isAlert: isAlert,
+				syncGen: v.syncGen,
 			}
 		})
 	}()
