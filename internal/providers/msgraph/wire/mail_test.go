@@ -82,10 +82,40 @@ func TestWireMessageChange_SparseNullVsOmittedDistinction(t *testing.T) {
 		t.Fatalf("omitted receivedDateTime must remain unchanged")
 	}
 
-	// Explicit null on required fields (isRead or receivedDateTime) MUST fail with ErrInvalidRecord.
-	for _, bad := range []string{
+	// Explicit null on isRead or receivedDateTime leaves the sparse patch field unset:
+	// cached metadata stays intact on ApplyPatch, while uncached incomplete records are skipped cleanly.
+	for _, sparseNull := range []string{
 		`{"id":"msg-1","isRead":null}`,
 		`{"id":"msg-1","receivedDateTime":null}`,
+	} {
+		var nullWire wire.WireMessageChange
+		if err := json.Unmarshal([]byte(sparseNull), &nullWire); err != nil {
+			t.Fatalf("Unmarshal(%s): %v", sparseNull, err)
+		}
+		nullChange, err := nullWire.ToDomain()
+		if err != nil {
+			t.Fatalf("ToDomain(%s) err = %v, want nil", sparseNull, err)
+		}
+		nullPatch, ok := nullChange.Upsert()
+		if !ok {
+			t.Fatalf("ToDomain(%s) expected upsert change", sparseNull)
+		}
+		if _, complete := nullPatch.CompleteMessage(folderRef, msgID); complete {
+			t.Fatalf("ToDomain(%s) produced CompleteMessage == true, want false", sparseNull)
+		}
+		preserved := msg
+		preserved.ApplyPatch(nullPatch)
+		if preserved.Metadata().ReadState() != msg.Metadata().ReadState() {
+			t.Fatalf("ToDomain(%s) changed ReadState from %v to %v", sparseNull, msg.Metadata().ReadState(), preserved.Metadata().ReadState())
+		}
+		if !preserved.Metadata().ReceivedAt().Equal(msg.Metadata().ReceivedAt()) {
+			t.Fatalf("ToDomain(%s) changed ReceivedAt from %v to %v", sparseNull, msg.Metadata().ReceivedAt(), preserved.Metadata().ReceivedAt())
+		}
+	}
+
+	// Genuinely malformed values MUST fail with ErrInvalidRecord.
+	for _, bad := range []string{
+		`{"id":"msg-1","receivedDateTime":"not-a-timestamp"}`,
 		`{"id":"msg-1","flag":{"flagStatus":"unknownStatus"}}`,
 	} {
 		var badWire wire.WireMessageChange
@@ -105,6 +135,76 @@ func TestWireMessageChange_SparseNullVsOmittedDistinction(t *testing.T) {
 	rem, err := removedWire.ToDomain()
 	if err != nil || !rem.IsRemoved() {
 		t.Fatalf("expected removed delta change, got (%v, %v)", rem, err)
+	}
+}
+
+func TestDecodeMessageDeltaPage_NullIsReadAndReceivedDateTimeDoNotAbortPage(t *testing.T) {
+	t.Parallel()
+
+	accID, _ := shared.NewAccountID("acc-1")
+	folderID, _ := shared.NewFolderID("folder-1")
+	folderRef := mail.NewFolderReference(accID, folderID)
+
+	srv, api := newWireTLSFixture(t, http.NewServeMux())
+	deltaLink := srv.URL + "/v1.0/me/mailFolders/folder-1/messages/delta?$deltatoken=tok-1"
+	payload := []byte(`{
+		"value": [
+			{
+				"id": "msg-null-isread",
+				"subject": "Draft stub",
+				"from": null,
+				"sender": null,
+				"receivedDateTime": "2030-01-07T10:00:00Z",
+				"isRead": null
+			},
+			{
+				"id": "msg-null-received",
+				"subject": "Stub without timestamp",
+				"from": {"emailAddress": {"address": "alice@example.test", "name": "Alice"}},
+				"sender": null,
+				"receivedDateTime": null,
+				"isRead": true
+			},
+			{
+				"id": "msg-complete",
+				"subject": "Complete item",
+				"from": {"emailAddress": {"address": "alice@example.test", "name": "Alice"}},
+				"sender": null,
+				"receivedDateTime": "2030-01-07T11:00:00Z",
+				"isRead": false
+			}
+		],
+		"@odata.deltaLink": "` + deltaLink + `"
+	}`)
+
+	page, err := api.DecodeMessageDeltaPage(payload)
+	if err != nil {
+		t.Fatalf("DecodeMessageDeltaPage: %v", err)
+	}
+	changes := page.Changes()
+	if len(changes) != 3 {
+		t.Fatalf("len(changes) = %d, want 3", len(changes))
+	}
+
+	completeCount := 0
+	for i, ch := range changes {
+		patch, ok := ch.Upsert()
+		if !ok {
+			t.Fatalf("change[%d] expected upsert", i)
+		}
+		_, complete := patch.CompleteMessage(folderRef, ch.ID())
+		if i < 2 && complete {
+			t.Fatalf("change[%d] (%s) expected CompleteMessage == false", i, ch.ID().Value())
+		}
+		if i == 2 && !complete {
+			t.Fatalf("change[2] (%s) expected CompleteMessage == true", ch.ID().Value())
+		}
+		if complete {
+			completeCount++
+		}
+	}
+	if completeCount != 1 {
+		t.Fatalf("completeCount = %d, want 1", completeCount)
 	}
 }
 

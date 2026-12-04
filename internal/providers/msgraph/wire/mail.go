@@ -785,21 +785,19 @@ func applyNullableMailFields(c WireMessageChange, patch *mail.MessageMetadataPat
 	return nil
 }
 
+// applyRequiredMailFields applies receivedDateTime and isRead when present and non-null.
+// Explicit JSON nulls leave the sparse patch fields unset because Graph delta responses
+// can emit "isRead": null or "receivedDateTime": null on incomplete/non-mail records;
+// CompleteMessage skips uncached incomplete records instead of aborting folder sync.
 func applyRequiredMailFields(c WireMessageChange, patch *mail.MessageMetadataPatch) error {
-	switch c.ReceivedDateTime.State {
-	case FieldNull:
-		return transport.ErrInvalidRecord
-	case FieldValue:
+	if c.ReceivedDateTime.State == FieldValue {
 		parsed, err := time.Parse(time.RFC3339Nano, c.ReceivedDateTime.Value)
 		if err != nil {
 			return transport.ErrInvalidRecord
 		}
 		patch.SetReceivedAt(parsed.UTC())
 	}
-	switch c.IsRead.State {
-	case FieldNull:
-		return transport.ErrInvalidRecord
-	case FieldValue:
+	if c.IsRead.State == FieldValue {
 		if c.IsRead.Value {
 			patch.SetReadState(mail.ReadStateRead)
 		} else {
