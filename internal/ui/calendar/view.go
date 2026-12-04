@@ -228,7 +228,7 @@ func (v *View) statusNotice() (message string, tone theme.Tone, alert bool) {
 	case statusUpToDate:
 		return "Calendar is ready.", theme.ToneSuccess, false
 	case statusFailed:
-		return calendarErrorMessage(v.statusErr, len(v.events) > 0), theme.ToneError, true
+		return calendarErrorMessage(v.statusErr, len(v.events) > 0, v.canReviewWritePermission()), theme.ToneError, true
 	default:
 		return "Calendar is ready to sync", theme.ToneInfo, false
 	}

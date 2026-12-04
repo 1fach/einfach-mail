@@ -110,17 +110,20 @@ func eventAccessibleLabel(event displayEvent) string {
 
 // calendarErrorMessage explains a failed load or sync. Cached events stay
 // visible, which the message says.
-func calendarErrorMessage(err error, hasCachedEvents bool) string {
-	message := calendarErrorText(err)
+func calendarErrorMessage(err error, hasCachedEvents, canReviewPermission bool) string {
+	message := calendarErrorText(err, canReviewPermission)
 	if hasCachedEvents {
 		return "Showing saved events. " + message
 	}
 	return message
 }
 
-func calendarErrorText(err error) string {
+func calendarErrorText(err error, canReviewPermission bool) string {
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
+		if !canReviewPermission {
+			return "The calendar server denied calendar access. Check that this account is allowed to read this calendar."
+		}
 		return "The calendar server denied calendar access. Review the requested calendar permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrSignInRequired):
 		return "Your account sign-in needs attention. Open Accounts in Settings and connect again."
