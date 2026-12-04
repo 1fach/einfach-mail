@@ -189,7 +189,7 @@ func eventIDs(t *testing.T, f *calendarFixture) []string {
 func TestRebuildViewReplacesTheSnapshotFromAFreshInitialRequest(t *testing.T) {
 	t.Parallel()
 	f := rejectedCursorFixture(t)
-	if got := eventIDs(t, f); len(got) != 1 || got[0] != "old" {
+	if got := eventIDs(t, f); len(got) != 1 || got[0] != "event-old" {
 		t.Fatalf("a rejected cursor changed the snapshot: %v", got)
 	}
 	syncs := len(f.provider.DeltaRequests)
@@ -215,8 +215,9 @@ func TestRebuildViewReplacesTheSnapshotFromAFreshInitialRequest(t *testing.T) {
 	if state.ReplacementActive() {
 		t.Fatal("completed rebuild left the replacement active")
 	}
-	if f.recovery.CalendarWriteReadiness(f.view) != appshared.CalendarWriteReady {
-		t.Fatal("rebuilt view does not allow writes")
+	snapshot, err := f.workflow.LoadCachedView(context.Background(), f.view)
+	if err != nil || snapshot.WriteReadiness != appshared.CalendarWriteReady {
+		t.Fatalf("rebuilt view readiness = %v, %v; want writes allowed", snapshot.WriteReadiness, err)
 	}
 }
 
@@ -230,14 +231,15 @@ func TestRebuildViewKeepsTheSnapshotWhenTheReplacementFails(t *testing.T) {
 	if _, err := f.workflow.RebuildView(context.Background(), f.view); !errors.Is(err, appshared.ErrServiceUnavailable) {
 		t.Fatalf("RebuildView() error = %v, want ErrServiceUnavailable", err)
 	}
-	if got := eventIDs(t, f); len(got) != 1 || got[0] != "old" {
+	if got := eventIDs(t, f); len(got) != 1 || got[0] != "event-old" {
 		t.Fatalf("a failed rebuild changed the visible snapshot: %v", got)
 	}
 	if f.provider.Count("CalendarDeltaPage") != 4 {
 		t.Fatalf("rebuild retried automatically: %d delta requests", f.provider.Count("CalendarDeltaPage"))
 	}
-	if f.recovery.CalendarWriteReadiness(f.view) == appshared.CalendarWriteReady {
-		t.Fatal("failed rebuild allowed writes")
+	snapshot, err := f.workflow.LoadCachedView(context.Background(), f.view)
+	if err != nil || snapshot.WriteReadiness == appshared.CalendarWriteReady {
+		t.Fatalf("failed rebuild readiness = %v, %v; want writes blocked", snapshot.WriteReadiness, err)
 	}
 }
 

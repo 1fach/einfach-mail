@@ -169,6 +169,37 @@ func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.Vie
 	return report, nil
 }
 
+// RebuildView replaces a delta-backed view from a fresh initial request, for a
+// saved cursor the provider rejected. It starts the same replacement scan as a
+// provider reset, so the cached events stay visible until the final page
+// commits, and it never retries: each call is one user-requested attempt.
+func (w *CalendarWorkflow) RebuildView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	if err := w.ensureAccount(view.AccountID()); err != nil {
+		return SyncReport{}, err
+	}
+	reservation, err := w.reservations.ReserveCalendarView(view)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	defer reservation.Release()
+	strategy, err := w.provider.CalendarSyncStrategy(ctx)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("read calendar sync strategy: %w", err)
+	}
+	if strategy != SyncByDelta {
+		return SyncReport{}, appshared.ErrUnsupportedOperation
+	}
+	if _, err := w.cache.BeginCalendarFullResync(ctx, view, domainshared.None[domaincalendar.DeltaLink]()); err != nil {
+		return SyncReport{}, fmt.Errorf("begin calendar rebuild: %w", err)
+	}
+	report, err := w.syncDelta(ctx, view)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	w.recovery.MarkCalendarViewSynchronized(view)
+	return report, nil
+}
+
 // CreateEvent stages a creation marker and sends it once. An existing
 // unresolved marker for the same creation is recovered instead of resent.
 func (w *CalendarWorkflow) CreateEvent(
