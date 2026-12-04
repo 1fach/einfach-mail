@@ -86,6 +86,7 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		Enabled:            true,
 		Scenario:           s.scenario,
 		InitialDestination: s.dest,
+		Now:                testNow,
 	}, nil, &previewHTMLRenderer{})
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
@@ -262,8 +263,9 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 		Enabled:            true,
 		Scenario:           mail.scenario,
 		InitialDestination: mail.dest,
+		Now:                testNow,
 	}, nil, &previewHTMLRenderer{})
-	tt := &textScreenView{Tester: ui.NewTester(ws.Build, 1280, 800)}
+	tt := &textScreenView{Tester: ui.NewTesterWith(ws.Build, 1280, 800, ui.TesterOptions{Now: testNow})}
 	driveTextScreen(t, tt.Tester, mail)
 	usual, _ := textHeight(tt, "Q4 release checklist")
 

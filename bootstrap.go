@@ -167,6 +167,7 @@ func buildPreviewWorkspace(
 		Scenario:            cfg.Scenario,
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
+		Now:                 cfg.Now,
 		MailViewFactory:     newMailViewFactory(htmlRenderer),
 		CalendarViewFactory: calendarViewFactory,
 		OnVibrancyChange:    onVibrancyChange,
