@@ -320,6 +320,13 @@ func TestClientConfigValidation(t *testing.T) {
 		t.Fatalf("expected ErrInvalidClientID for zero UUID, got %v", err)
 	}
 
+	if msEndpoints.Authorization.String() != config.DefaultAuthorizationEndpoint || msEndpoints.Authorization.Path != "/common/oauth2/v2.0/authorize" {
+		t.Fatalf("unexpected default Authorization endpoint: %q", msEndpoints.Authorization.String())
+	}
+	if msEndpoints.Token.String() != config.DefaultTokenEndpoint || msEndpoints.Token.Path != "/common/oauth2/v2.0/token" {
+		t.Fatalf("unexpected default Token endpoint: %q", msEndpoints.Token.String())
+	}
+
 	cfg, err := config.NewDesktopClientConfig(clientID, fixedPort, msEndpoints)
 	if err != nil {
 		t.Fatalf("NewDesktopClientConfig: %v", err)

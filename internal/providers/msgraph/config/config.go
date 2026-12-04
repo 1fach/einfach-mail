@@ -19,10 +19,10 @@ const (
 	// CallbackPath is the fixed callback path registered for Entra desktop redirects.
 	CallbackPath = "/callback"
 
-	// DefaultAuthorizationEndpoint is the Microsoft Entra organizations v2.0 authorization URL.
-	DefaultAuthorizationEndpoint = "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
-	// DefaultTokenEndpoint is the Microsoft Entra organizations v2.0 token URL.
-	DefaultTokenEndpoint = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
+	// DefaultAuthorizationEndpoint is the Microsoft Entra common v2.0 authorization URL for Microsoft 365 and personal Microsoft accounts.
+	DefaultAuthorizationEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+	// DefaultTokenEndpoint is the Microsoft Entra common v2.0 token URL for Microsoft 365 and personal Microsoft accounts.
+	DefaultTokenEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 	// DefaultGraphMeEndpoint is the Microsoft Graph v1.0 profile endpoint.
 	DefaultGraphMeEndpoint = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName"
 	// DefaultGraphBaseURL is the Microsoft Graph v1.0 API root URL.

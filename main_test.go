@@ -44,9 +44,29 @@ func TestConfigureGraphProvider(t *testing.T) {
 		wantIssue uiaccount.SetupIssue
 	}{
 		{
-			name:      "missing-client-id",
+			name:      "default-built-in-config",
+			env:       nil,
+			wantIssue: uiaccount.SetupIssueNone,
+		},
+		{
+			name:      "override-client-id-only",
+			env:       map[string]string{envEntraClientID: validUUID},
+			wantIssue: uiaccount.SetupIssueNone,
+		},
+		{
+			name:      "override-callback-port-only",
 			env:       map[string]string{envEntraCallbackPort: "49152"},
-			wantIssue: uiaccount.SetupIssueMissingClientID,
+			wantIssue: uiaccount.SetupIssueNone,
+		},
+		{
+			name:      "valid-desktop-config",
+			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "49152"},
+			wantIssue: uiaccount.SetupIssueNone,
+		},
+		{
+			name:      "empty-client-id-override",
+			env:       map[string]string{envEntraClientID: ""},
+			wantIssue: uiaccount.SetupIssueInvalidClientID,
 		},
 		{
 			name:      "invalid-client-id",
@@ -54,9 +74,9 @@ func TestConfigureGraphProvider(t *testing.T) {
 			wantIssue: uiaccount.SetupIssueInvalidClientID,
 		},
 		{
-			name:      "missing-callback-port",
-			env:       map[string]string{envEntraClientID: validUUID},
-			wantIssue: uiaccount.SetupIssueMissingCallbackPort,
+			name:      "empty-callback-port-override",
+			env:       map[string]string{envEntraCallbackPort: ""},
+			wantIssue: uiaccount.SetupIssueInvalidCallbackPort,
 		},
 		{
 			name:      "zero-callback-port",
@@ -67,11 +87,6 @@ func TestConfigureGraphProvider(t *testing.T) {
 			name:      "invalid-callback-port",
 			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "abc"},
 			wantIssue: uiaccount.SetupIssueInvalidCallbackPort,
-		},
-		{
-			name:      "valid-desktop-config",
-			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "49152"},
-			wantIssue: uiaccount.SetupIssueNone,
 		},
 	}
 
@@ -181,12 +196,36 @@ func TestBuildProductionWorkspace(t *testing.T) {
 	if ws.Destination() != workspace.DestinationAccounts {
 		t.Fatalf("initial destination = %v, want Accounts", ws.Destination())
 	}
-	if !tt.HasText(uiaccount.SetupIssueMissingClientID.Message()) {
-		t.Fatalf("expected MissingClientID setup notice on Accounts page; texts=%q", tt.Texts())
+	if !tt.HasText("Connect Microsoft 365 account") {
+		t.Fatalf("expected Microsoft 365 sign-in button with built-in defaults on Accounts page; texts=%q", tt.Texts())
 	}
 	if !tt.HasText("Exchange Server") {
-		t.Fatalf("expected Exchange Server sign-in option alongside Microsoft 365 setup notice; texts=%q", tt.Texts())
+		t.Fatalf("expected Exchange Server sign-in option alongside Microsoft 365; texts=%q", tt.Texts())
 	}
+
+	t.Run("invalid-client-id-override", func(t *testing.T) {
+		overrideTmp := t.TempDir()
+		overrideWS, overrideCleanup, err := buildProductionWorkspace(productionOptions{
+			LookupEnv:              mapLookup(map[string]string{envEntraClientID: "not-a-uuid"}),
+			Secrets:                crypto.NewFakeSecretStore(),
+			DataRoot:               filepath.Join(overrideTmp, "data"),
+			EwsSettingsPath:        filepath.Join(overrideTmp, "config", "ews.json"),
+			AppearanceSettingsPath: filepath.Join(overrideTmp, "config", "preferences.json"),
+			SkipInitialRestore:     true,
+		})
+		if err != nil {
+			t.Fatalf("buildProductionWorkspace override error: %v", err)
+		}
+		defer overrideCleanup()
+
+		overrideTester := ui.NewTester(overrideWS.Build, defaultWindowWidth, defaultWindowHeight)
+		if !overrideTester.HasText(uiaccount.SetupIssueInvalidClientID.Message()) {
+			t.Fatalf("expected InvalidClientID setup notice on Accounts page; texts=%q", overrideTester.Texts())
+		}
+		if !overrideTester.HasText("Exchange Server") {
+			t.Fatalf("expected Exchange Server sign-in option alongside setup notice; texts=%q", overrideTester.Texts())
+		}
+	})
 }
 
 func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {

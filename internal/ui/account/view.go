@@ -316,7 +316,7 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:          "microsoft365-provider",
 		Title:       "Microsoft 365",
-		Description: "Connect a work or school Microsoft 365 account with Microsoft Graph through the system browser.",
+		Description: "Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser.",
 		Leading:     func() { ui.Icon(c, mailIcon).FontSize(theme.FontSubtitle) },
 		Trailing:    trailing,
 	})

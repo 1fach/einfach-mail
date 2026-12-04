@@ -43,7 +43,7 @@ Supported preview environment variables:
 
 ### Production Mode
 
-For Microsoft 365 OAuth sign-in, set a registered public client app ID and fixed loopback redirect port (`http://127.0.0.1:<port>/callback`):
+Microsoft 365 (work/school) and personal Microsoft account OAuth sign-in via Microsoft Graph works out of the box using the built-in public client (`1723f229-0817-4154-912b-f356a6f9b400`, loopback redirect `http://127.0.0.1:43123/callback`, `/common/` authority). Override the client ID or callback port with environment variables if needed:
 
 ```sh
 EINFACH_MAIL_ENTRA_CLIENT_ID=<your-entra-client-uuid> \

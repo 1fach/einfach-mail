@@ -25,6 +25,9 @@ const (
 	envEntraClientID     = "EINFACH_MAIL_ENTRA_CLIENT_ID"
 	envEntraCallbackPort = "EINFACH_MAIL_ENTRA_CALLBACK_PORT"
 
+	defaultEntraClientID     = "1723f229-0817-4154-912b-f356a6f9b400"
+	defaultEntraCallbackPort = "43123"
+
 	defaultWindowWidth  = 1200
 	defaultWindowHeight = 800
 	minWindowWidth      = 560
@@ -50,8 +53,7 @@ func configureGraphProvider(
 	}
 	rawClientID, hasClientID := lookup(envEntraClientID)
 	if !hasClientID {
-		p, err := msgraphprovider.NewUnconfigured(deps)
-		return p, uiaccount.SetupIssueMissingClientID, err
+		rawClientID = defaultEntraClientID
 	}
 	clientID, err := domainshared.ParseUUID(strings.TrimSpace(rawClientID))
 	if err != nil {
@@ -61,8 +63,7 @@ func configureGraphProvider(
 
 	rawPort, hasPort := lookup(envEntraCallbackPort)
 	if !hasPort {
-		p, uncfgErr := msgraphprovider.NewUnconfigured(deps)
-		return p, uiaccount.SetupIssueMissingCallbackPort, uncfgErr
+		rawPort = defaultEntraCallbackPort
 	}
 	callbackPort, err := msgraphconfig.ParseRequiredCallbackPortEnv(strings.TrimSpace(rawPort), true)
 	if err != nil {
