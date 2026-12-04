@@ -10,6 +10,7 @@ import (
 	appcalendar "einfach-mail/internal/application/calendar"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainshared "einfach-mail/internal/domain/shared"
+	persistcalendar "einfach-mail/internal/persistence/calendar"
 )
 
 func eventIDOf(t *testing.T, id string) domainshared.EventID {
@@ -368,4 +369,178 @@ func TestSeriesReplacementScanRebuildsTemplatesAndOccurrences(t *testing.T) {
 		t.Fatalf("replacement without the master error = %v, want ErrSeriesMasterMissing", err)
 	}
 	requireShown(t, listShown(t, env, view), shownEvent{"occ-1", "Weekly planning"})
+}
+
+// exceptionChange mirrors Graph's exception record: every field of its own
+// plus the id of the series master it belongs to.
+func exceptionChange(
+	t *testing.T,
+	id, master, subject string,
+	start, end time.Time,
+) domaincalendar.DeltaChange {
+	t.Helper()
+	patch, _ := timedUpsert(t, id, subject, start, end).Upsert()
+	return domaincalendar.NewSeriesExceptionChange(eventIDOf(t, id), eventIDOf(t, master), patch)
+}
+
+// seriesWithException is a master with an occurrence and a moved first occurrence.
+func seriesWithException(t *testing.T, start time.Time) []domaincalendar.DeltaChange {
+	t.Helper()
+	return []domaincalendar.DeltaChange{
+		masterChange(t, "master-1", "Weekly sync", false),
+		instanceChange(t, "occ-2", "master-1", start.Add(24*time.Hour), start.Add(24*time.Hour+30*time.Minute)),
+		exceptionChange(t, "exc-1", "master-1", "Weekly sync (moved)", start.Add(time.Hour), start.Add(90*time.Minute)),
+		timedUpsert(t, "single-1", "One-off", start.Add(48*time.Hour), start.Add(49*time.Hour)),
+	}
+}
+
+func TestSeriesMasterRemovalRemovesItsExceptions(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	start := view.Range().Start().Add(9 * time.Hour)
+
+	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
+	requireShown(t, listShown(t, env, view),
+		shownEvent{"exc-1", "Weekly sync (moved)"},
+		shownEvent{"occ-2", "Weekly sync"},
+		shownEvent{"single-1", "One-off"},
+	)
+
+	// Graph deletes the series: one removal for the master id, nothing for the exception.
+	commitPages(t, env, view, finalPage("2", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))))
+
+	requireShown(t, listShown(t, env, view), shownEvent{"single-1", "One-off"})
+}
+
+func TestSeriesMasterRemovalRemovesItsExceptionsOnReplacementScan(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	start := view.Range().Start().Add(9 * time.Hour)
+
+	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
+	if _, err := env.cache.BeginCalendarFullResync(
+		context.Background(),
+		view,
+		domainshared.Some(domaincalendar.NewDeltaLink("https://example.test/cal/reset-1")),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	commitPages(t, env, view,
+		nextPage("2", seriesWithException(t, start)...),
+		finalPage("2", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))),
+	)
+
+	requireShown(t, listShown(t, env, view), shownEvent{"single-1", "One-off"})
+}
+
+func TestSeriesExceptionRemovalKeepsTheRestOfTheSeries(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	start := view.Range().Start().Add(9 * time.Hour)
+
+	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
+	commitPages(t, env, view, finalPage("2", domaincalendar.NewRemovedChange(eventIDOf(t, "exc-1"))))
+
+	requireShown(t, listShown(t, env, view),
+		shownEvent{"occ-2", "Weekly sync"},
+		shownEvent{"single-1", "One-off"},
+	)
+
+	// The removed exception no longer ties to the master, and the series stays intact.
+	var rename domaincalendar.SeriesTemplatePatch
+	rename.SetSubject(domainshared.Some("Weekly planning"))
+	commitPages(t, env, view, finalPage("3", domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master-1"), rename)))
+	requireShown(t, listShown(t, env, view),
+		shownEvent{"occ-2", "Weekly planning"},
+		shownEvent{"single-1", "One-off"},
+	)
+}
+
+func TestSeriesExceptionKeepsItsOwnFieldsWhenTheMasterChanges(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	start := view.Range().Start().Add(9 * time.Hour)
+
+	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
+	var rename domaincalendar.SeriesTemplatePatch
+	rename.SetSubject(domainshared.Some("Weekly planning"))
+	commitPages(t, env, view, finalPage("2", domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master-1"), rename)))
+
+	requireShown(t, listShown(t, env, view),
+		shownEvent{"exc-1", "Weekly sync (moved)"},
+		shownEvent{"occ-2", "Weekly planning"},
+		shownEvent{"single-1", "One-off"},
+	)
+}
+
+// TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions covers a
+// cache written before exceptions were linked to their series. Its exception
+// has no link, so a master removal Graph sent while the app was closed cannot
+// reach it. The upgrade must mark the view for a fresh replacement scan: the
+// stale snapshot stays visible until the scan completes, and the scan then
+// replaces it with what Graph still holds.
+func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	start := view.Range().Start().Add(9 * time.Hour)
+
+	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
+
+	// Rewind the cache to schema version 18: no link table, no links.
+	db := env.accountDB.DB()
+	for _, statement := range []string{
+		`DROP TABLE calendar_series_exception`,
+		`PRAGMA user_version = 18`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("rewind to schema 18 (%s): %v", statement, err)
+		}
+	}
+	if err := env.accountDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgradedDB, err := env.mgr.Open(ctx, env.accountID.Value())
+	if err != nil {
+		t.Fatalf("reopen upgraded cache: %v", err)
+	}
+	t.Cleanup(func() { _ = upgradedDB.Close() })
+	cache, err := persistcalendar.NewCache(upgradedDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded := &calendarTestEnv{
+		mgr: env.mgr, secrets: env.secrets, accountID: env.accountID, otherID: env.otherID,
+		accountDB: upgradedDB, cache: cache,
+	}
+
+	state, err := cache.EnsureView(ctx, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.ReplacementActive() || state.Request().IsSome() {
+		t.Fatalf("upgraded state = %v, want a replacement scan that starts from the initial query", state)
+	}
+	requireShown(t, listShown(t, upgraded, view),
+		shownEvent{"exc-1", "Weekly sync (moved)"},
+		shownEvent{"occ-2", "Weekly sync"},
+		shownEvent{"single-1", "One-off"},
+	)
+
+	// The series was deleted meanwhile, so the scan returns only the one-off event.
+	commitPages(t, upgraded, view, finalPage("2", timedUpsert(t, "single-1", "One-off", start.Add(48*time.Hour), start.Add(49*time.Hour))))
+
+	requireShown(t, listShown(t, upgraded, view), shownEvent{"single-1", "One-off"})
 }
