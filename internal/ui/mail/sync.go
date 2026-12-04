@@ -1,0 +1,369 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+)
+
+type folderSnapshot struct {
+	messages           []domainmail.Message
+	syncState          *appmail.SyncState
+	folderWriteSyncReq bool
+}
+
+type mailSnapshot struct {
+	folders            []domainmail.Folder
+	selectedFolder     *domainmail.FolderReference
+	messages           []domainmail.Message
+	syncState          *appmail.SyncState
+	folderWriteSyncReq bool
+	pendingSend        *domainmail.PendingSend
+	pendingSendErr     error
+}
+
+func (v *View) loadCacheAndSync() {
+	if v.workflow == nil || v.syncTaskActive {
+		return
+	}
+	v.syncGen++
+	gen := v.syncGen
+	v.syncTaskActive = true
+	v.syncStatus = syncLoadingCache
+	v.syncErr = nil
+	v.listState = listLoading
+	v.listErr = nil
+	workflow := v.workflow
+	ctx := v.rootCtx
+
+	go func() {
+		initial, err := loadMailSnapshot(ctx, workflow, nil)
+		if err != nil {
+			v.postUI(func() {
+				if gen != v.syncGen {
+					return
+				}
+				v.syncTaskActive = false
+				v.syncStatus = syncFailed
+				v.syncErr = err
+				v.listState = listFailed
+				v.listErr = err
+			})
+			return
+		}
+		v.postUI(func() {
+			if gen != v.syncGen {
+				return
+			}
+			v.applySnapshot(initial)
+			v.syncStatus = syncSyncing
+		})
+		v.runSynchronization(ctx, gen, workflow)
+	}()
+}
+
+// Refresh starts an account-wide mail synchronization if no sync or write is active.
+func (v *View) Refresh() {
+	if v.workflow == nil || v.syncStatus.isActive() || v.messageUpdateInProgress() {
+		return
+	}
+	v.syncGen++
+	gen := v.syncGen
+	v.syncTaskActive = true
+	v.syncStatus = syncSyncing
+	v.syncErr = nil
+	workflow := v.workflow
+	ctx := v.rootCtx
+
+	go func() {
+		v.runSynchronization(ctx, gen, workflow)
+	}()
+}
+
+func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *appmail.MailWorkflow) {
+	_, syncErr := workflow.SynchronizeAccount(ctx, time.Now(), func(progress appmail.SyncProgress) {
+		if progress == appmail.SyncRebuilding {
+			v.postUI(func() {
+				if gen != v.syncGen {
+					return
+				}
+				v.syncStatus = syncRebuilding
+			})
+		}
+	})
+
+	pref := v.currentSelectedFolder()
+	snapshot, snapErr := loadMailSnapshot(ctx, workflow, pref)
+	v.postUI(func() {
+		if gen != v.syncGen {
+			return
+		}
+		v.syncTaskActive = false
+		reopenID := v.finishSync(syncErr, snapshot, snapErr, pref)
+		if reopenID != nil {
+			v.openMessage(*reopenID)
+		}
+	})
+}
+
+func (v *View) finishSync(
+	syncErr error,
+	snapshot mailSnapshot,
+	snapErr error,
+	requestedFolder *domainmail.FolderReference,
+) *domainshared.MessageID {
+	fullSyncSucceeded := syncErr == nil
+	syncReconciled := fullSyncSucceeded && snapErr == nil
+	switch {
+	case snapErr != nil:
+		v.syncStatus = syncFailed
+		v.syncErr = snapErr
+	case syncErr != nil:
+		v.syncStatus = syncFailed
+		v.syncErr = syncErr
+	default:
+		v.syncStatus = syncUpToDate
+		v.syncErr = nil
+	}
+
+	var reopenID *domainshared.MessageID
+	if snapErr == nil && foldersEqual(v.selectedFolder, requestedFolder) {
+		if selectedID, ok := v.selectedMessageID(); ok {
+			for _, msg := range snapshot.messages {
+				if msg.ID() == selectedID {
+					idCopy := selectedID
+					reopenID = &idCopy
+					break
+				}
+			}
+		}
+		v.applySnapshot(snapshot)
+		if reopenID != nil {
+			v.detail = messageDetailState{kind: detailLoading, messageID: *reopenID}
+		}
+	}
+
+	if syncReconciled {
+		v.writeRecovery = recoveryNone
+		v.moveFeedback = messageWriteStatus{}
+		v.wellKnownFeedback = messageWriteStatus{}
+		v.junkFeedback = messageWriteStatus{}
+	}
+	if fullSyncSucceeded && v.folderMove.needsSync {
+		v.folderMove.needsSync = false
+		if v.folderMove.status == folderMutStaleHierarchy {
+			v.folderMove.status = folderMutIdle
+		}
+	}
+	return reopenID
+}
+
+func (v *View) applySnapshot(s mailSnapshot) {
+	v.folders = s.folders
+	v.setSelectedFolder(s.selectedFolder)
+	v.messages = s.messages
+	v.syncState = s.syncState
+	v.folderWriteSyncReq = s.folderWriteSyncReq
+	v.pendingSendLoaded = true
+	v.pendingSend = s.pendingSend
+	v.pendingSendErr = s.pendingSendErr
+	v.listState = listReady
+	v.listErr = nil
+	v.openMessageGen++
+	v.detail = messageDetailState{kind: detailEmpty}
+	v.clearActionFeedback()
+}
+
+func (v *View) selectFolder(folder domainmail.FolderReference) {
+	if v.messageUpdateInProgress() || v.workflow == nil {
+		return
+	}
+	v.compactPane = compactPaneList
+	if v.selectedFolder != nil && *v.selectedFolder == folder {
+		return
+	}
+	v.moveFeedback = messageWriteStatus{}
+	v.wellKnownFeedback = messageWriteStatus{}
+	v.clearActionFeedback()
+	fCopy := folder
+	v.setSelectedFolder(&fCopy)
+	v.folderWriteSyncReq = true
+	v.syncState = nil
+	v.listState = listLoading
+	v.listErr = nil
+	v.messages = nil
+	v.openMessageGen++
+	v.detail = messageDetailState{kind: detailEmpty}
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		snap, err := loadFolderSnapshot(ctx, workflow, folder)
+		v.postUI(func() {
+			if v.selectedFolder == nil || *v.selectedFolder != folder {
+				return
+			}
+			if err != nil {
+				v.listState = listFailed
+				v.listErr = err
+				return
+			}
+			v.messages = snap.messages
+			v.syncState = snap.syncState
+			v.folderWriteSyncReq = snap.folderWriteSyncReq
+			v.listState = listReady
+			v.listErr = nil
+			v.detail = messageDetailState{kind: detailEmpty}
+		})
+	}()
+}
+
+func loadMailSnapshot(
+	ctx context.Context,
+	workflow *appmail.MailWorkflow,
+	preferred *domainmail.FolderReference,
+) (mailSnapshot, error) {
+	folders, err := workflow.ListCachedFolders(ctx)
+	if err != nil {
+		return mailSnapshot{}, err
+	}
+	var pendingPtr *domainmail.PendingSend
+	pending, found, pendingErr := workflow.LoadPendingSend(ctx)
+	if pendingErr == nil && found {
+		pCopy := pending
+		pendingPtr = &pCopy
+	}
+
+	selected := resolveSelectedFolder(folders, preferred)
+	if selected == nil {
+		return mailSnapshot{
+			folders:        folders,
+			pendingSend:    pendingPtr,
+			pendingSendErr: pendingErr,
+		}, nil
+	}
+	snap, err := loadFolderSnapshot(ctx, workflow, *selected)
+	if err != nil {
+		return mailSnapshot{}, err
+	}
+	return mailSnapshot{
+		folders:            folders,
+		selectedFolder:     selected,
+		messages:           snap.messages,
+		syncState:          snap.syncState,
+		folderWriteSyncReq: snap.folderWriteSyncReq,
+		pendingSend:        pendingPtr,
+		pendingSendErr:     pendingErr,
+	}, nil
+}
+
+func loadFolderSnapshot(
+	ctx context.Context,
+	workflow *appmail.MailWorkflow,
+	folder domainmail.FolderReference,
+) (folderSnapshot, error) {
+	messages, err := workflow.ListCachedMessages(ctx, folder)
+	if err != nil {
+		return folderSnapshot{}, err
+	}
+	state, found, err := workflow.CachedSyncState(ctx, folder)
+	if err != nil {
+		return folderSnapshot{}, err
+	}
+	var statePtr *appmail.SyncState
+	if found {
+		statePtr = &state
+	}
+	writeReq, err := workflow.FolderWriteSyncRequired(ctx, folder)
+	if err != nil {
+		return folderSnapshot{}, err
+	}
+	return folderSnapshot{
+		messages:           messages,
+		syncState:          statePtr,
+		folderWriteSyncReq: writeReq,
+	}, nil
+}
+
+func resolveSelectedFolder(folders []domainmail.Folder, preferred *domainmail.FolderReference) *domainmail.FolderReference {
+	if preferred != nil {
+		for _, f := range folders {
+			if f.Reference() == *preferred {
+				ref := f.Reference()
+				return &ref
+			}
+		}
+	}
+	for _, f := range folders {
+		if k, ok := f.Kind().Get(); ok && k == domainmail.FolderKindInbox {
+			ref := f.Reference()
+			return &ref
+		}
+	}
+	for _, f := range folders {
+		if strings.EqualFold(f.DisplayName(), "inbox") {
+			ref := f.Reference()
+			return &ref
+		}
+	}
+	if len(folders) > 0 {
+		ref := folders[0].Reference()
+		return &ref
+	}
+	return nil
+}
+
+func foldersEqual(a, b *domainmail.FolderReference) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func (v *View) syncStatusText(now time.Time) string {
+	switch v.syncStatus {
+	case syncIdle:
+		return "Mail is ready to sync"
+	case syncLoadingCache:
+		return "Opening encrypted cache…"
+	case syncSyncing:
+		prefix := "Syncing"
+		if v.syncState != nil && v.syncState.IsRebuilding() {
+			prefix = "Rebuilding mail"
+		}
+		return v.syncAgeText(prefix, now)
+	case syncRebuilding:
+		return v.syncAgeText("Rebuilding mail", now)
+	case syncUpToDate:
+		return v.syncAgeText("Up to date", now)
+	case syncFailed:
+		msg := mailErrorMessage(v.syncErr)
+		if v.syncState != nil {
+			if lastSync, ok := v.syncState.LastSynchronizedAt().Get(); ok {
+				msg += " Cached mail from " + components.RelativeAge(now, lastSync) + "."
+			}
+			if v.syncState.IsRebuilding() && !errors.Is(v.syncErr, appshared.ErrRepeatedDeltaReset) {
+				msg += " The saved mail rebuild is incomplete. Choose Sync to resume it."
+			}
+		}
+		return msg
+	default:
+		return ""
+	}
+}
+
+func (v *View) syncAgeText(prefix string, now time.Time) string {
+	if v.syncState != nil {
+		if lastSync, ok := v.syncState.LastSynchronizedAt().Get(); ok {
+			return prefix + " · " + components.RelativeAge(now, lastSync)
+		}
+	}
+	return prefix
+}
