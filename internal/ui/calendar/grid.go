@@ -70,14 +70,15 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette)
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
 		ui.Text(c.Key("all-day-label"), "All day").Width(timeAxisWidth).Shrink(0).
 			FontSize(theme.FontCaption).TextColor(p.TextMuted).Padding(theme.SpaceXS)
-		for _, day := range agenda.days {
+		for d, day := range agenda.days {
 			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).
 				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
 				for i := day.start; i < day.end; i++ {
-					if agenda.time.placements[i].allDay {
+					if placed := agenda.time.placements[i]; placed.allDay && !placed.hidden {
 						v.buildEventCard(c, agenda.events[i], p).Height(allDayChipHeight - theme.SpaceXXS)
 					}
 				}
+				v.buildAllDayMore(c, agenda, d, p)
 			})
 		}
 	})

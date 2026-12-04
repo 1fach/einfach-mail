@@ -90,6 +90,9 @@ type View struct {
 	// scrolled to the working day for the shown week.
 	hoursScroll ui.ScrollState
 	hoursOpened bool
+	// allDayListOpen says which day's "+N more" list is open, indexed like
+	// the shown week's days.
+	allDayListOpen [7]bool
 
 	mu             sync.Mutex
 	servicesReady  bool
@@ -307,6 +310,7 @@ func (v *View) showWeekStarting(start components.Date) {
 	v.events = nil
 	v.lastSync = time.Time{}
 	v.hoursOpened = false
+	v.allDayListOpen = [7]bool{}
 	v.selected = domainshared.None[agendaKey]()
 	v.writeReadiness = appshared.CalendarViewSyncRequired
 	v.Refresh()
