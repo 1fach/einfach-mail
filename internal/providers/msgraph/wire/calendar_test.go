@@ -312,3 +312,61 @@ func TestWireCalendarEvent_SparseOccurrenceRequiresSeriesAndInstants(t *testing.
 		})
 	}
 }
+
+// TestAPI_CalendarDeltaExceptionCarriesItsSeriesMaster pins what Graph sends
+// when a series is deleted: one removal record with the master id and no
+// type or seriesMasterId, nothing for the exception. The exception's own
+// record is the only place its master link appears. Synthetic data only.
+func TestAPI_CalendarDeltaExceptionCarriesItsSeriesMaster(t *testing.T) {
+	t.Parallel()
+
+	view := sampleCalendarView(t)
+	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"value":[
+			{"@odata.etag":"W/\"x\"","@odata.type":"#microsoft.graph.event","id":"exc-1","seriesMasterId":"master-1","type":"exception",
+			 "subject":"Weekly sync (moved)","location":{"displayName":"Room B"},"isAllDay":false,
+			 "originalStartTimeZone":"Europe/Berlin","originalEndTimeZone":"Europe/Berlin",
+			 "start":{"dateTime":"2030-01-10T10:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-10T10:30:00.0000000","timeZone":"UTC"}},
+			{"@odata.etag":"W/\"s\"","@odata.type":"#microsoft.graph.event","id":"single-1","type":"singleInstance",
+			 "subject":"One-off","location":{"displayName":"Room C"},"isAllDay":false,
+			 "originalStartTimeZone":"Europe/Berlin","originalEndTimeZone":"Europe/Berlin",
+			 "start":{"dateTime":"2030-01-11T10:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-11T10:30:00.0000000","timeZone":"UTC"}},
+			{"id":"master-1","@removed":{"reason":"deleted"}}
+		],"@odata.deltaLink":"https://` + r.Host + `/v1.0/me/calendarView/delta?token=done"}`))
+	}))
+
+	res, err := api.CalendarDeltaPage(context.Background(), view, wire.InitialCalendarDeltaRequest(), syntheticToken(t))
+	if err != nil {
+		t.Fatalf("CalendarDeltaPage: %v", err)
+	}
+	changes := res.Page.Changes()
+	if len(changes) != 3 {
+		t.Fatalf("changes = %d, want 3", len(changes))
+	}
+
+	exception := changes[0]
+	patch, isUpsert := exception.Upsert()
+	if !isUpsert {
+		t.Fatal("exception is not an upsert: it must keep its own full fields")
+	}
+	occ, err := patch.NewOccurrence(view, exception.ID())
+	if err != nil {
+		t.Fatalf("exception NewOccurrence: %v", err)
+	}
+	if subject, _ := occ.Subject().Get(); subject != "Weekly sync (moved)" {
+		t.Errorf("exception subject = %q, want its own subject", subject)
+	}
+	masterID, linked := exception.ExceptionOf()
+	if !linked || masterID.Value() != "master-1" {
+		t.Errorf("exception master link = (%v, %v), want master-1", masterID, linked)
+	}
+
+	if _, linked := changes[1].ExceptionOf(); linked {
+		t.Error("single instance must not be linked to a series")
+	}
+	if !changes[2].IsRemoved() || changes[2].ID().Value() != "master-1" {
+		t.Error("removal record must map to a removal of the master id")
+	}
+}
