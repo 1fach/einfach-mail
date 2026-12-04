@@ -20,6 +20,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	"einfach-mail/internal/persistence/crypto"
 	ewsauth "einfach-mail/internal/providers/ews/auth"
+	"einfach-mail/internal/providers/ews/auth/ntlmtest"
 	"einfach-mail/internal/providers/ews/autodiscover"
 	"einfach-mail/internal/providers/ews/provider"
 	"einfach-mail/internal/providers/ews/transport"
@@ -452,3 +453,269 @@ func (c *clientPoster) Do(ctx context.Context, req transport.Request) (*transpor
 }
 
 func (*clientPoster) Close() {}
+
+func startChallengeDiscoveryProvider(
+	t *testing.T,
+	cert *x509.Certificate,
+	srv []*net.SRV,
+) *provider.Provider {
+	t.Helper()
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	prov, err := provider.NewProvider(provider.Config{
+		Settings:          &memSettingsStore{},
+		Secrets:           crypto.NewFakeSecretStore(),
+		TLSConfig:         &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		DiscoveryResolver: stubSRVResolver(srv),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(prov.Close)
+	return prov
+}
+
+func srvForServer(ts *httptest.Server) []*net.SRV {
+	addr := ts.Listener.Addr().(*net.TCPAddr)
+	return []*net.SRV{{Target: "127.0.0.1.", Port: uint16(addr.Port), Priority: 0, Weight: 100}}
+}
+
+func poxSettingsReply(ewsURL string) string {
+	return `<?xml version="1.0" encoding="utf-8"?>` +
+		`<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">` +
+		`<Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">` +
+		`<Account><Action>settings</Action><Protocol><Type>EXPR</Type><EwsUrl>` + ewsURL + `</EwsUrl></Protocol></Account>` +
+		`</Response></Autodiscover>`
+}
+
+func TestAutodiscover_ChallengeFirstAuthAndSafety(t *testing.T) {
+	t.Parallel()
+	const expectedEWS = "https://mail.rwth-test.invalid/EWS/Exchange.asmx"
+
+	t.Run("SRV NTLMv2+EPA via Automatic", func(t *testing.T) {
+		t.Parallel()
+		var (
+			mu          sync.Mutex
+			authHeaders []string
+		)
+		ntlmSrv := &ntlmtest.Server{
+			User:     "alice",
+			Domain:   "EXAMPLE",
+			Password: "synthetic-password",
+		}
+		ntlmHandler := &ntlmtest.Handler{
+			Server:         ntlmSrv,
+			FoldChallenges: true,
+			Next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, poxSettingsReply(expectedEWS))
+			}),
+		}
+		ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			mu.Unlock()
+			ntlmHandler.ServeHTTP(w, r)
+		}))
+		ts.Config.ConnContext = ntlmHandler.ConnContext
+		ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+		ts.StartTLS()
+		defer ts.Close()
+
+		hostPort := strings.TrimPrefix(ts.URL, "https://")
+		ntlmSrv.SPN = "HTTP/" + strings.ToLower(hostPort)
+		ntlmSrv.EndPoint = ntlmtest.EndPointSHA256(ts.Certificate())
+
+		prov := startChallengeDiscoveryProvider(t, ts.Certificate(), srvForServer(ts))
+		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(`EXAMPLE\alice`, "synthetic-password", appaccount.EwsAuthAutomatic)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		paused, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscoveryWithCredentials("alice@rwth-test.invalid", creds))
+		if err != nil || paused.Kind != appaccount.DiscoveryConfirmationRequired {
+			t.Fatalf("expected ConfirmationRequired, got %+v, err=%v", paused, err)
+		}
+		if !paused.Confirmation.SendsCredentials() {
+			t.Fatal("expected Confirmation.SendsCredentials() == true")
+		}
+
+		res, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.ContinueEwsDiscovery(paused.Confirmation))
+		if err != nil || res.Kind != appaccount.DiscoveryEndpoint || res.Endpoint != expectedEWS {
+			t.Fatalf("ContinueEwsDiscovery = %+v, err=%v", res, err)
+		}
+		if ntlmHandler.Handshakes.Load() != 1 {
+			t.Fatalf("Handshakes = %d, want 1", ntlmHandler.Handshakes.Load())
+		}
+		if _, lastErr := ntlmHandler.LastAuth(); lastErr != nil {
+			t.Fatalf("LastAuth err = %v", lastErr)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(authHeaders) == 0 || authHeaders[0] != "" {
+			t.Fatalf("first discovery request must be unauthenticated, got %q", authHeaders)
+		}
+	})
+
+	t.Run("SRV Basic over TLS", func(t *testing.T) {
+		t.Parallel()
+		var (
+			mu          sync.Mutex
+			authHeaders []string
+		)
+		ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			mu.Unlock()
+			user, pass, ok := r.BasicAuth()
+			if !ok || user != "alice@rwth-test.invalid" || pass != "synthetic-password" {
+				w.Header().Set("WWW-Authenticate", `Basic realm="mail.uni.test"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = io.WriteString(w, poxSettingsReply(expectedEWS))
+		}))
+		defer ts.Close()
+
+		prov := startChallengeDiscoveryProvider(t, ts.Certificate(), srvForServer(ts))
+		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials("alice@rwth-test.invalid", "synthetic-password", appaccount.EwsAuthBasic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paused, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscoveryWithCredentials("alice@rwth-test.invalid", creds))
+		if err != nil || paused.Kind != appaccount.DiscoveryConfirmationRequired {
+			t.Fatalf("paused = %+v, err=%v", paused, err)
+		}
+		res, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.ContinueEwsDiscovery(paused.Confirmation))
+		if err != nil || res.Kind != appaccount.DiscoveryEndpoint || res.Endpoint != expectedEWS {
+			t.Fatalf("res = %+v, err=%v", res, err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(authHeaders) != 2 || authHeaders[0] != "" || !strings.HasPrefix(authHeaders[1], "Basic ") {
+			t.Fatalf("authHeaders = %q", authHeaders)
+		}
+	})
+
+	t.Run("SRV 401 without credentials returns ErrAutodiscoverAuthRequired", func(t *testing.T) {
+		t.Parallel()
+		ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Add("WWW-Authenticate", "Negotiate")
+			w.Header().Add("WWW-Authenticate", "NTLM")
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		defer ts.Close()
+
+		prov := startChallengeDiscoveryProvider(t, ts.Certificate(), srvForServer(ts))
+		paused, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscovery("alice@rwth-test.invalid"))
+		if err != nil || paused.Kind != appaccount.DiscoveryConfirmationRequired {
+			t.Fatalf("paused = %+v, err=%v", paused, err)
+		}
+		if paused.Confirmation.SendsCredentials() {
+			t.Fatal("expected Confirmation.SendsCredentials() == false")
+		}
+		_, err = prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.ContinueEwsDiscovery(paused.Confirmation))
+		if !errors.Is(err, appaccount.ErrAutodiscoverAuthRequired) {
+			t.Fatalf("err = %v, want ErrAutodiscoverAuthRequired", err)
+		}
+	})
+
+	t.Run("SRV wrong credentials returns ErrAccessDenied", func(t *testing.T) {
+		t.Parallel()
+		ntlmSrv := &ntlmtest.Server{
+			User:     "alice",
+			Domain:   "EXAMPLE",
+			Password: "correct-password",
+		}
+		ntlmHandler := &ntlmtest.Handler{
+			Server:         ntlmSrv,
+			FoldChallenges: true,
+			Next:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+		}
+		ts := httptest.NewUnstartedServer(ntlmHandler)
+		ts.Config.ConnContext = ntlmHandler.ConnContext
+		ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+		ts.StartTLS()
+		defer ts.Close()
+
+		hostPort := strings.TrimPrefix(ts.URL, "https://")
+		ntlmSrv.SPN = "HTTP/" + strings.ToLower(hostPort)
+		ntlmSrv.EndPoint = ntlmtest.EndPointSHA256(ts.Certificate())
+
+		prov := startChallengeDiscoveryProvider(t, ts.Certificate(), srvForServer(ts))
+		creds, _ := appaccount.NewExchangeEwsDiscoveryCredentials(`EXAMPLE\alice`, "wrong-password", appaccount.EwsAuthNTLM)
+		paused, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscoveryWithCredentials("alice@rwth-test.invalid", creds))
+		if err != nil || paused.Kind != appaccount.DiscoveryConfirmationRequired {
+			t.Fatalf("paused = %+v, err=%v", paused, err)
+		}
+		_, err = prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.ContinueEwsDiscovery(paused.Confirmation))
+		if !errors.Is(err, appshared.ErrAccessDenied) {
+			t.Fatalf("err = %v, want ErrAccessDenied", err)
+		}
+	})
+
+	t.Run("Challenge-first sends no Authorization on non-401 responses", func(t *testing.T) {
+		t.Parallel()
+		var (
+			mu          sync.Mutex
+			authHeaders []string
+		)
+		tsDest := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			mu.Unlock()
+			_, _ = io.WriteString(w, poxSettingsReply(expectedEWS))
+		}))
+		defer tsDest.Close()
+
+		tsRedir := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			mu.Unlock()
+			http.Redirect(w, r, tsDest.URL+"/autodiscover/autodiscover.xml", http.StatusFound)
+		}))
+		defer tsRedir.Close()
+
+		ts411 := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+			mu.Unlock()
+			w.WriteHeader(http.StatusLengthRequired)
+		}))
+		defer ts411.Close()
+
+		pool := x509.NewCertPool()
+		pool.AddCert(ts411.Certificate())
+		pool.AddCert(tsRedir.Certificate())
+		pool.AddCert(tsDest.Certificate())
+
+		srvRecords := append(srvForServer(ts411), srvForServer(tsRedir)...)
+		srvRecords[1].Priority = 1
+
+		prov, err := provider.NewProvider(provider.Config{
+			Settings:          &memSettingsStore{},
+			Secrets:           crypto.NewFakeSecretStore(),
+			TLSConfig:         &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			DiscoveryResolver: stubSRVResolver(srvRecords),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer prov.Close()
+
+		creds, _ := appaccount.NewExchangeEwsDiscoveryCredentials("alice@rwth-test.invalid", "synthetic-password", appaccount.EwsAuthBasic)
+		step, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscoveryWithCredentials("alice@rwth-test.invalid", creds))
+		for step.Kind == appaccount.DiscoveryConfirmationRequired && err == nil {
+			step, err = prov.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.ContinueEwsDiscovery(step.Confirmation))
+		}
+		if err != nil || step.Kind != appaccount.DiscoveryEndpoint || step.Endpoint != expectedEWS {
+			t.Fatalf("redirect chain result = %+v, err=%v", step, err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for i, h := range authHeaders {
+			if h != "" {
+				t.Fatalf("request %d leaked Authorization header %q without 401", i, h)
+			}
+		}
+	})
+}

@@ -88,8 +88,8 @@ func (w *AccountWorkflow) ConnectAccount(
 }
 
 // DiscoverExchangeEwsEndpoint runs Autodiscover while no account is active.
-// The provider receives a mailbox address and confirmation answers, never
-// credentials.
+// The provider receives a mailbox address, optional challenge-gated
+// credentials, and confirmation answers, without persisting any secret.
 func (w *AccountWorkflow) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request ExchangeEwsDiscoveryRequest,

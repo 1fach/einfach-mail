@@ -49,6 +49,8 @@ func OperationErrorMessage(err error) string {
 		return "The server denied access. Check the account details and your organization's policies."
 	case errors.Is(err, appaccount.ErrInvalidConnectionDetails):
 		return "The Exchange endpoint or sign-in details are invalid. Check them and try again."
+	case errors.Is(err, appaccount.ErrAutodiscoverAuthRequired):
+		return "This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually."
 	case errors.Is(err, appaccount.ErrAutodiscoverFailed):
 		return "Autodiscover could not find an EWS endpoint. Enter the HTTPS address manually."
 	case errors.Is(err, appaccount.ErrAccessTokenRejected):

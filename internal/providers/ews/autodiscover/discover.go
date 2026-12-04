@@ -34,6 +34,8 @@ const (
 var (
 	// ErrNotFound wraps the most informative candidate failure.
 	ErrNotFound = errors.New("autodiscover found no ews endpoint")
+	// ErrAuthRequired reports that the server rejected unauthenticated discovery.
+	ErrAuthRequired = errors.New("autodiscover requires authentication")
 	// ErrOriginDeclined reports that the user refused an origin.
 	ErrOriginDeclined = errors.New("autodiscover origin not confirmed")
 	// errSuperseded stops a candidate once a higher-priority one succeeded.
@@ -225,6 +227,9 @@ func (d *discoverer) chain(ctx context.Context, turn int, target *url.URL, email
 			}
 			continue
 		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			return Result{}, fmt.Errorf("%w: %s returned HTTP 401", ErrAuthRequired, target.Host)
+		}
 		if resp.StatusCode != http.StatusOK {
 			return Result{}, fmt.Errorf("autodiscover %s: HTTP %d", target.Host, resp.StatusCode)
 		}
@@ -397,7 +402,7 @@ func signal(err error) int {
 	)
 	switch {
 	case errors.Is(err, auth.ErrAuthFailed), errors.Is(err, auth.ErrPasswordExpired), errors.Is(err, auth.ErrGrantRevoked),
-		errors.As(err, &certErr), errors.As(err, &alertErr):
+		errors.Is(err, ErrAuthRequired), errors.As(err, &certErr), errors.As(err, &alertErr):
 		return rankAuth
 	case errors.As(err, &poxErr), errors.Is(err, errNoEWSURL):
 		return rankPOX

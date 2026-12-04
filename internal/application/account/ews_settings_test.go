@@ -85,3 +85,64 @@ func TestEwsConnectionInputNeedsPasswordUnlessBearer(t *testing.T) {
 		t.Fatalf("NewExchangeEwsConnectionInput(bearer) error = %v", err)
 	}
 }
+
+func TestEwsDiscoveryCredentialsValidateAndRedact(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		username string
+		password string
+		scheme   appaccount.EwsAuthScheme
+		ok       bool
+	}{
+		{"ntlm", `EXAMPLE\alice`, "secret", appaccount.EwsAuthNTLM, true},
+		{"basic trimmed", "  alice@example.test ", "secret", appaccount.EwsAuthBasic, true},
+		{"automatic", "alice", "secret", appaccount.EwsAuthAutomatic, true},
+		{"negotiate", "alice", "secret", appaccount.EwsAuthNegotiate, true},
+		{"bearer empty user and pass", "", "", appaccount.EwsAuthBearer, true},
+		{"empty username ntlm", " ", "secret", appaccount.EwsAuthNTLM, false},
+		{"empty password basic", "alice", "", appaccount.EwsAuthBasic, false},
+		{"control char in username", "ali\nce", "secret", appaccount.EwsAuthNTLM, false},
+		{"invalid scheme", "alice", "secret", appaccount.EwsAuthScheme(0), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(tc.username, tc.password, tc.scheme)
+			if tc.ok != (err == nil) {
+				t.Fatalf("NewExchangeEwsDiscoveryCredentials() error = %v, want ok=%t", err, tc.ok)
+			}
+			if err != nil {
+				if !errors.Is(err, appaccount.ErrInvalidConnectionDetails) {
+					t.Fatalf("error = %v, want ErrInvalidConnectionDetails", err)
+				}
+				if creds.Present() {
+					t.Fatal("invalid credentials must not report Present()")
+				}
+				return
+			}
+			if !creds.Present() || creds.Username() != strings.TrimSpace(tc.username) || creds.ExposePassword() != tc.password {
+				t.Fatalf("unexpected creds fields: %+v", creds)
+			}
+		})
+	}
+
+	creds, err := appaccount.NewExchangeEwsDiscoveryCredentials("private-user", "private-password", appaccount.EwsAuthNTLM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	redacttest.AssertHides(t, creds, "private-user", "private-password")
+	req := appaccount.StartEwsDiscoveryWithCredentials("private-mailbox@example.test", creds)
+	gotCreds, ok := req.Credentials()
+	if !ok || gotCreds.Username() != "private-user" || gotCreds.ExposePassword() != "private-password" {
+		t.Fatalf("Credentials() = (%+v, %t)", gotCreds, ok)
+	}
+	redacttest.AssertHides(t, req, "private-user", "private-password", "private-mailbox")
+
+	conf := appaccount.NewExchangeEwsDiscoveryConfirmation(7, "private-mailbox@example.test", "https://private-host.example.test/").
+		WithSendsCredentials(true)
+	if !conf.SendsCredentials() {
+		t.Fatal("expected SendsCredentials() to be true")
+	}
+	redacttest.AssertHides(t, conf, "private-mailbox", "private-host")
+}

@@ -337,3 +337,55 @@ func TestDiscover_SurfacesHighestSignalError(t *testing.T) {
 		t.Fatalf("invalid mailbox err = %v", err)
 	}
 }
+
+func TestDiscover_SurfacesAuthRequiredFromSRVOverNetworkErrors(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.https["example.test"] = func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusLengthRequired)
+	}
+	w.srv = []*net.SRV{{Target: "mail.example.test.", Port: 443, Priority: 0, Weight: 100}}
+	w.https["mail.example.test"] = func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Add("WWW-Authenticate", "NTLM")
+		rw.WriteHeader(http.StatusUnauthorized)
+	}
+	w.approve["https://mail.example.test"] = true
+
+	pool := x509.NewCertPool()
+	pool.AddCert(w.tlsSrv.Certificate())
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	tlsClient := &http.Client{CheckRedirect: noRedirect, Transport: &http.Transport{
+		DialContext:     w.dialer(w.tlsSrv, w.https),
+		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "example.com"},
+	}}
+	cfg := w.config("user@example.test")
+	cfg.NewPoster = func(endpoint *url.URL) (Poster, error) {
+		return anonymousTestPoster{client: tlsClient}, nil
+	}
+
+	_, err := Discover(t.Context(), cfg)
+	if !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrAuthRequired) {
+		t.Fatalf("expected ErrAuthRequired wrapped in ErrNotFound, got %v", err)
+	}
+}
+
+type anonymousTestPoster struct{ client *http.Client }
+
+func (p anonymousTestPoster) Do(ctx context.Context, req transport.Request) (*transport.Response, error) {
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, req.URL.String(), bytes.NewReader(req.Body))
+	if err != nil {
+		return nil, err
+	}
+	resp, err := p.client.Do(hreq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &transport.Response{StatusCode: resp.StatusCode, Header: resp.Header, Body: body}, nil
+}
+
+func (anonymousTestPoster) Close() {}
