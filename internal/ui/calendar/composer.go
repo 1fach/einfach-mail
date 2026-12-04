@@ -243,9 +243,9 @@ func (c *composer) pendingNote() string {
 	case phaseCreating:
 		return "The event is being sent once. If the result is unclear, checking its status will not send it again."
 	case phaseConfirmedNotCached:
-		return "Microsoft confirmed this event, but the local calendar could not save it. Checking its status can recover it without creating another event."
+		return "The calendar server confirmed this event, but the local calendar could not save it. Checking its status can recover it without creating another event."
 	case phaseRejectedPending:
-		return "Microsoft rejected this event. Clear the saved draft locally before submitting a corrected event."
+		return "The calendar server rejected this event. Clear the saved draft locally before submitting a corrected event."
 	case phaseRejectedCleanupFailed:
 		return "The rejected event stays saved until local cleanup succeeds."
 	case phaseDiscarding:
@@ -266,13 +266,13 @@ func (c *composer) statusText() string {
 	case phaseRecoveryFailed:
 		return pendingRecoveryErrorText(c.err)
 	case phaseStillUnresolved:
-		return "Microsoft could not confirm whether this event exists. The saved draft remains unresolved."
+		return "The calendar server could not confirm whether this event exists. The saved draft remains unresolved."
 	case phaseCreated:
 		return "Event created and saved to the calendar."
 	case phaseRejected:
-		return "Microsoft rejected this event. Correct the details and submit a new event."
+		return "The calendar server rejected this event. Correct the details and submit a new event."
 	case phaseRejectedCleanupFailed:
-		return "Microsoft rejected this event, but its saved draft could not be cleared: " + rejectedCleanupErrorText(c.err)
+		return "The calendar server rejected this event, but its saved draft could not be cleared: " + rejectedCleanupErrorText(c.err)
 	case phaseResolutionRequired:
 		return "Another event operation needs attention. Close this dialog, refresh the calendar, and resolve the saved operation."
 	case phaseResolutionFailed:
@@ -282,17 +282,17 @@ func (c *composer) statusText() string {
 	case phaseUpdated:
 		return "Event changes were saved to the calendar."
 	case phaseUpdatedNotCached:
-		return "Microsoft confirmed the changes, but they could not be saved locally. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server confirmed the changes, but they could not be saved locally. Sync every calendar week already synced for this account before editing another event."
 	case phaseUpdateUnknown:
-		return "Microsoft may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server may have applied these changes. Sync every calendar week already synced for this account before editing another event."
 	case phaseDeleting:
 		return "Deleting the appointment…"
 	case phaseDeleted:
 		return "Appointment deleted from the calendar."
 	case phaseDeletedNotCached:
-		return "Microsoft confirmed the deletion, but the local calendar could not be updated. Sync every calendar week already synced for this account before making another calendar change."
+		return "The calendar server confirmed the deletion, but the local calendar could not be updated. Sync every calendar week already synced for this account before making another calendar change."
 	case phaseDeleteUnknown:
-		return "Microsoft may have deleted this appointment. Sync every calendar week already synced for this account before making another calendar change."
+		return "The calendar server may have deleted this appointment. Sync every calendar week already synced for this account before making another calendar change."
 	case phaseDeleteFailed:
 		return deletionErrorText(c.err)
 	default:
