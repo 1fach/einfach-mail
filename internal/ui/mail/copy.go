@@ -84,7 +84,7 @@ func mailErrorMessage(err error) string {
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail server denied mail access. Review account permissions and try again."
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your account sign-in needs attention. Return to Accounts and connect again."
+		return "Your account sign-in needs attention. Open Accounts in Settings and connect again."
 	case errors.Is(err, appmail.ErrUnsupportedItemKind):
 		return unsupportedItemKindMessage
 	case errors.Is(err, appshared.ErrRateLimited):
@@ -174,7 +174,7 @@ func readStateFailureMessage(requested domainmail.ReadState, err error) string {
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail server denied the change. Review mail permissions or check your organization's access policies."
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your account sign-in needs attention. Return to Accounts and reconnect."
+		return "Your account sign-in needs attention. Open Accounts in Settings and reconnect."
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
@@ -193,7 +193,7 @@ func followUpFlagFailureMessage(requested domainmail.FollowUpFlagStatus, err err
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail server denied the flag change. Review mail permissions or check your organization's access policies."
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your account sign-in needs attention. Return to Accounts and reconnect."
+		return "Your account sign-in needs attention. Open Accounts in Settings and reconnect."
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
@@ -352,9 +352,9 @@ func folderReadErrorFeedback(provider appaccount.ProviderKind, folderName string
 func sendErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your sign-in needs attention. Return to Accounts and reconnect."
+		return "Your sign-in needs attention. Open Accounts in Settings and reconnect."
 	case errors.Is(err, appshared.ErrAccountMismatch):
-		return "The active account changed. Return to Accounts before sending."
+		return "The active account changed. Open Accounts in Settings before sending."
 	case errors.Is(err, appmail.ErrSendPermissionRequired), errors.Is(err, appshared.ErrAccessDenied):
 		return "The mail service denied send permission. Review the delegated Mail.Send request to continue."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):

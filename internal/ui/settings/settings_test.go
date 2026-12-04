@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
 	"testing"
 
@@ -281,6 +282,115 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 	tt.Key(0, ui.KeyRight)
 	if h.view.State().Settings().Theme != ThemeLight {
 		t.Fatalf("Right arrow in radio group selected %v, want Light", h.view.State().Settings().Theme)
+	}
+}
+
+func newAccountsHarness(store SettingsStore) *settingsHarness {
+	h := newSettingsHarness(store)
+	description := "Accounts status one"
+	h.view.SetAccountsSection(AccountsSection{
+		Description: func() string { return description },
+		BuildBody: func(c *ui.Context) {
+			ui.Text(c, "Embedded accounts body")
+			if ui.Button(c.Key("accounts-test-action"), "Change description").Clicked() {
+				description = "Accounts status two"
+			}
+		},
+	})
+	return h
+}
+
+func TestAccountsSectionIsHiddenUntilMounted(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	h.view.State().SetSection(SectionAccounts)
+	tt := ui.NewTester(h.build, 1280, 800)
+
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Accounts"); ok {
+		t.Fatal("Accounts section must not be listed before SetAccountsSection")
+	}
+	if !tt.HasText("Choose how Einfach Mail displays its workspace.") {
+		t.Fatalf("unmounted Accounts selection should fall back to Appearance; texts %q", tt.Texts())
+	}
+}
+
+func TestAccountsSectionEmbedsBodyAndDynamicDescription(t *testing.T) {
+	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
+	h.view.State().SetSection(SectionAccounts)
+	tt := ui.NewTester(h.build, 1280, 800)
+
+	var order []string
+	for _, node := range tt.AccessAll() {
+		switch node.Name {
+		case "Accounts", "Appearance", "Experimental":
+			if node.Role == ui.RoleButton {
+				order = append(order, node.Name)
+			}
+		}
+	}
+	if got := fmt.Sprint(order); got != "[Accounts Appearance Experimental]" {
+		t.Fatalf("sidebar order = %v, want [Accounts Appearance Experimental]", order)
+	}
+	if !tt.HasText("Embedded accounts body") || !tt.HasText("Accounts status one") {
+		t.Fatalf("missing embedded body or description; texts %q", tt.Texts())
+	}
+	if tt.HasText(NoticeLoadFailed.Message()) || tt.HasText(NoticeSaveFailed.Message()) {
+		t.Fatalf("appearance notices must not appear in Accounts; texts %q", tt.Texts())
+	}
+
+	if err := tt.Click("Change description"); err != nil {
+		t.Fatalf("click embedded action: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Accounts status two") {
+		t.Fatalf("description did not follow the host callback; texts %q", tt.Texts())
+	}
+}
+
+func TestAccountsSectionKeepsAppearanceNoticeOutOfAccountsPage(t *testing.T) {
+	h := newAccountsHarness(nil)
+	h.view.State().SetSection(SectionAccounts)
+	tt := ui.NewTester(h.build, 1280, 800)
+	if tt.HasText(NoticeLoadFailed.Message()) {
+		t.Fatalf("load-failed notice leaked into Accounts; texts %q", tt.Texts())
+	}
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatalf("open Appearance: %v", err)
+	}
+	if !tt.HasText(NoticeLoadFailed.Message()) {
+		t.Fatalf("load-failed notice missing on Appearance; texts %q", tt.Texts())
+	}
+}
+
+func TestCompactRailSwitchesAcrossAllSections(t *testing.T) {
+	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
+	h.view.State().SetSection(SectionAccounts)
+	tt := ui.NewTester(h.build, 640, 720)
+
+	for _, tc := range []struct {
+		tab  string
+		want Section
+		text string
+	}{
+		{"Appearance", SectionAppearance, "Follow the desktop theme or choose light or dark."},
+		{"Experimental", SectionExperimental, "Translucent navigation pane"},
+		{"Accounts", SectionAccounts, "Embedded accounts body"},
+	} {
+		tab, ok := tt.AccessByRole(ui.RoleTab, tc.tab)
+		if !ok {
+			t.Fatalf("missing compact %s tab; texts %q", tc.tab, tt.Texts())
+		}
+		if tab.Bounds.X+tab.Bounds.W > 640 {
+			t.Fatalf("%s tab overflows 640px viewport: %+v", tc.tab, tab.Bounds)
+		}
+		if err := tt.Click(tc.tab); err != nil {
+			t.Fatalf("click compact %s tab: %v", tc.tab, err)
+		}
+		if got := h.view.State().Section(); got != tc.want {
+			t.Fatalf("after %s tab section = %v, want %v", tc.tab, got, tc.want)
+		}
+		if !tt.HasText(tc.text) {
+			t.Fatalf("after %s tab missing %q; texts %q", tc.tab, tc.text, tt.Texts())
+		}
 	}
 }
 

@@ -96,14 +96,12 @@ func parsePreviewScenario(raw string) (workspace.PreviewScenario, error) {
 
 func parsePreviewDestination(raw string) (workspace.Destination, error) {
 	switch raw {
-	case "", "accounts":
-		return workspace.DestinationAccounts, nil
+	case "", "settings":
+		return workspace.DestinationSettings, nil
 	case "mail":
 		return workspace.DestinationMail, nil
 	case "calendar":
 		return workspace.DestinationCalendar, nil
-	case "settings":
-		return workspace.DestinationSettings, nil
 	default:
 		return 0, fmt.Errorf("unsupported %s value %q", envPreviewDestination, raw)
 	}

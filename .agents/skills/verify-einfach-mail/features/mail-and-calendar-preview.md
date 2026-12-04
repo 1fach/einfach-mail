@@ -20,7 +20,7 @@ Preconditions:
 - Active graphical session (`DISPLAY` or `WAYLAND_DISPLAY`) and no existing live instance for `<run-id>`.
 
 - **Launch preview at Mail.** Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh launch --run-id <run-id> --preview full-access --destination mail`, then verify `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh doctor --run-id <run-id>`.
-- **Capture Mail view.** Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh capture --run-id <run-id> --name 01-mail --feature mail-preview --entry destination-mail`. Confirm `01-mail.a11y.txt` contains `Inbox` and `Q4 release checklist` plus `Calendar`, `Accounts`, and `Settings` navigation buttons.
+- **Capture Mail view.** Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh capture --run-id <run-id> --name 01-mail --feature mail-preview --entry destination-mail`. Confirm `01-mail.a11y.txt` contains `Inbox` and `Q4 release checklist` plus `Calendar` and `Settings` navigation buttons.
 - **Switch to Calendar.** Read fresh button index for `Calendar` from `01-mail.a11y.txt` and run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh click --run-id <run-id> --element-index <calendar-idx>`. Run `capture --run-id <run-id> --name 02-calendar --feature calendar-preview --entry nav-calendar` and confirm week controls (`Grid`, `Agenda`, `Today`) and seeded events appear in `02-calendar.a11y.txt`.
 - **Clean shutdown.** Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh cleanup --run-id <run-id>` and verify `"windowStateSavedBeforeCleanup": true`.
 

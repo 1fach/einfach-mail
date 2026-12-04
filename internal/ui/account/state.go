@@ -239,7 +239,7 @@ func (v *View) NavigationDisabledReason() string {
 	case StatusDisconnected:
 		return "Connect an account to use this section."
 	default:
-		return "Resolve the account status in Accounts before using this section."
+		return "Open Accounts in Settings to resolve the account status before using this section."
 	}
 }
 

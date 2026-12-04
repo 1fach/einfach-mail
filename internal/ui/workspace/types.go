@@ -20,7 +20,6 @@ type Destination int
 const (
 	DestinationMail Destination = iota + 1
 	DestinationCalendar
-	DestinationAccounts
 	DestinationSettings
 )
 
@@ -31,8 +30,6 @@ func (d Destination) String() string {
 		return "Mail"
 	case DestinationCalendar:
 		return "Calendar"
-	case DestinationAccounts:
-		return "Accounts"
 	case DestinationSettings:
 		return "Settings"
 	default:
@@ -46,8 +43,6 @@ func (d Destination) navID() string {
 		return "nav-mail"
 	case DestinationCalendar:
 		return "nav-calendar"
-	case DestinationAccounts:
-		return "nav-accounts"
 	case DestinationSettings:
 		return "nav-settings"
 	default:

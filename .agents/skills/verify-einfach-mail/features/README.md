@@ -34,7 +34,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Launch and window state](./launch-and-window-state.md) covers pure-Go startup in production mode, `Einfach Mail` frame mapping, single-instance locking, Accounts landing / Entra setup notice, isolated XDG storage, and `window-state.json` persistence on exit.
-- [Navigation and settings](./navigation-and-settings.md) covers top-level destination navigation (`Mail`, `Calendar`, `Accounts`, `Settings`), compact drawer toggling, theme selection (`System`/`Light`/`Dark`), translucent navigation toggle, and account management controls.
+- [Launch and window state](./launch-and-window-state.md) covers pure-Go startup in production mode, `Einfach Mail` frame mapping, single-instance locking, Settings > Accounts landing / Entra setup notice, isolated XDG storage, and `window-state.json` persistence on exit.
+- [Navigation and settings](./navigation-and-settings.md) covers top-level destination navigation (`Mail`, `Calendar`, `Settings`; `Cmd+1..3`), compact drawer toggling, Settings sections (`Accounts`, `Appearance`, `Experimental`), theme selection (`System`/`Light`/`Dark`), translucent navigation toggle, and account management controls inside `Settings > Accounts`.
 - [Mail and calendar preview](./mail-and-calendar-preview.md) covers end-to-end Mail (folders, grouped messages, sanitized message reader with remote content blocking) and Calendar (Monday-first week grid, Agenda switch, event details) using offline `--preview full-access`.
 - [UI components headless](./ui-components-headless.md) covers testing shared Fluent theme tokens, reusable widgets, workspace shell, settings, accounts, mail, calendar, and `main_test.go` composition via headless `ui.NewTester` and `go tool mygo vet`.

@@ -188,11 +188,14 @@ type Section int
 const (
 	SectionAppearance Section = iota
 	SectionExperimental
+	SectionAccounts
 )
 
 // Title returns the section's display title.
 func (s Section) Title() string {
 	switch s {
+	case SectionAccounts:
+		return "Accounts"
 	case SectionExperimental:
 		return "Experimental"
 	case SectionAppearance:
@@ -205,6 +208,8 @@ func (s Section) Title() string {
 // Description returns the section's subtitle shown under the heading.
 func (s Section) Description() string {
 	switch s {
+	case SectionAccounts:
+		return "Connect and manage your active mail and calendar account."
 	case SectionExperimental:
 		return "Try features that are still in testing. They can change or go away in a later version."
 	default:

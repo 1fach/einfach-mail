@@ -55,8 +55,8 @@
     └── ui/                       # Pure MyGo package ui
         ├── theme/                # Fluent light & dark palette, spacing, typography, translucent nav support
         ├── components/           # Reusable domain-agnostic MyGo widgets & keyboard/accessibility helpers
-        ├── workspace/            # Persistent shell, navigation rail/pane, single AccountSession lifecycle, preview harness
-        ├── settings/             # Theme, reduced-motion/translucent nav preferences, persisted appearance
+        ├── workspace/            # Persistent shell, Mail/Calendar/Settings destinations (Cmd+1..3), single AccountSession lifecycle, preview harness
+        ├── settings/             # Settings sections (Accounts host slot, Appearance, Experimental), theme and translucent nav preferences, persisted appearance
         ├── account/              # Account setup (Microsoft 365 + EWS Autodiscover/manual), permission review, sign-out
         ├── mail/                 # Three-pane / compact Mail view, folder create/rename/move, sanitized reader, composer
         └── calendar/             # Week grid & agenda, mini-month, event details, guarded create/edit/delete & recovery UI

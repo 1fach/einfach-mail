@@ -14,7 +14,7 @@ Use this skill to build, launch in isolation, drive, capture proof for, and tear
 - **Per-run isolation:** `launch` builds into `/tmp/einfach-mail-verify-<run-id>/bin/einfach-mail` and overrides `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` under `/tmp/einfach-mail-verify-<run-id>/xdg/` while preserving `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DISPLAY`, and `DBUS_SESSION_BUS_ADDRESS`. Never reuse a `--run-id` that already owns a live PID.
 - **Preview & production modes:**
   - Default (no `--preview`): Launches production mode wired with Microsoft Graph + Exchange EWS providers, encrypted SQLite persistence, and `mygo.App.RequestSingleInstanceLock()`. Only one production instance can hold the desktop single-instance lock at a time; shut down any prior production instance before launching another.
-  - `--preview <scenario>` (`standard`, `full-access`, `disconnected`, `exchange-form`, `mail-sync-recovery`) and optional `--destination <accounts|mail|calendar|settings>`: Launches offline preview mode (`EINFACH_MAIL_UI_PREVIEW_SCENARIO` / `EINFACH_MAIL_UI_PREVIEW_DESTINATION`) backed by synthetic `@example.test` mail and calendar fixtures without acquiring the production single-instance lock, keychain, or network.
+  - `--preview <scenario>` (`standard`, `full-access`, `disconnected`, `exchange-form`, `mail-sync-recovery`) and optional `--destination <settings|mail|calendar>`: Launches offline preview mode (`EINFACH_MAIL_UI_PREVIEW_SCENARIO` / `EINFACH_MAIL_UI_PREVIEW_DESTINATION`) backed by synthetic `@example.test` mail and calendar fixtures without acquiring the production single-instance lock, keychain, or network.
 - **Foreground caution:** On Linux/Hyprland, launching `einfach-mail` opens a visible desktop window (`1200x800` default or tiling size assigned by the compositor). Subsequent `set-value`, `type-text --element-index`, and `click --element-index` actions run in the background (`action.delivery: "background"`). Never pass `--restore-window` without explicit user agreement.
 
 ## Launch
@@ -22,7 +22,7 @@ Use this skill to build, launch in isolation, drive, capture proof for, and tear
 Run the helper script from the repository root with a unique `--run-id`:
 
 ```sh
-# Production mode (Accounts landing, Entra setup notice / Exchange EWS setup)
+# Production mode (Settings > Accounts landing, Entra setup notice / Exchange EWS setup)
 .agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh launch --run-id <run-id>
 
 # Offline preview mode seeded with synthetic mail & calendar data
