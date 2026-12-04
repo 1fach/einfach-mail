@@ -218,7 +218,8 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 
 	// RenameFolder & MoveFolder stay unsupported without hitting HTTP.
 	mailCaps, err := p.MailCapabilities(context.Background(), accountID)
-	if err != nil || !mailCaps.Supports(domainaccount.MailActionSend) || mailCaps.Supports(domainaccount.MailActionRenameFolder) {
+	if err != nil || !mailCaps.Supports(domainaccount.MailActionSend) || !mailCaps.Supports(domainaccount.MailActionMarkFolderRead) ||
+		mailCaps.Supports(domainaccount.MailActionRenameFolder) {
 		t.Fatalf("unexpected MailCapabilities: %v, err=%v", mailCaps, err)
 	}
 	folderName, _ := domainmail.NewFolderDisplayName("Projects")

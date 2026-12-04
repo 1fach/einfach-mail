@@ -197,6 +197,14 @@ func TestMarkFolderReadReconciliation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	allUncertain, err := appmail.NewMarkFolderReadCounts(41, appmail.MarkFolderReadBreakdown{Uncertain: 20, NotAttempted: 21})
+	if err != nil {
+		t.Fatal(err)
+	}
+	throttled, err := appmail.NewMarkFolderReadCounts(41, appmail.MarkFolderReadBreakdown{Confirmed: 18, Failed: 2, NotAttempted: 21})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name       string
 		report     appmail.MarkFolderReadReport
@@ -208,6 +216,8 @@ func TestMarkFolderReadReconciliation(t *testing.T) {
 		{"folder level", appmail.FolderLevelReport(appmail.MarkFolderReadConfirmed), nil, appmail.MarkFolderReadFolderDeltaRequired, true},
 		{"items all failed", appmail.ItemsReport(allFailed), nil, appmail.MarkFolderReadNotRequired, false},
 		{"items partly confirmed", appmail.ItemsReport(someConfirmed), nil, appmail.MarkFolderReadFolderDeltaRequired, true},
+		{"items all uncertain keep the marker", appmail.ItemsReport(allUncertain), nil, appmail.MarkFolderReadFolderDeltaRequired, true},
+		{"items throttled mid-run keep the marker", appmail.ItemsReport(throttled), nil, appmail.MarkFolderReadFolderDeltaRequired, true},
 		{"outcome unknown", appmail.MarkFolderReadReport{}, appmail.ErrMessageUpdateOutcomeUnknown, 0, true},
 		{"read receipt risk", appmail.MarkFolderReadReport{}, appmail.ErrReadReceiptRisk, 0, false},
 	}
