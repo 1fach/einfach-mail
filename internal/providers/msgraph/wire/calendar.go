@@ -303,6 +303,7 @@ type WireCalendarEvent struct {
 	OriginalStartTimeZone Field[string]               `json:"originalStartTimeZone"`
 	OriginalEndTimeZone   Field[string]               `json:"originalEndTimeZone"`
 	EventType             *string                     `json:"type"`
+	SeriesMasterID        *string                     `json:"seriesMasterId"`
 	IsOrganizer           *bool                       `json:"isOrganizer"`
 	Attendees             *[]json.RawMessage          `json:"attendees"`
 	IsOnlineMeeting       *bool                       `json:"isOnlineMeeting"`
@@ -323,6 +324,12 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 	if ev.Removed != nil {
 		return calendar.NewRemovedChange(id), nil
 	}
+	switch derefString(ev.EventType) {
+	case graphEventTypeSeriesMaster:
+		return ev.seriesMasterChange(id)
+	case graphEventTypeOccurrence:
+		return ev.seriesInstanceChange(id)
+	}
 
 	var patch calendar.OccurrencePatch
 	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
@@ -335,6 +342,57 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 		patch.SetTime(timePatch)
 	}
 	return calendar.NewUpsertChange(id, patch), nil
+}
+
+// Graph sends a recurring series as one seriesMaster record with every field
+// and one sparse occurrence record per instance in the view. Exceptions and
+// single instances are ordinary events with every field.
+const (
+	graphEventTypeSeriesMaster = "seriesMaster"
+	graphEventTypeOccurrence   = "occurrence"
+)
+
+// seriesMasterChange maps a seriesMaster record to its series template. The
+// master's own start and end are the series bounds, not an occurrence.
+func (ev WireCalendarEvent) seriesMasterChange(id shared.EventID) (calendar.DeltaChange, error) {
+	var patch calendar.SeriesTemplatePatch
+	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
+	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
+	switch ev.IsAllDay.State {
+	case FieldNull:
+		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+	case FieldValue:
+		patch.SetIsAllDay(ev.IsAllDay.Value)
+	}
+	return calendar.NewSeriesMasterChange(id, patch), nil
+}
+
+// seriesInstanceChange maps a sparse occurrence record: only its series id and
+// instants are meaningful, every other field belongs to the series master.
+func (ev WireCalendarEvent) seriesInstanceChange(id shared.EventID) (calendar.DeltaChange, error) {
+	if ev.SeriesMasterID == nil {
+		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+	}
+	masterID, err := shared.NewEventID(*ev.SeriesMasterID)
+	if err != nil {
+		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+	}
+	start, hasStart, err := parseOptionalCalendarTime(ev.Start)
+	if err != nil {
+		return calendar.DeltaChange{}, err
+	}
+	end, hasEnd, err := parseOptionalCalendarTime(ev.End)
+	if err != nil {
+		return calendar.DeltaChange{}, err
+	}
+	if !hasStart || !hasEnd {
+		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+	}
+	instance, err := calendar.NewSeriesInstance(masterID, start, end)
+	if err != nil {
+		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+	}
+	return calendar.NewSeriesInstanceChange(id, instance), nil
 }
 
 // ToOccurrence maps a complete Graph calendar event into a domain calendar.Occurrence.
@@ -408,10 +466,22 @@ func isValidEditableSubject(subject string) bool {
 	return true
 }
 
+// calendarContentSetter is a sparse update that carries a subject and location.
+type calendarContentSetter interface {
+	SetSubject(shared.Option[string])
+	SetLocation(shared.Option[string])
+}
+
+// calendarZoneSetter is a sparse update that carries original time zones.
+type calendarZoneSetter interface {
+	SetOriginalStartTimeZone(shared.Option[string])
+	SetOriginalEndTimeZone(shared.Option[string])
+}
+
 func applyCalendarContentFields(
 	subject Field[string],
 	location Field[WireLocation],
-	patch *calendar.OccurrencePatch,
+	patch calendarContentSetter,
 ) {
 	switch subject.State {
 	case FieldNull:
@@ -434,7 +504,7 @@ func applyCalendarContentFields(
 func applyCalendarZoneFields(
 	origStart Field[string],
 	origEnd Field[string],
-	patch *calendar.OccurrencePatch,
+	patch calendarZoneSetter,
 ) {
 	switch origStart.State {
 	case FieldNull:

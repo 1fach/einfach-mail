@@ -23,6 +23,11 @@ var (
 	ErrDeleteOutcomeUnknown = errors.New("the calendar deletion outcome is unknown")
 )
 
+// ErrSeriesMasterMissing is the cache error for a delta round that ends with a
+// recurring-series occurrence whose series master was never delivered. The
+// round stays incomplete rather than showing the occurrence with invented fields.
+var ErrSeriesMasterMissing = errors.New("a recurring calendar series occurrence arrived without its series")
+
 // ErrCreationAlreadyPending is the cache error for an account that already
 // stores a rejected or different unresolved event creation.
 var ErrCreationAlreadyPending = errors.New("another calendar event creation is already pending")

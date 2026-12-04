@@ -147,8 +147,13 @@ func (c *Cache) CommitCalendarDeltaPage(
 				return err
 			}
 		}
+		if progress.IsComplete() {
+			if err := requireSeriesResolved(ctx, tx, target, targetTable); err != nil {
+				return err
+			}
+		}
 		if finishReplacement {
-			if err := finalizeCalendarReplacement(ctx, tx, accountID, scope); err != nil {
+			if err := finalizeCalendarReplacement(ctx, tx, target); err != nil {
 				return err
 			}
 		}
@@ -205,6 +210,8 @@ func (c *Cache) ReplaceCalendarSnapshot(
 			"calendar_event_rebuild_removed",
 			"calendar_event_rebuild",
 			"calendar_events",
+			"calendar_series_instance",
+			"calendar_series_template",
 		} {
 			if err := deleteCalendarRowsForScope(ctx, tx, table, target); err != nil {
 				return err
@@ -270,6 +277,9 @@ func (c *Cache) BeginCalendarFullResync(
 			return err
 		}
 		if err := deleteCalendarRowsForScope(ctx, tx, "calendar_event_rebuild_removed", target); err != nil {
+			return err
+		}
+		if err := clearSeriesRebuild(ctx, tx, target); err != nil {
 			return err
 		}
 		args := append(scope.params(accountID), rawResetLink)
@@ -446,15 +456,17 @@ func applyCalendarDeltaChange(
 	table eventTable,
 	change domaincalendar.DeltaChange,
 ) error {
-	eventID := change.ID().Value()
 	if change.IsRemoved() {
-		if err := deleteCalendarEventFrom(ctx, tx, target, eventID, table); err != nil {
+		if err := removeSeriesRecords(ctx, tx, target, table, change.ID()); err != nil {
 			return err
 		}
-		if table == eventTableRebuild {
-			return markCalendarRebuildRemoved(ctx, tx, target, eventID)
-		}
-		return nil
+		return removeCalendarEvent(ctx, tx, target, table, change.ID().Value())
+	}
+	if template, ok := change.SeriesMaster(); ok {
+		return applySeriesMasterChange(ctx, tx, target, table, change.ID(), template)
+	}
+	if instance, ok := change.SeriesInstance(); ok {
+		return applySeriesInstanceChange(ctx, tx, target, table, change.ID(), instance)
 	}
 
 	patch, _ := change.Upsert()
@@ -462,6 +474,37 @@ func applyCalendarDeltaChange(
 	if err != nil {
 		return err
 	}
+	return storeCalendarOccurrence(ctx, tx, target, table, occurrence)
+}
+
+// removeCalendarEvent removes an event from table. During a replacement scan
+// it also remembers the removal so the active snapshot's copy is not reused.
+func removeCalendarEvent(
+	ctx context.Context,
+	tx *sql.Tx,
+	target calendarTarget,
+	table eventTable,
+	eventID string,
+) error {
+	if err := deleteCalendarEventFrom(ctx, tx, target, eventID, table); err != nil {
+		return err
+	}
+	if table == eventTableRebuild {
+		return markCalendarRebuildRemoved(ctx, tx, target, eventID)
+	}
+	return nil
+}
+
+// storeCalendarOccurrence writes a resolved occurrence to table. The active
+// table keeps only occurrences that overlap the view.
+func storeCalendarOccurrence(
+	ctx context.Context,
+	tx *sql.Tx,
+	target calendarTarget,
+	table eventTable,
+	occurrence domaincalendar.Occurrence,
+) error {
+	eventID := occurrence.ID().Value()
 	if table == eventTableRebuild {
 		if err := clearCalendarRebuildRemoved(ctx, tx, target, eventID); err != nil {
 			return err
@@ -520,10 +563,9 @@ func occurrenceAfterPatch(
 func finalizeCalendarReplacement(
 	ctx context.Context,
 	tx *sql.Tx,
-	accountID string,
-	scope calendarScope,
+	target calendarTarget,
 ) error {
-	targetArgs := scope.params(accountID)
+	targetArgs := target.params()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_events`+calendarScopeFilterSQL, targetArgs...); err != nil {
 		return mapStorageError("delete stale calendar events before promotion", err)
 	}
@@ -577,6 +619,9 @@ func finalizeCalendarReplacement(
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_event_rebuild`+calendarScopeFilterSQL, targetArgs...); err != nil {
 		return mapStorageError("clear calendar rebuild table", err)
+	}
+	if err := promoteSeriesReplacement(ctx, tx, target); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL, targetArgs...); err != nil {
 		return mapStorageError("clear calendar rebuild removed table", err)

@@ -7,38 +7,81 @@ import (
 	"einfach-mail/internal/domain/shared"
 )
 
-// DeltaChange is a calendar occurrence added, changed, or removed from a view.
+// deltaChangeKind is which provider record a DeltaChange carries.
+type deltaChangeKind int
+
+const (
+	changeUpsert deltaChangeKind = iota
+	changeRemoved
+	changeSeriesMaster
+	changeSeriesInstance
+)
+
+// DeltaChange is a calendar occurrence added, changed, or removed from a view,
+// or a recurring series' template or instance that the cache resolves into
+// occurrences.
 type DeltaChange struct {
-	id      shared.EventID
-	patch   OccurrencePatch
-	removed bool
+	id       shared.EventID
+	kind     deltaChangeKind
+	patch    OccurrencePatch
+	template SeriesTemplatePatch
+	instance SeriesInstance
 }
 
 // NewUpsertChange applies sparse fields to a known occurrence, or creates a
 // new one when the patch is complete.
 func NewUpsertChange(id shared.EventID, patch OccurrencePatch) DeltaChange {
-	return DeltaChange{id: id, patch: patch}
+	return DeltaChange{id: id, kind: changeUpsert, patch: patch}
 }
 
 // NewRemovedChange removes an occurrence from the cached view when it is present.
+// Removing a series master also removes the occurrences of its series.
 func NewRemovedChange(id shared.EventID) DeltaChange {
-	return DeltaChange{id: id, removed: true}
+	return DeltaChange{id: id, kind: changeRemoved}
+}
+
+// NewSeriesMasterChange updates the template of the recurring series that id
+// names. A series master is never shown as an occurrence.
+func NewSeriesMasterChange(id shared.EventID, patch SeriesTemplatePatch) DeltaChange {
+	return DeltaChange{id: id, kind: changeSeriesMaster, template: patch}
+}
+
+// NewSeriesInstanceChange sets the instants of one occurrence of a recurring
+// series. The occurrence takes every other field from its series template.
+func NewSeriesInstanceChange(id shared.EventID, instance SeriesInstance) DeltaChange {
+	return DeltaChange{id: id, kind: changeSeriesInstance, instance: instance}
 }
 
 // ID returns the provider-issued event identifier.
 func (c DeltaChange) ID() shared.EventID { return c.id }
 
 // Upsert returns the patch of an upsert change and reports whether c is one.
-func (c DeltaChange) Upsert() (OccurrencePatch, bool) { return c.patch, !c.removed }
+func (c DeltaChange) Upsert() (OccurrencePatch, bool) { return c.patch, c.kind == changeUpsert }
 
 // IsRemoved reports whether c removes the occurrence.
-func (c DeltaChange) IsRemoved() bool { return c.removed }
+func (c DeltaChange) IsRemoved() bool { return c.kind == changeRemoved }
+
+// SeriesMaster returns the template patch of a series master change and reports whether c is one.
+func (c DeltaChange) SeriesMaster() (SeriesTemplatePatch, bool) {
+	return c.template, c.kind == changeSeriesMaster
+}
+
+// SeriesInstance returns the instance of a series occurrence change and reports whether c is one.
+func (c DeltaChange) SeriesInstance() (SeriesInstance, bool) {
+	return c.instance, c.kind == changeSeriesInstance
+}
 
 func (c DeltaChange) String() string {
-	if c.removed {
+	switch c.kind {
+	case changeRemoved:
 		return "Removed{id: " + shared.Redacted + "}"
+	case changeSeriesMaster:
+		return fmt.Sprintf("SeriesMaster{id: %s, template: %v}", shared.Redacted, c.template)
+	case changeSeriesInstance:
+		return fmt.Sprintf("SeriesInstance{id: %s, instance: %v}", shared.Redacted, c.instance)
+	default:
+		return fmt.Sprintf("Upsert{id: %s, patch: %v}", shared.Redacted, c.patch)
 	}
-	return fmt.Sprintf("Upsert{id: %s, patch: %v}", shared.Redacted, c.patch)
 }
 
 // Format prints the redacted form for every verb.

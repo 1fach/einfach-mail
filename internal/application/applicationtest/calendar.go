@@ -230,7 +230,11 @@ func applyCalendarChange(
 ) []domaincalendar.Occurrence {
 	index := slices.IndexFunc(events, func(event domaincalendar.Occurrence) bool { return event.ID() == change.ID() })
 	patch, upsert := change.Upsert()
+	_, isSeriesMaster := change.SeriesMaster()
+	_, isSeriesInstance := change.SeriesInstance()
 	switch {
+	case isSeriesMaster || isSeriesInstance:
+		return events
 	case !upsert && index >= 0:
 		return slices.Delete(events, index, index+1)
 	case !upsert:

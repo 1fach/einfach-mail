@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 3
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 17
+	LatestSchemaVersion = 18
 )
 
 type schemaMigration struct {
@@ -19,7 +19,7 @@ type schemaMigration struct {
 }
 
 // schemaMigrations defines the ordered SQLite schema migrations
-// (versions 1..17). Each entry runs inside its own transaction and advances
+// (versions 1..18). Each entry runs inside its own transaction and advances
 // PRAGMA user_version atomically.
 var schemaMigrations = []schemaMigration{
 	{
@@ -656,6 +656,116 @@ SELECT account_id, operation_id, target_kind, recipient, NULL,
 FROM mail_pending_send_v2;
 
 DROP TABLE mail_pending_send_v2;
+`,
+	},
+	{
+		version: 18,
+		sql: `
+-- Recurring-series templates and instances of a Graph calendar view. A series
+-- master is never an event: its template supplies the fields of its instances.
+-- is_rebuild separates the active snapshot (0) from a replacement scan (1).
+CREATE TABLE calendar_series_template (
+    account_id TEXT NOT NULL,
+    range_start_seconds INTEGER NOT NULL,
+    range_start_nanoseconds INTEGER NOT NULL
+        CHECK (range_start_nanoseconds BETWEEN 0 AND 999999999),
+    range_end_seconds INTEGER NOT NULL,
+    range_end_nanoseconds INTEGER NOT NULL
+        CHECK (range_end_nanoseconds BETWEEN 0 AND 999999999),
+    local_start_julian_day INTEGER NOT NULL,
+    local_end_julian_day INTEGER NOT NULL,
+    master_id TEXT NOT NULL,
+    is_rebuild INTEGER NOT NULL CHECK (is_rebuild IN (0, 1)),
+    subject TEXT,
+    location TEXT,
+    is_all_day INTEGER NOT NULL CHECK (is_all_day IN (0, 1)),
+    original_start_time_zone TEXT,
+    original_end_time_zone TEXT,
+    PRIMARY KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day,
+        master_id,
+        is_rebuild
+    ),
+    FOREIGN KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) REFERENCES calendar_view_sync_state (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) ON DELETE CASCADE
+);
+
+CREATE TABLE calendar_series_instance (
+    account_id TEXT NOT NULL,
+    range_start_seconds INTEGER NOT NULL,
+    range_start_nanoseconds INTEGER NOT NULL
+        CHECK (range_start_nanoseconds BETWEEN 0 AND 999999999),
+    range_end_seconds INTEGER NOT NULL,
+    range_end_nanoseconds INTEGER NOT NULL
+        CHECK (range_end_nanoseconds BETWEEN 0 AND 999999999),
+    local_start_julian_day INTEGER NOT NULL,
+    local_end_julian_day INTEGER NOT NULL,
+    event_id TEXT NOT NULL,
+    is_rebuild INTEGER NOT NULL CHECK (is_rebuild IN (0, 1)),
+    master_id TEXT NOT NULL,
+    start_seconds INTEGER NOT NULL,
+    start_nanoseconds INTEGER NOT NULL
+        CHECK (start_nanoseconds BETWEEN 0 AND 999999999),
+    end_seconds INTEGER NOT NULL,
+    end_nanoseconds INTEGER NOT NULL
+        CHECK (end_nanoseconds BETWEEN 0 AND 999999999),
+    PRIMARY KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day,
+        event_id,
+        is_rebuild
+    ),
+    FOREIGN KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) REFERENCES calendar_view_sync_state (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) ON DELETE CASCADE,
+    CHECK (
+        start_seconds < end_seconds
+        OR (start_seconds = end_seconds AND start_nanoseconds < end_nanoseconds)
+    )
+);
+
+CREATE INDEX calendar_series_instance_master
+    ON calendar_series_instance (account_id, master_id, is_rebuild);
 `,
 	},
 }
