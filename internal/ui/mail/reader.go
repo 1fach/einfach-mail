@@ -30,7 +30,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 
 	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
 		v.buildHeader(c, clock)
-		v.buildTopFeedbackBanners(c)
+		v.buildTopFeedbackBanners(c, clock)
 		ui.Column(c.Key("mail-panes-host")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			if wide {
 				ui.Split(c.Key("mail-split"), &v.listWidth, func() {
@@ -125,8 +125,8 @@ func (v *View) folderReadUnavailableReason() string {
 	return "Complete a successful mail sync before marking messages as read."
 }
 
-func (v *View) buildTopFeedbackBanners(c *ui.Context) {
-	var hasBanner bool
+func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalClock) {
+	hasBanner := v.syncStatus == syncFailed
 	if v.pendingSend != nil {
 		hasBanner = true
 	}
@@ -140,6 +140,9 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context) {
 		return
 	}
 	ui.Column(c.Key("mail-top-feedback")).Padding(theme.SpaceS, theme.SpaceL, 0, theme.SpaceL).Gap(theme.SpaceXS).Children(func() {
+		if v.syncStatus == syncFailed {
+			v.buildSyncFailureNotice(c, clock.Now())
+		}
 		if v.pendingSend != nil {
 			spec := components.InfoBarSpec{
 				ID:              "mail-pending-send-banner",
@@ -291,7 +294,7 @@ func (v *View) buildMessageReaderPane(
 
 func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
 	ui.Column(c.Key("mail-reader-empty")).Fill().Center().Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
-		if v.writeRecovery != recoveryNone && !(v.syncStatus.isActive() && v.writeRecovery == recoveryInitialSyncRequired) {
+		if v.writeRecoveryNoticeVisible() {
 			v.buildWriteRecoveryBanner(c)
 			return
 		}
@@ -412,11 +415,18 @@ func (v *View) buildWriteStatusBar(
 	components.InfoBar(c, spec)
 }
 
-func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
+// writeRecoveryNoticeVisible reports whether a write recovery notice shows. The
+// first-sync requirement stays hidden while a sync runs or has failed, because
+// the sync state already says it and offers the retry.
+func (v *View) writeRecoveryNoticeVisible() bool {
 	if v.writeRecovery == recoveryNone {
-		return
+		return false
 	}
-	if v.syncStatus.isActive() && v.writeRecovery == recoveryInitialSyncRequired {
+	return v.writeRecovery != recoveryInitialSyncRequired || (!v.syncStatus.isActive() && v.syncStatus != syncFailed)
+}
+
+func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
+	if !v.writeRecoveryNoticeVisible() {
 		return
 	}
 	msg := writeRecoveryMessage(v.writeRecovery)
@@ -434,26 +444,28 @@ func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
 	})
 }
 
+// buildFolderReconciliationNotice explains why message changes are blocked
+// until a sync reconciles the folder. A failed sync has its own notice above
+// the panes, so this one stays out of its way.
 func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
-	if v.selectedFolder == nil {
+	if v.selectedFolder == nil || !v.folderWriteSyncReq || v.syncStatus == syncFailed {
 		return
 	}
-	var msg string
-	switch {
-	case v.folderWriteSyncReq:
-		msg = "A message change in this folder needs syncing. Sync mail before changing read state, follow-up flags, copying, moving, archiving, or deleting messages again."
-	case v.syncStatus == syncFailed:
-		msg = "Mail sync failed. Retry sync before changing read state, follow-up flags, copying, moving, archiving, or deleting messages."
-	default:
-		return
+	msg := "A message change in this folder needs syncing."
+	if actions := syncGatedActions(v.mailCaps()); actions != "" {
+		msg += " Sync mail before " + actions + " again."
+	} else {
+		msg += " Sync mail to bring this folder up to date."
 	}
-	components.InfoBar(c, components.InfoBarSpec{
+	spec := components.InfoBarSpec{
 		ID:              "read-state-reconciliation",
 		Tone:            theme.ToneWarning,
 		Message:         msg,
 		Alert:           true,
 		AccessibleLabel: msg,
-	})
+	}
+	v.addSyncAction(&spec)
+	components.InfoBar(c, spec)
 }
 
 func (v *View) buildMessageCommandBar(c *ui.Context) {
