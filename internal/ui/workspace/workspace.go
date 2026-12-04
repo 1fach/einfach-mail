@@ -426,7 +426,7 @@ func (w *Workspace) buildDrawerOverlay(c *ui.Context, translucent bool) {
 
 func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) ui.Element {
 	return ui.Column(c.Key("workspace-nav-drawer")).
-		Width(components.ExpandedPaneWidth).
+		Width(theme.Scaled(c, components.ExpandedPaneWidth)).
 		FillHeight().
 		Background(navFill).
 		BorderWidth(0, 1, 0, 0).
@@ -473,7 +473,7 @@ func (w *Workspace) buildAccountIdentityHeader(c *ui.Context) {
 				ui.Text(c, label).Bold().SingleLine()
 				if mailbox, hasMailbox := profile.Mailbox().Get(); hasMailbox && mailbox.Address() != label {
 					ui.Text(c, mailbox.Address()).
-						FontSize(theme.FontCaption).
+						FontSize(theme.Caption(c)).
 						TextColor(p.TextMuted).
 						SingleLine()
 				}

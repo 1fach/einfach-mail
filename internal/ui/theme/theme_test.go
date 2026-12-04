@@ -83,7 +83,7 @@ func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 			if got.Dark != p.Dark {
 				t.Errorf("Dark = %v, want %v", got.Dark, p.Dark)
 			}
-			if got.Radius != RadiusControl || got.Spacing != SpaceXS || got.FontSize != FontBody {
+			if got.Radius != RadiusControl || got.Spacing != SpaceXS || got.FontSize != fontBody {
 				t.Errorf("metrics radius=%v spacing=%v font=%v", got.Radius, got.Spacing, got.FontSize)
 			}
 			if got.FocusRingWidth != FocusRingWidth || got.FocusRingOffset != FocusRingOffset {
@@ -272,7 +272,7 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	if !(RadiusControl < RadiusCard && RadiusCard < RadiusPill) {
 		t.Error("radii are not ordered control < card < pill")
 	}
-	if !(FontCaption < FontBody && FontBody < FontSubtitle && FontSubtitle < FontTitle) {
+	if !(fontCaption < fontBody && fontBody < fontSubtitle && fontSubtitle < fontTitle) {
 		t.Error("type sizes are not ordered")
 	}
 }
@@ -305,5 +305,47 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 				t.Errorf("theme font size after the desktop moved back to %vx = %v, want %v", tc.scale, v.theme.FontSize, tc.want)
 			}
 		})
+	}
+}
+
+func TestTypeTokensFollowTheTextSize(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
+			var caption, body, subtitle, title, length float32
+			view := func(c *ui.Context) {
+				Install(c, false)
+				caption, body, subtitle, title = Caption(c), Body(c), Subtitle(c), Title(c)
+				length = Scaled(c, 48)
+			}
+			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+			for _, tc := range []struct {
+				token     string
+				got, want float32
+			}{
+				{"caption", caption, 12 * scale},
+				{"body", body, 14 * scale},
+				{"subtitle", subtitle, 20 * scale},
+				{"title", title, 24 * scale},
+				{"a 48px length", length, 48 * scale},
+			} {
+				if tc.got != tc.want {
+					t.Errorf("%s = %v, want %v", tc.token, tc.got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestInstallLeavesAccentAndContrastToThePalette(t *testing.T) {
+	v := &installView{}
+	ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{
+		TextScale:    1.5,
+		Accent:       ui.Hex("#ff00ff"),
+		HighContrast: true,
+	}})
+	want := Light().UITheme()
+	if v.theme.Accent != want.Accent || v.theme.Border != want.Border || v.theme.TextMuted != want.TextMuted {
+		t.Errorf("accent %+v border %+v muted %+v, want the palette's %+v %+v %+v",
+			v.theme.Accent, v.theme.Border, v.theme.TextMuted, want.Accent, want.Border, want.TextMuted)
 	}
 }

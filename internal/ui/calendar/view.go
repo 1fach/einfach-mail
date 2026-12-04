@@ -26,6 +26,10 @@ func icon(shapes string) *ui.SVG {
 		shapes + `</svg>`))
 }
 
+// miniMonthDayHeight is the height of a day of the month picker at the usual
+// text size.
+const miniMonthDayHeight float32 = 28
+
 // layoutLabels are the switcher segments, in Layout order.
 var layoutLabels = []string{"Grid", "Agenda"}
 
@@ -55,7 +59,7 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 		if rail {
 			ui.Button(c.Key("calendar-nav-sync"), "").Label("Sync calendar").Tooltip("Sync calendar").
 				Disabled(v.status.active()).OnClick(v.Refresh).
-				Children(func() { ui.Icon(c, syncIcon).FontSize(theme.FontSubtitle) })
+				Children(func() { ui.Icon(c, syncIcon).FontSize(theme.Subtitle(c)) })
 			return
 		}
 		v.buildMiniMonth(c)
@@ -77,8 +81,8 @@ func (v *View) buildSyncAge(c *ui.Context) {
 	}
 	p := theme.Of(c)
 	ui.Row(c.Key("calendar-sync-age")).Gap(theme.SpaceXS).Children(func() {
-		ui.Text(c, "Updated").FontSize(theme.FontCaption).TextColor(p.TextMuted)
-		components.SyncAge(c, v.lastSync).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		ui.Text(c, "Updated").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		components.SyncAge(c, v.lastSync).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 	})
 }
 
@@ -96,7 +100,7 @@ func (v *View) buildMiniMonth(c *ui.Context) {
 		ui.Row(c.Key("month-weekdays")).Children(func() {
 			for _, day := range grid.weeks[0] {
 				ui.Text(c.Key("weekday-"+weekdayAbbreviation(day)), weekdayAbbreviation(day)[:2]).
-					FontSize(theme.FontCaption).TextColor(p.TextMuted).TextAlign(ui.Center).Grow(1).Basis(0)
+					FontSize(theme.Caption(c)).TextColor(p.TextMuted).TextAlign(ui.Center).Grow(1).Basis(0)
 			}
 		})
 		for w, week := range grid.weeks {
@@ -122,7 +126,7 @@ func (v *View) buildMiniMonthDay(c *ui.Context, grid monthGrid, day, today compo
 	cell := ui.ButtonBase(c.Key("day-" + dateKey(day))).
 		Label(label).
 		AccessSelected(selectedWeek).
-		Grow(1).Basis(0).Height(28).
+		Grow(1).Basis(0).Height(theme.Scaled(c, miniMonthDayHeight)).
 		Radius(theme.RadiusControl).
 		AlignItems(ui.Center).Justify(ui.Center).
 		OnClick(func() { v.ShowDate(day) })
@@ -136,7 +140,7 @@ func (v *View) buildMiniMonthDay(c *ui.Context, grid monthGrid, day, today compo
 		cell.Border(1, p.Primary)
 	}
 	cell.Children(func() {
-		text := ui.Text(c, strconv.Itoa(day.Day)).FontSize(theme.FontCaption)
+		text := ui.Text(c, strconv.Itoa(day.Day)).FontSize(theme.Caption(c))
 		if !grid.inMonth(day) {
 			text.TextColor(p.TextMuted)
 		}
@@ -148,7 +152,7 @@ func (v *View) buildMiniMonthDay(c *ui.Context, grid monthGrid, day, today compo
 
 func iconButton(c *ui.Context, key, label string, svg *ui.SVG, onClick func()) ui.Element {
 	return ui.Button(c.Key(key), "").Label(label).Tooltip(label).OnClick(onClick).
-		Children(func() { ui.Icon(c, svg).FontSize(theme.FontBody + 2) })
+		Children(func() { ui.Icon(c, svg).FontSize(theme.Body(c) + 2) })
 }
 
 // BuildContent builds the week: its header and commands, the status bars,

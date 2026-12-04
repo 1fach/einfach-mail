@@ -35,7 +35,7 @@ func Page(c *ui.Context, s PageSpec, body func()) ui.Element {
 			Children(func() {
 				ui.Column(c).Gap(theme.SpaceXS).Children(func() {
 					ui.Text(c, s.Title).
-						FontSize(theme.FontTitle).
+						FontSize(theme.Title(c)).
 						Bold().
 						Role(ui.RoleHeading).
 						Level(1)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/workspace"
 )
 
@@ -35,25 +36,48 @@ type textScreen struct {
 	dest     workspace.Destination
 	clicks   []string
 	ready    string
+	// layer is set for a screen whose last click opens a dialog or popover
+	// over the rest. The text under it overlaps it by design, so only the
+	// layer's own text is checked for overlap.
+	layer bool
 }
 
 var textScreens = []textScreen{
-	{"mail-list", workspace.PreviewFullAccess, workspace.DestinationMail, nil, "Q4 release checklist"},
-	{"mail-reader", workspace.PreviewFullAccess, workspace.DestinationMail, []string{"Q4 release checklist"}, "Load HTML"},
-	{"mail-composer", workspace.PreviewFullAccess, workspace.DestinationMail, []string{"New mail"}, "New message"},
-	{"calendar-grid", workspace.PreviewFullAccess, workspace.DestinationCalendar, nil, "Weekly Team Standup"},
-	{"calendar-all-day-overflow", workspace.PreviewFullAccess, workspace.DestinationCalendar, []string{"+3 more"}, "Partner Offsite"},
-	{"calendar-agenda", workspace.PreviewFullAccess, workspace.DestinationCalendar, []string{"Agenda"}, "Design Review"},
-	{"calendar-composer", workspace.PreviewFullAccess, workspace.DestinationCalendar, []string{"New event…"}, "New calendar event"},
-	{"accounts", workspace.PreviewFullAccess, workspace.DestinationSettings, nil, "Einfach Mail Preview"},
-	{"account-setup", workspace.PreviewExchangeForm, workspace.DestinationSettings, nil, "Discover endpoint"},
-	{"appearance", workspace.PreviewFullAccess, workspace.DestinationSettings, []string{"Appearance"}, "Dark"},
-	{"experimental", workspace.PreviewFullAccess, workspace.DestinationSettings, []string{"Experimental"}, "Translucent navigation pane"},
+	{name: "mail-list", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		ready: "Q4 release checklist"},
+	{name: "mail-reader", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Q4 release checklist"}, ready: "Load HTML"},
+	{name: "mail-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"New mail"}, ready: "New message", layer: true},
+	{name: "calendar-grid", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		ready: "Weekly Team Standup"},
+	{name: "calendar-all-day-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"+3 more"}, ready: "Partner Offsite", layer: true},
+	{name: "calendar-agenda", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Agenda"}, ready: "Design Review"},
+	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"New event…"}, ready: "New calendar event", layer: true},
+	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
+		ready: "Einfach Mail Preview"},
+	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
+		ready: "Discover endpoint"},
+	{name: "appearance", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
+		clicks: []string{"Appearance"}, ready: "Dark"},
+	{name: "experimental", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
+		clicks: []string{"Experimental"}, ready: "Translucent navigation pane"},
+}
+
+// textScreenView is a screen laid out in a window.
+type textScreenView struct {
+	*ui.Tester
+	// under are the texts that were drawn before the screen's dialog or
+	// popover opened over them.
+	under map[string]bool
 }
 
 // openTextScreen lays the screen out in a window of size under the desktop's
 // text scale, as the app starts under it.
-func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) *ui.Tester {
+func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) *textScreenView {
 	t.Helper()
 	ws := buildPreviewWorkspace(previewConfig{
 		Enabled:            true,
@@ -63,13 +87,16 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
 	})
-	driveTextScreen(t, tt, s)
-	return tt
+	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s)}
 }
 
-func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) {
+// driveTextScreen clicks through to the screen and waits for it to show. For
+// a screen with a layer it returns the texts that were drawn before the last
+// click.
+func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool {
 	t.Helper()
-	for _, click := range s.clicks {
+	var under map[string]bool
+	for i, click := range s.clicks {
 		// The compact layout keeps the navigation actions in the drawer.
 		if _, ok := tt.Find(click); !ok && tt.HasText("Open navigation") {
 			if err := tt.Click("Open navigation"); err != nil {
@@ -77,15 +104,22 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) {
 			}
 		}
 		waitUntil(t, tt, func() bool { _, ok := tt.Find(click); return ok }, "control "+click)
+		if s.layer && i == len(s.clicks)-1 {
+			under = map[string]bool{}
+			for _, text := range tt.Texts() {
+				under[text] = true
+			}
+		}
 		if err := tt.Click(click); err != nil {
 			t.Fatalf("%s: click %q: %v", s.name, click, err)
 		}
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
+	return under
 }
 
 // textHeight returns the height of the box of text, and whether it is drawn.
-func textHeight(tt *ui.Tester, text string) (float32, bool) {
+func textHeight(tt *textScreenView, text string) (float32, bool) {
 	r, ok := tt.Find(text)
 	return r.H, ok && r.H > 0
 }
@@ -115,6 +149,27 @@ func TestTextScaleEnlargesBodyAndCaptionText(t *testing.T) {
 	}
 }
 
+// The expanded navigation pane keeps its width so that the content beside it
+// keeps its room; the icon rail grows with its icons.
+func TestTextScaleNavigationWidth(t *testing.T) {
+	mail := textScreens[0]
+	for _, scale := range append([]float32{1}, textScales...) {
+		for _, tc := range []struct {
+			size windowSize
+			want float32
+		}{
+			{textScaleWindows[0], components.ExpandedPaneWidth},
+			{textScaleWindows[1], components.RailWidth * scale},
+		} {
+			tt := openTextScreen(t, mail, tc.size, scale)
+			nav, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation")
+			if !ok || nav.Bounds.W != tc.want {
+				t.Errorf("navigation is %vpx wide in the %s window at %vx text, want %vpx", nav.Bounds.W, tc.size.name, scale, tc.want)
+			}
+		}
+	}
+}
+
 func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 	mail := textScreens[0]
 	ws := buildPreviewWorkspace(previewConfig{
@@ -122,8 +177,8 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 		Scenario:           mail.scenario,
 		InitialDestination: mail.dest,
 	}, nil, &previewHTMLRenderer{})
-	tt := ui.NewTester(ws.Build, 1280, 800)
-	driveTextScreen(t, tt, mail)
+	tt := &textScreenView{Tester: ui.NewTester(ws.Build, 1280, 800)}
+	driveTextScreen(t, tt.Tester, mail)
 	usual, _ := textHeight(tt, "Q4 release checklist")
 
 	tt.SetPreferences(ui.Preferences{TextScale: 1.5})
@@ -146,7 +201,10 @@ func TestTextScaleKeepsEveryScreenReadable(t *testing.T) {
 			for _, scale := range textScales {
 				t.Run(fmt.Sprintf("%s/%s/%vx", s.name, size.name, scale), func(t *testing.T) {
 					tt := openTextScreen(t, s, size, scale)
-					checkTextGrew(t, base, tt, scale)
+					if s.layer && len(tt.layerTexts()) == 0 {
+						t.Fatalf("%s drew no text over the screen", s.name)
+					}
+					checkTextGrew(t, base, tt, size, scale)
 					checkNoTextOverlap(t, base, tt)
 				})
 			}
@@ -159,22 +217,35 @@ func TestTextScaleKeepsEveryScreenReadable(t *testing.T) {
 // groups that hold text and keep a size of their own.
 const lineTextMaxHeight = 27
 
-// checkTextGrew fails for each single-line text that is not at least scale
-// times as tall as at the usual size: its box was clipped or its size never
-// followed the desktop.
-func checkTextGrew(t *testing.T, base, tt *ui.Tester, scale float32) {
+// minGrowth is how much of the text's growth a box that holds one line of it
+// must show. A control adds padding of its own to the line, so it grows a
+// little less than the text does; a box of a fixed height does not grow, and
+// clips the text.
+const minGrowth = 0.6
+
+// ownSize are the texts of controls MyGo draws at a size of their own, which
+// hold an icon and no text, such as the toolbar's overflow button.
+var ownSize = map[string]bool{"More": true}
+
+// checkTextGrew fails for each single-line text that did not grow with the
+// desktop's text size: its size never followed the setting, or a box of a
+// fixed height clips it.
+func checkTextGrew(t *testing.T, base, tt *textScreenView, size windowSize, scale float32) {
 	t.Helper()
 	for _, text := range base.Texts() {
-		usual, ok := textHeight(base, text)
-		if !ok || usual > lineTextMaxHeight {
+		usual, ok := textBox(base, text)
+		if !ok || usual.H > lineTextMaxHeight || ownSize[text] {
 			continue
 		}
-		got, ok := textHeight(tt, text)
-		if !ok {
+		got, ok := textBox(tt, text)
+		// A text at the edge of the window is cut by scrolling, not by its
+		// box.
+		if !ok || touchesEdge(got, size) {
 			continue
 		}
-		if got < usual*scale*0.95 {
-			t.Errorf("%q is %vpx tall, want at least %vpx: %vpx at the usual size", text, got, usual*scale*0.95, usual)
+		want := usual.H * (1 + minGrowth*(scale-1))
+		if got.H < want {
+			t.Errorf("%q is %vpx tall at %vx text, want at least %vpx: %vpx at the usual size", text, got.H, scale, want, usual.H)
 		}
 	}
 }
@@ -182,19 +253,19 @@ func checkTextGrew(t *testing.T, base, tt *ui.Tester, scale float32) {
 // checkNoTextOverlap fails for two texts whose boxes cross one another where
 // they do not at the usual size. A box inside another is a label around its
 // content, not an overlap.
-func checkNoTextOverlap(t *testing.T, base, tt *ui.Tester) {
+func checkNoTextOverlap(t *testing.T, base, tt *textScreenView) {
 	t.Helper()
-	crossing := func(tt *ui.Tester) map[[2]string]bool {
+	crossing := func(tt *textScreenView) map[[2]string]bool {
 		found := map[[2]string]bool{}
-		texts := tt.Texts()
+		texts := tt.layerTexts()
 		for i, a := range texts {
-			ra, ok := tt.Find(a)
-			if !ok || ra.W <= 0 || ra.H <= 0 {
+			ra, ok := textBox(tt, a)
+			if !ok {
 				continue
 			}
 			for _, b := range texts[i+1:] {
-				rb, ok := tt.Find(b)
-				if !ok || rb.W <= 0 || rb.H <= 0 || a == b {
+				rb, ok := textBox(tt, b)
+				if !ok || a == b {
 					continue
 				}
 				if overlapArea(ra, rb) > 2 && !contains(ra, rb) && !contains(rb, ra) {
@@ -210,6 +281,32 @@ func checkNoTextOverlap(t *testing.T, base, tt *ui.Tester) {
 			t.Errorf("%q and %q overlap", pair[0], pair[1])
 		}
 	}
+}
+
+// layerTexts returns the texts of the topmost layer: all of them for a screen
+// without one, and for a dialog or popover those it added over the screen. A
+// dialog opened from the compact navigation drawer is drawn over the drawer,
+// whose text it covers by design.
+func (v *textScreenView) layerTexts() []string {
+	var texts []string
+	for _, text := range v.Texts() {
+		if !v.under[text] {
+			texts = append(texts, text)
+		}
+	}
+	if v.under == nil {
+		return v.Texts()
+	}
+	return texts
+}
+
+func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
+	r, ok := tt.Find(text)
+	return r, ok && r.W > 0 && r.H > 0
+}
+
+func touchesEdge(r ui.Rect, size windowSize) bool {
+	return r.X <= 0 || r.Y <= 0 || r.X+r.W >= float32(size.width) || r.Y+r.H >= float32(size.height)
 }
 
 func overlapArea(a, b ui.Rect) float32 {

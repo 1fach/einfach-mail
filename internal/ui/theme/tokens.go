@@ -20,13 +20,15 @@ const (
 	RadiusPill    float32 = 999
 )
 
-// Typography sizes in device-independent pixels. Body is the base size of the
-// interface; weight, not size, separates body from strong body.
+// Typography sizes in device-independent pixels at the usual text size. Body
+// is the base size of the interface; weight, not size, separates body from
+// strong body. A view reads them through [Caption], [Body], [Subtitle] and
+// [Title], which follow the desktop's text size.
 const (
-	FontCaption  float32 = 12
-	FontBody     float32 = 14
-	FontSubtitle float32 = 20
-	FontTitle    float32 = 24
+	fontCaption  float32 = 12
+	fontBody     float32 = 14
+	fontSubtitle float32 = 20
+	fontTitle    float32 = 24
 )
 
 // Focus ring metrics. The ring is drawn by MyGo only for keyboard focus.

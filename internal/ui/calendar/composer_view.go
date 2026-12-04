@@ -42,7 +42,7 @@ func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 	p := theme.Of(c)
 	caps := v.capabilities()
 	ui.Column(c.Key("composer-body")).Width(420).Gap(theme.SpaceM).Children(func() {
-		ui.Text(c, comp.title).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Text(c, comp.title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		if comp.phase == phaseLoading {
 			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
 				ui.Spinner(c).Label("Checking event details…")
@@ -83,7 +83,7 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	})
 	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
 	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
-	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.FontCaption).TextColor(theme.Of(c).TextMuted)
+	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
 // buildDateTimeField edits one wall time with a date and a time input.

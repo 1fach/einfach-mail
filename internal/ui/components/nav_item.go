@@ -81,7 +81,7 @@ func NavItem(c *ui.Context, s NavItemSpec) ui.Element {
 	p := theme.Of(c)
 	btn := ui.ButtonBase(c.Key(s.ID)).
 		Label(s.accessibleLabel()).
-		Height(navItemHeight).
+		Height(theme.Scaled(c, navItemHeight)).
 		Radius(theme.RadiusControl).
 		PaddingX(theme.SpaceS).
 		Gap(theme.SpaceM).
@@ -116,23 +116,23 @@ func navItemContent(c *ui.Context, s NavItemSpec, p theme.Palette) {
 		ui.Box(c).
 			Absolute().
 			Left(0).
-			Top((navItemHeight-navPillHeight)/2).
-			Size(navPillWidth, navPillHeight).
+			Top(theme.Scaled(c, navItemHeight-navPillHeight)/2).
+			Size(navPillWidth, theme.Scaled(c, navPillHeight)).
 			Radius(theme.RadiusPill).
 			Background(p.Primary).
 			PassThrough()
 	}
 	if s.IconOnly {
 		if s.Icon != nil {
-			ui.Icon(c, s.Icon).FontSize(theme.FontSubtitle).Margin(0, ui.Auto)
+			ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c)).Margin(0, ui.Auto)
 		}
 		return
 	}
 	if s.Icon != nil {
-		ui.Icon(c, s.Icon).FontSize(theme.FontSubtitle)
+		ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
 	}
 	ui.Text(c, s.Label).SingleLine().Grow(1)
 	if n := s.shownUnread(); n > 0 {
-		ui.Text(c, unreadText(n)).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		ui.Text(c, unreadText(n)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 	}
 }

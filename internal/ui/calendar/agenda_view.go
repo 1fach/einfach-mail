@@ -11,8 +11,12 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// detailsWidth is the width of the selected event's panel.
-const detailsWidth float32 = 280
+const (
+	// detailsWidth is the width of the selected event's panel.
+	detailsWidth float32 = 280
+	// agendaTimeWidth is the width of the time column of an agenda row.
+	agendaTimeWidth float32 = 120
+)
 
 // buildAgenda builds the week as one listbox of day-grouped events, moved
 // through with Up, Down, Home and End; Enter opens the selected event.
@@ -30,7 +34,7 @@ func (v *View) buildAgenda(c *ui.Context, agenda weekAgenda) {
 				events := agenda.dayEvents(day)
 				if len(events) == 0 {
 					ui.Text(c.Key("agenda-empty-"+dateKey(day.date)), "No events").
-						FontSize(theme.FontCaption).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
+						FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
 				}
 				for offset, event := range events {
 					index := day.start + offset
@@ -59,11 +63,11 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 	place.Focus = v.eventFocus.Handle(key)
 	place.OnActivate = func() { v.activateEvent(key) }
 	components.ListOption(c, place, func() {
-		ui.Text(c, event.timeLabel).Width(120).Shrink(0).TextColor(p.TextMuted).SingleLine()
+		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
 		ui.Column(c).Grow(1).Children(func() {
 			ui.Text(c, eventSubject(event.event)).Bold().SingleLine()
 			if location, ok := event.event.Location().Get(); ok && location != "" {
-				ui.Text(c, location).FontSize(theme.FontCaption).TextColor(p.TextMuted).SingleLine()
+				ui.Text(c, location).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
 			}
 		})
 	})
@@ -117,12 +121,12 @@ func (v *View) buildEventDetails(c *ui.Context, agenda weekAgenda) {
 	ui.Column(c.Key("event-details")).Width(detailsWidth).Shrink(0).Padding(theme.SpaceL).Gap(theme.SpaceS).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Role(ui.RoleRegion).Label("Event details").
 		Children(func() {
-			ui.Text(c, eventSubject(event)).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+			ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 			ui.Text(c, v.eventTimeRange(selected))
 			if location, ok := event.Location().Get(); ok && location != "" {
 				ui.Text(c, "Location: "+location)
 			}
-			ui.Text(c, "Times in "+v.week.ZoneLabel()).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+			ui.Text(c, "Times in "+v.week.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
 				v.buildDetailActions(c, selected)
 			})

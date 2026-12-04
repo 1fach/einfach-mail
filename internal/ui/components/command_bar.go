@@ -77,7 +77,7 @@ func commandButton(c *ui.Context, cmd Command) {
 	}
 	btn.Gap(theme.SpaceS).Children(func() {
 		if cmd.Icon != nil {
-			ui.Icon(c, cmd.Icon).FontSize(theme.FontBody + 2)
+			ui.Icon(c, cmd.Icon).FontSize(theme.Body(c) + 2)
 		}
 		ui.Text(c, cmd.Label).SingleLine()
 	})
