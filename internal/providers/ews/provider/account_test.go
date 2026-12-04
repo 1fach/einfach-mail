@@ -202,8 +202,8 @@ func TestAccount_BearerRefreshOn401(t *testing.T) {
 	if tokens.calls != 1 {
 		t.Fatalf("expected 1 bearer refresh on 401, got %d", tokens.calls)
 	}
-	if acct.Profile.Capabilities().CanReviewMailWritePermission() {
-		t.Fatal("EWS capabilities must not advertise Graph MailWritePermissionReview")
+	if acct.Profile.Capabilities().CanReviewWritePermission() {
+		t.Fatal("EWS capabilities must not advertise Graph WritePermissionReview")
 	}
 }
 

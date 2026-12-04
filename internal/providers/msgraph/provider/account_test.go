@@ -201,8 +201,8 @@ func TestProvider_ConnectPKCEProfileStorageAndSignOut(t *testing.T) {
 	if connected.Profile.ID().Value() != "account-123" || connected.Profile.Label() != "Ada Example" {
 		t.Fatalf("unexpected profile: %v", connected.Profile)
 	}
-	if !connected.Profile.Capabilities().CanReviewMailWritePermission() {
-		t.Fatal("expected MailWritePermissionReview enabled")
+	if !connected.Profile.Capabilities().CanReviewWritePermission() {
+		t.Fatal("expected WritePermissionReview enabled")
 	}
 
 	// Verify saved credential is verified v2 and ListFolders uses active token.

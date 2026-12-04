@@ -170,7 +170,7 @@ func (v *View) buildAccountDetails(c *ui.Context) {
 	})
 
 	canReview := (v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed) &&
-		caps.CanReviewMailWritePermission()
+		caps.CanReviewWritePermission()
 	if canReview {
 		v.buildPermissionReviewCard(c)
 	}

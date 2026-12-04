@@ -167,7 +167,7 @@ func allMailCapabilities() domainaccount.Capabilities {
 	return domainaccount.NewCapabilities(
 		domainaccount.NewMailCapabilities(actions...),
 		domainaccount.ViewOnlyCalendarCapabilities(),
-	).WithMailWritePermissionReview()
+	).WithWritePermissionReview()
 }
 
 func makeTestFolder(
