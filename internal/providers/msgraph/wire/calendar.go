@@ -341,16 +341,38 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 	if hasTime {
 		patch.SetTime(timePatch)
 	}
+	if derefString(ev.EventType) == graphEventTypeException {
+		masterID, err := ev.seriesMasterID()
+		if err != nil {
+			return calendar.DeltaChange{}, err
+		}
+		return calendar.NewSeriesExceptionChange(id, masterID, patch), nil
+	}
 	return calendar.NewUpsertChange(id, patch), nil
 }
 
 // Graph sends a recurring series as one seriesMaster record with every field
 // and one sparse occurrence record per instance in the view. Exceptions and
-// single instances are ordinary events with every field.
+// single instances are ordinary events with every field. An exception also
+// names its master, the only link to it: deleting the series sends one
+// removal for the master and nothing for its exceptions.
 const (
 	graphEventTypeSeriesMaster = "seriesMaster"
 	graphEventTypeOccurrence   = "occurrence"
+	graphEventTypeException    = "exception"
 )
+
+// seriesMasterID returns the series master a record of a series names.
+func (ev WireCalendarEvent) seriesMasterID() (shared.EventID, error) {
+	if ev.SeriesMasterID == nil {
+		return shared.EventID{}, transport.ErrInvalidRecord
+	}
+	masterID, err := shared.NewEventID(*ev.SeriesMasterID)
+	if err != nil {
+		return shared.EventID{}, transport.ErrInvalidRecord
+	}
+	return masterID, nil
+}
 
 // seriesMasterChange maps a seriesMaster record to its series template. The
 // master's own start and end are the series bounds, not an occurrence.
@@ -370,12 +392,9 @@ func (ev WireCalendarEvent) seriesMasterChange(id shared.EventID) (calendar.Delt
 // seriesInstanceChange maps a sparse occurrence record: only its series id and
 // instants are meaningful, every other field belongs to the series master.
 func (ev WireCalendarEvent) seriesInstanceChange(id shared.EventID) (calendar.DeltaChange, error) {
-	if ev.SeriesMasterID == nil {
-		return calendar.DeltaChange{}, transport.ErrInvalidRecord
-	}
-	masterID, err := shared.NewEventID(*ev.SeriesMasterID)
+	masterID, err := ev.seriesMasterID()
 	if err != nil {
-		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+		return calendar.DeltaChange{}, err
 	}
 	start, hasStart, err := parseOptionalCalendarTime(ev.Start)
 	if err != nil {

@@ -21,7 +21,13 @@ import (
 // and every master change rewrites the occurrences of its series, so
 // calendar_events never holds an occurrence with invented fields.
 //
-// Both tables carry is_rebuild. A replacement scan fills the is_rebuild = 1
+// An exception is a complete event of its own and never inherits from the
+// template. calendar_series_exception only remembers which master it belongs
+// to, because deleting a series sends one removal for the master and nothing
+// for its exceptions: the link, taken from the exception's own record, is how
+// that removal reaches them.
+//
+// All three tables carry is_rebuild. A replacement scan fills the is_rebuild = 1
 // rows alone and promotes them with the event rows, so a scan never resolves
 // against a template from the snapshot it replaces.
 
@@ -93,7 +99,31 @@ ON CONFLICT (
 	end_seconds = excluded.end_seconds,
 	end_nanoseconds = excluded.end_nanoseconds`
 
-var seriesTables = []string{"calendar_series_template", "calendar_series_instance"}
+const upsertSeriesExceptionSQL = `INSERT INTO calendar_series_exception (
+	account_id,
+	range_start_seconds,
+	range_start_nanoseconds,
+	range_end_seconds,
+	range_end_nanoseconds,
+	local_start_julian_day,
+	local_end_julian_day,
+	event_id,
+	is_rebuild,
+	master_id
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+ON CONFLICT (
+	account_id,
+	range_start_seconds,
+	range_start_nanoseconds,
+	range_end_seconds,
+	range_end_nanoseconds,
+	local_start_julian_day,
+	local_end_julian_day,
+	event_id,
+	is_rebuild
+) DO UPDATE SET master_id = excluded.master_id`
+
+var seriesTables = []string{"calendar_series_template", "calendar_series_instance", "calendar_series_exception"}
 
 // isRebuild is the is_rebuild value of the series rows that belong to t.
 func (t eventTable) isRebuild() int64 {
@@ -163,8 +193,9 @@ func applySeriesInstanceChange(
 	return storeSeriesOccurrence(ctx, tx, target, table, template, seriesInstanceRow{eventID: id, instance: instance})
 }
 
-// removeSeriesRecords drops what id owns as a series master or as a series
-// occurrence, and removes the events of the series it was the master of.
+// removeSeriesRecords drops what id owns as a series master, series occurrence
+// or series exception, and removes the occurrences and exceptions of the series
+// it was the master of.
 func removeSeriesRecords(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -172,23 +203,47 @@ func removeSeriesRecords(
 	table eventTable,
 	id domainshared.EventID,
 ) error {
-	instances, err := listSeriesInstances(ctx, tx, target, table, id)
-	if err != nil {
+	if err := removeSeriesEvents(ctx, tx, target, table, id); err != nil {
 		return err
-	}
-	for _, row := range instances {
-		if err := removeCalendarEvent(ctx, tx, target, table, row.eventID.Value()); err != nil {
-			return err
-		}
 	}
 	args := append(target.params(), table.isRebuild(), id.Value())
 	for _, statement := range []string{
 		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
+		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
 		`DELETE FROM calendar_series_template` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
 		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND event_id = ?9`,
+		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND event_id = ?9`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 			return mapStorageError("remove calendar series records", err)
+		}
+	}
+	return nil
+}
+
+// removeSeriesEvents removes the occurrences and exceptions of the series masterID.
+func removeSeriesEvents(
+	ctx context.Context,
+	tx *sql.Tx,
+	target calendarTarget,
+	table eventTable,
+	masterID domainshared.EventID,
+) error {
+	instances, err := listSeriesInstances(ctx, tx, target, table, masterID)
+	if err != nil {
+		return err
+	}
+	eventIDs := make([]string, 0, len(instances))
+	for _, row := range instances {
+		eventIDs = append(eventIDs, row.eventID.Value())
+	}
+	exceptionIDs, err := listSeriesExceptionIDs(ctx, tx, target, table, masterID)
+	if err != nil {
+		return err
+	}
+	for _, eventID := range append(eventIDs, exceptionIDs...) {
+		if err := removeCalendarEvent(ctx, tx, target, table, eventID); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -354,6 +409,54 @@ func writeSeriesInstance(
 		return mapStorageError("upsert calendar series instance", err)
 	}
 	return nil
+}
+
+// writeSeriesException remembers that the event id is an exception of the series masterID.
+func writeSeriesException(
+	ctx context.Context,
+	exec sqlExecutor,
+	target calendarTarget,
+	table eventTable,
+	id domainshared.EventID,
+	masterID domainshared.EventID,
+) error {
+	args := append(target.params(), id.Value(), table.isRebuild(), masterID.Value())
+	if _, err := exec.ExecContext(ctx, upsertSeriesExceptionSQL, args...); err != nil {
+		return mapStorageError("upsert calendar series exception", err)
+	}
+	return nil
+}
+
+func listSeriesExceptionIDs(
+	ctx context.Context,
+	exec sqlExecutor,
+	target calendarTarget,
+	table eventTable,
+	masterID domainshared.EventID,
+) ([]string, error) {
+	rows, err := exec.QueryContext(
+		ctx,
+		`SELECT event_id FROM calendar_series_exception`+seriesGenerationFilterSQL+` AND master_id = ?9
+		 ORDER BY event_id`,
+		append(target.params(), table.isRebuild(), masterID.Value())...,
+	)
+	if err != nil {
+		return nil, mapStorageError("list calendar series exceptions", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapStorageError("scan calendar series exception", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapStorageError("iterate calendar series exceptions", err)
+	}
+	return ids, nil
 }
 
 func listSeriesInstances(
