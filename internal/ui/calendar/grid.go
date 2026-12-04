@@ -1,0 +1,164 @@
+package calendar
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/theme"
+)
+
+const (
+	hourHeight       float32 = 48
+	timeAxisWidth    float32 = 56
+	dayHeaderHeight  float32 = 40
+	allDayChipHeight float32 = 24
+)
+
+// minuteOffset is the distance of minute below midnight in the hour grid.
+func minuteOffset(minute int) float32 { return float32(minute) * hourHeight / 60 }
+
+// buildGrid builds the week as seven day columns: a header strip, an all-day
+// row and a scrolling 24-hour timeline. Events keep the week's flat order in
+// the tree, so Tab and assistive technology read them as the agenda does.
+func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
+	p := theme.Of(c)
+	if !v.hoursOpened && v.status != statusLoadingCache {
+		v.hoursScroll.Y = minuteOffset(agenda.time.openingMinute())
+		v.hoursOpened = true
+	}
+	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).Role(ui.RoleGroup).Label("Week grid").Children(func() {
+		ui.Row(c.Key("grid-days")).Height(dayHeaderHeight).Shrink(0).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
+			ui.Box(c.Key("axis-corner")).Width(timeAxisWidth).Shrink(0)
+			for _, day := range agenda.days {
+				v.buildDayHeader(c, day, p)
+			}
+		})
+		if agenda.time.allDayRows > 0 {
+			v.buildAllDayRow(c, agenda, p)
+		}
+		ui.Scroll(c.Key("grid-hours")).TrackScroll(&v.hoursScroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
+			ui.Row(c.Key("grid-timeline")).Height(minuteOffset(minutesPerDay)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
+				buildTimeAxis(c, p)
+				for _, day := range agenda.days {
+					v.buildDayColumn(c, agenda, day, p)
+				}
+			})
+		})
+	})
+}
+
+func (v *View) buildDayHeader(c *ui.Context, day dayColumn, p theme.Palette) {
+	header := ui.Column(c.Key("header-" + dateKey(day.date))).Grow(1).Basis(0).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Role(ui.RoleHeading).Level(3).Label(dayHeaderLabel(day.date, day.isToday))
+	header.Children(func() {
+		weekday := ui.Text(c, weekdayAbbreviation(day.date)).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		number := ui.Text(c, strconv.Itoa(day.date.Day)).Bold()
+		if day.isToday {
+			weekday.TextColor(p.TextAccent)
+			number.TextColor(p.TextAccent)
+		}
+	})
+}
+
+func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette) {
+	height := float32(agenda.time.allDayRows)*allDayChipHeight + theme.SpaceXS*2
+	ui.Row(c.Key("grid-all-day")).Height(height).Shrink(0).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
+		ui.Text(c.Key("all-day-label"), "All day").Width(timeAxisWidth).Shrink(0).
+			FontSize(theme.FontCaption).TextColor(p.TextMuted).Padding(theme.SpaceXS)
+		for _, day := range agenda.days {
+			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).
+				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
+				for i := day.start; i < day.end; i++ {
+					if agenda.time.placements[i].allDay {
+						v.buildEventCard(c, agenda.events[i], p).Height(allDayChipHeight - theme.SpaceXXS)
+					}
+				}
+			})
+		}
+	})
+}
+
+// buildTimeAxis labels the hours.
+func buildTimeAxis(c *ui.Context, p theme.Palette) {
+	ui.Box(c.Key("time-axis")).Width(timeAxisWidth).Shrink(0).Children(func() {
+		for hour := 1; hour < 24; hour++ {
+			label := strconv.Itoa(hour)
+			if hour < 10 {
+				label = "0" + label
+			}
+			ui.Text(c.Key(hour), label+":00").Absolute().Top(minuteOffset(hour*60) - theme.FontCaption/2).
+				Right(theme.SpaceS).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		}
+	})
+}
+
+// buildDayColumn draws a day's hour lines, its timed events side by side in
+// their lanes, and the current time on today.
+func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p theme.Palette) {
+	ui.Box(c.Key("column-"+dateKey(day.date))).Grow(1).Basis(0).FillHeight().
+		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
+		for hour := 1; hour < 24; hour++ {
+			ui.Box(c.Key(hour)).Absolute().Top(minuteOffset(hour * 60)).Left(0).Right(0).Height(1).Background(p.Divider)
+		}
+		for i := day.start; i < day.end; i++ {
+			placed := agenda.time.placements[i]
+			if placed.allDay {
+				continue
+			}
+			lanes := float32(placed.lanes)
+			v.buildEventCard(c, agenda.events[i], p).Absolute().
+				Top(minuteOffset(placed.top)).Height(minuteOffset(placed.height) - 1).
+				LeftPercent(float32(placed.lane) * 100 / lanes).WidthPercent(100 / lanes)
+		}
+		if day.isToday {
+			v.buildNowLine(c, p)
+		}
+	})
+}
+
+// buildNowLine marks the current minute and redraws at the next one.
+func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
+	now := v.clock.Now().In(v.week.Zone())
+	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
+	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(minuteOfDay(now))).Left(0).Right(0).Height(2).
+		Background(p.Danger.Base).Role(ui.RoleStatus).Label("Current time " + now.Format("15:04"))
+}
+
+// buildEventCard is a clickable event block: a click selects the event and
+// a second click on the selected event opens it.
+func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette) ui.Element {
+	key, selected := event.key, v.isSelected(event.key)
+	card := ui.ButtonBase(c.Key("card-"+eventKey(key))).
+		Label(eventAccessibleLabel(event)).
+		AccessSelected(selected).
+		Bind(v.eventFocus.Handle(key)).
+		Radius(theme.RadiusControl).
+		Padding(theme.SpaceXXS, theme.SpaceXS).
+		Margin(0, 1).
+		ClipY().
+		Border(1, p.Primary).
+		OnClick(func() { v.activateEvent(key) })
+	if selected {
+		card.Background(p.Primary)
+	} else {
+		card.Background(p.ListActive)
+	}
+	return card.Children(func() {
+		title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
+		when := ui.Text(c, event.timeLabel).FontSize(theme.FontCaption).SingleLine()
+		if selected {
+			title.TextColor(p.OnPrimary)
+			when.TextColor(p.OnPrimary)
+		}
+	})
+}
+
+// timeUntilNextMinute is how long until the wall clock reaches the next minute.
+func timeUntilNextMinute(second, nanosecond int) time.Duration {
+	return time.Minute - time.Duration(second)*time.Second - time.Duration(nanosecond)
+}
