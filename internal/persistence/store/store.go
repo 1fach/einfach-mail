@@ -82,9 +82,10 @@ type AccountDB struct {
 	lease     *SharedLease
 	keys      *keyHolder
 
-	mu     sync.Mutex
-	db     *sql.DB
-	closed bool
+	lifecycleMu sync.Mutex
+	mu          sync.Mutex
+	db          *sql.DB
+	closed      bool
 }
 
 // Open opens or creates accountID's encrypted cache, applies schema migrations
@@ -265,6 +266,9 @@ func (a *AccountDB) CheckAccountScope(accountID string) error {
 // Close closes the SQLite connection pool, zeroes the in-memory key, and
 // releases the shared account lease. Close is idempotent.
 func (a *AccountDB) Close() error {
+	a.lifecycleMu.Lock()
+	defer a.lifecycleMu.Unlock()
+
 	db, alreadyClosed := a.markClosed()
 	if alreadyClosed {
 		return nil
@@ -281,6 +285,9 @@ func (a *AccountDB) Close() error {
 // closes SQLite, deletes -wal/-shm sidecars before the main database file, and
 // deletes the secret key only after all file removals succeed (ADR 0029).
 func (a *AccountDB) Remove(ctx context.Context) error {
+	a.lifecycleMu.Lock()
+	defer a.lifecycleMu.Unlock()
+
 	db, err := a.activeDB()
 	if err != nil {
 		return err
