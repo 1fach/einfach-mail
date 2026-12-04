@@ -1,0 +1,309 @@
+package calendar
+
+import (
+	"errors"
+	"fmt"
+
+	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/ui/components"
+)
+
+const (
+	utcFallbackMessage = "The system time zone is unavailable. Timed events are shown in UTC."
+	untitledEvent      = "(No title)"
+	newEventLabel      = "New event…"
+	permissionReview   = "Review Calendars.ReadWrite…"
+	permissionNote     = "Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar " +
+		"events. Reviewing it does not repeat the failed event action."
+)
+
+// creationAction is the label and title of the creation entry point, which
+// resumes a saved creation before it allows a new one.
+func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
+	switch {
+	case !hasPending:
+		return newEventLabel, "New calendar event"
+	case pending.IsRejected():
+		return "Clear rejected draft…", "Clear rejected event draft"
+	default:
+		return "Check event status…", "Check event status"
+	}
+}
+
+// writeReadinessMessage explains why event writes are blocked, or "" when
+// they are allowed.
+func writeReadinessMessage(readiness appshared.CalendarWriteReadiness) string {
+	switch readiness {
+	case appshared.CalendarWriteReady:
+		return ""
+	case appshared.CalendarAccountSyncRequired:
+		return "Sync every calendar week already synced for this account before writing calendar changes."
+	default:
+		return "Sync this calendar week before creating, editing, or deleting appointments."
+	}
+}
+
+// weekTitle names the week that starts on start: its month, or the two
+// months it spans.
+func weekTitle(start components.Date) string {
+	end := start.AddDays(6)
+	s, e := noonUTC(start), noonUTC(end)
+	switch {
+	case start.Month == end.Month && start.Year == end.Year:
+		return s.Format("January 2006")
+	case start.Year == end.Year:
+		return s.Format("Jan") + " – " + e.Format("Jan 2006")
+	default:
+		return s.Format("Jan 2006") + " – " + e.Format("Jan 2006")
+	}
+}
+
+// weekRangeLabel names the week's dates, such as "Jan 7 – 13, 2030".
+func weekRangeLabel(start components.Date) string {
+	end := start.AddDays(6)
+	s, e := noonUTC(start), noonUTC(end)
+	if start.Month == end.Month {
+		return fmt.Sprintf("%s – %d, %d", s.Format("Jan 2"), end.Day, end.Year)
+	}
+	return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
+}
+
+func monthTitle(monthStart components.Date) string { return noonUTC(monthStart).Format("January 2006") }
+
+func weekdayAbbreviation(date components.Date) string { return noonUTC(date).Format("Mon") }
+
+func dateLabel(date components.Date) string { return noonUTC(date).Format("Monday, January 2") }
+
+func fullDateLabel(date components.Date) string {
+	return noonUTC(date).Format("Monday, January 2, 2006")
+}
+
+// dayHeaderLabel names a day column. Today is named so it does not rely on
+// its highlight.
+func dayHeaderLabel(date components.Date, isToday bool) string {
+	if isToday {
+		return dateLabel(date) + ", today"
+	}
+	return dateLabel(date)
+}
+
+// eventSubject returns the event's title, or a placeholder for none.
+func eventSubject(event domaincalendar.Occurrence) string {
+	if subject, ok := event.Subject().Get(); ok && subject != "" {
+		return subject
+	}
+	return untitledEvent
+}
+
+// eventAccessibleLabel is the spoken name of an event on one day.
+func eventAccessibleLabel(event displayEvent) string {
+	label := dateLabel(event.key.date) + ", " + event.spokenTimeLabel + ", " + eventSubject(event.event)
+	if location, ok := event.event.Location().Get(); ok && location != "" {
+		label += ", " + location
+	}
+	return label
+}
+
+// calendarErrorMessage explains a failed load or sync. Cached events stay
+// visible, which the message says.
+func calendarErrorMessage(err error, hasCachedEvents bool) string {
+	message := calendarErrorText(err)
+	if hasCachedEvents {
+		return "Showing saved events. " + message
+	}
+	return message
+}
+
+func calendarErrorText(err error) string {
+	switch {
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "Microsoft denied calendar access. Review the requested calendar permission or your organization's consent policy."
+	case errors.Is(err, appshared.ErrSignInRequired):
+		return "Your Microsoft sign-in needs attention. Return to Accounts and connect again."
+	case errors.Is(err, appshared.ErrRateLimited):
+		return "Microsoft is limiting calendar requests. Wait a moment and sync again."
+	case errors.Is(err, appshared.ErrResourceLimitExceeded),
+		errors.Is(err, appshared.ErrPageLimitExceeded),
+		errors.Is(err, appshared.ErrResponseLimitExceeded):
+		return "Calendar sync paused after reaching its request limit. Sync again to continue."
+	case errors.Is(err, appshared.ErrRepeatedCursor):
+		return "Calendar sync stopped because Microsoft repeated a page. Sync again to retry."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "Another mail or calendar operation is active. Wait for it to finish, then sync again."
+	case errors.Is(err, appshared.ErrAccountMismatch):
+		return "This calendar view belongs to another account. Open the matching account and try again."
+	case errors.Is(err, appshared.ErrServiceUnavailable):
+		return "The calendar service is unavailable. Check your connection and sync again."
+	default:
+		return "The calendar could not be updated. Try syncing again."
+	}
+}
+
+// commonWriteErrorText maps the provider errors that every write explains
+// the same way; retry is the sentence that tells what to do after waiting.
+func commonWriteErrorText(err error, retry string) (string, bool) {
+	switch {
+	case errors.Is(err, appshared.ErrSignInRequired):
+		return "Your Microsoft sign-in needs attention. Return to Accounts and connect again.", true
+	case errors.Is(err, appshared.ErrRateLimited):
+		return "Microsoft is limiting calendar requests. Wait a moment, then " + retry + ".", true
+	case errors.Is(err, appshared.ErrServiceUnavailable):
+		return "The calendar service is unavailable. Check your connection, then " + retry + ".", true
+	}
+	return "", false
+}
+
+func creationErrorText(err error) string {
+	if text, ok := commonWriteErrorText(err, "retry this event"); ok {
+		return text
+	}
+	switch {
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "Microsoft denied access to create this calendar event. Review the requested permission or your organization's consent policy."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar is syncing. Retry this event when sync finishes."
+	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
+		return "Sync this calendar before creating the event. The draft has not been sent."
+	case errors.Is(err, appshared.ErrAccountMismatch):
+		return "This draft belongs to another account. Return to the matching account before creating it."
+	case errors.Is(err, appshared.ErrUnsupportedOperation):
+		return "This account cannot create calendar events. The draft has not been sent."
+	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
+		return "Microsoft returned an event that did not match this draft. Retry the saved operation to check the same event."
+	case errors.Is(err, appshared.ErrCacheInUse):
+		return "The calendar cache is in use by another operation. This event was not sent to Microsoft. Wait for it to finish, then retry."
+	case errors.Is(err, appshared.ErrCacheUnavailable), errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
+		return "The encrypted calendar cache is unavailable. This event was not sent to Microsoft. Restore cache access, then retry."
+	case errors.Is(err, appshared.ErrCacheAccountMismatch):
+		return "This calendar cache belongs to another account. Return to the matching account before retrying."
+	case errors.Is(err, appshared.ErrCacheInvalidData):
+		return "The event draft could not be saved safely. Microsoft has not received it. Check the event details and retry."
+	default:
+		return "The event could not be confirmed. Retry the saved operation to check the same event."
+	}
+}
+
+func pendingRecoveryErrorText(err error) string {
+	if text, ok := commonWriteErrorText(err, "check this event's status again"); ok {
+		return text
+	}
+	switch {
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "Microsoft denied access to check this event's status. Review the requested permission or your organization's consent policy."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar is syncing. Check this event's status when sync finishes."
+	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
+		return "Sync the calendar before checking this event's status again."
+	case errors.Is(err, appcalendar.ErrPendingCreationNotFound):
+		return "The saved event is no longer marked for recovery. Refresh the calendar before taking another action."
+	case isCacheError(err):
+		return "The saved event status could not be checked. The draft remains saved; check again when the calendar cache is available."
+	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
+		return "Microsoft returned an event that did not match this saved draft. The draft remains pending; check its status again."
+	default:
+		return "The event status could not be confirmed. The saved draft remains pending; check again later."
+	}
+}
+
+func rejectedCleanupErrorText(err error) string {
+	switch {
+	case errors.Is(err, appshared.ErrCacheInUse), errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar cache is in use by another operation. Wait for it to finish, then clear the rejected draft."
+	case errors.Is(err, appshared.ErrCacheUnavailable), errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
+		return "The encrypted calendar cache is unavailable. Restore cache access, then clear the rejected draft."
+	case errors.Is(err, appshared.ErrCacheAccountMismatch), errors.Is(err, appshared.ErrAccountMismatch):
+		return "The rejected draft belongs to another account. Return to that account before clearing it."
+	default:
+		return "The saved event draft could not be verified. Refresh the calendar before clearing it."
+	}
+}
+
+func pendingResolutionErrorText(err error) string {
+	switch {
+	case errors.Is(err, appshared.ErrCacheUnavailable), errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
+		return "The encrypted calendar cache is unavailable."
+	case errors.Is(err, appshared.ErrCacheAccountMismatch):
+		return "The saved event operation belongs to another account."
+	default:
+		return "The saved event operation could not be loaded."
+	}
+}
+
+func updateErrorText(err error) string {
+	if text, ok := commonWriteErrorText(err, "try again"); ok {
+		return text
+	}
+	switch {
+	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
+		return "Return to the calendar and sync every calendar week already synced for this account before editing this event."
+	case errors.Is(err, appcalendar.ErrEventNotEditable):
+		return "Microsoft did not confirm that this event is a standalone appointment that can be edited here."
+	case errors.Is(err, appcalendar.ErrEventChanged):
+		return "This event changed while the editor was open. Close this dialog, sync every calendar week already synced for this account, and open Edit again."
+	case errors.Is(err, appcalendar.ErrUpdateOutcomeUnknown):
+		return "Microsoft may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
+		return "Microsoft rejected these changes. The event was not changed."
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "Microsoft denied access to update this event. Review the requested permission or your organization's consent policy."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar is syncing. Save these changes after sync finishes."
+	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
+		return "The calendar service returned event details that cannot be edited safely."
+	case errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation):
+		return "Microsoft returned an update that did not match the requested changes. Sync every calendar week already synced for this account before editing another event."
+	default:
+		return "The event could not be updated. Check the calendar and try again."
+	}
+}
+
+func deletionErrorText(err error) string {
+	if text, ok := commonWriteErrorText(err, "try again"); ok {
+		return text
+	}
+	switch {
+	case errors.Is(err, appcalendar.ErrEventDeletionRejected):
+		return "Microsoft rejected the deletion. The appointment was not removed."
+	case errors.Is(err, appcalendar.ErrEventChanged):
+		return "This appointment changed while the editor was open. Sync every calendar week already synced for this account, then review it again."
+	case errors.Is(err, appcalendar.ErrEventNotEditable), errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
+		return "Microsoft did not confirm that this appointment can be deleted here."
+	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
+		return "Return to the calendar and sync every calendar week already synced for this account before deleting this appointment."
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "Microsoft denied access to delete this appointment. Review the requested permission or your organization's consent policy."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar is syncing. Try deleting this appointment when sync finishes."
+	default:
+		return "The appointment could not be deleted. Check the calendar and try again."
+	}
+}
+
+func draftErrorText(err draftError) string {
+	switch err {
+	case draftMissingSubject:
+		return "Enter an event title."
+	case draftInvalidTime:
+		return "The end must be later than the start."
+	case draftAmbiguousLocalTime:
+		return "This local time does not exist or occurs twice because of a clock change. Choose another time."
+	case draftOutsideSelectedWeek:
+		return "Choose start and end dates inside the week currently shown in the calendar."
+	case draftNoChanges:
+		return "Change the title or event time before saving."
+	default:
+		return ""
+	}
+}
+
+// isCacheError reports whether err is one of the shared cache categories.
+func isCacheError(err error) bool {
+	return errors.Is(err, appshared.ErrCacheUnavailable) ||
+		errors.Is(err, appshared.ErrCacheInUse) ||
+		errors.Is(err, appshared.ErrCacheMissingEncryptionKey) ||
+		errors.Is(err, appshared.ErrCacheInvalidData) ||
+		errors.Is(err, appshared.ErrCacheAccountMismatch) ||
+		errors.Is(err, appcalendar.ErrCreationAlreadyPending)
+}

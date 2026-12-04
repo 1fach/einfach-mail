@@ -1,0 +1,398 @@
+package calendar
+
+import (
+	"context"
+	"errors"
+
+	appaccount "einfach-mail/internal/application/account"
+	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+)
+
+// canOpenComposer reports whether the dialog may open: writes need a synced
+// week, and a sync must not hold the view's reservation.
+func (v *View) canOpenComposer() bool {
+	return v.composer == nil && !v.status.active() && v.workflow != nil &&
+		v.writeReadiness == appshared.CalendarWriteReady
+}
+
+// canCreate reports whether the creation entry point is enabled. A saved
+// creation is resolved even without the create capability.
+func (v *View) canCreate() bool {
+	return (v.pendingCreation.IsSome() || v.supports(domainaccount.CalendarActionCreateEvent)) && v.canOpenComposer()
+}
+
+// OpenCreateComposer opens a new event, or the account's saved creation.
+func (v *View) OpenCreateComposer() {
+	if !v.canCreate() {
+		return
+	}
+	pending, hasPending := v.pendingCreation.Get()
+	_, title := creationAction(pending, hasPending)
+	v.openComposer(newCreateComposer(v.week, pending, hasPending, title))
+}
+
+// canOpenEvent reports whether the selected event action is available for
+// event: editing or deleting needs a timed event and a capability.
+func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
+	return !event.Time().IsAllDay() && v.canOpenComposer() &&
+		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
+}
+
+// OpenEventComposer loads event's provider version before showing, changing
+// or deleting it.
+func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
+	if !v.canOpenEvent(event) {
+		return
+	}
+	title := "Calendar event details"
+	if v.supports(domainaccount.CalendarActionUpdateEvent) {
+		title = "Edit calendar event"
+	}
+	v.openComposer(newEditComposer(title))
+	id, workflow, zone := v.composerID, v.workflow, v.week.Zone()
+	v.spawn(func(ctx context.Context) func() {
+		versioned, err := workflow.LoadVersionedEvent(ctx, event)
+		return func() {
+			c := v.composerFor(id)
+			if c == nil {
+				return
+			}
+			if err != nil {
+				c.setFailure(phaseLoadFailed, err)
+				return
+			}
+			c.loadEvent(versioned, zone)
+		}
+	})
+}
+
+func (v *View) openComposer(c *composer) {
+	v.composerID++
+	v.composer = c
+}
+
+// composerFor returns the open composer when it is the one with id.
+func (v *View) composerFor(id uint64) *composer {
+	if v.composer == nil || v.composerID != id {
+		return nil
+	}
+	return v.composer
+}
+
+// CloseComposer closes the dialog unless a write is in flight.
+func (v *View) CloseComposer() {
+	if v.composer == nil || v.composer.writeInFlight() {
+		return
+	}
+	v.composer = nil
+}
+
+// SubmitComposer runs the dialog's primary action.
+func (v *View) SubmitComposer() {
+	c := v.composer
+	if c == nil || !c.canSubmit(v.capabilities()) {
+		return
+	}
+	switch {
+	case c.phase == phaseRejectedPending || c.phase == phaseRejectedCleanupFailed:
+		v.discardRejectedCreation(c)
+	case c.isPending():
+		v.checkPendingCreation(c)
+	case c.edit:
+		v.submitUpdate(c)
+	default:
+		v.submitCreation(c)
+	}
+}
+
+func (v *View) submitCreation(c *composer) {
+	creation, draftErr := c.buildCreation(v.week)
+	if draftErr != draftOK {
+		c.phase, c.draftErr = phaseInvalidDraft, draftErr
+		return
+	}
+	c.creation, c.phase, c.err = creation, phaseCreating, nil
+	id, workflow := v.composerID, v.workflow
+	v.spawn(func(ctx context.Context) func() {
+		outcome, err := workflow.CreateEvent(ctx, creation)
+		conflict := loadConflictingCreation(ctx, workflow, creation, err)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applyCreation(outcome, err, conflict)
+			}
+			v.reloadCachedView()
+		}
+	})
+}
+
+// pendingLookup is the account's saved creation read after a conflict.
+type pendingLookup struct {
+	pending domainshared.Option[domaincalendar.PendingEventCreation]
+	err     error
+}
+
+// loadConflictingCreation reads the saved creation that blocked a new one.
+func loadConflictingCreation(
+	ctx context.Context,
+	workflow *appcalendar.CalendarWorkflow,
+	creation domaincalendar.EventCreation,
+	err error,
+) pendingLookup {
+	if !errors.Is(err, appcalendar.ErrCreationAlreadyPending) {
+		return pendingLookup{}
+	}
+	snapshot, loadErr := workflow.LoadCachedView(ctx, creation.View())
+	return pendingLookup{pending: snapshot.PendingCreation, err: loadErr}
+}
+
+// applyCreation shows the outcome of a creation request.
+func (c *composer) applyCreation(outcome appcalendar.CreationOutcome, err error, conflict pendingLookup) {
+	switch {
+	case errors.Is(err, appcalendar.ErrCreationAlreadyPending):
+		c.resolveConflict(conflict)
+	case err != nil && creationWasNotDispatched(err):
+		c.creation = domaincalendar.EventCreation{}
+		c.setFailure(phaseDraftFailed, err)
+	default:
+		c.applyCreationOutcome(outcome, err)
+	}
+}
+
+// applyCreationOutcome shows the outcome of creating or recovering the
+// composer's saved creation.
+func (c *composer) applyCreationOutcome(outcome appcalendar.CreationOutcome, err error) {
+	switch {
+	case errors.Is(err, appcalendar.ErrCreationOutcomeUnknown):
+		c.setFailure(phaseStillUnresolved, err)
+	case err != nil:
+		c.setFailure(phaseRecoveryFailed, err)
+	case outcome.Kind == appcalendar.CreationCached:
+		c.phase, c.err = phaseCreated, nil
+	case outcome.Kind == appcalendar.CreationConfirmedButNotCached:
+		c.setFailure(phaseConfirmedNotCached, outcome.CacheErr)
+	case outcome.Kind == appcalendar.CreationRejected:
+		c.phase, c.err = phaseRejected, nil
+	default:
+		c.setFailure(phaseRejectedCleanupFailed, outcome.CacheErr)
+	}
+}
+
+// resolveConflict switches the dialog to the saved creation that blocked a
+// new one, so it is resolved before any other.
+func (c *composer) resolveConflict(conflict pendingLookup) {
+	pending, ok := conflict.pending.Get()
+	switch {
+	case conflict.err != nil:
+		c.setFailure(phaseResolutionFailed, conflict.err)
+	case !ok:
+		c.phase, c.err = phaseResolutionRequired, nil
+	case pending.IsRejected():
+		c.creation, c.phase, c.err = pending.Creation(), phaseRejectedPending, nil
+	default:
+		c.creation, c.phase, c.err = pending.Creation(), phasePendingUnresolved, nil
+	}
+}
+
+// creationWasNotDispatched reports a refusal before the creation was staged
+// or sent, which leaves the draft editable.
+func creationWasNotDispatched(err error) bool {
+	return isCacheError(err) ||
+		errors.Is(err, appshared.ErrAccountMismatch) ||
+		errors.Is(err, appshared.ErrOperationInProgress) ||
+		errors.Is(err, appshared.ErrUnsupportedOperation) ||
+		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
+}
+
+// checkPendingCreation asks the provider for the saved creation's outcome
+// without creating it again.
+func (v *View) checkPendingCreation(c *composer) {
+	c.phase, c.err = phaseChecking, nil
+	id, workflow, creation := v.composerID, v.workflow, c.creation
+	v.spawn(func(ctx context.Context) func() {
+		outcome, err := workflow.RecoverEventCreation(ctx, creation)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applyCreationOutcome(outcome, err)
+			}
+			v.reloadCachedView()
+		}
+	})
+}
+
+// discardRejectedCreation removes a creation the provider rejected.
+func (v *View) discardRejectedCreation(c *composer) {
+	c.phase, c.err = phaseDiscarding, nil
+	id, workflow, creation := v.composerID, v.workflow, c.creation
+	v.spawn(func(ctx context.Context) func() {
+		err := workflow.DiscardRejectedEventCreation(ctx, creation)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				if err != nil {
+					c.setFailure(phaseRejectedCleanupFailed, err)
+				} else {
+					c.phase, c.err = phaseRejected, nil
+				}
+			}
+			v.reloadCachedView()
+		}
+	})
+}
+
+func (v *View) submitUpdate(c *composer) {
+	update, draftErr := c.buildUpdate(v.week.Zone())
+	if draftErr != draftOK {
+		c.phase, c.draftErr = phaseEditInvalid, draftErr
+		return
+	}
+	c.phase, c.err = phaseSubmitting, nil
+	id, workflow := v.composerID, v.workflow
+	v.spawn(func(ctx context.Context) func() {
+		outcome, err := workflow.UpdateEvent(ctx, update)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applyUpdate(outcome, err)
+			}
+			v.afterEventWrite(updateNeedsSync(outcome, err))
+		}
+	})
+}
+
+func (c *composer) applyUpdate(outcome appcalendar.UpdateOutcome, err error) {
+	switch {
+	case err == nil && outcome.CacheErr == nil:
+		c.phase, c.err = phaseUpdated, nil
+	case err == nil:
+		c.setFailure(phaseUpdatedNotCached, outcome.CacheErr)
+	case appshared.OutcomeUnknown(err, appcalendar.ErrUpdateOutcomeUnknown),
+		errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation):
+		c.setFailure(phaseUpdateUnknown, err)
+	default:
+		c.setFailure(phaseUpdateFailed, err)
+	}
+}
+
+// updateNeedsSync reports an update whose outcome the cache may not reflect.
+func updateNeedsSync(outcome appcalendar.UpdateOutcome, err error) bool {
+	if err == nil {
+		return outcome.CacheErr != nil
+	}
+	return appshared.OutcomeUnknown(err, appcalendar.ErrUpdateOutcomeUnknown) ||
+		errors.Is(err, appcalendar.ErrEventChanged) ||
+		errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation) ||
+		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
+}
+
+// RequestDelete asks to confirm deleting the loaded event.
+func (v *View) RequestDelete() {
+	if c := v.composer; c != nil && c.canDelete(v.capabilities()) {
+		c.confirmDelete = true
+	}
+}
+
+// ConfirmDelete deletes the loaded event once.
+func (v *View) ConfirmDelete() {
+	c := v.composer
+	if c == nil {
+		return
+	}
+	c.confirmDelete = false
+	if !c.canDelete(v.capabilities()) {
+		return
+	}
+	c.phase, c.err = phaseDeleting, nil
+	id, workflow, event := v.composerID, v.workflow, c.versioned
+	v.spawn(func(ctx context.Context) func() {
+		outcome, err := workflow.DeleteEvent(ctx, event)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applyDeletion(outcome, err)
+			}
+			v.afterEventWrite(deletionNeedsSync(outcome, err))
+		}
+	})
+}
+
+func (c *composer) applyDeletion(outcome appcalendar.DeletionOutcome, err error) {
+	switch {
+	case err == nil && outcome.CacheErr == nil:
+		c.phase, c.err = phaseDeleted, nil
+	case err == nil:
+		c.setFailure(phaseDeletedNotCached, outcome.CacheErr)
+	case appshared.OutcomeUnknown(err, appcalendar.ErrDeleteOutcomeUnknown):
+		c.setFailure(phaseDeleteUnknown, err)
+	default:
+		c.setFailure(phaseDeleteFailed, err)
+	}
+}
+
+// deletionNeedsSync reports a deletion whose outcome the cache may not reflect.
+func deletionNeedsSync(outcome appcalendar.DeletionOutcome, err error) bool {
+	if err == nil {
+		return outcome.CacheErr != nil
+	}
+	return appshared.OutcomeUnknown(err, appcalendar.ErrDeleteOutcomeUnknown) ||
+		errors.Is(err, appcalendar.ErrEventChanged) ||
+		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
+}
+
+// afterEventWrite rereads the cache after an update or deletion and blocks
+// further writes when the outcome is uncertain.
+func (v *View) afterEventWrite(syncRequired bool) {
+	v.reloadCachedView()
+	if syncRequired {
+		v.requireAccountSync()
+	}
+}
+
+// ReviewWritePermission opens the account's calendar write permission review.
+func (v *View) ReviewWritePermission() {
+	if v.requestPermission != nil {
+		v.requestPermission(appaccount.PermissionCalendarReadWrite)
+	}
+}
+
+// selectedEvent returns the selected event's occurrence, if it is shown.
+func (v *View) selectedEvent(agenda weekAgenda) (displayEvent, bool) {
+	key, ok := v.selected.Get()
+	if !ok {
+		return displayEvent{}, false
+	}
+	index := agenda.positionOf(key)
+	if index == components.NoSelection {
+		return displayEvent{}, false
+	}
+	return agenda.events[index], true
+}
+
+// selectEvent selects the event shown under key and moves focus to it.
+func (v *View) selectEvent(key agendaKey) {
+	v.selected = domainshared.Some(key)
+	v.eventFocus.Focus(key)
+}
+
+// navigateEvents moves the selection through the week's flat order.
+func (v *View) navigateEvents(move components.ListNavigation) {
+	agenda := buildWeekAgenda(v.events, v.week, v.today())
+	current := components.NoSelection
+	if key, ok := v.selected.Get(); ok {
+		current = agenda.positionOf(key)
+	}
+	target, ok := move.Target(current, len(agenda.events))
+	if !ok {
+		return
+	}
+	v.selectEvent(agenda.events[target].key)
+}
+
+// openSelectedEvent opens the dialog for the selected event.
+func (v *View) openSelectedEvent() {
+	selected, ok := v.selectedEvent(buildWeekAgenda(v.events, v.week, v.today()))
+	if ok {
+		v.OpenEventComposer(selected.event)
+	}
+}
