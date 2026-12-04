@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"einfach-mail/internal/persistence/crypto"
 	"einfach-mail/internal/persistence/store"
@@ -660,5 +661,68 @@ func TestStore_RemovalRefusesReplacedDatabaseIdentity(t *testing.T) {
 	}
 	if _, err := secrets.Get(paths.CredentialKey); err != nil {
 		t.Fatalf("secret key was unexpectedly deleted: %v", err)
+	}
+}
+
+func TestStore_ConcurrentCloseDuringRemoveDoesNotSeal(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dataRoot := t.TempDir()
+	secrets := crypto.NewFakeSecretStore()
+
+	for i := 0; i < 200; i++ {
+		mgr, err := store.NewManager(store.Options{
+			DataRoot: dataRoot,
+			Secrets:  secrets,
+		})
+		if err != nil {
+			t.Fatalf("NewManager(%d) failed: %v", i, err)
+		}
+		accountID := fmt.Sprintf("synthetic-close-remove-%d", i)
+		handle, err := mgr.Open(ctx, accountID)
+		if err != nil {
+			t.Fatalf("Open(%d) failed: %v", i, err)
+		}
+		paths := handle.Paths()
+
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		wg.Add(2)
+		var remErr error
+		go func() {
+			defer wg.Done()
+			<-start
+			remErr = handle.Remove(ctx)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			switch i % 3 {
+			case 1:
+				time.Sleep(50 * time.Microsecond)
+			case 2:
+				time.Sleep(150 * time.Microsecond)
+			}
+			if err := handle.Close(); err != nil {
+				t.Errorf("Close(%d) unexpected error: %v", i, err)
+			}
+		}()
+		close(start)
+		wg.Wait()
+
+		if mgr.Registry().IsSealed(paths.AccountDir) {
+			t.Fatalf("iteration %d: account was unexpectedly sealed (remErr=%v)", i, remErr)
+		}
+		if remErr != nil && !errors.Is(remErr, store.ErrClosed) {
+			t.Fatalf("iteration %d: unexpected Remove error %v (want nil or ErrClosed)", i, remErr)
+		}
+		reopened, openErr := mgr.Open(ctx, accountID)
+		if openErr != nil {
+			t.Fatalf("iteration %d: subsequent Open failed: %v", i, openErr)
+		}
+		if err := reopened.Close(); err != nil {
+			t.Fatalf("iteration %d: reopened.Close failed: %v", i, err)
+		}
 	}
 }
