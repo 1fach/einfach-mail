@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 	"einfach-mail/internal/ui/workspace"
 )
 
@@ -167,6 +170,88 @@ func TestTextScaleNavigationWidth(t *testing.T) {
 				t.Errorf("navigation is %vpx wide in the %s window at %vx text, want %vpx", nav.Bounds.W, tc.size.name, scale, tc.want)
 			}
 		}
+	}
+}
+
+// monthTitleText is the mini calendar's month and year, as "December 2026".
+var monthTitleText = regexp.MustCompile(`^[A-Z][a-z]+ [0-9]{4}$`)
+
+// textStyle is how a text under test is set.
+type textStyle struct{ bold, caption bool }
+
+// naturalBox returns the box text takes in a window wide enough for one line,
+// at the given text scale.
+func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Rect {
+	t.Helper()
+	view := func(c *ui.Context) {
+		theme.Install(c, false)
+		// A row sizes the text to its content, where a column stretches it.
+		ui.Row(c).Children(func() {
+			el := ui.Text(c, text)
+			if style.bold {
+				el.Bold()
+			}
+			if style.caption {
+				el.FontSize(theme.Caption(c))
+			}
+		})
+	}
+	tt := ui.NewTesterWith(view, 1000, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+	r, ok := textBox(&textScreenView{Tester: tt}, text)
+	if !ok {
+		t.Fatalf("%q is not drawn on its own", text)
+	}
+	return r
+}
+
+// requireNotEllipsized fails unless text shows whole: on one line as wide as
+// it is on its own, or wrapped onto more lines. A single line narrower than
+// that is cut off with an ellipsis.
+func requireNotEllipsized(t *testing.T, tt *textScreenView, text string, style textStyle, scale float32) {
+	t.Helper()
+	got, ok := textBox(tt, text)
+	if !ok {
+		t.Fatalf("%q is not drawn", text)
+	}
+	whole := naturalBox(t, text, style, scale)
+	if got.W < whole.W-0.5 && got.H < whole.H*1.5 {
+		t.Errorf("%q is cut off at %vx text: one line %vpx wide and %vpx tall, want %vpx wide or wrapped",
+			text, scale, got.W, got.H, whole.W)
+	}
+}
+
+func TestTextScaleCalendarNavigationShowsTheMonthAndSyncStatusWhole(t *testing.T) {
+	grid := textScreens[3]
+	for _, scale := range append([]float32{1}, textScales...) {
+		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
+			tt := openTextScreen(t, grid, textScaleWindows[0], scale)
+			var month string
+			for _, text := range tt.Texts() {
+				if monthTitleText.MatchString(text) {
+					month = text
+				}
+			}
+			if month == "" {
+				t.Fatalf("no month title in texts %q", tt.Texts())
+			}
+			requireNotEllipsized(t, tt, month, textStyle{bold: true}, scale)
+
+			// The sync status is one phrase that wraps, not a label beside a
+			// column of its own.
+			var status string
+			for _, text := range tt.Texts() {
+				if text == "Updated" {
+					t.Errorf("the sync status is split: %q is a text of its own", text)
+				}
+				if strings.HasPrefix(text, "Updated ") {
+					status = text
+				}
+			}
+			if status == "" {
+				t.Fatalf("want the sync status as one text starting with Updated, got texts %q", tt.Texts())
+			}
+			requireNotEllipsized(t, tt, status, textStyle{caption: true}, scale)
+		})
 	}
 }
 
