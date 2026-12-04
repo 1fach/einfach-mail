@@ -67,6 +67,9 @@ func TestGraphAccountCapabilities(t *testing.T) {
 	if !caps.Mail().Supports(account.MailActionCopy) || !caps.Mail().Supports(account.MailActionSetJunkStatus) {
 		t.Fatalf("Graph capabilities missing expected mail actions")
 	}
+	if !caps.Mail().Supports(account.MailActionMarkFolderRead) {
+		t.Fatalf("Graph capabilities must advertise MarkFolderRead")
+	}
 	if caps.Mail().Supports(account.MailActionReplyAll) || caps.Mail().Supports(account.MailActionForward) {
 		t.Fatalf("ReplyAll and Forward must remain disabled in GraphMailActions")
 	}

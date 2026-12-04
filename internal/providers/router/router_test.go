@@ -465,6 +465,8 @@ func TestRouter_IntegrationWithRealGraphProvider(t *testing.T) {
 			_, _ = w.Write([]byte(`{"value":[{"id":"inbox","displayName":"Inbox","isHidden":false}]}`))
 		case "/v1.0/me/mailFolders/inbox/childFolders":
 			_, _ = w.Write([]byte(`{"value":[]}`))
+		case "/v1.0/me/mailFolders/inbox/messages":
+			_, _ = w.Write([]byte(`{"value":[]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -504,10 +506,11 @@ func TestRouter_IntegrationWithRealGraphProvider(t *testing.T) {
 	if err != nil || len(folders) != 1 {
 		t.Fatalf("ListFolders = (%v, %v)", folders, err)
 	}
-	// MarkFolderRead is absent from GraphMailActions(), so router refuses before hitting HTTP.
+	// MarkFolderRead is advertised by GraphMailActions(), so the router dispatches it to the provider.
 	inboxID, _ := shared.NewFolderID("inbox")
 	inboxRef := domainmail.NewFolderReference(acctID, inboxID)
-	if _, err := r.MarkFolderRead(context.Background(), inboxRef); !errors.Is(err, appshared.ErrUnsupportedOperation) {
-		t.Fatalf("MarkFolderRead via router err = %v, want ErrUnsupportedOperation", err)
+	report, err := r.MarkFolderRead(context.Background(), inboxRef)
+	if err != nil || report.Kind() != appmail.MarkFolderReadNoUnread {
+		t.Fatalf("MarkFolderRead via router = (%+v, %v), want no-unread report", report, err)
 	}
 }
