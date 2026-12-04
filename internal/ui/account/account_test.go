@@ -744,9 +744,9 @@ func TestPermissionReviewRequestsGatedOnAccountCapability(t *testing.T) {
 		{"send mail", appaccount.PermissionSendMail},
 	}
 	accounts := []struct {
-		name         string
-		provider     appaccount.ProviderKind
-		caps         domainaccount.Capabilities
+		name              string
+		provider          appaccount.ProviderKind
+		caps              domainaccount.Capabilities
 		wantReachProvider bool
 	}{
 		{"ews without permission review", appaccount.ProviderExchangeEws,
