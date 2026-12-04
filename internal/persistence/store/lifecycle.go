@@ -100,7 +100,7 @@ func (l *InitLock) Release() error {
 //
 // If shared lock ownership cannot be restored when aborting removal, the gate
 // seals the account irreversibly and retains the OS lifecycle lock until
-// process exit (ADR 0029).
+// process exit.
 type LifecycleGate struct {
 	registry            *LifecycleRegistry
 	key                 string

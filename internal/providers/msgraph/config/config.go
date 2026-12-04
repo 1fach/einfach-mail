@@ -1,5 +1,5 @@
 // Package config defines Microsoft Entra and Graph v1.0 client configuration,
-// loopback callback port rules (ADR 0031), and delegated permission scope sets (ADR 0045).
+// loopback callback port rules, and delegated permission scope sets.
 package config
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// CallbackHost is the IPv4 loopback literal required for Entra desktop redirects (ADR 0031).
+	// CallbackHost is the IPv4 loopback literal required for Entra desktop redirects.
 	CallbackHost = "127.0.0.1"
 	// CallbackPath is the fixed callback path registered for Entra desktop redirects.
 	CallbackPath = "/callback"
@@ -23,7 +23,7 @@ const (
 	DefaultAuthorizationEndpoint = "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
 	// DefaultTokenEndpoint is the Microsoft Entra organizations v2.0 token URL.
 	DefaultTokenEndpoint = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
-	// DefaultGraphMeEndpoint is the Microsoft Graph v1.0 profile endpoint (ADR 0013).
+	// DefaultGraphMeEndpoint is the Microsoft Graph v1.0 profile endpoint.
 	DefaultGraphMeEndpoint = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName"
 	// DefaultGraphBaseURL is the Microsoft Graph v1.0 API root URL.
 	DefaultGraphBaseURL = "https://graph.microsoft.com/v1.0/"
@@ -40,7 +40,7 @@ const (
 var (
 	// ErrInvalidCallbackPort reports a callback port outside 0..65535 or non-numeric input.
 	ErrInvalidCallbackPort = errors.New("callback port must be an integer from 0 through 65535")
-	// ErrCallbackPortRequired reports a missing or zero registered loopback port (ADR 0031).
+	// ErrCallbackPortRequired reports a missing or zero registered loopback port.
 	ErrCallbackPortRequired = errors.New("registered loopback callback port must be non-zero")
 	// ErrInvalidRedirectURI reports a redirect URI that violates IPv4 loopback callback rules.
 	ErrInvalidRedirectURI = errors.New("redirect URI must use http://127.0.0.1:<port>/callback")
@@ -63,7 +63,7 @@ func EphemeralCallbackPort() CallbackPort {
 	return CallbackPort{port: 0}
 }
 
-// FixedCallbackPort constructs a registered non-zero loopback port per ADR 0031.
+// FixedCallbackPort constructs a registered non-zero loopback port.
 func FixedCallbackPort(port uint16) (CallbackPort, error) {
 	if port == 0 {
 		return CallbackPort{}, ErrCallbackPortRequired
@@ -85,7 +85,7 @@ func ParseCallbackPortEnv(value string, present bool) (CallbackPort, error) {
 }
 
 // ParseRequiredCallbackPortEnv parses EINFACH_MAIL_ENTRA_CALLBACK_PORT for desktop sign-in.
-// Missing or zero values are rejected per ADR 0031.
+// Missing or zero values are rejected so desktop redirects use a fixed loopback port.
 func ParseRequiredCallbackPortEnv(value string, present bool) (CallbackPort, error) {
 	if !present {
 		return CallbackPort{}, ErrCallbackPortRequired
@@ -165,7 +165,7 @@ func ValidateLoopbackRedirectURI(rawURI string, expectedPort CallbackPort) error
 	return nil
 }
 
-// PermissionScope identifies one of the four incremental delegated Graph scope sets (ADR 0045).
+// PermissionScope identifies one of the four incremental delegated Graph scope sets.
 type PermissionScope int
 
 const (
@@ -362,8 +362,8 @@ func NewClientConfig(
 	}, nil
 }
 
-// NewDesktopClientConfig validates configuration for production desktop sign-in, enforcing
-// ADR 0031's requirement for a registered non-zero loopback callback port.
+// NewDesktopClientConfig validates configuration for production desktop sign-in,
+// requiring a registered non-zero loopback callback port.
 func NewDesktopClientConfig(
 	clientID shared.UUID,
 	callbackPort CallbackPort,

@@ -1,6 +1,6 @@
-// Package provider implements the clean-room Exchange Web Services (EWS)
-// application ports over Wave 2's ews, auth, autodiscover, transport, and wire
-// packages in accordance with docs/ews-design.md.
+// Package provider implements the Exchange Web Services (EWS) application
+// ports over ews, auth, autodiscover, transport, and wire packages in
+// accordance with docs/ews-design.md.
 package provider
 
 import (

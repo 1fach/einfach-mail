@@ -1,6 +1,6 @@
 ---- MODULE CacheLifecycle ----
 \* Formal TLA+ specification of the encrypted per-account SQLite cache
-\* lifecycle, OS flock(2) locking, and ADR 0029 removal protocol in:
+\* lifecycle, OS flock(2) locking, and safe removal protocol in:
 \*   - internal/persistence/store/lifecycle.go
 \*   - internal/persistence/store/store.go
 \*   - internal/persistence/store/flock.go
@@ -363,7 +363,7 @@ RemRollbackRestoreFail(a) ==
        \/ /\ handleOpen[a] = TRUE
           /\ osRestoreFailed' = TRUE
     /\ IF a \in InProc
-       THEN \* sealAccount: retain exclusive LifecycleLock until process exit (ADR 0029, lifecycle.go:223, 330-337)
+       THEN \* sealAccount: retain exclusive LifecycleLock until process exit (lifecycle.go:223, 330-337)
             /\ regSealed' = TRUE
             /\ regRemoving' = TRUE
             /\ regRetainedLifecycleLock' = TRUE
@@ -409,7 +409,7 @@ RemUnlinkWAL(a) ==
     /\ pc[a] = "rem_unlink_wal"
     /\ \/ /\ walFile' = FALSE
           /\ pc' = [pc EXCEPT ![a] = "rem_unlink_shm"]
-       \/ \* OS error unlinking -wal -> abort removal preserving -shm, main DB, and SecretStore key (ADR 0029)
+       \/ \* OS error unlinking -wal -> abort removal preserving -shm, main DB, and SecretStore key
           /\ pc' = [pc EXCEPT ![a] = "rem_complete"]
           /\ UNCHANGED walFile
     /\ UNCHANGED <<dbFile, shmFile, dbKeyId, secretKey, dbReplaced, hasPendingMarker,
@@ -421,7 +421,7 @@ RemUnlinkSHM(a) ==
     /\ pc[a] = "rem_unlink_shm"
     /\ \/ /\ shmFile' = FALSE
           /\ pc' = [pc EXCEPT ![a] = "rem_unlink_db"]
-       \/ \* OS error unlinking -shm -> abort removal preserving main DB and key for retry (ADR 0029)
+       \/ \* OS error unlinking -shm -> abort removal preserving main DB and key for retry
           /\ pc' = [pc EXCEPT ![a] = "rem_complete"]
           /\ UNCHANGED shmFile
     /\ UNCHANGED <<dbFile, walFile, dbKeyId, secretKey, dbReplaced, hasPendingMarker,
@@ -619,7 +619,7 @@ NoOrphanedEncryptedData ==
 NoOrphanedKeyForCurrentDB ==
     (~dbReplaced /\ EncryptedDataExists) => (secretKey = dbKeyId /\ secretKey /= "none")
 
-\* Sidecar files (-wal, -shm) are always deleted before main mail.db (ADR 0029).
+\* Sidecar files (-wal, -shm) are always deleted before main mail.db.
 NoSidecarWithoutMainDB ==
     (walFile \/ shmFile) => (dbFile /= "none")
 

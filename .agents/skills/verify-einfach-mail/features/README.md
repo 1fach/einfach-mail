@@ -1,6 +1,6 @@
 # Einfach Mail verification map
 
-This directory is the maintained source for verifying the user-facing behavior of Einfach Mail in the `go-mygo-port` workspace. Read this index before driving the app, then follow the matching feature recipe.
+This directory is the maintained source for verifying the user-facing behavior of Einfach Mail in this repository. Read this index before driving the app, then follow the matching feature recipe.
 
 ## Baseline preconditions
 

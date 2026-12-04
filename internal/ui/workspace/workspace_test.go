@@ -376,8 +376,8 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 		wantText string
 	}{
 		{name: "standard-accounts-light", scenario: PreviewStandard, dest: DestinationAccounts, dark: false, wantText: "Einfach Mail Preview"},
-		{name: "full-access-mail-dark", scenario: PreviewFullAccess, dest: DestinationMail, dark: true, wantText: "Mail view is ready for Wave 4 integration."},
-		{name: "full-access-calendar-light", scenario: PreviewFullAccess, dest: DestinationCalendar, dark: false, wantText: "Calendar view is ready for Wave 4 integration."},
+		{name: "full-access-mail-dark", scenario: PreviewFullAccess, dest: DestinationMail, dark: true, wantText: "Mail view is not configured."},
+		{name: "full-access-calendar-light", scenario: PreviewFullAccess, dest: DestinationCalendar, dark: false, wantText: "Calendar view is not configured."},
 		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationAccounts, dark: false, wantText: "No account is connected."},
 		{name: "exchange-form-dark", scenario: PreviewExchangeForm, dest: DestinationAccounts, dark: true, wantText: "Discover endpoint"},
 	} {

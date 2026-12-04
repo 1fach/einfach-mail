@@ -1,14 +1,11 @@
 # Exchange Web Services (EWS) Design Specification (Pure Go)
 
-This document defines the clean-room `internal/providers/ews` design for **Einfach Mail** on Exchange Server (2007 SP1 – 2019 / SE) and Exchange Online EWS.
+This document defines the `internal/providers/ews` design for **Einfach Mail** on Exchange Server (2007 SP1 – 2019 / SE) and Exchange Online EWS.
 
-It intentionally **supersedes** the earlier Rust `exchange-ews` implementation in `/home/frenico/Documents/development/hey-mail/crates/providers/exchange-ews`, which had real-server interoperability bugs identified during our 4-way protocol audit against:
+It is informed by comparative protocol inspection against:
 - GNOME `evolution-ews` (`/home/frenico/Documents/development/einfach-mail-refs/evolution-ews`)
 - DavMail (`/home/frenico/Documents/development/einfach-mail-refs/davmail`)
-- Thunderbird `ews_xpcom` (`/home/frenico/Documents/development/hey-mail/repos/thunderbird/rust/ews_xpcom`)
 - Authoritative Microsoft Exchange / EWS / MS-OXDSCLI documentation
-
-Never port Rust's EWS bugs or XML stream-rewriting hacks.
 
 ---
 
@@ -53,16 +50,19 @@ Never port Rust's EWS bugs or XML stream-rewriting hacks.
 
 ## 3. Autodiscover (`autodiscover`)
 
-- **Concurrent prioritized POX probing**:
-  1. `POST https://autodiscover.<domain>/autodiscover/autodiscover.xml` (authenticated)
-  2. `POST https://<domain>/autodiscover/autodiscover.xml` (authenticated)
+- **Concurrent prioritized POX probing (challenge-first authentication)**:
+  1. `POST https://autodiscover.<domain>/autodiscover/autodiscover.xml`
+  2. `POST https://<domain>/autodiscover/autodiscover.xml`
   3. `GET http://autodiscover.<domain>/autodiscover/autodiscover.xml` (**unauthenticated**, redirects disabled; follow only `301`/`302`/`307`/`308` `Location` upgrading to `https://`, gated behind explicit user confirmation)
-  4. DNS SRV `_autodiscover._tcp.<domain>` (sorted by `Priority` ASC, `Weight` DESC): if target port is `80`, treat strictly as an unauthenticated HTTP redirect probe (never attempt TLS on port 80); otherwise build `https://<target>[:<port>]/autodiscover/autodiscover.xml` and require explicit origin confirmation before sending credentials.
+  4. DNS SRV `_autodiscover._tcp.<domain>` (sorted by `Priority` ASC, `Weight` DESC): if target port is `80`, treat strictly as an unauthenticated HTTP redirect probe (never attempt TLS on port 80); otherwise build `https://<target>[:<port>]/autodiscover/autodiscover.xml` and require explicit origin confirmation before contacting the host.
+- **Challenge-first credential safety**:
+  - Start every HTTPS POX probe anonymously (never pre-sending `Authorization` headers to unknown or non-Exchange hosts). Only respond to an `HTTP 401` challenge (`NTLM`, `Basic`, `Automatic`, or optional `Negotiate`/`Bearer`) when the user provided discovery credentials and already confirmed any host outside the mailbox domain.
+  - Surface `401` without credentials as `ErrAuthRequired` / `ErrAutodiscoverAuthRequired` so the user is prompted for credentials rather than a generic lookup failure.
 - **Per-candidate error isolation**:
   - Never abort sibling candidates or DNS SRV when one candidate returns HTML `200 OK`, an invalid redirect, a DNS failure, or times out. Exhaust all candidates and surface the highest-signal error (`401` / TLS error > POX error > network/timeout).
 - **Origin confirmation & redirect safety**:
   - Auto-approve only the initial domain's `https://autodiscover.<domain>` and `https://<domain>`.
-  - Require explicit user confirmation (deduplicated per host) before sending credentials to any third-party/redirected HTTPS origin from HTTP 3xx, SRV, `<RedirectUrl>`, or `<RedirectAddr>`.
+  - Require explicit user confirmation (deduplicated per host) before contacting (and, if challenged with HTTP 401, authenticating to) any third-party/redirected HTTPS origin from HTTP 3xx, SRV, `<RedirectUrl>`, or `<RedirectAddr>`.
   - Allow query parameters on validated HTTPS redirect URLs; still reject non-HTTPS schemes, userinfo, URL fragments, port 0, URLs > 2 KiB, redirect chains > 5 hops, and cycles.
   - On `<RedirectAddr>`, update `<EMailAddress>` in the POX request body while keeping the **original** user authentication credentials.
 - **Dual-namespace POX XML parser**:
@@ -80,7 +80,7 @@ Never port Rust's EWS bugs or XML stream-rewriting hacks.
   - Parse `<h:ServerVersionInfo MajorVersion="..." MinorVersion="..." MajorBuildNumber="..." MinorBuildNumber="..." Version="..."/>` on every response.
   - Map known `Version` tokens (`Exchange2007_SP1`, `Exchange2010`, `Exchange2010_SP1`, `Exchange2010_SP2`, `Exchange2013`, `Exchange2013_SP1`), map unknown newer strings (`V201x_xx_xx`, `V2_x`) to `Exchange2013_SP1`, and fall back to numeric `(Major, Minor, MajorBuild)` when `Version` is omitted (`Major > 15`, `Major == 15 && Minor >= 1`, or `Major == 15 && Minor == 0 && MajorBuild >= 847 && MinorBuild >= 32` -> `Exchange2013_SP1`).
   - Cache the negotiated version per session, cap outbound `<t:RequestServerVersion>` at `Exchange2013_SP1`, and handle HTTP 500 `ErrorInvalidServerVersion` with a bounded step-down retry.
-- **Per-operation version gates** (replacing Rust's single monolithic `15.0.847.32` write lock):
+- **Per-operation version gates**:
   - `>= Exchange2007_SP1`: Folder CRUD (`CreateFolder`, `UpdateFolder`, `MoveFolder`, `DeleteFolder`), `SyncFolderHierarchy`, `GetFolder`, `SyncFolderItems`, `GetItem`, `UpdateItem`, `MoveItem`, `CopyItem`, `DeleteItem`, MIME `CreateItem` (send/reply/forward/drafts), `<t:SuppressReadReceipt>` item creation, MAPI `0x1090` follow-up flags, `FindItem`, `ResolveNames`, `ExpandDL`.
   - `>= Exchange2010`: `EmptyFolder` (`SyncScope="NormalItems"` optional).
   - `>= Exchange2010_SP1`: `<m:ReturnNewItemIds>true</m:ReturnNewItemIds>` on `MoveItem`/`CopyItem` (omit on older servers and trigger destination folder sync).

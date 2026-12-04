@@ -24,12 +24,12 @@ const (
 	ForwardSourceSelect = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body"
 	// CalendarEventEditSelect is the Graph $select projection for versioned calendar event reads.
 	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,changeKey"
-	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs (ADR 0036).
+	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs.
 	MaxCalendarDeltaURLBytes = 16 * 1024
 )
 
 // URL is a validated Microsoft Graph URL belonging to a configured Authority.
-// All fmt formatting verbs print a redacted placeholder so tokens/cursors never appear in logs (ADR 0006).
+// All fmt formatting verbs print a redacted placeholder so tokens/cursors never appear in logs.
 type URL struct {
 	raw string
 }
@@ -318,7 +318,7 @@ func (a Authority) VersionedCalendarEventURL(eventID string) (URL, error) {
 }
 
 // OpaqueLink validates a provider-supplied @odata.nextLink or @odata.deltaLink against a
-// without normalizing the link string (ADR 0006).
+// without normalizing the link string.
 func (a Authority) OpaqueLink(raw string) (URL, error) {
 	// Boundary cases: empty string, userinfo with '@', http scheme on production host,
 	// spoofed host or port, fragment, path outside /v1.0/ or /v1.0/../ traversal.
@@ -335,7 +335,7 @@ func (a Authority) OpaqueLink(raw string) (URL, error) {
 	return URL{raw: raw}, nil
 }
 
-// CalendarDeltaOpaqueLink validates a calendar delta continuation link within ADR 0036's 16 KiB cap.
+// CalendarDeltaOpaqueLink validates a calendar delta continuation link within the 16 KiB cap.
 func (a Authority) CalendarDeltaOpaqueLink(raw string) (URL, error) {
 	if len(raw) > MaxCalendarDeltaURLBytes {
 		return URL{}, ErrResponseTooLarge
@@ -345,7 +345,7 @@ func (a Authority) CalendarDeltaOpaqueLink(raw string) (URL, error) {
 
 // CalendarDeltaResetLink validates a 410 Gone or syncStateNotFound Location header against
 // the configured authority, /v1.0/me/calendarView/delta path, exact range bounds, and a
-// single empty $deltatoken parameter (ADR 0036).
+// single empty $deltatoken parameter.
 func (a Authority) CalendarDeltaResetLink(viewRange calendar.ViewRange, location string) (URL, error) {
 	resetLink, err := a.CalendarDeltaOpaqueLink(location)
 	if err != nil {
@@ -394,7 +394,7 @@ func (a Authority) CalendarDeltaResetLink(viewRange calendar.ViewRange, location
 }
 
 // MessageDeltaResetLink validates a 410 Gone Location header for a folder message delta request
-// against the configured authority, exact folder delta path, empty $deltatoken, and exact $select (ADR 0032).
+// against the configured authority, exact folder delta path, empty $deltatoken, and exact $select.
 func (a Authority) MessageDeltaResetLink(folderID string, location string) (URL, error) {
 	resetLink, err := a.OpaqueLink(location)
 	if err != nil {

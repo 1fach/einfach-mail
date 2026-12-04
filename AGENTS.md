@@ -1,32 +1,25 @@
 # Instructions for contributors and coding agents
 
-This workspace is the pure-Go + MyGo desktop port of **Einfach Mail** (`github.com/egoist/mygo` v0.11.1), ported from the Rust/GPUI reference implementation at `/home/frenico/Documents/development/hey-mail`.
+This repository contains **Einfach Mail**, a native Linux desktop mail and calendar client built in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v0.11.1`).
 
-Read `docs/port-architecture.md` and `docs/port-progress.md` before changing code.
-
-## Reference implementation (READ-ONLY)
-
-- `/home/frenico/Documents/development/hey-mail` contains the authoritative Rust/GPUI reference (`crates/`, `apps/desktop/`, `docs/architecture/system.md`, `docs/product/brief.md`, `docs/decisions/`).
-- Treat `/home/frenico/Documents/development/hey-mail` as strictly read-only. Never edit files there.
-- Preserve every domain invariant, capability gate, write-safety/no-replay contract, recovery marker flow, and security boundary while writing clean, idiomatic Go.
+Read `docs/architecture.md` and `docs/ews-design.md` before changing code.
 
 ## Upstream protocol references (READ-ONLY)
 
 - `/home/frenico/Documents/development/einfach-mail-refs/evolution-ews` (LGPL-2.1, `src/EWS/` — EWS mail/`camel`, calendar, contacts/addressbook, GAL/OAB, Autodiscover, auth)
 - `/home/frenico/Documents/development/einfach-mail-refs/davmail` (GPL-2.0, `src/java/davmail/exchange/ews/` — `EwsExchangeSession` mail, calendar, contacts/GAL, Autodiscover, Exchange server quirks)
-- `/home/frenico/Documents/development/hey-mail/repos/thunderbird` (`rust/ews_xpcom`, `rust/graph_xpcom`, `rust/ms_graph_tb`)
-- `/home/frenico/Documents/development/hey-mail/repos/wino-mail` (GPL-3.0 — Graph/UI reference)
-- `/home/frenico/Documents/development/hey-mail/repos/msgraph-sdk-go` and `/home/frenico/Documents/development/hey-mail/repos/io-msgraph`
-- Treat all upstream references as read-only source inspection only. Never copy copyleft code or build against them. Microsoft documentation remains authoritative; cross-check EWS protocol behavior across `evolution-ews`, `davmail`, and `thunderbird` before writing EWS code.
+- Treat upstream protocol references as read-only source inspection only. Never copy copyleft code or build against them. Microsoft documentation remains authoritative; cross-check EWS protocol behavior across `evolution-ews` and `davmail` when Exchange server quirks arise.
+
+Preserve every domain invariant, capability gate, write-safety/no-replay contract, recovery marker flow, and security boundary while writing clean, idiomatic Go.
 
 ## Hard rules
 
 1. **`CGO_ENABLED=0` for all desktop builds and tests.**
-   - Never use `import "C"`. Never add CGO-dependent libraries or native Swift/Kotlin/Rust/Zig modules in this desktop-first port.
+   - Never use `import "C"`. Never add CGO-dependent libraries or native bridge modules; keep production desktop builds 100% pure Go.
    - Always verify with `CGO_ENABLED=0 go build ./...`, `CGO_ENABLED=0 go vet ./...`, and `CGO_ENABLED=0 go test ./...`.
    - Note: `go test -race ./...` requires CGO on Linux to link the Go race detector runtime; run `go test -race ./...` *without* `CGO_ENABLED=0` for race detection, while keeping all production code CGO-free.
 2. **Architecture and layout are already decided.**
-   - Follow `docs/port-architecture.md` strictly: `internal/domain` → `internal/application` ← `internal/persistence` & `internal/providers`, and `internal/ui` → `internal/application` & `internal/domain`.
+   - Follow `docs/architecture.md` strictly: `internal/domain` → `internal/application` ← `internal/persistence` & `internal/providers`, and `internal/ui` → `internal/application` & `internal/domain`.
    - Keep `main.go` at the repository root as expected by `mygo` CLI (`mygo.json`, `go tool mygo vet .`). Do not move `main.go` under `cmd/` and do not ask the user to re-pick layout or DI frameworks — use manual constructor dependency injection.
 3. **MyGo native UI (`package ui`) rules.**
    - Locate MyGo's pinned source and docs with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`, then read `ui/doc.go` and the relevant `docs/ui/*.md` guides before implementing UI code.
@@ -49,8 +42,8 @@ Read `docs/port-architecture.md` and `docs/port-progress.md` before changing cod
 - **No secrets or PII in code/logs/tests:** Never put OAuth tokens, passwords, cache keys, message bodies, addresses, or calendar details in logs, UI error messages, SQLite plaintext, or test fixtures. Use synthetic test data only.
 - **Encryption at rest:** Encrypt local SQLite caches (including WAL/SHM pages) using `ncruces/go-sqlite3` Adiantum VFS with a 256-bit random key stored in the OS credential store (`mygo.Secrets`). Never auto-replace a missing key for an existing DB file.
 - **Write safety & no automatic retry:** Never retry uncertain provider writes (send, reply, event create/update/delete, read-state, flag, move, junk, folder create/rename/move). Persist durable recovery markers before dispatch and keep them until server reconciliation confirms outcome.
-- **Single active account & single process:** Enforce one active account at a time (ADR 0060). Acquire `mygo.App.RequestSingleInstanceLock()` in desktop startup (ADR 0028).
-- **EWS transport safety:** Follow `docs/ews-design.md` (clean-room design superseding Rust `exchange-ews` bugs). Autodiscover probes concurrently (authenticated HTTPS + unauthenticated plain-HTTP Step 3 redirect/SRV) and pauses for user confirmation before third-party/redirect origins. Authenticated EWS uses connection-pinned HTTP/1.1 with full EPA NTLMv2 (`MsvAvTargetName`, RFC 5929 `MsvAvChannelBindings`, `MsvAvFlags`, MIC) / pluggable `Bearer` / TLS `Basic`, cookie jar, no automatic redirects, per-operation server version gating (`RequestServerVersion` starting at `Exchange2007_SP1` upgraded from `ServerVersionInfo`), and safe 1x re-auth on `401` before dispatch.
+- **Single active account & single process:** Enforce one active account at a time. Acquire `mygo.App.RequestSingleInstanceLock()` at desktop startup.
+- **EWS transport safety:** Follow `docs/ews-design.md`. Autodiscover probes concurrently (challenge-first HTTPS POX + unauthenticated plain-HTTP Step 3 redirect/SRV), pauses for user confirmation before third-party/redirect origins, and sends credentials only when provided and challenged with HTTP 401. Authenticated EWS uses connection-pinned HTTP/1.1 with full EPA NTLMv2 (`MsvAvTargetName`, RFC 5929 `MsvAvChannelBindings`, `MsvAvFlags`, MIC) / pluggable `Bearer` / TLS `Basic`, cookie jar, no automatic redirects, per-operation server version gating (`RequestServerVersion` starting at `Exchange2007_SP1` upgraded from `ServerVersionInfo`), and safe 1x re-auth on `401` before dispatch.
 
 ## pstack workflow
 
@@ -69,14 +62,14 @@ Read `docs/port-architecture.md` and `docs/port-progress.md` before changing cod
 Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as appropriate:
 - `mygo-maintenance` — MyGo `package ui` lifetime, handles, threading, and `ui.NewTester` testing.
 - `golang-code-style` — idiomatic Go formatting, naming, small cohesive packages/functions.
-- `golang-project-layout` — package boundaries (respecting `docs/port-architecture.md` decisions).
+- `golang-project-layout` — package boundaries (respecting `docs/architecture.md` decisions).
 - `golang-error-handling` — explicit error wrapping (`%w`), sentinel/typed domain errors, no swallowed errors.
 - `golang-concurrency` — safe goroutine lifecycles, context cancellation, mutex/channel discipline.
 - `golang-security` — input validation, TLS/crypto hygiene, secret handling.
 - `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
 - `clean-code-guard` — review every non-trivial change before finishing/reporting.
 - `verify-einfach-mail` — build, launch in isolation, drive the native Linux MyGo desktop app via AT-SPI, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
-- `formal-verify-cache-lifecycle` — TLA+/TLC model check and `--check-sync` guard for encrypted cache lifecycle, locking, and ADR 0029 removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
+- `formal-verify-cache-lifecycle` — TLA+/TLC model check and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 
 ## Verification commands
 

@@ -144,7 +144,7 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("MarkEventCreationRejected failed: %v", err)
 	}
 
-	// ADR 0029: sidecar unlink failure retains main DB and encryption key.
+	// Safe removal: sidecar unlink failure retains main DB and encryption key.
 	inbox := applicationtest.FolderRef(accountID, "inbox")
 	if err := first.ReplaceFolders(ctx, accountID, []domainmail.Folder{
 		applicationtest.Folder(inbox, domainshared.None[domainmail.FolderKind]()),

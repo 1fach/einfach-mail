@@ -1,6 +1,6 @@
 // Package store provides the encrypted per-account SQLite cache foundation,
 // including XDG path resolution, lifecycle locking, schema migrations, and
-// safe ADR 0029 account removal.
+// safe account removal.
 package store
 
 import (

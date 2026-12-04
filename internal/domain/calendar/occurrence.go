@@ -167,8 +167,8 @@ func (t OccurrenceTime) String() string {
 // Format prints the redacted form for every verb.
 func (t OccurrenceTime) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, t.String()) }
 
-// hasUTCOffset reports a zero offset. Like the Rust reference, it checks the
-// offset value, not the location name, so a zero-offset zone counts as UTC.
+// hasUTCOffset reports a zero offset by checking the offset value rather than
+// the location name, so any zero-offset zone counts as UTC.
 func hasUTCOffset(t time.Time) bool {
 	_, offset := t.Zone()
 	return offset == 0

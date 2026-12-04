@@ -493,7 +493,7 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		t.Fatalf("mark calendar creation rejected failed: %v", err)
 	}
 
-	// Insert data, close, then simulate ADR 0029 sidecar unlink failure for both -wal and -shm.
+	// Insert data, close, then simulate sidecar unlink failure for both -wal and -shm.
 	insertSyntheticMessage(t, ctx, first, "inbox", "retry-msg", "Retry Subject", "Retry Body")
 	if err := first.Close(); err != nil {
 		t.Fatalf("first.Close failed: %v", err)

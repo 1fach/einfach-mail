@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	// DefaultConnectTimeout is the TCP dial timeout for Graph requests (ADR 0006).
+	// DefaultConnectTimeout is the TCP dial timeout for Graph requests.
 	DefaultConnectTimeout = 10 * time.Second
-	// DefaultRequestTimeout is the end-to-end HTTP request timeout for Graph requests (ADR 0006).
+	// DefaultRequestTimeout is the end-to-end HTTP request timeout for Graph requests.
 	DefaultRequestTimeout = 120 * time.Second
 	// MaxActiveRequests bounds concurrent in-flight Graph requests.
 	MaxActiveRequests = 16
@@ -130,7 +130,7 @@ func NewClient(cfg ClientConfig) *Client {
 		httpClient: &http.Client{
 			Transport: rt,
 			Timeout:   timeout,
-			// ADR 0006: Never follow redirects on bearer-authenticated Graph requests.
+			// Never follow redirects on bearer-authenticated Graph requests.
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -246,7 +246,7 @@ func (c *Client) GetForwardSource(
 }
 
 // GetMessageDelta executes an initial or continuation message delta GET with
-// Content-Type: application/json and Prefer: IdType="ImmutableId" (ADR 0006, ADR 0032).
+// Content-Type: application/json and Prefer: IdType="ImmutableId".
 func (c *Client) GetMessageDelta(
 	ctx context.Context,
 	target URL,
@@ -283,7 +283,7 @@ func (c *Client) GetMessageDelta(
 }
 
 // GetCalendarDelta executes an initial or continuation calendar view delta GET with
-// Content-Type: application/json and Prefer: IdType="ImmutableId" (ADR 0006, ADR 0036).
+// Content-Type: application/json and Prefer: IdType="ImmutableId".
 func (c *Client) GetCalendarDelta(
 	ctx context.Context,
 	op CalendarDeltaOperation,

@@ -109,12 +109,12 @@ func TestParseRequiredCallbackPortEnv(t *testing.T) {
 		wantErr  error
 	}{
 		{
-			name:    "missing rejected per ADR 0031",
+			name:    "missing rejected",
 			present: false,
 			wantErr: config.ErrCallbackPortRequired,
 		},
 		{
-			name:    "zero rejected per ADR 0031",
+			name:    "zero rejected",
 			value:   "0",
 			present: true,
 			wantErr: config.ErrCallbackPortRequired,
@@ -179,13 +179,13 @@ func TestValidateLoopbackRedirectURI(t *testing.T) {
 			wantErr:  true,
 		},
 		{
-			name:     "localhost rejected per ADR 0031",
+			name:     "localhost rejected",
 			rawURI:   "http://localhost:1234/callback",
 			expected: fixedPort,
 			wantErr:  true,
 		},
 		{
-			name:     "ipv6 loopback rejected per ADR 0031",
+			name:     "ipv6 loopback rejected",
 			rawURI:   "http://[::1]:1234/callback",
 			expected: fixedPort,
 			wantErr:  true,

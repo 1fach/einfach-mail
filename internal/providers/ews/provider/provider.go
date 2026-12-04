@@ -106,7 +106,7 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 }
 
 // Provider implements [appaccount.AccountProvider] and [appaccount.SessionProvider]
-// over clean-room Wave 2 EWS primitives, plus typed Contacts/GAL lookup methods.
+// over the EWS transport and wire packages, plus typed Contacts/GAL lookup methods.
 // It is safe for concurrent use.
 type Provider struct {
 	cfg   Config

@@ -56,7 +56,7 @@ func (d Destination) navID() string {
 }
 
 // FeaturePane is a pluggable destination view mounted inside the Workspace
-// content area (used by Wave 4 Mail and Calendar views).
+// content area (such as the Mail and Calendar views).
 type FeaturePane interface {
 	BuildContent(c *ui.Context, mode components.NavigationMode)
 	BuildNavigation(c *ui.Context, mode components.NavigationMode)
@@ -112,10 +112,10 @@ func (p *placeholderPane) BuildNavigation(c *ui.Context, _ components.Navigation
 
 func (p *placeholderPane) BuildContent(c *ui.Context, _ components.NavigationMode) {
 	summary := uiaccount.MailAccessSummary(p.account.Profile.Capabilities().Mail())
-	note := "Mail view is ready for Wave 4 integration."
+	note := "Mail view is not configured."
 	if p.kind == DestinationCalendar {
 		summary = uiaccount.CalendarActionsSummary(p.account.Profile.Capabilities().Calendar())
-		note = "Calendar view is ready for Wave 4 integration."
+		note = "Calendar view is not configured."
 	}
 	components.Page(c, components.PageSpec{
 		ID:          "placeholder-" + p.kind.navID(),

@@ -1,8 +1,8 @@
-# Einfach Mail (Pure Go + MyGo Desktop Port)
+# Einfach Mail
 
-Einfach Mail is a native Linux desktop mail and calendar client written in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`package ui`). It supports Microsoft 365 via Microsoft Graph v1.0 and on-premises Exchange Server via clean-room Exchange Web Services (EWS), backed by an Adiantum-encrypted local SQLite cache (`ncruces/go-sqlite3`).
+Einfach Mail is a native Linux desktop mail and calendar client written in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`package ui`). It supports Microsoft 365 via Microsoft Graph v1.0 and on-premises Exchange Server via Exchange Web Services (EWS), backed by an Adiantum-encrypted local SQLite cache (`ncruces/go-sqlite3`).
 
-See [docs/port-architecture.md](docs/port-architecture.md), [docs/ews-design.md](docs/ews-design.md), and [docs/port-progress.md](docs/port-progress.md) for package ownership, protocol design, and port status.
+See [docs/architecture.md](docs/architecture.md) and [docs/ews-design.md](docs/ews-design.md) for package ownership and protocol design.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ main (composition root)
 - `internal/domain`: pure Go standard library only.
 - `internal/application`: domain workflows, reservations, recovery markers, and `bluemonday` HTML sanitization (no persistence, provider, or UI dependencies).
 - `internal/persistence`: `ncruces/go-sqlite3` Adiantum-encrypted SQLite stores, OS Secret Service key storage (`mygo.Secrets`), lifecycle locking, and private `0700`/`0600` XDG settings stores.
-- `internal/providers`: hardened Microsoft Graph v1.0 OAuth PKCE client and clean-room Exchange EWS SOAP/Autodiscover/NTLMv2+EPA client behind `AccountProviderRouter`.
+- `internal/providers`: Microsoft Graph v1.0 OAuth PKCE client and Exchange EWS SOAP/Autodiscover/NTLMv2+EPA client behind `AccountProviderRouter`.
 - `internal/ui`: Fluent-inspired native MyGo views and `ui.NewTester` suites.
 
 ## Running on Linux

@@ -1,8 +1,7 @@
 // Package theme holds the Fluent-inspired light and dark design tokens of the
 // application and turns them into a MyGo [ui.Theme].
 //
-// The values mirror the reference theme file (einfach-fluent.json) and
-// ADR 0066: opaque content panes, a slightly different navigation surface,
+// Tokens use opaque content panes, a slightly different navigation surface,
 // 4 px control corners, 8 px card corners and strong control outlines so that
 // unselected inputs keep a 3:1 contrast. The package is domain-agnostic and
 // imports nothing but MyGo and the standard library.

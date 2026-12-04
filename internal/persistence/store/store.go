@@ -283,7 +283,7 @@ func (a *AccountDB) Close() error {
 
 // Remove verifies that no other handle or pending recovery marker blocks removal,
 // closes SQLite, deletes -wal/-shm sidecars before the main database file, and
-// deletes the secret key only after all file removals succeed (ADR 0029).
+// deletes the secret key only after all file removals succeed.
 func (a *AccountDB) Remove(ctx context.Context) error {
 	a.lifecycleMu.Lock()
 	defer a.lifecycleMu.Unlock()
