@@ -1,6 +1,8 @@
 package mail
 
 import (
+	domainaccount "einfach-mail/internal/domain/account"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -195,5 +197,47 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	reqs := h.permissionRequests()
 	if len(reqs) != 1 || reqs[0] != appaccount.PermissionSendMail {
 		t.Fatalf("permission requests = %v, want [PermissionSendMail]", reqs)
+	}
+}
+
+func TestSendDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		caps       domainaccount.Capabilities
+		wantReview bool
+	}{
+		{"graph", allMailCapabilities(), true},
+		{"ews", domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMailTestHarness(t, tc.caps)
+			msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+			h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
+			h.provider.SendFn = func() error { return appmail.ErrSendPermissionRequired }
+
+			tt := ui.NewTester(h.renderShell, 1280, 800)
+			defer h.view.Close()
+			h.waitSynced(t, tt)
+			if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
+				t.Fatalf("select message: %v", err)
+			}
+			waitMailUntil(t, tt, func() bool { return tt.HasText("Reply") }, "reader ready")
+			if err := tt.Click("Reply"); err != nil {
+				t.Fatalf("open Reply composer: %v", err)
+			}
+			if err := tt.Click("Send reply"); err != nil {
+				t.Fatalf("submit reply: %v", err)
+			}
+			waitMailUntil(t, tt, func() bool { return tt.HasText("The mail service denied send permission.") }, "send denied message")
+
+			if got := tt.HasText("Review Microsoft send permission…"); got != tc.wantReview {
+				t.Fatalf("review action shown = %v, want %v", got, tc.wantReview)
+			}
+			for _, text := range tt.Texts() {
+				if !tc.wantReview && (strings.Contains(text, "Microsoft") || strings.Contains(text, "Mail.Send")) {
+					t.Fatalf("send denial copy %q is not provider-neutral", text)
+				}
+			}
+		})
 	}
 }
