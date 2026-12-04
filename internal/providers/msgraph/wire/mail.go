@@ -34,7 +34,7 @@ func ContinueMessageDeltaRequest(link mail.DeltaLink) MessageDeltaRequest {
 	return MessageDeltaRequest{ContinueLink: shared.Some(link)}
 }
 
-// MessageDeltaResponse is either a validated delta page or a validated 410 Gone reset link (ADR 0032).
+// MessageDeltaResponse is either a validated delta page or a validated 410 Gone reset link.
 type MessageDeltaResponse struct {
 	Page          mail.DeltaPage
 	ResponseBytes int
@@ -356,7 +356,7 @@ func (a *API) CreateReplyAllDraft(
 }
 
 // ReadForwardSourceText fetches the forward source with plain-text preference and verifies
-// Preference-Applied confirmation, exact message ID, and contentType == "text" (ADR 0018).
+// Preference-Applied confirmation, exact message ID, and contentType == "text".
 func (a *API) ReadForwardSourceText(
 	ctx context.Context,
 	source mail.ReplySource,

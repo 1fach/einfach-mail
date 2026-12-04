@@ -29,7 +29,7 @@ func ContinueCalendarDeltaRequest(link calendar.DeltaLink) CalendarDeltaRequest 
 	return CalendarDeltaRequest{ContinueLink: shared.Some(link)}
 }
 
-// CalendarDeltaResponse is either a validated delta page or a reset signal (ADR 0036).
+// CalendarDeltaResponse is either a validated delta page or a reset signal.
 type CalendarDeltaResponse struct {
 	Page          calendar.DeltaPage
 	ResponseBytes int
@@ -37,7 +37,7 @@ type CalendarDeltaResponse struct {
 	ResetLink     shared.Option[calendar.DeltaLink]
 }
 
-// CalendarDeltaPage fetches and decodes one calendarView/delta page or reset signal (ADR 0036).
+// CalendarDeltaPage fetches and decodes one calendarView/delta page or reset signal.
 func (a *API) CalendarDeltaPage(
 	ctx context.Context,
 	view calendar.ViewReference,

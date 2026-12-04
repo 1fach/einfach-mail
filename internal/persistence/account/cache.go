@@ -68,7 +68,7 @@ func (c *Cache) Close() error {
 	return nil
 }
 
-// RemoveAccount removes the account's encrypted cache files and then its key (ADR 0029).
+// RemoveAccount removes the account's encrypted cache files and then its key.
 func (c *Cache) RemoveAccount(ctx context.Context, accountID domainshared.AccountID) error {
 	if accountID != c.accountID {
 		return appshared.ErrCacheAccountMismatch

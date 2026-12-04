@@ -514,7 +514,7 @@ func mapRestoreError(err error) error {
 	return mapCommonError(err)
 }
 
-// --- Autodiscover pause/resume bridge over Wave 2's autodiscover.Discover ---
+// --- Autodiscover pause/resume bridge over autodiscover.Discover ---
 
 const discoveryHeaderTimeout = 15 * time.Second
 
@@ -543,9 +543,9 @@ func (d *pendingDiscovery) stop() {
 }
 
 // DiscoverExchangeEwsEndpoint implements [appaccount.AccountProvider]. It runs
-// Wave 2's POX Autodiscover (sending challenge-gated credentials only when
-// provided and an HTTPS endpoint answers HTTP 401) and pauses before contacting
-// any origin outside the mailbox domain that requires user confirmation.
+// POX Autodiscover (sending challenge-gated credentials only when provided and
+// an HTTPS endpoint answers HTTP 401) and pauses before contacting any origin
+// outside the mailbox domain that requires user confirmation.
 func (p *Provider) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request appaccount.ExchangeEwsDiscoveryRequest,

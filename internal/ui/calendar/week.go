@@ -35,8 +35,8 @@ type zoneChoice struct {
 }
 
 // weekForZone returns the week containing date in zone. A zone without an
-// IANA name falls back to UTC, as the Rust reference does, so that every
-// created event names a zone the provider understands.
+// IANA name falls back to UTC so that every created event names a zone the
+// provider understands.
 func weekForZone(accountID domainshared.AccountID, date components.Date, zone *time.Location) CalendarWeek {
 	utc := zoneChoice{location: time.UTC, label: utcZoneLabel, utcFallback: true}
 	choice := utc

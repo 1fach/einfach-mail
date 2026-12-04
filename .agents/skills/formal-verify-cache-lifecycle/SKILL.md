@@ -1,9 +1,9 @@
 ---
 name: formal-verify-cache-lifecycle
-description: Formally verify encrypted per-account SQLite cache lifecycle, Linux flock(2) upgrades, key deletion ordering, and ADR 0029 removal invariants with TLA+ and TLC. Use whenever changing internal/persistence/store or internal/persistence/crypto.
+description: Formally verify encrypted per-account SQLite cache lifecycle, Linux flock(2) upgrades, key deletion ordering, and safe cache removal invariants with TLA+ and TLC. Use whenever changing internal/persistence/store or internal/persistence/crypto.
 ---
 
-# Formal Verify: Encrypted Cache Lifecycle & ADR 0029 Removal
+# Formal Verify: Encrypted Cache Lifecycle & Safe Removal
 
 Use this skill whenever a change touches account cache opening, closing, locking, database file removal, encryption-key loading/deletion, or pending-marker safety checks. It runs a TLA+ model checked by TLC against the state machine implemented in Go.
 
@@ -34,7 +34,7 @@ Advance `SYNC_COMMIT` in [scripts/check-cache-lifecycle.sh](scripts/check-cache-
 | --- | --- | --- |
 | `LockMutualExclusion` | No exclusive `LifecycleLock`, `AccountLock`, or `InitLock` overlaps any other holder's lock on that file. | Two writers or a remover and reader access or delete the same database concurrently. |
 | `NoOrphanedKeyForCurrentDB` | Whenever encrypted database files exist on disk (without external DB replacement), the matching key remains in the secret store. | Deleting the key while DB files exist permanently destroys access to encrypted offline mail and recovery markers. |
-| `NoSidecarWithoutMainDB` | Main `mail.db` is never unlinked while `-wal` or `-shm` still remains on disk (ADR 0029 deletion order). | Unlinking `mail.db` first leaves orphaned WAL data without a primary DB for safe retry. |
+| `NoSidecarWithoutMainDB` | Main `mail.db` is never unlinked while `-wal` or `-shm` still remains on disk (safe sidecar-first deletion order). | Unlinking `mail.db` first leaves orphaned WAL data without a primary DB for safe retry. |
 | `NoRemovalWhileHandleOpen` | No actor unlinks cache files or deletes the encryption key while any handle is open. | Deleting files or keys beneath an open handle causes data corruption or silent writes to an unlinked inode. |
 | `NoRemovalWithPendingRecovery` | Cache removal never proceeds past `verifyRemovable` while a pending send or unresolved calendar creation marker exists. | Unsent send/creation state is wiped before the user can resolve whether the provider dispatched it. |
 | `NoRemovalOfReplacedDatabase` | Removal never unlinks `mail.db` if the on-disk file was replaced by a different inode than `handleIdentity`. | An externally restored or replaced database file is silently deleted. |

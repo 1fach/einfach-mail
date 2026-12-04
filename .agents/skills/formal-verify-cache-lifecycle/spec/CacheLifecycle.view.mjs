@@ -1,4 +1,4 @@
-export const title = "Encrypted Cache Lifecycle and ADR 0029 Removal";
+export const title = "Encrypted Cache Lifecycle and Safe Removal";
 
 export const colors = {
   idle: "blue",

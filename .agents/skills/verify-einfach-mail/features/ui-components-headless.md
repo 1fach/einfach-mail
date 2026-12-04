@@ -18,7 +18,7 @@ UI components headless verifies the Fluent theme tokens, accessible MyGo widgets
 
 Preconditions:
 
-- Go toolchain (`go` 1.27+) and pure-Go build environment (`CGO_ENABLED=0`) in `go-mygo-port`.
+- Go toolchain (`go` 1.27+) and pure-Go build environment (`CGO_ENABLED=0`) in the repository root.
 
 - **Run headless tests and mygo vet.** Execute `CGO_ENABLED=0 go test -count=1 . ./internal/ui/...` and per-package `mygo vet` checks. Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh headless`. Exits `0` with `.` and all 7 `internal/ui/*` packages reporting `ok` and all 8 `go tool mygo vet` invocations exiting `0`.
 - **Inspect race safety.** Run `go test -race -count=1 . ./internal/ui/...` directly when checking goroutine synchronization across Mail/Calendar/Account background workers and `postUI`.

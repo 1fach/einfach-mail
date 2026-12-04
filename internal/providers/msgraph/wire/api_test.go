@@ -72,7 +72,7 @@ func TestAPI_LoadProfile(t *testing.T) {
 func TestDecodeUserProfile_OptionalMailAndValidation(t *testing.T) {
 	t.Parallel()
 
-	// Missing mail is allowed when UPN is present (ADR 0013).
+	// Missing mail is allowed when UPN is present.
 	profile, err := wire.DecodeUserProfile([]byte(`{"id":"acc-2","displayName":null,"mail":null,"userPrincipalName":"upn@example.test"}`))
 	if err != nil {
 		t.Fatalf("DecodeUserProfile without mail: %v", err)

@@ -18,9 +18,9 @@ type schemaMigration struct {
 	sql     string
 }
 
-// schemaMigrations mirrors crates/persistence/src/shared/schema/migrations.rs
-// verbatim (versions 1..17). Each entry runs inside its own transaction and
-// advances PRAGMA user_version atomically.
+// schemaMigrations defines the ordered SQLite schema migrations
+// (versions 1..17). Each entry runs inside its own transaction and advances
+// PRAGMA user_version atomically.
 var schemaMigrations = []schemaMigration{
 	{
 		version: 1,

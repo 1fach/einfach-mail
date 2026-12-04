@@ -612,7 +612,7 @@ func reconcileFullSync(
 	); err != nil {
 		return mapStorageError("clear resync generation", err)
 	}
-	// ADR 0034: invalidate cached bodies on replacement scans so reopened bodies are re-fetched.
+	// Invalidate cached bodies on replacement scans so reopened bodies are re-fetched.
 	if _, err := tx.ExecContext(
 		ctx,
 		`UPDATE mail_messages SET body_type = NULL, body_content = NULL

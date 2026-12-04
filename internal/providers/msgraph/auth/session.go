@@ -24,7 +24,7 @@ type activeSession struct {
 	accessToken *AccessToken
 }
 
-// TokenSession manages the single active Microsoft 365 account session, ADR 0041 credential
+// TokenSession manages the single active Microsoft 365 account session, credential
 // verification/rotation, proactive token refresh, and 401 vs 403 token invalidation.
 type TokenSession struct {
 	credentials *CredentialStore
@@ -85,7 +85,7 @@ type EnsureTokenRequest struct {
 
 // Restore loads any saved refresh credential, rotates and persists it with pending identity
 // before calling req.Verify (/me), checks expected identity match, and saves verified identity
-// only after /me confirms match (ADR 0041).
+// only after /me confirms match.
 func (s *TokenSession) Restore(ctx context.Context, req RestoreRequest) (RestoreResult, bool, error) {
 	if req.Verify == nil {
 		return RestoreResult{}, false, ErrServiceUnavailable
@@ -125,7 +125,7 @@ func (s *TokenSession) Restore(ctx context.Context, req RestoreRequest) (Restore
 		replacementToken = rotated
 	}
 
-	// ADR 0041: Persist rotated refresh token with pending identity BEFORE calling /me so
+	// Persist rotated refresh token with pending identity BEFORE calling /me so
 	// both the rotated token and any prior expected account ID survive a crash or restart.
 	pendingIdentity := UnverifiedIdentity(expectedOpt)
 	if err := s.credentials.Save(pendingIdentity, replacementToken); err != nil {
@@ -225,7 +225,7 @@ func (s *TokenSession) tryCachedToken(accountID shared.AccountID) (*AccessToken,
 }
 
 // SavedVerifiedAccountID returns the Graph-verified saved account ID (never an unverified one)
-// and verifies it matches any active session (ADR 0041).
+// and verifies it matches any active session.
 func (s *TokenSession) SavedVerifiedAccountID() (shared.AccountID, bool, error) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -249,7 +249,7 @@ func (s *TokenSession) SavedVerifiedAccountID() (shared.AccountID, bool, error) 
 }
 
 // CanReplaceSavedCredential checks whether a new sign-in may replace the saved credential.
-// Per ADR 0041, an unverified saved credential blocks replacement sign-in until verified.
+// An unverified saved credential blocks replacement sign-in until verified.
 func (s *TokenSession) CanReplaceSavedCredential(candidate shared.Option[shared.AccountID]) error {
 	saved, exists, err := s.credentials.Load()
 	if err != nil || !exists {
@@ -266,7 +266,7 @@ func (s *TokenSession) CanReplaceSavedCredential(candidate shared.Option[shared.
 }
 
 // CommitNewConnection persists a verified credential and activates a new session,
-// enforcing single-account and ADR 0041 replacement guards.
+// enforcing single-account and identity-verification replacement guards.
 func (s *TokenSession) CommitNewConnection(
 	accountID shared.AccountID,
 	accessToken *AccessToken,
@@ -317,7 +317,7 @@ func (s *TokenSession) CommitReauthorization(
 }
 
 // SignOut requires any saved credential to have a verified identity matching the active session
-// before deleting it and clearing the active session (ADR 0041).
+// before deleting it and clearing the active session.
 func (s *TokenSession) SignOut() error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()

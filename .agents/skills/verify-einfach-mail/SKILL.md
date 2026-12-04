@@ -1,6 +1,6 @@
 ---
 name: verify-einfach-mail
-description: Drive and verify Einfach Mail (pure-Go + MyGo native Linux desktop app) via AT-SPI accessibility controls and headless ui.NewTester checks. Use when proving UI behavior, window lifecycle, or native controls in go-mygo-port.
+description: Drive and verify Einfach Mail (pure-Go + MyGo native Linux desktop app) via AT-SPI accessibility controls and headless ui.NewTester checks. Use when proving UI behavior, window lifecycle, or native controls in this repository.
 ---
 
 # Verify Einfach Mail

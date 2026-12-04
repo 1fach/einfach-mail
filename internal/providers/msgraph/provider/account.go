@@ -21,7 +21,7 @@ type authorizedAccount struct {
 	refreshToken auth.RefreshToken
 }
 
-// RestoreAccount restores any saved Microsoft 365 account via ADR 0041 pending-identity
+// RestoreAccount restores any saved Microsoft 365 account via pending-identity
 // refresh rotation and Graph /me verification.
 func (p *Provider) RestoreAccount(ctx context.Context) (appaccount.ConnectedAccount, bool, error) {
 	type restoreOutcome struct {

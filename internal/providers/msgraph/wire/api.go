@@ -30,7 +30,7 @@ func (a *API) Authority() transport.Authority {
 	return a.authority
 }
 
-// LoadProfile fetches GET /me and maps it into a provider-independent account.Profile (ADR 0013).
+// LoadProfile fetches GET /me and maps it into a provider-independent account.Profile.
 func (a *API) LoadProfile(
 	ctx context.Context,
 	endpoint *url.URL,

@@ -10,7 +10,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// AccountWorkflow coordinates the product's single active account (ADR 0060).
+// AccountWorkflow coordinates the application's single active account.
 //
 // One account operation runs at a time; another returns
 // appshared.ErrOperationInProgress. A connection or discovery is refused

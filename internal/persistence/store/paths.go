@@ -190,7 +190,7 @@ func ensurePrivateFile(path string) error {
 }
 
 // removeDatabaseFiles removes SQLite WAL sidecars before the main database file
-// so any sidecar unlink failure leaves the main database intact for retry (ADR 0029).
+// so any sidecar unlink failure leaves the main database intact for retry.
 func removeDatabaseFiles(databasePath string) error {
 	orderedPaths := [3]string{
 		databasePath + "-wal",

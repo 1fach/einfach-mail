@@ -44,9 +44,9 @@ type PreviewOptions struct {
 // synthetic in-memory domain/application fixtures for smoke tests and visual
 // previews without touching network, OS keychain, or persistence packages.
 func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
-	account     := previewAccount(opts.Scenario)
-	restores    := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
-	now         := time.Now().UTC()
+	account := previewAccount(opts.Scenario)
+	restores := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
+	now := time.Now().UTC()
 	folders, messages, bodies := previewSeedMail(account.Profile.ID(), now)
 	provider := &previewProvider{
 		account:  account,
@@ -804,7 +804,7 @@ func previewSeedMail(
 		domainmail.ReadStateUnread,
 		false,
 		"Weekly engineering digest",
-		"Wave 4 desktop integration tests are ready for review.",
+		"Desktop integration tests are ready for review.",
 	)
 	m3 := mustPreviewMessage(
 		inbox.Reference(),
@@ -843,7 +843,7 @@ func previewSeedMail(
 		),
 		m2.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,
-			"Wave 4 desktop integration tests are ready for review.\n\nEverything builds cleanly with CGO_ENABLED=0.",
+			"Desktop integration tests are ready for review.\n\nEverything builds cleanly with CGO_ENABLED=0.",
 		),
 		m3.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,

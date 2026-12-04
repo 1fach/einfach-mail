@@ -91,7 +91,7 @@ func TestTokenSession_ADR0041RotationPendingAndMismatchBlocking(t *testing.T) {
 		t.Fatalf("SavedVerifiedAccountID on pending credential = (_, %v, %v), want (_, false, nil)", ok, err)
 	}
 
-	// Replacement sign-in and sign-out MUST be blocked while identity remains unverified (ADR 0041).
+	// Replacement sign-in and sign-out MUST be blocked while identity remains unverified.
 	if err := session2.CanReplaceSavedCredential(shared.Some(wrongAccount)); !errors.Is(err, auth.ErrSavedAccountIdentityUnavailable) {
 		t.Fatalf("CanReplaceSavedCredential err = %v, want ErrSavedAccountIdentityUnavailable", err)
 	}

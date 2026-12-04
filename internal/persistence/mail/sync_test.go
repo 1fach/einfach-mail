@@ -226,13 +226,13 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 		t.Fatalf("finalMsgs = %v, want [idNew, idKeep]", finalMsgs)
 	}
 
-	// ADR 0034: cached body of idKeep must be invalidated on replacement scan completion.
+	// Cached body of idKeep must be invalidated on replacement scan completion.
 	cachedKeep, found, err := env.cache.ReadMessage(ctx, inbox, idKeep)
 	if err != nil || !found {
 		t.Fatalf("ReadMessage(idKeep) = (%v, %v), want found", found, err)
 	}
 	if cachedKeep.Body.IsSome() {
-		t.Fatal("ADR 0034 violated: cached body survived replacement scan")
+		t.Fatal("cached body survived replacement scan")
 	}
 }
 

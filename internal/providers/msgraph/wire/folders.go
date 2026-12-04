@@ -560,7 +560,7 @@ func (w wireHierarchyFolder) toRawRecord() (rawHierarchyFolder, error) {
 	var typeAnnotation string
 	var hasType bool
 	if len(w.ODataType) > 0 {
-		// Reject explicit JSON null for @odata.type to match Rust's String::deserialize.
+		// Reject explicit JSON null for @odata.type so string fields never decode silently as empty.
 		if bytes.Equal(bytes.TrimSpace(w.ODataType), []byte("null")) {
 			return rawHierarchyFolder{}, transport.ErrInvalidResponse
 		}

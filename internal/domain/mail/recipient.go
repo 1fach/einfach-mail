@@ -32,9 +32,8 @@ type Recipient struct{ address string }
 // stored address is re-serialized: a quoted local part stays quoted only when
 // a dot-atom cannot express it.
 //
-// The Rust reference also applies Unicode NFC normalization to both parts. The
-// Go standard library has no normalizer, so non-ASCII text is kept as given;
-// acceptance is unaffected. Invalid UTF-8, which a Rust string cannot hold, is rejected.
+// Non-ASCII UTF-8 text is kept as given without NFC normalization; invalid UTF-8
+// is rejected.
 func ParseRecipient(value string) (Recipient, error) {
 	if !utf8.ValidString(value) {
 		return Recipient{}, ErrInvalidRecipient

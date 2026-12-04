@@ -1,5 +1,5 @@
 // Package auth implements Microsoft Entra OAuth 2.0 Authorization Code + PKCE (S256)
-// over an IPv4 loopback listener, ADR 0041 versioned refresh-token credential binding
+// over an IPv4 loopback listener, versioned refresh-token credential binding
 // in crypto.SecretStore, token redaction, and single-account token session management.
 package auth
 
@@ -22,7 +22,7 @@ var (
 	ErrAccountMismatch = errors.New("microsoft account identity mismatch")
 	// ErrAccountAlreadyConnected reports a connect or restore attempt while an account is active.
 	ErrAccountAlreadyConnected = errors.New("microsoft account is already connected")
-	// ErrSavedAccountIdentityUnavailable reports an unverified saved credential blocking replacement or sign-out (ADR 0041).
+	// ErrSavedAccountIdentityUnavailable reports an unverified saved credential blocking replacement or sign-out.
 	ErrSavedAccountIdentityUnavailable = errors.New("saved credential account identity is unverified")
 	// ErrCredentialStoreUnavailable reports a credential store I/O or decoding failure.
 	ErrCredentialStoreUnavailable = errors.New("credential store unavailable")

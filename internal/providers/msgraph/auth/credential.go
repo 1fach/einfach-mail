@@ -17,7 +17,7 @@ const (
 	credentialVersionV2 = 2
 )
 
-// CredentialIdentity records whether Graph /me has verified the account ID bound to a refresh token (ADR 0041).
+// CredentialIdentity records whether Graph /me has verified the account ID bound to a refresh token.
 type CredentialIdentity struct {
 	verified          bool
 	accountID         shared.Option[shared.AccountID]
@@ -100,7 +100,7 @@ func (c CredentialIdentity) GoString() string {
 	return c.String()
 }
 
-// SavedRefreshToken pairs a stored refresh token with its ADR 0041 identity state.
+// SavedRefreshToken pairs a stored refresh token with its account identity verification state.
 type SavedRefreshToken struct {
 	identity CredentialIdentity
 	token    RefreshToken
@@ -228,7 +228,7 @@ type decodedVersionedCredential struct {
 	RefreshToken      *encodedRefreshToken `json:"refresh_token"`
 }
 
-// EncodeCredential serializes identity and token in the ADR 0041 version 2 JSON schema.
+// EncodeCredential serializes identity and token in the version 2 JSON schema.
 func EncodeCredential(identity CredentialIdentity, token RefreshToken) ([]byte, error) {
 	if !isValidSecretValue(token.value) {
 		return nil, ErrCredentialStoreUnavailable
@@ -256,7 +256,7 @@ func EncodeCredential(identity CredentialIdentity, token RefreshToken) ([]byte, 
 	return encoded, nil
 }
 
-// DecodeCredential parses legacy token-only, version 1, and version 2 credential payloads (ADR 0041).
+// DecodeCredential parses legacy token-only, version 1, and version 2 credential payloads.
 func DecodeCredential(raw []byte) (SavedRefreshToken, error) {
 	// Boundary cases: malformed JSON, trailing JSON tokens, legacy {"token":...},
 	// v1 with account_id (unverified), v1 with expected_account_id (rejected),
