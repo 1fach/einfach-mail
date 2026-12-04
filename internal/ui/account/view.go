@@ -367,7 +367,7 @@ func (v *View) buildEwsFormCard(c *ui.Context, f *EwsFormState) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:          "exchange-ews-form",
 		Title:       "Exchange Server",
-		Description: "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery sends only the mailbox address without credentials.",
+		Description: "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before sending them to another host.",
 		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.FontSubtitle) },
 		Rows: []func(){
 			func() {
@@ -490,11 +490,15 @@ func (v *View) buildDiscoveryConfirmationModal(c *ui.Context) {
 			Bold().
 			Role(ui.RoleHeading).
 			Level(2)
-		ui.Text(c, fmt.Sprintf(
-			"Send %s to %s to continue Autodiscover?",
-			conf.MailboxAddress(),
-			conf.Destination(),
-		))
+		prompt := fmt.Sprintf("Send %s to %s to continue Autodiscover?", conf.MailboxAddress(), conf.Destination())
+		if conf.SendsCredentials() {
+			prompt = fmt.Sprintf(
+				"Allow Autodiscover to contact %s with %s and your sign-in credentials if requested?",
+				conf.Destination(),
+				conf.MailboxAddress(),
+			)
+		}
+		ui.Text(c, prompt)
 		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
 			ui.Button(c.Key("cancel-ews-discovery"), "Cancel").
 				Bind(&v.cancelConfirmFocus).

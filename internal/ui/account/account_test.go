@@ -640,3 +640,88 @@ func TestAccountViewResponsiveAndDarkTheme(t *testing.T) {
 		})
 	}
 }
+
+func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *testing.T) {
+	confirmation := appaccount.NewExchangeEwsDiscoveryConfirmation(
+		99,
+		"alice@rwth-test.invalid",
+		"https://mail.rwth-test.invalid",
+	).WithSendsCredentials(true)
+	provider := &fakeProvider{
+		discoveryResults: []appaccount.ExchangeEwsDiscoveryResult{
+			{Kind: appaccount.DiscoveryConfirmationRequired, Confirmation: confirmation},
+			{Kind: appaccount.DiscoveryEndpoint, Endpoint: "https://mail.rwth-test.invalid/EWS/Exchange.asmx"},
+		},
+	}
+	view := NewView(Options{
+		Services: Services{
+			Workflow:       appaccount.NewAccountWorkflow(provider),
+			SessionFactory: &fakeRemover{},
+		},
+		SkipInitialRestore: true,
+	})
+	tt := ui.NewTester(renderAccount(view), 1000, 900)
+
+	if err := tt.Click("Connect Exchange Server…"); err != nil {
+		t.Fatalf("open EWS form: %v", err)
+	}
+	if err := tt.Click("Mailbox address"); err != nil {
+		t.Fatalf("focus mailbox: %v", err)
+	}
+	tt.Type("alice@rwth-test.invalid")
+	if err := tt.Click("Basic"); err != nil {
+		t.Fatalf("select Basic auth scheme: %v", err)
+	}
+	if err := tt.Click("Username"); err != nil {
+		t.Fatalf("focus username: %v", err)
+	}
+	tt.Type(`RWTH\alice`)
+	if err := tt.Click("Password"); err != nil {
+		t.Fatalf("focus password: %v", err)
+	}
+	tt.Type("synthetic-secret")
+
+	if err := tt.Click("Discover endpoint"); err != nil {
+		t.Fatalf("start discovery with credentials: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		_, hasDialog := tt.AccessByRole(ui.RoleDialog, "")
+		return hasDialog && tt.HasText("Allow Autodiscover to contact https://mail.rwth-test.invalid with alice@rwth-test.invalid and your sign-in credentials if requested?")
+	}, "credential-aware confirmation prompt")
+
+	provider.mu.Lock()
+	var startReq appaccount.ExchangeEwsDiscoveryRequest
+	if len(provider.discoveryCalls) > 0 {
+		startReq = provider.discoveryCalls[0]
+	}
+	provider.mu.Unlock()
+	creds, hasCreds := startReq.Credentials()
+	if !hasCreds || creds.AuthScheme() != appaccount.EwsAuthBasic || creds.Username() != `RWTH\alice` || creds.ExposePassword() != "synthetic-secret" {
+		t.Fatalf("discovery creds = (%+v, %t), want Basic RWTH\\alice", creds, hasCreds)
+	}
+
+	if err := tt.Click("Approve"); err != nil {
+		t.Fatalf("approve autodiscover destination: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return view.ewsForm != nil && view.ewsForm.Endpoint == "https://mail.rwth-test.invalid/EWS/Exchange.asmx"
+	}, "discovered endpoint populated")
+
+	// When discovery is started without credentials and returns ErrAutodiscoverAuthRequired,
+	// clear guidance asks the user for username and password.
+	view.ewsForm.Username = ""
+	view.ewsForm.Password = ""
+	view.ewsForm.Endpoint = ""
+	view.ewsForm.DiscoveryStatus = DiscoveryIdle
+	provider.mu.Lock()
+	provider.discoveryErr = appaccount.ErrAutodiscoverAuthRequired
+	provider.mu.Unlock()
+	tt.Frame()
+
+	if err := tt.Click("Discover endpoint"); err != nil {
+		t.Fatalf("start discovery without credentials: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return tt.HasText("This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually.")
+	}, "auth-required guidance message")
+}

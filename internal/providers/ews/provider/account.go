@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
@@ -352,7 +354,19 @@ func (p *Provider) buildAuthenticator(
 	settings appaccount.ExchangeEwsAccountSettings,
 	pwBytes []byte,
 ) (ewsauth.Authenticator, error) {
-	switch settings.AuthScheme() {
+	if settings.AuthScheme() == appaccount.EwsAuthAutomatic {
+		return p.negotiateAuthenticator(ctx, endpoint, settings, pwBytes)
+	}
+	return p.newSchemeAuthenticator(ctx, settings.AuthScheme(), settings, pwBytes)
+}
+
+func (p *Provider) newSchemeAuthenticator(
+	ctx context.Context,
+	scheme appaccount.EwsAuthScheme,
+	settings appaccount.ExchangeEwsAccountSettings,
+	pwBytes []byte,
+) (ewsauth.Authenticator, error) {
+	switch scheme {
 	case appaccount.EwsAuthNTLM:
 		return ewsauth.NewNTLM(settings.Username(), pwBytes)
 	case appaccount.EwsAuthBasic:
@@ -372,9 +386,42 @@ func (p *Provider) buildAuthenticator(
 		}
 		return p.cfg.NewNegotiate(settings.Username(), pwBytes)
 	case appaccount.EwsAuthAutomatic:
-		return p.negotiateAuthenticator(ctx, endpoint, settings, pwBytes)
+		return nil, appaccount.ErrInvalidConnectionDetails
 	default:
 		return nil, appaccount.ErrInvalidConnectionDetails
+	}
+}
+
+func (p *Provider) selectChallengeAuthenticator(
+	ctx context.Context,
+	header http.Header,
+	settings appaccount.ExchangeEwsAccountSettings,
+	pwBytes []byte,
+) (ewsauth.Authenticator, error) {
+	supported := []ewsauth.Scheme{ewsauth.SchemeNTLM, ewsauth.SchemeBasic}
+	if p.cfg.NewNegotiate != nil {
+		supported = append(supported, ewsauth.SchemeNegotiate)
+	}
+	if p.cfg.NewBearerSource != nil {
+		supported = append(supported, ewsauth.SchemeBearer)
+	}
+	chosen, ok := ewsauth.Strongest(ewsauth.ParseChallenges(header), supported...)
+	if !ok {
+		return nil, ewsauth.ParseDiagnostics(header).Err()
+	}
+	return p.newSchemeAuthenticator(ctx, ewsSchemeToAppScheme(chosen.Scheme), settings, pwBytes)
+}
+
+func ewsSchemeToAppScheme(scheme ewsauth.Scheme) appaccount.EwsAuthScheme {
+	switch scheme {
+	case ewsauth.SchemeNegotiate:
+		return appaccount.EwsAuthNegotiate
+	case ewsauth.SchemeBearer:
+		return appaccount.EwsAuthBearer
+	case ewsauth.SchemeBasic:
+		return appaccount.EwsAuthBasic
+	default:
+		return appaccount.EwsAuthNTLM
 	}
 }
 
@@ -405,32 +452,7 @@ func (p *Provider) negotiateAuthenticator(
 	if resp.StatusCode != http.StatusUnauthorized {
 		return ewsauth.NewNTLM(settings.Username(), pwBytes)
 	}
-
-	supported := []ewsauth.Scheme{ewsauth.SchemeNTLM, ewsauth.SchemeBasic}
-	if p.cfg.NewNegotiate != nil {
-		supported = append(supported, ewsauth.SchemeNegotiate)
-	}
-	if p.cfg.NewBearerSource != nil {
-		supported = append(supported, ewsauth.SchemeBearer)
-	}
-	chosen, ok := ewsauth.Strongest(ewsauth.ParseChallenges(resp.Header), supported...)
-	if !ok {
-		return nil, ewsauth.ParseDiagnostics(resp.Header).Err()
-	}
-	switch chosen.Scheme {
-	case ewsauth.SchemeNegotiate:
-		return p.cfg.NewNegotiate(settings.Username(), pwBytes)
-	case ewsauth.SchemeBearer:
-		src, err := p.cfg.NewBearerSource(ctx, settings, pwBytes)
-		if err != nil {
-			return nil, err
-		}
-		return ewsauth.NewBearer(src), nil
-	case ewsauth.SchemeBasic:
-		return ewsauth.NewBasic(settings.Username(), pwBytes)
-	default:
-		return ewsauth.NewNTLM(settings.Username(), pwBytes)
-	}
+	return p.selectChallengeAuthenticator(ctx, resp.Header, settings, pwBytes)
 }
 
 func accountIDForSettings(settings appaccount.ExchangeEwsAccountSettings) (domainshared.AccountID, error) {
@@ -494,6 +516,8 @@ func mapRestoreError(err error) error {
 
 // --- Autodiscover pause/resume bridge over Wave 2's autodiscover.Discover ---
 
+const discoveryHeaderTimeout = 15 * time.Second
+
 var nextDiscoveryChallenge atomic.Uint64
 
 type discoveryStep struct {
@@ -504,12 +528,13 @@ type discoveryStep struct {
 }
 
 type pendingDiscovery struct {
-	challenge uint64
-	mailbox   string
-	cancel    context.CancelFunc
-	stepCh    chan discoveryStep
-	answerCh  chan bool
-	done      chan struct{}
+	challenge      uint64
+	mailbox        string
+	hasCredentials bool
+	cancel         context.CancelFunc
+	stepCh         chan discoveryStep
+	answerCh       chan bool
+	done           chan struct{}
 }
 
 func (d *pendingDiscovery) stop() {
@@ -518,15 +543,16 @@ func (d *pendingDiscovery) stop() {
 }
 
 // DiscoverExchangeEwsEndpoint implements [appaccount.AccountProvider]. It runs
-// Wave 2's POX Autodiscover without credentials and pauses before sending the
-// mailbox address to any origin requiring user confirmation.
+// Wave 2's POX Autodiscover (sending challenge-gated credentials only when
+// provided and an HTTPS endpoint answers HTTP 401) and pauses before contacting
+// any origin outside the mailbox domain that requires user confirmation.
 func (p *Provider) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request appaccount.ExchangeEwsDiscoveryRequest,
 ) (appaccount.ExchangeEwsDiscoveryResult, error) {
 	switch request.Action() {
 	case appaccount.DiscoveryStart:
-		return p.startDiscovery(ctx, request.MailboxAddress())
+		return p.startDiscovery(ctx, request)
 	case appaccount.DiscoveryContinue:
 		return p.continueDiscovery(ctx, request.Confirmation())
 	case appaccount.DiscoveryCancel:
@@ -536,31 +562,43 @@ func (p *Provider) DiscoverExchangeEwsEndpoint(
 	}
 }
 
-func (p *Provider) startDiscovery(ctx context.Context, mailbox string) (appaccount.ExchangeEwsDiscoveryResult, error) {
-	mailbox = strings.TrimSpace(mailbox)
+func (p *Provider) startDiscovery(
+	ctx context.Context,
+	request appaccount.ExchangeEwsDiscoveryRequest,
+) (appaccount.ExchangeEwsDiscoveryResult, error) {
+	mailbox := strings.TrimSpace(request.MailboxAddress())
 	if mailbox == "" {
 		return appaccount.ExchangeEwsDiscoveryResult{}, appaccount.ErrInvalidConnectionDetails
+	}
+	creds, hasCreds := request.Credentials()
+	var pwBytes []byte
+	if hasCreds {
+		if !creds.AuthScheme().Valid() || (creds.AuthScheme() != appaccount.EwsAuthBearer && (creds.Username() == "" || creds.ExposePassword() == "")) {
+			return appaccount.ExchangeEwsDiscoveryResult{}, appaccount.ErrInvalidConnectionDetails
+		}
+		pwBytes = []byte(creds.ExposePassword())
+		if creds.AuthScheme() != appaccount.EwsAuthBearer && len(pwBytes) > ewsauth.MaxPasswordBytes {
+			crypto.ZeroBytes(pwBytes)
+			return appaccount.ExchangeEwsDiscoveryResult{}, appaccount.ErrInvalidConnectionDetails
+		}
 	}
 	p.clearPendingDiscovery()
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	pending := &pendingDiscovery{
-		challenge: nextDiscoveryChallenge.Add(1),
-		mailbox:   mailbox,
-		cancel:    cancel,
-		stepCh:    make(chan discoveryStep),
-		answerCh:  make(chan bool),
-		done:      make(chan struct{}),
+		challenge:      nextDiscoveryChallenge.Add(1),
+		mailbox:        mailbox,
+		hasCredentials: hasCreds,
+		cancel:         cancel,
+		stepCh:         make(chan discoveryStep),
+		answerCh:       make(chan bool),
+		done:           make(chan struct{}),
 	}
 
 	newPoster := p.cfg.DiscoveryPoster
 	if newPoster == nil {
 		newPoster = func(endpoint *url.URL) (autodiscover.Poster, error) {
-			return transport.New(transport.Config{
-				Endpoint:  endpoint,
-				UserAgent: p.cfg.UserAgent,
-				TLSConfig: p.cfg.TLSConfig,
-			})
+			return p.newDiscoveryPoster(endpoint, mailbox, creds, pwBytes, hasCreds)
 		}
 	}
 
@@ -586,6 +624,7 @@ func (p *Provider) startDiscovery(ctx context.Context, mailbox string) (appaccou
 
 	go func() {
 		defer close(pending.done)
+		defer crypto.ZeroBytes(pwBytes)
 		res, err := autodiscover.Discover(runCtx, cfg)
 		var out appaccount.ExchangeEwsDiscoveryResult
 		if err == nil {
@@ -601,6 +640,146 @@ func (p *Provider) startDiscovery(ctx context.Context, mailbox string) (appaccou
 	}()
 
 	return p.awaitDiscoveryStep(ctx, pending)
+}
+
+type challengeFirstPoster struct {
+	anon      *transport.Client
+	hasCreds  bool
+	buildAuth func(ctx context.Context, challenge http.Header) (*transport.Client, error)
+
+	mu         sync.Mutex
+	authClient *transport.Client
+	closed     bool
+}
+
+func (p *Provider) newDiscoveryPoster(
+	endpoint *url.URL,
+	mailbox string,
+	creds appaccount.ExchangeEwsDiscoveryCredentials,
+	pwBytes []byte,
+	hasCreds bool,
+) (autodiscover.Poster, error) {
+	anon, err := transport.New(transport.Config{
+		Endpoint:              endpoint,
+		UserAgent:             p.cfg.UserAgent,
+		MaxConnsPerHost:       1,
+		ResponseHeaderTimeout: discoveryHeaderTimeout,
+		TLSConfig:             p.cfg.TLSConfig,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &challengeFirstPoster{
+		anon:     anon,
+		hasCreds: hasCreds,
+		buildAuth: func(ctx context.Context, challenge http.Header) (*transport.Client, error) {
+			auth, err := p.buildDiscoveryAuthenticator(ctx, endpoint, mailbox, challenge, creds, pwBytes)
+			if err != nil {
+				return nil, err
+			}
+			return transport.New(transport.Config{
+				Endpoint:              endpoint,
+				Authenticator:         auth,
+				UserAgent:             p.cfg.UserAgent,
+				MaxConnsPerHost:       1,
+				ResponseHeaderTimeout: discoveryHeaderTimeout,
+				TLSConfig:             p.cfg.TLSConfig,
+			})
+		},
+	}, nil
+}
+
+func (p *Provider) buildDiscoveryAuthenticator(
+	ctx context.Context,
+	endpoint *url.URL,
+	mailbox string,
+	challenge http.Header,
+	creds appaccount.ExchangeEwsDiscoveryCredentials,
+	pwBytes []byte,
+) (ewsauth.Authenticator, error) {
+	settings, err := appaccount.NewExchangeEwsAccountSettings(
+		endpoint.String(),
+		mailbox,
+		creds.Username(),
+		creds.AuthScheme(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if creds.AuthScheme() == appaccount.EwsAuthAutomatic {
+		return p.selectChallengeAuthenticator(ctx, challenge, settings, pwBytes)
+	}
+	return p.newSchemeAuthenticator(ctx, creds.AuthScheme(), settings, pwBytes)
+}
+
+func (c *challengeFirstPoster) Do(ctx context.Context, req transport.Request) (*transport.Response, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, context.Canceled
+	}
+	authClient := c.authClient
+	c.mu.Unlock()
+
+	if authClient != nil {
+		return authClient.Do(ctx, req)
+	}
+
+	resp, err := c.anon.Do(ctx, req)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || !c.hasCreds {
+		return resp, err
+	}
+
+	authClient, err = c.getOrBuildAuthClient(ctx, resp.Header)
+	if err != nil {
+		return nil, err
+	}
+	return authClient.Do(ctx, req)
+}
+
+func (c *challengeFirstPoster) getOrBuildAuthClient(ctx context.Context, challenge http.Header) (*transport.Client, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if c.authClient != nil {
+		existing := c.authClient
+		c.mu.Unlock()
+		return existing, nil
+	}
+	c.mu.Unlock()
+
+	created, err := c.buildAuth(ctx, challenge)
+	if err != nil {
+		return nil, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		created.Close()
+		return nil, context.Canceled
+	}
+	if c.authClient != nil {
+		created.Close()
+		return c.authClient, nil
+	}
+	c.authClient = created
+	return created, nil
+}
+
+func (c *challengeFirstPoster) Close() {
+	c.mu.Lock()
+	c.closed = true
+	authClient := c.authClient
+	c.authClient = nil
+	c.mu.Unlock()
+
+	c.anon.Close()
+	if authClient != nil {
+		authClient.Close()
+	}
 }
 
 func (p *Provider) continueDiscovery(
@@ -648,7 +827,7 @@ func (p *Provider) awaitDiscoveryStep(
 					pending.challenge,
 					pending.mailbox,
 					step.origin,
-				),
+				).WithSendsCredentials(pending.hasCredentials),
 			}, nil
 		}
 		<-pending.done
@@ -694,11 +873,18 @@ func (p *Provider) clearPendingDiscovery() {
 }
 
 func mapDiscoveryError(err error) error {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
-	}
-	if errors.Is(err, autodiscover.ErrInvalidMailbox) {
+	case errors.Is(err, autodiscover.ErrInvalidMailbox):
 		return fmt.Errorf("%w: %w", appaccount.ErrInvalidConnectionDetails, err)
+	case errors.Is(err, autodiscover.ErrAuthRequired):
+		return fmt.Errorf("%w: %w", appaccount.ErrAutodiscoverAuthRequired, err)
+	case isAuthError(err):
+		return fmt.Errorf("%w: %w", appshared.ErrAccessDenied, err)
+	case errors.Is(err, appshared.ErrUnsupportedOperation):
+		return err
+	default:
+		return fmt.Errorf("%w: %w", appaccount.ErrAutodiscoverFailed, err)
 	}
-	return fmt.Errorf("%w: %w", appaccount.ErrAutodiscoverFailed, err)
 }

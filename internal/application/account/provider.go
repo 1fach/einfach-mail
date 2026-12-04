@@ -3,6 +3,8 @@ package account
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode"
 
 	domainaccount "einfach-mail/internal/domain/account"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -102,13 +104,65 @@ func (i ExchangeEwsConnectionInput) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "ExchangeEwsConnectionInput(<redacted>)")
 }
 
+// ExchangeEwsDiscoveryCredentials holds optional credentials used only when an
+// HTTPS Autodiscover server responds with an HTTP 401 authentication challenge.
+// Format redacts every value except the scheme.
+type ExchangeEwsDiscoveryCredentials struct {
+	username   string
+	password   string
+	authScheme EwsAuthScheme
+}
+
+// NewExchangeEwsDiscoveryCredentials validates credentials for challenge-first
+// Autodiscover. Username is trimmed; non-Bearer schemes require both a non-empty
+// username and password.
+func NewExchangeEwsDiscoveryCredentials(
+	username string,
+	password string,
+	authScheme EwsAuthScheme,
+) (ExchangeEwsDiscoveryCredentials, error) {
+	trimmed := strings.TrimSpace(username)
+	if !authScheme.Valid() ||
+		strings.ContainsFunc(trimmed, unicode.IsControl) ||
+		(authScheme != EwsAuthBearer && (trimmed == "" || password == "")) {
+		return ExchangeEwsDiscoveryCredentials{}, ErrInvalidConnectionDetails
+	}
+	return ExchangeEwsDiscoveryCredentials{
+		username:   trimmed,
+		password:   password,
+		authScheme: authScheme,
+	}, nil
+}
+
+// Username returns the sign-in identity for Autodiscover authentication.
+func (c ExchangeEwsDiscoveryCredentials) Username() string { return c.username }
+
+// ExposePassword returns the password for challenge-response authentication only.
+func (c ExchangeEwsDiscoveryCredentials) ExposePassword() string { return c.password }
+
+// AuthScheme returns the configured authentication scheme.
+func (c ExchangeEwsDiscoveryCredentials) AuthScheme() EwsAuthScheme { return c.authScheme }
+
+// Present reports whether c holds validated discovery credentials.
+func (c ExchangeEwsDiscoveryCredentials) Present() bool { return c.authScheme.Valid() }
+
+func (c ExchangeEwsDiscoveryCredentials) String() string {
+	return fmt.Sprintf("ExchangeEwsDiscoveryCredentials{auth_scheme: %v}", c.authScheme)
+}
+
+// Format prints the redacted form for every verb.
+func (c ExchangeEwsDiscoveryCredentials) Format(state fmt.State, _ rune) {
+	domainshared.WriteFormatted(state, c.String())
+}
+
 // ExchangeEwsDiscoveryConfirmation is a pending Autodiscover destination
 // that needs the user's approval before the mailbox address is sent to it.
 // Format redacts every value.
 type ExchangeEwsDiscoveryConfirmation struct {
-	challenge      uint64
-	mailboxAddress string
-	destination    string
+	challenge        uint64
+	mailboxAddress   string
+	destination      string
+	sendsCredentials bool
 }
 
 // NewExchangeEwsDiscoveryConfirmation returns a confirmation request issued by a provider.
@@ -124,6 +178,13 @@ func NewExchangeEwsDiscoveryConfirmation(
 	}
 }
 
+// WithSendsCredentials returns a copy marking whether continuing may send
+// challenge-gated credentials after the destination receives an HTTP 401.
+func (c ExchangeEwsDiscoveryConfirmation) WithSendsCredentials(sends bool) ExchangeEwsDiscoveryConfirmation {
+	c.sendsCredentials = sends
+	return c
+}
+
 // Challenge returns the provider-issued challenge identifier.
 func (c ExchangeEwsDiscoveryConfirmation) Challenge() uint64 { return c.challenge }
 
@@ -132,6 +193,10 @@ func (c ExchangeEwsDiscoveryConfirmation) MailboxAddress() string { return c.mai
 
 // Destination returns the HTTPS URL that would receive the address.
 func (c ExchangeEwsDiscoveryConfirmation) Destination() string { return c.destination }
+
+// SendsCredentials reports whether discovery has credentials that may be sent
+// if the destination responds with HTTP 401.
+func (c ExchangeEwsDiscoveryConfirmation) SendsCredentials() bool { return c.sendsCredentials }
 
 // Format prints the redacted form for every verb.
 func (c ExchangeEwsDiscoveryConfirmation) Format(state fmt.State, _ rune) {
@@ -155,12 +220,28 @@ const (
 type ExchangeEwsDiscoveryRequest struct {
 	action         DiscoveryAction
 	mailboxAddress string
+	credentials    ExchangeEwsDiscoveryCredentials
+	hasCredentials bool
 	confirmation   ExchangeEwsDiscoveryConfirmation
 }
 
-// StartEwsDiscovery starts discovery for mailboxAddress.
+// StartEwsDiscovery starts anonymous endpoint discovery for mailboxAddress.
 func StartEwsDiscovery(mailboxAddress string) ExchangeEwsDiscoveryRequest {
 	return ExchangeEwsDiscoveryRequest{action: DiscoveryStart, mailboxAddress: mailboxAddress}
+}
+
+// StartEwsDiscoveryWithCredentials starts discovery for mailboxAddress with
+// challenge-first credentials that are sent only after an HTTPS 401 challenge.
+func StartEwsDiscoveryWithCredentials(
+	mailboxAddress string,
+	creds ExchangeEwsDiscoveryCredentials,
+) ExchangeEwsDiscoveryRequest {
+	return ExchangeEwsDiscoveryRequest{
+		action:         DiscoveryStart,
+		mailboxAddress: mailboxAddress,
+		credentials:    creds,
+		hasCredentials: creds.Present(),
+	}
 }
 
 // ContinueEwsDiscovery continues after the user approved confirmation.
@@ -178,6 +259,11 @@ func (r ExchangeEwsDiscoveryRequest) Action() DiscoveryAction { return r.action 
 
 // MailboxAddress returns the address of a DiscoveryStart request.
 func (r ExchangeEwsDiscoveryRequest) MailboxAddress() string { return r.mailboxAddress }
+
+// Credentials returns any optional challenge-gated credentials on a start request.
+func (r ExchangeEwsDiscoveryRequest) Credentials() (ExchangeEwsDiscoveryCredentials, bool) {
+	return r.credentials, r.hasCredentials
+}
 
 // Confirmation returns the confirmation a DiscoveryContinue or DiscoveryCancel request answers.
 func (r ExchangeEwsDiscoveryRequest) Confirmation() ExchangeEwsDiscoveryConfirmation {
@@ -251,8 +337,9 @@ type AccountProvider interface {
 		request ConnectionRequest,
 		cancellation *OperationCancellation,
 	) (ConnectedAccount, error)
-	// DiscoverExchangeEwsEndpoint runs Autodiscover without any credential
-	// and pauses before sending the address to a destination that needs approval.
+	// DiscoverExchangeEwsEndpoint runs Autodiscover and pauses before sending
+	// the address (or optional challenge-gated credentials) to a destination
+	// outside the mailbox domain that needs approval.
 	DiscoverExchangeEwsEndpoint(
 		ctx context.Context,
 		request ExchangeEwsDiscoveryRequest,

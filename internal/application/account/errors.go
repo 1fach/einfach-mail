@@ -12,6 +12,8 @@ var (
 	ErrInvalidConnectionDetails = errors.New("the Exchange server details are invalid")
 	// ErrAutodiscoverFailed reports that Autodiscover found no usable EWS endpoint.
 	ErrAutodiscoverFailed = errors.New("the Exchange Autodiscover lookup found no usable EWS endpoint")
+	// ErrAutodiscoverAuthRequired reports that Autodiscover requires credentials to respond.
+	ErrAutodiscoverAuthRequired = errors.New("the Exchange Autodiscover service requires authentication")
 	// ErrAccessTokenRejected reports an access token the service rejected.
 	ErrAccessTokenRejected = errors.New("the access token was rejected")
 	// ErrSignInExpired reports a saved sign-in that can no longer restore the account.

@@ -132,7 +132,8 @@ func (v *View) ConnectEws() {
 	v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
 }
 
-// StartEwsDiscovery initiates an unauthenticated Autodiscover lookup for the entered mailbox.
+// StartEwsDiscovery initiates an Autodiscover lookup for the entered mailbox,
+// forwarding challenge-gated credentials when username and password are present.
 func (v *View) StartEwsDiscovery() {
 	if v.ewsForm == nil || v.busy || !v.ewsForm.DiscoveryStatus.allowsStart() {
 		return
@@ -144,6 +145,17 @@ func (v *View) StartEwsDiscovery() {
 		return
 	}
 	v.ewsForm.DiscoveryError = ""
+	username := strings.TrimSpace(v.ewsForm.Username)
+	if username != "" && v.ewsForm.Password != "" && v.ewsForm.AuthScheme != appaccount.EwsAuthBearer {
+		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(username, v.ewsForm.Password, v.ewsForm.AuthScheme)
+		if err != nil {
+			v.ewsForm.DiscoveryStatus = DiscoveryFailed
+			v.ewsForm.DiscoveryError = OperationErrorMessage(err)
+			return
+		}
+		v.runEwsDiscovery(appaccount.StartEwsDiscoveryWithCredentials(mailbox, creds))
+		return
+	}
 	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox))
 }
 
