@@ -66,11 +66,12 @@ func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 				Alert: comp.statusTone() == theme.ToneError,
 			})
 		}
-		if comp.needsPermissionReview() && v.requestPermission != nil {
-			components.InfoBar(c, components.InfoBarSpec{
-				ID: "composer-permission", Tone: theme.ToneInfo, Message: permissionNote,
-				ActionLabel: permissionReview, OnAction: v.ReviewWritePermission,
-			})
+		if comp.needsPermissionReview() {
+			spec := components.InfoBarSpec{ID: "composer-permission", Tone: theme.ToneInfo, Message: permissionUnavailableNote}
+			if v.canReviewWritePermission() {
+				spec.Message, spec.ActionLabel, spec.OnAction = permissionNote, permissionReview, v.ReviewWritePermission
+			}
+			components.InfoBar(c, spec)
 		}
 		v.buildComposerButtons(c, comp)
 	})
