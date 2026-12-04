@@ -1,0 +1,194 @@
+package transport_test
+
+import (
+	"errors"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/domain/shared/redacttest"
+	"einfach-mail/internal/providers/msgraph/transport"
+)
+
+func mustProdAuthority(t *testing.T) transport.Authority {
+	t.Helper()
+	ep, err := url.Parse("https://graph.microsoft.com/v1.0/me?$select=id")
+	if err != nil {
+		t.Fatalf("url.Parse: %v", err)
+	}
+	auth, err := transport.NewAuthorityFromProfileEndpoint(ep)
+	if err != nil {
+		t.Fatalf("NewAuthorityFromProfileEndpoint: %v", err)
+	}
+	return auth
+}
+
+func mustCalendarViewRange(t *testing.T) calendar.ViewRange {
+	t.Helper()
+	startDate, err := calendar.NewDate(2030, time.January, 7)
+	if err != nil {
+		t.Fatalf("NewDate start: %v", err)
+	}
+	endDate, err := calendar.NewDate(2030, time.January, 14)
+	if err != nil {
+		t.Fatalf("NewDate end: %v", err)
+	}
+	vr, err := calendar.NewViewRange(startDate.MidnightUTC(), endDate.MidnightUTC(), startDate, endDate)
+	if err != nil {
+		t.Fatalf("NewViewRange: %v", err)
+	}
+	return vr
+}
+
+func TestAuthority_RejectsUnsafeOriginsAndOpaqueLinks(t *testing.T) {
+	t.Parallel()
+
+	prod := mustProdAuthority(t)
+
+	// Production constructor must reject non-HTTPS and non-graph.microsoft.com hosts.
+	for _, rawEP := range []string{
+		"http://graph.microsoft.com/v1.0/me",
+		"https://evil.example/v1.0/me",
+		"https://graph.microsoft.com:8443/v1.0/me",
+		"https://graph.microsoft.com/beta/me",
+		"http://127.0.0.1:45879/v1.0/me",
+	} {
+		ep, _ := url.Parse(rawEP)
+		if _, err := transport.NewAuthorityFromProfileEndpoint(ep); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("NewAuthorityFromProfileEndpoint(%q) err = %v, want ErrUnsafeLink", rawEP, err)
+		}
+	}
+
+	// OpaqueLink must reject cross-origin, non-HTTPS, userinfo, fragment, and path escape.
+	for _, link := range []string{
+		"https://example.test/v1.0/me/messages",
+		"https://graph.microsoft.com/v1.0.evil/me",
+		"https://graph.microsoft.com/v1.0/../beta/me",
+		"https://graph.microsoft.com/v1.0/me#fragment",
+		"https://user@graph.microsoft.com/v1.0/me",
+		"http://graph.microsoft.com/v1.0/me",
+		"https://graph.microsoft.com:444/v1.0/me",
+	} {
+		if _, err := prod.OpaqueLink(link); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("OpaqueLink(%q) err = %v, want ErrUnsafeLink", link, err)
+		}
+	}
+
+	// Valid opaque link is retained verbatim without normalization and redacted in fmt.
+	opaque := "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=A%2FB%3D"
+	got, err := prod.OpaqueLink(opaque)
+	if err != nil {
+		t.Fatalf("OpaqueLink valid: %v", err)
+	}
+	if got.Raw() != opaque {
+		t.Fatalf("OpaqueLink normalized %q to %q", opaque, got.Raw())
+	}
+	redacttest.AssertHides(t, got, "skiptoken", "graph.microsoft.com")
+}
+
+func TestAuthority_PathSegmentEscapingAndWellKnownAliases(t *testing.T) {
+	t.Parallel()
+
+	prod := mustProdAuthority(t)
+
+	deltaURL, err := prod.FolderMessageDeltaURL("folder/id with space")
+	if err != nil {
+		t.Fatalf("FolderMessageDeltaURL: %v", err)
+	}
+	if !strings.Contains(deltaURL.Raw(), "/v1.0/me/mailFolders/folder%2Fid%20with%20space/messages/delta") {
+		t.Fatalf("unexpected delta URL: %q", deltaURL.Raw())
+	}
+
+	eventURL, err := prod.CalendarEventURL("event/id+1")
+	if err != nil {
+		t.Fatalf("CalendarEventURL: %v", err)
+	}
+	if !strings.HasSuffix(eventURL.Raw(), "/v1.0/me/events/event%2Fid+1") {
+		t.Fatalf("unexpected event URL: %q", eventURL.Raw())
+	}
+
+	for _, tc := range []struct {
+		kind  mail.FolderKind
+		alias string
+	}{
+		{mail.FolderKindInbox, "inbox"},
+		{mail.FolderKindSentItems, "sentitems"},
+		{mail.FolderKindDrafts, "drafts"},
+		{mail.FolderKindArchive, "archive"},
+		{mail.FolderKindDeletedItems, "deleteditems"},
+		{mail.FolderKindJunkEmail, "junkemail"},
+	} {
+		got, err := prod.WellKnownFolderURL(tc.kind)
+		if err != nil {
+			t.Fatalf("WellKnownFolderURL(%v): %v", tc.kind, err)
+		}
+		if !strings.Contains(got.Raw(), "/v1.0/me/mailFolders/"+tc.alias+"?") {
+			t.Fatalf("WellKnownFolderURL(%v) = %q, missing alias %q", tc.kind, got.Raw(), tc.alias)
+		}
+	}
+}
+
+func TestAuthority_CalendarDeltaResetLink(t *testing.T) {
+	t.Parallel()
+
+	prod := mustProdAuthority(t)
+	vr := mustCalendarViewRange(t)
+
+	valid := "https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken="
+	got, err := prod.CalendarDeltaResetLink(vr, valid)
+	if err != nil {
+		t.Fatalf("valid CalendarDeltaResetLink failed: %v", err)
+	}
+	if got.Raw() != valid {
+		t.Fatalf("got %q, want %q", got.Raw(), valid)
+	}
+
+	invalidLinks := []string{
+		"https://example.test/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=",
+		"http://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-21T00%3A00%3A00Z&$deltatoken=",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=expired",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=&$deltatoken=",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=&$top=50",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z%2&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=",
+		"https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken",
+		"https://graph.microsoft.com/v1.0/me/events/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=",
+	}
+	for _, link := range invalidLinks {
+		if _, err := prod.CalendarDeltaResetLink(vr, link); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("CalendarDeltaResetLink(%q) err = %v, want ErrUnsafeLink", link, err)
+		}
+	}
+
+	oversized := valid + strings.Repeat("x", transport.MaxCalendarDeltaURLBytes)
+	if _, err := prod.CalendarDeltaResetLink(vr, oversized); !errors.Is(err, transport.ErrResponseTooLarge) {
+		t.Fatalf("oversized CalendarDeltaResetLink err = %v, want ErrResponseTooLarge", err)
+	}
+}
+
+func TestAuthority_MessageDeltaResetLink(t *testing.T) {
+	t.Parallel()
+
+	prod := mustProdAuthority(t)
+	valid := "https://graph.microsoft.com/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=&$select=" + transport.MessageSelect
+	got, err := prod.MessageDeltaResetLink("folder", valid)
+	if err != nil || got.Raw() != valid {
+		t.Fatalf("valid MessageDeltaResetLink failed: %q err=%v", got.Raw(), err)
+	}
+
+	for _, bad := range []string{
+		"https://example.test/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=&$select=" + transport.MessageSelect,
+		"https://graph.microsoft.com/v1.0/me/mailFolders/other/messages/delta?$deltatoken=&$select=" + transport.MessageSelect,
+		"https://graph.microsoft.com/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=expired&$select=" + transport.MessageSelect,
+		"https://graph.microsoft.com/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=&$select=id,subject,from,sender,receivedDateTime,isRead,flag",
+		"https://graph.microsoft.com/v1.0/me/mailFolders/folder/messages/delta?$deltatoken=&$select=" + transport.MessageSelect + "&$top=50",
+	} {
+		if _, err := prod.MessageDeltaResetLink("folder", bad); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("MessageDeltaResetLink(%q) err = %v, want ErrUnsafeLink", bad, err)
+		}
+	}
+}
