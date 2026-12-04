@@ -52,6 +52,18 @@ Read `docs/port-architecture.md` and `docs/port-progress.md` before changing cod
 - **Single active account & single process:** Enforce one active account at a time (ADR 0060). Acquire `mygo.App.RequestSingleInstanceLock()` in desktop startup (ADR 0028).
 - **EWS transport safety:** Follow `docs/ews-design.md` (clean-room design superseding Rust `exchange-ews` bugs). Autodiscover probes concurrently (authenticated HTTPS + unauthenticated plain-HTTP Step 3 redirect/SRV) and pauses for user confirmation before third-party/redirect origins. Authenticated EWS uses connection-pinned HTTP/1.1 with full EPA NTLMv2 (`MsvAvTargetName`, RFC 5929 `MsvAvChannelBindings`, `MsvAvFlags`, MIC) / pluggable `Bearer` / TLS `Basic`, cookie jar, no automatic redirects, per-operation server version gating (`RequestServerVersion` starting at `Exchange2007_SP1` upgraded from `ServerVersionInfo`), and safe 1x re-auth on `401` before dispatch.
 
+## pstack workflow
+
+- **Orca harness and model config:** Read `/home/frenico/.pstack-orca-sync/docs/harness/orca.md` once per session and `/home/frenico/.pstack-orca-sync/pstack-models.md` before choosing worker models. Re-run `/setup-pstack` to change role models or reasoning budget.
+- **Orca delegation rule:** Route work that writes code, reviews, judges, or produces artifacts to Orca workers (`orchestration`) using the model mapped in `pstack-models.md`. Keep read-only codebase searches in the current session or its own read-only subagents.
+- **Workflow skills:** Use `/poteto-mode` for rigorous non-trivial tasks, and reach for specific pstack skills as needed:
+  - `/architect` for new boundaries, ownership, and data flow.
+  - `/how` and `/why` to inspect existing behavior and rationale.
+  - `/blast-radius` for changes crossing callers, persistence, providers, or lifecycle boundaries.
+  - `/interrogate` and `/arena` for cross-vendor adversarial review and parallel bakeoffs.
+  - `/swarm` for parallel independent slices.
+  - `/deslop` before commit and `/unslop` for prose; apply relevant `principle-*` skills when their design problem appears.
+
 ## Installed project skills
 
 Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as appropriate:
@@ -63,6 +75,8 @@ Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as ap
 - `golang-security` — input validation, TLS/crypto hygiene, secret handling.
 - `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
 - `clean-code-guard` — review every non-trivial change before finishing/reporting.
+- `verify-einfach-mail` — build, launch in isolation, drive the native Linux MyGo desktop app via AT-SPI, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
+- `formal-verify-cache-lifecycle` — TLA+/TLC model check and `--check-sync` guard for encrypted cache lifecycle, locking, and ADR 0029 removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 
 ## Verification commands
 
