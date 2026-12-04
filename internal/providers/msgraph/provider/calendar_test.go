@@ -240,10 +240,21 @@ func TestProvider_Calendar401InvalidationVs403(t *testing.T) {
 		t.Fatalf("401 CalendarDeltaPage err = %v, want ErrSignInRequired", err)
 	}
 	deltaStatus.Store(http.StatusOK)
-	if _, err := p.CalendarDeltaPage(context.Background(), view, shared.None[domaincalendar.DeltaLink]()); err != nil {
+	resp, err := p.CalendarDeltaPage(context.Background(), view, shared.None[domaincalendar.DeltaLink]())
+	if err != nil {
 		t.Fatalf("CalendarDeltaPage after 401 refresh err = %v", err)
 	}
 	if tokenCalls.Load() != 2 {
 		t.Fatalf("expected 1 refresh after 401, got tokenCalls=%d", tokenCalls.Load())
+	}
+
+	// A 400 on a continuation is a rejected saved cursor; on the initial request it is not.
+	page, _, _ := resp.Page()
+	deltaStatus.Store(http.StatusBadRequest)
+	if _, err := p.CalendarDeltaPage(context.Background(), view, shared.Some(page.Progress().Link())); !errors.Is(err, appshared.ErrDeltaCursorRejected) {
+		t.Fatalf("400 continuation err = %v, want ErrDeltaCursorRejected", err)
+	}
+	if _, err := p.CalendarDeltaPage(context.Background(), view, shared.None[domaincalendar.DeltaLink]()); !errors.Is(err, appshared.ErrServiceUnavailable) || errors.Is(err, appshared.ErrDeltaCursorRejected) {
+		t.Fatalf("400 initial err = %v, want only ErrServiceUnavailable", err)
 	}
 }
