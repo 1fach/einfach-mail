@@ -73,8 +73,13 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette)
 	height := float32(agenda.time.allDayRows)*theme.Scaled(c, allDayChipHeight) + theme.SpaceXS*2
 	ui.Row(c.Key("grid-all-day")).Height(height).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
-		ui.Text(c.Key("all-day-label"), "All day").Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).
-			FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceXS)
+		// The label shares the first chip's line: its box starts at the
+		// column's top padding and is as tall as a chip.
+		ui.Row(c.Key("all-day-label")).Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).
+			Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).AlignSelf(ui.Start).
+			Margin(theme.SpaceXS, 0, 0, 0).Padding(0, theme.SpaceXS).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "All day").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		})
 		for d, day := range agenda.days {
 			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).AlignSelf(ui.Start).
 				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
