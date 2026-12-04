@@ -213,7 +213,7 @@ func TestClient_DeltaHeadersAnd410AndSyncStateNotFound(t *testing.T) {
 		}
 	})
 
-	t.Run("calendar continuation classifies 410 Gone and exact syncStateNotFound only", func(t *testing.T) {
+	t.Run("calendar continuation classifies 410 Gone, exact syncStateNotFound, and other 4xx as a rejected cursor", func(t *testing.T) {
 		t.Parallel()
 
 		srv, authority, client := newTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +229,11 @@ func TestClient_DeltaHeadersAnd410AndSyncStateNotFound(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"code":"syncStateNotFound","message":"expired"}}`))
 			case "case=unrelated400":
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"error":{"code":"InvalidAuthenticationToken","message":"other"}}`))
+				_, _ = w.Write([]byte(`{"error":{"code":"BadRequest","message":"Invalid delta token"}}`))
+			case "case=unrelated404":
+				w.WriteHeader(http.StatusNotFound)
+			case "case=server500":
+				w.WriteHeader(http.StatusInternalServerError)
 			case "case=ambiguous":
 				w.Header().Add("Location", "https://"+r.Host+"/v1.0/me/calendarView/delta")
 				w.Header().Add("Location", "https://evil.example/v1.0/me/calendarView/delta")
@@ -254,8 +258,19 @@ func TestClient_DeltaHeadersAnd410AndSyncStateNotFound(t *testing.T) {
 		}
 
 		uUnrel, _ := authority.OpaqueLink(srv.URL + "/v1.0/me/calendarView/delta?case=unrelated400")
-		if _, err := client.GetCalendarDelta(context.Background(), transport.CalendarDeltaContinuation, uUnrel, tok); !errors.Is(err, transport.ErrTransport) {
-			t.Fatalf("unrelated 400 err = %v, want ErrTransport", err)
+		if _, err := client.GetCalendarDelta(context.Background(), transport.CalendarDeltaContinuation, uUnrel, tok); !errors.Is(err, transport.ErrDeltaCursorRejected) {
+			t.Fatalf("continuation 400 err = %v, want ErrDeltaCursorRejected", err)
+		}
+		if _, err := client.GetCalendarDelta(context.Background(), transport.CalendarDeltaInitial, uUnrel, tok); !errors.Is(err, transport.ErrTransport) || errors.Is(err, transport.ErrDeltaCursorRejected) {
+			t.Fatalf("initial 400 err = %v, want only ErrTransport", err)
+		}
+		u404, _ := authority.OpaqueLink(srv.URL + "/v1.0/me/calendarView/delta?case=unrelated404")
+		if _, err := client.GetCalendarDelta(context.Background(), transport.CalendarDeltaContinuation, u404, tok); !errors.Is(err, transport.ErrDeltaCursorRejected) {
+			t.Fatalf("continuation 404 err = %v, want ErrDeltaCursorRejected", err)
+		}
+		u500, _ := authority.OpaqueLink(srv.URL + "/v1.0/me/calendarView/delta?case=server500")
+		if _, err := client.GetCalendarDelta(context.Background(), transport.CalendarDeltaContinuation, u500, tok); !errors.Is(err, transport.ErrTransport) || errors.Is(err, transport.ErrDeltaCursorRejected) {
+			t.Fatalf("continuation 500 err = %v, want only ErrTransport", err)
 		}
 
 		uAmb, _ := authority.OpaqueLink(srv.URL + "/v1.0/me/calendarView/delta?case=ambiguous")

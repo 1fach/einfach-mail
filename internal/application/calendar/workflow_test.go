@@ -159,6 +159,111 @@ func TestSyncViewReplacementScan(t *testing.T) {
 	}
 }
 
+// rejectedCursorFixture returns a view synced with one event, "old", whose
+// next continuation sync the provider rejects.
+func rejectedCursorFixture(t *testing.T) *calendarFixture {
+	t.Helper()
+	f := newCalendarFixture(t)
+	f.provider.Deltas = []applicationtest.CalendarDeltaStep{page("saved", true, 10, upsert(t, f.view, "old"))}
+	f.synced(t)
+	f.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrDeltaCursorRejected}}
+	if _, err := f.workflow.SyncView(context.Background(), f.view); !errors.Is(err, appshared.ErrDeltaCursorRejected) {
+		t.Fatalf("SyncView() error = %v, want ErrDeltaCursorRejected", err)
+	}
+	return f
+}
+
+func eventIDs(t *testing.T, f *calendarFixture) []string {
+	t.Helper()
+	snapshot, err := f.workflow.LoadCachedView(context.Background(), f.view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(snapshot.Events))
+	for _, event := range snapshot.Events {
+		ids = append(ids, event.ID().Value())
+	}
+	return ids
+}
+
+func TestRebuildViewReplacesTheSnapshotFromAFreshInitialRequest(t *testing.T) {
+	t.Parallel()
+	f := rejectedCursorFixture(t)
+	if got := eventIDs(t, f); len(got) != 1 || got[0] != "old" {
+		t.Fatalf("a rejected cursor changed the snapshot: %v", got)
+	}
+	syncs := len(f.provider.DeltaRequests)
+	f.provider.Deltas = []applicationtest.CalendarDeltaStep{
+		page("next", false, 10, upsert(t, f.view, "fresh")),
+		page("done", true, 10, upsert(t, f.view, "fresh-2")),
+	}
+	report, err := f.workflow.RebuildView(context.Background(), f.view)
+	if err != nil || report.ResponseCount != 2 {
+		t.Fatalf("RebuildView() = %+v, %v", report, err)
+	}
+	if f.cache.Count("BeginCalendarFullResync") != 1 {
+		t.Fatal("rebuild did not use the replacement scan")
+	}
+	requests := f.provider.DeltaRequests[syncs:]
+	if len(requests) != 2 || requests[0].IsSome() || !requests[1].IsSome() {
+		t.Fatalf("rebuild requests = %v, want an initial request then a continuation", requests)
+	}
+	if got := eventIDs(t, f); len(got) != 2 {
+		t.Fatalf("rebuilt events = %v, want only the replacement events", got)
+	}
+	state, _ := f.cache.State(f.view)
+	if state.ReplacementActive() {
+		t.Fatal("completed rebuild left the replacement active")
+	}
+	if f.recovery.CalendarWriteReadiness(f.view) != appshared.CalendarWriteReady {
+		t.Fatal("rebuilt view does not allow writes")
+	}
+}
+
+func TestRebuildViewKeepsTheSnapshotWhenTheReplacementFails(t *testing.T) {
+	t.Parallel()
+	f := rejectedCursorFixture(t)
+	f.provider.Deltas = []applicationtest.CalendarDeltaStep{
+		page("next", false, 10, upsert(t, f.view, "fresh")),
+		{Err: appshared.ErrServiceUnavailable},
+	}
+	if _, err := f.workflow.RebuildView(context.Background(), f.view); !errors.Is(err, appshared.ErrServiceUnavailable) {
+		t.Fatalf("RebuildView() error = %v, want ErrServiceUnavailable", err)
+	}
+	if got := eventIDs(t, f); len(got) != 1 || got[0] != "old" {
+		t.Fatalf("a failed rebuild changed the visible snapshot: %v", got)
+	}
+	if f.provider.Count("CalendarDeltaPage") != 4 {
+		t.Fatalf("rebuild retried automatically: %d delta requests", f.provider.Count("CalendarDeltaPage"))
+	}
+	if f.recovery.CalendarWriteReadiness(f.view) == appshared.CalendarWriteReady {
+		t.Fatal("failed rebuild allowed writes")
+	}
+}
+
+func TestRebuildViewGuards(t *testing.T) {
+	t.Parallel()
+	t.Run("another account", func(t *testing.T) {
+		t.Parallel()
+		f := newCalendarFixture(t)
+		foreign := applicationtest.View(applicationtest.AccountID("other"))
+		if _, err := f.workflow.RebuildView(context.Background(), foreign); !errors.Is(err, appshared.ErrAccountMismatch) {
+			t.Fatalf("RebuildView() error = %v", err)
+		}
+	})
+	t.Run("snapshot provider has no cursor to rebuild", func(t *testing.T) {
+		t.Parallel()
+		f := newCalendarFixture(t)
+		f.provider.Strategy = appcalendar.SyncBySnapshot
+		if _, err := f.workflow.RebuildView(context.Background(), f.view); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+			t.Fatalf("RebuildView() error = %v", err)
+		}
+		if f.cache.Count("BeginCalendarFullResync") != 0 {
+			t.Fatal("unsupported rebuild started a replacement")
+		}
+	})
+}
+
 func TestSyncViewFailures(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

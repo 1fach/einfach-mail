@@ -453,7 +453,9 @@ type CalendarProvider struct {
 	Capabilities domainaccount.CalendarCapabilities
 	Strategy     appcalendar.SyncStrategy
 	Deltas       []CalendarDeltaStep
-	Snapshot     func(view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error)
+	// DeltaRequests records the continuation link of every CalendarDeltaPage call.
+	DeltaRequests []domainshared.Option[domaincalendar.DeltaLink]
+	Snapshot      func(view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error)
 
 	CreateFn  func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
 	RecoverFn func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
@@ -490,13 +492,14 @@ func (p *CalendarProvider) CalendarSyncStrategy(context.Context) (appcalendar.Sy
 
 // CalendarDeltaPage implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarDeltaPage(
-	context.Context,
-	domaincalendar.ViewReference,
-	domainshared.Option[domaincalendar.DeltaLink],
+	_ context.Context,
+	_ domaincalendar.ViewReference,
+	continuation domainshared.Option[domaincalendar.DeltaLink],
 ) (appcalendar.DeltaResponse, error) {
 	p.Record("CalendarDeltaPage")
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.DeltaRequests = append(p.DeltaRequests, continuation)
 	if len(p.Deltas) == 0 {
 		link := domaincalendar.NewDeltaLink("https://example.test/calendar/delta")
 		page := domaincalendar.NewDeltaPage(nil, domaincalendar.CompletedDeltaRound(link))
