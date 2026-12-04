@@ -303,6 +303,9 @@ func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) 
 func (w *Workspace) Build(c *ui.Context) {
 	w.captureServices(c)
 	w.flushUpdates()
+	// Draw every popup menu of the window, including toolbar overflow and
+	// text-input editing menus, in-window with the app theme.
+	c.SetMenuPresentation(ui.PopoverMenus)
 	w.settingsView.State().Apply(c)
 	w.bindShortcuts(c)
 
