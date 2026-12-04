@@ -89,6 +89,7 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 	}, nil, &previewHTMLRenderer{})
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
+		Now:         testNow,
 	})
 	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s)}
 }
