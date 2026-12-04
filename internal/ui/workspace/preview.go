@@ -80,21 +80,15 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 	})
 	if restores {
 		w.accountView.SetConnectedAccountForPreview(account)
-		switch opts.InitialDestination {
-		case DestinationMail, DestinationCalendar:
+		if opts.InitialDestination == DestinationMail || opts.InitialDestination == DestinationCalendar {
 			if session, err := sessionFactory.OpenSession(context.Background(), account.Profile.ID()); err == nil {
 				w.session = session
 			}
 			w.NavigateTo(opts.InitialDestination)
-		case DestinationSettings:
-			w.NavigateTo(DestinationSettings)
 		}
 	} else {
 		if opts.Scenario == PreviewExchangeForm {
 			w.accountView.OpenExchangeFormForPreview()
-		}
-		if opts.InitialDestination == DestinationSettings {
-			w.NavigateTo(DestinationSettings)
 		}
 	}
 	return w

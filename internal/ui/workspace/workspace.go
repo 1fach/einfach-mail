@@ -24,11 +24,6 @@ var (
 			`<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>` +
 			`</svg>`,
 	))
-	accountsNavIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>` +
-			`</svg>`,
-	))
 	settingsNavIcon = ui.MustParseSVG([]byte(
 		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
 			`<circle cx="12" cy="12" r="3"/>` +
@@ -45,7 +40,6 @@ var (
 var allDestinations = []Destination{
 	DestinationMail,
 	DestinationCalendar,
-	DestinationAccounts,
 	DestinationSettings,
 }
 
@@ -82,6 +76,7 @@ type Workspace struct {
 // lifecycle wired together.
 func NewWorkspace(opts Options) *Workspace {
 	settingsState := uisettings.NewState(opts.SettingsStore)
+	settingsState.SetSection(uisettings.SectionAccounts)
 	if opts.OnVibrancyChange != nil {
 		settingsState.SetVibrancyHandler(opts.OnVibrancyChange)
 	}
@@ -89,7 +84,7 @@ func NewWorkspace(opts Options) *Workspace {
 	w := &Workspace{
 		settingsView:    uisettings.NewView(settingsState),
 		sessionFactory:  opts.SessionFactory,
-		destination:     DestinationAccounts,
+		destination:     DestinationSettings,
 		mailFactory:     opts.MailViewFactory,
 		calendarFactory: opts.CalendarViewFactory,
 		postUIFn:        opts.PostUI,
@@ -109,10 +104,14 @@ func NewWorkspace(opts Options) *Workspace {
 		},
 		SkipInitialRestore: opts.SkipInitialRestore,
 	})
+	w.settingsView.SetAccountsSection(uisettings.AccountsSection{
+		Description: w.accountView.HeaderDescription,
+		BuildBody:   w.buildAccountsSectionBody,
+	})
 	return w
 }
 
-// Account returns the underlying Accounts view.
+// Account returns the underlying Accounts view, shown as the Settings > Accounts section.
 func (w *Workspace) Account() *uiaccount.View { return w.accountView }
 
 // Settings returns the underlying Settings view.
@@ -135,7 +134,7 @@ func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 	if w.activePane != nil && !w.activePane.CanNavigateAway() {
 		return "Wait for the current update to finish before switching sections."
 	}
-	if dest == DestinationAccounts || dest == DestinationSettings {
+	if dest == DestinationSettings {
 		return ""
 	}
 	if reason := w.accountView.NavigationDisabledReason(); reason != "" {
@@ -148,7 +147,7 @@ func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 }
 
 // NavigateTo switches to dest when enabled, keeping the shared AccountSession
-// alive across Mail, Calendar, Accounts, and Settings.
+// alive across Mail, Calendar, and Settings.
 func (w *Workspace) NavigateTo(dest Destination) {
 	if w.destination == dest && !w.opening {
 		return
@@ -159,11 +158,18 @@ func (w *Workspace) NavigateTo(dest Destination) {
 	w.closeActivePane()
 	w.drawerOpen = false
 	switch dest {
-	case DestinationAccounts, DestinationSettings:
+	case DestinationSettings:
 		w.destination = dest
 	case DestinationMail, DestinationCalendar:
 		w.openAccountContent(dest)
 	}
+}
+
+// showAccountsSection switches to Settings > Accounts, where account status,
+// permission review, and cache errors are surfaced.
+func (w *Workspace) showAccountsSection() {
+	w.destination = DestinationSettings
+	w.settingsView.State().SetSection(uisettings.SectionAccounts)
 }
 
 func (w *Workspace) closeActivePane() {
@@ -196,7 +202,7 @@ func (w *Workspace) openAccountContent(target Destination) {
 	w.sessionOpenErr = nil
 	w.accountView.SetWorkspaceOpening(true)
 	w.accountView.ClearCacheRemovalError()
-	w.destination = DestinationAccounts
+	w.showAccountsSection()
 
 	factory := w.sessionFactory
 	accountID := acc.Profile.ID()
@@ -222,7 +228,7 @@ func (w *Workspace) finishOpenContent(
 	w.accountView.SetWorkspaceOpening(false)
 	if err != nil {
 		w.sessionOpenErr = err
-		w.destination = DestinationAccounts
+		w.showAccountsSection()
 		return
 	}
 	w.session = session
@@ -260,7 +266,7 @@ func (w *Workspace) mountAccountPane(
 
 func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	w.closeActivePane()
-	w.destination = DestinationAccounts
+	w.showAccountsSection()
 	w.accountView.SetWorkspaceOpening(false)
 	w.accountView.PreparePermissionReview(req)
 }
@@ -276,7 +282,7 @@ func (w *Workspace) onSignOutRequested() {
 		return
 	}
 	w.closeActivePane()
-	w.destination = DestinationAccounts
+	w.showAccountsSection()
 	w.sessionOpenErr = nil
 	w.accountView.SetWorkspaceOpening(false)
 	var remover appaccount.AccountCacheRemover
@@ -331,8 +337,7 @@ func (w *Workspace) Build(c *ui.Context) {
 func (w *Workspace) bindShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.Key1, func() { w.NavigateTo(DestinationMail) })
 	c.OnWindowShortcut(ui.Cmd, ui.Key2, func() { w.NavigateTo(DestinationCalendar) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { w.NavigateTo(DestinationAccounts) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { w.NavigateTo(DestinationSettings) })
+	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { w.NavigateTo(DestinationSettings) })
 }
 
 func (w *Workspace) buildExpandedNavigation(c *ui.Context) {
@@ -515,54 +520,42 @@ func (w *Workspace) selectedDestination() Destination {
 }
 
 func (w *Workspace) buildContent(c *ui.Context, mode components.NavigationMode) {
-	switch w.destination {
-	case DestinationMail, DestinationCalendar:
-		if w.activePane != nil {
-			w.activePane.BuildContent(c, mode)
-			return
-		}
-		w.buildAccountsContent(c, mode)
-	case DestinationSettings:
-		w.settingsView.Build(c, mode)
-	default:
-		w.buildAccountsContent(c, mode)
+	if w.activePane != nil && (w.destination == DestinationMail || w.destination == DestinationCalendar) {
+		w.activePane.BuildContent(c, mode)
+		return
 	}
+	w.settingsView.Build(c, mode)
 }
 
-func (w *Workspace) buildAccountsContent(c *ui.Context, mode components.NavigationMode) {
-	ui.Column(c.Key("workspace-accounts-content")).Fill().Children(func() {
-		if w.sessionOpenErr != nil {
-			ui.Column(c).Padding(theme.SpaceL, theme.SpaceXXL, 0, theme.SpaceXXL).Children(func() {
-				msg := uiaccount.CacheOpenErrorMessage(w.sessionOpenErr)
-				components.InfoBar(c, components.InfoBarSpec{
-					ID:              "account-cache-error",
-					Tone:            theme.ToneError,
-					Message:         msg,
-					Alert:           true,
-					AccessibleLabel: msg,
-				})
-			})
-		}
-		if w.opening {
-			label := "Opening mail…"
-			if w.openingTarget == DestinationCalendar {
-				label = "Opening calendar…"
-			}
-			ui.Row(c.Key("workspace-opening-status")).
-				Padding(theme.SpaceL, theme.SpaceXXL, 0, theme.SpaceXXL).
-				Gap(theme.SpaceS).
-				AlignItems(ui.Center).
-				Role(ui.RoleStatus).
-				Label(label).
-				Children(func() {
-					ui.Spinner(c).Label(label)
-					ui.Text(c, label)
-				})
-		}
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-			w.accountView.Build(c, mode)
+// buildAccountsSectionBody renders the Settings > Accounts body: the session
+// open error and opening status above the account content.
+func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
+	if w.sessionOpenErr != nil {
+		msg := uiaccount.CacheOpenErrorMessage(w.sessionOpenErr)
+		components.InfoBar(c, components.InfoBarSpec{
+			ID:              "account-cache-error",
+			Tone:            theme.ToneError,
+			Message:         msg,
+			Alert:           true,
+			AccessibleLabel: msg,
 		})
-	})
+	}
+	if w.opening {
+		label := "Opening mail…"
+		if w.openingTarget == DestinationCalendar {
+			label = "Opening calendar…"
+		}
+		ui.Row(c.Key("workspace-opening-status")).
+			Gap(theme.SpaceS).
+			AlignItems(ui.Center).
+			Role(ui.RoleStatus).
+			Label(label).
+			Children(func() {
+				ui.Spinner(c).Label(label)
+				ui.Text(c, label)
+			})
+	}
+	w.accountView.BuildBody(c)
 }
 
 func destinationIcon(dest Destination) *ui.SVG {
@@ -571,12 +564,8 @@ func destinationIcon(dest Destination) *ui.SVG {
 		return mailNavIcon
 	case DestinationCalendar:
 		return calendarNavIcon
-	case DestinationAccounts:
-		return accountsNavIcon
-	case DestinationSettings:
-		return settingsNavIcon
 	default:
-		return accountsNavIcon
+		return settingsNavIcon
 	}
 }
 

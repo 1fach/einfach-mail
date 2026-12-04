@@ -4,7 +4,7 @@ UI components headless verifies the Fluent theme tokens, accessible MyGo widgets
 
 ## Sub-features
 
-- `ui-main-composition` verifies `main_test.go` Entra setup validation, preview config parsing, XDG settings adapter round-trips, production workspace assembly, and end-to-end preview navigation across Mail, Calendar, Accounts, and Settings.
+- `ui-main-composition` verifies `main_test.go` Entra setup validation, preview config parsing, XDG settings adapter round-trips, production workspace assembly, and end-to-end preview navigation across Mail, Calendar, and Settings (Accounts, Appearance, and Experimental sections).
 - `ui-theme-tokens` verifies light/dark Fluent palettes, spacing/radius tokens, and contrast checks under `internal/ui/theme`.
 - `ui-components` verifies reusable widgets (`CommandBar`, `Focus`, `InfoBar`, `ListOption`, `NavItem`, `Page`, `Pane`, `SettingsCard`, `Shell`, `LocalTime`, `SyncAge`) under `internal/ui/components`.
 - `ui-feature-views` verifies `internal/ui/workspace`, `internal/ui/settings`, `internal/ui/account`, `internal/ui/mail`, and `internal/ui/calendar` via headless `ui.NewTester` + `tt.Access`.

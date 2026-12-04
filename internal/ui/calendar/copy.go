@@ -121,7 +121,7 @@ func calendarErrorText(err error) string {
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "Microsoft denied calendar access. Review the requested calendar permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your Microsoft sign-in needs attention. Return to Accounts and connect again."
+		return "Your Microsoft sign-in needs attention. Open Accounts in Settings and connect again."
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "Microsoft is limiting calendar requests. Wait a moment and sync again."
 	case errors.Is(err, appshared.ErrResourceLimitExceeded),
@@ -146,7 +146,7 @@ func calendarErrorText(err error) string {
 func commonWriteErrorText(err error, retry string) (string, bool) {
 	switch {
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your Microsoft sign-in needs attention. Return to Accounts and connect again.", true
+		return "Your Microsoft sign-in needs attention. Open Accounts in Settings and connect again.", true
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "Microsoft is limiting calendar requests. Wait a moment, then " + retry + ".", true
 	case errors.Is(err, appshared.ErrServiceUnavailable):

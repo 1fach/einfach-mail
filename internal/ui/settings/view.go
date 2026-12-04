@@ -15,6 +15,11 @@ var (
 			`<path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>` +
 			`</svg>`,
 	))
+	accountsIcon = ui.MustParseSVG([]byte(
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+			`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>` +
+			`</svg>`,
+	))
 	experimentalIcon = ui.MustParseSVG([]byte(
 		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
 			`<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/>` +
@@ -23,21 +28,25 @@ var (
 	))
 )
 
-var availableSections = []Section{
-	SectionAppearance,
-	SectionExperimental,
-}
-
 var themeOptions = []ThemePreference{
 	ThemeSystem,
 	ThemeLight,
 	ThemeDark,
 }
 
+// AccountsSection lets the host embed the Accounts page as a Settings section.
+// Settings stays independent of the account feature: the host supplies the
+// dynamic description and the body builder.
+type AccountsSection struct {
+	Description func() string
+	BuildBody   func(c *ui.Context)
+}
+
 // View renders the Settings page and section navigation using persistent focus
 // handles across builds.
 type View struct {
 	state        *State
+	accounts     AccountsSection
 	sectionFocus components.FocusGroup[Section]
 }
 
@@ -51,6 +60,17 @@ func NewView(state *State) *View {
 
 // State returns the underlying settings state.
 func (v *View) State() *State { return v.state }
+
+// SetAccountsSection mounts the Accounts section, which is hidden until a
+// body builder is provided.
+func (v *View) SetAccountsSection(sec AccountsSection) { v.accounts = sec }
+
+func (v *View) sections() []Section {
+	if v.accounts.BuildBody == nil {
+		return []Section{SectionAppearance, SectionExperimental}
+	}
+	return []Section{SectionAccounts, SectionAppearance, SectionExperimental}
+}
 
 // BuildSidebar renders the Settings section list for the expanded navigation
 // pane or navigation drawer.
@@ -69,7 +89,7 @@ func (v *View) BuildSidebar(c *ui.Context, onChoose func()) {
 				TextColor(p.TextMuted).
 				PaddingX(theme.SpaceS).
 				PaddingY(theme.SpaceXS)
-			for _, sec := range availableSections {
+			for _, sec := range v.sections() {
 				target := sec
 				components.NavItem(c, components.NavItemSpec{
 					ID:          sectionNavID(target),
@@ -90,23 +110,35 @@ func (v *View) BuildSidebar(c *ui.Context, onChoose func()) {
 }
 
 // Build renders the active Settings section page. In compact rail mode, an
-// inline section switcher lets users reach Experimental without opening the
+// inline section switcher lets users reach every section without opening the
 // navigation drawer.
 func (v *View) Build(c *ui.Context, mode components.NavigationMode) {
 	sec := v.state.Section()
+	if sec == SectionAccounts && v.accounts.BuildBody == nil {
+		sec = SectionAppearance
+	}
+	desc := sec.Description()
+	if sec == SectionAccounts && v.accounts.Description != nil {
+		desc = v.accounts.Description()
+	}
 	components.Page(c, components.PageSpec{
-		ID:          "settings-page",
+		ID:          sectionPageID(sec),
 		Title:       sec.Title(),
-		Description: sec.Description(),
+		Description: desc,
 	}, func() {
 		if mode == components.NavRail {
 			v.buildCompactSectionBar(c)
 		}
 		switch sec {
+		case SectionAccounts:
+			v.accounts.BuildBody(c)
 		case SectionAppearance:
 			v.buildAppearanceCard(c)
 		case SectionExperimental:
 			v.buildExperimentalCard(c)
+		}
+		if sec == SectionAccounts {
+			return
 		}
 		if notice := v.state.Notice(); notice != NoticeNone {
 			components.InfoBar(c, components.InfoBarSpec{
@@ -127,7 +159,7 @@ func (v *View) buildCompactSectionBar(c *ui.Context) {
 		Label("Settings sections").
 		Gap(theme.SpaceS).
 		Children(func() {
-			for _, sec := range availableSections {
+			for _, sec := range v.sections() {
 				target := sec
 				selected := v.state.Section() == target
 				btn := ui.ButtonBase(c.Key(sectionNavID(target)+"-compact")).
@@ -193,6 +225,8 @@ func (v *View) buildExperimentalCard(c *ui.Context) {
 
 func sectionNavID(s Section) string {
 	switch s {
+	case SectionAccounts:
+		return "settings-section-accounts"
 	case SectionExperimental:
 		return "settings-section-experimental"
 	default:
@@ -202,9 +236,22 @@ func sectionNavID(s Section) string {
 
 func sectionIcon(s Section) *ui.SVG {
 	switch s {
+	case SectionAccounts:
+		return accountsIcon
 	case SectionExperimental:
 		return experimentalIcon
 	default:
 		return appearanceIcon
+	}
+}
+
+func sectionPageID(s Section) string {
+	switch s {
+	case SectionAccounts:
+		return "account-page"
+	case SectionExperimental:
+		return "settings-page-experimental"
+	default:
+		return "settings-page"
 	}
 }

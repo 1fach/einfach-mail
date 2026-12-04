@@ -135,9 +135,17 @@ func TestParsePreviewConfig(t *testing.T) {
 		t.Fatalf("unexpected parsed preview config: %+v", cfg)
 	}
 
+	for _, raw := range []string{"", "settings"} {
+		dest, err := parsePreviewDestination(raw)
+		if err != nil || dest != workspace.DestinationSettings {
+			t.Fatalf("parsePreviewDestination(%q) = %v, %v; want Settings", raw, dest, err)
+		}
+	}
+
 	for _, badEnv := range []map[string]string{
 		{envPreviewScenario: "unknown-scenario"},
 		{envPreviewScenario: "standard", envPreviewDestination: "bogus"},
+		{envPreviewScenario: "standard", envPreviewDestination: "accounts"},
 		{envPreviewScenario: "standard", envPreviewAppearance: "sepia"},
 		{envPreviewScenario: "standard", envPreviewNavSurface: "glassy"},
 		{envPreviewScenario: "standard", envPreviewWindowSize: "0x800"},
@@ -193,8 +201,11 @@ func TestBuildProductionWorkspace(t *testing.T) {
 	defer cleanup()
 
 	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
-	if ws.Destination() != workspace.DestinationAccounts {
-		t.Fatalf("initial destination = %v, want Accounts", ws.Destination())
+	if ws.Destination() != workspace.DestinationSettings {
+		t.Fatalf("initial destination = %v, want Settings", ws.Destination())
+	}
+	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
+		t.Fatalf("initial settings section = %v, want Accounts", got)
 	}
 	if !tt.HasText("Connect Microsoft 365 account") {
 		t.Fatalf("expected Microsoft 365 sign-in button with built-in defaults on Accounts page; texts=%q", tt.Texts())
@@ -233,14 +244,14 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	ws := buildPreviewWorkspace(previewConfig{
 		Enabled:            true,
 		Scenario:           workspace.PreviewFullAccess,
-		InitialDestination: workspace.DestinationAccounts,
+		InitialDestination: workspace.DestinationSettings,
 	}, func(enabled bool) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
 	})
 
 	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
 	if !tt.HasText("Einfach Mail Preview") {
-		t.Fatalf("expected connected preview account on Accounts view; texts=%q", tt.Texts())
+		t.Fatalf("expected connected preview account on Settings > Accounts; texts=%q", tt.Texts())
 	}
 
 	// Navigate to Mail and verify real MailView mounts with seeded messages & safe HTML reader.
@@ -280,6 +291,15 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	if ws.Destination() != workspace.DestinationSettings {
 		t.Fatalf("destination = %v, want Settings", ws.Destination())
 	}
+	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
+		t.Fatalf("settings section = %v, want Accounts to be retained", got)
+	}
+	if !tt.HasText("Einfach Mail Preview") {
+		t.Fatalf("expected connected preview account in Settings > Accounts; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatalf("click Appearance settings section: %v", err)
+	}
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatalf("click Dark theme: %v", err)
 	}
@@ -300,5 +320,15 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	}
 	if len(vibrancyEvents) == 0 || !vibrancyEvents[len(vibrancyEvents)-1] {
 		t.Fatalf("expected vibrancy callback with true, got %v", vibrancyEvents)
+	}
+
+	if err := tt.Click("Accounts"); err != nil {
+		t.Fatalf("click Accounts settings section: %v", err)
+	}
+	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
+		t.Fatalf("settings section = %v, want Accounts", got)
+	}
+	if !tt.HasText("Einfach Mail Preview") {
+		t.Fatalf("expected connected preview account after returning to Accounts; texts=%q", tt.Texts())
 	}
 }

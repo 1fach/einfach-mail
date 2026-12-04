@@ -164,14 +164,14 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	if nav.Bounds.W != components.ExpandedPaneWidth {
 		t.Fatalf("wide nav width = %v, want %v", nav.Bounds.W, components.ExpandedPaneWidth)
 	}
-	for _, label := range []string{"Mail", "Calendar", "Accounts", "Settings"} {
+	for _, label := range []string{"Mail", "Calendar", "Settings"} {
 		if _, found := tt.AccessByRole(ui.RoleButton, label); !found {
 			t.Fatalf("missing destination button %q", label)
 		}
 	}
-	accountsBtn, _ := tt.AccessByRole(ui.RoleButton, "Accounts")
-	if accountsBtn.Current != ui.CurrentPage {
-		t.Fatalf("Accounts current = %v, want CurrentPage", accountsBtn.Current)
+	settingsBtn, _ := tt.AccessByRole(ui.RoleButton, "Settings")
+	if settingsBtn.Current != ui.CurrentPage {
+		t.Fatalf("Settings current = %v, want CurrentPage", settingsBtn.Current)
 	}
 
 	// Switch to compact size: rail width + drawer toggle appears.
@@ -196,14 +196,51 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	}
 }
 
+func TestWorkspaceStartsOnSettingsAccountsWithoutAccountsDestination(t *testing.T) {
+	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
+	tt := ui.NewTester(w.Build, 1280, 800)
+
+	if w.Destination() != DestinationSettings {
+		t.Fatalf("initial destination = %v, want Settings", w.Destination())
+	}
+	if got := w.Settings().State().Section(); got != uisettings.SectionAccounts {
+		t.Fatalf("initial section = %v, want Accounts", got)
+	}
+	if !tt.HasText("Einfach Mail Preview") {
+		t.Fatalf("expected Accounts body in Settings, texts=%q", tt.Texts())
+	}
+
+	group, ok := tt.AccessByRole(ui.RoleGroup, "Destinations")
+	if !ok {
+		t.Fatal("missing Destinations group")
+	}
+	inGroup := map[string]bool{}
+	for _, node := range tt.AccessAll() {
+		if node.Role != ui.RoleButton || node.Bounds.W == 0 {
+			continue
+		}
+		if node.Bounds.Y >= group.Bounds.Y && node.Bounds.Y+node.Bounds.H <= group.Bounds.Y+group.Bounds.H {
+			inGroup[node.Name] = true
+		}
+	}
+	if len(inGroup) != 3 || !inGroup["Mail"] || !inGroup["Calendar"] || !inGroup["Settings"] {
+		t.Fatalf("destination buttons = %v, want exactly Mail, Calendar, Settings", inGroup)
+	}
+}
+
 func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
 	tt := ui.NewTester(w.Build, 1280, 800)
 
-	// Cmd+4 switches to Settings.
-	tt.Key(ui.Cmd, ui.Key4)
+	// Cmd+3 switches to Settings.
+	tt.Key(ui.Cmd, ui.Key1)
+	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
+	tt.Key(ui.Cmd, ui.Key3)
 	if w.Destination() != DestinationSettings {
-		t.Fatalf("Cmd+4 destination = %v, want Settings", w.Destination())
+		t.Fatalf("Cmd+3 destination = %v, want Settings", w.Destination())
+	}
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatalf("open Appearance section: %v", err)
 	}
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatalf("select Dark in Settings: %v", err)
@@ -212,16 +249,16 @@ func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 		t.Fatalf("theme = %v, want Dark", w.Settings().State().Settings().Theme)
 	}
 
-	// Cmd+3 switches to Accounts, Cmd+1 to Mail, Cmd+2 to Calendar.
-	tt.Key(ui.Cmd, ui.Key3)
-	if w.Destination() != DestinationAccounts {
-		t.Fatalf("Cmd+3 destination = %v, want Accounts", w.Destination())
-	}
+	// Cmd+1 switches to Mail, Cmd+2 to Calendar; Cmd+4 is unbound.
 	tt.Key(ui.Cmd, ui.Key1)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
 	tt.Key(ui.Cmd, ui.Key2)
 	if w.Destination() != DestinationCalendar {
 		t.Fatalf("Cmd+2 destination = %v, want Calendar", w.Destination())
+	}
+	tt.Key(ui.Cmd, ui.Key4)
+	if w.Destination() != DestinationCalendar {
+		t.Fatalf("Cmd+4 destination = %v, want unchanged Calendar", w.Destination())
 	}
 }
 
@@ -270,12 +307,15 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("expected shared session reused without reopening (openCalls=%d)", opener.openCalls.Load())
 	}
 
-	// Request permission from Calendar -> switches to Accounts with pending review.
+	// Request permission from Calendar -> switches to Settings > Accounts with
+	// pending review, even when Settings was last left on another section.
+	w.Settings().State().SetSection(uisettings.SectionExperimental)
 	if err := tt.Click("Request write permission"); err != nil {
 		t.Fatalf("click request permission: %v", err)
 	}
-	if w.Destination() != DestinationAccounts {
-		t.Fatalf("expected Accounts on permission request, got %v", w.Destination())
+	if w.Destination() != DestinationSettings || w.Settings().State().Section() != uisettings.SectionAccounts {
+		t.Fatalf("expected Settings > Accounts on permission request, got %v / %v",
+			w.Destination(), w.Settings().State().Section())
 	}
 	if req, ok := w.Account().PendingPermissionReview(); !ok || req != appaccount.PermissionCalendarReadWrite {
 		t.Fatalf("pending permission review = (%v, %v), want CalendarReadWrite", req, ok)
@@ -336,6 +376,10 @@ func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
 	if !ok || alert.Bounds.W == 0 {
 		t.Fatalf("expected visible alert InfoBar for cache open error: %+v, ok=%v", alert, ok)
 	}
+	if w.Destination() != DestinationSettings || w.Settings().State().Section() != uisettings.SectionAccounts {
+		t.Fatalf("cache open error should surface in Settings > Accounts, got %v / %v",
+			w.Destination(), w.Settings().State().Section())
+	}
 
 	// Now test stale open guard: block OpenSession, switch to another connected account, release open -> stale error ignored.
 	opener.mu.Lock()
@@ -375,11 +419,11 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 		dark     bool
 		wantText string
 	}{
-		{name: "standard-accounts-light", scenario: PreviewStandard, dest: DestinationAccounts, dark: false, wantText: "Einfach Mail Preview"},
+		{name: "standard-settings-accounts-light", scenario: PreviewStandard, dest: DestinationSettings, dark: false, wantText: "Einfach Mail Preview"},
 		{name: "full-access-mail-dark", scenario: PreviewFullAccess, dest: DestinationMail, dark: true, wantText: "Mail view is not configured."},
 		{name: "full-access-calendar-light", scenario: PreviewFullAccess, dest: DestinationCalendar, dark: false, wantText: "Calendar view is not configured."},
-		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationAccounts, dark: false, wantText: "No account is connected."},
-		{name: "exchange-form-dark", scenario: PreviewExchangeForm, dest: DestinationAccounts, dark: true, wantText: "Discover endpoint"},
+		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationSettings, dark: false, wantText: "No account is connected."},
+		{name: "exchange-form-dark", scenario: PreviewExchangeForm, dest: DestinationSettings, dark: true, wantText: "Discover endpoint"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := NewPreviewWorkspace(PreviewOptions{

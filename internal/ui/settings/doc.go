@@ -3,5 +3,7 @@
 //
 // It lets users choose System, Light, or Dark theme appearance and toggle
 // experimental translucent navigation, applying changes live without a restart
-// and surfacing save failures in a high-contrast error bar.
+// and surfacing save failures in a high-contrast error bar. The host mounts the
+// Accounts section through [View.SetAccountsSection], so Settings lists
+// Accounts, Appearance, and Experimental without importing the account feature.
 package settings

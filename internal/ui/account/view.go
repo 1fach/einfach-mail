@@ -40,7 +40,7 @@ var ewsAuthSchemes = []struct {
 	{appaccount.EwsAuthBearer, "Bearer"},
 }
 
-// Build renders the Accounts page and processes any queued background updates.
+// Build renders the standalone Accounts page.
 func (v *View) Build(c *ui.Context, _ components.NavigationMode) {
 	v.captureServices(c)
 	v.flushUpdates()
@@ -49,21 +49,39 @@ func (v *View) Build(c *ui.Context, _ components.NavigationMode) {
 		ID:          "account-page",
 		Title:       "Accounts",
 		Description: v.headerDescription(),
-	}, func() {
-		v.buildStatusBanner(c)
-		if v.cacheRemovalError != nil {
-			components.InfoBar(c, components.InfoBarSpec{
-				ID:              "account-cache-removal-error",
-				Tone:            theme.ToneError,
-				Message:         CacheRemovalErrorMessage(v.cacheRemovalError),
-				Alert:           true,
-				AccessibleLabel: CacheRemovalErrorMessage(v.cacheRemovalError),
-			})
-		}
-		v.buildAccountDetails(c)
-		v.buildPrimaryArea(c)
-		v.buildDiscoveryConfirmationModal(c)
-	})
+	}, func() { v.buildBody(c) })
+}
+
+// HeaderDescription returns the status line shown under the Accounts heading.
+// It applies queued background updates first so a host that reads it before
+// BuildBody still sees current state.
+func (v *View) HeaderDescription() string {
+	v.flushUpdates()
+	return v.headerDescription()
+}
+
+// BuildBody renders the Accounts content without a page frame so a host such
+// as Settings can embed it in its own scroll container.
+func (v *View) BuildBody(c *ui.Context) {
+	v.captureServices(c)
+	v.flushUpdates()
+	v.buildBody(c)
+}
+
+func (v *View) buildBody(c *ui.Context) {
+	v.buildStatusBanner(c)
+	if v.cacheRemovalError != nil {
+		components.InfoBar(c, components.InfoBarSpec{
+			ID:              "account-cache-removal-error",
+			Tone:            theme.ToneError,
+			Message:         CacheRemovalErrorMessage(v.cacheRemovalError),
+			Alert:           true,
+			AccessibleLabel: CacheRemovalErrorMessage(v.cacheRemovalError),
+		})
+	}
+	v.buildAccountDetails(c)
+	v.buildPrimaryArea(c)
+	v.buildDiscoveryConfirmationModal(c)
 }
 
 func (v *View) buildStatusBanner(c *ui.Context) {
