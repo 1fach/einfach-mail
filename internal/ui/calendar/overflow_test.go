@@ -167,8 +167,8 @@ func TestKeyboardReachesAndSelectsHiddenAllDayEvents(t *testing.T) {
 	if h.hasButton(hidden) {
 		t.Error("choosing an event left the list open")
 	}
-	if !h.tt.Focused(tuesdayMore) {
-		t.Errorf("focus after choosing is not on %q", tuesdayMore)
+	if !h.tt.Focused(tuesdayMore + ", including the selected event") {
+		t.Errorf("focus after choosing is not on the +N more control")
 	}
 }
 
@@ -244,15 +244,12 @@ func TestMoreControlShowsSelectionWhenTheSelectedEventIsHidden(t *testing.T) {
 	h.clickButton(tuesdayMore)
 	h.clickButton(tuesdayAll + tuesdayHidden[0])
 
-	info := h.mustHave(ui.RoleButton, selectedMore)
-	if !info.Selected {
-		t.Error("+N more is not marked selected while it hides the selected event")
-	}
+	h.mustHave(ui.RoleButton, selectedMore)
 
 	// Selecting a visible chip moves the selection away and clears the state.
 	h.clickButton(tuesdayAll + tuesdayShown[0])
-	info = h.mustHave(ui.RoleButton, tuesdayMore)
-	if info.Selected {
-		t.Error("+N more stays selected after the selection moved to a visible chip")
+	h.mustHave(ui.RoleButton, tuesdayMore)
+	if h.hasButton(selectedMore) {
+		t.Error("+N more still claims the selected event after the selection moved to a visible chip")
 	}
 }
