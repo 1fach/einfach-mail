@@ -44,18 +44,26 @@ type PreviewOptions struct {
 // synthetic in-memory domain/application fixtures for smoke tests and visual
 // previews without touching network, OS keychain, or persistence packages.
 func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
-	account := previewAccount(opts.Scenario)
-	restores := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
+	account     := previewAccount(opts.Scenario)
+	restores    := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
+	now         := time.Now().UTC()
+	folders, messages, bodies := previewSeedMail(account.Profile.ID(), now)
 	provider := &previewProvider{
 		account:  account,
 		restores: restores,
 		failSync: opts.Scenario == PreviewMailSyncRecovery,
+		folders:  folders,
+		bodies:   bodies,
 	}
 	store := opts.SettingsStore
 	if store == nil {
 		store = uisettings.NewMemoryStore(opts.InitialSettings)
 	}
-	sessionFactory := appaccount.NewAccountSessionFactory(provider, &previewCacheFactory{accountID: account.Profile.ID()})
+	cache := newPreviewSessionCache(account.Profile.ID(), now, folders, messages, bodies)
+	sessionFactory := appaccount.NewAccountSessionFactory(provider, &previewCacheFactory{
+		accountID: account.Profile.ID(),
+		cache:     cache,
+	})
 	workflow := appaccount.NewAccountWorkflow(provider)
 	if restores {
 		_, _, _ = workflow.RestoreAccount(context.Background())
@@ -123,6 +131,8 @@ type previewProvider struct {
 	account  appaccount.ConnectedAccount
 	restores bool
 	failSync bool
+	folders  []domainmail.Folder
+	bodies   map[domainshared.MessageID]domainmail.MessageBody
 }
 
 func (p *previewProvider) RestoreAccount(context.Context) (appaccount.ConnectedAccount, bool, error) {
@@ -197,7 +207,9 @@ func (p *previewProvider) MailCapabilities(context.Context, domainshared.Account
 }
 
 func (p *previewProvider) ListFolders(context.Context, domainshared.AccountID) ([]domainmail.Folder, error) {
-	return nil, nil
+	result := make([]domainmail.Folder, len(p.folders))
+	copy(result, p.folders)
+	return result, nil
 }
 
 func (p *previewProvider) FreshFolderHierarchy(context.Context, domainshared.AccountID) (appmail.FolderHierarchySnapshot, error) {
@@ -228,7 +240,10 @@ func (p *previewProvider) MessageDeltaPage(_ context.Context, folder domainmail.
 	return appmail.NewDeltaPageResponse(domainmail.NewDeltaPage(nil, domainmail.CompletedDeltaRound(link)), 0), nil
 }
 
-func (p *previewProvider) FetchMessageBody(context.Context, domainmail.FolderReference, domainshared.MessageID) (domainmail.MessageBody, error) {
+func (p *previewProvider) FetchMessageBody(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID) (domainmail.MessageBody, error) {
+	if body, ok := p.bodies[id]; ok {
+		return body, nil
+	}
 	return domainmail.NewMessageBody(domainmail.BodyTypeText, "Synthetic preview body"), nil
 }
 
@@ -297,7 +312,7 @@ func (p *previewProvider) CalendarCapabilities(context.Context) (domainaccount.C
 }
 
 func (p *previewProvider) CalendarSyncStrategy(context.Context) (appcalendar.SyncStrategy, error) {
-	return appcalendar.SyncByDelta, nil
+	return appcalendar.SyncBySnapshot, nil
 }
 
 func (p *previewProvider) CalendarDeltaPage(context.Context, domaincalendar.ViewReference, domainshared.Option[domaincalendar.DeltaLink]) (appcalendar.DeltaResponse, error) {
@@ -305,8 +320,10 @@ func (p *previewProvider) CalendarDeltaPage(context.Context, domaincalendar.View
 	return appcalendar.NewDeltaPageResponse(domaincalendar.NewDeltaPage(nil, domaincalendar.CompletedDeltaRound(link)), 0), nil
 }
 
-func (p *previewProvider) CalendarViewSnapshot(context.Context, domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
-	return appcalendar.SnapshotResponse{}, nil
+func (p *previewProvider) CalendarViewSnapshot(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
+	return appcalendar.SnapshotResponse{
+		Occurrences: previewCalendarEventsForView(view),
+	}, nil
 }
 
 func (p *previewProvider) CreateEvent(context.Context, domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
@@ -331,11 +348,15 @@ func (p *previewProvider) DeleteEvent(context.Context, domaincalendar.VersionedE
 
 type previewCacheFactory struct {
 	accountID domainshared.AccountID
+	cache     *previewSessionCache
 }
 
 func (f *previewCacheFactory) OpenForAccount(_ context.Context, accountID domainshared.AccountID) (appaccount.SessionCache, error) {
 	if accountID != f.accountID {
 		return nil, appshared.ErrCacheAccountMismatch
+	}
+	if f.cache != nil {
+		return f.cache, nil
 	}
 	return &previewSessionCache{accountID: accountID}, nil
 }
@@ -348,14 +369,77 @@ func (f *previewCacheFactory) RemoveForAccount(_ context.Context, accountID doma
 }
 
 type previewSessionCache struct {
-	accountID domainshared.AccountID
+	mu         sync.Mutex
+	accountID  domainshared.AccountID
+	seededAt   time.Time
+	cutoff     time.Time
+	folders    []domainmail.Folder
+	syncStates map[domainmail.FolderReference]appmail.SyncState
+	messages   map[domainmail.FolderReference][]domainmail.Message
+	bodies     map[domainshared.MessageID]domainmail.MessageBody
+	events     map[previewViewKey][]domaincalendar.Occurrence
+	viewStates map[previewViewKey]appcalendar.SyncState
+}
+
+type previewViewKey struct {
+	startUnix int64
+	endUnix   int64
+}
+
+func viewKeyFor(view domaincalendar.ViewReference) previewViewKey {
+	r := view.Range()
+	return previewViewKey{
+		startUnix: r.Start().UTC().UnixNano(),
+		endUnix:   r.End().UTC().UnixNano(),
+	}
+}
+
+func newPreviewSessionCache(
+	accountID domainshared.AccountID,
+	now time.Time,
+	folders []domainmail.Folder,
+	messages map[domainmail.FolderReference][]domainmail.Message,
+	bodies map[domainshared.MessageID]domainmail.MessageBody,
+) *previewSessionCache {
+	syncStates := make(map[domainmail.FolderReference]appmail.SyncState, len(folders))
+	cutoff := appshared.MailSyncCutoff(now)
+	for _, folder := range folders {
+		ref := folder.Reference()
+		link := domainmail.NewDeltaLink("https://preview.example.test/delta/" + ref.FolderID().Value())
+		if state, err := appmail.RestoreSyncState(appmail.SyncCheckpoint{
+			Cutoff:             cutoff,
+			DeltaLink:          domainshared.Some(link),
+			LastSynchronizedAt: domainshared.Some(now),
+			CheckpointRevision: 1,
+		}); err == nil {
+			syncStates[ref] = state
+		}
+	}
+	return &previewSessionCache{
+		accountID:  accountID,
+		seededAt:   now,
+		cutoff:     cutoff,
+		folders:    folders,
+		syncStates: syncStates,
+		messages:   messages,
+		bodies:     bodies,
+		events:     make(map[previewViewKey][]domaincalendar.Occurrence),
+		viewStates: make(map[previewViewKey]appcalendar.SyncState),
+	}
 }
 
 func (c *previewSessionCache) RemoveAccount(context.Context, domainshared.AccountID) error {
 	return nil
 }
 
-func (c *previewSessionCache) ReplaceFolders(context.Context, domainshared.AccountID, []domainmail.Folder) error {
+func (c *previewSessionCache) ReplaceFolders(_ context.Context, _ domainshared.AccountID, folders []domainmail.Folder) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(folders) > 0 {
+		out := make([]domainmail.Folder, len(folders))
+		copy(out, folders)
+		c.folders = out
+	}
 	return nil
 }
 
@@ -367,20 +451,64 @@ func (c *previewSessionCache) StoreFolderKinds(context.Context, domainshared.Acc
 	return nil
 }
 
-func (c *previewSessionCache) EnsureAccountSyncScope(context.Context, domainshared.AccountID, time.Time) error {
+func (c *previewSessionCache) EnsureAccountSyncScope(_ context.Context, _ domainshared.AccountID, cutoff time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cutoff.IsZero() {
+		c.cutoff = cutoff
+	}
 	return nil
 }
 
-func (c *previewSessionCache) EnsureFolderSyncState(context.Context, domainmail.FolderReference, time.Time) (appmail.SyncState, error) {
-	return appmail.SyncState{}, nil
+func (c *previewSessionCache) EnsureFolderSyncState(_ context.Context, folder domainmail.FolderReference, cutoff time.Time) (appmail.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.syncStates != nil {
+		if st, ok := c.syncStates[folder]; ok {
+			return st, nil
+		}
+	}
+	return appmail.InitialSyncState(cutoff), nil
 }
 
-func (c *previewSessionCache) LoadFolderSyncState(context.Context, domainmail.FolderReference) (appmail.SyncState, bool, error) {
+func (c *previewSessionCache) LoadFolderSyncState(_ context.Context, folder domainmail.FolderReference) (appmail.SyncState, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.syncStates != nil {
+		st, ok := c.syncStates[folder]
+		return st, ok, nil
+	}
 	return appmail.SyncState{}, false, nil
 }
 
-func (c *previewSessionCache) CommitMessageDeltaPage(context.Context, domainmail.FolderReference, appmail.SyncState, domainmail.DeltaPage, time.Time) (appmail.SyncState, error) {
-	return appmail.SyncState{}, nil
+func (c *previewSessionCache) CommitMessageDeltaPage(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	state appmail.SyncState,
+	page domainmail.DeltaPage,
+	syncedAt time.Time,
+) (appmail.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.syncStates == nil {
+		c.syncStates = make(map[domainmail.FolderReference]appmail.SyncState)
+	}
+	cutoff := state.Cutoff()
+	if cutoff.IsZero() {
+		cutoff = c.cutoff
+	}
+	link := page.Progress().Link()
+	nextState, err := appmail.RestoreSyncState(appmail.SyncCheckpoint{
+		Cutoff:             cutoff,
+		DeltaLink:          domainshared.Some(link),
+		LastSynchronizedAt: domainshared.Some(syncedAt.UTC()),
+		CheckpointRevision: state.CheckpointRevision() + 1,
+	})
+	if err != nil {
+		return state, err
+	}
+	c.syncStates[folder] = nextState
+	return nextState, nil
 }
 
 func (c *previewSessionCache) BeginMessageFullResync(context.Context, domainmail.FolderReference, appmail.SyncState, domainmail.DeltaLink) (appmail.SyncState, error) {
@@ -388,18 +516,46 @@ func (c *previewSessionCache) BeginMessageFullResync(context.Context, domainmail
 }
 
 func (c *previewSessionCache) ListFolders(context.Context, domainshared.AccountID) ([]domainmail.Folder, error) {
-	return nil, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]domainmail.Folder, len(c.folders))
+	copy(out, c.folders)
+	return out, nil
 }
 
-func (c *previewSessionCache) ListMessages(context.Context, domainmail.FolderReference) ([]domainmail.Message, error) {
-	return nil, nil
+func (c *previewSessionCache) ListMessages(_ context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	msgs := c.messages[folder]
+	out := make([]domainmail.Message, len(msgs))
+	copy(out, msgs)
+	return out, nil
 }
 
-func (c *previewSessionCache) ReadMessage(context.Context, domainmail.FolderReference, domainshared.MessageID) (appmail.CachedMessage, bool, error) {
+func (c *previewSessionCache) ReadMessage(_ context.Context, folder domainmail.FolderReference, id domainshared.MessageID) (appmail.CachedMessage, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, msg := range c.messages[folder] {
+		if msg.ID() == id {
+			body, hasBody := c.bodies[id]
+			optBody := domainshared.None[domainmail.MessageBody]()
+			if hasBody {
+				optBody = domainshared.Some(body)
+			}
+			return appmail.CachedMessage{Message: msg, Body: optBody}, true, nil
+		}
+	}
 	return appmail.CachedMessage{}, false, nil
 }
 
-func (c *previewSessionCache) MessageReadState(context.Context, domainmail.FolderReference, domainshared.MessageID) (domainmail.ReadState, bool, error) {
+func (c *previewSessionCache) MessageReadState(_ context.Context, folder domainmail.FolderReference, id domainshared.MessageID) (domainmail.ReadState, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, msg := range c.messages[folder] {
+		if msg.ID() == id {
+			return msg.Metadata().ReadState(), true, nil
+		}
+	}
 	return 0, false, nil
 }
 
@@ -431,7 +587,13 @@ func (c *previewSessionCache) CopyCachedMessage(context.Context, domainmail.Fold
 	return nil
 }
 
-func (c *previewSessionCache) StoreMessageBody(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.MessageBody) error {
+func (c *previewSessionCache) StoreMessageBody(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID, body domainmail.MessageBody) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bodies == nil {
+		c.bodies = make(map[domainshared.MessageID]domainmail.MessageBody)
+	}
+	c.bodies[id] = body
 	return nil
 }
 
@@ -451,8 +613,19 @@ func (c *previewSessionCache) ClearPendingSend(context.Context, domainshared.Acc
 	return nil
 }
 
-func (c *previewSessionCache) EnsureView(context.Context, domaincalendar.ViewReference) (appcalendar.SyncState, error) {
-	return appcalendar.SyncState{}, nil
+func (c *previewSessionCache) EnsureView(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := viewKeyFor(view)
+	if c.viewStates != nil {
+		if st, ok := c.viewStates[key]; ok {
+			return st, nil
+		}
+	}
+	if !c.seededAt.IsZero() {
+		return appcalendar.SnapshotSyncState(c.seededAt), nil
+	}
+	return appcalendar.InitialSyncState(), nil
 }
 
 func (c *previewSessionCache) AccountHasActiveReplacement(context.Context, domainshared.AccountID) (bool, error) {
@@ -475,16 +648,44 @@ func (c *previewSessionCache) CommitCalendarDeltaPage(context.Context, domaincal
 	return appcalendar.SyncState{}, nil
 }
 
-func (c *previewSessionCache) ReplaceCalendarSnapshot(context.Context, domaincalendar.ViewReference, []domaincalendar.Occurrence, time.Time) (appcalendar.SyncState, error) {
-	return appcalendar.SyncState{}, nil
+func (c *previewSessionCache) ReplaceCalendarSnapshot(
+	_ context.Context,
+	view domaincalendar.ViewReference,
+	occurrences []domaincalendar.Occurrence,
+	completedAt time.Time,
+) (appcalendar.SyncState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := viewKeyFor(view)
+	if c.events == nil {
+		c.events = make(map[previewViewKey][]domaincalendar.Occurrence)
+	}
+	if c.viewStates == nil {
+		c.viewStates = make(map[previewViewKey]appcalendar.SyncState)
+	}
+	copied := make([]domaincalendar.Occurrence, len(occurrences))
+	copy(copied, occurrences)
+	c.events[key] = copied
+	st := appcalendar.SnapshotSyncState(completedAt.UTC())
+	c.viewStates[key] = st
+	return st, nil
 }
 
 func (c *previewSessionCache) BeginCalendarFullResync(context.Context, domaincalendar.ViewReference, domainshared.Option[domaincalendar.DeltaLink]) (appcalendar.SyncState, error) {
 	return appcalendar.SyncState{}, nil
 }
 
-func (c *previewSessionCache) ListEvents(context.Context, domaincalendar.ViewReference) ([]domaincalendar.Occurrence, error) {
-	return nil, nil
+func (c *previewSessionCache) ListEvents(_ context.Context, view domaincalendar.ViewReference) ([]domaincalendar.Occurrence, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.events != nil {
+		if events, ok := c.events[viewKeyFor(view)]; ok {
+			out := make([]domaincalendar.Occurrence, len(events))
+			copy(out, events)
+			return out, nil
+		}
+	}
+	return previewCalendarEventsForView(view), nil
 }
 
 func (c *previewSessionCache) StageEventCreation(context.Context, domaincalendar.EventCreation) (appcalendar.CreationStage, error) {
@@ -513,4 +714,211 @@ func (c *previewSessionCache) CommitEventUpdate(context.Context, domaincalendar.
 
 func (c *previewSessionCache) CommitEventDeletion(context.Context, domaincalendar.VersionedEvent) error {
 	return nil
+}
+
+func mustPreviewFolder(
+	accountID domainshared.AccountID,
+	id string,
+	name string,
+	kind domainmail.FolderKind,
+	unread uint32,
+) domainmail.Folder {
+	fid, err := domainshared.NewFolderID(id)
+	if err != nil {
+		panic(err)
+	}
+	ref := domainmail.NewFolderReference(accountID, fid)
+	folder, err := domainmail.NewFolder(ref, domainshared.None[domainmail.FolderReference](), name)
+	if err != nil {
+		panic(err)
+	}
+	return folder.
+		WithKind(domainshared.Some(kind)).
+		WithUnreadCount(domainshared.Some(domainmail.UnreadCount(unread)))
+}
+
+func mustPreviewMessage(
+	folder domainmail.FolderReference,
+	id string,
+	fromAddr string,
+	fromName string,
+	receivedAt time.Time,
+	readState domainmail.ReadState,
+	flagged bool,
+	subject string,
+	previewText string,
+) domainmail.Message {
+	mid, err := domainshared.NewMessageID(id)
+	if err != nil {
+		panic(err)
+	}
+	sender, err := domainmail.NewMailbox(fromAddr, domainshared.Some(fromName))
+	if err != nil {
+		panic(err)
+	}
+	origin := domainmail.NewMessageOrigin(domainshared.Some(sender), domainshared.Some(sender))
+	meta := domainmail.NewMessageMetadata(origin, receivedAt, readState).
+		WithSubject(domainshared.Some(subject))
+	if preview, ok := domainmail.PreviewFromUntrusted(previewText); ok {
+		meta = meta.WithPreview(domainshared.Some(preview))
+	}
+	if flagged {
+		meta = meta.WithFollowUpFlagStatus(domainshared.Some(domainmail.FollowUpFlagged))
+	}
+	return domainmail.NewMessage(folder, mid, meta)
+}
+
+func previewSeedMail(
+	accountID domainshared.AccountID,
+	now time.Time,
+) ([]domainmail.Folder, map[domainmail.FolderReference][]domainmail.Message, map[domainshared.MessageID]domainmail.MessageBody) {
+	inbox := mustPreviewFolder(accountID, "folder-inbox", "Inbox", domainmail.FolderKindInbox, 2)
+	drafts := mustPreviewFolder(accountID, "folder-drafts", "Drafts", domainmail.FolderKindDrafts, 0)
+	sent := mustPreviewFolder(accountID, "folder-sent", "Sent Items", domainmail.FolderKindSentItems, 0)
+	archive := mustPreviewFolder(accountID, "folder-archive", "Archive", domainmail.FolderKindArchive, 0)
+	junk := mustPreviewFolder(accountID, "folder-junk", "Junk Email", domainmail.FolderKindJunkEmail, 0)
+	deleted := mustPreviewFolder(accountID, "folder-deleted", "Deleted Items", domainmail.FolderKindDeletedItems, 0)
+	folders := []domainmail.Folder{inbox, drafts, sent, archive, junk, deleted}
+
+	todayMorning := now.Add(-45 * time.Minute)
+	todayEarlier := now.Add(-3 * time.Hour)
+	yesterday := now.Add(-26 * time.Hour)
+
+	m1 := mustPreviewMessage(
+		inbox.Reference(),
+		"msg-inbox-1",
+		"claire@example.test",
+		"Claire Example",
+		todayMorning,
+		domainmail.ReadStateUnread,
+		true,
+		"Q4 release checklist",
+		"Please review the pure-Go Linux build checklist before Friday.",
+	)
+	m2 := mustPreviewMessage(
+		inbox.Reference(),
+		"msg-inbox-2",
+		"dev@example.test",
+		"Dev Team",
+		todayEarlier,
+		domainmail.ReadStateUnread,
+		false,
+		"Weekly engineering digest",
+		"Wave 4 desktop integration tests are ready for review.",
+	)
+	m3 := mustPreviewMessage(
+		inbox.Reference(),
+		"msg-inbox-3",
+		"alex@example.test",
+		"Alex Example",
+		yesterday,
+		domainmail.ReadStateRead,
+		false,
+		"Lunch notes from yesterday",
+		"Following up on yesterday's design sync notes.",
+	)
+	m4 := mustPreviewMessage(
+		sent.Reference(),
+		"msg-sent-1",
+		"preview@example.test",
+		"Einfach Mail Preview",
+		yesterday.Add(-time.Hour),
+		domainmail.ReadStateRead,
+		false,
+		"Welcome to Einfach Mail",
+		"Synthetic sent message for preview validation.",
+	)
+
+	messages := map[domainmail.FolderReference][]domainmail.Message{
+		inbox.Reference(): {m1, m2, m3},
+		sent.Reference():  {m4},
+	}
+	bodies := map[domainshared.MessageID]domainmail.MessageBody{
+		m1.ID(): domainmail.NewMessageBody(
+			domainmail.BodyTypeHTML,
+			`<p>Please review the pure-Go Linux build checklist before Friday.</p>`+
+				`<p>Remote images stay blocked by default:</p>`+
+				`<img src="https://tracker.example.test/pixel.png" alt="Blocked tracker">`+
+				`<p><a href="https://example.test/checklist">Open release checklist</a></p>`,
+		),
+		m2.ID(): domainmail.NewMessageBody(
+			domainmail.BodyTypeText,
+			"Wave 4 desktop integration tests are ready for review.\n\nEverything builds cleanly with CGO_ENABLED=0.",
+		),
+		m3.ID(): domainmail.NewMessageBody(
+			domainmail.BodyTypeText,
+			"Following up on yesterday's design sync notes.",
+		),
+		m4.ID(): domainmail.NewMessageBody(
+			domainmail.BodyTypeText,
+			"Synthetic sent message for preview validation.",
+		),
+	}
+	return folders, messages, bodies
+}
+
+func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincalendar.Occurrence {
+	start := view.Range().Start().UTC()
+	wedDate := view.Range().StartDate()
+	wedStart := wedDate.MidnightUTC().Add(48 * time.Hour)
+	thuEnd := wedStart.Add(24 * time.Hour)
+
+	return []domaincalendar.Occurrence{
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-1",
+			"Weekly Team Standup",
+			start.Add(33*time.Hour),
+			start.Add(34*time.Hour),
+			false,
+			domainshared.Some("Room 4A"),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-2",
+			"Release Prep",
+			wedStart,
+			thuEnd,
+			true,
+			domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-3",
+			"Design Review",
+			start.Add(86*time.Hour),
+			start.Add(87*time.Hour),
+			false,
+			domainshared.Some("https://meet.example.test/design"),
+		),
+	}
+}
+
+func mustPreviewOccurrence(
+	view domaincalendar.ViewReference,
+	id string,
+	subject string,
+	start, end time.Time,
+	allDay bool,
+	location domainshared.Option[string],
+) domaincalendar.Occurrence {
+	eventID, err := domainshared.NewEventID(id)
+	if err != nil {
+		panic(err)
+	}
+	var timePatch domaincalendar.OccurrenceTimePatch
+	timePatch.SetStart(start)
+	timePatch.SetEnd(end)
+	timePatch.SetIsAllDay(allDay)
+	var patch domaincalendar.OccurrencePatch
+	patch.SetSubject(domainshared.Some(subject))
+	patch.SetTime(timePatch)
+	if location.IsSome() {
+		patch.SetLocation(location)
+	}
+	occ, err := patch.NewOccurrence(view, eventID)
+	if err != nil {
+		panic(err)
+	}
+	return occ
 }

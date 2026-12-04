@@ -1,27 +1,265 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/persistence/crypto"
+	msgraphprovider "einfach-mail/internal/providers/msgraph/provider"
+	uiaccount "einfach-mail/internal/ui/account"
+	uisettings "einfach-mail/internal/ui/settings"
+	"einfach-mail/internal/ui/workspace"
 )
 
-// The view runs without a window in tests, which click and type as a user
-// would.
-func TestView(t *testing.T) {
-	a := &app{}
-	tt := ui.NewTester(a.view, 480, 360)
-	if err := tt.Click("+"); err != nil {
-		t.Fatal(err)
+func mapLookup(values map[string]string) func(string) (string, bool) {
+	return func(key string) (string, bool) {
+		v, ok := values[key]
+		return v, ok
 	}
-	if a.count != 1 || !tt.HasText("1") {
-		t.Errorf("count %d after a click, texts %q", a.count, tt.Texts())
+}
+
+func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	if err := tt.Click("Name"); err != nil {
-		t.Fatal(err)
+	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
+}
+
+func TestConfigureGraphProvider(t *testing.T) {
+	secrets := crypto.NewFakeSecretStore()
+	const validUUID = "11111111-2222-4333-8444-555555555555"
+
+	cases := []struct {
+		name      string
+		env       map[string]string
+		wantIssue uiaccount.SetupIssue
+	}{
+		{
+			name:      "missing-client-id",
+			env:       map[string]string{envEntraCallbackPort: "49152"},
+			wantIssue: uiaccount.SetupIssueMissingClientID,
+		},
+		{
+			name:      "invalid-client-id",
+			env:       map[string]string{envEntraClientID: "not-a-uuid", envEntraCallbackPort: "49152"},
+			wantIssue: uiaccount.SetupIssueInvalidClientID,
+		},
+		{
+			name:      "missing-callback-port",
+			env:       map[string]string{envEntraClientID: validUUID},
+			wantIssue: uiaccount.SetupIssueMissingCallbackPort,
+		},
+		{
+			name:      "zero-callback-port",
+			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "0"},
+			wantIssue: uiaccount.SetupIssueInvalidCallbackPort,
+		},
+		{
+			name:      "invalid-callback-port",
+			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "abc"},
+			wantIssue: uiaccount.SetupIssueInvalidCallbackPort,
+		},
+		{
+			name:      "valid-desktop-config",
+			env:       map[string]string{envEntraClientID: validUUID, envEntraCallbackPort: "49152"},
+			wantIssue: uiaccount.SetupIssueNone,
+		},
 	}
-	tt.Type("Ada")
-	if !tt.HasText("Hello, Ada!") {
-		t.Errorf("texts %q after typing a name", tt.Texts())
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prov, issue, err := configureGraphProvider(mapLookup(tc.env), msgraphprovider.Dependencies{
+				Secrets: secrets,
+			})
+			if err != nil {
+				t.Fatalf("configureGraphProvider unexpected error: %v", err)
+			}
+			if prov == nil {
+				t.Fatal("expected non-nil Microsoft Graph provider")
+			}
+			if issue != tc.wantIssue {
+				t.Fatalf("setup issue = %v, want %v", issue, tc.wantIssue)
+			}
+		})
+	}
+}
+
+func TestParsePreviewConfig(t *testing.T) {
+	cfg, err := parsePreviewConfig(mapLookup(nil))
+	if err != nil || cfg.Enabled {
+		t.Fatalf("expected disabled preview config by default, got cfg=%+v err=%v", cfg, err)
+	}
+
+	cfg, err = parsePreviewConfig(mapLookup(map[string]string{
+		envPreviewScenario:    "full-access",
+		envPreviewDestination: "calendar",
+		envPreviewAppearance:  "dark",
+		envPreviewNavSurface:  "translucent",
+		envPreviewWindowSize:  "1280x760",
+	}))
+	if err != nil {
+		t.Fatalf("parsePreviewConfig valid input error: %v", err)
+	}
+	if !cfg.Enabled ||
+		cfg.Scenario != workspace.PreviewFullAccess ||
+		cfg.InitialDestination != workspace.DestinationCalendar ||
+		cfg.InitialSettings.Theme != uisettings.ThemeDark ||
+		!cfg.InitialSettings.TranslucentNav ||
+		!cfg.HasWindowSize ||
+		cfg.WindowWidth != 1280 ||
+		cfg.WindowHeight != 760 {
+		t.Fatalf("unexpected parsed preview config: %+v", cfg)
+	}
+
+	for _, badEnv := range []map[string]string{
+		{envPreviewScenario: "unknown-scenario"},
+		{envPreviewScenario: "standard", envPreviewDestination: "bogus"},
+		{envPreviewScenario: "standard", envPreviewAppearance: "sepia"},
+		{envPreviewScenario: "standard", envPreviewNavSurface: "glassy"},
+		{envPreviewScenario: "standard", envPreviewWindowSize: "0x800"},
+	} {
+		if _, err := parsePreviewConfig(mapLookup(badEnv)); err == nil {
+			t.Fatalf("expected error for invalid preview env %v", badEnv)
+		}
+	}
+}
+
+func TestAppearanceSettingsAdapterRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "einfach-mail", "preferences.json")
+	adapter := newAppearanceSettingsAdapter(path)
+
+	initial, err := adapter.Load()
+	if err != nil {
+		t.Fatalf("initial Load error: %v", err)
+	}
+	if initial != (uisettings.AppearanceSettings{Theme: uisettings.ThemeSystem, TranslucentNav: false}) {
+		t.Fatalf("unexpected initial settings: %+v", initial)
+	}
+
+	want := uisettings.AppearanceSettings{
+		Theme:          uisettings.ThemeDark,
+		TranslucentNav: true,
+	}
+	if err := adapter.Save(want); err != nil {
+		t.Fatalf("Save error: %v", err)
+	}
+
+	reloaded, err := newAppearanceSettingsAdapter(path).Load()
+	if err != nil {
+		t.Fatalf("reloaded Load error: %v", err)
+	}
+	if reloaded != want {
+		t.Fatalf("reloaded settings = %+v, want %+v", reloaded, want)
+	}
+}
+
+func TestBuildProductionWorkspace(t *testing.T) {
+	tmp := t.TempDir()
+	ws, cleanup, err := buildProductionWorkspace(productionOptions{
+		LookupEnv:              mapLookup(nil),
+		Secrets:                crypto.NewFakeSecretStore(),
+		DataRoot:               filepath.Join(tmp, "data"),
+		EwsSettingsPath:        filepath.Join(tmp, "config", "ews.json"),
+		AppearanceSettingsPath: filepath.Join(tmp, "config", "preferences.json"),
+		SkipInitialRestore:     true,
+	})
+	if err != nil {
+		t.Fatalf("buildProductionWorkspace error: %v", err)
+	}
+	defer cleanup()
+
+	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
+	if ws.Destination() != workspace.DestinationAccounts {
+		t.Fatalf("initial destination = %v, want Accounts", ws.Destination())
+	}
+	if !tt.HasText(uiaccount.SetupIssueMissingClientID.Message()) {
+		t.Fatalf("expected MissingClientID setup notice on Accounts page; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Exchange Server") {
+		t.Fatalf("expected Exchange Server sign-in option alongside Microsoft 365 setup notice; texts=%q", tt.Texts())
+	}
+}
+
+func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
+	var vibrancyEvents []bool
+	ws := buildPreviewWorkspace(previewConfig{
+		Enabled:            true,
+		Scenario:           workspace.PreviewFullAccess,
+		InitialDestination: workspace.DestinationAccounts,
+	}, func(enabled bool) {
+		vibrancyEvents = append(vibrancyEvents, enabled)
+	})
+
+	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
+	if !tt.HasText("Einfach Mail Preview") {
+		t.Fatalf("expected connected preview account on Accounts view; texts=%q", tt.Texts())
+	}
+
+	// Navigate to Mail and verify real MailView mounts with seeded messages & safe HTML reader.
+	if err := tt.Click("Mail"); err != nil {
+		t.Fatalf("click Mail: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return ws.Destination() == workspace.DestinationMail && tt.HasText("Q4 release checklist")
+	}, "Mail preview messages rendered")
+
+	if err := tt.Click("Q4 release checklist"); err != nil {
+		t.Fatalf("select preview message: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
+	}, "Mail reader opened message body")
+
+	// Navigate to Calendar and verify real CalendarView mounts with seeded current-week events.
+	if err := tt.Click("Calendar"); err != nil {
+		t.Fatalf("click Calendar: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return ws.Destination() == workspace.DestinationCalendar && tt.HasText("Weekly Team Standup")
+	}, "Calendar preview week events rendered")
+
+	if err := tt.Click("Agenda"); err != nil {
+		t.Fatalf("switch Calendar to Agenda layout: %v", err)
+	}
+	if !tt.HasText("Design Review") {
+		t.Fatalf("expected Design Review in Calendar Agenda; texts=%q", tt.Texts())
+	}
+
+	// Navigate to Settings and verify theme + translucent navigation toggle work live.
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatalf("click Settings: %v", err)
+	}
+	if ws.Destination() != workspace.DestinationSettings {
+		t.Fatalf("destination = %v, want Settings", ws.Destination())
+	}
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("click Dark theme: %v", err)
+	}
+	if ws.Settings().State().Settings().Theme != uisettings.ThemeDark {
+		t.Fatalf("expected Dark theme active, got %v", ws.Settings().State().Settings().Theme)
+	}
+
+	if err := tt.Click("Experimental"); err != nil {
+		t.Fatalf("click Experimental settings section: %v", err)
+	}
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	if !ok {
+		t.Fatalf("missing Translucent navigation pane switch; texts=%q", tt.Texts())
+	}
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	if !ws.Settings().State().Settings().TranslucentNav {
+		t.Fatal("expected TranslucentNav enabled after clicking switch")
+	}
+	if len(vibrancyEvents) == 0 || !vibrancyEvents[len(vibrancyEvents)-1] {
+		t.Fatalf("expected vibrancy callback with true, got %v", vibrancyEvents)
 	}
 }

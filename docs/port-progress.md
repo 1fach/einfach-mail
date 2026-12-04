@@ -27,7 +27,7 @@ Reference tree (read-only): `/home/frenico/Documents/development/hey-mail`
 - [x] `internal/providers/ews/provider` (`025deb322dc`) — clean-room EWS provider implementing `application` ports per [docs/ews-design.md](ews-design.md) + Contacts/GAL helpers
 - [x] `internal/ui/{workspace,settings,account}` (`e6babcc58f1`) — persistent shell, navigation pane, settings, account setup & permission review, headless `ui.NewTester` tests
 
-## Wave 4: Mail & Calendar UI + Final Integration
-- [ ] `internal/ui/mail` — wide & compact mail panes, folder actions, reader, reply/forward/compose, headless tests
-- [ ] `internal/ui/calendar` — week agenda, event details, guarded create/edit/delete & recovery UI, headless tests
-- [ ] `main.go` + `main_test.go` — composition root, single-instance lock, end-to-end headless & build verification
+## Wave 4: Mail & Calendar UI + Final Integration (Complete)
+- [x] `internal/ui/mail` (`cfba9b74af6`) — wide & compact mail panes, folder actions, HTML-sanitized reader with blocked remote images, reply/forward/compose, headless `ui.NewTester` tests
+- [x] `internal/ui/calendar` (`e4e8b1e1d65`) — Monday-first week grid & agenda, mini-month, event details, guarded create/edit/delete & recovery UI, headless `ui.NewTester` tests
+- [x] `main.go` + `bootstrap.go` + `main_test.go` + `verify-einfach-mail` — desktop composition root, single-instance lock, XDG appearance persistence, offline preview fixtures, headless & live Hyprland AT-SPI verification
