@@ -321,3 +321,26 @@ func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 		t.Fatalf("expected sync-age only inside header status once (standalone=%d, total=%d); texts=%q", standaloneAgeTexts, statusAgeTexts, tt.Texts())
 	}
 }
+
+func TestReaderOverflowMenuMarksMessageUnread(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "Overflow", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for overflow")))
+
+	tt := ui.NewTester(h.renderShell, 1000, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+
+	if err := tt.Click("Alice <alice@example.test>. Overflow"); err != nil {
+		t.Fatalf("select message: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for overflow") }, "message opened")
+
+	if err := tt.Click("More"); err != nil {
+		t.Fatalf("open reader overflow: %v", err)
+	}
+	if err := tt.ChooseMenuItem("Mark unread"); err != nil {
+		t.Fatalf("choose Mark unread from overflow: %v; menu=%q", err, tt.Menu())
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked unread") }, "marked unread")
+}
