@@ -238,6 +238,7 @@ const richHTMLCanvasCSS = `.einfach-email-canvas {
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+  overflow-x: auto;
 }
 .einfach-email-canvas a { color: #005FB8; text-decoration: underline; }
 .einfach-email-canvas blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #D1D1D1; color: #5C5C5C; }
@@ -245,6 +246,7 @@ const richHTMLCanvasCSS = `.einfach-email-canvas {
 .einfach-email-canvas pre { white-space: pre-wrap; background: #F3F3F3; padding: 8px 12px; border-radius: 4px; }
 .einfach-email-canvas hr { border: none; border-top: 1px solid #E5E5E5; margin: 16px 0; }
 .einfach-email-canvas table { max-width: 100%; border-collapse: collapse; }
+.einfach-email-canvas div { max-width: 100% !important; box-sizing: border-box; }
 `
 
 // Document returns a standalone HTML document that renders the fragment
@@ -282,7 +284,7 @@ func PrepareMessageHTMLForDisplay(body domainmail.MessageBody) MessageHTMLForDis
 	if len(content) > maxHTMLBodyBytes {
 		return MessageHTMLForDisplay{kind: RichHTMLTooLarge}
 	}
-	sanitized := richEmailPolicy().Sanitize(content)
+	sanitized := fitFixedWidths(richEmailPolicy().Sanitize(content))
 	if len(sanitized) > maxHTMLBodyBytes {
 		return MessageHTMLForDisplay{kind: RichHTMLTooLarge}
 	}
@@ -318,4 +320,102 @@ func hasImageSources(rawHTML string) bool {
 			}
 		}
 	}
+}
+
+var cssPixelLength = regexp.MustCompile(`^([0-9]{1,4})(\.[0-9]+)?(px)?$`)
+
+// fitFixedWidths lets desktop-width email layouts shrink to the reader
+// pane. A table's pixel width becomes its max-width at width 100%, and
+// pixel widths on cells and pixel min-widths are dropped, so none of them
+// force a minimum wider than the pane. It only rewrites attributes the
+// sanitizer already accepted, into plain numeric declarations.
+func fitFixedWidths(sanitized string) string {
+	var out strings.Builder
+	out.Grow(len(sanitized))
+	tokenizer := nethtml.NewTokenizer(strings.NewReader(sanitized))
+	for {
+		kind := tokenizer.Next()
+		if kind == nethtml.ErrorToken {
+			return out.String()
+		}
+		raw := tokenizer.Raw()
+		if kind != nethtml.StartTagToken && kind != nethtml.SelfClosingTagToken {
+			out.Write(raw)
+			continue
+		}
+		token := tokenizer.Token()
+		if fitTokenWidths(&token) {
+			out.WriteString(token.String())
+		} else {
+			out.Write(raw)
+		}
+	}
+}
+
+// fitTokenWidths rewrites the width attribute and width declarations of a
+// table, td, or th start tag, and drops pixel min-widths on any tag. It
+// reports whether the token changed.
+func fitTokenWidths(token *nethtml.Token) bool {
+	isTable := token.DataAtom == atom.Table
+	isCell := token.DataAtom == atom.Td || token.DataAtom == atom.Th
+	var maxWidth string
+	changed := false
+	attrs := token.Attr[:0]
+	styleIndex := -1
+	for _, attribute := range token.Attr {
+		switch {
+		case attribute.Key == "width" && (isTable || isCell) && cssPixelLength.MatchString(attribute.Val):
+			if isTable {
+				maxWidth = strings.TrimSuffix(attribute.Val, "px") + "px"
+			}
+			changed = true
+			continue
+		case attribute.Key == "style":
+			styleIndex = len(attrs)
+		}
+		attrs = append(attrs, attribute)
+	}
+	token.Attr = attrs
+
+	var declarations []string
+	if styleIndex >= 0 {
+		for _, declaration := range strings.Split(token.Attr[styleIndex].Val, ";") {
+			name, value, ok := strings.Cut(declaration, ":")
+			name = strings.ToLower(strings.TrimSpace(name))
+			value = strings.TrimSpace(value)
+			if !ok || name == "" {
+				continue
+			}
+			pixel := cssPixelLength.MatchString(strings.ToLower(value))
+			switch {
+			case name == "min-width" && pixel:
+				changed = true
+				continue
+			case name == "width" && pixel && isTable:
+				maxWidth = value
+				changed = true
+				continue
+			case name == "width" && pixel && isCell:
+				changed = true
+				continue
+			}
+			declarations = append(declarations, name+": "+value)
+		}
+	}
+	if !changed {
+		return false
+	}
+	if maxWidth != "" {
+		declarations = append(declarations, "width: 100%", "max-width: "+maxWidth)
+	}
+	style := strings.Join(declarations, "; ")
+	switch {
+	case styleIndex >= 0 && style == "":
+		token.Attr = append(token.Attr[:styleIndex], token.Attr[styleIndex+1:]...)
+	case styleIndex >= 0:
+		token.Attr[styleIndex].Val = style
+	case style != "":
+		token.Attr = append(token.Attr, nethtml.Attribute{Key: "style", Val: style})
+	}
+	return true
 }

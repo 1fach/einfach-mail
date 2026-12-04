@@ -830,7 +830,8 @@ func previewSeedMail(
 	bodies := map[domainshared.MessageID]domainmail.MessageBody{
 		m1.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeHTML,
-			`<div style="background-color: #0F6CBD; color: #FFFFFF; padding: 16px 20px; border-radius: 8px">`+
+			`<table width="640" style="min-width: 640px"><tr><td>`+
+				`<div style="background-color: #0F6CBD; color: #FFFFFF; padding: 16px 20px; border-radius: 8px">`+
 				`<h2 style="margin: 0; font-size: 20px">Q4 release checklist</h2>`+
 				`<p style="margin: 4px 0 0 0">Desktop build · Linux</p></div>`+
 				`<p>Please review the pure-Go Linux build checklist before Friday.</p>`+
@@ -844,7 +845,8 @@ func previewSeedMail(
 				`<img src="https://tracker.example.test/pixel.png" alt="Blocked tracker">`+
 				`<p><a href="https://example.test/checklist" style="display: inline-block; background-color: #0F6CBD; `+
 				`color: #FFFFFF; padding: 8px 16px; border-radius: 4px; text-decoration: none">Open release checklist</a></p>`+
-				`<script>window.__shouldNeverRun = true;</script>`,
+				`<script>window.__shouldNeverRun = true;</script>`+
+				`</td></tr></table>`,
 		),
 		m2.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,

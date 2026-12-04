@@ -120,6 +120,34 @@ func TestRichSanitizerKeepsSafeEmailFormatting(t *testing.T) {
 	}
 }
 
+func TestRichHTMLFitsFixedDesktopWidthsToThePane(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, raw, want string
+	}{
+		{"table width attribute", `<table width="640"><tr><td>x</td></tr></table>`,
+			`<table style="width: 100%; max-width: 640px">`},
+		{"table width and min-width style", `<table style="width: 600px; min-width: 600px; color: #111111">`,
+			`<table style="color: #111111; width: 100%; max-width: 600px">`},
+		{"percent table width kept", `<table width="100%"><tr><td>x</td></tr></table>`,
+			`<table width="100%">`},
+		{"cell pixel widths dropped", `<table><tr><td width="480" style="width: 480px; padding: 4px">x</td></tr></table>`,
+			`<td style="padding: 4px">`},
+		{"cell percent width kept", `<table><tr><td width="50%">x</td></tr></table>`,
+			`<td width="50%">`},
+		{"div min-width dropped", `<div style="min-width: 640px">x</div>`,
+			`<div>x</div>`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := sanitizeRich(t, tt.raw).Fragment(); !strings.Contains(got, tt.want) {
+				t.Errorf("fragment %q does not contain %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRichHTMLReportsBlockedRemoteImages(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
