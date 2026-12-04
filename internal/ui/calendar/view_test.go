@@ -478,6 +478,32 @@ func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T)
 	}
 }
 
+func TestSyncDeniedOffersPermissionGuidanceOnlyWhenAccountCanReview(t *testing.T) {
+	graph := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).
+		WithWritePermissionReview()
+	ews := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	for _, tc := range []struct {
+		name string
+		caps domainaccount.Capabilities
+		kind appaccount.ProviderKind
+		want string
+	}{
+		{"graph", graph, appaccount.ProviderMicrosoftGraph,
+			"The calendar server denied calendar access. Review the requested calendar permission or your organization's consent policy."},
+		{"ews", ews, appaccount.ProviderExchangeEws,
+			"The calendar server denied calendar access. Check that this account is allowed to read this calendar."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessWithAccount(t, tc.caps, func(h *harness) {
+				h.account.ProviderKind = tc.kind
+				h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrAccessDenied}}
+			})
+			h.waitFor("failure", func() bool { return h.cal.status == statusFailed })
+			h.mustHave(ui.RoleAlert, tc.want)
+		})
+	}
+}
+
 func TestSyncFailureKeepsCachedEventsAndExplains(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrServiceUnavailable}}
