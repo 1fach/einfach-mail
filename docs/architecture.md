@@ -80,6 +80,33 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 
 ---
 
+## Text Size
+
+**Decision (issue #534).** The app follows the desktop's text size setting. It adds no *Text size* preference to Settings in this change. A later Settings override can multiply the same factor without changing the theme or any view.
+
+**Sources.** MyGo reads the setting into `ui.Preferences.TextScale` (1 is usual, and it follows changes while the window is open):
+
+| Platform | Setting MyGo reads |
+| --- | --- |
+| Linux (GNOME, and desktops whose settings portal serves it) | `org.gnome.desktop.interface` `text-scaling-factor` through the settings portal, which GNOME's *Large Text* switch and *Text Scaling* control. A desktop whose portal does not serve it reports 1. |
+| Windows | The `TextScaleFactor` registry value of the *Text size* accessibility setting, as a percentage. |
+| macOS | None. macOS has no system-wide text size setting, so MyGo reports 1 and the app follows nothing there until the Settings override exists. |
+
+The app does not scale the whole window (`GDK_SCALE`, `Xft.dpi`). That would enlarge icons, spacing and borders, and on X11 and Wayland it applies to the display rather than to this app's text.
+
+**Where it is applied.** Once, in `theme.Install`, which every root build calls. It builds the Fluent theme and passes it through `ui.Theme.WithPreferences` with only `TextScale` set, so the theme's `FontSize` is the body size times the factor. The desktop's accent and high contrast setting are not passed: the Fluent palette owns colour.
+
+Everything else reads the size back from the theme (`theme.Scale`), so there is one source:
+
+- `theme.Caption`, `Body`, `Subtitle` and `Title` are the type scale at the window's text size. The base sizes (12, 14, 20 and 24 px) are unexported.
+- `theme.Scaled(c, px)` scales a length that must hold a line of text: row, header, chip and hour heights, the hour-grid label column, avatar sizes and the width of the icon rail. Spacing, radii and borders keep their size.
+
+Views never read `ui.Preferences` themselves, and `internal/ui/theme` and `internal/ui/components` still import neither `domain` nor `application`.
+
+**Layout at larger text.** Rows in the message list are not fixed-height: each row is as tall as its text, so list offsets follow the text size with no table of constants. Fixed heights that hold text are scaled as above. The expanded navigation pane keeps its 256 px, because a wider pane would take room from the content beside it, and the rail grows with its icons. The breakpoints that choose the rail and the one-pane mail layout are unchanged. A single-line title, name or event that no longer fits its column is truncated with an ellipsis, as it already was at the usual size; wrapping text wraps.
+
+**Verification.** `textscale_test.go` runs the preview Mail, Calendar (grid, agenda, all-day overflow), Accounts, account setup, Settings and both composers under factors 1.25 and 1.5 in a 1280×800 and a compact window. It fails when a single-line text does not grow with the factor (a fixed box clips it) or when two texts cross where they did not at the usual size. Theme tests cover the factor in `Install`, the type scale and live changes.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`.
