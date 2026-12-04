@@ -165,49 +165,29 @@ func ValidateLoopbackRedirectURI(rawURI string, expectedPort CallbackPort) error
 	return nil
 }
 
-// PermissionScope identifies one of the four incremental delegated Graph scope sets.
+// PermissionScope identifies a delegated Microsoft Graph permission request.
 type PermissionScope int
 
 const (
-	// PermissionCurrent requests initial read-only mail, calendar, profile, and refresh scopes.
+	// PermissionCurrent requests full delegated mail, calendar, profile, and refresh scopes.
 	PermissionCurrent PermissionScope = iota + 1
-	// PermissionMailReadWrite replaces Mail.Read with Mail.ReadWrite.
+	// PermissionMailReadWrite requests the full delegated mail and calendar scope set.
 	PermissionMailReadWrite
-	// PermissionCalendarReadWrite replaces Calendars.Read with Calendars.ReadWrite.
+	// PermissionCalendarReadWrite requests the full delegated mail and calendar scope set.
 	PermissionCalendarReadWrite
-	// PermissionSendMail adds Mail.Send to the read-only baseline scopes.
+	// PermissionSendMail requests the full delegated mail and calendar scope set.
 	PermissionSendMail
 )
 
-var (
-	baseScopes = []string{
-		"Calendars.Read",
-		"Mail.Read",
-		"User.Read",
-		"offline_access",
-	}
-	mailReadWriteScopes = []string{
-		"Calendars.Read",
-		"Mail.ReadWrite",
-		"User.Read",
-		"offline_access",
-	}
-	calendarReadWriteScopes = []string{
-		"Calendars.ReadWrite",
-		"Mail.Read",
-		"User.Read",
-		"offline_access",
-	}
-	sendMailScopes = []string{
-		"Calendars.Read",
-		"Mail.Read",
-		"Mail.Send",
-		"User.Read",
-		"offline_access",
-	}
-)
+var fullScopes = []string{
+	"Calendars.ReadWrite",
+	"Mail.ReadWrite",
+	"Mail.Send",
+	"User.Read",
+	"offline_access",
+}
 
-// Valid reports whether s is one of the defined incremental permission scopes.
+// Valid reports whether s is one of the defined permission scopes.
 func (s PermissionScope) Valid() bool {
 	return s >= PermissionCurrent && s <= PermissionSendMail
 }
@@ -231,21 +211,11 @@ func (s PermissionScope) String() string {
 // Scopes returns a fresh sorted slice of the exact delegated Graph scopes for s.
 // Returns nil when s is invalid.
 func (s PermissionScope) Scopes() []string {
-	var src []string
-	switch s {
-	case PermissionCurrent:
-		src = baseScopes
-	case PermissionMailReadWrite:
-		src = mailReadWriteScopes
-	case PermissionCalendarReadWrite:
-		src = calendarReadWriteScopes
-	case PermissionSendMail:
-		src = sendMailScopes
-	default:
+	if !s.Valid() {
 		return nil
 	}
-	out := make([]string, len(src))
-	copy(out, src)
+	out := make([]string, len(fullScopes))
+	copy(out, fullScopes)
 	return out
 }
 

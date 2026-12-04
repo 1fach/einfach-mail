@@ -37,7 +37,7 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
 			"redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&state=test-state&" +
-			"scope=Calendars.Read%20Mail.Read%20User.Read%20offline_access&" +
+			"scope=Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20User.Read%20offline_access&" +
 			"code_challenge_method=S256&code_challenge=synthetic-challenge",
 	)
 
@@ -63,28 +63,23 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
 			"redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&state=test-state&" +
-			"scope=openid%20Calendars.Read%20Mail.Read%20User.Read%20offline_access&nonce=abc&" +
+			"scope=openid%20Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20User.Read%20offline_access&nonce=abc&" +
 			"code_challenge_method=S256&code_challenge=synthetic-challenge",
 	)
 	if err := auth.ValidateAuthorizationRequest(oidcURL, expectedBase); !errors.Is(err, auth.ErrSignInFailed) {
 		t.Fatalf("OIDC/nonce URL should fail, got %v", err)
 	}
 
-	// SendMail scope URL must be rejected against Base scopes and accepted against SendMail scopes.
-	sendURL, _ := url.Parse(
+	// Narrower read-only scope URL must be rejected against the full-scope expectation.
+	readOnlyURL, _ := url.Parse(
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
 			"redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&state=test-state&" +
-			"scope=Calendars.Read%20Mail.Read%20Mail.Send%20User.Read%20offline_access&" +
+			"scope=Calendars.Read%20Mail.Read%20User.Read%20offline_access&" +
 			"code_challenge_method=S256&code_challenge=synthetic-challenge",
 	)
-	if err := auth.ValidateAuthorizationRequest(sendURL, expectedBase); !errors.Is(err, auth.ErrSignInFailed) {
-		t.Fatalf("send scope URL must not match base expectation")
-	}
-	expectedSend := expectedBase
-	expectedSend.Scopes = config.PermissionSendMail.Scopes()
-	if err := auth.ValidateAuthorizationRequest(sendURL, expectedSend); err != nil {
-		t.Fatalf("send scope URL should match send expectation, got %v", err)
+	if err := auth.ValidateAuthorizationRequest(readOnlyURL, expectedBase); !errors.Is(err, auth.ErrSignInFailed) {
+		t.Fatalf("narrower read-only scope URL must not match full-scope expectation")
 	}
 }
 
@@ -123,14 +118,15 @@ func TestAuthorize_PKCELoopbackFlowEndToEnd(t *testing.T) {
 		if r.Form.Get("grant_type") != "authorization_code" ||
 			r.Form.Get("client_id") != clientID.String() ||
 			r.Form.Get("code") != "synthetic-auth-code" ||
-			r.Form.Get("redirect_uri") != wantRedirect {
+			r.Form.Get("redirect_uri") != wantRedirect ||
+			r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access" {
 			t.Errorf("unexpected token form: %v", r.Form)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-1","refresh_token":"synthetic-refresh-1","scope":"User.Read Mail.Read Calendars.Read offline_access"}`))
+		_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-1","refresh_token":"synthetic-refresh-1","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"}`))
 	}))
 	defer tokenSrv.Close()
 
@@ -335,6 +331,44 @@ func TestRefresh_ErrorsAndNoRedirects(t *testing.T) {
 		})
 		if !errors.Is(err, auth.ErrSignInExpired) {
 			t.Fatalf("err = %v, want ErrSignInExpired", err)
+		}
+	})
+
+	t.Run("sends explicit scope on refresh_token exchange", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := r.ParseForm(); err != nil {
+				t.Errorf("ParseForm: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if r.Form.Get("grant_type") != "refresh_token" ||
+				r.Form.Get("client_id") != clientID.String() ||
+				r.Form.Get("refresh_token") != "synthetic-refresh" ||
+				r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access" {
+				t.Errorf("unexpected refresh form: %v", r.Form)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-refreshed","refresh_token":"synthetic-refresh-rotated","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"}`))
+		}))
+		defer srv.Close()
+
+		tokenURL, _ := url.Parse(srv.URL + "/token")
+		resp, err := auth.Refresh(context.Background(), auth.RefreshRequest{
+			ClientID:     clientID,
+			Endpoints:    config.Endpoints{Token: tokenURL},
+			HTTPClient:   srv.Client(),
+			RefreshToken: rt,
+		})
+		if err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+		hdr, err := resp.AccessToken.AuthorizationHeader()
+		if err != nil || hdr != "Bearer synthetic-access-refreshed" {
+			t.Fatalf("unexpected refreshed access token header: %q err=%v", hdr, err)
 		}
 	})
 

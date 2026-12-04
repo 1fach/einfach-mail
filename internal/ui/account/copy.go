@@ -128,22 +128,21 @@ func CacheRemovalErrorMessage(err error) string {
 	}
 }
 
-// PermissionReviewDisclosure explains the requested Microsoft Graph permission scope.
+// PermissionReviewDisclosure explains the requested Microsoft Graph permission scopes.
 func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
+	const fullScopeSummary = "Microsoft will review the delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, and offline_access."
 	switch request {
 	case appaccount.PermissionCurrent:
-		return "Microsoft will review the existing delegated access: User.Read, Mail.Read, Calendars.Read, and offline_access."
+		return fullScopeSummary + " Continue opens Microsoft in your system browser."
 	case appaccount.PermissionMailReadWrite:
-		return "Microsoft grants Mail.ReadWrite, which can create, read, update, and delete mail in this account. " +
-			"Einfach Mail requests it when Microsoft denies a read-state change, follow-up flag change, message move, or message deletion. " +
-			"It uses the permission to set read state, update or clear follow-up flags, move messages between folders, and delete selected messages after confirmation. " +
-			"This permission review does not perform the action or send mail, and it does not request Mail.Send. Continue opens Microsoft in your system browser."
+		return fullScopeSummary + " Mail.ReadWrite is used to set read state, update or clear follow-up flags, move messages between folders, manage mail folders, and delete selected messages. " +
+			"This permission review does not repeat the failed action. Continue opens Microsoft in your system browser."
 	case appaccount.PermissionCalendarReadWrite:
-		return "Microsoft grants Calendars.ReadWrite the ability to create, read, update, and delete calendar events. " +
-			"Einfach Mail requests it for supported one-off timed appointments after Microsoft denies an event change. " +
-			"This review does not repeat the failed action. Continue opens Microsoft in your system browser. Reopen Calendar and retry the event after review."
+		return fullScopeSummary + " Calendars.ReadWrite is used to create, read, update, and delete supported calendar events. " +
+			"This permission review does not repeat the failed action. Continue opens Microsoft in your system browser. Reopen Calendar and retry the event after review."
 	case appaccount.PermissionSendMail:
-		return "Microsoft grants Mail.Send so Einfach Mail can send mail as this account. It does not grant permission to read or change mail. Continue opens Microsoft in your system browser."
+		return fullScopeSummary + " Mail.Send is used to send mail and replies as this account. " +
+			"This permission review does not send the message automatically. Continue opens Microsoft in your system browser."
 	default:
 		return "Review the requested Microsoft account permissions in your system browser."
 	}

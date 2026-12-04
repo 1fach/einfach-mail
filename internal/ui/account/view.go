@@ -334,9 +334,8 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.FontSubtitle) },
 		Rows: []func(){
 			func() {
-				ui.Text(c, "Initial sign-in requests User.Read, Mail.Read, Calendars.Read, and offline_access. "+
-					"If Microsoft denies a supported mail or calendar change, a separate review can request Mail.ReadWrite or Calendars.ReadWrite. "+
-					"The app does not request Mail.Send.")
+				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, and offline_access "+
+					"so reading, sending, deleting, and managing mail and calendar events work right away.")
 			},
 		},
 	})

@@ -50,6 +50,7 @@ type AuthorizeRequest struct {
 type RefreshRequest struct {
 	ClientID     shared.UUID
 	Endpoints    config.Endpoints
+	Scope        config.PermissionScope
 	HTTPClient   *http.Client
 	RefreshToken RefreshToken
 	Now          func() time.Time
@@ -132,16 +133,21 @@ func Authorize(ctx context.Context, req AuthorizeRequest) (TokenResponse, error)
 
 // Refresh exchanges a saved refresh token for a fresh access token (and optional rotated refresh token).
 func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
+	scope := req.Scope
+	if scope == 0 {
+		scope = config.PermissionCurrent
+	}
 	invalidClient := req.ClientID == (shared.UUID{})
 	invalidToken := !isValidSecretValue(req.RefreshToken.value)
 	invalidEndpoint := validateOAuthEndpointURL(req.Endpoints.Token) != nil
-	if invalidClient || invalidToken || invalidEndpoint {
+	if invalidClient || invalidToken || invalidEndpoint || !scope.Valid() {
 		return TokenResponse{}, ErrServiceUnavailable
 	}
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"client_id":     {req.ClientID.String()},
 		"refresh_token": {req.RefreshToken.value},
+		"scope":         {strings.Join(scope.Scopes(), " ")},
 	}
 	return postTokenForm(ctx, tokenPostInput{
 		baseClient:    req.HTTPClient,
@@ -425,6 +431,7 @@ func exchangeAuthorizationCode(
 		"code":          {in.code},
 		"redirect_uri":  {in.redirectURI},
 		"code_verifier": {in.pkce.verifier},
+		"scope":         {strings.Join(req.Scope.Scopes(), " ")},
 	}
 	return postTokenForm(ctx, tokenPostInput{
 		baseClient:    req.HTTPClient,

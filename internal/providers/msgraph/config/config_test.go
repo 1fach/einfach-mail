@@ -252,30 +252,31 @@ func TestValidateLoopbackRedirectURI(t *testing.T) {
 func TestPermissionScope_Scopes(t *testing.T) {
 	t.Parallel()
 
+	wantFull := []string{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "User.Read", "offline_access"}
 	tests := []struct {
 		name  string
 		scope config.PermissionScope
 		want  []string
 	}{
 		{
-			name:  "initial read-only scopes",
+			name:  "initial sign-in requests full mail and calendar scopes",
 			scope: config.PermissionCurrent,
-			want:  []string{"Calendars.Read", "Mail.Read", "User.Read", "offline_access"},
+			want:  wantFull,
 		},
 		{
-			name:  "mail read-write replaces Mail.Read",
+			name:  "mail read-write requests full scopes",
 			scope: config.PermissionMailReadWrite,
-			want:  []string{"Calendars.Read", "Mail.ReadWrite", "User.Read", "offline_access"},
+			want:  wantFull,
 		},
 		{
-			name:  "calendar read-write replaces Calendars.Read",
+			name:  "calendar read-write requests full scopes",
 			scope: config.PermissionCalendarReadWrite,
-			want:  []string{"Calendars.ReadWrite", "Mail.Read", "User.Read", "offline_access"},
+			want:  wantFull,
 		},
 		{
-			name:  "send mail adds Mail.Send without write scopes",
+			name:  "send mail requests full scopes",
 			scope: config.PermissionSendMail,
-			want:  []string{"Calendars.Read", "Mail.Read", "Mail.Send", "User.Read", "offline_access"},
+			want:  wantFull,
 		},
 	}
 
