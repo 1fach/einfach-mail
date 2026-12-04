@@ -71,6 +71,8 @@ func TestApplySchema_ForwardIncrementalAndIdempotent(t *testing.T) {
 		"calendar_event_rebuild_removed",
 		"calendar_view_snapshot_state",
 		"mail_folder_kind_retries",
+		"calendar_series_template",
+		"calendar_series_instance",
 	}
 	for _, table := range expectedTables {
 		var exists bool
