@@ -297,7 +297,7 @@ func (v *View) PreparePermissionReview(request appaccount.PermissionRequest) {
 	if v.workspaceOpening || !ok {
 		return
 	}
-	if request == appaccount.PermissionMailReadWrite && !profile.Capabilities().CanReviewWritePermission() {
+	if !profile.Capabilities().CanReviewWritePermission() {
 		return
 	}
 	reqCopy := request
@@ -314,7 +314,7 @@ func (v *View) ContinuePermissionReview() {
 	if !ok {
 		return
 	}
-	if req == appaccount.PermissionMailReadWrite && !acc.Profile.Capabilities().CanReviewWritePermission() {
+	if !acc.Profile.Capabilities().CanReviewWritePermission() {
 		return
 	}
 	workflow := v.services.Workflow
