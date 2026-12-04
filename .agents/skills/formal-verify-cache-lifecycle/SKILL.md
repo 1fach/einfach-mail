@@ -64,6 +64,15 @@ Run the model checker from the repository root:
 .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
 ```
 
+TLC stops at the first violation, so while the known `NoRemovalOfReplacedDatabase` finding is open, the default run halts there and never explores the other invariants. Confirm every other invariant over the full state space with the config that omits only that one invariant (expect TLC status `0` and the baseline distinct-state count):
+
+```sh
+.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh \
+  --config .agents/skills/formal-verify-cache-lifecycle/spec/CacheLifecycle.without-known-finding.cfg
+```
+
+Delete `CacheLifecycle.without-known-finding.cfg` once the Go code fixes the finding and the default config passes.
+
 Requirements (auto-checked by the script):
 - Java 11+ (`Temurin 25` at `/usr/lib/jvm/java-25-temurin-jdk/bin/java` or `JAVA` / `PATH`).
 - Pinned `tla2tools.jar` `v1.7.4` (`SHA-256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), automatically downloaded to `${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal/tla2tools-1.7.4.jar` on first run if `TLA2TOOLS` is unset.
