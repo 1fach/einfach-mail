@@ -37,9 +37,13 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 		return tt.HasText("Quarterly Update")
 	}, "sanitized HTML heading rendered")
 
-	// Remote images and active scripts are stripped and notice is visible.
-	if !tt.HasText(remoteContentBlockedNotice) {
-		t.Fatalf("expected remote content blocked notice; texts=%q", tt.Texts())
+	// The body opens text-first: scripts and trackers stay stripped and
+	// HTML rendering waits for an explicit opt-in.
+	if !tt.HasText(textOnlyBlockedNotice) {
+		t.Fatalf("expected text-only notice; texts=%q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Load HTML"); !ok {
+		t.Fatalf("expected Load HTML button; texts=%q", tt.Texts())
 	}
 	for _, forbidden := range []string{"tracker.example.test", "evil_script_marker", "javascript:alert"} {
 		if tt.HasText(forbidden) {

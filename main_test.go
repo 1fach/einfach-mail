@@ -247,7 +247,7 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		InitialDestination: workspace.DestinationSettings,
 	}, func(enabled bool) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
-	})
+	}, &previewHTMLRenderer{})
 
 	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
 	if !tt.HasText("Einfach Mail Preview") {
@@ -268,6 +268,20 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
 	}, "Mail reader opened message body")
+
+	// The message opens text-first; HTML renders only on request.
+	if err := tt.Click("Load HTML"); err != nil {
+		t.Fatalf("click Load HTML: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return tt.HasText("Showing sanitized HTML. Scripts and remote images are blocked.")
+	}, "Mail reader rendered sanitized HTML")
+	if err := tt.Click("Show text"); err != nil {
+		t.Fatalf("click Show text: %v", err)
+	}
+	waitUntil(t, tt, func() bool {
+		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
+	}, "Mail reader returned to text")
 
 	// Navigate to Calendar and verify real CalendarView mounts with seeded current-week events.
 	if err := tt.Click("Calendar"); err != nil {
@@ -332,3 +346,11 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		t.Fatalf("expected connected preview account after returning to Accounts; texts=%q", tt.Texts())
 	}
 }
+
+// previewHTMLRenderer accepts every document without a native web view.
+type previewHTMLRenderer struct{}
+
+func (*previewHTMLRenderer) Available() bool              { return true }
+func (*previewHTMLRenderer) LoadHTML(string, bool) error  { return nil }
+func (*previewHTMLRenderer) Clear()                       {}
+func (*previewHTMLRenderer) NativeView() ui.NativeWebView { return nil }

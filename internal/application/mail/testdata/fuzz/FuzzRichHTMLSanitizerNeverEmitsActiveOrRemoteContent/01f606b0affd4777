@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<div stYle=\"width:\\21\">0")

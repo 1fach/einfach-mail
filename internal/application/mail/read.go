@@ -131,3 +131,28 @@ func (w *MailWorkflow) readCachedMessage(
 	}
 	return cached, nil
 }
+
+// LoadMessageHTML returns a message's body sanitized for the opt-in rich
+// HTML view. It reads the raw cached body, fetching it only when missing,
+// and never stores the sanitized output.
+func (w *MailWorkflow) LoadMessageHTML(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) (MessageHTMLForDisplay, error) {
+	if err := w.ensureFolderAccount(folder); err != nil {
+		return MessageHTMLForDisplay{}, err
+	}
+	cached, err := w.readCachedMessage(ctx, folder, messageID)
+	if err != nil {
+		return MessageHTMLForDisplay{}, err
+	}
+	body, found := cached.Body.Get()
+	if !found {
+		_, body, _, err = w.readOrFetchBody(ctx, folder, messageID)
+		if err != nil {
+			return MessageHTMLForDisplay{}, err
+		}
+	}
+	return PrepareMessageHTMLForDisplay(body), nil
+}

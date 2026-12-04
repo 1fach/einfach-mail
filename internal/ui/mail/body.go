@@ -13,7 +13,10 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-const remoteContentBlockedNotice = "Remote images and active content are blocked."
+const (
+	textOnlyBlockedNotice     = "Showing text only. HTML, scripts, and remote images are blocked."
+	sanitizedHTMLActiveNotice = "Showing sanitized HTML. Scripts and remote images are blocked."
+)
 
 type inlineStyle struct {
 	bold          bool
@@ -49,14 +52,19 @@ type bodyBlock struct {
 	preText  string
 }
 
-func buildMessageBody(c *ui.Context, body appmail.MessageBodyForDisplay, p theme.Palette) {
+func (v *View) buildMessageBody(c *ui.Context, p theme.Palette) {
+	body := v.detail.opened.Body()
 	switch body.Kind() {
 	case appmail.DisplayPlainText:
 		text, _ := body.PlainText()
 		buildPlainTextBody(c, text)
 	case appmail.DisplaySanitizedHTML:
 		sanitized, _ := body.HTML()
-		buildSanitizedHTMLBody(c, sanitized, p)
+		if v.detail.htmlState == htmlViewLoaded && v.detail.richHTML != nil && v.opts.HTMLRenderer != nil {
+			v.buildRenderedHTMLBody(c, sanitized, p)
+		} else {
+			v.buildTextFirstHTMLBody(c, sanitized, p)
+		}
 	case appmail.DisplayPlainTextFallback:
 		sanitized, _ := body.HTML()
 		buildPlainTextFallbackBody(c, sanitized, p)
@@ -102,28 +110,66 @@ func buildPlainTextFallbackBody(c *ui.Context, sanitized appmail.SanitizedEmailH
 	})
 }
 
-func buildSanitizedHTMLBody(c *ui.Context, sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
-	svc := c.Services()
+// buildHTMLTools renders the row above an HTML body: the view notice, the
+// view toggle button, and the message links menu.
+func buildHTMLTools(
+	c *ui.Context,
+	p theme.Palette,
+	notice string,
+	sanitized appmail.SanitizedEmailHTML,
+	toggle func(),
+) {
 	links := sanitized.ExternalLinks()
+	ui.Row(c.Key("mail-message-html-tools")).
+		Padding(theme.SpaceS, theme.SpaceL).
+		Gap(theme.SpaceM).
+		AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Divider).
+		Children(func() {
+			ui.Text(c, notice).
+				Role(ui.RoleStatus).
+				FontSize(theme.FontCaption).
+				TextColor(p.TextMuted).
+				Grow(1)
+			toggle()
+			if len(links) > 0 {
+				buildMessageLinksButton(c, links, sanitized.ExternalLinksOmitted(), c.Services())
+			}
+		})
+}
+
+func (v *View) buildTextFirstHTMLBody(c *ui.Context, sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
+	svc := c.Services()
 	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
 
 	ui.Column(c.Key("mail-message-html-body")).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c.Key("mail-message-html-tools")).
-			Padding(theme.SpaceS, theme.SpaceL).
-			Gap(theme.SpaceM).
-			AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).
-			BorderColor(p.Divider).
-			Children(func() {
-				ui.Text(c, remoteContentBlockedNotice).
-					Role(ui.RoleStatus).
-					FontSize(theme.FontCaption).
-					TextColor(p.TextMuted).
-					Grow(1)
-				if len(links) > 0 {
-					buildMessageLinksButton(c, links, sanitized.ExternalLinksOmitted(), svc)
-				}
+		buildHTMLTools(c, p, textOnlyBlockedNotice, sanitized, func() {
+			loading := v.detail.htmlState == htmlViewLoading
+			label, tooltip := "Load HTML", "Render sanitized HTML (scripts and remote images stay blocked)"
+			if loading {
+				label = "Loading HTML…"
+			}
+			if !v.canLoadHTML() {
+				tooltip = "HTML rendering is unavailable on this system."
+			}
+			dark := p.Dark
+			ui.Button(c.Key("mail-message-toggle-html"), label).
+				Disabled(loading || !v.canLoadHTML()).
+				Tooltip(tooltip).
+				OnClick(func() { v.loadOpenedMessageHTML(dark) })
+		})
+		if v.detail.htmlState == htmlViewFailed && v.detail.htmlErr != "" {
+			ui.Column(c.Key("mail-message-html-error-host")).Padding(theme.SpaceS, theme.SpaceL).Children(func() {
+				components.InfoBar(c, components.InfoBarSpec{
+					ID:              "mail-message-html-error",
+					Tone:            theme.ToneWarning,
+					Message:         v.detail.htmlErr,
+					Alert:           true,
+					AccessibleLabel: v.detail.htmlErr,
+				})
 			})
+		}
 
 		ui.Scroll(c.Key("mail-message-html-content-region")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(theme.SpaceL).Gap(theme.SpaceS).Selectable().Children(func() {
@@ -134,6 +180,32 @@ func buildSanitizedHTMLBody(c *ui.Context, sanitized appmail.SanitizedEmailHTML,
 				renderBodyBlocks(c, blocks, p, svc, "root")
 			})
 		})
+	})
+}
+
+func (v *View) buildRenderedHTMLBody(c *ui.Context, sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
+	if v.detail.htmlDark != p.Dark {
+		v.syncOpenedHTMLTheme(p.Dark)
+	}
+	ui.Column(c.Key("mail-message-html-body")).Grow(1).MinHeight(0).Children(func() {
+		buildHTMLTools(c, p, sanitizedHTMLActiveNotice, sanitized, func() {
+			ui.Button(c.Key("mail-message-toggle-html"), "Show text").
+				Tooltip("Return to text-only view").
+				OnClick(v.showOpenedMessageText)
+		})
+		if nv := v.opts.HTMLRenderer.NativeView(); nv != nil {
+			ui.WebView(c.Key("mail-message-html-webview"), nv).Grow(1).MinHeight(0).Label("Rendered HTML message")
+			return
+		}
+		ui.Column(c.Key("mail-message-html-webview-fallback")).
+			Grow(1).
+			MinHeight(0).
+			Role(ui.RoleGroup).
+			Label("Rendered HTML message").
+			Padding(theme.SpaceL).
+			Children(func() {
+				ui.Text(c, "HTML view active").TextColor(p.TextMuted)
+			})
 	})
 }
 
@@ -329,7 +401,7 @@ func isBlockElement(n *nethtml.Node) bool {
 	switch n.DataAtom {
 	case atom.P, atom.Div, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6,
 		atom.Blockquote, atom.Pre, atom.Ul, atom.Ol, atom.Li, atom.Hr,
-		atom.Table, atom.Tr, atom.Dl, atom.Dt, atom.Dd:
+		atom.Table, atom.Thead, atom.Tbody, atom.Tfoot, atom.Tr, atom.Dl, atom.Dt, atom.Dd:
 		return true
 	default:
 		return false
@@ -425,7 +497,19 @@ func parseListNode(n *nethtml.Node, ordered bool) []bodyBlock {
 	return items
 }
 
+// parseTableRow joins short cells into one "a  |  b" line. A row whose
+// cells hold block content is a layout row, so each cell renders as its
+// own vertical blocks instead.
 func parseTableRow(tr *nethtml.Node) []bodyBlock {
+	if nodeContainsBlockElement(tr) {
+		var blocks []bodyBlock
+		for c := tr.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type == nethtml.ElementNode && (c.DataAtom == atom.Td || c.DataAtom == atom.Th) {
+				blocks = append(blocks, parseContainerChildren(c)...)
+			}
+		}
+		return blocks
+	}
 	var runs []inlineRun
 	firstCell := true
 	for c := tr.FirstChild; c != nil; c = c.NextSibling {
@@ -451,6 +535,20 @@ func parseTableRow(tr *nethtml.Node) []bodyBlock {
 		return nil
 	}
 	return []bodyBlock{{kind: blockParagraph, runs: runs}}
+}
+
+// nodeContainsBlockElement reports whether n has a block element at any
+// depth.
+func nodeContainsBlockElement(n *nethtml.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != nethtml.ElementNode {
+			continue
+		}
+		if isBlockElement(c) || nodeContainsBlockElement(c) {
+			return true
+		}
+	}
+	return false
 }
 
 func headingLevel(a atom.Atom) int {

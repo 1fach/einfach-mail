@@ -90,7 +90,10 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 3. **HTML body rendering:**
    - Application layer produces `SanitizedEmailHTML` via `bluemonday` allowlist (`b`, `strong`, `i`, `em`, `u`, `p`, `br`, `ul`, `ol`, `li`, `blockquote`, `pre`, `code`, `a[href]` with `https`/`mailto` only, `h1`-`h6`). Remote images, `<script>`, `<style>`, `<iframe>`, `object`, `embed`, data URIs, and event handlers are stripped.
    - Oversized content falls back to bounded escaped plain text.
-   - Sanitized HTML is never persisted in SQLite.
+   - The reader is text-first: `SanitizedEmailHTML` renders as native text blocks, and HTML rendering needs an explicit per-message "Load HTML".
+   - The opt-in view uses `SanitizedRichHTML` (`PrepareMessageHTMLForDisplay`, `MailWorkflow.LoadMessageHTML`): a wider `bluemonday` allowlist adds email layout elements, validated legacy attributes, and inline styles whose values cannot load resources. `img` stays disallowed. `Document` wraps the fragment under a Content-Security-Policy that forbids every fetch and script.
+   - The desktop shows that document in one untrusted, ephemeral-session MyGo `ui.WebView` whose WebKit content rules block remote loads. WebKitGTK loads only on the first opt-in. The page never navigates; a link the user clicks opens externally after `AllowedExternalMessageURL` and `ui.SafeToOpen` revalidate it. Switching messages, "Show text", or closing the view clears the web view.
+   - Sanitized HTML is never persisted in SQLite; both views sanitize on demand from the raw cached body.
 4. **Provider write-safety & no-replay:**
    - Check `AccountCapabilities` before acquiring reservations or writing recovery markers.
    - Never auto-retry uncertain POST/PATCH/DELETE/Move/Create/Rename/Copy/MarkAsJunk calls.

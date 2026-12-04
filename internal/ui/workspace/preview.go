@@ -830,10 +830,21 @@ func previewSeedMail(
 	bodies := map[domainshared.MessageID]domainmail.MessageBody{
 		m1.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeHTML,
-			`<p>Please review the pure-Go Linux build checklist before Friday.</p>`+
+			`<div style="background-color: #0F6CBD; color: #FFFFFF; padding: 16px 20px; border-radius: 8px">`+
+				`<h2 style="margin: 0; font-size: 20px">Q4 release checklist</h2>`+
+				`<p style="margin: 4px 0 0 0">Desktop build · Linux</p></div>`+
+				`<p>Please review the pure-Go Linux build checklist before Friday.</p>`+
+				`<table width="100%" cellpadding="8" style="border-collapse: collapse; border: 1px solid #E0E0E0">`+
+				`<tr bgcolor="#F5F5F5"><th align="left">Step</th><th align="left">Status</th></tr>`+
+				`<tr><td>Build with <code>CGO_ENABLED=0</code></td><td style="color: #107C10">Done</td></tr>`+
+				`<tr><td>Headless UI checks</td><td style="color: #107C10">Done</td></tr>`+
+				`<tr><td>Desktop accessibility pass</td><td style="color: #BC4B09">In review</td></tr>`+
+				`</table>`+
 				`<p>Remote images stay blocked by default:</p>`+
 				`<img src="https://tracker.example.test/pixel.png" alt="Blocked tracker">`+
-				`<p><a href="https://example.test/checklist">Open release checklist</a></p>`,
+				`<p><a href="https://example.test/checklist" style="display: inline-block; background-color: #0F6CBD; `+
+				`color: #FFFFFF; padding: 8px 16px; border-radius: 4px; text-decoration: none">Open release checklist</a></p>`+
+				`<script>window.__shouldNeverRun = true;</script>`,
 		),
 		m2.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,

@@ -31,6 +31,9 @@ type Options struct {
 	PostUI            func(func())
 	Clock             *components.LocalClock
 	SkipInitialLoad   bool
+	// HTMLRenderer renders sanitized HTML when the user opts in per
+	// message. Nil leaves every HTML message in the text-first view.
+	HTMLRenderer HTMLRenderer
 }
 
 type compactMailPane int
@@ -74,6 +77,16 @@ const (
 	detailFailed
 )
 
+// htmlViewState is the opt-in rendered HTML view of an opened message.
+type htmlViewState int
+
+const (
+	htmlViewText htmlViewState = iota
+	htmlViewLoading
+	htmlViewLoaded
+	htmlViewFailed
+)
+
 type messageDetailState struct {
 	kind             messageDetailKind
 	messageID        domainshared.MessageID
@@ -82,6 +95,11 @@ type messageDetailState struct {
 	destination      domainmail.FolderReference
 	destinationLabel string
 	openActionLabel  string
+
+	htmlState htmlViewState
+	richHTML  *appmail.SanitizedRichHTML
+	htmlDark  bool
+	htmlErr   string
 }
 
 type writeRecoveryReason int
@@ -214,6 +232,7 @@ type View struct {
 	writeRecovery       writeRecoveryReason
 	detail              messageDetailState
 	openMessageGen      uint64
+	openHTMLGen         uint64
 	messageUpdateActive bool
 
 	readStateFeedback   messageWriteStatus
@@ -302,7 +321,23 @@ func (v *View) Close() {
 
 	v.syncGen++
 	v.openMessageGen++
+	v.openHTMLGen++
+	v.clearHTMLRenderer()
 	v.rootCancel()
+}
+
+// resetDetail replaces the reader detail and drops any rendered HTML, so
+// HTML never outlives the message it belongs to.
+func (v *View) resetDetail(next messageDetailState) {
+	v.openHTMLGen++
+	v.clearHTMLRenderer()
+	v.detail = next
+}
+
+func (v *View) clearHTMLRenderer() {
+	if v.opts.HTMLRenderer != nil {
+		v.opts.HTMLRenderer.Clear()
+	}
 }
 
 func (v *View) setSelectedFolder(folder *domainmail.FolderReference) {
