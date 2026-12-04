@@ -96,6 +96,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionDelete,
 		account.MailActionSetJunkStatus,
 		account.MailActionCopy,
+		account.MailActionMarkFolderRead,
 	}
 }
 
