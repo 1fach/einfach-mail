@@ -70,6 +70,8 @@ type MessageFields struct {
 	From              *Recipient `xml:"From"`
 	InternetMessageID string     `xml:"InternetMessageId"`
 	IsRead            bool       `xml:"IsRead"`
+	ReplyTo           []Mailbox  `xml:"ReplyTo>Mailbox"`
+	References        string     `xml:"References"`
 }
 
 // Recipient wraps a single <t:Mailbox> (From, Sender, Organizer).
