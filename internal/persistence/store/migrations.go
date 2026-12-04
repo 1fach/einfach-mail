@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 3
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 18
+	LatestSchemaVersion = 19
 )
 
 type schemaMigration struct {
@@ -766,6 +766,79 @@ CREATE TABLE calendar_series_instance (
 
 CREATE INDEX calendar_series_instance_master
     ON calendar_series_instance (account_id, master_id, is_rebuild);
+`,
+	},
+	{
+		version: 19,
+		sql: `
+-- The series master of each exception, so the removal of a master, which Graph
+-- sends without naming its exceptions, removes them too. An exception keeps its
+-- own fields in calendar_events; this table only records the link.
+CREATE TABLE calendar_series_exception (
+    account_id TEXT NOT NULL,
+    range_start_seconds INTEGER NOT NULL,
+    range_start_nanoseconds INTEGER NOT NULL
+        CHECK (range_start_nanoseconds BETWEEN 0 AND 999999999),
+    range_end_seconds INTEGER NOT NULL,
+    range_end_nanoseconds INTEGER NOT NULL
+        CHECK (range_end_nanoseconds BETWEEN 0 AND 999999999),
+    local_start_julian_day INTEGER NOT NULL,
+    local_end_julian_day INTEGER NOT NULL,
+    event_id TEXT NOT NULL,
+    is_rebuild INTEGER NOT NULL CHECK (is_rebuild IN (0, 1)),
+    master_id TEXT NOT NULL,
+    PRIMARY KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day,
+        event_id,
+        is_rebuild
+    ),
+    FOREIGN KEY (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) REFERENCES calendar_view_sync_state (
+        account_id,
+        range_start_seconds,
+        range_start_nanoseconds,
+        range_end_seconds,
+        range_end_nanoseconds,
+        local_start_julian_day,
+        local_end_julian_day
+    ) ON DELETE CASCADE
+);
+
+CREATE INDEX calendar_series_exception_master
+    ON calendar_series_exception (account_id, master_id, is_rebuild);
+
+-- Exceptions cached before this table existed have no link and none can be
+-- recovered from the cache, so a series deleted on the server would leave them
+-- as ghost events. Every Graph (delta-backed) view restarts as a replacement
+-- scan from its initial query: the cached events stay visible until the scan
+-- completes and then give way to what the server still holds. A scan already
+-- under way, or an interrupted round, cached exceptions without links too, so
+-- the scan's partial rows are discarded. Snapshot views and views never synced
+-- have no delta state and are left alone.
+DELETE FROM calendar_series_template WHERE is_rebuild = 1;
+DELETE FROM calendar_series_instance WHERE is_rebuild = 1;
+DELETE FROM calendar_event_rebuild;
+DELETE FROM calendar_event_rebuild_removed;
+
+UPDATE calendar_view_sync_state
+SET replacement_active = 1,
+    next_link = NULL
+WHERE delta_link IS NOT NULL
+   OR next_link IS NOT NULL
+   OR replacement_active = 1;
 `,
 	},
 }

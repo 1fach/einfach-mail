@@ -45,7 +45,7 @@
     │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..17
     │   ├── account/              # AccountCache implementation and EWS non-secret connection settings store
     │   ├── mail/                 # MailCache implementation (folders, 90-day cutoff, delta, bodies, previews, unread counts)
-    │   ├── calendar/             # CalendarCache implementation (views, occurrences, recurring-series templates, delta/snapshot replacement, recovery markers)
+    │   ├── calendar/             # CalendarCache implementation (views, occurrences, recurring-series templates, instances and exception links, delta/snapshot replacement, recovery markers)
     │   └── settings/             # XDG appearance settings store (0700/0600)
     ├── providers/                # Pure Go HTTP/XML/OAuth/NTLM
     │   ├── runtime/              # Isolated cancellable worker queue and request execution lifecycle
