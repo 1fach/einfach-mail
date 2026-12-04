@@ -1,0 +1,859 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+type composerMode int
+
+const (
+	composerNewMessage composerMode = iota
+	composerReply
+	composerReplyAll
+	composerForward
+)
+
+type pendingCertainty int
+
+const (
+	certaintyUnknown pendingCertainty = iota
+	certaintyAccepted
+	certaintyRejected
+)
+
+type composerStatus int
+
+const (
+	composerEditing composerStatus = iota
+	composerInvalidDraft
+	composerSending
+	composerAccepted
+	composerAcceptedNeedsResolution
+	composerRejectedNeedsResolution
+	composerOutcomeUnknown
+	composerPermissionRequired
+	composerProviderFailed
+	composerReplySourceUnavailable
+	composerResolvedUnknown
+	composerCacheFailed
+	composerCacheUnavailable
+	composerDuplicateConfirmation
+)
+
+type composerState struct {
+	open           bool
+	mode           composerMode
+	source         domainmail.ReplySource
+	sourceSubject  string
+	hasSourceSubj  bool
+	to             string
+	cc             string
+	bcc            string
+	subject        string
+	body           string
+	validationErr  string
+	status         composerStatus
+	statusErr      error
+	statusCacheErr error
+	certainty      pendingCertainty
+	rejectedErr    error
+	inFlight       bool
+	session        uint64
+}
+
+func (v *View) openNewComposer() {
+	if !v.mailCaps().Supports(domainaccount.MailActionSend) || v.syncStatus.isActive() {
+		return
+	}
+	v.openComposerState(composerState{
+		open:    true,
+		mode:    composerNewMessage,
+		session: v.nextComposerSession(),
+	})
+}
+
+func (v *View) openReplyComposer() {
+	if !v.mailCaps().Supports(domainaccount.MailActionReply) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
+		return
+	}
+	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
+		return
+	}
+	if v.detail.kind != detailOpened || v.selectedFolder == nil {
+		return
+	}
+	msg := v.detail.opened.Message()
+	if msg.Folder() != *v.selectedFolder {
+		return
+	}
+	subj, hasSubj := msg.Metadata().Subject().Get()
+	v.openComposerState(composerState{
+		open:          true,
+		mode:          composerReply,
+		source:        domainmail.NewReplySource(msg.Folder(), msg.ID()),
+		sourceSubject: subj,
+		hasSourceSubj: hasSubj,
+		session:       v.nextComposerSession(),
+	})
+}
+
+func (v *View) openReplyAllComposer() {
+	v.openDraftReplyOrForward(composerReplyAll, domainaccount.MailActionReplyAll)
+}
+
+func (v *View) openForwardComposer() {
+	v.openDraftReplyOrForward(composerForward, domainaccount.MailActionForward)
+}
+
+func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.MailAction) {
+	if !v.mailCaps().Supports(action) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
+		return
+	}
+	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
+		return
+	}
+	if v.detail.kind != detailOpened || v.selectedFolder == nil {
+		return
+	}
+	msg := v.detail.opened.Message()
+	if msg.Folder() != *v.selectedFolder || !v.selectedMessageIsCached(msg.ID()) {
+		return
+	}
+	subj, hasSubj := msg.Metadata().Subject().Get()
+	v.openComposerState(composerState{
+		open:          true,
+		mode:          mode,
+		source:        domainmail.NewReplySource(msg.Folder(), msg.ID()),
+		sourceSubject: subj,
+		hasSourceSubj: hasSubj,
+		session:       v.nextComposerSession(),
+	})
+}
+
+func (v *View) nextComposerSession() uint64 {
+	if v.composer == nil {
+		return 1
+	}
+	return v.composer.session + 1
+}
+
+func (v *View) openComposerState(st composerState) {
+	st.status = composerEditing
+	if !v.pendingSendLoaded || v.pendingSendErr != nil {
+		st.status = composerCacheUnavailable
+	}
+	if v.pendingSend != nil {
+		st.certainty = certaintyUnknown
+	}
+	v.composer = &st
+}
+
+func (c *composerState) title(hasPending bool) string {
+	if c.mode == composerNewMessage && hasPending {
+		return "Resolve pending send"
+	}
+	switch c.mode {
+	case composerReply:
+		return "Reply to message"
+	case composerReplyAll:
+		return "Reply to all"
+	case composerForward:
+		return "Forward message"
+	default:
+		return "New message"
+	}
+}
+
+func (c *composerState) sendButtonLabel() string {
+	if c.status == composerSending {
+		return "Sending…"
+	}
+	switch c.mode {
+	case composerReply:
+		return "Send reply"
+	case composerReplyAll:
+		return "Send reply all"
+	case composerForward:
+		return "Send forward"
+	default:
+		return "Send"
+	}
+}
+
+func (v *View) canComposerSend() bool {
+	if v.composer == nil || v.composer.inFlight {
+		return false
+	}
+	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
+		return false
+	}
+	switch v.composer.status {
+	case composerSending, composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown:
+		return false
+	default:
+		return true
+	}
+}
+
+func (v *View) composerFieldsDisabled() bool {
+	if v.composer == nil || v.composer.inFlight {
+		return true
+	}
+	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
+		return true
+	}
+	switch v.composer.status {
+	case composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func (v *View) buildComposerModal(c *ui.Context) {
+	if v.composer == nil || !v.composer.open {
+		return
+	}
+	cs := v.composer
+	hasPending := v.pendingSend != nil
+	p := theme.Of(c)
+
+	modal := ui.Modal(c.Key("mail-composer-modal"), &cs.open, func() {
+		ui.Column(c.Key("mail-composer")).Width(520).MaxHeight(680).Gap(theme.SpaceM).Children(func() {
+			ui.Text(c, cs.title(hasPending)).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+			ui.Scroll(c.Key("mail-composer-scroll")).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c).Gap(theme.SpaceM).Children(func() {
+					if v.pendingSend != nil {
+						v.buildPendingSendRecoveryBanner(c, *v.pendingSend, cs, p)
+					}
+					v.buildComposerFormFields(c, cs)
+					v.buildComposerStatusBanner(c, cs, p)
+					v.buildComposerDisclaimer(c, cs, p)
+				})
+			})
+			v.buildComposerActions(c, cs)
+		})
+	})
+	if modal.Dismissed() {
+		if cs.inFlight {
+			cs.open = true
+			return
+		}
+		v.composer = nil
+	}
+}
+
+func (v *View) buildPendingSendRecoveryBanner(
+	c *ui.Context,
+	pending domainmail.PendingSend,
+	cs *composerState,
+	p theme.Palette,
+) {
+	msg, btnLabel := pendingSendCopy(pending, cs.certainty, cs.rejectedErr)
+	target := pending.Target()
+	ui.Column(c.Key("mail-pending-send")).
+		Role(ui.RoleAlert).
+		Label(pendingOperationLabel(target)+". "+msg).
+		Padding(theme.SpaceM).
+		Gap(theme.SpaceS).
+		Background(p.Muted).
+		Border(1, p.Warning.Base).
+		Radius(theme.RadiusCard).
+		Children(func() {
+			ui.Text(c, msg)
+			switch target.Kind() {
+			case domainmail.SendTargetNewMessage:
+				if r, ok := target.Recipient().Get(); ok {
+					ui.Text(c, "To: "+r.Value()).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				}
+				if s, ok := target.Subject().Get(); ok {
+					ui.Text(c, "Subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				}
+			case domainmail.SendTargetReply:
+				ui.Text(c, "Reply to the source message").FontSize(theme.FontCaption)
+				if s, ok := target.Subject().Get(); ok {
+					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				} else {
+					ui.Text(c, "Original message has no subject").FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				}
+			case domainmail.SendTargetReplyAll:
+				ui.Text(c, "Reply all to the source message").FontSize(theme.FontCaption)
+				if s, ok := target.Subject().Get(); ok {
+					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				}
+			case domainmail.SendTargetForward:
+				ui.Text(c, "Forward the source message").FontSize(theme.FontCaption)
+				if s, ok := target.Subject().Get(); ok {
+					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+				}
+			}
+			ui.Text(c, "Started: "+pending.CreatedAt().Format(time.RFC3339)).
+				FontSize(theme.FontCaption).
+				TextColor(p.TextMuted)
+			ui.Row(c).Children(func() {
+				ui.Button(c.Key("resolve-pending-mail-send"), btnLabel).
+					Disabled(cs.inFlight).
+					OnClick(v.resolvePendingSend)
+			})
+		})
+}
+
+func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
+	disabled := v.composerFieldsDisabled()
+	sess := cs.session
+	ui.Form(c.Key("mail-composer-form"), func() {
+		switch cs.mode {
+		case composerNewMessage:
+			ui.Field(c, "To", func() {
+				inp := ui.TextInput(c.Key(fmt.Sprintf("mail-recipient-input-%d", sess)), &cs.to).
+					Placeholder("name@example.com").
+					Label("To").
+					Disabled(disabled)
+				if cs.mode == composerNewMessage {
+					inp.AutoFocus()
+				}
+			})
+			ui.Field(c, "Cc", func() {
+				ui.TextInput(c.Key(fmt.Sprintf("mail-cc-input-%d", sess)), &cs.cc).
+					Placeholder("Optional (single-recipient To only)").
+					Label("Cc").
+					Disabled(disabled)
+			})
+			ui.Field(c, "Bcc", func() {
+				ui.TextInput(c.Key(fmt.Sprintf("mail-bcc-input-%d", sess)), &cs.bcc).
+					Placeholder("Optional (single-recipient To only)").
+					Label("Bcc").
+					Disabled(disabled)
+			})
+			ui.Field(c, "Subject", func() {
+				ui.TextInput(c.Key(fmt.Sprintf("mail-subject-input-%d", sess)), &cs.subject).
+					Placeholder("Subject").
+					Label("Subject").
+					Disabled(disabled)
+			})
+		case composerReply:
+			buildComposerSourceContext(c, "mail-reply-context",
+				"The mail service will use the original message's reply recipients, including Reply-To when present.",
+				cs.sourceSubject, cs.hasSourceSubj)
+		case composerReplyAll:
+			buildComposerSourceContext(c, "mail-reply-all-context",
+				"The mail service will use the original message's reply-all recipients.",
+				cs.sourceSubject, cs.hasSourceSubj)
+		case composerForward:
+			ui.Field(c, "Forward to", func() {
+				ui.TextInput(c.Key(fmt.Sprintf("mail-forward-recipient-input-%d", sess)), &cs.to).
+					Placeholder("name@example.com").
+					Label("Forward to").
+					AutoFocus().
+					Disabled(disabled)
+			})
+			buildComposerSourceContext(c, "mail-forward-context",
+				"Forward the original message.",
+				cs.sourceSubject, cs.hasSourceSubj)
+		}
+
+		bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
+		ui.Field(c, bodyLabel, func() {
+			ta := ui.TextArea(c.Key(fmt.Sprintf("mail-body-input-%d", sess)), &cs.body).
+				Placeholder(bodyPlaceholder).
+				Label(bodyAriaLabel).
+				Height(180).
+				Disabled(disabled)
+			if cs.mode == composerReply || cs.mode == composerReplyAll {
+				ta.AutoFocus()
+			}
+		})
+	})
+}
+
+func buildComposerSourceContext(c *ui.Context, id, description, subject string, hasSubject bool) {
+	p := theme.Of(c)
+	ui.Column(c.Key(id)).Gap(theme.SpaceXXS).Children(func() {
+		ui.Text(c, description).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		if hasSubject {
+			ui.Text(c, "Original subject: "+subject).FontSize(theme.FontCaption)
+		}
+	})
+}
+
+func composerBodyLabels(mode composerMode) (string, string, string) {
+	switch mode {
+	case composerReply:
+		return "Reply", "Plain-text reply", "Write a plain-text reply"
+	case composerReplyAll:
+		return "Reply all", "Plain-text reply to all", "Write a plain-text reply to all"
+	case composerForward:
+		return "Note", "Plain-text forward note", "Add a plain-text note"
+	default:
+		return "Message", "Plain-text message", "Write a plain-text message"
+	}
+}
+
+func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme.Palette) {
+	var text string
+	switch cs.mode {
+	case composerReply:
+		text = "Replies use plain text. The app keeps reply content in memory and saves no body in its local send status."
+	case composerReplyAll:
+		text = "Reply all uses plain text. The app keeps reply content in memory and saves no body in its local send status."
+	case composerForward:
+		text = "Your note uses plain text. The app saves no message body in its local send status."
+	default:
+		text = "Messages use plain text and one recipient. The app saves no message body in its local send status."
+	}
+	ui.Text(c, text).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+}
+
+func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ theme.Palette) {
+	msg, tone, alert, actionKind := v.composerStatusDetails(cs)
+	if msg == "" {
+		return
+	}
+	spec := components.InfoBarSpec{
+		ID:              "mail-composer-status",
+		Tone:            tone,
+		Message:         msg,
+		Alert:           alert,
+		AccessibleLabel: msg,
+	}
+	switch actionKind {
+	case "permission":
+		if v.opts.RequestPermission != nil {
+			spec.ActionLabel = "Review Microsoft send permission…"
+			spec.OnAction = func() {
+				cs.open = false
+				v.composer = nil
+				v.requestSendPermission()
+			}
+		}
+	case "duplicate":
+		spec.ActionLabel = "Allow another send"
+		spec.OnAction = func() {
+			if cs.status == composerDuplicateConfirmation {
+				cs.status = composerEditing
+			}
+		}
+	}
+	components.InfoBar(c, spec)
+}
+
+func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.Tone, alert bool, actionKind string) {
+	switch cs.status {
+	case composerEditing:
+		return "", theme.ToneInfo, false, ""
+	case composerInvalidDraft:
+		return cs.validationErr, theme.ToneError, true, ""
+	case composerSending:
+		return "Sending message…", theme.ToneInfo, false, ""
+	case composerAccepted:
+		return "The mail service accepted the message for processing. This does not confirm delivery.", theme.ToneSuccess, false, ""
+	case composerAcceptedNeedsResolution:
+		return "The mail service accepted the message, but the local send marker remains. Clear it before sending another message.", theme.ToneWarning, false, ""
+	case composerRejectedNeedsResolution:
+		return "The mail service rejected this message, but the local send marker could not be cleared. " + sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
+	case composerOutcomeUnknown:
+		if v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind()) {
+			m, _ := pendingSendCopy(*v.pendingSend, certaintyUnknown, nil)
+			return m, theme.ToneWarning, true, ""
+		}
+		return "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items.", theme.ToneWarning, true, ""
+	case composerPermissionRequired:
+		return sendErrorMessage(appmail.ErrSendPermissionRequired) +
+			" Approval grants permission but does not send this message. Return here and press Send to submit it.", theme.ToneError, true, "permission"
+	case composerProviderFailed:
+		text := sendErrorMessage(cs.statusErr)
+		if cs.mode == composerForward {
+			detail := text
+			if errors.Is(cs.statusErr, appmail.ErrSendOutcomeUnknown) {
+				detail = "The mail service could not confirm the original message."
+			}
+			text = "Forward could not be prepared. Nothing was sent. " + detail
+		}
+		return text, theme.ToneError, true, ""
+	case composerReplySourceUnavailable:
+		switch cs.mode {
+		case composerReply:
+			return "The original message is no longer in the local cache. Reopen it before replying.", theme.ToneError, true, ""
+		case composerReplyAll:
+			return "The original message is no longer in the local cache. Reply all could not be prepared.", theme.ToneError, true, ""
+		case composerForward:
+			return "Forward could not be prepared. Nothing was sent. The original message is no longer in the local cache.", theme.ToneError, true, ""
+		default:
+			return "The original message is no longer in the local cache.", theme.ToneError, true, ""
+		}
+	case composerResolvedUnknown:
+		return "The unresolved operation was cleared after manual review. This composer will not submit it again.", theme.ToneInfo, true, ""
+	case composerCacheFailed:
+		return sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
+	case composerCacheUnavailable:
+		return "The local encrypted cache could not confirm send status. Resolve cache access before another send.", theme.ToneError, true, ""
+	case composerDuplicateConfirmation:
+		return "The earlier message may still arrive later. Sending again could create a duplicate.", theme.ToneWarning, true, "duplicate"
+	default:
+		return "", theme.ToneInfo, false, ""
+	}
+}
+
+func (v *View) buildComposerActions(c *ui.Context, cs *composerState) {
+	isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
+	hideSubmit := cs.status == composerResolvedUnknown || isDraftPending
+	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+		ui.Button(c.Key("mail-compose-cancel"), "Cancel").
+			Disabled(cs.inFlight).
+			OnClick(func() {
+				if !cs.inFlight {
+					v.composer = nil
+				}
+			})
+		if !hideSubmit {
+			ui.PrimaryButton(c.Key("mail-send-button"), cs.sendButtonLabel()).
+				Disabled(!v.canComposerSend()).
+				OnClick(v.submitComposer)
+		}
+	})
+}
+
+func (v *View) submitComposer() {
+	if !v.canComposerSend() || v.workflow == nil {
+		return
+	}
+	cs := v.composer
+	submission, errMsg := validateComposerDraft(cs)
+	if errMsg != "" {
+		cs.status = composerInvalidDraft
+		cs.validationErr = errMsg
+		return
+	}
+
+	cs.inFlight = true
+	cs.status = composerSending
+	cs.validationErr = ""
+	workflow := v.workflow
+	ctx := v.rootCtx
+
+	go func() {
+		outcome, sendErr := dispatchComposerSubmission(ctx, workflow, submission)
+		pending, found, pendingErr := workflow.LoadPendingSend(ctx)
+		v.postUI(func() {
+			v.finishComposerSend(cs, outcome, sendErr, pending, found, pendingErr)
+		})
+	}()
+}
+
+type validatedSubmission struct {
+	mode       composerMode
+	draft      domainmail.Draft
+	replyDraft domainmail.ReplyDraft
+	replyAll   domainmail.ReplyAllDraft
+	forward    domainmail.ForwardDraft
+}
+
+func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
+	switch cs.mode {
+	case composerNewMessage:
+		rec, err := domainmail.ParseRecipient(cs.to)
+		if err != nil {
+			return validatedSubmission{}, "Enter one valid email address."
+		}
+		if strings.TrimSpace(cs.cc) != "" {
+			if _, err := parseRecipientList(cs.cc); err != nil {
+				return validatedSubmission{}, "Enter valid Cc email addresses or leave Cc empty."
+			}
+			return validatedSubmission{}, "Cc recipients are not supported for single-recipient send yet."
+		}
+		if strings.TrimSpace(cs.bcc) != "" {
+			if _, err := parseRecipientList(cs.bcc); err != nil {
+				return validatedSubmission{}, "Enter valid Bcc email addresses or leave Bcc empty."
+			}
+			return validatedSubmission{}, "Bcc recipients are not supported for single-recipient send yet."
+		}
+		subj, err := domainmail.ParseSubject(cs.subject)
+		if err != nil {
+			if errors.Is(err, domainmail.ErrMultilineSubject) {
+				return validatedSubmission{}, "Keep the subject on one line."
+			}
+			return validatedSubmission{}, "Enter a subject."
+		}
+		return validatedSubmission{
+			mode:  composerNewMessage,
+			draft: domainmail.NewDraft(rec, subj, cs.body),
+		}, ""
+	case composerReply:
+		return validatedSubmission{
+			mode:       composerReply,
+			replyDraft: domainmail.NewReplyDraft(cs.source, cs.body),
+		}, ""
+	case composerReplyAll:
+		return validatedSubmission{
+			mode:     composerReplyAll,
+			replyAll: domainmail.NewReplyAllDraft(cs.source, domainmail.NewPlainTextBody(cs.body)),
+		}, ""
+	case composerForward:
+		list, err := parseRecipientList(cs.to)
+		if err != nil {
+			return validatedSubmission{}, "Enter one or more valid email addresses."
+		}
+		recipients, err := domainmail.NewRecipients(list)
+		if err != nil {
+			return validatedSubmission{}, "Enter one or more valid email addresses."
+		}
+		return validatedSubmission{
+			mode:    composerForward,
+			forward: domainmail.NewForwardDraft(cs.source, recipients, domainmail.NewPlainTextBody(cs.body)),
+		}, ""
+	default:
+		return validatedSubmission{}, "Invalid composer state."
+	}
+}
+
+func parseRecipientList(raw string) ([]domainmail.Recipient, error) {
+	normalized := strings.ReplaceAll(raw, ";", ",")
+	parts := strings.Split(normalized, ",")
+	var out []domainmail.Recipient
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			continue
+		}
+		rec, err := domainmail.ParseRecipient(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	if len(out) == 0 {
+		return nil, domainmail.ErrInvalidRecipient
+	}
+	return out, nil
+}
+
+func dispatchComposerSubmission(
+	ctx context.Context,
+	workflow *appmail.MailWorkflow,
+	sub validatedSubmission,
+) (appmail.SendOutcome, error) {
+	now := time.Now()
+	switch sub.mode {
+	case composerNewMessage:
+		return workflow.SendMessage(ctx, sub.draft, now)
+	case composerReply:
+		return workflow.ReplyToMessage(ctx, sub.replyDraft, now)
+	case composerReplyAll:
+		return workflow.ReplyAllToMessage(ctx, sub.replyAll, now)
+	case composerForward:
+		return workflow.ForwardMessage(ctx, sub.forward, now)
+	default:
+		return appmail.SendOutcome{}, appshared.ErrUnsupportedOperation
+	}
+}
+
+func (v *View) finishComposerSend(
+	cs *composerState,
+	outcome appmail.SendOutcome,
+	sendErr error,
+	pending domainmail.PendingSend,
+	found bool,
+	pendingErr error,
+) {
+	cs.inFlight = false
+	v.pendingSendLoaded = true
+	v.pendingSendErr = pendingErr
+	if pendingErr == nil {
+		if found {
+			pCopy := pending
+			v.pendingSend = &pCopy
+		} else {
+			v.pendingSend = nil
+		}
+	}
+
+	if v.composer != cs {
+		return
+	}
+	if pendingErr != nil {
+		cs.status = composerCacheUnavailable
+		return
+	}
+
+	if sendErr == nil {
+		switch outcome.Kind {
+		case appmail.SendAccepted:
+			v.pendingSend = nil
+			cs.status = composerAccepted
+		case appmail.SendAcceptedNeedsResolution:
+			pCopy := outcome.Pending
+			v.pendingSend = &pCopy
+			cs.certainty = certaintyAccepted
+			cs.status = composerAcceptedNeedsResolution
+		case appmail.SendOutcomeUnknown:
+			pCopy := outcome.Pending
+			v.pendingSend = &pCopy
+			cs.certainty = certaintyUnknown
+			cs.status = composerOutcomeUnknown
+		}
+		return
+	}
+
+	var pendingReqErr *appmail.PendingResolutionRequiredError
+	if errors.As(sendErr, &pendingReqErr) {
+		pCopy := pendingReqErr.Pending
+		v.pendingSend = &pCopy
+		cs.certainty = certaintyUnknown
+		cs.status = composerOutcomeUnknown
+		return
+	}
+	var rejNeedsResErr *appmail.RejectedNeedsResolutionError
+	if errors.As(sendErr, &rejNeedsResErr) {
+		pCopy := rejNeedsResErr.Pending
+		v.pendingSend = &pCopy
+		cs.certainty = certaintyRejected
+		cs.rejectedErr = rejNeedsResErr.Provider
+		cs.statusCacheErr = rejNeedsResErr.Cache
+		cs.status = composerRejectedNeedsResolution
+		return
+	}
+	if errors.Is(sendErr, appmail.ErrReplySourceNotCached) {
+		cs.status = composerReplySourceUnavailable
+		return
+	}
+	if errors.Is(sendErr, appmail.ErrSendPermissionRequired) || errors.Is(sendErr, appshared.ErrAccessDenied) {
+		cs.status = composerPermissionRequired
+		cs.statusErr = sendErr
+		return
+	}
+	if isCacheError(sendErr) {
+		cs.status = composerCacheFailed
+		cs.statusCacheErr = sendErr
+		return
+	}
+	cs.status = composerProviderFailed
+	cs.statusErr = sendErr
+}
+
+func (v *View) resolvePendingSend() {
+	if v.composer == nil || v.composer.inFlight || v.pendingSend == nil || v.workflow == nil {
+		return
+	}
+	cs := v.composer
+	pending := *v.pendingSend
+	certainty := cs.certainty
+	draftOp := isDraftSendTarget(pending.Target().Kind())
+	cs.inFlight = true
+	cs.status = composerSending
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		err := workflow.ResolvePendingSend(ctx, pending.OperationID())
+		v.postUI(func() {
+			cs.inFlight = false
+			if v.composer != cs {
+				return
+			}
+			if err != nil {
+				var pendingReqErr *appmail.PendingResolutionRequiredError
+				if errors.As(err, &pendingReqErr) {
+					pCopy := pendingReqErr.Pending
+					v.pendingSend = &pCopy
+					cs.certainty = certaintyUnknown
+					cs.status = composerOutcomeUnknown
+					return
+				}
+				cs.status = composerCacheFailed
+				cs.statusCacheErr = err
+				return
+			}
+			v.pendingSend = nil
+			v.pendingSendErr = nil
+			v.pendingSendLoaded = true
+			switch certainty {
+			case certaintyAccepted:
+				cs.status = composerAccepted
+			case certaintyRejected:
+				if errors.Is(cs.rejectedErr, appmail.ErrSendPermissionRequired) || errors.Is(cs.rejectedErr, appshared.ErrAccessDenied) {
+					cs.status = composerPermissionRequired
+					cs.statusErr = cs.rejectedErr
+				} else {
+					cs.status = composerProviderFailed
+					cs.statusErr = cs.rejectedErr
+				}
+			default:
+				if draftOp {
+					cs.status = composerResolvedUnknown
+				} else {
+					cs.status = composerDuplicateConfirmation
+				}
+			}
+		})
+	}()
+}
+
+func isDraftSendTarget(kind domainmail.SendTargetKind) bool {
+	return kind == domainmail.SendTargetReplyAll || kind == domainmail.SendTargetForward
+}
+
+func pendingOperationLabel(target domainmail.SendTarget) string {
+	switch target.Kind() {
+	case domainmail.SendTargetNewMessage:
+		return "New message"
+	case domainmail.SendTargetReply:
+		return "Reply to the source message"
+	case domainmail.SendTargetReplyAll:
+		return "Reply all to the source message"
+	case domainmail.SendTargetForward:
+		return "Forward the source message"
+	default:
+		return "Mail operation"
+	}
+}
+
+func pendingSendCopy(pending domainmail.PendingSend, certainty pendingCertainty, rejectedErr error) (string, string) {
+	switch certainty {
+	case certaintyAccepted:
+		return "The mail service accepted this message for processing. The local send marker could not be cleared.", "Clear accepted send marker"
+	case certaintyRejected:
+		return sendErrorMessage(rejectedErr) + " The local send marker could not be cleared.", "Clear rejected send marker"
+	default:
+		if isDraftSendTarget(pending.Target().Kind()) {
+			return draftUnknownSendCopy(pending.Phase()), "I checked Drafts and Sent Items"
+		}
+		return "The mail service may have accepted this message. Check Sent Items before deciding whether to send another copy.", "I checked Sent Items"
+	}
+}
+
+func draftUnknownSendCopy(phase domainmail.SendPhase) string {
+	switch phase.Kind() {
+	case domainmail.PhaseCreateMayHaveDispatched:
+		return "The mail service may have created a draft. Check Drafts and Sent Items. The app will not retry this operation."
+	case domainmail.PhaseDraftReady:
+		return "A draft was created, but sending was not confirmed. Check Drafts and Sent Items. The app will not resend it automatically."
+	case domainmail.PhaseSendMayHaveDispatched:
+		return "Sending may have succeeded. Check Drafts and Sent Items. The app will not resend this operation automatically."
+	default:
+		return "The mail service may have accepted this message. Check Sent Items before deciding whether to send another copy."
+	}
+}
+
+func isCacheError(err error) bool {
+	return errors.Is(err, appshared.ErrCacheUnavailable) ||
+		errors.Is(err, appshared.ErrCacheInUse) ||
+		errors.Is(err, appshared.ErrCacheMissingEncryptionKey) ||
+		errors.Is(err, appshared.ErrCacheInvalidData) ||
+		errors.Is(err, appshared.ErrCacheAccountMismatch) ||
+		errors.Is(err, appmail.ErrSendAlreadyPending) ||
+		errors.Is(err, appmail.ErrPendingSendMismatch) ||
+		errors.Is(err, appmail.ErrPendingSendNotFound)
+}

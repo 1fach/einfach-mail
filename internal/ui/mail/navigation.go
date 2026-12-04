@@ -1,0 +1,810 @@
+package mail
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+var pinnedFolderOrder = []domainmail.FolderKind{
+	domainmail.FolderKindInbox,
+	domainmail.FolderKindDrafts,
+	domainmail.FolderKindSentItems,
+	domainmail.FolderKindArchive,
+	domainmail.FolderKindJunkEmail,
+	domainmail.FolderKindDeletedItems,
+}
+
+type folderNode struct {
+	folder domainmail.Folder
+	depth  int
+}
+
+func pinnedFolderRank(kind domainshared.Option[domainmail.FolderKind]) int {
+	k, ok := kind.Get()
+	if !ok {
+		return len(pinnedFolderOrder)
+	}
+	for i, pinned := range pinnedFolderOrder {
+		if k == pinned {
+			return i
+		}
+	}
+	return len(pinnedFolderOrder)
+}
+
+func orderedFolderTree(folders []domainmail.Folder) []folderNode {
+	if len(folders) == 0 {
+		return nil
+	}
+	byID := make(map[domainshared.FolderID]int, len(folders))
+	for i, f := range folders {
+		byID[f.Reference().FolderID()] = i
+	}
+	children := make(map[domainshared.FolderID][]int)
+	var roots []int
+	for i, f := range folders {
+		parent, hasParent := f.Parent().Get()
+		if !hasParent {
+			roots = append(roots, i)
+			continue
+		}
+		if _, exists := byID[parent.FolderID()]; !exists {
+			roots = append(roots, i)
+			continue
+		}
+		children[parent.FolderID()] = append(children[parent.FolderID()], i)
+	}
+
+	sortIndices := func(indices []int) {
+		sort.SliceStable(indices, func(a, b int) bool {
+			return pinnedFolderRank(folders[indices[a]].Kind()) <
+				pinnedFolderRank(folders[indices[b]].Kind())
+		})
+	}
+	sortIndices(roots)
+	for parentID, ch := range children {
+		sortIndices(ch)
+		children[parentID] = ch
+	}
+
+	result := make([]folderNode, 0, len(folders))
+	visited := make(map[domainshared.FolderID]bool, len(folders))
+	var walk func(idx, depth int)
+	walk = func(idx, depth int) {
+		f := folders[idx]
+		id := f.Reference().FolderID()
+		if visited[id] {
+			return
+		}
+		visited[id] = true
+		result = append(result, folderNode{folder: f, depth: depth})
+		for _, childIdx := range children[id] {
+			walk(childIdx, depth+1)
+		}
+	}
+	for _, rootIdx := range roots {
+		walk(rootIdx, 0)
+	}
+	for i, f := range folders {
+		if !visited[f.Reference().FolderID()] {
+			walk(i, 0)
+		}
+	}
+	return result
+}
+
+// BuildNavigation renders the Mail folder tree, primary compose action, and
+// folder management controls for the active navigation mode.
+func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
+	v.captureServices(c)
+	v.flushUpdates()
+
+	if mode == components.NavRail {
+		v.buildRailNavigation(c)
+		return
+	}
+	v.buildExpandedNavigation(c)
+}
+
+func (v *View) buildRailNavigation(c *ui.Context) {
+	ui.Column(c.Key("mail-rail-navigation")).Grow(1).PaddingY(theme.SpaceS).Gap(theme.SpaceS).Children(func() {
+		if v.mailCaps().Supports(domainaccount.MailActionSend) {
+			label := v.newMailLabel()
+			components.PaneAction(c, components.PaneActionSpec{
+				ID:       "new-mail-message",
+				Label:    label,
+				Icon:     newMailIcon,
+				IconOnly: true,
+				Disabled: v.syncStatus.isActive(),
+				Focus:    &v.newMailFocus,
+				OnClick:  v.openNewComposer,
+			})
+		}
+		ui.Spacer(c)
+	})
+}
+
+func (v *View) buildExpandedNavigation(c *ui.Context) {
+	p := theme.Of(c)
+	ui.Column(c.Key("mail-folder-navigation")).
+		Grow(1).
+		MinHeight(0).
+		Padding(theme.SpaceS).
+		Gap(theme.SpaceM).
+		Children(func() {
+			if v.mailCaps().Supports(domainaccount.MailActionSend) {
+				components.PaneAction(c, components.PaneActionSpec{
+					ID:       "new-mail-message",
+					Label:    v.newMailLabel(),
+					Icon:     newMailIcon,
+					Disabled: v.syncStatus.isActive(),
+					Focus:    &v.newMailFocus,
+					OnClick:  v.openNewComposer,
+				})
+			}
+			if v.mailCaps().Supports(domainaccount.MailActionCreateFolder) {
+				v.buildCreateFolderButton(c)
+			}
+			v.buildFolderListSection(c, p)
+			if v.mailCaps().IsReadOnly() && v.canReviewMailWritePermission() {
+				ui.Button(c.Key("mail-review-permissions-nav"), "Review mail permissions…").
+					OnClick(v.requestMailWritePermission)
+			}
+		})
+}
+
+func (v *View) newMailLabel() string {
+	if v.pendingSend != nil {
+		return "Resolve send"
+	}
+	return "New mail"
+}
+
+func (v *View) buildCreateFolderButton(c *ui.Context) {
+	loading := v.folderCreate.status == folderMutPending
+	label := "New folder…"
+	if loading {
+		label = "Creating folder…"
+	}
+	disabled := loading || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder)
+	btn := ui.Button(c.Key("mail-folder-create"), label).
+		Disabled(disabled).
+		OnClick(v.openFolderCreateDialog)
+	if disabled && !loading {
+		btn.Tooltip(v.folderWriteUnavailableReason())
+	}
+}
+
+func (v *View) folderWriteUnavailableReason() string {
+	if v.messageUpdateInProgress() {
+		return "Wait for the current mail update to finish."
+	}
+	if v.writeRecovery != recoveryNone || v.syncStatus != syncUpToDate {
+		return "Sync mail before managing folders."
+	}
+	return "Folder changes are unavailable."
+}
+
+func (v *View) buildFolderListSection(c *ui.Context, p theme.Palette) {
+	ui.Column(c.Key("mail-folders")).
+		Role(ui.RoleGroup).
+		Label("Mail folders").
+		Grow(1).
+		MinHeight(0).
+		Gap(theme.SpaceXS).
+		Children(func() {
+			ui.Text(c, "Folders").
+				FontSize(theme.FontCaption).
+				Bold().
+				TextColor(p.TextMuted).
+				PaddingX(theme.SpaceS)
+			ui.Scroll(c.Key("mail-folder-scroll")).Grow(1).MinHeight(0).Children(func() {
+				ui.Column(c.Key("mail-folder-list")).Gap(theme.SpaceXXS).Children(func() {
+					nodes := orderedFolderTree(v.folders)
+					if len(nodes) == 0 {
+						ui.Text(c, v.emptyFoldersStatusText()).
+							Role(ui.RoleStatus).
+							FontSize(theme.FontCaption).
+							TextColor(p.TextMuted).
+							Padding(theme.SpaceS, theme.SpaceM)
+						return
+					}
+					for _, node := range nodes {
+						v.buildFolderRow(c, node)
+					}
+				})
+			})
+		})
+}
+
+func (v *View) emptyFoldersStatusText() string {
+	switch v.syncStatus {
+	case syncLoadingCache, syncSyncing, syncRebuilding:
+		return "Loading folders…"
+	case syncFailed:
+		return "Folders unavailable."
+	default:
+		return "No visible folders."
+	}
+}
+
+func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
+	folder := node.folder
+	ref := folder.Reference()
+	idStr := ref.FolderID().Value()
+	selected := v.selectedFolder != nil && *v.selectedFolder == ref
+	unread := 0
+	if count, ok := folder.UnreadCount().Get(); ok {
+		unread = int(count)
+	}
+	unavailable := ""
+	if v.messageUpdateInProgress() {
+		unavailable = "Wait for the current mail update to finish."
+	}
+
+	canRename := v.mailCaps().Supports(domainaccount.MailActionRenameFolder)
+	canMove := v.mailCaps().Supports(domainaccount.MailActionMoveFolder)
+
+	row := ui.Row(c.Key("folder-row-" + idStr)).AlignItems(ui.Center).Gap(theme.SpaceXXS)
+	if node.depth > 0 {
+		row.PaddingLeft(float32(node.depth) * theme.SpaceM)
+	}
+	row.Children(func() {
+		item := components.NavItem(c, components.NavItemSpec{
+			ID:          "folder-" + idStr,
+			Label:       folder.DisplayName(),
+			Icon:        iconForFolder(folder.Kind()),
+			Destination: true,
+			Selected:    selected,
+			UnreadCount: unread,
+			Unavailable: unavailable,
+			Focus:       v.folderFocus.Handle(ref.FolderID()),
+			OnClick:     func() { v.selectFolder(ref) },
+		})
+		item.Grow(1).MinWidth(0)
+
+		if canRename || canMove {
+			v.buildFolderOptionsButton(c, folder, canRename, canMove)
+		}
+	})
+}
+
+func (v *View) buildFolderOptionsButton(
+	c *ui.Context,
+	folder domainmail.Folder,
+	canRename, canMove bool,
+) {
+	ref := folder.Reference()
+	idStr := ref.FolderID().Value()
+	renameAllowed := canRename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder)
+	moveAllowed := canMove && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder)
+	disabled := v.messageUpdateInProgress() || (!renameAllowed && !moveAllowed)
+
+	btn := ui.Button(c.Key("mail-folder-options-"+idStr), "").
+		Label("Options for " + folder.DisplayName()).
+		Tooltip("Options for " + folder.DisplayName()).
+		Disabled(disabled).
+		PaddingX(theme.SpaceXS).
+		Children(func() {
+			ui.Icon(c, moreIcon).FontSize(theme.FontBody)
+		})
+	if !disabled {
+		btn.PopoverMenuButton(func(m *ui.Menu) {
+			if canRename {
+				if m.Item("Rename…").Disabled(!renameAllowed).Chosen() {
+					v.openFolderRenameDialog(folder)
+				}
+			}
+			if canMove {
+				if m.Item("Move…").Disabled(!moveAllowed).Chosen() {
+					v.openFolderMoveDialog(folder)
+				}
+			}
+		})
+	}
+}
+
+func (v *View) openFolderCreateDialog() {
+	if !v.accountWriteAllowed(domainaccount.MailActionCreateFolder) {
+		return
+	}
+	v.folderCreate = folderCreateDialogState{
+		open:        true,
+		parentIndex: 0,
+		status:      folderMutReady,
+		session:     v.folderCreate.session + 1,
+	}
+}
+
+func (v *View) openFolderRenameDialog(folder domainmail.Folder) {
+	if !v.accountWriteAllowed(domainaccount.MailActionRenameFolder) {
+		return
+	}
+	v.folderRename = folderRenameDialogState{
+		open:    true,
+		folder:  folder.Reference(),
+		name:    folder.DisplayName(),
+		status:  folderMutReady,
+		session: v.folderRename.session + 1,
+	}
+}
+
+func (v *View) openFolderMoveDialog(folder domainmail.Folder) {
+	if v.folderMove.needsSync || !v.accountWriteAllowed(domainaccount.MailActionMoveFolder) {
+		return
+	}
+	source := folder.Reference()
+	v.folderMove = folderMoveDialogState{
+		open:        true,
+		source:      source,
+		selectedIdx: components.NoSelection,
+		status:      folderMutLoading,
+		needsSync:   v.folderMove.needsSync,
+	}
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		candidates, err := workflow.ListFolderMoveDestinations(ctx, source)
+		v.postUI(func() {
+			if !v.folderMove.open || v.folderMove.source != source || v.folderMove.status != folderMutLoading {
+				return
+			}
+			if err != nil {
+				if errors.Is(err, appmail.ErrFolderHierarchyChanged) {
+					v.folderMove.open = false
+					v.folderMove.needsSync = true
+					v.folderMove.status = folderMutStaleHierarchy
+					v.folderFeedbackMsg = mailErrorMessage(err)
+					v.folderFeedbackAlert = true
+					v.folderFeedbackPerm = false
+					return
+				}
+				v.folderMove.status = folderMutFailed
+				v.folderMove.errMessage = mailErrorMessage(err)
+				return
+			}
+			if len(candidates) == 0 {
+				v.folderMove.status = folderMutEmpty
+				return
+			}
+			v.folderMove.candidates = candidates
+			v.folderMove.selectedIdx = 0
+			v.folderMove.status = folderMutReady
+		})
+	}()
+}
+
+func (v *View) submitFolderCreate() {
+	if !v.folderCreate.open || v.folderCreate.status == folderMutPending || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder) {
+		return
+	}
+	name, err := domainmail.NewFolderDisplayName(v.folderCreate.name)
+	if err != nil {
+		v.folderCreate.status = folderMutFailed
+		if errors.Is(err, domainmail.ErrEmptyFolderDisplayName) {
+			v.folderCreate.errMessage = "Enter a folder name."
+		} else {
+			v.folderCreate.errMessage = "Folder names cannot contain control characters."
+		}
+		return
+	}
+	var parent domainshared.Option[domainmail.FolderReference]
+	if v.folderCreate.parentIndex > 0 && v.folderCreate.parentIndex <= len(v.folders) {
+		parent = domainshared.Some(v.folders[v.folderCreate.parentIndex-1].Reference())
+	}
+	req := appmail.FolderCreateRequest{Parent: parent, DisplayName: name}
+	v.folderCreate.status = folderMutPending
+	v.folderCreate.errMessage = ""
+	v.messageUpdateActive = true
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		outcome, err := workflow.CreateFolder(ctx, req)
+		var refreshed []domainmail.Folder
+		if err == nil && outcome.Kind() == appmail.FolderConfirmedAndSynced {
+			refreshed, _ = workflow.ListCachedFolders(ctx)
+		}
+		v.postUI(func() {
+			v.finishFolderCreate(outcome, refreshed, err)
+		})
+	}()
+}
+
+func (v *View) finishFolderCreate(outcome appmail.FolderMutationOutcome, refreshed []domainmail.Folder, err error) {
+	v.messageUpdateActive = false
+	if err != nil {
+		v.folderCreate.status = folderMutFailed
+		v.folderCreate.errMessage = mailErrorMessage(err)
+		v.setFolderBannerFromErr(err)
+		return
+	}
+	switch outcome.Kind() {
+	case appmail.FolderConfirmedAndSynced:
+		if refreshed != nil {
+			v.folders = refreshed
+			v.folderCreate.status = folderMutConfirmed
+			v.folderCreate.open = false
+			v.folderFeedbackMsg = "Folder created."
+			v.folderFeedbackAlert = false
+			v.folderFeedbackPerm = false
+		} else {
+			v.folderCreate.status = folderMutNeedsSync
+			v.folderCreate.errMessage = folderChangeRefreshMsg
+			v.writeRecovery = recoveryFolderCreateNeedsSync
+		}
+	case appmail.FolderConfirmedNeedsSync:
+		v.folderCreate.status = folderMutNeedsSync
+		v.folderCreate.errMessage = folderChangeRefreshMsg
+		v.writeRecovery = recoveryFolderCreateNeedsSync
+	case appmail.FolderOutcomeUnknownNeedsSync:
+		v.folderCreate.status = folderMutOutcomeUnknown
+		v.folderCreate.errMessage = folderCreateUnknownMsg
+		v.writeRecovery = recoveryFolderCreateOutcomeUnknown
+	}
+}
+
+func (v *View) submitFolderRename() {
+	if !v.folderRename.open || v.folderRename.status == folderMutPending || !v.accountWriteAllowed(domainaccount.MailActionRenameFolder) {
+		return
+	}
+	name, err := domainmail.NewFolderDisplayName(v.folderRename.name)
+	if err != nil {
+		v.folderRename.status = folderMutFailed
+		if errors.Is(err, domainmail.ErrEmptyFolderDisplayName) {
+			v.folderRename.errMessage = "Enter a folder name."
+		} else {
+			v.folderRename.errMessage = "Folder names cannot contain control characters."
+		}
+		return
+	}
+	req := appmail.FolderRenameRequest{Folder: v.folderRename.folder, DisplayName: name}
+	v.folderRename.status = folderMutPending
+	v.folderRename.errMessage = ""
+	v.messageUpdateActive = true
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		outcome, err := workflow.RenameFolder(ctx, req)
+		var refreshed []domainmail.Folder
+		if err == nil && outcome.Kind() == appmail.FolderConfirmedAndSynced {
+			refreshed, _ = workflow.ListCachedFolders(ctx)
+		}
+		v.postUI(func() {
+			v.finishFolderRename(outcome, refreshed, err)
+		})
+	}()
+}
+
+func (v *View) finishFolderRename(outcome appmail.FolderMutationOutcome, refreshed []domainmail.Folder, err error) {
+	v.messageUpdateActive = false
+	if err != nil {
+		v.folderRename.status = folderMutFailed
+		v.folderRename.errMessage = mailErrorMessage(err)
+		v.setFolderBannerFromErr(err)
+		return
+	}
+	switch outcome.Kind() {
+	case appmail.FolderConfirmedAndSynced:
+		if refreshed != nil {
+			v.folders = refreshed
+			v.folderRename.status = folderMutConfirmed
+			v.folderRename.open = false
+			v.folderFeedbackMsg = "Folder renamed."
+			v.folderFeedbackAlert = false
+			v.folderFeedbackPerm = false
+		} else {
+			v.folderRename.status = folderMutNeedsSync
+			v.folderRename.errMessage = folderChangeRefreshMsg
+			v.writeRecovery = recoveryFolderRenameNeedsSync
+		}
+	case appmail.FolderConfirmedNeedsSync:
+		v.folderRename.status = folderMutNeedsSync
+		v.folderRename.errMessage = folderChangeRefreshMsg
+		v.writeRecovery = recoveryFolderRenameNeedsSync
+	case appmail.FolderOutcomeUnknownNeedsSync:
+		v.folderRename.status = folderMutOutcomeUnknown
+		v.folderRename.errMessage = folderRenameUnknownMsg
+		v.writeRecovery = recoveryFolderRenameOutcomeUnknown
+	}
+}
+
+func (v *View) submitFolderMove() {
+	if !v.folderMove.open || v.folderMove.status != folderMutReady || v.folderMove.needsSync ||
+		!v.accountWriteAllowed(domainaccount.MailActionMoveFolder) {
+		return
+	}
+	idx := v.folderMove.selectedIdx
+	if idx < 0 || idx >= len(v.folderMove.candidates) {
+		return
+	}
+	dest := v.folderMove.candidates[idx].Reference()
+	req := appmail.FolderMoveRequest{Folder: v.folderMove.source, Destination: dest}
+	v.folderMove.status = folderMutPending
+	v.folderMove.errMessage = ""
+	v.messageUpdateActive = true
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		outcome, err := workflow.MoveFolder(ctx, req)
+		var refreshed []domainmail.Folder
+		if err == nil && outcome.Kind() == appmail.FolderConfirmedAndSynced {
+			refreshed, _ = workflow.ListCachedFolders(ctx)
+		}
+		v.postUI(func() {
+			v.finishFolderMove(outcome, refreshed, err)
+		})
+	}()
+}
+
+func (v *View) finishFolderMove(outcome appmail.FolderMutationOutcome, refreshed []domainmail.Folder, err error) {
+	v.messageUpdateActive = false
+	if err != nil {
+		v.folderMove.status = folderMutFailed
+		v.folderMove.errMessage = mailErrorMessage(err)
+		v.setFolderBannerFromErr(err)
+		return
+	}
+	switch outcome.Kind() {
+	case appmail.FolderConfirmedAndSynced:
+		if refreshed != nil {
+			v.folders = refreshed
+			v.folderMove.status = folderMutConfirmed
+			v.folderMove.open = false
+			v.folderFeedbackMsg = "Folder moved."
+			v.folderFeedbackAlert = false
+			v.folderFeedbackPerm = false
+		} else {
+			v.folderMove.status = folderMutNeedsSync
+			v.folderMove.errMessage = folderChangeRefreshMsg
+			v.writeRecovery = recoveryFolderMoveNeedsSync
+		}
+	case appmail.FolderConfirmedNeedsSync:
+		v.folderMove.status = folderMutNeedsSync
+		v.folderMove.errMessage = folderChangeRefreshMsg
+		v.writeRecovery = recoveryFolderMoveNeedsSync
+	case appmail.FolderOutcomeUnknownNeedsSync:
+		v.folderMove.status = folderMutOutcomeUnknown
+		v.folderMove.errMessage = folderMoveUnknownMsg
+		v.writeRecovery = recoveryFolderMoveOutcomeUnknown
+	}
+}
+
+func (v *View) setFolderBannerFromErr(err error) {
+	v.folderFeedbackMsg = mailErrorMessage(err)
+	v.folderFeedbackAlert = true
+	v.folderFeedbackPerm = errors.Is(err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission()
+}
+
+func (v *View) buildFolderDialogs(c *ui.Context) {
+	v.buildFolderCreateModal(c)
+	v.buildFolderRenameModal(c)
+	v.buildFolderMoveModal(c)
+}
+
+func (v *View) buildFolderCreateModal(c *ui.Context) {
+	if !v.folderCreate.open {
+		return
+	}
+	parentOptions := make([]string, 0, len(v.folders)+1)
+	parentOptions = append(parentOptions, "Mailbox root")
+	for _, f := range v.folders {
+		parentOptions = append(parentOptions, f.DisplayName())
+	}
+	if v.folderCreate.parentIndex < 0 || v.folderCreate.parentIndex >= len(parentOptions) {
+		v.folderCreate.parentIndex = 0
+	}
+	selectedParent := parentOptions[v.folderCreate.parentIndex]
+	pending := v.folderCreate.status == folderMutPending
+
+	modal := ui.Modal(c.Key("mail-folder-create-modal"), &v.folderCreate.open, func() {
+		ui.Text(c, "Create folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Form(c.Key("mail-folder-create-form"), func() {
+			ui.Field(c, "Folder name", func() {
+				if ui.TextInput(c.Key(fmt.Sprintf("mail-folder-create-name-%d", v.folderCreate.session)), &v.folderCreate.name).
+					Label("Folder name").
+					AutoFocus().
+					Disabled(pending).
+					Submitted() {
+					v.submitFolderCreate()
+				}
+			})
+			ui.Field(c, "Parent folder", func() {
+				if ui.Select(c.Key("mail-folder-create-parent"), &selectedParent, parentOptions).
+					Label("Parent folder").
+					Disabled(pending).
+					Changed() {
+					for i, opt := range parentOptions {
+						if opt == selectedParent {
+							v.folderCreate.parentIndex = i
+							break
+						}
+					}
+				}
+			})
+		})
+		v.buildFolderDialogStatus(c, "mail-folder-create-feedback", v.folderCreate.status, v.folderCreate.errMessage, "Creating folder…")
+		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+			ui.Button(c.Key("mail-folder-create-cancel"), "Cancel").
+				Disabled(pending).
+				OnClick(func() { v.folderCreate.open = false })
+			submitLabel := "Create"
+			if pending {
+				submitLabel = "Creating…"
+			}
+			ui.PrimaryButton(c.Key("mail-folder-create-submit"), submitLabel).
+				Disabled(pending).
+				OnClick(v.submitFolderCreate)
+		})
+	})
+	if modal.Dismissed() && pending {
+		v.folderCreate.open = true
+	}
+}
+
+func (v *View) buildFolderRenameModal(c *ui.Context) {
+	if !v.folderRename.open {
+		return
+	}
+	pending := v.folderRename.status == folderMutPending
+
+	modal := ui.Modal(c.Key("mail-folder-rename-modal"), &v.folderRename.open, func() {
+		ui.Text(c, "Rename folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Form(c.Key("mail-folder-rename-form"), func() {
+			ui.Field(c, "Folder name", func() {
+				if ui.TextInput(c.Key(fmt.Sprintf("mail-folder-rename-name-%d", v.folderRename.session)), &v.folderRename.name).
+					Label("Folder name").
+					AutoFocus().
+					Disabled(pending).
+					Submitted() {
+					v.submitFolderRename()
+				}
+			})
+		})
+		v.buildFolderDialogStatus(c, "mail-folder-rename-feedback", v.folderRename.status, v.folderRename.errMessage,
+			"Renaming folder… Closing this dialog will not cancel the request.")
+		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+			ui.Button(c.Key("mail-folder-rename-cancel"), "Cancel").
+				Disabled(pending).
+				OnClick(func() { v.folderRename.open = false })
+			submitLabel := "Rename"
+			if pending {
+				submitLabel = "Renaming…"
+			}
+			ui.PrimaryButton(c.Key("mail-folder-rename-submit"), submitLabel).
+				Disabled(pending).
+				OnClick(v.submitFolderRename)
+		})
+	})
+	if modal.Dismissed() && pending {
+		v.folderRename.open = true
+	}
+}
+
+func (v *View) buildFolderMoveModal(c *ui.Context) {
+	if !v.folderMove.open {
+		return
+	}
+	pending := v.folderMove.status == folderMutPending
+
+	modal := ui.Modal(c.Key("mail-folder-move-modal"), &v.folderMove.open, func() {
+		ui.Text(c, "Move folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		switch v.folderMove.status {
+		case folderMutLoading:
+			components.InfoBar(c, components.InfoBarSpec{
+				ID:      "mail-folder-move-loading",
+				Tone:    theme.ToneInfo,
+				Message: "Loading available folders…",
+			})
+		case folderMutEmpty:
+			components.InfoBar(c, components.InfoBarSpec{
+				ID:      "mail-folder-move-empty",
+				Tone:    theme.ToneWarning,
+				Message: "No available destination folders.",
+				Alert:   true,
+			})
+		case folderMutReady, folderMutPending, folderMutFailed:
+			if len(v.folderMove.candidates) > 0 {
+				ui.Text(c, "Destination folder").Bold()
+				ui.Scroll(c.Key("mail-folder-move-scroll")).MaxHeight(240).Children(func() {
+					components.ListBox(c, components.ListBoxSpec{
+						ID:    "mail-folder-move-destinations",
+						Label: "Destination folder",
+						OnNavigate: func(move components.ListNavigation) {
+							if target, ok := move.Target(v.folderMove.selectedIdx, len(v.folderMove.candidates)); ok {
+								v.folderMove.selectedIdx = target
+								v.folderMove.destinationFocus.Focus(v.folderMove.candidates[target].Reference().FolderID())
+							}
+						},
+					}, func() {
+						for i, cand := range v.folderMove.candidates {
+							idx := i
+							fID := cand.Reference().FolderID()
+							components.ListOption(c, components.ListOptionSpec{
+								ID:       fID.Value(),
+								Label:    cand.DisplayName(),
+								Index:    idx,
+								Count:    len(v.folderMove.candidates),
+								Selected: idx == v.folderMove.selectedIdx,
+								TabStop:  idx == v.folderMove.selectedIdx || (v.folderMove.selectedIdx == components.NoSelection && idx == 0),
+								Focus:    v.folderMove.destinationFocus.Handle(fID),
+								OnActivate: func() {
+									v.folderMove.selectedIdx = idx
+								},
+							}, func() {
+								ui.Text(c, cand.DisplayName()).SingleLine()
+							})
+						}
+					})
+				})
+			}
+			v.buildFolderDialogStatus(c, "mail-folder-move-feedback", v.folderMove.status, v.folderMove.errMessage,
+				"Moving folder… Closing this dialog will not cancel the request.")
+		default:
+			v.buildFolderDialogStatus(c, "mail-folder-move-feedback", v.folderMove.status, v.folderMove.errMessage, "")
+		}
+		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+			ui.Button(c.Key("mail-folder-move-cancel"), "Cancel").
+				Disabled(pending).
+				OnClick(func() { v.folderMove.open = false })
+			submitLabel := "Move"
+			if pending {
+				submitLabel = "Moving…"
+			}
+			canSubmit := v.folderMove.status == folderMutReady &&
+				v.folderMove.selectedIdx >= 0 &&
+				v.folderMove.selectedIdx < len(v.folderMove.candidates)
+			ui.PrimaryButton(c.Key("mail-folder-move-submit"), submitLabel).
+				Disabled(!canSubmit).
+				OnClick(v.submitFolderMove)
+		})
+	})
+	if modal.Dismissed() && pending {
+		v.folderMove.open = true
+	}
+}
+
+func (v *View) buildFolderDialogStatus(
+	c *ui.Context,
+	id string,
+	status folderMutationKind,
+	errMessage, pendingMsg string,
+) {
+	switch status {
+	case folderMutPending:
+		components.InfoBar(c, components.InfoBarSpec{
+			ID:      id,
+			Tone:    theme.ToneInfo,
+			Message: pendingMsg,
+		})
+	case folderMutFailed, folderMutNeedsSync, folderMutOutcomeUnknown, folderMutStaleHierarchy:
+		if errMessage != "" {
+			spec := components.InfoBarSpec{
+				ID:              id,
+				Tone:            theme.ToneError,
+				Message:         errMessage,
+				Alert:           true,
+				AccessibleLabel: errMessage,
+			}
+			if v.folderFeedbackPerm {
+				spec.ActionLabel = "Review permissions…"
+				spec.OnAction = v.requestMailWritePermission
+			}
+			components.InfoBar(c, spec)
+		}
+	}
+}
