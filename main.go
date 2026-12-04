@@ -1,58 +1,101 @@
 package main
 
 import (
-	"fmt"
 	"log"
+	"os"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/workspace"
 )
 
-// app is the state the window shows. Its view builds the interface from
-// it, on the main thread, whenever the window needs a frame: after input,
-// after Window.Update, and while something animates.
-type app struct {
-	name  string
-	count int
+func vibrancyFor(translucent bool) mygo.Vibrancy {
+	if translucent {
+		return mygo.VibrancyMica
+	}
+	return mygo.VibrancyNone
 }
 
-func (a *app) view(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(16).Padding(24).Children(func() {
-		ui.Text(c, "einfach-mail").FontSize(26).Bold()
-		ui.TextInput(c, &a.name).Placeholder("Your name").Label("Name").Width(240)
-		greeting := "Hello!"
-		if a.name != "" {
-			greeting = fmt.Sprintf("Hello, %s!", a.name)
-		}
-		ui.Text(c, greeting).TextColor(t.TextMuted)
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "−").Width(44).Clicked() {
-				a.count--
-			}
-			ui.Textf(c, "%d", a.count).FontSize(20).Width(48).TextAlign(ui.Center)
-			if ui.PrimaryButton(c, "+").Width(44).Clicked() {
-				a.count++
-			}
-		})
-	})
+func windowDimensions(cfg previewConfig) (width, height int, stateKey string) {
+	if cfg.HasWindowSize {
+		return cfg.WindowWidth, cfg.WindowHeight, ""
+	}
+	return defaultWindowWidth, defaultWindowHeight, "main"
 }
 
 func main() {
-	a := &app{}
-	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "einfach-mail",
-			Width:     480,
-			Height:    360,
-			MinWidth:  320,
-			MinHeight: 280,
-			// Opens where the user left it last time.
-			StateKey: "main",
-			// The window shows the interface MyGo draws, not a web page.
-			Content: ui.View(a.view),
+	previewCfg, err := parsePreviewConfig(os.LookupEnv)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if !previewCfg.Enabled && !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
+	var (
+		winMu   sync.Mutex
+		mainWin *mygo.Window
+	)
+	getWin := func() *mygo.Window {
+		winMu.Lock()
+		defer winMu.Unlock()
+		return mainWin
+	}
+	onVibrancyChange := func(enabled bool) {
+		if win := getWin(); win != nil {
+			win.SetVibrancy(vibrancyFor(enabled))
+		}
+	}
+
+	var (
+		ws      *workspace.Workspace
+		cleanup func()
+	)
+	if previewCfg.Enabled {
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange)
+	} else {
+		ws, cleanup, err = buildProductionWorkspace(productionOptions{
+			LookupEnv:        os.LookupEnv,
+			OnVibrancyChange: onVibrancyChange,
 		})
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	if cleanup != nil {
+		mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+			cleanup()
+		})
+	}
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		if win := getWin(); win != nil {
+			win.Focus()
+		}
 	})
+
+	width, height, stateKey := windowDimensions(previewCfg)
+	initialTranslucent := ws.Settings().State().Settings().TranslucentNav
+
+	mygo.App.WhenReady(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:     "Einfach Mail",
+			Width:     width,
+			Height:    height,
+			MinWidth:  minWindowWidth,
+			MinHeight: minWindowHeight,
+			StateKey:  stateKey,
+			Vibrancy:  vibrancyFor(initialTranslucent),
+			Content:   ui.View(ws.Build),
+		})
+		winMu.Lock()
+		mainWin = win
+		winMu.Unlock()
+	})
+
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

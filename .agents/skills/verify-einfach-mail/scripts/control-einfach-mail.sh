@@ -11,7 +11,7 @@ Usage: control-einfach-mail.sh <subcommand> [options]
 
 Subcommands:
   build      --run-id <id>
-  launch     --run-id <id> [--evidence-dir <dir>]
+  launch     --run-id <id> [--evidence-dir <dir>] [--preview <scenario>] [--destination <dest>]
   doctor     --run-id <id>
   state      --run-id <id> [orca get-app-state flags...]
   wait       --run-id <id> [orca wait flags...]
@@ -144,11 +144,13 @@ cmd_build() {
 
 cmd_launch() {
   require_orca
-  local run_id="" evidence_dir=""
+  local run_id="" evidence_dir="" preview_scenario="" preview_dest=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --run-id) run_id="${2:-}"; shift 2 ;;
       --evidence-dir) evidence_dir="${2:-}"; shift 2 ;;
+      --preview) preview_scenario="${2:-}"; shift 2 ;;
+      --destination) preview_dest="${2:-}"; shift 2 ;;
       *) die "unknown flag for launch: $1" ;;
     esac
   done
@@ -176,11 +178,20 @@ cmd_launch() {
   build_binary "$run_id" >/dev/null
   git_rev="$(cat "$bin_dir/git.rev")"
 
-  NO_AT_BRIDGE=0 \
-    XDG_CONFIG_HOME="$xdg_root/config" \
-    XDG_DATA_HOME="$xdg_root/data" \
-    XDG_CACHE_HOME="$xdg_root/cache" \
-    "$binary" </dev/null >"$log_path" 2>&1 &
+  local launch_env=(
+    "NO_AT_BRIDGE=0"
+    "XDG_CONFIG_HOME=$xdg_root/config"
+    "XDG_DATA_HOME=$xdg_root/data"
+    "XDG_CACHE_HOME=$xdg_root/cache"
+  )
+  if [[ -n "$preview_scenario" ]]; then
+    launch_env+=("EINFACH_MAIL_UI_PREVIEW_SCENARIO=$preview_scenario")
+  fi
+  if [[ -n "$preview_dest" ]]; then
+    launch_env+=("EINFACH_MAIL_UI_PREVIEW_DESTINATION=$preview_dest")
+  fi
+
+  env "${launch_env[@]}" "$binary" </dev/null >"$log_path" 2>&1 &
   local pid=$!
 
   python3 -c '
@@ -192,10 +203,10 @@ for k, v in zip(keys, vals):
 ' "$run_id" "$pid" "$binary" "$git_rev" "$xdg_root" "$log_path" "$evidence_dir" "$REPO_ROOT" >"$env_file"
 
   local wait_json=""
-  if ! wait_json="$("$ORCA" computer wait --app "pid:$pid" --window-title "einfach-mail" --timeout 15000 --json 2>&1)"; then
+  if ! wait_json="$("$ORCA" computer wait --app "pid:$pid" --window-title "Einfach Mail" --timeout 15000 --json 2>&1)"; then
     terminate_verified_pid "$pid" "$binary" || true
     echo "$wait_json" >&2
-    die "einfach-mail window did not become ready on AT-SPI (see $log_path)"
+    die "Einfach Mail window did not become ready on AT-SPI (see $log_path)"
   fi
 
   python3 -c '
@@ -263,8 +274,8 @@ import json, sys
 win_data = json.loads(sys.argv[1])
 state_data = json.loads(sys.argv[2])
 windows = win_data.get("result", {}).get("windows", [])
-if not any(w.get("title") == "einfach-mail" for w in windows):
-    sys.stderr.write("error: window titled einfach-mail missing from list-windows\n")
+if not any(w.get("title") == "Einfach Mail" for w in windows):
+    sys.stderr.write("error: window titled Einfach Mail missing from list-windows\n")
     sys.exit(1)
 tree = state_data.get("result", {}).get("snapshot", {}).get("treeText", "")
 if not tree.strip():
@@ -416,10 +427,10 @@ print(json.dumps({
 
 cmd_headless() {
   cd "$REPO_ROOT"
-  CGO_ENABLED=0 go test -v -count=1 . ./internal/ui/...
-  go tool mygo vet .
-  go tool mygo vet internal/ui/theme
-  go tool mygo vet internal/ui/components
+  CGO_ENABLED=0 go test -count=1 . ./internal/ui/...
+  for pkg in . internal/ui/theme internal/ui/components internal/ui/settings internal/ui/account internal/ui/workspace internal/ui/mail internal/ui/calendar; do
+    go tool mygo vet "$pkg"
+  done
 }
 
 sub="${1:-}"
