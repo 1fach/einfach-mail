@@ -234,13 +234,13 @@ func (c CalendarCapabilities) String() string {
 
 // Capabilities is the mail and calendar actions a connected account supports.
 type Capabilities struct {
-	mail                      MailCapabilities
-	calendar                  CalendarCapabilities
-	mailWritePermissionReview bool
+	mail                  MailCapabilities
+	calendar              CalendarCapabilities
+	writePermissionReview bool
 }
 
 // NewCapabilities creates capabilities for the supported mail and calendar actions,
-// without the mail write permission review.
+// without the write permission review.
 func NewCapabilities(mail MailCapabilities, calendar CalendarCapabilities) Capabilities {
 	return Capabilities{mail: mail, calendar: calendar}
 }
@@ -251,21 +251,23 @@ func ReadOnlyMailCapabilities() Capabilities {
 }
 
 // FullAccessCapabilities returns every current mail and calendar action and
-// enables the mail write permission review.
+// enables the write permission review.
 func FullAccessCapabilities() Capabilities {
-	return NewCapabilities(FullMailCapabilities(), FullCalendarCapabilities()).WithMailWritePermissionReview()
+	return NewCapabilities(FullMailCapabilities(), FullCalendarCapabilities()).WithWritePermissionReview()
 }
 
-// WithMailWritePermissionReview returns a copy that enables the Microsoft Graph
-// mail permission review flow.
-func (c Capabilities) WithMailWritePermissionReview() Capabilities {
-	c.mailWritePermissionReview = true
+// WithWritePermissionReview returns a copy that enables the Microsoft Graph
+// incremental-consent review flow, which covers both the mail and the calendar
+// write scopes.
+func (c Capabilities) WithWritePermissionReview() Capabilities {
+	c.writePermissionReview = true
 	return c
 }
 
-// CanReviewMailWritePermission reports whether the account can request Microsoft
-// Graph mail write permission.
-func (c Capabilities) CanReviewMailWritePermission() bool { return c.mailWritePermissionReview }
+// CanReviewWritePermission reports whether the account can review Microsoft
+// Graph write permission through incremental consent. One account-level review
+// covers the mail and the calendar write scopes.
+func (c Capabilities) CanReviewWritePermission() bool { return c.writePermissionReview }
 
 // Mail returns the supported mail actions.
 func (c Capabilities) Mail() MailCapabilities { return c.mail }
@@ -275,9 +277,9 @@ func (c Capabilities) Calendar() CalendarCapabilities { return c.calendar }
 
 func (c Capabilities) String() string {
 	return fmt.Sprintf(
-		"Capabilities{mail: %v, calendar: %v, mail_write_permission_review: %t}",
+		"Capabilities{mail: %v, calendar: %v, write_permission_review: %t}",
 		c.mail,
 		c.calendar,
-		c.mailWritePermissionReview,
+		c.writePermissionReview,
 	)
 }

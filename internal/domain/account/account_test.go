@@ -102,7 +102,7 @@ func TestProfileRetainsReadOnlyMailCapabilities(t *testing.T) {
 	t.Parallel()
 	profile := newProfile(t, account.Identity{MailboxAddress: "ada@example.test"}, account.ReadOnlyMailCapabilities())
 	capabilities := profile.Capabilities()
-	if !capabilities.Mail().IsReadOnly() || capabilities.CanReviewMailWritePermission() {
+	if !capabilities.Mail().IsReadOnly() || capabilities.CanReviewWritePermission() {
 		t.Error("read-only capabilities allow writes or permission review")
 	}
 	if capabilities.Calendar() != (account.CalendarCapabilities{}) {
@@ -122,7 +122,7 @@ func TestMailCapabilitiesOnlyIncludeTheRequestedActions(t *testing.T) {
 		}
 	}
 	combined := account.NewCapabilities(capabilities, account.ViewOnlyCalendarCapabilities())
-	if combined.CanReviewMailWritePermission() {
+	if combined.CanReviewWritePermission() {
 		t.Error("NewCapabilities enabled permission review")
 	}
 }
@@ -237,7 +237,7 @@ func TestFullAccessIncludesAllImplementedActionsAndPermissionReview(t *testing.T
 			t.Errorf("full access lacks %v", action)
 		}
 	}
-	if !capabilities.CanReviewMailWritePermission() {
+	if !capabilities.CanReviewWritePermission() {
 		t.Error("full access lacks permission review")
 	}
 	if capabilities.Calendar() != account.FullCalendarCapabilities() {

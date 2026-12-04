@@ -37,7 +37,7 @@ type harness struct {
 // newHarness builds a Graph-shaped account, which can review permissions.
 func newHarness(t *testing.T, caps domainaccount.CalendarCapabilities, setup func(h *harness)) *harness {
 	t.Helper()
-	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), caps).WithMailWritePermissionReview()
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), caps).WithWritePermissionReview()
 	return newHarnessWithAccount(t, account, setup)
 }
 
@@ -435,7 +435,7 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 
 func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T) {
 	graph := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).
-		WithMailWritePermissionReview()
+		WithWritePermissionReview()
 	ews := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
 	for _, tc := range []struct {
 		name       string

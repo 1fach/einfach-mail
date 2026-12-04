@@ -429,7 +429,7 @@ func (v *View) mailCaps() domainaccount.MailCapabilities {
 }
 
 func (v *View) canReviewMailWritePermission() bool {
-	return v.account.Profile.Capabilities().CanReviewMailWritePermission() && v.opts.RequestPermission != nil
+	return v.account.Profile.Capabilities().CanReviewWritePermission() && v.opts.RequestPermission != nil
 }
 
 func (v *View) requestMailWritePermission() {

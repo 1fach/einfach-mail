@@ -61,7 +61,7 @@ func TestGraphAccountCapabilities(t *testing.T) {
 	t.Parallel()
 
 	caps := wire.GraphAccountCapabilities()
-	if !caps.CanReviewMailWritePermission() {
+	if !caps.CanReviewWritePermission() {
 		t.Fatalf("Graph capabilities must enable mail write permission review")
 	}
 	if !caps.Mail().Supports(account.MailActionCopy) || !caps.Mail().Supports(account.MailActionSetJunkStatus) {

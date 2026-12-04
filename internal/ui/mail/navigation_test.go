@@ -54,7 +54,7 @@ func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 	// Read-only account with permission review capability shows Read-only tag, hides write actions,
 	// and offers Review mail permissions... calling RequestPermission(PermissionMailReadWrite).
 	roCaps := domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, domainaccount.CalendarCapabilities{}).
-		WithMailWritePermissionReview()
+		WithWritePermissionReview()
 	ro := newMailTestHarness(t, roCaps)
 	roTT := ui.NewTester(ro.renderShell, 1280, 800)
 	defer ro.view.Close()

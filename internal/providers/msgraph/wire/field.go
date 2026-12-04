@@ -104,5 +104,5 @@ func GraphAccountCapabilities() account.Capabilities {
 	return account.NewCapabilities(
 		account.NewMailCapabilities(GraphMailActions()...),
 		account.FullCalendarCapabilities(),
-	).WithMailWritePermissionReview()
+	).WithWritePermissionReview()
 }
