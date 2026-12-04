@@ -1,0 +1,533 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/providers/msgraph/auth"
+	"einfach-mail/internal/providers/msgraph/transport"
+	"einfach-mail/internal/providers/msgraph/wire"
+	"einfach-mail/internal/providers/runtime"
+)
+
+// MailCapabilities returns the mail actions supported by the Microsoft Graph provider.
+func (p *Provider) MailCapabilities(
+	context.Context,
+	shared.AccountID,
+) (domainaccount.MailCapabilities, error) {
+	return domainaccount.NewMailCapabilities(wire.GraphMailActions()...), nil
+}
+
+// ListFolders lists visible mail folders for accountID.
+func (p *Provider) ListFolders(
+	ctx context.Context,
+	accountID shared.AccountID,
+) ([]domainmail.Folder, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.Folder, error) {
+		return p.api.ListFolders(opCtx, accountID, token)
+	})
+}
+
+// FreshFolderHierarchy reads and validates the complete folder hierarchy for accountID.
+func (p *Provider) FreshFolderHierarchy(
+	ctx context.Context,
+	accountID shared.AccountID,
+) (appmail.FolderHierarchySnapshot, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (appmail.FolderHierarchySnapshot, error) {
+		snap, err := p.api.FreshFolderHierarchy(opCtx, accountID, token)
+		if err != nil {
+			return appmail.FolderHierarchySnapshot{}, err
+		}
+		return convertFolderHierarchy(snap)
+	})
+}
+
+// CreateFolder creates a root or child mail folder and confirms its identity.
+func (p *Provider) CreateFolder(
+	ctx context.Context,
+	accountID shared.AccountID,
+	request appmail.FolderCreateRequest,
+) (domainmail.FolderReference, error) {
+	if parent, ok := request.Parent.Get(); ok && parent.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	return p.runFolderWriteOp(ctx, accountID, func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error) {
+		return p.api.CreateFolder(opCtx, accountID, wire.FolderCreateRequest{
+			Parent:      request.Parent,
+			DisplayName: request.DisplayName,
+		}, token)
+	})
+}
+
+// RenameFolder renames a mail folder when MailActionRenameFolder is supported.
+func (p *Provider) RenameFolder(
+	ctx context.Context,
+	accountID shared.AccountID,
+	request appmail.FolderRenameRequest,
+	expectedParent domainmail.FolderReference,
+) (domainmail.FolderReference, error) {
+	if request.Folder.AccountID() != accountID || expectedParent.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	if !slices.Contains(wire.GraphMailActions(), domainaccount.MailActionRenameFolder) {
+		return domainmail.FolderReference{}, appshared.ErrUnsupportedOperation
+	}
+	return p.runFolderWriteOp(ctx, accountID, func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error) {
+		return p.api.RenameFolder(opCtx, accountID, wire.FolderRenameRequest{
+			Folder:         request.Folder,
+			DisplayName:    request.DisplayName,
+			ExpectedParent: expectedParent,
+		}, token)
+	})
+}
+
+// MoveFolder moves a mail folder when MailActionMoveFolder is supported.
+func (p *Provider) MoveFolder(
+	ctx context.Context,
+	accountID shared.AccountID,
+	request appmail.FolderMoveRequest,
+) (domainmail.FolderReference, error) {
+	if request.Folder.AccountID() != accountID || request.Destination.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	if !slices.Contains(wire.GraphMailActions(), domainaccount.MailActionMoveFolder) {
+		return domainmail.FolderReference{}, appshared.ErrUnsupportedOperation
+	}
+	return p.runFolderWriteOp(ctx, accountID, func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error) {
+		return p.api.MoveFolder(opCtx, accountID, wire.FolderMoveRequest{
+			Folder:      request.Folder,
+			Destination: request.Destination,
+		}, token)
+	})
+}
+
+// MessageDeltaPage loads one page of folder message changes or a validated 410 reset.
+func (p *Provider) MessageDeltaPage(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	continuation shared.Option[domainmail.DeltaLink],
+) (appmail.DeltaResponse, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (appmail.DeltaResponse, error) {
+		req := wire.InitialMessageDeltaRequest()
+		if link, ok := continuation.Get(); ok {
+			req = wire.ContinueMessageDeltaRequest(link)
+		}
+		resp, err := p.api.MessageDeltaPage(opCtx, folder, req, token)
+		if err != nil {
+			return appmail.DeltaResponse{}, err
+		}
+		if resp.IsReset {
+			return appmail.NewDeltaResetResponse(resp.ResetLink), nil
+		}
+		return appmail.NewDeltaPageResponse(resp.Page, resp.ResponseBytes), nil
+	})
+}
+
+// FetchMessageBody fetches the raw untrusted body of messageID.
+func (p *Provider) FetchMessageBody(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+) (domainmail.MessageBody, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.MessageBody, error) {
+		return p.api.FetchMessageBody(opCtx, messageID, token)
+	})
+}
+
+// SetMessageReadState updates one message's read state without retrying.
+func (p *Provider) SetMessageReadState(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+	requested domainmail.ReadState,
+) (domainmail.ReadState, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.ReadState, error) {
+		return p.api.SetMessageReadState(opCtx, messageID, requested, token)
+	})
+}
+
+// MarkFolderRead marks every unread message in folder read if no read receipt risk exists.
+func (p *Provider) MarkFolderRead(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (appmail.MarkFolderReadReport, error) {
+	accountID := folder.AccountID()
+	res, err := runtime.Run(ctx, p.coordinator, func(opCtx context.Context) (appmail.MarkFolderReadReport, error) {
+		token, err := p.ensureAccessToken(opCtx, accountID)
+		if err != nil {
+			return appmail.MarkFolderReadReport{}, mapMailAccessTokenError(err)
+		}
+		result, err := p.api.MarkFolderRead(opCtx, folder, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return appmail.MarkFolderReadReport{}, mapMailGraphError(err)
+		}
+		if result.InvalidateAccessToken {
+			p.session.InvalidateAccessTokenIfCurrent(accountID, token)
+		}
+		if result.NoUnread {
+			return appmail.NoUnreadReport(), nil
+		}
+		counts, err := appmail.NewMarkFolderReadCounts(result.Counts.Total, appmail.MarkFolderReadBreakdown{
+			Confirmed:    result.Counts.Confirmed,
+			Failed:       result.Counts.Failed,
+			Uncertain:    result.Counts.Uncertain,
+			NotAttempted: result.Counts.NotAttempted,
+		})
+		if err != nil {
+			return appmail.MarkFolderReadReport{}, appshared.ErrInvalidResponse
+		}
+		return appmail.ItemsReport(counts), nil
+	})
+	return res, mapRuntimeError(err)
+}
+
+// SetMessageFollowUpFlagStatus sets one message's follow-up flag status without retrying.
+func (p *Provider) SetMessageFollowUpFlagStatus(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+	status domainmail.FollowUpFlagStatus,
+) (domainmail.FollowUpFlagStatus, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.FollowUpFlagStatus, error) {
+		return p.api.SetMessageFollowUpFlagStatus(opCtx, messageID, status, token)
+	})
+}
+
+// MoveMessage moves messageID into destination without retrying.
+func (p *Provider) MoveMessage(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID shared.MessageID,
+	destination domainmail.FolderReference,
+) (shared.MessageID, error) {
+	if source.AccountID() != destination.AccountID() {
+		return shared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	return runMailOp(ctx, p, source.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (shared.MessageID, error) {
+		return p.api.MoveMessage(opCtx, messageID, destination, token)
+	})
+}
+
+// CopyMessage copies messageID into destination without retrying.
+func (p *Provider) CopyMessage(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID shared.MessageID,
+	destination domainmail.FolderReference,
+) (shared.MessageID, error) {
+	if source.AccountID() != destination.AccountID() {
+		return shared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	return runMailOp(ctx, p, source.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (shared.MessageID, error) {
+		return p.api.CopyMessage(opCtx, messageID, destination, token)
+	})
+}
+
+// SetJunkStatus moves messageID to the resolved Junk Email or Inbox destination folder.
+func (p *Provider) SetJunkStatus(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID shared.MessageID,
+	status domainmail.JunkStatus,
+	destinationFolderID shared.FolderID,
+) (shared.MessageID, error) {
+	destination := domainmail.NewFolderReference(source.AccountID(), destinationFolderID)
+	return runMailOp(ctx, p, source.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (shared.MessageID, error) {
+		return p.api.SetMessageJunkStatus(opCtx, wire.JunkStatusRequest{
+			MessageID:   messageID,
+			Status:      status,
+			Destination: destination,
+		}, token)
+	})
+}
+
+// WellKnownFolder resolves one well-known folder alias for accountID.
+func (p *Provider) WellKnownFolder(
+	ctx context.Context,
+	accountID shared.AccountID,
+	kind domainmail.FolderKind,
+) (domainmail.FolderReference, bool, error) {
+	type wellKnownResult struct {
+		ref   domainmail.FolderReference
+		found bool
+	}
+	res, err := runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (wellKnownResult, error) {
+		opt, err := p.api.WellKnownFolder(opCtx, accountID, kind, token)
+		if err != nil {
+			return wellKnownResult{}, err
+		}
+		ref, found := opt.Get()
+		return wellKnownResult{ref: ref, found: found}, nil
+	})
+	if err != nil {
+		return domainmail.FolderReference{}, false, err
+	}
+	return res.ref, res.found, nil
+}
+
+// FolderKinds resolves the mailbox's well-known folder assignments.
+func (p *Provider) FolderKinds(
+	ctx context.Context,
+	accountID shared.AccountID,
+) (domainmail.FolderKindResolution, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.FolderKindResolution, error) {
+		return p.api.ResolveFolderKinds(opCtx, token)
+	})
+}
+
+// SendMail submits one plain-text message without retrying.
+func (p *Provider) SendMail(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draft domainmail.Draft,
+) error {
+	_, err := runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.SendMail(opCtx, draft, token)
+	})
+	return err
+}
+
+// ReplyToMessage submits one plain-text reply without retrying.
+func (p *Provider) ReplyToMessage(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draft domainmail.ReplyDraft,
+) error {
+	if draft.Source().AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	_, err := runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.ReplyToMessage(opCtx, draft, token)
+	})
+	return err
+}
+
+// ReadForwardSourceText fetches a verified plain-text forward source snapshot.
+func (p *Provider) ReadForwardSourceText(
+	ctx context.Context,
+	accountID shared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ForwardSourceText, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ForwardSourceText{}, appshared.ErrAccountMismatch
+	}
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.ForwardSourceText, error) {
+		return p.api.ReadForwardSourceText(opCtx, source, token)
+	})
+}
+
+// CreateReplyAllDraft creates one reply-all draft without retrying.
+func (p *Provider) CreateReplyAllDraft(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draft domainmail.ReplyAllDraft,
+) (shared.MessageID, error) {
+	if draft.Source().AccountID() != accountID {
+		return shared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	return runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (shared.MessageID, error) {
+		return p.api.CreateReplyAllDraft(opCtx, draft, token)
+	})
+}
+
+// CreateForwardDraft creates one forward draft without retrying.
+func (p *Provider) CreateForwardDraft(
+	ctx context.Context,
+	accountID shared.AccountID,
+	submission domainmail.ForwardSubmission,
+) (shared.MessageID, error) {
+	if submission.Source().AccountID() != accountID {
+		return shared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	return runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (shared.MessageID, error) {
+		return p.api.CreateForwardDraft(opCtx, submission, token)
+	})
+}
+
+// SendDraft dispatches a previously created draft without retrying.
+func (p *Provider) SendDraft(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draftID shared.MessageID,
+) error {
+	_, err := runSendOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.SendDraft(opCtx, draftID, token)
+	})
+	return err
+}
+
+func (p *Provider) runFolderWriteOp(
+	ctx context.Context,
+	accountID shared.AccountID,
+	op func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error),
+) (domainmail.FolderReference, error) {
+	res, err := runtime.Run(ctx, p.coordinator, func(opCtx context.Context) (domainmail.FolderReference, error) {
+		token, err := p.ensureAccessToken(opCtx, accountID)
+		if err != nil {
+			return domainmail.FolderReference{}, mapMailAccessTokenError(err)
+		}
+		writeRes, err := op(opCtx, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return domainmail.FolderReference{}, mapMailGraphError(err)
+		}
+		return p.finishFolderWriteResult(accountID, token, writeRes)
+	})
+	return res, mapRuntimeError(err)
+}
+
+func runMailOp[T any](
+	ctx context.Context,
+	p *Provider,
+	accountID shared.AccountID,
+	op func(opCtx context.Context, token *auth.AccessToken) (T, error),
+) (T, error) {
+	return runTokenOp(ctx, p, accountID, mapMailAccessTokenError, mapMailGraphError, op)
+}
+
+func runSendOp[T any](
+	ctx context.Context,
+	p *Provider,
+	accountID shared.AccountID,
+	op func(opCtx context.Context, token *auth.AccessToken) (T, error),
+) (T, error) {
+	return runTokenOp(ctx, p, accountID, mapSendAccessTokenError, mapSendGraphError, op)
+}
+
+func (p *Provider) finishFolderWriteResult(
+	accountID shared.AccountID,
+	token *auth.AccessToken,
+	writeRes wire.FolderWriteResult,
+) (domainmail.FolderReference, error) {
+	if writeRes.InvalidateAccessToken {
+		p.session.InvalidateAccessTokenIfCurrent(accountID, token)
+	}
+	if writeRes.Err != nil {
+		p.invalidateOnRejectedToken(accountID, token, writeRes.Err)
+		return domainmail.FolderReference{}, mapMailGraphError(writeRes.Err)
+	}
+	return writeRes.Folder, nil
+}
+
+func convertFolderHierarchy(snap wire.FolderHierarchySnapshot) (appmail.FolderHierarchySnapshot, error) {
+	entries := make([]appmail.FolderHierarchyEntry, 0, len(snap.Entries))
+	for _, entry := range snap.Entries {
+		var kind appmail.FolderHierarchyEntryKind
+		switch entry.Kind {
+		case wire.FolderHierarchyOrdinary:
+			kind = appmail.FolderEntryOrdinaryMail
+		case wire.FolderHierarchySearch:
+			kind = appmail.FolderEntrySearch
+		case wire.FolderHierarchyUnsupported:
+			kind = appmail.FolderEntryUnsupported
+		default:
+			return appmail.FolderHierarchySnapshot{}, transport.ErrInvalidResponse
+		}
+		entries = append(entries, appmail.NewFolderHierarchyEntry(
+			entry.Reference,
+			entry.Parent,
+			entry.IsHidden,
+			kind,
+		))
+	}
+	converted, err := appmail.NewFolderHierarchySnapshot(snap.AccountID, snap.MailboxRoot, entries)
+	if err != nil {
+		return appmail.FolderHierarchySnapshot{}, transport.ErrInvalidResponse
+	}
+	return converted, nil
+}
+
+func mapMailAccessTokenError(err error) error {
+	switch {
+	case errors.Is(err, auth.ErrSignInRequired),
+		errors.Is(err, auth.ErrSignInExpired),
+		errors.Is(err, auth.ErrAccessTokenRejected):
+		return appshared.ErrSignInRequired
+	case errors.Is(err, auth.ErrAccountMismatch):
+		return appshared.ErrAccountMismatch
+	case errors.Is(err, auth.ErrAccessDenied):
+		return appshared.ErrAccessDenied
+	case errors.Is(err, auth.ErrCredentialStoreUnavailable):
+		return appshared.ErrCredentialStoreUnavailable
+	default:
+		return appshared.ErrServiceUnavailable
+	}
+}
+
+func mapSendAccessTokenError(err error) error {
+	switch {
+	case errors.Is(err, auth.ErrSignInRequired),
+		errors.Is(err, auth.ErrSignInExpired),
+		errors.Is(err, auth.ErrAccessTokenRejected):
+		return appshared.ErrSignInRequired
+	case errors.Is(err, auth.ErrAccountMismatch):
+		return appshared.ErrAccountMismatch
+	case errors.Is(err, auth.ErrAccessDenied):
+		return appmail.ErrSendPermissionRequired
+	default:
+		return appshared.ErrServiceUnavailable
+	}
+}
+
+func mapMailGraphError(err error) error {
+	var rlErr *transport.RateLimitError
+	if errors.As(err, &rlErr) {
+		return &appshared.RateLimitedError{RetryAfter: rlErr.RetryAfter}
+	}
+	switch {
+	case errors.Is(err, transport.ErrAccessTokenRejected):
+		return appshared.ErrSignInRequired
+	case errors.Is(err, transport.ErrAccessDenied):
+		return appshared.ErrAccessDenied
+	case errors.Is(err, transport.ErrMessageUpdateOutcomeUnknown):
+		return appmail.ErrMessageUpdateOutcomeUnknown
+	case errors.Is(err, transport.ErrFolderWriteOutcomeUnknown),
+		errors.Is(err, transport.ErrFolderCreateOutcomeUnknownInvalidateAccessToken):
+		return appmail.ErrFolderWriteOutcomeUnknown
+	case errors.Is(err, transport.ErrReadReceiptRisk):
+		return appmail.ErrReadReceiptRisk
+	case errors.Is(err, transport.ErrResponseTooLarge),
+		errors.Is(err, transport.ErrPaginationLimitExceeded):
+		return appshared.ErrResourceLimitExceeded
+	case errors.Is(err, transport.ErrInvalidResponse),
+		errors.Is(err, transport.ErrUnsafeLink),
+		errors.Is(err, transport.ErrInvalidRecord):
+		return appshared.ErrInvalidResponse
+	case errors.Is(err, transport.ErrMessageMoveOutcomeUnknown):
+		return appmail.ErrMoveOutcomeUnknown
+	case errors.Is(err, transport.ErrMessageCopyOutcomeUnknown):
+		return appmail.ErrCopyOutcomeUnknown
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	default:
+		return appshared.ErrServiceUnavailable
+	}
+}
+
+func mapSendGraphError(err error) error {
+	var rlErr *transport.RateLimitError
+	if errors.As(err, &rlErr) {
+		return &appshared.RateLimitedError{RetryAfter: rlErr.RetryAfter}
+	}
+	switch {
+	case errors.Is(err, transport.ErrAccessTokenRejected):
+		return appshared.ErrSignInRequired
+	case errors.Is(err, transport.ErrAccessDenied):
+		return appmail.ErrSendPermissionRequired
+	case errors.Is(err, transport.ErrSendRejected):
+		return appmail.ErrSendRejected
+	case errors.Is(err, transport.ErrSendOutcomeUnknown):
+		return appmail.ErrSendOutcomeUnknown
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	default:
+		return appshared.ErrServiceUnavailable
+	}
+}

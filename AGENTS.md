@@ -1,132 +1,84 @@
 # Instructions for contributors and coding agents
 
-This file applies to the whole repository. Follow it before changing code or project plans.
+This repository contains **Einfach Mail**, a native Linux desktop mail and calendar client built in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v0.11.1`).
 
-## Read the current project state
+Read `docs/architecture.md` and `docs/ews-design.md` before changing code.
 
-Before starting work, read:
+## Upstream protocol references (READ-ONLY)
 
-1. `docs/project/status.md` for the current milestone and blockers.
-2. `docs/product/brief.md` for the product goal and scope.
-3. `docs/architecture/system.md` for component ownership and data flow.
-4. The relevant records in `docs/decisions/` for accepted constraints.
+- `/home/frenico/Documents/development/einfach-mail-refs/evolution-ews` (LGPL-2.1, `src/EWS/` — EWS mail/`camel`, calendar, contacts/addressbook, GAL/OAB, Autodiscover, auth)
+- `/home/frenico/Documents/development/einfach-mail-refs/davmail` (GPL-2.0, `src/java/davmail/exchange/ews/` — `EwsExchangeSession` mail, calendar, contacts/GAL, Autodiscover, Exchange server quirks)
+- Treat upstream protocol references as read-only source inspection only. Never copy copyleft code or build against them. Microsoft documentation remains authoritative; cross-check EWS protocol behavior across `evolution-ews` and `davmail` when Exchange server quirks arise.
 
-Read nearby source and tests before editing them. Treat checked-in files as the source of truth.
+Preserve every domain invariant, capability gate, write-safety/no-replay contract, recovery marker flow, and security boundary while writing clean, idiomatic Go.
 
-## Keep project memory in one place
+## Hard rules
 
-- Put the current milestone, active risks, and next actions in `docs/project/status.md`.
-- Put product scope and user outcomes in `docs/product/brief.md`.
-- Record lasting architectural choices in a numbered ADR under `docs/decisions/`.
-- Keep implementation plans and acceptance criteria in issues once the repository has a remote. Do not copy issue plans into `status.md`.
-- Update `docs/project/roadmap.md` when a milestone changes. Mark completed work only after checking the resulting code or behavior.
-- Do not add personal agent memory files. Durable project facts belong in the files above.
-- Agent guidance lives in `.agents/skills/`. `skills-lock.json` records each source and computed hash. Use the Skills CLI, normally `npx skills add`, to add or update skills; do not edit copied skill files or the lock by hand. Use a repo-relative local source for project-owned skills that have no upstream.
+1. **`CGO_ENABLED=0` for all desktop builds and tests.**
+   - Never use `import "C"`. Never add CGO-dependent libraries or native bridge modules; keep production desktop builds 100% pure Go.
+   - Always verify with `CGO_ENABLED=0 go build ./...`, `CGO_ENABLED=0 go vet ./...`, and `CGO_ENABLED=0 go test ./...`.
+   - Note: `go test -race ./...` requires CGO on Linux to link the Go race detector runtime; run `go test -race ./...` *without* `CGO_ENABLED=0` for race detection, while keeping all production code CGO-free.
+2. **Architecture and layout are already decided.**
+   - Follow `docs/architecture.md` strictly: `internal/domain` → `internal/application` ← `internal/persistence` & `internal/providers`, and `internal/ui` → `internal/application` & `internal/domain`.
+   - Keep `main.go` at the repository root as expected by `mygo` CLI (`mygo.json`, `go tool mygo vet .`). Do not move `main.go` under `cmd/` and do not ask the user to re-pick layout or DI frameworks — use manual constructor dependency injection.
+3. **MyGo native UI (`package ui`) rules.**
+   - Locate MyGo's pinned source and docs with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`, then read `ui/doc.go` and the relevant `docs/ui/*.md` guides before implementing UI code.
+   - Follow `.agents/skills/mygo-maintenance/SKILL.md`:
+     - Never store `ui.Element` or custom parts across build passes; store app model state and `ui.Handle`.
+     - Keep `*ui.Context` out of app state and background workers; use `c.Services()` and `Window.Update` from goroutines.
+     - Assign stable, unique `c.Key(key)` before building controls and configure fluent lists before `.Rows` with `.ItemKey`.
+     - Run `go tool mygo vet .` whenever changing `main.go` or `internal/ui/...`.
+4. **Strict package dependency direction.**
+   - `internal/domain/{shared,account,mail,calendar}`: **Go stdlib only**. Zero third-party imports, zero `mygo`, zero `database/sql`, zero `net/http`.
+   - `internal/application/{shared,account,mail,calendar}`: depends only on `internal/domain/...` and `github.com/microcosm-cc/bluemonday` (plus `golang.org/x/net/html` if needed for plain-text fallback). Owns provider and cache interfaces (ports) and workflows. Never imports concrete `persistence`, `providers`, or `ui`.
+   - `internal/persistence/{crypto,store,account,mail,calendar}`: implements `application` cache ports using `github.com/ncruces/go-sqlite3` (`embed`, `driver`, `vfs/adiantum`) and `mygo.Secrets` (behind a `SecretStore` interface for testability). Never imports `providers` or `ui`.
+   - `internal/providers/{runtime,router,msgraph,ews}`: implements `application` provider ports. Never imports `persistence` or `ui`.
+   - `internal/ui/{theme,components,workspace,account,mail,calendar,settings}`: pure MyGo `ui` views. `internal/ui/theme` and `internal/ui/components` are pure reusable UI helpers and must not import `internal/domain` or `internal/application`. Feature views (`workspace`, `account`, `mail`, `calendar`, `settings`) call `application` sessions/workflows and never touch `persistence` or `providers` directly.
 
-## Look for a library before writing general-purpose code
+## Security and provider safety rules
 
-When a need comes up, first look for a maintained Rust library that fits it. For general-purpose capabilities such as protocols, parsing, sanitization, storage, and operating-system integration, use a suitable library instead of writing that capability ourselves. Write custom code only when the review shows that no good library fits the requirements, and record why. Check current maintenance, platform support, license, MSRV, security history, API fit, features, and dependency cost. Compare alternatives for authentication, storage, network access, and untrusted content. Use `docs/project/dependency-review.md` to record the evidence. Keep Einfach Mail-specific product rules in the domain and application crates. Record major dependency choices in an ADR. Commit `Cargo.lock` for this application.
+- **Untrusted content:** Treat Graph/EWS responses, downloaded attachments, email bodies, calendar descriptions, and persisted cache rows as untrusted input.
+- **HTML sanitization:** Sanitize email HTML via `bluemonday` allowlist in `internal/application/mail` on render prep (`SanitizedEmailHTML`); never persist sanitized output. Strip scripts, remote images/loads, styles, frames, and active content. Revalidate links on activation.
+- **No secrets or PII in code/logs/tests:** Never put OAuth tokens, passwords, cache keys, message bodies, addresses, or calendar details in logs, UI error messages, SQLite plaintext, or test fixtures. Use synthetic test data only.
+- **Encryption at rest:** Encrypt local SQLite caches (including WAL/SHM pages) using `ncruces/go-sqlite3` Adiantum VFS with a 256-bit random key stored in the OS credential store (`mygo.Secrets`). Never auto-replace a missing key for an existing DB file.
+- **Write safety & no automatic retry:** Never retry uncertain provider writes (send, reply, event create/update/delete, read-state, flag, move, junk, folder create/rename/move). Persist durable recovery markers before dispatch and keep them until server reconciliation confirms outcome.
+- **Single active account & single process:** Enforce one active account at a time. Acquire `mygo.App.RequestSingleInstanceLock()` at desktop startup.
+- **EWS transport safety:** Follow `docs/ews-design.md`. Autodiscover probes concurrently (challenge-first HTTPS POX + unauthenticated plain-HTTP Step 3 redirect/SRV), pauses for user confirmation before third-party/redirect origins, and sends credentials only when provided and challenged with HTTP 401. Authenticated EWS uses connection-pinned HTTP/1.1 with full EPA NTLMv2 (`MsvAvTargetName`, RFC 5929 `MsvAvChannelBindings`, `MsvAvFlags`, MIC) / pluggable `Bearer` / TLS `Basic`, cookie jar, no automatic redirects, per-operation server version gating (`RequestServerVersion` starting at `Exchange2007_SP1` upgraded from `ServerVersionInfo`), and safe 1x re-auth on `401` before dispatch.
 
-## Use project skills
+## pstack workflow
 
-- Use `Einfach Mail` as the product name in user-facing text and project documents. Use the `einfach-` prefix for Cargo package names.
-- Follow [ADR 0061](docs/decisions/0061-feature-first-module-layout-and-test-placement.md) and the reviewed [issue #282 path map](https://github.com/1fach/einfach-mail/issues/282) when moving modules or tests. Preserve crate boundaries, public re-exports, and item visibility.
-- Use the relevant pstack skill for design and investigation. Use `architect` for new boundaries, ownership, and data flow. Use `how` and `why` to inspect existing behavior and rationale. Use `blast-radius` for changes that cross callers, persistence, providers, or lifecycle boundaries. Apply the relevant `principle-*` skills when their design problem appears.
-- Run the `clean-code-guard` pass after code edits and when reviewing code, before presenting or committing the result.
-- Use `rust-best-practices` when writing or refactoring Rust and `rust-review` when reviewing Rust. Do not force unrelated skills onto a task.
-- Consult `rust-comments-rules` before deciding whether to add a Rust comment and whenever writing or editing one, including inline comments and Rustdoc.
-- Before GPUI framework, lifecycle, state, or component work, read `.agents/skills/gpui-kit/SKILL.md` and the relevant coding-guide sections. Before designing or changing visible UI, read `.agents/skills/gpui-kit-design-guides/SKILL.md` and its required design-guide sections.
+- **Orca harness and model config:** Read `/home/frenico/.pstack-orca-sync/docs/harness/orca.md` once per session and `/home/frenico/.pstack-orca-sync/pstack-models.md` before choosing worker models. Re-run `/setup-pstack` to change role models or reasoning budget.
+- **Orca delegation rule:** Route work that writes code, reviews, judges, or produces artifacts to Orca workers (`orchestration`) using the model mapped in `pstack-models.md`. Keep read-only codebase searches in the current session or its own read-only subagents.
+- **Workflow skills:** Use `/poteto-mode` for rigorous non-trivial tasks, and reach for specific pstack skills as needed:
+  - `/architect` for new boundaries, ownership, and data flow.
+  - `/how` and `/why` to inspect existing behavior and rationale.
+  - `/blast-radius` for changes crossing callers, persistence, providers, or lifecycle boundaries.
+  - `/interrogate` and `/arena` for cross-vendor adversarial review and parallel bakeoffs.
+  - `/swarm` for parallel independent slices.
+  - `/deslop` before commit and `/unslop` for prose; apply relevant `principle-*` skills when their design problem appears.
 
-## Use upstream source references
+## Installed project skills
 
-- `repos/thunderbird/` contains the pinned, squashed snapshot of the [official Thunderbird desktop repository](https://github.com/thunderbird/thunderbird-desktop). Use it to inspect mail and calendar behavior. The identity research records its upstream commit.
-- `repos/wino-mail/` contains a pinned snapshot of [Wino Mail](https://github.com/bkaankose/Wino-Mail). It is GPL-3.0 licensed and exists for source inspection only.
-- `repos/msgraph-sdk-go/` contains the pinned [Microsoft Graph Go SDK](https://github.com/microsoftgraph/msgraph-sdk-go) snapshot.
-- `repos/io-msgraph/` contains the pinned [io-msgraph Rust client](https://github.com/pimalaya/io-msgraph) snapshot.
-- When Exchange behavior is unclear, such as a Microsoft Graph or EWS request shape, an error code, a well-known folder, a sync edge case, or an undocumented server quirk, compare how the reference clients handle it before deciding:
-  - EWS: Thunderbird's `repos/thunderbird/rust/ews_xpcom/` and `repos/thunderbird/rust/protocol_shared/`.
-  - Microsoft Graph: Thunderbird's `repos/thunderbird/rust/graph_xpcom/` and `repos/thunderbird/rust/ms_graph_tb/`, and Wino Mail's `repos/wino-mail/src/Wino.Core/Synchronizers/OutlookSynchronizer.cs` and `repos/wino-mail/src/Wino.Core/Extensions/OutlookIntegratorExtensions.cs`.
-  - Microsoft documentation stays authoritative. The reference clients show what works against real servers, not what is required.
-  - Decide with your own judgment for this app's constraints, such as untrusted input, the 90-day cache, and per-operation capabilities. Copy their behavior only when it fits, and never copy their code.
-  - Record the decision with the reference file and line, for example `sync_folder_hierarchy.rs:335`, in the PR description, and in the ADR or design log when the choice is lasting. Say when the clients disagree and which one you followed and why.
-- Treat all four trees as read-only references. Do not build against them or copy their source code into Einfach Mail. Check each upstream file's license and notices before using other material. Keep the product brief, architecture, security requirements, Microsoft documentation, and GPUI decisions authoritative.
-- Thunderbird has no root license file, and GitHub does not identify one SPDX license for the repository. Preserve its nested license files and notices.
-- Refresh a snapshot only after reviewing upstream changes. Keep the subtree merge history and use `--squash`:
-  - `git subtree pull --prefix=repos/thunderbird https://github.com/thunderbird/thunderbird-desktop.git main --squash`
-  - `git subtree pull --prefix=repos/wino-mail https://github.com/bkaankose/Wino-Mail.git main --squash`
-  - `git subtree pull --prefix=repos/msgraph-sdk-go https://github.com/microsoftgraph/msgraph-sdk-go.git main --squash`
-  - `git subtree pull --prefix=repos/io-msgraph https://github.com/pimalaya/io-msgraph.git master --squash`
+Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as appropriate:
+- `mygo-maintenance` — MyGo `package ui` lifetime, handles, threading, and `ui.NewTester` testing.
+- `golang-code-style` — idiomatic Go formatting, naming, small cohesive packages/functions.
+- `golang-project-layout` — package boundaries (respecting `docs/architecture.md` decisions).
+- `golang-error-handling` — explicit error wrapping (`%w`), sentinel/typed domain errors, no swallowed errors.
+- `golang-concurrency` — safe goroutine lifecycles, context cancellation, mutex/channel discipline.
+- `golang-security` — input validation, TLS/crypto hygiene, secret handling.
+- `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
+- `clean-code-guard` — review every non-trivial change before finishing/reporting.
+- `verify-einfach-mail` — build, launch in isolation, drive the native Linux MyGo desktop app via AT-SPI, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
+- `formal-verify-cache-lifecycle` — TLA+/TLC model check and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 
-## Work in small, reviewable changes
+## Verification commands
 
-1. Identify the user outcome and acceptance criteria before editing.
-2. Check whether the task changes product scope, security, provider behavior, data ownership, or a public boundary. Write or update an ADR before implementing such a change.
-3. Keep each change within one user outcome. Avoid unrelated cleanup.
-4. Update docs when behavior, setup, a decision, or project status changes.
-5. Run the checks in `README.md` that apply to the change. Add regression tests for changed behavior.
-6. Report the files changed, checks run, and any unverified behavior in the pull request.
+Run from the worktree root before committing or reporting completion:
 
-Do not claim that a feature works because it compiles. For provider work, verify the real request and response path against a test tenant or a recorded, sanitized fixture. Never place tokens, message bodies, addresses, or calendar details in fixtures, issues, logs, or pull request text.
-
-## Current platform and remote workflow
-
-- Focus current development and verification on Linux. Defer Windows and macOS implementation work until a later roadmap milestone.
-- Run applicable checks locally. Batch related changes into a reviewable unit; do not push partial changes just to start GitHub Actions.
-
-## Keep the dependency direction
-
-```text
-desktop UI -> application -> domain
-                    ^
-                    |
-              infrastructure
+```sh
+CGO_ENABLED=0 go build ./...
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go test ./...
+go test -race ./...
+go tool mygo vet .
 ```
-
-- `crates/domain` owns mail and calendar concepts and their invariants. It must not depend on GPUI, Microsoft Graph, HTTP, SQLite, or frontend code.
-- `crates/application` owns user workflows and ports. It depends on domain concepts, not on concrete providers or storage engines.
-- `apps/desktop` owns GPUI lifecycle, native views, keyboard actions, and operating-system integration. It calls application workflows and contains no provider or persistence rules.
-- Provider and persistence adapters translate external formats into application and domain types. Parse and validate external data at those boundaries.
-- Keep UI state in GPUI entities and views. Views must not call Microsoft Graph or access the database directly.
-
-Do not add an abstraction that only forwards calls. Add a crate when it owns a real rule or boundary.
-
-## Rust rules
-
-- Use the `rust-best-practices` skill for every Rust change.
-- Prefer concrete types, private fields, `Result` for failures, and newtypes for values that have different meanings.
-- Keep parsing and validation at external boundaries. Internal functions should receive valid domain values.
-- Do not use `unwrap()` on fallible paths. Use `expect("reason")` only for an invariant that cannot be expressed as a `Result`.
-- Avoid public APIs until another crate needs them. Keep domain types independent of Graph JSON and database rows.
-- Do not add `unsafe` code. The workspace forbids it unless a future ADR approves a narrow, justified exception.
-- Put lint configuration in `Cargo.toml`. Do not add `#![deny(warnings)]`.
-- Keep `depgraph-rules.toml` aligned with every workspace crate and its allowed direct internal dependencies. Run `cargo depgraph-check check` after changing workspace manifests and `cargo deny check bans` after changing dependencies; CI enforces both checks.
-
-## Mail and calendar security
-
-- Treat Graph responses, downloaded attachments, email bodies, calendar descriptions, and saved data as untrusted input.
-- Search for a maintained parser or sanitizer before writing one. Remove scripts, remote loads, active content, and unsafe navigation from rendered email. Keep remote images and other remote content blocked by default.
-- Keep the main application UI native GPUI. If a browser engine is needed for rich email, isolate it to the message body and make its use a separate architecture decision. Do not expose app commands, tokens, or mailbox data to message content.
-- Keep OAuth tokens out of views, logs, SQLite rows, source files, and test fixtures. Use operating-system credential storage after the authentication design is approved.
-- Request delegated Microsoft Graph permissions for the signed-in user. Do not request tenant-wide application permissions for this desktop client.
-- Use Microsoft Graph v1.0 for Exchange Online. Do not add Exchange Web Services calls for Exchange Online.
-- Never use real mailbox data in automated tests. Use synthetic fixtures with personal data removed.
-
-## UI and accessibility
-
-- Keep mail, calendar, and account settings in the same native desktop application.
-- Prefer keyboard-accessible controls with visible focus and clear loading, empty, error, and offline states.
-- Do not add controls that look interactive until they perform an action or explain why they are unavailable.
-- Follow the accepted GPUI Kit decision. For a new UI framework or navigation model, compare working options and record the choice before implementation.
-
-## Pull request gate
-
-Every pull request must:
-
-- link to one issue or explain why no issue is needed;
-- state the user-visible outcome;
-- list behavior and security risks;
-- update the relevant docs and ADRs;
-- pass workspace dependency policy checks, the Rust 1.95 MSRV compile check, formatting, Clippy, rustdoc, `cargo audit --deny yanked`, and workspace tests in CI;
-- include evidence for any UI or provider behavior it changes.
-
-Use `.github/PULL_REQUEST_TEMPLATE.md` and the issue templates. Do not merge with a failing required check.

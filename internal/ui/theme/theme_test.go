@@ -1,0 +1,277 @@
+package theme
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// installView records what Install returned and what the window's theme and
+// root looked like after it, on each build.
+type installView struct {
+	translucent bool
+	palette     Palette
+	theme       ui.Theme
+	vibrancy    bool
+}
+
+func (v *installView) build(c *ui.Context) {
+	v.palette = Install(c, v.translucent)
+	v.theme = *c.Theme()
+	v.vibrancy = c.Vibrancy()
+	ui.Text(c, "content")
+}
+
+func TestInstallFollowsTheSystemAppearance(t *testing.T) {
+	tests := []struct {
+		name string
+		dark bool
+		want Palette
+	}{
+		{name: "light", dark: false, want: Light()},
+		{name: "dark", dark: true, want: Dark()},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v := &installView{}
+			tt := ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Dark: tc.dark})
+			if v.palette.Dark != tc.dark || v.palette.Window != tc.want.Window {
+				t.Errorf("palette dark=%v window=%+v, want dark=%v window=%+v",
+					v.palette.Dark, v.palette.Window, tc.dark, tc.want.Window)
+			}
+			if v.theme.Dark != tc.dark || v.theme.Background != tc.want.Content {
+				t.Errorf("theme dark=%v background=%+v", v.theme.Dark, v.theme.Background)
+			}
+			// The appearance can change while the window is open.
+			tt.SetDark(!tc.dark)
+			if v.palette.Dark == tc.dark {
+				t.Errorf("palette dark = %v after the system switched to dark=%v", v.palette.Dark, !tc.dark)
+			}
+		})
+	}
+}
+
+func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
+	for _, p := range []Palette{Light(), Dark()} {
+		name := "light"
+		if p.Dark {
+			name = "dark"
+		}
+		t.Run(name, func(t *testing.T) {
+			got := p.UITheme()
+			checks := []struct {
+				token     string
+				got, want ui.Color
+			}{
+				{"background", got.Background, p.Content},
+				{"text", got.Text, p.Text},
+				{"muted", got.TextMuted, p.TextMuted},
+				{"accent", got.Accent, p.Primary},
+				{"accent text", got.AccentText, p.OnPrimary},
+				{"danger", got.Danger, p.Danger.Base},
+				{"warning", got.Warning, p.Warning.Base},
+				{"success", got.Success, p.Success.Base},
+				{"focus", got.Focus, p.Ring},
+				{"border", got.Border, p.ControlBorder},
+			}
+			for _, check := range checks {
+				if check.got != check.want {
+					t.Errorf("%s = %+v, want %+v", check.token, check.got, check.want)
+				}
+			}
+			if got.Dark != p.Dark {
+				t.Errorf("Dark = %v, want %v", got.Dark, p.Dark)
+			}
+			if got.Radius != RadiusControl || got.Spacing != SpaceXS || got.FontSize != FontBody {
+				t.Errorf("metrics radius=%v spacing=%v font=%v", got.Radius, got.Spacing, got.FontSize)
+			}
+			if got.FocusRingWidth != FocusRingWidth || got.FocusRingOffset != FocusRingOffset {
+				t.Errorf("focus ring %v/%v", got.FocusRingWidth, got.FocusRingOffset)
+			}
+		})
+	}
+}
+
+func TestUIThemeIsAFreshCopyEachTime(t *testing.T) {
+	a, b := Light().UITheme(), Light().UITheme()
+	a.Radius = 99
+	if b.Radius == 99 {
+		t.Fatal("two themes share state: changing one changed the other")
+	}
+}
+
+func TestOfFollowsAThemedRegion(t *testing.T) {
+	var outer, inner Palette
+	view := func(c *ui.Context) {
+		outer = Of(c)
+		ui.Themed(c, Dark().UITheme()).Children(func() {
+			inner = Of(c)
+		})
+	}
+	ui.NewTester(view, 200, 100)
+	if outer.Dark || !inner.Dark {
+		t.Errorf("outer dark=%v inner dark=%v, want false and true", outer.Dark, inner.Dark)
+	}
+}
+
+func TestTranslucentNavigationNeedsBothTheSettingAndAMaterial(t *testing.T) {
+	tests := []struct {
+		name     string
+		enabled  bool
+		vibrancy bool
+		want     bool
+	}{
+		{name: "enabled with a material", enabled: true, vibrancy: true, want: true},
+		{name: "enabled without a material", enabled: true, vibrancy: false, want: false},
+		{name: "disabled with a material", enabled: false, vibrancy: true, want: false},
+		{name: "disabled without a material", enabled: false, vibrancy: false, want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got bool
+			view := func(c *ui.Context) {
+				got = Translucent(c, tc.enabled)
+				ui.Text(c, "x")
+			}
+			tt := ui.NewTester(view, 200, 100)
+			tt.SetVibrancy(tc.vibrancy)
+			tt.Frame()
+			if got != tc.want {
+				t.Errorf("Translucent = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNavigationTintLetsAMaterialShowThroughWithReadableText(t *testing.T) {
+	for _, p := range []Palette{Light(), Dark()} {
+		tinted := p.NavigationTint()
+		if tinted.A == 0 || tinted.A >= 255 {
+			t.Errorf("tint alpha = %d, want translucent but visible", tinted.A)
+		}
+		if tinted.R != p.Navigation.R || tinted.G != p.Navigation.G || tinted.B != p.Navigation.B {
+			t.Errorf("tint %+v changed the hue of %+v", tinted, p.Navigation)
+		}
+		if p.Navigation.A != 255 {
+			t.Errorf("the opaque navigation color has alpha %d", p.Navigation.A)
+		}
+		// Navigation text keeps its contrast over the tint on the material of
+		// its own appearance: white for light, black for dark.
+		material := ui.RGB(255, 255, 255)
+		if p.Dark {
+			material = ui.RGB(0, 0, 0)
+		}
+		if got := ContrastRatio(p.Text, tinted.Over(material)); got < 4.5 {
+			t.Errorf("dark=%v: text over the tinted surface %.2f:1", p.Dark, got)
+		}
+	}
+}
+
+func TestInstallMakesTheRootTransparentOnlyForTranslucentVibrancy(t *testing.T) {
+	tests := []struct {
+		name            string
+		translucent     bool
+		vibrancy        bool
+		wantTransparent bool
+	}{
+		{name: "translucent with a material", translucent: true, vibrancy: true, wantTransparent: true},
+		{name: "translucent without a material", translucent: true, vibrancy: false, wantTransparent: false},
+		{name: "opaque with a material", translucent: false, vibrancy: true, wantTransparent: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var rootBackground ui.Color
+			view := func(c *ui.Context) {
+				Install(c, tc.translucent)
+				rootBackground = c.Theme().Background
+				ui.Text(c, "x")
+			}
+			tt := ui.NewTester(view, 200, 100)
+			tt.SetVibrancy(tc.vibrancy)
+			tt.Frame()
+			if rootBackground != Light().Content {
+				t.Errorf("theme background = %+v, want the opaque content color", rootBackground)
+			}
+			// The root's own fill is not readable back from the context; the
+			// rendered pixel is.
+			px := tt.Image().RGBAAt(2, 2)
+			transparent := px.A < 255
+			if transparent != tc.wantTransparent {
+				t.Errorf("pixel alpha = %d, transparent = %v, want %v", px.A, transparent, tc.wantTransparent)
+			}
+		})
+	}
+}
+
+func TestStatusColors(t *testing.T) {
+	p := Light()
+	tests := []struct {
+		name string
+		tone Tone
+		want Status
+	}{
+		{name: "info", tone: ToneInfo, want: p.Info},
+		{name: "success", tone: ToneSuccess, want: p.Success},
+		{name: "warning", tone: ToneWarning, want: p.Warning},
+		{name: "error", tone: ToneError, want: p.Danger},
+		{name: "unknown reads as info", tone: Tone(99), want: p.Info},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := p.StatusColors(tc.tone)
+			if got.Icon != tc.want.Base || got.Border != tc.want.Base {
+				t.Errorf("icon %+v border %+v, want %+v", got.Icon, got.Border, tc.want.Base)
+			}
+			if got.Text != p.Text {
+				t.Errorf("text %+v, want the primary text color", got.Text)
+			}
+			if got.Background.R != tc.want.Base.R || got.Background.A == 0 || got.Background.A > 40 {
+				t.Errorf("background %+v is not a light tint of %+v", got.Background, tc.want.Base)
+			}
+		})
+	}
+}
+
+func TestStatusTextKeepsItsContrastOnEveryTint(t *testing.T) {
+	for _, p := range []Palette{Light(), Dark()} {
+		for _, tone := range []Tone{ToneInfo, ToneSuccess, ToneWarning, ToneError} {
+			colors := p.StatusColors(tone)
+			bg := colors.Background.Over(p.Content)
+			if got := ContrastRatio(colors.Text, bg); got < 4.5 {
+				t.Errorf("dark=%v %v: text on tint %.2f:1", p.Dark, tone, got)
+			}
+			if got := ContrastRatio(colors.Border, bg); got < 3 {
+				t.Errorf("dark=%v %v: border on tint %.2f:1", p.Dark, tone, got)
+			}
+		}
+	}
+}
+
+func TestToneString(t *testing.T) {
+	tests := map[Tone]string{
+		ToneInfo: "info", ToneSuccess: "success", ToneWarning: "warning", ToneError: "error", Tone(42): "unknown",
+	}
+	for tone, want := range tests {
+		if got := tone.String(); got != want {
+			t.Errorf("Tone(%d).String() = %q, want %q", int(tone), got, want)
+		}
+	}
+}
+
+func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
+	spaces := []float32{SpaceXS, SpaceS, SpaceM, SpaceL, SpaceXL, SpaceXXL}
+	for i, s := range spaces {
+		if int(s)%4 != 0 {
+			t.Errorf("space %v is off the 4 px grid", s)
+		}
+		if i > 0 && s <= spaces[i-1] {
+			t.Errorf("space scale not increasing at %v", s)
+		}
+	}
+	if !(RadiusControl < RadiusCard && RadiusCard < RadiusPill) {
+		t.Error("radii are not ordered control < card < pill")
+	}
+	if !(FontCaption < FontBody && FontBody < FontSubtitle && FontSubtitle < FontTitle) {
+		t.Error("type sizes are not ordered")
+	}
+}

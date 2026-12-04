@@ -1,0 +1,395 @@
+package workspace
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	appaccount "einfach-mail/internal/application/account"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainshared "einfach-mail/internal/domain/shared"
+	uiaccount "einfach-mail/internal/ui/account"
+	"einfach-mail/internal/ui/components"
+	uisettings "einfach-mail/internal/ui/settings"
+)
+
+type countingSessionOpener struct {
+	mu            sync.Mutex
+	factory       *appaccount.AccountSessionFactory
+	openCalls     atomic.Int32
+	fallbackCalls atomic.Int32
+	openErr       error
+	openStarted   chan struct{}
+	openGate      chan struct{}
+}
+
+func (o *countingSessionOpener) OpenSession(ctx context.Context, accountID domainshared.AccountID) (*appaccount.AccountSession, error) {
+	o.openCalls.Add(1)
+	o.mu.Lock()
+	started := o.openStarted
+	gate := o.openGate
+	err := o.openErr
+	o.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	if gate != nil {
+		<-gate
+	}
+	if err != nil {
+		return nil, err
+	}
+	return o.factory.OpenSession(ctx, accountID)
+}
+
+func (o *countingSessionOpener) RemoveAccountCache(ctx context.Context, accountID domainshared.AccountID) error {
+	o.fallbackCalls.Add(1)
+	return o.factory.RemoveAccountCache(ctx, accountID)
+}
+
+type testFeaturePane struct {
+	name   string
+	args   FeatureViewArgs
+	closed atomic.Bool
+}
+
+func (p *testFeaturePane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
+	ui.Column(c.Key("test-nav-" + p.name)).Grow(1).Padding(8).Children(func() {
+		ui.Text(c, p.name+" sidebar")
+	})
+}
+
+func (p *testFeaturePane) BuildContent(c *ui.Context, _ components.NavigationMode) {
+	components.Page(c, components.PageSpec{
+		ID:    "test-pane-" + p.name,
+		Title: p.name + " Workspace",
+	}, func() {
+		ui.Text(c, "Session bound to "+p.args.Account.Profile.Label())
+		if ui.Button(c.Key("trigger-perm-"+p.name), "Request write permission").Clicked() {
+			if p.name == "Mail" {
+				p.args.RequestPermission(appaccount.PermissionMailReadWrite)
+			} else {
+				p.args.RequestPermission(appaccount.PermissionCalendarReadWrite)
+			}
+		}
+	})
+}
+
+func (p *testFeaturePane) CanNavigateAway() bool { return true }
+func (p *testFeaturePane) Close()                { p.closed.Store(true) }
+
+type workspaceTestCacheFactory struct {
+	mu              sync.Mutex
+	accountID       domainshared.AccountID
+	sessionRemovals int
+	removeErr       error
+}
+
+func (f *workspaceTestCacheFactory) OpenForAccount(_ context.Context, accountID domainshared.AccountID) (appaccount.SessionCache, error) {
+	return &workspaceTestCache{parent: f, accountID: accountID}, nil
+}
+
+func (f *workspaceTestCacheFactory) RemoveForAccount(context.Context, domainshared.AccountID) error {
+	return nil
+}
+
+type workspaceTestCache struct {
+	previewSessionCache
+	parent    *workspaceTestCacheFactory
+	accountID domainshared.AccountID
+}
+
+func (c *workspaceTestCache) RemoveAccount(context.Context, domainshared.AccountID) error {
+	c.parent.mu.Lock()
+	defer c.parent.mu.Unlock()
+	c.parent.sessionRemovals++
+	return c.parent.removeErr
+}
+
+func waitWorkspaceUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
+}
+
+func newConnectedTestWorkspace(t *testing.T, failSignOut bool) (*Workspace, *countingSessionOpener, *workspaceTestCacheFactory, *previewProvider) {
+	t.Helper()
+	account := previewAccount(PreviewFullAccess)
+	provider := &previewProvider{account: account, restores: true}
+	workflow := appaccount.NewAccountWorkflow(provider)
+	_, found, err := workflow.RestoreAccount(context.Background())
+	if err != nil || !found {
+		t.Fatalf("restore preview account: found=%v err=%v", found, err)
+	}
+	cacheFactory := &workspaceTestCacheFactory{accountID: account.Profile.ID()}
+	if failSignOut {
+		cacheFactory.removeErr = appaccount.ErrPendingMailSend
+	}
+	appFactory := appaccount.NewAccountSessionFactory(provider, cacheFactory)
+	opener := &countingSessionOpener{factory: appFactory}
+
+	w := NewWorkspace(Options{
+		Workflow:           workflow,
+		SessionFactory:     opener,
+		SettingsStore:      uisettings.NewMemoryStore(uisettings.AppearanceSettings{}),
+		SkipInitialRestore: true,
+	})
+	w.Account().SetConnectedAccountForPreview(account)
+	return w, opener, cacheFactory, provider
+}
+
+func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
+	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
+	tt := ui.NewTester(w.Build, 1280, 800)
+
+	nav, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation")
+	if !ok {
+		t.Fatal("missing Navigation landmark")
+	}
+	if nav.Bounds.W != components.ExpandedPaneWidth {
+		t.Fatalf("wide nav width = %v, want %v", nav.Bounds.W, components.ExpandedPaneWidth)
+	}
+	for _, label := range []string{"Mail", "Calendar", "Accounts", "Settings"} {
+		if _, found := tt.AccessByRole(ui.RoleButton, label); !found {
+			t.Fatalf("missing destination button %q", label)
+		}
+	}
+	accountsBtn, _ := tt.AccessByRole(ui.RoleButton, "Accounts")
+	if accountsBtn.Current != ui.CurrentPage {
+		t.Fatalf("Accounts current = %v, want CurrentPage", accountsBtn.Current)
+	}
+
+	// Switch to compact size: rail width + drawer toggle appears.
+	tt.SetSize(640, 720)
+	nav, _ = tt.AccessByRole(ui.RoleNavigation, "Navigation")
+	if nav.Bounds.W != components.RailWidth {
+		t.Fatalf("compact nav width = %v, want %v", nav.Bounds.W, components.RailWidth)
+	}
+	if err := tt.Click("Open navigation"); err != nil {
+		t.Fatalf("open compact drawer: %v", err)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); !ok {
+		t.Fatal("expected expanded navigation drawer overlay")
+	}
+	// Escape closes drawer and returns focus to toggle.
+	tt.Key(0, ui.KeyEscape)
+	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); ok {
+		t.Fatal("Escape should close navigation drawer")
+	}
+	if !tt.Focused("Open navigation") {
+		t.Fatal("closing drawer should restore focus to Open navigation toggle")
+	}
+}
+
+func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
+	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
+	tt := ui.NewTester(w.Build, 1280, 800)
+
+	// Cmd+4 switches to Settings.
+	tt.Key(ui.Cmd, ui.Key4)
+	if w.Destination() != DestinationSettings {
+		t.Fatalf("Cmd+4 destination = %v, want Settings", w.Destination())
+	}
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("select Dark in Settings: %v", err)
+	}
+	if w.Settings().State().Settings().Theme != uisettings.ThemeDark {
+		t.Fatalf("theme = %v, want Dark", w.Settings().State().Settings().Theme)
+	}
+
+	// Cmd+3 switches to Accounts, Cmd+1 to Mail, Cmd+2 to Calendar.
+	tt.Key(ui.Cmd, ui.Key3)
+	if w.Destination() != DestinationAccounts {
+		t.Fatalf("Cmd+3 destination = %v, want Accounts", w.Destination())
+	}
+	tt.Key(ui.Cmd, ui.Key1)
+	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
+	tt.Key(ui.Cmd, ui.Key2)
+	if w.Destination() != DestinationCalendar {
+		t.Fatalf("Cmd+2 destination = %v, want Calendar", w.Destination())
+	}
+}
+
+func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testing.T) {
+	w, opener, cacheFactory, _ := newConnectedTestWorkspace(t, true)
+	var mailPanes, calPanes []*testFeaturePane
+	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
+		p := &testFeaturePane{name: "Mail", args: args}
+		mailPanes = append(mailPanes, p)
+		return p
+	}
+	w.calendarFactory = func(args FeatureViewArgs) FeaturePane {
+		p := &testFeaturePane{name: "Calendar", args: args}
+		calPanes = append(calPanes, p)
+		return p
+	}
+
+	tt := ui.NewTester(w.Build, 1280, 800)
+
+	if err := tt.Click("Mail"); err != nil {
+		t.Fatalf("open Mail: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool {
+		return w.Destination() == DestinationMail && tt.HasText("Mail Workspace")
+	}, "Mail pane open")
+
+	firstSession := w.Session()
+	if firstSession == nil {
+		t.Fatal("expected non-nil AccountSession after opening Mail")
+	}
+	if opener.openCalls.Load() != 1 {
+		t.Fatalf("openCalls = %d, want 1", opener.openCalls.Load())
+	}
+
+	// Switch Mail -> Calendar -> Mail: same session pointer reused, old pane closed.
+	if err := tt.Click("Calendar"); err != nil {
+		t.Fatalf("open Calendar: %v", err)
+	}
+	if w.Destination() != DestinationCalendar || !tt.HasText("Calendar Workspace") {
+		t.Fatalf("expected Calendar Workspace, dest=%v texts=%q", w.Destination(), tt.Texts())
+	}
+	if !mailPanes[0].closed.Load() {
+		t.Fatal("expected previous Mail pane Closed on switch to Calendar")
+	}
+	if w.Session() != firstSession || opener.openCalls.Load() != 1 {
+		t.Fatalf("expected shared session reused without reopening (openCalls=%d)", opener.openCalls.Load())
+	}
+
+	// Request permission from Calendar -> switches to Accounts with pending review.
+	if err := tt.Click("Request write permission"); err != nil {
+		t.Fatalf("click request permission: %v", err)
+	}
+	if w.Destination() != DestinationAccounts {
+		t.Fatalf("expected Accounts on permission request, got %v", w.Destination())
+	}
+	if req, ok := w.Account().PendingPermissionReview(); !ok || req != appaccount.PermissionCalendarReadWrite {
+		t.Fatalf("pending permission review = (%v, %v), want CalendarReadWrite", req, ok)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("cancel permission review: %v", err)
+	}
+
+	// Sign-out fails on pending mail send -> session is retained and used (not fallback).
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool {
+		return tt.HasText(uiaccount.CacheRemovalErrorMessage(appaccount.ErrPendingMailSend))
+	}, "pending mail send error on sign-out")
+	if w.Session() != firstSession {
+		t.Fatal("expected AccountSession retained when sign-out cache removal fails")
+	}
+	if opener.fallbackCalls.Load() != 0 {
+		t.Fatalf("fallback RemoveAccountCache calls = %d, want 0 while session retained", opener.fallbackCalls.Load())
+	}
+
+	// Resolve pending send and retry sign-out -> succeeds using retained session and releases it.
+	cacheFactory.mu.Lock()
+	cacheFactory.removeErr = nil
+	cacheFactory.mu.Unlock()
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("retry Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool {
+		return w.Account().Status().Kind == uiaccount.StatusDisconnected && w.Session() == nil
+	}, "sign out completed and session released")
+
+	cacheFactory.mu.Lock()
+	removals := cacheFactory.sessionRemovals
+	cacheFactory.mu.Unlock()
+	if removals != 2 {
+		t.Fatalf("session cache removals = %d, want 2 (failure + retry)", removals)
+	}
+}
+
+func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
+	w, opener, _, _ := newConnectedTestWorkspace(t, false)
+	opener.mu.Lock()
+	opener.openErr = appshared.ErrCacheMissingEncryptionKey
+	opener.mu.Unlock()
+
+	tt := ui.NewTester(w.Build, 1280, 800)
+
+	if err := tt.Click("Calendar"); err != nil {
+		t.Fatalf("click Calendar: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool {
+		return w.SessionOpenError() != nil && tt.HasText(uiaccount.CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey))
+	}, "session open error surface")
+
+	alert, ok := tt.AccessByRole(ui.RoleAlert, uiaccount.CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey))
+	if !ok || alert.Bounds.W == 0 {
+		t.Fatalf("expected visible alert InfoBar for cache open error: %+v, ok=%v", alert, ok)
+	}
+
+	// Now test stale open guard: block OpenSession, switch to another connected account, release open -> stale error ignored.
+	opener.mu.Lock()
+	opener.openErr = appshared.ErrCacheInvalidData
+	opener.openStarted = make(chan struct{}, 1)
+	opener.openGate = make(chan struct{})
+	opener.mu.Unlock()
+
+	if err := tt.Click("Mail"); err != nil {
+		t.Fatalf("click Mail: %v", err)
+	}
+	<-opener.openStarted
+
+	otherID, _ := domainshared.NewAccountID("other-account")
+	otherProfile, _ := domainaccount.NewProfile(otherID, domainaccount.Identity{
+		DisplayName:    "Lin Example",
+		MailboxAddress: "lin@example.test",
+	}, domainaccount.FullAccessCapabilities())
+	w.Account().SetConnectedAccountForPreview(appaccount.ConnectedAccount{
+		Profile:      otherProfile,
+		ProviderKind: appaccount.ProviderMicrosoftGraph,
+	})
+	close(opener.openGate)
+	time.Sleep(25 * time.Millisecond)
+	tt.Frame()
+
+	if w.SessionOpenError() != nil {
+		t.Fatalf("stale open error should be discarded after account changed, got %v", w.SessionOpenError())
+	}
+}
+
+func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		scenario PreviewScenario
+		dest     Destination
+		dark     bool
+		wantText string
+	}{
+		{name: "standard-accounts-light", scenario: PreviewStandard, dest: DestinationAccounts, dark: false, wantText: "Einfach Mail Preview"},
+		{name: "full-access-mail-dark", scenario: PreviewFullAccess, dest: DestinationMail, dark: true, wantText: "Mail view is not configured."},
+		{name: "full-access-calendar-light", scenario: PreviewFullAccess, dest: DestinationCalendar, dark: false, wantText: "Calendar view is not configured."},
+		{name: "disconnected-light", scenario: PreviewDisconnected, dest: DestinationAccounts, dark: false, wantText: "No account is connected."},
+		{name: "exchange-form-dark", scenario: PreviewExchangeForm, dest: DestinationAccounts, dark: true, wantText: "Discover endpoint"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := NewPreviewWorkspace(PreviewOptions{
+				Scenario:           tc.scenario,
+				InitialDestination: tc.dest,
+			})
+			tt := ui.NewTesterWith(w.Build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
+			if !tt.HasText(tc.wantText) {
+				t.Fatalf("expected %q in preview texts=%q", tc.wantText, tt.Texts())
+			}
+		})
+	}
+}

@@ -1,74 +1,74 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$REPO_ROOT"
 
-if [[ "$(uname -s)" != "Linux" ]]; then
-    printf '%s\n' "This check script targets Linux." >&2
-    exit 2
-fi
+echo "=== 1. Shell syntax checks ==="
+bash -n scripts/check-linux-local.sh
+bash -n .agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh
+bash -n .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
 
-if ! command -v python3 >/dev/null 2>&1; then
-    printf '%s\n' "python3 is required to run the source-map tests." >&2
-    exit 127
-fi
+echo "=== 2. Pure-Go build and vet ==="
+CGO_ENABLED=0 go build ./...
+CGO_ENABLED=0 go vet ./...
 
-if ! command -v cargo >/dev/null 2>&1; then
-    printf '%s\n' "cargo is not on PATH. Install Rust and add its bin directory to PATH." >&2
-    exit 127
-fi
+echo "=== 3. MyGo UI vet ==="
+for pkg in . ./internal/ui/theme ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar; do
+  echo "mygo vet $pkg"
+  go tool mygo vet "$pkg"
+done
 
-missing_cargo_tool=0
+echo "=== 4. Import boundary checks ==="
+go list -f '{{.ImportPath}} {{.Imports}}' ./... | python3 -c '
+import sys
 
-require_cargo_tool() {
-    local executable="$1"
-    local install_command="$2"
-    if ! command -v "$executable" >/dev/null 2>&1; then
-        printf 'Required check tool is missing: %s\n' "$executable" >&2
-        printf 'Install it with: %s\n' "$install_command" >&2
-        missing_cargo_tool=1
-    fi
-}
+errors = []
+for raw_line in sys.stdin:
+    line = raw_line.strip()
+    if not line:
+        continue
+    pkg, rest = line.split(" ", 1)
+    imports = rest.strip("[]").split()
+    if pkg.startswith("einfach-mail/internal/domain"):
+        for imp in imports:
+            if "." in imp or (imp.startswith("einfach-mail/") and not imp.startswith("einfach-mail/internal/domain")):
+                errors.append(f"{pkg} imports disallowed package {imp}")
+    elif pkg.startswith("einfach-mail/internal/application"):
+        for imp in imports:
+            if imp.startswith(("einfach-mail/internal/persistence", "einfach-mail/internal/providers", "einfach-mail/internal/ui")):
+                errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif pkg.startswith("einfach-mail/internal/persistence"):
+        for imp in imports:
+            if imp.startswith(("einfach-mail/internal/providers", "einfach-mail/internal/ui")):
+                errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif pkg.startswith("einfach-mail/internal/providers"):
+        for imp in imports:
+            if imp.startswith("einfach-mail/internal/ui"):
+                errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif pkg.startswith("einfach-mail/internal/ui"):
+        for imp in imports:
+            if imp.startswith(("einfach-mail/internal/persistence", "einfach-mail/internal/providers")):
+                errors.append(f"{pkg} imports forbidden layer {imp}")
+        if pkg in ("einfach-mail/internal/ui/mail", "einfach-mail/internal/ui/calendar"):
+            for imp in imports:
+                if imp == "einfach-mail/internal/ui/workspace" or imp.startswith("einfach-mail/internal/ui/workspace/"):
+                    errors.append(f"{pkg} imports forbidden package {imp}")
 
-require_cargo_tool cargo-depgraph-check "cargo install cargo-depgraph-check --version 0.1.0 --locked"
-require_cargo_tool cargo-deny "cargo install cargo-deny --version 0.20.2 --locked"
-require_cargo_tool cargo-audit "cargo install cargo-audit --version 0.22.2 --locked --no-default-features"
-if (( missing_cargo_tool != 0 )); then
-    exit 127
-fi
+if errors:
+    for err in errors:
+        sys.stderr.write("error: " + err + "\n")
+    sys.exit(1)
+print("Import boundaries OK")
+'
 
-if [[ -z "${OPENSSL_NO_VENDOR:-}" ]] && ! perl -MFindBin -e 1 >/dev/null 2>&1; then
-    if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl; then
-        export OPENSSL_NO_VENDOR=1
-        printf '%s\n' "Perl FindBin.pm is unavailable; using system OpenSSL for this local run."
-    else
-        printf '%s\n' "Perl FindBin.pm and system OpenSSL are both unavailable." >&2
-        exit 1
-    fi
-fi
+echo "=== 5. Formal cache-lifecycle sync check ==="
+.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --check-sync
 
-run() {
-    printf '\n==> %s\n' "$*"
-    "$@"
-}
+echo "=== 6. Pure-Go tests (-count=1) ==="
+CGO_ENABLED=0 go test -count=1 ./...
 
-run python3 -B -m unittest discover -s scripts/tests
-run python3 -B scripts/check-rust-module-layout.py
-run python3 -B scripts/check-calendar-versioned-api.py
-run cargo depgraph-check check
-run cargo deny check bans
-run cargo +1.95.0 check --workspace --all-targets --locked
-run cargo +1.95.0 check --package einfach-mail-desktop --features ui-preview --locked
-run cargo fmt --all -- --check
-run cargo clippy --workspace --all-targets --locked -- -D warnings
-run cargo doc --workspace --no-deps --locked
-if [[ -n "${EINFACH_RUSTSEC_DB:-}" ]]; then
-    run cargo audit --db "$EINFACH_RUSTSEC_DB" --no-fetch --deny yanked
-else
-    run cargo audit --deny yanked
-fi
-run cargo test --workspace --locked
-run cargo test --package einfach-mail-desktop --features ui-preview --locked
+echo "=== 7. Race detector tests (-race -count=1) ==="
+go test -race -count=1 ./...
 
-printf '\nLinux project checks passed.\n'
+echo "=== Linux local gate PASSED ==="

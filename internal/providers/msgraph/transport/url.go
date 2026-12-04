@@ -1,0 +1,641 @@
+package transport
+
+import (
+	"fmt"
+	"net/netip"
+	"net/url"
+	"path"
+	"strings"
+	"time"
+
+	"einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/domain/shared"
+)
+
+const (
+	// GraphAPIPathPrefix is the mandatory Graph v1.0 path prefix for every authenticated request.
+	GraphAPIPathPrefix = "/v1.0/"
+	// FolderSelect is the Graph $select projection for folder listing and well-known folder lookup.
+	FolderSelect = "id,displayName,isHidden,unreadItemCount"
+	// MessageSelect is the Graph $select projection for folder message delta sync.
+	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview"
+	// ForwardSourceSelect is the Graph $select projection for verified plain-text forward source reads.
+	ForwardSourceSelect = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body"
+	// CalendarEventEditSelect is the Graph $select projection for versioned calendar event reads.
+	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,changeKey"
+	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs.
+	MaxCalendarDeltaURLBytes = 16 * 1024
+)
+
+// URL is a validated Microsoft Graph URL belonging to a configured Authority.
+// All fmt formatting verbs print a redacted placeholder so tokens/cursors never appear in logs.
+type URL struct {
+	raw string
+}
+
+// Raw returns the exact validated URL string without normalization.
+func (u URL) Raw() string {
+	return u.raw
+}
+
+// Format prints a redacted representation for every fmt verb.
+func (u URL) Format(state fmt.State, _ rune) {
+	shared.WriteFormatted(state, "GraphURL(<redacted>)")
+}
+
+// String prevents accidental URL or cursor disclosure.
+func (URL) String() string {
+	return "GraphURL(<redacted>)"
+}
+
+// GoString prevents URL disclosure via %#v.
+func (URL) GoString() string {
+	return "GraphURL(<redacted>)"
+}
+
+type graphOrigin struct {
+	scheme string
+	host   string
+	port   string
+}
+
+// Authority pins all Graph requests and opaque continuation/reset links to one validated origin.
+type Authority struct {
+	baseURL       *url.URL
+	origin        graphOrigin
+	allowLoopback bool
+}
+
+// NewAuthorityFromProfileEndpoint derives the production Microsoft Graph v1.0 Authority from
+// a /v1.0/me endpoint, strictly requiring https://graph.microsoft.com:443.
+func NewAuthorityFromProfileEndpoint(endpoint *url.URL) (Authority, error) {
+	return newAuthorityFromProfileEndpoint(endpoint, false)
+}
+
+// NewLoopbackAuthorityFromProfileEndpoint derives an Authority for synthetic httptest fixtures
+// bound to a literal loopback IP (127.0.0.1 or ::1). All subsequent links must still match
+// the exact scheme, loopback IP, and port of endpoint.
+func NewLoopbackAuthorityFromProfileEndpoint(endpoint *url.URL) (Authority, error) {
+	return newAuthorityFromProfileEndpoint(endpoint, true)
+}
+
+func newAuthorityFromProfileEndpoint(endpoint *url.URL, allowLoopback bool) (Authority, error) {
+	if endpoint == nil || endpoint.Path != "/v1.0/me" || endpoint.User != nil || endpoint.Fragment != "" {
+		return Authority{}, ErrUnsafeLink
+	}
+	base := &url.URL{
+		Scheme: endpoint.Scheme,
+		Host:   endpoint.Host,
+		Path:   GraphAPIPathPrefix,
+	}
+	if !isAllowedGraphOrigin(base, allowLoopback) {
+		return Authority{}, ErrUnsafeLink
+	}
+	origin, err := originFromURL(base)
+	if err != nil {
+		return Authority{}, ErrUnsafeLink
+	}
+	return Authority{
+		baseURL:       base,
+		origin:        origin,
+		allowLoopback: allowLoopback,
+	}, nil
+}
+
+// ProfileURL validates endpoint against a.
+func (a Authority) ProfileURL(endpoint *url.URL) (URL, error) {
+	if endpoint == nil {
+		return URL{}, ErrUnsafeLink
+	}
+	return a.OpaqueLink(endpoint.String())
+}
+
+// RootFoldersURL returns GET /v1.0/me/mailFolders?$select=...
+func (a Authority) RootFoldersURL() (URL, error) {
+	return a.buildURL("me/mailFolders", "$select="+url.QueryEscape(FolderSelect))
+}
+
+// FolderHierarchyRootURL returns GET /v1.0/me/mailFolders?includeHiddenFolders=true.
+func (a Authority) FolderHierarchyRootURL() (URL, error) {
+	return a.buildURL("me/mailFolders", "includeHiddenFolders=true")
+}
+
+// FolderCreateRootURL returns POST /v1.0/me/mailFolders.
+func (a Authority) FolderCreateRootURL() (URL, error) {
+	return a.buildURL("me/mailFolders", "")
+}
+
+// FolderRenameURL returns PATCH /v1.0/me/mailFolders/{id}.
+func (a Authority) FolderRenameURL(folderID string) (URL, error) {
+	p, err := folderItemRelPath(folderID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
+// FolderMoveURL returns POST /v1.0/me/mailFolders/{id}/move.
+func (a Authority) FolderMoveURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "move")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
+// WellKnownFolderURL returns GET /v1.0/me/mailFolders/{alias}?$select=...
+func (a Authority) WellKnownFolderURL(kind mail.FolderKind) (URL, error) {
+	alias, err := wellKnownFolderAlias(kind)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/mailFolders/"+alias, "$select="+url.QueryEscape(FolderSelect))
+}
+
+// FolderKindURL returns GET /v1.0/me/mailFolders/{alias}?$select=id.
+func (a Authority) FolderKindURL(kind mail.FolderKind) (URL, error) {
+	alias, err := wellKnownFolderAlias(kind)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/mailFolders/"+alias, "$select=id")
+}
+
+// ChildFoldersURL returns GET /v1.0/me/mailFolders/{id}/childFolders?$select=...
+func (a Authority) ChildFoldersURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "childFolders")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+url.QueryEscape(FolderSelect))
+}
+
+// FolderHierarchyChildrenURL returns GET /v1.0/me/mailFolders/{id}/childFolders?includeHiddenFolders=true.
+func (a Authority) FolderHierarchyChildrenURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "childFolders")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "includeHiddenFolders=true")
+}
+
+// FolderCreateChildURL returns POST /v1.0/me/mailFolders/{id}/childFolders.
+func (a Authority) FolderCreateChildURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "childFolders")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
+// FolderMessageDeltaURL returns GET /v1.0/me/mailFolders/{id}/messages/delta?$select=...
+func (a Authority) FolderMessageDeltaURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "messages/delta")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+url.QueryEscape(MessageSelect))
+}
+
+// FolderUnreadMessagesURL returns GET /v1.0/me/mailFolders/{id}/messages?$filter=isRead eq false&...
+func (a Authority) FolderUnreadMessagesURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "messages")
+	if err != nil {
+		return URL{}, err
+	}
+	q := "$filter=" + url.QueryEscape("isRead eq false") +
+		"&$select=" + url.QueryEscape("id,isReadReceiptRequested") +
+		"&$top=1000"
+	return a.buildURL(p, q)
+}
+
+// BatchURL returns POST /v1.0/$batch.
+func (a Authority) BatchURL() (URL, error) {
+	return a.buildURL("$batch", "")
+}
+
+// MessageBatchUpdatePath returns the relative batch subrequest URL "/me/messages/{escaped-id}".
+func (a Authority) MessageBatchUpdatePath(messageID string) (string, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return "", err
+	}
+	return "/" + p, nil
+}
+
+// MessageBodyURL returns GET /v1.0/me/messages/{id}?$select=body.
+func (a Authority) MessageBodyURL(messageID string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select=body")
+}
+
+// MessageUpdateURL returns PATCH /v1.0/me/messages/{id}.
+func (a Authority) MessageUpdateURL(messageID string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
+// MessageMoveURL returns POST /v1.0/me/messages/{id}/move.
+func (a Authority) MessageMoveURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "move")
+}
+
+// MessageCopyURL returns POST /v1.0/me/messages/{id}/copy.
+func (a Authority) MessageCopyURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "copy")
+}
+
+// MessageReplyURL returns POST /v1.0/me/messages/{id}/reply.
+func (a Authority) MessageReplyURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "reply")
+}
+
+// MessageForwardSourceURL returns GET /v1.0/me/messages/{id}?$select=...
+func (a Authority) MessageForwardSourceURL(messageID string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+url.QueryEscape(ForwardSourceSelect))
+}
+
+// MessageCreateReplyAllURL returns POST /v1.0/me/messages/{id}/createReplyAll.
+func (a Authority) MessageCreateReplyAllURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "createReplyAll")
+}
+
+// MessageCreateForwardURL returns POST /v1.0/me/messages/{id}/createForward.
+func (a Authority) MessageCreateForwardURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "createForward")
+}
+
+// MessageSendDraftURL returns POST /v1.0/me/messages/{id}/send.
+func (a Authority) MessageSendDraftURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "send")
+}
+
+// MailSendURL returns POST /v1.0/me/sendMail.
+func (a Authority) MailSendURL() (URL, error) {
+	return a.buildURL("me/sendMail", "")
+}
+
+// CalendarViewDeltaURL returns GET /v1.0/me/calendarView/delta?startDateTime=...&endDateTime=...
+func (a Authority) CalendarViewDeltaURL(viewRange calendar.ViewRange) (URL, error) {
+	start := formatRFC3339UTC(viewRange.Start())
+	end := formatRFC3339UTC(viewRange.End())
+	q := "startDateTime=" + url.QueryEscape(start) + "&endDateTime=" + url.QueryEscape(end)
+	return a.buildURL("me/calendarView/delta", q)
+}
+
+// PrimaryCalendarEventsURL returns POST /v1.0/me/calendar/events.
+func (a Authority) PrimaryCalendarEventsURL() (URL, error) {
+	return a.buildURL("me/calendar/events", "")
+}
+
+// CalendarEventURL returns /v1.0/me/events/{id}.
+func (a Authority) CalendarEventURL(eventID string) (URL, error) {
+	p, err := eventItemRelPath(eventID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
+// VersionedCalendarEventURL returns GET /v1.0/me/events/{id}?$select=...
+func (a Authority) VersionedCalendarEventURL(eventID string) (URL, error) {
+	p, err := eventItemRelPath(eventID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+url.QueryEscape(CalendarEventEditSelect))
+}
+
+// OpaqueLink validates a provider-supplied @odata.nextLink or @odata.deltaLink against a
+// without normalizing the link string.
+func (a Authority) OpaqueLink(raw string) (URL, error) {
+	// Boundary cases: empty string, userinfo with '@', http scheme on production host,
+	// spoofed host or port, fragment, path outside /v1.0/ or /v1.0/../ traversal.
+	if raw == "" || hasUserInfoSeparator(raw) {
+		return URL{}, ErrUnsafeLink
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+	if err := a.validateParsedURL(parsed); err != nil {
+		return URL{}, err
+	}
+	return URL{raw: raw}, nil
+}
+
+// CalendarDeltaOpaqueLink validates a calendar delta continuation link within the 16 KiB cap.
+func (a Authority) CalendarDeltaOpaqueLink(raw string) (URL, error) {
+	if len(raw) > MaxCalendarDeltaURLBytes {
+		return URL{}, ErrResponseTooLarge
+	}
+	return a.OpaqueLink(raw)
+}
+
+// CalendarDeltaResetLink validates a 410 Gone or syncStateNotFound Location header against
+// the configured authority, /v1.0/me/calendarView/delta path, exact range bounds, and a
+// single empty $deltatoken parameter.
+func (a Authority) CalendarDeltaResetLink(viewRange calendar.ViewRange, location string) (URL, error) {
+	resetLink, err := a.CalendarDeltaOpaqueLink(location)
+	if err != nil {
+		return URL{}, err
+	}
+	parsed, err := url.Parse(resetLink.raw)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+	if parsed.EscapedPath() != "/v1.0/me/calendarView/delta" || parsed.RawQuery == "" {
+		return URL{}, ErrUnsafeLink
+	}
+	pairs, err := parseStrictQueryPairs(parsed.RawQuery)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+
+	expectedStart := formatRFC3339UTC(viewRange.Start())
+	expectedEnd := formatRFC3339UTC(viewRange.End())
+	var hasStart, hasEnd, hasEmptyDeltaToken bool
+	for _, pair := range pairs {
+		switch pair.name {
+		case "startDateTime":
+			if hasStart || pair.value != expectedStart {
+				return URL{}, ErrUnsafeLink
+			}
+			hasStart = true
+		case "endDateTime":
+			if hasEnd || pair.value != expectedEnd {
+				return URL{}, ErrUnsafeLink
+			}
+			hasEnd = true
+		case "$deltatoken":
+			if hasEmptyDeltaToken || pair.value != "" {
+				return URL{}, ErrUnsafeLink
+			}
+			hasEmptyDeltaToken = true
+		default:
+			return URL{}, ErrUnsafeLink
+		}
+	}
+	if !hasStart || !hasEnd || !hasEmptyDeltaToken {
+		return URL{}, ErrUnsafeLink
+	}
+	return resetLink, nil
+}
+
+// MessageDeltaResetLink validates a 410 Gone Location header for a folder message delta request
+// against the configured authority, exact folder delta path, empty $deltatoken, and exact $select.
+func (a Authority) MessageDeltaResetLink(folderID string, location string) (URL, error) {
+	resetLink, err := a.OpaqueLink(location)
+	if err != nil {
+		return URL{}, err
+	}
+	expectedURL, err := a.FolderMessageDeltaURL(folderID)
+	if err != nil {
+		return URL{}, err
+	}
+	parsedReset, err := url.Parse(resetLink.raw)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+	parsedExpected, err := url.Parse(expectedURL.raw)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+	if parsedReset.EscapedPath() != parsedExpected.EscapedPath() || parsedReset.RawQuery == "" {
+		return URL{}, ErrUnsafeLink
+	}
+	pairs, err := parseStrictQueryPairs(parsedReset.RawQuery)
+	if err != nil {
+		return URL{}, ErrUnsafeLink
+	}
+
+	var hasEmptyDeltaToken, hasSelect bool
+	for _, pair := range pairs {
+		switch pair.name {
+		case "$deltatoken":
+			if hasEmptyDeltaToken || pair.value != "" {
+				return URL{}, ErrUnsafeLink
+			}
+			hasEmptyDeltaToken = true
+		case "$select":
+			if hasSelect || pair.value != MessageSelect {
+				return URL{}, ErrUnsafeLink
+			}
+			hasSelect = true
+		default:
+			return URL{}, ErrUnsafeLink
+		}
+	}
+	if !hasEmptyDeltaToken || !hasSelect {
+		return URL{}, ErrUnsafeLink
+	}
+	return resetLink, nil
+}
+
+func (a Authority) messageActionURL(messageID, action string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p+"/"+action, "")
+}
+
+func (a Authority) buildURL(escapedRelPath string, rawQuery string) (URL, error) {
+	if a.baseURL == nil {
+		return URL{}, ErrUnsafeLink
+	}
+	raw := a.baseURL.Scheme + "://" + a.baseURL.Host + GraphAPIPathPrefix + escapedRelPath
+	if rawQuery != "" {
+		raw += "?" + rawQuery
+	}
+	return a.OpaqueLink(raw)
+}
+
+func (a Authority) validateParsedURL(u *url.URL) error {
+	if u.User != nil || u.Fragment != "" {
+		return ErrUnsafeLink
+	}
+	if !isSafeGraphPath(u.EscapedPath()) {
+		return ErrUnsafeLink
+	}
+	if !isAllowedGraphOrigin(u, a.allowLoopback) {
+		return ErrUnsafeLink
+	}
+	origin, err := originFromURL(u)
+	if err != nil || origin != a.origin {
+		return ErrUnsafeLink
+	}
+	return nil
+}
+
+func isSafeGraphPath(escapedPath string) bool {
+	if !strings.HasPrefix(escapedPath, GraphAPIPathPrefix) {
+		return false
+	}
+	for _, seg := range strings.Split(escapedPath, "/") {
+		if seg == ".." || seg == "." {
+			return false
+		}
+	}
+	cleaned := path.Clean(escapedPath)
+	return cleaned == "/v1.0" || strings.HasPrefix(cleaned, GraphAPIPathPrefix)
+}
+
+func originFromURL(u *url.URL) (graphOrigin, error) {
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return graphOrigin{}, ErrUnsafeLink
+	}
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https":
+			port = "443"
+		case "http":
+			port = "80"
+		default:
+			return graphOrigin{}, ErrUnsafeLink
+		}
+	}
+	return graphOrigin{
+		scheme: strings.ToLower(u.Scheme),
+		host:   host,
+		port:   port,
+	}, nil
+}
+
+func isAllowedGraphOrigin(u *url.URL, allowLoopback bool) bool {
+	origin, err := originFromURL(u)
+	if err != nil {
+		return false
+	}
+	if origin.scheme == "https" && origin.host == "graph.microsoft.com" && origin.port == "443" {
+		return true
+	}
+	if !allowLoopback {
+		return false
+	}
+	if origin.scheme != "https" && origin.scheme != "http" {
+		return false
+	}
+	addr, err := netip.ParseAddr(origin.host)
+	return err == nil && addr.IsLoopback() && u.Port() != ""
+}
+
+func hasUserInfoSeparator(rawURL string) bool {
+	_, rest, ok := strings.Cut(rawURL, "://")
+	if !ok {
+		return false
+	}
+	authority := rest
+	if idx := strings.IndexAny(rest, "/?#"); idx >= 0 {
+		authority = rest[:idx]
+	}
+	return strings.Contains(authority, "@")
+}
+
+type queryPair struct {
+	name  string
+	value string
+}
+
+func parseStrictQueryPairs(rawQuery string) ([]queryPair, error) {
+	parts := strings.Split(rawQuery, "&")
+	pairs := make([]queryPair, 0, len(parts))
+	for _, part := range parts {
+		if !strings.Contains(part, "=") || !hasValidPercentEncoding(part) {
+			return nil, ErrUnsafeLink
+		}
+		rawName, rawVal, _ := strings.Cut(part, "=")
+		name, err := url.QueryUnescape(rawName)
+		if err != nil {
+			return nil, ErrUnsafeLink
+		}
+		val, err := url.QueryUnescape(rawVal)
+		if err != nil {
+			return nil, ErrUnsafeLink
+		}
+		pairs = append(pairs, queryPair{name: name, value: val})
+	}
+	return pairs, nil
+}
+
+func hasValidPercentEncoding(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
+			return false
+		}
+		i += 2
+	}
+	return true
+}
+
+func isHexDigit(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+func wellKnownFolderAlias(kind mail.FolderKind) (string, error) {
+	switch kind {
+	case mail.FolderKindInbox:
+		return "inbox", nil
+	case mail.FolderKindSentItems:
+		return "sentitems", nil
+	case mail.FolderKindDrafts:
+		return "drafts", nil
+	case mail.FolderKindArchive:
+		return "archive", nil
+	case mail.FolderKindDeletedItems:
+		return "deleteditems", nil
+	case mail.FolderKindJunkEmail:
+		return "junkemail", nil
+	default:
+		return "", ErrInvalidRecord
+	}
+}
+
+func folderItemRelPath(folderID string) (string, error) {
+	if folderID == "" {
+		return "", ErrInvalidRecord
+	}
+	return "me/mailFolders/" + url.PathEscape(folderID), nil
+}
+
+func folderSubRelPath(folderID, tail string) (string, error) {
+	base, err := folderItemRelPath(folderID)
+	if err != nil {
+		return "", err
+	}
+	return base + "/" + tail, nil
+}
+
+func messageItemRelPath(messageID string) (string, error) {
+	if messageID == "" {
+		return "", ErrInvalidRecord
+	}
+	return "me/messages/" + url.PathEscape(messageID), nil
+}
+
+func eventItemRelPath(eventID string) (string, error) {
+	if eventID == "" {
+		return "", ErrInvalidRecord
+	}
+	return "me/events/" + url.PathEscape(eventID), nil
+}
+
+func formatRFC3339UTC(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
+}

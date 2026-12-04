@@ -1,0 +1,116 @@
+package calendar
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+// buildComposer builds the event dialog. It cannot be dismissed while a
+// write is in flight, as its outcome must be shown.
+func (v *View) buildComposer(c *ui.Context) {
+	comp := v.composer
+	if comp == nil {
+		return
+	}
+	modal := ui.Modal(c.Key("event-composer"), &comp.open, func() {
+		v.buildComposerBody(c, comp)
+	})
+	if modal.Dismissed() && comp.writeInFlight() {
+		comp.open = true
+	}
+	if !comp.open {
+		v.CloseComposer()
+		return
+	}
+	subject := comp.subject
+	if subject == "" {
+		subject = "this appointment"
+	}
+	switch ui.AlertDialogWith(c, &comp.confirmDelete, "Delete “"+subject+"”?",
+		"This removes the appointment from your calendar. This cannot be undone.",
+		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: "Delete", Destructive: true}) {
+	case 1:
+		v.ConfirmDelete()
+	}
+}
+
+func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
+	p := theme.Of(c)
+	caps := v.capabilities()
+	ui.Column(c.Key("composer-body")).Width(420).Gap(theme.SpaceM).Children(func() {
+		ui.Text(c, comp.title).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		if comp.phase == phaseLoading {
+			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
+				ui.Spinner(c).Label("Checking event details…")
+				ui.Text(c, "Checking event details…")
+			})
+		}
+		if note := comp.pendingNote(); note != "" {
+			ui.Text(c, note).TextColor(p.TextMuted)
+			ui.Text(c, "Saved event: "+comp.creation.Draft().Subject()).Bold()
+		}
+		if comp.showFields(caps) {
+			v.buildComposerFields(c, comp)
+		}
+		if comp.phase == phaseInvalidDraft || comp.phase == phaseEditInvalid {
+			ui.Text(c.Key("composer-validation"), draftErrorText(comp.draftErr)).
+				TextColor(p.Danger.Base).Role(ui.RoleAlert)
+		}
+		if status := comp.statusText(); status != "" {
+			components.InfoBar(c, components.InfoBarSpec{
+				ID: "composer-status", Tone: comp.statusTone(), Message: status,
+				Alert: comp.statusTone() == theme.ToneError,
+			})
+		}
+		if comp.needsPermissionReview() && v.requestPermission != nil {
+			components.InfoBar(c, components.InfoBarSpec{
+				ID: "composer-permission", Tone: theme.ToneInfo, Message: permissionNote,
+				ActionLabel: permissionReview, OnAction: v.ReviewWritePermission,
+			})
+		}
+		v.buildComposerButtons(c, comp)
+	})
+}
+
+func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
+	ui.Field(c, "Title", func() {
+		ui.TextInput(c.Key("composer-title"), &comp.subject).Placeholder("Event title").AutoFocus()
+	})
+	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
+	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
+	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.FontCaption).TextColor(theme.Of(c).TextMuted)
+}
+
+// buildDateTimeField edits one wall time with a date and a time input.
+func buildDateTimeField(c *ui.Context, key, label string, value *time.Time) {
+	ui.Field(c.Key(key), label, func() {
+		ui.Row(c.Key(key + "-inputs")).Gap(theme.SpaceS).Children(func() {
+			ui.DateInput(c.Key(key+"-date"), value).Label(label + " date")
+			ui.TimeInput(c.Key(key+"-time"), value).Label(label + " time")
+		})
+	})
+}
+
+func (v *View) buildComposerButtons(c *ui.Context, comp *composer) {
+	caps := v.capabilities()
+	ui.Row(c.Key("composer-buttons")).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+		if comp.canDelete(caps) {
+			ui.Button(c.Key("composer-delete"), "Delete…").OnClick(v.RequestDelete)
+		}
+		ui.Spacer(c)
+		closeLabel := "Cancel"
+		if comp.phase == phaseCreated || comp.phase == phaseRejected || comp.phase == phaseUpdated ||
+			comp.phase == phaseDeleted || comp.phase == phaseLoadFailed {
+			closeLabel = "Done"
+		}
+		ui.Button(c.Key("composer-close"), closeLabel).Disabled(comp.writeInFlight()).OnClick(v.CloseComposer)
+		if label, ok := comp.submitLabel(); ok {
+			ui.PrimaryButton(c.Key("composer-submit"), label).
+				Disabled(!comp.canSubmit(caps)).OnClick(v.SubmitComposer)
+		}
+	})
+}

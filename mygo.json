@@ -1,0 +1,15 @@
+{
+  "name": "Einfach Mail",
+  "slug": "einfach-mail",
+  "identifier": "io.github.1fach.einfach-mail",
+  "version": "0.1.0",
+  "out": "build",
+  "linux": {
+    "comment": "Native Linux desktop mail and calendar client for Microsoft 365 and Exchange Server",
+    "categories": ["Network", "Email", "Calendar"],
+    "webview": false,
+    "command": "einfach-mail"
+  },
+  "ios": { "minimumSystemVersion": "17.0" },
+  "android": { "minSdk": 26 }
+}

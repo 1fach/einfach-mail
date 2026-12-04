@@ -1,0 +1,137 @@
+package workspace
+
+import (
+	"context"
+
+	"github.com/egoist/mygo/ui"
+
+	appaccount "einfach-mail/internal/application/account"
+	domainshared "einfach-mail/internal/domain/shared"
+	uiaccount "einfach-mail/internal/ui/account"
+	"einfach-mail/internal/ui/components"
+	uisettings "einfach-mail/internal/ui/settings"
+	"einfach-mail/internal/ui/theme"
+)
+
+// Destination identifies a top-level workspace destination.
+type Destination int
+
+// Available workspace destinations in rail/switcher order.
+const (
+	DestinationMail Destination = iota + 1
+	DestinationCalendar
+	DestinationAccounts
+	DestinationSettings
+)
+
+// String returns the user-facing destination name.
+func (d Destination) String() string {
+	switch d {
+	case DestinationMail:
+		return "Mail"
+	case DestinationCalendar:
+		return "Calendar"
+	case DestinationAccounts:
+		return "Accounts"
+	case DestinationSettings:
+		return "Settings"
+	default:
+		return "Unknown"
+	}
+}
+
+func (d Destination) navID() string {
+	switch d {
+	case DestinationMail:
+		return "nav-mail"
+	case DestinationCalendar:
+		return "nav-calendar"
+	case DestinationAccounts:
+		return "nav-accounts"
+	case DestinationSettings:
+		return "nav-settings"
+	default:
+		return "nav-unknown"
+	}
+}
+
+// FeaturePane is a pluggable destination view mounted inside the Workspace
+// content area (such as the Mail and Calendar views).
+type FeaturePane interface {
+	BuildContent(c *ui.Context, mode components.NavigationMode)
+	BuildNavigation(c *ui.Context, mode components.NavigationMode)
+	CanNavigateAway() bool
+	Close()
+}
+
+// FeatureViewArgs passes the connected account, shared AccountSession, and
+// workspace callbacks when constructing a Mail or Calendar pane.
+type FeatureViewArgs struct {
+	Account           appaccount.ConnectedAccount
+	Session           *appaccount.AccountSession
+	RequestPermission func(appaccount.PermissionRequest)
+	PostUI            func(func())
+}
+
+// MailViewFactory constructs the Mail feature pane for a connected session.
+type MailViewFactory func(args FeatureViewArgs) FeaturePane
+
+// CalendarViewFactory constructs the Calendar feature pane for a connected session.
+type CalendarViewFactory func(args FeatureViewArgs) FeaturePane
+
+// SessionOpener opens per-account sessions and removes unowned caches.
+// *appaccount.AccountSessionFactory implements this interface.
+type SessionOpener interface {
+	OpenSession(ctx context.Context, accountID domainshared.AccountID) (*appaccount.AccountSession, error)
+	RemoveAccountCache(ctx context.Context, accountID domainshared.AccountID) error
+}
+
+// Options configures a Workspace.
+type Options struct {
+	Workflow               *appaccount.AccountWorkflow
+	SessionFactory         SessionOpener
+	Microsoft365SetupIssue uiaccount.SetupIssue
+	SettingsStore          uisettings.SettingsStore
+	MailViewFactory        MailViewFactory
+	CalendarViewFactory    CalendarViewFactory
+	OnVibrancyChange       func(enabled bool)
+	PostUI                 func(func())
+	SkipInitialRestore     bool
+}
+
+type placeholderPane struct {
+	kind    Destination
+	account appaccount.ConnectedAccount
+}
+
+func (p *placeholderPane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
+	ui.Column(c.Key("placeholder-nav")).Grow(1).Padding(theme.SpaceM).Children(func() {
+		ui.Text(c, p.kind.String()).Bold()
+	})
+}
+
+func (p *placeholderPane) BuildContent(c *ui.Context, _ components.NavigationMode) {
+	summary := uiaccount.MailAccessSummary(p.account.Profile.Capabilities().Mail())
+	note := "Mail view is not configured."
+	if p.kind == DestinationCalendar {
+		summary = uiaccount.CalendarActionsSummary(p.account.Profile.Capabilities().Calendar())
+		note = "Calendar view is not configured."
+	}
+	components.Page(c, components.PageSpec{
+		ID:          "placeholder-" + p.kind.navID(),
+		Title:       p.kind.String(),
+		Description: "Connected as " + p.account.Profile.Label(),
+	}, func() {
+		components.SettingsCard(c, components.SettingsCardSpec{
+			ID:          p.kind.navID() + "-summary",
+			Title:       p.kind.String(),
+			Description: note,
+			Rows: []func(){
+				func() { ui.Text(c, summary) },
+			},
+		})
+	})
+}
+
+func (p *placeholderPane) CanNavigateAway() bool { return true }
+func (p *placeholderPane) Close()                {}

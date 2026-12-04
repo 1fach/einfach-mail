@@ -1,0 +1,175 @@
+package calendar
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	domainaccount "einfach-mail/internal/domain/account"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+// detailsWidth is the width of the selected event's panel.
+const detailsWidth float32 = 280
+
+// buildAgenda builds the week as one listbox of day-grouped events, moved
+// through with Up, Down, Home and End; Enter opens the selected event.
+func (v *View) buildAgenda(c *ui.Context, agenda weekAgenda) {
+	p := theme.Of(c)
+	selected := v.selectedIndex(agenda)
+	ui.Scroll(c.Key("calendar-agenda")).Grow(1).Basis(0).Children(func() {
+		components.ListBox(c, components.ListBoxSpec{
+			ID:         "agenda-events",
+			Label:      "Events this week",
+			OnNavigate: v.navigateEvents,
+		}, func() {
+			for _, day := range agenda.days {
+				components.GroupHeader(c, "agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
+				events := agenda.dayEvents(day)
+				if len(events) == 0 {
+					ui.Text(c.Key("agenda-empty-"+dateKey(day.date)), "No events").
+						FontSize(theme.FontCaption).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
+				}
+				for offset, event := range events {
+					index := day.start + offset
+					v.buildAgendaOption(c, event, components.ListOptionSpec{
+						Index:    index,
+						Count:    len(agenda.events),
+						Selected: index == selected,
+						TabStop:  index == selected || (selected == components.NoSelection && index == 0),
+					})
+				}
+			}
+			if len(agenda.events) == 0 {
+				ui.Text(c.Key("agenda-empty-week"), v.emptyWeekMessage()).TextColor(p.TextMuted).Padding(theme.SpaceL)
+			}
+		})
+	})
+}
+
+// buildAgendaOption builds one event option at the place in the list that
+// place gives.
+func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place components.ListOptionSpec) {
+	p := theme.Of(c)
+	key := event.key
+	place.ID = "agenda-" + eventKey(key)
+	place.Label = eventAccessibleLabel(event)
+	place.Focus = v.eventFocus.Handle(key)
+	place.OnActivate = func() { v.activateEvent(key) }
+	components.ListOption(c, place, func() {
+		ui.Text(c, event.timeLabel).Width(120).Shrink(0).TextColor(p.TextMuted).SingleLine()
+		ui.Column(c).Grow(1).Children(func() {
+			ui.Text(c, eventSubject(event.event)).Bold().SingleLine()
+			if location, ok := event.event.Location().Get(); ok && location != "" {
+				ui.Text(c, location).FontSize(theme.FontCaption).TextColor(p.TextMuted).SingleLine()
+			}
+		})
+	})
+}
+
+func (v *View) emptyWeekMessage() string {
+	switch v.status {
+	case statusIdle:
+		return "Sync this calendar to load events for this week."
+	case statusLoadingCache, statusSyncing:
+		return "Loading events for this week…"
+	case statusFailed:
+		return "No cached events are available for this week."
+	default:
+		return "No events this week."
+	}
+}
+
+// selectedIndex returns the selected event's flat index, or NoSelection.
+func (v *View) selectedIndex(agenda weekAgenda) int {
+	if key, ok := v.selected.Get(); ok {
+		return agenda.positionOf(key)
+	}
+	return components.NoSelection
+}
+
+func (v *View) isSelected(key agendaKey) bool {
+	selected, ok := v.selected.Get()
+	return ok && selected == key
+}
+
+// activateEvent selects an event, or opens it when it is already selected.
+func (v *View) activateEvent(key agendaKey) {
+	if v.isSelected(key) {
+		v.openSelectedEvent()
+		return
+	}
+	v.selectEvent(key)
+}
+
+// buildEventDetails shows the selected event: its title, local time range,
+// location and zone, with the actions the account supports. Every value is
+// shown as plain text.
+func (v *View) buildEventDetails(c *ui.Context, agenda weekAgenda) {
+	selected, ok := v.selectedEvent(agenda)
+	if !ok {
+		return
+	}
+	p := theme.Of(c)
+	event := selected.event
+	ui.Column(c.Key("event-details")).Width(detailsWidth).Shrink(0).Padding(theme.SpaceL).Gap(theme.SpaceS).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Role(ui.RoleRegion).Label("Event details").
+		Children(func() {
+			ui.Text(c, eventSubject(event)).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+			ui.Text(c, v.eventTimeRange(selected))
+			if location, ok := event.Location().Get(); ok && location != "" {
+				ui.Text(c, "Location: "+location)
+			}
+			ui.Text(c, "Times in "+v.week.ZoneLabel()).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
+				v.buildDetailActions(c, selected)
+			})
+		})
+}
+
+func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {
+	event := selected.event
+	enabled := v.canOpenEvent(event)
+	if v.supports(domainaccount.CalendarActionUpdateEvent) {
+		ui.Button(c.Key("event-edit"), "Edit…").Disabled(!enabled).
+			OnClick(func() { v.OpenEventComposer(event) })
+	}
+	if v.supports(domainaccount.CalendarActionDeleteEvent) {
+		ui.Button(c.Key("event-delete"), "Delete…").Disabled(!enabled).
+			OnClick(func() { v.openEventForDeletion(selected) })
+	}
+}
+
+// openEventForDeletion opens the event and asks to confirm its deletion
+// once its provider version has loaded.
+func (v *View) openEventForDeletion(selected displayEvent) {
+	v.OpenEventComposer(selected.event)
+	if v.composer != nil && v.composer.edit {
+		v.composer.confirmOnLoad = true
+	}
+}
+
+// eventTimeRange writes the event's local time range in the week's zone.
+func (v *View) eventTimeRange(selected displayEvent) string {
+	if startDate, endDate, ok := selected.event.Time().AllDay(); ok {
+		start, last := fromDomainDate(startDate), fromDomainDate(endDate).AddDays(-1)
+		if start == last {
+			return dateLabel(start) + " · All day"
+		}
+		return dateLabel(start) + " – " + dateLabel(last) + " · All day"
+	}
+	start, end, _ := selected.event.Time().Timed()
+	return formatLocalRange(start.In(v.week.Zone()), end.In(v.week.Zone()))
+}
+
+// formatLocalRange writes a timed range, with the end's date only when it
+// differs from the start's.
+func formatLocalRange(start, end time.Time) string {
+	const day, clock = "Mon, Jan 2", "15:04"
+	if components.DateOf(start) == components.DateOf(end) {
+		return fmt.Sprintf("%s · %s–%s", start.Format(day), start.Format(clock), end.Format(clock))
+	}
+	return fmt.Sprintf("%s · %s – %s · %s", start.Format(day), start.Format(clock), end.Format(day), end.Format(clock))
+}

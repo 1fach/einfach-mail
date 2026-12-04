@@ -1,0 +1,553 @@
+package calendar
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	appaccount "einfach-mail/internal/application/account"
+	"einfach-mail/internal/application/applicationtest"
+	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+// now is Wednesday of the synthetic fixture week, which starts 2030-01-07.
+var now = time.Date(2030, time.January, 9, 10, 0, 0, 0, time.UTC)
+
+type harness struct {
+	t           *testing.T
+	account     appaccount.ConnectedAccount
+	view        domaincalendar.ViewReference
+	provider    *applicationtest.CalendarProvider
+	cache       *applicationtest.CalendarCache
+	cal         *View
+	tt          *ui.Tester
+	permissions []appaccount.PermissionRequest
+}
+
+func newHarness(t *testing.T, caps domainaccount.CalendarCapabilities, setup func(h *harness)) *harness {
+	t.Helper()
+	id := applicationtest.AccountID("calendar")
+	profile, err := domainaccount.NewProfile(id, domainaccount.Identity{
+		DisplayName:    "Synthetic User",
+		MailboxAddress: "user@example.test",
+	}, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), caps))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{
+		t:        t,
+		account:  appaccount.ConnectedAccount{Profile: profile, ProviderKind: appaccount.ProviderMicrosoftGraph},
+		view:     applicationtest.View(id),
+		provider: applicationtest.NewCalendarProvider(),
+		cache:    applicationtest.NewCalendarCache(id),
+	}
+	h.provider.Capabilities = caps
+	if setup != nil {
+		setup(h)
+	}
+	workflow := appcalendar.NewCalendarWorkflow(id, h.provider, h.cache,
+		appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
+	clock := components.ClockAt(time.UTC, now)
+	h.cal = NewView(Options{
+		Account:           h.account,
+		Workflow:          workflow,
+		RequestPermission: func(r appaccount.PermissionRequest) { h.permissions = append(h.permissions, r) },
+		Clock:             &clock,
+	})
+	h.tt = ui.NewTester(func(c *ui.Context) {
+		theme.Install(c, false)
+		components.Shell(c, components.ShellSpec{
+			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
+			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
+		})
+	}, 1400, 900)
+	t.Cleanup(func() {
+		h.cal.Close()
+		h.cal.workers.Wait()
+	})
+	return h
+}
+
+// event returns a timed event of the fixture week, offset from its start.
+func (h *harness) event(id, subject string, offset time.Duration) domaincalendar.Occurrence {
+	start := h.view.Range().Start().Add(offset)
+	return applicationtest.Occurrence(h.view, id, subject, start, start.Add(time.Hour))
+}
+
+// seedDelta makes the first sync return events.
+func (h *harness) seedDelta(events ...domaincalendar.Occurrence) {
+	changes := make([]domaincalendar.DeltaChange, 0, len(events))
+	for _, event := range events {
+		start, end, _ := event.Time().Timed()
+		var timePatch domaincalendar.OccurrenceTimePatch
+		timePatch.SetStart(start)
+		timePatch.SetEnd(end)
+		timePatch.SetIsAllDay(false)
+		var patch domaincalendar.OccurrencePatch
+		patch.SetSubject(event.Subject())
+		patch.SetTime(timePatch)
+		changes = append(changes, domaincalendar.NewUpsertChange(event.ID(), patch))
+	}
+	link := domaincalendar.NewDeltaLink("https://example.test/calendar/delta")
+	page := domaincalendar.NewDeltaPage(changes, domaincalendar.CompletedDeltaRound(link))
+	h.provider.Deltas = append(h.provider.Deltas, applicationtest.CalendarDeltaStep{
+		Response: appcalendar.NewDeltaPageResponse(page, 64),
+	})
+}
+
+func (h *harness) waitFor(desc string, cond func() bool) {
+	h.t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		h.tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	h.t.Fatalf("timed out waiting for %s; texts=%q", desc, h.tt.Texts())
+}
+
+func (h *harness) waitSynced() {
+	h.t.Helper()
+	h.waitFor("week synced", func() bool { return h.cal.status == statusUpToDate })
+}
+
+func (h *harness) click(name string) {
+	h.t.Helper()
+	if err := h.tt.Click(name); err != nil {
+		h.t.Fatalf("click %q: %v; texts=%q", name, err, h.tt.Texts())
+	}
+	h.tt.Frame()
+}
+
+// clickButton clicks the button named name, not another element showing
+// the same text.
+func (h *harness) clickButton(name string) {
+	h.t.Helper()
+	b := h.mustHave(ui.RoleButton, name).Bounds
+	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.Frame()
+}
+
+func (h *harness) mustHave(role ui.Role, name string) ui.AccessInfo {
+	h.t.Helper()
+	info, ok := h.tt.AccessByRole(role, name)
+	if !ok {
+		h.t.Fatalf("missing %v %q; texts=%q", role, name, h.tt.Texts())
+	}
+	return info
+}
+
+func TestLoadsSyncsAndShowsTheWeekInGridAndAgenda(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("standup", "Synthetic standup", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("event card", func() bool { return h.tt.HasText("Synthetic standup") })
+
+	h.mustHave(ui.RoleHeading, "Wednesday, January 9, today")
+	h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
+	h.mustHave(ui.RoleStatus, "Current time 10:00")
+	if !h.tt.HasText("Calendar is ready.") || !h.tt.HasText("January 2030") {
+		t.Fatalf("missing ready status or title; texts=%q", h.tt.Texts())
+	}
+	if h.cal.writeReadiness != appshared.CalendarWriteReady {
+		t.Fatalf("writeReadiness = %v", h.cal.writeReadiness)
+	}
+
+	h.click("Agenda")
+	if h.cal.Layout() != LayoutAgenda {
+		t.Fatalf("layout = %v", h.cal.Layout())
+	}
+	h.mustHave(ui.RoleListBox, "Events this week")
+	h.mustHave(ui.RoleOption, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
+	if !h.tt.HasText("No events") {
+		t.Fatal("empty days should say so")
+	}
+}
+
+func TestWeekNavigationLoadsEachWeek(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+
+	h.click("Next week")
+	if h.cal.Week().Start() != date(2030, time.January, 14) {
+		t.Fatalf("week = %v", h.cal.Week().Start())
+	}
+	h.waitSynced()
+	if h.cal.showsToday() {
+		t.Fatal("next week does not show today")
+	}
+	h.click("Go to today")
+	if h.cal.Week().Start() != date(2030, time.January, 7) {
+		t.Fatalf("Today week = %v", h.cal.Week().Start())
+	}
+	h.waitSynced()
+
+	h.click("Next month")
+	if !h.tt.HasText("February 2030") {
+		t.Fatalf("mini month did not advance; texts=%q", h.tt.Texts())
+	}
+	h.click("Monday, February 18, 2030")
+	if h.cal.Week().Start() != date(2030, time.February, 18) {
+		t.Fatalf("mini month day week = %v", h.cal.Week().Start())
+	}
+	h.waitSynced()
+	h.mustHave(ui.RoleButton, "Wednesday, February 20, 2030, in the shown week")
+}
+
+func TestAgendaKeyboardSelectsAndOpensEvents(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("a", "First", 9*time.Hour), h.event("b", "Second", 33*time.Hour))
+	})
+	h.waitSynced()
+	h.cal.SetLayout(LayoutAgenda)
+	h.tt.Frame()
+
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, First")
+	if key, _ := h.cal.selected.Get(); key.eventID.Value() != "event-a" {
+		t.Fatalf("selected = %v", key.eventID.Value())
+	}
+	h.mustHave(ui.RoleRegion, "Event details")
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if key, _ := h.cal.selected.Get(); key.eventID.Value() != "event-b" {
+		t.Fatalf("after Down selected = %v", key.eventID.Value())
+	}
+	h.tt.Key(0, ui.KeyHome)
+	h.tt.Frame()
+	if key, _ := h.cal.selected.Get(); key.eventID.Value() != "event-a" {
+		t.Fatalf("after Home selected = %v", key.eventID.Value())
+	}
+	h.tt.Key(0, ui.KeyEnter)
+	h.waitFor("edit dialog loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	if h.provider.Count("LoadVersionedEvent") != 1 {
+		t.Fatalf("LoadVersionedEvent calls = %d", h.provider.Count("LoadVersionedEvent"))
+	}
+	h.mustHave(ui.RoleDialog, "")
+}
+
+func TestCreateEventSendsOnceAndShowsTheResult(t *testing.T) {
+	gate := make(chan struct{})
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			<-gate
+			return applicationtest.CreatedOccurrence(creation, "created"), nil
+		}
+	})
+	h.waitSynced()
+
+	h.click("New event")
+	h.mustHave(ui.RoleDialog, "")
+	h.click("Create event")
+	h.waitFor("validation", func() bool { return h.tt.HasText("Enter an event title.") })
+
+	h.cal.composer.subject = "Synthetic planning"
+	h.click("Create event")
+	h.waitFor("creating", func() bool { return h.tt.HasText("Creating event…") })
+	if h.cal.CanNavigateAway() {
+		t.Fatal("must not navigate away while the creation is in flight")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.cal.composer == nil {
+		t.Fatal("Escape closed the dialog during a write")
+	}
+	close(gate)
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	if !h.cal.CanNavigateAway() || h.provider.Count("CreateEvent") != 1 {
+		t.Fatalf("CanNavigateAway=%v CreateEvent=%d", h.cal.CanNavigateAway(), h.provider.Count("CreateEvent"))
+	}
+	h.click("Done")
+	h.waitFor("created event shown", func() bool { return h.tt.HasText("Synthetic planning") })
+}
+
+func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.cal.composer.subject = "Synthetic retry"
+	h.click("Create event")
+	h.waitFor("unresolved", func() bool {
+		return h.tt.HasText("Microsoft could not confirm whether this event exists. The saved draft remains unresolved.")
+	})
+	h.click("Cancel")
+	h.waitFor("pending banner", func() bool { return h.cal.pendingCreation.IsSome() })
+	h.waitFor("pending banner text", func() bool {
+		return h.tt.HasText("Saved event draft: Synthetic retry. This event may already exist; check its status before creating another.")
+	})
+
+	h.click("Check event status…")
+	h.mustHave(ui.RoleDialog, "")
+	h.clickButton("Check event status")
+	h.waitFor("recovered", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	if h.provider.Count("CreateEvent") != 1 || h.provider.Count("RecoverEventCreation") != 1 {
+		t.Fatalf("CreateEvent=%d RecoverEventCreation=%d", h.provider.Count("CreateEvent"), h.provider.Count("RecoverEventCreation"))
+	}
+	h.click("Done")
+	h.waitFor("banner cleared", func() bool { return !h.cal.pendingCreation.IsSome() })
+}
+
+func TestRejectedSavedCreationIsCleared(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		creation := applicationtest.Creation(h.view, "Synthetic rejected")
+		h.cache.SeedPendingCreation(domaincalendar.RejectedEventCreation(creation))
+	})
+	h.waitSynced()
+	h.waitFor("banner", func() bool { return h.tt.HasText("Clear rejected draft…") })
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
+		t.Fatal("a saved creation replaces the New event command")
+	}
+	h.click("Clear rejected draft…")
+	h.click("Clear rejected draft")
+	h.waitFor("cleared", func() bool {
+		return h.tt.HasText("Microsoft rejected this event. Correct the details and submit a new event.")
+	})
+	if _, ok := h.cache.Pending(); ok {
+		t.Fatal("rejected creation is still pending")
+	}
+	if h.provider.Count("CreateEvent")+h.provider.Count("RecoverEventCreation") != 0 {
+		t.Fatal("clearing a rejected creation must not contact the provider")
+	}
+}
+
+func TestEditAndChangedEventRequireAccountSync(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("e", "Synthetic review", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic review") })
+
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic review")
+	h.click("Edit…")
+	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	h.click("Save changes")
+	h.waitFor("no changes", func() bool { return h.tt.HasText("Change the title or event time before saving.") })
+
+	h.cal.composer.subject = "Synthetic review (moved)"
+	h.click("Save changes")
+	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	h.click("Done")
+	h.waitFor("renamed", func() bool { return h.tt.HasText("Synthetic review (moved)") })
+
+	h.provider.UpdateFn = func(domaincalendar.EventUpdate) (domaincalendar.Occurrence, error) {
+		return domaincalendar.Occurrence{}, appcalendar.ErrEventChanged
+	}
+	h.click("Edit…")
+	h.waitFor("loaded again", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	h.cal.composer.subject = "Synthetic conflict"
+	h.click("Save changes")
+	h.waitFor("conflict", func() bool { return h.cal.composer.phase == phaseUpdateFailed })
+	if h.cal.writeReadiness != appshared.CalendarAccountSyncRequired {
+		t.Fatalf("writeReadiness = %v", h.cal.writeReadiness)
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Save changes"); ok {
+		t.Fatal("a changed event must not be saved again")
+	}
+	h.click("Cancel")
+	h.waitFor("sync notice", func() bool {
+		return h.tt.HasText("Sync every calendar week already synced for this account before writing calendar changes.")
+	})
+	if h.cal.canCreate() {
+		t.Fatal("writes stay blocked until the account syncs")
+	}
+}
+
+func TestDeleteAsksForConfirmationAndDeletesOnce(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("d", "Synthetic obsolete", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic obsolete") })
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic obsolete")
+	h.click("Delete…")
+	h.waitFor("confirmation", func() bool { return h.tt.HasText("Delete “Synthetic obsolete”?") })
+	h.click("Delete")
+	h.waitFor("deleted", func() bool { return h.tt.HasText("Appointment deleted from the calendar.") })
+	if h.provider.Count("DeleteEvent") != 1 {
+		t.Fatalf("DeleteEvent calls = %d", h.provider.Count("DeleteEvent"))
+	}
+	h.click("Done")
+	h.waitFor("event removed", func() bool { return !h.tt.HasText("Synthetic obsolete") })
+}
+
+func TestViewOnlyAccountHasNoWriteActions(t *testing.T) {
+	h := newHarness(t, domainaccount.ViewOnlyCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("v", "Synthetic readonly", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic readonly") })
+	if info := h.mustHave(ui.RoleButton, "New event"); !info.Disabled {
+		t.Fatal("New event must be disabled without the create capability")
+	}
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic readonly")
+	h.mustHave(ui.RoleRegion, "Event details")
+	for _, name := range []string{"Edit…", "Delete…"} {
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, name); ok {
+			t.Fatalf("%s offered to a view-only account", name)
+		}
+	}
+	h.cal.OpenCreateComposer()
+	if h.cal.composer != nil {
+		t.Fatal("OpenCreateComposer bypassed the capability gate")
+	}
+}
+
+func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, appshared.ErrAccessDenied
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.cal.composer.subject = "Synthetic denied"
+	h.click("Create event")
+	h.waitFor("review offer", func() bool { return h.tt.HasText(permissionReview) })
+	h.click(permissionReview)
+	if len(h.permissions) != 1 || h.permissions[0] != appaccount.PermissionCalendarReadWrite {
+		t.Fatalf("permission requests = %v", h.permissions)
+	}
+}
+
+func TestSyncFailureKeepsCachedEventsAndExplains(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrServiceUnavailable}}
+	})
+	h.waitFor("failure", func() bool { return h.cal.status == statusFailed })
+	h.mustHave(ui.RoleAlert, "The calendar service is unavailable. Check your connection and sync again.")
+	if h.cal.canCreate() {
+		t.Fatal("a failed first sync leaves the week unready for writes")
+	}
+}
+
+func TestCloseCancelsWorkAndDropsResults(t *testing.T) {
+	release := make(chan struct{})
+	var loads atomic.Int32
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("c", "Synthetic close", 9*time.Hour))
+		h.provider.LoadFn = func(event domaincalendar.Occurrence) (domaincalendar.VersionedEvent, error) {
+			loads.Add(1)
+			<-release
+			return applicationtest.Versioned(event), nil
+		}
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic close") })
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic close")
+	h.click("Edit…")
+	h.waitFor("load started", func() bool { return loads.Load() == 1 })
+
+	h.cal.Close()
+	if h.cal.ctx.Err() == nil {
+		t.Fatal("Close did not cancel the view's context")
+	}
+	close(release)
+	done := make(chan struct{})
+	go func() { h.cal.workers.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("workers still running after Close")
+	}
+	h.tt.Frame()
+	if h.cal.composer.phase != phaseLoading {
+		t.Fatalf("a result applied after Close: phase = %v", h.cal.composer.phase)
+	}
+	h.cal.Refresh()
+	if h.cal.status.active() {
+		t.Fatal("a closed view started a refresh")
+	}
+}
+
+func TestPostUIOptionRunsUpdates(t *testing.T) {
+	var mu sync.Mutex
+	var queued []func()
+	clock := components.ClockAt(time.UTC, now)
+	id := applicationtest.AccountID("calendar")
+	profile, _ := domainaccount.NewProfile(id, domainaccount.Identity{DisplayName: "Synthetic"},
+		domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()))
+	workflow := appcalendar.NewCalendarWorkflow(id, applicationtest.NewCalendarProvider(),
+		applicationtest.NewCalendarCache(id), appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
+	v := NewView(Options{
+		Account:  appaccount.ConnectedAccount{Profile: profile},
+		Workflow: workflow,
+		Clock:    &clock,
+		PostUI: func(fn func()) {
+			mu.Lock()
+			queued = append(queued, fn)
+			mu.Unlock()
+		},
+	})
+	defer v.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for v.status != statusUpToDate && time.Now().Before(deadline) {
+		mu.Lock()
+		run := queued
+		queued = nil
+		mu.Unlock()
+		for _, fn := range run {
+			fn()
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if v.status != statusUpToDate {
+		t.Fatalf("status = %v", v.status)
+	}
+	v.workers.Wait()
+}
+
+func TestGridAllDayAndTimedEventCardsRenderWithoutLabelCollision(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		wedDate := h.view.Range().StartDate()
+		wedStart := wedDate.MidnightUTC().Add(48 * time.Hour)
+		thuEnd := wedStart.Add(24 * time.Hour)
+		var allDayTime domaincalendar.OccurrenceTimePatch
+		allDayTime.SetStart(wedStart)
+		allDayTime.SetEnd(thuEnd)
+		allDayTime.SetIsAllDay(true)
+		var allDayPatch domaincalendar.OccurrencePatch
+		allDayPatch.SetSubject(domainshared.Some("Release Prep"))
+		allDayPatch.SetTime(allDayTime)
+		allDayEvent := applicationtest.Must(allDayPatch.NewOccurrence(h.view, applicationtest.Must(domainshared.NewEventID("all-day-1"))))
+
+		timedEvent := h.event("timed-1", "Team Standup", 9*time.Hour)
+		h.provider.Strategy = appcalendar.SyncBySnapshot
+		h.provider.Snapshot = func(domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
+			return appcalendar.SnapshotResponse{
+				Occurrences: []domaincalendar.Occurrence{allDayEvent, timedEvent},
+			}, nil
+		}
+	})
+	h.waitSynced()
+
+	// The all-day chip should not repeat "All day" next to "Release Prep", while
+	// keeping "All day" on the left axis and in the button's accessible label.
+	if !h.tt.HasText("Release Prep") || !h.tt.HasText("Team Standup") {
+		t.Fatalf("missing expected grid event titles; texts=%q", h.tt.Texts())
+	}
+	h.mustHave(ui.RoleButton, "Wednesday, January 9, All day, Release Prep")
+	var allDayTexts int
+	for _, text := range h.tt.Texts() {
+		if text == "All day" {
+			allDayTexts++
+		}
+	}
+	if allDayTexts != 1 {
+		t.Fatalf("expected \"All day\" text only once (axis label) in Grid layout, got %d; texts=%q", allDayTexts, h.tt.Texts())
+	}
+}
