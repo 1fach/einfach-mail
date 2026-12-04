@@ -197,3 +197,62 @@ func TestFlatOrderAndAgendaKeepHiddenAllDayEvents(t *testing.T) {
 		t.Error("the agenda shows a +N more control, want every event listed")
 	}
 }
+
+func TestFirstAllDayChipSitsOnTheSameLineInEveryDay(t *testing.T) {
+	h := newOverflowHarness(t)
+
+	// Monday has three chips, Tuesday two chips and a +N more control, and
+	// the other days none: the first control of each busy day shares one top.
+	monday := h.mustHave(ui.RoleButton, "Monday, January 7, All day, Mon one")
+	tuesday := h.mustHave(ui.RoleButton, tuesdayAll+tuesdayShown[0])
+	if monday.Bounds.Y != tuesday.Bounds.Y {
+		t.Errorf("first chip tops = Monday %v, Tuesday %v, want one line", monday.Bounds.Y, tuesday.Bounds.Y)
+	}
+}
+
+func TestLoneAllDayChipAndMoreControlShareTheTopLine(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		start := h.view.Range().Start()
+		events := []domaincalendar.Occurrence{
+			allDayOccurrence(t, h.view, "lone", "Lone", start, start.Add(24*time.Hour)),
+		}
+		for _, subject := range []string{"Alpha", "Bravo", "Charlie", "Delta"} {
+			events = append(events, allDayOccurrence(t, h.view, strings.ToLower(subject), subject,
+				start.Add(24*time.Hour), start.Add(48*time.Hour)))
+		}
+		h.provider.Strategy = appcalendar.SyncBySnapshot
+		h.provider.Snapshot = func(domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
+			return appcalendar.SnapshotResponse{Occurrences: events}, nil
+		}
+	})
+	h.waitSynced()
+
+	lone := h.mustHave(ui.RoleButton, "Monday, January 7, All day, Lone")
+	first := h.mustHave(ui.RoleButton, tuesdayAll+"Alpha")
+	if lone.Bounds.Y != first.Bounds.Y {
+		t.Errorf("lone chip top %v, busy day's first chip top %v, want one line", lone.Bounds.Y, first.Bounds.Y)
+	}
+}
+
+func TestMoreControlShowsSelectionWhenTheSelectedEventIsHidden(t *testing.T) {
+	h := newOverflowHarness(t)
+	selectedMore := tuesdayMore + ", including the selected event"
+
+	if h.hasButton(selectedMore) {
+		t.Fatal("+N more claims a selected event before any is selected")
+	}
+	h.clickButton(tuesdayMore)
+	h.clickButton(tuesdayAll + tuesdayHidden[0])
+
+	info := h.mustHave(ui.RoleButton, selectedMore)
+	if !info.Selected {
+		t.Error("+N more is not marked selected while it hides the selected event")
+	}
+
+	// Selecting a visible chip moves the selection away and clears the state.
+	h.clickButton(tuesdayAll + tuesdayShown[0])
+	info = h.mustHave(ui.RoleButton, tuesdayMore)
+	if info.Selected {
+		t.Error("+N more stays selected after the selection moved to a visible chip")
+	}
+}
