@@ -1,0 +1,458 @@
+package transport
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"einfach-mail/internal/domain/shared"
+)
+
+const (
+	// MaxResponseBodyBytes caps any single Graph HTTP response body (8 MiB).
+	MaxResponseBodyBytes int64 = 8 * 1024 * 1024
+	// MaxMailPaginationBytes caps cumulative mail/folder pagination response bytes (64 MiB).
+	MaxMailPaginationBytes int64 = 64 * 1024 * 1024
+	// MaxErrorBodyBytes caps bounded 4xx Graph error inspection (1 MiB).
+	MaxErrorBodyBytes int64 = 1 * 1024 * 1024
+)
+
+// ForwardSourceResponse holds the bounded response body and Preference-Applied headers for ForwardSource.
+type ForwardSourceResponse struct {
+	Body              []byte
+	PreferenceApplied []string
+}
+
+// MessageDeltaTransportResponse holds either a delta page body or a 410 Gone reset Location.
+type MessageDeltaTransportResponse struct {
+	Body          []byte
+	IsReset       bool
+	ResetLocation shared.Option[string]
+}
+
+// CalendarDeltaTransportResponse holds either a delta page body or a continuation reset signal.
+type CalendarDeltaTransportResponse struct {
+	Body          []byte
+	IsReset       bool
+	ResetLocation shared.Option[string]
+	ResponseBytes int
+}
+
+// PreferenceAppliedContains reports whether any Preference-Applied header includes token (case-insensitive).
+func PreferenceAppliedContains(headers []string, token string) bool {
+	for _, header := range headers {
+		for _, part := range strings.Split(header, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ParseCalendarResetLocation validates a single optional Location header for calendar delta resets.
+func ParseCalendarResetLocation(headers http.Header) (shared.Option[string], error) {
+	values := headers.Values("Location")
+	if len(values) == 0 {
+		return shared.None[string](), nil
+	}
+	if len(values) > 1 {
+		return shared.None[string](), ErrUnsafeLink
+	}
+	location := values[0]
+	if len(location) > MaxCalendarDeltaURLBytes {
+		return shared.None[string](), ErrResponseTooLarge
+	}
+	if strings.TrimSpace(location) != location || location == "" {
+		return shared.None[string](), ErrUnsafeLink
+	}
+	return shared.Some(location), nil
+}
+
+func readLimitedBody(resp *http.Response, maxBytes int64) ([]byte, error) {
+	if resp.ContentLength > maxBytes {
+		return nil, ErrResponseTooLarge
+	}
+	limited := io.LimitReader(resp.Body, maxBytes+1)
+	buf, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if int64(len(buf)) > maxBytes {
+		return nil, ErrResponseTooLarge
+	}
+	return buf, nil
+}
+
+func classifyStandardRead(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case isSuccessStatus(resp.StatusCode):
+		return readLimitedBody(resp, maxBytes)
+	default:
+		return nil, ErrTransport
+	}
+}
+
+func classifySendMail(resp *http.Response, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusAccepted:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return NewRateLimitError(RetryAfterHint(resp.Header, now))
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return ErrSendOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrSendRejected
+	default:
+		return ErrSendOutcomeUnknown
+	}
+}
+
+func classifyDraftSend(resp *http.Response, maxBytes int64, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusAccepted:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil || len(body) != 0 {
+			return ErrSendOutcomeUnknown
+		}
+		return nil
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return ErrSendOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode) || isSuccessStatus(resp.StatusCode):
+		return ErrSendOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrSendRejected
+	default:
+		return ErrSendOutcomeUnknown
+	}
+}
+
+func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return nil, ErrSendOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode):
+		return nil, ErrSendOutcomeUnknown
+	case resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrSendOutcomeUnknown
+		}
+		return body, nil
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, ErrSendRejected
+	default:
+		return nil, ErrSendOutcomeUnknown
+	}
+}
+
+func classifyMessageMove(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	if resp.StatusCode == http.StatusCreated {
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrMessageMoveOutcomeUnknown
+		}
+		return body, nil
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return nil, ErrMessageMoveOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isSuccessStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode):
+		return nil, ErrMessageMoveOutcomeUnknown
+	default:
+		return nil, ErrTransport
+	}
+}
+
+func classifyMessageCopy(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrMessageCopyOutcomeUnknown
+		}
+		return body, nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout:
+		return nil, ErrMessageCopyOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes))
+		if err == nil && isValidGraphErrorResponse(body) {
+			return nil, ErrTransport
+		}
+		return nil, ErrMessageCopyOutcomeUnknown
+	default:
+		return nil, ErrMessageCopyOutcomeUnknown
+	}
+}
+
+func classifyFolderReadBatch(resp *http.Response, maxBytes int64) ([]byte, error) {
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, ErrFolderReadBatchOutcomeUnknown
+	}
+	body, err := readLimitedBody(resp, maxBytes)
+	if err != nil {
+		return nil, ErrFolderReadBatchOutcomeUnknown
+	}
+	return body, nil
+}
+
+func classifyFolderCreate(op PostJSONOperation, resp *http.Response, maxBytes int64) ([]byte, error) {
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, ErrFolderCreateOutcomeUnknownInvalidateAccessToken
+	}
+	accepted := (op == PostFolderCreateRoot && resp.StatusCode == http.StatusCreated) ||
+		(op == PostFolderCreateChild && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated))
+	if !accepted {
+		return nil, ErrFolderWriteOutcomeUnknown
+	}
+	body, err := readLimitedBody(resp, maxBytes)
+	if err != nil {
+		return nil, ErrFolderWriteOutcomeUnknown
+	}
+	return body, nil
+}
+
+func classifyFolderWrite(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrFolderWriteOutcomeUnknown
+		}
+		return body, nil
+	default:
+		return nil, ErrFolderWriteOutcomeUnknown
+	}
+}
+
+func classifyMessageUpdate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrMessageUpdateOutcomeUnknown
+		}
+		return body, nil
+	case isSuccessStatus(resp.StatusCode) || isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode) || resp.StatusCode == http.StatusRequestTimeout:
+		return nil, ErrMessageUpdateOutcomeUnknown
+	default:
+		return nil, ErrTransport
+	}
+}
+
+func classifyCalendarEventCreate(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusConflict:
+		return nil, ErrCalendarEventCreationOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode):
+		return nil, ErrCalendarEventCreationOutcomeUnknown
+	case resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrCalendarEventCreationOutcomeUnknown
+		}
+		return body, nil
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, ErrCalendarEventCreationRejected
+	default:
+		return nil, ErrCalendarEventCreationOutcomeUnknown
+	}
+}
+
+func classifyCalendarEventUpdate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, ErrCalendarEventChanged
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return nil, ErrCalendarEventUpdateOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode):
+		return nil, ErrCalendarEventUpdateOutcomeUnknown
+	case resp.StatusCode == http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrCalendarEventUpdateOutcomeUnknown
+		}
+		return body, nil
+	case isSuccessStatus(resp.StatusCode):
+		return nil, ErrCalendarEventUpdateOutcomeUnknown
+	default:
+		return nil, ErrInvalidResponse
+	}
+}
+
+func classifyCalendarEventDelete(resp *http.Response, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
+		return ErrCalendarEventChanged
+	case resp.StatusCode == http.StatusRequestTimeout:
+		return ErrCalendarEventDeletionOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode) || isSuccessStatus(resp.StatusCode):
+		return ErrCalendarEventDeletionOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrCalendarEventDeletionRejected
+	default:
+		return ErrCalendarEventDeletionOutcomeUnknown
+	}
+}
+
+func classifyCalendarDeltaContinuation(resp *http.Response, maxBytes int64) (CalendarDeltaTransportResponse, error) {
+	if resp.StatusCode == http.StatusGone {
+		locOpt, err := ParseCalendarResetLocation(resp.Header)
+		if err != nil {
+			return CalendarDeltaTransportResponse{}, err
+		}
+		loc, hasLoc := locOpt.Get()
+		if !hasLoc {
+			return CalendarDeltaTransportResponse{}, ErrTransport
+		}
+		return CalendarDeltaTransportResponse{
+			IsReset:       true,
+			ResetLocation: locOpt,
+			ResponseBytes: len(loc),
+		}, nil
+	}
+
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return CalendarDeltaTransportResponse{}, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return CalendarDeltaTransportResponse{}, ErrAccessDenied
+	case isSuccessStatus(resp.StatusCode):
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return CalendarDeltaTransportResponse{}, err
+		}
+		return CalendarDeltaTransportResponse{Body: body, ResponseBytes: len(body)}, nil
+	case isClientErrorStatus(resp.StatusCode):
+		locOpt, locErr := ParseCalendarResetLocation(resp.Header)
+		body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes))
+		if err != nil {
+			if errors.Is(err, ErrResponseTooLarge) {
+				return CalendarDeltaTransportResponse{}, ErrTransport
+			}
+			return CalendarDeltaTransportResponse{}, err
+		}
+		if !isSyncStateNotFound(body) {
+			return CalendarDeltaTransportResponse{}, ErrTransport
+		}
+		if locErr != nil {
+			return CalendarDeltaTransportResponse{}, locErr
+		}
+		locLen := 0
+		if loc, ok := locOpt.Get(); ok {
+			locLen = len(loc)
+		}
+		return CalendarDeltaTransportResponse{
+			IsReset:       true,
+			ResetLocation: locOpt,
+			ResponseBytes: len(body) + locLen,
+		}, nil
+	default:
+		return CalendarDeltaTransportResponse{}, ErrTransport
+	}
+}
+
+func isSyncStateNotFound(body []byte) bool {
+	var envelope struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
+	}
+	return envelope.Error != nil && envelope.Error.Code == "syncStateNotFound"
+}
+
+func isValidGraphErrorResponse(body []byte) bool {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil || len(top) != 1 {
+		return false
+	}
+	rawErr, ok := top["error"]
+	if !ok {
+		return false
+	}
+	var errObj map[string]json.RawMessage
+	if err := json.Unmarshal(rawErr, &errObj); err != nil {
+		return false
+	}
+	var code string
+	var message string
+	if rawCode, ok := errObj["code"]; !ok || json.Unmarshal(rawCode, &code) != nil || strings.TrimSpace(code) == "" {
+		return false
+	}
+	if rawMsg, ok := errObj["message"]; !ok || json.Unmarshal(rawMsg, &message) != nil {
+		return false
+	}
+	return true
+}
+
+func isSuccessStatus(code int) bool     { return code >= 200 && code <= 299 }
+func isRedirectionStatus(code int) bool { return code >= 300 && code <= 399 }
+func isClientErrorStatus(code int) bool { return code >= 400 && code <= 499 }
+func isServerErrorStatus(code int) bool { return code >= 500 && code <= 599 }
