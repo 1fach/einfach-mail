@@ -143,7 +143,7 @@ func allDayOccurrence(t *testing.T, view domaincalendar.ViewReference, id, subje
 func TestGridDrawsMultiDayTimedEventInAllDayRowAndOvernightInHours(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		start := h.view.Range().Start()
-		offsite := applicationtest.Occurrence(h.view, "offsite", "Synthetic offsite", start.Add(9*time.Hour), start.Add(57*time.Hour))
+		offsite := applicationtest.Occurrence(h.view, "offsite", "Synthetic offsite", start.Add(9*time.Hour), start.Add(65*time.Hour))
 		overnight := applicationtest.Occurrence(h.view, "overnight", "Synthetic overnight", start.Add(5*24*time.Hour+7*time.Hour), start.Add(6*24*time.Hour+6*time.Hour))
 		h.provider.Strategy = appcalendar.SyncBySnapshot
 		h.provider.Snapshot = func(domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {

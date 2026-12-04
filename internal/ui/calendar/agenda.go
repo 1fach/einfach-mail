@@ -137,6 +137,15 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 	startsBefore, endsAfter := start.Before(dayStart), end.After(dayEnd)
 	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04")
 	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04 MST")
+	if lastsADayOrMore(start, end, zone) {
+		// The grid draws it as a chip in the all-day row on every day it
+		// covers, so it names its whole range, and it sorts after the true
+		// all-day events and before the timed ones.
+		display.spokenTimeLabel = start.In(zone).Format(spokenRangeLayout) + "–" + end.In(zone).Format(spokenRangeLayout)
+		display.span = eventSpan{allDay: true}
+		display.sortKey = eventSortKey{start: maxTime(start, dayStart), originalIndex: index}
+		return display, true
+	}
 	display.span = eventSpan{startMinute: 0, endMinute: minutesPerDay}
 	if !startsBefore {
 		display.span.startMinute = minuteOfDay(start.In(zone))
@@ -146,6 +155,16 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 	}
 	display.sortKey = eventSortKey{timed: true, start: maxTime(start, dayStart), originalIndex: index}
 	return display, true
+}
+
+// spokenRangeLayout writes an instant of a multi-day timed event with its date.
+const spokenRangeLayout = "Jan 2 15:04 MST"
+
+// lastsADayOrMore reports whether a timed event spans a calendar day or more
+// in zone. It counts wall-clock days, so an event from noon to noon across a
+// daylight-saving change is still one day, though it lasts 23 or 25 hours.
+func lastsADayOrMore(start, end time.Time, zone *time.Location) bool {
+	return !end.Before(start.In(zone).AddDate(0, 0, 1))
 }
 
 // timedLabel writes the part of a timed event that falls on one day.

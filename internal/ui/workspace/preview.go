@@ -891,6 +891,15 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincal
 		),
 		mustPreviewOccurrence(
 			view,
+			"evt-preview-4",
+			"Partner Offsite",
+			start.Add(9*time.Hour),
+			start.Add(65*time.Hour),
+			false,
+			domainshared.Some("Conference Center"),
+		),
+		mustPreviewOccurrence(
+			view,
 			"evt-preview-3",
 			"Design Review",
 			start.Add(86*time.Hour),
