@@ -11,6 +11,10 @@ const (
 	workdayStartMinute = 8 * 60
 	// openingMarginMinutes keeps the first hour line off the very edge.
 	openingMarginMinutes = 30
+	// maxAllDayRows caps the all-day strip so a crowded day cannot push the
+	// hours off screen. A day with more all-day events than rows draws one
+	// fewer chips and a "+N more" control in the last row.
+	maxAllDayRows = 3
 )
 
 // eventSpan is what an event occupies on one day. Timed minutes are after
@@ -22,15 +26,19 @@ type eventSpan struct {
 
 // placement is where the grid draws one event: a chip in the all-day row, or
 // a block in a day column that shares the width with the events it overlaps.
+// A hidden all-day event is not drawn as a chip; the day's "+N more" control
+// lists it.
 type placement struct {
 	allDay      bool
+	hidden      bool
 	allDayRow   int
 	top, height int
 	lane, lanes int
 }
 
 // timeLayout is the placement of every event of the week, indexed like the
-// week's flat order.
+// week's flat order. allDayRows is the height of the all-day strip in rows,
+// at most maxAllDayRows.
 type timeLayout struct {
 	placements []placement
 	allDayRows int
@@ -80,14 +88,24 @@ func drawnExtentOf(index int, span eventSpan) drawnExtent {
 }
 
 // placeDay places one day's events. Each all-day event takes the next row of
-// the all-day strip; timed events are assigned lanes by assignLanes.
+// the all-day strip, and those past the cap are hidden to leave the last row
+// to the "+N more" control; timed events are assigned lanes by assignLanes.
 func placeDay(spans []eventSpan) []placement {
 	placements := make([]placement, len(spans))
 	var timed []drawnExtent
+	chips := 0
+	for _, span := range spans {
+		if span.allDay {
+			chips++
+		}
+	}
+	if chips > maxAllDayRows {
+		chips = maxAllDayRows - 1
+	}
 	allDayRow := 0
 	for i, span := range spans {
 		if span.allDay {
-			placements[i] = placement{allDay: true, allDayRow: allDayRow}
+			placements[i] = placement{allDay: true, hidden: allDayRow >= chips, allDayRow: allDayRow}
 			allDayRow++
 			continue
 		}

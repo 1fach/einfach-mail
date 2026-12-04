@@ -3,6 +3,7 @@ package calendar
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
@@ -78,6 +79,12 @@ func monthTitle(monthStart components.Date) string { return noonUTC(monthStart).
 func weekdayAbbreviation(date components.Date) string { return noonUTC(date).Format("Mon") }
 
 func dateLabel(date components.Date) string { return noonUTC(date).Format("Monday, January 2") }
+
+// moreAllDayLabel names the control that opens the all-day events a crowded
+// day does not draw.
+func moreAllDayLabel(hidden int, date components.Date) string {
+	return strconv.Itoa(hidden) + " more all-day events on " + dateLabel(date)
+}
 
 func fullDateLabel(date components.Date) string {
 	return noonUTC(date).Format("Monday, January 2, 2006")

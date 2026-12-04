@@ -123,8 +123,8 @@ func TestMoreControlOpensEveryAllDayEventOfTheDay(t *testing.T) {
 			t.Errorf("%s shown %d times after opening, want its chip and one list entry", subject, got)
 		}
 	}
-	if h.hasButton("Tuesday, January 8, 09:00 UTC–10:00 UTC, Standup") {
-		t.Error("the list shows a timed event, want all-day events only")
+	if got := h.countButtons("Tuesday, January 8, 09:00 UTC–10:00 UTC, Standup"); got != 1 {
+		t.Errorf("Standup listed %d times, want its hour card only", got)
 	}
 }
 
@@ -160,7 +160,7 @@ func TestKeyboardReachesAndSelectsHiddenAllDayEvents(t *testing.T) {
 	h.tt.Frame()
 
 	key, ok := h.cal.selected.Get()
-	if !ok || key.eventID.Value() != "event-"+strings.ToLower(tuesdayHidden[1]) {
+	if !ok || key.eventID.Value() != strings.ToLower(tuesdayHidden[1]) {
 		t.Fatalf("selected = %v, want the hidden %s", key.eventID.Value(), tuesdayHidden[1])
 	}
 	h.mustHave(ui.RoleRegion, "Event details")
