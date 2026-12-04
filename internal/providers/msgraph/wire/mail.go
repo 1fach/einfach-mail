@@ -427,7 +427,14 @@ func (a *API) MarkFolderRead(
 	if len(unreadIDs) == 0 {
 		return MarkFolderReadResult{NoUnread: true}, nil
 	}
+	return a.submitFolderReadBatches(ctx, unreadIDs, token)
+}
 
+func (a *API) submitFolderReadBatches(
+	ctx context.Context,
+	unreadIDs []shared.MessageID,
+	token *auth.AccessToken,
+) (MarkFolderReadResult, error) {
 	batchURL, err := a.authority.BatchURL()
 	if err != nil {
 		return MarkFolderReadResult{}, err
