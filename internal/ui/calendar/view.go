@@ -245,7 +245,7 @@ func (v *View) buildPendingCreationNotice(c *ui.Context) {
 	subject := pending.Creation().Draft().Subject()
 	message := "Saved event draft: " + subject + ". This event may already exist; check its status before creating another."
 	if pending.IsRejected() {
-		message = "Saved event draft: " + subject + ". Microsoft rejected it; clear the draft before creating another."
+		message = "Saved event draft: " + subject + ". The calendar server rejected it; clear the draft before creating another."
 	}
 	spec := components.InfoBarSpec{ID: "calendar-pending-creation", Tone: theme.ToneWarning, Message: message}
 	if v.canCreate() {
