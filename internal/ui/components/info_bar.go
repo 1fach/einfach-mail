@@ -80,7 +80,7 @@ func InfoBar(c *ui.Context, s InfoBarSpec) ui.Element {
 		bar.Label(s.AccessibleLabel)
 	}
 	return bar.Children(func() {
-		ui.Icon(c, glyphFor(s.Tone)).FontSize(theme.FontSubtitle).TextColor(colors.Icon)
+		ui.Icon(c, glyphFor(s.Tone)).FontSize(theme.Subtitle(c)).TextColor(colors.Icon)
 		ui.Text(c, s.Message).Grow(1).TextColor(colors.Text)
 		if s.ActionLabel != "" && s.OnAction != nil {
 			ui.Button(c.Key(s.ID+"-action"), s.ActionLabel).OnClick(s.OnAction)

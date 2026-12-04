@@ -233,7 +233,7 @@ func (v *View) buildComposerModal(c *ui.Context) {
 
 	modal := ui.Modal(c.Key("mail-composer-modal"), &cs.open, func() {
 		ui.Column(c.Key("mail-composer")).Width(520).MaxHeight(680).Gap(theme.SpaceM).Children(func() {
-			ui.Text(c, cs.title(hasPending)).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+			ui.Text(c, cs.title(hasPending)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 			ui.Scroll(c.Key("mail-composer-scroll")).Grow(1).MinHeight(0).Children(func() {
 				ui.Column(c).Gap(theme.SpaceM).Children(func() {
 					if v.pendingSend != nil {
@@ -277,31 +277,31 @@ func (v *View) buildPendingSendRecoveryBanner(
 			switch target.Kind() {
 			case domainmail.SendTargetNewMessage:
 				if r, ok := target.Recipient().Get(); ok {
-					ui.Text(c, "To: "+r.Value()).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "To: "+r.Value()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 				if s, ok := target.Subject().Get(); ok {
-					ui.Text(c, "Subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			case domainmail.SendTargetReply:
-				ui.Text(c, "Reply to the source message").FontSize(theme.FontCaption)
+				ui.Text(c, "Reply to the source message").FontSize(theme.Caption(c))
 				if s, ok := target.Subject().Get(); ok {
-					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Original subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				} else {
-					ui.Text(c, "Original message has no subject").FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Original message has no subject").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			case domainmail.SendTargetReplyAll:
-				ui.Text(c, "Reply all to the source message").FontSize(theme.FontCaption)
+				ui.Text(c, "Reply all to the source message").FontSize(theme.Caption(c))
 				if s, ok := target.Subject().Get(); ok {
-					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Original subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			case domainmail.SendTargetForward:
-				ui.Text(c, "Forward the source message").FontSize(theme.FontCaption)
+				ui.Text(c, "Forward the source message").FontSize(theme.Caption(c))
 				if s, ok := target.Subject().Get(); ok {
-					ui.Text(c, "Original subject: "+s).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Original subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			}
 			ui.Text(c, "Started: "+pending.CreatedAt().Format(time.RFC3339)).
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				TextColor(p.TextMuted)
 			ui.Row(c).Children(func() {
 				ui.Button(c.Key("resolve-pending-mail-send"), btnLabel).
@@ -382,9 +382,9 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 func buildComposerSourceContext(c *ui.Context, id, description, subject string, hasSubject bool) {
 	p := theme.Of(c)
 	ui.Column(c.Key(id)).Gap(theme.SpaceXXS).Children(func() {
-		ui.Text(c, description).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		ui.Text(c, description).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		if hasSubject {
-			ui.Text(c, "Original subject: "+subject).FontSize(theme.FontCaption)
+			ui.Text(c, "Original subject: "+subject).FontSize(theme.Caption(c))
 		}
 	})
 }
@@ -414,7 +414,7 @@ func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme
 	default:
 		text = "Messages use plain text and one recipient. The app saves no message body in its local send status."
 	}
-	ui.Text(c, text).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+	ui.Text(c, text).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 }
 
 func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ theme.Palette) {

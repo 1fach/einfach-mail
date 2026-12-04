@@ -52,7 +52,7 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda weekAgenda, d int, p theme.
 	}
 	more := ui.ButtonBase(c.Key("all-day-more-"+dateKey(day.date))).
 		Label(moreAllDayLabel(hidden, day.date)).
-		Height(allDayChipHeight-theme.SpaceXXS).
+		Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).
 		Margin(0, 1).
 		Padding(theme.SpaceXXS, theme.SpaceXS).
 		Radius(theme.RadiusControl).
@@ -64,13 +64,13 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda weekAgenda, d int, p theme.
 		*open = !*open
 	}
 	more.Children(func() {
-		ui.Text(c, "+"+strconv.Itoa(hidden)+" more").FontSize(theme.FontCaption).Bold().SingleLine().TextColor(p.TextAccent)
+		ui.Text(c, "+"+strconv.Itoa(hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine().TextColor(p.TextAccent)
 	})
 	ui.PopoverBase(c, more, open, func(panel ui.Element) {
 		panel.Margin(theme.SpaceXXS, 0, 0, 0).Padding(theme.SpaceXS).
 			Radius(theme.RadiusCard).Background(p.Elevated).Border(1, p.Divider).
 			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.2)).
-			Width(allDayListWidth).Label("All-day events on " + dateLabel(day.date))
+			Width(theme.Scaled(c, allDayListWidth)).Label("All-day events on " + dateLabel(day.date))
 		v.buildAllDayList(c, agenda.allDay(day), open, p)
 	})
 }
@@ -79,7 +79,7 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda weekAgenda, d int, p theme.
 // as a click on a chip does, and closes the list; choosing the selected one
 // opens it.
 func (v *View) buildAllDayList(c *ui.Context, events []displayEvent, open *bool, p theme.Palette) {
-	ui.Scroll(c.Key("all-day-list")).MaxHeight(allDayListMaxHeight).Children(func() {
+	ui.Scroll(c.Key("all-day-list")).MaxHeight(theme.Scaled(c, allDayListMaxHeight)).Children(func() {
 		ui.Column(c).Gap(theme.SpaceXXS).Children(func() {
 			for _, event := range events {
 				key := event.key
@@ -100,7 +100,7 @@ func (v *View) buildAllDayList(c *ui.Context, events []displayEvent, open *bool,
 					row.Background(p.ListHover)
 				}
 				row.Children(func() {
-					title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
+					title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
 					if selected {
 						title.TextColor(p.OnPrimary)
 					}

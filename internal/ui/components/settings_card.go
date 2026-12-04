@@ -54,7 +54,7 @@ func SettingsCard(c *ui.Context, s SettingsCardSpec) ui.Element {
 						Children(func() {
 							ui.Text(c, s.Title).Bold()
 							if s.Description != "" {
-								ui.Text(c, s.Description).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+								ui.Text(c, s.Description).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 							}
 						})
 					if s.Trailing != nil {

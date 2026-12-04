@@ -25,7 +25,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	p := theme.Of(c)
 	clock := v.frameClock(c)
 	windowWidth, _ := c.Size()
-	contentWidth := windowWidth - mode.Width()
+	contentWidth := windowWidth - mode.Width(c)
 	wide := contentWidth >= v.listWidth+messageReaderMinWidth+splitHandleReserve
 
 	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
@@ -85,7 +85,7 @@ func (v *View) buildHeader(c *ui.Context, clock components.LocalClock) {
 				OnClick(v.Refresh).
 				Gap(theme.SpaceXS).
 				Children(func() {
-					ui.Icon(c, syncIcon).FontSize(theme.FontBody)
+					ui.Icon(c, syncIcon).FontSize(theme.Body(c))
 					ui.Text(c, syncLabel).SingleLine()
 				})
 			v.buildMarkFolderReadButton(c)
@@ -218,7 +218,7 @@ func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p t
 					OnClick(v.returnToMessageList).
 					Gap(theme.SpaceXS).
 					Children(func() {
-						ui.Icon(c, backIcon).FontSize(theme.FontBody)
+						ui.Icon(c, backIcon).FontSize(theme.Body(c))
 						ui.Text(c, "Back").SingleLine()
 					})
 				v.buildMessageCommandBar(c)
@@ -339,20 +339,20 @@ func (v *View) buildOpenedMessageHeader(
 		BorderWidth(0, 0, 1, 0).
 		BorderColor(p.Divider).
 		Children(func() {
-			ui.Text(c, subject).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(3)
-			ui.Text(c, "From: "+messageSenderFull(msg)).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+			ui.Text(c, subject).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(3)
+			ui.Text(c, "From: "+messageSenderFull(msg)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 			if sender, hasSender := meta.Origin().Sender().Get(); hasSender {
 				from, hasFrom := meta.Origin().From().Get()
 				if !hasFrom || sender.Address() != from.Address() {
-					ui.Text(c, "Sender: "+sender.Address()).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+					ui.Text(c, "Sender: "+sender.Address()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			}
 			ui.Row(c).Gap(theme.SpaceM).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Received: "+clock.FormatInstant(meta.ReceivedAt())).
-					FontSize(theme.FontCaption).
+					FontSize(theme.Caption(c)).
 					TextColor(p.TextMuted)
 				ui.Text(c, "Folder: "+v.folderName(msg.Folder())).
-					FontSize(theme.FontCaption).
+					FontSize(theme.Caption(c)).
 					TextColor(p.TextMuted)
 				readState := meta.ReadState()
 				if rs, ok := v.cachedReadState(msgID); ok {
@@ -1191,7 +1191,7 @@ func (v *View) buildMessagePickerModal(c *ui.Context) {
 	}
 
 	ui.Modal(c.Key("mail-message-picker-modal"), &v.messagePicker.open, func() {
-		ui.Text(c, title).FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Text(c, title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		if len(dests) == 0 {
 			components.InfoBar(c, components.InfoBarSpec{
 				ID:      "mail-message-picker-empty",

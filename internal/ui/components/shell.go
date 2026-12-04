@@ -6,8 +6,11 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// Navigation pane dimensions in device-independent pixels, from the 16 px rem
-// of the reference design.
+// Navigation pane dimensions in device-independent pixels at the usual text
+// size, from the 16 px rem of the reference design. The rail holds icons, which
+// grow with the desktop's text size, so [NavigationMode.Width] scales it. The
+// expanded pane keeps its width: a label that no longer fits is truncated,
+// where a wider pane would take room from the content beside it.
 const (
 	// ExpandedPaneWidth is the width of the full navigation pane (16 rem).
 	ExpandedPaneWidth float32 = 256
@@ -43,17 +46,17 @@ func NavigationModeFor(windowWidth float32) NavigationMode {
 }
 
 // Width returns the width the pane takes from the window.
-func (m NavigationMode) Width() float32 {
+func (m NavigationMode) Width(c *ui.Context) float32 {
 	if m == NavExpanded {
 		return ExpandedPaneWidth
 	}
-	return RailWidth
+	return theme.Scaled(c, RailWidth)
 }
 
 // ContentWidth returns the width left beside the pane in a window windowWidth
 // wide.
-func ContentWidth(windowWidth float32) float32 {
-	return windowWidth - NavigationModeFor(windowWidth).Width()
+func ContentWidth(c *ui.Context, windowWidth float32) float32 {
+	return windowWidth - NavigationModeFor(windowWidth).Width(c)
 }
 
 // ShellSpec describes the application shell: a navigation pane or rail beside
@@ -83,7 +86,7 @@ func Shell(c *ui.Context, s ShellSpec) NavigationMode {
 
 	ui.Row(c.Key("shell")).Fill().AlignItems(ui.Stretch).Children(func() {
 		nav := ui.Column(c.Key("shell-navigation")).
-			Width(mode.Width()).
+			Width(mode.Width(c)).
 			Shrink(0).
 			Background(navFill).
 			BorderWidth(0, 1, 0, 0).

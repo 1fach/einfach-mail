@@ -129,7 +129,7 @@ func buildHTMLTools(
 		Children(func() {
 			ui.Text(c, notice).
 				Role(ui.RoleStatus).
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				TextColor(p.TextMuted).
 				Grow(1)
 			toggle()
@@ -267,7 +267,7 @@ func renderBodyBlocks(
 				Background(p.Muted).
 				Radius(theme.RadiusControl).
 				Children(func() {
-					ui.Text(c, blk.preText).Font("monospace").FontSize(theme.FontCaption)
+					ui.Text(c, blk.preText).Font("monospace").FontSize(theme.Caption(c))
 				})
 		case blockQuote:
 			ui.Column(c.Key(key)).
@@ -292,23 +292,23 @@ func renderBodyBlocks(
 			})
 		case blockHeading:
 			rt := renderInlineRuns(c, key, blk.runs, p, svc)
-			rt.Bold().FontSize(headingFontSize(blk.level)).Role(ui.RoleHeading).Level(blk.level)
+			rt.Bold().FontSize(headingFontSize(c, blk.level)).Role(ui.RoleHeading).Level(blk.level)
 		case blockParagraph:
 			renderInlineRuns(c, key, blk.runs, p, svc)
 		}
 	}
 }
 
-func headingFontSize(level int) float32 {
+func headingFontSize(c *ui.Context, level int) float32 {
 	switch level {
 	case 1:
-		return theme.FontTitle
+		return theme.Title(c)
 	case 2:
-		return theme.FontSubtitle
+		return theme.Subtitle(c)
 	case 3:
-		return 17
+		return theme.Scaled(c, 17)
 	default:
-		return theme.FontBody
+		return theme.Body(c)
 	}
 }
 

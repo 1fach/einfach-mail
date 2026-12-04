@@ -145,7 +145,7 @@ func (v *View) buildAccountDetails(c *ui.Context) {
 		func() { ui.Text(c, CalendarActionsSummary(caps.Calendar())) },
 		func() {
 			ui.Text(c, "Signing out removes the saved sign-in and encrypted account cache from this device.").
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				TextColor(p.TextMuted)
 		},
 	)
@@ -230,7 +230,7 @@ func (v *View) buildPermissionReviewCard(c *ui.Context) {
 		components.SettingsCard(c, components.SettingsCardSpec{
 			ID:      "account-permissions",
 			Title:   "Permissions",
-			Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.FontSubtitle) },
+			Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
 			Trailing: func() {
 				ui.Button(c.Key("review-app-permissions"), "Review sign-in permissions").
 					Disabled(v.workspaceOpening || v.busy).
@@ -243,7 +243,7 @@ func (v *View) buildPermissionReviewCard(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:      "account-permissions",
 		Title:   "Permissions",
-		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.FontSubtitle) },
+		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Column(c.Key("permission-review-disclosure")).
@@ -335,7 +335,7 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 		ID:          "microsoft365-provider",
 		Title:       "Microsoft 365",
 		Description: "Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser.",
-		Leading:     func() { ui.Icon(c, mailIcon).FontSize(theme.FontSubtitle) },
+		Leading:     func() { ui.Icon(c, mailIcon).FontSize(theme.Subtitle(c)) },
 		Trailing:    trailing,
 	})
 	if v.services.Microsoft365SetupIssue != SetupIssueNone {
@@ -349,7 +349,7 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:      "account-requested-access",
 		Title:   "Requested access",
-		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.FontSubtitle) },
+		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, and offline_access "+
@@ -364,7 +364,7 @@ func (v *View) buildExchangeEwsCard(c *ui.Context) {
 		ID:          "exchange-ews-provider",
 		Title:       "Exchange Server",
 		Description: "Connect to an on-premises Exchange Server with EWS. Enter an HTTPS endpoint or discover one from your mailbox.",
-		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.FontSubtitle) },
+		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.Button(c.Key("connect-exchange-ews"), "Connect Exchange Server…").
 				Bind(&v.connectEwsFocus).
@@ -385,7 +385,7 @@ func (v *View) buildEwsFormCard(c *ui.Context, f *EwsFormState) {
 		ID:          "exchange-ews-form",
 		Title:       "Exchange Server",
 		Description: "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before sending them to another host.",
-		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.FontSubtitle) },
+		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Form(c.Key("ews-form"), func() {
@@ -503,7 +503,7 @@ func (v *View) buildDiscoveryConfirmationModal(c *ui.Context) {
 	open := true
 	modal := ui.Modal(c.Key("ews-autodiscover-modal"), &open, func() {
 		ui.Text(c, "Confirm Autodiscover destination").
-			FontSize(theme.FontSubtitle).
+			FontSize(theme.Subtitle(c)).
 			Bold().
 			Role(ui.RoleHeading).
 			Level(2)

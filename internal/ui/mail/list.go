@@ -11,6 +11,10 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// messageAvatarSize is the size of a message row's sender avatar at the usual
+// text size. Its initials are text, so it grows with the desktop's text size.
+const messageAvatarSize float32 = 28
+
 func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, p theme.Palette) {
 	ui.Column(c.Key("mail-message-list")).
 		Role(ui.RoleGroup).
@@ -181,7 +185,8 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 		} else {
 			ui.Box(c).Size(8, 8).Shrink(0)
 		}
-		ui.Avatar(c, s.senderName, nil).Size(28, 28)
+		avatar := theme.Scaled(c, messageAvatarSize)
+		ui.Avatar(c, s.senderName, nil).Size(avatar, avatar)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXXS).Children(func() {
 			ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
 				senderText := ui.Text(c, s.senderName).SingleLine().Grow(1).MinWidth(0)
@@ -191,7 +196,7 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 				if s.unread {
 					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
 				}
-				timeText := ui.Text(c, s.timeLabel).FontSize(theme.FontCaption).TextColor(timeColor).SingleLine().Shrink(0)
+				timeText := ui.Text(c, s.timeLabel).FontSize(theme.Caption(c)).TextColor(timeColor).SingleLine().Shrink(0)
 				if s.unread {
 					timeText.Bold()
 				}
@@ -203,15 +208,15 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 				}
 				switch s.flagStatus {
 				case domainmail.FollowUpFlagged:
-					ui.Icon(c, flagIcon).FontSize(theme.FontCaption).TextColor(p.Warning.Base)
+					ui.Icon(c, flagIcon).FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
 				case domainmail.FollowUpComplete:
-					ui.Icon(c, flagIcon).FontSize(theme.FontCaption).TextColor(p.Success.Base)
+					ui.Icon(c, flagIcon).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
 				}
 			})
 			if s.preview != "" {
-				ui.Text(c, s.preview).FontSize(theme.FontCaption).TextColor(p.TextMuted).SingleLine()
+				ui.Text(c, s.preview).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
 			} else {
-				ui.Text(c, " ").FontSize(theme.FontCaption).TextColor(p.TextMuted).SingleLine()
+				ui.Text(c, " ").FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
 			}
 		})
 	})

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -51,17 +52,37 @@ func TestNavigationModeSwitchesAtTheBreakpoint(t *testing.T) {
 }
 
 func TestNavigationModeWidths(t *testing.T) {
-	if NavExpanded.Width() != ExpandedPaneWidth || NavRail.Width() != RailWidth {
-		t.Errorf("widths %v and %v", NavExpanded.Width(), NavRail.Width())
-	}
-	// The pane turns into a rail exactly where it would squeeze the content
-	// below the room the 22 rem list, 30 rem reader and 1 rem handle need.
-	const mailMinimum = (22 + 30 + 1) * 16
-	if got := ContentWidth(ExpandedMinWindowWidth); got != mailMinimum {
-		t.Errorf("content beside the expanded pane at the breakpoint = %v, want %v", got, float32(mailMinimum))
-	}
-	if got := ContentWidth(640); got != 640-RailWidth {
-		t.Errorf("content beside the rail at 640 = %v, want %v", got, 640-RailWidth)
+	for _, tc := range []struct {
+		scale float32
+	}{{1}, {1.25}, {1.5}} {
+		t.Run(fmt.Sprintf("%vx", tc.scale), func(t *testing.T) {
+			var expanded, rail, atBreakpoint, besideRail float32
+			view := func(c *ui.Context) {
+				theme.Install(c, false)
+				expanded, rail = NavExpanded.Width(c), NavRail.Width(c)
+				atBreakpoint, besideRail = ContentWidth(c, ExpandedMinWindowWidth), ContentWidth(c, 640)
+			}
+			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: tc.scale}})
+			if expanded != ExpandedPaneWidth {
+				t.Errorf("expanded pane = %v, want %v at every text size", expanded, ExpandedPaneWidth)
+			}
+			if want := RailWidth * tc.scale; rail != want {
+				t.Errorf("rail = %v, want %v", rail, want)
+			}
+			if tc.scale != 1 {
+				return
+			}
+			// At the usual size the pane turns into a rail exactly where it
+			// would squeeze the content below the room the 22 rem list, 30 rem
+			// reader and 1 rem handle need.
+			const mailMinimum = (22 + 30 + 1) * 16
+			if atBreakpoint != mailMinimum {
+				t.Errorf("content beside the expanded pane at the breakpoint = %v, want %v", atBreakpoint, float32(mailMinimum))
+			}
+			if besideRail != 640-RailWidth {
+				t.Errorf("content beside the rail at 640 = %v, want %v", besideRail, 640-RailWidth)
+			}
+		})
 	}
 }
 
