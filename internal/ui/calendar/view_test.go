@@ -515,6 +515,55 @@ func TestSyncFailureKeepsCachedEventsAndExplains(t *testing.T) {
 	}
 }
 
+func TestRejectedSyncPositionOffersOneRebuildAndKeepsTheWeekVisible(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("old", "Synthetic saved", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("saved event", func() bool { return h.tt.HasText("Synthetic saved") })
+
+	h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrDeltaCursorRejected}}
+	h.clickButton("Refresh")
+	h.waitFor("rejection", func() bool { return h.cal.status == statusFailed })
+	h.mustHave(ui.RoleAlert, "Showing saved events. The calendar server rejected this week's saved sync position. "+
+		"Rebuild the week to download it again.")
+	if h.tt.HasText("Check your connection") {
+		t.Fatalf("a rejected sync position reads as a connection problem; texts=%q", h.tt.Texts())
+	}
+	h.mustHave(ui.RoleButton, "Rebuild this week")
+	if !h.tt.HasText("Synthetic saved") {
+		t.Fatal("the saved event disappeared after the rejection")
+	}
+
+	// A failed rebuild keeps the saved week and offers nothing automatic.
+	h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrServiceUnavailable}}
+	h.clickButton("Rebuild this week")
+	h.waitFor("failed rebuild", func() bool {
+		return h.cal.status == statusFailed && h.tt.HasText("The calendar service is unavailable")
+	})
+	if !h.tt.HasText("Synthetic saved") {
+		t.Fatal("the saved event disappeared after a failed rebuild")
+	}
+
+	h.seedDelta(h.event("fresh", "Synthetic rebuilt", 11*time.Hour))
+	h.clickButton("Refresh")
+	h.waitSynced()
+	h.waitFor("rebuilt event", func() bool { return h.tt.HasText("Synthetic rebuilt") })
+	if h.tt.HasText("Synthetic saved") {
+		t.Fatal("the replaced event is still shown")
+	}
+}
+
+func TestRebuildIsOnlyOfferedForARejectedSyncPosition(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrServiceUnavailable}}
+	})
+	h.waitFor("failure", func() bool { return h.cal.status == statusFailed })
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Rebuild this week"); ok {
+		t.Fatal("rebuild offered for a connection failure")
+	}
+}
+
 func TestCloseCancelsWorkAndDropsResults(t *testing.T) {
 	release := make(chan struct{})
 	var loads atomic.Int32
