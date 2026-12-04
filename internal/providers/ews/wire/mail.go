@@ -508,3 +508,40 @@ func stripBccHeader(mime []byte) []byte {
 	}
 	return append(kept, mime[headerEnd+len(separator):]...)
 }
+
+// SendItem sends an existing saved draft item and optionally saves a copy to
+// SavedFolder (without ChangeKey).
+type SendItem struct {
+	IDs              ItemIDs
+	SaveItemToFolder bool
+	SavedFolder      BaseFolderID
+}
+
+type sendItemBody struct {
+	XMLName          xml.Name      `xml:"http://schemas.microsoft.com/exchange/services/2006/messages SendItem"`
+	SaveItemToFolder bool          `xml:"SaveItemToFolder,attr"`
+	ItemIDs          ItemIDs       `xml:"ItemIds"`
+	SavedFolder      *TargetFolder `xml:"SavedItemFolderId,omitempty"`
+}
+
+func (SendItem) Action() string      { return "SendItem" }
+func (SendItem) MinVersion() Version { return Exchange2007SP1 }
+func (SendItem) ReadOnly() bool      { return false }
+
+// Body implements [Operation].
+func (op SendItem) Body(Version) (any, error) {
+	if len(op.IDs) == 0 {
+		return nil, errors.New("SendItem: no items")
+	}
+	if op.SaveItemToFolder && op.SavedFolder == nil {
+		return nil, errors.New("SendItem: SavedFolder required when SaveItemToFolder is true")
+	}
+	body := sendItemBody{
+		SaveItemToFolder: op.SaveItemToFolder,
+		ItemIDs:          op.IDs,
+	}
+	if op.SavedFolder != nil {
+		body.SavedFolder = &TargetFolder{ID: withoutChangeKey(op.SavedFolder)}
+	}
+	return body, nil
+}

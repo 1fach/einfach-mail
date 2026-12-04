@@ -229,3 +229,33 @@ func TestUpdateCalendarItem(t *testing.T) {
 	op, _ = UpdateCalendarItem(ItemID{ID: "ev", ChangeKey: "k"}, patch, Exchange2007SP1)
 	assertAbsent(t, encode(t, op, Exchange2007SP1), `TimeZone`)
 }
+
+func TestCreateCalendarItem_ExtendedPropertiesOrder(t *testing.T) {
+	t.Parallel()
+	op := CreateCalendarItem{
+		Folder: Distinguished("calendar"),
+		Event: CalendarEvent{
+			Subject:  "Marker Event",
+			Start:    viewStart,
+			End:      viewStart.Add(time.Hour),
+			TimeZone: "UTC",
+			ExtendedProperties: []ExtendedProperty{{
+				FieldURI: ExtendedFieldURI{
+					PropertySetID: "4c2a2922-972e-54f9-bf4a-21e6b6d66d82",
+					PropertyName:  "EinfachMailCalendarOperationId",
+					PropertyType:  "String",
+				},
+				Value: "op-123",
+			}},
+		},
+	}
+	got := encode(t, op, Exchange2010)
+	assertOrder(t, got,
+		`<Subject>Marker Event</Subject>`,
+		`<ExtendedProperty>`,
+		`PropertyName="EinfachMailCalendarOperationId"`,
+		`<Value>op-123</Value>`,
+		`<Start>2026-05-01T00:00:00Z</Start>`,
+		`<End>2026-05-01T01:00:00Z</End>`,
+	)
+}
