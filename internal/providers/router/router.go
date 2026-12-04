@@ -1,0 +1,836 @@
+// Package router selects between Microsoft Graph and Exchange EWS providers
+// behind the application account, mail, and calendar ports, enforcing
+// single-account ProviderKind binding and explicit capability gating before dispatch.
+package router
+
+import (
+	"context"
+	"sync"
+
+	appaccount "einfach-mail/internal/application/account"
+	appcalendar "einfach-mail/internal/application/calendar"
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+var (
+	_ appaccount.AccountProvider   = (*AccountProviderRouter)(nil)
+	_ appaccount.SessionProvider   = (*AccountProviderRouter)(nil)
+	_ appmail.MailProvider         = (*AccountProviderRouter)(nil)
+	_ appcalendar.CalendarProvider = (*AccountProviderRouter)(nil)
+)
+
+// Provider is the combined account, mail, and calendar contract implemented by
+// concrete provider adapters (Microsoft Graph and Exchange EWS).
+type Provider interface {
+	appaccount.AccountProvider
+	appaccount.SessionProvider
+}
+
+type activeBinding struct {
+	kind         appaccount.ProviderKind
+	accountID    domainshared.AccountID
+	capabilities domainaccount.Capabilities
+}
+
+// AccountProviderRouter routes account, mail, and calendar calls to the single
+// active provider while enforcing ProviderKind matching and declared
+// domainaccount.Capabilities before dispatch.
+type AccountProviderRouter struct {
+	graph                 Provider
+	ews                   Provider
+	microsoft365Available bool
+
+	lifecycleMu sync.Mutex
+	mu          sync.RWMutex
+	active      domainshared.Option[activeBinding]
+}
+
+// NewAccountProviderRouter constructs a router over Microsoft Graph and
+// Exchange EWS provider implementations. Either provider may be nil when
+// unconfigured; microsoft365Available controls whether Microsoft 365 sign-in
+// and reauthorization are permitted.
+func NewAccountProviderRouter(
+	graph Provider,
+	ews Provider,
+	microsoft365Available bool,
+) *AccountProviderRouter {
+	return &AccountProviderRouter{
+		graph:                 graph,
+		ews:                   ews,
+		microsoft365Available: microsoft365Available,
+	}
+}
+
+// ActiveProviderKind returns the active account's ProviderKind, if connected.
+func (r *AccountProviderRouter) ActiveProviderKind() (appaccount.ProviderKind, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	binding, ok := r.active.Get()
+	if !ok {
+		return 0, false
+	}
+	return binding.kind, true
+}
+
+// RestoreAccount restores any saved EWS or Microsoft Graph account and activates
+// its single-account provider binding.
+func (r *AccountProviderRouter) RestoreAccount(ctx context.Context) (appaccount.ConnectedAccount, bool, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
+	if r.isActive() {
+		return appaccount.ConnectedAccount{}, false, appaccount.ErrAccountAlreadyConnected
+	}
+
+	if r.ews != nil {
+		_, ewsSaved, err := r.ews.SavedCredentialAccountID(ctx)
+		if err != nil {
+			return appaccount.ConnectedAccount{}, false, err
+		}
+		if ewsSaved {
+			return r.restoreFrom(ctx, appaccount.ProviderExchangeEws, r.ews)
+		}
+	}
+
+	if r.graph != nil {
+		return r.restoreFrom(ctx, appaccount.ProviderMicrosoftGraph, r.graph)
+	}
+	return appaccount.ConnectedAccount{}, false, nil
+}
+
+func (r *AccountProviderRouter) restoreFrom(
+	ctx context.Context,
+	expectedKind appaccount.ProviderKind,
+	backend Provider,
+) (appaccount.ConnectedAccount, bool, error) {
+	account, found, err := backend.RestoreAccount(ctx)
+	if err != nil || !found {
+		return appaccount.ConnectedAccount{}, false, err
+	}
+	if account.ProviderKind != expectedKind {
+		return appaccount.ConnectedAccount{}, false, appshared.ErrInvalidResponse
+	}
+	r.setActive(expectedKind, account.Profile)
+	return account, true, nil
+}
+
+// SavedCredentialAccountID returns the verified saved account ID from EWS or
+// Microsoft Graph without activating a session.
+func (r *AccountProviderRouter) SavedCredentialAccountID(ctx context.Context) (domainshared.AccountID, bool, error) {
+	if r.ews != nil {
+		id, found, err := r.ews.SavedCredentialAccountID(ctx)
+		if err != nil || found {
+			return id, found, err
+		}
+	}
+	if r.graph != nil {
+		return r.graph.SavedCredentialAccountID(ctx)
+	}
+	return domainshared.AccountID{}, false, nil
+}
+
+// ConnectAccount signs in a new single active account through the requested provider.
+func (r *AccountProviderRouter) ConnectAccount(
+	ctx context.Context,
+	request appaccount.ConnectionRequest,
+	cancellation *appaccount.OperationCancellation,
+) (appaccount.ConnectedAccount, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
+	if r.isActive() {
+		return appaccount.ConnectedAccount{}, appaccount.ErrAccountAlreadyConnected
+	}
+
+	switch request.Kind() {
+	case appaccount.ProviderMicrosoftGraph:
+		if !r.microsoft365Available || r.graph == nil {
+			return appaccount.ConnectedAccount{}, appshared.ErrServiceUnavailable
+		}
+		if r.ews != nil {
+			if _, found, err := r.ews.SavedCredentialAccountID(ctx); err != nil {
+				return appaccount.ConnectedAccount{}, err
+			} else if found {
+				return appaccount.ConnectedAccount{}, appaccount.ErrAccountAlreadyConnected
+			}
+		}
+		return r.connectWith(ctx, appaccount.ProviderMicrosoftGraph, r.graph, request, cancellation)
+
+	case appaccount.ProviderExchangeEws:
+		if r.ews == nil {
+			return appaccount.ConnectedAccount{}, appshared.ErrServiceUnavailable
+		}
+		if _, found, err := r.SavedCredentialAccountID(ctx); err != nil {
+			return appaccount.ConnectedAccount{}, err
+		} else if found {
+			return appaccount.ConnectedAccount{}, appaccount.ErrAccountAlreadyConnected
+		}
+		return r.connectWith(ctx, appaccount.ProviderExchangeEws, r.ews, request, cancellation)
+
+	default:
+		return appaccount.ConnectedAccount{}, appshared.ErrUnsupportedOperation
+	}
+}
+
+func (r *AccountProviderRouter) connectWith(
+	ctx context.Context,
+	expectedKind appaccount.ProviderKind,
+	backend Provider,
+	request appaccount.ConnectionRequest,
+	cancellation *appaccount.OperationCancellation,
+) (appaccount.ConnectedAccount, error) {
+	account, err := backend.ConnectAccount(ctx, request, cancellation)
+	if err != nil {
+		return appaccount.ConnectedAccount{}, err
+	}
+	if account.ProviderKind != expectedKind {
+		return appaccount.ConnectedAccount{}, appshared.ErrInvalidResponse
+	}
+	r.setActive(expectedKind, account.Profile)
+	return account, nil
+}
+
+// DiscoverExchangeEwsEndpoint delegates Autodiscover to the Exchange EWS provider.
+func (r *AccountProviderRouter) DiscoverExchangeEwsEndpoint(
+	ctx context.Context,
+	request appaccount.ExchangeEwsDiscoveryRequest,
+) (appaccount.ExchangeEwsDiscoveryResult, error) {
+	if r.ews == nil {
+		return appaccount.ExchangeEwsDiscoveryResult{}, appshared.ErrUnsupportedOperation
+	}
+	return r.ews.DiscoverExchangeEwsEndpoint(ctx, request)
+}
+
+// ReauthorizeAccount renews permissions on the active provider while enforcing
+// single-account identity and ProviderKind consistency.
+func (r *AccountProviderRouter) ReauthorizeAccount(
+	ctx context.Context,
+	expected domainshared.AccountID,
+	request appaccount.PermissionRequest,
+	cancellation *appaccount.OperationCancellation,
+) (appaccount.ConnectedAccount, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
+	binding, ok := r.activeBinding()
+	if !ok {
+		return appaccount.ConnectedAccount{}, appaccount.ErrAccountNotConnected
+	}
+	if binding.accountID != expected {
+		return appaccount.ConnectedAccount{}, appshared.ErrAccountMismatch
+	}
+	if binding.kind == appaccount.ProviderMicrosoftGraph && !r.microsoft365Available {
+		return appaccount.ConnectedAccount{}, appshared.ErrServiceUnavailable
+	}
+	backend := r.backendForKind(binding.kind)
+	if backend == nil {
+		return appaccount.ConnectedAccount{}, appshared.ErrServiceUnavailable
+	}
+	account, err := backend.ReauthorizeAccount(ctx, expected, request, cancellation)
+	if err != nil {
+		return appaccount.ConnectedAccount{}, err
+	}
+	if account.ProviderKind != binding.kind {
+		return appaccount.ConnectedAccount{}, appshared.ErrInvalidResponse
+	}
+	if account.Profile.ID() != expected {
+		return appaccount.ConnectedAccount{}, appshared.ErrAccountMismatch
+	}
+	r.setActive(binding.kind, account.Profile)
+	return account, nil
+}
+
+// SignOut signs out of the active (or saved) provider and clears router state.
+func (r *AccountProviderRouter) SignOut(ctx context.Context) error {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+
+	var targetKind appaccount.ProviderKind
+	if binding, ok := r.activeBinding(); ok {
+		targetKind = binding.kind
+	} else if r.ews != nil {
+		_, found, err := r.ews.SavedCredentialAccountID(ctx)
+		if err != nil {
+			return err
+		}
+		if found {
+			targetKind = appaccount.ProviderExchangeEws
+		} else {
+			targetKind = appaccount.ProviderMicrosoftGraph
+		}
+	} else {
+		targetKind = appaccount.ProviderMicrosoftGraph
+	}
+
+	if backend := r.backendForKind(targetKind); backend != nil {
+		if err := backend.SignOut(ctx); err != nil {
+			return err
+		}
+	}
+	r.clearActive()
+	return nil
+}
+
+// MailCapabilities returns the active provider's mail capabilities.
+func (r *AccountProviderRouter) MailCapabilities(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (domainaccount.MailCapabilities, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return domainaccount.MailCapabilities{}, err
+	}
+	return backend.MailCapabilities(ctx, accountID)
+}
+
+// ListFolders delegates to the active provider.
+func (r *AccountProviderRouter) ListFolders(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domainmail.Folder, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return nil, err
+	}
+	return backend.ListFolders(ctx, accountID)
+}
+
+// FreshFolderHierarchy delegates to the active provider.
+func (r *AccountProviderRouter) FreshFolderHierarchy(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (appmail.FolderHierarchySnapshot, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return appmail.FolderHierarchySnapshot{}, err
+	}
+	return backend.FreshFolderHierarchy(ctx, accountID)
+}
+
+// CreateFolder enforces MailActionCreateFolder before dispatching.
+func (r *AccountProviderRouter) CreateFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	request appmail.FolderCreateRequest,
+) (domainmail.FolderReference, error) {
+	if parent, ok := request.Parent.Get(); ok && parent.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionCreateFolder)
+	if err != nil {
+		return domainmail.FolderReference{}, err
+	}
+	return backend.CreateFolder(ctx, accountID, request)
+}
+
+// RenameFolder enforces MailActionRenameFolder before dispatching.
+func (r *AccountProviderRouter) RenameFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	request appmail.FolderRenameRequest,
+	expectedParent domainmail.FolderReference,
+) (domainmail.FolderReference, error) {
+	if request.Folder.AccountID() != accountID || expectedParent.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionRenameFolder)
+	if err != nil {
+		return domainmail.FolderReference{}, err
+	}
+	return backend.RenameFolder(ctx, accountID, request, expectedParent)
+}
+
+// MoveFolder enforces MailActionMoveFolder before dispatching.
+func (r *AccountProviderRouter) MoveFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	request appmail.FolderMoveRequest,
+) (domainmail.FolderReference, error) {
+	if request.Folder.AccountID() != accountID || request.Destination.AccountID() != accountID {
+		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionMoveFolder)
+	if err != nil {
+		return domainmail.FolderReference{}, err
+	}
+	return backend.MoveFolder(ctx, accountID, request)
+}
+
+// MessageDeltaPage delegates to the active provider.
+func (r *AccountProviderRouter) MessageDeltaPage(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	continuation domainshared.Option[domainmail.DeltaLink],
+) (appmail.DeltaResponse, error) {
+	backend, err := r.requireMailRead(folder.AccountID())
+	if err != nil {
+		return appmail.DeltaResponse{}, err
+	}
+	return backend.MessageDeltaPage(ctx, folder, continuation)
+}
+
+// FetchMessageBody delegates to the active provider.
+func (r *AccountProviderRouter) FetchMessageBody(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) (domainmail.MessageBody, error) {
+	backend, err := r.requireMailRead(folder.AccountID())
+	if err != nil {
+		return domainmail.MessageBody{}, err
+	}
+	return backend.FetchMessageBody(ctx, folder, messageID)
+}
+
+// SetMessageReadState enforces MailActionSetReadState before dispatching.
+func (r *AccountProviderRouter) SetMessageReadState(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	requested domainmail.ReadState,
+) (domainmail.ReadState, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionSetReadState)
+	if err != nil {
+		return 0, err
+	}
+	return backend.SetMessageReadState(ctx, folder, messageID, requested)
+}
+
+// MarkFolderRead enforces MailActionMarkFolderRead before dispatching.
+func (r *AccountProviderRouter) MarkFolderRead(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (appmail.MarkFolderReadReport, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionMarkFolderRead)
+	if err != nil {
+		return appmail.MarkFolderReadReport{}, err
+	}
+	return backend.MarkFolderRead(ctx, folder)
+}
+
+// SetMessageFollowUpFlagStatus enforces MailActionSetFollowUpFlagStatus before dispatching.
+func (r *AccountProviderRouter) SetMessageFollowUpFlagStatus(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	status domainmail.FollowUpFlagStatus,
+) (domainmail.FollowUpFlagStatus, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionSetFollowUpFlagStatus)
+	if err != nil {
+		return 0, err
+	}
+	return backend.SetMessageFollowUpFlagStatus(ctx, folder, messageID, status)
+}
+
+// MoveMessage enforces MailActionMove or MailActionDelete before dispatching.
+func (r *AccountProviderRouter) MoveMessage(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	destination domainmail.FolderReference,
+) (domainshared.MessageID, error) {
+	if source.AccountID() != destination.AccountID() {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireAnyMailAction(
+		ctx,
+		source.AccountID(),
+		domainaccount.MailActionMove,
+		domainaccount.MailActionDelete,
+	)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	return backend.MoveMessage(ctx, source, messageID, destination)
+}
+
+// CopyMessage enforces MailActionCopy before dispatching.
+func (r *AccountProviderRouter) CopyMessage(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	destination domainmail.FolderReference,
+) (domainshared.MessageID, error) {
+	if source.AccountID() != destination.AccountID() {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, source.AccountID(), domainaccount.MailActionCopy)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	return backend.CopyMessage(ctx, source, messageID, destination)
+}
+
+// SetJunkStatus enforces MailActionSetJunkStatus before dispatching.
+func (r *AccountProviderRouter) SetJunkStatus(
+	ctx context.Context,
+	source domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	status domainmail.JunkStatus,
+	destinationFolderID domainshared.FolderID,
+) (domainshared.MessageID, error) {
+	backend, err := r.requireMailAction(ctx, source.AccountID(), domainaccount.MailActionSetJunkStatus)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	return backend.SetJunkStatus(ctx, source, messageID, status, destinationFolderID)
+}
+
+// WellKnownFolder delegates to the active provider.
+func (r *AccountProviderRouter) WellKnownFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	kind domainmail.FolderKind,
+) (domainmail.FolderReference, bool, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return domainmail.FolderReference{}, false, err
+	}
+	return backend.WellKnownFolder(ctx, accountID, kind)
+}
+
+// FolderKinds delegates to the active provider.
+func (r *AccountProviderRouter) FolderKinds(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (domainmail.FolderKindResolution, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return domainmail.FolderKindResolution{}, err
+	}
+	return backend.FolderKinds(ctx, accountID)
+}
+
+// SendMail enforces MailActionSend before dispatching.
+func (r *AccountProviderRouter) SendMail(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.Draft,
+) error {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSend)
+	if err != nil {
+		return err
+	}
+	return backend.SendMail(ctx, accountID, draft)
+}
+
+// ReplyToMessage enforces MailActionReply before dispatching.
+func (r *AccountProviderRouter) ReplyToMessage(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.ReplyDraft,
+) error {
+	if draft.Source().AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReply)
+	if err != nil {
+		return err
+	}
+	return backend.ReplyToMessage(ctx, accountID, draft)
+}
+
+// ReadForwardSourceText enforces MailActionForward before dispatching.
+func (r *AccountProviderRouter) ReadForwardSourceText(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ForwardSourceText, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ForwardSourceText{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionForward)
+	if err != nil {
+		return domainmail.ForwardSourceText{}, err
+	}
+	return backend.ReadForwardSourceText(ctx, accountID, source)
+}
+
+// CreateReplyAllDraft enforces MailActionReplyAll before dispatching.
+func (r *AccountProviderRouter) CreateReplyAllDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.ReplyAllDraft,
+) (domainshared.MessageID, error) {
+	if draft.Source().AccountID() != accountID {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReplyAll)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	return backend.CreateReplyAllDraft(ctx, accountID, draft)
+}
+
+// CreateForwardDraft enforces MailActionForward before dispatching.
+func (r *AccountProviderRouter) CreateForwardDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	submission domainmail.ForwardSubmission,
+) (domainshared.MessageID, error) {
+	if submission.Source().AccountID() != accountID {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionForward)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	return backend.CreateForwardDraft(ctx, accountID, submission)
+}
+
+// SendDraft enforces MailActionReplyAll or MailActionForward before dispatching.
+func (r *AccountProviderRouter) SendDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draftID domainshared.MessageID,
+) error {
+	backend, err := r.requireAnyMailAction(
+		ctx,
+		accountID,
+		domainaccount.MailActionReplyAll,
+		domainaccount.MailActionForward,
+	)
+	if err != nil {
+		return err
+	}
+	return backend.SendDraft(ctx, accountID, draftID)
+}
+
+// CalendarCapabilities returns the active provider's calendar capabilities.
+func (r *AccountProviderRouter) CalendarCapabilities(ctx context.Context) (domainaccount.CalendarCapabilities, error) {
+	backend, _, err := r.requireActiveBackend()
+	if err != nil {
+		return domainaccount.CalendarCapabilities{}, err
+	}
+	return backend.CalendarCapabilities(ctx)
+}
+
+// CalendarSyncStrategy returns the active provider's calendar sync strategy.
+func (r *AccountProviderRouter) CalendarSyncStrategy(ctx context.Context) (appcalendar.SyncStrategy, error) {
+	backend, _, err := r.requireActiveBackend()
+	if err != nil {
+		return 0, err
+	}
+	return backend.CalendarSyncStrategy(ctx)
+}
+
+// CalendarDeltaPage enforces CalendarActionViewEvents before dispatching.
+func (r *AccountProviderRouter) CalendarDeltaPage(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	continuation domainshared.Option[domaincalendar.DeltaLink],
+) (appcalendar.DeltaResponse, error) {
+	backend, err := r.requireCalendarAction(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
+	if err != nil {
+		return appcalendar.DeltaResponse{}, err
+	}
+	return backend.CalendarDeltaPage(ctx, view, continuation)
+}
+
+// CalendarViewSnapshot enforces CalendarActionViewEvents before dispatching.
+func (r *AccountProviderRouter) CalendarViewSnapshot(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+) (appcalendar.SnapshotResponse, error) {
+	backend, err := r.requireCalendarAction(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
+	if err != nil {
+		return appcalendar.SnapshotResponse{}, err
+	}
+	return backend.CalendarViewSnapshot(ctx, view)
+}
+
+// CreateEvent enforces CalendarActionCreateEvent before dispatching.
+func (r *AccountProviderRouter) CreateEvent(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.Occurrence, error) {
+	backend, err := r.requireCalendarAction(ctx, creation.View().AccountID(), domainaccount.CalendarActionCreateEvent)
+	if err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
+	return backend.CreateEvent(ctx, creation)
+}
+
+// RecoverEventCreation enforces CalendarActionCreateEvent before dispatching.
+func (r *AccountProviderRouter) RecoverEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.Occurrence, error) {
+	backend, err := r.requireCalendarAction(ctx, creation.View().AccountID(), domainaccount.CalendarActionCreateEvent)
+	if err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
+	return backend.RecoverEventCreation(ctx, creation)
+}
+
+// LoadVersionedEvent enforces CalendarActionViewEvents before dispatching.
+func (r *AccountProviderRouter) LoadVersionedEvent(
+	ctx context.Context,
+	event domaincalendar.Occurrence,
+) (domaincalendar.VersionedEvent, error) {
+	backend, err := r.requireCalendarAction(ctx, event.Reference().AccountID(), domainaccount.CalendarActionViewEvents)
+	if err != nil {
+		return domaincalendar.VersionedEvent{}, err
+	}
+	return backend.LoadVersionedEvent(ctx, event)
+}
+
+// UpdateEvent enforces CalendarActionUpdateEvent before dispatching.
+func (r *AccountProviderRouter) UpdateEvent(
+	ctx context.Context,
+	update domaincalendar.EventUpdate,
+) (domaincalendar.Occurrence, error) {
+	accountID := update.Source().Occurrence().Reference().AccountID()
+	backend, err := r.requireCalendarAction(ctx, accountID, domainaccount.CalendarActionUpdateEvent)
+	if err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
+	return backend.UpdateEvent(ctx, update)
+}
+
+// DeleteEvent enforces CalendarActionDeleteEvent before dispatching.
+func (r *AccountProviderRouter) DeleteEvent(
+	ctx context.Context,
+	event domaincalendar.VersionedEvent,
+) error {
+	accountID := event.Occurrence().Reference().AccountID()
+	backend, err := r.requireCalendarAction(ctx, accountID, domainaccount.CalendarActionDeleteEvent)
+	if err != nil {
+		return err
+	}
+	return backend.DeleteEvent(ctx, event)
+}
+
+func (r *AccountProviderRouter) requireActiveBackend() (Provider, activeBinding, error) {
+	binding, ok := r.activeBinding()
+	if !ok {
+		return nil, activeBinding{}, appshared.ErrSignInRequired
+	}
+	backend := r.backendForKind(binding.kind)
+	if backend == nil {
+		return nil, activeBinding{}, appshared.ErrSignInRequired
+	}
+	return backend, binding, nil
+}
+
+func (r *AccountProviderRouter) requireMailRead(accountID domainshared.AccountID) (Provider, error) {
+	backend, binding, err := r.requireActiveBackend()
+	if err != nil {
+		return nil, err
+	}
+	if binding.accountID != accountID {
+		return nil, appshared.ErrAccountMismatch
+	}
+	return backend, nil
+}
+
+func (r *AccountProviderRouter) requireMailAction(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	action domainaccount.MailAction,
+) (Provider, error) {
+	return r.requireAnyMailAction(ctx, accountID, action)
+}
+
+func (r *AccountProviderRouter) requireAnyMailAction(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	actions ...domainaccount.MailAction,
+) (Provider, error) {
+	backend, binding, err := r.requireActiveBackend()
+	if err != nil {
+		return nil, err
+	}
+	if binding.accountID != accountID {
+		return nil, appshared.ErrAccountMismatch
+	}
+	if !supportsAnyMailAction(binding.capabilities.Mail(), actions) {
+		return nil, appshared.ErrUnsupportedOperation
+	}
+	backendCaps, err := backend.MailCapabilities(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if !supportsAnyMailAction(backendCaps, actions) {
+		return nil, appshared.ErrUnsupportedOperation
+	}
+	return backend, nil
+}
+
+func (r *AccountProviderRouter) requireCalendarAction(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	action domainaccount.CalendarAction,
+) (Provider, error) {
+	backend, binding, err := r.requireActiveBackend()
+	if err != nil {
+		return nil, err
+	}
+	if binding.accountID != accountID {
+		return nil, appshared.ErrAccountMismatch
+	}
+	if !binding.capabilities.Calendar().Supports(action) {
+		return nil, appshared.ErrUnsupportedOperation
+	}
+	backendCaps, err := backend.CalendarCapabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !backendCaps.Supports(action) {
+		return nil, appshared.ErrUnsupportedOperation
+	}
+	return backend, nil
+}
+
+func supportsAnyMailAction(caps domainaccount.MailCapabilities, actions []domainaccount.MailAction) bool {
+	for _, action := range actions {
+		if caps.Supports(action) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *AccountProviderRouter) backendForKind(kind appaccount.ProviderKind) Provider {
+	switch kind {
+	case appaccount.ProviderMicrosoftGraph:
+		return r.graph
+	case appaccount.ProviderExchangeEws:
+		return r.ews
+	default:
+		return nil
+	}
+}
+
+func (r *AccountProviderRouter) activeBinding() (activeBinding, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.active.Get()
+}
+
+func (r *AccountProviderRouter) isActive() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.active.IsSome()
+}
+
+func (r *AccountProviderRouter) setActive(kind appaccount.ProviderKind, profile domainaccount.Profile) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.active = domainshared.Some(activeBinding{
+		kind:         kind,
+		accountID:    profile.ID(),
+		capabilities: profile.Capabilities(),
+	})
+}
+
+func (r *AccountProviderRouter) clearActive() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.active = domainshared.None[activeBinding]()
+}
