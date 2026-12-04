@@ -437,3 +437,16 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaceDrawsEveryMenuInTheWindow(t *testing.T) {
+	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
+	var got ui.MenuPresentation
+	tt := ui.NewTester(func(c *ui.Context) {
+		w.Build(c)
+		got = c.MenuPresentation()
+	}, 1280, 800)
+	tt.Frame()
+	if got != ui.PopoverMenus {
+		t.Fatalf("menu presentation = %v, want PopoverMenus so every popup menu uses the app theme", got)
+	}
+}
