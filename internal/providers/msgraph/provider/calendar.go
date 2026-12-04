@@ -139,6 +139,8 @@ func mapCalendarGraphError(err error) error {
 		return appshared.ErrSignInRequired
 	case errors.Is(err, transport.ErrAccessDenied):
 		return appshared.ErrAccessDenied
+	case errors.Is(err, transport.ErrDeltaCursorRejected):
+		return appshared.ErrDeltaCursorRejected
 	case errors.Is(err, transport.ErrCalendarEventCreationRejected):
 		return appcalendar.ErrEventCreationRejected
 	case errors.Is(err, transport.ErrCalendarEventCreationOutcomeUnknown):

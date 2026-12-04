@@ -14,6 +14,7 @@ const (
 	utcFallbackMessage = "The system time zone is unavailable. Timed events are shown in UTC."
 	untitledEvent      = "(No title)"
 	newEventLabel      = "New event…"
+	rebuildWeekLabel   = "Rebuild this week"
 	permissionReview   = "Review Calendars.ReadWrite…"
 	permissionNote     = "Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar " +
 		"events. Reviewing it does not repeat the failed event action. Your organization's consent " +
@@ -133,6 +134,8 @@ func calendarErrorText(err error, canReviewPermission bool) string {
 		errors.Is(err, appshared.ErrPageLimitExceeded),
 		errors.Is(err, appshared.ErrResponseLimitExceeded):
 		return "Calendar sync paused after reaching its request limit. Sync again to continue."
+	case errors.Is(err, appshared.ErrDeltaCursorRejected):
+		return "The calendar server rejected this week's saved sync position. Rebuild the week to download it again."
 	case errors.Is(err, appshared.ErrRepeatedCursor):
 		return "Calendar sync stopped because the calendar server repeated a page. Sync again to retry."
 	case errors.Is(err, appshared.ErrOperationInProgress):
