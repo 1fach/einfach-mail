@@ -1,0 +1,95 @@
+// Package transport provides a hardened HTTPS Microsoft Graph v1.0 HTTP client,
+// authority and opaque-link validation (ADRs 0006, 0032, 0036), bounded Retry-After
+// retries strictly limited to safe reads, zero automatic retry on writes, and
+// bounded response reading.
+package transport
+
+import (
+	"errors"
+	"time"
+
+	"einfach-mail/internal/domain/shared"
+)
+
+var (
+	// ErrTransport reports a network, TLS, redirect, or unexpected HTTP status failure.
+	ErrTransport = errors.New("microsoft graph transport error")
+	// ErrInvalidToken reports an empty or malformed bearer access token.
+	ErrInvalidToken = errors.New("invalid microsoft graph access token")
+	// ErrAccessTokenRejected reports HTTP 401 Unauthorized from Microsoft Graph.
+	ErrAccessTokenRejected = errors.New("microsoft graph access token rejected")
+	// ErrAccessDenied reports HTTP 403 Forbidden from Microsoft Graph.
+	ErrAccessDenied = errors.New("microsoft graph access denied")
+	// ErrRateLimited reports HTTP 429 Too Many Requests from Microsoft Graph.
+	ErrRateLimited = errors.New("microsoft graph rate limited")
+
+	// ErrMessageUpdateOutcomeUnknown reports an uncertain message PATCH outcome.
+	ErrMessageUpdateOutcomeUnknown = errors.New("message update outcome unknown")
+	// ErrFolderReadBatchOutcomeUnknown reports an uncertain mark-folder-read batch outcome.
+	ErrFolderReadBatchOutcomeUnknown = errors.New("folder read batch outcome unknown")
+	// ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken reports an uncertain batch outcome
+	// on 401/403 where the caller must also invalidate the cached access token.
+	ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken = errors.New("folder read batch outcome unknown; invalidate access token")
+	// ErrFolderWriteOutcomeUnknown reports an uncertain folder create, rename, or move outcome.
+	ErrFolderWriteOutcomeUnknown = errors.New("folder write outcome unknown")
+	// ErrFolderCreateOutcomeUnknownInvalidateAccessToken reports an uncertain folder creation
+	// on 401/403 where the caller must also invalidate the cached access token.
+	ErrFolderCreateOutcomeUnknownInvalidateAccessToken = errors.New("folder create outcome unknown; invalidate access token")
+	// ErrReadReceiptRisk reports an unread message that requested (or may request) a read receipt.
+	ErrReadReceiptRisk = errors.New("message may trigger read receipt")
+
+	// ErrSendRejected reports an explicit client-side rejection of a send or draft-create request.
+	ErrSendRejected = errors.New("mail send rejected")
+	// ErrSendOutcomeUnknown reports an uncertain send, reply, or draft-create outcome.
+	ErrSendOutcomeUnknown = errors.New("mail send outcome unknown")
+	// ErrMessageMoveOutcomeUnknown reports an uncertain message move outcome.
+	ErrMessageMoveOutcomeUnknown = errors.New("message move outcome unknown")
+	// ErrMessageCopyOutcomeUnknown reports an uncertain message copy outcome.
+	ErrMessageCopyOutcomeUnknown = errors.New("message copy outcome unknown")
+
+	// ErrCalendarEventCreationRejected reports an explicit client-side rejection of event creation.
+	ErrCalendarEventCreationRejected = errors.New("calendar event creation rejected")
+	// ErrCalendarEventCreationOutcomeUnknown reports an uncertain calendar event creation outcome.
+	ErrCalendarEventCreationOutcomeUnknown = errors.New("calendar event creation outcome unknown")
+	// ErrCalendarEventUpdateOutcomeUnknown reports an uncertain calendar event update outcome.
+	ErrCalendarEventUpdateOutcomeUnknown = errors.New("calendar event update outcome unknown")
+	// ErrCalendarEventDeletionRejected reports an explicit client-side rejection of event deletion.
+	ErrCalendarEventDeletionRejected = errors.New("calendar event deletion rejected")
+	// ErrCalendarEventDeletionOutcomeUnknown reports an uncertain calendar event deletion outcome.
+	ErrCalendarEventDeletionOutcomeUnknown = errors.New("calendar event deletion outcome unknown")
+	// ErrCalendarEventNotEditable reports a calendar event outside the editable write shape.
+	ErrCalendarEventNotEditable = errors.New("calendar event is not editable")
+	// ErrCalendarEventChanged reports a calendar event deleted or modified concurrently (404/412/version drift).
+	ErrCalendarEventChanged = errors.New("calendar event changed on server")
+
+	// ErrInvalidResponse reports a malformed or contract-violating Graph HTTP/JSON response.
+	ErrInvalidResponse = errors.New("invalid microsoft graph response")
+	// ErrUnsafeLink reports a non-HTTPS, cross-origin, path-escaping, or malformed Graph link.
+	ErrUnsafeLink = errors.New("unsafe microsoft graph link")
+	// ErrInvalidRecord reports a Graph JSON record that violates domain invariants.
+	ErrInvalidRecord = errors.New("invalid microsoft graph record")
+	// ErrResponseTooLarge reports a response body or reset Location exceeding configured limits.
+	ErrResponseTooLarge = errors.New("microsoft graph response too large")
+	// ErrPaginationLimitExceeded reports a pagination traversal exceeding page or byte budgets.
+	ErrPaginationLimitExceeded = errors.New("microsoft graph pagination limit exceeded")
+)
+
+// RateLimitError carries an optional server-specified Retry-After delay alongside ErrRateLimited.
+type RateLimitError struct {
+	RetryAfter shared.Option[time.Duration]
+}
+
+// Error returns a static, PII-free error description.
+func (*RateLimitError) Error() string {
+	return ErrRateLimited.Error()
+}
+
+// Unwrap allows errors.Is(err, ErrRateLimited) matching.
+func (*RateLimitError) Unwrap() error {
+	return ErrRateLimited
+}
+
+// NewRateLimitError constructs a RateLimitError with an optional retry-after duration.
+func NewRateLimitError(retryAfter shared.Option[time.Duration]) error {
+	return &RateLimitError{RetryAfter: retryAfter}
+}
