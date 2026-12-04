@@ -1,0 +1,824 @@
+package calendar
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/persistence/store"
+)
+
+const synchronizedViewPredicate = `(
+	last_sync_seconds IS NOT NULL
+	OR EXISTS (
+		SELECT 1 FROM calendar_view_snapshot_state AS snap
+		WHERE snap.account_id = calendar_view_sync_state.account_id
+		  AND snap.range_start_seconds = calendar_view_sync_state.range_start_seconds
+		  AND snap.range_start_nanoseconds = calendar_view_sync_state.range_start_nanoseconds
+		  AND snap.range_end_seconds = calendar_view_sync_state.range_end_seconds
+		  AND snap.range_end_nanoseconds = calendar_view_sync_state.range_end_nanoseconds
+		  AND snap.local_start_julian_day = calendar_view_sync_state.local_start_julian_day
+		  AND snap.local_end_julian_day = calendar_view_sync_state.local_end_julian_day
+	)
+)`
+
+// AccountHasActiveReplacement reports whether any view of accountID has an incomplete replacement scan.
+func (c *Cache) AccountHasActiveReplacement(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (bool, error) {
+	if err := c.checkAccount(accountID); err != nil {
+		return false, err
+	}
+	db, err := c.db()
+	if err != nil {
+		return false, err
+	}
+	var active bool
+	err = db.QueryRowContext(
+		ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM calendar_view_sync_state
+			WHERE account_id = ?1 AND replacement_active = 1
+		)`,
+		accountID.Value(),
+	).Scan(&active)
+	if err != nil {
+		return false, mapStorageError("check active calendar replacement", err)
+	}
+	return active, nil
+}
+
+// MarkCalendarWriteSyncRequired marks every previously synchronized view of the account before an event write.
+func (c *Cache) MarkCalendarWriteSyncRequired(ctx context.Context, view domaincalendar.ViewReference) error {
+	scope, err := c.checkView(view)
+	if err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := view.AccountID().Value()
+		var sourceSynced bool
+		if err := tx.QueryRowContext(
+			ctx,
+			`SELECT EXISTS (
+				SELECT 1 FROM calendar_view_sync_state`+calendarScopeFilterSQL+` AND `+synchronizedViewPredicate+`
+			)`,
+			scope.params(accountID)...,
+		).Scan(&sourceSynced); err != nil {
+			return mapStorageError("check source calendar view sync state", err)
+		}
+		if !sourceSynced {
+			return appshared.ErrCacheInvalidData
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE calendar_view_sync_state
+			 SET write_sync_required = 1
+			 WHERE account_id = ?1 AND `+synchronizedViewPredicate,
+			accountID,
+		); err != nil {
+			return mapStorageError("mark calendar write sync required", err)
+		}
+		return nil
+	})
+}
+
+// AccountHasCalendarWriteSyncRequired reports whether any view of accountID requires a sync after a write.
+func (c *Cache) AccountHasCalendarWriteSyncRequired(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (bool, error) {
+	if err := c.checkAccount(accountID); err != nil {
+		return false, err
+	}
+	db, err := c.db()
+	if err != nil {
+		return false, err
+	}
+	var required bool
+	err = db.QueryRowContext(
+		ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM calendar_view_sync_state
+			WHERE account_id = ?1 AND write_sync_required = 1
+		)`,
+		accountID.Value(),
+	).Scan(&required)
+	if err != nil {
+		return false, mapStorageError("check calendar write sync required", err)
+	}
+	return required, nil
+}
+
+// ClearCalendarWriteSyncRequired clears every write recovery marker for accountID.
+func (c *Cache) ClearCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) error {
+	if err := c.checkAccount(accountID); err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		return clearWriteMarkers(ctx, tx, accountID.Value())
+	})
+}
+
+// StageEventCreation atomically stores a new creation or identifies the matching unresolved one.
+func (c *Cache) StageEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (appcalendar.CreationStage, error) {
+	scope, err := c.checkView(creation.View())
+	if err != nil {
+		return 0, err
+	}
+	if err := validateStagedCreation(creation); err != nil {
+		return 0, err
+	}
+
+	var stage appcalendar.CreationStage
+	err = c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := creation.View().AccountID().Value()
+		if err := insertCalendarViewState(ctx, tx, accountID, scope); err != nil {
+			return err
+		}
+		existing, found, err := readPendingEventCreation(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		if found {
+			if existing.IsRejected() || !creationsEqual(existing.Creation(), creation) {
+				return appcalendar.ErrCreationAlreadyPending
+			}
+			stage = appcalendar.CreationExistingUnresolved
+			return nil
+		}
+		if err := writePendingEventCreation(ctx, tx, creation, scope); err != nil {
+			return err
+		}
+		stage = appcalendar.CreationNewlyStaged
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return stage, nil
+}
+
+// PendingEventCreation returns the account's pending event creation marker, if present.
+func (c *Cache) PendingEventCreation(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (domaincalendar.PendingEventCreation, bool, error) {
+	if err := c.checkAccount(accountID); err != nil {
+		return domaincalendar.PendingEventCreation{}, false, err
+	}
+	db, err := c.db()
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, false, err
+	}
+	return readPendingEventCreation(ctx, db, accountID.Value())
+}
+
+// MarkEventCreationRejected records a definitive provider rejection of creation.
+func (c *Cache) MarkEventCreationRejected(ctx context.Context, creation domaincalendar.EventCreation) error {
+	if _, err := c.checkView(creation.View()); err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := creation.View().AccountID().Value()
+		pending, found, err := readPendingEventCreation(ctx, tx, accountID)
+		if err != nil || !found {
+			return err
+		}
+		if !creationsEqual(pending.Creation(), creation) {
+			return appcalendar.ErrCreationAlreadyPending
+		}
+		res, err := tx.ExecContext(
+			ctx,
+			`UPDATE calendar_pending_event_creation
+			 SET resolution = 'rejected'
+			 WHERE account_id = ?1 AND creation_id = ?2`,
+			accountID,
+			creation.ID().UUID().String(),
+		)
+		if err != nil {
+			return mapStorageError("mark event creation rejected", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapStorageError("inspect rejected creation rows", err)
+		}
+		if affected != 1 {
+			return appshared.ErrCacheInvalidData
+		}
+		return nil
+	})
+}
+
+// DiscardEventCreation removes the matching rejected creation.
+func (c *Cache) DiscardEventCreation(ctx context.Context, creation domaincalendar.EventCreation) error {
+	if _, err := c.checkView(creation.View()); err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := creation.View().AccountID().Value()
+		pending, found, err := readPendingEventCreation(ctx, tx, accountID)
+		if err != nil || !found {
+			return err
+		}
+		if !pending.IsRejected() || !creationsEqual(pending.Creation(), creation) {
+			return appcalendar.ErrCreationAlreadyPending
+		}
+		res, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM calendar_pending_event_creation
+			 WHERE account_id = ?1 AND creation_id = ?2`,
+			accountID,
+			creation.ID().UUID().String(),
+		)
+		if err != nil {
+			return mapStorageError("discard rejected event creation", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapStorageError("inspect discarded creation rows", err)
+		}
+		if affected != 1 {
+			return appshared.ErrCacheInvalidData
+		}
+		return nil
+	})
+}
+
+// CommitEventCreation stores a confirmed event and clears the matching creation marker atomically.
+func (c *Cache) CommitEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+	event domaincalendar.Occurrence,
+) error {
+	scope, err := c.checkView(creation.View())
+	if err != nil {
+		return err
+	}
+	if err := c.checkAccount(event.Reference().AccountID()); err != nil {
+		return err
+	}
+	if !confirmsCreation(creation, event) {
+		return appshared.ErrCacheInvalidData
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := creation.View().AccountID().Value()
+		pending, found, err := readPendingEventCreation(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		if !found || pending.IsRejected() || !creationsEqual(pending.Creation(), creation) {
+			return appshared.ErrCacheInvalidData
+		}
+		if err := writeCalendarEvent(ctx, tx, scope, event); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM calendar_pending_event_creation
+			 WHERE account_id = ?1 AND creation_id = ?2`,
+			accountID,
+			creation.ID().UUID().String(),
+		)
+		if err != nil {
+			return mapStorageError("delete committed event creation", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapStorageError("inspect committed creation rows", err)
+		}
+		if affected != 1 {
+			return appshared.ErrCacheInvalidData
+		}
+		return nil
+	})
+}
+
+// CommitEventUpdate replaces every cached copy of a confirmed updated event and clears write markers.
+func (c *Cache) CommitEventUpdate(
+	ctx context.Context,
+	update domaincalendar.EventUpdate,
+	event domaincalendar.Occurrence,
+) error {
+	sourceView := update.Source().Occurrence().Reference()
+	sourceScope, err := c.checkView(sourceView)
+	if err != nil {
+		return err
+	}
+	if err := c.checkAccount(event.Reference().AccountID()); err != nil {
+		return err
+	}
+	if !update.Confirms(event) {
+		return appshared.ErrCacheInvalidData
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := sourceView.AccountID().Value()
+		if err := requireCachedSourceView(ctx, tx, accountID, sourceScope); err != nil {
+			return err
+		}
+		scopes, err := cachedCalendarScopes(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM calendar_events WHERE account_id = ?1 AND event_id = ?2`,
+			accountID,
+			event.ID().Value(),
+		); err != nil {
+			return mapStorageError("delete stale event copies before update", err)
+		}
+		if err := writeEventToCachedScopes(ctx, tx, scopes, event); err != nil {
+			return err
+		}
+		return clearWriteMarkers(ctx, tx, accountID)
+	})
+}
+
+// CommitEventDeletion removes every cached copy of a confirmed deleted event and clears write markers.
+func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.VersionedEvent) error {
+	sourceView := event.Occurrence().Reference()
+	sourceScope, err := c.checkView(sourceView)
+	if err != nil {
+		return err
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := sourceView.AccountID().Value()
+		if err := requireCachedSourceView(ctx, tx, accountID, sourceScope); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM calendar_events WHERE account_id = ?1 AND event_id = ?2`,
+			accountID,
+			event.Occurrence().ID().Value(),
+		); err != nil {
+			return mapStorageError("delete event copies", err)
+		}
+		return clearWriteMarkers(ctx, tx, accountID)
+	})
+}
+
+func clearWriteMarkers(ctx context.Context, exec sqlExecutor, accountID string) error {
+	if _, err := exec.ExecContext(
+		ctx,
+		`UPDATE calendar_view_sync_state SET write_sync_required = 0 WHERE account_id = ?1`,
+		accountID,
+	); err != nil {
+		return mapStorageError("clear calendar write sync markers", err)
+	}
+	return nil
+}
+
+func validateStagedCreation(creation domaincalendar.EventCreation) error {
+	if creation.IsLegacyPending() {
+		return appshared.ErrCacheInvalidData
+	}
+	occTime := creation.Draft().Time()
+	if occTime.IsAllDay() || !occTime.Overlaps(creation.View().Range()) {
+		return appshared.ErrCacheInvalidData
+	}
+	return nil
+}
+
+type rawPendingCreation struct {
+	rangeStartSec  int64
+	rangeStartNano int64
+	rangeEndSec    int64
+	rangeEndNano   int64
+	localStartJD   int64
+	localEndJD     int64
+	creationID     string
+	subject        string
+	localStartSec  int64
+	localStartNano int64
+	localEndSec    int64
+	localEndNano   int64
+	timeZone       string
+	startSec       int64
+	startNano      int64
+	endSec         int64
+	endNano        int64
+	resolution     string
+	viewScope      string
+}
+
+func readPendingEventCreation(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+) (domaincalendar.PendingEventCreation, bool, error) {
+	var raw rawPendingCreation
+	err := exec.QueryRowContext(
+		ctx,
+		`SELECT range_start_seconds, range_start_nanoseconds,
+		        range_end_seconds, range_end_nanoseconds,
+		        local_start_julian_day, local_end_julian_day,
+		        creation_id, subject,
+		        local_start_seconds, local_start_nanoseconds,
+		        local_end_seconds, local_end_nanoseconds,
+		        time_zone, start_seconds, start_nanoseconds,
+		        end_seconds, end_nanoseconds, resolution, view_scope
+		 FROM calendar_pending_event_creation
+		 WHERE account_id = ?1`,
+		accountID,
+	).Scan(
+		&raw.rangeStartSec,
+		&raw.rangeStartNano,
+		&raw.rangeEndSec,
+		&raw.rangeEndNano,
+		&raw.localStartJD,
+		&raw.localEndJD,
+		&raw.creationID,
+		&raw.subject,
+		&raw.localStartSec,
+		&raw.localStartNano,
+		&raw.localEndSec,
+		&raw.localEndNano,
+		&raw.timeZone,
+		&raw.startSec,
+		&raw.startNano,
+		&raw.endSec,
+		&raw.endNano,
+		&raw.resolution,
+		&raw.viewScope,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domaincalendar.PendingEventCreation{}, false, nil
+	}
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, false, mapStorageError("read pending event creation", err)
+	}
+	pending, err := decodePendingEventCreation(raw, accountID)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, false, err
+	}
+	return pending, true, nil
+}
+
+func decodePendingEventCreation(
+	raw rawPendingCreation,
+	accountIDStr string,
+) (domaincalendar.PendingEventCreation, error) {
+	accountID, err := domainshared.NewAccountID(accountIDStr)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+	scope := calendarScope{
+		startSeconds:        raw.rangeStartSec,
+		startNanoseconds:    raw.rangeStartNano,
+		endSeconds:          raw.rangeEndSec,
+		endNanoseconds:      raw.rangeEndNano,
+		localStartJulianDay: raw.localStartJD,
+		localEndJulianDay:   raw.localEndJD,
+	}
+	viewRange, err := scope.viewRange()
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, err
+	}
+	view := domaincalendar.NewViewReference(accountID, viewRange)
+
+	localStart, err := decodeLocalDateTime(raw.localStartSec, raw.localStartNano)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, err
+	}
+	localEnd, err := decodeLocalDateTime(raw.localEndSec, raw.localEndNano)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, err
+	}
+	tz, err := domaincalendar.NewTimeZoneID(raw.timeZone)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+	start, err := store.TimeFromParts(raw.startSec, raw.startNano)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, mapStorageError("decode pending creation start", err)
+	}
+	end, err := store.TimeFromParts(raw.endSec, raw.endNano)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, mapStorageError("decode pending creation end", err)
+	}
+	draft, err := domaincalendar.NewTimedEventDraft(domaincalendar.TimedEventInput{
+		Subject:    raw.subject,
+		LocalStart: localStart,
+		LocalEnd:   localEnd,
+		TimeZone:   tz,
+		Start:      start,
+		End:        end,
+	})
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+	creationID, err := domaincalendar.ParseEventCreationID(raw.creationID)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+
+	var creation domaincalendar.EventCreation
+	switch raw.viewScope {
+	case "bounded":
+		creation, err = domaincalendar.RestoreEventCreation(creationID, view, draft)
+		if err != nil {
+			return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+		}
+	case "legacy_unbounded":
+		creation = domaincalendar.RestoreLegacyPendingEventCreation(creationID, view, draft)
+	default:
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+
+	switch raw.resolution {
+	case "unresolved":
+		return domaincalendar.UnresolvedEventCreation(creation), nil
+	case "rejected":
+		return domaincalendar.RejectedEventCreation(creation), nil
+	default:
+		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+	}
+}
+
+func decodeLocalDateTime(seconds, nanoseconds int64) (domaincalendar.LocalDateTime, error) {
+	t, err := store.TimeFromParts(seconds, nanoseconds)
+	if err != nil {
+		return domaincalendar.LocalDateTime{}, mapStorageError("decode local datetime", err)
+	}
+	if t.Nanosecond() != 0 {
+		return domaincalendar.LocalDateTime{}, appshared.ErrCacheInvalidData
+	}
+	return domaincalendar.NewLocalDateTime(domaincalendar.DateOf(t), t.Hour(), t.Minute(), t.Second())
+}
+
+func writePendingEventCreation(
+	ctx context.Context,
+	exec sqlExecutor,
+	creation domaincalendar.EventCreation,
+	scope calendarScope,
+) error {
+	draft := creation.Draft()
+	start, end, timed := draft.Time().Timed()
+	if !timed {
+		return appshared.ErrCacheInvalidData
+	}
+	localStartSec, localStartNano := store.TimeToParts(draft.LocalStart().AssumeUTC())
+	localEndSec, localEndNano := store.TimeToParts(draft.LocalEnd().AssumeUTC())
+	startSec, startNano := store.TimeToParts(start)
+	endSec, endNano := store.TimeToParts(end)
+
+	if _, err := exec.ExecContext(
+		ctx,
+		`INSERT INTO calendar_pending_event_creation (
+			account_id,
+			range_start_seconds,
+			range_start_nanoseconds,
+			range_end_seconds,
+			range_end_nanoseconds,
+			local_start_julian_day,
+			local_end_julian_day,
+			creation_id,
+			subject,
+			local_start_seconds,
+			local_start_nanoseconds,
+			local_end_seconds,
+			local_end_nanoseconds,
+			time_zone,
+			start_seconds,
+			start_nanoseconds,
+			end_seconds,
+			end_nanoseconds,
+			view_scope
+		) VALUES (
+			?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded'
+		)`,
+		creation.View().AccountID().Value(),
+		scope.startSeconds,
+		scope.startNanoseconds,
+		scope.endSeconds,
+		scope.endNanoseconds,
+		scope.localStartJulianDay,
+		scope.localEndJulianDay,
+		creation.ID().UUID().String(),
+		draft.Subject(),
+		localStartSec,
+		localStartNano,
+		localEndSec,
+		localEndNano,
+		draft.TimeZone().Value(),
+		startSec,
+		startNano,
+		endSec,
+		endNano,
+	); err != nil {
+		return mapStorageError("insert pending event creation", err)
+	}
+	return nil
+}
+
+func requireCachedSourceView(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+	scope calendarScope,
+) error {
+	var exists bool
+	if err := exec.QueryRowContext(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM calendar_view_sync_state`+calendarScopeFilterSQL+`)`,
+		scope.params(accountID)...,
+	).Scan(&exists); err != nil {
+		return mapStorageError("check source calendar view", err)
+	}
+	if !exists {
+		return appshared.ErrCacheInvalidData
+	}
+	return nil
+}
+
+func cachedCalendarScopes(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+) ([]calendarScope, error) {
+	rows, err := exec.QueryContext(
+		ctx,
+		`SELECT range_start_seconds, range_start_nanoseconds,
+		        range_end_seconds, range_end_nanoseconds,
+		        local_start_julian_day, local_end_julian_day
+		 FROM calendar_view_sync_state
+		 WHERE account_id = ?1`,
+		accountID,
+	)
+	if err != nil {
+		return nil, mapStorageError("list cached calendar scopes", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	scopes := []calendarScope{}
+	for rows.Next() {
+		var s calendarScope
+		if err := rows.Scan(
+			&s.startSeconds,
+			&s.startNanoseconds,
+			&s.endSeconds,
+			&s.endNanoseconds,
+			&s.localStartJulianDay,
+			&s.localEndJulianDay,
+		); err != nil {
+			return nil, mapStorageError("scan cached calendar scope", err)
+		}
+		scopes = append(scopes, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapStorageError("iterate cached calendar scopes", err)
+	}
+	return scopes, nil
+}
+
+func writeEventToCachedScopes(
+	ctx context.Context,
+	exec sqlExecutor,
+	scopes []calendarScope,
+	event domaincalendar.Occurrence,
+) error {
+	accountID := event.Reference().AccountID()
+	for _, scope := range scopes {
+		viewRange, err := scope.viewRange()
+		if err != nil {
+			return err
+		}
+		if !event.Time().Overlaps(viewRange) {
+			continue
+		}
+		scopedView := domaincalendar.NewViewReference(accountID, viewRange)
+		scopedEvent, err := rebaseOccurrenceView(event, scopedView)
+		if err != nil {
+			return err
+		}
+		if err := writeCalendarEvent(ctx, exec, scope, scopedEvent); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rebaseOccurrenceView(
+	event domaincalendar.Occurrence,
+	view domaincalendar.ViewReference,
+) (domaincalendar.Occurrence, error) {
+	var timePatch domaincalendar.OccurrenceTimePatch
+	occTime := event.Time()
+	if occTime.IsAllDay() {
+		startDate, endDate, _ := occTime.AllDay()
+		timePatch.SetStart(startDate.MidnightUTC())
+		timePatch.SetEnd(endDate.MidnightUTC())
+		timePatch.SetIsAllDay(true)
+	} else {
+		start, end, _ := occTime.Timed()
+		timePatch.SetStart(start)
+		timePatch.SetEnd(end)
+		timePatch.SetIsAllDay(false)
+	}
+	var patch domaincalendar.OccurrencePatch
+	patch.SetSubject(event.Subject())
+	patch.SetLocation(event.Location())
+	patch.SetOriginalStartTimeZone(event.OriginalStartTimeZone())
+	patch.SetOriginalEndTimeZone(event.OriginalEndTimeZone())
+	patch.SetTime(timePatch)
+	occ, err := patch.NewOccurrence(view, event.ID())
+	if err != nil {
+		return domaincalendar.Occurrence{}, appshared.ErrCacheInvalidData
+	}
+	return occ, nil
+}
+
+func markCalendarRebuildRemoved(
+	ctx context.Context,
+	exec sqlExecutor,
+	target calendarTarget,
+	eventID string,
+) error {
+	args := append(target.params(), eventID)
+	if _, err := exec.ExecContext(
+		ctx,
+		`INSERT OR IGNORE INTO calendar_event_rebuild_removed (
+			account_id,
+			range_start_seconds,
+			range_start_nanoseconds,
+			range_end_seconds,
+			range_end_nanoseconds,
+			local_start_julian_day,
+			local_end_julian_day,
+			event_id
+		) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+		args...,
+	); err != nil {
+		return mapStorageError("mark calendar rebuild event removed", err)
+	}
+	return nil
+}
+
+func clearCalendarRebuildRemoved(
+	ctx context.Context,
+	exec sqlExecutor,
+	target calendarTarget,
+	eventID string,
+) error {
+	args := append(target.params(), eventID)
+	if _, err := exec.ExecContext(
+		ctx,
+		`DELETE FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?8`,
+		args...,
+	); err != nil {
+		return mapStorageError("clear calendar rebuild removed mark", err)
+	}
+	return nil
+}
+
+func calendarRebuildEventWasRemoved(
+	ctx context.Context,
+	exec sqlExecutor,
+	target calendarTarget,
+	eventID string,
+) (bool, error) {
+	args := append(target.params(), eventID)
+	var removed bool
+	if err := exec.QueryRowContext(
+		ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?8
+		)`,
+		args...,
+	).Scan(&removed); err != nil {
+		return false, mapStorageError("check calendar rebuild removed mark", err)
+	}
+	return removed, nil
+}
+
+func confirmsCreation(creation domaincalendar.EventCreation, event domaincalendar.Occurrence) bool {
+	subject, hasSubject := event.Subject().Get()
+	return event.Reference().Equal(creation.View()) &&
+		hasSubject && subject == creation.Draft().Subject() &&
+		event.Time().Equal(creation.Draft().Time()) &&
+		event.OverlapsView()
+}
+
+func creationsEqual(a, b domaincalendar.EventCreation) bool {
+	return a.ID() == b.ID() &&
+		a.View().Equal(b.View()) &&
+		a.Draft().Subject() == b.Draft().Subject() &&
+		a.Draft().LocalStart() == b.Draft().LocalStart() &&
+		a.Draft().LocalEnd() == b.Draft().LocalEnd() &&
+		a.Draft().TimeZone() == b.Draft().TimeZone() &&
+		a.Draft().Time().Equal(b.Draft().Time()) &&
+		a.IsLegacyPending() == b.IsLegacyPending()
+}
