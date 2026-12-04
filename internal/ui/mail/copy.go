@@ -3,12 +3,14 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -392,5 +394,39 @@ func sendCacheErrorMessage(err error) string {
 		return "The local send status is invalid. Reload mail before sending."
 	default:
 		return "The encrypted mail cache could not confirm send status. Resolve cache access before another send."
+	}
+}
+
+// syncGatedActions lists, as a phrase that ends a "before ..." clause, the
+// message changes that wait for a successful sync and that caps allow. It is
+// empty for a read-only account, which has nothing to wait for.
+func syncGatedActions(caps domainaccount.MailCapabilities) string {
+	gated := []struct {
+		action domainaccount.MailAction
+		phrase string
+	}{
+		{domainaccount.MailActionSetReadState, "changing read state"},
+		{domainaccount.MailActionSetFollowUpFlagStatus, "changing follow-up flags"},
+		{domainaccount.MailActionCopy, "copying"},
+		{domainaccount.MailActionMove, "moving"},
+		{domainaccount.MailActionMove, "archiving"},
+		{domainaccount.MailActionDelete, "deleting"},
+	}
+	var phrases []string
+	for _, g := range gated {
+		if caps.Supports(g.action) {
+			phrases = append(phrases, g.phrase)
+		}
+	}
+	switch len(phrases) {
+	case 0:
+		return ""
+	case 1:
+		return phrases[0] + " messages"
+	case 2:
+		return phrases[0] + " or " + phrases[1] + " messages"
+	default:
+		last := len(phrases) - 1
+		return strings.Join(phrases[:last], ", ") + ", or " + phrases[last] + " messages"
 	}
 }

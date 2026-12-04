@@ -181,3 +181,17 @@ func TestSyncNoticeNamesOnlyActionsTheAccountCanPerform(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstSyncFailureShowsOneNotice(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+	h.view.writeRecovery = recoveryInitialSyncRequired
+	failSync(t, h, tt)
+
+	alerts := alertNames(tt)
+	if len(alerts) != 1 || !strings.Contains(alerts[0], syncFailureWant) {
+		t.Fatalf("the failed first sync should show only the failure notice, got %q", alerts)
+	}
+}

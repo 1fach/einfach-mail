@@ -6,11 +6,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 type folderSnapshot struct {
@@ -344,19 +347,54 @@ func (v *View) syncStatusText(now time.Time) string {
 	case syncUpToDate:
 		return v.syncAgeText("Up to date", now)
 	case syncFailed:
-		msg := mailErrorMessage(v.syncErr)
-		if v.syncState != nil {
-			if lastSync, ok := v.syncState.LastSynchronizedAt().Get(); ok {
-				msg += " Cached mail from " + components.RelativeAge(now, lastSync) + "."
-			}
-			if v.syncState.IsRebuilding() && !errors.Is(v.syncErr, appshared.ErrRepeatedDeltaReset) {
-				msg += " The saved mail rebuild is incomplete. Choose Sync to resume it."
-			}
-		}
-		return msg
+		return "Sync failed"
 	default:
 		return ""
 	}
+}
+
+// syncFailureMessage is the full text of the sync failure notice: the failure,
+// how old the cached mail is, and what the account cannot do until a sync
+// succeeds.
+func (v *View) syncFailureMessage(now time.Time) string {
+	msg := mailErrorMessage(v.syncErr)
+	if v.syncState != nil {
+		if lastSync, ok := v.syncState.LastSynchronizedAt().Get(); ok {
+			msg += " Cached mail from " + components.RelativeAge(now, lastSync) + "."
+		}
+		if v.syncState.IsRebuilding() && !errors.Is(v.syncErr, appshared.ErrRepeatedDeltaReset) {
+			msg += " The saved mail rebuild is incomplete. Choose Sync to resume it."
+		}
+	}
+	if actions := syncGatedActions(v.mailCaps()); actions != "" {
+		return msg + " Sync mail before " + actions + "."
+	}
+	return msg + " Mail needs a successful sync. Sync mail retries it."
+}
+
+// buildSyncFailureNotice shows the failed sync above the panes it affects, with
+// the action that retries it.
+func (v *View) buildSyncFailureNotice(c *ui.Context, now time.Time) {
+	msg := v.syncFailureMessage(now)
+	spec := components.InfoBarSpec{
+		ID:              "mail-sync-failure",
+		Tone:            theme.ToneWarning,
+		Message:         msg,
+		Alert:           true,
+		AccessibleLabel: msg,
+	}
+	v.addSyncAction(&spec)
+	components.InfoBar(c, spec)
+}
+
+// addSyncAction adds the Sync mail action when a sync can start, as the header
+// Sync button is enabled.
+func (v *View) addSyncAction(spec *components.InfoBarSpec) {
+	if v.syncStatus.isActive() || v.messageUpdateInProgress() {
+		return
+	}
+	spec.ActionLabel = "Sync mail"
+	spec.OnAction = v.Refresh
 }
 
 func (v *View) syncAgeText(prefix string, now time.Time) string {
