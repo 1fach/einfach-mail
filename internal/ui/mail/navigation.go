@@ -205,7 +205,7 @@ func (v *View) buildFolderListSection(c *ui.Context, p theme.Palette) {
 		Gap(theme.SpaceXS).
 		Children(func() {
 			ui.Text(c, "Folders").
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				Bold().
 				TextColor(p.TextMuted).
 				PaddingX(theme.SpaceS)
@@ -215,7 +215,7 @@ func (v *View) buildFolderListSection(c *ui.Context, p theme.Palette) {
 					if len(nodes) == 0 {
 						ui.Text(c, v.emptyFoldersStatusText()).
 							Role(ui.RoleStatus).
-							FontSize(theme.FontCaption).
+							FontSize(theme.Caption(c)).
 							TextColor(p.TextMuted).
 							Padding(theme.SpaceS, theme.SpaceM)
 						return
@@ -297,7 +297,7 @@ func (v *View) buildFolderOptionsButton(
 		Disabled(disabled).
 		PaddingX(theme.SpaceXS).
 		Children(func() {
-			ui.Icon(c, moreIcon).FontSize(theme.FontBody)
+			ui.Icon(c, moreIcon).FontSize(theme.Body(c))
 		})
 	if !disabled {
 		btn.PopoverMenuButton(func(m *ui.Menu) {
@@ -612,7 +612,7 @@ func (v *View) buildFolderCreateModal(c *ui.Context) {
 	pending := v.folderCreate.status == folderMutPending
 
 	modal := ui.Modal(c.Key("mail-folder-create-modal"), &v.folderCreate.open, func() {
-		ui.Text(c, "Create folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Text(c, "Create folder").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		ui.Form(c.Key("mail-folder-create-form"), func() {
 			ui.Field(c, "Folder name", func() {
 				if ui.TextInput(c.Key(fmt.Sprintf("mail-folder-create-name-%d", v.folderCreate.session)), &v.folderCreate.name).
@@ -663,7 +663,7 @@ func (v *View) buildFolderRenameModal(c *ui.Context) {
 	pending := v.folderRename.status == folderMutPending
 
 	modal := ui.Modal(c.Key("mail-folder-rename-modal"), &v.folderRename.open, func() {
-		ui.Text(c, "Rename folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Text(c, "Rename folder").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		ui.Form(c.Key("mail-folder-rename-form"), func() {
 			ui.Field(c, "Folder name", func() {
 				if ui.TextInput(c.Key(fmt.Sprintf("mail-folder-rename-name-%d", v.folderRename.session)), &v.folderRename.name).
@@ -702,7 +702,7 @@ func (v *View) buildFolderMoveModal(c *ui.Context) {
 	pending := v.folderMove.status == folderMutPending
 
 	modal := ui.Modal(c.Key("mail-folder-move-modal"), &v.folderMove.open, func() {
-		ui.Text(c, "Move folder").FontSize(theme.FontSubtitle).Bold().Role(ui.RoleHeading).Level(2)
+		ui.Text(c, "Move folder").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		switch v.folderMove.status {
 		case folderMutLoading:
 			components.InfoBar(c, components.InfoBarSpec{

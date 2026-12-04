@@ -26,7 +26,7 @@ func (a *cardApp) view(c *ui.Context) {
 			Rows:        a.body,
 		}
 		if a.leading {
-			spec.Leading = func() { ui.Icon(c, testIcon).FontSize(theme.FontSubtitle) }
+			spec.Leading = func() { ui.Icon(c, testIcon).FontSize(theme.Subtitle(c)) }
 		}
 		SettingsCard(c, spec)
 	})

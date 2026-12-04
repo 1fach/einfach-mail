@@ -31,7 +31,7 @@ func (p Palette) UITheme() *ui.Theme {
 	t.FocusRingOffset = FocusRingOffset
 	t.Radius = RadiusControl
 	t.Spacing = SpaceXS
-	t.FontSize = FontBody
+	t.FontSize = fontBody
 	return t
 }
 
@@ -43,16 +43,17 @@ func Of(c *ui.Context) Palette {
 }
 
 // Install gives the window the Fluent theme for its current appearance and
-// returns its palette. Call it at the top of the root view, on every build:
-// MyGo restores the system theme at the start of each frame, so the call
-// follows a change of the system's light or dark setting.
+// text size, and returns its palette. Call it at the top of the root view, on
+// every build: MyGo restores the system theme at the start of each frame, so
+// the call follows a change of the system's light or dark setting and of its
+// text size.
 //
 // When translucent is true and the window shows a vibrancy material
 // (Context.Vibrancy), the root is made transparent so that the material shows
 // behind the navigation surface. Content panes stay opaque.
 func Install(c *ui.Context, translucent bool) Palette {
 	p := Of(c)
-	c.SetTheme(p.UITheme())
+	c.SetTheme(p.UITheme().WithPreferences(textSize(c)))
 	if Translucent(c, translucent) {
 		c.Root().Background(ui.Transparent)
 	}
@@ -131,4 +132,10 @@ func (p Palette) StatusColors(tone Tone) StatusColors {
 		Icon:       status.Base,
 		Text:       p.Text,
 	}
+}
+
+// textSize is the part of the desktop's preferences the app follows: the text
+// size. The accent and the high contrast setting stay with the Fluent palette.
+func textSize(c *ui.Context) ui.Preferences {
+	return ui.Preferences{TextScale: c.Preferences().TextScale}
 }

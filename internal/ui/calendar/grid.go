@@ -9,6 +9,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// Sizes of the grid at the usual text size. Each holds a line of text, so a
+// view reads them through [theme.Scaled] and they grow with the desktop's text
+// size.
 const (
 	hourHeight       float32 = 48
 	timeAxisWidth    float32 = 56
@@ -17,7 +20,9 @@ const (
 )
 
 // minuteOffset is the distance of minute below midnight in the hour grid.
-func minuteOffset(minute int) float32 { return float32(minute) * hourHeight / 60 }
+func minuteOffset(c *ui.Context, minute int) float32 {
+	return float32(minute) * theme.Scaled(c, hourHeight) / 60
+}
 
 // buildGrid builds the week as seven day columns: a header strip, an all-day
 // row and a scrolling 24-hour timeline. Events keep the week's flat order in
@@ -25,13 +30,13 @@ func minuteOffset(minute int) float32 { return float32(minute) * hourHeight / 60
 func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
 	p := theme.Of(c)
 	if !v.hoursOpened && v.status != statusLoadingCache {
-		v.hoursScroll.Y = minuteOffset(agenda.time.openingMinute())
+		v.hoursScroll.Y = minuteOffset(c, agenda.time.openingMinute())
 		v.hoursOpened = true
 	}
 	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).Role(ui.RoleGroup).Label("Week grid").Children(func() {
-		ui.Row(c.Key("grid-days")).Height(dayHeaderHeight).Shrink(0).
+		ui.Row(c.Key("grid-days")).Height(theme.Scaled(c, dayHeaderHeight)).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
-			ui.Box(c.Key("axis-corner")).Width(timeAxisWidth).Shrink(0)
+			ui.Box(c.Key("axis-corner")).Width(theme.Scaled(c, timeAxisWidth)).Shrink(0)
 			for _, day := range agenda.days {
 				v.buildDayHeader(c, day, p)
 			}
@@ -40,7 +45,7 @@ func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
 			v.buildAllDayRow(c, agenda, p)
 		}
 		ui.Scroll(c.Key("grid-hours")).TrackScroll(&v.hoursScroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Row(c.Key("grid-timeline")).Height(minuteOffset(minutesPerDay)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c.Key("grid-timeline")).Height(minuteOffset(c, minutesPerDay)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
 				buildTimeAxis(c, p)
 				for _, day := range agenda.days {
 					v.buildDayColumn(c, agenda, day, p)
@@ -55,7 +60,7 @@ func (v *View) buildDayHeader(c *ui.Context, day dayColumn, p theme.Palette) {
 		AlignItems(ui.Center).Justify(ui.Center).
 		Role(ui.RoleHeading).Level(3).Label(dayHeaderLabel(day.date, day.isToday))
 	header.Children(func() {
-		weekday := ui.Text(c, weekdayAbbreviation(day.date)).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+		weekday := ui.Text(c, weekdayAbbreviation(day.date)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		number := ui.Text(c, strconv.Itoa(day.date.Day)).Bold()
 		if day.isToday {
 			weekday.TextColor(p.TextAccent)
@@ -65,17 +70,17 @@ func (v *View) buildDayHeader(c *ui.Context, day dayColumn, p theme.Palette) {
 }
 
 func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette) {
-	height := float32(agenda.time.allDayRows)*allDayChipHeight + theme.SpaceXS*2
+	height := float32(agenda.time.allDayRows)*theme.Scaled(c, allDayChipHeight) + theme.SpaceXS*2
 	ui.Row(c.Key("grid-all-day")).Height(height).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
-		ui.Text(c.Key("all-day-label"), "All day").Width(timeAxisWidth).Shrink(0).
-			FontSize(theme.FontCaption).TextColor(p.TextMuted).Padding(theme.SpaceXS)
+		ui.Text(c.Key("all-day-label"), "All day").Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).
+			FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceXS)
 		for d, day := range agenda.days {
 			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).
 				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
 				for i := day.start; i < day.end; i++ {
 					if placed := agenda.time.placements[i]; placed.allDay && !placed.hidden {
-						v.buildEventCard(c, agenda.events[i], p).Height(allDayChipHeight - theme.SpaceXXS)
+						v.buildEventCard(c, agenda.events[i], p).Height(theme.Scaled(c, allDayChipHeight) - theme.SpaceXXS)
 					}
 				}
 				v.buildAllDayMore(c, agenda, d, p)
@@ -86,14 +91,14 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette)
 
 // buildTimeAxis labels the hours.
 func buildTimeAxis(c *ui.Context, p theme.Palette) {
-	ui.Box(c.Key("time-axis")).Width(timeAxisWidth).Shrink(0).Children(func() {
+	ui.Box(c.Key("time-axis")).Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).Children(func() {
 		for hour := 1; hour < 24; hour++ {
 			label := strconv.Itoa(hour)
 			if hour < 10 {
 				label = "0" + label
 			}
-			ui.Text(c.Key(hour), label+":00").Absolute().Top(minuteOffset(hour*60) - theme.FontCaption/2).
-				Right(theme.SpaceS).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+			ui.Text(c.Key(hour), label+":00").Absolute().Top(minuteOffset(c, hour*60) - theme.Caption(c)/2).
+				Right(theme.SpaceS).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		}
 	})
 }
@@ -104,7 +109,7 @@ func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p
 	ui.Box(c.Key("column-"+dateKey(day.date))).Grow(1).Basis(0).FillHeight().
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
 		for hour := 1; hour < 24; hour++ {
-			ui.Box(c.Key(hour)).Absolute().Top(minuteOffset(hour * 60)).Left(0).Right(0).Height(1).Background(p.Divider)
+			ui.Box(c.Key(hour)).Absolute().Top(minuteOffset(c, hour*60)).Left(0).Right(0).Height(1).Background(p.Divider)
 		}
 		for i := day.start; i < day.end; i++ {
 			placed := agenda.time.placements[i]
@@ -113,7 +118,7 @@ func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p
 			}
 			lanes := float32(placed.lanes)
 			v.buildEventCard(c, agenda.events[i], p).Absolute().
-				Top(minuteOffset(placed.top)).Height(minuteOffset(placed.height) - 1).
+				Top(minuteOffset(c, placed.top)).Height(minuteOffset(c, placed.height) - 1).
 				LeftPercent(float32(placed.lane) * 100 / lanes).WidthPercent(100 / lanes)
 		}
 		if day.isToday {
@@ -126,7 +131,7 @@ func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p
 func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
 	now := v.clock.Now().In(v.week.Zone())
 	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
-	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(minuteOfDay(now))).Left(0).Right(0).Height(2).
+	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(c, minuteOfDay(now))).Left(0).Right(0).Height(2).
 		Background(p.Danger.Base).Role(ui.RoleStatus).Label("Current time " + now.Format("15:04"))
 }
 
@@ -151,15 +156,15 @@ func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette
 	}
 	return card.Children(func() {
 		if event.span.allDay {
-			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
+			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
 			if selected {
 				title.TextColor(p.OnPrimary)
 			}
 			return
 		}
 		ui.Column(c).FillWidth().Gap(theme.SpaceXXS).Children(func() {
-			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
-			when := ui.Text(c, event.timeLabel).FontSize(theme.FontCaption).SingleLine()
+			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
+			when := ui.Text(c, event.timeLabel).FontSize(theme.Caption(c)).SingleLine()
 			if selected {
 				title.TextColor(p.OnPrimary)
 				when.TextColor(p.OnPrimary)

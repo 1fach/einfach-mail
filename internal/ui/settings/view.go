@@ -84,7 +84,7 @@ func (v *View) BuildSidebar(c *ui.Context, onChoose func()) {
 		Padding(theme.SpaceS).
 		Children(func() {
 			ui.Text(c, "Settings").
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				Bold().
 				TextColor(p.TextMuted).
 				PaddingX(theme.SpaceS).
@@ -176,7 +176,7 @@ func (v *View) buildCompactSectionBar(c *ui.Context) {
 				}
 				btn.OnClick(func() { v.state.SetSection(target) })
 				btn.Children(func() {
-					label := ui.Text(c, target.Title()).FontSize(theme.FontBody)
+					label := ui.Text(c, target.Title()).FontSize(theme.Body(c))
 					if selected {
 						label.Bold()
 					}
@@ -191,7 +191,7 @@ func (v *View) buildAppearanceCard(c *ui.Context) {
 		ID:          "settings-appearance-group",
 		Title:       "Appearance",
 		Description: "Follow the desktop theme or choose light or dark.",
-		Leading:     func() { ui.Icon(c, appearanceIcon).FontSize(theme.FontSubtitle) },
+		Leading:     func() { ui.Icon(c, appearanceIcon).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.RadioGroup(c.Key("appearance-preference"), func() {
 				for _, opt := range themeOptions {
@@ -212,7 +212,7 @@ func (v *View) buildExperimentalCard(c *ui.Context) {
 		Title: "Translucent navigation pane",
 		Description: "Lets the desktop show through the navigation pane and rail. " +
 			"Mail, the reader and Calendar stay opaque. On X11 without a compositor, the pane may look dark.",
-		Leading: func() { ui.Icon(c, experimentalIcon).FontSize(theme.FontSubtitle) },
+		Leading: func() { ui.Icon(c, experimentalIcon).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.Switch(c.Key("settings-translucent-navigation"), &translucent).
 				Label("Translucent navigation pane")

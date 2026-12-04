@@ -6,11 +6,13 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// Heights at the usual text size. Each holds a line of text, so [theme.Scaled]
+// grows them with the desktop's text size.
 const (
 	paneHeaderHeight float32 = 56
 	paneActionHeight float32 = 36
-	// GroupHeaderHeight is the height of a [GroupHeader] band. A list that
-	// places a header above a row adds it to that row's height.
+	// GroupHeaderHeight is the height of a [GroupHeader] band at the usual
+	// text size.
 	GroupHeaderHeight float32 = 28
 )
 
@@ -39,7 +41,7 @@ type PaneHeaderSpec struct {
 func PaneHeader(c *ui.Context, s PaneHeaderSpec) ui.Element {
 	p := theme.Of(c)
 	return ui.Row(c.Key(s.ID)).
-		Height(paneHeaderHeight).
+		Height(theme.Scaled(c, paneHeaderHeight)).
 		Shrink(0).
 		PaddingX(theme.SpaceL).
 		Gap(theme.SpaceM).
@@ -48,7 +50,7 @@ func PaneHeader(c *ui.Context, s PaneHeaderSpec) ui.Element {
 		BorderColor(p.Divider).
 		Children(func() {
 			ui.Text(c, s.Title).
-				FontSize(theme.FontSubtitle).
+				FontSize(theme.Subtitle(c)).
 				Bold().
 				SingleLine().
 				Role(ui.RoleHeading).
@@ -60,7 +62,7 @@ func PaneHeader(c *ui.Context, s PaneHeaderSpec) ui.Element {
 					Radius(theme.RadiusPill).
 					Border(1, p.Divider).
 					Children(func() {
-						ui.Text(c, s.Tag).FontSize(theme.FontCaption).TextColor(p.TextMuted).SingleLine()
+						ui.Text(c, s.Tag).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
 					})
 				if s.TagStatus != "" {
 					tag.Role(ui.RoleStatus).Label(s.TagStatus)
@@ -68,7 +70,7 @@ func PaneHeader(c *ui.Context, s PaneHeaderSpec) ui.Element {
 			}
 			if s.Status != "" {
 				ui.Text(c, s.Status).
-					FontSize(theme.FontCaption).
+					FontSize(theme.Caption(c)).
 					TextColor(p.TextMuted).
 					SingleLine().
 					Grow(1).
@@ -104,7 +106,7 @@ type PaneActionSpec struct {
 func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
 	btn := ui.PrimaryButton(c.Key(s.ID), "").
 		Label(s.Label).
-		Height(paneActionHeight).
+		Height(theme.Scaled(c, paneActionHeight)).
 		Disabled(s.Disabled)
 	if s.Focus != nil {
 		btn.Bind(s.Focus)
@@ -117,7 +119,7 @@ func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
 	}
 	return btn.Children(func() {
 		if s.Icon != nil {
-			ui.Icon(c, s.Icon).FontSize(theme.FontSubtitle)
+			ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
 		}
 		if !s.IconOnly {
 			ui.Text(c, s.Label).SingleLine()
@@ -131,14 +133,14 @@ func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
 func GroupHeader(c *ui.Context, id, label string) ui.Element {
 	p := theme.Of(c)
 	return ui.Row(c.Key(id)).
-		Height(GroupHeaderHeight).
+		Height(theme.Scaled(c, GroupHeaderHeight)).
 		Shrink(0).
 		PaddingX(theme.SpaceL).
 		AlignItems(ui.Center).
 		Background(p.ListHead).
 		Children(func() {
 			ui.Text(c, label).
-				FontSize(theme.FontCaption).
+				FontSize(theme.Caption(c)).
 				Bold().
 				TextColor(p.TextMuted).
 				SingleLine()
