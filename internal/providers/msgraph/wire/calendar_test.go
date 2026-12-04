@@ -1,0 +1,198 @@
+package wire_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/providers/msgraph/transport"
+	"einfach-mail/internal/providers/msgraph/wire"
+)
+
+func sampleCalendarView(t *testing.T) calendar.ViewReference {
+	t.Helper()
+	accID, _ := shared.NewAccountID("acc-1")
+	startDate, _ := calendar.NewDate(2030, time.January, 7)
+	endDate, _ := calendar.NewDate(2030, time.January, 14)
+	vr, err := calendar.NewViewRange(startDate.MidnightUTC(), endDate.MidnightUTC(), startDate, endDate)
+	if err != nil {
+		t.Fatalf("NewViewRange: %v", err)
+	}
+	return calendar.NewViewReference(accID, vr)
+}
+
+func TestWireCalendarEvent_SparseNullVsOmittedAndRemoved(t *testing.T) {
+	t.Parallel()
+
+	view := sampleCalendarView(t)
+
+	var full wire.WireCalendarEvent
+	if err := json.Unmarshal([]byte(`{
+		"id": "evt-1",
+		"subject": "Standup",
+		"location": {"displayName": "Room 4"},
+		"start": {"dateTime": "2030-01-08T09:00:00.0000000", "timeZone": "UTC"},
+		"end": {"dateTime": "2030-01-08T09:30:00.0000000", "timeZone": "UTC"},
+		"isAllDay": false,
+		"originalStartTimeZone": "Europe/Berlin",
+		"originalEndTimeZone": "Europe/Berlin"
+	}`), &full); err != nil {
+		t.Fatalf("Unmarshal full event: %v", err)
+	}
+	occ, err := full.ToOccurrence(view)
+	if err != nil {
+		t.Fatalf("ToOccurrence: %v", err)
+	}
+
+	// Sparse patch: explicit null clears location & originalEndTimeZone; omitted subject/start/end stay intact.
+	var sparse wire.WireCalendarEvent
+	if err := json.Unmarshal([]byte(`{
+		"id": "evt-1",
+		"location": null,
+		"originalEndTimeZone": null
+	}`), &sparse); err != nil {
+		t.Fatalf("Unmarshal sparse event: %v", err)
+	}
+	change, err := sparse.ToDeltaChange()
+	if err != nil {
+		t.Fatalf("ToDeltaChange: %v", err)
+	}
+	patch, ok := change.Upsert()
+	if !ok {
+		t.Fatalf("expected upsert change")
+	}
+	if err := patch.ApplyTo(&occ); err != nil {
+		t.Fatalf("ApplyTo: %v", err)
+	}
+	if subj, ok := occ.Subject().Get(); !ok || subj != "Standup" {
+		t.Fatalf("omitted subject should remain Standup")
+	}
+	if occ.Location().IsSome() || occ.OriginalEndTimeZone().IsSome() {
+		t.Fatalf("explicit null must clear location and originalEndTimeZone")
+	}
+	if !occ.OriginalStartTimeZone().IsSome() {
+		t.Fatalf("omitted originalStartTimeZone must remain unchanged")
+	}
+
+	// Explicit null on start/end/isAllDay or non-UTC timeZone must fail.
+	for _, bad := range []string{
+		`{"id":"evt-1","start":null}`,
+		`{"id":"evt-1","end":null}`,
+		`{"id":"evt-1","isAllDay":null}`,
+		`{"id":"evt-1","start":{"dateTime":"2030-01-08T09:00:00","timeZone":"America/New_York"}}`,
+	} {
+		var badEv wire.WireCalendarEvent
+		_ = json.Unmarshal([]byte(bad), &badEv)
+		if _, err := badEv.ToDeltaChange(); !errors.Is(err, transport.ErrInvalidRecord) {
+			t.Fatalf("ToDeltaChange(%s) err = %v, want ErrInvalidRecord", bad, err)
+		}
+	}
+}
+
+func TestAPI_CalendarDeltaAndCRUDAndVersionDrift(t *testing.T) {
+	t.Parallel()
+
+	view := sampleCalendarView(t)
+	startDate, _ := calendar.NewDate(2030, time.January, 8)
+	localStart, _ := calendar.NewLocalDateTime(startDate, 9, 0, 0)
+	localEnd, _ := calendar.NewLocalDateTime(startDate, 10, 0, 0)
+	tz, _ := calendar.NewTimeZoneID("UTC")
+	draft, err := calendar.NewTimedEventDraft(calendar.TimedEventInput{
+		Subject:    "Planning",
+		LocalStart: localStart,
+		LocalEnd:   localEnd,
+		TimeZone:   tz,
+		Start:      localStart.AssumeUTC(),
+		End:        localEnd.AssumeUTC(),
+	})
+	if err != nil {
+		t.Fatalf("NewTimedEventDraft: %v", err)
+	}
+	creation, err := calendar.NewEventCreation(view, draft)
+	if err != nil {
+		t.Fatalf("NewEventCreation: %v", err)
+	}
+
+	var currentChangeKey = "ck-1"
+	srv, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/calendarView/delta":
+			if r.URL.RawQuery == "expired=1" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"code":"syncStateNotFound","message":"expired"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"value":[{"id":"evt-1","subject":"Planning","start":{"dateTime":"2030-01-08T09:00:00","timeZone":"UTC"},"end":{"dateTime":"2030-01-08T10:00:00","timeZone":"UTC"},"isAllDay":false}],"@odata.deltaLink":"https://` + r.Host + `/v1.0/me/calendarView/delta?expired=1"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/calendar/events":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			txID, _ := body["transactionId"].(string)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"evt-1","transactionId":"` + txID + `","subject":"Planning","start":{"dateTime":"2030-01-08T09:00:00","timeZone":"UTC"},"end":{"dateTime":"2030-01-08T10:00:00","timeZone":"UTC"},"isAllDay":false}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/events/evt-1":
+			_, _ = w.Write([]byte(`{"id":"evt-1","@odata.etag":"W/\"etag-1\"","changeKey":"` + currentChangeKey + `","type":"singleInstance","isOrganizer":true,"attendees":[],"isOnlineMeeting":false,"isAllDay":false,"subject":"Planning","start":{"dateTime":"2030-01-08T09:00:00","timeZone":"UTC"},"end":{"dateTime":"2030-01-08T10:00:00","timeZone":"UTC"}}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1.0/me/events/evt-1":
+			_, _ = w.Write([]byte(`{"id":"evt-1","subject":"Updated Planning"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1.0/me/events/evt-1":
+			if r.Header.Get("If-Match") != `W/"etag-1"` {
+				t.Errorf("DELETE missing expected If-Match, got %q", r.Header.Get("If-Match"))
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	_ = srv
+
+	tok := syntheticToken(t)
+	deltaRes, err := api.CalendarDeltaPage(context.Background(), view, wire.InitialCalendarDeltaRequest(), tok)
+	if err != nil || deltaRes.IsReset || !deltaRes.Page.Progress().IsComplete() {
+		t.Fatalf("initial CalendarDeltaPage = (%+v, %v)", deltaRes, err)
+	}
+
+	// Continuation hits syncStateNotFound -> typed Reset with no reset link.
+	resetRes, err := api.CalendarDeltaPage(
+		context.Background(),
+		view,
+		wire.ContinueCalendarDeltaRequest(deltaRes.Page.Progress().Link()),
+		tok,
+	)
+	if err != nil || !resetRes.IsReset || resetRes.ResetLink.IsSome() {
+		t.Fatalf("continuation syncStateNotFound = (%+v, %v)", resetRes, err)
+	}
+
+	// Create + LoadVersioned + Update + Delete.
+	created, err := api.CreateCalendarEvent(context.Background(), creation, tok)
+	if err != nil || created.ID().Value() != "evt-1" {
+		t.Fatalf("CreateCalendarEvent = (%v, %v)", created, err)
+	}
+	versioned, err := api.LoadVersionedCalendarEvent(context.Background(), created, tok)
+	if err != nil || versioned.Version().Value() != "ck-1" {
+		t.Fatalf("LoadVersionedCalendarEvent = (%v, %v)", versioned, err)
+	}
+
+	updateDraft, _ := calendar.NewTimedEventUpdateDraft("Updated Planning", localStart.AssumeUTC(), localEnd.AssumeUTC())
+	updateReq, _ := calendar.NewEventUpdate(versioned, updateDraft)
+	updated, err := api.UpdateCalendarEvent(context.Background(), updateReq, tok)
+	if err != nil {
+		t.Fatalf("UpdateCalendarEvent: %v", err)
+	}
+	if subj, ok := updated.Subject().Get(); !ok || subj != "Updated Planning" {
+		t.Fatalf("updated subject = (%q, %v), want Updated Planning", subj, ok)
+	}
+
+	if err := api.DeleteCalendarEvent(context.Background(), versioned, tok); err != nil {
+		t.Fatalf("DeleteCalendarEvent: %v", err)
+	}
+
+	// ChangeKey drift must abort update/delete with ErrCalendarEventChanged.
+	currentChangeKey = "ck-drifted"
+	if err := api.DeleteCalendarEvent(context.Background(), versioned, tok); !errors.Is(err, transport.ErrCalendarEventChanged) {
+		t.Fatalf("drifted DeleteCalendarEvent err = %v, want ErrCalendarEventChanged", err)
+	}
+}
