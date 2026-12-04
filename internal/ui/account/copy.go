@@ -70,7 +70,7 @@ func OperationErrorMessage(err error) string {
 	case errors.Is(err, appaccount.ErrAccountNotConnected):
 		return "No account is connected."
 	case errors.Is(err, appshared.ErrAccountMismatch):
-		return "Microsoft returned a different account. Restore the expected account before replacing this saved sign-in."
+		return "The server returned a different account. Restore the expected account before replacing this saved sign-in."
 	case errors.Is(err, appaccount.ErrSavedAccountIdentityUnavailable):
 		return "The saved sign-in has no verified account identity. Retry restore before removing it or signing in with another account."
 	case errors.Is(err, appshared.ErrOperationInProgress):
