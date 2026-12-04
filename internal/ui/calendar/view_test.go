@@ -283,7 +283,7 @@ func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
-		return h.tt.HasText("Microsoft could not confirm whether this event exists. The saved draft remains unresolved.")
+		return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
 	})
 	h.click("Cancel")
 	h.waitFor("pending banner", func() bool { return h.cal.pendingCreation.IsSome() })
@@ -315,7 +315,7 @@ func TestRejectedSavedCreationIsCleared(t *testing.T) {
 	h.click("Clear rejected draft…")
 	h.click("Clear rejected draft")
 	h.waitFor("cleared", func() bool {
-		return h.tt.HasText("Microsoft rejected this event. Correct the details and submit a new event.")
+		return h.tt.HasText("The calendar server rejected this event. Correct the details and submit a new event.")
 	})
 	if _, ok := h.cache.Pending(); ok {
 		t.Fatal("rejected creation is still pending")

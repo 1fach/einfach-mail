@@ -119,17 +119,17 @@ func calendarErrorMessage(err error, hasCachedEvents bool) string {
 func calendarErrorText(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "Microsoft denied calendar access. Review the requested calendar permission or your organization's consent policy."
+		return "The calendar server denied calendar access. Review the requested calendar permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your Microsoft sign-in needs attention. Open Accounts in Settings and connect again."
+		return "Your account sign-in needs attention. Open Accounts in Settings and connect again."
 	case errors.Is(err, appshared.ErrRateLimited):
-		return "Microsoft is limiting calendar requests. Wait a moment and sync again."
+		return "The calendar server is limiting calendar requests. Wait a moment and sync again."
 	case errors.Is(err, appshared.ErrResourceLimitExceeded),
 		errors.Is(err, appshared.ErrPageLimitExceeded),
 		errors.Is(err, appshared.ErrResponseLimitExceeded):
 		return "Calendar sync paused after reaching its request limit. Sync again to continue."
 	case errors.Is(err, appshared.ErrRepeatedCursor):
-		return "Calendar sync stopped because Microsoft repeated a page. Sync again to retry."
+		return "Calendar sync stopped because the calendar server repeated a page. Sync again to retry."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "Another mail or calendar operation is active. Wait for it to finish, then sync again."
 	case errors.Is(err, appshared.ErrAccountMismatch):
@@ -146,9 +146,9 @@ func calendarErrorText(err error) string {
 func commonWriteErrorText(err error, retry string) (string, bool) {
 	switch {
 	case errors.Is(err, appshared.ErrSignInRequired):
-		return "Your Microsoft sign-in needs attention. Open Accounts in Settings and connect again.", true
+		return "Your account sign-in needs attention. Open Accounts in Settings and connect again.", true
 	case errors.Is(err, appshared.ErrRateLimited):
-		return "Microsoft is limiting calendar requests. Wait a moment, then " + retry + ".", true
+		return "The calendar server is limiting calendar requests. Wait a moment, then " + retry + ".", true
 	case errors.Is(err, appshared.ErrServiceUnavailable):
 		return "The calendar service is unavailable. Check your connection, then " + retry + ".", true
 	}
@@ -161,7 +161,7 @@ func creationErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "Microsoft denied access to create this calendar event. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to create this calendar event. Review the requested permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Retry this event when sync finishes."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
@@ -171,15 +171,15 @@ func creationErrorText(err error) string {
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return "This account cannot create calendar events. The draft has not been sent."
 	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
-		return "Microsoft returned an event that did not match this draft. Retry the saved operation to check the same event."
+		return "The calendar server returned an event that did not match this draft. Retry the saved operation to check the same event."
 	case errors.Is(err, appshared.ErrCacheInUse):
-		return "The calendar cache is in use by another operation. This event was not sent to Microsoft. Wait for it to finish, then retry."
+		return "The calendar cache is in use by another operation. This event was not sent to the calendar server. Wait for it to finish, then retry."
 	case errors.Is(err, appshared.ErrCacheUnavailable), errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
-		return "The encrypted calendar cache is unavailable. This event was not sent to Microsoft. Restore cache access, then retry."
+		return "The encrypted calendar cache is unavailable. This event was not sent to the calendar server. Restore cache access, then retry."
 	case errors.Is(err, appshared.ErrCacheAccountMismatch):
 		return "This calendar cache belongs to another account. Return to the matching account before retrying."
 	case errors.Is(err, appshared.ErrCacheInvalidData):
-		return "The event draft could not be saved safely. Microsoft has not received it. Check the event details and retry."
+		return "The event draft could not be saved safely. The calendar server has not received it. Check the event details and retry."
 	default:
 		return "The event could not be confirmed. Retry the saved operation to check the same event."
 	}
@@ -191,7 +191,7 @@ func pendingRecoveryErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "Microsoft denied access to check this event's status. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to check this event's status. Review the requested permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Check this event's status when sync finishes."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
@@ -201,7 +201,7 @@ func pendingRecoveryErrorText(err error) string {
 	case isCacheError(err):
 		return "The saved event status could not be checked. The draft remains saved; check again when the calendar cache is available."
 	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
-		return "Microsoft returned an event that did not match this saved draft. The draft remains pending; check its status again."
+		return "The calendar server returned an event that did not match this saved draft. The draft remains pending; check its status again."
 	default:
 		return "The event status could not be confirmed. The saved draft remains pending; check again later."
 	}
@@ -239,21 +239,21 @@ func updateErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
 		return "Return to the calendar and sync every calendar week already synced for this account before editing this event."
 	case errors.Is(err, appcalendar.ErrEventNotEditable):
-		return "Microsoft did not confirm that this event is a standalone appointment that can be edited here."
+		return "The calendar server did not confirm that this event is a standalone appointment that can be edited here."
 	case errors.Is(err, appcalendar.ErrEventChanged):
 		return "This event changed while the editor was open. Close this dialog, sync every calendar week already synced for this account, and open Edit again."
 	case errors.Is(err, appcalendar.ErrUpdateOutcomeUnknown):
-		return "Microsoft may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server may have applied these changes. Sync every calendar week already synced for this account before editing another event."
 	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
-		return "Microsoft rejected these changes. The event was not changed."
+		return "The calendar server rejected these changes. The event was not changed."
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "Microsoft denied access to update this event. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to update this event. Review the requested permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Save these changes after sync finishes."
 	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar service returned event details that cannot be edited safely."
 	case errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation):
-		return "Microsoft returned an update that did not match the requested changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server returned an update that did not match the requested changes. Sync every calendar week already synced for this account before editing another event."
 	default:
 		return "The event could not be updated. Check the calendar and try again."
 	}
@@ -265,15 +265,15 @@ func deletionErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appcalendar.ErrEventDeletionRejected):
-		return "Microsoft rejected the deletion. The appointment was not removed."
+		return "The calendar server rejected the deletion. The appointment was not removed."
 	case errors.Is(err, appcalendar.ErrEventChanged):
 		return "This appointment changed while the editor was open. Sync every calendar week already synced for this account, then review it again."
 	case errors.Is(err, appcalendar.ErrEventNotEditable), errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
-		return "Microsoft did not confirm that this appointment can be deleted here."
+		return "The calendar server did not confirm that this appointment can be deleted here."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
 		return "Return to the calendar and sync every calendar week already synced for this account before deleting this appointment."
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "Microsoft denied access to delete this appointment. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to delete this appointment. Review the requested permission or your organization's consent policy."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Try deleting this appointment when sync finishes."
 	default:
