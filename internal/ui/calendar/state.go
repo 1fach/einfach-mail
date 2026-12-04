@@ -154,6 +154,13 @@ func (v *View) capabilities() domainaccount.CalendarCapabilities {
 	return v.account.Profile.Capabilities().Calendar()
 }
 
+// canReviewWritePermission reports whether the account has a permission review
+// flow to offer. The capability is the Graph incremental-consent review shared
+// with mail: one account-level reauthorization covers both scopes.
+func (v *View) canReviewWritePermission() bool {
+	return v.account.Profile.Capabilities().CanReviewMailWritePermission() && v.requestPermission != nil
+}
+
 func (v *View) supports(action domainaccount.CalendarAction) bool {
 	return v.capabilities().Supports(action)
 }

@@ -16,7 +16,9 @@ const (
 	newEventLabel      = "New event…"
 	permissionReview   = "Review Calendars.ReadWrite…"
 	permissionNote     = "Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar " +
-		"events. Reviewing it does not repeat the failed event action."
+		"events. Reviewing it does not repeat the failed event action. Your organization's consent " +
+		"policy may restrict it."
+	permissionUnavailableNote = "Check that this account is allowed to change events on this calendar."
 )
 
 // creationAction is the label and title of the creation entry point, which
@@ -163,7 +165,7 @@ func creationErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "The calendar server denied access to create this calendar event. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to create this calendar event."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Retry this event when sync finishes."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
@@ -193,7 +195,7 @@ func pendingRecoveryErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "The calendar server denied access to check this event's status. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to check this event's status."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Check this event's status when sync finishes."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
@@ -249,7 +251,7 @@ func updateErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
 		return "The calendar server rejected these changes. The event was not changed."
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "The calendar server denied access to update this event. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to update this event."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Save these changes after sync finishes."
 	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
@@ -275,7 +277,7 @@ func deletionErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
 		return "Return to the calendar and sync every calendar week already synced for this account before deleting this appointment."
 	case errors.Is(err, appshared.ErrAccessDenied):
-		return "The calendar server denied access to delete this appointment. Review the requested permission or your organization's consent policy."
+		return "The calendar server denied access to delete this appointment."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "The calendar is syncing. Try deleting this appointment when sync finishes."
 	default:
