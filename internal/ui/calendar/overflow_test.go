@@ -232,6 +232,13 @@ func TestLoneAllDayChipAndMoreControlShareTheTopLine(t *testing.T) {
 	if lone.Bounds.Y != first.Bounds.Y {
 		t.Errorf("lone chip top %v, busy day's first chip top %v, want one line", lone.Bounds.Y, first.Bounds.Y)
 	}
+	label, ok := h.tt.AccessByRole(ui.RoleText, "All day")
+	if !ok {
+		t.Fatal("missing the All day label")
+	}
+	if got, want := label.Bounds.Y+label.Bounds.H/2, lone.Bounds.Y+lone.Bounds.H/2; got < want-1 || got > want+1 {
+		t.Errorf("All day label centre %v, first chip centre %v, want one line", got, want)
+	}
 }
 
 func TestMoreControlShowsSelectionWhenTheSelectedEventIsHidden(t *testing.T) {
