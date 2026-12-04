@@ -15,16 +15,17 @@ Reference tree (read-only): `/home/frenico/Documents/development/hey-mail`
 - [x] `internal/persistence/{crypto,store}` (`0136c1e59ae`) — `ncruces/go-sqlite3` Adiantum encrypted SQLite store, `SecretStore`, lifecycle locks + flock, migrations 1..17, tests
 - [x] `internal/ui/{theme,components}` (`515c8103b68`) — MyGo `package ui` Fluent light/dark theme tokens, reusable widgets, 94 headless `ui.NewTester` + `tt.Access` tests
 
-## Wave 2: Application Workflows & Provider Wire/Transport (In Progress)
+## Wave 2: Application Workflows & Provider Wire/Transport (Complete)
 - [x] Author clean-room [docs/ews-design.md](ews-design.md) from comparative EWS audit (`evolution-ews`, `davmail`, `thunderbird`)
-- [ ] `internal/application/{shared,account,mail,calendar}` — ports, reservations, recovery, `bluemonday` HTML sanitization, workflows & tests
-- [ ] `internal/providers/msgraph` (core) — config, Entra PKCE auth/credential store, HTTPS transport, Graph JSON wire & tests
-- [ ] `internal/providers/ews` (core) — clean-room EWS per [docs/ews-design.md](ews-design.md): full EPA NTLMv2 + pluggable auth, HTTP/1.1 connection-pinned transport, dual-namespace Autodiscover, SOAP XML codecs (Mail, Calendar, Contacts/GAL primitives) & tests
+- [x] `internal/application/{shared,account,mail,calendar}` (`4b442067bcc`) — ports, reservations, recovery, `bluemonday` HTML sanitization, `applicationtest` fakes, 87 tests (232 subtests)
+- [x] `internal/providers/msgraph` core (`a1bcabba8b4`) — config, Entra PKCE auth/credential store, hardened HTTPS transport, Graph JSON wire & tests
+- [x] `internal/providers/ews` core (`506445fe74b`) — clean-room EWS per [docs/ews-design.md](ews-design.md): audited pure-Go NTLMv2+EPA + pluggable auth, HTTP/1.1 connection-pinned transport, dual-namespace Autodiscover, SOAP XML codecs (Mail, Calendar, Contacts/GAL) & tests
 
-## Wave 3: Persistence Adapters, Provider Adapters & UI Shell (Parallel)
-- [ ] `internal/persistence/{account,mail,calendar}` — concrete SQLite repository implementations & workflow recovery tests
-- [ ] `internal/providers/{runtime,router}` + Graph/EWS provider implementations — full provider port implementations & mock HTTP tests
-- [ ] `internal/ui/{workspace,settings,account}` — persistent shell, navigation pane, settings, account setup & permission review, headless tests
+## Wave 3: Persistence Adapters, Provider Adapters & UI Shell (In Progress)
+- [ ] `internal/persistence/{account,mail,calendar}` (`w3-persistence`) — concrete SQLite repository implementations, settings stores & workflow recovery tests
+- [ ] `internal/providers/{runtime,msgraph/provider,router}` (`w3-msgraph-provider`) — runtime coordinator, Graph provider port implementations, and `AccountProviderRouter`
+- [ ] `internal/providers/ews/provider` (`w3-ews-provider`) — clean-room EWS provider implementing `application` ports per [docs/ews-design.md](ews-design.md) + Contacts/GAL helpers
+- [ ] `internal/ui/{workspace,settings,account}` (`w3-ui-shell`) — persistent shell, navigation pane, settings, account setup & permission review, headless tests
 
 ## Wave 4: Mail & Calendar UI + Final Integration
 - [ ] `internal/ui/mail` — wide & compact mail panes, folder actions, reader, reply/forward/compose, headless tests
