@@ -21,11 +21,11 @@ Reference tree (read-only): `/home/frenico/Documents/development/hey-mail`
 - [x] `internal/providers/msgraph` core (`a1bcabba8b4`) — config, Entra PKCE auth/credential store, hardened HTTPS transport, Graph JSON wire & tests
 - [x] `internal/providers/ews` core (`506445fe74b`) — clean-room EWS per [docs/ews-design.md](ews-design.md): audited pure-Go NTLMv2+EPA + pluggable auth, HTTP/1.1 connection-pinned transport, dual-namespace Autodiscover, SOAP XML codecs (Mail, Calendar, Contacts/GAL) & tests
 
-## Wave 3: Persistence Adapters, Provider Adapters & UI Shell (In Progress)
-- [ ] `internal/persistence/{account,mail,calendar}` (`w3-persistence`) — concrete SQLite repository implementations, settings stores & workflow recovery tests
-- [ ] `internal/providers/{runtime,msgraph/provider,router}` (`w3-msgraph-provider`) — runtime coordinator, Graph provider port implementations, and `AccountProviderRouter`
-- [ ] `internal/providers/ews/provider` (`w3-ews-provider`) — clean-room EWS provider implementing `application` ports per [docs/ews-design.md](ews-design.md) + Contacts/GAL helpers
-- [ ] `internal/ui/{workspace,settings,account}` (`w3-ui-shell`) — persistent shell, navigation pane, settings, account setup & permission review, headless tests
+## Wave 3: Persistence Adapters, Provider Adapters & UI Shell (Complete)
+- [x] `internal/persistence/{account,mail,calendar,settings}` (`13114ab3c17`) — concrete SQLite repository implementations, XDG appearance/EWS settings stores & workflow recovery integration tests
+- [x] `internal/providers/{runtime,msgraph/provider,router}` (`33b3deac179`) — runtime coordinator, Graph provider port implementations, and `AccountProviderRouter`
+- [x] `internal/providers/ews/provider` (`025deb322dc`) — clean-room EWS provider implementing `application` ports per [docs/ews-design.md](ews-design.md) + Contacts/GAL helpers
+- [x] `internal/ui/{workspace,settings,account}` (`e6babcc58f1`) — persistent shell, navigation pane, settings, account setup & permission review, headless `ui.NewTester` tests
 
 ## Wave 4: Mail & Calendar UI + Final Integration
 - [ ] `internal/ui/mail` — wide & compact mail panes, folder actions, reader, reply/forward/compose, headless tests
