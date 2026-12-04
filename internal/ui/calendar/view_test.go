@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,13 +34,21 @@ type harness struct {
 	permissions []appaccount.PermissionRequest
 }
 
+// newHarness builds a Graph-shaped account, which can review permissions.
 func newHarness(t *testing.T, caps domainaccount.CalendarCapabilities, setup func(h *harness)) *harness {
 	t.Helper()
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), caps).WithMailWritePermissionReview()
+	return newHarnessWithAccount(t, account, setup)
+}
+
+func newHarnessWithAccount(t *testing.T, account domainaccount.Capabilities, setup func(h *harness)) *harness {
+	t.Helper()
+	caps := account.Calendar()
 	id := applicationtest.AccountID("calendar")
 	profile, err := domainaccount.NewProfile(id, domainaccount.Identity{
 		DisplayName:    "Synthetic User",
 		MailboxAddress: "user@example.test",
-	}, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), caps))
+	}, account)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,6 +430,51 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 	h.click(permissionReview)
 	if len(h.permissions) != 1 || h.permissions[0] != appaccount.PermissionCalendarReadWrite {
 		t.Fatalf("permission requests = %v", h.permissions)
+	}
+}
+
+func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T) {
+	graph := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()).
+		WithMailWritePermissionReview()
+	ews := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	for _, tc := range []struct {
+		name       string
+		caps       domainaccount.Capabilities
+		kind       appaccount.ProviderKind
+		wantReview bool
+	}{
+		{"graph", graph, appaccount.ProviderMicrosoftGraph, true},
+		{"ews", ews, appaccount.ProviderExchangeEws, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessWithAccount(t, tc.caps, func(h *harness) {
+				h.account.ProviderKind = tc.kind
+				h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+					return domaincalendar.Occurrence{}, appshared.ErrAccessDenied
+				}
+			})
+			h.waitSynced()
+			h.click("New event")
+			h.cal.composer.subject = "Synthetic denied"
+			h.click("Create event")
+			h.waitFor("denied status", func() bool {
+				return h.tt.HasText("The calendar server denied access to check this event's status.")
+			})
+
+			if got := h.tt.HasText(permissionReview); got != tc.wantReview {
+				t.Fatalf("review action shown = %v, want %v", got, tc.wantReview)
+			}
+			if tc.wantReview {
+				return
+			}
+			for _, text := range h.tt.Texts() {
+				for _, banned := range []string{"Calendars.ReadWrite", "Microsoft", "consent policy", "Review the requested"} {
+					if strings.Contains(text, banned) {
+						t.Fatalf("EWS denial copy %q contains %q", text, banned)
+					}
+				}
+			}
+		})
 	}
 }
 
