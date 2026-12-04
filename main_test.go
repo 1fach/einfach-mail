@@ -265,8 +265,10 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	if err := tt.Click("Q4 release checklist"); err != nil {
 		t.Fatalf("select preview message: %v", err)
 	}
+	// The list row shows the same preview text, so the body text alone does
+	// not prove the reader opened; the text-first reader offers Load HTML.
 	waitUntil(t, tt, func() bool {
-		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
+		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.") && tt.HasText("Load HTML")
 	}, "Mail reader opened message body")
 
 	// The message opens text-first; HTML renders only on request.
