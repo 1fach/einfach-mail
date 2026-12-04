@@ -276,6 +276,8 @@ OpenReleaseLease(a) ==
 
 -----------------------------------------------------------------------------
 \* Close workflow: AccountDB.Close (store.go:267-278) & SharedLease.Release
+\* AccountDB.lifecycleMu (store.go:86, 268, 287) serializes AccountDB.Close and
+\* AccountDB.Remove on the same handle, so Close cannot interleave mid-Remove.
 
 CloseHandle(a) ==
     /\ pc[a] = "handle_open"
@@ -288,22 +290,6 @@ CloseHandle(a) ==
     /\ UNCHANGED <<dbFile, walFile, shmFile, dbKeyId, secretKey, dbReplaced, hasPendingMarker,
                    lifeFlock, initFlock, regRemoving, regSealed, regRetainedLifecycleLock,
                    osRestoreFailed>>
-
-\* Concurrent AccountDB.Close() invoked on the same *AccountDB handle by another
-\* goroutine while AccountDB.Remove() is in progress between activeDB() (store.go:284)
-\* and markClosed() (store.go:299). Close() sets closed=true, closes SQLite, and
-\* releases SharedLease (closing accountLock fd -> acctFlock[p]="NONE", regReaders--).
-ConcurrentCloseOnRemovingHandle(p) ==
-    /\ p \in InProc
-    /\ pc[p] \in {"rem_lock_life", "rem_upgrade_acct", "rem_verify", "rem_close_db"}
-    /\ handleOpen[p] = TRUE
-    /\ handleOpen' = [handleOpen EXCEPT ![p] = FALSE]
-    /\ handleIdentity' = [handleIdentity EXCEPT ![p] = "none"]
-    /\ acctFlock' = [acctFlock EXCEPT ![p] = "NONE"]
-    /\ regReaders' = IF regReaders > 0 THEN regReaders - 1 ELSE 0
-    /\ UNCHANGED <<dbFile, walFile, shmFile, dbKeyId, secretKey, dbReplaced, hasPendingMarker,
-                   lifeFlock, initFlock, regRemoving, regSealed, regRetainedLifecycleLock,
-                   pc, osRestoreFailed>>
 
 -----------------------------------------------------------------------------
 \* Open-handle Removal: AccountDB.Remove (store.go:283-318) &
@@ -613,7 +599,6 @@ Next ==
         \/ UnopenRemRecheck(a)
         \/ UnopenRemDelKey(a)
         \/ UnopenRemComplete(a)
-    \/ \E p \in InProc : ConcurrentCloseOnRemovingHandle(p)
     \/ TogglePendingMarker
     \/ ExternalReplaceDB
     \/ SealedQuiescent

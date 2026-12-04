@@ -44,9 +44,6 @@ export function state(v) {
 }
 
 export function step(action, from, to) {
-  if (action.includes("ConcurrentCloseOnRemovingHandle")) {
-    return "concurrent Close() releases shared lease mid-removal";
-  }
   if (action.includes("OpenStart")) return "begin opening cache";
   if (action.includes("OpenLockLifeShared")) return "acquire shared lifecycle lock";
   if (action.includes("OpenLockAcctShared")) return "acquire shared account lock";
