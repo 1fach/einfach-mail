@@ -72,7 +72,7 @@ Exchange Server accounts can be configured from the **Accounts** view using HTTP
 - **TLA+ cache lifecycle formal check:**
 
   ```sh
-  .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --all
+  .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
   ```
 
 - **Linux desktop package build:**
