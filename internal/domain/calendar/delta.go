@@ -26,6 +26,7 @@ type DeltaChange struct {
 	patch    OccurrencePatch
 	template SeriesTemplatePatch
 	instance SeriesInstance
+	master   shared.Option[shared.EventID]
 }
 
 // NewUpsertChange applies sparse fields to a known occurrence, or creates a
@@ -34,8 +35,16 @@ func NewUpsertChange(id shared.EventID, patch OccurrencePatch) DeltaChange {
 	return DeltaChange{id: id, kind: changeUpsert, patch: patch}
 }
 
+// NewSeriesExceptionChange upserts an exception: an event with every field of
+// its own that belongs to the recurring series masterID. The link lets the
+// removal of the master, which providers send without naming its exceptions,
+// remove them too. The exception does not inherit from the series template.
+func NewSeriesExceptionChange(id, masterID shared.EventID, patch OccurrencePatch) DeltaChange {
+	return DeltaChange{id: id, kind: changeUpsert, patch: patch, master: shared.Some(masterID)}
+}
+
 // NewRemovedChange removes an occurrence from the cached view when it is present.
-// Removing a series master also removes the occurrences of its series.
+// Removing a series master also removes the occurrences and exceptions of its series.
 func NewRemovedChange(id shared.EventID) DeltaChange {
 	return DeltaChange{id: id, kind: changeRemoved}
 }
@@ -60,6 +69,9 @@ func (c DeltaChange) Upsert() (OccurrencePatch, bool) { return c.patch, c.kind =
 
 // IsRemoved reports whether c removes the occurrence.
 func (c DeltaChange) IsRemoved() bool { return c.kind == changeRemoved }
+
+// ExceptionOf returns the series master of an exception change and reports whether c is one.
+func (c DeltaChange) ExceptionOf() (shared.EventID, bool) { return c.master.Get() }
 
 // SeriesMaster returns the template patch of a series master change and reports whether c is one.
 func (c DeltaChange) SeriesMaster() (SeriesTemplatePatch, bool) {

@@ -210,6 +210,7 @@ func (c *Cache) ReplaceCalendarSnapshot(
 			"calendar_event_rebuild_removed",
 			"calendar_event_rebuild",
 			"calendar_events",
+			"calendar_series_exception",
 			"calendar_series_instance",
 			"calendar_series_template",
 		} {
@@ -474,7 +475,13 @@ func applyCalendarDeltaChange(
 	if err != nil {
 		return err
 	}
-	return storeCalendarOccurrence(ctx, tx, target, table, occurrence)
+	if err := storeCalendarOccurrence(ctx, tx, target, table, occurrence); err != nil {
+		return err
+	}
+	if masterID, ok := change.ExceptionOf(); ok {
+		return writeSeriesException(ctx, tx, target, table, change.ID(), masterID)
+	}
+	return nil
 }
 
 // removeCalendarEvent removes an event from table. During a replacement scan
