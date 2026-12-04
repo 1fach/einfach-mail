@@ -254,3 +254,25 @@ func TestCreateMimeMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestSendItem(t *testing.T) {
+	t.Parallel()
+	op := SendItem{
+		IDs:              ItemIDs{ItemID{ID: "draft-1", ChangeKey: "ck-1"}},
+		SaveItemToFolder: true,
+		SavedFolder:      DistinguishedFolderID{ID: "sentitems", ChangeKey: "stale"},
+	}
+	got := encode(t, op, Exchange2010)
+	assertOrder(t, got,
+		`<SendItem xmlns="`+NSMessages+`" SaveItemToFolder="true">`,
+		`<ItemIds>`, `Id="draft-1" ChangeKey="ck-1"`,
+		`<SavedItemFolderId>`, `Id="sentitems"`,
+	)
+	assertAbsent(t, got, `stale`)
+	if _, err := EncodeRequest(SendItem{}, Exchange2010); err == nil {
+		t.Fatal("SendItem without IDs must fail")
+	}
+	if _, err := EncodeRequest(SendItem{IDs: ItemIDs{ItemID{ID: "d"}}, SaveItemToFolder: true}, Exchange2010); err == nil {
+		t.Fatal("SendItem SaveItemToFolder without SavedFolder must fail")
+	}
+}

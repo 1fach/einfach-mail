@@ -25,6 +25,7 @@ type CalendarFields struct {
 	Organizer            *Recipient   `xml:"Organizer"`
 	RequiredAttendees    []Attendee   `xml:"RequiredAttendees>Attendee"`
 	OptionalAttendees    []Attendee   `xml:"OptionalAttendees>Attendee"`
+	Resources            []Attendee   `xml:"Resources>Attendee"`
 	TimeZone             string       `xml:"TimeZone"`
 	StartTimeZone        *TimeZoneRef `xml:"StartTimeZone"`
 	EndTimeZone          *TimeZoneRef `xml:"EndTimeZone"`
@@ -268,27 +269,29 @@ func CollectCalendarView(ctx context.Context, fetch CalendarWindowFetch, start, 
 
 // CalendarEvent is the content of a created calendar item.
 type CalendarEvent struct {
-	Subject  string
-	Body     *Body
-	Start    time.Time
-	End      time.Time
-	IsAllDay bool
-	Location string
+	Subject            string
+	Body               *Body
+	ExtendedProperties []ExtendedProperty
+	Start              time.Time
+	End                time.Time
+	IsAllDay           bool
+	Location           string
 	// TimeZone is the Windows time zone ID sent as StartTimeZone,
 	// EndTimeZone, and TimeZoneContext on Exchange 2010+.
 	TimeZone string
 }
 
 type calendarItemElement struct {
-	XMLName       xml.Name     `xml:"http://schemas.microsoft.com/exchange/services/2006/types CalendarItem"`
-	Subject       string       `xml:"Subject,omitempty"`
-	Body          *Body        `xml:"Body,omitempty"`
-	Start         *DateTime    `xml:"Start,omitempty"`
-	End           *DateTime    `xml:"End,omitempty"`
-	IsAllDayEvent *bool        `xml:"IsAllDayEvent,omitempty"`
-	Location      string       `xml:"Location,omitempty"`
-	StartTimeZone *TimeZoneRef `xml:"StartTimeZone,omitempty"`
-	EndTimeZone   *TimeZoneRef `xml:"EndTimeZone,omitempty"`
+	XMLName            xml.Name           `xml:"http://schemas.microsoft.com/exchange/services/2006/types CalendarItem"`
+	Subject            string             `xml:"Subject,omitempty"`
+	Body               *Body              `xml:"Body,omitempty"`
+	ExtendedProperties []ExtendedProperty `xml:"ExtendedProperty,omitempty"`
+	Start              *DateTime          `xml:"Start,omitempty"`
+	End                *DateTime          `xml:"End,omitempty"`
+	IsAllDayEvent      *bool              `xml:"IsAllDayEvent,omitempty"`
+	Location           string             `xml:"Location,omitempty"`
+	StartTimeZone      *TimeZoneRef       `xml:"StartTimeZone,omitempty"`
+	EndTimeZone        *TimeZoneRef       `xml:"EndTimeZone,omitempty"`
 }
 
 // CreateCalendarItem creates an appointment without sending invitations.
@@ -322,12 +325,13 @@ func (op CreateCalendarItem) Body(v Version) (any, error) {
 	}
 	allDay := ev.IsAllDay
 	item := calendarItemElement{
-		Subject:       ev.Subject,
-		Body:          ev.Body,
-		Start:         NewDateTime(ev.Start),
-		End:           NewDateTime(ev.End),
-		IsAllDayEvent: &allDay,
-		Location:      ev.Location,
+		Subject:            ev.Subject,
+		Body:               ev.Body,
+		ExtendedProperties: ev.ExtendedProperties,
+		Start:              NewDateTime(ev.Start),
+		End:                NewDateTime(ev.End),
+		IsAllDayEvent:      &allDay,
+		Location:           ev.Location,
 	}
 	if v >= Exchange2010 && ev.TimeZone != "" {
 		item.StartTimeZone = &TimeZoneRef{ID: ev.TimeZone}

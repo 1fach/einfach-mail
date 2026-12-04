@@ -358,3 +358,24 @@ func TestSession_SanitizesIllegalCharacterReferences(t *testing.T) {
 		t.Fatalf("Call: %v", err)
 	}
 }
+
+func TestSession_EnsureVersionAndCallWithSize(t *testing.T) {
+	t.Parallel()
+	srv := &scriptedServer{replies: []reply{folderOK(exchange, "Root")}}
+	s := newSession(t, srv)
+	v, err := s.EnsureVersion(t.Context())
+	if err != nil || v != wire.Exchange2010SP2 {
+		t.Fatalf("EnsureVersion = %v, %v", v, err)
+	}
+	v2, err := s.EnsureVersion(t.Context())
+	if err != nil || v2 != wire.Exchange2010SP2 {
+		t.Fatalf("EnsureVersion cached = %v, %v", v2, err)
+	}
+	if len(srv.seen()) != 1 {
+		t.Fatalf("expected 1 probe request, got %d", len(srv.seen()))
+	}
+	_, n, err := CallWithSize[wire.FolderResponse](t.Context(), s, getRoot)
+	if err != nil || n == 0 {
+		t.Fatalf("CallWithSize = %d, %v", n, err)
+	}
+}
