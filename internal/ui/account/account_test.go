@@ -725,3 +725,10 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 		return tt.HasText("This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually.")
 	}, "auth-required guidance message")
 }
+
+func TestPendingCalendarCreationSignOutCopyIsProviderNeutral(t *testing.T) {
+	const want = "A calendar event may already exist on the calendar server. Open Calendar and resolve the saved operation before signing out."
+	if got := CacheRemovalErrorMessage(appaccount.ErrPendingCalendarEventCreation); got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}
