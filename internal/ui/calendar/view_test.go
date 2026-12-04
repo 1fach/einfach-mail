@@ -551,3 +551,32 @@ func TestGridAllDayAndTimedEventCardsRenderWithoutLabelCollision(t *testing.T) {
 		t.Fatalf("expected \"All day\" text only once (axis label) in Grid layout, got %d; texts=%q", allDayTexts, h.tt.Texts())
 	}
 }
+
+func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind appaccount.ProviderKind
+	}{
+		{"graph", appaccount.ProviderMicrosoftGraph},
+		{"ews", appaccount.ProviderExchangeEws},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+				h.account.ProviderKind = tc.kind
+				h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+					return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
+				}
+			})
+			h.waitSynced()
+			h.click("New event")
+			h.cal.composer.subject = "Synthetic neutral"
+			h.click("Create event")
+			h.waitFor("neutral unresolved copy", func() bool {
+				return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
+			})
+			if h.tt.HasText("Microsoft") {
+				t.Fatal("copy names Microsoft for a " + tc.name + " account")
+			}
+		})
+	}
+}
