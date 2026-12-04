@@ -440,11 +440,17 @@ func (a *API) submitFolderReadBatches(
 		return MarkFolderReadResult{}, err
 	}
 
+	// Every batch is built before the first dispatch so a construction error is
+	// always pre-dispatch and cannot hide counts from an already-sent batch.
+	batches, err := buildFolderReadBatches(a.authority, unreadIDs)
+	if err != nil {
+		return MarkFolderReadResult{}, err
+	}
+
 	progress := folderReadProgress{total: len(unreadIDs)}
-	for start := 0; start < len(unreadIDs); start += batchMaxSubrequests {
-		end := min(start+batchMaxSubrequests, len(unreadIDs))
+	for _, batch := range batches {
 		keepGoing, err := a.dispatchFolderReadBatch(ctx, batchDispatchInput{
-			chunk:    unreadIDs[start:end],
+			batch:    batch,
 			batchURL: batchURL,
 			token:    token,
 			progress: &progress,
@@ -527,8 +533,14 @@ func (p *folderReadProgress) toResult() MarkFolderReadResult {
 	}
 }
 
+type folderReadBatch struct {
+	size   int
+	body   []byte
+	reqIDs []string
+}
+
 type batchDispatchInput struct {
-	chunk    []shared.MessageID
+	batch    folderReadBatch
 	batchURL transport.URL
 	token    *auth.AccessToken
 	progress *folderReadProgress
@@ -538,23 +550,19 @@ func (a *API) dispatchFolderReadBatch(
 	ctx context.Context,
 	in batchDispatchInput,
 ) (bool, error) {
-	body, reqIDs, err := buildFolderReadBatchBody(a.authority, in.chunk)
-	if err != nil {
-		return false, err
-	}
 	respBody, err := a.transport.PostJSON(ctx, transport.PostJSONRequest{
 		Operation: transport.PostFolderReadBatch,
 		URL:       in.batchURL,
-		Body:      body,
+		Body:      in.batch.body,
 	}, in.token)
 	if err != nil {
 		if errors.Is(err, transport.ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken) {
 			in.progress.invalidateAccessToken = true
-			in.progress.recordUncertain(len(in.chunk))
+			in.progress.recordUncertain(in.batch.size)
 			return false, nil
 		}
 		if errors.Is(err, transport.ErrFolderReadBatchOutcomeUnknown) {
-			in.progress.recordUncertain(len(in.chunk))
+			in.progress.recordUncertain(in.batch.size)
 			return false, nil
 		}
 		if in.progress.attempted == 0 {
@@ -563,9 +571,9 @@ func (a *API) dispatchFolderReadBatch(
 		return false, nil
 	}
 
-	outcomes, err := ParseFolderReadBatchOutcomes(respBody, reqIDs)
+	outcomes, err := ParseFolderReadBatchOutcomes(respBody, in.batch.reqIDs)
 	if err != nil {
-		in.progress.recordUncertain(len(in.chunk))
+		in.progress.recordUncertain(in.batch.size)
 		return false, nil
 	}
 	in.progress.attempted += len(outcomes)
@@ -590,6 +598,19 @@ const (
 	FolderReadItemFailed
 	FolderReadItemUncertain
 )
+
+func buildFolderReadBatches(authority transport.Authority, ids []shared.MessageID) ([]folderReadBatch, error) {
+	batches := make([]folderReadBatch, 0, (len(ids)+batchMaxSubrequests-1)/batchMaxSubrequests)
+	for start := 0; start < len(ids); start += batchMaxSubrequests {
+		chunk := ids[start:min(start+batchMaxSubrequests, len(ids))]
+		body, reqIDs, err := buildFolderReadBatchBody(authority, chunk)
+		if err != nil {
+			return nil, err
+		}
+		batches = append(batches, folderReadBatch{size: len(chunk), body: body, reqIDs: reqIDs})
+	}
+	return batches, nil
+}
 
 func buildFolderReadBatchBody(authority transport.Authority, ids []shared.MessageID) ([]byte, []string, error) {
 	type patchBody struct {
