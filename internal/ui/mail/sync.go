@@ -109,7 +109,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 			return
 		}
 		v.syncTaskActive = false
-		reopenID := v.finishSync(syncErr, snapshot, snapErr, pref)
+		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
 		if reopenID != nil {
 			v.openMessage(*reopenID)
 		}
@@ -117,6 +117,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 }
 
 func (v *View) finishSync(
+	gen uint64,
 	syncErr error,
 	snapshot mailSnapshot,
 	snapErr error,
@@ -158,6 +159,9 @@ func (v *View) finishSync(
 		v.moveFeedback = messageWriteStatus{}
 		v.wellKnownFeedback = messageWriteStatus{}
 		v.junkFeedback = messageWriteStatus{}
+		if v.folderRead.kind == writeConfirmed && !v.folderRead.isAlert && gen > v.folderRead.syncGen {
+			v.folderRead = folderReadState{}
+		}
 	}
 	if fullSyncSucceeded && v.folderMove.needsSync {
 		v.folderMove.needsSync = false
