@@ -79,11 +79,10 @@ func (v *View) buildSyncAge(c *ui.Context) {
 	if v.lastSync.IsZero() {
 		return
 	}
-	p := theme.Of(c)
-	ui.Row(c.Key("calendar-sync-age")).Gap(theme.SpaceXS).Children(func() {
-		ui.Text(c, "Updated").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-		components.SyncAge(c, v.lastSync).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-	})
+	components.ScheduleSyncAge(c, v.lastSync)
+	// One text, so a narrow pane wraps the phrase, not a column of its parts.
+	ui.Text(c.Key("calendar-sync-age"), "Updated "+components.RelativeAge(c.Now(), v.lastSync)).
+		FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
 // buildMiniMonth builds the month a person picks a week from.
@@ -94,7 +93,7 @@ func (v *View) buildMiniMonth(c *ui.Context) {
 	ui.Column(c.Key("calendar-mini-month")).Gap(theme.SpaceXXS).Role(ui.RoleGroup).Label("Month").Children(func() {
 		ui.Row(c.Key("month-header")).AlignItems(ui.Center).Children(func() {
 			iconButton(c, "previous-month", "Previous month", chevronLeftIcon, func() { v.miniMonth = addMonths(v.miniMonth, -1) })
-			ui.Text(c, monthTitle(grid.monthStart)).Bold().Grow(1).TextAlign(ui.Center).SingleLine()
+			ui.Text(c, monthTitle(grid.monthStart)).Bold().Grow(1).Basis(0).TextAlign(ui.Center)
 			iconButton(c, "next-month", "Next month", chevronRightIcon, func() { v.miniMonth = addMonths(v.miniMonth, 1) })
 		})
 		ui.Row(c.Key("month-weekdays")).Children(func() {
