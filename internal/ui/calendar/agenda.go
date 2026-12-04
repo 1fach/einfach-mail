@@ -1,0 +1,172 @@
+package calendar
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+)
+
+// agendaKey identifies one event on one day. An event that spans days has a
+// key for each day it shows on.
+type agendaKey struct {
+	date    components.Date
+	eventID domainshared.EventID
+}
+
+// eventKey writes key as a widget key, unique among the week's events.
+func eventKey(key agendaKey) string { return dateKey(key.date) + "/" + key.eventID.Value() }
+
+// displayEvent is what one event shows on one day.
+type displayEvent struct {
+	key   agendaKey
+	event domaincalendar.Occurrence
+	// timeLabel is the time range without a zone, because the view names its
+	// zone once; spokenTimeLabel adds it for the accessible name.
+	timeLabel       string
+	spokenTimeLabel string
+	span            eventSpan
+	sortKey         eventSortKey
+}
+
+// eventSortKey orders a day's events: all-day first, then by start, then by
+// their order in the cache.
+type eventSortKey struct {
+	timed         bool
+	start         time.Time
+	originalIndex int
+}
+
+func (a eventSortKey) compare(b eventSortKey) int {
+	if a.timed != b.timed {
+		if a.timed {
+			return 1
+		}
+		return -1
+	}
+	return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.originalIndex, b.originalIndex))
+}
+
+// dayColumn is one day of the week and the range of the flat order that holds
+// its events.
+type dayColumn struct {
+	date       components.Date
+	isToday    bool
+	start, end int
+}
+
+// weekAgenda is the week's events in the one order the keyboard, assistive
+// technology and both layouts share: day by day, then by time.
+type weekAgenda struct {
+	events []displayEvent
+	days   [7]dayColumn
+	time   timeLayout
+}
+
+// buildWeekAgenda groups events into the seven days of week.
+func buildWeekAgenda(events []domaincalendar.Occurrence, week CalendarWeek, today components.Date) weekAgenda {
+	var agenda weekAgenda
+	for i, date := range week.Days() {
+		first := len(agenda.events)
+		agenda.events = append(agenda.events, displayEventsForDay(events, date, week.Zone())...)
+		agenda.days[i] = dayColumn{date: date, isToday: date == today, start: first, end: len(agenda.events)}
+	}
+	spans := make([]eventSpan, len(agenda.events))
+	for i, event := range agenda.events {
+		spans[i] = event.span
+	}
+	agenda.time = newTimeLayout(spans, agenda.days)
+	return agenda
+}
+
+// positionOf returns the flat index of key, or components.NoSelection.
+func (a weekAgenda) positionOf(key agendaKey) int {
+	for i, event := range a.events {
+		if event.key == key {
+			return i
+		}
+	}
+	return components.NoSelection
+}
+
+// dayEvents returns the events of one day.
+func (a weekAgenda) dayEvents(day dayColumn) []displayEvent { return a.events[day.start:day.end] }
+
+// displayEventsForDay returns the events that show on date in zone, in order.
+func displayEventsForDay(events []domaincalendar.Occurrence, date components.Date, zone *time.Location) []displayEvent {
+	day := dayRange{date: date, start: localMidnight(date, zone), end: localMidnight(date.AddDays(1), zone), zone: zone}
+	var shown []displayEvent
+	for index, event := range events {
+		display, ok := day.displayEvent(event, index)
+		if ok {
+			shown = append(shown, display)
+		}
+	}
+	slices.SortStableFunc(shown, func(a, b displayEvent) int { return a.sortKey.compare(b.sortKey) })
+	return shown
+}
+
+// dayRange is one local day: its date and the instants it starts and ends.
+type dayRange struct {
+	date       components.Date
+	start, end time.Time
+	zone       *time.Location
+}
+
+// displayEvent returns what event, at index in the cache order, shows on the
+// day, or false when it does not overlap the day.
+func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (displayEvent, bool) {
+	date, dayStart, dayEnd, zone := d.date, d.start, d.end, d.zone
+	display := displayEvent{key: agendaKey{date: date, eventID: event.ID()}, event: event}
+	if startDate, endDate, allDay := event.Time().AllDay(); allDay {
+		if compareDates(fromDomainDate(startDate), date) > 0 || compareDates(date, fromDomainDate(endDate)) >= 0 {
+			return displayEvent{}, false
+		}
+		display.timeLabel, display.spokenTimeLabel = "All day", "All day"
+		display.span = eventSpan{allDay: true}
+		display.sortKey = eventSortKey{originalIndex: index}
+		return display, true
+	}
+	start, end, _ := event.Time().Timed()
+	if !start.Before(dayEnd) || !end.After(dayStart) {
+		return displayEvent{}, false
+	}
+	startsBefore, endsAfter := start.Before(dayStart), end.After(dayEnd)
+	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04")
+	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04 MST")
+	display.span = eventSpan{startMinute: 0, endMinute: minutesPerDay}
+	if !startsBefore {
+		display.span.startMinute = minuteOfDay(start.In(zone))
+	}
+	if end.Before(dayEnd) {
+		display.span.endMinute = minuteOfDay(end.In(zone))
+	}
+	display.sortKey = eventSortKey{timed: true, start: maxTime(start, dayStart), originalIndex: index}
+	return display, true
+}
+
+// timedLabel writes the part of a timed event that falls on one day.
+func timedLabel(start, end time.Time, startsBefore, endsAfter bool, layout string) string {
+	switch {
+	case startsBefore && endsAfter:
+		return "Continues"
+	case startsBefore:
+		return "Until " + end.Format(layout)
+	case endsAfter:
+		return start.Format(layout) + " · continues"
+	default:
+		return start.Format(layout) + "–" + end.Format(layout)
+	}
+}
+
+func minuteOfDay(t time.Time) int { return t.Hour()*60 + t.Minute() }
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
