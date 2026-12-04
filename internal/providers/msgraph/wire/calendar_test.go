@@ -196,3 +196,71 @@ func TestAPI_CalendarDeltaAndCRUDAndVersionDrift(t *testing.T) {
 		t.Fatalf("drifted DeleteCalendarEvent err = %v, want ErrCalendarEventChanged", err)
 	}
 }
+
+// TestAPI_CalendarDeltaRecurringSeriesShapes pins Graph's calendarView/delta key
+// sets for a recurring series: a full seriesMaster, sparse occurrence records
+// (no subject, location, isAllDay or zones), a full exception and a full
+// singleInstance. Synthetic data only.
+func TestAPI_CalendarDeltaRecurringSeriesShapes(t *testing.T) {
+	t.Parallel()
+
+	view := sampleCalendarView(t)
+	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"value":[
+			{"@odata.etag":"W/\"m\"","@odata.type":"#microsoft.graph.event","id":"master-1","type":"seriesMaster",
+			 "subject":"Weekly sync","location":{"displayName":"Room A"},"isAllDay":false,
+			 "originalStartTimeZone":"Europe/Berlin","originalEndTimeZone":"Europe/Berlin",
+			 "start":{"dateTime":"2030-01-01T09:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-01T09:30:00.0000000","timeZone":"UTC"},
+			 "recurrence":{"pattern":{"type":"daily","interval":1},"range":{"type":"noEnd","startDate":"2030-01-01"}}},
+			{"@odata.etag":"W/\"o1\"","@odata.type":"#microsoft.graph.event","id":"occ-1","seriesMasterId":"master-1","type":"occurrence",
+			 "start":{"dateTime":"2030-01-08T09:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-08T09:30:00.0000000","timeZone":"UTC"}},
+			{"@odata.etag":"W/\"o2\"","@odata.type":"#microsoft.graph.event","id":"occ-2","seriesMasterId":"master-1","type":"occurrence",
+			 "start":{"dateTime":"2030-01-09T08:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-09T08:30:00.0000000","timeZone":"UTC"}},
+			{"@odata.etag":"W/\"x\"","@odata.type":"#microsoft.graph.event","id":"exc-1","seriesMasterId":"master-1","type":"exception",
+			 "subject":"Weekly sync (moved)","location":{"displayName":"Room B"},"isAllDay":false,
+			 "originalStartTimeZone":"Europe/Berlin","originalEndTimeZone":"Europe/Berlin",
+			 "start":{"dateTime":"2030-01-10T10:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-10T10:30:00.0000000","timeZone":"UTC"}},
+			{"@odata.etag":"W/\"s\"","@odata.type":"#microsoft.graph.event","id":"single-1","type":"singleInstance",
+			 "subject":"One-off","location":{"displayName":"Room C"},"isAllDay":false,
+			 "originalStartTimeZone":"Europe/Berlin","originalEndTimeZone":"Europe/Berlin",
+			 "start":{"dateTime":"2030-01-11T10:00:00.0000000","timeZone":"UTC"},
+			 "end":{"dateTime":"2030-01-11T10:30:00.0000000","timeZone":"UTC"}}
+		],"@odata.deltaLink":"https://` + r.Host + `/v1.0/me/calendarView/delta?token=done"}`))
+	}))
+
+	res, err := api.CalendarDeltaPage(context.Background(), view, wire.InitialCalendarDeltaRequest(), syntheticToken(t))
+	if err != nil {
+		t.Fatalf("CalendarDeltaPage: %v", err)
+	}
+	changes := res.Page.Changes()
+	if len(changes) != 5 {
+		t.Fatalf("changes = %d, want 5", len(changes))
+	}
+
+	// The master is a template and an occurrence is a sparse reference to it:
+	// neither is a self-contained event that can be stored on its own.
+	for _, change := range changes[:3] {
+		if _, isPlainUpsert := change.Upsert(); isPlainUpsert {
+			t.Errorf("change %q (series master or occurrence) is a plain upsert", change.ID().Value())
+		}
+	}
+
+	// Exceptions and single instances keep their own full fields.
+	for _, change := range changes[3:] {
+		patch, isUpsert := change.Upsert()
+		if !isUpsert {
+			t.Fatalf("change %q is not an upsert", change.ID().Value())
+		}
+		occ, err := patch.NewOccurrence(view, change.ID())
+		if err != nil {
+			t.Fatalf("NewOccurrence for %q: %v", change.ID().Value(), err)
+		}
+		if _, ok := occ.Subject().Get(); !ok {
+			t.Errorf("%q lost its own subject", change.ID().Value())
+		}
+	}
+}
