@@ -249,6 +249,28 @@ func TestAPI_CalendarDeltaRecurringSeriesShapes(t *testing.T) {
 		}
 	}
 
+	template, ok := changes[0].SeriesMaster()
+	if !ok {
+		t.Fatalf("change %q is not a series master", changes[0].ID().Value())
+	}
+	series, err := template.NewTemplate()
+	if err != nil {
+		t.Fatalf("NewTemplate: %v", err)
+	}
+	if subject, _ := series.Subject().Get(); subject != "Weekly sync" || series.IsAllDay() {
+		t.Errorf("series template = subject %q all-day %v, want the master's own fields", subject, series.IsAllDay())
+	}
+	for i, wantStart := range []time.Time{
+		time.Date(2030, time.January, 8, 9, 0, 0, 0, time.UTC),
+		time.Date(2030, time.January, 9, 8, 0, 0, 0, time.UTC),
+	} {
+		instance, ok := changes[i+1].SeriesInstance()
+		if !ok || instance.MasterID().Value() != "master-1" || !instance.Start().Equal(wantStart) ||
+			!instance.End().Equal(wantStart.Add(30*time.Minute)) {
+			t.Errorf("occurrence %q does not carry its series and Graph-supplied instants", changes[i+1].ID().Value())
+		}
+	}
+
 	// Exceptions and single instances keep their own full fields.
 	for _, change := range changes[3:] {
 		patch, isUpsert := change.Upsert()
@@ -262,5 +284,31 @@ func TestAPI_CalendarDeltaRecurringSeriesShapes(t *testing.T) {
 		if _, ok := occ.Subject().Get(); !ok {
 			t.Errorf("%q lost its own subject", change.ID().Value())
 		}
+	}
+}
+
+func TestWireCalendarEvent_SparseOccurrenceRequiresSeriesAndInstants(t *testing.T) {
+	t.Parallel()
+
+	for name, raw := range map[string]string{
+		"missing series id": `{"id":"occ-1","type":"occurrence",
+			"start":{"dateTime":"2030-01-08T09:00:00.0000000","timeZone":"UTC"},
+			"end":{"dateTime":"2030-01-08T09:30:00.0000000","timeZone":"UTC"}}`,
+		"missing end": `{"id":"occ-1","type":"occurrence","seriesMasterId":"master-1",
+			"start":{"dateTime":"2030-01-08T09:00:00.0000000","timeZone":"UTC"}}`,
+		"empty range": `{"id":"occ-1","type":"occurrence","seriesMasterId":"master-1",
+			"start":{"dateTime":"2030-01-08T09:00:00.0000000","timeZone":"UTC"},
+			"end":{"dateTime":"2030-01-08T09:00:00.0000000","timeZone":"UTC"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ev wire.WireCalendarEvent
+			if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ev.ToDeltaChange(); !errors.Is(err, transport.ErrInvalidRecord) {
+				t.Fatalf("ToDeltaChange error = %v, want ErrInvalidRecord", err)
+			}
+		})
 	}
 }

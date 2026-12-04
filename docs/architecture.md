@@ -33,7 +33,7 @@
     │   ├── shared/               # AccountID, FolderID, MessageID, EventID, OperationID, TimeRange
     │   ├── account/              # ProviderKind, MailAction, CalendarAction, AccountCapabilities, Profile
     │   ├── mail/                 # MailboxAddress, Folder, FolderKind, MessageSummary, Preview, Draft/Reply/Forward
-    │   └── calendar/             # Event, Occurrence, Subject, CreationDraft, EditPatch, TimeZone metadata
+    │   └── calendar/             # Event, Occurrence, SeriesTemplate, Subject, CreationDraft, EditPatch, TimeZone metadata
     ├── application/              # Domain + bluemonday only (ports and workflows)
     │   ├── shared/               # Reservations (account/folder/view locks), recovery markers, sync budget, errors
     │   ├── applicationtest/      # Shared test fakes for application workflows
@@ -45,7 +45,7 @@
     │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..17
     │   ├── account/              # AccountCache implementation and EWS non-secret connection settings store
     │   ├── mail/                 # MailCache implementation (folders, 90-day cutoff, delta, bodies, previews, unread counts)
-    │   ├── calendar/             # CalendarCache implementation (views, occurrences, delta/snapshot replacement, recovery markers)
+    │   ├── calendar/             # CalendarCache implementation (views, occurrences, recurring-series templates, delta/snapshot replacement, recovery markers)
     │   └── settings/             # XDG appearance settings store (0700/0600)
     ├── providers/                # Pure Go HTTP/XML/OAuth/NTLM
     │   ├── runtime/              # Isolated cancellable worker queue and request execution lifecycle

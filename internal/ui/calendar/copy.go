@@ -136,6 +136,8 @@ func calendarErrorText(err error) string {
 		return "This calendar view belongs to another account. Open the matching account and try again."
 	case errors.Is(err, appshared.ErrServiceUnavailable):
 		return "The calendar service is unavailable. Check your connection and sync again."
+	case errors.Is(err, appcalendar.ErrSeriesMasterMissing):
+		return "The calendar server sent part of a recurring series without the series itself. Sync again later."
 	default:
 		return "The calendar could not be updated. Try syncing again."
 	}
