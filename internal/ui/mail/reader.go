@@ -284,7 +284,7 @@ func (v *View) buildMessageReaderPane(
 					v.buildWideCommandBarRow(c, p)
 				}
 				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
-				buildMessageBody(c, v.detail.opened.Body(), p)
+				v.buildMessageBody(c, p)
 			}
 		})
 }
@@ -711,7 +711,7 @@ func (v *View) openMessage(id domainshared.MessageID) {
 	folder := *v.selectedFolder
 	v.openMessageGen++
 	gen := v.openMessageGen
-	v.detail = messageDetailState{kind: detailLoading, messageID: id}
+	v.resetDetail(messageDetailState{kind: detailLoading, messageID: id})
 
 	workflow := v.workflow
 	ctx := v.rootCtx
@@ -725,12 +725,125 @@ func (v *View) openMessage(id domainshared.MessageID) {
 				return
 			}
 			if err != nil {
-				v.detail = messageDetailState{kind: detailFailed, messageID: id, err: err}
+				v.resetDetail(messageDetailState{kind: detailFailed, messageID: id, err: err})
 				return
 			}
-			v.detail = messageDetailState{kind: detailOpened, messageID: id, opened: opened}
+			v.resetDetail(messageDetailState{kind: detailOpened, messageID: id, opened: opened})
 		})
 	}()
+}
+
+func (v *View) canLoadHTML() bool {
+	return v.opts.HTMLRenderer != nil && v.opts.HTMLRenderer.Available()
+}
+
+func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
+	if dark {
+		return appmail.RichHTMLDark
+	}
+	return appmail.RichHTMLLight
+}
+
+// loadOpenedMessageHTML sanitizes the opened message for the rich view and
+// loads it into the renderer off the UI thread. A result for a message
+// that is no longer shown, or after Show text, is released instead.
+func (v *View) loadOpenedMessageHTML(dark bool) {
+	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
+		!v.canLoadHTML() || v.detail.htmlState == htmlViewLoading {
+		return
+	}
+	folder := *v.selectedFolder
+	msgID := v.detail.opened.Message().ID()
+	workflow := v.workflow
+	renderer := v.opts.HTMLRenderer
+	ctx := v.rootCtx
+	v.openHTMLGen++
+	gen := v.openHTMLGen
+	v.detail.htmlState = htmlViewLoading
+	v.detail.htmlErr = ""
+
+	isCurrent := func() bool {
+		return !v.isClosed() && gen == v.openHTMLGen && v.detail.kind == detailOpened &&
+			v.detail.opened.Message().ID() == msgID
+	}
+	fail := func(message string) {
+		v.postUI(func() {
+			if !isCurrent() {
+				return
+			}
+			v.detail.htmlState = htmlViewFailed
+			v.detail.htmlErr = message
+		})
+	}
+	go func() {
+		res, err := workflow.LoadMessageHTML(ctx, folder, msgID)
+		if err != nil {
+			fail("Could not load the HTML view.")
+			return
+		}
+		if res.Kind() == appmail.RichHTMLTooLarge {
+			fail("This HTML message is too large to render safely.")
+			return
+		}
+		rich, ok := res.HTML()
+		if !ok {
+			fail("This message has no HTML view.")
+			return
+		}
+		if err := renderer.LoadHTML(rich.Document(appearanceForDark(dark)), dark); err != nil {
+			fail("HTML rendering failed on this system.")
+			return
+		}
+		v.postUI(func() {
+			if !isCurrent() {
+				v.releaseStaleHTML()
+				return
+			}
+			v.detail.htmlState = htmlViewLoaded
+			v.detail.richHTML = &rich
+			v.detail.htmlDark = dark
+			v.detail.htmlErr = ""
+		})
+	}()
+}
+
+// syncOpenedHTMLTheme reloads the rendered message for a new appearance.
+func (v *View) syncOpenedHTMLTheme(dark bool) {
+	v.detail.htmlDark = dark
+	doc := v.detail.richHTML.Document(appearanceForDark(dark))
+	renderer := v.opts.HTMLRenderer
+	v.openHTMLGen++
+	gen := v.openHTMLGen
+	go func() {
+		err := renderer.LoadHTML(doc, dark)
+		v.postUI(func() {
+			if v.isClosed() || gen != v.openHTMLGen {
+				v.releaseStaleHTML()
+				return
+			}
+			if err != nil {
+				v.showOpenedMessageText()
+				v.detail.htmlState = htmlViewFailed
+				v.detail.htmlErr = "HTML rendering failed on this system."
+			}
+		})
+	}()
+}
+
+// releaseStaleHTML clears a document a superseded load left behind, unless
+// a newer load or the rendered view now owns the renderer.
+func (v *View) releaseStaleHTML() {
+	if v.detail.htmlState != htmlViewLoading && v.detail.htmlState != htmlViewLoaded {
+		v.clearHTMLRenderer()
+	}
+}
+
+func (v *View) showOpenedMessageText() {
+	v.openHTMLGen++
+	v.clearHTMLRenderer()
+	v.detail.htmlState = htmlViewText
+	v.detail.richHTML = nil
+	v.detail.htmlErr = ""
 }
 
 func (v *View) toggleSelectedReadState() {
@@ -915,7 +1028,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 			}
 			if err != nil {
 				if errors.Is(err, appmail.ErrMoveOutcomeUnknown) {
-					v.detail = messageDetailState{kind: detailEmpty}
+					v.resetDetail(messageDetailState{kind: detailEmpty})
 					v.junkFeedback = messageWriteStatus{}
 					v.writeRecovery = recoveryMoveOutcomeUnknown
 					return
@@ -935,12 +1048,12 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 			}
 			v.removeMessageFromList(msgID)
 			v.junkFeedback = messageWriteStatus{}
-			v.detail = messageDetailState{
+			v.resetDetail(messageDetailState{
 				kind:             detailMoveCompleted,
 				destination:      outcome.Destination,
 				destinationLabel: destLabel,
 				openActionLabel:  "Open folder",
-			}
+			})
 		})
 	}()
 }
@@ -1008,19 +1121,19 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 			v.removeMessageFromList(msgID)
 			v.wellKnownFeedback = messageWriteStatus{}
 			if kind == domainmail.FolderKindDeletedItems {
-				v.detail = messageDetailState{kind: detailDeleteCompleted}
+				v.resetDetail(messageDetailState{kind: detailDeleteCompleted})
 				return
 			}
 			destLabel, openLabel := "that folder", "Open folder"
 			if kind == domainmail.FolderKindArchive {
 				destLabel, openLabel = "Archive", "Open Archive"
 			}
-			v.detail = messageDetailState{
+			v.resetDetail(messageDetailState{
 				kind:             detailMoveCompleted,
 				destination:      outcome.Destination,
 				destinationLabel: destLabel,
 				openActionLabel:  openLabel,
-			}
+			})
 		})
 	}()
 }
@@ -1179,12 +1292,12 @@ func (v *View) executeMessageMove(
 			}
 			v.removeMessageFromList(msgID)
 			v.moveFeedback = messageWriteStatus{}
-			v.detail = messageDetailState{
+			v.resetDetail(messageDetailState{
 				kind:             detailMoveCompleted,
 				destination:      dest.ref,
 				destinationLabel: dest.label,
 				openActionLabel:  "Open folder",
-			}
+			})
 		})
 	}()
 }
@@ -1461,7 +1574,7 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 }
 
 func (v *View) requireMoveRecovery(reason writeRecoveryReason) {
-	v.detail = messageDetailState{kind: detailEmpty}
+	v.resetDetail(messageDetailState{kind: detailEmpty})
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.junkFeedback = messageWriteStatus{}

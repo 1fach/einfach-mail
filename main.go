@@ -50,27 +50,31 @@ func main() {
 		}
 	}
 
+	htmlRenderer := newDesktopHTMLRenderer(getWin)
+
 	var (
 		ws      *workspace.Workspace
 		cleanup func()
 	)
 	if previewCfg.Enabled {
-		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange)
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer)
 	} else {
 		ws, cleanup, err = buildProductionWorkspace(productionOptions{
 			LookupEnv:        os.LookupEnv,
 			OnVibrancyChange: onVibrancyChange,
+			HTMLRenderer:     htmlRenderer,
 		})
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
 
-	if cleanup != nil {
-		mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+	mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+		htmlRenderer.Close()
+		if cleanup != nil {
 			cleanup()
-		})
-	}
+		}
+	})
 	mygo.App.OnSecondInstance(func(_ []string, _ string) {
 		if win := getWin(); win != nil {
 			win.Focus()

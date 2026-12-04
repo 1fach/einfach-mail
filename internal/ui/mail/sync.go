@@ -146,7 +146,7 @@ func (v *View) finishSync(
 		}
 		v.applySnapshot(snapshot)
 		if reopenID != nil {
-			v.detail = messageDetailState{kind: detailLoading, messageID: *reopenID}
+			v.resetDetail(messageDetailState{kind: detailLoading, messageID: *reopenID})
 		}
 	}
 
@@ -177,7 +177,7 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++
-	v.detail = messageDetailState{kind: detailEmpty}
+	v.resetDetail(messageDetailState{kind: detailEmpty})
 	v.clearActionFeedback()
 }
 
@@ -200,7 +200,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	v.listErr = nil
 	v.messages = nil
 	v.openMessageGen++
-	v.detail = messageDetailState{kind: detailEmpty}
+	v.resetDetail(messageDetailState{kind: detailEmpty})
 
 	workflow := v.workflow
 	ctx := v.rootCtx
@@ -220,7 +220,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 			v.folderWriteSyncReq = snap.folderWriteSyncReq
 			v.listState = listReady
 			v.listErr = nil
-			v.detail = messageDetailState{kind: detailEmpty}
+			v.resetDetail(messageDetailState{kind: detailEmpty})
 		})
 	}()
 }

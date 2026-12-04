@@ -42,6 +42,7 @@ type productionOptions struct {
 	AppearanceSettingsPath string
 	OnVibrancyChange       func(bool)
 	SkipInitialRestore     bool
+	HTMLRenderer           uimail.HTMLRenderer
 }
 
 func configureGraphProvider(
@@ -145,7 +146,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		SessionFactory:         sessionFactory,
 		Microsoft365SetupIssue: setupIssue,
 		SettingsStore:          settingsStore,
-		MailViewFactory:        mailViewFactory,
+		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer),
 		CalendarViewFactory:    calendarViewFactory,
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
@@ -157,24 +158,31 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 	return ws, cleanup, nil
 }
 
-func buildPreviewWorkspace(cfg previewConfig, onVibrancyChange func(bool)) *workspace.Workspace {
+func buildPreviewWorkspace(
+	cfg previewConfig,
+	onVibrancyChange func(bool),
+	htmlRenderer uimail.HTMLRenderer,
+) *workspace.Workspace {
 	return workspace.NewPreviewWorkspace(workspace.PreviewOptions{
 		Scenario:            cfg.Scenario,
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
-		MailViewFactory:     mailViewFactory,
+		MailViewFactory:     newMailViewFactory(htmlRenderer),
 		CalendarViewFactory: calendarViewFactory,
 		OnVibrancyChange:    onVibrancyChange,
 	})
 }
 
-func mailViewFactory(args workspace.FeatureViewArgs) workspace.FeaturePane {
-	return uimail.NewView(uimail.Options{
-		Account:           args.Account,
-		Workflow:          args.Session.Mail(),
-		RequestPermission: args.RequestPermission,
-		PostUI:            args.PostUI,
-	})
+func newMailViewFactory(htmlRenderer uimail.HTMLRenderer) workspace.MailViewFactory {
+	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
+		return uimail.NewView(uimail.Options{
+			Account:           args.Account,
+			Workflow:          args.Session.Mail(),
+			RequestPermission: args.RequestPermission,
+			PostUI:            args.PostUI,
+			HTMLRenderer:      htmlRenderer,
+		})
+	}
 }
 
 func calendarViewFactory(args workspace.FeatureViewArgs) workspace.FeaturePane {
