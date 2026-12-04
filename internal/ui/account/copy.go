@@ -116,7 +116,7 @@ func CacheRemovalErrorMessage(err error) string {
 	case errors.Is(err, appaccount.ErrPendingMailSend):
 		return "A previous send needs review. Open Mail, check Sent Items, and resolve it before signing out."
 	case errors.Is(err, appaccount.ErrPendingCalendarEventCreation):
-		return "A calendar event may already exist in Microsoft. Open Calendar and resolve the saved operation before signing out."
+		return "A calendar event may already exist on the calendar server. Open Calendar and resolve the saved operation before signing out."
 	case errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
 		return "The encrypted account cache key is missing. Remove the local cache before syncing again."
 	case errors.Is(err, appshared.ErrCacheInvalidData), errors.Is(err, appshared.ErrCacheAccountMismatch):
