@@ -149,12 +149,21 @@ func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette
 		card.Background(p.ListActive)
 	}
 	return card.Children(func() {
-		title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
-		when := ui.Text(c, event.timeLabel).FontSize(theme.FontCaption).SingleLine()
-		if selected {
-			title.TextColor(p.OnPrimary)
-			when.TextColor(p.OnPrimary)
+		if event.event.Time().IsAllDay() {
+			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
+			if selected {
+				title.TextColor(p.OnPrimary)
+			}
+			return
 		}
+		ui.Column(c).FillWidth().Gap(theme.SpaceXXS).Children(func() {
+			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
+			when := ui.Text(c, event.timeLabel).FontSize(theme.FontCaption).SingleLine()
+			if selected {
+				title.TextColor(p.OnPrimary)
+				when.TextColor(p.OnPrimary)
+			}
+		})
 	})
 }
 

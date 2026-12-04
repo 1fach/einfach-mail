@@ -14,6 +14,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -508,4 +509,45 @@ func TestPostUIOptionRunsUpdates(t *testing.T) {
 		t.Fatalf("status = %v", v.status)
 	}
 	v.workers.Wait()
+}
+
+func TestGridAllDayAndTimedEventCardsRenderWithoutLabelCollision(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		wedDate := h.view.Range().StartDate()
+		wedStart := wedDate.MidnightUTC().Add(48 * time.Hour)
+		thuEnd := wedStart.Add(24 * time.Hour)
+		var allDayTime domaincalendar.OccurrenceTimePatch
+		allDayTime.SetStart(wedStart)
+		allDayTime.SetEnd(thuEnd)
+		allDayTime.SetIsAllDay(true)
+		var allDayPatch domaincalendar.OccurrencePatch
+		allDayPatch.SetSubject(domainshared.Some("Release Prep"))
+		allDayPatch.SetTime(allDayTime)
+		allDayEvent := applicationtest.Must(allDayPatch.NewOccurrence(h.view, applicationtest.Must(domainshared.NewEventID("all-day-1"))))
+
+		timedEvent := h.event("timed-1", "Team Standup", 9*time.Hour)
+		h.provider.Strategy = appcalendar.SyncBySnapshot
+		h.provider.Snapshot = func(domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
+			return appcalendar.SnapshotResponse{
+				Occurrences: []domaincalendar.Occurrence{allDayEvent, timedEvent},
+			}, nil
+		}
+	})
+	h.waitSynced()
+
+	// The all-day chip should not repeat "All day" next to "Release Prep", while
+	// keeping "All day" on the left axis and in the button's accessible label.
+	if !h.tt.HasText("Release Prep") || !h.tt.HasText("Team Standup") {
+		t.Fatalf("missing expected grid event titles; texts=%q", h.tt.Texts())
+	}
+	h.mustHave(ui.RoleButton, "Wednesday, January 9, All day, Release Prep")
+	var allDayTexts int
+	for _, text := range h.tt.Texts() {
+		if text == "All day" {
+			allDayTexts++
+		}
+	}
+	if allDayTexts != 1 {
+		t.Fatalf("expected \"All day\" text only once (axis label) in Grid layout, got %d; texts=%q", allDayTexts, h.tt.Texts())
+	}
 }

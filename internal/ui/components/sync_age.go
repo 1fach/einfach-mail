@@ -45,13 +45,19 @@ func nextAgeChange(now, lastSync time.Time) time.Duration {
 	return unit - elapsed%unit
 }
 
+// ScheduleSyncAge schedules the next UI redraw when the relative age text for
+// lastSync changes, using the view's clock, without building a label.
+func ScheduleSyncAge(c *ui.Context, lastSync time.Time) {
+	if !lastSync.IsZero() {
+		c.After(nextAgeChange(c.Now(), lastSync))
+	}
+}
+
 // SyncAge builds text that tells how long ago lastSync was, and refreshes
 // itself at the moment the text would change, using the view's clock, so a
 // window left open stays right without polling.
 func SyncAge(c *ui.Context, lastSync time.Time) ui.Element {
 	now := c.Now()
-	if !lastSync.IsZero() {
-		c.After(nextAgeChange(now, lastSync))
-	}
+	ScheduleSyncAge(c, lastSync)
 	return ui.Text(c, RelativeAge(now, lastSync))
 }

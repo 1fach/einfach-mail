@@ -29,7 +29,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	wide := contentWidth >= v.listWidth+messageReaderMinWidth+splitHandleReserve
 
 	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		v.buildHeader(c, clock, p)
+		v.buildHeader(c, clock)
 		v.buildTopFeedbackBanners(c)
 		ui.Column(c.Key("mail-panes-host")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			if wide {
@@ -54,7 +54,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.buildComposerModal(c)
 }
 
-func (v *View) buildHeader(c *ui.Context, clock components.LocalClock, p theme.Palette) {
+func (v *View) buildHeader(c *ui.Context, clock components.LocalClock) {
 	tag := ""
 	if v.mailCaps().IsReadOnly() {
 		tag = "Read-only"
@@ -73,12 +73,12 @@ func (v *View) buildHeader(c *ui.Context, clock components.LocalClock, p theme.P
 		TagStatus: tag,
 		Status:    v.syncStatusText(clock.Now()),
 		Actions: func() {
-			components.SyncAge(c, lastSync).FontSize(theme.FontCaption).TextColor(p.TextMuted)
+			components.ScheduleSyncAge(c, lastSync)
 			syncLabel := "Sync"
 			if v.syncStatus.isActive() {
 				syncLabel = "Syncing…"
 			}
-			ui.Button(c.Key("sync-mail"), syncLabel).
+			ui.Button(c.Key("sync-mail"), "").
 				Label("Sync").
 				Tooltip("Sync").
 				Disabled(v.syncStatus.isActive() || v.messageUpdateInProgress()).

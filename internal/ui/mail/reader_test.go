@@ -273,3 +273,47 @@ func TestSafeHTMLFallbackAndTooLargeBodyNotices(t *testing.T) {
 			tt.HasText("Fallback marker")
 	}, "plain-text fallback notice")
 }
+
+func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+
+	// Set a completed sync checkpoint with LastSynchronizedAt so relative sync age renders.
+	state, err := appmail.RestoreSyncState(appmail.SyncCheckpoint{
+		Cutoff:             h.now.Add(-90 * 24 * time.Hour),
+		DeltaLink:          domainshared.Some(domainmail.NewDeltaLink("https://example.test/delta")),
+		LastSynchronizedAt: domainshared.Some(h.now),
+		CheckpointRevision: 1,
+	})
+	if err != nil {
+		t.Fatalf("RestoreSyncState: %v", err)
+	}
+	h.view.syncState = &state
+	tt.Frame()
+
+	// ui.Button's accessible Label("Sync") plus its single child Text("Sync")
+	// yields 2 "Sync" entries in tt.Texts() (before the fix it yielded 3 because
+	// ui.Button(key, syncLabel) + Children(...) rendered duplicate inner text).
+	var syncTexts int
+	var standaloneAgeTexts int
+	var statusAgeTexts int
+	for _, text := range tt.Texts() {
+		if text == "Sync" {
+			syncTexts++
+		}
+		if text == "less than a minute ago" {
+			standaloneAgeTexts++
+		}
+		if strings.Contains(text, "less than a minute ago") {
+			statusAgeTexts++
+		}
+	}
+	if syncTexts != 2 {
+		t.Fatalf("expected exactly 2 Sync strings (Label + single child Text), got %d; texts=%q", syncTexts, tt.Texts())
+	}
+	if standaloneAgeTexts != 0 || statusAgeTexts != 1 {
+		t.Fatalf("expected sync-age only inside header status once (standalone=%d, total=%d); texts=%q", standaloneAgeTexts, statusAgeTexts, tt.Texts())
+	}
+}
