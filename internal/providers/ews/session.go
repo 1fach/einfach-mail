@@ -74,22 +74,29 @@ func (s *Session) Version() wire.Version {
 // whose messages succeeded were executed. Failures after a write was
 // transmitted match [transport.ErrOutcomeUnknown].
 func Call[T any](ctx context.Context, s *Session, op wire.Operation) (T, error) {
+	out, _, err := CallWithSize[T](ctx, s, op)
+	return out, err
+}
+
+// CallWithSize behaves like [Call] and also returns the decoded response's
+// HTTP body byte count.
+func CallWithSize[T any](ctx context.Context, s *Session, op wire.Operation) (T, int, error) {
 	var zero T
 	if err := s.learnVersionFor(ctx, op); err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	start := time.Now()
 	steppedDown := false
 	for attempt := 0; ; attempt++ {
 		sent := s.Version()
-		out, err := send[T](ctx, s, op, sent)
+		out, n, err := send[T](ctx, s, op, sent)
 		if wire.HasCode(err, wire.CodeInvalidServerVersion) && !steppedDown && s.stepDown(sent) {
 			steppedDown = true
 			continue
 		}
 		var throttled *transport.ThrottledError
 		if !errors.As(err, &throttled) {
-			return out, err
+			return out, n, err
 		}
 		pause := throttled.RetryAfter
 		if pause == 0 {
@@ -97,26 +104,43 @@ func Call[T any](ctx context.Context, s *Session, op wire.Operation) (T, error) 
 		}
 		s.client.Gate().Defer(pause)
 		if !op.ReadOnly() || attempt+1 >= maxReadAttempts || time.Since(start)+pause > readRetryBudget {
-			return out, err
+			return out, n, err
 		}
 	}
 }
 
+// EnsureVersion probes the endpoint once if no response has reported a
+// ServerVersionInfo yet, returning the negotiated schema version.
+func (s *Session) EnsureVersion(ctx context.Context) (wire.Version, error) {
+	s.mu.Lock()
+	learned := s.learned
+	version := s.version
+	s.mu.Unlock()
+	if learned {
+		return version, nil
+	}
+	_, err := Call[wire.FolderResponse](ctx, s, wire.GetFolder{IDs: wire.FolderIDs{wire.Distinguished("msgfolderroot")}})
+	if err != nil {
+		return 0, fmt.Errorf("negotiate ews version: %w", err)
+	}
+	return s.Version(), nil
+}
+
 // send runs one attempt. Write failures after which the server may have
 // executed op match [transport.ErrOutcomeUnknown].
-func send[T any](ctx context.Context, s *Session, op wire.Operation, v wire.Version) (T, error) {
-	out, err := roundTrip[T](ctx, s, op, v)
+func send[T any](ctx context.Context, s *Session, op wire.Operation, v wire.Version) (T, int, error) {
+	out, n, err := roundTrip[T](ctx, s, op, v)
 	if err != nil && !op.ReadOnly() && mayHaveExecuted(err) {
 		err = fmt.Errorf("%w: %w", transport.ErrOutcomeUnknown, err)
 	}
-	return out, err
+	return out, n, err
 }
 
-func roundTrip[T any](ctx context.Context, s *Session, op wire.Operation, v wire.Version) (T, error) {
+func roundTrip[T any](ctx context.Context, s *Session, op wire.Operation, v wire.Version) (T, int, error) {
 	var zero T
 	body, err := wire.EncodeRequest(op, v)
 	if err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	resp, err := s.client.Do(ctx, transport.Request{
 		SOAPAction: wire.SOAPAction(op),
@@ -124,10 +148,10 @@ func roundTrip[T any](ctx context.Context, s *Session, op wire.Operation, v wire
 		Idempotent: op.ReadOnly(),
 	})
 	if err != nil {
-		return zero, err
+		return zero, 0, err
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusInternalServerError {
-		return zero, &StatusError{StatusCode: resp.StatusCode}
+		return zero, len(resp.Body), &StatusError{StatusCode: resp.StatusCode}
 	}
 	out, meta, err := wire.DecodeResponse[T](resp.Body)
 	if meta.ServerVersion != nil {
@@ -135,13 +159,13 @@ func roundTrip[T any](ctx context.Context, s *Session, op wire.Operation, v wire
 	}
 	switch {
 	case meta.Throttle != nil:
-		return out, &transport.ThrottledError{RetryAfter: meta.Throttle.BackOff, Code: meta.Throttle.Code}
+		return out, len(resp.Body), &transport.ThrottledError{RetryAfter: meta.Throttle.BackOff, Code: meta.Throttle.Code}
 	case err != nil:
-		return zero, err
+		return zero, len(resp.Body), err
 	case resp.StatusCode != http.StatusOK:
-		return zero, fmt.Errorf("%w: HTTP 500 without soap fault", wire.ErrMalformedResponse)
+		return zero, len(resp.Body), fmt.Errorf("%w: HTTP 500 without soap fault", wire.ErrMalformedResponse)
 	}
-	return out, nil
+	return out, len(resp.Body), nil
 }
 
 // mayHaveExecuted reports failures that leave a transmitted write's effect

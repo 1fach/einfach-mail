@@ -1,0 +1,632 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html"
+	"mime"
+	"strings"
+	"time"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/providers/ews"
+	"einfach-mail/internal/providers/ews/transport"
+	"einfach-mail/internal/providers/ews/wire"
+)
+
+type mimeComposeParams struct {
+	From       string
+	To         []string
+	Cc         []string
+	Bcc        []wire.Mailbox
+	Subject    string
+	InReplyTo  string
+	References string
+	Body       string
+}
+
+// MimeMessageDraft is an explicit RFC 5322 plain-text submission supporting
+// To, Cc, and Bcc recipients (where Bcc is transmitted via EWS BccRecipients
+// and omitted from MIME headers) as well as SendAndSaveCopy vs SendOnly.
+type MimeMessageDraft struct {
+	To       []string
+	Cc       []string
+	Bcc      []string
+	Subject  string
+	Body     string
+	SaveCopy bool
+}
+
+// SendMimeMessage sends an RFC 5322 plain-text message with explicit To/Cc/Bcc
+// recipients using CreateItem (SendAndSaveCopy or SendOnly).
+func (p *Provider) SendMimeMessage(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft MimeMessageDraft,
+) error {
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return err
+	}
+	if len(draft.To) == 0 && len(draft.Cc) == 0 && len(draft.Bcc) == 0 {
+		return appmail.ErrSendRejected
+	}
+	bcc := make([]wire.Mailbox, 0, len(draft.Bcc))
+	for _, addr := range draft.Bcc {
+		if trimmed := strings.TrimSpace(addr); trimmed != "" {
+			bcc = append(bcc, wire.Mailbox{EmailAddress: trimmed, RoutingType: "SMTP"})
+		}
+	}
+	rawMIME := buildPlainTextMIME(mimeComposeParams{
+		From:    session.settings.MailboxAddress(),
+		To:      draft.To,
+		Cc:      draft.Cc,
+		Subject: draft.Subject,
+		Body:    draft.Body,
+	})
+	op := wire.CreateMimeMessage{
+		Disposition: wire.SendOnly,
+		MIME:        rawMIME,
+		Bcc:         bcc,
+	}
+	if draft.SaveCopy {
+		op.Disposition = wire.SendAndSaveCopy
+		op.SavedFolder = wire.Distinguished("sentitems")
+	}
+	_, err = dispatchCreateMime(ctx, session, op)
+	return err
+}
+
+// SendMail implements [appmail.MailProvider].
+func (p *Provider) SendMail(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.Draft,
+) error {
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return err
+	}
+	rawMIME := buildPlainTextMIME(mimeComposeParams{
+		From:    session.settings.MailboxAddress(),
+		To:      []string{draft.Recipient().Value()},
+		Subject: draft.Subject().Value(),
+		Body:    draft.Body(),
+	})
+	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
+		Disposition: wire.SendAndSaveCopy,
+		SavedFolder: wire.Distinguished("sentitems"),
+		MIME:        rawMIME,
+	})
+	return err
+}
+
+// ReplyToMessage implements [appmail.MailProvider].
+func (p *Provider) ReplyToMessage(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.ReplyDraft,
+) error {
+	if draft.Source().AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return err
+	}
+	src, err := fetchSourceForCompose(ctx, session, draft.Source().MessageID().Value())
+	if err != nil {
+		return mapSendPreflightError(err)
+	}
+	toAddrs := p.replyRecipients(ctx, session, src)
+	if len(toAddrs) == 0 {
+		return appmail.ErrSendRejected
+	}
+	rawMIME := buildPlainTextMIME(mimeComposeParams{
+		From:       session.settings.MailboxAddress(),
+		To:         toAddrs,
+		Subject:    ensureSubjectPrefix(src.Subject, "Re: "),
+		InReplyTo:  src.InternetMessageID,
+		References: buildReferencesHeader(src.References, src.InternetMessageID),
+		Body:       draft.Body(),
+	})
+	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
+		Disposition: wire.SendAndSaveCopy,
+		SavedFolder: wire.Distinguished("sentitems"),
+		MIME:        rawMIME,
+	})
+	return err
+}
+
+// ReadForwardSourceText implements [appmail.MailProvider]. It performs no write.
+func (p *Provider) ReadForwardSourceText(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ForwardSourceText, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ForwardSourceText{}, appshared.ErrAccountMismatch
+	}
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return domainmail.ForwardSourceText{}, err
+	}
+	src, err := fetchSourceForCompose(ctx, session, source.MessageID().Value())
+	if err != nil {
+		return domainmail.ForwardSourceText{}, mapMessageReadError(err)
+	}
+	body, err := p.FetchMessageBody(ctx, source.Folder(), source.MessageID())
+	if err != nil {
+		return domainmail.ForwardSourceText{}, err
+	}
+
+	headers := domainmail.ForwardHeaders{}
+	if from := p.formatSourceOrigin(ctx, session, src); from != "" {
+		headers = headers.WithFrom(from)
+	}
+	if received, ok := src.ReceivedAt(); ok {
+		headers = headers.WithDate(received.UTC().Format(time.RFC1123Z))
+	}
+	if to := p.formatRecipientList(ctx, session, src.ToRecipients); to != "" {
+		headers = headers.WithTo(to)
+	}
+	if cc := p.formatRecipientList(ctx, session, src.CcRecipients); cc != "" {
+		headers = headers.WithCc(cc)
+	}
+	if src.Subject != "" {
+		headers = headers.WithSubject(src.Subject)
+	}
+
+	plain := body.Content()
+	if body.ContentType() == domainmail.BodyTypeHTML {
+		plain = htmlToPlainText(plain)
+	}
+	return domainmail.NewForwardSourceText(headers, domainmail.NewPlainTextBody(plain)), nil
+}
+
+// CreateReplyAllDraft implements [appmail.MailProvider].
+func (p *Provider) CreateReplyAllDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.ReplyAllDraft,
+) (domainshared.MessageID, error) {
+	if draft.Source().AccountID() != accountID {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	src, err := fetchSourceForCompose(ctx, session, draft.Source().MessageID().Value())
+	if err != nil {
+		return domainshared.MessageID{}, mapSendPreflightError(err)
+	}
+	toAddrs, ccAddrs := p.replyAllRecipients(ctx, session, src)
+	if len(toAddrs) == 0 && len(ccAddrs) == 0 {
+		return domainshared.MessageID{}, appmail.ErrSendRejected
+	}
+	rawMIME := buildPlainTextMIME(mimeComposeParams{
+		From:       session.settings.MailboxAddress(),
+		To:         toAddrs,
+		Cc:         ccAddrs,
+		Subject:    ensureSubjectPrefix(src.Subject, "Re: "),
+		InReplyTo:  src.InternetMessageID,
+		References: buildReferencesHeader(src.References, src.InternetMessageID),
+		Body:       draft.Body().Value(),
+	})
+	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
+		Disposition: wire.SaveOnly,
+		SavedFolder: wire.Distinguished("drafts"),
+		MIME:        rawMIME,
+	})
+}
+
+// CreateForwardDraft implements [appmail.MailProvider].
+func (p *Provider) CreateForwardDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	submission domainmail.ForwardSubmission,
+) (domainshared.MessageID, error) {
+	if submission.Source().AccountID() != accountID {
+		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	src, err := fetchSourceForCompose(ctx, session, submission.Source().MessageID().Value())
+	if err != nil {
+		return domainshared.MessageID{}, mapSendPreflightError(err)
+	}
+	recipients := submission.Recipients().List()
+	toAddrs := make([]string, len(recipients))
+	for i, r := range recipients {
+		toAddrs[i] = r.Value()
+	}
+	rawMIME := buildPlainTextMIME(mimeComposeParams{
+		From:    session.settings.MailboxAddress(),
+		To:      toAddrs,
+		Subject: ensureSubjectPrefix(src.Subject, "Fwd: "),
+		Body:    submission.Body().Value(),
+	})
+	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
+		Disposition: wire.SaveOnly,
+		SavedFolder: wire.Distinguished("drafts"),
+		MIME:        rawMIME,
+	})
+}
+
+// SendDraft implements [appmail.MailProvider].
+func (p *Provider) SendDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draftID domainshared.MessageID,
+) error {
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return err
+	}
+	it, err := fetchFreshMessageItem(ctx, session, draftID.Value())
+	if err != nil {
+		return mapSendPreflightError(err)
+	}
+	resp, err := ews.Call[wire.SimpleResponse](ctx, session.ews, wire.SendItem{
+		IDs:              wire.ItemIDs{it.ItemID},
+		SaveItemToFolder: true,
+		SavedFolder:      wire.Distinguished("sentitems"),
+	})
+	if err != nil {
+		return mapSendWriteError(err)
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return appmail.ErrSendOutcomeUnknown
+	}
+	if msgErr := msg.Err(); msgErr != nil {
+		return mapSendResponseError(msgErr)
+	}
+	return nil
+}
+
+func dispatchCreateMime(
+	ctx context.Context,
+	session *accountSession,
+	op wire.CreateMimeMessage,
+) (domainshared.MessageID, error) {
+	resp, err := ews.Call[wire.ItemResponse](ctx, session.ews, op)
+	if err != nil {
+		return domainshared.MessageID{}, mapSendWriteError(err)
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return domainshared.MessageID{}, appmail.ErrSendOutcomeUnknown
+	}
+	if msgErr := msg.Err(); msgErr != nil {
+		return domainshared.MessageID{}, mapSendResponseError(msgErr)
+	}
+	if op.Disposition == wire.SaveOnly {
+		if len(msg.Items.Items) == 0 || msg.Items.Items[0].ItemID.ID == "" {
+			return domainshared.MessageID{}, appmail.ErrSendOutcomeUnknown
+		}
+		created := msg.Items.Items[0]
+		session.rememberItemID(created.ItemID)
+		id, err := domainshared.NewMessageID(created.ItemID.ID)
+		if err != nil {
+			return domainshared.MessageID{}, appmail.ErrSendOutcomeUnknown
+		}
+		return id, nil
+	}
+	return domainshared.MessageID{}, nil
+}
+
+var composeSourcePaths = wire.Paths{
+	wire.FieldURI{FieldURI: "item:ItemClass"},
+	wire.FieldURI{FieldURI: "item:Subject"},
+	wire.FieldURI{FieldURI: "item:DateTimeReceived"},
+	wire.FieldURI{FieldURI: "item:DateTimeSent"},
+	wire.FieldURI{FieldURI: "item:DateTimeCreated"},
+	wire.FieldURI{FieldURI: "message:From"},
+	wire.FieldURI{FieldURI: "message:Sender"},
+	wire.FieldURI{FieldURI: "message:ReplyTo"},
+	wire.FieldURI{FieldURI: "message:ToRecipients"},
+	wire.FieldURI{FieldURI: "message:CcRecipients"},
+	wire.FieldURI{FieldURI: "message:InternetMessageId"},
+	wire.FieldURI{FieldURI: "message:References"},
+}
+
+func fetchSourceForCompose(ctx context.Context, session *accountSession, id string) (wire.Item, error) {
+	resp, err := ews.Call[wire.ItemResponse](ctx, session.ews, wire.GetItem{
+		IDs:   wire.ItemIDs{wire.ItemID{ID: id}},
+		Shape: wire.ItemShape{BaseShape: wire.ShapeIDOnly, AdditionalProperties: composeSourcePaths},
+	})
+	if err != nil {
+		return wire.Item{}, err
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return wire.Item{}, appshared.ErrInvalidResponse
+	}
+	if msgErr := msg.Err(); msgErr != nil {
+		return wire.Item{}, msgErr
+	}
+	it, err := msg.Items.Single()
+	if err != nil {
+		return wire.Item{}, appshared.ErrInvalidResponse
+	}
+	return it, nil
+}
+
+func (p *Provider) replyRecipients(ctx context.Context, session *accountSession, src wire.Item) []string {
+	if len(src.ReplyTo) > 0 {
+		if addrs := p.extractAddresses(ctx, session, src.ReplyTo); len(addrs) > 0 {
+			return addrs
+		}
+	}
+	if src.From != nil {
+		if mb, ok := p.resolveWireMailbox(ctx, session, src.From.Mailbox); ok {
+			return []string{mb.Address()}
+		}
+	}
+	if src.Sender != nil {
+		if mb, ok := p.resolveWireMailbox(ctx, session, src.Sender.Mailbox); ok {
+			return []string{mb.Address()}
+		}
+	}
+	return nil
+}
+
+func (p *Provider) replyAllRecipients(
+	ctx context.Context,
+	session *accountSession,
+	src wire.Item,
+) (toAddrs, ccAddrs []string) {
+	self := strings.ToLower(strings.TrimSpace(session.settings.MailboxAddress()))
+	seen := map[string]bool{}
+
+	primary := p.replyRecipients(ctx, session, src)
+	for _, addr := range primary {
+		key := strings.ToLower(strings.TrimSpace(addr))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		toAddrs = append(toAddrs, addr)
+	}
+
+	addOther := func(list []wire.Mailbox, target *[]string) {
+		for _, addr := range p.extractAddresses(ctx, session, list) {
+			key := strings.ToLower(strings.TrimSpace(addr))
+			if key == "" || key == self || seen[key] {
+				continue
+			}
+			seen[key] = true
+			*target = append(*target, addr)
+		}
+	}
+	addOther(src.ToRecipients, &toAddrs)
+	addOther(src.CcRecipients, &ccAddrs)
+	return toAddrs, ccAddrs
+}
+
+func (p *Provider) extractAddresses(ctx context.Context, session *accountSession, list []wire.Mailbox) []string {
+	out := make([]string, 0, len(list))
+	for _, wm := range list {
+		if mb, ok := p.resolveWireMailbox(ctx, session, wm); ok {
+			out = append(out, mb.Address())
+		}
+	}
+	return out
+}
+
+func (p *Provider) formatSourceOrigin(ctx context.Context, session *accountSession, src wire.Item) string {
+	rec := src.From
+	if rec == nil {
+		rec = src.Sender
+	}
+	if rec == nil {
+		return ""
+	}
+	mb, ok := p.resolveWireMailbox(ctx, session, rec.Mailbox)
+	if !ok {
+		return ""
+	}
+	if name, hasName := mb.DisplayName().Get(); hasName && name != "" {
+		return name + " <" + mb.Address() + ">"
+	}
+	return mb.Address()
+}
+
+func (p *Provider) formatRecipientList(ctx context.Context, session *accountSession, list []wire.Mailbox) string {
+	parts := make([]string, 0, len(list))
+	for _, wm := range list {
+		mb, ok := p.resolveWireMailbox(ctx, session, wm)
+		if !ok {
+			continue
+		}
+		if name, hasName := mb.DisplayName().Get(); hasName && name != "" {
+			parts = append(parts, name+" <"+mb.Address()+">")
+		} else {
+			parts = append(parts, mb.Address())
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func buildPlainTextMIME(params mimeComposeParams) []byte {
+	var b bytes.Buffer
+	writeHeader := func(name, value string) {
+		clean := sanitizeHeaderValue(value)
+		if clean == "" {
+			return
+		}
+		b.WriteString(name)
+		b.WriteString(": ")
+		b.WriteString(clean)
+		b.WriteString("\r\n")
+	}
+
+	writeHeader("From", params.From)
+	if len(params.To) > 0 {
+		writeHeader("To", strings.Join(params.To, ", "))
+	}
+	if len(params.Cc) > 0 {
+		writeHeader("Cc", strings.Join(params.Cc, ", "))
+	}
+	writeHeader("Subject", encodeSubjectHeader(params.Subject))
+	writeHeader("Date", time.Now().UTC().Format(time.RFC1123Z))
+	writeHeader("Message-ID", fmt.Sprintf("<%s@%s>", domainshared.NewRandomUUID().String(), domainFromAddress(params.From)))
+	writeHeader("In-Reply-To", params.InReplyTo)
+	writeHeader("References", params.References)
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: base64\r\n")
+	b.WriteString("\r\n")
+
+	encoded := base64.StdEncoding.EncodeToString([]byte(params.Body))
+	for i := 0; i < len(encoded); i += 76 {
+		end := min(i+76, len(encoded))
+		b.WriteString(encoded[i:end])
+		b.WriteString("\r\n")
+	}
+	return b.Bytes()
+}
+
+func sanitizeHeaderValue(v string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' {
+			return ' '
+		}
+		return r
+	}, v))
+}
+
+func encodeSubjectHeader(subject string) string {
+	clean := sanitizeHeaderValue(subject)
+	for i := range len(clean) {
+		if clean[i] >= 0x80 {
+			return mime.QEncoding.Encode("utf-8", clean)
+		}
+	}
+	return clean
+}
+
+func domainFromAddress(addr string) string {
+	_, domain, ok := strings.Cut(strings.TrimSpace(addr), "@")
+	if !ok || domain == "" {
+		return "localhost"
+	}
+	return domain
+}
+
+func ensureSubjectPrefix(subject, prefix string) string {
+	trimmed := strings.TrimSpace(subject)
+	if trimmed == "" {
+		return strings.TrimSpace(prefix)
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "re:") && strings.HasPrefix(strings.ToLower(prefix), "re:") {
+		return trimmed
+	}
+	if (strings.HasPrefix(lower, "fwd:") || strings.HasPrefix(lower, "fw:")) &&
+		strings.HasPrefix(strings.ToLower(prefix), "fwd:") {
+		return trimmed
+	}
+	return prefix + trimmed
+}
+
+func buildReferencesHeader(existing, msgID string) string {
+	existing = sanitizeHeaderValue(existing)
+	msgID = sanitizeHeaderValue(msgID)
+	switch {
+	case existing == "":
+		return msgID
+	case msgID == "":
+		return existing
+	case strings.Contains(existing, msgID):
+		return existing
+	default:
+		return existing + " " + msgID
+	}
+}
+
+// htmlToPlainText extracts readable plain text from untrusted HTML for
+// ReadForwardSourceText without requiring external HTML parsers.
+func htmlToPlainText(raw string) string {
+	var out strings.Builder
+	var inTag, skipContent bool
+	var tagBuf strings.Builder
+
+	for _, r := range raw {
+		switch {
+		case r == '<':
+			inTag = true
+			tagBuf.Reset()
+		case r == '>' && inTag:
+			inTag = false
+			tag := strings.ToLower(strings.TrimSpace(tagBuf.String()))
+			name := strings.Fields(strings.TrimPrefix(tag, "/"))
+			if len(name) > 0 {
+				tagName := strings.TrimSuffix(name[0], "/")
+				isEnd := strings.HasPrefix(tag, "/")
+				if tagName == "script" || tagName == "style" {
+					skipContent = !isEnd
+				} else if isBlockBreakTag(tagName) {
+					out.WriteByte('\n')
+				}
+			}
+		case inTag:
+			tagBuf.WriteRune(r)
+		case !skipContent:
+			out.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(html.UnescapeString(out.String()))
+}
+
+func isBlockBreakTag(tag string) bool {
+	switch tag {
+	case "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre":
+		return true
+	default:
+		return false
+	}
+}
+
+func mapSendPreflightError(err error) error {
+	if wire.HasCode(err, wire.CodeItemNotFound) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
+	}
+	if isAccessDeniedCode(err) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
+	}
+	mapped := mapCommonError(err)
+	if errors.Is(mapped, appshared.ErrAccessDenied) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, mapped)
+	}
+	return mapped
+}
+
+func mapSendWriteError(err error) error {
+	if errors.Is(err, transport.ErrOutcomeUnknown) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendOutcomeUnknown, err)
+	}
+	return mapSendPreflightError(err)
+}
+
+func mapSendResponseError(err error) error {
+	if isAccessDeniedCode(err) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
+	}
+	if wire.HasCode(err, "ErrorMessageSizeExceeded", "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
+		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
+	}
+	return fmt.Errorf("%w: %w", appmail.ErrSendRejected, mapCommonError(err))
+}
