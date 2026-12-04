@@ -431,7 +431,7 @@ func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ the
 	}
 	switch actionKind {
 	case "permission":
-		if v.opts.RequestPermission != nil {
+		if v.canReviewMailWritePermission() {
 			spec.ActionLabel = "Review Microsoft send permission…"
 			spec.OnAction = func() {
 				cs.open = false
@@ -471,8 +471,12 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 		}
 		return "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items.", theme.ToneWarning, true, ""
 	case composerPermissionRequired:
+		if !v.canReviewMailWritePermission() {
+			return sendErrorMessage(appmail.ErrSendPermissionRequired) +
+				" Check that this account is allowed to send mail.", theme.ToneError, true, ""
+		}
 		return sendErrorMessage(appmail.ErrSendPermissionRequired) +
-			" Approval grants permission but does not send this message. Return here and press Send to submit it.", theme.ToneError, true, "permission"
+			" Review the delegated Mail.Send request to continue. Approval grants permission but does not send this message. Return here and press Send to submit it.", theme.ToneError, true, "permission"
 	case composerProviderFailed:
 		text := sendErrorMessage(cs.statusErr)
 		if cs.mode == composerForward {

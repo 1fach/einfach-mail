@@ -358,7 +358,7 @@ func sendErrorMessage(err error) string {
 	case errors.Is(err, appshared.ErrAccountMismatch):
 		return "The active account changed. Open Accounts in Settings before sending."
 	case errors.Is(err, appmail.ErrSendPermissionRequired), errors.Is(err, appshared.ErrAccessDenied):
-		return "The mail service denied send permission. Review the delegated Mail.Send request to continue."
+		return "The mail service denied send permission."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return "This account is read-only and cannot send mail."
 	case errors.Is(err, appmail.ErrSendRejected):
