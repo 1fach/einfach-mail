@@ -732,3 +732,65 @@ func TestPendingCalendarCreationSignOutCopyIsProviderNeutral(t *testing.T) {
 		t.Fatalf("message = %q, want %q", got, want)
 	}
 }
+
+func TestPermissionReviewRequestsGatedOnAccountCapability(t *testing.T) {
+	kinds := []struct {
+		name    string
+		request appaccount.PermissionRequest
+	}{
+		{"current", appaccount.PermissionCurrent},
+		{"mail read/write", appaccount.PermissionMailReadWrite},
+		{"calendar read/write", appaccount.PermissionCalendarReadWrite},
+		{"send mail", appaccount.PermissionSendMail},
+	}
+	accounts := []struct {
+		name         string
+		provider     appaccount.ProviderKind
+		caps         domainaccount.Capabilities
+		wantReachProvider bool
+	}{
+		{"ews without permission review", appaccount.ProviderExchangeEws,
+			domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities()), false},
+		{"graph with permission review", appaccount.ProviderMicrosoftGraph, domainaccount.FullAccessCapabilities(), true},
+	}
+	for _, a := range accounts {
+		for _, k := range kinds {
+			t.Run(a.name+"/"+k.name, func(t *testing.T) {
+				acc := syntheticAccount(a.provider, a.caps)
+				provider := &fakeProvider{restoreAccount: &acc}
+				view := NewView(Options{
+					Services: Services{
+						Workflow:       appaccount.NewAccountWorkflow(provider),
+						SessionFactory: &fakeRemover{},
+					},
+				})
+				tt := ui.NewTester(renderAccount(view), 1000, 800)
+				waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
+
+				view.PreparePermissionReview(k.request)
+				if _, pending := view.PendingPermissionReview(); pending != a.wantReachProvider {
+					t.Fatalf("pending after Prepare = %v, want %v", pending, a.wantReachProvider)
+				}
+
+				// Continue must hold its own gate even when a request is already pending.
+				reqCopy := k.request
+				view.pendingPermissionReview = &reqCopy
+				view.ContinuePermissionReview()
+				if !a.wantReachProvider {
+					provider.mu.Lock()
+					got := provider.lastReauthReq
+					provider.mu.Unlock()
+					if got != nil {
+						t.Fatalf("provider received %v on account without permission review", *got)
+					}
+					return
+				}
+				waitUntil(t, tt, func() bool {
+					provider.mu.Lock()
+					defer provider.mu.Unlock()
+					return provider.lastReauthReq != nil
+				}, "provider reauthorization request")
+			})
+		}
+	}
+}
