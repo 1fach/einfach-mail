@@ -34,6 +34,10 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 					return
 				}
 				msg := mailErrorMessage(v.listErr)
+				if v.syncStatus == syncFailed && msg == mailErrorMessage(v.syncErr) {
+					// The sync failure notice above already says this.
+					return
+				}
 				ui.Column(c.Key("mail-list-error-wrap")).Padding(theme.SpaceM).Children(func() {
 					components.InfoBar(c, components.InfoBarSpec{
 						ID:              "mail-list-error",
