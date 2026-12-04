@@ -76,7 +76,7 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette)
 		ui.Text(c.Key("all-day-label"), "All day").Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).
 			FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceXS)
 		for d, day := range agenda.days {
-			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).
+			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).AlignSelf(ui.Start).
 				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
 				for i := day.start; i < day.end; i++ {
 					if placed := agenda.time.placements[i]; placed.allDay && !placed.hidden {

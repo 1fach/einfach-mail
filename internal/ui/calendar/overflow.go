@@ -39,6 +39,17 @@ func (a weekAgenda) allDay(day dayColumn) []displayEvent {
 	return events
 }
 
+// hidesSelected reports whether the selected event is an all-day event of day
+// that the grid does not draw as a chip.
+func (v *View) hidesSelected(agenda weekAgenda, day dayColumn) bool {
+	for i := day.start; i < day.end; i++ {
+		if placed := agenda.time.placements[i]; placed.allDay && placed.hidden && v.isSelected(agenda.events[i].key) {
+			return true
+		}
+	}
+	return false
+}
+
 // buildAllDayMore builds the "+N more" control of the day at index d and the
 // list of the day's all-day events it opens. A day that fits the cap has
 // neither, and drops a list left open.
@@ -50,21 +61,31 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda weekAgenda, d int, p theme.
 		*open = false
 		return
 	}
+	selected := v.hidesSelected(agenda, day)
 	more := ui.ButtonBase(c.Key("all-day-more-"+dateKey(day.date))).
-		Label(moreAllDayLabel(hidden, day.date)).
+		Label(moreAllDayLabel(hidden, day.date, selected)).
+		AccessSelected(selected).
 		Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).
 		Margin(0, 1).
 		Padding(theme.SpaceXXS, theme.SpaceXS).
 		Radius(theme.RadiusControl).
 		AlignItems(ui.Center)
-	if more.Hovered() {
+	switch {
+	case selected:
+		more.Background(p.Primary)
+	case more.Hovered():
 		more.Background(p.ListHover)
 	}
 	if more.Clicked() {
 		*open = !*open
 	}
 	more.Children(func() {
-		ui.Text(c, "+"+strconv.Itoa(hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine().TextColor(p.TextAccent)
+		text := ui.Text(c, "+"+strconv.Itoa(hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine()
+		if selected {
+			text.TextColor(p.OnPrimary)
+		} else {
+			text.TextColor(p.TextAccent)
+		}
 	})
 	ui.PopoverBase(c, more, open, func(panel ui.Element) {
 		panel.Margin(theme.SpaceXXS, 0, 0, 0).Padding(theme.SpaceXS).
