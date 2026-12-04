@@ -81,9 +81,14 @@ func weekdayAbbreviation(date components.Date) string { return noonUTC(date).For
 func dateLabel(date components.Date) string { return noonUTC(date).Format("Monday, January 2") }
 
 // moreAllDayLabel names the control that opens the all-day events a crowded
-// day does not draw.
-func moreAllDayLabel(hidden int, date components.Date) string {
-	return strconv.Itoa(hidden) + " more all-day events on " + dateLabel(date)
+// day does not draw. It says when the selected event is among them, since no
+// chip in the grid shows it.
+func moreAllDayLabel(hidden int, date components.Date, holdsSelected bool) string {
+	label := strconv.Itoa(hidden) + " more all-day events on " + dateLabel(date)
+	if holdsSelected {
+		label += ", including the selected event"
+	}
+	return label
 }
 
 func fullDateLabel(date components.Date) string {
