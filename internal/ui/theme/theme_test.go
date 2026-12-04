@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -273,5 +274,36 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	}
 	if !(FontCaption < FontBody && FontBody < FontSubtitle && FontSubtitle < FontTitle) {
 		t.Error("type sizes are not ordered")
+	}
+}
+
+func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
+	tests := []struct {
+		scale float32
+		want  float32
+	}{
+		{scale: 1, want: 14},
+		{scale: 1.25, want: 17.5},
+		{scale: 1.5, want: 21},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("%vx", tc.scale), func(t *testing.T) {
+			v := &installView{}
+			tt := ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{
+				Preferences: ui.Preferences{TextScale: tc.scale},
+			})
+			if v.theme.FontSize != tc.want {
+				t.Errorf("theme font size = %v, want %v", v.theme.FontSize, tc.want)
+			}
+			// The desktop can change the size while the window is open.
+			tt.SetPreferences(ui.Preferences{TextScale: 1})
+			if v.theme.FontSize != 14 {
+				t.Errorf("theme font size after the desktop returned to 1x = %v, want 14", v.theme.FontSize)
+			}
+			tt.SetPreferences(ui.Preferences{TextScale: tc.scale})
+			if v.theme.FontSize != tc.want {
+				t.Errorf("theme font size after the desktop moved back to %vx = %v, want %v", tc.scale, v.theme.FontSize, tc.want)
+			}
+		})
 	}
 }
