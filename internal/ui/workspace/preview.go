@@ -867,9 +867,12 @@ func previewSeedMail(
 func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincalendar.Occurrence {
 	start := view.Range().Start().UTC()
 	wedDate := view.Range().StartDate()
-	wedStart := wedDate.MidnightUTC().Add(48 * time.Hour)
+	tueStart := wedDate.MidnightUTC().Add(24 * time.Hour)
+	wedStart := tueStart.Add(24 * time.Hour)
 	thuEnd := wedStart.Add(24 * time.Hour)
 
+	// Tuesday holds five all-day events, past the grid's cap of three, so the
+	// preview shows the "+N more" control: these four and the offsite chip.
 	return []domaincalendar.Occurrence{
 		mustPreviewOccurrence(
 			view,
@@ -897,6 +900,42 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincal
 			start.Add(65*time.Hour),
 			false,
 			domainshared.Some("Conference Center"),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-5",
+			"Company Holiday",
+			tueStart,
+			wedStart,
+			true,
+			domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-6",
+			"Out of Office: Sam",
+			tueStart,
+			wedStart,
+			true,
+			domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-7",
+			"Quarterly Planning",
+			tueStart,
+			wedStart,
+			true,
+			domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view,
+			"evt-preview-8",
+			"Team Retro Day",
+			tueStart,
+			wedStart,
+			true,
+			domainshared.None[string](),
 		),
 		mustPreviewOccurrence(
 			view,
