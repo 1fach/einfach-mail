@@ -1,0 +1,296 @@
+package settings
+
+import (
+	"errors"
+	"image/color"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+type settingsHarness struct {
+	view     *View
+	vibrancy []bool
+}
+
+func newSettingsHarness(store SettingsStore) *settingsHarness {
+	state := NewState(store)
+	h := &settingsHarness{view: NewView(state)}
+	state.SetVibrancyHandler(func(enabled bool) {
+		h.vibrancy = append(h.vibrancy, enabled)
+	})
+	return h
+}
+
+func (h *settingsHarness) build(c *ui.Context) {
+	h.view.State().Apply(c)
+	components.Shell(c, components.ShellSpec{
+		TranslucentNav: h.view.State().Settings().TranslucentNav,
+		Navigation: func(mode components.NavigationMode) {
+			if mode == components.NavExpanded {
+				h.view.BuildSidebar(c, nil)
+			}
+		},
+		Content: func(mode components.NavigationMode) {
+			h.view.Build(c, mode)
+		},
+	})
+}
+
+func TestAppearanceStateDefaultsAndLoadFallback(t *testing.T) {
+	t.Parallel()
+
+	s := NewState(NewMemoryStore(AppearanceSettings{}))
+	if got := s.Settings(); got != (AppearanceSettings{Theme: ThemeSystem, TranslucentNav: false}) {
+		t.Fatalf("default settings = %+v, want System + opaque", got)
+	}
+	if s.Notice() != NoticeNone {
+		t.Fatalf("default notice = %v, want NoticeNone", s.Notice())
+	}
+
+	failing := NewMemoryStore(AppearanceSettings{Theme: ThemeDark, TranslucentNav: true})
+	failing.SetLoadError(errors.New("unreadable"))
+	loaded := NewState(failing)
+	if loaded.Settings() != (AppearanceSettings{}) {
+		t.Fatalf("load failure settings = %+v, want defaults", loaded.Settings())
+	}
+	if loaded.Notice() != NoticeLoadFailed {
+		t.Fatalf("load failure notice = %v, want NoticeLoadFailed", loaded.Notice())
+	}
+	if failing.Saves() != 0 {
+		t.Fatalf("load failure must not overwrite stored settings, saves=%d", failing.Saves())
+	}
+
+	nilStore := NewState(nil)
+	if nilStore.Notice() != NoticeLoadFailed {
+		t.Fatalf("nil store notice = %v, want NoticeLoadFailed", nilStore.Notice())
+	}
+}
+
+func TestAppearanceStateChangeAndSaveFailureRetention(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStore(AppearanceSettings{})
+	state := NewState(store)
+
+	if state.Change(AppearanceSettings{}) {
+		t.Fatal("unchanged settings without notice should return false")
+	}
+	if store.Saves() != 0 {
+		t.Fatalf("unchanged settings saved %d times", store.Saves())
+	}
+
+	store.SetSaveError(errors.New("disk full"))
+	if !state.ChangeTheme(ThemeDark) {
+		t.Fatal("theme change should report state changed")
+	}
+	if state.Settings().Theme != ThemeDark {
+		t.Fatalf("session theme = %v, want Dark", state.Settings().Theme)
+	}
+	if state.Notice() != NoticeSaveFailed {
+		t.Fatalf("save failure notice = %v, want NoticeSaveFailed", state.Notice())
+	}
+
+	// Clearing the error and changing again clears the notice and persists.
+	store.SetSaveError(nil)
+	if !state.ChangeTranslucentNav(true) {
+		t.Fatal("translucent change should report state changed")
+	}
+	if state.Notice() != NoticeNone {
+		t.Fatalf("notice after recovery = %v, want NoticeNone", state.Notice())
+	}
+	saved, err := store.Load()
+	if err != nil {
+		t.Fatalf("reload saved settings: %v", err)
+	}
+	if saved != (AppearanceSettings{Theme: ThemeDark, TranslucentNav: true}) {
+		t.Fatalf("saved settings = %+v, want Dark + TranslucentNav", saved)
+	}
+}
+
+func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
+	store := NewMemoryStore(AppearanceSettings{})
+	h := newSettingsHarness(store)
+	tt := ui.NewTester(h.build, 1280, 800)
+
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("click Dark: %v", err)
+	}
+	if h.view.State().Settings().Theme != ThemeDark {
+		t.Fatalf("theme = %v, want Dark", h.view.State().Settings().Theme)
+	}
+	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Dark().Content) {
+		t.Fatalf("content pixel in Dark = %+v, want %+v", got, theme.Dark().Content)
+	}
+
+	if err := tt.Click("Light"); err != nil {
+		t.Fatalf("click Light: %v", err)
+	}
+	if h.view.State().Settings().Theme != ThemeLight {
+		t.Fatalf("theme = %v, want Light", h.view.State().Settings().Theme)
+	}
+	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Light().Content) {
+		t.Fatalf("content pixel in Light = %+v, want %+v", got, theme.Light().Content)
+	}
+
+	if err := tt.Click("System"); err != nil {
+		t.Fatalf("click System: %v", err)
+	}
+	tt.SetDark(true)
+	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Dark().Content) {
+		t.Fatalf("System theme did not follow SetDark(true): %+v", got)
+	}
+	tt.SetDark(false)
+	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Light().Content) {
+		t.Fatalf("System theme did not follow SetDark(false): %+v", got)
+	}
+}
+
+func TestTranslucentNavToggleIsOffByDefaultAndAppliesLive(t *testing.T) {
+	store := NewMemoryStore(AppearanceSettings{})
+	h := newSettingsHarness(store)
+	tt := ui.NewTester(h.build, 1280, 800)
+	tt.SetVibrancy(true)
+	tt.Frame()
+
+	if err := tt.Click("Experimental"); err != nil {
+		t.Fatalf("open Experimental section: %v", err)
+	}
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	if !ok {
+		t.Fatalf("missing translucent navigation switch; texts %q", tt.Texts())
+	}
+	if sw.Checked {
+		t.Fatal("translucent navigation switch must be off by default")
+	}
+	if alpha := tt.Image().RGBAAt(10, 600).A; alpha != 255 {
+		t.Fatalf("nav pixel alpha when off = %d, want 255", alpha)
+	}
+
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	if !sw.Checked {
+		t.Fatal("translucent navigation switch did not turn on")
+	}
+	if len(h.vibrancy) != 1 || !h.vibrancy[0] {
+		t.Fatalf("vibrancy callback history = %v, want [true]", h.vibrancy)
+	}
+	if navAlpha := tt.Image().RGBAAt(10, 600).A; navAlpha >= 255 {
+		t.Fatalf("nav pixel alpha when translucent = %d, want < 255", navAlpha)
+	}
+	if contentAlpha := tt.Image().RGBAAt(800, 600).A; contentAlpha != 255 {
+		t.Fatalf("content pixel alpha = %d, want opaque 255", contentAlpha)
+	}
+
+	// Space toggles the focused switch back off.
+	tt.Key(0, ui.KeySpace)
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	if sw.Checked {
+		t.Fatal("Space did not toggle translucent navigation switch off")
+	}
+	if len(h.vibrancy) != 2 || h.vibrancy[1] {
+		t.Fatalf("vibrancy callback history = %v, want [true, false]", h.vibrancy)
+	}
+	if navAlpha := tt.Image().RGBAAt(10, 600).A; navAlpha != 255 {
+		t.Fatalf("nav pixel alpha after turning off = %d, want 255", navAlpha)
+	}
+}
+
+func TestSaveFailureBannerContrastAndRetentionInLightAndDark(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dark bool
+		pick string
+	}{
+		{name: "light", dark: false, pick: "Light"},
+		{name: "dark", dark: true, pick: "Dark"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := NewMemoryStore(AppearanceSettings{Theme: ThemeSystem})
+			store.SetSaveError(errors.New("read-only filesystem"))
+			h := newSettingsHarness(store)
+			tt := ui.NewTesterWith(h.build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
+
+			if err := tt.Click(tc.pick); err != nil {
+				t.Fatalf("click %s: %v", tc.pick, err)
+			}
+			tt.Frame() // extra frame verifies the banner is retained across builds
+
+			alert, ok := tt.AccessByRole(ui.RoleAlert, NoticeSaveFailed.Message())
+			if !ok {
+				t.Fatalf("missing save-failure alert InfoBar; texts %q", tt.Texts())
+			}
+
+			p := theme.For(tc.dark)
+			colors := p.StatusColors(theme.ToneError)
+			fill := colors.Background.Over(p.Content)
+
+			borderPx := tt.Image().RGBAAt(int(alert.Bounds.X+alert.Bounds.W/2), int(alert.Bounds.Y))
+			if !sameRGB(borderPx, colors.Border) {
+				t.Errorf("alert border pixel = %+v, want destructive border %+v", borderPx, colors.Border)
+			}
+			if got := theme.ContrastRatio(colors.Text, fill); got < 4.5 {
+				t.Errorf("save-failure text contrast = %.2f:1, want >= 4.5", got)
+			}
+			if got := theme.ContrastRatio(colors.Border, fill); got < 3.0 {
+				t.Errorf("save-failure border contrast = %.2f:1, want >= 3.0", got)
+			}
+		})
+	}
+}
+
+func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
+	store := NewMemoryStore(AppearanceSettings{})
+	h := newSettingsHarness(store)
+	tt := ui.NewTester(h.build, 1280, 800)
+
+	// Switch to compact width and switch to Experimental via compact tab bar.
+	tt.SetSize(640, 720)
+	if err := tt.Click("Experimental"); err != nil {
+		t.Fatalf("click compact Experimental tab: %v", err)
+	}
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
+	if !ok {
+		t.Fatalf("missing switch in compact mode; texts %q", tt.Texts())
+	}
+	if sw.Bounds.X+sw.Bounds.W > 640 {
+		t.Fatalf("switch overflows 640px viewport: %+v", sw.Bounds)
+	}
+
+	// Keyboard Space toggles the focused switch.
+	if err := tt.Click("Appearance"); err != nil {
+		t.Fatalf("click compact Appearance tab: %v", err)
+	}
+	tt.SetSize(1280, 800)
+
+	// Tab to the radio group and change selection with Right arrow.
+	reached := false
+	for range 12 {
+		tt.Key(0, ui.KeyTab)
+		if tt.Focused("System") {
+			reached = true
+			break
+		}
+	}
+	if !reached {
+		t.Fatal("Tab did not reach System appearance radio")
+	}
+	tt.Key(0, ui.KeyRight)
+	if h.view.State().Settings().Theme != ThemeLight {
+		t.Fatalf("Right arrow in radio group selected %v, want Light", h.view.State().Settings().Theme)
+	}
+}
+
+func sameRGB(got color.RGBA, want ui.Color) bool {
+	return absDiff(got.R, want.R) <= 2 && absDiff(got.G, want.G) <= 2 && absDiff(got.B, want.B) <= 2
+}
+
+func absDiff(a, b uint8) uint8 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
