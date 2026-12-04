@@ -1,0 +1,428 @@
+package mail
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"time"
+
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+// DeltaResponse is one provider delta page, or a provider-requested reset
+// that starts a replacement snapshot.
+type DeltaResponse struct {
+	page          domainmail.DeltaPage
+	responseBytes int
+	reset         domainshared.Option[domainmail.DeltaLink]
+}
+
+// NewDeltaPageResponse returns a page with the size of its HTTP response body.
+func NewDeltaPageResponse(page domainmail.DeltaPage, responseBytes int) DeltaResponse {
+	return DeltaResponse{page: page, responseBytes: responseBytes}
+}
+
+// NewDeltaResetResponse returns a reset to the provider-issued, validated link.
+func NewDeltaResetResponse(resetLink domainmail.DeltaLink) DeltaResponse {
+	return DeltaResponse{reset: domainshared.Some(resetLink)}
+}
+
+// Page returns the page and its response size when the response is a page.
+func (r DeltaResponse) Page() (domainmail.DeltaPage, int, bool) {
+	return r.page, r.responseBytes, !r.reset.IsSome()
+}
+
+// Reset returns the replacement link when the response is a reset.
+func (r DeltaResponse) Reset() (domainmail.DeltaLink, bool) { return r.reset.Get() }
+
+// Format prints the redacted form for every verb.
+func (r DeltaResponse) Format(state fmt.State, _ rune) {
+	if r.reset.IsSome() {
+		domainshared.WriteFormatted(state, "DeltaResponse::Reset(<redacted>)")
+		return
+	}
+	domainshared.WriteFormatted(state, "DeltaResponse::Page(<redacted>)")
+}
+
+// CachedMessage is a cached message with its raw body, when one is stored.
+type CachedMessage struct {
+	Message domainmail.Message
+	Body    domainshared.Option[domainmail.MessageBody]
+}
+
+// Format prints the redacted form for every verb.
+func (m CachedMessage) Format(state fmt.State, _ rune) {
+	domainshared.WriteFormatted(state, "CachedMessage(<redacted>)")
+}
+
+// MarkFolderReadReportKind is the shape of a provider's mark-folder-read result.
+type MarkFolderReadReportKind int
+
+const (
+	// MarkFolderReadNoUnread means the provider found no unread messages.
+	MarkFolderReadNoUnread MarkFolderReadReportKind = iota + 1
+	// MarkFolderReadFolderLevel means the provider returned one folder-wide status.
+	MarkFolderReadFolderLevel
+	// MarkFolderReadItems means the provider returned per-message counts.
+	MarkFolderReadItems
+)
+
+// MarkFolderReadStatus is the status of one folder-wide mark-read request.
+type MarkFolderReadStatus int
+
+const (
+	// MarkFolderReadConfirmed means the provider confirmed the request.
+	MarkFolderReadConfirmed MarkFolderReadStatus = iota + 1
+	// MarkFolderReadFailed means the provider explicitly reported a failure.
+	MarkFolderReadFailed
+	// MarkFolderReadUncertain means the provider could not establish the outcome.
+	MarkFolderReadUncertain
+)
+
+// MarkFolderReadBreakdown counts each outcome category of the unread set.
+type MarkFolderReadBreakdown struct {
+	Confirmed    int
+	Failed       int
+	Uncertain    int
+	NotAttempted int
+}
+
+// MarkFolderReadCounts partitions the provider's complete unread set by outcome.
+type MarkFolderReadCounts struct {
+	total     int
+	breakdown MarkFolderReadBreakdown
+}
+
+// NewMarkFolderReadCounts validates counts whose categories partition total.
+//
+// It returns appshared.ErrInvalidResponse when total is zero, a count is
+// negative, or the counts do not add up to total. An empty unread set uses
+// NoUnreadReport instead.
+func NewMarkFolderReadCounts(total int, breakdown MarkFolderReadBreakdown) (MarkFolderReadCounts, error) {
+	sum := 0
+	for _, count := range []int{breakdown.Confirmed, breakdown.Failed, breakdown.Uncertain, breakdown.NotAttempted} {
+		if count < 0 || count > math.MaxInt-sum {
+			return MarkFolderReadCounts{}, appshared.ErrInvalidResponse
+		}
+		sum += count
+	}
+	if total == 0 || sum != total {
+		return MarkFolderReadCounts{}, appshared.ErrInvalidResponse
+	}
+	return MarkFolderReadCounts{total: total, breakdown: breakdown}, nil
+}
+
+// Total returns the number of unread messages in the provider's result set.
+func (c MarkFolderReadCounts) Total() int { return c.total }
+
+// Breakdown returns the count of each outcome category.
+func (c MarkFolderReadCounts) Breakdown() MarkFolderReadBreakdown { return c.breakdown }
+
+func (c MarkFolderReadCounts) allFailed() bool {
+	return c.total > 0 && c.breakdown.Failed == c.total
+}
+
+// MarkFolderReadReport is a provider's result for marking one folder read.
+type MarkFolderReadReport struct {
+	kind   MarkFolderReadReportKind
+	status MarkFolderReadStatus
+	counts MarkFolderReadCounts
+}
+
+// NoUnreadReport reports that the provider found no unread messages.
+func NoUnreadReport() MarkFolderReadReport {
+	return MarkFolderReadReport{kind: MarkFolderReadNoUnread}
+}
+
+// FolderLevelReport reports one folder-wide status.
+func FolderLevelReport(status MarkFolderReadStatus) MarkFolderReadReport {
+	return MarkFolderReadReport{kind: MarkFolderReadFolderLevel, status: status}
+}
+
+// ItemsReport reports per-message counts.
+func ItemsReport(counts MarkFolderReadCounts) MarkFolderReadReport {
+	return MarkFolderReadReport{kind: MarkFolderReadItems, counts: counts}
+}
+
+// Kind returns the report's shape.
+func (r MarkFolderReadReport) Kind() MarkFolderReadReportKind { return r.kind }
+
+// Status returns the folder-wide status of a MarkFolderReadFolderLevel report.
+func (r MarkFolderReadReport) Status() MarkFolderReadStatus { return r.status }
+
+// Counts returns the per-message counts of a MarkFolderReadItems report.
+func (r MarkFolderReadReport) Counts() MarkFolderReadCounts { return r.counts }
+
+// MailCache reads and atomically updates one account's encrypted mail cache.
+//
+// Every method rejects a folder or account the cache does not own with
+// appshared.ErrCacheAccountMismatch, malformed stored values with
+// appshared.ErrCacheInvalidData, and storage failures with
+// appshared.ErrCacheUnavailable. Implementations are safe for concurrent use.
+type MailCache interface {
+	// ReplaceFolders replaces the visible folder tree and keeps matching cached
+	// records. Each folder's unread count is the provider-reported count; the
+	// displayed count follows it only when a delta round completes. Folder
+	// kinds are ignored: a cached folder keeps its stored kind.
+	ReplaceFolders(ctx context.Context, accountID domainshared.AccountID, folders []domainmail.Folder) error
+	// HasUnresolvedFolderKinds reports whether folder-kind resolution needs
+	// another provider attempt, including a pending account-level retry.
+	HasUnresolvedFolderKinds(ctx context.Context, accountID domainshared.AccountID) (bool, error)
+	// StoreFolderKinds stores assigned, absent, and unresolved kind outcomes.
+	// A complete resolution marks unmatched folders ordinary and clears the
+	// retry state; a partial one schedules a retry.
+	StoreFolderKinds(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		resolution domainmail.FolderKindResolution,
+	) error
+	// EnsureAccountSyncScope stores the account's initial cutoff once.
+	EnsureAccountSyncScope(ctx context.Context, accountID domainshared.AccountID, initialCutoff time.Time) error
+	// EnsureFolderSyncState returns the folder's checkpoint, creating it from
+	// the account cutoff for a new folder. A folder that is not cached is
+	// appshared.ErrCacheInvalidData.
+	EnsureFolderSyncState(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		initialCutoff time.Time,
+	) (SyncState, error)
+	// LoadFolderSyncState returns the folder's checkpoint without creating one.
+	LoadFolderSyncState(ctx context.Context, folder domainmail.FolderReference) (SyncState, bool, error)
+	// CommitMessageDeltaPage applies one page when expected still matches the
+	// stored checkpoint, and advances the revision with its changes. A
+	// complete page replaces the delta link, records completedAt, and sets the
+	// folder's displayed unread count to the provider's count, all in one
+	// transaction. A stale expected state is ErrSyncStateChanged.
+	CommitMessageDeltaPage(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		expected SyncState,
+		page domainmail.DeltaPage,
+		completedAt time.Time,
+	) (SyncState, error)
+	// BeginMessageFullResync saves a reset link when expected still matches
+	// the stored checkpoint. Cached messages stay visible until the final
+	// replacement page commits. A stale expected state is ErrSyncStateChanged.
+	BeginMessageFullResync(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		expected SyncState,
+		resetLink domainmail.DeltaLink,
+	) (SyncState, error)
+	// ListFolders returns the visible folders with their stored kinds and
+	// displayed unread counts.
+	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
+	// ListMessages returns cached message metadata newest first.
+	ListMessages(ctx context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error)
+	// ReadMessage returns a cached message and its raw body, if stored.
+	ReadMessage(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+	) (CachedMessage, bool, error)
+	// MessageReadState returns the cached read state of a message in folder.
+	MessageReadState(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+	) (domainmail.ReadState, bool, error)
+	// SetMessageReadState stores a confirmed read state and removes the folder
+	// recovery marker in one transaction. An absent message is ErrMessageNotCached.
+	SetMessageReadState(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		readState domainmail.ReadState,
+	) error
+	// FolderWriteSyncRequired reports whether folder is blocked until a
+	// complete delta round commits.
+	FolderWriteSyncRequired(ctx context.Context, folder domainmail.FolderReference) (bool, error)
+	// RequireFolderWriteSync durably commits a folder recovery marker before a
+	// message write is dispatched.
+	RequireFolderWriteSync(ctx context.Context, folder domainmail.FolderReference) error
+	// ClearFolderWriteSyncRequirement removes the folder recovery marker after
+	// a definite provider outcome.
+	ClearFolderWriteSyncRequirement(ctx context.Context, folder domainmail.FolderReference) error
+	// SetMessageFollowUpFlagStatus stores a confirmed follow-up status and
+	// removes the folder recovery marker in one transaction.
+	SetMessageFollowUpFlagStatus(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		status domainmail.FollowUpFlagStatus,
+	) error
+	// MoveCachedMessage moves a cached row, body included, to destination
+	// under the provider-confirmed destinationID. When the destination already
+	// holds that ID, destination values win and missing values are filled from
+	// the source. Equal folders or a missing destination is
+	// appshared.ErrCacheInvalidData; an error leaves the source unchanged.
+	MoveCachedMessage(
+		ctx context.Context,
+		source, destination domainmail.FolderReference,
+		sourceID, destinationID domainshared.MessageID,
+	) error
+	// CopyCachedMessage copies a cached row and body to destination under the
+	// provider-confirmed destinationID and keeps the source. Equal folders or
+	// equal IDs are appshared.ErrCacheInvalidData.
+	CopyCachedMessage(
+		ctx context.Context,
+		source, destination domainmail.FolderReference,
+		sourceID, destinationID domainshared.MessageID,
+	) error
+	// StoreMessageBody stores an opened raw body while its message stays cached.
+	StoreMessageBody(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		body domainmail.MessageBody,
+	) error
+	// LoadPendingSend returns the account's unresolved, body-free send marker.
+	LoadPendingSend(ctx context.Context, accountID domainshared.AccountID) (domainmail.PendingSend, bool, error)
+	// StagePendingSend durably stores a send marker before dispatch. An
+	// existing marker is ErrSendAlreadyPending.
+	StagePendingSend(ctx context.Context, pending domainmail.PendingSend) error
+	// AdvancePendingSend atomically replaces expected with next. A different
+	// stored marker is ErrPendingSendMismatch; none is ErrPendingSendNotFound.
+	AdvancePendingSend(ctx context.Context, expected, next domainmail.PendingSend) error
+	// ClearPendingSend removes only the marker with operationID. A different
+	// marker is ErrPendingSendMismatch; none is ErrPendingSendNotFound.
+	ClearPendingSend(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		operationID domainmail.SendOperationID,
+	) error
+}
+
+// MailProvider is the mail operations the application needs from the
+// connected account's provider.
+//
+// Every write is submitted exactly once. A write that may have reached the
+// provider without exact confirmation returns its "outcome unknown" error and
+// is never retried. Moves, deletes, and junk changes must not be refused for
+// read-receipt risk. A method the provider does not implement returns
+// appshared.ErrUnsupportedOperation. Implementations are safe for concurrent use.
+type MailProvider interface {
+	// MailCapabilities returns the mail actions the provider supports for the
+	// account. Workflows check it before reserving, staging markers, or writing.
+	MailCapabilities(ctx context.Context, accountID domainshared.AccountID) (domainaccount.MailCapabilities, error)
+	// ListFolders lists the account's visible mail folders.
+	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
+	// FreshFolderHierarchy reads and validates the complete folder hierarchy,
+	// hidden and unsupported folders included.
+	FreshFolderHierarchy(ctx context.Context, accountID domainshared.AccountID) (FolderHierarchySnapshot, error)
+	// CreateFolder creates one folder and returns its confirmed reference, or
+	// ErrFolderWriteOutcomeUnknown.
+	CreateFolder(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		request FolderCreateRequest,
+	) (domainmail.FolderReference, error)
+	// RenameFolder renames one folder whose parent the workflow read under its
+	// reservation (the mailbox root for a root child).
+	RenameFolder(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		request FolderRenameRequest,
+		expectedParent domainmail.FolderReference,
+	) (domainmail.FolderReference, error)
+	// MoveFolder moves one folder below another and returns its confirmed reference.
+	MoveFolder(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		request FolderMoveRequest,
+	) (domainmail.FolderReference, error)
+	// MessageDeltaPage loads one page of folder changes, or a reset when the
+	// cursor expired. continuation is None for the initial query; resumed
+	// links are validated before the user's credential is attached.
+	MessageDeltaPage(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		continuation domainshared.Option[domainmail.DeltaLink],
+	) (DeltaResponse, error)
+	// FetchMessageBody fetches an untrusted raw body of a cached message.
+	FetchMessageBody(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+	) (domainmail.MessageBody, error)
+	// SetMessageReadState sets one message's read state and returns the
+	// confirmed state, or ErrMessageUpdateOutcomeUnknown.
+	SetMessageReadState(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		requested domainmail.ReadState,
+	) (domainmail.ReadState, error)
+	// MarkFolderRead marks every currently unread message of folder read.
+	MarkFolderRead(ctx context.Context, folder domainmail.FolderReference) (MarkFolderReadReport, error)
+	// SetMessageFollowUpFlagStatus sets Flagged, Complete, or NotFlagged and
+	// returns the confirmed status, or ErrMessageUpdateOutcomeUnknown.
+	SetMessageFollowUpFlagStatus(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		status domainmail.FollowUpFlagStatus,
+	) (domainmail.FollowUpFlagStatus, error)
+	// MoveMessage moves one message and returns its confirmed ID at the
+	// destination, or ErrMoveOutcomeUnknown.
+	MoveMessage(
+		ctx context.Context,
+		source domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		destination domainmail.FolderReference,
+	) (domainshared.MessageID, error)
+	// CopyMessage copies one message and returns the confirmed, different
+	// destination ID, or ErrCopyOutcomeUnknown.
+	CopyMessage(
+		ctx context.Context,
+		source domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		destination domainmail.FolderReference,
+	) (domainshared.MessageID, error)
+	// SetJunkStatus moves a message to the resolved Junk Email or Inbox folder
+	// and returns its confirmed destination ID, or ErrMoveOutcomeUnknown.
+	SetJunkStatus(
+		ctx context.Context,
+		source domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		status domainmail.JunkStatus,
+		destinationFolderID domainshared.FolderID,
+	) (domainshared.MessageID, error)
+	// WellKnownFolder resolves the account's folder of kind. found is false
+	// only when the provider confirmed the mailbox has none; any doubt is an error.
+	WellKnownFolder(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		kind domainmail.FolderKind,
+	) (folder domainmail.FolderReference, found bool, err error)
+	// FolderKinds resolves which folder the mailbox uses for each kind.
+	FolderKinds(ctx context.Context, accountID domainshared.AccountID) (domainmail.FolderKindResolution, error)
+	// SendMail sends one plain-text message, or returns ErrSendOutcomeUnknown.
+	SendMail(ctx context.Context, accountID domainshared.AccountID, draft domainmail.Draft) error
+	// ReplyToMessage replies using the source's reply recipients.
+	ReplyToMessage(ctx context.Context, accountID domainshared.AccountID, draft domainmail.ReplyDraft) error
+	// ReadForwardSourceText reads a verified plain-text source snapshot. It
+	// performs no write.
+	ReadForwardSourceText(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		source domainmail.ReplySource,
+	) (domainmail.ForwardSourceText, error)
+	// CreateReplyAllDraft creates one reply-all draft and returns its ID.
+	CreateReplyAllDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		draft domainmail.ReplyAllDraft,
+	) (domainshared.MessageID, error)
+	// CreateForwardDraft creates one forward draft and returns its ID.
+	CreateForwardDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		submission domainmail.ForwardSubmission,
+	) (domainshared.MessageID, error)
+	// SendDraft sends one previously created draft.
+	SendDraft(ctx context.Context, accountID domainshared.AccountID, draftID domainshared.MessageID) error
+}
