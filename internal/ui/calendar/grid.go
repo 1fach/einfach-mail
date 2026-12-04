@@ -149,7 +149,7 @@ func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette
 		card.Background(p.ListActive)
 	}
 	return card.Children(func() {
-		if event.event.Time().IsAllDay() {
+		if event.span.allDay {
 			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.FontCaption).Bold().SingleLine()
 			if selected {
 				title.TextColor(p.OnPrimary)
