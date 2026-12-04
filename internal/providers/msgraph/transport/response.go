@@ -397,7 +397,10 @@ func classifyCalendarDeltaContinuation(resp *http.Response, maxBytes int64) (Cal
 			return CalendarDeltaTransportResponse{}, err
 		}
 		if !isSyncStateNotFound(body) {
-			return CalendarDeltaTransportResponse{}, ErrTransport
+			if resp.StatusCode == http.StatusRequestTimeout {
+				return CalendarDeltaTransportResponse{}, ErrTransport
+			}
+			return CalendarDeltaTransportResponse{}, ErrDeltaCursorRejected
 		}
 		if locErr != nil {
 			return CalendarDeltaTransportResponse{}, locErr

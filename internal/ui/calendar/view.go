@@ -1,11 +1,13 @@
 package calendar
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	appshared "einfach-mail/internal/application/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -201,9 +203,13 @@ func (v *View) buildCommands(c *ui.Context) {
 // creation bars.
 func (v *View) buildNotices(c *ui.Context) {
 	message, tone, alert := v.statusNotice()
-	components.InfoBar(c, components.InfoBarSpec{
+	status := components.InfoBarSpec{
 		ID: "calendar-status", Tone: tone, Message: message, Alert: alert, AccessibleLabel: message,
-	})
+	}
+	if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrDeltaCursorRejected) {
+		status.ActionLabel, status.OnAction = rebuildWeekLabel, v.RebuildWeek
+	}
+	components.InfoBar(c, status)
 	if v.week.IsUTCFallback() {
 		components.InfoBar(c, components.InfoBarSpec{ID: "calendar-utc", Tone: theme.ToneWarning, Message: utcFallbackMessage})
 	}

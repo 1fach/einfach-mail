@@ -22,6 +22,9 @@ var (
 	ErrAccessDenied = errors.New("microsoft graph access denied")
 	// ErrRateLimited reports HTTP 429 Too Many Requests from Microsoft Graph.
 	ErrRateLimited = errors.New("microsoft graph rate limited")
+	// ErrDeltaCursorRejected reports a calendar delta continuation that Graph refused with a
+	// client error other than a documented reset, so the saved cursor cannot be reused.
+	ErrDeltaCursorRejected = errors.New("microsoft graph rejected the calendar delta cursor")
 
 	// ErrMessageUpdateOutcomeUnknown reports an uncertain message PATCH outcome.
 	ErrMessageUpdateOutcomeUnknown = errors.New("message update outcome unknown")

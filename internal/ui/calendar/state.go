@@ -190,7 +190,15 @@ func (v *View) spawnIn(ctx context.Context, work func(ctx context.Context) func(
 }
 
 // Refresh shows the cached week, then syncs it and shows the result.
-func (v *View) Refresh() {
+func (v *View) Refresh() { v.refresh((*appcalendar.CalendarWorkflow).SyncView) }
+
+// RebuildWeek shows the cached week, then replaces it from a fresh server
+// scan. It is offered when the server rejected the week's saved sync position.
+func (v *View) RebuildWeek() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) }
+
+func (v *View) refresh(
+	run func(*appcalendar.CalendarWorkflow, context.Context, domaincalendar.ViewReference) (appcalendar.SyncReport, error),
+) {
 	if v.status.active() || v.closed || v.workflow == nil {
 		return
 	}
@@ -205,7 +213,7 @@ func (v *View) Refresh() {
 			return func() { v.finishRefresh(id, appcalendar.Snapshot{}, err, nil) }
 		}
 		v.postUI(func() { v.showCached(id, cached) })
-		_, syncErr := workflow.SyncView(ctx, view)
+		_, syncErr := run(workflow, ctx, view)
 		snapshot, err := workflow.LoadCachedView(ctx, view)
 		return func() { v.finishRefresh(id, snapshot, err, syncErr) }
 	})

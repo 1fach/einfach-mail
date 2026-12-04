@@ -63,6 +63,9 @@ var (
 	ErrRepeatedCursor = errors.New("the service repeated a synchronization cursor")
 	// ErrRepeatedDeltaReset reports a provider that reset the cursor more often than allowed.
 	ErrRepeatedDeltaReset = errors.New("the service repeatedly reset the synchronization state")
+	// ErrDeltaCursorRejected reports a saved delta cursor the provider refused with
+	// an undocumented client error. Only a rebuild from a fresh initial request recovers it.
+	ErrDeltaCursorRejected = errors.New("the service rejected the saved synchronization position")
 	// ErrPageLimitExceeded reports an attempt that reached MaxDeltaPagesPerAttempt.
 	ErrPageLimitExceeded = errors.New("the synchronization reached its per-attempt page limit")
 	// ErrResponseLimitExceeded reports an attempt that reached MaxSyncResponseBytes.
