@@ -38,6 +38,9 @@ type PreviewOptions struct {
 	CalendarViewFactory CalendarViewFactory
 	OnVibrancyChange    func(enabled bool)
 	PostUI              func(func())
+	// Now is the instant the synthetic mail is seeded relative to. The zero
+	// value means the current time.
+	Now time.Time
 }
 
 // NewPreviewWorkspace constructs a self-contained offline Workspace backed by
@@ -46,7 +49,10 @@ type PreviewOptions struct {
 func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 	account := previewAccount(opts.Scenario)
 	restores := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
-	now := time.Now().UTC()
+	now := opts.Now.UTC()
+	if opts.Now.IsZero() {
+		now = time.Now().UTC()
+	}
 	folders, messages, bodies := previewSeedMail(account.Profile.ID(), now)
 	provider := &previewProvider{
 		account:  account,

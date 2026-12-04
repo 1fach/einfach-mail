@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/workspace"
@@ -25,6 +26,8 @@ type previewConfig struct {
 	HasWindowSize      bool
 	WindowWidth        int
 	WindowHeight       int
+	// Now seeds the preview mail relative to it; zero means the current time.
+	Now time.Time
 }
 
 func parsePreviewConfig(lookup func(string) (string, bool)) (previewConfig, error) {

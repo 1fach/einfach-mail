@@ -245,11 +245,12 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		Enabled:            true,
 		Scenario:           workspace.PreviewFullAccess,
 		InitialDestination: workspace.DestinationSettings,
+		Now:                testNow,
 	}, func(enabled bool) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
 	}, &previewHTMLRenderer{})
 
-	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
+	tt := ui.NewTesterWith(ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account on Settings > Accounts; texts=%q", tt.Texts())
 	}
