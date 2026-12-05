@@ -241,7 +241,15 @@ func (h *mailTestHarness) permissionRequests() []appaccount.PermissionRequest {
 
 func waitMailUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	waitMailUntilWithin(t, tt, 3*time.Second, cond, desc)
+}
+
+// waitMailUntilWithin is waitMailUntil with a caller-chosen deadline, for
+// waits that cover intrinsically slow background work such as sanitizing a
+// multi-megabyte body under the race detector.
+func waitMailUntilWithin(t *testing.T, tt *ui.Tester, timeout time.Duration, cond func() bool, desc string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		tt.Frame()
 		if cond() {
