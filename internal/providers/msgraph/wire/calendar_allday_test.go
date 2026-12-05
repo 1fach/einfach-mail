@@ -115,10 +115,7 @@ func versionedFixtureEvent(t *testing.T, view calendar.ViewReference, allDay boo
 		t.Fatal(err)
 	}
 	version, _ := calendar.NewEventVersion("ck-1")
-	versioned, err := calendar.NewVersionedEvent(occurrence, version)
-	if err != nil {
-		t.Fatalf("NewVersionedEvent: %v", err)
-	}
+	versioned := calendar.NewVersionedEvent(occurrence, version)
 	return versioned
 }
 

@@ -52,9 +52,9 @@ func TestUnknownAllDayCreationIsRecoveredNotResent(t *testing.T) {
 	f := newCalendarFixture(t).synced(t)
 	creation := applicationtest.AllDayCreation(f.view, "Synthetic offsite")
 	f.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
-		return domaincalendar.Occurrence{}, appcalendar.ErrEventCreationOutcomeUnknown
+		return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
 	}
-	if _, err := f.workflow.CreateEvent(context.Background(), creation); !errors.Is(err, appcalendar.ErrEventCreationOutcomeUnknown) {
+	if _, err := f.workflow.CreateEvent(context.Background(), creation); !errors.Is(err, appcalendar.ErrCreationOutcomeUnknown) {
 		t.Fatalf("CreateEvent() error = %v", err)
 	}
 	if _, found := f.cache.Pending(); !found {

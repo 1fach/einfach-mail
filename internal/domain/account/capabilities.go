@@ -148,6 +148,10 @@ const (
 	CalendarActionUpdateEvent
 	// CalendarActionDeleteEvent deletes calendar events.
 	CalendarActionDeleteEvent
+	// CalendarActionWriteAllDayEvents creates and edits all-day events, and
+	// converts events between timed and all-day. It adds to, and never
+	// replaces, the create and update actions.
+	CalendarActionWriteAllDayEvents
 )
 
 func (a CalendarAction) String() string {
@@ -160,17 +164,20 @@ func (a CalendarAction) String() string {
 		return "UpdateEvent"
 	case CalendarActionDeleteEvent:
 		return "DeleteEvent"
+	case CalendarActionWriteAllDayEvents:
+		return "WriteAllDayEvents"
 	default:
 		return fmt.Sprintf("CalendarAction(%d)", int(a))
 	}
 }
 
 func (a CalendarAction) valid() bool {
-	return a >= CalendarActionViewEvents && a <= CalendarActionDeleteEvent
+	return a >= CalendarActionViewEvents && a <= CalendarActionWriteAllDayEvents
 }
 
 func (a CalendarAction) isWrite() bool {
-	return a == CalendarActionCreateEvent || a == CalendarActionUpdateEvent || a == CalendarActionDeleteEvent
+	return a == CalendarActionCreateEvent || a == CalendarActionUpdateEvent ||
+		a == CalendarActionDeleteEvent || a == CalendarActionWriteAllDayEvents
 }
 
 // CalendarCapabilities is the set of calendar operations an account's provider supports.
@@ -209,6 +216,18 @@ func FullCalendarCapabilities() CalendarCapabilities {
 		CalendarActionCreateEvent,
 		CalendarActionUpdateEvent,
 		CalendarActionDeleteEvent,
+		CalendarActionWriteAllDayEvents,
+	)
+}
+
+// TimedCalendarCapabilities returns every calendar action except writing
+// all-day events, for providers that only write timed events.
+func TimedCalendarCapabilities() CalendarCapabilities {
+	return NewCalendarCapabilities(
+		CalendarActionViewEvents,
+		CalendarActionCreateEvent,
+		CalendarActionUpdateEvent,
+		CalendarActionDeleteEvent,
 	)
 }
 
@@ -224,7 +243,7 @@ func (c CalendarCapabilities) IsReadOnly() bool {
 
 func (c CalendarCapabilities) String() string {
 	var supported []CalendarAction
-	for action := CalendarActionViewEvents; action <= CalendarActionDeleteEvent; action++ {
+	for action := CalendarActionViewEvents; action <= CalendarActionWriteAllDayEvents; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

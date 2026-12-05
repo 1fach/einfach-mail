@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
@@ -384,8 +385,7 @@ func validateStagedCreation(creation domaincalendar.EventCreation) error {
 	if creation.IsLegacyPending() {
 		return appshared.ErrCacheInvalidData
 	}
-	occTime := creation.Draft().Time()
-	if occTime.IsAllDay() || !occTime.Overlaps(creation.View().Range()) {
+	if !creation.Draft().Time().Overlaps(creation.View().Range()) {
 		return appshared.ErrCacheInvalidData
 	}
 	return nil
@@ -411,6 +411,7 @@ type rawPendingCreation struct {
 	endNano        int64
 	resolution     string
 	viewScope      string
+	isAllDay       bool
 }
 
 func readPendingEventCreation(
@@ -428,7 +429,7 @@ func readPendingEventCreation(
 		        local_start_seconds, local_start_nanoseconds,
 		        local_end_seconds, local_end_nanoseconds,
 		        time_zone, start_seconds, start_nanoseconds,
-		        end_seconds, end_nanoseconds, resolution, view_scope
+		        end_seconds, end_nanoseconds, resolution, view_scope, is_all_day
 		 FROM calendar_pending_event_creation
 		 WHERE account_id = ?1`,
 		accountID,
@@ -452,6 +453,7 @@ func readPendingEventCreation(
 		&raw.endNano,
 		&raw.resolution,
 		&raw.viewScope,
+		&raw.isAllDay,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domaincalendar.PendingEventCreation{}, false, nil
@@ -508,16 +510,9 @@ func decodePendingEventCreation(
 	if err != nil {
 		return domaincalendar.PendingEventCreation{}, mapStorageError("decode pending creation end", err)
 	}
-	draft, err := domaincalendar.NewTimedEventDraft(domaincalendar.TimedEventInput{
-		Subject:    raw.subject,
-		LocalStart: localStart,
-		LocalEnd:   localEnd,
-		TimeZone:   tz,
-		Start:      start,
-		End:        end,
-	})
+	draft, err := decodePendingDraft(raw, localStart, localEnd, tz, start, end)
 	if err != nil {
-		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
+		return domaincalendar.PendingEventCreation{}, err
 	}
 	creationID, err := domaincalendar.ParseEventCreationID(raw.creationID)
 	if err != nil {
@@ -547,6 +542,42 @@ func decodePendingEventCreation(
 	}
 }
 
+// decodePendingDraft rebuilds the saved draft. An all-day marker must hold
+// midnights, in UTC, of both its dates in every time column.
+func decodePendingDraft(
+	raw rawPendingCreation,
+	localStart, localEnd domaincalendar.LocalDateTime,
+	zone domaincalendar.TimeZoneID,
+	start, end time.Time,
+) (domaincalendar.EventDraft, error) {
+	if !raw.isAllDay {
+		draft, err := domaincalendar.NewTimedEventDraft(domaincalendar.TimedEventInput{
+			Subject:    raw.subject,
+			LocalStart: localStart,
+			LocalEnd:   localEnd,
+			TimeZone:   zone,
+			Start:      start,
+			End:        end,
+		})
+		if err != nil {
+			return domaincalendar.EventDraft{}, appshared.ErrCacheInvalidData
+		}
+		return draft, nil
+	}
+	draft, err := domaincalendar.NewAllDayEventDraft(raw.subject, localStart.Date(), localEnd.Date())
+	if err != nil {
+		return domaincalendar.EventDraft{}, appshared.ErrCacheInvalidData
+	}
+	startDate, endDate, _ := draft.Time().AllDay()
+	consistent := localStart == draft.LocalStart() && localEnd == draft.LocalEnd() &&
+		zone == draft.TimeZone() &&
+		start.Equal(startDate.MidnightUTC()) && end.Equal(endDate.MidnightUTC())
+	if !consistent {
+		return domaincalendar.EventDraft{}, appshared.ErrCacheInvalidData
+	}
+	return draft, nil
+}
+
 func decodeLocalDateTime(seconds, nanoseconds int64) (domaincalendar.LocalDateTime, error) {
 	t, err := store.TimeFromParts(seconds, nanoseconds)
 	if err != nil {
@@ -566,8 +597,10 @@ func writePendingEventCreation(
 ) error {
 	draft := creation.Draft()
 	start, end, timed := draft.Time().Timed()
-	if !timed {
-		return appshared.ErrCacheInvalidData
+	allDay := !timed
+	if allDay {
+		startDate, endDate, _ := draft.Time().AllDay()
+		start, end = startDate.MidnightUTC(), endDate.MidnightUTC()
 	}
 	localStartSec, localStartNano := store.TimeToParts(draft.LocalStart().AssumeUTC())
 	localEndSec, localEndNano := store.TimeToParts(draft.LocalEnd().AssumeUTC())
@@ -595,10 +628,11 @@ func writePendingEventCreation(
 			start_nanoseconds,
 			end_seconds,
 			end_nanoseconds,
-			view_scope
+			view_scope,
+			is_all_day
 		) VALUES (
 			?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded'
+			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded', ?19
 		)`,
 		creation.View().AccountID().Value(),
 		scope.startSeconds,
@@ -618,6 +652,7 @@ func writePendingEventCreation(
 		startNano,
 		endSec,
 		endNano,
+		allDay,
 	); err != nil {
 		return mapStorageError("insert pending event creation", err)
 	}

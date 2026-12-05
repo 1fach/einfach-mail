@@ -401,11 +401,7 @@ func (p *Provider) LoadVersionedEvent(
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, appshared.ErrInvalidResponse
 	}
-	versioned, err := domaincalendar.NewVersionedEvent(occ, version)
-	if err != nil {
-		return domaincalendar.VersionedEvent{}, appcalendar.ErrEventNotEditable
-	}
-	return versioned, nil
+	return domaincalendar.NewVersionedEvent(occ, version), nil
 }
 
 // UpdateEvent implements [appcalendar.CalendarProvider].

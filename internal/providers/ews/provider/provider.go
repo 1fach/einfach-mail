@@ -102,7 +102,7 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionRenameFolder,
 		domainaccount.MailActionMoveFolder,
 	)
-	return domainaccount.NewCapabilities(mail, domainaccount.FullCalendarCapabilities())
+	return domainaccount.NewCapabilities(mail, domainaccount.TimedCalendarCapabilities())
 }
 
 // Provider implements [appaccount.AccountProvider] and [appaccount.SessionProvider]

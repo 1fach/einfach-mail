@@ -206,7 +206,7 @@ func (w *CalendarWorkflow) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (CreationOutcome, error) {
-	reservation, err := w.reserveWrite(ctx, creation.View(), domainshared.Some(domainaccount.CalendarActionCreateEvent))
+	reservation, err := w.reserveWrite(ctx, creation.View(), RequiredCreateActions(creation)...)
 	if err != nil {
 		return CreationOutcome{}, err
 	}
@@ -230,7 +230,7 @@ func (w *CalendarWorkflow) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (CreationOutcome, error) {
-	reservation, err := w.reserveWrite(ctx, creation.View(), domainshared.None[domainaccount.CalendarAction]())
+	reservation, err := w.reserveWrite(ctx, creation.View())
 	if err != nil {
 		return CreationOutcome{}, err
 	}
@@ -274,7 +274,7 @@ func (w *CalendarWorkflow) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
-	reservation, err := w.reserveWrite(ctx, event.Reference(), domainshared.None[domainaccount.CalendarAction]())
+	reservation, err := w.reserveWrite(ctx, event.Reference())
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, err
 	}
@@ -297,7 +297,7 @@ func (w *CalendarWorkflow) LoadVersionedEvent(
 // views sync.
 func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalendar.EventUpdate) (UpdateOutcome, error) {
 	view := update.Source().Occurrence().Reference()
-	reservation, err := w.reserveMarkedWrite(ctx, view, domainaccount.CalendarActionUpdateEvent)
+	reservation, err := w.reserveMarkedWrite(ctx, view, RequiredUpdateActions(update)...)
 	if err != nil {
 		return UpdateOutcome{}, err
 	}
@@ -326,17 +326,37 @@ func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar
 	return DeletionOutcome{CacheErr: w.cache.CommitEventDeletion(ctx, event)}, nil
 }
 
-// reserveWrite checks the account and the optional capability, reserves the
+// RequiredCreateActions returns the calendar actions a creation needs: the
+// create action, and for an all-day event the all-day action too.
+func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccount.CalendarAction {
+	return withAllDayAction(domainaccount.CalendarActionCreateEvent, creation.Draft().Time().IsAllDay())
+}
+
+// RequiredUpdateActions returns the calendar actions an update needs: the
+// update action, and the all-day action when the event is or becomes all-day.
+func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.CalendarAction {
+	involvesAllDay := update.Source().Occurrence().Time().IsAllDay() || update.Draft().Time().IsAllDay()
+	return withAllDayAction(domainaccount.CalendarActionUpdateEvent, involvesAllDay)
+}
+
+func withAllDayAction(action domainaccount.CalendarAction, allDay bool) []domainaccount.CalendarAction {
+	if allDay {
+		return []domainaccount.CalendarAction{action, domainaccount.CalendarActionWriteAllDayEvents}
+	}
+	return []domainaccount.CalendarAction{action}
+}
+
+// reserveWrite checks the account and the capabilities, reserves the
 // account, and requires the view to be write-ready.
 func (w *CalendarWorkflow) reserveWrite(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
-	action domainshared.Option[domainaccount.CalendarAction],
+	actions ...domainaccount.CalendarAction,
 ) (*appshared.Reservation, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return nil, err
 	}
-	if err := w.ensureCalendarAction(ctx, action); err != nil {
+	if err := w.ensureCalendarActions(ctx, actions); err != nil {
 		return nil, err
 	}
 	reservation, err := w.reservations.ReserveAccount(w.accountID)
@@ -358,9 +378,9 @@ func (w *CalendarWorkflow) reserveWrite(
 func (w *CalendarWorkflow) reserveMarkedWrite(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
-	action domainaccount.CalendarAction,
+	actions ...domainaccount.CalendarAction,
 ) (*appshared.Reservation, error) {
-	reservation, err := w.reserveWrite(ctx, view, domainshared.Some(action))
+	reservation, err := w.reserveWrite(ctx, view, actions...)
 	if err != nil {
 		return nil, err
 	}
@@ -371,20 +391,21 @@ func (w *CalendarWorkflow) reserveMarkedWrite(
 	return reservation, nil
 }
 
-func (w *CalendarWorkflow) ensureCalendarAction(
+func (w *CalendarWorkflow) ensureCalendarActions(
 	ctx context.Context,
-	action domainshared.Option[domainaccount.CalendarAction],
+	actions []domainaccount.CalendarAction,
 ) error {
-	required, hasAction := action.Get()
-	if !hasAction {
+	if len(actions) == 0 {
 		return nil
 	}
 	capabilities, err := w.provider.CalendarCapabilities(ctx)
 	if err != nil {
 		return fmt.Errorf("read calendar capabilities: %w", err)
 	}
-	if !capabilities.Supports(required) {
-		return appshared.ErrUnsupportedOperation
+	for _, action := range actions {
+		if !capabilities.Supports(action) {
+			return appshared.ErrUnsupportedOperation
+		}
 	}
 	return nil
 }

@@ -17,8 +17,8 @@ var (
 	ErrInvalidEventTimeZone = errors.New("calendar event time zone must be a non-empty identifier")
 	// ErrInvalidEventCreation reports a creation whose endpoints fall outside its view.
 	ErrInvalidEventCreation = errors.New("calendar event endpoints must fit the selected view")
-	// ErrInvalidEventDraft reports a draft with an invalid title or unordered times.
-	ErrInvalidEventDraft = errors.New("calendar event draft must contain a title and ordered timed values")
+	// ErrInvalidEventDraft reports a draft with an invalid title or an unordered time or date range.
+	ErrInvalidEventDraft = errors.New("calendar event draft must contain a title and an ordered time or date range")
 )
 
 const maxTimeZoneIDBytes = 255
@@ -96,10 +96,11 @@ type TimedEventInput struct {
 	End        time.Time
 }
 
-// EventDraft is a one-off timed event's source local schedule and resolved UTC range.
+// EventDraft is a one-off event's source local schedule and resolved range.
 //
-// The source values keep what the user entered. The UTC range is the
-// unambiguous instant range sent to the provider and used by the cache.
+// The source values keep what the user entered. For a timed event the range
+// is the unambiguous UTC instant range sent to the provider and used by the
+// cache. For an all-day event it is the date range, which no zone converts.
 type EventDraft struct {
 	subject              string
 	localStart, localEnd LocalDateTime
@@ -130,6 +131,35 @@ func NewTimedEventDraft(input TimedEventInput) (EventDraft, error) {
 	}, nil
 }
 
+// allDayTimeZone is the zone an all-day draft names: Graph needs the midnight
+// start and end of an all-day event in one zone, and UTC is the zone it
+// returns them in.
+var allDayTimeZone = TimeZoneID{value: "UTC"}
+
+// NewAllDayEventDraft creates a valid one-off all-day event draft over the
+// half-open date range start to endExclusive, so a one-day event ends on the
+// next date. Its local values are the midnights of both dates, in UTC.
+//
+// It returns ErrInvalidEventDraft for a blank or control-containing subject
+// or an empty or reversed date range. The subject is trimmed.
+func NewAllDayEventDraft(subject string, start, endExclusive Date) (EventDraft, error) {
+	normalized, ok := normalizedEventSubject(subject)
+	if !ok {
+		return EventDraft{}, ErrInvalidEventDraft
+	}
+	occurrenceTime, err := NewAllDayOccurrence(start, endExclusive)
+	if err != nil {
+		return EventDraft{}, ErrInvalidEventDraft
+	}
+	return EventDraft{
+		subject:    normalized,
+		localStart: LocalDateTime{date: start},
+		localEnd:   LocalDateTime{date: endExclusive},
+		timeZone:   allDayTimeZone,
+		time:       occurrenceTime,
+	}, nil
+}
+
 // Subject returns the trimmed user-entered subject.
 func (d EventDraft) Subject() string { return d.subject }
 
@@ -142,7 +172,7 @@ func (d EventDraft) LocalEnd() LocalDateTime { return d.localEnd }
 // TimeZone returns the source zone used to resolve the local schedule.
 func (d EventDraft) TimeZone() TimeZoneID { return d.timeZone }
 
-// Time returns the resolved UTC timed range.
+// Time returns the resolved UTC timed range, or the all-day date range.
 func (d EventDraft) Time() OccurrenceTime { return d.time }
 
 func (EventDraft) String() string { return "EventDraft(" + shared.Redacted + ")" }
@@ -205,16 +235,20 @@ func (EventCreation) String() string { return "EventCreation(" + shared.Redacted
 // Format prints the redacted form for every verb.
 func (c EventCreation) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, c.String()) }
 
-// draftFitsView reports whether both local endpoint dates fall in the view's
-// dates and the UTC range starts at or after the view start and ends before
-// the view end.
+// draftFitsView reports whether the draft lies inside the view. A timed draft
+// has both local endpoint dates in the view's dates and its UTC range starting
+// at or after the view start and ending before the view end. An all-day draft
+// has its dates inside the view's dates; its exclusive end may be the view's
+// exclusive end.
 func draftFitsView(draft EventDraft, viewRange ViewRange) bool {
+	if startDate, endExclusive, allDay := draft.time.AllDay(); allDay {
+		return viewRange.startDate.Compare(startDate) <= 0 && endExclusive.Compare(viewRange.endDateExclusive) <= 0
+	}
 	dateFits := func(date Date) bool {
 		return viewRange.startDate.Compare(date) <= 0 && date.Compare(viewRange.endDateExclusive) < 0
 	}
-	start, end, timed := draft.time.Timed()
-	return timed &&
-		dateFits(draft.localStart.date) &&
+	start, end, _ := draft.time.Timed()
+	return dateFits(draft.localStart.date) &&
 		dateFits(draft.localEnd.date) &&
 		!start.Before(viewRange.start) &&
 		end.Before(viewRange.end)
