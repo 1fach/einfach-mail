@@ -91,9 +91,12 @@ const (
 )
 
 type messageDetailState struct {
-	kind             messageDetailKind
-	messageID        domainshared.MessageID
-	opened           appmail.OpenedMessage
+	kind      messageDetailKind
+	messageID domainshared.MessageID
+	opened    appmail.OpenedMessage
+	// serverHit is the search result an opened message came from when the
+	// cache lacks it. The opt-in HTML view fetches the body through it.
+	serverHit        *appmail.SearchHit
 	err              error
 	destination      domainmail.FolderReference
 	destinationLabel string

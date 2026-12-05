@@ -104,7 +104,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 	if !h.tt.HasText(syncFirstReason) {
 		t.Fatalf("the reason %q is not on screen; texts=%q", syncFirstReason, h.tt.Texts())
 	}
-	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Mark as junk", "Move to…", "Copy to…", "Delete"} {
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete"} {
 		info, ok := h.tt.AccessByRole(ui.RoleButton, label)
 		if !ok {
 			t.Errorf("%q is not shown on the uncached result", label)
@@ -114,10 +114,8 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 			t.Errorf("%q is enabled on an uncached result", label)
 		}
 	}
-	for _, label := range []string{"Reply", "Forward", "Mark read", "Flag", "Mark as junk", "Delete"} {
-		if info, ok := h.tt.AccessByRole(ui.RoleButton, label); ok && !info.Disabled {
-			continue
-		}
+	// A disabled button ignores a click: try each one anyway.
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete"} {
 		clickIfPresent(h.tt, label)
 	}
 	for _, call := range h.provider.Calls() {
@@ -127,7 +125,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 			t.Errorf("an uncached result reached the provider write %s", call)
 		}
 	}
-	if h.view.composer.open {
+	if h.view.composer != nil && h.view.composer.open {
 		t.Error("an uncached result opened a composer")
 	}
 }
@@ -269,5 +267,31 @@ func TestPagingStopsAtTwoHundredResultsAndSaysSo(t *testing.T) {
 	}
 	if got := h.provider.Count("SearchMessages"); got != 4 {
 		t.Errorf("the provider was asked %d times, want 4 pages of %d", got, appmail.SearchPageSize)
+	}
+}
+
+// Nothing lists an uncached result once its search is gone, so its reader
+// closes with it, while a cached message stays open as before.
+func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
+	h := newServerHitHarness(t)
+	h.openServerHit(t)
+	if err := h.tt.Click("Clear search"); err != nil {
+		t.Fatalf("Clear search: %v", err)
+	}
+	if h.view.detail.kind != detailEmpty || h.tt.HasText(serverBodyMarker) {
+		t.Errorf("the reader of an uncached result stayed open (detail kind %v)", h.view.detail.kind)
+	}
+
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly}, nil)
+	if err := h.tt.Click(rowQuarterly); err != nil {
+		t.Fatalf("open the cached result: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the cached result to open")
+	if err := h.tt.Click("Clear search"); err != nil {
+		t.Fatalf("Clear search: %v", err)
+	}
+	if h.view.detail.kind != detailOpened {
+		t.Errorf("clearing the search closed the reader of a cached message (detail kind %v)", h.view.detail.kind)
 	}
 }

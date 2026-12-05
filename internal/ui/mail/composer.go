@@ -127,7 +127,7 @@ func (v *View) openReplyComposer() {
 		return
 	}
 	msg := v.detail.opened.Message()
-	if msg.Folder() != *v.selectedFolder {
+	if msg.Folder() != *v.selectedFolder || !v.selectedMessageIsCached(msg.ID()) {
 		return
 	}
 	subj, hasSubj := msg.Metadata().Subject().Get()

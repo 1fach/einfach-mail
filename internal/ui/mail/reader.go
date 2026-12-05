@@ -286,6 +286,7 @@ func (v *View) buildMessageReaderPane(
 				if !compact {
 					v.buildWideCommandBarRow(c, p)
 				}
+				v.buildNotOnDeviceNotice(c)
 				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
 				v.buildMessageBody(c, p)
 			}
@@ -317,6 +318,20 @@ func (v *View) buildWideCommandBarRow(c *ui.Context, p theme.Palette) {
 		Children(func() {
 			v.buildMessageCommandBar(c)
 		})
+}
+
+// buildNotOnDeviceNotice says why a search result the cache lacks has every
+// action disabled.
+func (v *View) buildNotOnDeviceNotice(c *ui.Context) {
+	if v.selectedMessageIsCached(v.detail.opened.Message().ID()) {
+		return
+	}
+	components.InfoBar(c, components.InfoBarSpec{
+		ID:              "mail-not-on-device",
+		Tone:            theme.ToneInfo,
+		Message:         notOnDeviceReason,
+		AccessibleLabel: notOnDeviceReason,
+	})
 }
 
 func (v *View) buildOpenedMessageHeader(
@@ -484,10 +499,9 @@ func (v *View) buildMessageCommandBar(c *ui.Context) {
 	}
 	msg := v.detail.opened.Message()
 	msgID := msg.ID()
-	cached := v.selectedMessageIsCached(msgID)
 	var cmds []components.Command
-	cmds = append(cmds, v.replyCommands(caps, cached)...)
-	cmds = append(cmds, v.folderTransferCommands(msgID, caps, cached)...)
+	cmds = append(cmds, v.replyCommands(caps)...)
+	cmds = append(cmds, v.folderTransferCommands(msgID, caps)...)
 	if caps.Supports(domainaccount.MailActionSetReadState) {
 		cmds = append(cmds, v.readStateCommand(msgID))
 	}
@@ -503,6 +517,9 @@ func (v *View) buildMessageCommandBar(c *ui.Context) {
 	if len(cmds) == 0 {
 		return
 	}
+	if !v.selectedMessageIsCached(msgID) {
+		cmds = disabledNotOnDevice(cmds)
+	}
 	components.CommandBar(c, components.CommandBarSpec{
 		ID:       "message-actions",
 		Label:    "Message actions",
@@ -510,24 +527,34 @@ func (v *View) buildMessageCommandBar(c *ui.Context) {
 	})
 }
 
-func (v *View) replyCommands(caps domainaccount.MailCapabilities, cached bool) []components.Command {
+// disabledNotOnDevice shows every command of a message the cache lacks as
+// disabled, with the reason. Each action is cache-backed, and writing around
+// the cache is what read-only search results exist to avoid.
+func disabledNotOnDevice(cmds []components.Command) []components.Command {
+	for i := range cmds {
+		cmds[i].Disabled = true
+		cmds[i].Tooltip = notOnDeviceReason
+	}
+	return cmds
+}
+
+func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.Command {
 	noPendingSend := v.pendingSendLoaded && v.pendingSend == nil && v.pendingSendErr == nil
 	disabled := v.syncStatus.isActive() || v.messageUpdateInProgress() || !noPendingSend
 	specs := []struct {
-		action     domainaccount.MailAction
-		needsCache bool
-		id         string
-		label      string
-		icon       *ui.SVG
-		onClick    func()
+		action  domainaccount.MailAction
+		id      string
+		label   string
+		icon    *ui.SVG
+		onClick func()
 	}{
-		{domainaccount.MailActionReply, false, "message-reply", "Reply", replyIcon, v.openReplyComposer},
-		{domainaccount.MailActionReplyAll, true, "message-reply-all", "Reply all", replyAllIco, v.openReplyAllComposer},
-		{domainaccount.MailActionForward, true, "message-forward", "Forward", forwardIcon, v.openForwardComposer},
+		{domainaccount.MailActionReply, "message-reply", "Reply", replyIcon, v.openReplyComposer},
+		{domainaccount.MailActionReplyAll, "message-reply-all", "Reply all", replyAllIco, v.openReplyAllComposer},
+		{domainaccount.MailActionForward, "message-forward", "Forward", forwardIcon, v.openForwardComposer},
 	}
 	var cmds []components.Command
 	for _, s := range specs {
-		if !caps.Supports(s.action) || (s.needsCache && !cached) {
+		if !caps.Supports(s.action) {
 			continue
 		}
 		cmds = append(cmds, components.Command{
@@ -544,10 +571,9 @@ func (v *View) replyCommands(caps domainaccount.MailCapabilities, cached bool) [
 func (v *View) folderTransferCommands(
 	msgID domainshared.MessageID,
 	caps domainaccount.MailCapabilities,
-	cached bool,
 ) []components.Command {
 	var cmds []components.Command
-	if caps.Supports(domainaccount.MailActionCopy) && cached {
+	if caps.Supports(domainaccount.MailActionCopy) {
 		dests := v.copyDestinations()
 		tooltip := "Copy to…"
 		if len(dests) == 0 {
@@ -723,7 +749,8 @@ func (v *View) openMessage(id domainshared.MessageID) {
 	if v.messageUpdateInProgress() || v.workflow == nil || v.selectedFolder == nil {
 		return
 	}
-	if !v.selectedMessageIsCached(id) {
+	hit, serverOnly := v.uncachedSearchHit(id)
+	if !v.selectedMessageIsCached(id) && !serverOnly {
 		return
 	}
 	folder := *v.selectedFolder
@@ -734,7 +761,13 @@ func (v *View) openMessage(id domainshared.MessageID) {
 	workflow := v.workflow
 	ctx := v.rootCtx
 	go func() {
-		opened, err := workflow.OpenMessage(ctx, folder, id)
+		var opened appmail.OpenedMessage
+		var err error
+		if serverOnly {
+			opened, err = workflow.OpenSearchHit(ctx, hit)
+		} else {
+			opened, err = workflow.OpenMessage(ctx, folder, id)
+		}
 		v.postUI(func() {
 			if gen != v.openMessageGen {
 				return
@@ -746,7 +779,11 @@ func (v *View) openMessage(id domainshared.MessageID) {
 				v.resetDetail(messageDetailState{kind: detailFailed, messageID: id, err: err})
 				return
 			}
-			v.resetDetail(messageDetailState{kind: detailOpened, messageID: id, opened: opened})
+			state := messageDetailState{kind: detailOpened, messageID: id, opened: opened}
+			if serverOnly {
+				state.serverHit = &hit
+			}
+			v.resetDetail(state)
 		})
 	}()
 }
@@ -772,6 +809,7 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 	}
 	folder := *v.selectedFolder
 	msgID := v.detail.opened.Message().ID()
+	serverHit := v.detail.serverHit
 	workflow := v.workflow
 	renderer := v.opts.HTMLRenderer
 	ctx := v.rootCtx
@@ -794,7 +832,13 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 		})
 	}
 	go func() {
-		res, err := workflow.LoadMessageHTML(ctx, folder, msgID)
+		var res appmail.MessageHTMLForDisplay
+		var err error
+		if serverHit != nil {
+			res, err = workflow.LoadSearchHitHTML(ctx, *serverHit)
+		} else {
+			res, err = workflow.LoadMessageHTML(ctx, folder, msgID)
+		}
 		if err != nil {
 			fail("Could not load the HTML view.")
 			return

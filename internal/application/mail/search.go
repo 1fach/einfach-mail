@@ -114,6 +114,46 @@ func (w *MailWorkflow) SearchServer(
 	return page, nil
 }
 
+// OpenSearchHit returns a search hit the cache does not hold, with its body
+// prepared for display by the policy OpenMessage uses.
+//
+// It fetches the body once and stores nothing: no row, no body, no sync
+// state, and no reservation, so it calls no cache method at all. The message
+// is the hit's own metadata, and LoadedFromCache is false. A hit the cache
+// holds opens through OpenMessage.
+func (w *MailWorkflow) OpenSearchHit(ctx context.Context, hit SearchHit) (OpenedMessage, error) {
+	body, err := w.fetchSearchHitBody(ctx, hit)
+	if err != nil {
+		return OpenedMessage{}, err
+	}
+	return OpenedMessage{message: hit.Message, body: PrepareMessageBodyForDisplay(body)}, nil
+}
+
+// LoadSearchHitHTML returns the body of a search hit the cache does not hold,
+// sanitized for the opt-in rich HTML view. Nothing was kept from opening the
+// hit, so it fetches the body again, sanitizes it on demand and stores nothing.
+func (w *MailWorkflow) LoadSearchHitHTML(ctx context.Context, hit SearchHit) (MessageHTMLForDisplay, error) {
+	body, err := w.fetchSearchHitBody(ctx, hit)
+	if err != nil {
+		return MessageHTMLForDisplay{}, err
+	}
+	return PrepareMessageHTMLForDisplay(body), nil
+}
+
+func (w *MailWorkflow) fetchSearchHitBody(ctx context.Context, hit SearchHit) (domainmail.MessageBody, error) {
+	if err := w.ensureFolderAccount(hit.Folder); err != nil {
+		return domainmail.MessageBody{}, err
+	}
+	if hit.Message.Folder() != hit.Folder {
+		return domainmail.MessageBody{}, appshared.ErrInvalidResponse
+	}
+	body, err := w.provider.FetchMessageBody(ctx, hit.Folder, hit.Message.ID())
+	if err != nil {
+		return domainmail.MessageBody{}, fmt.Errorf("fetch search hit body: %w", err)
+	}
+	return body, nil
+}
+
 // MergeSearchHits joins cached and server hits into one list, newest first and
 // at most MaxSearchHits long. A message found by both stays cached.
 func MergeSearchHits(cached, server []SearchHit) []SearchHit {

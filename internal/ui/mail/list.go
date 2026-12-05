@@ -131,9 +131,6 @@ func (v *View) navigateMessageList(move components.ListNavigation, selectedIdx i
 	}
 	msg := messages[target]
 	v.messageFocus.Focus(msg.ID())
-	if v.search.uncached[msg.ID()] {
-		return
-	}
 	if cur, hasCur := v.selectedMessageID(); hasCur && cur == msg.ID() {
 		return
 	}
@@ -153,8 +150,7 @@ func (v *View) buildMessageRow(
 	summary := summarizeMessageRow(msg, clock)
 	if v.search.uncached[id] {
 		summary.notOnDevice = true
-		summary.preview = notOpenableText
-		summary.accessibleDetails += ". " + notOnDeviceText + ". " + notOpenableText
+		summary.accessibleDetails += ". " + notOnDeviceText
 	}
 	selected := index == selectedIdx
 	tabStop := selected || (selectedIdx == components.NoSelection && index == 0)
@@ -182,9 +178,6 @@ func (v *View) buildMessageRow(
 				return
 			}
 			v.messageFocus.Focus(id)
-			if summary.notOnDevice {
-				return
-			}
 			v.compactPane = compactPaneReader
 			v.openMessage(id)
 		},
