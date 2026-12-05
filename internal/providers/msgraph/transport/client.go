@@ -38,6 +38,7 @@ const (
 	ReadMessageBody
 	ReadForwardSource
 	ReadCalendarEvent
+	ReadReplyContext
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.
@@ -604,7 +605,7 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext:
 		return preferImmutableID
 	case ReadForwardSource:
 		return preferForwardSourceText

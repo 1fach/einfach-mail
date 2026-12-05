@@ -25,6 +25,10 @@ const (
 	// SendOutcomeUnknown means the message may have been sent. Its marker
 	// stays and the send is never retried automatically.
 	SendOutcomeUnknown
+	// SendDraftNotSent means a reply-all draft was saved but its recipients
+	// could not be confirmed, so it was not sent. Its draft-ready marker stays
+	// and nothing is retried.
+	SendDraftNotSent
 )
 
 // SendOutcome is the result of a send, reply, reply-all, or forward.
@@ -86,8 +90,22 @@ func (w *MailWorkflow) ReplyToMessage(
 	return w.finishSingleRequest(ctx, pending, w.provider.ReplyToMessage(ctx, w.accountID, draft))
 }
 
-// ReplyAllToMessage creates a reply-all draft and sends it, advancing the
-// durable marker through each phase.
+// LoadReplyContext reads the source message's addressing and attachment facts
+// the composer needs before a reply all or forward. It performs no write.
+func (w *MailWorkflow) LoadReplyContext(ctx context.Context, source domainmail.ReplySource) (domainmail.ReplyContext, error) {
+	if source.AccountID() != w.accountID {
+		return domainmail.ReplyContext{}, appshared.ErrAccountMismatch
+	}
+	replyContext, err := w.provider.ReadReplyContext(ctx, w.accountID, source)
+	if err != nil {
+		return domainmail.ReplyContext{}, fmt.Errorf("read reply context: %w", err)
+	}
+	return replyContext, nil
+}
+
+// ReplyAllToMessage creates a reply-all draft, sets and confirms the shown
+// recipients on it, then sends it, advancing the durable marker through each
+// phase. A draft whose recipients are not confirmed is left in Drafts unsent.
 func (w *MailWorkflow) ReplyAllToMessage(
 	ctx context.Context,
 	draft domainmail.ReplyAllDraft,
@@ -110,7 +128,9 @@ func (w *MailWorkflow) ReplyAllToMessage(
 		return SendOutcome{}, err
 	}
 	draftID, err := w.provider.CreateReplyAllDraft(ctx, w.accountID, draft)
-	return w.finishDraftCreation(ctx, pending, draftID, err)
+	return w.finishDraftCreation(ctx, pending, draftID, err, func() error {
+		return w.provider.SetReplyAllDraftRecipients(ctx, w.accountID, draftID, draft.Recipients())
+	})
 }
 
 // ForwardMessage forwards a cached message with a verified plain-text
@@ -141,7 +161,7 @@ func (w *MailWorkflow) ForwardMessage(
 		return SendOutcome{}, err
 	}
 	draftID, err := w.provider.CreateForwardDraft(ctx, w.accountID, draft.Compose(sourceText))
-	return w.finishDraftCreation(ctx, pending, draftID, err)
+	return w.finishDraftCreation(ctx, pending, draftID, err, nil)
 }
 
 // ResolvePendingSend clears the account's marker after the user confirmed
@@ -240,10 +260,11 @@ func (w *MailWorkflow) finishDraftCreation(
 	pending domainmail.PendingSend,
 	draftID domainshared.MessageID,
 	createErr error,
+	prepareDraft func() error,
 ) (SendOutcome, error) {
 	switch {
 	case createErr == nil:
-		return w.sendCreatedDraft(ctx, pending, draftID)
+		return w.sendCreatedDraft(ctx, pending, draftID, prepareDraft)
 	case appshared.OutcomeUnknown(createErr, ErrSendOutcomeUnknown):
 		return SendOutcome{Kind: SendOutcomeUnknown, Pending: pending}, nil
 	default:
@@ -251,12 +272,18 @@ func (w *MailWorkflow) finishDraftCreation(
 	}
 }
 
-// sendCreatedDraft commits the draft ID and the send phase before sending
-// the draft once.
+// sendCreatedDraft commits the draft ID, runs prepareDraft when there is one,
+// then commits the send phase and sends the draft once.
+//
+// prepareDraft edits only the saved draft, so the draft-ready phase already
+// covers it. Any failure of it, rejected or uncertain, leaves the draft in
+// Drafts unsent and the marker draft-ready: nothing was sent, and the user
+// decides what to do with the draft.
 func (w *MailWorkflow) sendCreatedDraft(
 	ctx context.Context,
 	pending domainmail.PendingSend,
 	draftID domainshared.MessageID,
+	prepareDraft func() error,
 ) (SendOutcome, error) {
 	ready, err := pending.WithCreatedDraft(draftID)
 	if err != nil {
@@ -264,6 +291,11 @@ func (w *MailWorkflow) sendCreatedDraft(
 	}
 	if err := w.cache.AdvancePendingSend(ctx, pending, ready); err != nil {
 		return SendOutcome{}, fmt.Errorf("record created draft: %w", err)
+	}
+	if prepareDraft != nil {
+		if err := prepareDraft(); err != nil {
+			return SendOutcome{Kind: SendDraftNotSent, Pending: ready}, nil
+		}
 	}
 	sending, err := ready.BeforeDraftSend()
 	if err != nil {

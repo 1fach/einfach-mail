@@ -355,6 +355,55 @@ func (a *API) CreateReplyAllDraft(
 	return confirmCreatedDraft(body)
 }
 
+// ReadReplyContext reads the source's addressing headers with one safe GET and
+// verifies the response is for the requested message. Graph's createForward
+// carries attachments server-side, so no omission is ever reported.
+func (a *API) ReadReplyContext(
+	ctx context.Context,
+	source mail.ReplySource,
+	token *auth.AccessToken,
+) (mail.ReplyContext, error) {
+	target, err := a.authority.MessageReplyContextURL(source.MessageID().Value())
+	if err != nil {
+		return mail.ReplyContext{}, err
+	}
+	raw, err := a.transport.Get(ctx, transport.ReadReplyContext, target, token)
+	if err != nil {
+		return mail.ReplyContext{}, err
+	}
+	return DecodeReplyContext(raw, source.MessageID())
+}
+
+// SetReplyAllDraftRecipients makes the draft's To and Cc exactly recipients
+// with one PATCH /v1.0/me/messages/{draftID} and no retry, per Microsoft's
+// message update API. Both arrays are always sent, so an empty Cc clears the
+// recipients createReplyAll expanded on its own. It returns nil only when the
+// echoed toRecipients and ccRecipients are the same sets, ignoring case and order.
+func (a *API) SetReplyAllDraftRecipients(
+	ctx context.Context,
+	draftID shared.MessageID,
+	recipients mail.ReplyAllRecipients,
+	token *auth.AccessToken,
+) error {
+	target, err := a.authority.MessageUpdateURL(draftID.Value())
+	if err != nil {
+		return err
+	}
+	payload, err := encodeDraftRecipientsPatch(recipients)
+	if err != nil {
+		return err
+	}
+	body, err := a.transport.PatchJSON(ctx, transport.PatchJSONRequest{
+		Operation: transport.PatchMessageUpdate,
+		URL:       target,
+		Body:      payload,
+	}, token)
+	if err != nil {
+		return err
+	}
+	return confirmDraftRecipients(body, recipients)
+}
+
 // ReadForwardSourceText fetches the forward source with plain-text preference and verifies
 // Preference-Applied confirmation, exact message ID, and contentType == "text".
 func (a *API) ReadForwardSourceText(
@@ -1168,4 +1217,106 @@ func formatRecipientListHeader(list []WireRecipient) (string, error) {
 		parts = append(parts, formatted)
 	}
 	return strings.Join(parts, ", "), nil
+}
+
+func wireSendRecipients(list []mail.Recipient) []wireSendRecipient {
+	out := make([]wireSendRecipient, 0, len(list))
+	for _, r := range list {
+		out = append(out, wireSendRecipient{EmailAddress: wireSendAddress{Address: r.Value()}})
+	}
+	return out
+}
+
+func encodeDraftRecipientsPatch(recipients mail.ReplyAllRecipients) ([]byte, error) {
+	payload, err := json.Marshal(struct {
+		ToRecipients []wireSendRecipient `json:"toRecipients"`
+		CcRecipients []wireSendRecipient `json:"ccRecipients"`
+	}{
+		ToRecipients: wireSendRecipients(recipients.To()),
+		CcRecipients: wireSendRecipients(recipients.Cc()),
+	})
+	if err != nil {
+		return nil, transport.ErrInvalidRecord
+	}
+	return payload, nil
+}
+
+// confirmDraftRecipients compares the PATCH response to the requested set. Any
+// difference, missing field or unparsable address fails, because the draft then
+// does not provably address exactly who the user was shown.
+func confirmDraftRecipients(raw []byte, want mail.ReplyAllRecipients) error {
+	var echoed struct {
+		To []WireRecipient `json:"toRecipients"`
+		Cc []WireRecipient `json:"ccRecipients"`
+	}
+	if err := json.Unmarshal(raw, &echoed); err != nil || echoed.To == nil || echoed.Cc == nil {
+		return transport.ErrInvalidResponse
+	}
+	if !sameAddresses(echoed.To, want.To()) || !sameAddresses(echoed.Cc, want.Cc()) {
+		return transport.ErrInvalidResponse
+	}
+	return nil
+}
+
+func sameAddresses(got []WireRecipient, want []mail.Recipient) bool {
+	wanted := make(map[string]struct{}, len(want))
+	for _, r := range want {
+		wanted[strings.ToLower(r.Value())] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(got))
+	for _, r := range got {
+		if r.EmailAddress == nil || r.EmailAddress.Address == nil {
+			return false
+		}
+		key := strings.ToLower(strings.TrimSpace(*r.EmailAddress.Address))
+		if _, ok := wanted[key]; !ok {
+			return false
+		}
+		seen[key] = struct{}{}
+	}
+	return len(seen) == len(wanted)
+}
+
+// DecodeReplyContext decodes a Graph reply-context response for expectedID.
+// Addresses that do not parse are dropped: they come from an untrusted sender.
+func DecodeReplyContext(raw []byte, expectedID shared.MessageID) (mail.ReplyContext, error) {
+	var src struct {
+		ID      *string         `json:"id"`
+		From    *WireRecipient  `json:"from"`
+		Sender  *WireRecipient  `json:"sender"`
+		ReplyTo []WireRecipient `json:"replyTo"`
+		To      []WireRecipient `json:"toRecipients"`
+		Cc      []WireRecipient `json:"ccRecipients"`
+	}
+	if err := json.Unmarshal(raw, &src); err != nil || src.ID == nil {
+		return mail.ReplyContext{}, transport.ErrInvalidResponse
+	}
+	if *src.ID != expectedID.Value() {
+		return mail.ReplyContext{}, transport.ErrInvalidRecord
+	}
+	origin := src.From
+	if origin == nil {
+		origin = src.Sender
+	}
+	from := shared.None[mail.Recipient]()
+	if origin != nil {
+		if parsed := parseWireRecipients([]WireRecipient{*origin}); len(parsed) == 1 {
+			from = shared.Some(parsed[0])
+		}
+	}
+	addressing := mail.NewReplyAddressing(parseWireRecipients(src.ReplyTo), from, parseWireRecipients(src.To), parseWireRecipients(src.Cc))
+	return mail.NewReplyContext(addressing, false), nil
+}
+
+func parseWireRecipients(list []WireRecipient) []mail.Recipient {
+	out := make([]mail.Recipient, 0, len(list))
+	for _, r := range list {
+		if r.EmailAddress == nil || r.EmailAddress.Address == nil {
+			continue
+		}
+		if parsed, err := mail.ParseRecipient(*r.EmailAddress.Address); err == nil {
+			out = append(out, parsed)
+		}
+	}
+	return out
 }

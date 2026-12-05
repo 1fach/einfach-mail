@@ -271,7 +271,7 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 	if err := p.ReplyToMessage(context.Background(), accountID, replyDraft); err != nil {
 		t.Fatalf("ReplyToMessage: %v", err)
 	}
-	replyAllDraft := domainmail.NewReplyAllDraft(replySrc, domainmail.NewPlainTextBody("Thanks all"))
+	replyAllDraft := domainmail.NewReplyAllDraft(replySrc, mustReplyAllRecipients(t, "bob@example.test"), domainmail.NewPlainTextBody("Thanks all"))
 	draftRAID, err := p.CreateReplyAllDraft(context.Background(), accountID, replyAllDraft)
 	if err != nil || draftRAID.Value() != "draft-ra" {
 		t.Fatalf("CreateReplyAllDraft = (%v, %v)", draftRAID, err)
@@ -456,4 +456,17 @@ func TestProvider_MarkFolderReadReceiptRiskAndBatchAuthInvalidation(t *testing.T
 	if tokenCalls.Load() != 2 {
 		t.Fatalf("expected refresh after batch 401 invalidation, got tokenCalls=%d", tokenCalls.Load())
 	}
+}
+
+func mustReplyAllRecipients(t *testing.T, address string) domainmail.ReplyAllRecipients {
+	t.Helper()
+	recipient, err := domainmail.ParseRecipient(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipients, err := domainmail.NewReplyAllRecipients([]domainmail.Recipient{recipient}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recipients
 }

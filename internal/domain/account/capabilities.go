@@ -21,7 +21,7 @@ const (
 	MailActionSend
 	// MailActionReply replies to a message.
 	MailActionReply
-	// MailActionReplyAll replies using the provider's reply-all recipients.
+	// MailActionReplyAll replies to the sender and the other recipients of a message.
 	MailActionReplyAll
 	// MailActionForward forwards a message to validated recipients.
 	MailActionForward

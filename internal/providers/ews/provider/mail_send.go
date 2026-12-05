@@ -190,6 +190,46 @@ func (p *Provider) ReadForwardSourceText(
 	return domainmail.NewForwardSourceText(headers, domainmail.NewPlainTextBody(plain)), nil
 }
 
+// ReadReplyContext implements [appmail.MailProvider]. It performs no write. The
+// EWS forward is plain-text MIME, so a source with attachments is reported as
+// losing them.
+func (p *Provider) ReadReplyContext(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ReplyContext, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ReplyContext{}, appshared.ErrAccountMismatch
+	}
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return domainmail.ReplyContext{}, err
+	}
+	src, err := fetchSourceForCompose(ctx, session, source.MessageID().Value())
+	if err != nil {
+		return domainmail.ReplyContext{}, mapMessageReadError(err)
+	}
+	origin := domainshared.None[domainmail.Recipient]()
+	for _, sender := range []*wire.Recipient{src.From, src.Sender} {
+		if sender == nil {
+			continue
+		}
+		if mailbox, ok := p.resolveWireMailbox(ctx, session, sender.Mailbox); ok {
+			if parsed, err := domainmail.ParseRecipient(mailbox.Address()); err == nil {
+				origin = domainshared.Some(parsed)
+				break
+			}
+		}
+	}
+	addressing := domainmail.NewReplyAddressing(
+		p.parseAddresses(ctx, session, src.ReplyTo),
+		origin,
+		p.parseAddresses(ctx, session, src.ToRecipients),
+		p.parseAddresses(ctx, session, src.CcRecipients),
+	)
+	return domainmail.NewReplyContext(addressing, src.HasAttachments), nil
+}
+
 // CreateReplyAllDraft implements [appmail.MailProvider].
 func (p *Provider) CreateReplyAllDraft(
 	ctx context.Context,
@@ -207,14 +247,10 @@ func (p *Provider) CreateReplyAllDraft(
 	if err != nil {
 		return domainshared.MessageID{}, mapSendPreflightError(err)
 	}
-	toAddrs, ccAddrs := p.replyAllRecipients(ctx, session, src)
-	if len(toAddrs) == 0 && len(ccAddrs) == 0 {
-		return domainshared.MessageID{}, appmail.ErrSendRejected
-	}
 	rawMIME := buildPlainTextMIME(mimeComposeParams{
 		From:       session.settings.MailboxAddress(),
-		To:         toAddrs,
-		Cc:         ccAddrs,
+		To:         recipientAddresses(draft.Recipients().To()),
+		Cc:         recipientAddresses(draft.Recipients().Cc()),
 		Subject:    ensureSubjectPrefix(src.Subject, "Re: "),
 		InReplyTo:  src.InternetMessageID,
 		References: buildReferencesHeader(src.References, src.InternetMessageID),
@@ -225,6 +261,18 @@ func (p *Provider) CreateReplyAllDraft(
 		SavedFolder: wire.Distinguished("drafts"),
 		MIME:        rawMIME,
 	})
+}
+
+// SetReplyAllDraftRecipients implements [appmail.MailProvider]. The EWS draft
+// is created from MIME that already addresses exactly the shown set, so there
+// is nothing to set or confirm and no request is made.
+func (p *Provider) SetReplyAllDraftRecipients(
+	context.Context,
+	domainshared.AccountID,
+	domainshared.MessageID,
+	domainmail.ReplyAllRecipients,
+) error {
+	return nil
 }
 
 // CreateForwardDraft implements [appmail.MailProvider].
@@ -244,11 +292,7 @@ func (p *Provider) CreateForwardDraft(
 	if err != nil {
 		return domainshared.MessageID{}, mapSendPreflightError(err)
 	}
-	recipients := submission.Recipients().List()
-	toAddrs := make([]string, len(recipients))
-	for i, r := range recipients {
-		toAddrs[i] = r.Value()
-	}
+	toAddrs := recipientAddresses(submission.Recipients().List())
 	rawMIME := buildPlainTextMIME(mimeComposeParams{
 		From:    session.settings.MailboxAddress(),
 		To:      toAddrs,
@@ -328,6 +372,7 @@ func dispatchCreateMime(
 var composeSourcePaths = wire.Paths{
 	wire.FieldURI{FieldURI: "item:ItemClass"},
 	wire.FieldURI{FieldURI: "item:Subject"},
+	wire.FieldURI{FieldURI: "item:HasAttachments"},
 	wire.FieldURI{FieldURI: "item:DateTimeReceived"},
 	wire.FieldURI{FieldURI: "item:DateTimeSent"},
 	wire.FieldURI{FieldURI: "item:DateTimeCreated"},
@@ -381,28 +426,24 @@ func (p *Provider) replyRecipients(ctx context.Context, session *accountSession,
 	return nil
 }
 
-func (p *Provider) replyAllRecipients(
-	ctx context.Context,
-	session *accountSession,
-	src wire.Item,
-) (toAddrs, ccAddrs []string) {
-	// The account's own address is pre-seen so it never receives its own
-	// reply, including when the source message was sent by the account.
-	seen := map[string]bool{strings.ToLower(strings.TrimSpace(session.settings.MailboxAddress())): true}
-	add := func(addrs []string, target *[]string) {
-		for _, addr := range addrs {
-			key := strings.ToLower(strings.TrimSpace(addr))
-			if key == "" || seen[key] {
-				continue
-			}
-			seen[key] = true
-			*target = append(*target, addr)
+func recipientAddresses(list []domainmail.Recipient) []string {
+	out := make([]string, 0, len(list))
+	for _, r := range list {
+		out = append(out, r.Value())
+	}
+	return out
+}
+
+// parseAddresses resolves wire mailboxes and keeps only addresses that parse:
+// they come from an untrusted sender.
+func (p *Provider) parseAddresses(ctx context.Context, session *accountSession, list []wire.Mailbox) []domainmail.Recipient {
+	var out []domainmail.Recipient
+	for _, addr := range p.extractAddresses(ctx, session, list) {
+		if parsed, err := domainmail.ParseRecipient(addr); err == nil {
+			out = append(out, parsed)
 		}
 	}
-	add(p.replyRecipients(ctx, session, src), &toAddrs)
-	add(p.extractAddresses(ctx, session, src.ToRecipients), &toAddrs)
-	add(p.extractAddresses(ctx, session, src.CcRecipients), &ccAddrs)
-	return toAddrs, ccAddrs
+	return out
 }
 
 func (p *Provider) extractAddresses(ctx context.Context, session *accountSession, list []wire.Mailbox) []string {
