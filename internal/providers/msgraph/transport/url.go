@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,8 @@ const (
 	FolderSelect = "id,displayName,isHidden,unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
 	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance"
+	// SearchPageSize is the $top of one message search request.
+	SearchPageSize = 50
 	// ForwardSourceSelect is the Graph $select projection for verified plain-text forward source reads.
 	ForwardSourceSelect = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body"
 	// ReplyContextSelect is the Graph $select projection for the addressing a reply all is computed from.
@@ -209,6 +212,30 @@ func (a Authority) FolderUnreadMessagesURL(folderID string) (URL, error) {
 	q := "$filter=" + url.QueryEscape("isRead eq false") +
 		"&$select=" + url.QueryEscape("id,isReadReceiptRequested") +
 		"&$top=1000"
+	return a.buildURL(p, q)
+}
+
+// FolderSearchMessagesURL returns
+// GET /v1.0/me/mailFolders/{id}/messages?$search="<phrase>"&$select=...&$top=50.
+//
+// The user's text is always one KQL phrase: backslash and double quote are
+// escaped with a backslash and the phrase is wrapped in double quotes, so
+// operators such as OR, AND, from: and parentheses are literal words. The whole
+// value is percent-encoded with %20 for space. The URL sends no $orderby,
+// $filter or $skip: $search fixes the order, and paging follows only the
+// opaque @odata.nextLink.
+func (a Authority) FolderSearchMessagesURL(folderID string, query mail.SearchQuery) (URL, error) {
+	if query.IsZero() {
+		return URL{}, ErrInvalidRecord
+	}
+	p, err := folderSubRelPath(folderID, "messages")
+	if err != nil {
+		return URL{}, err
+	}
+	phrase := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(query.Text()) + `"`
+	q := "$search=" + strings.ReplaceAll(url.QueryEscape(phrase), "+", "%20") +
+		"&$select=" + url.QueryEscape(MessageSelect) +
+		"&$top=" + strconv.Itoa(SearchPageSize)
 	return a.buildURL(p, q)
 }
 
