@@ -28,7 +28,7 @@ const (
 	searchClearLabel   = "Clear search"
 	searchMoreLabel    = "Show more results"
 	notOnDeviceText    = "Not on this device"
-	notOpenableText    = "Server results open in a later version."
+	notOnDeviceReason  = "Sync this message first: it is not on this device"
 	searchNoMatches    = "No messages match your search."
 	searchTooLong      = "Search is limited to 128 characters."
 	searchInvalid      = "Search text contains characters that cannot be used."
@@ -84,6 +84,10 @@ type searchState struct {
 	serverRun   bool
 	loadingMore bool
 	next        domainshared.Option[appmail.SearchCursor]
+	// dropped holds the messages a write removed from the folder while this
+	// search was on screen. A server page, in flight or later, must not bring
+	// them back. Only clearing the search forgets them.
+	dropped map[domainshared.MessageID]bool
 
 	cached   []appmail.SearchHit
 	server   []appmail.SearchHit
@@ -120,7 +124,7 @@ func (s *searchState) restart() {
 func (s *searchState) reset() {
 	s.restart()
 	s.active, s.shown, s.phase, s.query = false, false, searchIdle, domainmail.SearchQuery{}
-	s.cached, s.server = nil, nil
+	s.cached, s.server, s.dropped = nil, nil, nil
 	s.setHits(nil)
 }
 
@@ -150,8 +154,15 @@ func (s *searchState) patch(id domainshared.MessageID, patch domainmail.MessageM
 	s.rebuild()
 }
 
-// drop removes a message a cache-backed write moved out of the folder.
+// drop removes a message a cache-backed write moved out of the folder, and
+// remembers it for the rest of the search.
 func (s *searchState) drop(id domainshared.MessageID) {
+	if s.active {
+		if s.dropped == nil {
+			s.dropped = make(map[domainshared.MessageID]bool)
+		}
+		s.dropped[id] = true
+	}
 	keep := func(hits []appmail.SearchHit) []appmail.SearchHit {
 		kept := make([]appmail.SearchHit, 0, len(hits))
 		for _, hit := range hits {
@@ -178,6 +189,20 @@ func (v *View) searchDebounce() time.Duration {
 	return defaultSearchDebounce
 }
 
+// uncachedSearchHit returns the shown search result id names, when it is one
+// the cache does not hold. Only such a result opens through OpenSearchHit.
+func (v *View) uncachedSearchHit(id domainshared.MessageID) (appmail.SearchHit, bool) {
+	if !v.search.shown || !v.search.uncached[id] || v.selectedMessageIsCached(id) {
+		return appmail.SearchHit{}, false
+	}
+	for _, hit := range v.search.hits {
+		if hit.Message.ID() == id {
+			return hit, true
+		}
+	}
+	return appmail.SearchHit{}, false
+}
+
 // listMessages is what the message list shows: search results while a search
 // is active, the folder's cached messages otherwise.
 func (v *View) listMessages() []domainmail.Message {
@@ -196,7 +221,7 @@ func (v *View) searchTextChanged() {
 	v.search.lastText = text
 	v.search.stopTimer()
 	if strings.TrimSpace(text) == "" {
-		v.search.reset()
+		v.dropSearch()
 		return
 	}
 	gen := v.search.debounceGen
@@ -219,10 +244,10 @@ func (v *View) runSearch() {
 	query, err := domainmail.ParseSearchQuery(v.search.text)
 	switch {
 	case errors.Is(err, domainmail.ErrSearchQueryEmpty):
-		v.search.reset()
+		v.dropSearch()
 		return
 	case err != nil:
-		v.search.reset()
+		v.dropSearch()
 		v.search.problem = err
 		return
 	}
@@ -290,7 +315,11 @@ func (v *View) finishServerPage(gen uint64, page appmail.SearchPage, err error, 
 		s.next = domainshared.None[appmail.SearchCursor]()
 		return
 	}
-	s.server = append(s.server, page.Hits...)
+	for _, hit := range page.Hits {
+		if !s.dropped[hit.Message.ID()] {
+			s.server = append(s.server, hit)
+		}
+	}
 	s.next = page.Next
 	s.setHits(appmail.MergeSearchHits(s.cached, s.server))
 	if len(s.hits) >= appmail.MaxSearchHits {
@@ -310,10 +339,25 @@ func (v *View) refreshSearch(folderChanged bool) {
 	}
 }
 
+// dropSearch forgets the search and its results, and closes the reader of a
+// result the cache lacks: nothing lists that message any more.
+func (v *View) dropSearch() {
+	v.search.reset()
+	id, ok := v.selectedMessageID()
+	if !ok || v.selectedMessageIsCached(id) {
+		return
+	}
+	switch v.detail.kind {
+	case detailLoading, detailOpened, detailFailed:
+		v.openMessageGen++
+		v.resetDetail(messageDetailState{kind: detailEmpty})
+	}
+}
+
 // clearSearch empties the field and returns to the folder list.
 func (v *View) clearSearch() {
 	v.search.text, v.search.lastText = "", ""
-	v.search.reset()
+	v.dropSearch()
 }
 
 // escapeSearch clears the search and hands focus back to the message list.

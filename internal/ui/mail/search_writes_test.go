@@ -148,7 +148,7 @@ func hitIDsShown(s *searchState) []string {
 // so the two lists never disagree.
 func TestPatchingAndDroppingReachHitsOfTheServerList(t *testing.T) {
 	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
-	s := &searchState{shown: true}
+	s := &searchState{active: true, shown: true}
 	s.server = []appmail.SearchHit{hitOf(folder, "old1"), hitOf(folder, "old2")}
 	s.rebuild()
 
@@ -182,7 +182,7 @@ func TestAServerPageDoesNotReAddADroppedMessage(t *testing.T) {
 	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
 	v := &View{}
 	s := &v.search
-	s.gen, s.shown, s.phase = 4, true, searchRunningServer
+	s.gen, s.active, s.shown, s.phase = 4, true, true, searchRunningServer
 	s.drop(applicationtest.MessageID("old1"))
 
 	page := appmail.SearchPage{Hits: []appmail.SearchHit{hitOf(folder, "old1"), hitOf(folder, "old2")}}
@@ -196,7 +196,7 @@ func TestAServerPageDoesNotReAddADroppedMessage(t *testing.T) {
 	}
 
 	s.reset()
-	s.gen, s.shown = 5, true
+	s.gen, s.active, s.shown = 5, true, true
 	v.finishServerPage(5, page, nil, false)
 	if got := strings.Join(hitIDsShown(s), ","); got != "message-old1,message-old2" && got != "message-old2,message-old1" {
 		t.Fatalf("hits of a new search = %q, want both again", got)
