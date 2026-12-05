@@ -70,6 +70,14 @@ var textScreens = []textScreen{
 		clicks: []string{"Experimental"}, ready: "Translucent navigation pane"},
 }
 
+// destinationLoaded is a text that shows once a destination's content has
+// loaded in the synthetic preview.
+var destinationLoaded = map[workspace.Destination]string{
+	workspace.DestinationMail:     "Q4 release checklist",
+	workspace.DestinationCalendar: "Weekly Team Standup",
+	workspace.DestinationSettings: "Einfach Mail Preview",
+}
+
 // textScreenView is a screen laid out in a window.
 type textScreenView struct {
 	*ui.Tester
@@ -102,11 +110,14 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 	t.Helper()
 	var under map[string]bool
 	for i, click := range s.clicks {
+		// The destination loads asynchronously, and the compact layout shows
+		// its controls only once it has. Until then "not found" says the
+		// screen is still loading, not that the control is in the drawer.
+		loaded := destinationLoaded[s.dest]
+		waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
 		// The compact layout keeps the navigation actions in the drawer.
 		if _, ok := tt.Find(click); !ok && tt.HasText("Open navigation") {
-			if err := tt.Click("Open navigation"); err != nil {
-				t.Fatalf("%s: open the navigation drawer: %v", s.name, err)
-			}
+			clickWhenReady(t, tt, "Open navigation")
 		}
 		waitUntil(t, tt, func() bool { _, ok := tt.Find(click); return ok }, "control "+click)
 		if s.layer && i == len(s.clicks)-1 {
@@ -115,9 +126,7 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 				under[text] = true
 			}
 		}
-		if err := tt.Click(click); err != nil {
-			t.Fatalf("%s: click %q: %v", s.name, click, err)
-		}
+		clickWhenReady(t, tt, click)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
 	return under

@@ -34,6 +34,26 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
+// clickWhenReady clicks the control showing text once it is the input target at
+// its point. Tester.Click checks that before sending any input and sends none
+// when it fails, so a control still moving under an async layout pass is
+// retried, never clicked at a stale point.
+func clickWhenReady(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		tt.Frame()
+		err := tt.Click(text)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("click %q: %v; texts=%q", text, err, tt.Texts())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestConfigureGraphProvider(t *testing.T) {
 	secrets := crypto.NewFakeSecretStore()
 	const validUUID = "11111111-2222-4333-8444-555555555555"
@@ -256,16 +276,12 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	}
 
 	// Navigate to Mail and verify real MailView mounts with seeded messages & safe HTML reader.
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("click Mail: %v", err)
-	}
+	clickWhenReady(t, tt, "Mail")
 	waitUntil(t, tt, func() bool {
 		return ws.Destination() == workspace.DestinationMail && tt.HasText("Q4 release checklist")
 	}, "Mail preview messages rendered")
 
-	if err := tt.Click("Q4 release checklist"); err != nil {
-		t.Fatalf("select preview message: %v", err)
-	}
+	clickWhenReady(t, tt, "Q4 release checklist")
 	// The list row shows the same preview text, so the body text alone does
 	// not prove the reader opened; the text-first reader offers Load HTML.
 	waitUntil(t, tt, func() bool {
@@ -273,38 +289,28 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	}, "Mail reader opened message body")
 
 	// The message opens text-first; HTML renders only on request.
-	if err := tt.Click("Load HTML"); err != nil {
-		t.Fatalf("click Load HTML: %v", err)
-	}
+	clickWhenReady(t, tt, "Load HTML")
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Showing sanitized HTML. Scripts and remote images are blocked.")
 	}, "Mail reader rendered sanitized HTML")
-	if err := tt.Click("Show text"); err != nil {
-		t.Fatalf("click Show text: %v", err)
-	}
+	clickWhenReady(t, tt, "Show text")
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
 	}, "Mail reader returned to text")
 
 	// Navigate to Calendar and verify real CalendarView mounts with seeded current-week events.
-	if err := tt.Click("Calendar"); err != nil {
-		t.Fatalf("click Calendar: %v", err)
-	}
+	clickWhenReady(t, tt, "Calendar")
 	waitUntil(t, tt, func() bool {
 		return ws.Destination() == workspace.DestinationCalendar && tt.HasText("Weekly Team Standup")
 	}, "Calendar preview week events rendered")
 
-	if err := tt.Click("Agenda"); err != nil {
-		t.Fatalf("switch Calendar to Agenda layout: %v", err)
-	}
+	clickWhenReady(t, tt, "Agenda")
 	if !tt.HasText("Design Review") {
 		t.Fatalf("expected Design Review in Calendar Agenda; texts=%q", tt.Texts())
 	}
 
 	// Navigate to Settings and verify theme + translucent navigation toggle work live.
-	if err := tt.Click("Settings"); err != nil {
-		t.Fatalf("click Settings: %v", err)
-	}
+	clickWhenReady(t, tt, "Settings")
 	if ws.Destination() != workspace.DestinationSettings {
 		t.Fatalf("destination = %v, want Settings", ws.Destination())
 	}
@@ -314,19 +320,13 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account in Settings > Accounts; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("Appearance"); err != nil {
-		t.Fatalf("click Appearance settings section: %v", err)
-	}
-	if err := tt.Click("Dark"); err != nil {
-		t.Fatalf("click Dark theme: %v", err)
-	}
+	clickWhenReady(t, tt, "Appearance")
+	clickWhenReady(t, tt, "Dark")
 	if ws.Settings().State().Settings().Theme != uisettings.ThemeDark {
 		t.Fatalf("expected Dark theme active, got %v", ws.Settings().State().Settings().Theme)
 	}
 
-	if err := tt.Click("Experimental"); err != nil {
-		t.Fatalf("click Experimental settings section: %v", err)
-	}
+	clickWhenReady(t, tt, "Experimental")
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
 	if !ok {
 		t.Fatalf("missing Translucent navigation pane switch; texts=%q", tt.Texts())
@@ -339,9 +339,7 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		t.Fatalf("expected vibrancy callback with true, got %v", vibrancyEvents)
 	}
 
-	if err := tt.Click("Accounts"); err != nil {
-		t.Fatalf("click Accounts settings section: %v", err)
-	}
+	clickWhenReady(t, tt, "Accounts")
 	if got := ws.Settings().State().Section(); got != uisettings.SectionAccounts {
 		t.Fatalf("settings section = %v, want Accounts", got)
 	}
