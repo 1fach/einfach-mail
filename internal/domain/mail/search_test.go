@@ -126,3 +126,51 @@ func TestZeroSearchQueryIsEmpty(t *testing.T) {
 		t.Fatal("a parsed query reports IsZero")
 	}
 }
+
+func TestFoldSearchTextMatchesCaseAcrossUnicode(t *testing.T) {
+	t.Parallel()
+
+	same := [][2]string{
+		{"CAFÉ", "café"},
+		{"ÖL", "öl"},
+		{"GRÖSSE", "größe"},
+		{"STRASSE", "Straße"},
+		{"STRAẞE", "straße"},
+		{"gross", "GROß"},
+		{"ΣΟΦΟΣ", "σοφος"},
+		{"\u212a", "k"},
+		{"Quarterly Report", "QUARTERLY report"},
+		{"日本語", "日本語"},
+	}
+	for _, pair := range same {
+		if a, b := domainmail.FoldSearchText(pair[0]), domainmail.FoldSearchText(pair[1]); a != b {
+			t.Errorf("FoldSearchText(%q) = %q and FoldSearchText(%q) = %q, want equal", pair[0], a, pair[1], b)
+		}
+	}
+
+	different := [][2]string{
+		{"cafe", "café"},
+		{"os", "ö"},
+		{"grosse", "größe"},
+		{"e", "é"},
+	}
+	for _, pair := range different {
+		if a, b := domainmail.FoldSearchText(pair[0]), domainmail.FoldSearchText(pair[1]); a == b {
+			t.Errorf("FoldSearchText(%q) and FoldSearchText(%q) are both %q, want them apart", pair[0], pair[1], a)
+		}
+	}
+}
+
+func TestFoldSearchTextIsStableAndKeepsPatternCharacters(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"Größe", "STRASSE", `50% off_a\b`, "", "é"} {
+		once := domainmail.FoldSearchText(text)
+		if twice := domainmail.FoldSearchText(once); twice != once {
+			t.Errorf("FoldSearchText is not idempotent for %q: %q then %q", text, once, twice)
+		}
+	}
+	if got := domainmail.FoldSearchText(`50% a_b\c`); got != `50% a_b\c` {
+		t.Errorf("FoldSearchText changed LIKE pattern characters: %q", got)
+	}
+}
