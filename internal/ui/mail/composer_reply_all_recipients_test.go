@@ -150,6 +150,9 @@ func TestReplyAllReportsASavedDraftThatWasNotSent(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return containsText(tt, "saved as a draft but not sent") }, "draft not sent message")
+	if !containsText(tt, "may still list recipients that were not shown") {
+		t.Error("the message must warn that the saved draft may list recipients the composer did not show")
+	}
 	if h.provider.Count("SendDraft") != 0 {
 		t.Error("the draft was sent")
 	}
