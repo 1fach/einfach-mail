@@ -549,17 +549,17 @@ func (c *previewSessionCache) ListMessages(_ context.Context, folder domainmail.
 }
 
 // SearchMessages matches the subject, the sender and the preview of the
-// synthetic messages, ignoring case, in the order they are seeded (newest first).
+// synthetic messages, ignoring case as the SQLite cache does (FoldSearchText), in the order they are seeded (newest first).
 func (c *previewSessionCache) SearchMessages(_ context.Context, folder domainmail.FolderReference, query domainmail.SearchQuery, limit int) ([]domainmail.Message, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	needle := strings.ToLower(query.Text())
+	needle := domainmail.FoldSearchText(query.Text())
 	var out []domainmail.Message
 	for _, msg := range c.messages[folder] {
 		if len(out) == limit {
 			break
 		}
-		if strings.Contains(strings.ToLower(previewSearchText(msg)), needle) {
+		if strings.Contains(domainmail.FoldSearchText(previewSearchText(msg)), needle) {
 			out = append(out, msg)
 		}
 	}

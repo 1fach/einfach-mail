@@ -375,7 +375,7 @@ func (c *MailCache) SearchMessages(
 	if limit < 1 || query.IsZero() {
 		return nil, appshared.ErrCacheInvalidData
 	}
-	needle := strings.ToLower(query.Text())
+	needle := domainmail.FoldSearchText(query.Text())
 	var found []domainmail.Message
 	for _, entry := range c.messages[folder] {
 		if strings.Contains(searchableText(entry.message), needle) {
@@ -391,7 +391,7 @@ func (c *MailCache) SearchMessages(
 	return found, nil
 }
 
-// searchableText is the lower-cased text a cache search matches.
+// searchableText is the case-folded text a cache search matches.
 func searchableText(message domainmail.Message) string {
 	meta := message.Metadata()
 	var parts []string
@@ -409,7 +409,7 @@ func searchableText(message domainmail.Message) string {
 	if preview, ok := meta.Preview().Get(); ok {
 		parts = append(parts, preview.Value())
 	}
-	return strings.ToLower(strings.Join(parts, "\n"))
+	return domainmail.FoldSearchText(strings.Join(parts, "\n"))
 }
 
 // ReadMessage implements appmail.MailCache.
