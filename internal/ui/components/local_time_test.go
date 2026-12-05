@@ -207,6 +207,7 @@ func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 	}
 	start := time.Date(2026, 12, 3, 23, 0, 0, 0, zoneNewYork)
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: start})
+	tt.SetRegion(i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24})
 	if !tt.HasText("Today, 20:00") {
 		t.Fatalf("texts %q", tt.Texts())
 	}

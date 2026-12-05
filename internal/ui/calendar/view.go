@@ -38,6 +38,7 @@ var layoutLabels = []string{"Grid", "Agenda"}
 func (v *View) prepare(c *ui.Context) {
 	v.captureServices(c)
 	v.flushUpdates()
+	v.followRegion(components.RegionOf(c))
 }
 
 // BuildNavigation builds the calendar's navigation pane: the creation entry
@@ -88,7 +89,7 @@ func (v *View) buildSyncAge(c *ui.Context) {
 // buildMiniMonth builds the month a person picks a week from.
 func (v *View) buildMiniMonth(c *ui.Context) {
 	p := theme.Of(c)
-	grid := monthGridOf(v.miniMonth)
+	grid := monthGridOf(v.miniMonth, v.week.FirstWeekday())
 	today := v.today()
 	ui.Column(c.Key("calendar-mini-month")).Gap(theme.SpaceXXS).Role(ui.RoleGroup).Label("Month").Children(func() {
 		ui.Row(c.Key("month-header")).AlignItems(ui.Center).Children(func() {
@@ -158,7 +159,7 @@ func iconButton(c *ui.Context, key, label string, svg *ui.SVG, onClick func()) u
 // the grid or agenda, the selected event's details and the event dialog.
 func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.prepare(c)
-	agenda := buildWeekAgenda(v.events, v.week, v.today())
+	agenda := v.weekAgenda()
 	ui.Column(c.Key("calendar-content")).Fill().Children(func() {
 		components.PaneHeader(c, components.PaneHeaderSpec{
 			ID:     "calendar-header",

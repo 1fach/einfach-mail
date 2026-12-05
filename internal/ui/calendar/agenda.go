@@ -66,12 +66,18 @@ type weekAgenda struct {
 	time   timeLayout
 }
 
-// buildWeekAgenda groups events into the seven days of week.
-func buildWeekAgenda(events []domaincalendar.Occurrence, week CalendarWeek, today components.Date) weekAgenda {
+// buildWeekAgenda groups events into the seven days of week, writing their
+// times on hourCycle.
+func buildWeekAgenda(
+	events []domaincalendar.Occurrence,
+	week CalendarWeek,
+	today components.Date,
+	hourCycle int,
+) weekAgenda {
 	var agenda weekAgenda
 	for i, date := range week.Days() {
 		first := len(agenda.events)
-		agenda.events = append(agenda.events, displayEventsForDay(events, date, week.Zone())...)
+		agenda.events = append(agenda.events, displayEventsForDay(events, date, week.Zone(), hourCycle)...)
 		agenda.days[i] = dayColumn{date: date, isToday: date == today, start: first, end: len(agenda.events)}
 	}
 	spans := make([]eventSpan, len(agenda.events))
@@ -95,9 +101,18 @@ func (a weekAgenda) positionOf(key agendaKey) int {
 // dayEvents returns the events of one day.
 func (a weekAgenda) dayEvents(day dayColumn) []displayEvent { return a.events[day.start:day.end] }
 
-// displayEventsForDay returns the events that show on date in zone, in order.
-func displayEventsForDay(events []domaincalendar.Occurrence, date components.Date, zone *time.Location) []displayEvent {
-	day := dayRange{date: date, start: localMidnight(date, zone), end: localMidnight(date.AddDays(1), zone), zone: zone}
+// displayEventsForDay returns the events that show on date in zone, in order,
+// with times written on hourCycle.
+func displayEventsForDay(
+	events []domaincalendar.Occurrence,
+	date components.Date,
+	zone *time.Location,
+	hourCycle int,
+) []displayEvent {
+	day := dayRange{
+		date: date, start: localMidnight(date, zone), end: localMidnight(date.AddDays(1), zone),
+		zone: zone, hourCycle: hourCycle,
+	}
 	var shown []displayEvent
 	for index, event := range events {
 		display, ok := day.displayEvent(event, index)
@@ -109,11 +124,13 @@ func displayEventsForDay(events []domaincalendar.Occurrence, date components.Dat
 	return shown
 }
 
-// dayRange is one local day: its date and the instants it starts and ends.
+// dayRange is one local day: its date, the instants it starts and ends, and
+// the hour cycle its times are written on.
 type dayRange struct {
 	date       components.Date
 	start, end time.Time
 	zone       *time.Location
+	hourCycle  int
 }
 
 // displayEvent returns what event, at index in the cache order, shows on the
@@ -135,13 +152,14 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 		return displayEvent{}, false
 	}
 	startsBefore, endsAfter := start.Before(dayStart), end.After(dayEnd)
-	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04")
-	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, "15:04 MST")
+	layout := components.ClockLayout(d.hourCycle)
+	display.timeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout)
+	display.spokenTimeLabel = timedLabel(start.In(zone), end.In(zone), startsBefore, endsAfter, layout+" MST")
 	if lastsADayOrMore(start, end, zone) {
 		// The grid draws it as a chip in the all-day row on every day it
 		// covers, so it names its whole range, and it sorts after the true
 		// all-day events and before the timed ones.
-		display.spokenTimeLabel = start.In(zone).Format(spokenRangeLayout) + "–" + end.In(zone).Format(spokenRangeLayout)
+		display.spokenTimeLabel = start.In(zone).Format(spokenRangeLayout(d.hourCycle)) + "–" + end.In(zone).Format(spokenRangeLayout(d.hourCycle))
 		display.span = eventSpan{allDay: true}
 		display.sortKey = eventSortKey{start: maxTime(start, dayStart), originalIndex: index}
 		return display, true
@@ -158,7 +176,9 @@ func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (disp
 }
 
 // spokenRangeLayout writes an instant of a multi-day timed event with its date.
-const spokenRangeLayout = "Jan 2 15:04 MST"
+func spokenRangeLayout(hourCycle int) string {
+	return "Jan 2 " + components.ClockLayout(hourCycle) + " MST"
+}
 
 // lastsADayOrMore reports whether a timed event spans a calendar day or more
 // in zone. It counts wall-clock days, so an event from noon to noon across a

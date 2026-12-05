@@ -14,14 +14,16 @@ import (
 // utcZoneLabel names the zone of a week shown in UTC.
 const utcZoneLabel = "UTC"
 
-// fallbackWeekStart is the Monday of the Unix epoch week, used when no other
-// week can be represented.
-var fallbackWeekStart = components.Date{Year: 1970, Month: time.January, Day: 5}
+// fallbackDate lies in the first full week of the Unix epoch, whatever day the
+// week starts on. Its week is used when no other week can be represented.
+var fallbackDate = components.Date{Year: 1970, Month: time.January, Day: 8}
 
-// CalendarWeek is one Monday-first week of an account in a time zone, with the
-// fixed view reference that the workflow syncs and caches.
+// CalendarWeek is one seven-day week of an account in a time zone, starting on
+// a weekday the region chooses, with the fixed view reference that the
+// workflow syncs and caches.
 type CalendarWeek struct {
 	start components.Date
+	first time.Weekday
 	zone  zoneChoice
 	view  domaincalendar.ViewReference
 }
@@ -34,41 +36,63 @@ type zoneChoice struct {
 	utcFallback bool
 }
 
-// weekForZone returns the week containing date in zone. A zone without an
-// IANA name falls back to UTC so that every created event names a zone the
-// provider understands.
-func weekForZone(accountID domainshared.AccountID, date components.Date, zone *time.Location) CalendarWeek {
+// weekForZone returns the week containing date in zone, which starts on first.
+// A zone without an IANA name falls back to UTC so that every created event
+// names a zone the provider understands.
+func weekForZone(
+	accountID domainshared.AccountID,
+	date components.Date,
+	zone *time.Location,
+	first time.Weekday,
+) CalendarWeek {
 	utc := zoneChoice{location: time.UTC, label: utcZoneLabel, utcFallback: true}
 	choice := utc
 	if label, ok := ianaZoneName(zone); ok {
 		choice = zoneChoice{location: zone, label: label}
 	}
-	if week, ok := newCalendarWeek(accountID, mondayStart(date), choice); ok {
+	if week, ok := newCalendarWeek(accountID, weekStart(date, first), choice, first); ok {
 		return week
 	}
-	week, _ := newCalendarWeek(accountID, fallbackWeekStart, utc)
+	week, _ := newCalendarWeek(accountID, weekStart(fallbackDate, first), utc, first)
 	return week
 }
 
-// newCalendarWeek builds the week that starts on start, which must be a Monday.
-func newCalendarWeek(accountID domainshared.AccountID, start components.Date, zone zoneChoice) (CalendarWeek, bool) {
-	if weekday(start) != time.Monday {
+// newCalendarWeek builds the week that starts on start, which must fall on
+// first.
+func newCalendarWeek(
+	accountID domainshared.AccountID,
+	start components.Date,
+	zone zoneChoice,
+	first time.Weekday,
+) (CalendarWeek, bool) {
+	if weekday(start) != first {
 		return CalendarWeek{}, false
 	}
 	view, ok := viewForWeek(accountID, start, zone.location)
 	if !ok {
 		return CalendarWeek{}, false
 	}
-	return CalendarWeek{start: start, zone: zone, view: view}, true
+	return CalendarWeek{start: start, first: first, zone: zone, view: view}, true
 }
 
-// WithStart returns the week of the same account and zone that starts on start.
+// WithStart returns the week of the same account, zone and first weekday that
+// starts on start.
 func (w CalendarWeek) WithStart(start components.Date) (CalendarWeek, bool) {
-	return newCalendarWeek(w.view.AccountID(), start, w.zone)
+	return newCalendarWeek(w.view.AccountID(), start, w.zone, w.first)
 }
 
-// Start returns the Monday that starts the week.
+// Containing returns the week of the same account and zone that contains date
+// and starts on first, which may differ from this week's first weekday when
+// the region changed.
+func (w CalendarWeek) Containing(date components.Date, first time.Weekday) (CalendarWeek, bool) {
+	return newCalendarWeek(w.view.AccountID(), weekStart(date, first), w.zone, first)
+}
+
+// Start returns the date that starts the week.
 func (w CalendarWeek) Start() components.Date { return w.start }
+
+// FirstWeekday returns the weekday the week starts on.
+func (w CalendarWeek) FirstWeekday() time.Weekday { return w.first }
 
 // Zone returns the time zone the week's days are measured in.
 func (w CalendarWeek) Zone() *time.Location { return w.zone.location }
@@ -83,7 +107,7 @@ func (w CalendarWeek) IsUTCFallback() bool { return w.zone.utcFallback }
 // View returns the fixed view reference of the week.
 func (w CalendarWeek) View() domaincalendar.ViewReference { return w.view }
 
-// Days returns the seven dates of the week, Monday first.
+// Days returns the seven dates of the week, first day first.
 func (w CalendarWeek) Days() [7]components.Date {
 	var days [7]components.Date
 	for i := range days {
@@ -98,7 +122,8 @@ func (w CalendarWeek) Contains(date components.Date) bool {
 }
 
 // viewForWeek returns the view of the seven local days that start on start.
-// Its instants are the local midnights of start and of the next Monday, so a
+// Its instants are the local midnights of start and of the day after the
+// week's last, so a
 // week across a daylight-saving change is an hour shorter or longer.
 func viewForWeek(
 	accountID domainshared.AccountID,
@@ -149,9 +174,9 @@ func ianaZoneName(zone *time.Location) (string, bool) {
 	return after, found && after != ""
 }
 
-// mondayStart returns the Monday that starts the week containing date.
-func mondayStart(date components.Date) components.Date {
-	offset := (int(weekday(date)) + 6) % 7
+// weekStart returns the date on or before date that falls on first.
+func weekStart(date components.Date, first time.Weekday) components.Date {
+	offset := (int(weekday(date)) - int(first) + 7) % 7
 	return date.AddDays(-offset)
 }
 

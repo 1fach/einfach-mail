@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/application/applicationtest"
@@ -154,6 +155,7 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 		view.BuildContent(c, components.NavExpanded)
 	}, 1280, 800, ui.TesterOptions{Dark: true, Now: start})
 	defer view.Close()
+	tt.SetRegion(i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24})
 
 	waitMailUntil(t, tt, func() bool {
 		return view.syncStatus == syncUpToDate && tt.HasText("Today mail")
