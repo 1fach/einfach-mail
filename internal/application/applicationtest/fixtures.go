@@ -98,20 +98,62 @@ func occurrence(
 	subject string,
 	start, end time.Time,
 ) domaincalendar.Occurrence {
+	return occurrenceAt(view, id, subject, Must(domaincalendar.NewTimedOccurrence(start, end)))
+}
+
+// occurrenceAt returns an occurrence at the timed or all-day range occurrenceTime.
+func occurrenceAt(
+	view domaincalendar.ViewReference,
+	id domainshared.EventID,
+	subject string,
+	occurrenceTime domaincalendar.OccurrenceTime,
+) domaincalendar.Occurrence {
 	var timePatch domaincalendar.OccurrenceTimePatch
-	timePatch.SetStart(start)
-	timePatch.SetEnd(end)
-	timePatch.SetIsAllDay(false)
+	if startDate, endDate, allDay := occurrenceTime.AllDay(); allDay {
+		timePatch.SetStart(startDate.MidnightUTC())
+		timePatch.SetEnd(endDate.MidnightUTC())
+		timePatch.SetIsAllDay(true)
+	} else {
+		start, end, _ := occurrenceTime.Timed()
+		timePatch.SetStart(start)
+		timePatch.SetEnd(end)
+		timePatch.SetIsAllDay(false)
+	}
 	var patch domaincalendar.OccurrencePatch
 	patch.SetSubject(domainshared.Some(subject))
 	patch.SetTime(timePatch)
 	return Must(patch.NewOccurrence(view, id))
 }
 
+// AllDayCreation returns a valid two-day all-day event creation in view, on
+// the view's second and third dates.
+func AllDayCreation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
+	first := domaincalendar.DateOf(view.Range().Start().AddDate(0, 0, 1))
+	endExclusive := domaincalendar.DateOf(view.Range().Start().AddDate(0, 0, 3))
+	draft := Must(domaincalendar.NewAllDayEventDraft(subject, first, endExclusive))
+	return Must(domaincalendar.NewEventCreation(view, draft))
+}
+
+// AllDayOccurrence returns an all-day occurrence in view over the half-open
+// date range start to endExclusive.
+func AllDayOccurrence(
+	view domaincalendar.ViewReference,
+	id string,
+	subject string,
+	start, endExclusive domaincalendar.Date,
+) domaincalendar.Occurrence {
+	allDay := Must(domaincalendar.NewAllDayOccurrence(start, endExclusive))
+	return occurrenceAt(view, Must(domainshared.NewEventID("event-"+id)), subject, allDay)
+}
+
 // CreatedOccurrence returns the occurrence a provider confirms for creation.
 func CreatedOccurrence(creation domaincalendar.EventCreation, id string) domaincalendar.Occurrence {
-	start, end, _ := creation.Draft().Time().Timed()
-	return Occurrence(creation.View(), id, creation.Draft().Subject(), start, end)
+	return occurrenceAt(
+		creation.View(),
+		Must(domainshared.NewEventID("event-"+id)),
+		creation.Draft().Subject(),
+		creation.Draft().Time(),
+	)
 }
 
 // Versioned pairs an occurrence with a synthetic provider version.
@@ -131,8 +173,7 @@ func Must[T any](value T, err error) T {
 // UpdatedOccurrence returns the occurrence a provider confirms for update.
 func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurrence {
 	source := update.Source().Occurrence()
-	start, end, _ := update.Draft().Time().Timed()
-	return occurrence(source.Reference(), source.ID(), update.Draft().Subject(), start, end)
+	return occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
 }
 
 // Update returns an update that moves event one hour later with a new subject.
