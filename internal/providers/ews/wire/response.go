@@ -22,6 +22,8 @@ const (
 	CodeItemNotFound                 = "ErrorItemNotFound"
 	CodeFolderNotFound               = "ErrorFolderNotFound"
 	CodeSchemaValidation             = "ErrorSchemaValidation"
+	CodeQueryFilterTooLong           = "ErrorQueryFilterTooLong"
+	CodeInvalidIndexedPagingParams   = "ErrorInvalidIndexedPagingParameters"
 	CodeInvalidServerVersion         = "ErrorInvalidServerVersion"
 	CodeInvalidSyncStateData         = "ErrorInvalidSyncStateData"
 	CodeCalendarViewRangeTooBig      = "ErrorCalendarViewRangeTooBig"
