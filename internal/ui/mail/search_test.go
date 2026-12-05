@@ -443,3 +443,19 @@ func TestServerSearchNeedsTwoCharactersAndPagesOnRequest(t *testing.T) {
 		t.Fatalf("cursors seen by the provider = %q, want the first page then page-2", cursors)
 	}
 }
+
+func TestQueryTextWithControlCharactersShowsAMessageAndDoesNotSearch(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: longDebounce})
+	h.view.search.text = "bad\x1btext"
+	h.view.runSearch()
+	h.tt.Frame()
+	if !h.tt.HasText("Search text contains characters that cannot be used.") {
+		t.Fatalf("expected the invalid text message; texts=%q", h.tt.Texts())
+	}
+	if !h.hasRow(rowLunch) {
+		t.Error("an invalid query filtered the list")
+	}
+	if n := h.cache.Count("SearchMessages"); n != 0 {
+		t.Errorf("an invalid query reached the cache %d times", n)
+	}
+}

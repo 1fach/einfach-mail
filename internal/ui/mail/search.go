@@ -30,6 +30,7 @@ const (
 	notOnDeviceText    = "Not on this device"
 	searchNoMatches    = "No messages match your search."
 	searchTooLong      = "Search is limited to 128 characters."
+	searchInvalid      = "Search text contains characters that cannot be used."
 	searchLocalRunning = "Searching this device (last 90 days)…"
 	searchServerBusy   = "Showing results from this device. Searching the server…"
 	searchFailedText   = "Search failed. Try again."
@@ -303,7 +304,10 @@ func olderCount(n int) string {
 func (v *View) searchStatusText() string {
 	s := &v.search
 	if s.problem != nil {
-		return searchTooLong
+		if errors.Is(s.problem, domainmail.ErrSearchQueryTooLong) {
+			return searchTooLong
+		}
+		return searchInvalid
 	}
 	cached := len(s.cached)
 	switch s.phase {
