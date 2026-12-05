@@ -62,30 +62,22 @@ func TestFolderReadNoticeStaysAfterFailedSync(t *testing.T) {
 	}
 }
 
+// The account and folder reservations never let a sync and a mark-all-read run
+// together, so a sync that began before the confirmation reaches the view only
+// as a late completion. The test delivers that completion directly instead of
+// racing the two workflows for the reservation.
 func TestFolderReadNoticeStaysWhenEarlierSyncFinishes(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	tt := ui.NewTester(h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
+	confirmFolderRead(t, h, tt)
 
-	release := make(chan struct{})
-	h.provider.MarkFolderFn = func() (appmail.MarkFolderReadReport, error) {
-		<-release
-		return appmail.FolderLevelReport(appmail.MarkFolderReadConfirmed), nil
+	earlierSync := h.view.syncGen
+	if h.view.folderRead.syncGen != earlierSync {
+		t.Fatalf("confirmation recorded sync generation %d, want %d", h.view.folderRead.syncGen, earlierSync)
 	}
-
-	// The sync starts while the request is in flight, so it began before the
-	// request was confirmed.
-	h.view.startMarkFolderRead(h.inboxRef)
-	h.view.loadCacheAndSync()
-	close(release)
-	waitMailUntil(t, tt, func() bool {
-		return hasTextContaining(tt, folderReadConfirmedNotice)
-	}, "mark folder read confirmation notice")
-
-	waitMailUntil(t, tt, func() bool {
-		return h.view.syncStatus == syncUpToDate && !h.view.syncTaskActive
-	}, "earlier sync to finish")
+	h.view.finishSync(earlierSync, nil, mailSnapshot{}, nil, nil)
 	tt.Frame()
 	if !hasTextContaining(tt, folderReadConfirmedNotice) {
 		t.Fatalf("notice must stay when a sync that started before the confirmation finishes; texts=%q", tt.Texts())
