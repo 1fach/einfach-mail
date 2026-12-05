@@ -600,37 +600,6 @@ func TestLoadingMoreResultsIsAbortedWhenTheSearchChanges(t *testing.T) {
 	}
 }
 
-func TestAnUncachedResultSaysWhyItDoesNotOpen(t *testing.T) {
-	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
-	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
-		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil
-	}
-	h.typeQuery(t, "quarterly")
-	h.waitRows(t, []string{rowQuarterly, rowServerOnly}, nil)
-
-	const why = "Server results open in a later version."
-	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(why) }, "the visible reason on the uncached row")
-	info, _ := h.tt.Access(rowServerOnly)
-	if !strings.Contains(info.Description, notOnDeviceLabel+". "+why) {
-		t.Errorf("uncached row describes itself as %q, want it to end with %q", info.Description, notOnDeviceLabel+". "+why)
-	}
-	cached, _ := h.tt.Access(rowQuarterly)
-	if strings.Contains(cached.Description, why) {
-		t.Errorf("a cached row carries the uncached reason: %q", cached.Description)
-	}
-
-	if err := h.tt.Click(rowServerOnly); err != nil {
-		t.Fatalf("click the uncached row: %v", err)
-	}
-	h.tt.Frame()
-	if h.view.detail.kind != detailEmpty {
-		t.Errorf("an uncached result opened the reader (detail kind %v)", h.view.detail.kind)
-	}
-	if h.view.compactPane != compactPaneList {
-		t.Error("activating an uncached result switched to the reader pane")
-	}
-}
-
 // A snapshot of another folder (the selected one vanished in a sync) must not
 // leave the old folder's results on screen.
 func TestASnapshotOfAnotherFolderClearsTheSearch(t *testing.T) {

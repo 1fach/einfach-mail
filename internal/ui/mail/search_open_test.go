@@ -1,0 +1,273 @@
+package mail
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+)
+
+const (
+	syncFirstReason  = "Sync this message first: it is not on this device"
+	serverBodyMarker = "Synthetic server body marker"
+	oldNotice        = "Server results open in a later version."
+)
+
+// newServerHitHarness searches "quarterly" with a provider that finds one
+// message the cache lacks (Erin's 2018 report) and holds its text body.
+func newServerHitHarness(t *testing.T) *searchUIHarness {
+	t.Helper()
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+	h.provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeText, serverBodyMarker)
+	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil
+	}
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly, rowServerOnly}, nil)
+	return h
+}
+
+func (h *searchUIHarness) openServerHit(t *testing.T) {
+	t.Helper()
+	if err := h.tt.Click(rowServerOnly); err != nil {
+		t.Fatalf("click the uncached row: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
+		"the uncached result to open")
+}
+
+func TestAnUncachedResultOpensItsServerBody(t *testing.T) {
+	h := newServerHitHarness(t)
+
+	if h.tt.HasText(oldNotice) {
+		t.Errorf("the row still says %q", oldNotice)
+	}
+	info, _ := h.tt.Access(rowServerOnly)
+	if strings.Contains(info.Description, oldNotice) || !strings.HasSuffix(info.Description, notOnDeviceLabel) {
+		t.Errorf("uncached row describes itself as %q, want it to end with %q and carry no old notice", info.Description, notOnDeviceLabel)
+	}
+
+	h.openServerHit(t)
+	if h.view.compactPane != compactPaneReader {
+		t.Error("opening an uncached result did not show the reader")
+	}
+	if h.view.detail.opened.LoadedFromCache() {
+		t.Error("the uncached result claims its body came from the cache")
+	}
+	if got := h.provider.Count("FetchMessageBody"); got != 1 {
+		t.Errorf("the body was fetched %d times, want once", got)
+	}
+	for _, call := range h.cache.Calls() {
+		if call == "StoreMessageBody" {
+			t.Fatal("opening a server result stored its body")
+		}
+	}
+	if _, _, found := h.cache.Entry(h.inboxRef, applicationtest.MessageID("old1")); found {
+		t.Fatal("opening a server result created a cache row")
+	}
+}
+
+func TestAnUncachedResultOpensFromTheKeyboardToo(t *testing.T) {
+	h := newServerHitHarness(t)
+	rows := h.view.listMessages()
+	target := -1
+	for i, m := range rows {
+		if m.ID() == applicationtest.MessageID("old1") {
+			target = i
+		}
+	}
+	if target < 1 {
+		t.Fatalf("the uncached hit is at %d in %d rows", target, len(rows))
+	}
+	h.view.navigateMessageList(components.ListNext, target-1)
+	h.tt.Frame()
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
+		"keyboard navigation to open the uncached result")
+}
+
+// Every action is cache-backed, so on an uncached result each one shows
+// disabled, with the reason on screen, and none reaches the provider.
+func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
+	h := newServerHitHarness(t)
+	h.openServerHit(t)
+
+	if !h.tt.HasText(syncFirstReason) {
+		t.Fatalf("the reason %q is not on screen; texts=%q", syncFirstReason, h.tt.Texts())
+	}
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Mark as junk", "Move to…", "Copy to…", "Delete"} {
+		info, ok := h.tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Errorf("%q is not shown on the uncached result", label)
+			continue
+		}
+		if !info.Disabled {
+			t.Errorf("%q is enabled on an uncached result", label)
+		}
+	}
+	for _, label := range []string{"Reply", "Forward", "Mark read", "Flag", "Mark as junk", "Delete"} {
+		if info, ok := h.tt.AccessByRole(ui.RoleButton, label); ok && !info.Disabled {
+			continue
+		}
+		clickIfPresent(h.tt, label)
+	}
+	for _, call := range h.provider.Calls() {
+		switch call {
+		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
+			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendMail", "SendDraft":
+			t.Errorf("an uncached result reached the provider write %s", call)
+		}
+	}
+	if h.view.composer.open {
+		t.Error("an uncached result opened a composer")
+	}
+}
+
+func clickIfPresent(tt *ui.Tester, label string) {
+	if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
+		_ = tt.Click(label)
+		tt.Frame()
+	}
+}
+
+func TestACachedResultKeepsItsActionsAndShowsNoReason(t *testing.T) {
+	h := newServerHitHarness(t)
+	if err := h.tt.Click(rowQuarterly); err != nil {
+		t.Fatalf("open the cached result: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the cached result to open")
+	if h.tt.HasText(syncFirstReason) {
+		t.Error("a cached result shows the not-on-device reason")
+	}
+	if info, ok := h.tt.AccessByRole(ui.RoleButton, "Delete"); !ok || info.Disabled {
+		t.Errorf("Delete on a cached result = %+v, ok=%v, want enabled", info, ok)
+	}
+	if !h.view.detail.opened.LoadedFromCache() && h.provider.Count("FetchMessageBody") == 0 {
+		t.Error("a cached result did not open through the cache")
+	}
+}
+
+func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *testing.T) {
+	h := newServerHitHarness(t)
+	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+		return domainmail.MessageBody{}, appshared.ErrRateLimited
+	}
+	if err := h.tt.Click(rowServerOnly); err != nil {
+		t.Fatalf("click the uncached row: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailFailed }, "the open to fail")
+	if !h.tt.HasText(mailErrorMessage(appshared.ErrRateLimited)) {
+		t.Errorf("the failure text is missing; texts=%q", h.tt.Texts())
+	}
+	if !h.hasRow(rowServerOnly) {
+		t.Error("the row vanished after a failed open")
+	}
+}
+
+func TestChangingTheSearchWhileAServerBodyLoadsDropsTheLateBody(t *testing.T) {
+	h := newServerHitHarness(t)
+	gate := make(chan struct{})
+	h.provider.FetchBodyFn = func(context.Context) (domainmail.MessageBody, error) {
+		<-gate
+		return domainmail.NewMessageBody(domainmail.BodyTypeText, serverBodyMarker), nil
+	}
+	if err := h.tt.Click(rowServerOnly); err != nil {
+		t.Fatalf("click the uncached row: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailLoading }, "the body to be loading")
+	if err := h.tt.Click("Clear search"); err != nil {
+		t.Fatalf("Clear search: %v", err)
+	}
+	close(gate)
+	for range 8 {
+		h.tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.tt.HasText(serverBodyMarker) {
+		t.Error("a body loaded for a search that was cleared is on screen")
+	}
+}
+
+// The opt-in HTML view is available for an uncached result: it sanitizes the
+// body on demand and stores nothing.
+func TestAnUncachedResultCanLoadTheSanitizedHTMLView(t *testing.T) {
+	h := newServerHitHarness(t)
+	renderer := &fakeHTMLRenderer{}
+	h.view.opts.HTMLRenderer = renderer
+	h.provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeHTML, htmlViewTestBody)
+	if err := h.tt.Click(rowServerOnly); err != nil {
+		t.Fatalf("click the uncached row: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(textOnlyBlockedNotice) },
+		"the uncached HTML result to open text-first")
+	if err := h.tt.Click("Load HTML"); err != nil {
+		t.Fatalf("Load HTML: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(sanitizedHTMLActiveNotice) }, "the HTML view to load")
+	docs, _ := renderer.loads()
+	if len(docs) != 1 {
+		t.Fatalf("LoadHTML calls = %d, want 1", len(docs))
+	}
+	for _, forbidden := range []string{"tracker.example.test", "evil_script_marker", "<img", "<script"} {
+		if strings.Contains(docs[0], forbidden) {
+			t.Errorf("loaded document contains %q", forbidden)
+		}
+	}
+	for _, call := range h.cache.Calls() {
+		if call == "StoreMessageBody" {
+			t.Fatal("the HTML view stored a body")
+		}
+	}
+}
+
+// The list stops at 200 hits, cached and server together: "Show more results"
+// follows the provider cursor until then, and the notice asks to refine.
+func TestPagingStopsAtTwoHundredResultsAndSaysSo(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, c domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		page := 0
+		if v, ok := c.Get(); ok {
+			page = int(v.Value()[1] - '0')
+		}
+		ids := make([]string, 0, appmail.SearchPageSize)
+		for i := range appmail.SearchPageSize {
+			ids = append(ids, fmt.Sprintf("p%d-%03d", page, i))
+		}
+		next := domainshared.Some(appmail.NewSearchCursor(fmt.Sprintf("p%d", page+1)))
+		return serverSearchPage(folder, next, ids...), nil
+	}
+	h.typeQuery(t, "quarterly")
+	for range 6 {
+		waitMailUntil(t, h.tt, func() bool {
+			return h.view.search.phase == searchDone && !h.view.search.loadingMore
+		}, "a search page to land")
+		if _, more := h.view.search.next.Get(); !more {
+			break
+		}
+		// The row is far down a 200-row list, outside the window, so the
+		// click it stands for is made on the handler it is wired to.
+		h.view.searchMore()
+		h.tt.Frame()
+	}
+	if got := len(h.view.search.hits); got != appmail.MaxSearchHits {
+		t.Fatalf("the list holds %d hits, want the cap of %d", got, appmail.MaxSearchHits)
+	}
+	if _, more := h.view.search.next.Get(); more {
+		t.Error("Show more results is still offered at the cap")
+	}
+	if !h.tt.HasText(searchCappedText) {
+		t.Errorf("the refine notice is missing; texts=%q", h.tt.Texts())
+	}
+	if got := h.provider.Count("SearchMessages"); got != 4 {
+		t.Errorf("the provider was asked %d times, want 4 pages of %d", got, appmail.SearchPageSize)
+	}
+}

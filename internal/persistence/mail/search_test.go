@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -21,8 +23,10 @@ type searchRow struct {
 	from     string // "Name <address>" parts: display name then address
 	fromAddr string
 	sender   string
-	preview  string
-	age      time.Duration
+	// senderName is the display name of the sender mailbox.
+	senderName string
+	preview    string
+	age        time.Duration
 }
 
 var searchCutoff = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -38,7 +42,11 @@ func searchUpsert(t *testing.T, row searchRow) domainmail.DeltaChange {
 		patch.SetFrom(domainshared.None[domainmail.Mailbox]())
 	}
 	if row.sender != "" {
-		sender := applicationtest.Must(domainmail.NewMailbox(row.sender, domainshared.None[string]()))
+		name := domainshared.None[string]()
+		if row.senderName != "" {
+			name = domainshared.Some(row.senderName)
+		}
+		sender := applicationtest.Must(domainmail.NewMailbox(row.sender, name))
 		patch.SetSender(domainshared.Some(sender))
 	} else {
 		patch.SetSender(domainshared.None[domainmail.Mailbox]())
@@ -340,6 +348,7 @@ func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
 		searchRow{id: "preview", subject: "x", preview: "Grüße aus Köln", age: 5 * time.Hour},
 		searchRow{id: "plain", subject: "cafe without accent", age: 6 * time.Hour},
 		searchRow{id: "caps", subject: "x", from: "Özgür Çelik", fromAddr: "oc@example.test", age: 7 * time.Hour},
+		searchRow{id: "sender-name", subject: "x", sender: "deputy@example.test", senderName: "Ångström Ünal", age: 8 * time.Hour},
 	)
 	cases := map[string]string{
 		"CAFÉ":         "cafe",
@@ -356,6 +365,8 @@ func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
 		"CAFE":         "plain",
 		"özgür çelik":  "caps",
 		"ÇELIK":        "caps",
+		"ÅNGSTRÖM":     "sender-name",
+		"ünal":         "sender-name",
 	}
 	for text, want := range cases {
 		if got := strings.Join(searchIDs(t, env, inbox, text, 50), ","); got != want {
@@ -370,7 +381,7 @@ func noSpaces(text string) string { return strings.ReplaceAll(text, " ", "") }
 // escape character typed in a query is literal text in each of them.
 func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
 	t.Parallel()
-	for _, field := range []string{"subject", "from-name", "from-address", "sender", "preview"} {
+	for _, field := range []string{"subject", "from-name", "from-address", "sender-name", "sender", "preview"} {
 		for text, literal := range map[string]string{"50%": "50% off", "a_b": "a_b", `c:\t`: `c:\t`} {
 			t.Run(field+"/"+text, func(t *testing.T) {
 				t.Parallel()
@@ -395,6 +406,9 @@ func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
 				case "from-address":
 					hit.from, hit.fromAddr = "H", "h"+noSpaces(literal)+"@example.test"
 					decoy.from, decoy.fromAddr = "D", "d"+noSpaces(wild)+"@example.test"
+				case "sender-name":
+					hit.sender, hit.senderName = "h@example.test", literal
+					decoy.sender, decoy.senderName = "d@example.test", wild
 				case "sender":
 					hit.sender, decoy.sender = "h"+noSpaces(literal)+"@example.test", "d"+noSpaces(wild)+"@example.test"
 				case "preview":
@@ -405,6 +419,64 @@ func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
 					t.Errorf("search %q in %s = %q, want only the literal match", text, field, got)
 				}
 			})
+		}
+	}
+}
+
+// TestOpeningAServerSearchHitChangesNothingInTheCache is the #670 guard for
+// slice (b): a search run through the workflow returns ids the cache has never
+// seen, one of them is opened as plain text and as rich HTML, and every column
+// of every table is identical afterwards, bodies and checkpoint included.
+func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
+	t.Parallel()
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	inbox := seedSearchRows(t, env, "inbox",
+		searchRow{id: "a", subject: "Report one", age: time.Hour},
+		searchRow{id: "b", subject: "Report two", age: 2 * time.Hour},
+	)
+	cachedBody := domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic cached body")
+	if err := env.cache.StoreMessageBody(ctx, inbox, applicationtest.MessageID("a"), cachedBody); err != nil {
+		t.Fatalf("StoreMessageBody failed: %v", err)
+	}
+
+	provider := applicationtest.NewMailProvider()
+	provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSearchServer)
+	provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeHTML, `<p>server body</p><script>x()</script>`)
+	remote := searchUpsert(t, searchRow{id: "remote-only", subject: "Report from 2019", age: -9000 * time.Hour})
+	patch, _ := remote.Upsert()
+	message, _ := patch.CompleteMessage(inbox, remote.ID())
+	provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		return appmail.SearchPage{Hits: []appmail.SearchHit{{Message: message, Folder: folder}}}, nil
+	}
+	workflow := appmail.NewMailWorkflow(env.accountID, provider, env.cache, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
+
+	before := dumpEveryTable(t, env)
+	query := applicationtest.Must(domainmail.ParseSearchQuery("report"))
+	if _, err := workflow.SearchCached(ctx, inbox, query); err != nil {
+		t.Fatalf("SearchCached failed: %v", err)
+	}
+	page, err := workflow.SearchServer(ctx, inbox, query, domainshared.None[appmail.SearchCursor]())
+	if err != nil || len(page.Hits) != 1 {
+		t.Fatalf("SearchServer = %d hits, %v", len(page.Hits), err)
+	}
+	if _, err := workflow.OpenSearchHit(ctx, page.Hits[0]); err != nil {
+		t.Fatalf("OpenSearchHit failed: %v", err)
+	}
+	if _, err := workflow.LoadSearchHitHTML(ctx, page.Hits[0]); err != nil {
+		t.Fatalf("LoadSearchHitHTML failed: %v", err)
+	}
+	if provider.Count("FetchMessageBody") != 2 {
+		t.Fatalf("the provider fetched %d bodies, want one per open", provider.Count("FetchMessageBody"))
+	}
+
+	after := dumpEveryTable(t, env)
+	if len(before["mail_messages"]) != 2 || len(before) != len(after) {
+		t.Fatalf("dump holds %d message rows and %d -> %d tables, want 2 rows and the same tables", len(before["mail_messages"]), len(before), len(after))
+	}
+	for table, rows := range before {
+		if !reflect.DeepEqual(rows, after[table]) {
+			t.Errorf("opening a server hit changed table %s:\nbefore %v\nafter  %v", table, rows, after[table])
 		}
 	}
 }
