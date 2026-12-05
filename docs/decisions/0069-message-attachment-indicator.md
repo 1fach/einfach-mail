@@ -55,6 +55,8 @@ The migration only adds a column and rewrites checkpoint state. Existing caches 
 
 The message row shows a paperclip icon in the subject line, after the subject, at the caption size and in the muted color. It appears only when the flag is known and true. The row's accessible details gain "Has attachments", placed after the flag status and before the preview. The row height is unchanged. `internal/ui/components` stays domain-free, and the icon lives in `internal/ui/mail` beside the flag icon.
 
+Synthetic preview screenshots (the offline preview workspace, headless `ui.Tester` render, no real mailbox data): [light](0069-message-attachment-indicator/message-list-attachments-light.png) and [dark](0069-message-attachment-indicator/message-list-attachments-dark.png). The first row has attachments and a follow-up flag, the second has neither, the third has attachments only.
+
 ## Alternatives
 
 | Option | Benefits | Costs and risks |
