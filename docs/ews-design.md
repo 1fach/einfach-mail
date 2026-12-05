@@ -84,7 +84,7 @@ It is informed by comparative protocol inspection against:
   - `>= Exchange2007_SP1`: Folder CRUD (`CreateFolder`, `UpdateFolder`, `MoveFolder`, `DeleteFolder`), `SyncFolderHierarchy`, `GetFolder`, `SyncFolderItems`, `GetItem`, `UpdateItem`, `MoveItem`, `CopyItem`, `DeleteItem`, MIME `CreateItem` (send/reply/forward/drafts), `<t:SuppressReadReceipt>` item creation, MAPI `0x1090` follow-up flags, `FindItem`, `ResolveNames`, `ExpandDL`.
   - `>= Exchange2010`: `EmptyFolder` (`SyncScope="NormalItems"` optional).
   - `>= Exchange2010_SP1`: `<m:ReturnNewItemIds>true</m:ReturnNewItemIds>` on `MoveItem`/`CopyItem` (omit on older servers and trigger destination folder sync).
-  - `>= Exchange2013`: `MarkAllItemsAsRead`, `MarkAsJunk` (fall back to `MoveItem` on `< 2013`), `DeleteItem/@SuppressReadReceipts`, `item:Preview` & `item:Flag` in `GetItem`, `GetUserPhoto`.
+  - `>= Exchange2013`: `FindItem` with `<m:QueryString>` (`FindItem.MinVersion` is `Exchange2013` whenever a query string is set; it excludes a restriction and a `CalendarView`; `OperationSupport.QueryStringSearch`, `MailActionSearchServer`), `MarkAllItemsAsRead`, `MarkAsJunk` (fall back to `MoveItem` on `< 2013`), `DeleteItem/@SuppressReadReceipts`, `item:Preview` & `item:Flag` in `GetItem`, `GetUserPhoto`.
   - `>= Exchange2013_SP1` (`15.0.847.32`): `UpdateItem/@SuppressReadReceipts`.
 - **SOAP XML safety & batch handling**:
   - Pre-strip illegal XML 1.0 character references (`&#x0;`, `&#x00;`, `&#0;`, `&#00;`, invalid control char refs) before `encoding/xml` decoding.
