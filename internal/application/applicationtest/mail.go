@@ -31,6 +31,7 @@ type MailCache struct {
 	states          map[domainmail.FolderReference]appmail.SyncState
 	writeMarkers    map[domainmail.FolderReference]bool
 	pending         domainshared.Option[domainmail.PendingSend]
+	signature       domainmail.Signature
 	cutoff          domainshared.Option[time.Time]
 	unresolvedKinds bool
 	failures        map[string]error
@@ -92,6 +93,20 @@ func (c *MailCache) Pending() (domainmail.PendingSend, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pending.Get()
+}
+
+// SeedSignature stores sig as the account's signature.
+func (c *MailCache) SeedSignature(sig domainmail.Signature) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.signature = sig
+}
+
+// Signature returns the stored signature, empty when none is stored.
+func (c *MailCache) Signature() domainmail.Signature {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.signature
 }
 
 // Cutoff returns the stored account cutoff.
@@ -596,6 +611,27 @@ func (c *MailCache) ClearPendingSend(
 	return nil
 }
 
+// LoadSignature implements appmail.MailCache.
+func (c *MailCache) LoadSignature(_ context.Context, account domainshared.AccountID) (domainmail.Signature, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadSignature", account); err != nil {
+		return domainmail.Signature{}, err
+	}
+	return c.signature, nil
+}
+
+// SaveSignature implements appmail.MailCache.
+func (c *MailCache) SaveSignature(_ context.Context, account domainshared.AccountID, sig domainmail.Signature) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("SaveSignature", account); err != nil {
+		return err
+	}
+	c.signature = sig
+	return nil
+}
+
 // MailProvider is a scriptable in-memory appmail.MailProvider.
 //
 // Set its exported fields before use. Each write calls its function field
@@ -634,6 +670,22 @@ type MailProvider struct {
 
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
+
+	sentBodies []string
+}
+
+// SentBodies returns the body of each send, reply, reply-all draft and
+// forward draft the provider received, in order.
+func (p *MailProvider) SentBodies() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sentBodies)
+}
+
+func (p *MailProvider) recordBody(body string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sentBodies = append(p.sentBodies, body)
 }
 
 // DeltaStep is one scripted delta response or error.
@@ -861,12 +913,14 @@ func (p *MailProvider) FolderKinds(context.Context, domainshared.AccountID) (dom
 }
 
 // SendMail implements appmail.MailProvider.
-func (p *MailProvider) SendMail(context.Context, domainshared.AccountID, domainmail.Draft) error {
+func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
+	p.recordBody(draft.Body())
 	return p.send("SendMail")
 }
 
 // ReplyToMessage implements appmail.MailProvider.
-func (p *MailProvider) ReplyToMessage(context.Context, domainshared.AccountID, domainmail.ReplyDraft) error {
+func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
+	p.recordBody(draft.Body())
 	return p.send("ReplyToMessage")
 }
 
@@ -922,19 +976,21 @@ func (p *MailProvider) SetReplyAllDraftRecipients(
 
 // CreateReplyAllDraft implements appmail.MailProvider.
 func (p *MailProvider) CreateReplyAllDraft(
-	context.Context,
-	domainshared.AccountID,
-	domainmail.ReplyAllDraft,
+	_ context.Context,
+	_ domainshared.AccountID,
+	draft domainmail.ReplyAllDraft,
 ) (domainshared.MessageID, error) {
+	p.recordBody(draft.Body().Value())
 	return p.createDraft("CreateReplyAllDraft")
 }
 
 // CreateForwardDraft implements appmail.MailProvider.
 func (p *MailProvider) CreateForwardDraft(
-	context.Context,
-	domainshared.AccountID,
-	domainmail.ForwardSubmission,
+	_ context.Context,
+	_ domainshared.AccountID,
+	submission domainmail.ForwardSubmission,
 ) (domainshared.MessageID, error) {
+	p.recordBody(submission.Body().Value())
 	return p.createDraft("CreateForwardDraft")
 }
 
