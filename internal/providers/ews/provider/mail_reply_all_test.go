@@ -144,6 +144,36 @@ func TestMailSend_ReadReplyContextReportsAddressingAndDroppedAttachments(t *test
 	}
 }
 
+// An unknown HasAttachments must not hide the notice: the source may have
+// attachments that the plain-text forward drops, so only a known false is quiet.
+func TestMailSend_ReadReplyContextFailsClosedOnUnknownAttachments(t *testing.T) {
+	t.Parallel()
+	known := `<t:HasAttachments>false</t:HasAttachments>`
+	for name, replacement := range map[string]string{
+		"missing":     ``,
+		"empty":       `<t:HasAttachments/>`,
+		"invalid":     `<t:HasAttachments>maybe</t:HasAttachments>`,
+		"wrong case":  `<t:HasAttachments>TRUE</t:HasAttachments>`,
+		"known false": known,
+		"known 0":     `<t:HasAttachments>0</t:HasAttachments>`,
+		"known true":  `<t:HasAttachments>true</t:HasAttachments>`,
+		"known 1":     `<t:HasAttachments>1</t:HasAttachments>`,
+	} {
+		wantNotice := name != "known false" && name != "known 0"
+		source := strings.Replace(
+			replyAllSource("bob@example.test", "", []string{"alice@example.test"}, nil, false),
+			known, replacement, 1)
+		f := newReplyAllFixture(t, source)
+		got, err := f.prov.ReadReplyContext(t.Context(), f.accountID, f.source)
+		if err != nil {
+			t.Fatalf("%s: ReadReplyContext: %v", name, err)
+		}
+		if got.ForwardOmitsAttachments() != wantNotice {
+			t.Errorf("%s: ForwardOmitsAttachments = %v, want %v", name, got.ForwardOmitsAttachments(), wantNotice)
+		}
+	}
+}
+
 func TestMailSend_CreateReplyAllDraftUsesExactlyTheGivenRecipients(t *testing.T) {
 	t.Parallel()
 	// The source names other people; only the shown set may be addressed.

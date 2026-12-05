@@ -22,7 +22,8 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 	}
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO mail_folders (account_id, folder_id, parent_folder_id, display_name)
-		VALUES ('account', 'inbox', NULL, 'Inbox'), ('account', 'archive', NULL, 'Archive');
+		VALUES ('account', 'inbox', NULL, 'Inbox'), ('account', 'archive', NULL, 'Archive'),
+			('account', 'empty', NULL, 'Empty');
 		INSERT INTO mail_account_sync_scope (account_id, query_version, cutoff_seconds, cutoff_nanoseconds)
 		VALUES ('account', 3, 10, 123);
 		INSERT INTO mail_sync_state (
@@ -31,7 +32,8 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 			full_sync_generation, full_sync_active, checkpoint_revision
 		) VALUES
 			('account', 'inbox', 'delta', 'next', 20, 456, 3, 1, 7),
-			('account', 'archive', 'delta-2', NULL, 21, 0, 1, 0, 2);
+			('account', 'archive', 'delta-2', NULL, 21, 0, 1, 0, 2),
+			('account', 'empty', 'delta-3', NULL, 22, 0, 0, 0, 4);
 		INSERT INTO mail_messages (
 			account_id, folder_id, message_id, subject, received_seconds, received_nanoseconds,
 			is_read, flag_status, preview, body_type, body_content, full_sync_generation
@@ -105,8 +107,17 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		generation, act  int64
 		checkpointRevise int64
 	}
-	want := map[string]int64{"inbox": 8, "archive": 3}
-	for folder, wantRevision := range want {
+	// A folder with cached messages restarts as a replacement scan with a fresh
+	// generation, awaiting its initial query. A folder with none has nothing to
+	// prune and restarts as a plain initial sync.
+	type want struct {
+		revision, generation, active int64
+	}
+	for folder, w := range map[string]want{
+		"inbox":   {revision: 8, generation: 1, active: 1},
+		"archive": {revision: 3, generation: 1, active: 1},
+		"empty":   {revision: 5, generation: 0, active: 0},
+	} {
 		var c checkpoint
 		if err := db.QueryRowContext(ctx, `
 			SELECT delta_link, next_link, last_sync_seconds, last_sync_nanoseconds,
@@ -115,9 +126,9 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		).Scan(&c.delta, &c.next, &c.sec, &c.nsec, &c.generation, &c.act, &c.checkpointRevise); err != nil {
 			t.Fatalf("read %s checkpoint failed: %v", folder, err)
 		}
-		if c.delta.Valid || c.next.Valid || c.sec.Valid || c.nsec.Valid || c.generation != 0 || c.act != 0 ||
-			c.checkpointRevise != wantRevision {
-			t.Errorf("%s checkpoint = %+v, want cleared links, generation 0, revision %d", folder, c, wantRevision)
+		if c.delta.Valid || c.next.Valid || c.sec.Valid || c.nsec.Valid || c.generation != w.generation ||
+			c.act != w.active || c.checkpointRevise != w.revision {
+			t.Errorf("%s checkpoint = %+v, want cleared links and %+v", folder, c, w)
 		}
 	}
 }
