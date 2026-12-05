@@ -152,7 +152,7 @@ func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
 	now := v.clock.Now().In(v.week.Zone())
 	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
 	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(c, minuteOfDay(now))).Left(0).Right(0).Height(2).
-		Background(p.Danger.Base).Role(ui.RoleStatus).Label("Current time " + now.Format(components.ClockLayout(v.hourCycle)))
+		Background(p.Danger.Base).Role(ui.RoleSeparator).Label("Current time " + now.Format(components.ClockLayout(v.hourCycle)))
 }
 
 // buildEventCard is a clickable event block: a click selects the event and

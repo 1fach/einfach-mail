@@ -796,9 +796,15 @@ func previewSeedMail(
 	deleted := mustPreviewFolder(accountID, "folder-deleted", "Deleted Items", domainmail.FolderKindDeletedItems, 0)
 	folders := []domainmail.Folder{inbox, drafts, sent, archive, junk, deleted}
 
-	todayMorning := now.Add(-45 * time.Minute)
-	todayEarlier := now.Add(-3 * time.Hour)
-	yesterday := now.Add(-26 * time.Hour)
+	// The messages sit on the local day they are named for, whatever the time
+	// of day: the "Today" ones between local midnight and now, "Yesterday"
+	// ones before it.
+	local := now.In(time.Local)
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
+	elapsed := local.Sub(midnight)
+	todayMorning := midnight.Add(elapsed * 3 / 4)
+	todayEarlier := midnight.Add(elapsed / 2)
+	yesterday := midnight.Add(-2 * time.Hour)
 
 	m1 := mustPreviewMessage(
 		inbox.Reference(),
