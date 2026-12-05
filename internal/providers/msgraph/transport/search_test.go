@@ -101,7 +101,9 @@ func TestAuthority_FolderSearchMessagesURLIsRedactedWhenFormatted(t *testing.T) 
 	}
 }
 
-func TestClient_SearchReadSendsImmutableIDAndNoConsistencyLevel(t *testing.T) {
+// Graph does not honor Prefer IdType="ImmutableId" on $search and answers with
+// REST ids, so the search GET asks for none and the ids are translated after.
+func TestClient_SearchReadSendsNeitherPreferNorConsistencyLevel(t *testing.T) {
 	t.Parallel()
 	var prefer, consistency, method string
 	_, authority, client := newTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,8 +117,8 @@ func TestClient_SearchReadSendsImmutableIDAndNoConsistencyLevel(t *testing.T) {
 	if _, err := client.Get(context.Background(), transport.ReadSearchMessages, target, syntheticAccessToken(t)); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if method != http.MethodGet || prefer != `IdType="ImmutableId"` || consistency != "" {
-		t.Fatalf("method=%q Prefer=%q ConsistencyLevel=%q, want GET, ImmutableId and no ConsistencyLevel", method, prefer, consistency)
+	if method != http.MethodGet || prefer != "" || consistency != "" {
+		t.Fatalf("method=%q Prefer=%q ConsistencyLevel=%q, want a plain GET", method, prefer, consistency)
 	}
 }
 

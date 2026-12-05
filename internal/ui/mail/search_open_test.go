@@ -27,7 +27,12 @@ const (
 // message the cache lacks (Erin's 2018 report) and holds its text body.
 func newServerHitHarness(t *testing.T) *searchUIHarness {
 	t.Helper()
-	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+	return newServerHitHarnessWidth(t, 0)
+}
+
+func newServerHitHarnessWidth(t *testing.T, width int) *searchUIHarness {
+	t.Helper()
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true, width: width})
 	h.provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeText, serverBodyMarker)
 	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
 		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil

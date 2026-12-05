@@ -67,7 +67,9 @@ func (c *gatedSearchCache) SearchMessages(ctx context.Context, folder domainmail
 type searchOptions struct {
 	debounce time.Duration
 	server   bool
-	cache    func(*applicationtest.MailCache) appmail.MailCache
+	// width is the window width; zero means 1600.
+	width int
+	cache func(*applicationtest.MailCache) appmail.MailCache
 }
 
 func newSearchUIHarness(t *testing.T, opts searchOptions) *searchUIHarness {
@@ -100,7 +102,11 @@ func newSearchUIHarness(t *testing.T, opts searchOptions) *searchUIHarness {
 	h.view.Close()
 	clock := components.ClockAt(time.UTC, h.now)
 	h.view = NewView(Options{Account: h.account, Workflow: wf, Clock: &clock, SkipInitialLoad: true, SearchDebounce: opts.debounce})
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	width := 1600
+	if opts.width > 0 {
+		width = opts.width
+	}
+	tt := ui.NewTester(h.renderShell, width, 800)
 	t.Cleanup(func() { h.view.Close() })
 	h.waitSynced(t, tt)
 	return &searchUIHarness{mailTestHarness: h, tt: tt}
