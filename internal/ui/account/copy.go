@@ -141,7 +141,7 @@ func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
 		return fullScopeSummary + " Calendars.ReadWrite is used to create, read, update, and delete supported calendar events. " +
 			"This permission review does not repeat the failed action. Continue opens Microsoft in your system browser. Reopen Calendar and retry the event after review."
 	case appaccount.PermissionSendMail:
-		return fullScopeSummary + " Mail.Send is used to send mail and replies as this account. " +
+		return fullScopeSummary + " Mail.Send is used to send mail, replies, reply-alls, and forwards as this account. " +
 			"This permission review does not send the message automatically. Continue opens Microsoft in your system browser."
 	default:
 		return "Review the requested Microsoft account permissions in your system browser."
@@ -159,6 +159,8 @@ func MailAccessSummary(capabilities domainaccount.MailCapabilities) string {
 		{domainaccount.MailActionSetFollowUpFlagStatus, "set or clear follow-up flags"},
 		{domainaccount.MailActionSend, "send"},
 		{domainaccount.MailActionReply, "reply"},
+		{domainaccount.MailActionReplyAll, "reply all"},
+		{domainaccount.MailActionForward, "forward"},
 		{domainaccount.MailActionMove, "move or archive"},
 		{domainaccount.MailActionDelete, "delete"},
 	} {
