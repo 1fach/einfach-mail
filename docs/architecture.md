@@ -107,6 +107,42 @@ Views never read `ui.Preferences` themselves, and `internal/ui/theme` and `inter
 
 **Verification.** `textscale_test.go` runs the preview Mail, Calendar (grid, agenda, all-day overflow), Accounts, account setup, Settings and both composers under factors 1.25 and 1.5 in a 1280×800 and a compact window. It fails when a single-line text does not grow with the factor (a fixed box clips it) or when two texts cross where they did not at the usual size. Theme tests cover the factor in `Install`, the type scale and live changes.
 
+## Message Attachment Indicator
+
+**Decision (issue #461).** A message row shows a paperclip when the server reports that the message has at least one non-inline attachment. The flag is a hint for the list. The reader stays the authority on a message's attachments, and Einfach Mail does not parse bodies or attachment lists to reconcile it.
+
+**Field meaning.** Both providers agree, so the UI makes no provider distinction:
+
+| Provider | Field | Inline-only messages |
+| --- | --- | --- |
+| Microsoft Graph | [`message.hasAttachments`](https://learn.microsoft.com/en-us/graph/api/resources/message?view=graph-rest-1.0) | The property "doesn't include inline attachments", so it is false. |
+| EWS | [`item:HasAttachments`](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/hasattachments), see also [Attachments and EWS](https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/attachments-and-ews-in-exchange) | Exchange computes it from the `AllAttachmentsHidden` MAPI property, so an item whose only attachments are inline reports false. |
+
+Both values are server-defined. A sender's client may or may not mark an image inline, so a message can still get an icon that the user would not call an attachment. Live Graph and Exchange behavior is unverified. `evolution-ews` requests `item:HasAttachments` in its summary shapes and `davmail` does not read it for EWS mail, both read for behavior only.
+
+**Domain.** `MessageMetadata.HasAttachments()` is an `Option[bool]`. `None` is unknown and never means false. `MessageMetadataPatch.SetHasAttachments` follows the other sparse fields, and an unset value on a new message stays unknown. Ports carry `domain/mail.Message`, so no application DTO is needed.
+
+**Boundary validation.** Provider data is untrusted, so a missing or invalid value means unknown, never true, and never fails a sync.
+
+- Graph reads `hasAttachments` as a raw JSON value. Only the literals `true` and `false` are known. `null`, a string, a number, an object or an array makes the flag unknown. An omitted key leaves a cached value unchanged. `hasAttachments` is added to `MessageSelect`.
+- EWS already requests `item:HasAttachments` in the `GetItem` metadata call that follows each `SyncFolderItems` change, on every server version, so its request shape does not change. `wire.Item.HasAttachments` becomes `OptionalBool`, which knows only the `xs:boolean` forms `true`, `false`, `1` and `0` (whitespace trimmed). The forward path reads the same value, so its behavior is unchanged. `evolution-ews` treats anything but `true` as false, which this design does not copy.
+
+**Cache.** Migration 21 adds `mail_messages.has_attachments INTEGER CHECK (has_attachments IS NULL OR has_attachments IN (0, 1))`. `NULL` is unknown. The column joins `messageColumns`, so the store, read and move statements all carry it, and a move merges it like the other nullable columns. A decoded value outside 0 and 1 returns `ErrCacheInvalidData`.
+
+**Backfill.** Cached rows have no value, and neither Graph delta nor EWS `SyncFolderItems` re-sends an unchanged message. Migration 21 follows migration 15, which added the preview:
+
+- It sets `mail_account_sync_scope.query_version` to 4 (`store.MessageQueryVersion`) and resets each folder's checkpoint: delta and next links and last-sync time are cleared, the full-sync generation and active flag are zeroed, `checkpoint_revision` is incremented, and each row's `full_sync_generation` is cleared.
+- The next sync of each folder is a replacement scan from the initial query. Cached rows stay visible while it runs and give way to what the server still holds when it completes. Graph returns the field in the initial delta, and EWS returns every item as a `Create` that the metadata call fills.
+- Old rows are `NULL` until the scan reaches them, and `NULL` shows no icon. A user never sees a wrong icon, only a missing one that appears after the scan, with no user action. The incremented revision makes a page in flight from the old checkpoint stale.
+- Every upserted message discards its cached body, as every metadata upsert does, so opened messages reload their body once.
+- The migration only adds a column and rewrites checkpoint state. No row is deleted, and existing caches stay readable. A cache cannot be downgraded.
+
+Rejected: a `NOT NULL DEFAULT 0` column (old mail with attachments would show no icon, and a false negative looks like a real one), waiting for natural updates (unchanged old mail never gets the value), fetching the value on open (the list never shows it), a separate backfill job (a second sync path), and deriving it from bodies or attachment lists (a request per message and untrusted HTML in the list path).
+
+**UI.** The paperclip sits in the subject line after the subject, at the caption size in the muted color, and appears only when the flag is known and true. The row's accessible details gain "Has attachments" after the flag status and before the preview. The row height is unchanged. `internal/ui/components` stays domain-free, and the icon lives in `internal/ui/mail` beside the flag icon. The offline preview workspace seeds one row with attachments and a follow-up flag, one with neither, and one with attachments alone.
+
+**Verification.** Synthetic Graph and EWS fixtures cover true, false, missing and invalid values. Persistence tests cover the round trip, a move, a populated schema 20 cache that migrates with its rows intact and its checkpoints reset, and a replacement scan that fills unknown rows. A headless `ui.NewTester` test compares row pixels for known true, known false and unknown, and checks the accessible description. The cache lifecycle model check runs because the store changes: `--check-sync` reports no drift, and TLC finds no error.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`.
