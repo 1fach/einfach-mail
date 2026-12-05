@@ -63,7 +63,7 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 
 	// Rewind to what an older cache held, then reopen so the migrations run.
-	rewind := []string{`ALTER TABLE mail_messages DROP COLUMN importance`}
+	rewind := []string{`DROP TABLE mail_signature`, `ALTER TABLE mail_messages DROP COLUMN importance`}
 	switch fromSchema {
 	case 20:
 		rewind = append(rewind,

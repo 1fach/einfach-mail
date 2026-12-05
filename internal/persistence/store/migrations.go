@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 5
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 22
+	LatestSchemaVersion = 23
 )
 
 type schemaMigration struct {
@@ -19,7 +19,7 @@ type schemaMigration struct {
 }
 
 // schemaMigrations defines the ordered SQLite schema migrations
-// (versions 1..18). Each entry runs inside its own transaction and advances
+// (versions 1..23). Each entry runs inside its own transaction and advances
 // PRAGMA user_version atomically.
 var schemaMigrations = []schemaMigration{
 	{
@@ -929,6 +929,20 @@ WHERE EXISTS (
     SELECT 1 FROM mail_messages
     WHERE mail_messages.account_id = mail_sync_state.account_id
       AND mail_messages.folder_id = mail_sync_state.folder_id
+);
+`,
+	},
+	{
+		version: 23,
+		sql: `
+-- The account's plain-text signature. It is user-authored text, so it lives in
+-- the encrypted cache and goes away with it at sign-out. One row per account:
+-- the empty signature is the absence of a row, so an old cache needs no
+-- backfill, and no cached message or sync checkpoint changes. The length bound
+-- matches domain/mail.MaxSignatureRunes.
+CREATE TABLE mail_signature (
+    account_id TEXT PRIMARY KEY NOT NULL,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 1000)
 );
 `,
 	},

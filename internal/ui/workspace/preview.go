@@ -385,6 +385,7 @@ type previewSessionCache struct {
 	syncStates map[domainmail.FolderReference]appmail.SyncState
 	messages   map[domainmail.FolderReference][]domainmail.Message
 	bodies     map[domainshared.MessageID]domainmail.MessageBody
+	signature  domainmail.Signature
 	events     map[previewViewKey][]domaincalendar.Occurrence
 	viewStates map[previewViewKey]appcalendar.SyncState
 }
@@ -602,6 +603,19 @@ func (c *previewSessionCache) StoreMessageBody(_ context.Context, _ domainmail.F
 		c.bodies = make(map[domainshared.MessageID]domainmail.MessageBody)
 	}
 	c.bodies[id] = body
+	return nil
+}
+
+func (c *previewSessionCache) LoadSignature(context.Context, domainshared.AccountID) (domainmail.Signature, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.signature, nil
+}
+
+func (c *previewSessionCache) SaveSignature(_ context.Context, _ domainshared.AccountID, signature domainmail.Signature) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.signature = signature
 	return nil
 }
 

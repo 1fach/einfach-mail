@@ -144,8 +144,8 @@ func TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan
 		t.Fatalf("ApplySchema failed: %v", err)
 	}
 	version, err := store.SchemaVersion(ctx, db)
-	if err != nil || version != 22 || store.LatestSchemaVersion != 22 {
-		t.Fatalf("schema version = (%d, %v), latest = %d, want 22", version, err, store.LatestSchemaVersion)
+	if err != nil || version != store.LatestSchemaVersion || store.LatestSchemaVersion < 22 {
+		t.Fatalf("schema version = (%d, %v), latest = %d, want the latest at or after 22", version, err, store.LatestSchemaVersion)
 	}
 	if store.MessageQueryVersion != 5 {
 		t.Fatalf("MessageQueryVersion = %d, want 5", store.MessageQueryVersion)
