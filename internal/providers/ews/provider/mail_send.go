@@ -386,31 +386,22 @@ func (p *Provider) replyAllRecipients(
 	session *accountSession,
 	src wire.Item,
 ) (toAddrs, ccAddrs []string) {
-	self := strings.ToLower(strings.TrimSpace(session.settings.MailboxAddress()))
-	seen := map[string]bool{}
-
-	primary := p.replyRecipients(ctx, session, src)
-	for _, addr := range primary {
-		key := strings.ToLower(strings.TrimSpace(addr))
-		if key == "" || seen[key] {
-			continue
-		}
-		seen[key] = true
-		toAddrs = append(toAddrs, addr)
-	}
-
-	addOther := func(list []wire.Mailbox, target *[]string) {
-		for _, addr := range p.extractAddresses(ctx, session, list) {
+	// The account's own address is pre-seen so it never receives its own
+	// reply, including when the source message was sent by the account.
+	seen := map[string]bool{strings.ToLower(strings.TrimSpace(session.settings.MailboxAddress())): true}
+	add := func(addrs []string, target *[]string) {
+		for _, addr := range addrs {
 			key := strings.ToLower(strings.TrimSpace(addr))
-			if key == "" || key == self || seen[key] {
+			if key == "" || seen[key] {
 				continue
 			}
 			seen[key] = true
 			*target = append(*target, addr)
 		}
 	}
-	addOther(src.ToRecipients, &toAddrs)
-	addOther(src.CcRecipients, &ccAddrs)
+	add(p.replyRecipients(ctx, session, src), &toAddrs)
+	add(p.extractAddresses(ctx, session, src.ToRecipients), &toAddrs)
+	add(p.extractAddresses(ctx, session, src.CcRecipients), &ccAddrs)
 	return toAddrs, ccAddrs
 }
 
