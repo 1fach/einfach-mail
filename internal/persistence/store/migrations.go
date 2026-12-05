@@ -856,10 +856,9 @@ ALTER TABLE calendar_pending_event_creation
 		sql: `
 -- Whether the server reports a non-inline attachment. NULL is unknown: cached
 -- rows have no value, and neither Graph delta nor EWS SyncFolderItems re-sends
--- an unchanged message. Every folder restarts as a replacement scan from its
--- initial query, as migration 15 did for the preview, so the value fills in
--- without user action. Cached rows stay visible while the scan runs and show no
--- paperclip until it reaches them.
+-- an unchanged message. Every folder restarts from its initial query, as
+-- migration 15 did for the preview, so the value fills in without user action.
+-- Cached rows stay visible and show no paperclip until the scan reaches them.
 ALTER TABLE mail_messages ADD COLUMN has_attachments INTEGER
     CHECK (has_attachments IS NULL OR has_attachments IN (0, 1));
 
@@ -875,6 +874,22 @@ SET delta_link = NULL,
     checkpoint_revision = checkpoint_revision + 1;
 
 UPDATE mail_messages SET full_sync_generation = NULL;
+
+-- A folder that caches messages restarts as a replacement scan, the state
+-- BeginMessageFullResync sets, with no link yet because its first request is the
+-- initial query. The old delta link is gone, so no removal it would have carried
+-- can arrive: only a replacement scan can drop a message the server deleted or
+-- moved before the upgrade. Rows are pruned only when a complete round commits,
+-- and an interrupted scan resumes from its saved link. A folder with no cached
+-- message has nothing to prune and stays a plain initial sync.
+UPDATE mail_sync_state
+SET full_sync_generation = 1,
+    full_sync_active = 1
+WHERE EXISTS (
+    SELECT 1 FROM mail_messages
+    WHERE mail_messages.account_id = mail_sync_state.account_id
+      AND mail_messages.folder_id = mail_sync_state.folder_id
+);
 `,
 	},
 }

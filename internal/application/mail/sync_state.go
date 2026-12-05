@@ -40,12 +40,13 @@ func InitialSyncState(cutoff time.Time) SyncState {
 // RestoreSyncState restores a checkpoint read by the persistence boundary.
 //
 // It returns appshared.ErrCacheInvalidData when a completion time has no
-// delta link, a replacement generation is zero, or a replacement has no
-// in-progress link.
+// delta link, a replacement generation is zero, or a replacement has a
+// completed delta link but no in-progress link. A replacement with neither link
+// has not made its first request: that request is the folder's initial query.
 func RestoreSyncState(checkpoint SyncCheckpoint) (SyncState, error) {
 	generation, rebuilding := checkpoint.FullSyncGeneration.Get()
 	if (checkpoint.LastSynchronizedAt.IsSome() && !checkpoint.DeltaLink.IsSome()) ||
-		(rebuilding && (generation == 0 || !checkpoint.NextLink.IsSome())) {
+		(rebuilding && (generation == 0 || (!checkpoint.NextLink.IsSome() && checkpoint.DeltaLink.IsSome()))) {
 		return SyncState{}, appshared.ErrCacheInvalidData
 	}
 	return SyncState{

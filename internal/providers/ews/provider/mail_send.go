@@ -192,7 +192,8 @@ func (p *Provider) ReadForwardSourceText(
 
 // ReadReplyContext implements [appmail.MailProvider]. It performs no write. The
 // EWS forward is plain-text MIME, so a source with attachments is reported as
-// losing them.
+// losing them. A missing or invalid HasAttachments is unknown, and unknown may
+// mean attachments, so it fails closed: only a known false hides the notice.
 func (p *Provider) ReadReplyContext(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -227,8 +228,8 @@ func (p *Provider) ReadReplyContext(
 		p.parseAddresses(ctx, session, src.ToRecipients),
 		p.parseAddresses(ctx, session, src.CcRecipients),
 	)
-	hasAttachments, _ := src.HasAttachments.Get()
-	return domainmail.NewReplyContext(addressing, hasAttachments), nil
+	hasAttachments, known := src.HasAttachments.Get()
+	return domainmail.NewReplyContext(addressing, hasAttachments || !known), nil
 }
 
 // CreateReplyAllDraft implements [appmail.MailProvider].
