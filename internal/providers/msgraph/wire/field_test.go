@@ -70,8 +70,8 @@ func TestGraphAccountCapabilities(t *testing.T) {
 	if !caps.Mail().Supports(account.MailActionMarkFolderRead) {
 		t.Fatalf("Graph capabilities must advertise MarkFolderRead")
 	}
-	if caps.Mail().Supports(account.MailActionReplyAll) || caps.Mail().Supports(account.MailActionForward) {
-		t.Fatalf("ReplyAll and Forward must remain disabled in GraphMailActions")
+	if !caps.Mail().Supports(account.MailActionReplyAll) || !caps.Mail().Supports(account.MailActionForward) {
+		t.Fatalf("Graph capabilities must advertise ReplyAll and Forward")
 	}
 	if !caps.Calendar().Supports(account.CalendarActionDeleteEvent) {
 		t.Fatalf("Graph capabilities must advertise full calendar access")
