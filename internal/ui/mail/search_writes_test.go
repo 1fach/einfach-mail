@@ -1,10 +1,14 @@
 package mail
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // newSearchWritesHarness searches "report" in the inbox and opens the Quarterly
@@ -126,4 +130,108 @@ func TestFolderListAgreesWithTheSearchAfterAWrite(t *testing.T) {
 		t.Fatalf("Clear search: %v", err)
 	}
 	h.waitRows(t, []string{rowArchive, rowLunch}, []string{rowQuarterly})
+}
+
+func hitOf(folder domainmail.FolderReference, id string) appmail.SearchHit {
+	return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), id).Hits[0]
+}
+
+func hitIDsShown(s *searchState) []string {
+	var ids []string
+	for _, h := range s.hits {
+		ids = append(ids, h.Message.ID().Value())
+	}
+	return ids
+}
+
+// A hit the server list holds is patched and dropped like one the cache holds,
+// so the two lists never disagree.
+func TestPatchingAndDroppingReachHitsOfTheServerList(t *testing.T) {
+	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
+	s := &searchState{shown: true}
+	s.server = []appmail.SearchHit{hitOf(folder, "old1"), hitOf(folder, "old2")}
+	s.rebuild()
+
+	var unread domainmail.MessageMetadataPatch
+	unread.SetReadState(domainmail.ReadStateUnread)
+	s.patch(applicationtest.MessageID("old1"), unread)
+	for _, h := range s.server {
+		wantRead := h.Message.ID() != applicationtest.MessageID("old1")
+		if (h.Message.Metadata().ReadState() == domainmail.ReadStateRead) != wantRead {
+			t.Errorf("server hit %v read state = %v after the patch", h.Message.ID(), h.Message.Metadata().ReadState())
+		}
+	}
+	for _, m := range s.messages {
+		if m.ID() == applicationtest.MessageID("old1") && m.Metadata().ReadState() != domainmail.ReadStateUnread {
+			t.Error("the shown row of a server hit missed the patch")
+		}
+	}
+
+	s.drop(applicationtest.MessageID("old1"))
+	if got := strings.Join(hitIDsShown(s), ","); got != "message-old2" {
+		t.Fatalf("hits after the drop = %q, want only old2", got)
+	}
+	if len(s.server) != 1 {
+		t.Fatalf("the server list still holds %d hits after the drop", len(s.server))
+	}
+}
+
+// A page that was in flight when a write dropped a message must not bring the
+// message back, and a later search may show it again.
+func TestAServerPageDoesNotReAddADroppedMessage(t *testing.T) {
+	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
+	v := &View{}
+	s := &v.search
+	s.gen, s.shown, s.phase = 4, true, searchRunningServer
+	s.drop(applicationtest.MessageID("old1"))
+
+	page := appmail.SearchPage{Hits: []appmail.SearchHit{hitOf(folder, "old1"), hitOf(folder, "old2")}}
+	v.finishServerPage(4, page, nil, false)
+	if got := strings.Join(hitIDsShown(s), ","); got != "message-old2" {
+		t.Fatalf("hits after the late page = %q, want the dropped message left out", got)
+	}
+	v.finishServerPage(4, page, nil, true)
+	if got := strings.Join(hitIDsShown(s), ","); got != "message-old2" {
+		t.Fatalf("hits after a second page = %q, want the dropped message still out", got)
+	}
+
+	s.reset()
+	s.gen, s.shown = 5, true
+	v.finishServerPage(5, page, nil, false)
+	if got := strings.Join(hitIDsShown(s), ","); got != "message-old1,message-old2" && got != "message-old2,message-old1" {
+		t.Fatalf("hits of a new search = %q, want both again", got)
+	}
+}
+
+// The race the unit test above models, end to end: the user deletes a result
+// while the server page is still in flight.
+func TestAWriteWhileTheServerPageIsInFlightKeepsTheMessageOut(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+	gate := make(chan struct{})
+	h.provider.SearchFn = func(ctx context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return appmail.SearchPage{}, ctx.Err()
+		}
+		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "q1", "old1"), nil
+	}
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly}, nil)
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(serverRunning) }, "the server run to be in flight")
+	if err := h.tt.Click(rowQuarterly); err != nil {
+		t.Fatalf("open the result: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the result to open")
+	clickCommandBarAction(t, h.tt, "Delete")
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Moved to Deleted Items.") }, "the delete to finish")
+
+	close(gate)
+	waitMailUntil(t, h.tt, func() bool { return h.view.search.phase == searchDone }, "the server page to land")
+	if _, ok := h.shown(t, "q1"); ok {
+		t.Error("the late server page brought the deleted message back")
+	}
+	if _, ok := h.shown(t, "old1"); !ok {
+		t.Error("the late server page lost its other hit")
+	}
 }

@@ -707,6 +707,8 @@ type MailProvider struct {
 	WellKnown      map[domainmail.FolderKind]domainmail.FolderReference
 	Deltas         map[domainmail.FolderReference][]DeltaStep
 	Body           domainmail.MessageBody
+	// FetchBodyFn scripts FetchMessageBody. Without it the provider returns Body.
+	FetchBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
 
 	SetReadStateFn  func(requested domainmail.ReadState) (domainmail.ReadState, error)
 	SetFlagFn       func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
@@ -884,11 +886,14 @@ func (p *MailProvider) SearchMessages(
 
 // FetchMessageBody implements appmail.MailProvider.
 func (p *MailProvider) FetchMessageBody(
-	context.Context,
-	domainmail.FolderReference,
-	domainshared.MessageID,
+	ctx context.Context,
+	_ domainmail.FolderReference,
+	_ domainshared.MessageID,
 ) (domainmail.MessageBody, error) {
 	p.Record("FetchMessageBody")
+	if p.FetchBodyFn != nil {
+		return p.FetchBodyFn(ctx)
+	}
 	return p.Body, nil
 }
 
