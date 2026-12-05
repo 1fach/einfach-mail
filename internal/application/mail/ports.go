@@ -411,12 +411,32 @@ type MailProvider interface {
 		accountID domainshared.AccountID,
 		source domainmail.ReplySource,
 	) (domainmail.ForwardSourceText, error)
-	// CreateReplyAllDraft creates one reply-all draft and returns its ID.
+	// ReadReplyContext reads the source's addressing headers and whether a
+	// forward would drop its attachments. It performs no write. The headers
+	// are untrusted: the provider parses addresses and drops any that fail.
+	ReadReplyContext(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		source domainmail.ReplySource,
+	) (domainmail.ReplyContext, error)
+	// CreateReplyAllDraft creates one reply-all draft and returns its ID. The
+	// draft may still hold the provider's own recipients until
+	// SetReplyAllDraftRecipients confirms the user's set.
 	CreateReplyAllDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		draft domainmail.ReplyAllDraft,
 	) (domainshared.MessageID, error)
+	// SetReplyAllDraftRecipients makes the draft's To and Cc exactly
+	// recipients and returns nil only once the provider confirmed that set. A
+	// provider that creates the draft with the final recipients returns nil
+	// without a request. It is never retried.
+	SetReplyAllDraftRecipients(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		draftID domainshared.MessageID,
+		recipients domainmail.ReplyAllRecipients,
+	) error
 	// CreateForwardDraft creates one forward draft and returns its ID.
 	CreateForwardDraft(
 		ctx context.Context,

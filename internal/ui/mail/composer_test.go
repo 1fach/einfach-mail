@@ -136,6 +136,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	if !tt.HasText("Original subject: Original Topic") {
 		t.Fatalf("expected Original subject context; texts=%q", tt.Texts())
 	}
+	waitMailUntil(t, tt, func() bool { return h.view.canComposerSend() }, "reply all recipients loaded")
 	if err := tt.Click("Send reply all"); err != nil {
 		t.Fatalf("submit Reply all: %v", err)
 	}

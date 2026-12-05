@@ -551,6 +551,41 @@ func (r *AccountProviderRouter) ReadForwardSourceText(
 	return backend.ReadForwardSourceText(ctx, accountID, source)
 }
 
+// ReadReplyContext enforces MailActionReplyAll or MailActionForward before dispatching.
+func (r *AccountProviderRouter) ReadReplyContext(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ReplyContext, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ReplyContext{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireAnyMailAction(
+		ctx,
+		accountID,
+		domainaccount.MailActionReplyAll,
+		domainaccount.MailActionForward,
+	)
+	if err != nil {
+		return domainmail.ReplyContext{}, err
+	}
+	return backend.ReadReplyContext(ctx, accountID, source)
+}
+
+// SetReplyAllDraftRecipients enforces MailActionReplyAll before dispatching.
+func (r *AccountProviderRouter) SetReplyAllDraftRecipients(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draftID domainshared.MessageID,
+	recipients domainmail.ReplyAllRecipients,
+) error {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReplyAll)
+	if err != nil {
+		return err
+	}
+	return backend.SetReplyAllDraftRecipients(ctx, accountID, draftID, recipients)
+}
+
 // CreateReplyAllDraft enforces MailActionReplyAll before dispatching.
 func (r *AccountProviderRouter) CreateReplyAllDraft(
 	ctx context.Context,

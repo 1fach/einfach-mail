@@ -22,6 +22,8 @@ const (
 	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview"
 	// ForwardSourceSelect is the Graph $select projection for verified plain-text forward source reads.
 	ForwardSourceSelect = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body"
+	// ReplyContextSelect is the Graph $select projection for the addressing a reply all is computed from.
+	ReplyContextSelect = "id,from,sender,replyTo,toRecipients,ccRecipients"
 	// CalendarEventEditSelect is the Graph $select projection for versioned calendar event reads.
 	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,changeKey"
 	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs.
@@ -264,6 +266,15 @@ func (a Authority) MessageForwardSourceURL(messageID string) (URL, error) {
 		return URL{}, err
 	}
 	return a.buildURL(p, "$select="+url.QueryEscape(ForwardSourceSelect))
+}
+
+// MessageReplyContextURL returns GET /v1.0/me/messages/{id}?$select=...
+func (a Authority) MessageReplyContextURL(messageID string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+url.QueryEscape(ReplyContextSelect))
 }
 
 // MessageCreateReplyAllURL returns POST /v1.0/me/messages/{id}/createReplyAll.

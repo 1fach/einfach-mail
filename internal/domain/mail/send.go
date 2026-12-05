@@ -92,7 +92,8 @@ func (t SendTarget) Recipient() shared.Option[Recipient] {
 
 // Recipients returns a copy of every validated recipient this target retains.
 //
-// Replies and reply-alls retain none because the provider selects them.
+// Replies retain none because the provider selects them. Reply-alls retain
+// none because their recipients are shown to the user and held only in memory.
 func (t SendTarget) Recipients() []Recipient {
 	return append([]Recipient{}, t.recipients...)
 }

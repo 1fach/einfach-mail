@@ -26,6 +26,15 @@ func parseAll(t *testing.T, values ...string) []mail.Recipient {
 	return out
 }
 
+func replyAllTo(t *testing.T, address string) mail.ReplyAllRecipients {
+	t.Helper()
+	value, err := mail.NewReplyAllRecipients(parseAll(t, address), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
 func TestReplyAllExpansion(t *testing.T) {
 	t.Parallel()
 	self := "ada@example.test"

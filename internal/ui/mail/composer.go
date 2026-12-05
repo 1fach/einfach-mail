@@ -51,6 +51,17 @@ const (
 	composerCacheFailed
 	composerCacheUnavailable
 	composerDuplicateConfirmation
+	composerDraftNotSent
+)
+
+// recipientsPhase is how far loading a reply-all or forward source context got.
+type recipientsPhase int
+
+const (
+	recipientsLoading recipientsPhase = iota
+	recipientsReady
+	recipientsEmpty
+	recipientsFailed
 )
 
 type composerState struct {
@@ -72,6 +83,15 @@ type composerState struct {
 	rejectedErr    error
 	inFlight       bool
 	session        uint64
+
+	// recipients is the reply-all load state; replyAllRecipients is the set the
+	// user is shown and that is sent, valid only when recipients is ready.
+	recipients         recipientsPhase
+	replyAllRecipients domainmail.ReplyAllRecipients
+	// forwardOmitsAttachments is set when the provider's forward drops the
+	// source's attachments; forwardCheckFailed when that could not be read.
+	forwardOmitsAttachments bool
+	forwardCheckFailed      bool
 }
 
 func (v *View) openNewComposer() {
@@ -141,6 +161,59 @@ func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.M
 		hasSourceSubj: hasSubj,
 		session:       v.nextComposerSession(),
 	})
+	v.loadReplyContext(v.composer)
+}
+
+// loadReplyContext reads the source's addressing off the UI thread, then
+// computes the reply-all recipients the composer shows and sends.
+func (v *View) loadReplyContext(cs *composerState) {
+	if v.workflow == nil {
+		cs.recipients = recipientsFailed
+		cs.forwardCheckFailed = true
+		return
+	}
+	var self domainmail.Recipient
+	selfKnown := false
+	if mailbox, ok := v.account.Profile.Mailbox().Get(); ok {
+		if parsed, err := domainmail.ParseRecipient(mailbox.Address()); err == nil {
+			self, selfKnown = parsed, true
+		}
+	}
+	workflow, ctx, source := v.workflow, v.rootCtx, cs.source
+	go func() {
+		replyContext, err := workflow.LoadReplyContext(ctx, source)
+		v.postUI(func() {
+			if v.composer != cs {
+				return
+			}
+			cs.applyReplyContext(replyContext, err, self, selfKnown)
+		})
+	}()
+}
+
+// applyReplyContext records a loaded context. Without a known own address the
+// account could not be excluded from a reply all, so that case fails closed.
+func (cs *composerState) applyReplyContext(replyContext domainmail.ReplyContext, loadErr error, self domainmail.Recipient, selfKnown bool) {
+	switch cs.mode {
+	case composerForward:
+		cs.forwardCheckFailed = loadErr != nil
+		cs.forwardOmitsAttachments = loadErr == nil && replyContext.ForwardOmitsAttachments()
+	case composerReplyAll:
+		if loadErr != nil || !selfKnown {
+			cs.recipients = recipientsFailed
+			return
+		}
+		recipients, err := replyContext.Addressing().ReplyAll(self)
+		switch {
+		case errors.Is(err, domainmail.ErrNoReplyAllRecipients):
+			cs.recipients = recipientsEmpty
+		case err != nil:
+			cs.recipients = recipientsFailed
+		default:
+			cs.replyAllRecipients = recipients
+			cs.recipients = recipientsReady
+		}
+	}
 }
 
 func (v *View) nextComposerSession() uint64 {
@@ -200,8 +273,11 @@ func (v *View) canComposerSend() bool {
 	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
 		return false
 	}
+	if v.composer.mode == composerReplyAll && v.composer.recipients != recipientsReady {
+		return false
+	}
 	switch v.composer.status {
-	case composerSending, composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown:
+	case composerSending, composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown, composerDraftNotSent:
 		return false
 	default:
 		return true
@@ -349,8 +425,9 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 				"The mail service will use the original message's reply recipients, including Reply-To when present.",
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerReplyAll:
+			buildReplyAllRecipients(c, cs)
 			buildComposerSourceContext(c, "mail-reply-all-context",
-				"The mail service will use the original message's reply-all recipients.",
+				"Reply all goes to exactly the recipients shown above.",
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerForward:
 			ui.Field(c, "Forward to", func() {
@@ -363,6 +440,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			buildComposerSourceContext(c, "mail-forward-context",
 				"Forward the original message.",
 				cs.sourceSubject, cs.hasSourceSubj)
+			buildForwardAttachmentNotice(c, cs)
 		}
 
 		bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
@@ -377,6 +455,45 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			}
 		})
 	})
+}
+
+func buildReplyAllRecipients(c *ui.Context, cs *composerState) {
+	p := theme.Of(c)
+	ui.Column(c.Key("mail-reply-all-recipients")).Gap(theme.SpaceXXS).Children(func() {
+		switch cs.recipients {
+		case recipientsLoading:
+			ui.Text(c, "Loading recipients…").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		case recipientsFailed:
+			ui.Text(c, "Recipients could not be loaded. Nothing was sent.").TextColor(p.Danger.Base)
+		case recipientsEmpty:
+			ui.Text(c, "Reply all has no recipients other than this account. Nothing can be sent.").TextColor(p.Danger.Base)
+		case recipientsReady:
+			ui.Text(c, "To: "+joinRecipients(cs.replyAllRecipients.To()))
+			if cc := cs.replyAllRecipients.Cc(); len(cc) > 0 {
+				ui.Text(c, "Cc: "+joinRecipients(cc))
+			}
+		}
+	})
+}
+
+func buildForwardAttachmentNotice(c *ui.Context, cs *composerState) {
+	p := theme.Of(c)
+	switch {
+	case cs.forwardOmitsAttachments:
+		ui.Text(c, "Attachments are not included when forwarding from this account").
+			FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
+	case cs.forwardCheckFailed:
+		ui.Text(c, "Could not check the message for attachments. Attachments may not be included.").
+			FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
+	}
+}
+
+func joinRecipients(list []domainmail.Recipient) string {
+	addresses := make([]string, len(list))
+	for i, r := range list {
+		addresses[i] = r.Value()
+	}
+	return strings.Join(addresses, ", ")
 }
 
 func buildComposerSourceContext(c *ui.Context, id, description, subject string, hasSubject bool) {
@@ -502,6 +619,8 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 		return "The unresolved operation was cleared after manual review. This composer will not submit it again.", theme.ToneInfo, true, ""
 	case composerCacheFailed:
 		return sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
+	case composerDraftNotSent:
+		return "The reply all was saved as a draft but not sent: its recipients could not be confirmed. Check Drafts. The app will not retry or resend it automatically.", theme.ToneWarning, true, ""
 	case composerCacheUnavailable:
 		return "The local encrypted cache could not confirm send status. Resolve cache access before another send.", theme.ToneError, true, ""
 	case composerDuplicateConfirmation:
@@ -601,9 +720,12 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 			replyDraft: domainmail.NewReplyDraft(cs.source, cs.body),
 		}, ""
 	case composerReplyAll:
+		if cs.recipients != recipientsReady {
+			return validatedSubmission{}, "Reply all recipients are not ready."
+		}
 		return validatedSubmission{
 			mode:     composerReplyAll,
-			replyAll: domainmail.NewReplyAllDraft(cs.source, domainmail.NewPlainTextBody(cs.body)),
+			replyAll: domainmail.NewReplyAllDraft(cs.source, cs.replyAllRecipients, domainmail.NewPlainTextBody(cs.body)),
 		}, ""
 	case composerForward:
 		list, err := parseRecipientList(cs.to)
@@ -707,6 +829,11 @@ func (v *View) finishComposerSend(
 			v.pendingSend = &pCopy
 			cs.certainty = certaintyUnknown
 			cs.status = composerOutcomeUnknown
+		case appmail.SendDraftNotSent:
+			pCopy := outcome.Pending
+			v.pendingSend = &pCopy
+			cs.certainty = certaintyUnknown
+			cs.status = composerDraftNotSent
 		}
 		return
 	}
