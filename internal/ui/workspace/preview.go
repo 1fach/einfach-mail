@@ -441,6 +441,8 @@ func (c *previewSessionCache) RemoveAccount(context.Context, domainshared.Accoun
 	return nil
 }
 
+func (c *previewSessionCache) Close() error { return nil }
+
 func (c *previewSessionCache) ReplaceFolders(_ context.Context, _ domainshared.AccountID, folders []domainmail.Folder) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -21,6 +21,13 @@ type sessionCache struct {
 
 	removeErr error
 	removed   bool
+	closeErr  error
+	closes    int
+}
+
+func (c *sessionCache) Close() error {
+	c.closes++
+	return c.closeErr
 }
 
 func (c *sessionCache) RemoveAccount(context.Context, domainshared.AccountID) error {
@@ -198,5 +205,54 @@ func TestRemoveAccountCacheWaitsForRunningOperations(t *testing.T) {
 	}
 	if len(caches.removed) != 1 || caches.removed[0] != id {
 		t.Fatalf("removed = %d caches", len(caches.removed))
+	}
+}
+
+func TestSessionCloseReleasesCacheOnceAndNeverRemoves(t *testing.T) {
+	t.Parallel()
+	factory, caches, _ := newSessionFactory()
+	id := applicationtest.AccountID("one")
+	session, err := factory.OpenSession(context.Background(), id)
+	if err != nil {
+		t.Fatalf("OpenSession() error = %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := session.Close(); err != nil {
+				t.Errorf("Close() error = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	cache := caches.caches[id]
+	if cache.closes != 1 {
+		t.Fatalf("cache closes = %d, want 1", cache.closes)
+	}
+	if cache.removed || len(caches.removed) != 0 {
+		t.Fatal("Close removed the cache or its key")
+	}
+}
+
+func TestSessionCloseReportsTheCacheErrorOnEveryCall(t *testing.T) {
+	t.Parallel()
+	factory, caches, _ := newSessionFactory()
+	id := applicationtest.AccountID("one")
+	session, err := factory.OpenSession(context.Background(), id)
+	if err != nil {
+		t.Fatalf("OpenSession() error = %v", err)
+	}
+	closeErr := errors.New("synthetic close failure")
+	caches.caches[id].closeErr = closeErr
+
+	for range 2 {
+		if err := session.Close(); !errors.Is(err, closeErr) {
+			t.Fatalf("Close() error = %v, want %v", err, closeErr)
+		}
+	}
+	if got := caches.caches[id].closes; got != 1 {
+		t.Fatalf("cache closes = %d, want 1 despite the error", got)
 	}
 }
