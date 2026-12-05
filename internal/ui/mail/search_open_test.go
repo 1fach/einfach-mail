@@ -304,3 +304,42 @@ func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
 		t.Errorf("clearing the search closed the reader of a cached message (detail kind %v)", h.view.detail.kind)
 	}
 }
+
+// On a narrow window the reader's commands fold into a "More" menu. Every
+// write in it stays disabled for an uncached result, so the menu cannot be
+// used to reach a write the toolbar refuses.
+func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
+	h := newServerHitHarnessWidth(t, 1000)
+	h.openServerHit(t)
+	if err := h.tt.Click("More"); err != nil {
+		t.Fatalf("open the overflow menu: %v", err)
+	}
+	writes := []string{
+		"Reply", "Reply all", "Forward", "Mark read", "Mark unread", "Flag", "Clear flag",
+		"Move to…", "Copy to…", "Archive", "Delete", "Mark as junk", "Not junk",
+	}
+	disabled := 0
+	for _, label := range writes {
+		err := h.tt.ChooseMenuItem(label)
+		switch {
+		case err == nil:
+			t.Errorf("the overflow item %q was chosen on an uncached result", label)
+			return // the menu closed on a successful choice
+		case strings.Contains(err.Error(), "is disabled"):
+			disabled++
+		case strings.Contains(err.Error(), "has no item"):
+		default:
+			t.Errorf("choosing %q: unexpected error %v", label, err)
+		}
+	}
+	if disabled == 0 {
+		t.Error("no write command is shown disabled in the overflow menu; the test does not see the menu")
+	}
+	for _, call := range h.provider.Calls() {
+		switch call {
+		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
+			"DeleteMessage", "ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft":
+			t.Errorf("the overflow menu reached the provider write %s", call)
+		}
+	}
+}
