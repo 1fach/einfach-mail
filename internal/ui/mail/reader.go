@@ -354,6 +354,12 @@ func (v *View) buildOpenedMessageHeader(
 				ui.Text(c, "Folder: "+v.folderName(msg.Folder())).
 					FontSize(theme.Caption(c)).
 					TextColor(p.TextMuted)
+				if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
+					ui.Row(c).Gap(theme.SpaceXXS).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, importanceIcon).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+						ui.Text(c, highImportanceLabel).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+					})
+				}
 				readState := meta.ReadState()
 				if rs, ok := v.cachedReadState(msgID); ok {
 					readState = rs

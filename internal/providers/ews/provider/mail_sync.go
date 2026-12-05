@@ -242,6 +242,12 @@ func (p *Provider) mapWireMessageToDelta(
 	} else {
 		patch.SetHasAttachments(domainshared.None[bool]())
 	}
+	// Exchange data is untrusted: an absent or unlisted importance is unknown.
+	if importance, ok := domainmail.ParseImportance(strings.TrimSpace(it.Importance)); ok {
+		patch.SetImportance(domainshared.Some(importance))
+	} else {
+		patch.SetImportance(domainshared.None[domainmail.Importance]())
+	}
 	return domainmail.NewUpsertChange(msgID, patch), true, nil
 }
 

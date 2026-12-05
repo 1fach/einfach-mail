@@ -206,6 +206,9 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 				if s.unread {
 					subjText.Bold()
 				}
+				if s.highImportance {
+					ui.Icon(c, importanceIcon).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+				}
 				if s.hasAttachments {
 					ui.Icon(c, paperclipIcon).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
@@ -234,6 +237,7 @@ type messageRowSummary struct {
 	unread            bool
 	flagStatus        domainmail.FollowUpFlagStatus
 	hasAttachments    bool
+	highImportance    bool
 	preview           string
 	accessibleLabel   string
 	accessibleDetails string
@@ -253,6 +257,8 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	unread := meta.ReadState() == domainmail.ReadStateUnread
 	flagStatus, _ := meta.FollowUpFlagStatus().Get()
 	hasAttachments, _ := meta.HasAttachments().Get()
+	importance, _ := meta.Importance().Get()
+	highImportance := importance == domainmail.ImportanceHigh
 	previewText := ""
 	if pv, ok := meta.Preview().Get(); ok {
 		previewText = pv.Value()
@@ -263,6 +269,9 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		details = append(details, "Unread")
 	}
 	details = append(details, fmt.Sprintf("%s, %s", day, tm))
+	if highImportance {
+		details = append(details, highImportanceLabel)
+	}
 	switch flagStatus {
 	case domainmail.FollowUpFlagged:
 		details = append(details, "Flagged")
@@ -285,6 +294,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		unread:            unread,
 		flagStatus:        flagStatus,
 		hasAttachments:    hasAttachments,
+		highImportance:    highImportance,
 		preview:           previewText,
 		accessibleLabel:   fmt.Sprintf("%s. %s", senderFull, subject),
 		accessibleDetails: strings.Join(details, ". "),

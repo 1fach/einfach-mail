@@ -8,9 +8,9 @@ import (
 
 const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
-	MessageQueryVersion = 4
+	MessageQueryVersion = 5
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 21
+	LatestSchemaVersion = 22
 )
 
 type schemaMigration struct {
@@ -882,6 +882,46 @@ UPDATE mail_messages SET full_sync_generation = NULL;
 -- moved before the upgrade. Rows are pruned only when a complete round commits,
 -- and an interrupted scan resumes from its saved link. A folder with no cached
 -- message has nothing to prune and stays a plain initial sync.
+UPDATE mail_sync_state
+SET full_sync_generation = 1,
+    full_sync_active = 1
+WHERE EXISTS (
+    SELECT 1 FROM mail_messages
+    WHERE mail_messages.account_id = mail_sync_state.account_id
+      AND mail_messages.folder_id = mail_sync_state.folder_id
+);
+`,
+	},
+	{
+		version: 22,
+		sql: `
+-- The sender-set importance: low, normal or high. NULL is unknown: cached rows
+-- have no value, and neither Graph delta nor EWS SyncFolderItems re-sends an
+-- unchanged message. Like migration 21, every folder restarts as a replacement
+-- scan so the value fills in without user action. A cache that runs 21 and 22
+-- together ends in this same state: the statements below reset and set again
+-- what 21 set, so it rescans once.
+ALTER TABLE mail_messages ADD COLUMN importance TEXT
+    CHECK (importance IS NULL OR importance IN ('low', 'normal', 'high'));
+
+UPDATE mail_account_sync_scope SET query_version = 5;
+
+UPDATE mail_sync_state
+SET delta_link = NULL,
+    next_link = NULL,
+    last_sync_seconds = NULL,
+    last_sync_nanoseconds = NULL,
+    full_sync_generation = 0,
+    full_sync_active = 0,
+    checkpoint_revision = checkpoint_revision + 1;
+
+UPDATE mail_messages SET full_sync_generation = NULL;
+
+-- A folder that caches messages restarts as a replacement scan with no link yet,
+-- because its first request is the initial query. Rows are pruned only when a
+-- complete round commits, and an interrupted scan resumes from its saved link. A
+-- folder with no cached message has nothing to prune and stays a plain initial
+-- sync.
 UPDATE mail_sync_state
 SET full_sync_generation = 1,
     full_sync_active = 1

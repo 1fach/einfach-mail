@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"einfach-mail/internal/domain/shared"
@@ -101,6 +102,50 @@ func (s FollowUpFlagStatus) String() string {
 	}
 }
 
+// Importance is the sender-set importance of a message.
+//
+// The zero value is none of the levels. A message whose importance is not
+// known has no Importance at all, so absence is never read as Normal.
+type Importance int
+
+const (
+	// ImportanceLow marks a message the sender set to low importance.
+	ImportanceLow Importance = iota + 1
+	// ImportanceNormal marks a message with ordinary importance.
+	ImportanceNormal
+	// ImportanceHigh marks a message the sender set to high importance.
+	ImportanceHigh
+)
+
+// ParseImportance reads the importance names that Microsoft Graph (low, normal,
+// high) and EWS (Low, Normal, High) send. The match ignores case and does not
+// trim, so anything else, including an empty string, reports false.
+func ParseImportance(raw string) (Importance, bool) {
+	switch {
+	case strings.EqualFold(raw, "low"):
+		return ImportanceLow, true
+	case strings.EqualFold(raw, "normal"):
+		return ImportanceNormal, true
+	case strings.EqualFold(raw, "high"):
+		return ImportanceHigh, true
+	default:
+		return 0, false
+	}
+}
+
+func (i Importance) String() string {
+	switch i {
+	case ImportanceLow:
+		return "Low"
+	case ImportanceNormal:
+		return "Normal"
+	case ImportanceHigh:
+		return "High"
+	default:
+		return fmt.Sprintf("Importance(%d)", int(i))
+	}
+}
+
 // JunkStatus is the requested junk-mail state for a message.
 type JunkStatus int
 
@@ -156,10 +201,11 @@ type MessageMetadata struct {
 	followUpFlagStatus shared.Option[FollowUpFlagStatus]
 	preview            shared.Option[Preview]
 	hasAttachments     shared.Option[bool]
+	importance         shared.Option[Importance]
 }
 
 // NewMessageMetadata creates message-list metadata with no subject, follow-up
-// status, preview, or attachment flag. The received instant is stored in UTC.
+// status, preview, attachment flag, or importance. The received instant is stored in UTC.
 func NewMessageMetadata(origin MessageOrigin, receivedAt time.Time, readState ReadState) MessageMetadata {
 	return MessageMetadata{origin: origin, receivedAt: receivedAt.UTC(), readState: readState}
 }
@@ -185,6 +231,12 @@ func (m MessageMetadata) WithPreview(preview shared.Option[Preview]) MessageMeta
 // WithHasAttachments returns a copy with the attachment flag, or none when it is unknown.
 func (m MessageMetadata) WithHasAttachments(hasAttachments shared.Option[bool]) MessageMetadata {
 	m.hasAttachments = hasAttachments
+	return m
+}
+
+// WithImportance returns a copy with the importance, or none when it is unknown.
+func (m MessageMetadata) WithImportance(importance shared.Option[Importance]) MessageMetadata {
+	m.importance = importance
 	return m
 }
 
@@ -217,6 +269,12 @@ func (m MessageMetadata) Preview() shared.Option[Preview] { return m.preview }
 // something that is not a boolean. It never means false.
 func (m MessageMetadata) HasAttachments() shared.Option[bool] { return m.hasAttachments }
 
+// Importance returns the sender-set importance.
+//
+// None means the value is unknown: the provider has not sent it, or sent
+// something that is not a known level. It never means Normal.
+func (m MessageMetadata) Importance() shared.Option[Importance] { return m.importance }
+
 // ApplyPatch applies the changed fields in patch.
 func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.subject.applyTo(&m.subject)
@@ -227,12 +285,13 @@ func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.followUpFlagStatus.applyTo(&m.followUpFlagStatus)
 	patch.preview.applyTo(&m.preview)
 	patch.hasAttachments.applyTo(&m.hasAttachments)
+	patch.importance.applyTo(&m.importance)
 }
 
 func (m MessageMetadata) String() string {
 	return fmt.Sprintf(
 		"MessageMetadata{subject: %s, origin: %v, received_at: %s, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v, has_attachments: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v}",
 		shared.Redacted,
 		m.origin,
 		shared.Redacted,
@@ -240,6 +299,7 @@ func (m MessageMetadata) String() string {
 		m.followUpFlagStatus,
 		m.preview,
 		m.hasAttachments,
+		m.importance,
 	)
 }
 
@@ -282,6 +342,7 @@ type MessageMetadataPatch struct {
 	followUpFlagStatus fieldUpdate[shared.Option[FollowUpFlagStatus]]
 	preview            fieldUpdate[shared.Option[Preview]]
 	hasAttachments     fieldUpdate[shared.Option[bool]]
+	importance         fieldUpdate[shared.Option[Importance]]
 }
 
 // SetSubject replaces or clears the subject when the patch is applied.
@@ -325,10 +386,16 @@ func (p *MessageMetadataPatch) SetHasAttachments(hasAttachments shared.Option[bo
 	p.hasAttachments = setTo(hasAttachments)
 }
 
+// SetImportance replaces the importance, or makes it unknown with None, when
+// the patch is applied.
+func (p *MessageMetadataPatch) SetImportance(importance shared.Option[Importance]) {
+	p.importance = setTo(importance)
+}
+
 // CompleteMessage builds a new message when the patch sets the subject, from,
 // sender, received instant, and read state.
 //
-// An unset follow-up status, preview, or attachment flag becomes None. It reports false when a
+// An unset follow-up status, preview, attachment flag, or importance becomes None. It reports false when a
 // required field is unchanged.
 func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.MessageID) (Message, bool) {
 	complete := p.subject.set && p.from.set && p.sender.set && p.receivedAt.set && p.readState.set
@@ -343,14 +410,15 @@ func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.
 		WithSubject(p.subject.value).
 		WithFollowUpFlagStatus(p.followUpFlagStatus.value).
 		WithPreview(p.preview.value).
-		WithHasAttachments(p.hasAttachments.value)
+		WithHasAttachments(p.hasAttachments.value).
+		WithImportance(p.importance.value)
 	return NewMessage(folder, id, metadata), true
 }
 
 func (p MessageMetadataPatch) String() string {
 	return fmt.Sprintf(
 		"MessageMetadataPatch{subject: %v, from: %v, sender: %v, received_at: %v, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v, has_attachments: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v}",
 		p.subject,
 		p.from,
 		p.sender,
@@ -359,6 +427,7 @@ func (p MessageMetadataPatch) String() string {
 		p.followUpFlagStatus,
 		p.preview,
 		p.hasAttachments,
+		p.importance,
 	)
 }
 
