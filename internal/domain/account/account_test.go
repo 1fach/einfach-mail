@@ -265,3 +265,32 @@ func TestErrorMessageAndNames(t *testing.T) {
 		t.Errorf("String() = %q", got)
 	}
 }
+
+func TestAllDayEventWritesAreTheirOwnCalendarCapability(t *testing.T) {
+	t.Parallel()
+	full := account.FullCalendarCapabilities()
+	if !full.Supports(account.CalendarActionWriteAllDayEvents) {
+		t.Error("full calendar capabilities must include all-day event writes")
+	}
+	timed := account.TimedCalendarCapabilities()
+	if timed.Supports(account.CalendarActionWriteAllDayEvents) {
+		t.Error("timed-only calendar capabilities must not include all-day event writes")
+	}
+	for _, action := range []account.CalendarAction{
+		account.CalendarActionViewEvents,
+		account.CalendarActionCreateEvent,
+		account.CalendarActionUpdateEvent,
+		account.CalendarActionDeleteEvent,
+	} {
+		if !timed.Supports(action) {
+			t.Errorf("timed-only calendar capabilities must still support %v", action)
+		}
+	}
+	if account.ViewOnlyCalendarCapabilities().Supports(account.CalendarActionWriteAllDayEvents) {
+		t.Error("view-only calendar supports all-day event writes")
+	}
+	allDayOnly := account.NewCalendarCapabilities(account.CalendarActionWriteAllDayEvents)
+	if !allDayOnly.Supports(account.CalendarActionViewEvents) || allDayOnly.IsReadOnly() {
+		t.Error("an all-day write must also enable viewing and count as a write")
+	}
+}

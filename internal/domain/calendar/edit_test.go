@@ -108,19 +108,6 @@ func TestValidatesEventVersionsAndHidesThemInFormatting(t *testing.T) {
 	}
 }
 
-func TestVersionedEventRequiresATimedOccurrence(t *testing.T) {
-	t.Parallel()
-	var patch calendar.OccurrencePatch
-	patch.SetTime(timePatch(date(t, 2030, time.January, 8).MidnightUTC(), date(t, 2030, time.January, 9).MidnightUTC(), true))
-	allDay, err := patch.NewOccurrence(viewForAccount(t, "synthetic-account"), eventID(t, "synthetic-event"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := calendar.NewVersionedEvent(allDay, version(t, "version-1")); !errors.Is(err, calendar.ErrInvalidVersionedEvent) {
-		t.Errorf("all-day versioned event error = %v", err)
-	}
-}
-
 func TestUpdateDraftRejectsInvalidSubjectsAndTimes(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
