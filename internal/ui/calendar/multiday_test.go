@@ -54,9 +54,9 @@ func TestTimedEventOfADayOrMoreIsAnAllDayChipOnEveryDayItCovers(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			week := weekForZone(applicationtest.AccountID("calendar"), date(tc.weekOf.Year(), tc.weekOf.Month(), tc.weekOf.Day()), tc.zone)
+			week := weekForZone(applicationtest.AccountID("calendar"), date(tc.weekOf.Year(), tc.weekOf.Month(), tc.weekOf.Day()), tc.zone, time.Monday)
 			event := applicationtest.Occurrence(week.View(), "multi", "Synthetic offsite", tc.start.UTC(), tc.end.UTC())
-			agenda := buildWeekAgenda([]domaincalendar.Occurrence{event}, week, date(2030, time.January, 1))
+			agenda := buildWeekAgenda([]domaincalendar.Occurrence{event}, week, date(2030, time.January, 1), 24)
 			covered := 0
 			for i, day := range agenda.days {
 				events := agenda.dayEvents(day)
@@ -101,13 +101,13 @@ func slicesContains(list []int, v int) bool {
 }
 
 func TestAllDayChipsLeadTheDayInDrawnOrder(t *testing.T) {
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 7), time.UTC)
+	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 7), time.UTC, time.Monday)
 	view := week.View()
 	start := view.Range().Start()
 	standup := applicationtest.Occurrence(view, "standup", "Standup", start.Add(8*time.Hour), start.Add(9*time.Hour))
 	offsite := applicationtest.Occurrence(view, "offsite", "Offsite", start.Add(9*time.Hour), start.Add(57*time.Hour))
 	holiday := allDayOccurrence(t, view, "holiday", "Holiday", start, start.Add(24*time.Hour))
-	agenda := buildWeekAgenda([]domaincalendar.Occurrence{standup, offsite, holiday}, week, date(2030, time.January, 1))
+	agenda := buildWeekAgenda([]domaincalendar.Occurrence{standup, offsite, holiday}, week, date(2030, time.January, 1), 24)
 
 	monday := agenda.dayEvents(agenda.days[0])
 	var got []string

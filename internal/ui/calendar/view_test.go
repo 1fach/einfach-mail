@@ -647,6 +647,11 @@ func TestPostUIOptionRunsUpdates(t *testing.T) {
 		},
 	})
 	defer v.Close()
+	// The first build reads the region and starts the load.
+	ui.NewTester(func(c *ui.Context) {
+		theme.Install(c, false)
+		v.BuildContent(c, components.NavExpanded)
+	}, 1400, 900)
 	deadline := time.Now().Add(2 * time.Second)
 	for v.status != statusUpToDate && time.Now().Before(deadline) {
 		mu.Lock()

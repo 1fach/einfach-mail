@@ -70,7 +70,7 @@ const (
 )
 
 // defaultStartMinute and defaultEndMinute are the times a new event starts
-// with on the week's Monday.
+// with on the week's first day.
 const (
 	defaultStartMinute = 9 * 60
 	defaultEndMinute   = 9*60 + 30

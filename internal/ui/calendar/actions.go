@@ -374,12 +374,13 @@ func (v *View) selectedEvent(agenda weekAgenda) (displayEvent, bool) {
 // selectEvent selects the event shown under key and moves focus to it.
 func (v *View) selectEvent(key agendaKey) {
 	v.selected = domainshared.Some(key)
+	v.anchor = key.date
 	v.eventFocus.Focus(key)
 }
 
 // navigateEvents moves the selection through the week's flat order.
 func (v *View) navigateEvents(move components.ListNavigation) {
-	agenda := buildWeekAgenda(v.events, v.week, v.today())
+	agenda := v.weekAgenda()
 	current := components.NoSelection
 	if key, ok := v.selected.Get(); ok {
 		current = agenda.positionOf(key)
@@ -393,7 +394,7 @@ func (v *View) navigateEvents(move components.ListNavigation) {
 
 // openSelectedEvent opens the dialog for the selected event.
 func (v *View) openSelectedEvent() {
-	selected, ok := v.selectedEvent(buildWeekAgenda(v.events, v.week, v.today()))
+	selected, ok := v.selectedEvent(v.weekAgenda())
 	if ok {
 		v.OpenEventComposer(selected.event)
 	}

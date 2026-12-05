@@ -1,11 +1,13 @@
 package calendar
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -46,7 +48,7 @@ func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
 		}
 		ui.Scroll(c.Key("grid-hours")).TrackScroll(&v.hoursScroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			ui.Row(c.Key("grid-timeline")).Height(minuteOffset(c, minutesPerDay)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
-				buildTimeAxis(c, p)
+				buildTimeAxis(c, p, v.hourCycle)
 				for _, day := range agenda.days {
 					v.buildDayColumn(c, agenda, day, p)
 				}
@@ -94,18 +96,23 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette)
 	})
 }
 
-// buildTimeAxis labels the hours.
-func buildTimeAxis(c *ui.Context, p theme.Palette) {
+// buildTimeAxis labels the hours on hourCycle.
+func buildTimeAxis(c *ui.Context, p theme.Palette, hourCycle int) {
 	ui.Box(c.Key("time-axis")).Width(theme.Scaled(c, timeAxisWidth)).Shrink(0).Children(func() {
 		for hour := 1; hour < 24; hour++ {
-			label := strconv.Itoa(hour)
-			if hour < 10 {
-				label = "0" + label
-			}
-			ui.Text(c.Key(hour), label+":00").Absolute().Top(minuteOffset(c, hour*60) - theme.Caption(c)/2).
+			ui.Text(c.Key(hour), hourLabel(hour, hourCycle)).Absolute().Top(minuteOffset(c, hour*60) - theme.Caption(c)/2).
 				Right(theme.SpaceS).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		}
 	})
+}
+
+// hourLabel writes the start of an hour of the day: "13:00" on a 24-hour clock,
+// "1 PM" on a 12-hour one.
+func hourLabel(hour, hourCycle int) string {
+	if hourCycle == 12 {
+		return time.Date(2000, time.January, 1, hour, 0, 0, 0, time.UTC).Format("3 PM")
+	}
+	return fmt.Sprintf("%02d:00", hour)
 }
 
 // buildDayColumn draws a day's hour lines, its timed events side by side in
@@ -137,7 +144,7 @@ func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
 	now := v.clock.Now().In(v.week.Zone())
 	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
 	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(c, minuteOfDay(now))).Left(0).Right(0).Height(2).
-		Background(p.Danger.Base).Role(ui.RoleStatus).Label("Current time " + now.Format("15:04"))
+		Background(p.Danger.Base).Role(ui.RoleStatus).Label("Current time " + now.Format(components.ClockLayout(v.hourCycle)))
 }
 
 // buildEventCard is a clickable event block: a click selects the event and

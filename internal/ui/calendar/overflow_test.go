@@ -175,7 +175,7 @@ func TestKeyboardReachesAndSelectsHiddenAllDayEvents(t *testing.T) {
 func TestFlatOrderAndAgendaKeepHiddenAllDayEvents(t *testing.T) {
 	h := newOverflowHarness(t)
 
-	agenda := buildWeekAgenda(h.cal.events, h.cal.week, h.cal.today())
+	agenda := buildWeekAgenda(h.cal.events, h.cal.week, h.cal.today(), 24)
 	tuesday := agenda.dayEvents(agenda.days[1])
 	var order []string
 	for _, event := range tuesday {

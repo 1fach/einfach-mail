@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -65,6 +66,17 @@ type View struct {
 	miniMonth components.Date
 	layout    int // a Layout, bound to the switcher
 
+	// anchor is the date the person last chose, which the shown week
+	// contains. The week is derived from it, so a change of the region's
+	// first weekday realigns the week without losing the date.
+	anchor components.Date
+	// hourCycle is the region's, read each frame. regionRead says the first
+	// frame has read the region, and loadPending that the initial load waits
+	// for it, so the week that loads starts on the region's first weekday.
+	hourCycle   int
+	regionRead  bool
+	loadPending bool
+
 	events          []domaincalendar.Occurrence
 	pendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
 	lastSync        time.Time
@@ -101,8 +113,9 @@ type View struct {
 	postUIFn       func(func())
 }
 
-// NewView creates a Calendar view for the week containing today and starts
-// loading it unless SkipInitialLoad is set.
+// NewView creates a Calendar view for the week containing today. Unless
+// SkipInitialLoad is set it loads that week on its first build, which is the
+// first time it can read the region's first weekday.
 func NewView(opts Options) *View {
 	clock := components.SystemClock()
 	if opts.Clock != nil {
@@ -119,11 +132,12 @@ func NewView(opts Options) *View {
 		cancel:            cancel,
 		postUIFn:          opts.PostUI,
 	}
-	v.week = weekForZone(opts.Account.Profile.ID(), clock.Today(), clock.Zone())
+	v.anchor = clock.Today()
+	// A placeholder week: the first build replaces it with the region's week
+	// before anything loads.
+	v.week = weekForZone(opts.Account.Profile.ID(), v.anchor, clock.Zone(), time.Monday)
 	v.miniMonth = monthOfWeek(v.week.Start())
-	if !opts.SkipInitialLoad {
-		v.Refresh()
-	}
+	v.loadPending = !opts.SkipInitialLoad
 	return v
 }
 
@@ -171,6 +185,11 @@ func (v *View) supports(action domainaccount.CalendarAction) bool {
 // today returns the date that counts as today in the week's zone.
 func (v *View) today() components.Date {
 	return components.DateOf(v.clock.Now().In(v.week.Zone()))
+}
+
+// weekAgenda returns the shown week's events as the views show them.
+func (v *View) weekAgenda() weekAgenda {
+	return buildWeekAgenda(v.events, v.week, v.today(), v.hourCycle)
 }
 
 // spawn runs work off the UI thread and applies its result there unless the
@@ -281,7 +300,7 @@ func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
 		v.lastSync = last
 	}
 	if key, ok := v.selected.Get(); ok {
-		if buildWeekAgenda(v.events, v.week, v.today()).positionOf(key) == components.NoSelection {
+		if v.weekAgenda().positionOf(key) == components.NoSelection {
 			v.selected = domainshared.None[agendaKey]()
 		}
 	}
@@ -293,19 +312,51 @@ func (v *View) requireAccountSync() {
 	v.writeReadiness = appshared.CalendarAccountSyncRequired
 }
 
-// showWeekStarting moves to the week that starts on start and loads it.
-func (v *View) showWeekStarting(start components.Date) {
-	if start == v.week.Start() {
+// followRegion applies the region the frame was built in. A week that starts
+// on another weekday than the region's is replaced by the week that contains
+// the anchor, which loads as any other week does.
+func (v *View) followRegion(region i18n.Region) {
+	v.hourCycle = region.HourCycle
+	first := !v.regionRead
+	v.regionRead = true
+	if !first && region.FirstWeekday == v.week.FirstWeekday() {
 		return
 	}
-	week, ok := v.week.WithStart(start)
+	week, ok := v.week.Containing(v.anchor, region.FirstWeekday)
 	if !ok {
+		return
+	}
+	if !first {
+		v.showWeek(week)
+		return
+	}
+	v.week, v.miniMonth = week, monthOfWeek(week.Start())
+	if v.loadPending {
+		v.loadPending = false
+		v.Refresh()
+	}
+}
+
+// showDate moves to the week that contains date, starting on the shown week's
+// first weekday, and loads it.
+func (v *View) showDate(date components.Date) {
+	week, ok := v.week.Containing(date, v.week.FirstWeekday())
+	if !ok {
+		return
+	}
+	v.anchor = date
+	v.showWeek(week)
+}
+
+// showWeek moves to week and loads it.
+func (v *View) showWeek(week CalendarWeek) {
+	if week.Start() == v.week.Start() {
 		return
 	}
 	v.stopRefresh()
 	v.requestID++
 	v.week = week
-	v.miniMonth = monthOfWeek(start)
+	v.miniMonth = monthOfWeek(week.Start())
 	v.status, v.statusErr = statusIdle, nil
 	v.events = nil
 	v.lastSync = time.Time{}
@@ -325,15 +376,15 @@ func (v *View) stopRefresh() {
 }
 
 // ShowDate shows the week containing date.
-func (v *View) ShowDate(date components.Date) { v.showWeekStarting(mondayStart(date)) }
+func (v *View) ShowDate(date components.Date) { v.showDate(date) }
 
 // ShowToday shows the week containing today.
 func (v *View) ShowToday() { v.ShowDate(v.today()) }
 
 // ChangeWeek moves by weeks, back for a negative count.
-func (v *View) ChangeWeek(weeks int) { v.showWeekStarting(v.week.Start().AddDays(7 * weeks)) }
+func (v *View) ChangeWeek(weeks int) { v.showDate(v.anchor.AddDays(7 * weeks)) }
 
-func (v *View) showsToday() bool { return mondayStart(v.today()) == v.week.Start() }
+func (v *View) showsToday() bool { return v.week.Contains(v.today()) }
 
 func (v *View) captureServices(c *ui.Context) {
 	svc := c.Services()

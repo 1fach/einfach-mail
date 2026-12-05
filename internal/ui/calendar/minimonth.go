@@ -1,24 +1,29 @@
 package calendar
 
-import "einfach-mail/internal/ui/components"
+import (
+	"time"
+
+	"einfach-mail/internal/ui/components"
+)
 
 // monthWeeksShown keeps the mini month the same height every month.
 const monthWeeksShown = 6
 
-// monthGrid is the Monday-first weeks that cover one month, padded with days
-// of the months around it.
+// monthGrid is the weeks that cover one month, starting on the region's first
+// weekday and padded with days of the months around it.
 type monthGrid struct {
 	monthStart components.Date
 	weeks      [monthWeeksShown][7]components.Date
 }
 
-// monthGridOf returns the grid of the month that starts on monthStart.
-func monthGridOf(monthStart components.Date) monthGrid {
+// monthGridOf returns the grid of the month that starts on monthStart, with
+// weeks that start on first.
+func monthGridOf(monthStart components.Date, first time.Weekday) monthGrid {
 	grid := monthGrid{monthStart: firstOfMonth(monthStart)}
-	first := mondayStart(grid.monthStart)
+	gridStart := weekStart(grid.monthStart, first)
 	for w := range grid.weeks {
 		for d := range grid.weeks[w] {
-			grid.weeks[w][d] = first.AddDays(w*7 + d)
+			grid.weeks[w][d] = gridStart.AddDays(w*7 + d)
 		}
 	}
 	return grid

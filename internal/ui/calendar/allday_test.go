@@ -51,7 +51,7 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 			for _, hour := range []int{0, 23} {
 				start := date(tc.start[0], time.Month(tc.start[1]), tc.start[2])
 				last := date(tc.last[0], time.Month(tc.last[1]), tc.last[2])
-				week := weekForZone(account, start, zone)
+				week := weekForZone(account, start, zone, time.Monday)
 				c := newCreateComposer(week, domaincalendar.PendingEventCreation{}, false, "New event")
 				c.subject, c.allDay = "Synthetic offsite", true
 				c.start = time.Date(start.Year, start.Month, start.Day, hour, 30, 0, 0, zone)
@@ -75,7 +75,7 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 
 func TestAllDayCreationRefusesEndBeforeStartAndDatesOutsideTheWeek(t *testing.T) {
 	zone := mustZone(t, "Europe/Berlin")
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 9), zone)
+	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 9), zone, time.Monday)
 	build := func(start, last components.Date) draftError {
 		c := newCreateComposer(week, domaincalendar.PendingEventCreation{}, false, "New event")
 		c.subject, c.allDay = "Synthetic offsite", true
@@ -118,7 +118,7 @@ func TestEditingAnAllDayEventShowsAndWritesInclusiveDatesInEveryZone(t *testing.
 		for _, tc := range allDayZoneCases {
 			start := date(tc.start[0], time.Month(tc.start[1]), tc.start[2])
 			last := date(tc.last[0], time.Month(tc.last[1]), tc.last[2])
-			week := weekForZone(account, start, zone)
+			week := weekForZone(account, start, zone, time.Monday)
 			event := applicationtest.AllDayOccurrence(week.View(), "all-day", "Synthetic offsite",
 				domainDateOf(t, tc.start[0], time.Month(tc.start[1]), tc.start[2]),
 				domaincalendar.DateOf(time.Date(tc.last[0], time.Month(tc.last[1]), tc.last[2]+1, 0, 0, 0, 0, time.UTC)))
@@ -154,7 +154,7 @@ func TestEditingAnAllDayEventShowsAndWritesInclusiveDatesInEveryZone(t *testing.
 
 func TestEditingTogglesBetweenTimedAndAllDay(t *testing.T) {
 	zone := mustZone(t, "America/Los_Angeles")
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.March, 10), zone)
+	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.March, 10), zone, time.Monday)
 	start := time.Date(2030, time.March, 10, 9, 0, 0, 0, zone) // the day clocks go forward in Los Angeles
 	timed := applicationtest.Occurrence(week.View(), "timed", "Synthetic offsite", start.UTC(), start.Add(time.Hour).UTC())
 

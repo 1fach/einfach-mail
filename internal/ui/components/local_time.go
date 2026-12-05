@@ -38,6 +38,8 @@ func (d Date) weekday() time.Weekday {
 type LocalClock struct {
 	zone   *time.Location
 	pinned time.Time
+	// hourCycle is 12 or 24; any other value writes 24-hour times.
+	hourCycle int
 }
 
 // SystemClock returns a clock in the system time zone that reads the current
@@ -53,10 +55,13 @@ func ClockAt(zone *time.Location, now time.Time) LocalClock {
 }
 
 // ClockOf returns a clock in zone pinned to the view's current time
-// (Context.Now), which a headless tester moves with Advance. It keeps the
-// time, not the context.
+// (Context.Now), which a headless tester moves with Advance, and writing times
+// in the region's hour cycle (RegionOf). It keeps the time and the cycle, not
+// the context.
 func ClockOf(c *ui.Context, zone *time.Location) LocalClock {
-	return ClockAt(zone, c.Now())
+	clock := ClockAt(zone, c.Now())
+	clock.hourCycle = RegionOf(c).HourCycle
+	return clock
 }
 
 // Zone returns the clock's time zone.
@@ -90,17 +95,18 @@ func (k LocalClock) UntilNextDay() time.Duration {
 // In returns the wall-clock reading of an instant in the clock's zone.
 func (k LocalClock) In(instant time.Time) time.Time { return instant.In(k.Zone()) }
 
-// FormatTime writes the time of day of an instant in the clock's zone on a
-// 24-hour clock, such as "09:30".
+// FormatTime writes the time of day of an instant in the clock's zone in its
+// hour cycle: "09:30" on a 24-hour clock, "9:30 AM" on a 12-hour one.
 func (k LocalClock) FormatTime(instant time.Time) string {
-	return k.In(instant).Format("15:04")
+	return k.In(instant).Format(ClockLayout(k.hourCycle))
 }
 
 // FormatInstant writes an instant in the clock's zone: its day label and its
-// time, such as "Today, 09:30" or "Thu 3 Dec, 21:05".
+// time, such as "Today, 09:30" or "Thu 3 Dec, 21:05" (or "Today, 9:30 AM" on a
+// 12-hour clock).
 func (k LocalClock) FormatInstant(instant time.Time) string {
 	local := k.In(instant)
-	return k.DayLabel(DateOf(local)) + ", " + local.Format("15:04")
+	return k.DayLabel(DateOf(local)) + ", " + local.Format(ClockLayout(k.hourCycle))
 }
 
 // FormatAllDay writes the date of an all-day item, such as "Today" or
