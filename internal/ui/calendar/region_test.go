@@ -202,7 +202,7 @@ func TestClockLabelsFollowTheRegionsHourCycle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := regionHarness(t, tc)
 			h.mustHave(ui.RoleButton, tc.standupSpoken)
-			h.mustHave(ui.RoleStatus, tc.nowLabel)
+			h.mustHave(ui.RoleSeparator, tc.nowLabel)
 			if !h.hasLabel(tc.standupTime) {
 				t.Errorf("grid card has no %q; texts=%q", tc.standupTime, h.tt.Texts())
 			}

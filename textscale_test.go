@@ -84,6 +84,9 @@ type textScreenView struct {
 	// under are the texts that were drawn before the screen's dialog or
 	// popover opened over them.
 	under map[string]bool
+	// rules are the labels of elements drawn as a rule with no text, as the
+	// calendar's current-time line.
+	rules map[string]bool
 }
 
 // openTextScreen lays the screen out in a window of size under the desktop's
@@ -100,7 +103,40 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		Preferences: ui.Preferences{TextScale: scale},
 		Now:         testNow,
 	})
-	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s)}
+	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s)}
+}
+
+// ruleLabels returns the labels of the screen's rules: elements with the
+// separator role, as the calendar's current-time line. A rule is drawn with no
+// text, and its label is only read aloud. The tester lists the label with the
+// screen's texts, but it is no text to size. Where a dialog or the compact
+// navigation drawer covers the screen, assistive technology reads only that
+// layer, so the rules are read from the screen as it is before the layer
+// opens, in a window wide enough to have no drawer.
+func ruleLabels(t *testing.T, s textScreen) map[string]bool {
+	t.Helper()
+	page := s
+	if s.layer {
+		page.clicks = s.clicks[:len(s.clicks)-1]
+		page.ready = destinationLoaded[s.dest]
+	}
+	size := textScaleWindows[0]
+	ws := buildPreviewWorkspace(previewConfig{
+		Enabled:            true,
+		Scenario:           page.scenario,
+		InitialDestination: page.dest,
+		Now:                testNow,
+	}, nil, &previewHTMLRenderer{})
+	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{Now: testNow})
+	driveTextScreen(t, tt, page)
+
+	rules := map[string]bool{}
+	for _, a := range tt.AccessAll() {
+		if a.Role == ui.RoleSeparator {
+			rules[a.Name] = true
+		}
+	}
+	return rules
 }
 
 // driveTextScreen clicks through to the screen and waits for it to show. For
@@ -324,10 +360,16 @@ const minGrowth = 0.6
 // hold an icon and no text, such as the toolbar's overflow button.
 var ownSize = map[string]bool{"More": true}
 
+// problemReporter is the part of testing.T the checks report problems to.
+type problemReporter interface {
+	Helper()
+	Errorf(format string, args ...any)
+}
+
 // checkTextGrew fails for each single-line text that did not grow with the
 // desktop's text size: its size never followed the setting, or a box of a
 // fixed height clips it.
-func checkTextGrew(t *testing.T, base, tt *textScreenView, size windowSize, scale float32) {
+func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize, scale float32) {
 	t.Helper()
 	for _, text := range base.Texts() {
 		usual, ok := textBox(base, text)
@@ -380,6 +422,17 @@ func checkNoTextOverlap(t *testing.T, base, tt *textScreenView) {
 	}
 }
 
+// Texts returns the texts the screen draws, without its rules.
+func (v *textScreenView) Texts() []string {
+	var texts []string
+	for _, text := range v.Tester.Texts() {
+		if !v.rules[text] {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
 // layerTexts returns the texts of the topmost layer: all of them for a screen
 // without one, and for a dialog or popover those it added over the screen. A
 // dialog opened from the compact navigation drawer is drawn over the drawer,
@@ -397,16 +450,9 @@ func (v *textScreenView) layerTexts() []string {
 	return texts
 }
 
-// minTextHeight is the least height a line of text has. The tester's Texts
-// also lists the labels of elements that draw no text, as the calendar's 2px
-// current-time line (a status marker), and those are not text to read: a box
-// thinner than this is a rule or a marker.
-const minTextHeight = 8
-
-// textBox returns the box of a text that is drawn, and whether it is one.
 func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 	r, ok := tt.Find(text)
-	return r, ok && r.W > 0 && r.H >= minTextHeight
+	return r, ok && r.W > 0 && r.H > 0
 }
 
 func touchesEdge(r ui.Rect, size windowSize) bool {
@@ -426,4 +472,31 @@ func contains(outer, inner ui.Rect) bool {
 	const slack = 0.5
 	return inner.X >= outer.X-slack && inner.Y >= outer.Y-slack &&
 		inner.X+inner.W <= outer.X+outer.W+slack && inner.Y+inner.H <= outer.Y+outer.H+slack
+}
+
+// recorded collects the problems a check reports.
+type recorded struct{ problems []string }
+
+func (r *recorded) Helper() {}
+func (r *recorded) Errorf(format string, args ...any) {
+	r.problems = append(r.problems, fmt.Sprintf(format, args...))
+}
+
+// A real text that stays tiny while the desktop's text size grows is what the
+// check exists to catch: it must report it, and not mistake it for a rule.
+func TestTextScaleCheckCatchesTinyText(t *testing.T) {
+	view := func(c *ui.Context) {
+		theme.Install(c, false)
+		ui.Column(c).Padding(20).Children(func() {
+			ui.Text(c, "Tiny label").Height(4)
+		})
+	}
+	open := func(scale float32) *textScreenView {
+		return &textScreenView{Tester: ui.NewTesterWith(view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
+	}
+	var got recorded
+	checkTextGrew(&got, open(1), open(1.5), windowSize{"test", 400, 200}, 1.5)
+	if len(got.problems) == 0 {
+		t.Error("a text that did not grow with the text size was not reported")
+	}
 }
