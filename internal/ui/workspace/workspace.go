@@ -38,11 +38,6 @@ var (
 	))
 )
 
-// signatureNeedsMailHint tells a user who has not opened Mail yet why the
-// signature setting is missing: the signature lives in the account cache,
-// which opens with Mail or Calendar.
-const signatureNeedsMailHint = "Open Mail once to edit your signature."
-
 var allDestinations = []Destination{
 	DestinationMail,
 	DestinationCalendar,
@@ -203,6 +198,14 @@ func (w *Workspace) openAccountContent(target Destination) {
 		return
 	}
 
+	w.showAccountsSection()
+	w.beginSessionOpen(target, acc)
+}
+
+// beginSessionOpen opens acc's session off the UI thread. It is the one place
+// that calls OpenSession, so Mail, Calendar and Settings share one session per
+// account, and w.opening keeps a second open from starting while it runs.
+func (w *Workspace) beginSessionOpen(target Destination, acc appaccount.ConnectedAccount) {
 	w.opening = true
 	w.openingTarget = target
 	w.openGen++
@@ -210,7 +213,6 @@ func (w *Workspace) openAccountContent(target Destination) {
 	w.sessionOpenErr = nil
 	w.accountView.SetWorkspaceOpening(true)
 	w.accountView.ClearCacheRemovalError()
-	w.showAccountsSection()
 
 	factory := w.sessionFactory
 	accountID := acc.Profile.ID()
@@ -220,6 +222,24 @@ func (w *Workspace) openAccountContent(target Destination) {
 			w.finishOpenContent(gen, target, acc, session, err)
 		})
 	}()
+}
+
+// ensureSettingsSession opens the connected account's session while Settings
+// is showing, so the signature editor has its cache without opening Mail. It
+// mounts no pane and starts no sync. It does nothing while a session is open
+// or opening, after a failed open (Mail or Calendar retry it), or while a
+// sign-out cache error is on screen.
+func (w *Workspace) ensureSettingsSession() {
+	acc, ok := w.accountView.ConnectedAccount()
+	if !ok || w.destination != DestinationSettings || w.opening || w.sessionFactory == nil ||
+		w.sessionOpenErr != nil || w.accountView.CacheRemovalError() != nil {
+		return
+	}
+	if w.session != nil && w.session.AccountID() == acc.Profile.ID() {
+		return
+	}
+	w.session = nil
+	w.beginSessionOpen(DestinationSettings, acc)
 }
 
 func (w *Workspace) finishOpenContent(
@@ -240,6 +260,9 @@ func (w *Workspace) finishOpenContent(
 		return
 	}
 	w.session = session
+	if target == DestinationSettings {
+		return
+	}
 	w.mountAccountPane(target, acc, session)
 	w.destination = target
 }
@@ -316,6 +339,7 @@ func (w *Workspace) Build(c *ui.Context) {
 	c.SetMenuPresentation(ui.PopoverMenus)
 	w.settingsView.State().Apply(c)
 	w.bindShortcuts(c)
+	w.ensureSettingsSession()
 
 	if w.restoreToggleFocus {
 		w.restoreToggleFocus = false
@@ -553,8 +577,11 @@ func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
 	}
 	if w.opening {
 		label := "Opening mail…"
-		if w.openingTarget == DestinationCalendar {
+		switch w.openingTarget {
+		case DestinationCalendar:
 			label = "Opening calendar…"
+		case DestinationSettings:
+			label = "Opening account…"
 		}
 		ui.Row(c.Key("workspace-opening-status")).
 			Gap(theme.SpaceS).
@@ -572,7 +599,8 @@ func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
 
 // buildSignatureSection renders the signature editor of the open session's
 // account below the account card. The signature lives in that session's
-// encrypted cache, so before a session is open there is nothing to edit.
+// encrypted cache, which ensureSettingsSession opens, so while it opens or
+// fails to open there is nothing to edit and the error state says why.
 func (w *Workspace) buildSignatureSection(c *ui.Context) {
 	acc, connected := w.accountView.ConnectedAccount()
 	if !connected || w.opening {
@@ -581,11 +609,6 @@ func (w *Workspace) buildSignatureSection(c *ui.Context) {
 	}
 	if w.session == nil || w.session.AccountID() != acc.Profile.ID() {
 		w.closeSignatureEditor()
-		if w.sessionOpenErr == nil {
-			ui.Text(c, signatureNeedsMailHint).
-				FontSize(theme.Caption(c)).
-				TextColor(theme.Of(c).TextMuted)
-		}
 		return
 	}
 	if w.signatureEditor == nil || w.signatureOwner != w.session {

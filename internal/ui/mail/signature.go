@@ -26,12 +26,12 @@ func (v *View) loadSignature() {
 
 // settleSignature puts the signature into cs's editable body. It runs when a
 // composer opens and when the load finishes, and inserts only into an empty
-// body, so the signature is never added twice. The text stays in the body for the user to edit or delete, and it is never added at
-// send time. It is inserted only into an untouched body of an editable
-// composer, so text the user already typed and a composer that is resolving an
-// earlier send are left as they are. Reply, reply all and forward bodies sit
-// above the quoted or forwarded content the provider appends, so the signature
-// follows the user's text and precedes the quote.
+// body of an editable composer with no send awaiting resolution, so the
+// signature is never added twice, never over text the user already typed, and
+// never at send time: it stays in the body for the user to edit or delete.
+// Reply, reply all and forward bodies sit above the quoted or forwarded
+// content the provider appends, so the signature follows the user's text and
+// precedes the quote.
 func (v *View) settleSignature(cs *composerState) {
 	if !v.signatureLoaded {
 		return
