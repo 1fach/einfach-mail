@@ -219,7 +219,8 @@ func TestWorkspaceStartsOnSettingsAccountsWithoutAccountsDestination(t *testing.
 		if node.Role != ui.RoleButton || node.Bounds.W == 0 {
 			continue
 		}
-		if node.Bounds.Y >= group.Bounds.Y && node.Bounds.Y+node.Bounds.H <= group.Bounds.Y+group.Bounds.H {
+		if node.Bounds.X >= group.Bounds.X && node.Bounds.X+node.Bounds.W <= group.Bounds.X+group.Bounds.W &&
+			node.Bounds.Y >= group.Bounds.Y && node.Bounds.Y+node.Bounds.H <= group.Bounds.Y+group.Bounds.H {
 			inGroup[node.Name] = true
 		}
 	}
