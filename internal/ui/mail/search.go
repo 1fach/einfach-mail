@@ -28,6 +28,7 @@ const (
 	searchClearLabel   = "Clear search"
 	searchMoreLabel    = "Show more results"
 	notOnDeviceText    = "Not on this device"
+	notOpenableText    = "Server results open in a later version."
 	searchNoMatches    = "No messages match your search."
 	searchTooLong      = "Search is limited to 128 characters."
 	searchInvalid      = "Search text contains characters that cannot be used."
@@ -70,6 +71,9 @@ type searchState struct {
 	debounceGen uint64
 	timer       *time.Timer
 	cancel      context.CancelFunc
+	// ctx is the run's context. Paging uses it, so whatever ends the run also
+	// ends a page request.
+	ctx context.Context
 
 	// active is a query in play; shown is results replacing the folder list.
 	active      bool
@@ -105,6 +109,7 @@ func (s *searchState) restart() {
 		s.cancel()
 		s.cancel = nil
 	}
+	s.ctx = nil
 	s.problem = nil
 	s.serverRun, s.loadingMore = false, false
 	s.next = domainshared.None[appmail.SearchCursor]()
@@ -226,7 +231,7 @@ func (v *View) runSearch() {
 	s.restart()
 	s.lastText = s.text
 	ctx, cancel := context.WithCancel(v.rootCtx)
-	s.cancel = cancel
+	s.cancel, s.ctx = cancel, ctx
 	s.active, s.phase, s.query = true, searchRunningLocal, query
 	s.serverRun = v.mailCaps().Supports(domainaccount.MailActionSearchServer) &&
 		utf8.RuneCountInString(query.Text()) >= minServerSearchRunes
@@ -267,7 +272,7 @@ func (v *View) searchMore() {
 	}
 	v.search.loadingMore = true
 	gen, query := v.search.gen, v.search.query
-	folder, workflow, ctx := *v.selectedFolder, v.workflow, v.rootCtx
+	folder, workflow, ctx := *v.selectedFolder, v.workflow, v.search.ctx
 	go func() {
 		page, err := workflow.SearchServer(ctx, folder, query, domainshared.Some(cursor))
 		v.postUI(func() { v.finishServerPage(gen, page, err, true) })
