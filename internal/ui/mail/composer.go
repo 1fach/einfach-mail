@@ -92,6 +92,17 @@ type composerState struct {
 	// source's attachments; forwardCheckFailed when that could not be read.
 	forwardOmitsAttachments bool
 	forwardCheckFailed      bool
+
+	// caretToStart asks the body field to put its caret before the inserted
+	// signature on the next build, so the user types above it.
+	caretToStart bool
+	// bodyFocus and bodyWasFocused catch the first Tab into the body field,
+	// which selects all of its text and would let the first key typed replace
+	// the signature. signedBody is the body as inserted; once it differs the
+	// user has edited it and the field is left alone.
+	bodyFocus      ui.Handle
+	bodyWasFocused bool
+	signedBody     string
 }
 
 func (v *View) openNewComposer() {
@@ -232,6 +243,7 @@ func (v *View) openComposerState(st composerState) {
 		st.certainty = certaintyUnknown
 	}
 	v.composer = &st
+	v.settleSignature(&st)
 }
 
 func (c *composerState) title(hasPending bool) string {
@@ -446,6 +458,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 		bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
 		ui.Field(c, bodyLabel, func() {
 			ta := ui.TextArea(c.Key(fmt.Sprintf("mail-body-input-%d", sess)), &cs.body).
+				Bind(&cs.bodyFocus).
 				Placeholder(bodyPlaceholder).
 				Label(bodyAriaLabel).
 				Height(180).
@@ -453,6 +466,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			if cs.mode == composerReply || cs.mode == composerReplyAll {
 				ta.AutoFocus()
 			}
+			cs.keepCaretAboveSignature(c, ta)
 		})
 	})
 }

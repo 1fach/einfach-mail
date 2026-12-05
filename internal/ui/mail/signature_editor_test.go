@@ -203,3 +203,26 @@ func TestSignatureEditorLoadFailureDisablesSavingSoNothingIsOverwritten(t *testi
 		t.Fatal("saved over a signature that could not be read")
 	}
 }
+
+func TestSignatureEditorSaveRefusesAnInvalidDraftEvenWhenCalledDirectly(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Kept Sender")
+	h.waitLoaded(t)
+
+	h.editor.draft = "Name\x1bOrg"
+	h.editor.save()
+	h.tt.Frame()
+	if h.cache.Count("SaveSignature") != 0 || h.cache.Signature().Text() != "Kept Sender" {
+		t.Fatal("an invalid draft reached the cache")
+	}
+}
+
+func TestSignatureEditorSaveDoesNothingUntilTheDraftChanges(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Kept Sender")
+	h.waitLoaded(t)
+
+	_ = h.tt.Click("Save signature")
+	h.tt.Frame()
+	if h.cache.Count("SaveSignature") != 0 {
+		t.Fatal("Save signature wrote an unchanged draft")
+	}
+}

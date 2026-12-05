@@ -9,6 +9,7 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
+	uimail "einfach-mail/internal/ui/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/theme"
 )
@@ -37,6 +38,11 @@ var (
 	))
 )
 
+// signatureNeedsMailHint tells a user who has not opened Mail yet why the
+// signature setting is missing: the signature lives in the account cache,
+// which opens with Mail or Calendar.
+const signatureNeedsMailHint = "Open Mail once to edit your signature."
+
 var allDestinations = []Destination{
 	DestinationMail,
 	DestinationCalendar,
@@ -51,6 +57,8 @@ type Workspace struct {
 	sessionFactory  SessionOpener
 	session         *appaccount.AccountSession
 	sessionOpenErr  error
+	signatureEditor *uimail.SignatureEditor
+	signatureOwner  *appaccount.AccountSession
 	destination     Destination
 	activePane      FeaturePane
 	mailFactory     MailViewFactory
@@ -559,6 +567,43 @@ func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
 			})
 	}
 	w.accountView.BuildBody(c)
+	w.buildSignatureSection(c)
+}
+
+// buildSignatureSection renders the signature editor of the open session's
+// account below the account card. The signature lives in that session's
+// encrypted cache, so before a session is open there is nothing to edit.
+func (w *Workspace) buildSignatureSection(c *ui.Context) {
+	acc, connected := w.accountView.ConnectedAccount()
+	if !connected || w.opening {
+		w.closeSignatureEditor()
+		return
+	}
+	if w.session == nil || w.session.AccountID() != acc.Profile.ID() {
+		w.closeSignatureEditor()
+		if w.sessionOpenErr == nil {
+			ui.Text(c, signatureNeedsMailHint).
+				FontSize(theme.Caption(c)).
+				TextColor(theme.Of(c).TextMuted)
+		}
+		return
+	}
+	if w.signatureEditor == nil || w.signatureOwner != w.session {
+		w.closeSignatureEditor()
+		w.signatureOwner = w.session
+		w.signatureEditor = uimail.NewSignatureEditor(uimail.SignatureEditorOptions{
+			Workflow: w.session.Mail(),
+			PostUI:   w.postUI,
+		})
+	}
+	w.signatureEditor.Build(c)
+}
+
+func (w *Workspace) closeSignatureEditor() {
+	if w.signatureEditor != nil {
+		w.signatureEditor.Close()
+	}
+	w.signatureEditor, w.signatureOwner = nil, nil
 }
 
 func destinationIcon(dest Destination) *ui.SVG {
