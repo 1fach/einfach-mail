@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	appaccount "einfach-mail/internal/application/account"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -17,6 +18,7 @@ import (
 	"einfach-mail/internal/providers/runtime"
 	uiaccount "einfach-mail/internal/ui/account"
 	uicalendar "einfach-mail/internal/ui/calendar"
+	"einfach-mail/internal/ui/components"
 	uimail "einfach-mail/internal/ui/mail"
 	"einfach-mail/internal/ui/workspace"
 )
@@ -147,7 +149,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		Microsoft365SetupIssue: setupIssue,
 		SettingsStore:          settingsStore,
 		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer),
-		CalendarViewFactory:    calendarViewFactory,
+		CalendarViewFactory:    newCalendarViewFactory(nil),
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
 	})
@@ -169,7 +171,7 @@ func buildPreviewWorkspace(
 		InitialSettings:     cfg.InitialSettings,
 		Now:                 cfg.Now,
 		MailViewFactory:     newMailViewFactory(htmlRenderer),
-		CalendarViewFactory: calendarViewFactory,
+		CalendarViewFactory: newCalendarViewFactory(previewClock(cfg.Now)),
 		OnVibrancyChange:    onVibrancyChange,
 	})
 }
@@ -186,11 +188,27 @@ func newMailViewFactory(htmlRenderer uimail.HTMLRenderer) workspace.MailViewFact
 	}
 }
 
-func calendarViewFactory(args workspace.FeatureViewArgs) workspace.FeaturePane {
-	return uicalendar.NewView(uicalendar.Options{
-		Account:           args.Account,
-		Workflow:          args.Session.Calendar(),
-		RequestPermission: args.RequestPermission,
-		PostUI:            args.PostUI,
-	})
+// previewClock is the calendar's clock for a preview that seeds its data
+// relative to now, so the week and the current-time line agree with the seed.
+// A zero now keeps the system clock.
+func previewClock(now time.Time) *components.LocalClock {
+	if now.IsZero() {
+		return nil
+	}
+	clock := components.ClockAt(time.Local, now)
+	return &clock
+}
+
+// newCalendarViewFactory builds Calendar views on clock; nil uses the system
+// clock.
+func newCalendarViewFactory(clock *components.LocalClock) workspace.CalendarViewFactory {
+	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
+		return uicalendar.NewView(uicalendar.Options{
+			Account:           args.Account,
+			Workflow:          args.Session.Calendar(),
+			RequestPermission: args.RequestPermission,
+			PostUI:            args.PostUI,
+			Clock:             clock,
+		})
+	}
 }

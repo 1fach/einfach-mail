@@ -397,9 +397,16 @@ func (v *textScreenView) layerTexts() []string {
 	return texts
 }
 
+// minTextHeight is the least height a line of text has. The tester's Texts
+// also lists the labels of elements that draw no text, as the calendar's 2px
+// current-time line (a status marker), and those are not text to read: a box
+// thinner than this is a rule or a marker.
+const minTextHeight = 8
+
+// textBox returns the box of a text that is drawn, and whether it is one.
 func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 	r, ok := tt.Find(text)
-	return r, ok && r.W > 0 && r.H > 0
+	return r, ok && r.W > 0 && r.H >= minTextHeight
 }
 
 func touchesEdge(r ui.Rect, size windowSize) bool {
