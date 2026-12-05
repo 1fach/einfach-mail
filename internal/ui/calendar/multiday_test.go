@@ -181,3 +181,28 @@ func TestGridDrawsMultiDayTimedEventInAllDayRowAndOvernightInHours(t *testing.T)
 	}
 	h.mustHave(ui.RoleButton, "Tuesday, January 8, Jan 7 09:00 UTC–Jan 9 17:00 UTC, Synthetic offsite")
 }
+
+// A week with nothing cached shows an empty grid while the first sync runs.
+// The hours open on the working day only once the events are known, so a
+// block before it that the sync brings in is still in view.
+func TestHoursOpenAtTheSyncedEventsNotTheEmptyCache(t *testing.T) {
+	syncGate := make(chan struct{})
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		start := h.view.Range().Start()
+		earlyBird := applicationtest.Occurrence(h.view, "early", "Synthetic early bird", start.Add(time.Hour), start.Add(2*time.Hour))
+		h.provider.Strategy = appcalendar.SyncBySnapshot
+		h.provider.Snapshot = func(domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
+			<-syncGate
+			return appcalendar.SnapshotResponse{Occurrences: []domaincalendar.Occurrence{earlyBird}}, nil
+		}
+	})
+	h.waitFor("sync to start on an empty cache", func() bool { return h.cal.status == statusSyncing })
+	h.tt.Frame()
+	close(syncGate)
+	h.waitSynced()
+
+	card := h.mustHave(ui.RoleButton, "Monday, January 7, 01:00 UTC–02:00 UTC, Synthetic early bird")
+	if card.Bounds.H <= 0 {
+		t.Fatalf("early event is scrolled out of sight: bounds %+v", card.Bounds)
+	}
+}
