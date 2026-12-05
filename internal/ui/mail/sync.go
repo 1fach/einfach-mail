@@ -173,6 +173,7 @@ func (v *View) finishSync(
 }
 
 func (v *View) applySnapshot(s mailSnapshot) {
+	folderChanged := v.selectedFolder == nil || s.selectedFolder == nil || *v.selectedFolder != *s.selectedFolder
 	v.folders = s.folders
 	v.setSelectedFolder(s.selectedFolder)
 	v.messages = s.messages
@@ -186,6 +187,7 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	v.openMessageGen++
 	v.resetDetail(messageDetailState{kind: detailEmpty})
 	v.clearActionFeedback()
+	v.refreshSearch(folderChanged)
 }
 
 func (v *View) selectFolder(folder domainmail.FolderReference) {
@@ -199,6 +201,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.clearActionFeedback()
+	v.clearSearch()
 	fCopy := folder
 	v.setSelectedFolder(&fCopy)
 	v.folderWriteSyncReq = true

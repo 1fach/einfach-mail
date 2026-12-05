@@ -34,6 +34,9 @@ type Options struct {
 	// HTMLRenderer renders sanitized HTML when the user opts in per
 	// message. Nil leaves every HTML message in the text-first view.
 	HTMLRenderer HTMLRenderer
+	// SearchDebounce is the pause after the last keystroke before the search
+	// runs. Zero means the default.
+	SearchDebounce time.Duration
 }
 
 type compactMailPane int
@@ -217,6 +220,7 @@ type View struct {
 	folders        []domainmail.Folder
 	selectedFolder *domainmail.FolderReference
 	messages       []domainmail.Message
+	search         searchState
 	syncState      *appmail.SyncState
 	syncStatus     syncStatusKind
 	syncErr        error
@@ -334,6 +338,7 @@ func (v *View) Close() {
 	v.openMessageGen++
 	v.openHTMLGen++
 	v.clearHTMLRenderer()
+	v.search.reset()
 	v.rootCancel()
 }
 
