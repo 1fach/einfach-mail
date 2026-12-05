@@ -294,6 +294,12 @@ type MailCache interface {
 		accountID domainshared.AccountID,
 		operationID domainmail.SendOperationID,
 	) error
+	// LoadSignature returns the account's signature, empty when none is saved.
+	// The signature is user-authored text, stored only in the encrypted cache.
+	LoadSignature(ctx context.Context, accountID domainshared.AccountID) (domainmail.Signature, error)
+	// SaveSignature replaces the account's signature. The empty signature
+	// removes it.
+	SaveSignature(ctx context.Context, accountID domainshared.AccountID, signature domainmail.Signature) error
 }
 
 // MailProvider is the mail operations the application needs from the
