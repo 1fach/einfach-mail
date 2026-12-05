@@ -1568,6 +1568,7 @@ func (v *View) patchCachedMessage(id domainshared.MessageID, patch domainmail.Me
 			break
 		}
 	}
+	v.search.patch(id, patch)
 }
 
 func (v *View) patchCachedReadState(id domainshared.MessageID, state domainmail.ReadState) {
@@ -1590,6 +1591,11 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 		}
 	}
 	v.messages = kept
+	v.search.drop(id)
+	if v.search.phase == searchRunningLocal {
+		// The cache read in flight may predate this write.
+		v.runSearch()
+	}
 }
 
 func (v *View) requireMoveRecovery(reason writeRecoveryReason) {
