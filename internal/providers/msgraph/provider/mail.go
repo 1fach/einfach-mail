@@ -323,6 +323,33 @@ func (p *Provider) ReadForwardSourceText(
 	})
 }
 
+// ReadReplyContext fetches the source's addressing headers.
+func (p *Provider) ReadReplyContext(
+	ctx context.Context,
+	accountID shared.AccountID,
+	source domainmail.ReplySource,
+) (domainmail.ReplyContext, error) {
+	if source.AccountID() != accountID {
+		return domainmail.ReplyContext{}, appshared.ErrAccountMismatch
+	}
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.ReplyContext, error) {
+		return p.api.ReadReplyContext(opCtx, source, token)
+	})
+}
+
+// SetReplyAllDraftRecipients sets and confirms the draft's recipients without retrying.
+func (p *Provider) SetReplyAllDraftRecipients(
+	ctx context.Context,
+	accountID shared.AccountID,
+	draftID shared.MessageID,
+	recipients domainmail.ReplyAllRecipients,
+) error {
+	_, err := runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.SetReplyAllDraftRecipients(opCtx, draftID, recipients, token)
+	})
+	return err
+}
+
 // CreateReplyAllDraft creates one reply-all draft without retrying.
 func (p *Provider) CreateReplyAllDraft(
 	ctx context.Context,

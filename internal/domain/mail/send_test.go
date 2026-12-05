@@ -233,7 +233,7 @@ func TestReplyAllAndForwardFormattingRedactsPrivateValues(t *testing.T) {
 	t.Parallel()
 	source := replySource(t, "private-account-id", "private-folder-id", "private-message-id")
 	privateBody := "Synthetic private forward text"
-	replyAll := mail.NewReplyAllDraft(source, mail.NewPlainTextBody(privateBody))
+	replyAll := mail.NewReplyAllDraft(source, replyAllTo(t, "reply-all-recipient@example.test"), mail.NewPlainTextBody(privateBody))
 	forward := mail.NewForwardDraft(source, recipients(t, "forward-recipient@example.test"), mail.NewPlainTextBody(privateBody))
 	pending := forward.PendingSend(epochAttempt(), shared.Some("Synthetic private source subject"))
 	ready, err := pending.WithCreatedDraft(messageID(t, "private-draft-id"))
@@ -249,11 +249,12 @@ func TestReplyAllAndForwardFormattingRedactsPrivateValues(t *testing.T) {
 		mail.NewPlainTextBody("private forwarded body"),
 	))
 	values := []any{
-		replyAll, forward, submission, pending.Target(), pending.Phase(), pending,
+		replyAll, replyAll.Recipients(), forward, submission, pending.Target(), pending.Phase(), pending,
 		ready.Phase(), sending.Phase(), ready, sending, forward.Recipients(), source,
 	}
 	markers := []string{
 		"forward-recipient@example.test",
+		"reply-all-recipient@example.test",
 		"private-account-id",
 		"private-folder-id",
 		"private-message-id",
@@ -326,7 +327,7 @@ func TestForwardHeadersOmitEmptyValues(t *testing.T) {
 func TestDraftSendPhasesOnlyAdvanceAfterCreateAndBeforeSend(t *testing.T) {
 	t.Parallel()
 	source := replySource(t, "synthetic-account", "synthetic-folder-id", "synthetic-message-id")
-	marker := mail.NewReplyAllDraft(source, mail.NewPlainTextBody("Synthetic reply-all body")).
+	marker := mail.NewReplyAllDraft(source, replyAllTo(t, "synthetic@example.test"), mail.NewPlainTextBody("Synthetic reply-all body")).
 		PendingSend(epochAttempt(), shared.None[string]())
 	draftID := messageID(t, "synthetic-draft-id")
 

@@ -3,6 +3,7 @@ package mail_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"einfach-mail/internal/application/applicationtest"
@@ -151,14 +152,17 @@ func TestReplyAllAdvancesMarkerThroughPhases(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)
 	phases := phaseAtWrites(f)
-	draft := domainmail.NewReplyAllDraft(domainmail.NewReplySource(f.inbox, f.message), domainmail.NewPlainTextBody("reply all"))
+	draft := replyAllDraftFor(f, []string{"recipient@example.test"}, nil)
 
 	outcome, err := f.workflow.ReplyAllToMessage(context.Background(), draft, syncStart)
 	if err != nil || outcome.Kind != appmail.SendAccepted {
 		t.Fatalf("ReplyAllToMessage() = %+v, %v", outcome, err)
 	}
-	want := []domainmail.SendPhaseKind{domainmail.PhaseCreateMayHaveDispatched, domainmail.PhaseSendMayHaveDispatched}
-	if len(*phases) != len(want) || (*phases)[0] != want[0] || (*phases)[1] != want[1] {
+	// The shown recipients are set on the saved draft while the marker is draft-ready.
+	want := []domainmail.SendPhaseKind{
+		domainmail.PhaseCreateMayHaveDispatched, domainmail.PhaseDraftReady, domainmail.PhaseSendMayHaveDispatched,
+	}
+	if !slices.Equal(*phases, want) {
 		t.Fatalf("marker phases at dispatch = %v, want %v", *phases, want)
 	}
 }
@@ -169,7 +173,7 @@ func TestReplyAllDraftSendOutcomes(t *testing.T) {
 		t.Parallel()
 		f := newMailFixture(t).synced(t)
 		f.provider.SendDraftFn = func() error { return appmail.ErrSendRejected }
-		draft := domainmail.NewReplyAllDraft(domainmail.NewReplySource(f.inbox, f.message), domainmail.NewPlainTextBody("x"))
+		draft := replyAllDraftFor(f, []string{"recipient@example.test"}, nil)
 		if _, err := f.workflow.ReplyAllToMessage(context.Background(), draft, syncStart); !errors.Is(err, appmail.ErrSendRejected) {
 			t.Fatalf("ReplyAllToMessage() error = %v", err)
 		}
@@ -187,7 +191,7 @@ func TestReplyAllDraftSendOutcomes(t *testing.T) {
 		f.provider.CreateDraftFn = func() (domainshared.MessageID, error) {
 			return domainshared.MessageID{}, appmail.ErrSendOutcomeUnknown
 		}
-		draft := domainmail.NewReplyAllDraft(domainmail.NewReplySource(f.inbox, f.message), domainmail.NewPlainTextBody("x"))
+		draft := replyAllDraftFor(f, []string{"recipient@example.test"}, nil)
 		outcome, err := f.workflow.ReplyAllToMessage(context.Background(), draft, syncStart)
 		if err != nil || outcome.Kind != appmail.SendOutcomeUnknown {
 			t.Fatalf("ReplyAllToMessage() = %+v, %v", outcome, err)

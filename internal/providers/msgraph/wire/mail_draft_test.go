@@ -62,7 +62,7 @@ func TestAPI_ReplyAllAndForwardDraftRequestShapes(t *testing.T) {
 	}))
 	tok := syntheticToken(t)
 
-	if id, err := api.CreateReplyAllDraft(context.Background(), mail.NewReplyAllDraft(source, mail.NewPlainTextBody("Thanks all")), tok); err != nil || id.Value() != "draft-ra-1" {
+	if id, err := api.CreateReplyAllDraft(context.Background(), mail.NewReplyAllDraft(source, replyAllRecipients(t, []string{"bob@example.test"}, nil), mail.NewPlainTextBody("Thanks all")), tok); err != nil || id.Value() != "draft-ra-1" {
 		t.Fatalf("CreateReplyAllDraft = (%v, %v)", id, err)
 	}
 	if id, err := api.CreateForwardDraft(context.Background(), forward, tok); err != nil || id.Value() != "draft-fw-1" {

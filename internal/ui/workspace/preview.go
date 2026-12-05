@@ -295,6 +295,14 @@ func (p *previewProvider) ReadForwardSourceText(context.Context, domainshared.Ac
 	return domainmail.ForwardSourceText{}, appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) ReadReplyContext(context.Context, domainshared.AccountID, domainmail.ReplySource) (domainmail.ReplyContext, error) {
+	return domainmail.ReplyContext{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) SetReplyAllDraftRecipients(context.Context, domainshared.AccountID, domainshared.MessageID, domainmail.ReplyAllRecipients) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) CreateReplyAllDraft(context.Context, domainshared.AccountID, domainmail.ReplyAllDraft) (domainshared.MessageID, error) {
 	return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
 }

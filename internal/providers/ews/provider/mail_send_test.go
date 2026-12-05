@@ -154,7 +154,7 @@ func TestMailSend_SendReplyReplyAllForwardAndBcc(t *testing.T) {
 		t.Fatalf("unexpected forward source body: %q", srcText.Body().Value())
 	}
 
-	replyAllID, err := prov.CreateReplyAllDraft(t.Context(), accountID, domainmail.NewReplyAllDraft(source, domainmail.NewPlainTextBody("All!")))
+	replyAllID, err := prov.CreateReplyAllDraft(t.Context(), accountID, domainmail.NewReplyAllDraft(source, shownReplyAll(t), domainmail.NewPlainTextBody("All!")))
 	if err != nil || replyAllID.Value() != "draft-out-1" {
 		t.Fatalf("CreateReplyAllDraft = %v, %v", replyAllID, err)
 	}
@@ -230,4 +230,14 @@ func extractXMLText(doc, localName string) string {
 			}
 		}
 	}
+}
+
+func shownReplyAll(t *testing.T) domainmail.ReplyAllRecipients {
+	t.Helper()
+	recipients, err := domainmail.NewReplyAllRecipients(
+		parseRecipients(t, "bob@example.test", "carol@example.test"), parseRecipients(t, "dave@example.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recipients
 }

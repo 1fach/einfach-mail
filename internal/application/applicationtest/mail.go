@@ -626,6 +626,11 @@ type MailProvider struct {
 	CreateDraftFn   func() (domainshared.MessageID, error)
 	SendDraftFn     func() error
 	ForwardSourceFn func() (domainmail.ForwardSourceText, error)
+	// ReplyContextFn scripts ReadReplyContext. By default the source came from
+	// sender@example.test, nobody else is addressed, and a forward drops nothing.
+	ReplyContextFn func() (domainmail.ReplyContext, error)
+	// SetDraftRecipientsFn scripts SetReplyAllDraftRecipients and sees the set.
+	SetDraftRecipientsFn func(recipients domainmail.ReplyAllRecipients) error
 
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
@@ -884,6 +889,35 @@ func (p *MailProvider) ReadForwardSourceText(
 		return p.ForwardSourceFn()
 	}
 	return domainmail.NewForwardSourceText(domainmail.ForwardHeaders{}, domainmail.NewPlainTextBody("source")), nil
+}
+
+// ReadReplyContext implements appmail.MailProvider.
+func (p *MailProvider) ReadReplyContext(
+	context.Context,
+	domainshared.AccountID,
+	domainmail.ReplySource,
+) (domainmail.ReplyContext, error) {
+	p.Record("ReadReplyContext")
+	if p.ReplyContextFn != nil {
+		return p.ReplyContextFn()
+	}
+	sender := Must(domainmail.ParseRecipient("sender@example.test"))
+	addressing := domainmail.NewReplyAddressing(nil, domainshared.Some(sender), nil, nil)
+	return domainmail.NewReplyContext(addressing, false), nil
+}
+
+// SetReplyAllDraftRecipients implements appmail.MailProvider.
+func (p *MailProvider) SetReplyAllDraftRecipients(
+	_ context.Context,
+	_ domainshared.AccountID,
+	_ domainshared.MessageID,
+	recipients domainmail.ReplyAllRecipients,
+) error {
+	p.write("SetReplyAllDraftRecipients")
+	if p.SetDraftRecipientsFn != nil {
+		return p.SetDraftRecipientsFn(recipients)
+	}
+	return nil
 }
 
 // CreateReplyAllDraft implements appmail.MailProvider.

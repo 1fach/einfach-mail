@@ -338,7 +338,7 @@ func TestAPI_MailWritesAndSendAndReplyAndForward(t *testing.T) {
 	subj, _ := mail.ParseSubject("Hello")
 	draft := mail.NewDraft(recip, subj, "Plain body")
 	replyDraft := mail.NewReplyDraft(mail.NewReplySource(folderRef, msgID), "Reply body")
-	replyAllDraft := mail.NewReplyAllDraft(mail.NewReplySource(folderRef, msgID), mail.NewPlainTextBody("Reply all"))
+	replyAllDraft := mail.NewReplyAllDraft(mail.NewReplySource(folderRef, msgID), replyAllRecipients(t, []string{"bob@example.test"}, nil), mail.NewPlainTextBody("Reply all"))
 
 	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

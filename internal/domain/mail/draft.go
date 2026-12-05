@@ -101,17 +101,22 @@ func (d ReplyDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(stat
 
 // ReplyAllDraft is an in-memory plain-text reply-all to a cached message.
 type ReplyAllDraft struct {
-	source ReplySource
-	body   PlainTextBody
+	source     ReplySource
+	recipients ReplyAllRecipients
+	body       PlainTextBody
 }
 
-// NewReplyAllDraft creates a reply-all draft with its source message and plain-text body.
-func NewReplyAllDraft(source ReplySource, body PlainTextBody) ReplyAllDraft {
-	return ReplyAllDraft{source: source, body: body}
+// NewReplyAllDraft creates a reply-all draft with its source message, the
+// recipients the user was shown, and a plain-text body.
+func NewReplyAllDraft(source ReplySource, recipients ReplyAllRecipients, body PlainTextBody) ReplyAllDraft {
+	return ReplyAllDraft{source: source, recipients: recipients, body: body}
 }
 
-// Source returns the source whose recipients the provider selects.
+// Source returns the source message being replied to.
 func (d ReplyAllDraft) Source() ReplySource { return d.source }
+
+// Recipients returns the exact recipient set the draft is sent to.
+func (d ReplyAllDraft) Recipients() ReplyAllRecipients { return d.recipients }
 
 // Body returns the plain-text reply body.
 func (d ReplyAllDraft) Body() PlainTextBody { return d.body }
@@ -122,7 +127,7 @@ func (d ReplyAllDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Opt
 }
 
 func (ReplyAllDraft) String() string {
-	return "ReplyAllDraft{source: " + shared.Redacted + ", body: " + shared.Redacted + "}"
+	return "ReplyAllDraft{source: " + shared.Redacted + ", recipients: " + shared.Redacted + ", body: " + shared.Redacted + "}"
 }
 
 // Format prints the redacted form for every verb.
