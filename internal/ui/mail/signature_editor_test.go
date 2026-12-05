@@ -1,0 +1,205 @@
+package mail
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/theme"
+)
+
+// signatureEditorHarness renders a SignatureEditor over the mail test cache,
+// queueing the editor's background updates for the next frame as the
+// workspace does.
+type signatureEditorHarness struct {
+	*mailTestHarness
+	editor *SignatureEditor
+	tt     *ui.Tester
+
+	mu      sync.Mutex
+	pending []func()
+}
+
+func newSignatureEditorHarness(t *testing.T, saved string, prepare ...func(*applicationtest.MailCache)) *signatureEditorHarness {
+	t.Helper()
+	h := &signatureEditorHarness{mailTestHarness: newMailTestHarness(t, allMailCapabilities())}
+	if saved != "" {
+		h.cache.SeedSignature(applicationtest.Must(domainmail.ParseSignature(saved)))
+	}
+	for _, fn := range prepare {
+		fn(h.cache)
+	}
+	h.editor = NewSignatureEditor(SignatureEditorOptions{
+		Workflow: h.workflow,
+		PostUI: func(fn func()) {
+			h.mu.Lock()
+			h.pending = append(h.pending, fn)
+			h.mu.Unlock()
+		},
+	})
+	t.Cleanup(h.editor.Close)
+	t.Cleanup(h.view.Close)
+	h.tt = ui.NewTester(func(c *ui.Context) {
+		theme.Install(c, false)
+		h.mu.Lock()
+		updates := h.pending
+		h.pending = nil
+		h.mu.Unlock()
+		for _, fn := range updates {
+			fn()
+		}
+		ui.Column(c.Key("signature-test-page")).Fill().Padding(theme.SpaceM).Children(func() {
+			h.editor.Build(c)
+		})
+	}, 900, 800)
+	return h
+}
+
+func (h *signatureEditorHarness) waitLoaded(t *testing.T) {
+	t.Helper()
+	waitMailUntil(t, h.tt, h.editor.loaded, "saved signature loaded")
+}
+
+func TestSignatureEditorExplainsWhereTheSignatureLives(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	for _, want := range []string{
+		"Email signature",
+		"Save signature",
+		signatureHelpText,
+	} {
+		if !h.tt.HasText(want) {
+			t.Errorf("editor is missing %q; texts=%q", want, h.tt.Texts())
+		}
+	}
+	for _, phrase := range []string{"never", "mail server", "signing out", "encrypted"} {
+		if !strings.Contains(strings.ToLower(signatureHelpText), phrase) {
+			t.Errorf("help text must mention %q: %q", phrase, signatureHelpText)
+		}
+	}
+}
+
+func TestSignatureEditorLoadsTheSavedSignature(t *testing.T) {
+	h := newSignatureEditorHarness(t, syntheticSignatureText)
+	h.waitLoaded(t)
+	if h.editor.draft != syntheticSignatureText {
+		t.Fatalf("draft = %q, want the saved signature", h.editor.draft)
+	}
+}
+
+func TestSignatureEditorTypesAndSavesExplicitly(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	if err := h.tt.Click("Signature"); err != nil {
+		t.Fatalf("focus the signature field: %v", err)
+	}
+	h.tt.Type("Synthetic Sender")
+	h.tt.Frame()
+	if !h.cache.Signature().IsEmpty() {
+		t.Fatal("typing alone saved the signature; saving must be explicit")
+	}
+	if !h.tt.HasText("16 of 1000 characters") {
+		t.Fatalf("expected the character counter; texts=%q", h.tt.Texts())
+	}
+
+	if err := h.tt.Click("Save signature"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(signatureSavedMessage) }, "saved notice")
+	if got := h.cache.Signature().Text(); got != "Synthetic Sender" {
+		t.Fatalf("stored signature = %q, want %q", got, "Synthetic Sender")
+	}
+	if calls := h.provider.Calls(); len(calls) != 0 {
+		t.Fatalf("saving the signature called the provider: %v", calls)
+	}
+}
+
+func TestSignatureEditorEmptyingTheFieldRemovesTheSignature(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Old Sender")
+	h.waitLoaded(t)
+
+	h.editor.draft = "  \n"
+	h.tt.Frame()
+	if err := h.tt.Click("Save signature"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(signatureRemovedMessage) }, "removed notice")
+	if !h.cache.Signature().IsEmpty() {
+		t.Fatalf("stored signature = %q, want removed", h.cache.Signature().Text())
+	}
+}
+
+func TestSignatureEditorRefusesATooLongSignature(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Kept Sender")
+	h.waitLoaded(t)
+
+	h.editor.draft = strings.Repeat("x", domainmail.MaxSignatureRunes+1)
+	h.tt.Frame()
+	if !h.tt.HasText(signatureTooLongMessage) {
+		t.Fatalf("expected the length validation message; texts=%q", h.tt.Texts())
+	}
+	_ = h.tt.Click("Save signature")
+	h.tt.Frame()
+	if got := h.cache.Signature().Text(); got != "Kept Sender" {
+		t.Fatalf("stored signature = %q, want the previous one untouched", got)
+	}
+	if h.cache.Count("SaveSignature") != 0 {
+		t.Fatal("an invalid signature reached the cache")
+	}
+}
+
+func TestSignatureEditorRefusesControlCharacters(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	h.editor.draft = "Name\x1bOrg"
+	h.tt.Frame()
+	if !h.tt.HasText(signatureInvalidMessage) {
+		t.Fatalf("expected the invalid text message; texts=%q", h.tt.Texts())
+	}
+	if h.cache.Count("SaveSignature") != 0 {
+		t.Fatal("an invalid signature reached the cache")
+	}
+}
+
+func TestSignatureEditorSaveFailureKeepsTheEditAndHidesDetail(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+	h.cache.Fail("SaveSignature", errors.Join(appshared.ErrCacheUnavailable, errors.New("detail-marker")))
+
+	h.editor.draft = "Synthetic Sender"
+	h.tt.Frame()
+	if err := h.tt.Click("Save signature"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(signatureSaveFailedMessage) }, "save failure notice")
+	if h.editor.draft != "Synthetic Sender" {
+		t.Fatalf("draft = %q, want the unsaved edit kept", h.editor.draft)
+	}
+	for _, text := range h.tt.Texts() {
+		if strings.Contains(text, "detail-marker") {
+			t.Fatalf("error detail leaked into the UI: %q", text)
+		}
+	}
+}
+
+func TestSignatureEditorLoadFailureDisablesSavingSoNothingIsOverwritten(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Kept Sender", func(c *applicationtest.MailCache) {
+		c.Fail("LoadSignature", appshared.ErrCacheUnavailable)
+	})
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(signatureLoadFailedMessage) }, "load failure notice")
+
+	_ = h.tt.Click("Save signature")
+	h.tt.Frame()
+	if h.cache.Count("SaveSignature") != 0 {
+		t.Fatal("saved over a signature that could not be read")
+	}
+}
