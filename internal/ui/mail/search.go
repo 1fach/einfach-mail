@@ -1,0 +1,389 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+const (
+	defaultSearchDebounce = 250 * time.Millisecond
+	// minServerSearchRunes is the shortest query worth a server request.
+	minServerSearchRunes = 2
+
+	searchFieldLabel   = "Search messages"
+	searchLandmark     = "Message search"
+	searchClearLabel   = "Clear search"
+	searchMoreLabel    = "Show more results"
+	notOnDeviceText    = "Not on this device"
+	searchNoMatches    = "No messages match your search."
+	searchTooLong      = "Search is limited to 128 characters."
+	searchLocalRunning = "Searching this device (last 90 days)…"
+	searchServerBusy   = "Showing results from this device. Searching the server…"
+	searchFailedText   = "Search failed. Try again."
+	searchCappedText   = "Showing the first 200 results. Refine your search to narrow them."
+	searchLocalOnly    = "Older mail on the server is not searched for this account."
+	searchNeedsTwo     = "Type at least 2 characters to search the server."
+)
+
+var (
+	searchIcon = svgIcon(`<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`)
+	closeIcon  = svgIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
+)
+
+type searchPhase int
+
+const (
+	searchIdle searchPhase = iota
+	searchRunningLocal
+	searchRunningServer
+	searchDone
+	searchLocalFailed
+	searchServerFailed
+)
+
+// searchState is the message search of the selected folder. The field text is
+// private user input: it lives only here and in the run's SearchQuery, and no
+// notice, log or error repeats it.
+type searchState struct {
+	// text is bound to the search field.
+	text     string
+	field    ui.Handle
+	lastText string
+
+	// gen identifies the current run. Every callback that carries an older
+	// value is dropped, whatever the cache or provider answered.
+	gen         uint64
+	debounceGen uint64
+	timer       *time.Timer
+	cancel      context.CancelFunc
+
+	// active is a query in play; shown is results replacing the folder list.
+	active      bool
+	shown       bool
+	phase       searchPhase
+	query       domainmail.SearchQuery
+	problem     error
+	serverRun   bool
+	loadingMore bool
+	next        domainshared.Option[appmail.SearchCursor]
+
+	cached   []appmail.SearchHit
+	server   []appmail.SearchHit
+	hits     []appmail.SearchHit
+	messages []domainmail.Message
+	uncached map[domainshared.MessageID]bool
+}
+
+func (s *searchState) stopTimer() {
+	s.debounceGen++
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+}
+
+// restart cancels any run and timer, so that no answer of an earlier run is
+// applied. The results already shown stay until the next run replaces them.
+func (s *searchState) restart() {
+	s.stopTimer()
+	s.gen++
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.problem = nil
+	s.serverRun, s.loadingMore = false, false
+	s.next = domainshared.None[appmail.SearchCursor]()
+}
+
+// reset restarts and forgets the query and the results. The field text is left
+// alone.
+func (s *searchState) reset() {
+	s.restart()
+	s.active, s.shown, s.phase, s.query = false, false, searchIdle, domainmail.SearchQuery{}
+	s.cached, s.server = nil, nil
+	s.setHits(nil)
+}
+
+func (s *searchState) setHits(hits []appmail.SearchHit) {
+	s.hits = hits
+	s.messages = make([]domainmail.Message, 0, len(hits))
+	s.uncached = make(map[domainshared.MessageID]bool)
+	for _, hit := range hits {
+		s.messages = append(s.messages, hit.Message)
+		if !hit.Cached {
+			s.uncached[hit.Message.ID()] = true
+		}
+	}
+}
+
+func (v *View) searchDebounce() time.Duration {
+	if v.opts.SearchDebounce > 0 {
+		return v.opts.SearchDebounce
+	}
+	return defaultSearchDebounce
+}
+
+// listMessages is what the message list shows: search results while a search
+// is active, the folder's cached messages otherwise.
+func (v *View) listMessages() []domainmail.Message {
+	if v.search.shown {
+		return v.search.messages
+	}
+	return v.messages
+}
+
+// searchTextChanged restarts the debounce after the user edits the field.
+func (v *View) searchTextChanged() {
+	text := v.search.text
+	if text == v.search.lastText {
+		return
+	}
+	v.search.lastText = text
+	v.search.stopTimer()
+	if strings.TrimSpace(text) == "" {
+		v.search.reset()
+		return
+	}
+	gen := v.search.debounceGen
+	v.search.timer = time.AfterFunc(v.searchDebounce(), func() {
+		v.postUI(func() {
+			if gen == v.search.debounceGen {
+				v.runSearch()
+			}
+		})
+	})
+}
+
+// runSearch starts a search for the field text, now. It cancels the previous
+// run, lists cached matches, and then asks the server when the account can.
+func (v *View) runSearch() {
+	v.search.stopTimer()
+	if v.workflow == nil || v.selectedFolder == nil {
+		return
+	}
+	query, err := domainmail.ParseSearchQuery(v.search.text)
+	switch {
+	case errors.Is(err, domainmail.ErrSearchQueryEmpty):
+		v.search.reset()
+		return
+	case err != nil:
+		v.search.reset()
+		v.search.problem = err
+		return
+	}
+
+	s := &v.search
+	s.restart()
+	s.lastText = s.text
+	ctx, cancel := context.WithCancel(v.rootCtx)
+	s.cancel = cancel
+	s.active, s.phase, s.query = true, searchRunningLocal, query
+	s.serverRun = v.mailCaps().Supports(domainaccount.MailActionSearchServer) &&
+		utf8.RuneCountInString(query.Text()) >= minServerSearchRunes
+	gen := s.gen
+	folder, workflow, serverRun := *v.selectedFolder, v.workflow, s.serverRun
+
+	go func() {
+		local, localErr := workflow.SearchCached(ctx, folder, query)
+		v.postUI(func() {
+			if gen != v.search.gen {
+				return
+			}
+			if localErr != nil {
+				v.search.phase = searchLocalFailed
+				return
+			}
+			v.search.cached, v.search.server = local, nil
+			v.search.shown = true
+			v.search.setHits(appmail.MergeSearchHits(local, nil))
+			v.search.phase = searchDone
+			if serverRun {
+				v.search.phase = searchRunningServer
+			}
+		})
+		if localErr != nil || !serverRun || ctx.Err() != nil {
+			return
+		}
+		page, serverErr := workflow.SearchServer(ctx, folder, query, domainshared.None[appmail.SearchCursor]())
+		v.postUI(func() { v.finishServerPage(gen, page, serverErr, false) })
+	}()
+}
+
+// searchMore loads the next server page and appends it.
+func (v *View) searchMore() {
+	cursor, ok := v.search.next.Get()
+	if !ok || v.search.loadingMore || v.search.phase != searchDone || v.workflow == nil || v.selectedFolder == nil {
+		return
+	}
+	v.search.loadingMore = true
+	gen, query := v.search.gen, v.search.query
+	folder, workflow, ctx := *v.selectedFolder, v.workflow, v.rootCtx
+	go func() {
+		page, err := workflow.SearchServer(ctx, folder, query, domainshared.Some(cursor))
+		v.postUI(func() { v.finishServerPage(gen, page, err, true) })
+	}()
+}
+
+func (v *View) finishServerPage(gen uint64, page appmail.SearchPage, err error, more bool) {
+	s := &v.search
+	if gen != s.gen {
+		return
+	}
+	s.loadingMore = false
+	if err != nil {
+		s.phase = searchServerFailed
+		s.next = domainshared.None[appmail.SearchCursor]()
+		return
+	}
+	s.server = append(s.server, page.Hits...)
+	s.next = page.Next
+	s.setHits(appmail.MergeSearchHits(s.cached, s.server))
+	if len(s.hits) >= appmail.MaxSearchHits {
+		s.next = domainshared.None[appmail.SearchCursor]()
+	}
+	s.phase = searchDone
+}
+
+// refreshSearch re-runs the search over the cache a sync just changed, or
+// drops it when the snapshot belongs to another folder.
+func (v *View) refreshSearch(folderChanged bool) {
+	switch {
+	case folderChanged:
+		v.clearSearch()
+	case v.search.shown:
+		v.runSearch()
+	}
+}
+
+// clearSearch empties the field and returns to the folder list.
+func (v *View) clearSearch() {
+	v.search.text, v.search.lastText = "", ""
+	v.search.reset()
+}
+
+// escapeSearch clears the search and hands focus back to the message list.
+func (v *View) escapeSearch() {
+	v.clearSearch()
+	v.returnToMessageList()
+}
+
+// focusSearch moves focus to the field with its text selected.
+func (v *View) focusSearch() { v.search.field.SelectAll() }
+
+func resultCount(n int) string {
+	if n == 1 {
+		return "1 result"
+	}
+	return fmt.Sprintf("%d results", n)
+}
+
+func olderCount(n int) string {
+	if n == 1 {
+		return "1 older result is only on the server."
+	}
+	return fmt.Sprintf("%d older results are only on the server.", n)
+}
+
+// searchStatusText says where the shown results come from, and what was not
+// searched. It never repeats the query.
+func (v *View) searchStatusText() string {
+	s := &v.search
+	if s.problem != nil {
+		return searchTooLong
+	}
+	cached := len(s.cached)
+	switch s.phase {
+	case searchRunningLocal:
+		return searchLocalRunning
+	case searchRunningServer:
+		return searchServerBusy
+	case searchLocalFailed:
+		return searchFailedText
+	case searchServerFailed:
+		return fmt.Sprintf("Server search failed. Showing %s from the last 90 days on this device.", resultCount(cached))
+	case searchDone:
+		total := len(s.hits)
+		if !s.serverRun {
+			notice := searchLocalOnly
+			if v.mailCaps().Supports(domainaccount.MailActionSearchServer) {
+				notice = searchNeedsTwo
+			}
+			if total == 0 {
+				return "No results on this device in the last 90 days. " + notice
+			}
+			return fmt.Sprintf("%s from the last 90 days on this device. %s", resultCount(total), notice)
+		}
+		if older := len(s.uncached); older > 0 {
+			return fmt.Sprintf("%s. %s", resultCount(total), olderCount(older))
+		}
+		if total == 0 {
+			return "No results on this device or the server."
+		}
+		return fmt.Sprintf("%s from this device and the server.", resultCount(total))
+	}
+	return ""
+}
+
+// buildSearchHeader is the search field, its clear button and the status line.
+func (v *View) buildSearchHeader(c *ui.Context, p theme.Palette) {
+	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS).Gap(theme.SpaceXS).Children(func() {
+		ui.Row(c.Key("mail-search")).Role(ui.RoleSearch).Label(searchLandmark).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
+			ui.Icon(c, searchIcon).FontSize(theme.Body(c)).TextColor(p.TextMuted)
+			field := ui.TextInput(c.Key("mail-search-field"), &v.search.text).
+				Placeholder(searchFieldLabel).
+				Label(searchFieldLabel).
+				Grow(1).
+				MinWidth(0).
+				Bind(&v.search.field).
+				OnChange(v.searchTextChanged).
+				OnSubmit(v.runSearch)
+			searchShortcut.Describe(field)
+			v.search.field.OnShortcut(c, 0, ui.KeyEscape, v.escapeSearch)
+			if v.search.text != "" {
+				ui.Button(c.Key("mail-search-clear"), "").
+					Label(searchClearLabel).
+					Tooltip(searchClearLabel).
+					OnClick(v.clearSearch).
+					Children(func() {
+						ui.Icon(c, closeIcon).FontSize(theme.Body(c))
+					})
+			}
+		})
+		if status := v.searchStatusText(); status != "" {
+			ui.Text(c.Key("mail-search-status"), status).
+				Role(ui.RoleStatus).
+				FontSize(theme.Caption(c)).
+				TextColor(p.TextMuted)
+		}
+		if len(v.search.hits) >= appmail.MaxSearchHits {
+			ui.Text(c.Key("mail-search-capped"), searchCappedText).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		}
+	})
+	searchShortcut.OnWindow(c, v.focusSearch)
+}
+
+var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
+
+// buildSearchMoreRow is the paging row below the results.
+func (v *View) buildSearchMoreRow(c *ui.Context) {
+	if _, ok := v.search.next.Get(); !ok || v.search.phase != searchDone {
+		return
+	}
+	ui.Button(c.Key("mail-search-more"), searchMoreLabel).
+		Disabled(v.search.loadingMore).
+		OnClick(v.searchMore)
+}

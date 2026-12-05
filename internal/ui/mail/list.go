@@ -25,6 +25,7 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 		BorderWidth(0, 1, 0, 0).
 		BorderColor(p.Divider).
 		Children(func() {
+			v.buildSearchHeader(c, p)
 			switch v.listState {
 			case listLoading:
 				ui.Column(c.Key("mail-list-loading")).Padding(theme.SpaceL).Children(func() {
@@ -66,9 +67,14 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 		})
 		return
 	}
-	if len(v.messages) == 0 {
+	messages := v.listMessages()
+	if len(messages) == 0 {
+		notice := "No messages in this folder."
+		if v.search.shown {
+			notice = searchNoMatches
+		}
 		ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Children(func() {
-			ui.Text(c, "No messages in this folder.").TextColor(p.TextMuted)
+			ui.Text(c, notice).TextColor(p.TextMuted)
 		})
 		return
 	}
@@ -76,7 +82,7 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 	selectedID, hasSelected := v.selectedMessageID()
 	selectedIdx := components.NoSelection
 	if hasSelected {
-		for i, m := range v.messages {
+		for i, m := range messages {
 			if m.ID() == selectedID {
 				selectedIdx = i
 				break
@@ -94,7 +100,7 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 				},
 			}, func() {
 				var lastDay *components.Date
-				for i, msg := range v.messages {
+				for i, msg := range messages {
 					localTime := clock.In(msg.Metadata().ReceivedAt())
 					msgDate := components.DateOf(localTime)
 					if lastDay == nil || *lastDay != msgDate {
@@ -106,9 +112,10 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 							clock.DayLabel(msgDate),
 						)
 					}
-					v.buildMessageRow(c, msg, i, selectedIdx, clock, p)
+					v.buildMessageRow(c, msg, i, len(messages), selectedIdx, clock, p)
 				}
 			})
+			v.buildSearchMoreRow(c)
 		})
 	})
 }
@@ -117,12 +124,16 @@ func (v *View) navigateMessageList(move components.ListNavigation, selectedIdx i
 	if v.messageUpdateInProgress() {
 		return
 	}
-	target, ok := move.Target(selectedIdx, len(v.messages))
+	messages := v.listMessages()
+	target, ok := move.Target(selectedIdx, len(messages))
 	if !ok {
 		return
 	}
-	msg := v.messages[target]
+	msg := messages[target]
 	v.messageFocus.Focus(msg.ID())
+	if v.search.uncached[msg.ID()] {
+		return
+	}
 	if cur, hasCur := v.selectedMessageID(); hasCur && cur == msg.ID() {
 		return
 	}
@@ -133,12 +144,17 @@ func (v *View) buildMessageRow(
 	c *ui.Context,
 	msg domainmail.Message,
 	index int,
+	count int,
 	selectedIdx int,
 	clock components.LocalClock,
 	p theme.Palette,
 ) {
 	id := msg.ID()
 	summary := summarizeMessageRow(msg, clock)
+	if v.search.uncached[id] {
+		summary.notOnDevice = true
+		summary.accessibleDetails += ". " + notOnDeviceText
+	}
 	selected := index == selectedIdx
 	tabStop := selected || (selectedIdx == components.NoSelection && index == 0)
 	updatePending := v.messageUpdateInProgress()
@@ -156,7 +172,7 @@ func (v *View) buildMessageRow(
 		ID:       id.Value(),
 		Label:    label,
 		Index:    index,
-		Count:    len(v.messages),
+		Count:    count,
 		Selected: selected,
 		TabStop:  tabStop,
 		Focus:    v.messageFocus.Handle(id),
@@ -165,6 +181,9 @@ func (v *View) buildMessageRow(
 				return
 			}
 			v.messageFocus.Focus(id)
+			if summary.notOnDevice {
+				return
+			}
 			v.compactPane = compactPaneReader
 			v.openMessage(id)
 		},
@@ -209,6 +228,9 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 				if s.highImportance {
 					ui.Icon(c, importanceIcon).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
 				}
+				if s.notOnDevice {
+					ui.Badge(c, notOnDeviceText).TextColor(p.TextMuted)
+				}
 				if s.hasAttachments {
 					ui.Icon(c, paperclipIcon).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
@@ -237,6 +259,7 @@ type messageRowSummary struct {
 	unread            bool
 	flagStatus        domainmail.FollowUpFlagStatus
 	hasAttachments    bool
+	notOnDevice       bool
 	highImportance    bool
 	preview           string
 	accessibleLabel   string
