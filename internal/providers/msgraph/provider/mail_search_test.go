@@ -3,8 +3,10 @@ package provider_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
@@ -28,15 +30,48 @@ type searchRequest struct {
 	method, path, rawQuery, prefer, consistency string
 }
 
-// searchServer answers the folder-scoped message search and records what the
-// provider sent. respond writes the answer for the nth search request.
+// searchServer answers the folder-scoped message search and the id translation
+// that follows it, and records what the provider sent. respond writes the
+// answer for the nth search request. Graph returns REST ids for a search, so
+// the default translation maps each id to "imm:" + id, the immutable form.
 type searchServer struct {
-	mu       sync.Mutex
-	requests []searchRequest
-	respond  func(n int, host string, w http.ResponseWriter)
+	mu         sync.Mutex
+	requests   []searchRequest
+	translates []translateRequest
+	respond    func(n int, host string, w http.ResponseWriter)
+	// translate overrides the answer to a translateExchangeIds request.
+	translate func(ids []string, w http.ResponseWriter)
+}
+
+type translateRequest struct {
+	path, prefer string
+	body         map[string]any
 }
 
 func (s *searchServer) handle(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/translateExchangeIds" {
+		var body struct {
+			InputIDs []string `json:"inputIds"`
+		}
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		var all map[string]any
+		_ = json.Unmarshal(raw, &all)
+		s.mu.Lock()
+		s.translates = append(s.translates, translateRequest{path: r.URL.Path, prefer: r.Header.Get("Prefer"), body: all})
+		s.mu.Unlock()
+		if s.translate != nil {
+			s.translate(body.InputIDs, w)
+			return
+		}
+		items := make([]map[string]string, 0, len(body.InputIDs))
+		for _, id := range body.InputIDs {
+			items = append(items, map[string]string{"sourceId": id, "targetId": "imm:" + id})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"value": items})
+		return
+	}
 	s.mu.Lock()
 	s.requests = append(s.requests, searchRequest{
 		method: r.Method, path: r.URL.Path, rawQuery: r.URL.RawQuery,
@@ -44,8 +79,13 @@ func (s *searchServer) handle(w http.ResponseWriter, r *http.Request) {
 	})
 	n := len(s.requests)
 	s.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
 	s.respond(n, r.Host, w)
+}
+
+func (s *searchServer) translated() []translateRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]translateRequest(nil), s.translates...)
 }
 
 func (s *searchServer) seen() []searchRequest {
@@ -103,7 +143,9 @@ func TestGraphSearchSendsOneFolderScopedPhraseRequest(t *testing.T) {
 		method:   http.MethodGet,
 		path:     "/v1.0/me/mailFolders/inbox-id/messages",
 		rawQuery: `$search=%22say%20%5C%22hi%5C%22%20OR%20from%3Ax%22&$select=` + searchSelect + `&$top=50`,
-		prefer:   `IdType="ImmutableId"`,
+		// Graph does not honor ImmutableId for $search, so none is sent and the
+		// REST ids it returns are translated afterwards.
+		prefer: "",
 	}
 	if got[0] != want {
 		t.Fatalf("request = %+v\nwant      %+v", got[0], want)
@@ -133,7 +175,7 @@ func TestGraphSearchDecodesHitsThroughTheDeltaDecoder(t *testing.T) {
 	first := page.Hits[0]
 	meta := first.Message.Metadata()
 	if first.Folder != folder || first.Message.Folder() != folder || first.Cached ||
-		first.Message.ID().Value() != "hit-1" {
+		first.Message.ID().Value() != "imm:hit-1" {
 		t.Fatalf("hit 1 = %+v, want an uncached hit of the searched folder", first)
 	}
 	if subject, _ := meta.Subject().Get(); subject != "Quarterly report" ||
@@ -162,7 +204,7 @@ func TestGraphSearchSkipsIncompleteRecords(t *testing.T) {
 		 {"id":"whole","subject":"x","from":null,"sender":null,"receivedDateTime":"2018-05-01T09:00:00Z","isRead":true}]}`))
 	})
 	page, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "x"), noCursor())
-	if err != nil || len(page.Hits) != 1 || page.Hits[0].Message.ID().Value() != "whole" {
+	if err != nil || len(page.Hits) != 1 || page.Hits[0].Message.ID().Value() != "imm:whole" {
 		t.Fatalf("SearchMessages = %d hits, %v, want only the complete record", len(page.Hits), err)
 	}
 }
@@ -206,7 +248,7 @@ func TestGraphSearchPagesByTheOpaqueNextLinkOnly(t *testing.T) {
 				t.Errorf("request %q carries %s", r.rawQuery, forbidden)
 			}
 		}
-		if r.prefer != `IdType="ImmutableId"` || r.consistency != "" {
+		if r.prefer != "" || r.consistency != "" {
 			t.Errorf("request headers Prefer=%q ConsistencyLevel=%q", r.prefer, r.consistency)
 		}
 	}
@@ -377,5 +419,148 @@ func TestGraphSearchLeavesNoQueryTextInLogsOrErrors(t *testing.T) {
 	}
 	if logs.Len() != 0 {
 		t.Fatalf("a Graph search wrote to the logs: %q", logs.String())
+	}
+}
+
+// Graph returns REST ids for $search and ignores Prefer IdType="ImmutableId",
+// while sync stores immutable ids. The provider translates every page's ids in
+// one translateExchangeIds request so a hit carries the id the cache stores.
+func TestGraphSearchTranslatesRestIDsToImmutableIDsInOneRequest(t *testing.T) {
+	t.Parallel()
+	p, accountID, s := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+		_, _ = w.Write([]byte(searchPageBody))
+	})
+	page, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "report"), noCursor())
+	if err != nil {
+		t.Fatalf("SearchMessages: %v", err)
+	}
+	got := s.translated()
+	if len(got) != 1 {
+		t.Fatalf("Graph saw %d translate requests, want 1 for the whole page", len(got))
+	}
+	want := map[string]any{
+		"inputIds":     []any{"hit-1", "hit-2"},
+		"sourceIdType": "restId",
+		"targetIdType": "restImmutableEntryId",
+	}
+	if fmt.Sprint(got[0].body) != fmt.Sprint(want) || got[0].prefer != "" {
+		t.Fatalf("translate request = %+v, want %v with no Prefer", got[0], want)
+	}
+	if len(page.Hits) != 2 || page.Hits[0].Message.ID().Value() != "imm:hit-1" || page.Hits[1].Message.ID().Value() != "imm:hit-2" {
+		t.Fatalf("hit ids = %v, want the translated immutable ids in order", page.Hits)
+	}
+}
+
+func TestGraphSearchWithNoHitsSendsNoTranslateRequest(t *testing.T) {
+	t.Parallel()
+	p, accountID, s := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+		_, _ = w.Write([]byte(`{"value":[{"id":"partial","subject":"x"}]}`))
+	})
+	if _, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "x"), noCursor()); err != nil {
+		t.Fatalf("SearchMessages: %v", err)
+	}
+	if n := len(s.translated()); n != 0 {
+		t.Fatalf("a page with no usable hit sent %d translate requests", n)
+	}
+}
+
+// Regression for the live Outlook.com observation: every message the cache
+// held also showed as a "Not on this device" server hit. The search id and the
+// id sync stored are the same message in two formats; after the translation
+// they are equal, so the merge keeps only the cached copy.
+func TestGraphSearchHitsMergeWithTheCachedMessageSyncStored(t *testing.T) {
+	t.Parallel()
+	const restID = "AAMkAGI2NzE4Zg-rest-format="
+	const immutableID = "AAkALgAAAAAAHYQDEapmEc2byACqAC-immutable-format="
+	p, accountID, srv := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+		_, _ = fmt.Fprintf(w, `{"value":[{"id":%q,"subject":"Quarterly report","from":null,"sender":null,
+		 "receivedDateTime":"2018-05-01T09:00:00Z","isRead":true}]}`, restID)
+	})
+	srv.translate = func(ids []string, w http.ResponseWriter) {
+		_, _ = fmt.Fprintf(w, `{"value":[{"sourceId":%q,"targetId":%q}]}`, ids[0], immutableID)
+	}
+	folder := searchFolder(accountID)
+	page, err := p.SearchMessages(context.Background(), folder, parseQuery(t, "report"), noCursor())
+	if err != nil || len(page.Hits) != 1 {
+		t.Fatalf("SearchMessages = %d hits, %v", len(page.Hits), err)
+	}
+	if page.Hits[0].Message.ID().Value() != immutableID {
+		t.Fatalf("hit id = %q, want the immutable id sync stores", page.Hits[0].Message.ID().Value())
+	}
+	cachedID, err := shared.NewMessageID(immutableID)
+	if err != nil {
+		t.Fatalf("NewMessageID: %v", err)
+	}
+	cached := appmail.SearchHit{
+		Message: domainmail.NewMessage(folder, cachedID, page.Hits[0].Message.Metadata()),
+		Folder:  folder, Cached: true,
+	}
+	merged := appmail.MergeSearchHits([]appmail.SearchHit{cached}, page.Hits)
+	if len(merged) != 1 || !merged[0].Cached {
+		t.Fatalf("merged = %d hits (first cached=%v), want the one cached copy", len(merged), len(merged) > 0 && merged[0].Cached)
+	}
+}
+
+func TestGraphSearchFailsThePageWhenTheTranslationIsInconsistent(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]func(ids []string, w http.ResponseWriter){
+		"a target is missing": func(ids []string, w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"value":[{"sourceId":%q,"targetId":"imm:a"}]}`, ids[0])
+		},
+		"a source is unknown": func(ids []string, w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"value":[{"sourceId":%q,"targetId":"x"},{"sourceId":"unknown","targetId":"y"}]}`, ids[0])
+		},
+		"a source repeats": func(ids []string, w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"value":[{"sourceId":%q,"targetId":"x"},{"sourceId":%q,"targetId":"y"}]}`, ids[0], ids[0])
+		},
+		"an empty target": func(ids []string, w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"value":[{"sourceId":%q,"targetId":""},{"sourceId":%q,"targetId":"y"}]}`, ids[0], ids[1])
+		},
+		"no value list": func(_ []string, w http.ResponseWriter) { _, _ = w.Write([]byte(`{}`)) },
+		"malformed":     func(_ []string, w http.ResponseWriter) { _, _ = w.Write([]byte(`{"value":`)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, accountID, s := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+				_, _ = w.Write([]byte(searchPageBody))
+			})
+			s.translate = answer
+			page, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "report"), noCursor())
+			if !errors.Is(err, appshared.ErrInvalidResponse) || len(page.Hits) != 0 {
+				t.Fatalf("SearchMessages = %d hits, %v, want no hits and ErrInvalidResponse", len(page.Hits), err)
+			}
+		})
+	}
+}
+
+func TestGraphSearchMapsTranslationFailuresToCategoriesWithoutTheIDs(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		respond func(w http.ResponseWriter)
+		want    error
+	}{
+		"401": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusUnauthorized) }, appshared.ErrSignInRequired},
+		"403": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden) }, appshared.ErrAccessDenied},
+		"429": {func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}, appshared.ErrRateLimited},
+		"400": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadRequest) }, appshared.ErrServiceUnavailable},
+		"500": {func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) }, appshared.ErrServiceUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, accountID, s := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+				_, _ = w.Write([]byte(searchPageBody))
+			})
+			s.translate = func(_ []string, w http.ResponseWriter) { tc.respond(w) }
+			_, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "canary-search-text"), noCursor())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if text := fmt.Sprintf("%v|%+v|%#v", err, err, err); strings.Contains(text, "canary-search-text") || strings.Contains(text, "hit-1") {
+				t.Fatalf("error leaks the query or a message id: %q", text)
+			}
+		})
 	}
 }
