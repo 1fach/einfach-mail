@@ -153,7 +153,8 @@ func (v *View) buildMessageRow(
 	summary := summarizeMessageRow(msg, clock)
 	if v.search.uncached[id] {
 		summary.notOnDevice = true
-		summary.accessibleDetails += ". " + notOnDeviceText
+		summary.preview = notOpenableText
+		summary.accessibleDetails += ". " + notOnDeviceText + ". " + notOpenableText
 	}
 	selected := index == selectedIdx
 	tabStop := selected || (selectedIdx == components.NoSelection && index == 0)
