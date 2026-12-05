@@ -169,6 +169,27 @@ func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]
 	}
 }
 
+// classifyTranslateExchangeIDs classifies the id translation. It is a read, so
+// every failure is a plain transport failure, never a write-outcome-unknown.
+func classifyTranslateExchangeIDs(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrTransport
+		}
+		return body, nil
+	default:
+		return nil, ErrTransport
+	}
+}
+
 func classifyMessageMove(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
 	if resp.StatusCode == http.StatusCreated {
 		body, err := readLimitedBody(resp, maxBytes)
