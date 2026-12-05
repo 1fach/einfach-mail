@@ -217,6 +217,16 @@ type MailCache interface {
 	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
 	// ListMessages returns cached message metadata newest first.
 	ListMessages(ctx context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error)
+	// SearchMessages returns the folder's cached messages that match query,
+	// newest first and at most limit of them. It is a read: it changes no
+	// row, body, or checkpoint. A limit below 1 or a zero query is
+	// appshared.ErrCacheInvalidData.
+	SearchMessages(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		query domainmail.SearchQuery,
+		limit int,
+	) ([]domainmail.Message, error)
 	// ReadMessage returns a cached message and its raw body, if stored.
 	ReadMessage(
 		ctx context.Context,
@@ -348,6 +358,18 @@ type MailProvider interface {
 		folder domainmail.FolderReference,
 		continuation domainshared.Option[domainmail.DeltaLink],
 	) (DeltaResponse, error)
+	// SearchMessages loads one page of messages in folder that match query,
+	// newest first by the provider's own order. cursor is None for the first
+	// page. It is a read, so it is safe to cancel and is never a recovery
+	// marker. The query text is private: implementations must not log it or
+	// put it in an error. A provider without server search returns
+	// appshared.ErrUnsupportedOperation.
+	SearchMessages(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		query domainmail.SearchQuery,
+		cursor domainshared.Option[SearchCursor],
+	) (SearchPage, error)
 	// FetchMessageBody fetches an untrusted raw body of a cached message.
 	FetchMessageBody(
 		ctx context.Context,

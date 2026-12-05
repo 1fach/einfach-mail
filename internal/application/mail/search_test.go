@@ -56,7 +56,7 @@ func (f *mailFixture) withServerSearch() *mailFixture {
 func hitIDs(hits []appmail.SearchHit) []string {
 	ids := make([]string, 0, len(hits))
 	for _, h := range hits {
-		ids = append(ids, h.Message.ID().Value())
+		ids = append(ids, strings.TrimPrefix(h.Message.ID().Value(), "message-"))
 	}
 	return ids
 }
@@ -103,7 +103,7 @@ func TestSearchCachedStopsAtTheHitLimit(t *testing.T) {
 		t.Fatalf("limits = %d hits, %d per page, want 200 and 50 (docs/architecture.md Message Search)",
 			appmail.MaxSearchHits, appmail.SearchPageSize)
 	}
-	if got := hits[0].Message.ID().Value(); got != fmt.Sprintf("m%03d", appmail.MaxSearchHits+24) {
+	if got := hitIDs(hits)[0]; got != fmt.Sprintf("m%03d", appmail.MaxSearchHits+24) {
 		t.Fatalf("first hit = %s, want the newest message", got)
 	}
 }
@@ -234,9 +234,11 @@ func TestSearchServerHoldsNoReservationAndDoesNotBlockWrites(t *testing.T) {
 		t.Fatalf("ReserveAccount() during a search = %v, want the search to hold nothing", err)
 	}
 	reservation.Release()
-	if _, err := f.reservations.ReserveFolders(f.inbox); err != nil {
+	folderReservation, err := f.reservations.ReserveFolders(f.inbox)
+	if err != nil {
 		t.Fatalf("ReserveFolders() during a search = %v", err)
 	}
+	folderReservation.Release()
 
 	close(release)
 	if err := <-done; !errors.Is(err, appshared.ErrServiceUnavailable) {
@@ -300,9 +302,10 @@ func TestMergeSearchHitsDedupesByIDKeepsCachedAndSortsNewestFirst(t *testing.T) 
 		t.Fatalf("merged = %q, want %q", got, want)
 	}
 	want := map[string]bool{"a": true, "b": true, "c": false, "old": false}
-	for _, h := range merged {
-		if h.Cached != want[h.Message.ID().Value()] {
-			t.Errorf("%s: Cached = %v, want %v (a message the cache has stays cached)", h.Message.ID().Value(), h.Cached, !h.Cached)
+	for i, h := range merged {
+		id := hitIDs(merged)[i]
+		if h.Cached != want[id] {
+			t.Errorf("%s: Cached = %v, want %v (a message the cache has stays cached)", id, h.Cached, !h.Cached)
 		}
 	}
 	if len(appmail.MergeSearchHits(nil, nil)) != 0 {
@@ -328,11 +331,11 @@ func TestSearchNeverWritesTheCache(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).withServerSearch().synced(t)
 	f.seedSearch(searchMessage(f.inbox, "local", "Quarterly report", 0))
-	before := f.cache.Calls()
 	stateBefore, foundBefore, err := f.workflow.CachedSyncState(context.Background(), f.inbox)
 	if err != nil {
 		t.Fatalf("CachedSyncState() error = %v", err)
 	}
+	before := f.cache.Calls()
 	f.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
 		return appmail.SearchPage{Hits: []appmail.SearchHit{{Message: searchMessage(folder, "remote-only", "Quarterly report 2019", -9000*time.Hour), Folder: folder}}}, nil
 	}

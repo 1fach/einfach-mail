@@ -78,7 +78,7 @@ func searchIDs(t *testing.T, env *mailTestEnv, folder domainmail.FolderReference
 	}
 	ids := make([]string, 0, len(messages))
 	for _, m := range messages {
-		ids = append(ids, m.ID().Value())
+		ids = append(ids, strings.TrimPrefix(m.ID().Value(), "message-"))
 	}
 	return ids
 }
