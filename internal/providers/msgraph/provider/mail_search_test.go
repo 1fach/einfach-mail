@@ -301,13 +301,15 @@ func TestGraphSearchOfflineIsServiceUnavailable(t *testing.T) {
 func TestGraphSearchStopsWhenTheContextIsCancelled(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { close(release) })
 	var once sync.Once
 	p, accountID, _ := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
 		once.Do(func() { close(started) })
 		<-release
 		_, _ = w.Write([]byte(`{"value":[]}`))
 	})
+	// Registered after the server's own cleanup, so it runs first and lets the
+	// held handler return before the server waits for it.
+	t.Cleanup(func() { close(release) })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {

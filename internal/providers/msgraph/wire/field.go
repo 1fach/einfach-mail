@@ -99,6 +99,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionSetJunkStatus,
 		account.MailActionCopy,
 		account.MailActionMarkFolderRead,
+		account.MailActionSearchServer,
 	}
 }
 

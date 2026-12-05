@@ -39,6 +39,7 @@ const (
 	ReadForwardSource
 	ReadCalendarEvent
 	ReadReplyContext
+	ReadSearchMessages
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.
@@ -176,6 +177,9 @@ func (c *Client) Get(
 
 	if op == ReadCalendarEvent && resp.StatusCode == http.StatusNotFound {
 		return nil, ErrCalendarEventChanged
+	}
+	if op == ReadSearchMessages && resp.StatusCode == http.StatusBadRequest {
+		return nil, ErrSearchRejected
 	}
 	return classifyStandardRead(resp, c.maxBytes)
 }
@@ -605,7 +609,7 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadSearchMessages:
 		return preferImmutableID
 	case ReadForwardSource:
 		return preferForwardSourceText

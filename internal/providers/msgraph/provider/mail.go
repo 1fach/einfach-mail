@@ -129,15 +129,40 @@ func (p *Provider) MessageDeltaPage(
 	})
 }
 
-// SearchMessages reports that Graph server search is not built yet. The
-// account does not declare MailActionSearchServer, so callers never reach it.
+// SearchMessages loads one page of the folder message search. Hits are
+// labelled by the workflow, which also holds the page to its size and folder.
+// The cursor is the validated @odata.nextLink of the previous page and carries
+// the query, so it is as private as the query.
 func (p *Provider) SearchMessages(
-	context.Context,
-	domainmail.FolderReference,
-	domainmail.SearchQuery,
-	shared.Option[appmail.SearchCursor],
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	query domainmail.SearchQuery,
+	cursor shared.Option[appmail.SearchCursor],
 ) (appmail.SearchPage, error) {
-	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
+	link := shared.None[string]()
+	if c, ok := cursor.Get(); ok {
+		link = shared.Some(c.Value())
+	}
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (appmail.SearchPage, error) {
+		page, err := p.api.SearchMessages(opCtx, folder, query, link, token)
+		if err != nil {
+			// The transport reports an aborted request as a transport failure.
+			// A cancelled search is the caller's choice, not an outage.
+			if ctxErr := opCtx.Err(); ctxErr != nil {
+				return appmail.SearchPage{}, ctxErr
+			}
+			return appmail.SearchPage{}, err
+		}
+		hits := make([]appmail.SearchHit, 0, len(page.Hits))
+		for _, message := range page.Hits {
+			hits = append(hits, appmail.SearchHit{Message: message, Folder: folder})
+		}
+		next := shared.None[appmail.SearchCursor]()
+		if raw, ok := page.Next.Get(); ok {
+			next = shared.Some(appmail.NewSearchCursor(raw))
+		}
+		return appmail.SearchPage{Hits: hits, Next: next}, nil
+	})
 }
 
 // FetchMessageBody fetches the raw untrusted body of messageID.
@@ -524,6 +549,8 @@ func mapMailGraphError(err error) error {
 		return appshared.ErrSignInRequired
 	case errors.Is(err, transport.ErrAccessDenied):
 		return appshared.ErrAccessDenied
+	case errors.Is(err, transport.ErrSearchRejected):
+		return appshared.ErrUnsupportedOperation
 	case errors.Is(err, transport.ErrMessageUpdateOutcomeUnknown):
 		return appmail.ErrMessageUpdateOutcomeUnknown
 	case errors.Is(err, transport.ErrFolderWriteOutcomeUnknown),
