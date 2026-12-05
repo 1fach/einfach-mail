@@ -57,3 +57,36 @@ func TestPreviewCacheSearchesTheSelectedFolderOnly(t *testing.T) {
 		t.Fatalf("preview provider search error = %v, want ErrUnsupportedOperation", err)
 	}
 }
+
+// The preview cache folds case the way the SQLite cache does, so the preview
+// shows what a real account would.
+func TestPreviewCacheSearchFoldsUnicodeCase(t *testing.T) {
+	account := applicationtest.AccountID("preview-fold")
+	inbox := applicationtest.FolderRef(account, "inbox")
+	cache := &previewSessionCache{
+		accountID: account,
+		messages: map[domainmail.FolderReference][]domainmail.Message{
+			inbox: {
+				previewSearchMessage(inbox, "a", "Alice", "Treffen im café"),
+				previewSearchMessage(inbox, "b", "Bob", "Über Größe"),
+				previewSearchMessage(inbox, "c", "Carol", "Hauptstraße 5"),
+			},
+		},
+	}
+	for text, want := range map[string]string{
+		"CAFÉ":         "message-a",
+		"GRÖSSE":       "message-b",
+		"ÜBER":         "message-b",
+		"STRASSE":      "message-c",
+		"hauptstrasse": "message-c",
+	} {
+		query := applicationtest.Must(domainmail.ParseSearchQuery(text))
+		got, err := cache.SearchMessages(context.Background(), inbox, query, appmail.MaxSearchHits)
+		if err != nil {
+			t.Fatalf("SearchMessages(%q): %v", text, err)
+		}
+		if len(got) != 1 || got[0].ID().Value() != want {
+			t.Errorf("search %q = %v, want only %s", text, got, want)
+		}
+	}
+}

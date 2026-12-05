@@ -493,3 +493,118 @@ func TestStaleServerAnswersAreDropped(t *testing.T) {
 		t.Fatalf("a stale server page replaced the current results; texts=%q", h.tt.Texts())
 	}
 }
+
+func TestSyncDuringASearchRerunsItOverTheRefreshedCache(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce})
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly}, []string{rowLunch})
+
+	none := domainshared.None[domainmail.FollowUpFlagStatus]()
+	h.cache.SeedMessage(makeTestMessage(h.inboxRef, "q3", "Frank", "frank@example.test", "Quarterly plan", "Body text", h.now.Add(-30*time.Minute), domainmail.ReadStateRead, none),
+		domainshared.None[domainmail.MessageBody]())
+	h.view.Refresh()
+
+	const rowPlan = "Frank <frank@example.test>. Quarterly plan"
+	h.waitRows(t, []string{rowQuarterly, rowPlan}, []string{rowLunch})
+	if got := h.fieldValue(t); got != "quarterly" {
+		t.Errorf("search field = %q after the sync, want the search kept", got)
+	}
+}
+
+// pagingSearchProvider serves one first page with a cursor, and holds the next
+// page until its request context ends, which it reports on canceled.
+func pagingSearchProvider(h *searchUIHarness) (started, canceled chan struct{}) {
+	started, canceled = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	h.provider.SearchFn = func(ctx context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, c domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		if _, more := c.Get(); !more {
+			return serverSearchPage(folder, domainshared.Some(appmail.NewSearchCursor("page-2")), "old1"), nil
+		}
+		once.Do(func() { close(started) })
+		select {
+		case <-ctx.Done():
+			close(canceled)
+			return appmail.SearchPage{}, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return appmail.SearchPage{}, nil
+		}
+	}
+	return started, canceled
+}
+
+func TestLoadingMoreResultsIsAbortedWhenTheSearchChanges(t *testing.T) {
+	triggers := map[string]func(*testing.T, *searchUIHarness){
+		"clear search": func(t *testing.T, h *searchUIHarness) {
+			if err := h.tt.Click("Clear search"); err != nil {
+				t.Fatalf("Clear search: %v", err)
+			}
+		},
+		"a new query": func(t *testing.T, h *searchUIHarness) {
+			if err := h.tt.Click(searchField); err != nil {
+				t.Fatalf("focus the search field: %v", err)
+			}
+			h.tt.Key(ui.Cmd, ui.KeyA)
+			h.tt.Type("lunch")
+			h.tt.Key(0, ui.KeyEnter)
+		},
+		"escape": func(t *testing.T, h *searchUIHarness) {
+			if err := h.tt.Click(searchField); err != nil {
+				t.Fatalf("focus the search field: %v", err)
+			}
+			h.tt.Key(0, ui.KeyEscape)
+		},
+		"a folder change": func(t *testing.T, h *searchUIHarness) { h.view.selectFolder(h.customRef) },
+	}
+	for name, trigger := range triggers {
+		t.Run(name, func(t *testing.T) {
+			h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+			started, canceled := pagingSearchProvider(h)
+			h.typeQuery(t, "quarterly")
+			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Show more results") }, "the paging row")
+			if err := h.tt.Click("Show more results"); err != nil {
+				t.Fatalf("Show more results: %v", err)
+			}
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the next page was never requested")
+			}
+
+			trigger(t, h)
+			h.tt.Frame()
+			select {
+			case <-canceled:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the page request kept running after the search changed")
+			}
+		})
+	}
+}
+
+func TestAnUncachedResultSaysWhyItDoesNotOpen(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
+	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil
+	}
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly, rowServerOnly}, nil)
+
+	const why = "Server results open in a later version."
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(why) }, "the visible reason on the uncached row")
+	info, _ := h.tt.Access(rowServerOnly)
+	if !strings.Contains(info.Description, notOnDeviceLabel+". "+why) {
+		t.Errorf("uncached row describes itself as %q, want it to end with %q", info.Description, notOnDeviceLabel+". "+why)
+	}
+	cached, _ := h.tt.Access(rowQuarterly)
+	if strings.Contains(cached.Description, why) {
+		t.Errorf("a cached row carries the uncached reason: %q", cached.Description)
+	}
+
+	if err := h.tt.Click(rowServerOnly); err != nil {
+		t.Fatalf("click the uncached row: %v", err)
+	}
+	h.tt.Frame()
+	if h.view.detail.kind != detailEmpty {
+		t.Errorf("an uncached result opened the reader (detail kind %v)", h.view.detail.kind)
+	}
+}

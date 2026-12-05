@@ -249,29 +249,159 @@ func TestSearchMessagesChangesNothingInTheCache(t *testing.T) {
 	if err := env.cache.StoreMessageBody(ctx, inbox, applicationtest.MessageID("a"), body); err != nil {
 		t.Fatalf("StoreMessageBody failed: %v", err)
 	}
-	snapshot := func() (any, any, any) {
-		state, found, err := env.cache.LoadFolderSyncState(ctx, inbox)
-		if err != nil || !found {
-			t.Fatalf("LoadFolderSyncState = %v, %v", found, err)
-		}
-		messages, err := env.cache.ListMessages(ctx, inbox)
-		if err != nil {
-			t.Fatalf("ListMessages failed: %v", err)
-		}
-		read, _, err := env.cache.ReadMessage(ctx, inbox, applicationtest.MessageID("a"))
-		if err != nil {
-			t.Fatalf("ReadMessage failed: %v", err)
-		}
-		return state, fmt.Sprintf("%d:%v", len(messages), messages), read.Body
-	}
-	s1, m1, b1 := snapshot()
+	snapshot := func() map[string][][]any { return dumpEveryTable(t, env) }
+	before := snapshot()
 
 	for _, text := range []string{"report", "nothing-matches", "%", `\`} {
 		searchIDs(t, env, inbox, text, 50)
 	}
 
-	s2, m2, b2 := snapshot()
-	if !reflect.DeepEqual(s1, s2) || m1 != m2 || !reflect.DeepEqual(b1, b2) {
-		t.Fatalf("search changed the cache:\nstate %+v -> %+v\nrows %v -> %v\nbody %v -> %v", s1, s2, m1, m2, b1, b2)
+	after := snapshot()
+	if len(before["mail_messages"]) != 2 {
+		t.Fatalf("the dump holds %d message rows, want the 2 seeded", len(before["mail_messages"]))
+	}
+	for table, rows := range before {
+		if !reflect.DeepEqual(rows, after[table]) {
+			t.Errorf("search changed table %s:\nbefore %v\nafter  %v", table, rows, after[table])
+		}
+	}
+	if len(before) != len(after) {
+		t.Errorf("search changed the set of tables: %d -> %d", len(before), len(after))
+	}
+}
+
+// dumpEveryTable reads every column of every row of every table as stored, so
+// a comparison does not depend on any redacted formatting.
+func dumpEveryTable(t *testing.T, env *mailTestEnv) map[string][][]any {
+	t.Helper()
+	ctx := context.Background()
+	db := env.accountDB.DB()
+	names, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	var tables []string
+	for names.Next() {
+		var name string
+		if err := names.Scan(&name); err != nil {
+			t.Fatalf("scan table name: %v", err)
+		}
+		tables = append(tables, name)
+	}
+	if err := names.Err(); err != nil {
+		t.Fatalf("iterate table names: %v", err)
+	}
+	_ = names.Close()
+
+	dump := make(map[string][][]any, len(tables))
+	for _, table := range tables {
+		rows, err := db.QueryContext(ctx, "SELECT * FROM "+table)
+		if err != nil {
+			t.Fatalf("dump %s: %v", table, err)
+		}
+		columns, err := rows.Columns()
+		if err != nil {
+			t.Fatalf("columns of %s: %v", table, err)
+		}
+		table := table
+		dump[table] = [][]any{}
+		for rows.Next() {
+			values := make([]any, len(columns))
+			targets := make([]any, len(columns))
+			for i := range values {
+				targets[i] = &values[i]
+			}
+			if err := rows.Scan(targets...); err != nil {
+				t.Fatalf("scan %s: %v", table, err)
+			}
+			for i, v := range values {
+				if raw, ok := v.([]byte); ok {
+					values[i] = string(raw)
+				}
+			}
+			dump[table] = append(dump[table], values)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("iterate %s: %v", table, err)
+		}
+		_ = rows.Close()
+	}
+	return dump
+}
+
+func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
+	t.Parallel()
+	env := newMailTestEnv(t)
+	inbox := seedSearchRows(t, env, "inbox",
+		searchRow{id: "cafe", subject: "Treffen im café", age: 1 * time.Hour},
+		searchRow{id: "umlaut", subject: "Über Größe", age: 2 * time.Hour},
+		searchRow{id: "strasse", subject: "Hauptstraße 5", age: 3 * time.Hour},
+		searchRow{id: "from", subject: "x", from: "Jörg Müller", fromAddr: "joerg@example.test", age: 4 * time.Hour},
+		searchRow{id: "preview", subject: "x", preview: "Grüße aus Köln", age: 5 * time.Hour},
+		searchRow{id: "plain", subject: "cafe without accent", age: 6 * time.Hour},
+	)
+	cases := map[string]string{
+		"CAFÉ":         "cafe",
+		"café":         "cafe",
+		"GRÖSSE":       "umlaut",
+		"ÜBER":         "umlaut",
+		"STRASSE":      "strasse",
+		"hauptstrasse": "strasse",
+		"HAUPTSTRAßE":  "strasse",
+		"MÜLLER":       "from",
+		"JÖRG":         "from",
+		"GRÜSSE":       "preview",
+		"köln":         "preview",
+		"CAFE":         "plain",
+	}
+	for text, want := range cases {
+		if got := strings.Join(searchIDs(t, env, inbox, text, 50), ","); got != want {
+			t.Errorf("search %q = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func noSpaces(text string) string { return strings.ReplaceAll(text, " ", "") }
+
+// Every searched column goes through the same LIKE ESCAPE, so a wildcard or the
+// escape character typed in a query is literal text in each of them.
+func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"subject", "from-name", "from-address", "sender", "preview"} {
+		for text, literal := range map[string]string{"50%": "50% off", "a_b": "a_b", `c:\t`: `c:\t`} {
+			t.Run(field+"/"+text, func(t *testing.T) {
+				t.Parallel()
+				env := newMailTestEnv(t)
+				hit := searchRow{id: "hit", age: time.Hour, subject: "x"}
+				decoy := searchRow{id: "decoy", age: 2 * time.Hour, subject: "x"}
+				var wild string
+				switch text {
+				case "50%":
+					wild = "5000 off"
+				case "a_b":
+					wild = "axb"
+				default:
+					wild = `c:/t`
+				}
+				switch field {
+				case "subject":
+					hit.subject, decoy.subject = literal, wild
+				case "from-name":
+					hit.from, hit.fromAddr = literal, "h@example.test"
+					decoy.from, decoy.fromAddr = wild, "d@example.test"
+				case "from-address":
+					hit.from, hit.fromAddr = "H", "h"+noSpaces(literal)+"@example.test"
+					decoy.from, decoy.fromAddr = "D", "d"+noSpaces(wild)+"@example.test"
+				case "sender":
+					hit.sender, decoy.sender = "h"+noSpaces(literal)+"@example.test", "d"+noSpaces(wild)+"@example.test"
+				case "preview":
+					hit.preview, decoy.preview = literal, wild
+				}
+				inbox := seedSearchRows(t, env, "inbox", hit, decoy)
+				if got := strings.Join(searchIDs(t, env, inbox, text, 50), ","); got != "hit" {
+					t.Errorf("search %q in %s = %q, want only the literal match", text, field, got)
+				}
+			})
+		}
 	}
 }
