@@ -1,4 +1,4 @@
-// Package calendar is the Calendar feature pane: a Monday-first week shown as
+// Package calendar is the Calendar feature pane: a week that starts on the region's first weekday, shown as
 // a time grid or an agenda, a mini month to pick weeks, and the guarded event
 // composer that creates, edits, deletes and recovers events through
 // [appcalendar.CalendarWorkflow].

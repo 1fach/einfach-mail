@@ -165,13 +165,13 @@ func (v *View) eventTimeRange(selected displayEvent) string {
 		return dateLabel(start) + " – " + dateLabel(last) + " · All day"
 	}
 	start, end, _ := selected.event.Time().Timed()
-	return formatLocalRange(start.In(v.week.Zone()), end.In(v.week.Zone()))
+	return formatLocalRange(start.In(v.week.Zone()), end.In(v.week.Zone()), v.hourCycle)
 }
 
 // formatLocalRange writes a timed range, with the end's date only when it
 // differs from the start's.
-func formatLocalRange(start, end time.Time) string {
-	const day, clock = "Mon, Jan 2", "15:04"
+func formatLocalRange(start, end time.Time, hourCycle int) string {
+	day, clock := "Mon, Jan 2", components.ClockLayout(hourCycle)
 	if components.DateOf(start) == components.DateOf(end) {
 		return fmt.Sprintf("%s · %s–%s", start.Format(day), start.Format(clock), end.Format(clock))
 	}
