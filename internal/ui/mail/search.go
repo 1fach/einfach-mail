@@ -131,6 +131,41 @@ func (s *searchState) setHits(hits []appmail.SearchHit) {
 	}
 }
 
+// patch applies a metadata change a cache-backed write made to the shown
+// results. The rows are rebuilt from the cached and server hits, so a later
+// page or merge keeps the change.
+func (s *searchState) patch(id domainshared.MessageID, patch domainmail.MessageMetadataPatch) {
+	for _, hits := range [][]appmail.SearchHit{s.cached, s.server} {
+		for i := range hits {
+			if hits[i].Message.ID() == id {
+				hits[i].Message.ApplyPatch(patch)
+			}
+		}
+	}
+	s.rebuild()
+}
+
+// drop removes a message a cache-backed write moved out of the folder.
+func (s *searchState) drop(id domainshared.MessageID) {
+	keep := func(hits []appmail.SearchHit) []appmail.SearchHit {
+		kept := make([]appmail.SearchHit, 0, len(hits))
+		for _, hit := range hits {
+			if hit.Message.ID() != id {
+				kept = append(kept, hit)
+			}
+		}
+		return kept
+	}
+	s.cached, s.server = keep(s.cached), keep(s.server)
+	s.rebuild()
+}
+
+func (s *searchState) rebuild() {
+	if s.shown {
+		s.setHits(appmail.MergeSearchHits(s.cached, s.server))
+	}
+}
+
 func (v *View) searchDebounce() time.Duration {
 	if v.opts.SearchDebounce > 0 {
 		return v.opts.SearchDebounce
