@@ -19,10 +19,19 @@ const rowLabel = "Alice <alice@example.test>. Quarterly report"
 // flag and returns the row's accessible description and its pixels.
 func renderAttachmentRow(t *testing.T, flag domainshared.Option[bool]) (string, *image.RGBA) {
 	t.Helper()
+	return renderMessageRow(t, func(m domainmail.MessageMetadata) domainmail.MessageMetadata {
+		return m.WithHasAttachments(flag)
+	})
+}
+
+// renderMessageRow shows one synthetic message whose metadata is shaped by
+// shape, and returns the row's accessible description and its pixels.
+func renderMessageRow(t *testing.T, shape func(domainmail.MessageMetadata) domainmail.MessageMetadata) (string, *image.RGBA) {
+	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())
 	msg := makeTestMessage(h.inboxRef, "report", "Alice", "alice@example.test", "Quarterly report", "Numbers inside",
 		h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
-	msg = domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithHasAttachments(flag))
+	msg = domainmail.NewMessage(msg.Folder(), msg.ID(), shape(msg.Metadata()))
 	h.cache.SeedMessage(msg, domainshared.None[domainmail.MessageBody]())
 
 	tt := ui.NewTester(h.renderShell, 1280, 800)

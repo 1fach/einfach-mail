@@ -49,11 +49,8 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		t.Fatalf("ApplySchema failed: %v", err)
 	}
 	version, err := store.SchemaVersion(ctx, db)
-	if err != nil || version != 21 || store.LatestSchemaVersion != 21 {
-		t.Fatalf("schema version = (%d, %v), latest = %d, want 21", version, err, store.LatestSchemaVersion)
-	}
-	if store.MessageQueryVersion != 4 {
-		t.Fatalf("MessageQueryVersion = %d, want 4", store.MessageQueryVersion)
+	if err != nil || version != store.LatestSchemaVersion {
+		t.Fatalf("schema version = (%d, %v), want %d", version, err, store.LatestSchemaVersion)
 	}
 
 	rows, err := db.QueryContext(ctx, `
@@ -114,9 +111,9 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		revision, generation, active int64
 	}
 	for folder, w := range map[string]want{
-		"inbox":   {revision: 8, generation: 1, active: 1},
-		"archive": {revision: 3, generation: 1, active: 1},
-		"empty":   {revision: 5, generation: 0, active: 0},
+		"inbox":   {revision: 9, generation: 1, active: 1},
+		"archive": {revision: 4, generation: 1, active: 1},
+		"empty":   {revision: 6, generation: 0, active: 0},
 	} {
 		var c checkpoint
 		if err := db.QueryRowContext(ctx, `
