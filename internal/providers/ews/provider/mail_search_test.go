@@ -326,6 +326,12 @@ func TestEWSSearchRequestsEachFoundIDOnce(t *testing.T) {
 		if ids := itemIDAttr.FindAllStringSubmatch(r.Body, -1); len(ids) != 2 || ids[0][1] != "dup" || ids[1][1] != "other" {
 			t.Fatalf("metadata request ids = %v, want dup and other once each", ids)
 		}
+		// FindItem named "find-ck" as the ChangeKey. The metadata request asks
+		// for the current item by Id alone, as sync does, so a stale key never
+		// makes it fail or return an old version.
+		if strings.Contains(r.Body, "ChangeKey") || strings.Contains(r.Body, "find-ck") {
+			t.Fatalf("metadata request carries a ChangeKey: %s", r.Body)
+		}
 	}
 }
 
@@ -462,20 +468,23 @@ func TestEWSSearchOnAnOlderServerSendsNothing(t *testing.T) {
 	}
 }
 
-// Text that is only quotes and backslashes has no phrase left, and an empty
-// AQS phrase is not a query, so nothing is sent and nothing matches.
-func TestEWSSearchOfOnlyQuotesFindsNothingWithoutARequest(t *testing.T) {
+// Text that is only quotes, backslashes and stars has no phrase left, and an
+// empty AQS phrase is not a query, so nothing is sent and the local results
+// stand: the page is empty and there is no error.
+func TestEWSSearchWithNoServerTermsFindsNothingWithoutARequest(t *testing.T) {
 	t.Parallel()
 	var env *searchEnv
 	env = newSearchEnv(t, profile2013SP1, searchServer{find: func(int, string) (int, string) {
 		return findPage(env.srv, 1, true, "x")
 	}})
-	page, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, ` " \ " `), noSearchCursor())
-	if err != nil || len(page.Hits) != 0 || page.Next.IsSome() {
-		t.Fatalf("SearchMessages = %+v, %v, want an empty page", page, err)
+	for _, text := range []string{` " \\ " `, `*`, `"*"`, `  *  `} {
+		page, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, text), noSearchCursor())
+		if err != nil || len(page.Hits) != 0 || page.Next.IsSome() {
+			t.Fatalf("SearchMessages(%q) = %+v, %v, want an empty page", text, page, err)
+		}
 	}
 	if n := len(env.findBodies()); n != 0 {
-		t.Fatalf("an empty phrase sent %d FindItem requests", n)
+		t.Fatalf("a query with no server terms sent %d FindItem requests", n)
 	}
 }
 

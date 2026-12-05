@@ -87,7 +87,9 @@ func TestAQSPhrase(t *testing.T) {
 		{"backslash then quote", `a\"b`, `"a b"*`},
 		{"markup characters stay text", `a<b & c>d`, `"a<b & c>d"*`},
 		{"operators stay phrase text", `from:x OR (y) AND z..w subject:q`, `"from:x OR (y) AND z..w subject:q"*`},
-		{"a star stays text", `a*b`, `"a*b"*`},
+		{"a star inside is a space", `a*b`, `"a b"*`},
+		{"stars at the edges", `*abc*`, `"abc"*`},
+		{"star between quotes", `"x*y"`, `"x y"*`},
 		{"non-ASCII is kept", `café Ünï 日本語 😀`, `"café Ünï 日本語 😀"*`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,9 +102,9 @@ func TestAQSPhrase(t *testing.T) {
 	}
 }
 
-func TestAQSPhraseOfOnlyQuotesAndBackslashesIsEmpty(t *testing.T) {
+func TestAQSPhraseOfOnlyQuotesBackslashesAndStarsIsEmpty(t *testing.T) {
 	t.Parallel()
-	for _, in := range []string{`"`, `\`, ` " \ " `, `""""`} {
+	for _, in := range []string{`"`, `\`, ` " \ " `, `""""`, `*`, `"*"`, `  *  `, `* * *`, `*"\*`} {
 		if got, ok := AQSPhrase(in); ok || got != "" {
 			t.Errorf("AQSPhrase(%q) = %q, %v, want no phrase", in, got, ok)
 		}
