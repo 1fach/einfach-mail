@@ -81,10 +81,10 @@ func TestDecodeMessageDeltaPage_InvalidHasAttachmentsDoesNotAbortThePage(t *test
 	srv, api := newWireTLSFixture(t, http.NewServeMux())
 	page, err := api.DecodeMessageDeltaPage([]byte(`{
 		"value": [
-			{"id": "with", "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": true},
-			{"id": "without", "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": false},
-			{"id": "garbled", "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": "yes"},
-			{"id": "absent", "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false}
+			{"id": "with", "subject": "s", "from": null, "sender": null, "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": true},
+			{"id": "without", "subject": "s", "from": null, "sender": null, "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": false},
+			{"id": "garbled", "subject": "s", "from": null, "sender": null, "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false, "hasAttachments": "yes"},
+			{"id": "absent", "subject": "s", "from": null, "sender": null, "receivedDateTime": "2030-01-07T10:00:00Z", "isRead": false}
 		],
 		"@odata.deltaLink": "` + srv.URL + `/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=t"
 	}`))

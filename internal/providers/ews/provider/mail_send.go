@@ -227,7 +227,8 @@ func (p *Provider) ReadReplyContext(
 		p.parseAddresses(ctx, session, src.ToRecipients),
 		p.parseAddresses(ctx, session, src.CcRecipients),
 	)
-	return domainmail.NewReplyContext(addressing, src.HasAttachments), nil
+	hasAttachments, _ := src.HasAttachments.Get()
+	return domainmail.NewReplyContext(addressing, hasAttachments), nil
 }
 
 // CreateReplyAllDraft implements [appmail.MailProvider].

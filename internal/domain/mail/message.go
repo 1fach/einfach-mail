@@ -155,10 +155,11 @@ type MessageMetadata struct {
 	readState          ReadState
 	followUpFlagStatus shared.Option[FollowUpFlagStatus]
 	preview            shared.Option[Preview]
+	hasAttachments     shared.Option[bool]
 }
 
 // NewMessageMetadata creates message-list metadata with no subject, follow-up
-// status, or preview. The received instant is stored in UTC.
+// status, preview, or attachment flag. The received instant is stored in UTC.
 func NewMessageMetadata(origin MessageOrigin, receivedAt time.Time, readState ReadState) MessageMetadata {
 	return MessageMetadata{origin: origin, receivedAt: receivedAt.UTC(), readState: readState}
 }
@@ -178,6 +179,12 @@ func (m MessageMetadata) WithFollowUpFlagStatus(status shared.Option[FollowUpFla
 // WithPreview returns a copy with the plain-text opening of the body, or none.
 func (m MessageMetadata) WithPreview(preview shared.Option[Preview]) MessageMetadata {
 	m.preview = preview
+	return m
+}
+
+// WithHasAttachments returns a copy with the attachment flag, or none when it is unknown.
+func (m MessageMetadata) WithHasAttachments(hasAttachments shared.Option[bool]) MessageMetadata {
+	m.hasAttachments = hasAttachments
 	return m
 }
 
@@ -203,6 +210,13 @@ func (m MessageMetadata) FollowUpFlagStatus() shared.Option[FollowUpFlagStatus] 
 // Preview returns the plain-text opening of the body. None means the message has no preview.
 func (m MessageMetadata) Preview() shared.Option[Preview] { return m.preview }
 
+// HasAttachments reports whether the server says the message has at least one
+// non-inline attachment.
+//
+// None means the value is unknown: the provider has not sent it, or sent
+// something that is not a boolean. It never means false.
+func (m MessageMetadata) HasAttachments() shared.Option[bool] { return m.hasAttachments }
+
 // ApplyPatch applies the changed fields in patch.
 func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.subject.applyTo(&m.subject)
@@ -212,18 +226,20 @@ func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.readState.applyTo(&m.readState)
 	patch.followUpFlagStatus.applyTo(&m.followUpFlagStatus)
 	patch.preview.applyTo(&m.preview)
+	patch.hasAttachments.applyTo(&m.hasAttachments)
 }
 
 func (m MessageMetadata) String() string {
 	return fmt.Sprintf(
 		"MessageMetadata{subject: %s, origin: %v, received_at: %s, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v}",
 		shared.Redacted,
 		m.origin,
 		shared.Redacted,
 		m.readState,
 		m.followUpFlagStatus,
 		m.preview,
+		m.hasAttachments,
 	)
 }
 
@@ -265,6 +281,7 @@ type MessageMetadataPatch struct {
 	readState          fieldUpdate[ReadState]
 	followUpFlagStatus fieldUpdate[shared.Option[FollowUpFlagStatus]]
 	preview            fieldUpdate[shared.Option[Preview]]
+	hasAttachments     fieldUpdate[shared.Option[bool]]
 }
 
 // SetSubject replaces or clears the subject when the patch is applied.
@@ -302,10 +319,16 @@ func (p *MessageMetadataPatch) SetPreview(preview shared.Option[Preview]) {
 	p.preview = setTo(preview)
 }
 
+// SetHasAttachments replaces the attachment flag, or makes it unknown with
+// None, when the patch is applied.
+func (p *MessageMetadataPatch) SetHasAttachments(hasAttachments shared.Option[bool]) {
+	p.hasAttachments = setTo(hasAttachments)
+}
+
 // CompleteMessage builds a new message when the patch sets the subject, from,
 // sender, received instant, and read state.
 //
-// An unset follow-up status or preview becomes None. It reports false when a
+// An unset follow-up status, preview, or attachment flag becomes None. It reports false when a
 // required field is unchanged.
 func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.MessageID) (Message, bool) {
 	complete := p.subject.set && p.from.set && p.sender.set && p.receivedAt.set && p.readState.set
@@ -319,14 +342,15 @@ func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.
 	).
 		WithSubject(p.subject.value).
 		WithFollowUpFlagStatus(p.followUpFlagStatus.value).
-		WithPreview(p.preview.value)
+		WithPreview(p.preview.value).
+		WithHasAttachments(p.hasAttachments.value)
 	return NewMessage(folder, id, metadata), true
 }
 
 func (p MessageMetadataPatch) String() string {
 	return fmt.Sprintf(
 		"MessageMetadataPatch{subject: %v, from: %v, sender: %v, received_at: %v, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v}",
 		p.subject,
 		p.from,
 		p.sender,
@@ -334,6 +358,7 @@ func (p MessageMetadataPatch) String() string {
 		p.readState,
 		p.followUpFlagStatus,
 		p.preview,
+		p.hasAttachments,
 	)
 }
 
