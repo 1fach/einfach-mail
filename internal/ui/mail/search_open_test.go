@@ -125,6 +125,10 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 			t.Errorf("an uncached result reached the provider write %s", call)
 		}
 	}
+	// The handlers refuse too, whatever reaches them.
+	h.view.openReplyComposer()
+	h.view.openReplyAllComposer()
+	h.view.openForwardComposer()
 	if h.view.composer != nil && h.view.composer.open {
 		t.Error("an uncached result opened a composer")
 	}
