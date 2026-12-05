@@ -443,11 +443,18 @@ func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 	provider := applicationtest.NewMailProvider()
 	provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSearchServer)
 	provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeHTML, `<p>server body</p><script>x()</script>`)
-	remote := searchUpsert(t, searchRow{id: "remote-only", subject: "Report from 2019", age: -9000 * time.Hour})
-	patch, _ := remote.Upsert()
-	message, _ := patch.CompleteMessage(inbox, remote.ID())
-	provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, _ domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
-		return appmail.SearchPage{Hits: []appmail.SearchHit{{Message: message, Folder: folder}}}, nil
+	// One remote id of each provider's shape: a Graph immutable id and an EWS
+	// ItemId, which is opaque base64 with padding and a separate ChangeKey that
+	// the id never includes.
+	var remoteHits []appmail.SearchHit
+	for _, id := range []string{"remote-only", "AAMkAGI2synthetic+/id=="} {
+		remote := searchUpsert(t, searchRow{id: id, subject: "Report from 2019", age: -9000 * time.Hour})
+		patch, _ := remote.Upsert()
+		message, _ := patch.CompleteMessage(inbox, remote.ID())
+		remoteHits = append(remoteHits, appmail.SearchHit{Message: message, Folder: inbox})
+	}
+	provider.SearchFn = func(context.Context, domainmail.FolderReference, domainmail.SearchQuery, domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		return appmail.SearchPage{Hits: remoteHits}, nil
 	}
 	workflow := appmail.NewMailWorkflow(env.accountID, provider, env.cache, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
 
@@ -457,17 +464,19 @@ func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 		t.Fatalf("SearchCached failed: %v", err)
 	}
 	page, err := workflow.SearchServer(ctx, inbox, query, domainshared.None[appmail.SearchCursor]())
-	if err != nil || len(page.Hits) != 1 {
+	if err != nil || len(page.Hits) != len(remoteHits) {
 		t.Fatalf("SearchServer = %d hits, %v", len(page.Hits), err)
 	}
-	if _, err := workflow.OpenSearchHit(ctx, page.Hits[0]); err != nil {
-		t.Fatalf("OpenSearchHit failed: %v", err)
+	for _, hit := range page.Hits {
+		if _, err := workflow.OpenSearchHit(ctx, hit); err != nil {
+			t.Fatalf("OpenSearchHit failed: %v", err)
+		}
+		if _, err := workflow.LoadSearchHitHTML(ctx, hit); err != nil {
+			t.Fatalf("LoadSearchHitHTML failed: %v", err)
+		}
 	}
-	if _, err := workflow.LoadSearchHitHTML(ctx, page.Hits[0]); err != nil {
-		t.Fatalf("LoadSearchHitHTML failed: %v", err)
-	}
-	if provider.Count("FetchMessageBody") != 2 {
-		t.Fatalf("the provider fetched %d bodies, want one per open", provider.Count("FetchMessageBody"))
+	if want := 2 * len(remoteHits); provider.Count("FetchMessageBody") != want {
+		t.Fatalf("the provider fetched %d bodies, want %d, one per open", provider.Count("FetchMessageBody"), want)
 	}
 
 	after := dumpEveryTable(t, env)

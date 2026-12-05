@@ -588,3 +588,49 @@ func TestGraphSearchRefusesAnOversizedLinkBeforeSendingAnything(t *testing.T) {
 		}
 	})
 }
+
+func searchRecords(n int) string {
+	records := make([]string, n)
+	for i := range records {
+		records[i] = fmt.Sprintf(`{"id":"rec-%d","subject":"x","from":null,"sender":null,"receivedDateTime":"2018-05-01T09:00:00Z","isRead":true}`, i)
+	}
+	return `{"value":[` + strings.Join(records, ",") + `]}`
+}
+
+// $top asks for one page, but the response size cap is the only limit on what
+// a server sends back. The id translation is bounded by the page size, so a
+// page of more hits is refused before any id leaves the client, and a full page
+// is translated in one request.
+func TestGraphSearchBoundsTheTranslationAtThePageSize(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		records int
+		wantErr bool
+	}{
+		{"a full page", appmail.SearchPageSize, false},
+		{"one hit too many", appmail.SearchPageSize + 1, true},
+		{"far too many", 1000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, accountID, s := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
+				_, _ = w.Write([]byte(searchRecords(tc.records)))
+			})
+			page, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "x"), noCursor())
+			translated := s.translated()
+			if tc.wantErr {
+				if !errors.Is(err, appshared.ErrInvalidResponse) || len(translated) != 0 {
+					t.Fatalf("SearchMessages = %v with %d translate requests, want ErrInvalidResponse and none", err, len(translated))
+				}
+				return
+			}
+			if err != nil || len(page.Hits) != tc.records || len(translated) != 1 {
+				t.Fatalf("SearchMessages = %d hits, %v, %d translate requests, want one request for the page", len(page.Hits), err, len(translated))
+			}
+			if ids, _ := translated[0].body["inputIds"].([]any); len(ids) != tc.records {
+				t.Fatalf("translate request carried %d ids, want %d", len(ids), tc.records)
+			}
+		})
+	}
+}
