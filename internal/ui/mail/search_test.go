@@ -100,10 +100,10 @@ func newSearchUIHarness(t *testing.T, opts searchOptions) *searchUIHarness {
 	h.view.Close()
 	clock := components.ClockAt(time.UTC, h.now)
 	h.view = NewView(Options{Account: h.account, Workflow: wf, Clock: &clock, SkipInitialLoad: true, SearchDebounce: opts.debounce})
-	h.tt = ui.NewTester(h.renderShell, 1280, 800)
+	tt := ui.NewTester(h.renderShell, 1280, 800)
 	t.Cleanup(func() { h.view.Close() })
-	h.waitSynced(t, h.tt)
-	return &searchUIHarness{mailTestHarness: h, tt: h.tt}
+	h.waitSynced(t, tt)
+	return &searchUIHarness{mailTestHarness: h, tt: tt}
 }
 
 func (h *searchUIHarness) fieldValue(t *testing.T) string {
