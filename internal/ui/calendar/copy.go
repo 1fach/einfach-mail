@@ -313,6 +313,8 @@ func draftErrorText(err draftError) string {
 		return "This local time does not exist or occurs twice because of a clock change. Choose another time."
 	case draftOutsideSelectedWeek:
 		return "Choose start and end dates inside the week currently shown in the calendar."
+	case draftInvalidDates:
+		return "The last day must not be before the first day."
 	case draftNoChanges:
 		return "Change the title or event time before saving."
 	default:

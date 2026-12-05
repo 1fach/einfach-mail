@@ -244,13 +244,18 @@ func TestCreateAllDayEventFromTheComposer(t *testing.T) {
 	})
 	h.waitSynced()
 	h.click("New event")
+	if _, found := h.tt.AccessByRole(ui.RoleGroup, "Starts time"); !found {
+		t.Fatal("a timed event does not ask for a start time")
+	}
 	h.clickCheckbox("All day")
 	if !h.cal.composer.allDay {
 		t.Fatal("the All day toggle did not turn all-day on")
 	}
-	if _, found := h.tt.AccessByRole(ui.RoleTextField, "Starts time"); found {
+	if _, found := h.tt.AccessByRole(ui.RoleGroup, "Starts time"); found {
 		t.Error("an all-day event still asks for a start time")
 	}
+	h.mustHave(ui.RoleGroup, "First day")
+	h.mustHave(ui.RoleGroup, "Last day")
 
 	zone := h.cal.week.Zone()
 	h.cal.composer.subject = "Synthetic offsite"
@@ -326,5 +331,33 @@ func TestEditAllDayEventDatesAndToggleToTimed(t *testing.T) {
 	h.waitFor("second update", func() bool { return len(updates) == 2 })
 	if _, _, timed := updates[1].Draft().Time().Timed(); !timed {
 		t.Fatal("turning All day off must send a timed event")
+	}
+}
+
+func TestToggleAnExistingTimedEventToAllDayFromTheComposer(t *testing.T) {
+	var updates []domaincalendar.EventUpdate
+	var event domaincalendar.Occurrence
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		event = h.event("timed", "Synthetic review", 33*time.Hour) // Tuesday 09:00 UTC
+		h.seedDelta(event)
+		h.provider.UpdateFn = func(update domaincalendar.EventUpdate) (domaincalendar.Occurrence, error) {
+			updates = append(updates, update)
+			return applicationtest.UpdatedOccurrence(update), nil
+		}
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic review") })
+
+	h.cal.OpenEventComposer(event)
+	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	if h.cal.composer.allDay {
+		t.Fatal("a timed event opened with the All day toggle on")
+	}
+	h.clickCheckbox("All day")
+	h.click("Save changes")
+	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	start, end, allDay := updates[0].Draft().Time().AllDay()
+	if !allDay || start != domainDateOf(t, 2030, time.January, 8) || end != domainDateOf(t, 2030, time.January, 9) {
+		t.Fatalf("update = (%v, %v, %v), want the all-day event on 2030-01-08", start, end, allDay)
 	}
 }
