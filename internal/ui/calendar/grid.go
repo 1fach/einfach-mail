@@ -26,12 +26,20 @@ func minuteOffset(c *ui.Context, minute int) float32 {
 	return float32(minute) * theme.Scaled(c, hourHeight) / 60
 }
 
+// eventsKnown says the shown events are final enough to place the opening
+// scroll: the cache showed some, or the refresh has finished. A cold cache
+// would otherwise open at the working day, and an event before it that the
+// sync brings in would be scrolled out of sight.
+func (v *View) eventsKnown() bool {
+	return len(v.events) > 0 || v.status == statusUpToDate || v.status == statusFailed
+}
+
 // buildGrid builds the week as seven day columns: a header strip, an all-day
 // row and a scrolling 24-hour timeline. Events keep the week's flat order in
 // the tree, so Tab and assistive technology read them as the agenda does.
 func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
 	p := theme.Of(c)
-	if !v.hoursOpened && v.status != statusLoadingCache {
+	if !v.hoursOpened && v.eventsKnown() {
 		v.hoursScroll.Y = minuteOffset(c, agenda.time.openingMinute())
 		v.hoursOpened = true
 	}
