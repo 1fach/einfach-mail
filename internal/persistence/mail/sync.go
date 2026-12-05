@@ -19,7 +19,7 @@ var storeMessageMetadataSQL = fmt.Sprintf(
 	`INSERT INTO mail_messages (
 		account_id, folder_id, message_id, %s, full_sync_generation
 	) VALUES (
-		?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14
+		?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15
 	)
 	ON CONFLICT (account_id, folder_id, message_id) DO UPDATE SET
 		%s,
@@ -489,6 +489,14 @@ func storeMessageMetadata(
 		}
 	}
 
+	var hasAttachmentsCol sql.NullInt64
+	if hasAttachments, known := meta.HasAttachments().Get(); known {
+		hasAttachmentsCol = sql.NullInt64{Valid: true}
+		if hasAttachments {
+			hasAttachmentsCol.Int64 = 1
+		}
+	}
+
 	if _, err := tx.ExecContext(
 		ctx,
 		storeMessageMetadataSQL,
@@ -505,6 +513,7 @@ func storeMessageMetadata(
 		isRead,
 		flagStatus,
 		previewCol,
+		hasAttachmentsCol,
 		fullSyncGen,
 	); err != nil {
 		return mapStorageError("store message metadata", err)

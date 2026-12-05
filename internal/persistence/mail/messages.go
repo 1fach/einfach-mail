@@ -30,6 +30,7 @@ var messageColumns = []messageColumn{
 	{name: "is_read", nullable: false},
 	{name: "flag_status", nullable: true},
 	{name: "preview", nullable: true},
+	{name: "has_attachments", nullable: true},
 }
 
 func messageColumnsSQL(render func(string) string) string {
@@ -540,6 +541,7 @@ type rawMessage struct {
 	isRead              bool
 	flagStatus          sql.NullString
 	preview             sql.NullString
+	hasAttachments      sql.NullInt64
 }
 
 type rowScanner interface {
@@ -560,6 +562,7 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 		&raw.isRead,
 		&raw.flagStatus,
 		&raw.preview,
+		&raw.hasAttachments,
 	)
 	if err != nil {
 		return rawMessage{}, err
@@ -583,6 +586,7 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.isRead,
 		&raw.flagStatus,
 		&raw.preview,
+		&raw.hasAttachments,
 		&bodyType,
 		&bodyContent,
 	)
@@ -621,6 +625,11 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		}
 	}
 
+	hasAttachments, err := decodeHasAttachments(raw.hasAttachments)
+	if err != nil {
+		return domainmail.Message{}, err
+	}
+
 	metadata := domainmail.NewMessageMetadata(
 		domainmail.NewMessageOrigin(from, sender),
 		receivedAt,
@@ -628,9 +637,26 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 	).
 		WithSubject(optionFromNullString(raw.subject)).
 		WithFollowUpFlagStatus(flagStatus).
-		WithPreview(previewOpt)
+		WithPreview(previewOpt).
+		WithHasAttachments(hasAttachments)
 
 	return domainmail.NewMessage(folder, msgID, metadata), nil
+}
+
+// decodeHasAttachments reads the nullable attachment flag. NULL is unknown. The
+// column's CHECK allows only 0 and 1, so another value means a damaged cache.
+func decodeHasAttachments(col sql.NullInt64) (domainshared.Option[bool], error) {
+	if !col.Valid {
+		return domainshared.None[bool](), nil
+	}
+	switch col.Int64 {
+	case 0:
+		return domainshared.Some(false), nil
+	case 1:
+		return domainshared.Some(true), nil
+	default:
+		return domainshared.None[bool](), appshared.ErrCacheInvalidData
+	}
 }
 
 func decodeMailbox(displayName, address sql.NullString) (domainshared.Option[domainmail.Mailbox], error) {

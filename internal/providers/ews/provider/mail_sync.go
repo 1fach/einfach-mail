@@ -237,6 +237,11 @@ func (p *Provider) mapWireMessageToDelta(
 	} else {
 		patch.SetPreview(domainshared.None[domainmail.Preview]())
 	}
+	if hasAttachments, known := it.HasAttachments.Get(); known {
+		patch.SetHasAttachments(domainshared.Some(hasAttachments))
+	} else {
+		patch.SetHasAttachments(domainshared.None[bool]())
+	}
 	return domainmail.NewUpsertChange(msgID, patch), true, nil
 }
 

@@ -51,7 +51,7 @@ type Item struct {
 	IsDraft            bool               `xml:"IsDraft"`
 	DateTimeSent       *DateTime          `xml:"DateTimeSent"`
 	DateTimeCreated    *DateTime          `xml:"DateTimeCreated"`
-	HasAttachments     bool               `xml:"HasAttachments"`
+	HasAttachments     OptionalBool       `xml:"HasAttachments"`
 	ExtendedProperties ExtendedProperties `xml:"ExtendedProperty"`
 	LastModifiedTime   *DateTime          `xml:"LastModifiedTime"`
 	Preview            string             `xml:"Preview"`
@@ -60,6 +60,36 @@ type Item struct {
 	CalendarFields
 	ContactFields
 }
+
+// OptionalBool is an xs:boolean element that may be absent or invalid.
+//
+// Exchange data is untrusted, so only the xs:boolean forms "true", "false",
+// "1" and "0" (whitespace trimmed) are known. Anything else decodes as unknown
+// without failing the response, and unknown is never true.
+type OptionalBool struct {
+	value bool
+	known bool
+}
+
+// UnmarshalXML implements [xml.Unmarshaler].
+func (b *OptionalBool) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	var text string
+	if err := d.DecodeElement(&text, &start); err != nil {
+		return err
+	}
+	switch strings.TrimSpace(text) {
+	case "true", "1":
+		*b = OptionalBool{value: true, known: true}
+	case "false", "0":
+		*b = OptionalBool{value: false, known: true}
+	default:
+		*b = OptionalBool{}
+	}
+	return nil
+}
+
+// Get returns the value and whether the server sent a valid one.
+func (b OptionalBool) Get() (value, known bool) { return b.value, b.known }
 
 // MessageFields are MessageType properties.
 type MessageFields struct {
