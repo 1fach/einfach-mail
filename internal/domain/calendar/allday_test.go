@@ -98,10 +98,7 @@ func TestAllDayCreationMustFitTheViewByDateAtAnyZoneOffset(t *testing.T) {
 func TestVersionedEventAcceptsAnAllDayOccurrence(t *testing.T) {
 	t.Parallel()
 	allDay := allDayOccurrence(t, date(t, 2026, time.October, 27), date(t, 2026, time.October, 28))
-	versioned, err := calendar.NewVersionedEvent(allDay, version(t, "version-1"))
-	if err != nil {
-		t.Fatalf("NewVersionedEvent(all-day) error = %v", err)
-	}
+	versioned := calendar.NewVersionedEvent(allDay, version(t, "version-1"))
 	if !versioned.Occurrence().Time().IsAllDay() {
 		t.Error("versioned occurrence lost its all-day shape")
 	}
@@ -132,10 +129,7 @@ func TestEventUpdateBetweenTimedAndAllDayIsAChange(t *testing.T) {
 	var timedPatch calendar.OccurrencePatch
 	timedPatch.SetSubject(someSubject("Synthetic offsite"))
 	timedPatch.SetTime(timePatch(day.MidnightUTC(), day.MidnightUTC().Add(24*time.Hour), false))
-	timed, err := calendar.NewVersionedEvent(newOccurrence(t, timedPatch), version(t, "v1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	timed := calendar.NewVersionedEvent(newOccurrence(t, timedPatch), version(t, "v1"))
 	// A timed event spanning exactly one UTC day is not the same value as the
 	// all-day event on that date.
 	toAllDay, err := calendar.NewAllDayEventUpdateDraft("Synthetic offsite", day, next)
@@ -153,10 +147,7 @@ func TestEventUpdateBetweenTimedAndAllDayIsAChange(t *testing.T) {
 		t.Error("the all-day event on the requested dates must confirm the update")
 	}
 
-	allDay, err := calendar.NewVersionedEvent(allDayOccurrence(t, day, next), version(t, "v2"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	allDay := calendar.NewVersionedEvent(allDayOccurrence(t, day, next), version(t, "v2"))
 	if _, err := calendar.NewEventUpdate(allDay, toAllDay); !errors.Is(err, calendar.ErrNoEventChanges) {
 		t.Errorf("same all-day dates error = %v, want ErrNoEventChanges", err)
 	}

@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 3
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 19
+	LatestSchemaVersion = 20
 )
 
 type schemaMigration struct {
@@ -839,6 +839,17 @@ SET replacement_active = 1,
 WHERE delta_link IS NOT NULL
    OR next_link IS NOT NULL
    OR replacement_active = 1;
+`,
+	},
+	{
+		version: 20,
+		sql: `
+-- A saved all-day creation keeps its date range in the same columns as a timed
+-- one: the local values and the UTC instants are the midnights of its dates.
+-- Without this flag a one-day UTC timed event would read as an all-day event.
+ALTER TABLE calendar_pending_event_creation
+    ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 0
+    CHECK (is_all_day IN (0, 1));
 `,
 	},
 }

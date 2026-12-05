@@ -660,7 +660,7 @@ func (r *AccountProviderRouter) CalendarDeltaPage(
 	view domaincalendar.ViewReference,
 	continuation domainshared.Option[domaincalendar.DeltaLink],
 ) (appcalendar.DeltaResponse, error) {
-	backend, err := r.requireCalendarAction(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
+	backend, err := r.requireCalendarActions(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
 	if err != nil {
 		return appcalendar.DeltaResponse{}, err
 	}
@@ -672,7 +672,7 @@ func (r *AccountProviderRouter) CalendarViewSnapshot(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
 ) (appcalendar.SnapshotResponse, error) {
-	backend, err := r.requireCalendarAction(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
+	backend, err := r.requireCalendarActions(ctx, view.AccountID(), domainaccount.CalendarActionViewEvents)
 	if err != nil {
 		return appcalendar.SnapshotResponse{}, err
 	}
@@ -684,7 +684,7 @@ func (r *AccountProviderRouter) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	backend, err := r.requireCalendarAction(ctx, creation.View().AccountID(), domainaccount.CalendarActionCreateEvent)
+	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
 	}
@@ -696,7 +696,7 @@ func (r *AccountProviderRouter) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	backend, err := r.requireCalendarAction(ctx, creation.View().AccountID(), domainaccount.CalendarActionCreateEvent)
+	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
 	}
@@ -708,7 +708,7 @@ func (r *AccountProviderRouter) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
-	backend, err := r.requireCalendarAction(ctx, event.Reference().AccountID(), domainaccount.CalendarActionViewEvents)
+	backend, err := r.requireCalendarActions(ctx, event.Reference().AccountID(), domainaccount.CalendarActionViewEvents)
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, err
 	}
@@ -721,7 +721,7 @@ func (r *AccountProviderRouter) UpdateEvent(
 	update domaincalendar.EventUpdate,
 ) (domaincalendar.Occurrence, error) {
 	accountID := update.Source().Occurrence().Reference().AccountID()
-	backend, err := r.requireCalendarAction(ctx, accountID, domainaccount.CalendarActionUpdateEvent)
+	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredUpdateActions(update)...)
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
 	}
@@ -734,7 +734,7 @@ func (r *AccountProviderRouter) DeleteEvent(
 	event domaincalendar.VersionedEvent,
 ) error {
 	accountID := event.Occurrence().Reference().AccountID()
-	backend, err := r.requireCalendarAction(ctx, accountID, domainaccount.CalendarActionDeleteEvent)
+	backend, err := r.requireCalendarActions(ctx, accountID, domainaccount.CalendarActionDeleteEvent)
 	if err != nil {
 		return err
 	}
@@ -797,10 +797,10 @@ func (r *AccountProviderRouter) requireAnyMailAction(
 	return backend, nil
 }
 
-func (r *AccountProviderRouter) requireCalendarAction(
+func (r *AccountProviderRouter) requireCalendarActions(
 	ctx context.Context,
 	accountID domainshared.AccountID,
-	action domainaccount.CalendarAction,
+	actions ...domainaccount.CalendarAction,
 ) (Provider, error) {
 	backend, binding, err := r.requireActiveBackend()
 	if err != nil {
@@ -809,15 +809,19 @@ func (r *AccountProviderRouter) requireCalendarAction(
 	if binding.accountID != accountID {
 		return nil, appshared.ErrAccountMismatch
 	}
-	if !binding.capabilities.Calendar().Supports(action) {
-		return nil, appshared.ErrUnsupportedOperation
+	for _, action := range actions {
+		if !binding.capabilities.Calendar().Supports(action) {
+			return nil, appshared.ErrUnsupportedOperation
+		}
 	}
 	backendCaps, err := backend.CalendarCapabilities(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !backendCaps.Supports(action) {
-		return nil, appshared.ErrUnsupportedOperation
+	for _, action := range actions {
+		if !backendCaps.Supports(action) {
+			return nil, appshared.ErrUnsupportedOperation
+		}
 	}
 	return backend, nil
 }
