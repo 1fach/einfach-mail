@@ -118,7 +118,7 @@ func (p *Provider) resolveSyncItemChanges(
 	if len(upsertIDs) == 0 {
 		return out, initialBytes, nil
 	}
-	return p.fetchSyncItemMetadata(ctx, session, out, upsertIDs, initialBytes)
+	return p.fetchSyncItemMetadata(ctx, session, out, upsertIDs, initialBytes, true)
 }
 
 func classifySyncItemChanges(rawChanges []wire.ItemSyncChange) ([]domainmail.DeltaChange, []wire.ItemID, error) {
@@ -156,12 +156,17 @@ func classifySyncItemChanges(rawChanges []wire.ItemSyncChange) ([]domainmail.Del
 	return out, upsertIDs, nil
 }
 
+// fetchSyncItemMetadata fetches list metadata for upsertIDs in chunks and
+// appends the mapped changes to out. A message that vanished becomes a removal.
+// Sync remembers each item's ChangeKey for later writes; a search reads the
+// same metadata with remember false, so it leaves no session state behind.
 func (p *Provider) fetchSyncItemMetadata(
 	ctx context.Context,
 	session *accountSession,
 	out []domainmail.DeltaChange,
 	upsertIDs []wire.ItemID,
 	totalBytes int,
+	remember bool,
 ) ([]domainmail.DeltaChange, int, error) {
 	baseIDs := make(wire.ItemIDs, len(upsertIDs))
 	for i, id := range upsertIDs {
@@ -194,6 +199,9 @@ func (p *Provider) fetchSyncItemMetadata(
 				}
 				if keep {
 					out = append(out, change)
+					if remember {
+						session.rememberItemID(it.ItemID)
+					}
 				}
 			}
 		}
@@ -209,7 +217,6 @@ func (p *Provider) mapWireMessageToDelta(
 	if !isMailSyncItem(it) {
 		return domainmail.DeltaChange{}, false, nil
 	}
-	session.rememberItemID(it.ItemID)
 	msgID, err := domainshared.NewMessageID(it.ItemID.ID)
 	if err != nil {
 		return domainmail.DeltaChange{}, false, appshared.ErrInvalidResponse
@@ -330,17 +337,6 @@ func (p *Provider) lookupEXAddress(ctx context.Context, session *accountSession,
 	session.exToSMTP[key] = ""
 	session.stateMu.Unlock()
 	return "", false
-}
-
-// SearchMessages implements [appmail.MailProvider]. EWS server search is not
-// built yet, and the account does not declare MailActionSearchServer.
-func (p *Provider) SearchMessages(
-	context.Context,
-	domainmail.FolderReference,
-	domainmail.SearchQuery,
-	domainshared.Option[appmail.SearchCursor],
-) (appmail.SearchPage, error) {
-	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
 }
 
 // FetchMessageBody implements [appmail.MailProvider]. It tries

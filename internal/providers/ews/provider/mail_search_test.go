@@ -291,10 +291,10 @@ func TestEWSSearchMapsHitsThroughTheSyncMapper(t *testing.T) {
 	if subject, _ := first.Subject().Get(); subject != "Quarterly plan" || first.ReadState() != domainmail.ReadStateRead {
 		t.Errorf("hit 1 metadata = %+v", first)
 	}
-	if preview, ok := first.Preview().Get(); !ok || preview.String() != "Plan preview" {
-		t.Errorf("preview = %v, %v", preview, ok)
+	if preview, ok := first.Preview().Get(); !ok || preview.Value() != "Plan preview" {
+		t.Errorf("preview present = %v", ok)
 	}
-	if !page.Next.IsNone() {
+	if page.Next.IsSome() {
 		t.Errorf("a complete page has a next cursor")
 	}
 }
@@ -339,7 +339,7 @@ func TestEWSSearchPagesByTheNextOffset(t *testing.T) {
 	if err != nil || len(second.Hits) != 1 || second.Hits[0].Message.ID().Value() != "p3" {
 		t.Fatalf("page 2 = %+v, %v", second.Hits, err)
 	}
-	if !second.Next.IsNone() {
+	if second.Next.IsSome() {
 		t.Fatal("the last page has a next cursor")
 	}
 	finds := env.findBodies()
@@ -438,7 +438,7 @@ func TestEWSSearchOfOnlyQuotesFindsNothingWithoutARequest(t *testing.T) {
 		return findPage(env.srv, 1, true, "x")
 	}})
 	page, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, ` " \ " `), noSearchCursor())
-	if err != nil || len(page.Hits) != 0 || !page.Next.IsNone() {
+	if err != nil || len(page.Hits) != 0 || page.Next.IsSome() {
 		t.Fatalf("SearchMessages = %+v, %v, want an empty page", page, err)
 	}
 	if n := len(env.findBodies()); n != 0 {

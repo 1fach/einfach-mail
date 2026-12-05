@@ -51,6 +51,16 @@ func TestFindItemQueryStringRequestGolden(t *testing.T) {
 		`<ParentFolderIds>`, `Id="inbox-id"`, `</ParentFolderIds>`,
 		`<QueryString>`, `</QueryString>`, `</FindItem>`)
 	assertAbsent(t, got, `<Restriction>`, `<CalendarView`)
+	const t2006 = `xmlns="http://schemas.microsoft.com/exchange/services/2006/types"`
+	wantBody := `<FindItem xmlns="` + NSMessages + `" Traversal="Shallow">` +
+		`<ItemShape><BaseShape ` + t2006 + `>IdOnly</BaseShape></ItemShape>` +
+		`<IndexedPageItemView MaxEntriesReturned="50" Offset="100" BasePoint="Beginning"></IndexedPageItemView>` +
+		`<SortOrder><FieldOrder ` + t2006 + ` Order="Descending"><FieldURI ` + t2006 + ` FieldURI="item:DateTimeReceived"></FieldURI></FieldOrder></SortOrder>` +
+		`<ParentFolderIds><FolderId ` + t2006 + ` Id="inbox-id"></FolderId></ParentFolderIds>` +
+		`<QueryString>&#34;project plan&#34;*</QueryString></FindItem>`
+	if !strings.Contains(got, wantBody) {
+		t.Fatalf("request body differs from the golden:\n got %s\nwant %s", got, wantBody)
+	}
 	if text, _ := queryStringText(t, got); text != `"project plan"*` {
 		t.Fatalf("QueryString = %q", text)
 	}
