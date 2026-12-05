@@ -19,6 +19,10 @@ type AccountCache interface {
 	// event creation is ErrPendingCalendarEventCreation, and a held cache lock
 	// is appshared.ErrCacheInUse.
 	RemoveAccount(ctx context.Context, accountID domainshared.AccountID) error
+	// Close releases the open cache handle. It never removes data or keys and
+	// is idempotent. Operations still running on the cache fail with
+	// appshared.ErrCacheUnavailable.
+	Close() error
 }
 
 // SessionCache is one open account cache serving mail, calendar, and
@@ -56,6 +60,9 @@ type AccountSession struct {
 	cache        AccountCache
 	reservations *appshared.ReservationRegistry
 	recovery     *appshared.AccountRecovery
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
 // AccountID returns the account the session is bound to.
@@ -66,6 +73,24 @@ func (s *AccountSession) Mail() *appmail.MailWorkflow { return s.mail }
 
 // Calendar returns the session's calendar workflow.
 func (s *AccountSession) Calendar() *appcalendar.CalendarWorkflow { return s.calendar }
+
+// Close releases the session's cache handle so a later removal of the
+// account's cache is not blocked by it. Whoever drops or replaces a session
+// must close it first. Close is idempotent, returns the first call's result
+// on every call, and never deletes data or keys.
+//
+// Mail and calendar operations still running when Close is called fail with
+// appshared.ErrCacheUnavailable instead of using a closed cache. A write
+// already dispatched keeps its durable recovery marker, which the next session
+// of the account reconciles; no write is replayed.
+func (s *AccountSession) Close() error {
+	s.closeOnce.Do(func() {
+		if err := s.cache.Close(); err != nil {
+			s.closeErr = fmt.Errorf("close account cache: %w", err)
+		}
+	})
+	return s.closeErr
+}
 
 // RemoveAccountCache removes the session account's cache through the open
 // handle, holding the account reservation so no mail or calendar operation

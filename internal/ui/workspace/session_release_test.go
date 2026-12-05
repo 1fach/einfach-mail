@@ -209,6 +209,22 @@ func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 		}
 	})
 
+	t.Run("app shutdown", func(t *testing.T) {
+		w, _, caches, _ := newLeaseWorkspace(t)
+		tt := ui.NewTester(w.Build, 1280, 800)
+		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
+
+		w.Close()
+		w.Close()
+
+		if w.Session() != nil {
+			t.Fatal("session retained after Close")
+		}
+		if got := caches.closeCalls(); len(got) != 1 || got[0] != 1 {
+			t.Fatalf("close calls per handle = %v, want [1]", got)
+		}
+	})
+
 	t.Run("stale open result", func(t *testing.T) {
 		w, sessions, caches, _ := newLeaseWorkspace(t)
 		acc, ok := w.Account().ConnectedAccount()

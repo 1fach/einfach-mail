@@ -193,7 +193,7 @@ func (w *Workspace) openAccountContent(target Destination) {
 		w.destination = target
 		return
 	}
-	w.session = nil
+	w.releaseSession()
 	if w.sessionFactory == nil {
 		return
 	}
@@ -238,7 +238,7 @@ func (w *Workspace) ensureSettingsSession() {
 	if w.session != nil && w.session.AccountID() == acc.Profile.ID() {
 		return
 	}
-	w.session = nil
+	w.releaseSession()
 	w.beginSessionOpen(DestinationSettings, acc)
 }
 
@@ -250,6 +250,7 @@ func (w *Workspace) finishOpenContent(
 	err error,
 ) {
 	if gen != w.openGen || !w.opening || w.openingTarget != target || !w.accountView.IsConnectedTo(acc.Profile.ID()) {
+		closeDiscardedSession(session)
 		return
 	}
 	w.opening = false
@@ -304,7 +305,7 @@ func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 
 func (w *Workspace) onRestoreStarted() {
 	w.closeActivePane()
-	w.session = nil
+	w.releaseSession()
 	w.sessionOpenErr = nil
 }
 
@@ -325,8 +326,39 @@ func (w *Workspace) onSignOutRequested() {
 
 func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) {
 	if disposition == uiaccount.SignOutRelease {
-		w.session = nil
+		w.releaseSession()
 	}
+}
+
+// releaseSession closes the retained session's cache handle and forgets it.
+// Every place that drops or replaces w.session goes through it, so a handle
+// never outlives its session and blocks a later cache removal with
+// ErrCacheInUse. Closing deletes nothing, and it is harmless after sign-out
+// removed the cache through the session.
+func (w *Workspace) releaseSession() {
+	if w.session == nil {
+		return
+	}
+	_ = w.session.Close()
+	w.session = nil
+}
+
+// closeDiscardedSession releases a session that finished opening after the
+// workspace stopped waiting for it.
+func closeDiscardedSession(session *appaccount.AccountSession) {
+	if session != nil {
+		_ = session.Close()
+	}
+}
+
+// Close releases the application's resources when it quits: the mounted pane
+// and the session's cache handle. An open that finishes later is discarded
+// and closed. Call it on the UI thread after the window has closed.
+func (w *Workspace) Close() {
+	w.closeActivePane()
+	w.releaseSession()
+	w.opening = false
+	w.openGen++
 }
 
 // Build renders the root Workspace shell, navigation landmarks, active view,

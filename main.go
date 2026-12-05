@@ -70,6 +70,7 @@ func main() {
 	}
 
 	mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+		ws.Close()
 		htmlRenderer.Close()
 		if cleanup != nil {
 			cleanup()
