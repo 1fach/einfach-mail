@@ -2,12 +2,20 @@ package mail
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/ncruces/go-sqlite3"
 
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 )
+
+// foldFunction is the SQL name of domainmail.FoldSearchText. It is registered
+// on the connection a search runs on: SQLite's own case folding covers ASCII
+// only, and one Go function keeps the cache, the preview and the fakes agreeing.
+const foldFunction = "fold_search"
 
 // searchMessagesSQL matches the text fields the list shows. The pattern is
 // always a bound parameter: the query text is never part of the SQL text, so a
@@ -17,27 +25,49 @@ var searchMessagesSQL = fmt.Sprintf(
 	`SELECT message_id, %s
 	 FROM mail_messages
 	 WHERE account_id = ?1 AND folder_id = ?2
-	   AND (subject LIKE ?3 ESCAPE '\'
-	     OR from_display_name LIKE ?3 ESCAPE '\'
-	     OR from_address LIKE ?3 ESCAPE '\'
-	     OR sender_display_name LIKE ?3 ESCAPE '\'
-	     OR sender_address LIKE ?3 ESCAPE '\'
-	     OR preview LIKE ?3 ESCAPE '\')
+	   AND (fold_search(subject) LIKE ?3 ESCAPE '\'
+	     OR fold_search(from_display_name) LIKE ?3 ESCAPE '\'
+	     OR fold_search(from_address) LIKE ?3 ESCAPE '\'
+	     OR fold_search(sender_display_name) LIKE ?3 ESCAPE '\'
+	     OR fold_search(sender_address) LIKE ?3 ESCAPE '\'
+	     OR fold_search(preview) LIKE ?3 ESCAPE '\')
 	 ORDER BY received_seconds DESC, received_nanoseconds DESC, message_id ASC
 	 LIMIT ?4`,
 	allMessageColumns,
 )
 
-// likeContains turns text into a LIKE pattern that matches it literally
-// anywhere: the pattern characters %, _ and the escape character are escaped.
+// foldSearchSQL is foldFunction for SQLite: NULL stays NULL, text is folded.
+func foldSearchSQL(ctx sqlite3.Context, arg ...sqlite3.Value) {
+	if arg[0].Type() == sqlite3.NULL {
+		ctx.ResultNull()
+		return
+	}
+	ctx.ResultText(domainmail.FoldSearchText(arg[0].Text()))
+}
+
+// withFoldFunction registers foldFunction on conn's SQLite connection.
+func withFoldFunction(conn *sql.Conn) error {
+	return conn.Raw(func(driverConn any) error {
+		raw, ok := driverConn.(interface{ Raw() *sqlite3.Conn })
+		if !ok {
+			return appshared.ErrCacheUnavailable
+		}
+		return raw.Raw().CreateFunction(foldFunction, 1, sqlite3.DETERMINISTIC|sqlite3.INNOCUOUS, foldSearchSQL)
+	})
+}
+
+// likeContains turns text into a LIKE pattern that matches its case folding
+// literally anywhere: the pattern characters %, _ and the escape character are
+// escaped after the folding.
 func likeContains(text string) string {
-	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text)
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(domainmail.FoldSearchText(text))
 	return "%" + escaped + "%"
 }
 
 // SearchMessages returns the folder's cached messages whose subject, sender
-// names, sender addresses or preview contain query, newest first. LIKE ignores
-// the case of ASCII letters only. It reads rows and changes nothing.
+// names, sender addresses or preview contain query, newest first. Letters
+// match in any Unicode case (see domainmail.FoldSearchText). It reads rows and
+// changes nothing.
 func (c *Cache) SearchMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -62,7 +92,16 @@ func (c *Cache) SearchMessages(
 		return nil, appshared.ErrCacheInvalidData
 	}
 
-	rows, err := db.QueryContext(ctx, searchMessagesSQL,
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return nil, mapStorageError("open search connection", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := withFoldFunction(conn); err != nil {
+		return nil, mapStorageError("register search folding", err)
+	}
+
+	rows, err := conn.QueryContext(ctx, searchMessagesSQL,
 		folder.AccountID().Value(), folder.FolderID().Value(), likeContains(query.Text()), limit)
 	if err != nil {
 		return nil, mapStorageError("search cached messages", err)

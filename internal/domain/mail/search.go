@@ -69,6 +69,41 @@ func searchRuneAllowed(r rune) bool {
 	return true
 }
 
+// FoldSearchText returns text in the form search compares: every letter in its
+// Unicode simple case folding, lower case, so "CAFÉ" and "café", "ÖL" and "öl"
+// compare equal. The German sharp s also folds to "ss", so "STRASSE", "Straße"
+// and "STRAẞE" compare equal: that is full case folding for the one letter
+// German speakers expect to match, and Go's simple folding alone would leave it
+// apart. There is no Unicode normalization, so a letter written as a base
+// letter plus a combining mark does not match its precomposed form.
+//
+// The cache search, the preview and the test fakes all compare through this
+// function, so they cannot disagree. LIKE's own ASCII-only case folding is
+// harmless on top of it, and the characters LIKE treats as patterns are kept.
+func FoldSearchText(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	for _, r := range text {
+		if r == 'ß' || r == 'ẞ' {
+			b.WriteString("ss")
+			continue
+		}
+		b.WriteRune(foldSearchRune(r))
+	}
+	return b.String()
+}
+
+// foldSearchRune picks the lower case form of the smallest rune that case
+// folds to r, so every rune of one folding orbit (K, k and the Kelvin sign, or
+// Σ, σ and ς) maps to the same rune.
+func foldSearchRune(r rune) rune {
+	smallest := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		smallest = min(smallest, f)
+	}
+	return unicode.ToLower(smallest)
+}
+
 // Text returns the normalized query text.
 func (q SearchQuery) Text() string { return q.text }
 
