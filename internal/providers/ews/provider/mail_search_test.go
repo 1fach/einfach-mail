@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -79,8 +80,10 @@ func successMessage(inner string) string {
 		`</m:Items></m:GetItemResponseMessage>`
 }
 
-func syntheticMetadata(id string) string {
-	return successMessage(`<t:Message><t:ItemId Id="` + id + `" ChangeKey="search-ck"/><t:ItemClass>IPM.Note</t:ItemClass>` +
+func syntheticMetadata(id string) string { return metadataWithKey(id, "search-ck") }
+
+func metadataWithKey(id, changeKey string) string {
+	return successMessage(`<t:Message><t:ItemId Id="` + id + `" ChangeKey="` + changeKey + `"/><t:ItemClass>IPM.Note</t:ItemClass>` +
 		`<t:Subject>Subject ` + id + `</t:Subject><t:DateTimeReceived>2026-05-10T09:00:00Z</t:DateTimeReceived>` +
 		`<t:IsRead>false</t:IsRead><t:Importance>Normal</t:Importance></t:Message>`)
 }
@@ -297,6 +300,33 @@ func TestEWSSearchMapsHitsThroughTheSyncMapper(t *testing.T) {
 	if page.Next.IsSome() {
 		t.Errorf("a complete page has a next cursor")
 	}
+	// Sync remembers ChangeKeys for writes. A search leaves the session as it was.
+	if got := env.prov.RememberedChangeKey("hit-1"); got != "" {
+		t.Errorf("search remembered ChangeKey %q for a hit", got)
+	}
+}
+
+// FindItem can name an item twice or without an id. The metadata request
+// carries each id once, and none that is empty.
+func TestEWSSearchRequestsEachFoundIDOnce(t *testing.T) {
+	t.Parallel()
+	var env *searchEnv
+	env = newSearchEnv(t, profile2013SP1, searchServer{find: func(int, string) (int, string) {
+		code, body := findPage(env.srv, 3, true, "dup", "dup", "other")
+		return code, strings.Replace(body, `</t:Items>`, `<t:Message><t:ItemId Id=""/></t:Message></t:Items>`, 1)
+	}})
+	page, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, "x"), noSearchCursor())
+	if err != nil || len(page.Hits) != 2 {
+		t.Fatalf("SearchMessages = %d hits, %v, want dup and other", len(page.Hits), err)
+	}
+	for _, r := range env.srv.recorded() {
+		if r.Action != "GetItem" {
+			continue
+		}
+		if ids := itemIDAttr.FindAllStringSubmatch(r.Body, -1); len(ids) != 2 || ids[0][1] != "dup" || ids[1][1] != "other" {
+			t.Fatalf("metadata request ids = %v, want dup and other once each", ids)
+		}
+	}
 }
 
 // The cursor is the next offset and carries no query text; the query is sent
@@ -355,20 +385,23 @@ func TestEWSSearchRefusesAForeignOrMalformedCursor(t *testing.T) {
 	env = newSearchEnv(t, profile2013SP1, searchServer{find: func(int, string) (int, string) {
 		return findPage(env.srv, 1, true, "x")
 	}})
-	for name, raw := range map[string]string{
-		"not json":       `not-json`,
-		"empty":          ``,
-		"other folder":   `{"version":1,"folder_id":"other-folder","offset":2}`,
-		"unknown field":  `{"version":1,"folder_id":"inbox-id","offset":2,"query":"x"}`,
-		"unknown schema": `{"version":9,"folder_id":"inbox-id","offset":2}`,
-		"negative":       `{"version":1,"folder_id":"inbox-id","offset":-1}`,
-		"zero":           `{"version":1,"folder_id":"inbox-id","offset":0}`,
-		"huge":           `{"version":1,"folder_id":"inbox-id","offset":2000000000}`,
-		"oversized":      `{"version":1,"folder_id":"` + strings.Repeat("a", 300_000) + `","offset":2}`,
+	for name, tc := range map[string]struct {
+		raw  string
+		want error
+	}{
+		"not json":       {`not-json`, appshared.ErrInvalidResponse},
+		"empty":          {``, appshared.ErrInvalidResponse},
+		"other folder":   {`{"version":1,"folder_id":"other-folder","offset":2}`, appshared.ErrInvalidResponse},
+		"unknown field":  {`{"version":1,"folder_id":"inbox-id","offset":2,"query":"x"}`, appshared.ErrInvalidResponse},
+		"unknown schema": {`{"version":9,"folder_id":"inbox-id","offset":2}`, appshared.ErrInvalidResponse},
+		"negative":       {`{"version":1,"folder_id":"inbox-id","offset":-1}`, appshared.ErrInvalidResponse},
+		"zero":           {`{"version":1,"folder_id":"inbox-id","offset":0}`, appshared.ErrInvalidResponse},
+		"huge":           {`{"version":1,"folder_id":"inbox-id","offset":2000000000}`, appshared.ErrInvalidResponse},
+		"oversized":      {`{"version":1,"folder_id":"inbox-id","offset":2}` + strings.Repeat(" ", 300_000), appshared.ErrResourceLimitExceeded},
 	} {
-		_, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, "x"), domainshared.Some(appmail.NewSearchCursor(raw)))
-		if !errors.Is(err, appshared.ErrInvalidResponse) && !errors.Is(err, appshared.ErrResourceLimitExceeded) {
-			t.Errorf("%s: error = %v, want a refused cursor", name, err)
+		_, err := env.prov.SearchMessages(t.Context(), env.folder, searchQuery(t, "x"), domainshared.Some(appmail.NewSearchCursor(tc.raw)))
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
 		}
 	}
 	if n := len(env.findBodies()); n != 0 {
@@ -493,9 +526,16 @@ func TestEWSSearchMapsFailuresToCategoriesWithoutTheQuery(t *testing.T) {
 func TestEWSSearchHitMergesWithTheCachedRowSyncStored(t *testing.T) {
 	t.Parallel()
 	const storedID = "AAMkAGE1synthetic-id=="
+	var searching atomic.Bool
 	var env *searchEnv
 	env = newSearchEnv(t, profile2016, searchServer{
 		find: func(int, string) (int, string) { return findPage(env.srv, 1, true, storedID) },
+		metadata: func(id string) string {
+			if searching.Load() {
+				return metadataWithKey(id, "search-ck")
+			}
+			return metadataWithKey(id, "sync-ck")
+		},
 		other: func(action, body string) (int, string, bool) {
 			if action != "SyncFolderItems" {
 				return 0, "", false
@@ -521,12 +561,21 @@ func TestEWSSearchHitMergesWithTheCachedRowSyncStored(t *testing.T) {
 	if err != nil || len(cached) != 1 || cached[0].Message.ID().Value() != storedID {
 		t.Fatalf("SearchCached = %d hits, %v, want the synced row %q", len(cached), err, storedID)
 	}
+	if got := env.prov.RememberedChangeKey(storedID); got != "sync-ck" {
+		t.Fatalf("sync remembered ChangeKey %q, want sync-ck", got)
+	}
+	searching.Store(true)
 	page, err := wf.SearchServer(t.Context(), env.folder, query, noSearchCursor())
 	if err != nil || len(page.Hits) != 1 {
 		t.Fatalf("SearchServer = %d hits, %v", len(page.Hits), err)
 	}
 	if got := page.Hits[0].Message.ID(); got != cached[0].Message.ID() {
 		t.Fatalf("search hit id %q differs from the id sync stored, %q", got, cached[0].Message.ID())
+	}
+	// Sync remembered the ChangeKey it saw, and the search, which saw another,
+	// did not replace it.
+	if got := env.prov.RememberedChangeKey(storedID); got != "sync-ck" {
+		t.Errorf("remembered ChangeKey = %q after a search, want the sync one", got)
 	}
 	merged := appmail.MergeSearchHits(cached, page.Hits)
 	if len(merged) != 1 || !merged[0].Cached {

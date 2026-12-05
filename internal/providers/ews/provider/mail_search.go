@@ -57,16 +57,7 @@ func (p *Provider) SearchMessages(
 	if !ok {
 		return appmail.SearchPage{}, nil
 	}
-	page, err := p.searchPage(ctx, session, folder, phrase, offset)
-	if err != nil {
-		// The transport reports an aborted request as a transport failure. A
-		// cancelled search is the caller's choice, not an outage.
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return appmail.SearchPage{}, ctxErr
-		}
-		return appmail.SearchPage{}, err
-	}
-	return page, nil
+	return p.searchPage(ctx, session, folder, phrase, offset)
 }
 
 func (p *Provider) searchPage(
