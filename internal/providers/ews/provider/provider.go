@@ -57,6 +57,7 @@ type OperationSupport struct {
 	EmptyFolder                bool
 	GetUserPhoto               bool
 	TimeZoneContext            bool
+	QueryStringSearch          bool
 }
 
 // OperationSupportFor returns the protocol capability flags for version v.
@@ -72,6 +73,7 @@ func OperationSupportFor(v wire.Version) OperationSupport {
 		EmptyFolder:                v >= wire.Exchange2010,
 		GetUserPhoto:               v >= wire.Exchange2013,
 		TimeZoneContext:            v >= wire.Exchange2010,
+		QueryStringSearch:          v >= wire.Exchange2013,
 	}
 }
 
@@ -82,11 +84,12 @@ func OperationSupportFor(v wire.Version) OperationSupport {
 // flags, move/copy/delete, MIME send/reply/forward, calendar view and
 // standalone writes, plus MarkAsJunk (native on 2013+, MoveItem fallback below)
 // and MarkFolderRead (MarkAllItemsAsRead on 2013+, batched fallback below).
+// Server search (FindItem with QueryString) needs Exchange 2013 and later.
 func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 	if v < wire.Exchange2007SP1 {
 		return domainaccount.ReadOnlyMailCapabilities()
 	}
-	mail := domainaccount.NewMailCapabilities(
+	actions := []domainaccount.MailAction{
 		domainaccount.MailActionSetReadState,
 		domainaccount.MailActionSetFollowUpFlagStatus,
 		domainaccount.MailActionSend,
@@ -101,7 +104,11 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionCreateFolder,
 		domainaccount.MailActionRenameFolder,
 		domainaccount.MailActionMoveFolder,
-	)
+	}
+	if OperationSupportFor(v).QueryStringSearch {
+		actions = append(actions, domainaccount.MailActionSearchServer)
+	}
+	mail := domainaccount.NewMailCapabilities(actions...)
 	return domainaccount.NewCapabilities(mail, domainaccount.TimedCalendarCapabilities())
 }
 

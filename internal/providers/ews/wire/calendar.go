@@ -149,14 +149,38 @@ type indexedPageElement struct {
 	BasePoint  string `xml:"BasePoint,attr"`
 }
 
+// FieldOrder sorts the items of a view by one property.
+type FieldOrder struct {
+	Path       FieldURI
+	Descending bool
+}
+
+type sortOrderElement struct {
+	Field fieldOrderElement `xml:"http://schemas.microsoft.com/exchange/services/2006/types FieldOrder"`
+}
+
+type fieldOrderElement struct {
+	Order string   `xml:"Order,attr"`
+	Path  FieldURI `xml:"http://schemas.microsoft.com/exchange/services/2006/types FieldURI"`
+}
+
 // FindItem searches folders with exactly one of CalendarView or IndexedPage.
 // A Restriction is only allowed with IndexedPage.
+//
+// QueryString is an Advanced Query Syntax search of the content index. Its
+// schema type is a plain string in Exchange 2010 and QueryStringType from
+// Exchange 2013, so a query string needs Exchange2013. Microsoft documents that
+// it excludes the use of restrictions, and it is a search of an indexed page,
+// never of a calendar view.
+// https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/querystring-querystringtype
 type FindItem struct {
 	Folders      FolderIDs
 	Shape        ItemShape
 	CalendarView *CalendarView
 	IndexedPage  *IndexedPageItemView
 	Restriction  SearchExpression
+	Sort         *FieldOrder
+	QueryString  string
 }
 
 type findItemBody struct {
@@ -166,19 +190,43 @@ type findItemBody struct {
 	IndexedPage  *indexedPageElement  `xml:"IndexedPageItemView,omitempty"`
 	CalendarView *calendarViewElement `xml:"CalendarView,omitempty"`
 	Restriction  *restriction         `xml:"Restriction,omitempty"`
+	SortOrder    *sortOrderElement    `xml:"SortOrder,omitempty"`
 	Folders      FolderIDs            `xml:"ParentFolderIds"`
+	QueryString  string               `xml:"QueryString,omitempty"`
 }
 
-func (FindItem) Action() string      { return "FindItem" }
-func (FindItem) MinVersion() Version { return Exchange2007SP1 }
-func (FindItem) ReadOnly() bool      { return true }
+func (FindItem) Action() string { return "FindItem" }
+
+// MinVersion is Exchange2013 when a query string is set and Exchange2007SP1
+// otherwise.
+func (op FindItem) MinVersion() Version {
+	if op.QueryString != "" {
+		return Exchange2013
+	}
+	return Exchange2007SP1
+}
+
+func (FindItem) ReadOnly() bool { return true }
 
 // Body implements [Operation].
 func (op FindItem) Body(Version) (any, error) {
 	if len(op.Folders) == 0 || (op.CalendarView == nil) == (op.IndexedPage == nil) {
 		return nil, errors.New("FindItem: folders and exactly one view are required")
 	}
-	body := findItemBody{Traversal: "Shallow", ItemShape: op.Shape, Folders: op.Folders}
+	if op.QueryString != "" && op.Restriction != nil {
+		return nil, errors.New("FindItem: QueryString excludes a restriction")
+	}
+	if op.QueryString != "" && op.CalendarView != nil {
+		return nil, errors.New("FindItem: QueryString does not search a CalendarView")
+	}
+	body := findItemBody{Traversal: "Shallow", ItemShape: op.Shape, Folders: op.Folders, QueryString: op.QueryString}
+	if sort := op.Sort; sort != nil {
+		order := "Ascending"
+		if sort.Descending {
+			order = "Descending"
+		}
+		body.SortOrder = &sortOrderElement{Field: fieldOrderElement{Order: order, Path: sort.Path}}
+	}
 	if v := op.CalendarView; v != nil {
 		if op.Restriction != nil {
 			return nil, errors.New("FindItem: CalendarView does not allow a restriction")
