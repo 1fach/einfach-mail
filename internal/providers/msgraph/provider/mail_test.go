@@ -67,7 +67,7 @@ func TestProvider_MailReadsFoldersDeltaAndMessages(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1.0/me/mailFolders/") && strings.HasSuffix(r.URL.Path, "/messages/delta"):
 			if r.URL.Query().Get("$deltatoken") == "expired" {
-				w.Header().Set("Location", "https://"+r.Host+"/v1.0/me/mailFolders/inbox-id/messages/delta?$deltatoken=&$select=id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments")
+				w.Header().Set("Location", "https://"+r.Host+"/v1.0/me/mailFolders/inbox-id/messages/delta?$deltatoken=&$select=id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance")
 				w.WriteHeader(http.StatusGone)
 				return
 			}

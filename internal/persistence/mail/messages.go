@@ -31,6 +31,7 @@ var messageColumns = []messageColumn{
 	{name: "flag_status", nullable: true},
 	{name: "preview", nullable: true},
 	{name: "has_attachments", nullable: true},
+	{name: "importance", nullable: true},
 }
 
 func messageColumnsSQL(render func(string) string) string {
@@ -542,6 +543,7 @@ type rawMessage struct {
 	flagStatus          sql.NullString
 	preview             sql.NullString
 	hasAttachments      sql.NullInt64
+	importance          sql.NullString
 }
 
 type rowScanner interface {
@@ -563,6 +565,7 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 		&raw.flagStatus,
 		&raw.preview,
 		&raw.hasAttachments,
+		&raw.importance,
 	)
 	if err != nil {
 		return rawMessage{}, err
@@ -587,6 +590,7 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.flagStatus,
 		&raw.preview,
 		&raw.hasAttachments,
+		&raw.importance,
 		&bodyType,
 		&bodyContent,
 	)
@@ -630,6 +634,11 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		return domainmail.Message{}, err
 	}
 
+	importance, err := decodeImportance(raw.importance)
+	if err != nil {
+		return domainmail.Message{}, err
+	}
+
 	metadata := domainmail.NewMessageMetadata(
 		domainmail.NewMessageOrigin(from, sender),
 		receivedAt,
@@ -638,7 +647,8 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		WithSubject(optionFromNullString(raw.subject)).
 		WithFollowUpFlagStatus(flagStatus).
 		WithPreview(previewOpt).
-		WithHasAttachments(hasAttachments)
+		WithHasAttachments(hasAttachments).
+		WithImportance(importance)
 
 	return domainmail.NewMessage(folder, msgID, metadata), nil
 }
@@ -656,6 +666,37 @@ func decodeHasAttachments(col sql.NullInt64) (domainshared.Option[bool], error) 
 		return domainshared.Some(true), nil
 	default:
 		return domainshared.None[bool](), appshared.ErrCacheInvalidData
+	}
+}
+
+// decodeImportance reads the nullable importance. NULL is unknown. The column's
+// CHECK allows only the three level names, so another value means a damaged cache.
+func decodeImportance(col sql.NullString) (domainshared.Option[domainmail.Importance], error) {
+	if !col.Valid {
+		return domainshared.None[domainmail.Importance](), nil
+	}
+	switch col.String {
+	case "low":
+		return domainshared.Some(domainmail.ImportanceLow), nil
+	case "normal":
+		return domainshared.Some(domainmail.ImportanceNormal), nil
+	case "high":
+		return domainshared.Some(domainmail.ImportanceHigh), nil
+	default:
+		return domainshared.None[domainmail.Importance](), appshared.ErrCacheInvalidData
+	}
+}
+
+func importanceName(importance domainmail.Importance) (string, bool) {
+	switch importance {
+	case domainmail.ImportanceLow:
+		return "low", true
+	case domainmail.ImportanceNormal:
+		return "normal", true
+	case domainmail.ImportanceHigh:
+		return "high", true
+	default:
+		return "", false
 	}
 }
 

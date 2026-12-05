@@ -2,6 +2,7 @@ package mail_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -13,9 +14,9 @@ import (
 
 var rescanCutoff = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// rescanFixture is a cache that was last synchronized under schema 20 and then
-// upgraded: three cached messages with no attachment flag, a folder write
-// marker, and a pending send.
+// rescanFixture is a cache that was last synchronized under an older schema
+// and then upgraded: three cached messages with no attachment flag or
+// importance, a folder write marker, and a pending send.
 type rescanFixture struct {
 	env     *mailTestEnv
 	inbox   domainmail.FolderReference
@@ -24,7 +25,9 @@ type rescanFixture struct {
 	pending domainmail.PendingSend
 }
 
-func newUpgradedRescanFixture(t *testing.T) *rescanFixture {
+// newUpgradedRescanFixture rewinds a synchronized cache to schema fromSchema
+// (20 or 21) and reopens it, so every later migration runs once.
+func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	t.Helper()
 	ctx := context.Background()
 	f := &rescanFixture{
@@ -59,15 +62,24 @@ func newUpgradedRescanFixture(t *testing.T) *rescanFixture {
 		t.Fatalf("StagePendingSend failed: %v", err)
 	}
 
-	// Rewind to what a schema 20 cache held, then reopen so migration 21 runs.
+	// Rewind to what an older cache held, then reopen so the migrations run.
+	rewind := []string{`ALTER TABLE mail_messages DROP COLUMN importance`}
+	switch fromSchema {
+	case 20:
+		rewind = append(rewind,
+			`ALTER TABLE mail_messages DROP COLUMN has_attachments`,
+			`UPDATE mail_account_sync_scope SET query_version = 3`,
+		)
+	case 21:
+		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 4`)
+	default:
+		t.Fatalf("no rewind to schema %d", fromSchema)
+	}
+	rewind = append(rewind, fmt.Sprintf(`PRAGMA user_version = %d`, fromSchema))
 	db := f.env.accountDB.DB()
-	for _, statement := range []string{
-		`ALTER TABLE mail_messages DROP COLUMN has_attachments`,
-		`UPDATE mail_account_sync_scope SET query_version = 3`,
-		`PRAGMA user_version = 20`,
-	} {
+	for _, statement := range rewind {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("rewind to schema 20 (%s): %v", statement, err)
+			t.Fatalf("rewind to schema %d (%s): %v", fromSchema, statement, err)
 		}
 	}
 	f.env.reopen(t)
@@ -117,7 +129,7 @@ func (f *rescanFixture) requireMarkersSurvive(t *testing.T, label string) {
 // complete round, and a migrated row shows no paperclip until the scan reaches it.
 func TestMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
 	t.Parallel()
-	f := newUpgradedRescanFixture(t)
+	f := newUpgradedRescanFixture(t, 20)
 	ctx := context.Background()
 	unknown := domainshared.None[bool]()
 
@@ -159,7 +171,7 @@ func TestMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) 
 // the cache is reopened.
 func TestInterruptedMigrationScanPrunesNothingAndResumes(t *testing.T) {
 	t.Parallel()
-	f := newUpgradedRescanFixture(t)
+	f := newUpgradedRescanFixture(t, 20)
 	ctx := context.Background()
 	unknown := domainshared.None[bool]()
 

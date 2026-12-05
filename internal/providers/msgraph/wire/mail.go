@@ -805,7 +805,10 @@ type WireMessageChange struct {
 	// HasAttachments stays raw so a value that is not a JSON boolean can
 	// become "unknown" instead of failing the whole page.
 	HasAttachments Field[json.RawMessage] `json:"hasAttachments"`
-	Removed        *Removed               `json:"@removed"`
+	// Importance stays raw for the same reason: a value that is not a known
+	// importance name becomes "unknown" instead of failing the page.
+	Importance Field[json.RawMessage] `json:"importance"`
+	Removed    *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -834,6 +837,7 @@ func (c WireMessageChange) ToDomain() (mail.DeltaChange, error) {
 	}
 	applyPreviewField(c.BodyPreview, &patch)
 	applyHasAttachmentsField(c.HasAttachments, &patch)
+	applyImportanceField(c.Importance, &patch)
 	return mail.NewUpsertChange(id, patch), nil
 }
 
@@ -935,6 +939,23 @@ func applyHasAttachmentsField(hasAttachments Field[json.RawMessage], patch *mail
 	default:
 		patch.SetHasAttachments(shared.None[bool]())
 	}
+}
+
+// applyImportanceField leaves the importance unchanged when Graph omits it.
+// Only a JSON string that names a level is known; null or any other value makes
+// the importance unknown and never high.
+func applyImportanceField(importance Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
+	if importance.State == FieldMissing {
+		return
+	}
+	var name string
+	if err := json.Unmarshal(importance.Value, &name); err == nil {
+		if level, ok := mail.ParseImportance(name); ok {
+			patch.SetImportance(shared.Some(level))
+			return
+		}
+	}
+	patch.SetImportance(shared.None[mail.Importance]())
 }
 
 func parseFollowUpFlagStatus(raw string) (mail.FollowUpFlagStatus, error) {
