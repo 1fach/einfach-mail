@@ -157,12 +157,24 @@ type Recipients struct{ list []Recipient }
 
 // NewRecipients creates a recipient list from one or more validated addresses.
 //
-// It returns ErrEmptyRecipients when recipients is empty.
+// Addresses that differ only in case are one recipient, so only the first is
+// kept and no one is addressed twice. It returns ErrEmptyRecipients when
+// recipients is empty.
 func NewRecipients(recipients []Recipient) (Recipients, error) {
 	if len(recipients) == 0 {
 		return Recipients{}, ErrEmptyRecipients
 	}
-	return Recipients{list: slices.Clone(recipients)}, nil
+	seen := make(map[string]struct{}, len(recipients))
+	unique := make([]Recipient, 0, len(recipients))
+	for _, recipient := range recipients {
+		key := strings.ToLower(recipient.address)
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		unique = append(unique, recipient)
+	}
+	return Recipients{list: unique}, nil
 }
 
 // List returns a copy of the recipients in their original order.

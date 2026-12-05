@@ -92,6 +92,8 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionSetFollowUpFlagStatus,
 		account.MailActionSend,
 		account.MailActionReply,
+		account.MailActionReplyAll,
+		account.MailActionForward,
 		account.MailActionMove,
 		account.MailActionDelete,
 		account.MailActionSetJunkStatus,
