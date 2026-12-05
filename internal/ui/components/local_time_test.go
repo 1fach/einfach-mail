@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -220,5 +221,32 @@ func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 	tt.Advance(24 * time.Hour)
 	if !tt.HasText("Thu 3 Dec, 20:00") {
 		t.Errorf("texts %q two days on", tt.Texts())
+	}
+}
+
+func TestClockOfFollowsTheRegionsHourCycle(t *testing.T) {
+	instant := time.Date(2026, 12, 3, 21, 5, 0, 0, time.UTC)
+	view := func(c *ui.Context) {
+		clock := ClockOf(c, time.UTC)
+		ui.Text(c.Key("time"), "time "+clock.FormatTime(instant))
+		ui.Text(c.Key("instant"), "instant "+clock.FormatInstant(instant))
+	}
+	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: instant})
+	tests := []struct {
+		name        string
+		region      i18n.Region
+		wantTime    string
+		wantInstant string
+	}{
+		{"12-hour", i18n.Region{Locale: "en-US", FirstWeekday: time.Sunday, HourCycle: 12}, "time 9:05 PM", "instant Today, 9:05 PM"},
+		{"24-hour", i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24}, "time 21:05", "instant Today, 21:05"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tt.SetRegion(tc.region)
+			if !tt.HasText(tc.wantTime) || !tt.HasText(tc.wantInstant) {
+				t.Errorf("texts %q, want %q and %q", tt.Texts(), tc.wantTime, tc.wantInstant)
+			}
+		})
 	}
 }
