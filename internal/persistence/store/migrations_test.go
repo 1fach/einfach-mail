@@ -148,8 +148,9 @@ func TestMigrations_ReplacementGenerationPreservesV1Snapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query mail_sync_state failed: %v", err)
 	}
-	if gen != 0 || active != 0 || rev != 1 {
-		t.Fatalf("sync state = (%d, %d, %d), want (0, 0, 1)", gen, active, rev)
+	// Migration 15 (mail metadata) and migration 21 (attachment flag) each reset the checkpoint.
+	if gen != 0 || active != 0 || rev != 2 {
+		t.Fatalf("sync state = (%d, %d, %d), want (0, 0, 2)", gen, active, rev)
 	}
 
 	var msgGen sql.NullInt64
@@ -199,8 +200,9 @@ func TestMigrations_MailMetadataPreservesCachedMailAndResetsCheckpoints(t *testi
 		t.Fatalf("insert v14 fixture failed: %v", err)
 	}
 
-	if err := store.ApplySchema(ctx, db); err != nil {
-		t.Fatalf("ApplySchema failed: %v", err)
+	// Stop at migration 15: later migrations reset the checkpoint again.
+	if err := store.MigrateToVersion(ctx, db, 15); err != nil {
+		t.Fatalf("MigrateToVersion(15) failed: %v", err)
 	}
 
 	var queryVer, cutoffSec, cutoffNsec, gen, active, rev int64
@@ -218,7 +220,7 @@ func TestMigrations_MailMetadataPreservesCachedMailAndResetsCheckpoints(t *testi
 	if err != nil {
 		t.Fatalf("query migrated sync state failed: %v", err)
 	}
-	if queryVer != store.MessageQueryVersion || cutoffSec != 10 || cutoffNsec != 123 ||
+	if queryVer != 3 || cutoffSec != 10 || cutoffNsec != 123 ||
 		deltaLink.Valid || nextLink.Valid || lastSec.Valid || lastNsec.Valid ||
 		gen != 0 || active != 0 || rev != 8 {
 		t.Fatalf("unexpected migrated sync state: ver=%d rev=%d delta=%v", queryVer, rev, deltaLink)
