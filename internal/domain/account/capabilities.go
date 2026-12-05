@@ -41,6 +41,9 @@ const (
 	MailActionRenameFolder
 	// MailActionMoveFolder moves a mail folder within its account.
 	MailActionMoveFolder
+	// MailActionSearchServer searches the server for mail the local cache
+	// does not hold. It is a read, so it does not make an account writable.
+	MailActionSearchServer
 )
 
 var mailActionNames = map[MailAction]string{
@@ -58,6 +61,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionCreateFolder:          "CreateFolder",
 	MailActionRenameFolder:          "RenameFolder",
 	MailActionMoveFolder:            "MoveFolder",
+	MailActionSearchServer:          "SearchServer",
 }
 
 func (a MailAction) String() string {
@@ -68,7 +72,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionMoveFolder
+	return a >= MailActionSetReadState && a <= MailActionSearchServer
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -123,12 +127,13 @@ func (c MailCapabilities) Supports(action MailAction) bool {
 	return action.valid() && c.actions&(1<<action) != 0
 }
 
-// IsReadOnly reports whether the account has no mail write actions.
-func (c MailCapabilities) IsReadOnly() bool { return c.actions == 0 }
+// IsReadOnly reports whether the account has no mail write actions. Server
+// search is a read and does not count.
+func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSearchServer) == 0 }
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionMoveFolder; action++ {
+	for action := MailActionSetReadState; action <= MailActionSearchServer; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

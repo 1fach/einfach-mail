@@ -129,6 +129,17 @@ func (p *Provider) MessageDeltaPage(
 	})
 }
 
+// SearchMessages reports that Graph server search is not built yet. The
+// account does not declare MailActionSearchServer, so callers never reach it.
+func (p *Provider) SearchMessages(
+	context.Context,
+	domainmail.FolderReference,
+	domainmail.SearchQuery,
+	shared.Option[appmail.SearchCursor],
+) (appmail.SearchPage, error) {
+	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
+}
+
 // FetchMessageBody fetches the raw untrusted body of messageID.
 func (p *Provider) FetchMessageBody(
 	ctx context.Context,

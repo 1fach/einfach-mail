@@ -374,6 +374,20 @@ func (r *AccountProviderRouter) MessageDeltaPage(
 	return backend.MessageDeltaPage(ctx, folder, continuation)
 }
 
+// SearchMessages enforces MailActionSearchServer before dispatching.
+func (r *AccountProviderRouter) SearchMessages(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	query domainmail.SearchQuery,
+	cursor domainshared.Option[appmail.SearchCursor],
+) (appmail.SearchPage, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionSearchServer)
+	if err != nil {
+		return appmail.SearchPage{}, err
+	}
+	return backend.SearchMessages(ctx, folder, query, cursor)
+}
+
 // FetchMessageBody delegates to the active provider.
 func (r *AccountProviderRouter) FetchMessageBody(
 	ctx context.Context,
