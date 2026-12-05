@@ -280,6 +280,25 @@ func TestOversizedQueryShowsAMessageAndDoesNotSearch(t *testing.T) {
 	}
 }
 
+// A write that lands while the cache read of a search is in flight may predate
+// that read, so the search runs again over the cache the write changed.
+func TestAWriteDuringTheLocalSearchRerunsIt(t *testing.T) {
+	gate, started := make(chan struct{}), make(chan struct{})
+	h := newSearchUIHarness(t, searchOptions{
+		debounce: longDebounce,
+		cache: func(c *applicationtest.MailCache) appmail.MailCache {
+			return &gatedSearchCache{MailCache: c, hold: "quarterly", gate: gate, started: started}
+		},
+	})
+	h.typeQuery(t, "quarterly")
+	h.tt.Key(0, ui.KeyEnter)
+	<-started
+
+	h.view.removeMessageFromList(applicationtest.MessageID("l1"))
+	close(gate)
+	waitMailUntil(t, h.tt, func() bool { return h.cache.Count("SearchMessages") == 2 }, "the search to run a second time")
+}
+
 func TestStaleSearchAnswersAreDropped(t *testing.T) {
 	gate, started := make(chan struct{}), make(chan struct{})
 	h := newSearchUIHarness(t, searchOptions{
