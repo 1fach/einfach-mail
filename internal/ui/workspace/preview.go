@@ -780,6 +780,10 @@ func withPreviewAttachments(msg domainmail.Message, hasAttachments domainshared.
 	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithHasAttachments(hasAttachments))
 }
 
+func withPreviewImportance(msg domainmail.Message, importance domainmail.Importance) domainmail.Message {
+	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithImportance(domainshared.Some(importance)))
+}
+
 func previewSeedMail(
 	accountID domainshared.AccountID,
 	now time.Time,
@@ -846,6 +850,13 @@ func previewSeedMail(
 	m1 = withPreviewAttachments(m1, domainshared.Some(true))
 	m2 = withPreviewAttachments(m2, domainshared.Some(false))
 	m3 = withPreviewAttachments(m3, domainshared.Some(true))
+
+	// Show importance beside the other indicators: high alone (no attachments or
+	// flag), high with attachments, and a normal message that shows no icon. The
+	// sent message keeps an unknown importance.
+	m1 = withPreviewImportance(m1, domainmail.ImportanceNormal)
+	m2 = withPreviewImportance(m2, domainmail.ImportanceHigh)
+	m3 = withPreviewImportance(m3, domainmail.ImportanceHigh)
 
 	messages := map[domainmail.FolderReference][]domainmail.Message{
 		inbox.Reference(): {m1, m2, m3},
