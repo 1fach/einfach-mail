@@ -63,6 +63,9 @@ const (
 	PostCalendarEventCreate
 	PostReplyAllDraftCreate
 	PostForwardDraftCreate
+	// PostTranslateExchangeIDs converts message ids between formats. It reads
+	// and writes nothing, so it carries no recovery marker.
+	PostTranslateExchangeIDs
 )
 
 // PatchOperation names a non-idempotent Graph JSON PATCH write operation (zero automatic retry).
@@ -581,6 +584,8 @@ func classifyPostJSONResponse(
 		return classifyCalendarEventCreate(resp, maxBytes)
 	case PostReplyAllDraftCreate, PostForwardDraftCreate:
 		return classifyDraftCreate(resp, maxBytes, now)
+	case PostTranslateExchangeIDs:
+		return classifyTranslateExchangeIDs(resp, maxBytes, now)
 	default:
 		return nil, ErrTransport
 	}
@@ -609,7 +614,9 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadSearchMessages:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext:
+		// ReadSearchMessages is absent on purpose: Graph ignores the header on
+		// $search and returns REST ids, which the provider translates.
 		return preferImmutableID
 	case ReadForwardSource:
 		return preferForwardSourceText

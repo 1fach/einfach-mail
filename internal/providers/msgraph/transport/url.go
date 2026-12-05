@@ -239,6 +239,11 @@ func (a Authority) FolderSearchMessagesURL(folderID string, query mail.SearchQue
 	return a.buildURL(p, q)
 }
 
+// TranslateExchangeIDsURL returns POST /v1.0/me/translateExchangeIds.
+func (a Authority) TranslateExchangeIDsURL() (URL, error) {
+	return a.buildURL("me/translateExchangeIds", "")
+}
+
 // BatchURL returns POST /v1.0/$batch.
 func (a Authority) BatchURL() (URL, error) {
 	return a.buildURL("$batch", "")
