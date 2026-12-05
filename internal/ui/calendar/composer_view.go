@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	domainaccount "einfach-mail/internal/domain/account"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -81,9 +82,24 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	ui.Field(c, "Title", func() {
 		ui.TextInput(c.Key("composer-title"), &comp.subject).Placeholder("Event title").AutoFocus()
 	})
+	if v.supports(domainaccount.CalendarActionWriteAllDayEvents) {
+		ui.Checkbox(c.Key("composer-all-day"), &comp.allDay, "All day")
+	}
+	if comp.allDay {
+		buildDateField(c, "composer-first-day", "First day", &comp.start)
+		buildDateField(c, "composer-last-day", "Last day", &comp.end)
+		return
+	}
 	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
 	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
 	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+}
+
+// buildDateField edits one date, whose wall time an all-day event ignores.
+func buildDateField(c *ui.Context, key, label string, value *time.Time) {
+	ui.Field(c.Key(key), label, func() {
+		ui.DateInput(c.Key(key+"-date"), value).Label(label)
+	})
 }
 
 // buildDateTimeField edits one wall time with a date and a time input.

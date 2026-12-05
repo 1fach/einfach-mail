@@ -37,9 +37,11 @@ func (v *View) OpenCreateComposer() {
 }
 
 // canOpenEvent reports whether the selected event action is available for
-// event: editing or deleting needs a timed event and a capability.
+// event: editing or deleting needs a capability, and an all-day event also
+// needs the all-day capability.
 func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
-	return !event.Time().IsAllDay() && v.canOpenComposer() &&
+	allDayOK := !event.Time().IsAllDay() || v.supports(domainaccount.CalendarActionWriteAllDayEvents)
+	return allDayOK && v.canOpenComposer() &&
 		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
 }
 
