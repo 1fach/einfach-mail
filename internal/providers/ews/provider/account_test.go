@@ -719,3 +719,30 @@ func TestAutodiscover_ChallengeFirstAuthAndSafety(t *testing.T) {
 		}
 	})
 }
+
+// Reply-all excludes the profile mailbox while EWS sends From as the saved
+// settings address, so the two must be the same value.
+func TestAccount_ProfileMailboxIsTheAddressEWSSendsFrom(t *testing.T) {
+	t.Parallel()
+	var srv *syntheticEWS
+	srv = newSyntheticEWS(t, profile2013SP1, true, defaultBootstrapHandler(&srv))
+	_, settingsStore, secretStore, _ := connectSyntheticProvider(t, srv, appaccount.EwsAuthAutomatic)
+	fresh, err := provider.NewProvider(provider.Config{Settings: settingsStore, Secrets: secretStore, TLSConfig: srv.tlsConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+
+	settings, found, err := settingsStore.LoadEwsSettings(t.Context())
+	if err != nil || !found {
+		t.Fatalf("LoadEwsSettings = %v, %v", found, err)
+	}
+	restored, ok, err := fresh.RestoreAccount(t.Context())
+	if err != nil || !ok {
+		t.Fatalf("RestoreAccount = %v, %v", ok, err)
+	}
+	mailbox, ok := restored.Profile.Mailbox().Get()
+	if !ok || mailbox.Address() != settings.MailboxAddress() {
+		t.Errorf("profile mailbox = %q, send From = %q; must be equal", mailbox.Address(), settings.MailboxAddress())
+	}
+}
