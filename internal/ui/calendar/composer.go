@@ -65,6 +65,7 @@ const (
 	draftInvalidTime
 	draftAmbiguousLocalTime
 	draftOutsideSelectedWeek
+	draftInvalidDates
 	draftNoChanges
 )
 
@@ -87,8 +88,10 @@ type composer struct {
 	versioned domaincalendar.VersionedEvent
 
 	// Form values, bound to the dialog's inputs. start and end are wall
-	// times in the week's zone.
+	// times in the week's zone. For an all-day event only their dates count:
+	// start is the first day and end the last day, inclusive.
 	subject    string
+	allDay     bool
 	start, end time.Time
 
 	open          bool
@@ -328,18 +331,30 @@ func (c *composer) setFailure(phase composerPhase, err error) {
 	c.phase, c.err = phase, err
 }
 
-// loadEvent fills the form from a loaded versioned event.
+// loadEvent fills the form from a loaded versioned event. An all-day event
+// shows its first and last day, and keeps the default times a person gets
+// when turning All day off.
 func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time.Location) {
-	start, end, timed := versioned.Occurrence().Time().Timed()
-	if !timed {
-		c.setFailure(phaseLoadFailed, appcalendar.ErrInvalidVersionedEvent)
-		return
-	}
 	c.versioned = versioned
 	c.subject, _ = versioned.Occurrence().Subject().Get()
-	c.start, c.end = start.In(zone), end.In(zone)
+	if startDate, endExclusive, allDay := versioned.Occurrence().Time().AllDay(); allDay {
+		first, lastExclusive := fromDomainDate(startDate), fromDomainDate(endExclusive)
+		c.allDay = true
+		c.start = wallTime(first, defaultStartMinute, zone)
+		c.end = wallTime(lastExclusive.AddDays(-1), defaultEndMinute, zone)
+	} else {
+		start, end, _ := versioned.Occurrence().Time().Timed()
+		c.allDay = false
+		c.start, c.end = start.In(zone), end.In(zone)
+	}
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
+}
+
+// wallTime is the wall-clock minute of the day minutes after midnight on
+// date in zone, even on a day a clock change moves the hours.
+func wallTime(date components.Date, minutes int, zone *time.Location) time.Time {
+	return time.Date(date.Year, date.Month, date.Day, minutes/60, minutes%60, 0, 0, zone)
 }
 
 // buildCreation turns the form into a creation in week.
@@ -348,22 +363,40 @@ func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreatio
 	if subject == "" {
 		return domaincalendar.EventCreation{}, draftMissingSubject
 	}
+	var draft domaincalendar.EventDraft
+	var draftErr draftError
+	if c.allDay {
+		draft, draftErr = c.allDayDraft(subject, week)
+	} else {
+		draft, draftErr = c.timedDraft(subject, week)
+	}
+	if draftErr != draftOK {
+		return domaincalendar.EventCreation{}, draftErr
+	}
+	creation, err := domaincalendar.NewEventCreation(week.View(), draft)
+	if err != nil {
+		return domaincalendar.EventCreation{}, draftInvalidTime
+	}
+	return creation, draftOK
+}
+
+func (c *composer) timedDraft(subject string, week CalendarWeek) (domaincalendar.EventDraft, draftError) {
 	localStart, startOK := localDateTime(c.start)
 	localEnd, endOK := localDateTime(c.end)
 	if !startOK || !endOK {
-		return domaincalendar.EventCreation{}, draftInvalidTime
+		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
 	start, okStart := resolveLocal(c.start, week.Zone())
 	end, okEnd := resolveLocal(c.end, week.Zone())
 	if !okStart || !okEnd {
-		return domaincalendar.EventCreation{}, draftAmbiguousLocalTime
+		return domaincalendar.EventDraft{}, draftAmbiguousLocalTime
 	}
 	if !week.Contains(components.DateOf(c.start)) || !week.Contains(components.DateOf(c.end)) {
-		return domaincalendar.EventCreation{}, draftOutsideSelectedWeek
+		return domaincalendar.EventDraft{}, draftOutsideSelectedWeek
 	}
 	zoneID, err := domaincalendar.NewTimeZoneID(week.ZoneLabel())
 	if err != nil {
-		return domaincalendar.EventCreation{}, draftInvalidTime
+		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
 	draft, err := domaincalendar.NewTimedEventDraft(domaincalendar.TimedEventInput{
 		Subject:    subject,
@@ -374,13 +407,39 @@ func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreatio
 		End:        end,
 	})
 	if err != nil {
-		return domaincalendar.EventCreation{}, draftInvalidTime
+		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
-	creation, err := domaincalendar.NewEventCreation(week.View(), draft)
+	return draft, draftOK
+}
+
+func (c *composer) allDayDraft(subject string, week CalendarWeek) (domaincalendar.EventDraft, draftError) {
+	if !week.Contains(components.DateOf(c.start)) || !week.Contains(components.DateOf(c.end)) {
+		return domaincalendar.EventDraft{}, draftOutsideSelectedWeek
+	}
+	start, endExclusive, draftErr := c.allDayDates()
+	if draftErr != draftOK {
+		return domaincalendar.EventDraft{}, draftErr
+	}
+	draft, err := domaincalendar.NewAllDayEventDraft(subject, start, endExclusive)
 	if err != nil {
-		return domaincalendar.EventCreation{}, draftInvalidTime
+		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
-	return creation, draftOK
+	return draft, draftOK
+}
+
+// allDayDates returns the form's first day and, as an exclusive bound, the
+// day after its last day. Only the dates matter: no time or zone converts them.
+func (c *composer) allDayDates() (start, endExclusive domaincalendar.Date, draftErr draftError) {
+	first, last := components.DateOf(c.start), components.DateOf(c.end)
+	if compareDates(last, first) < 0 {
+		return domaincalendar.Date{}, domaincalendar.Date{}, draftInvalidDates
+	}
+	start, startErr := toDomainDate(first)
+	endExclusive, endErr := toDomainDate(last.AddDays(1))
+	if startErr != nil || endErr != nil {
+		return domaincalendar.Date{}, domaincalendar.Date{}, draftInvalidTime
+	}
+	return start, endExclusive, draftOK
 }
 
 // buildUpdate turns the form into an update of the loaded event. A time the
@@ -390,16 +449,21 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 	if subject == "" {
 		return domaincalendar.EventUpdate{}, draftMissingSubject
 	}
-	sourceStart, sourceEnd, timed := c.versioned.Occurrence().Time().Timed()
-	if !timed {
-		return domaincalendar.EventUpdate{}, draftInvalidTime
+	var draft domaincalendar.EventUpdateDraft
+	var err error
+	if c.allDay {
+		start, endExclusive, draftErr := c.allDayDates()
+		if draftErr != draftOK {
+			return domaincalendar.EventUpdate{}, draftErr
+		}
+		draft, err = domaincalendar.NewAllDayEventUpdateDraft(subject, start, endExclusive)
+	} else {
+		start, end, okTimes := c.selectedTimedRange(zone)
+		if !okTimes {
+			return domaincalendar.EventUpdate{}, draftAmbiguousLocalTime
+		}
+		draft, err = domaincalendar.NewTimedEventUpdateDraft(subject, start, end)
 	}
-	start, okStart := selectedInstant(c.start, sourceStart, zone)
-	end, okEnd := selectedInstant(c.end, sourceEnd, zone)
-	if !okStart || !okEnd {
-		return domaincalendar.EventUpdate{}, draftAmbiguousLocalTime
-	}
-	draft, err := domaincalendar.NewTimedEventUpdateDraft(subject, start, end)
 	if err != nil {
 		return domaincalendar.EventUpdate{}, draftInvalidTime
 	}
@@ -411,6 +475,20 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 		return domaincalendar.EventUpdate{}, draftInvalidTime
 	}
 	return update, draftOK
+}
+
+// selectedTimedRange resolves the form's wall times. A time the person left
+// as it was on a timed event keeps its exact original instant.
+func (c *composer) selectedTimedRange(zone *time.Location) (start, end time.Time, ok bool) {
+	sourceStart, sourceEnd, sourceTimed := c.versioned.Occurrence().Time().Timed()
+	if !sourceTimed {
+		start, okStart := resolveLocal(c.start, zone)
+		end, okEnd := resolveLocal(c.end, zone)
+		return start, end, okStart && okEnd
+	}
+	start, okStart := selectedInstant(c.start, sourceStart, zone)
+	end, okEnd := selectedInstant(c.end, sourceEnd, zone)
+	return start, end, okStart && okEnd
 }
 
 // selectedInstant returns original when the wall-clock minute shown for it is
