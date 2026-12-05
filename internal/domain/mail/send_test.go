@@ -2,6 +2,7 @@ package mail_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,28 @@ func TestRecipientsMustBeNonEmptyAndKeepTheirOrder(t *testing.T) {
 	again := list.List()
 	if again[0].Value() != "a@example.test" || again[1].Value() != "b@example.test" {
 		t.Errorf("recipient list shares storage with callers: %q, %q", again[0].Value(), again[1].Value())
+	}
+}
+
+func TestRecipientsDropCaseInsensitiveDuplicatesKeepingTheFirst(t *testing.T) {
+	t.Parallel()
+	list, err := mail.NewRecipients([]mail.Recipient{
+		recipient(t, "a@example.test"),
+		recipient(t, "B@Example.Test"),
+		recipient(t, "A@EXAMPLE.test"),
+		recipient(t, "b@example.test"),
+		recipient(t, "c@example.test"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range list.List() {
+		got = append(got, r.Value())
+	}
+	want := []string{"a@example.test", "B@Example.Test", "c@example.test"}
+	if !slices.Equal(got, want) {
+		t.Errorf("recipients = %q, want %q", got, want)
 	}
 }
 
