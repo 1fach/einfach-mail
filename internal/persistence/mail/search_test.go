@@ -339,6 +339,7 @@ func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
 		searchRow{id: "from", subject: "x", from: "Jörg Müller", fromAddr: "joerg@example.test", age: 4 * time.Hour},
 		searchRow{id: "preview", subject: "x", preview: "Grüße aus Köln", age: 5 * time.Hour},
 		searchRow{id: "plain", subject: "cafe without accent", age: 6 * time.Hour},
+		searchRow{id: "caps", subject: "x", from: "Özgür Çelik", fromAddr: "oc@example.test", age: 7 * time.Hour},
 	)
 	cases := map[string]string{
 		"CAFÉ":         "cafe",
@@ -353,6 +354,8 @@ func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
 		"GRÜSSE":       "preview",
 		"köln":         "preview",
 		"CAFE":         "plain",
+		"özgür çelik":  "caps",
+		"ÇELIK":        "caps",
 	}
 	for text, want := range cases {
 		if got := strings.Join(searchIDs(t, env, inbox, text, 50), ","); got != want {

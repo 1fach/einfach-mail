@@ -79,6 +79,7 @@ func TestPreviewCacheSearchFoldsUnicodeCase(t *testing.T) {
 		"ÜBER":         "message-b",
 		"STRASSE":      "message-c",
 		"hauptstrasse": "message-c",
+		"HAUPTSTRAßE":  "message-c",
 	} {
 		query := applicationtest.Must(domainmail.ParseSearchQuery(text))
 		got, err := cache.SearchMessages(context.Background(), inbox, query, appmail.MaxSearchHits)
