@@ -498,10 +498,11 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 
 	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
 
-	// Rewind the cache to schema version 18: no link table, no links.
+	// Rewind the cache to schema version 18: no link table, no links, no all-day marker column.
 	db := env.accountDB.DB()
 	for _, statement := range []string{
 		`DROP TABLE calendar_series_exception`,
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN is_all_day`,
 		`PRAGMA user_version = 18`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {

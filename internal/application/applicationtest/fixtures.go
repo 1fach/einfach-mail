@@ -158,7 +158,7 @@ func CreatedOccurrence(creation domaincalendar.EventCreation, id string) domainc
 
 // Versioned pairs an occurrence with a synthetic provider version.
 func Versioned(occurrence domaincalendar.Occurrence) domaincalendar.VersionedEvent {
-	return Must(domaincalendar.NewVersionedEvent(occurrence, Must(domaincalendar.NewEventVersion("v1"))))
+	return domaincalendar.NewVersionedEvent(occurrence, Must(domaincalendar.NewEventVersion("v1")))
 }
 
 // Must returns value, panicking when err is set. It builds fixtures from

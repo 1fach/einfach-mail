@@ -63,10 +63,7 @@ func version(t *testing.T, value string) calendar.EventVersion {
 func versionedPlanning(t *testing.T) calendar.VersionedEvent {
 	t.Helper()
 	occurrence := timedOccurrence(t, viewForAccount(t, "synthetic-account"), "synthetic-event", "Planning", timestamp(9), timestamp(10))
-	event, err := calendar.NewVersionedEvent(occurrence, version(t, "version-1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	event := calendar.NewVersionedEvent(occurrence, version(t, "version-1"))
 	return event
 }
 
@@ -155,10 +152,7 @@ func TestUpdateWithoutCapturedSubjectCountsAsAChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := calendar.NewVersionedEvent(untitled, version(t, "version-1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := calendar.NewVersionedEvent(untitled, version(t, "version-1"))
 	if _, err := calendar.NewEventUpdate(source, updateDraft(t, "Planning", timestamp(9), timestamp(10))); err != nil {
 		t.Errorf("adding a subject was not a change: %v", err)
 	}

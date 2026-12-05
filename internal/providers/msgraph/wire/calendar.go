@@ -456,11 +456,7 @@ func (ev WireCalendarEvent) ToVersionedEvent(view calendar.ViewReference) (calen
 	if err != nil {
 		return calendar.VersionedEvent{}, err
 	}
-	versioned, err := calendar.NewVersionedEvent(occ, version)
-	if err != nil {
-		return calendar.VersionedEvent{}, transport.ErrInvalidRecord
-	}
-	return versioned, nil
+	return calendar.NewVersionedEvent(occ, version), nil
 }
 
 func (ev WireCalendarEvent) hasSupportedWriteShape() bool {
@@ -468,9 +464,9 @@ func (ev WireCalendarEvent) hasSupportedWriteShape() bool {
 	isOrg := ev.IsOrganizer != nil && *ev.IsOrganizer
 	noAttendees := ev.Attendees != nil && len(*ev.Attendees) == 0
 	notOnline := ev.IsOnlineMeeting != nil && !*ev.IsOnlineMeeting
-	notAllDay := ev.IsAllDay.State == FieldValue && !ev.IsAllDay.Value
+	knownAllDay := ev.IsAllDay.State == FieldValue
 	validSubject := ev.Subject.State == FieldValue && isValidEditableSubject(ev.Subject.Value)
-	return isSingle && isOrg && noAttendees && notOnline && notAllDay && validSubject
+	return isSingle && isOrg && noAttendees && notOnline && knownAllDay && validSubject
 }
 
 func isValidEditableSubject(subject string) bool {
@@ -608,29 +604,51 @@ type wireCreateDateTime struct {
 	TimeZone string `json:"timeZone"`
 }
 
+// encodeTimeRange writes a timed or all-day range as Graph's start and
+// end. Both are written in UTC: Graph requires the midnight start and end of
+// an all-day event in one time zone, and UTC is the zone it returns them in,
+// which the read adapter turns back into the same dates. An all-day end is
+// the exclusive next date.
+func encodeTimeRange(occurrenceTime calendar.OccurrenceTime) (start, end wireCreateDateTime, err error) {
+	startInstant, endInstant, timed := occurrenceTime.Timed()
+	if !timed {
+		startDate, endDate, _ := occurrenceTime.AllDay()
+		startInstant, endInstant = startDate.MidnightUTC(), endDate.MidnightUTC()
+	}
+	startText, err := formatGraphUTCDateTime(startInstant)
+	if err != nil {
+		return start, end, err
+	}
+	endText, err := formatGraphUTCDateTime(endInstant)
+	if err != nil {
+		return start, end, err
+	}
+	return wireCreateDateTime{DateTime: startText, TimeZone: "UTC"},
+		wireCreateDateTime{DateTime: endText, TimeZone: "UTC"}, nil
+}
+
 // EncodeCreateCalendarEventRequest encodes a POST /me/calendar/events payload with transactionId.
 func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, error) {
-	start, end, ok := creation.Draft().Time().Timed()
-	if !ok {
-		return nil, transport.ErrInvalidRecord
-	}
-	startStr, err := formatGraphUTCDateTime(start)
+	occurrenceTime := creation.Draft().Time()
+	start, end, err := encodeTimeRange(occurrenceTime)
 	if err != nil {
 		return nil, err
 	}
-	endStr, err := formatGraphUTCDateTime(end)
-	if err != nil {
-		return nil, err
+	var allDay *bool
+	if occurrenceTime.IsAllDay() {
+		allDay = ptr(true)
 	}
 	payload, err := json.Marshal(struct {
 		Subject       string             `json:"subject"`
 		Start         wireCreateDateTime `json:"start"`
 		End           wireCreateDateTime `json:"end"`
+		IsAllDay      *bool              `json:"isAllDay,omitempty"`
 		TransactionID string             `json:"transactionId"`
 	}{
 		Subject:       creation.Draft().Subject(),
-		Start:         wireCreateDateTime{DateTime: startStr, TimeZone: "UTC"},
-		End:           wireCreateDateTime{DateTime: endStr, TimeZone: "UTC"},
+		Start:         start,
+		End:           end,
+		IsAllDay:      allDay,
 		TransactionID: creation.ID().UUID().String(),
 	})
 	if err != nil {
@@ -640,6 +658,9 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 }
 
 // EncodeCalendarEventUpdateRequest encodes a minimal PATCH /me/events/{id} payload.
+//
+// isAllDay is sent only when the update turns a timed event all-day or an
+// all-day event timed; moving the dates of an all-day event sends start and end.
 func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, error) {
 	source := update.Source().Occurrence()
 	draft := update.Draft()
@@ -652,40 +673,39 @@ func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, erro
 	}
 
 	var startPtr, endPtr *wireCreateDateTime
+	var allDayPtr *bool
 	if !source.Time().Equal(draft.Time()) {
-		start, end, ok := draft.Time().Timed()
-		if !ok {
-			return nil, transport.ErrInvalidRecord
-		}
-		startStr, err := formatGraphUTCDateTime(start)
+		start, end, err := encodeTimeRange(draft.Time())
 		if err != nil {
 			return nil, err
 		}
-		endStr, err := formatGraphUTCDateTime(end)
-		if err != nil {
-			return nil, err
+		startPtr, endPtr = &start, &end
+		if source.Time().IsAllDay() != draft.Time().IsAllDay() {
+			allDayPtr = ptr(draft.Time().IsAllDay())
 		}
-		startPtr = &wireCreateDateTime{DateTime: startStr, TimeZone: "UTC"}
-		endPtr = &wireCreateDateTime{DateTime: endStr, TimeZone: "UTC"}
 	}
 
 	if subjectPtr == nil && startPtr == nil {
 		return nil, transport.ErrInvalidRecord
 	}
 	payload, err := json.Marshal(struct {
-		Subject *string             `json:"subject,omitempty"`
-		Start   *wireCreateDateTime `json:"start,omitempty"`
-		End     *wireCreateDateTime `json:"end,omitempty"`
+		Subject  *string             `json:"subject,omitempty"`
+		Start    *wireCreateDateTime `json:"start,omitempty"`
+		End      *wireCreateDateTime `json:"end,omitempty"`
+		IsAllDay *bool               `json:"isAllDay,omitempty"`
 	}{
-		Subject: subjectPtr,
-		Start:   startPtr,
-		End:     endPtr,
+		Subject:  subjectPtr,
+		Start:    startPtr,
+		End:      endPtr,
+		IsAllDay: allDayPtr,
 	})
 	if err != nil {
 		return nil, transport.ErrInvalidRecord
 	}
 	return payload, nil
 }
+
+func ptr[T any](value T) *T { return &value }
 
 func confirmCalendarEventUpdate(
 	update calendar.EventUpdate,

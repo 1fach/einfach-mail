@@ -398,13 +398,12 @@ func TestCalendarErrorMessages(t *testing.T) {
 		calendar.ErrInvalidOccurrenceTime:   "calendar occurrence bounds must be non-empty and ordered",
 		calendar.ErrIncompleteNewOccurrence: "a new calendar occurrence is missing required time fields",
 		calendar.ErrInvalidEventVersion:     "calendar event version must be bounded and control-free",
-		calendar.ErrInvalidVersionedEvent:   "versioned calendar event must use timed values",
-		calendar.ErrInvalidEventUpdateDraft: "calendar event update must contain a title and ordered UTC times",
+		calendar.ErrInvalidEventUpdateDraft: "calendar event update must contain a title and an ordered UTC or date range",
 		calendar.ErrNoEventChanges:          "calendar event update must change at least one value",
 		calendar.ErrInvalidEventCreationID:  "calendar creation identifier must be a UUID",
 		calendar.ErrInvalidEventTimeZone:    "calendar event time zone must be a non-empty identifier",
 		calendar.ErrInvalidEventCreation:    "calendar event endpoints must fit the selected view",
-		calendar.ErrInvalidEventDraft:       "calendar event draft must contain a title and ordered timed values",
+		calendar.ErrInvalidEventDraft:       "calendar event draft must contain a title and an ordered time or date range",
 	}
 	for err, want := range messages {
 		if err.Error() != want {
