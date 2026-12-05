@@ -332,6 +332,17 @@ func (p *Provider) lookupEXAddress(ctx context.Context, session *accountSession,
 	return "", false
 }
 
+// SearchMessages implements [appmail.MailProvider]. EWS server search is not
+// built yet, and the account does not declare MailActionSearchServer.
+func (p *Provider) SearchMessages(
+	context.Context,
+	domainmail.FolderReference,
+	domainmail.SearchQuery,
+	domainshared.Option[appmail.SearchCursor],
+) (appmail.SearchPage, error) {
+	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
+}
+
 // FetchMessageBody implements [appmail.MailProvider]. It tries
 // IncludeMimeContent first and falls back to GetItem(BodyType=Best), treating
 // an empty <Body/> as "".

@@ -3,6 +3,7 @@ package applicationtest
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -355,6 +356,62 @@ func (c *MailCache) ListMessages(_ context.Context, folder domainmail.FolderRefe
 	return messages, nil
 }
 
+// SearchMessages implements appmail.MailCache. It matches the subject, the
+// sender names and addresses and the preview, ignoring case, newest first.
+func (c *MailCache) SearchMessages(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	query domainmail.SearchQuery,
+	limit int,
+) ([]domainmail.Message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("SearchMessages", folder.AccountID()); err != nil {
+		return nil, err
+	}
+	if limit < 1 || query.IsZero() {
+		return nil, appshared.ErrCacheInvalidData
+	}
+	needle := strings.ToLower(query.Text())
+	var found []domainmail.Message
+	for _, entry := range c.messages[folder] {
+		if strings.Contains(searchableText(entry.message), needle) {
+			found = append(found, entry.message)
+		}
+	}
+	slices.SortStableFunc(found, func(a, b domainmail.Message) int {
+		return b.Metadata().ReceivedAt().Compare(a.Metadata().ReceivedAt())
+	})
+	if len(found) > limit {
+		found = found[:limit]
+	}
+	return found, nil
+}
+
+// searchableText is the lower-cased text a cache search matches.
+func searchableText(message domainmail.Message) string {
+	meta := message.Metadata()
+	var parts []string
+	if subject, ok := meta.Subject().Get(); ok {
+		parts = append(parts, subject)
+	}
+	for _, mailbox := range []domainshared.Option[domainmail.Mailbox]{meta.Origin().From(), meta.Origin().Sender()} {
+		if m, ok := mailbox.Get(); ok {
+			parts = append(parts, m.Address())
+			if name, ok := m.DisplayName().Get(); ok {
+				parts = append(parts, name)
+			}
+		}
+	}
+	if preview, ok := meta.Preview().Get(); ok {
+		parts = append(parts, preview.Value())
+	}
+	return strings.ToLower(strings.Join(parts, "\n"))
+}
+
 // ReadMessage implements appmail.MailCache.
 func (c *MailCache) ReadMessage(
 	_ context.Context,
@@ -668,6 +725,14 @@ type MailProvider struct {
 	// SetDraftRecipientsFn scripts SetReplyAllDraftRecipients and sees the set.
 	SetDraftRecipientsFn func(recipients domainmail.ReplyAllRecipients) error
 
+	// SearchFn scripts SearchMessages. Without it the provider has no server search.
+	SearchFn func(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		query domainmail.SearchQuery,
+		cursor domainshared.Option[appmail.SearchCursor],
+	) (appmail.SearchPage, error)
+
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
 
@@ -800,6 +865,21 @@ func (p *MailProvider) MessageDeltaPage(
 	}
 	p.Deltas[folder] = queue[1:]
 	return queue[0].Response, queue[0].Err
+}
+
+// SearchMessages implements appmail.MailProvider. It is a read, so it is not
+// logged as a write.
+func (p *MailProvider) SearchMessages(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	query domainmail.SearchQuery,
+	cursor domainshared.Option[appmail.SearchCursor],
+) (appmail.SearchPage, error) {
+	p.Record("SearchMessages")
+	if p.SearchFn == nil {
+		return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
+	}
+	return p.SearchFn(ctx, folder, query, cursor)
 }
 
 // FetchMessageBody implements appmail.MailProvider.

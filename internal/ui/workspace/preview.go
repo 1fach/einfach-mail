@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -238,6 +239,10 @@ func (p *previewProvider) MessageDeltaPage(_ context.Context, folder domainmail.
 	}
 	link := domainmail.NewDeltaLink("https://preview.example.test/delta/" + folder.FolderID().Value())
 	return appmail.NewDeltaPageResponse(domainmail.NewDeltaPage(nil, domainmail.CompletedDeltaRound(link)), 0), nil
+}
+
+func (p *previewProvider) SearchMessages(context.Context, domainmail.FolderReference, domainmail.SearchQuery, domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+	return appmail.SearchPage{}, appshared.ErrUnsupportedOperation
 }
 
 func (p *previewProvider) FetchMessageBody(_ context.Context, _ domainmail.FolderReference, id domainshared.MessageID) (domainmail.MessageBody, error) {
@@ -541,6 +546,38 @@ func (c *previewSessionCache) ListMessages(_ context.Context, folder domainmail.
 	out := make([]domainmail.Message, len(msgs))
 	copy(out, msgs)
 	return out, nil
+}
+
+// SearchMessages matches the subject, the sender and the preview of the
+// synthetic messages, ignoring case, in the order they are seeded (newest first).
+func (c *previewSessionCache) SearchMessages(_ context.Context, folder domainmail.FolderReference, query domainmail.SearchQuery, limit int) ([]domainmail.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	needle := strings.ToLower(query.Text())
+	var out []domainmail.Message
+	for _, msg := range c.messages[folder] {
+		if len(out) == limit {
+			break
+		}
+		if strings.Contains(strings.ToLower(previewSearchText(msg)), needle) {
+			out = append(out, msg)
+		}
+	}
+	return out, nil
+}
+
+func previewSearchText(msg domainmail.Message) string {
+	meta := msg.Metadata()
+	subject, _ := meta.Subject().Get()
+	text := subject
+	if from, ok := meta.Origin().From().Get(); ok {
+		name, _ := from.DisplayName().Get()
+		text += "\n" + name + "\n" + from.Address()
+	}
+	if preview, ok := meta.Preview().Get(); ok {
+		text += "\n" + preview.Value()
+	}
+	return text
 }
 
 func (c *previewSessionCache) ReadMessage(_ context.Context, folder domainmail.FolderReference, id domainshared.MessageID) (appmail.CachedMessage, bool, error) {
