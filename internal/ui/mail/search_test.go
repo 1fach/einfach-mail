@@ -61,7 +61,7 @@ func (c *gatedSearchCache) SearchMessages(ctx context.Context, folder domainmail
 		c.once.Do(func() { close(c.started) })
 		<-c.gate
 	}
-	return c.MailCache.SearchMessages(ctx, folder, q, limit)
+	return c.MailCache.SearchMessages(context.WithoutCancel(ctx), folder, q, limit)
 }
 
 type searchOptions struct {
@@ -423,9 +423,12 @@ func TestServerSearchNeedsTwoCharactersAndPagesOnRequest(t *testing.T) {
 
 	h.typeQuery(t, "q")
 	waitMailUntil(t, h.tt, func() bool {
-		return h.tt.HasText("1 result from the last 90 days on this device.") || h.hasRow(rowQuarterly)
+		return h.tt.HasText("1 result from the last 90 days on this device. Type at least 2 characters to search the server.")
 	}, "the one-character local search")
-	time.Sleep(60 * time.Millisecond)
+	for range 6 {
+		h.tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
 	if n := h.provider.Count("SearchMessages"); n != 0 {
 		t.Fatalf("a one-character query reached the server %d times", n)
 	}
@@ -457,5 +460,36 @@ func TestQueryTextWithControlCharactersShowsAMessageAndDoesNotSearch(t *testing.
 	}
 	if n := h.cache.Count("SearchMessages"); n != 0 {
 		t.Errorf("an invalid query reached the cache %d times", n)
+	}
+}
+
+func TestStaleServerAnswersAreDropped(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: longDebounce, server: true})
+	gate, started := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	h.provider.SearchFn = func(_ context.Context, folder domainmail.FolderReference, q domainmail.SearchQuery, _ domainshared.Option[appmail.SearchCursor]) (appmail.SearchPage, error) {
+		if q.Text() != "quarterly" {
+			return appmail.SearchPage{}, nil
+		}
+		once.Do(func() { close(started) })
+		<-gate // ignores cancellation: only the view's generation can drop this answer
+		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil
+	}
+	h.typeQuery(t, "quarterly")
+	h.tt.Key(0, ui.KeyEnter)
+	<-started
+
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type("lunch")
+	h.tt.Key(0, ui.KeyEnter)
+	h.waitRows(t, []string{rowLunch}, []string{rowQuarterly})
+
+	close(gate)
+	for range 20 {
+		h.tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if h.hasRow(rowServerOnly) || !h.hasRow(rowLunch) {
+		t.Fatalf("a stale server page replaced the current results; texts=%q", h.tt.Texts())
 	}
 }
