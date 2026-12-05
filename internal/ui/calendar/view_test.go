@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -22,6 +23,13 @@ import (
 
 // now is Wednesday of the synthetic fixture week, which starts 2030-01-07.
 var now = time.Date(2030, time.January, 9, 10, 0, 0, 0, time.UTC)
+
+// Regions the headless tester reports to the view, as the desktop's regional
+// formats would. The existing tests run in the Monday-first 24-hour one.
+var (
+	regionDE = i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24}
+	regionUS = i18n.Region{Locale: "en-US", FirstWeekday: time.Sunday, HourCycle: 12}
+)
 
 type harness struct {
 	t           *testing.T
@@ -42,6 +50,13 @@ func newHarness(t *testing.T, caps domainaccount.CalendarCapabilities, setup fun
 }
 
 func newHarnessWithAccount(t *testing.T, account domainaccount.Capabilities, setup func(h *harness)) *harness {
+	t.Helper()
+	return newHarnessInRegion(t, regionDE, account, setup)
+}
+
+// newHarnessInRegion builds the view in a window whose desktop reports region
+// from the first frame the view builds.
+func newHarnessInRegion(t *testing.T, region i18n.Region, account domainaccount.Capabilities, setup func(h *harness)) *harness {
 	t.Helper()
 	caps := account.Calendar()
 	id := applicationtest.AccountID("calendar")
@@ -72,13 +87,22 @@ func newHarnessWithAccount(t *testing.T, account domainaccount.Capabilities, set
 		RequestPermission: func(r appaccount.PermissionRequest) { h.permissions = append(h.permissions, r) },
 		Clock:             &clock,
 	})
+	// The tester renders a frame as it starts, before it can be given a
+	// region, so the view is not built until the region is set.
+	regionSet := false
 	h.tt = ui.NewTester(func(c *ui.Context) {
+		if !regionSet {
+			return
+		}
 		theme.Install(c, false)
 		components.Shell(c, components.ShellSpec{
 			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
 			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
 		})
 	}, 1400, 900)
+	h.tt.SetRegion(region)
+	regionSet = true
+	h.tt.Frame()
 	t.Cleanup(func() {
 		h.cal.Close()
 		h.cal.workers.Wait()
