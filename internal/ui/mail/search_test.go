@@ -626,4 +626,25 @@ func TestAnUncachedResultSaysWhyItDoesNotOpen(t *testing.T) {
 	if h.view.detail.kind != detailEmpty {
 		t.Errorf("an uncached result opened the reader (detail kind %v)", h.view.detail.kind)
 	}
+	if h.view.compactPane != compactPaneList {
+		t.Error("activating an uncached result switched to the reader pane")
+	}
+}
+
+// A snapshot of another folder (the selected one vanished in a sync) must not
+// leave the old folder's results on screen.
+func TestASnapshotOfAnotherFolderClearsTheSearch(t *testing.T) {
+	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce})
+	h.typeQuery(t, "quarterly")
+	h.waitRows(t, []string{rowQuarterly}, []string{rowLunch})
+
+	other := h.customRef
+	h.view.applySnapshot(mailSnapshot{folders: h.view.folders, selectedFolder: &other})
+	h.tt.Frame()
+	if got := h.fieldValue(t); got != "" {
+		t.Errorf("search field = %q after the folder changed, want it cleared", got)
+	}
+	if h.hasRow(rowQuarterly) {
+		t.Error("an inbox result outlived a snapshot of another folder")
+	}
 }
