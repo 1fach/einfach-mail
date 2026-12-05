@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -37,14 +38,18 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 // clickWhenReady clicks the control showing text once it is the input target at
 // its point. Tester.Click checks that before sending any input and sends none
 // when it fails, so a control still moving under an async layout pass is
-// retried, never clicked at a stale point.
+// retried, never clicked at a stale point. A disabled control is waited out
+// too: Click reaches it, but its handler does nothing, as a New mail button
+// does while the mail view still syncs.
 func clickWhenReady(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		tt.Frame()
-		err := tt.Click(text)
-		if err == nil {
+		var err error
+		if info, ok := tt.Access(text); ok && info.Disabled {
+			err = fmt.Errorf("ui: %q is disabled", text)
+		} else if err = tt.Click(text); err == nil {
 			return
 		}
 		if time.Now().After(deadline) {
