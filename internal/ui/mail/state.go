@@ -227,6 +227,11 @@ type View struct {
 	pendingSend       *domainmail.PendingSend
 	pendingSendErr    error
 
+	// signature is the account's signature once signatureLoaded; a failed
+	// load settles as loaded with the empty signature.
+	signature       domainmail.Signature
+	signatureLoaded bool
+
 	listState           messageListState
 	listErr             error
 	listWidth           float32
@@ -291,6 +296,9 @@ func NewView(opts Options) *View {
 		syncStatus:         syncLoadingCache,
 		writeRecovery:      recoveryInitialSyncRequired,
 		folderWriteSyncReq: true,
+	}
+	if opts.Workflow != nil {
+		v.loadSignature()
 	}
 	if opts.SkipInitialLoad || opts.Workflow == nil {
 		v.syncStatus = syncIdle
