@@ -1242,17 +1242,19 @@ func encodeDraftRecipientsPatch(recipients mail.ReplyAllRecipients) ([]byte, err
 }
 
 // confirmDraftRecipients compares the PATCH response to the requested set. Any
-// difference, missing field or unparsable address fails, because the draft then
-// does not provably address exactly who the user was shown.
+// difference, missing field, unparsable address or any Bcc fails, because the
+// draft then does not provably address exactly who the user was shown. Reply
+// all sets no Bcc, so a non-empty Bcc echo is a server-added recipient.
 func confirmDraftRecipients(raw []byte, want mail.ReplyAllRecipients) error {
 	var echoed struct {
-		To []WireRecipient `json:"toRecipients"`
-		Cc []WireRecipient `json:"ccRecipients"`
+		To  []WireRecipient `json:"toRecipients"`
+		Cc  []WireRecipient `json:"ccRecipients"`
+		Bcc []WireRecipient `json:"bccRecipients"`
 	}
-	if err := json.Unmarshal(raw, &echoed); err != nil || echoed.To == nil || echoed.Cc == nil {
+	if err := json.Unmarshal(raw, &echoed); err != nil || echoed.To == nil || echoed.Cc == nil || echoed.Bcc == nil {
 		return transport.ErrInvalidResponse
 	}
-	if !sameAddresses(echoed.To, want.To()) || !sameAddresses(echoed.Cc, want.Cc()) {
+	if len(echoed.Bcc) != 0 || !sameAddresses(echoed.To, want.To()) || !sameAddresses(echoed.Cc, want.Cc()) {
 		return transport.ErrInvalidResponse
 	}
 	return nil

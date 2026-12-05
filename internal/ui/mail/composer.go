@@ -620,7 +620,7 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	case composerCacheFailed:
 		return sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
 	case composerDraftNotSent:
-		return "The reply all was saved as a draft but not sent: its recipients could not be confirmed. Check Drafts. The app will not retry or resend it automatically.", theme.ToneWarning, true, ""
+		return "The reply all was saved as a draft but not sent: its recipients could not be confirmed. The draft may still list recipients that were not shown here, so check them in Drafts before sending it from another app. The app will not retry or resend it automatically.", theme.ToneWarning, true, ""
 	case composerCacheUnavailable:
 		return "The local encrypted cache could not confirm send status. Resolve cache access before another send.", theme.ToneError, true, ""
 	case composerDuplicateConfirmation:

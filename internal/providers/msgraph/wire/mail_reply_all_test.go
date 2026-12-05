@@ -69,7 +69,7 @@ func TestAPI_SetReplyAllDraftRecipientsPatchesExactlyTheShownSet(t *testing.T) {
 				mu.Lock()
 				method, path, body = r.Method, r.URL.Path, string(raw)
 				mu.Unlock()
-				_, _ = w.Write([]byte(`{"id":"draft-ra-1","toRecipients":[` + strings.Join(mapGraph(tc.to), ",") + `],"ccRecipients":[` + strings.Join(mapGraph(tc.cc), ",") + `]}`))
+				_, _ = w.Write([]byte(`{"id":"draft-ra-1","toRecipients":[` + strings.Join(mapGraph(tc.to), ",") + `],"ccRecipients":[` + strings.Join(mapGraph(tc.cc), ",") + `],"bccRecipients":[]}`))
 			}))
 			draftID, _ := shared.NewMessageID("draft-ra-1")
 			if err := api.SetReplyAllDraftRecipients(context.Background(), draftID, replyAllRecipients(t, tc.to, tc.cc), syntheticToken(t)); err != nil {
