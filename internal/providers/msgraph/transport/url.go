@@ -19,7 +19,7 @@ const (
 	// FolderSelect is the Graph $select projection for folder listing and well-known folder lookup.
 	FolderSelect = "id,displayName,isHidden,unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
-	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview"
+	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments"
 	// ForwardSourceSelect is the Graph $select projection for verified plain-text forward source reads.
 	ForwardSourceSelect = "id,from,toRecipients,ccRecipients,subject,sentDateTime,body"
 	// ReplyContextSelect is the Graph $select projection for the addressing a reply all is computed from.

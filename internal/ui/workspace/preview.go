@@ -776,6 +776,10 @@ func mustPreviewMessage(
 	return domainmail.NewMessage(folder, mid, meta)
 }
 
+func withPreviewAttachments(msg domainmail.Message, hasAttachments domainshared.Option[bool]) domainmail.Message {
+	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithHasAttachments(hasAttachments))
+}
+
 func previewSeedMail(
 	accountID domainshared.AccountID,
 	now time.Time,
@@ -836,6 +840,12 @@ func previewSeedMail(
 		"Welcome to Einfach Mail",
 		"Synthetic sent message for preview validation.",
 	)
+
+	// Show every attachment state: attachments with a follow-up flag, a known
+	// absence, attachments alone, and an unknown value (the sent message).
+	m1 = withPreviewAttachments(m1, domainshared.Some(true))
+	m2 = withPreviewAttachments(m2, domainshared.Some(false))
+	m3 = withPreviewAttachments(m3, domainshared.Some(true))
 
 	messages := map[domainmail.FolderReference][]domainmail.Message{
 		inbox.Reference(): {m1, m2, m3},

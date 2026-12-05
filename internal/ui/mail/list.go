@@ -206,6 +206,9 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 				if s.unread {
 					subjText.Bold()
 				}
+				if s.hasAttachments {
+					ui.Icon(c, paperclipIcon).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				}
 				switch s.flagStatus {
 				case domainmail.FollowUpFlagged:
 					ui.Icon(c, flagIcon).FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
@@ -230,6 +233,7 @@ type messageRowSummary struct {
 	timeLabel         string
 	unread            bool
 	flagStatus        domainmail.FollowUpFlagStatus
+	hasAttachments    bool
 	preview           string
 	accessibleLabel   string
 	accessibleDetails string
@@ -248,6 +252,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	}
 	unread := meta.ReadState() == domainmail.ReadStateUnread
 	flagStatus, _ := meta.FollowUpFlagStatus().Get()
+	hasAttachments, _ := meta.HasAttachments().Get()
 	previewText := ""
 	if pv, ok := meta.Preview().Get(); ok {
 		previewText = pv.Value()
@@ -264,6 +269,9 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	case domainmail.FollowUpComplete:
 		details = append(details, "Flag complete")
 	}
+	if hasAttachments {
+		details = append(details, "Has attachments")
+	}
 	if previewText != "" {
 		details = append(details, previewText)
 	}
@@ -276,6 +284,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		timeLabel:         tm,
 		unread:            unread,
 		flagStatus:        flagStatus,
+		hasAttachments:    hasAttachments,
 		preview:           previewText,
 		accessibleLabel:   fmt.Sprintf("%s. %s", senderFull, subject),
 		accessibleDetails: strings.Join(details, ". "),

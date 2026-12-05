@@ -1,0 +1,205 @@
+package mail_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"einfach-mail/internal/application/applicationtest"
+	appmail "einfach-mail/internal/application/mail"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+var rescanCutoff = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// rescanFixture is a cache that was last synchronized under schema 20 and then
+// upgraded: three cached messages with no attachment flag, a folder write
+// marker, and a pending send.
+type rescanFixture struct {
+	env     *mailTestEnv
+	inbox   domainmail.FolderReference
+	a, b    domainshared.MessageID
+	ghost   domainshared.MessageID
+	pending domainmail.PendingSend
+}
+
+func newUpgradedRescanFixture(t *testing.T) *rescanFixture {
+	t.Helper()
+	ctx := context.Background()
+	f := &rescanFixture{
+		env:   newMailTestEnv(t),
+		a:     applicationtest.MessageID("a"),
+		b:     applicationtest.MessageID("b"),
+		ghost: applicationtest.MessageID("ghost"),
+	}
+	f.inbox = seedFolder(t, f.env, "inbox")
+	state, err := f.env.cache.EnsureFolderSyncState(ctx, f.inbox, rescanCutoff)
+	if err != nil {
+		t.Fatalf("EnsureFolderSyncState failed: %v", err)
+	}
+	commitPage(t, f.env, f.inbox, state, []domainmail.DeltaChange{
+		upsertWithAttachments(f.a, rescanCutoff.Add(3*time.Hour), nil),
+		upsertWithAttachments(f.b, rescanCutoff.Add(2*time.Hour), nil),
+		upsertWithAttachments(f.ghost, rescanCutoff.Add(time.Hour), nil),
+	}, rescanCutoff.Add(4*time.Hour))
+
+	if err := f.env.cache.RequireFolderWriteSync(ctx, f.inbox); err != nil {
+		t.Fatalf("RequireFolderWriteSync failed: %v", err)
+	}
+	recipient, _ := domainmail.ParseRecipient("ada@example.test")
+	subject, _ := domainmail.ParseSubject("Synthetic subject")
+	f.pending = domainmail.NewPendingNewMessage(
+		f.env.accountID,
+		domainmail.SendAttempt{OperationID: domainmail.NewSendOperationID(), CreatedAt: rescanCutoff},
+		recipient,
+		subject,
+	)
+	if err := f.env.cache.StagePendingSend(ctx, f.pending); err != nil {
+		t.Fatalf("StagePendingSend failed: %v", err)
+	}
+
+	// Rewind to what a schema 20 cache held, then reopen so migration 21 runs.
+	db := f.env.accountDB.DB()
+	for _, statement := range []string{
+		`ALTER TABLE mail_messages DROP COLUMN has_attachments`,
+		`UPDATE mail_account_sync_scope SET query_version = 3`,
+		`PRAGMA user_version = 20`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("rewind to schema 20 (%s): %v", statement, err)
+		}
+	}
+	f.env.reopen(t)
+	return f
+}
+
+func (f *rescanFixture) state(t *testing.T) appmail.SyncState {
+	t.Helper()
+	state, err := f.env.cache.EnsureFolderSyncState(context.Background(), f.inbox, rescanCutoff)
+	if err != nil {
+		t.Fatalf("EnsureFolderSyncState failed: %v", err)
+	}
+	return state
+}
+
+func (f *rescanFixture) requireVisible(t *testing.T, label string, want map[domainshared.MessageID]domainshared.Option[bool]) {
+	t.Helper()
+	messages, err := f.env.cache.ListMessages(context.Background(), f.inbox)
+	if err != nil || len(messages) != len(want) {
+		t.Fatalf("%s: ListMessages = %d messages, %v; want %d", label, len(messages), err, len(want))
+	}
+	for _, message := range messages {
+		wantFlag, ok := want[message.ID()]
+		if !ok {
+			t.Errorf("%s: unexpected message %s", label, message.ID().Value())
+			continue
+		}
+		if got := message.Metadata().HasAttachments(); got != wantFlag {
+			t.Errorf("%s: %s flag = %v, want %v", label, message.ID().Value(), got, wantFlag)
+		}
+	}
+}
+
+func (f *rescanFixture) requireMarkersSurvive(t *testing.T, label string) {
+	t.Helper()
+	ctx := context.Background()
+	if required, err := f.env.cache.FolderWriteSyncRequired(ctx, f.inbox); err != nil || !required {
+		t.Errorf("%s: folder write marker = (%v, %v), want it kept until a complete round commits", label, required, err)
+	}
+	if _, found, err := f.env.cache.LoadPendingSend(ctx, f.env.accountID); err != nil || !found {
+		t.Errorf("%s: pending send = (%v, %v), want it kept", label, found, err)
+	}
+}
+
+// Migration 21 must start a real replacement scan, not just discard the delta
+// link: a message the server dropped before the upgrade is pruned by the first
+// complete round, and a migrated row shows no paperclip until the scan reaches it.
+func TestMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
+	t.Parallel()
+	f := newUpgradedRescanFixture(t)
+	ctx := context.Background()
+	unknown := domainshared.None[bool]()
+
+	state := f.state(t)
+	if !state.IsRebuilding() || state.IsSynchronized() || state.Request().IsSome() {
+		t.Fatalf("migrated state = %v, want a replacement scan that awaits the initial query", state)
+	}
+	f.requireVisible(t, "after the upgrade", map[domainshared.MessageID]domainshared.Option[bool]{
+		f.a: unknown, f.b: unknown, f.ghost: unknown,
+	})
+	f.requireMarkersSurvive(t, "after the upgrade")
+
+	done := domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{
+			upsertWithAttachments(f.a, rescanCutoff.Add(3*time.Hour), optionalFlag(domainshared.Some(true))),
+			upsertWithAttachments(f.b, rescanCutoff.Add(2*time.Hour), optionalFlag(domainshared.Some(false))),
+		},
+		domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/delta-new")),
+	)
+	final, err := f.env.cache.CommitMessageDeltaPage(ctx, f.inbox, state, done, rescanCutoff.Add(5*time.Hour))
+	if err != nil {
+		t.Fatalf("complete round failed: %v", err)
+	}
+	if final.IsRebuilding() || !final.IsSynchronized() {
+		t.Fatalf("final state = %v, want synchronized and not rebuilding", final)
+	}
+	f.requireVisible(t, "after the complete round", map[domainshared.MessageID]domainshared.Option[bool]{
+		f.a: domainshared.Some(true), f.b: domainshared.Some(false),
+	})
+	if _, err := f.env.cache.ListMessages(ctx, f.inbox); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := f.env.cache.LoadPendingSend(ctx, f.env.accountID); err != nil || !found {
+		t.Errorf("pending send after the scan = (%v, %v), want it kept", found, err)
+	}
+}
+
+// An interrupted scan prunes nothing and resumes where it stopped, even after
+// the cache is reopened.
+func TestInterruptedMigrationScanPrunesNothingAndResumes(t *testing.T) {
+	t.Parallel()
+	f := newUpgradedRescanFixture(t)
+	ctx := context.Background()
+	unknown := domainshared.None[bool]()
+
+	first := domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{
+			upsertWithAttachments(f.a, rescanCutoff.Add(3*time.Hour), optionalFlag(domainshared.Some(true))),
+		},
+		domainmail.NextDeltaPage(domainmail.NewDeltaLink("https://example.test/page-2")),
+	)
+	interrupted, err := f.env.cache.CommitMessageDeltaPage(ctx, f.inbox, f.state(t), first, rescanCutoff.Add(5*time.Hour))
+	if err != nil {
+		t.Fatalf("first page failed: %v", err)
+	}
+	if !interrupted.IsRebuilding() || !interrupted.NextLink().IsSome() {
+		t.Fatalf("state after the first page = %v, want a scan resuming at its next link", interrupted)
+	}
+	f.requireVisible(t, "mid-scan", map[domainshared.MessageID]domainshared.Option[bool]{
+		f.a: domainshared.Some(true), f.b: unknown, f.ghost: unknown,
+	})
+
+	f.env.reopen(t)
+	resumed := f.state(t)
+	if !resumed.IsRebuilding() || resumed.Request() != interrupted.NextLink() {
+		t.Fatalf("state after reopening = %v, want the scan to resume at %v", resumed, interrupted.NextLink())
+	}
+	f.requireVisible(t, "after reopening mid-scan", map[domainshared.MessageID]domainshared.Option[bool]{
+		f.a: domainshared.Some(true), f.b: unknown, f.ghost: unknown,
+	})
+	f.requireMarkersSurvive(t, "after reopening mid-scan")
+
+	last := domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{
+			upsertWithAttachments(f.b, rescanCutoff.Add(2*time.Hour), optionalFlag(domainshared.Some(false))),
+		},
+		domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/delta-new")),
+	)
+	if _, err := f.env.cache.CommitMessageDeltaPage(ctx, f.inbox, resumed, last, rescanCutoff.Add(6*time.Hour)); err != nil {
+		t.Fatalf("last page failed: %v", err)
+	}
+	f.requireVisible(t, "after the resumed scan completes", map[domainshared.MessageID]domainshared.Option[bool]{
+		f.a: domainshared.Some(true), f.b: domainshared.Some(false),
+	})
+}

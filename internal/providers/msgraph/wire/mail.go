@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -801,7 +802,10 @@ type WireMessageChange struct {
 	IsRead           Field[bool]             `json:"isRead"`
 	Flag             Field[WireFollowUpFlag] `json:"flag"`
 	BodyPreview      Field[string]           `json:"bodyPreview"`
-	Removed          *Removed                `json:"@removed"`
+	// HasAttachments stays raw so a value that is not a JSON boolean can
+	// become "unknown" instead of failing the whole page.
+	HasAttachments Field[json.RawMessage] `json:"hasAttachments"`
+	Removed        *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -829,6 +833,7 @@ func (c WireMessageChange) ToDomain() (mail.DeltaChange, error) {
 		return mail.DeltaChange{}, err
 	}
 	applyPreviewField(c.BodyPreview, &patch)
+	applyHasAttachmentsField(c.HasAttachments, &patch)
 	return mail.NewUpsertChange(id, patch), nil
 }
 
@@ -912,6 +917,23 @@ func applyPreviewField(preview Field[string], patch *mail.MessageMetadataPatch) 
 		} else {
 			patch.SetPreview(shared.None[mail.Preview]())
 		}
+	}
+}
+
+// applyHasAttachmentsField leaves the flag unchanged when Graph omits it. Only
+// the JSON literals true and false are known; null or any other value makes
+// the flag unknown and never true.
+func applyHasAttachmentsField(hasAttachments Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
+	if hasAttachments.State == FieldMissing {
+		return
+	}
+	switch string(bytes.TrimSpace(hasAttachments.Value)) {
+	case "true":
+		patch.SetHasAttachments(shared.Some(true))
+	case "false":
+		patch.SetHasAttachments(shared.Some(false))
+	default:
+		patch.SetHasAttachments(shared.None[bool]())
 	}
 }
 
