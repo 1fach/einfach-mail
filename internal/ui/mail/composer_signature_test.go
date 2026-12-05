@@ -205,8 +205,9 @@ func TestComposerSkipsSignatureWhileASendNeedsResolution(t *testing.T) {
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded && h.view.pendingSend != nil }, "pending send and signature loaded")
 
-	if err := tt.Click("New mail"); err != nil {
-		t.Fatalf("open composer: %v", err)
+	h.view.openNewComposer()
+	if h.view.composer == nil {
+		t.Fatal("composer did not open")
 	}
 	if got := h.view.composer.body; got != "" {
 		t.Fatalf("composer body = %q, want empty while a send needs resolution", got)
@@ -238,6 +239,7 @@ func newGatedSignatureHarness(t *testing.T) (*mailTestHarness, *ui.Tester, chan 
 	h.restartView(workflow)
 	tt := ui.NewTester(h.renderShell, 1280, 800)
 	t.Cleanup(func() { h.view.Close() })
+	h.waitSynced(t, tt)
 	return h, tt, gate
 }
 
@@ -291,5 +293,39 @@ func TestComposerOpensCleanWhenTheSignatureCannotBeLoaded(t *testing.T) {
 	}
 	if got := h.view.composer.body; got != "" {
 		t.Fatalf("body = %q, want empty when the signature cannot be read", got)
+	}
+}
+
+func TestComposerTypingLandsAboveTheSignature(t *testing.T) {
+	// tabsToBody is how many Tab presses reach the body from the field that
+	// has the focus when the composer opens.
+	for _, tc := range []struct {
+		name       string
+		open       string
+		mode       composerMode
+		typeFirst  string
+		tabsToBody int
+	}{
+		{"new message", "New mail", composerNewMessage, "to@example.test", 4},
+		{"reply", "Reply", composerReply, "", 0},
+		{"reply all", "Reply all", composerReplyAll, "", 0},
+		{"forward", "Forward", composerForward, "fwd@example.test", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, tt := newSignedMailHarness(t, syntheticSignatureText)
+			openComposer(t, h, tt, tc.open, tc.mode)
+			if tc.typeFirst != "" {
+				tt.Type(tc.typeFirst)
+			}
+			for range tc.tabsToBody {
+				tt.Key(0, ui.KeyTab)
+			}
+			tt.Type("Synthetic note")
+			tt.Frame()
+			want := "Synthetic note" + wantSignedBody
+			if got := h.view.composer.body; got != want {
+				t.Fatalf("body = %q, want the typed text above the signature: %q", got, want)
+			}
+		})
 	}
 }
