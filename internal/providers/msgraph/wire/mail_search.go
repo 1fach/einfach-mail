@@ -33,7 +33,7 @@ func (a *API) SearchMessages(
 	var target transport.URL
 	var err error
 	if link, ok := cursor.Get(); ok {
-		target, err = a.authority.OpaqueLink(link)
+		target, err = a.authority.SearchOpaqueLink(link)
 	} else {
 		target, err = a.authority.FolderSearchMessagesURL(folder.FolderID().Value(), query)
 	}
@@ -133,7 +133,7 @@ func (a *API) DecodeMessageSearchPage(folder mail.FolderReference, raw []byte) (
 	}
 	next := shared.None[string]()
 	if envelope.NextLink != nil {
-		link, err := a.authority.OpaqueLink(*envelope.NextLink)
+		link, err := a.authority.SearchOpaqueLink(*envelope.NextLink)
 		if err != nil {
 			return MessageSearchPage{}, err
 		}
