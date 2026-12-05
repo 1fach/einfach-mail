@@ -48,6 +48,12 @@ func (a *API) SearchMessages(
 	if err != nil || len(page.Hits) == 0 {
 		return page, err
 	}
+	// The id translation is bounded by the page the request asked for. Only the
+	// response size cap limits what a server sends, and the workflow refuses a
+	// page of more hits anyway, so no id of an oversized page is sent.
+	if len(page.Hits) > transport.SearchPageSize {
+		return MessageSearchPage{}, transport.ErrInvalidResponse
+	}
 	page.Hits, err = a.immutableSearchHits(ctx, folder, page.Hits, token)
 	if err != nil {
 		return MessageSearchPage{}, err
