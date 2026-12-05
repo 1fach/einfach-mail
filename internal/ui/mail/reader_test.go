@@ -272,7 +272,9 @@ func TestSafeHTMLFallbackAndTooLargeBodyNotices(t *testing.T) {
 	if err := tt.Click("Bob <bob@example.test>. Expanded safe html"); err != nil {
 		t.Fatalf("select fallback message: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool {
+	// Sanitizing the ~8 MiB expanding body takes about 3s under -race, and much
+	// longer on a loaded machine, so the default deadline is too tight.
+	waitMailUntilWithin(t, tt, 60*time.Second, func() bool {
 		return tt.HasText("Rich formatting was removed. Only the beginning of this message is shown as plain text.") &&
 			tt.HasText("Fallback marker")
 	}, "plain-text fallback notice")
