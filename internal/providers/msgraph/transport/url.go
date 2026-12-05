@@ -21,6 +21,10 @@ const (
 	FolderSelect = "id,displayName,isHidden,unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
 	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance"
+	// MaxSearchLinkBytes bounds a message search continuation link. Real links
+	// are a few hundred bytes; the cap keeps a bad server from making the
+	// client hold or send an unbounded URL.
+	MaxSearchLinkBytes = 8 << 10
 	// SearchPageSize is the $top of one message search request.
 	SearchPageSize = 50
 	// ForwardSourceSelect is the Graph $select projection for verified plain-text forward source reads.
@@ -376,6 +380,15 @@ func (a Authority) OpaqueLink(raw string) (URL, error) {
 		return URL{}, err
 	}
 	return URL{raw: raw}, nil
+}
+
+// SearchOpaqueLink validates a message search @odata.nextLink within
+// MaxSearchLinkBytes, checking the length before anything parses the link.
+func (a Authority) SearchOpaqueLink(raw string) (URL, error) {
+	if len(raw) > MaxSearchLinkBytes {
+		return URL{}, ErrResponseTooLarge
+	}
+	return a.OpaqueLink(raw)
 }
 
 // CalendarDeltaOpaqueLink validates a calendar delta continuation link within the 16 KiB cap.

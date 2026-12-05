@@ -109,8 +109,8 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 	if !h.tt.HasText(syncFirstReason) {
 		t.Fatalf("the reason %q is not on screen; texts=%q", syncFirstReason, h.tt.Texts())
 	}
-	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete"} {
-		info, ok := h.tt.AccessByRole(ui.RoleButton, label)
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete", "Archive"} {
+		info, ok := readerButton(h.tt, label)
 		if !ok {
 			t.Errorf("%q is not shown on the uncached result", label)
 			continue
@@ -140,10 +140,24 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 }
 
 func clickIfPresent(tt *ui.Tester, label string) {
-	if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
-		_ = tt.Click(label)
+	if info, ok := readerButton(tt, label); ok {
+		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 		tt.Frame()
 	}
+}
+
+// readerButton finds the reader's command button called label. A folder in the
+// sidebar can share the name (Archive), so the rightmost button wins: the
+// reader sits to the right of the folder list.
+func readerButton(tt *ui.Tester, label string) (ui.AccessInfo, bool) {
+	var found ui.AccessInfo
+	ok := false
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == label && !info.Offscreen && (!ok || info.Bounds.X > found.Bounds.X) {
+			found, ok = info, true
+		}
+	}
+	return found, ok
 }
 
 func TestACachedResultKeepsItsActionsAndShowsNoReason(t *testing.T) {
@@ -318,7 +332,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 		"Reply", "Reply all", "Forward", "Mark read", "Mark unread", "Flag", "Clear flag",
 		"Move to…", "Copy to…", "Archive", "Delete", "Mark as junk", "Not junk",
 	}
-	disabled := 0
+	disabled := map[string]bool{}
 	for _, label := range writes {
 		err := h.tt.ChooseMenuItem(label)
 		switch {
@@ -326,20 +340,53 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 			t.Errorf("the overflow item %q was chosen on an uncached result", label)
 			return // the menu closed on a successful choice
 		case strings.Contains(err.Error(), "is disabled"):
-			disabled++
+			disabled[label] = true
 		case strings.Contains(err.Error(), "has no item"):
 		default:
 			t.Errorf("choosing %q: unexpected error %v", label, err)
 		}
 	}
-	if disabled == 0 {
-		t.Error("no write command is shown disabled in the overflow menu; the test does not see the menu")
+	for _, label := range []string{"Mark as junk", "Move to…", "Delete", "Flag", "Mark read"} {
+		if !disabled[label] {
+			t.Errorf("%q is not shown disabled in the overflow menu", label)
+		}
 	}
 	for _, call := range h.provider.Calls() {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
 			"DeleteMessage", "ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft":
 			t.Errorf("the overflow menu reached the provider write %s", call)
+		}
+	}
+}
+
+// The disabled buttons are not the only guard: a handler that reaches an
+// uncached result starts nothing and opens no dialog.
+func TestWriteHandlersRefuseAnUncachedResult(t *testing.T) {
+	h := newServerHitHarness(t)
+	h.openServerHit(t)
+	v := h.view
+
+	v.toggleSelectedReadState()
+	v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged)
+	v.updateSelectedJunkStatus(domainmail.JunkStatusJunk)
+	v.startWellKnownMove(domainmail.FolderKindArchive)
+	v.startWellKnownMove(domainmail.FolderKindDeletedItems)
+	v.openMessagePicker(false)
+	if v.messageUpdateActive {
+		t.Error("a write handler started an update on an uncached result")
+	}
+	if v.messagePicker.open {
+		t.Error("the move picker opened for an uncached result")
+	}
+	v.openMessagePicker(true)
+	if v.messagePicker.open {
+		t.Error("the copy picker opened for an uncached result")
+	}
+	for _, call := range h.provider.Calls() {
+		switch call {
+		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus":
+			t.Errorf("a handler reached the provider write %s", call)
 		}
 	}
 }

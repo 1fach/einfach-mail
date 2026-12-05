@@ -993,7 +993,7 @@ func (v *View) updateSelectedFollowUpFlag(requested domainmail.FollowUpFlagStatu
 		return
 	}
 	msgID, ok := v.selectedMessageID()
-	if !ok {
+	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
 	progress := "Flagging the message for follow-up…"
@@ -1062,7 +1062,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 		return
 	}
 	msgID, ok := v.selectedMessageID()
-	if !ok {
+	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
 	progress := "Moving message to Junk Email…"
@@ -1132,7 +1132,7 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 		return
 	}
 	msgID, ok := v.selectedMessageID()
-	if !ok {
+	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
 	folder := *v.selectedFolder
@@ -1205,7 +1205,7 @@ func (v *View) openMessagePicker(isCopy bool) {
 		return
 	}
 	msgID, ok := v.selectedMessageID()
-	if !ok {
+	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
 	if isCopy && !v.mailWriteAllowed(domainaccount.MailActionCopy) {

@@ -564,3 +564,27 @@ func TestGraphSearchMapsTranslationFailuresToCategoriesWithoutTheIDs(t *testing.
 		})
 	}
 }
+
+func TestGraphSearchRefusesAnOversizedLinkBeforeSendingAnything(t *testing.T) {
+	t.Parallel()
+	long := "/v1.0/me/mailFolders/inbox-id/messages?$skiptoken=" + strings.Repeat("x", 9000)
+	t.Run("cursor", func(t *testing.T) {
+		t.Parallel()
+		p, accountID, s := newSearchProvider(t, func(int, string, http.ResponseWriter) {})
+		_, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "report"),
+			shared.Some(appmail.NewSearchCursor("https://graph.microsoft.com"+long)))
+		if !errors.Is(err, appshared.ErrResourceLimitExceeded) || len(s.seen()) != 0 {
+			t.Fatalf("error = %v after %d requests, want ErrResourceLimitExceeded and none", err, len(s.seen()))
+		}
+	})
+	t.Run("nextLink", func(t *testing.T) {
+		t.Parallel()
+		p, accountID, s := newSearchProvider(t, func(_ int, host string, w http.ResponseWriter) {
+			_, _ = fmt.Fprintf(w, `{"value":[],"@odata.nextLink":"https://%s%s"}`, host, long)
+		})
+		_, err := p.SearchMessages(context.Background(), searchFolder(accountID), parseQuery(t, "report"), noCursor())
+		if !errors.Is(err, appshared.ErrResourceLimitExceeded) || len(s.translated()) != 0 {
+			t.Fatalf("error = %v, want ErrResourceLimitExceeded and no translation", err)
+		}
+	})
+}

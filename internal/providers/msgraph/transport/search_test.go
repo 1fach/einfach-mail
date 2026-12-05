@@ -185,3 +185,22 @@ func TestAuthority_SearchNextLinkMustStayOnTheAuthority(t *testing.T) {
 		}
 	}
 }
+
+// A search link is capped before it is parsed, so a hostile or broken server
+// cannot make the client hold or send an unbounded URL.
+func TestAuthority_SearchOpaqueLinkIsCappedBeforeValidation(t *testing.T) {
+	t.Parallel()
+	authority := mustProdAuthority(t)
+	prefix := "https://graph.microsoft.com/v1.0/me/mailFolders/folder-1/messages?$search=%22a%22&$skiptoken="
+	atCap := prefix + strings.Repeat("x", transport.MaxSearchLinkBytes-len(prefix))
+	if _, err := authority.SearchOpaqueLink(atCap); err != nil {
+		t.Fatalf("SearchOpaqueLink(link of exactly the cap) = %v", err)
+	}
+	over := atCap + "x"
+	if _, err := authority.SearchOpaqueLink(over); !errors.Is(err, transport.ErrResponseTooLarge) {
+		t.Fatalf("SearchOpaqueLink(over the cap) = %v, want ErrResponseTooLarge", err)
+	}
+	if _, err := authority.SearchOpaqueLink("https://evil.example/v1.0/me/messages?$skiptoken=x"); !errors.Is(err, transport.ErrUnsafeLink) {
+		t.Fatalf("SearchOpaqueLink(off authority) = %v, want ErrUnsafeLink", err)
+	}
+}
