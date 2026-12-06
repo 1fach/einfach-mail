@@ -392,6 +392,26 @@ func (c *Cache) RemoveCachedMessage(
 	})
 }
 
+// RemoveCachedFolderMessages deletes every cached message of folder, bodies
+// included, and clears the folder write marker atomically. Deleting zero rows
+// is not an error: the server may have held messages the cache never did.
+func (c *Cache) RemoveCachedFolderMessages(ctx context.Context, folder domainmail.FolderReference) error {
+	if err := c.checkFolder(folder); err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM mail_messages WHERE account_id = ?1 AND folder_id = ?2`,
+			folder.AccountID().Value(),
+			folder.FolderID().Value(),
+		); err != nil {
+			return mapStorageError("delete emptied folder messages", err)
+		}
+		return deleteFolderWriteSyncRequirement(ctx, tx, folder)
+	})
+}
+
 // MoveCachedMessage moves a cached message and its body to destination under destinationID.
 func (c *Cache) MoveCachedMessage(
 	ctx context.Context,

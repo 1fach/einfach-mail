@@ -43,7 +43,7 @@ func (w *MailWorkflow) PermanentlyDeleteMessage(
 		return PermanentDeleteOutcome{}, err
 	}
 	defer reservation.Release()
-	if err := w.ensureDeletedItems(ctx, folder); err != nil {
+	if err := w.ensureDeletedItems(ctx, folder, ErrPermanentDeleteScope); err != nil {
 		return PermanentDeleteOutcome{}, err
 	}
 	if err := w.stageMessageWrite(ctx, folder, messageID); err != nil {
@@ -62,19 +62,19 @@ func (w *MailWorkflow) PermanentlyDeleteMessage(
 	return PermanentDeleteOutcome{CacheErr: w.cache.RemoveCachedMessage(ctx, folder, messageID)}, nil
 }
 
-// ensureDeletedItems refuses a folder the cache does not know as Deleted Items.
-// A folder whose kind is unresolved is not Deleted Items.
-func (w *MailWorkflow) ensureDeletedItems(ctx context.Context, folder domainmail.FolderReference) error {
+// ensureDeletedItems returns scopeErr for a folder the cache does not know as
+// Deleted Items. A folder whose kind is unresolved is not Deleted Items.
+func (w *MailWorkflow) ensureDeletedItems(ctx context.Context, folder domainmail.FolderReference, scopeErr error) error {
 	visible, err := w.cache.ListFolders(ctx, w.accountID)
 	if err != nil {
 		return fmt.Errorf("list cached mail folders: %w", err)
 	}
 	found, ok := findFolder(visible, folder)
 	if !ok {
-		return ErrPermanentDeleteScope
+		return scopeErr
 	}
 	if kind, known := found.Kind().Get(); !known || kind != domainmail.FolderKindDeletedItems {
-		return ErrPermanentDeleteScope
+		return scopeErr
 	}
 	return nil
 }

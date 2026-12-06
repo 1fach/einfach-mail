@@ -476,6 +476,18 @@ func (r *AccountProviderRouter) PermanentDeleteMessage(
 	return backend.PermanentDeleteMessage(ctx, folder, messageID)
 }
 
+// EmptyFolder enforces MailActionEmptyDeletedItems before dispatching.
+func (r *AccountProviderRouter) EmptyFolder(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionEmptyDeletedItems)
+	if err != nil {
+		return appmail.EmptyFolderReport{}, err
+	}
+	return backend.EmptyFolder(ctx, folder)
+}
+
 // CopyMessage enforces MailActionCopy before dispatching.
 func (r *AccountProviderRouter) CopyMessage(
 	ctx context.Context,

@@ -101,6 +101,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionMarkFolderRead,
 		account.MailActionSearchServer,
 		account.MailActionPermanentDelete,
+		account.MailActionEmptyDeletedItems,
 	}
 }
 

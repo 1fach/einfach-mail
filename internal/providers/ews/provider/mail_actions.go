@@ -483,6 +483,35 @@ func (p *Provider) SetJunkStatus(
 	return newID, nil
 }
 
+// EmptyFolder empties folder with EmptyFolder HardDelete, leaving its
+// subfolders alone. It is one request on Exchange 2010 and later; an older
+// server fails before any request is built. The request is sent once.
+func (p *Provider) EmptyFolder(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	session, err := p.requireSession(folder.AccountID())
+	if err != nil {
+		return appmail.EmptyFolderReport{}, err
+	}
+	resp, err := ews.Call[wire.SimpleResponse](ctx, session.ews, wire.EmptyFolder{
+		Type:             wire.DeleteHard,
+		DeleteSubFolders: false,
+		Folders:          wire.FolderIDs{wire.FolderID{ID: folder.FolderID().Value()}},
+	})
+	if err != nil {
+		return appmail.EmptyFolderReport{}, mapTransferError(err, appmail.ErrEmptyFolderOutcomeUnknown)
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return appmail.EmptyFolderReport{}, appmail.ErrEmptyFolderOutcomeUnknown
+	}
+	if err := msg.Err(); err != nil {
+		return appmail.EmptyFolderReport{}, mapMessageUpdateResponseError(err)
+	}
+	return appmail.FolderEmptiedReport(), nil
+}
+
 // PermanentDeleteMessage deletes a message with DeleteItem HardDelete, which
 // no client can recover. ErrorItemNotFound is a definite failure and not a
 // confirmation: another client may have moved the message, and reporting a

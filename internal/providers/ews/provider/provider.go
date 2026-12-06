@@ -85,6 +85,8 @@ func OperationSupportFor(v wire.Version) OperationSupport {
 // standalone writes, plus MarkAsJunk (native on 2013+, MoveItem fallback below)
 // and MarkFolderRead (MarkAllItemsAsRead on 2013+, batched fallback below).
 // Permanent delete is DeleteItem HardDelete, which Exchange 2007 SP1 supports.
+// Emptying Deleted Items is EmptyFolder, which Microsoft lists under Exchange 2010,
+// so Exchange 2007 SP1 hides it instead of emulating it with FindItem and DeleteItem.
 // Server search (FindItem with QueryString) needs Exchange 2013 and later.
 func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 	if v < wire.Exchange2007SP1 {
@@ -106,6 +108,9 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionRenameFolder,
 		domainaccount.MailActionMoveFolder,
 		domainaccount.MailActionPermanentDelete,
+	}
+	if OperationSupportFor(v).EmptyFolder {
+		actions = append(actions, domainaccount.MailActionEmptyDeletedItems)
 	}
 	if OperationSupportFor(v).QueryStringSearch {
 		actions = append(actions, domainaccount.MailActionSearchServer)

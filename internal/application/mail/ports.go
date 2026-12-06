@@ -156,6 +156,77 @@ func (r MarkFolderReadReport) Status() MarkFolderReadStatus { return r.status }
 // Counts returns the per-message counts of a MarkFolderReadItems report.
 func (r MarkFolderReadReport) Counts() MarkFolderReadCounts { return r.counts }
 
+// EmptyFolderReportKind is the shape of a provider's empty-folder result.
+type EmptyFolderReportKind int
+
+const (
+	// EmptyFolderNothing means the provider listed the folder and it held no messages.
+	EmptyFolderNothing EmptyFolderReportKind = iota + 1
+	// EmptyFolderAll means the provider confirmed one request that emptied the
+	// whole folder and reports no per-message counts.
+	EmptyFolderAll
+	// EmptyFolderItems means the provider deleted message by message and
+	// reports how each one ended.
+	EmptyFolderItems
+)
+
+// EmptyFolderCounts partitions the messages an empty-folder run listed by outcome.
+type EmptyFolderCounts struct {
+	total, deleted, failed, uncertain, notAttempted int
+}
+
+// NewEmptyFolderCounts builds counts whose categories add up to the total. It
+// returns appshared.ErrInvalidResponse for a negative count or no messages at
+// all: an empty folder uses NothingToEmptyReport.
+func NewEmptyFolderCounts(deleted, failed, uncertain, notAttempted int) (EmptyFolderCounts, error) {
+	if min(deleted, failed, uncertain, notAttempted) < 0 {
+		return EmptyFolderCounts{}, appshared.ErrInvalidResponse
+	}
+	total := deleted + failed + uncertain + notAttempted
+	if total == 0 {
+		return EmptyFolderCounts{}, appshared.ErrInvalidResponse
+	}
+	return EmptyFolderCounts{total: total, deleted: deleted, failed: failed, uncertain: uncertain, notAttempted: notAttempted}, nil
+}
+
+// Total returns the number of messages the run listed.
+func (c EmptyFolderCounts) Total() int { return c.total }
+
+// Deleted returns the messages the provider confirmed deleted.
+func (c EmptyFolderCounts) Deleted() int { return c.deleted }
+
+// Failed returns the messages the provider definitely refused to delete.
+func (c EmptyFolderCounts) Failed() int { return c.failed }
+
+// Uncertain returns the messages whose outcome the provider could not establish.
+func (c EmptyFolderCounts) Uncertain() int { return c.uncertain }
+
+// NotAttempted returns the messages no request was sent for.
+func (c EmptyFolderCounts) NotAttempted() int { return c.notAttempted }
+
+// EmptyFolderReport is a provider's result for emptying one folder.
+type EmptyFolderReport struct {
+	kind   EmptyFolderReportKind
+	counts EmptyFolderCounts
+}
+
+// NothingToEmptyReport reports a folder that held no messages.
+func NothingToEmptyReport() EmptyFolderReport { return EmptyFolderReport{kind: EmptyFolderNothing} }
+
+// FolderEmptiedReport reports one confirmed request that emptied the folder.
+func FolderEmptiedReport() EmptyFolderReport { return EmptyFolderReport{kind: EmptyFolderAll} }
+
+// EmptyItemsReport reports per-message counts.
+func EmptyItemsReport(counts EmptyFolderCounts) EmptyFolderReport {
+	return EmptyFolderReport{kind: EmptyFolderItems, counts: counts}
+}
+
+// Kind returns the report's shape.
+func (r EmptyFolderReport) Kind() EmptyFolderReportKind { return r.kind }
+
+// Counts returns the per-message counts of an EmptyFolderItems report.
+func (r EmptyFolderReport) Counts() EmptyFolderCounts { return r.counts }
+
 // MailCache reads and atomically updates one account's encrypted mail cache.
 //
 // Every method rejects a folder or account the cache does not own with
@@ -268,6 +339,10 @@ type MailCache interface {
 	// permanently, with its body, and clears the folder's write marker in one
 	// transaction. It returns ErrMessageNotCached when the folder lacks it.
 	RemoveCachedMessage(ctx context.Context, folder domainmail.FolderReference, messageID domainshared.MessageID) error
+	// RemoveCachedFolderMessages deletes every cached message of the folder,
+	// bodies included, and clears the folder's write marker in one transaction.
+	// It succeeds on a folder that holds none.
+	RemoveCachedFolderMessages(ctx context.Context, folder domainmail.FolderReference) error
 	// MoveCachedMessage moves a cached row, body included, to destination
 	// under the provider-confirmed destinationID. When the destination already
 	// holds that ID, destination values win and missing values are filled from
@@ -411,6 +486,13 @@ type MailProvider interface {
 	// have reached the server fails with ErrPermanentDeleteOutcomeUnknown. It
 	// is never retried.
 	PermanentDeleteMessage(ctx context.Context, folder domainmail.FolderReference, messageID domainshared.MessageID) error
+	// EmptyFolder deletes every message of the folder so the user cannot
+	// recover them, including messages the cache never downloaded. A provider
+	// that refuses a folder it cannot take in one run fails with
+	// *EmptyFolderTooLargeError before sending any write. A request that may have
+	// reached the server fails with ErrEmptyFolderOutcomeUnknown. It is never
+	// retried.
+	EmptyFolder(ctx context.Context, folder domainmail.FolderReference) (EmptyFolderReport, error)
 	// CopyMessage copies one message and returns the confirmed, different
 	// destination ID, or ErrCopyOutcomeUnknown.
 	CopyMessage(
