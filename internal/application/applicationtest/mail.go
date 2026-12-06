@@ -530,6 +530,26 @@ func (c *MailCache) ClearFolderWriteSyncRequirement(_ context.Context, folder do
 	return nil
 }
 
+// RemoveCachedMessage implements appmail.MailCache.
+func (c *MailCache) RemoveCachedMessage(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("RemoveCachedMessage", folder.AccountID()); err != nil {
+		return err
+	}
+	index := c.indexLocked(folder, id)
+	if index < 0 {
+		return appmail.ErrMessageNotCached
+	}
+	c.messages[folder] = slices.Delete(c.messages[folder], index, index+1)
+	delete(c.writeMarkers, folder)
+	return nil
+}
+
 // MoveCachedMessage implements appmail.MailCache.
 func (c *MailCache) MoveCachedMessage(
 	_ context.Context,
@@ -716,6 +736,8 @@ type MailProvider struct {
 	MoveFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
 	CopyFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
 	JunkFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
+	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
+	PermanentDeleteFn func() error
 	FolderWriteFn   func(account domainshared.AccountID) (domainmail.FolderReference, error)
 	SendFn          func() error
 	CreateDraftFn   func() (domainshared.MessageID, error)
@@ -767,6 +789,7 @@ func NewMailProvider() *MailProvider {
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionMoveFolder; action++ {
 		actions = append(actions, action)
 	}
+	actions = append(actions, domainaccount.MailActionPermanentDelete)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
 		Body:         domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body"),
@@ -960,6 +983,15 @@ func (p *MailProvider) CopyMessage(
 		return p.CopyFn(id)
 	}
 	return MessageID("copy-of-" + id.Value()), nil
+}
+
+// PermanentDeleteMessage implements appmail.MailProvider.
+func (p *MailProvider) PermanentDeleteMessage(context.Context, domainmail.FolderReference, domainshared.MessageID) error {
+	p.write("PermanentDeleteMessage")
+	if p.PermanentDeleteFn != nil {
+		return p.PermanentDeleteFn()
+	}
+	return nil
 }
 
 // SetJunkStatus implements appmail.MailProvider.

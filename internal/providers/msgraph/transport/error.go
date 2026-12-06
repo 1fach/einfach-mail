@@ -52,6 +52,10 @@ var (
 	ErrMessageMoveOutcomeUnknown = errors.New("message move outcome unknown")
 	// ErrMessageCopyOutcomeUnknown reports an uncertain message copy outcome.
 	ErrMessageCopyOutcomeUnknown = errors.New("message copy outcome unknown")
+	// ErrMessagePermanentDeleteOutcomeUnknown reports an uncertain permanent delete outcome.
+	ErrMessagePermanentDeleteOutcomeUnknown = errors.New("message permanent delete outcome unknown")
+	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
+	ErrMessageNotFound = errors.New("message not found")
 
 	// ErrCalendarEventCreationRejected reports an explicit client-side rejection of event creation.
 	ErrCalendarEventCreationRejected = errors.New("calendar event creation rejected")

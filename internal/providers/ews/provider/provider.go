@@ -84,6 +84,7 @@ func OperationSupportFor(v wire.Version) OperationSupport {
 // flags, move/copy/delete, MIME send/reply/forward, calendar view and
 // standalone writes, plus MarkAsJunk (native on 2013+, MoveItem fallback below)
 // and MarkFolderRead (MarkAllItemsAsRead on 2013+, batched fallback below).
+// Permanent delete is DeleteItem HardDelete, which Exchange 2007 SP1 supports.
 // Server search (FindItem with QueryString) needs Exchange 2013 and later.
 func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 	if v < wire.Exchange2007SP1 {
@@ -104,6 +105,7 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionCreateFolder,
 		domainaccount.MailActionRenameFolder,
 		domainaccount.MailActionMoveFolder,
+		domainaccount.MailActionPermanentDelete,
 	}
 	if OperationSupportFor(v).QueryStringSearch {
 		actions = append(actions, domainaccount.MailActionSearchServer)

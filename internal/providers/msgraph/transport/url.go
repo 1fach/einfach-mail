@@ -290,6 +290,11 @@ func (a Authority) MessageCopyURL(messageID string) (URL, error) {
 	return a.messageActionURL(messageID, "copy")
 }
 
+// MessagePermanentDeleteURL returns POST /v1.0/me/messages/{id}/permanentDelete.
+func (a Authority) MessagePermanentDeleteURL(messageID string) (URL, error) {
+	return a.messageActionURL(messageID, "permanentDelete")
+}
+
 // MessageReplyURL returns POST /v1.0/me/messages/{id}/reply.
 func (a Authority) MessageReplyURL(messageID string) (URL, error) {
 	return a.messageActionURL(messageID, "reply")
