@@ -156,6 +156,7 @@ func (v *View) finishSync(
 
 	if syncReconciled {
 		v.writeRecovery = recoveryNone
+		v.reconcilePermanentDelete()
 		v.moveFeedback = messageWriteStatus{}
 		v.wellKnownFeedback = messageWriteStatus{}
 		v.junkFeedback = messageWriteStatus{}
@@ -201,6 +202,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.clearActionFeedback()
+	v.permanentDelete.keptNotice = false
 	v.clearSearch()
 	fCopy := folder
 	v.setSelectedFolder(&fCopy)

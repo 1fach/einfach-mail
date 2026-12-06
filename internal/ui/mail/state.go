@@ -77,6 +77,7 @@ const (
 	detailOpened
 	detailMoveCompleted
 	detailDeleteCompleted
+	detailPermanentDeleteCompleted
 	detailFailed
 )
 
@@ -116,6 +117,8 @@ const (
 	recoveryMoveOutcomeUnknown
 	recoveryCopyOutcomeUnknown
 	recoveryMoveCacheNeedsSync
+	recoveryPermanentDeleteOutcomeUnknown
+	recoveryPermanentDeleteCacheNeedsSync
 	recoveryCopyCacheNeedsSync
 	recoveryFolderCreateNeedsSync
 	recoveryFolderCreateOutcomeUnknown
@@ -256,6 +259,8 @@ type View struct {
 	moveFeedback        messageWriteStatus
 	copyFeedback        messageWriteStatus
 	wellKnownFeedback   messageWriteStatus
+	permanentFeedback   messageWriteStatus
+	permanentDelete     permanentDeleteState
 	folderRead          folderReadState
 	confirmFolderRead   bool
 	folderCreate        folderCreateDialogState
@@ -531,4 +536,5 @@ func (v *View) clearActionFeedback() {
 	v.moveFeedback = messageWriteStatus{}
 	v.copyFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
+	v.permanentFeedback = messageWriteStatus{}
 }
