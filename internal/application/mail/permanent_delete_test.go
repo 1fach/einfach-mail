@@ -243,3 +243,68 @@ func TestPermanentDeleteReconcilesOnTheNextSync(t *testing.T) {
 		})
 	}
 }
+
+// The folder reservation is held until the request returns. A concurrent write
+// that got past it would hit the marker, so each is checked for the
+// reservation's own refusal.
+func TestPermanentDeleteHoldsTheFolderReservationForTheWholeDispatch(t *testing.T) {
+	t.Parallel()
+	f := newMailFixture(t).synced(t)
+	id := f.inDeletedItems()
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.provider.PermanentDeleteFn = func() error {
+		close(entered)
+		<-release
+		return nil
+	}
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.workflow.PermanentlyDeleteMessage(ctx, f.deleted, id)
+		done <- err
+	}()
+	<-entered
+
+	for name, run := range map[string]func() error{
+		"move": func() error {
+			_, err := f.workflow.MoveMessage(ctx, f.deleted, id, f.custom)
+			return err
+		},
+		"archive": func() error {
+			_, err := f.workflow.MoveMessageToWellKnownFolder(ctx, f.deleted, id, domainmail.FolderKindArchive)
+			return err
+		},
+		"junk": func() error {
+			_, err := f.workflow.SetJunkStatus(ctx, f.deleted, id, domainmail.JunkStatusJunk)
+			return err
+		},
+		"move into the folder": func() error {
+			_, err := f.workflow.MoveMessage(ctx, f.inbox, f.message, f.deleted)
+			return err
+		},
+		"read state": func() error {
+			_, err := f.workflow.SetMessageReadState(ctx, f.deleted, id, domainmail.ReadStateUnread)
+			return err
+		},
+		"second permanent delete": func() error {
+			_, err := f.workflow.PermanentlyDeleteMessage(ctx, f.deleted, id)
+			return err
+		},
+		"account sync": func() error {
+			_, err := f.workflow.SynchronizeAccount(ctx, syncStart, nil)
+			return err
+		},
+	} {
+		if err := run(); !errors.Is(err, appshared.ErrOperationInProgress) {
+			t.Errorf("%s during dispatch: error = %v, want ErrOperationInProgress", name, err)
+		}
+	}
+	if got := f.permanentDeleteWrites(); got != 1 {
+		t.Errorf("provider requests during dispatch = %d, want 1", got)
+	}
+
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("PermanentlyDeleteMessage() error = %v", err)
+	}
+}
