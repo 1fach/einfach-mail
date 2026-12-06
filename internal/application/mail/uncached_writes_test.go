@@ -60,6 +60,10 @@ func TestEveryCacheBackedWriteRefusesAnUncachedMessage(t *testing.T) {
 			_, err := f.workflow.SetJunkStatus(ctx, f.junk, missing, domainmail.JunkStatusNotJunk)
 			return err
 		}},
+		"permanent delete": {appmail.ErrMessageNotCached, func(f *mailFixture) error {
+			_, err := f.workflow.PermanentlyDeleteMessage(ctx, f.deleted, missing)
+			return err
+		}},
 		"reply": {appmail.ErrReplySourceNotCached, func(f *mailFixture) error {
 			draft := domainmail.NewReplyDraft(domainmail.NewReplySource(f.inbox, missing), "reply")
 			_, err := f.workflow.ReplyToMessage(ctx, draft, syncStart)
