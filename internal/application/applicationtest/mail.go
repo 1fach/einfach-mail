@@ -550,6 +550,18 @@ func (c *MailCache) RemoveCachedMessage(
 	return nil
 }
 
+// RemoveCachedFolderMessages implements appmail.MailCache.
+func (c *MailCache) RemoveCachedFolderMessages(_ context.Context, folder domainmail.FolderReference) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("RemoveCachedFolderMessages", folder.AccountID()); err != nil {
+		return err
+	}
+	delete(c.messages, folder)
+	delete(c.writeMarkers, folder)
+	return nil
+}
+
 // MoveCachedMessage implements appmail.MailCache.
 func (c *MailCache) MoveCachedMessage(
 	_ context.Context,
@@ -738,6 +750,8 @@ type MailProvider struct {
 	JunkFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
 	PermanentDeleteFn func() error
+	// EmptyFolderFn scripts EmptyFolder. Without it the whole folder is emptied.
+	EmptyFolderFn func() (appmail.EmptyFolderReport, error)
 	FolderWriteFn     func(account domainshared.AccountID) (domainmail.FolderReference, error)
 	SendFn            func() error
 	CreateDraftFn     func() (domainshared.MessageID, error)
@@ -789,7 +803,7 @@ func NewMailProvider() *MailProvider {
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionMoveFolder; action++ {
 		actions = append(actions, action)
 	}
-	actions = append(actions, domainaccount.MailActionPermanentDelete)
+	actions = append(actions, domainaccount.MailActionPermanentDelete, domainaccount.MailActionEmptyDeletedItems)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
 		Body:         domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body"),
@@ -992,6 +1006,15 @@ func (p *MailProvider) PermanentDeleteMessage(context.Context, domainmail.Folder
 		return p.PermanentDeleteFn()
 	}
 	return nil
+}
+
+// EmptyFolder implements appmail.MailProvider.
+func (p *MailProvider) EmptyFolder(context.Context, domainmail.FolderReference) (appmail.EmptyFolderReport, error) {
+	p.write("EmptyFolder")
+	if p.EmptyFolderFn != nil {
+		return p.EmptyFolderFn()
+	}
+	return appmail.FolderEmptiedReport(), nil
 }
 
 // SetJunkStatus implements appmail.MailProvider.

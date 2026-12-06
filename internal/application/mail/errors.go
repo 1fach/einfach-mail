@@ -2,6 +2,7 @@ package mail
 
 import (
 	"errors"
+	"fmt"
 
 	domainmail "einfach-mail/internal/domain/mail"
 )
@@ -23,6 +24,12 @@ var (
 	// ErrPermanentDeleteOutcomeUnknown reports a permanent delete that may have
 	// happened. The message stays cached until the next sync decides.
 	ErrPermanentDeleteOutcomeUnknown = errors.New("the permanent delete outcome is unknown")
+	// ErrEmptyFolderOutcomeUnknown reports an empty of Deleted Items that may have
+	// run. The messages stay cached until the next sync decides.
+	ErrEmptyFolderOutcomeUnknown = errors.New("the empty Deleted Items outcome is unknown")
+	// ErrEmptyFolderTooLarge reports a folder the provider refused to empty
+	// because it holds more messages than one run takes. Nothing was deleted.
+	ErrEmptyFolderTooLarge = errors.New("the folder has too many messages to empty at once")
 	// ErrCopyOutcomeUnknown reports a copy that may have happened without exact confirmation.
 	ErrCopyOutcomeUnknown = errors.New("the message copy outcome is unknown")
 	// ErrReadReceiptRisk reports that a provider refused, before any write,
@@ -88,6 +95,8 @@ var (
 	ErrFolderSyncRequired = errors.New("the folder must sync before another message update")
 	// ErrPermanentDeleteScope reports a permanent delete outside Deleted Items.
 	ErrPermanentDeleteScope = errors.New("only a message in Deleted Items can be deleted permanently")
+	// ErrEmptyFolderScope reports an empty of a folder other than Deleted Items.
+	ErrEmptyFolderScope = errors.New("only Deleted Items can be emptied")
 	// ErrAlreadyInWellKnownFolder reports a message already in the requested
 	// folder. It is returned inside a *WellKnownFolderError.
 	ErrAlreadyInWellKnownFolder = errors.New("the message is already in the requested folder")
@@ -138,3 +147,17 @@ func (e *RejectedNeedsResolutionError) Error() string {
 }
 
 func (e *RejectedNeedsResolutionError) Unwrap() []error { return []error{e.Provider, e.Cache} }
+
+// EmptyFolderTooLargeError is the refusal of a folder over the provider's
+// per-run limit. It matches ErrEmptyFolderTooLarge and carries the limit so the
+// user can be told it.
+type EmptyFolderTooLargeError struct {
+	// Limit is the most messages one run empties.
+	Limit int
+}
+
+func (e *EmptyFolderTooLargeError) Error() string {
+	return fmt.Sprintf("%s: the limit is %d messages", ErrEmptyFolderTooLarge, e.Limit)
+}
+
+func (e *EmptyFolderTooLargeError) Unwrap() error { return ErrEmptyFolderTooLarge }

@@ -219,6 +219,16 @@ func (a Authority) FolderUnreadMessagesURL(folderID string) (URL, error) {
 	return a.buildURL(p, q)
 }
 
+// FolderMessageIDsURL returns GET /v1.0/me/mailFolders/{id}/messages?$select=id&$top=100.
+// It reads no message content and sends no $filter or $orderby.
+func (a Authority) FolderMessageIDsURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "messages")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select=id&$top=100")
+}
+
 // FolderSearchMessagesURL returns
 // GET /v1.0/me/mailFolders/{id}/messages?$search="<phrase>"&$select=...&$top=50.
 //
@@ -260,6 +270,16 @@ func (a Authority) MessageBatchUpdatePath(messageID string) (string, error) {
 		return "", err
 	}
 	return "/" + p, nil
+}
+
+// MessagePermanentDeleteBatchPath returns the relative batch subrequest URL
+// "/me/messages/{escaped-id}/permanentDelete".
+func (a Authority) MessagePermanentDeleteBatchPath(messageID string) (string, error) {
+	p, err := a.MessageBatchUpdatePath(messageID)
+	if err != nil {
+		return "", err
+	}
+	return p + "/permanentDelete", nil
 }
 
 // MessageBodyURL returns GET /v1.0/me/messages/{id}?$select=body.

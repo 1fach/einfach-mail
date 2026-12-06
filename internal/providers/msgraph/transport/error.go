@@ -52,6 +52,12 @@ var (
 	ErrMessageMoveOutcomeUnknown = errors.New("message move outcome unknown")
 	// ErrMessageCopyOutcomeUnknown reports an uncertain message copy outcome.
 	ErrMessageCopyOutcomeUnknown = errors.New("message copy outcome unknown")
+	// ErrMessagePermanentDeleteBatchOutcomeUnknown reports a permanentDelete $batch whose
+	// sub-requests may have run.
+	ErrMessagePermanentDeleteBatchOutcomeUnknown = errors.New("message permanent delete batch outcome unknown")
+	// ErrMessagePermanentDeleteBatchOutcomeUnknownInvalidateAccessToken is the same
+	// outcome after a rejected token, which the caller must drop.
+	ErrMessagePermanentDeleteBatchOutcomeUnknownInvalidateAccessToken = errors.New("message permanent delete batch outcome unknown; invalidate access token")
 	// ErrMessagePermanentDeleteOutcomeUnknown reports an uncertain permanent delete outcome.
 	ErrMessagePermanentDeleteOutcomeUnknown = errors.New("message permanent delete outcome unknown")
 	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
