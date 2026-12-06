@@ -50,6 +50,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 
 	v.buildMarkFolderReadAlert(c)
 	v.buildMessagePickerModal(c)
+	v.buildPermanentDeleteDialog(c)
 	v.buildFolderDialogs(c)
 	v.buildComposerModal(c)
 }
@@ -282,6 +283,10 @@ func (v *View) buildMessageReaderPane(
 				ui.Column(c.Key("message-delete-completed")).Fill().Center().Role(ui.RoleStatus).Children(func() {
 					ui.Text(c, "Moved to Deleted Items.")
 				})
+			case detailPermanentDeleteCompleted:
+				ui.Column(c.Key("message-permanent-delete-completed")).Fill().Center().Role(ui.RoleStatus).Children(func() {
+					ui.Text(c, "Message deleted permanently.")
+				})
 			case detailOpened:
 				if !compact {
 					v.buildWideCommandBarRow(c, p)
@@ -299,6 +304,7 @@ func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
 			v.buildWriteRecoveryBanner(c)
 			return
 		}
+		v.buildPermanentDeleteNotice(c)
 		copyText := "No message selected"
 		if v.listState == listReady && v.selectedFolder != nil && len(v.messages) > 0 {
 			copyText = "Select a message to read it"
@@ -402,7 +408,9 @@ func (v *View) buildOpenedMessageHeader(
 			v.buildWriteStatusBar(c, "message-copy-feedback", v.copyFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-move-feedback", v.moveFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-well-known-feedback", v.wellKnownFeedback, msgID)
+			v.buildWriteStatusBar(c, "message-permanent-delete-feedback", v.permanentFeedback, msgID)
 			v.buildWriteRecoveryBanner(c)
+			v.buildPermanentDeleteNotice(c)
 			v.buildFolderReconciliationNotice(c)
 		})
 }
@@ -632,6 +640,7 @@ func (v *View) folderTransferCommands(
 			OnClick:  func() { v.startWellKnownMove(domainmail.FolderKindDeletedItems) },
 		})
 	}
+	cmds = append(cmds, v.permanentDeleteCommands(msgID)...)
 	return cmds
 }
 

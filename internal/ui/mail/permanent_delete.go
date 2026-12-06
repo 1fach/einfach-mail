@@ -1,0 +1,188 @@
+package mail
+
+import (
+	"errors"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+const (
+	permanentDeleteLabel   = "Delete permanently"
+	permanentDeleteWarning = "This message is deleted permanently. This cannot be undone."
+	permanentDeleteUnknown = "The message may or may not have been deleted. It stays in the list until the next sync confirms."
+	permanentDeleteKept    = "The message was not deleted. It is still in Deleted Items."
+)
+
+// permanentDeleteTarget is a message a permanent delete was sent for.
+type permanentDeleteTarget struct {
+	folder    domainmail.FolderReference
+	messageID domainshared.MessageID
+}
+
+// permanentDeleteState holds the confirmation dialog and the one delete whose
+// outcome is unknown. The folder write marker blocks every other write in
+// Deleted Items until the next sync decides it.
+type permanentDeleteState struct {
+	confirmOpen bool
+	target      permanentDeleteTarget
+	unresolved  *permanentDeleteTarget
+	// keptNotice says the sync after an unknown outcome found the message still there.
+	keptNotice bool
+}
+
+func (v *View) selectedFolderIsDeletedItems() bool {
+	if v.selectedFolder == nil {
+		return false
+	}
+	for _, f := range v.folders {
+		if f.Reference() == *v.selectedFolder {
+			kind, ok := f.Kind().Get()
+			return ok && kind == domainmail.FolderKindDeletedItems
+		}
+	}
+	return false
+}
+
+// permanentDeleteCommands offers the action for a cached message in Deleted
+// Items. It is secondary so that a short bar moves it into the overflow menu
+// before the ordinary commands.
+func (v *View) permanentDeleteCommands(msgID domainshared.MessageID) []components.Command {
+	if !v.mailCaps().Supports(domainaccount.MailActionPermanentDelete) || !v.selectedFolderIsDeletedItems() {
+		return nil
+	}
+	label := permanentDeleteLabel
+	if v.permanentFeedback.kind == writePending && v.permanentFeedback.messageID == msgID {
+		label = "Deleting…"
+	}
+	return []components.Command{{
+		ID:        "message-permanent-delete",
+		Label:     label,
+		Icon:      trashIcon,
+		Secondary: true,
+		Disabled:  !v.mailWriteAllowed(domainaccount.MailActionPermanentDelete),
+		OnClick:   v.askPermanentDelete,
+	}}
+}
+
+func (v *View) askPermanentDelete() {
+	if v.selectedFolder == nil || v.workflow == nil || !v.selectedFolderIsDeletedItems() ||
+		!v.mailWriteAllowed(domainaccount.MailActionPermanentDelete) {
+		return
+	}
+	msgID, ok := v.selectedMessageID()
+	if !ok || !v.selectedMessageIsCached(msgID) {
+		return
+	}
+	v.permanentDelete.target = permanentDeleteTarget{folder: *v.selectedFolder, messageID: msgID}
+	v.permanentDelete.confirmOpen = true
+}
+
+// buildPermanentDeleteDialog asks for confirmation. MyGo focuses the last
+// button that is not destructive, so Enter and Escape both keep the message.
+func (v *View) buildPermanentDeleteDialog(c *ui.Context) {
+	if !v.permanentDelete.confirmOpen {
+		return
+	}
+	switch ui.AlertDialogWith(c, &v.permanentDelete.confirmOpen, "Delete this message permanently?", permanentDeleteWarning,
+		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: permanentDeleteLabel, Destructive: true}) {
+	case 1:
+		v.startPermanentDelete(v.permanentDelete.target)
+	}
+}
+
+func (v *View) startPermanentDelete(target permanentDeleteTarget) {
+	if v.workflow == nil || v.messageUpdateActive {
+		return
+	}
+	v.messageUpdateActive = true
+	v.permanentDelete.keptNotice = false
+	v.permanentFeedback = messageWriteStatus{
+		kind:       writePending,
+		messageID:  target.messageID,
+		message:    "Deleting message permanently…",
+		actionKind: "permanent-delete",
+	}
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		outcome, err := workflow.PermanentlyDeleteMessage(ctx, target.folder, target.messageID)
+		v.postUI(func() {
+			v.messageUpdateActive = false
+			v.finishPermanentDelete(target, outcome, err)
+		})
+	}()
+}
+
+func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appmail.PermanentDeleteOutcome, err error) {
+	switch {
+	case errors.Is(err, appmail.ErrPermanentDeleteOutcomeUnknown):
+		v.permanentFeedback = messageWriteStatus{}
+		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.permanentDelete.unresolved = &target
+		v.writeRecovery = recoveryPermanentDeleteOutcomeUnknown
+	case err != nil:
+		v.permanentFeedback = messageWriteStatus{
+			kind:       writeFailed,
+			messageID:  target.messageID,
+			message:    permanentDeleteFailureMessage(err),
+			isAlert:    true,
+			allowPerm:  errors.Is(err, appshared.ErrAccessDenied),
+			actionKind: "permanent-delete",
+		}
+	default:
+		v.permanentFeedback = messageWriteStatus{}
+		v.removeMessageFromList(target.messageID)
+		v.resetDetail(messageDetailState{kind: detailPermanentDeleteCompleted})
+		if outcome.CacheErr != nil {
+			v.writeRecovery = recoveryPermanentDeleteCacheNeedsSync
+		}
+	}
+}
+
+// reconcilePermanentDelete runs after a sync that completed every folder
+// round. A message the delta removed is gone; one still listed was not deleted.
+func (v *View) reconcilePermanentDelete() {
+	target := v.permanentDelete.unresolved
+	v.permanentDelete.unresolved = nil
+	if target == nil {
+		return
+	}
+	for _, m := range v.messages {
+		if m.Folder() == target.folder && m.ID() == target.messageID {
+			v.permanentDelete.keptNotice = true
+			return
+		}
+	}
+}
+
+func (v *View) buildPermanentDeleteNotice(c *ui.Context) {
+	if !v.permanentDelete.keptNotice {
+		return
+	}
+	components.InfoBar(c, components.InfoBarSpec{
+		ID:              "mail-permanent-delete-kept",
+		Tone:            theme.ToneWarning,
+		Message:         permanentDeleteKept,
+		AccessibleLabel: permanentDeleteKept,
+	})
+}
+
+func permanentDeleteFailureMessage(err error) string {
+	switch {
+	case errors.Is(err, appshared.ErrAccessDenied), errors.Is(err, appshared.ErrSignInRequired),
+		errors.Is(err, appshared.ErrRateLimited), errors.Is(err, appmail.ErrMessageChanged),
+		errors.Is(err, appmail.ErrFolderSyncRequired), errors.Is(err, appmail.ErrAccountSyncRequired),
+		errors.Is(err, appshared.ErrUnsupportedOperation):
+		return "Couldn't delete the message permanently. " + mailErrorMessage(err)
+	default:
+		return "Couldn't delete the message permanently. Check your connection and try again."
+	}
+}
