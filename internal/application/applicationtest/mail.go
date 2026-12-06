@@ -730,19 +730,19 @@ type MailProvider struct {
 	// FetchBodyFn scripts FetchMessageBody. Without it the provider returns Body.
 	FetchBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
 
-	SetReadStateFn  func(requested domainmail.ReadState) (domainmail.ReadState, error)
-	SetFlagFn       func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
-	MarkFolderFn    func() (appmail.MarkFolderReadReport, error)
-	MoveFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
-	CopyFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
-	JunkFn          func(id domainshared.MessageID) (domainshared.MessageID, error)
+	SetReadStateFn func(requested domainmail.ReadState) (domainmail.ReadState, error)
+	SetFlagFn      func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
+	MarkFolderFn   func() (appmail.MarkFolderReadReport, error)
+	MoveFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
+	CopyFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
+	JunkFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
 	PermanentDeleteFn func() error
-	FolderWriteFn   func(account domainshared.AccountID) (domainmail.FolderReference, error)
-	SendFn          func() error
-	CreateDraftFn   func() (domainshared.MessageID, error)
-	SendDraftFn     func() error
-	ForwardSourceFn func() (domainmail.ForwardSourceText, error)
+	FolderWriteFn     func(account domainshared.AccountID) (domainmail.FolderReference, error)
+	SendFn            func() error
+	CreateDraftFn     func() (domainshared.MessageID, error)
+	SendDraftFn       func() error
+	ForwardSourceFn   func() (domainmail.ForwardSourceText, error)
 	// ReplyContextFn scripts ReadReplyContext. By default the source came from
 	// sender@example.test, nobody else is addressed, and a forward drops nothing.
 	ReplyContextFn func() (domainmail.ReplyContext, error)

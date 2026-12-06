@@ -267,6 +267,10 @@ func writeRecoveryMessage(reason writeRecoveryReason) string {
 		return mailErrorMessage(appmail.ErrMoveOutcomeUnknown)
 	case recoveryCopyOutcomeUnknown:
 		return mailErrorMessage(appmail.ErrCopyOutcomeUnknown)
+	case recoveryPermanentDeleteOutcomeUnknown:
+		return permanentDeleteUnknown
+	case recoveryPermanentDeleteCacheNeedsSync:
+		return "The message was deleted permanently, but the local cache needs synchronization."
 	case recoveryMoveCacheNeedsSync:
 		return "The message move was confirmed, but the local cache needs synchronization."
 	case recoveryCopyCacheNeedsSync:

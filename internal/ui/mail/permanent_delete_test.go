@@ -13,8 +13,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-const permanentDeleteLabel = "Delete permanently"
-
 func capsWithout(removed domainaccount.MailAction) domainaccount.Capabilities {
 	var kept []domainaccount.MailAction
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionPermanentDelete; action++ {
@@ -201,4 +199,27 @@ func clickDialogButton(t *testing.T, tt *ui.Tester, label string) {
 	}
 	tt.ClickAt(best.Bounds.X+best.Bounds.W/2, best.Bounds.Y+best.Bounds.H/2)
 	tt.Frame()
+}
+
+// The sync after an unknown outcome decides it: the server still has the
+// message, so it stays listed and the notice says it was not deleted.
+func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testing.T) {
+	h := newMailTestHarness(t, fullCaps())
+	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
+	tt := ui.NewTester(h.renderShell, 1600, 800)
+	defer h.view.Close()
+	openConfirmation(t, h, tt)
+	clickDialogButton(t, tt, permanentDeleteLabel)
+	waitMailUntil(t, tt, func() bool { return tt.HasText("may or may not have been deleted") }, "the unknown-outcome notice")
+
+	if err := tt.Click("Sync mail"); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("The message was not deleted") }, "the still-present notice")
+	if tt.HasText("may or may not have been deleted") {
+		t.Fatal("the unknown-outcome notice survived the sync that decided it")
+	}
+	if h.provider.Count("PermanentDeleteMessage") != 1 {
+		t.Fatal("the sync replayed the delete")
+	}
 }
