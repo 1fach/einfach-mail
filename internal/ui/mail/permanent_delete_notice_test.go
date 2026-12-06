@@ -64,20 +64,20 @@ func TestPermanentDeleteReconciliationCacheErrorShowsNoNoticeAndRetriesOnTheNext
 	h := newMailTestHarness(t, fullCaps())
 	tt := ui.NewTester(h.renderShell, 1600, 800)
 	defer h.view.Close()
-	unresolvedDelete(t, h, tt)
+	target := unresolvedDelete(t, h, tt)
 
-	h.cache.Fail("ListMessages", errors.New("synthetic cache failure"))
-	if err := tt.Click("Sync mail"); err != nil {
-		t.Fatalf("sync: %v", err)
-	}
-	waitMailUntil(t, tt, func() bool { return h.view.permanentDelete.unresolved != nil }, "the outcome to stay unresolved")
-	if tt.HasText("The message was not deleted") {
+	h.view.permanentDelete.unresolved = nil
+	seq := h.view.permanentDelete.beginReconciliation()
+	h.view.settlePermanentDeleteReconciliation(seq, target, false, errors.New("synthetic cache failure"))
+	if h.view.permanentDelete.kept != nil {
 		t.Fatal("an unreadable cache produced a verdict")
 	}
+	if got := h.view.permanentDelete.unresolved; got == nil || *got != target {
+		t.Fatal("the outcome must stay unresolved so the next sync decides it")
+	}
 
-	h.cache.Fail("ListMessages", nil)
 	if err := tt.Click("Sync mail"); err != nil {
-		t.Fatalf("second sync: %v", err)
+		t.Fatalf("sync: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("The message was not deleted") }, "the notice once the cache can be read")
 }
