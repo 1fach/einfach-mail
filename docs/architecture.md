@@ -282,6 +282,61 @@ A hit that is not cached carries a "Not on this device" chip, and its accessible
 
 Rejected: server-first with the cache as an offline fallback (slow on every keystroke, and offline search would be a degraded mode instead of the base case), all-folders scope (above), inserting server hits into the cache (breaks #670 and expands the write surface), a new search-folder or `SearchFolder` server object (a write), local-only FTS5 (a second copy of mail text and a migration, and it still cannot reach older mail), `$search` operators from free text (injection by accident, see escaping), and the Microsoft Search API `/search/query` (a separate service with its own scopes and ranking, not the mailbox `$search` the issue names).
 
+## Permanent Delete
+
+**Decision (issue #501).** The user can permanently delete one message that is already in Deleted Items, and (second slice) empty Deleted Items, on both providers. Nothing else is deletable permanently: no Shift+Delete from Inbox, no folder deletion. Both actions are irreversible, so they follow the write-safety contract below and never run without an explicit confirmation.
+
+**Slices.** (a) Single-message permanent delete on both providers, in this order of delivery. (b) Empty Deleted Items. Slice (b) is a separate PR: the Graph enumerate-and-batch path alone is most of a PR (pagination, `$batch` building, per-item partial-failure reports, tally copy), and slice (a) is independently shippable and verifiable.
+
+### Provider semantics (cited)
+
+| | Single message | Empty Deleted Items |
+| --- | --- | --- |
+| Graph v1.0 | `POST /me/messages/{id}/permanentDelete`, no body, `204 No Content` | No empty-folder call in v1.0. Enumerate then `$batch` of `permanentDelete` (slice b) |
+| EWS | `DeleteItem DeleteType="HardDelete"` (`>= Exchange2007_SP1`) | `EmptyFolder DeleteType="HardDelete" DeleteSubFolders="false"` (`>= Exchange2010`) (slice b) |
+
+- **Graph `permanentDelete` goes to Purges, not to a state the user can recover.** The v1.0 reference says the message is placed in the Purges folder of the mailbox's Recoverable Items ("dumpster"), which Outlook and OWA cannot open; it is removed after the retention period unless a hold applies. It is therefore "cannot be undone" for the user, but not instantly erased from the service. The confirmation copy says "cannot be undone" and does not say "erased from Microsoft servers". The v1.0 endpoint exists, so the issue's "v1.0 only, never beta" rule holds. [message: permanentDelete (v1.0)](https://learn.microsoft.com/en-us/graph/api/message-permanentdelete?view=graph-rest-1.0)
+- **EWS uses `HardDelete`, not `SoftDelete`.** EWS `HardDelete` permanently removes the item and `SoftDelete` moves it to the Recoverable Items dumpster, where the user can still recover it with "Recover Deleted Items". `SoftDelete` would make the dialog's "cannot be undone" false. `HardDelete` also matches Graph's Purges outcome, matches the references (Thunderbird `delete_messages.rs`, evolution-ews `camel-ews-folder.c`, DavMail `EwsExchangeSession`, all `HardDelete`), and `DeleteItem` is `Exchange2007_SP1` so it needs no per-operation version gate beyond the baseline already in [ews-design.md](ews-design.md) §4. [DeleteItem operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/deleteitem-operation), [Deleting items by using EWS](https://learn.microsoft.com/en-us/previous-versions/office/developer/exchange-server-2010/dn424877(v=exchg.140))
+- **EWS `ErrorItemNotFound` is a definite failure here, not idempotent success.** The existing `wire.DeleteOutcome` treats it as success, which is right for "move to Deleted Items" retries that never happen. For permanent delete an unknown id usually means another client moved the item, and claiming it was deleted would be false. It maps to `ErrMessageChanged`, the cache row stays, and the next sync reconciles it.
+- **EWS `EmptyFolder` version.** Microsoft lists `EmptyFolder` as introduced in Exchange 2010 (the "SP1" in the issue comes from the Managed API `Folder.Empty` guide, which is a client-side scope). Slice (b) gates on `Exchange2010` as [ews-design.md](ews-design.md) §4 already states, and hides the action on 2007 SP1 rather than emulating it with `FindItem` + `DeleteItem`: an emulation is a multi-request write with no server-side atomicity. [EmptyFolder operation](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/emptyfolder-operation)
+
+### Where it is offered
+
+**In Deleted Items only.** Rejected: a Shift+Delete style secondary action anywhere. The message is already in the user's trash, so the user has expressed "I do not want this" and the extra step is the confirmation, not a new gesture. A Shift+Delete from Inbox would put an irreversible action one modifier key away from Delete, and it needs a second path through reservation, folder-kind and well-known-folder logic. The `MailWorkflow` enforces the scope as well as the UI: a folder whose cached kind is not Deleted Items returns `ErrPermanentDeleteScope`. An unresolved folder kind is not Deleted Items. The reader shows "Delete permanently" (command id `message-permanent-delete`) only for a selected message in Deleted Items on an account that supports `MailActionPermanentDelete`.
+
+### Capabilities
+
+`domainaccount.MailActionPermanentDelete` is a new action, separate from `MailActionDelete` ("move to Deleted Items"). `FullMailCapabilities` includes it; the Graph provider declares it (v1.0 endpoint); the EWS provider declares it (`DeleteItem` is baseline). The router and the workflow both check it before reserving anything or writing a marker. A provider that lacks it makes the command disappear, and a direct call returns `ErrUnsupportedOperation`.
+
+### Confirmation
+
+A `ui.AlertDialogWith` with the buttons `Cancel` and `Delete permanently` (`Destructive: true`). MyGo gives the focus, which Enter clicks, to the last button that is not destructive, so the default is `Cancel`. The title names the action, never the message subject (a subject is private content that may reach logs and screenshots, and it is on screen already). The text says: "This message is deleted permanently. This cannot be undone." Slice (b) adds the item count where known and says that subfolders are not touched. Escape and closing the dialog cancel.
+
+### Write safety
+
+The same order as every other mail write ([contract 4](#security--reliability-contracts)):
+
+1. Check the capability and the Deleted Items scope. Nothing is reserved or written if either fails.
+2. Reserve the folder, require account sync readiness, refuse a folder that already has a write marker (`ErrFolderSyncRequired`), and refuse a message that is **not cached** (`ErrMessageNotCached`). This is the #502 guard: a message opened from a server search hit has no cache row, so it cannot be permanently deleted. `prepareMessageWrite` already does all of these.
+3. Commit the folder's durable write marker (`RequireFolderWriteSync`) **before** dispatch. The marker is the recovery marker: it survives a crash and blocks further writes in the folder until a complete delta round commits.
+4. Dispatch exactly one provider request. No retry on any path: Graph's POST client and the EWS transport already refuse to replay a write, and the workflow never calls the provider twice.
+5. Interpret the result:
+   - **Definite failure** (4xx, auth, rate limit before dispatch, `ErrorItemNotFound`): clear the marker, leave the cache untouched, return the error.
+   - **Uncertain** (timeout, connection loss after the body was sent, 5xx, unexpected 2xx, cancelled context): keep the marker, leave the cache **untouched**, return `ErrPermanentDeleteOutcomeUnknown`. The message stays visible.
+   - **Confirmed** (Graph `204`, EWS `Success`): remove the row **after** confirmation with `RemoveCachedMessage`, which deletes the row (and its body) and the folder marker in one transaction. If that cache write fails, the marker stays and the folder is blocked until a sync removes the row; the workflow reports `CacheErr`.
+6. **Reconciliation is the existing delta sync.** The next complete delta round for the folder either reports the message removed (Graph `@removed`, EWS `Delete`), which deletes the row and clears the marker: confirmed. Or it reports nothing, the row stays, and the marker clears: the delete did not happen. The UI keeps a notice while the outcome is unknown and, after the folder syncs, says when the message is still there. No new marker table or migration is needed, so the cache-lifecycle model and `--check-sync` are unaffected.
+
+Nothing about the message (subject, address, body, id) goes to a log, an error string, or the marker. The marker holds the folder only.
+
+### Slice (b): Empty Deleted Items (design, not in the first PR)
+
+- **Graph enumeration.** `GET /me/mailFolders/{deleteditems}/messages?$select=id&$top=100`, following only validated `@odata.nextLink`s. Enumeration is a live read, not the cache: the cache holds a 90-day window and a delete must cover older messages too. It stops at a hard cap and reports "too many to empty at once; run it again" rather than deleting an unbounded set.
+- **Graph batches.** `$batch` of at most 20 `permanentDelete` requests, all batches built and validated before the first dispatch (as `buildFolderReadBatches` does for mark-all-read, #655). One folder marker is committed before the first batch.
+- **Partial failure.** Per item: `204` deleted; `404` already gone (counted as deleted); other 4xx definitely not deleted; 5xx, a missing sub-response, or a lost batch response uncertain. The report carries three counts. No batch is retried. The marker clears only when every item is definite-not-deleted; otherwise it stays until the delta round reconciles.
+- **Subfolders: out of scope.** Graph has no recursive empty and a recursive walk multiplies the irreversible calls; EWS `EmptyFolder` is sent with `DeleteSubFolders="false"` for the same meaning. The confirmation says "Subfolders and their messages are not deleted."
+- **EWS.** `EmptyFolder` with `HardDelete`, `DeleteSubFolders="false"`, on `>= Exchange2010`; the capability is hidden on older servers.
+- **Count.** Shown only when the cache knows the folder's total; otherwise the copy omits it rather than guessing.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`.
