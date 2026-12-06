@@ -17,7 +17,7 @@ import (
 
 func capsWithout(removed domainaccount.MailAction) domainaccount.Capabilities {
 	var kept []domainaccount.MailAction
-	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionPermanentDelete; action++ {
+	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionEmptyDeletedItems; action++ {
 		if action != removed && domainaccount.FullMailCapabilities().Supports(action) {
 			kept = append(kept, action)
 		}
