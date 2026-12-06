@@ -280,6 +280,10 @@ func (p *previewProvider) PermanentDeleteMessage(context.Context, domainmail.Fol
 	return appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) EmptyFolder(context.Context, domainmail.FolderReference) (appmail.EmptyFolderReport, error) {
+	return appmail.EmptyFolderReport{}, appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) WellKnownFolder(context.Context, domainshared.AccountID, domainmail.FolderKind) (domainmail.FolderReference, bool, error) {
 	return domainmail.FolderReference{}, false, nil
 }
@@ -632,6 +636,10 @@ func (c *previewSessionCache) ClearFolderWriteSyncRequirement(context.Context, d
 }
 
 func (c *previewSessionCache) RemoveCachedMessage(context.Context, domainmail.FolderReference, domainshared.MessageID) error {
+	return nil
+}
+
+func (c *previewSessionCache) RemoveCachedFolderMessages(context.Context, domainmail.FolderReference) error {
 	return nil
 }
 

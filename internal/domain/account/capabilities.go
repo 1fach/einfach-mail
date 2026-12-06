@@ -48,6 +48,10 @@ const (
 	// user cannot recover it. It is separate from MailActionDelete, which
 	// only moves a message to Deleted Items.
 	MailActionPermanentDelete
+	// MailActionEmptyDeletedItems deletes every message of Deleted Items so the
+	// user cannot recover them. It is separate from MailActionPermanentDelete,
+	// which acts on one message, because a provider can support one and not the other.
+	MailActionEmptyDeletedItems
 )
 
 var mailActionNames = map[MailAction]string{
@@ -67,6 +71,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionMoveFolder:            "MoveFolder",
 	MailActionSearchServer:          "SearchServer",
 	MailActionPermanentDelete:       "PermanentDelete",
+	MailActionEmptyDeletedItems:     "EmptyDeletedItems",
 }
 
 func (a MailAction) String() string {
@@ -77,7 +82,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionPermanentDelete
+	return a >= MailActionSetReadState && a <= MailActionEmptyDeletedItems
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -125,6 +130,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionCopy,
 		MailActionMarkFolderRead,
 		MailActionPermanentDelete,
+		MailActionEmptyDeletedItems,
 	)
 }
 
@@ -139,7 +145,7 @@ func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSe
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionPermanentDelete; action++ {
+	for action := MailActionSetReadState; action <= MailActionEmptyDeletedItems; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

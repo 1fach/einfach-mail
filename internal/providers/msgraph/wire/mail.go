@@ -518,7 +518,8 @@ func (a *API) submitFolderReadBatches(
 
 	progress := folderReadProgress{total: len(unreadIDs)}
 	for _, batch := range batches {
-		keepGoing, err := a.dispatchFolderReadBatch(ctx, batchDispatchInput{
+		keepGoing, err := a.dispatchBatch(ctx, batchDispatchInput{
+			op:       markFolderReadBatch,
 			batch:    batch,
 			batchURL: batchURL,
 			token:    token,
@@ -608,29 +609,51 @@ type folderReadBatch struct {
 	reqIDs []string
 }
 
+// batchOperation names one kind of $batch: how the transport sends it, which
+// errors mean its outcome is unknown, and how one sub-response reads.
+type batchOperation struct {
+	post              transport.PostJSONOperation
+	unknown           error
+	unknownInvalidate error
+	classify          func(status int, body json.RawMessage) FolderReadItemOutcome
+}
+
+var markFolderReadBatch = batchOperation{
+	post:              transport.PostFolderReadBatch,
+	unknown:           transport.ErrFolderReadBatchOutcomeUnknown,
+	unknownInvalidate: transport.ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken,
+	classify:          classifyFolderReadSubresponse,
+}
+
 type batchDispatchInput struct {
+	op       batchOperation
 	batch    folderReadBatch
 	batchURL transport.URL
 	token    *auth.AccessToken
 	progress *folderReadProgress
 }
 
-func (a *API) dispatchFolderReadBatch(
+// dispatchBatch sends one batch exactly once and records each sub-response in
+// progress. It reports whether the next batch may follow: only a batch every
+// sub-request of which was confirmed lets the run go on. A transport failure
+// before anything was attempted is returned, so that no write is reported as
+// possibly sent.
+func (a *API) dispatchBatch(
 	ctx context.Context,
 	in batchDispatchInput,
 ) (bool, error) {
 	respBody, err := a.transport.PostJSON(ctx, transport.PostJSONRequest{
-		Operation: transport.PostFolderReadBatch,
+		Operation: in.op.post,
 		URL:       in.batchURL,
 		Body:      in.batch.body,
 	}, in.token)
 	if err != nil {
-		if errors.Is(err, transport.ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken) {
+		if errors.Is(err, in.op.unknownInvalidate) {
 			in.progress.invalidateAccessToken = true
 			in.progress.recordUncertain(in.batch.size)
 			return false, nil
 		}
-		if errors.Is(err, transport.ErrFolderReadBatchOutcomeUnknown) {
+		if errors.Is(err, in.op.unknown) {
 			in.progress.recordUncertain(in.batch.size)
 			return false, nil
 		}
@@ -640,13 +663,14 @@ func (a *API) dispatchFolderReadBatch(
 		return false, nil
 	}
 
-	outcomes, err := ParseFolderReadBatchOutcomes(respBody, in.batch.reqIDs)
+	responses, err := parseBatchResponses(respBody, in.batch.reqIDs)
 	if err != nil {
 		in.progress.recordUncertain(in.batch.size)
 		return false, nil
 	}
-	in.progress.attempted += len(outcomes)
-	for _, outcome := range outcomes {
+	in.progress.attempted += len(responses)
+	for _, sub := range responses {
+		outcome := in.op.classify(sub.status, sub.body)
 		switch outcome {
 		case FolderReadItemConfirmed:
 			in.progress.confirmed++
@@ -659,7 +683,8 @@ func (a *API) dispatchFolderReadBatch(
 	return in.progress.failed == 0 && in.progress.uncertain == 0, nil
 }
 
-// FolderReadItemOutcome classifies one subresponse in a Graph $batch mark-folder-read call.
+// FolderReadItemOutcome classifies one subresponse in a Graph $batch call: the
+// request was confirmed, definitely refused, or may have run.
 type FolderReadItemOutcome int
 
 const (
@@ -669,10 +694,22 @@ const (
 )
 
 func buildFolderReadBatches(authority transport.Authority, ids []shared.MessageID) ([]folderReadBatch, error) {
+	return buildBatches(ids, func(chunk []shared.MessageID) ([]byte, []string, error) {
+		return buildFolderReadBatchBody(authority, chunk)
+	})
+}
+
+// buildBatches splits ids into batches of at most batchMaxSubrequests, the
+// $batch limit, and builds every body before returning, so that a failure here
+// precedes any dispatch.
+func buildBatches(
+	ids []shared.MessageID,
+	buildBody func(chunk []shared.MessageID) ([]byte, []string, error),
+) ([]folderReadBatch, error) {
 	batches := make([]folderReadBatch, 0, (len(ids)+batchMaxSubrequests-1)/batchMaxSubrequests)
 	for start := 0; start < len(ids); start += batchMaxSubrequests {
 		chunk := ids[start:min(start+batchMaxSubrequests, len(ids))]
-		body, reqIDs, err := buildFolderReadBatchBody(authority, chunk)
+		body, reqIDs, err := buildBody(chunk)
 		if err != nil {
 			return nil, err
 		}
@@ -723,6 +760,26 @@ func buildFolderReadBatchBody(authority transport.Authority, ids []shared.Messag
 
 // ParseFolderReadBatchOutcomes validates and classifies every subresponse in a $batch response.
 func ParseFolderReadBatchOutcomes(raw []byte, requestIDs []string) ([]FolderReadItemOutcome, error) {
+	responses, err := parseBatchResponses(raw, requestIDs)
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]FolderReadItemOutcome, 0, len(responses))
+	for _, sub := range responses {
+		ordered = append(ordered, classifyFolderReadSubresponse(sub.status, sub.body))
+	}
+	return ordered, nil
+}
+
+type batchSubresponse struct {
+	status int
+	body   json.RawMessage
+}
+
+// parseBatchResponses returns the sub-responses of a $batch answer in request
+// order. The answer is untrusted: it must hold exactly one response for each
+// request id and no other.
+func parseBatchResponses(raw []byte, requestIDs []string) ([]batchSubresponse, error) {
 	var resp struct {
 		Responses []struct {
 			ID     string          `json:"id"`
@@ -737,7 +794,7 @@ func ParseFolderReadBatchOutcomes(raw []byte, requestIDs []string) ([]FolderRead
 	for _, id := range requestIDs {
 		expectedSet[id] = struct{}{}
 	}
-	byID := make(map[string]FolderReadItemOutcome, len(requestIDs))
+	byID := make(map[string]batchSubresponse, len(requestIDs))
 	for _, sub := range resp.Responses {
 		if _, ok := expectedSet[sub.ID]; !ok {
 			return nil, transport.ErrInvalidResponse
@@ -745,15 +802,15 @@ func ParseFolderReadBatchOutcomes(raw []byte, requestIDs []string) ([]FolderRead
 		if _, dup := byID[sub.ID]; dup {
 			return nil, transport.ErrInvalidResponse
 		}
-		byID[sub.ID] = classifyFolderReadSubresponse(sub.Status, sub.Body)
+		byID[sub.ID] = batchSubresponse{status: sub.Status, body: sub.Body}
 	}
-	ordered := make([]FolderReadItemOutcome, 0, len(requestIDs))
+	ordered := make([]batchSubresponse, 0, len(requestIDs))
 	for _, id := range requestIDs {
-		outcome, ok := byID[id]
+		sub, ok := byID[id]
 		if !ok {
 			return nil, transport.ErrInvalidResponse
 		}
-		ordered = append(ordered, outcome)
+		ordered = append(ordered, sub)
 	}
 	return ordered, nil
 }

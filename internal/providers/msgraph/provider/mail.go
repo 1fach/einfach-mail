@@ -263,6 +263,39 @@ func (p *Provider) PermanentDeleteMessage(
 	return err
 }
 
+// EmptyFolder permanently deletes every message of folder through batched
+// permanentDelete requests, none of which is retried.
+func (p *Provider) EmptyFolder(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	accountID := folder.AccountID()
+	res, err := runtime.Run(ctx, p.coordinator, func(opCtx context.Context) (appmail.EmptyFolderReport, error) {
+		token, err := p.ensureAccessToken(opCtx, accountID)
+		if err != nil {
+			return appmail.EmptyFolderReport{}, mapMailAccessTokenError(err)
+		}
+		result, err := p.api.EmptyFolder(opCtx, folder, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return appmail.EmptyFolderReport{}, mapMailGraphError(err)
+		}
+		if result.InvalidateAccessToken {
+			p.session.InvalidateAccessTokenIfCurrent(accountID, token)
+		}
+		c := result.Counts
+		if c.Total == 0 {
+			return appmail.NothingToEmptyReport(), nil
+		}
+		counts, err := appmail.NewEmptyFolderCounts(c.Deleted, c.Failed, c.Uncertain, c.NotAttempted)
+		if err != nil || counts.Total() != c.Total {
+			return appmail.EmptyFolderReport{}, appshared.ErrInvalidResponse
+		}
+		return appmail.EmptyItemsReport(counts), nil
+	})
+	return res, mapRuntimeError(err)
+}
+
 // CopyMessage copies messageID into destination without retrying.
 func (p *Provider) CopyMessage(
 	ctx context.Context,
@@ -583,6 +616,8 @@ func mapMailGraphError(err error) error {
 		return appmail.ErrCopyOutcomeUnknown
 	case errors.Is(err, transport.ErrMessagePermanentDeleteOutcomeUnknown):
 		return appmail.ErrPermanentDeleteOutcomeUnknown
+	case errors.Is(err, wire.ErrEmptyFolderTooLarge):
+		return &appmail.EmptyFolderTooLargeError{Limit: wire.EmptyFolderMaxMessages}
 	case errors.Is(err, transport.ErrMessageNotFound):
 		return appmail.ErrMessageChanged
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

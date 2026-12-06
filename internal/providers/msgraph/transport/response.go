@@ -240,15 +240,22 @@ func classifyMessageCopy(resp *http.Response, maxBytes int64) ([]byte, error) {
 }
 
 func classifyFolderReadBatch(resp *http.Response, maxBytes int64) ([]byte, error) {
+	return classifyBatch(resp, maxBytes, ErrFolderReadBatchOutcomeUnknown, ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken)
+}
+
+// classifyBatch accepts only a 200 $batch envelope. Any other answer may follow
+// sub-requests that ran, so it is an unknown outcome; a rejected token also
+// tells the caller to drop it.
+func classifyBatch(resp *http.Response, maxBytes int64, unknown, unknownInvalidate error) ([]byte, error) {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken
+		return nil, unknownInvalidate
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, ErrFolderReadBatchOutcomeUnknown
+		return nil, unknown
 	}
 	body, err := readLimitedBody(resp, maxBytes)
 	if err != nil {
-		return nil, ErrFolderReadBatchOutcomeUnknown
+		return nil, unknown
 	}
 	return body, nil
 }

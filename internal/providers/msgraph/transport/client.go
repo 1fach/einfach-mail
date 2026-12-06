@@ -40,6 +40,8 @@ const (
 	ReadCalendarEvent
 	ReadReplyContext
 	ReadSearchMessages
+	// ReadFolderMessageIDs lists only the ids of a folder's messages.
+	ReadFolderMessageIDs
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.
@@ -59,6 +61,8 @@ const (
 	// PostMessagePermanentDelete deletes a message so the user cannot recover it.
 	PostMessagePermanentDelete
 	PostFolderReadBatch
+	// PostMessagePermanentDeleteBatch sends a $batch of permanentDelete sub-requests.
+	PostMessagePermanentDeleteBatch
 	PostFolderCreateRoot
 	PostFolderCreateChild
 	PostFolderMove
@@ -577,6 +581,8 @@ func classifyPostJSONResponse(
 		return nil, classifyMessagePermanentDelete(resp, now)
 	case PostFolderReadBatch:
 		return classifyFolderReadBatch(resp, maxBytes)
+	case PostMessagePermanentDeleteBatch:
+		return classifyBatch(resp, maxBytes, ErrMessagePermanentDeleteBatchOutcomeUnknown, ErrMessagePermanentDeleteBatchOutcomeUnknownInvalidateAccessToken)
 	case PostFolderCreateRoot, PostFolderCreateChild:
 		return classifyFolderCreate(op, resp, maxBytes)
 	case PostFolderMove:
@@ -662,6 +668,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrMessagePermanentDeleteOutcomeUnknown
 	case PostFolderReadBatch:
 		return ErrFolderReadBatchOutcomeUnknown
+	case PostMessagePermanentDeleteBatch:
+		return ErrMessagePermanentDeleteBatchOutcomeUnknown
 	case PostFolderCreateRoot, PostFolderCreateChild, PostFolderMove:
 		return ErrFolderWriteOutcomeUnknown
 	case PostCalendarEventCreate:
