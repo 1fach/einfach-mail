@@ -56,6 +56,8 @@ type PostJSONOperation int
 const (
 	PostMessageMove PostJSONOperation = iota + 1
 	PostMessageCopy
+	// PostMessagePermanentDelete deletes a message so the user cannot recover it.
+	PostMessagePermanentDelete
 	PostFolderReadBatch
 	PostFolderCreateRoot
 	PostFolderCreateChild
@@ -571,6 +573,8 @@ func classifyPostJSONResponse(
 		return classifyMessageMove(resp, maxBytes, now)
 	case PostMessageCopy:
 		return classifyMessageCopy(resp, maxBytes)
+	case PostMessagePermanentDelete:
+		return nil, classifyMessagePermanentDelete(resp, now)
 	case PostFolderReadBatch:
 		return classifyFolderReadBatch(resp, maxBytes)
 	case PostFolderCreateRoot, PostFolderCreateChild:
@@ -629,6 +633,7 @@ func postPreferHeader(op PostJSONOperation) string {
 	switch op {
 	case PostMessageMove,
 		PostMessageCopy,
+		PostMessagePermanentDelete,
 		PostCalendarEventCreate,
 		PostReplyAllDraftCreate,
 		PostForwardDraftCreate:
@@ -653,6 +658,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrMessageMoveOutcomeUnknown
 	case PostMessageCopy:
 		return ErrMessageCopyOutcomeUnknown
+	case PostMessagePermanentDelete:
+		return ErrMessagePermanentDeleteOutcomeUnknown
 	case PostFolderReadBatch:
 		return ErrFolderReadBatchOutcomeUnknown
 	case PostFolderCreateRoot, PostFolderCreateChild, PostFolderMove:

@@ -100,6 +100,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionCopy,
 		account.MailActionMarkFolderRead,
 		account.MailActionSearchServer,
+		account.MailActionPermanentDelete,
 	}
 }
 

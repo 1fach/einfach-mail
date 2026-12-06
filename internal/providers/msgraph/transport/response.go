@@ -357,6 +357,28 @@ func classifyCalendarEventUpdate(resp *http.Response, maxBytes int64, now time.T
 	}
 }
 
+// classifyMessagePermanentDelete accepts only the documented 204. A 404 is a
+// definite refusal: the message was not deleted by this request. Any other
+// answer, including an unexpected 2xx, may follow a delete that happened.
+func classifyMessagePermanentDelete(resp *http.Response, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrMessageNotFound
+	case isClientErrorStatus(resp.StatusCode) && resp.StatusCode != http.StatusRequestTimeout:
+		return ErrTransport
+	default:
+		return ErrMessagePermanentDeleteOutcomeUnknown
+	}
+}
+
 func classifyCalendarEventDelete(resp *http.Response, now time.Time) error {
 	switch {
 	case resp.StatusCode == http.StatusNoContent:

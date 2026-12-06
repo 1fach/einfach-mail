@@ -286,6 +286,25 @@ func (a *API) CopyMessage(
 	return ConfirmMessageCopyResponse(body, messageID, destination.FolderID().Value())
 }
 
+// PermanentDeleteMessage deletes messageID via POST /permanentDelete, which
+// takes no body and answers 204. Any other success-looking answer is not a
+// confirmation, so the transport reports it as an unknown outcome.
+func (a *API) PermanentDeleteMessage(
+	ctx context.Context,
+	messageID shared.MessageID,
+	token *auth.AccessToken,
+) error {
+	target, err := a.authority.MessagePermanentDeleteURL(messageID.Value())
+	if err != nil {
+		return err
+	}
+	_, err = a.transport.PostJSON(ctx, transport.PostJSONRequest{
+		Operation: transport.PostMessagePermanentDelete,
+		URL:       target,
+	}, token)
+	return err
+}
+
 // JunkStatusRequest specifies the message, requested junk classification, and destination folder.
 type JunkStatusRequest struct {
 	MessageID   shared.MessageID

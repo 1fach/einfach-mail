@@ -483,35 +483,32 @@ func (p *Provider) SetJunkStatus(
 	return newID, nil
 }
 
-// DeleteMessage deletes a message via EWS DeleteItem (SendToNone,
-// AllOccurrences, SuppressReadReceipts on 2013+), treating ErrorItemNotFound
-// as idempotent success.
-func (p *Provider) DeleteMessage(
+// PermanentDeleteMessage deletes a message with DeleteItem HardDelete, which
+// no client can recover. ErrorItemNotFound is a definite failure and not a
+// confirmation: another client may have moved the message, and reporting a
+// deletion that did not happen would be false. The request is sent once.
+func (p *Provider) PermanentDeleteMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	messageID domainshared.MessageID,
-	deleteType wire.DeleteType,
 ) error {
 	session, err := p.requireSession(folder.AccountID())
 	if err != nil {
 		return err
 	}
-	if deleteType == "" {
-		deleteType = wire.DeleteMoveToDeletedItems
-	}
 	resp, err := ews.Call[wire.SimpleResponse](ctx, session.ews, wire.DeleteItem{
-		Type: deleteType,
+		Type: wire.DeleteHard,
 		IDs:  wire.ItemIDs{wire.ItemID{ID: messageID.Value()}},
 	})
 	if err != nil {
-		return mapTransferError(err, appmail.ErrMessageUpdateOutcomeUnknown)
+		return mapTransferError(err, appmail.ErrPermanentDeleteOutcomeUnknown)
 	}
 	msg, err := resp.Messages.Single()
 	if err != nil {
-		return appmail.ErrMessageUpdateOutcomeUnknown
+		return appmail.ErrPermanentDeleteOutcomeUnknown
 	}
-	if err := wire.DeleteOutcome(msg); err != nil {
-		return mapCommonError(err)
+	if err := msg.Err(); err != nil {
+		return mapMessageUpdateResponseError(err)
 	}
 	return nil
 }
