@@ -261,6 +261,7 @@ type View struct {
 	wellKnownFeedback   messageWriteStatus
 	permanentFeedback   messageWriteStatus
 	permanentDelete     permanentDeleteState
+	emptyDeleted        emptyDeletedState
 	folderRead          folderReadState
 	confirmFolderRead   bool
 	folderCreate        folderCreateDialogState
