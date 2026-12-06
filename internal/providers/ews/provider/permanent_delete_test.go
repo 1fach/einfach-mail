@@ -106,6 +106,15 @@ func TestPermanentDeleteMessage_ClassifiesOutcomesAndNeverRetries(t *testing.T) 
 			func(s *syntheticEWS) string { return s.envelope(deleteItemResponse("Error", "ErrorAccessDenied")) }, appshared.ErrAccessDenied},
 		{"gateway error after dispatch is uncertain", http.StatusInternalServerError,
 			func(*syntheticEWS) string { return "<html>gateway error</html>" }, appmail.ErrPermanentDeleteOutcomeUnknown},
+		{"no item message is uncertain, never a confirmation", http.StatusOK,
+			func(s *syntheticEWS) string {
+				return s.envelope(`<m:DeleteItemResponse><m:ResponseMessages/></m:DeleteItemResponse>`)
+			}, appmail.ErrPermanentDeleteOutcomeUnknown},
+		{"several item messages are uncertain, never a confirmation", http.StatusOK,
+			func(s *syntheticEWS) string {
+				one := `<m:DeleteItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode></m:DeleteItemResponseMessage>`
+				return s.envelope(`<m:DeleteItemResponse><m:ResponseMessages>` + one + one + `</m:ResponseMessages></m:DeleteItemResponse>`)
+			}, appmail.ErrPermanentDeleteOutcomeUnknown},
 		{"truncated body is uncertain", http.StatusOK,
 			func(*syntheticEWS) string { return "<not-soap" }, appmail.ErrPermanentDeleteOutcomeUnknown},
 	}
