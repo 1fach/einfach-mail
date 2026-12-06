@@ -751,12 +751,12 @@ type MailProvider struct {
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
 	PermanentDeleteFn func() error
 	// EmptyFolderFn scripts EmptyFolder. Without it the whole folder is emptied.
-	EmptyFolderFn func() (appmail.EmptyFolderReport, error)
-	FolderWriteFn     func(account domainshared.AccountID) (domainmail.FolderReference, error)
-	SendFn            func() error
-	CreateDraftFn     func() (domainshared.MessageID, error)
-	SendDraftFn       func() error
-	ForwardSourceFn   func() (domainmail.ForwardSourceText, error)
+	EmptyFolderFn   func() (appmail.EmptyFolderReport, error)
+	FolderWriteFn   func(account domainshared.AccountID) (domainmail.FolderReference, error)
+	SendFn          func() error
+	CreateDraftFn   func() (domainshared.MessageID, error)
+	SendDraftFn     func() error
+	ForwardSourceFn func() (domainmail.ForwardSourceText, error)
 	// ReplyContextFn scripts ReadReplyContext. By default the source came from
 	// sender@example.test, nobody else is addressed, and a forward drops nothing.
 	ReplyContextFn func() (domainmail.ReplyContext, error)
