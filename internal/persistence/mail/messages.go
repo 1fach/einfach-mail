@@ -359,6 +359,39 @@ func (c *Cache) SetMessageFollowUpFlagStatus(
 	})
 }
 
+// RemoveCachedMessage deletes a message the provider confirmed deleted
+// permanently, with its body, and clears the folder write marker atomically.
+func (c *Cache) RemoveCachedMessage(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) error {
+	if err := c.checkFolder(folder); err != nil {
+		return err
+	}
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(
+			ctx,
+			`DELETE FROM mail_messages
+			 WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3`,
+			folder.AccountID().Value(),
+			folder.FolderID().Value(),
+			messageID.Value(),
+		)
+		if err != nil {
+			return mapStorageError("delete permanently deleted message", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapStorageError("inspect deleted message rows", err)
+		}
+		if affected != 1 {
+			return appmail.ErrMessageNotCached
+		}
+		return deleteFolderWriteSyncRequirement(ctx, tx, folder)
+	})
+}
+
 // MoveCachedMessage moves a cached message and its body to destination under destinationID.
 func (c *Cache) MoveCachedMessage(
 	ctx context.Context,

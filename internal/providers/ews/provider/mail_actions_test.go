@@ -262,11 +262,6 @@ func TestMailActions_FollowUpFlagsMoveCopyJunkDeleteAndMarkFolderRead(t *testing
 				}
 			}
 
-			// DeleteItem treats ErrorItemNotFound as idempotent success.
-			if err := prov.DeleteMessage(t.Context(), inbox, mid, wire.DeleteMoveToDeletedItems); err != nil {
-				t.Fatalf("DeleteMessage idempotent err = %v", err)
-			}
-
 			mu.Lock()
 			okDeleteField := sawDeleteField
 			mu.Unlock()

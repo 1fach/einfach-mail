@@ -251,6 +251,18 @@ func (p *Provider) MoveMessage(
 	})
 }
 
+// PermanentDeleteMessage deletes messageID without retrying.
+func (p *Provider) PermanentDeleteMessage(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+) error {
+	_, err := runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.PermanentDeleteMessage(opCtx, messageID, token)
+	})
+	return err
+}
+
 // CopyMessage copies messageID into destination without retrying.
 func (p *Provider) CopyMessage(
 	ctx context.Context,
@@ -569,6 +581,10 @@ func mapMailGraphError(err error) error {
 		return appmail.ErrMoveOutcomeUnknown
 	case errors.Is(err, transport.ErrMessageCopyOutcomeUnknown):
 		return appmail.ErrCopyOutcomeUnknown
+	case errors.Is(err, transport.ErrMessagePermanentDeleteOutcomeUnknown):
+		return appmail.ErrPermanentDeleteOutcomeUnknown
+	case errors.Is(err, transport.ErrMessageNotFound):
+		return appmail.ErrMessageChanged
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:

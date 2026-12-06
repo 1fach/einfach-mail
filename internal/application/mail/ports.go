@@ -264,6 +264,10 @@ type MailCache interface {
 		messageID domainshared.MessageID,
 		status domainmail.FollowUpFlagStatus,
 	) error
+	// RemoveCachedMessage deletes a message the provider confirmed deleted
+	// permanently, with its body, and clears the folder's write marker in one
+	// transaction. It returns ErrMessageNotCached when the folder lacks it.
+	RemoveCachedMessage(ctx context.Context, folder domainmail.FolderReference, messageID domainshared.MessageID) error
 	// MoveCachedMessage moves a cached row, body included, to destination
 	// under the provider-confirmed destinationID. When the destination already
 	// holds that ID, destination values win and missing values are filled from
@@ -402,6 +406,11 @@ type MailProvider interface {
 		messageID domainshared.MessageID,
 		destination domainmail.FolderReference,
 	) (domainshared.MessageID, error)
+	// PermanentDeleteMessage deletes one message so the user cannot recover it
+	// and returns nil only when the provider confirmed it. A request that may
+	// have reached the server fails with ErrPermanentDeleteOutcomeUnknown. It
+	// is never retried.
+	PermanentDeleteMessage(ctx context.Context, folder domainmail.FolderReference, messageID domainshared.MessageID) error
 	// CopyMessage copies one message and returns the confirmed, different
 	// destination ID, or ErrCopyOutcomeUnknown.
 	CopyMessage(

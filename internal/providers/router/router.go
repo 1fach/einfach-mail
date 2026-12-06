@@ -463,6 +463,19 @@ func (r *AccountProviderRouter) MoveMessage(
 	return backend.MoveMessage(ctx, source, messageID, destination)
 }
 
+// PermanentDeleteMessage enforces MailActionPermanentDelete before dispatching.
+func (r *AccountProviderRouter) PermanentDeleteMessage(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) error {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionPermanentDelete)
+	if err != nil {
+		return err
+	}
+	return backend.PermanentDeleteMessage(ctx, folder, messageID)
+}
+
 // CopyMessage enforces MailActionCopy before dispatching.
 func (r *AccountProviderRouter) CopyMessage(
 	ctx context.Context,

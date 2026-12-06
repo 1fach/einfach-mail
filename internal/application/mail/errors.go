@@ -20,6 +20,9 @@ var (
 	ErrUnsupportedItemKind = errors.New("the mail provider cannot change this kind of item")
 	// ErrMoveOutcomeUnknown reports a move that may have happened without exact confirmation.
 	ErrMoveOutcomeUnknown = errors.New("the message move outcome is unknown")
+	// ErrPermanentDeleteOutcomeUnknown reports a permanent delete that may have
+	// happened. The message stays cached until the next sync decides.
+	ErrPermanentDeleteOutcomeUnknown = errors.New("the permanent delete outcome is unknown")
 	// ErrCopyOutcomeUnknown reports a copy that may have happened without exact confirmation.
 	ErrCopyOutcomeUnknown = errors.New("the message copy outcome is unknown")
 	// ErrReadReceiptRisk reports that a provider refused, before any write,
@@ -83,6 +86,8 @@ var (
 	ErrAccountSyncRequired = errors.New("mail must sync successfully before changing messages for this account")
 	// ErrFolderSyncRequired reports a folder blocked by an unresolved write marker.
 	ErrFolderSyncRequired = errors.New("the folder must sync before another message update")
+	// ErrPermanentDeleteScope reports a permanent delete outside Deleted Items.
+	ErrPermanentDeleteScope = errors.New("only a message in Deleted Items can be deleted permanently")
 	// ErrAlreadyInWellKnownFolder reports a message already in the requested
 	// folder. It is returned inside a *WellKnownFolderError.
 	ErrAlreadyInWellKnownFolder = errors.New("the message is already in the requested folder")

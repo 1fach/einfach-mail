@@ -44,6 +44,10 @@ const (
 	// MailActionSearchServer searches the server for mail the local cache
 	// does not hold. It is a read, so it does not make an account writable.
 	MailActionSearchServer
+	// MailActionPermanentDelete deletes a message from Deleted Items so the
+	// user cannot recover it. It is separate from MailActionDelete, which
+	// only moves a message to Deleted Items.
+	MailActionPermanentDelete
 )
 
 var mailActionNames = map[MailAction]string{
@@ -62,6 +66,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionRenameFolder:          "RenameFolder",
 	MailActionMoveFolder:            "MoveFolder",
 	MailActionSearchServer:          "SearchServer",
+	MailActionPermanentDelete:       "PermanentDelete",
 }
 
 func (a MailAction) String() string {
@@ -72,7 +77,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSearchServer
+	return a >= MailActionSetReadState && a <= MailActionPermanentDelete
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -119,6 +124,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionSetJunkStatus,
 		MailActionCopy,
 		MailActionMarkFolderRead,
+		MailActionPermanentDelete,
 	)
 }
 
@@ -133,7 +139,7 @@ func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSe
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSearchServer; action++ {
+	for action := MailActionSetReadState; action <= MailActionPermanentDelete; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
