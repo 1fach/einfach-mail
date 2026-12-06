@@ -125,7 +125,7 @@ func (f *mailFixture) writes() int {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MarkFolderRead", "MoveMessage",
 			"CopyMessage", "SetJunkStatus", "CreateFolder", "RenameFolder", "MoveFolder", "SendMail",
-			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendDraft":
+			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendDraft", "PermanentDeleteMessage":
 			count++
 		}
 	}
