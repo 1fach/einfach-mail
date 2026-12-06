@@ -286,7 +286,7 @@ Rejected: server-first with the cache as an offline fallback (slow on every keys
 
 **Decision (issue #501).** The user can permanently delete one message that is already in Deleted Items, and (second slice) empty Deleted Items, on both providers. Nothing else is deletable permanently: no Shift+Delete from Inbox, no folder deletion. Both actions are irreversible, so they follow the write-safety contract below and never run without an explicit confirmation.
 
-**Slices.** (a) Single-message permanent delete on both providers, in this order of delivery. (b) Empty Deleted Items. Slice (b) is a separate PR: the Graph enumerate-and-batch path alone is most of a PR (pagination, `$batch` building, per-item partial-failure reports, tally copy), and slice (a) is independently shippable and verifiable.
+**Slices.** (a) Single-message permanent delete on both providers (shipped first). (b) Empty Deleted Items. Slice (b) is a separate PR: the Graph enumerate-and-batch path alone is most of a PR (pagination, `$batch` building, per-item partial-failure reports, tally copy), and slice (a) is independently shippable and verifiable.
 
 ### Provider semantics (cited)
 
@@ -302,7 +302,7 @@ Rejected: server-first with the cache as an offline fallback (slow on every keys
 
 ### Where it is offered
 
-**In Deleted Items only.** Rejected: a Shift+Delete style secondary action anywhere. The message is already in the user's trash, so the user has expressed "I do not want this" and the extra step is the confirmation, not a new gesture. A Shift+Delete from Inbox would put an irreversible action one modifier key away from Delete, and it needs a second path through reservation, folder-kind and well-known-folder logic. The `MailWorkflow` enforces the scope as well as the UI: a folder whose cached kind is not Deleted Items returns `ErrPermanentDeleteScope`. An unresolved folder kind is not Deleted Items. The reader shows "Delete permanently" (command id `message-permanent-delete`) only for a selected message in Deleted Items on an account that supports `MailActionPermanentDelete`.
+**In Deleted Items only.** Rejected: a Shift+Delete style secondary action anywhere. The message is already in the user's trash, so the user has expressed "I do not want this" and the extra step is the confirmation, not a new gesture. A Shift+Delete from Inbox would put an irreversible action one modifier key away from Delete, and it needs a second path through reservation, folder-kind and well-known-folder logic. The `MailWorkflow` enforces the scope as well as the UI: a folder whose cached kind is not Deleted Items returns `ErrPermanentDeleteScope`. An unresolved folder kind is not Deleted Items. The reader shows "Delete permanently" (command id `message-permanent-delete`) only for a selected message in Deleted Items on an account that supports `MailActionPermanentDelete`. It is a secondary command, so a short command bar moves it into the overflow menu first.
 
 ### Capabilities
 
