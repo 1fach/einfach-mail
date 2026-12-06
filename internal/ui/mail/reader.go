@@ -51,6 +51,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.buildMarkFolderReadAlert(c)
 	v.buildMessagePickerModal(c)
 	v.buildPermanentDeleteDialog(c)
+	v.buildEmptyDeletedDialog(c)
 	v.buildFolderDialogs(c)
 	v.buildComposerModal(c)
 }
@@ -90,6 +91,7 @@ func (v *View) buildHeader(c *ui.Context, clock components.LocalClock) {
 					ui.Text(c, syncLabel).SingleLine()
 				})
 			v.buildMarkFolderReadButton(c)
+			v.buildEmptyDeletedButton(c)
 		},
 	})
 }
@@ -134,6 +136,9 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 	if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
 		hasBanner = true
 	}
+	if v.emptyDeletedNoticeVisible() {
+		hasBanner = true
+	}
 	if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
 		hasBanner = true
 	}
@@ -176,6 +181,7 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 			}
 			components.InfoBar(c, spec)
 		}
+		v.buildEmptyDeletedNotice(c)
 		if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
 			tone := theme.ToneSuccess
 			if v.folderFeedbackAlert {

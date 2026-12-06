@@ -39,6 +39,19 @@ type permanentDeleteState struct {
 	// the delete did not happen. The notice shows in any folder and goes away
 	// when the user opens that folder again or starts another permanent delete.
 	kept *permanentDeleteTarget
+	// seq numbers the permanent deletes and cache reads that decide an unknown
+	// outcome. A read that returns after a newer one started describes an
+	// operation the user has since replaced, so its answer is dropped.
+	seq uint64
+}
+
+// beginOperation marks that the user started a new permanent delete.
+func (s *permanentDeleteState) beginOperation() { s.seq++ }
+
+// beginReconciliation numbers one cache read that decides an unknown outcome.
+func (s *permanentDeleteState) beginReconciliation() uint64 {
+	s.seq++
+	return s.seq
 }
 
 func (v *View) selectedFolderIsDeletedItems() bool {
@@ -106,6 +119,7 @@ func (v *View) startPermanentDelete(target permanentDeleteTarget) {
 		return
 	}
 	v.messageUpdateActive = true
+	v.permanentDelete.beginOperation()
 	v.permanentDelete.kept = nil
 	v.permanentFeedback = messageWriteStatus{
 		kind:       writePending,
@@ -160,19 +174,28 @@ func (v *View) reconcilePermanentDelete() {
 	if target == nil || v.workflow == nil {
 		return
 	}
+	seq := v.permanentDelete.beginReconciliation()
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
 		messages, err := workflow.ListCachedMessages(ctx, target.folder)
-		if err != nil {
-			return
-		}
 		still := slices.ContainsFunc(messages, func(m domainmail.Message) bool { return m.ID() == target.messageID })
-		v.postUI(func() {
-			if still && v.permanentDelete.unresolved == nil {
-				v.permanentDelete.kept = target
-			}
-		})
+		v.postUI(func() { v.settlePermanentDeleteReconciliation(seq, *target, still, err) })
 	}()
+}
+
+// settlePermanentDeleteReconciliation applies the answer of the cache read
+// numbered seq. A newer delete or read supersedes it. A failed read decides
+// nothing: the outcome stays unresolved for the next completed sync.
+func (v *View) settlePermanentDeleteReconciliation(seq uint64, target permanentDeleteTarget, still bool, readErr error) {
+	if seq != v.permanentDelete.seq {
+		return
+	}
+	switch {
+	case readErr != nil:
+		v.permanentDelete.unresolved = &target
+	case still:
+		v.permanentDelete.kept = &target
+	}
 }
 
 func (v *View) buildPermanentDeleteNotice(c *ui.Context) {
@@ -188,13 +211,19 @@ func (v *View) buildPermanentDeleteNotice(c *ui.Context) {
 }
 
 func permanentDeleteFailureMessage(err error) string {
+	return deleteFailureMessage("Couldn't delete the message permanently.", err)
+}
+
+// deleteFailureMessage prefixes the provider's reason when it is one the user
+// can act on, and otherwise points at the connection.
+func deleteFailureMessage(prefix string, err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied), errors.Is(err, appshared.ErrSignInRequired),
 		errors.Is(err, appshared.ErrRateLimited), errors.Is(err, appmail.ErrMessageChanged),
 		errors.Is(err, appmail.ErrFolderSyncRequired), errors.Is(err, appmail.ErrAccountSyncRequired),
 		errors.Is(err, appshared.ErrUnsupportedOperation):
-		return "Couldn't delete the message permanently. " + mailErrorMessage(err)
+		return prefix + " " + mailErrorMessage(err)
 	default:
-		return "Couldn't delete the message permanently. Check your connection and try again."
+		return prefix + " Check your connection and try again."
 	}
 }
