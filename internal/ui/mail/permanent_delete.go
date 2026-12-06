@@ -2,6 +2,7 @@ package mail
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,8 +35,10 @@ type permanentDeleteState struct {
 	confirmOpen bool
 	target      permanentDeleteTarget
 	unresolved  *permanentDeleteTarget
-	// keptNotice says the sync after an unknown outcome found the message still there.
-	keptNotice bool
+	// kept is the message a sync found still cached after an unknown outcome:
+	// the delete did not happen. The notice shows in any folder and goes away
+	// when the user opens that folder again or starts another permanent delete.
+	kept *permanentDeleteTarget
 }
 
 func (v *View) selectedFolderIsDeletedItems() bool {
@@ -103,7 +106,7 @@ func (v *View) startPermanentDelete(target permanentDeleteTarget) {
 		return
 	}
 	v.messageUpdateActive = true
-	v.permanentDelete.keptNotice = false
+	v.permanentDelete.kept = nil
 	v.permanentFeedback = messageWriteStatus{
 		kind:       writePending,
 		messageID:  target.messageID,
@@ -148,23 +151,32 @@ func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appma
 }
 
 // reconcilePermanentDelete runs after a sync that completed every folder
-// round. A message the delta removed is gone; one still listed was not deleted.
+// round, in whatever folder the user is looking at. It asks the cache, not the
+// visible list, whether the message is still there: a message the delta
+// removed is gone, one still cached was not deleted.
 func (v *View) reconcilePermanentDelete() {
 	target := v.permanentDelete.unresolved
 	v.permanentDelete.unresolved = nil
-	if target == nil {
+	if target == nil || v.workflow == nil {
 		return
 	}
-	for _, m := range v.messages {
-		if m.Folder() == target.folder && m.ID() == target.messageID {
-			v.permanentDelete.keptNotice = true
+	workflow, ctx := v.workflow, v.rootCtx
+	go func() {
+		messages, err := workflow.ListCachedMessages(ctx, target.folder)
+		if err != nil {
 			return
 		}
-	}
+		still := slices.ContainsFunc(messages, func(m domainmail.Message) bool { return m.ID() == target.messageID })
+		v.postUI(func() {
+			if still && v.permanentDelete.unresolved == nil {
+				v.permanentDelete.kept = target
+			}
+		})
+	}()
 }
 
 func (v *View) buildPermanentDeleteNotice(c *ui.Context) {
-	if !v.permanentDelete.keptNotice {
+	if v.permanentDelete.kept == nil {
 		return
 	}
 	components.InfoBar(c, components.InfoBarSpec{
