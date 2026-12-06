@@ -7,10 +7,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/application/applicationtest"
 	appmail "einfach-mail/internal/application/mail"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
 )
 
 func capsWithout(removed domainaccount.MailAction) domainaccount.Capabilities {
@@ -221,5 +223,98 @@ func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testi
 	}
 	if h.provider.Count("PermanentDeleteMessage") != 1 {
 		t.Fatal("the sync replayed the delete")
+	}
+}
+
+// The sync that decides an unknown outcome may finish while the user is in
+// another folder. The notice then shows there, and it comes from the cache,
+// not from the list on screen.
+func TestPermanentDeleteNoticeShowsAfterTheUserLeftDeletedItems(t *testing.T) {
+	h := newMailTestHarness(t, fullCaps())
+	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
+	tt := ui.NewTester(h.renderShell, 1600, 800)
+	defer h.view.Close()
+	openConfirmation(t, h, tt)
+	clickDialogButton(t, tt, permanentDeleteLabel)
+	waitMailUntil(t, tt, func() bool { return tt.HasText("may or may not have been deleted") }, "the unknown-outcome notice")
+
+	if err := tt.Click("Archive"); err != nil {
+		t.Fatalf("leave Deleted Items: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return !tt.HasText("Synthetic m1") }, "the Archive list")
+	if err := tt.Click("Sync mail"); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("The message was not deleted") }, "the notice outside Deleted Items")
+	if h.provider.Count("PermanentDeleteMessage") != 1 {
+		t.Fatal("the sync replayed the delete")
+	}
+}
+
+func TestPermanentDeleteSyncThatRemovedTheMessageShowsNoNotice(t *testing.T) {
+	h := newMailTestHarness(t, fullCaps())
+	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
+	tt := ui.NewTester(h.renderShell, 1600, 800)
+	defer h.view.Close()
+	openConfirmation(t, h, tt)
+	clickDialogButton(t, tt, permanentDeleteLabel)
+	waitMailUntil(t, tt, func() bool { return tt.HasText("may or may not have been deleted") }, "the unknown-outcome notice")
+
+	h.provider.Deltas = map[domainmail.FolderReference][]applicationtest.DeltaStep{
+		h.deletedRef: {{Response: appmail.NewDeltaPageResponse(domainmail.NewDeltaPage(
+			[]domainmail.DeltaChange{domainmail.NewRemovedChange(applicationtest.MessageID("m1"))},
+			domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("deleted-done"))), 100)}},
+	}
+	if err := tt.Click("Sync mail"); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return !tt.HasText("may or may not have been deleted") }, "the sync to finish")
+	tt.Advance(time.Second)
+	if tt.HasText("The message was not deleted") || tt.HasText("Synthetic m1") {
+		t.Fatal("a confirmed delete must leave neither the message nor a not-deleted notice")
+	}
+}
+
+func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *testing.T) {
+	h := newMailTestHarness(t, fullCaps())
+	tt := ui.NewTester(h.renderShell, 1600, 800)
+	defer h.view.Close()
+	h.seedAndOpen(t, tt, h.deletedRef, "Deleted Items", "m1")
+	id := applicationtest.MessageID("m1")
+	command := func() components.Command {
+		t.Helper()
+		cmds := h.view.permanentDeleteCommands(id)
+		if len(cmds) != 1 {
+			t.Fatalf("commands = %d, want 1", len(cmds))
+		}
+		return cmds[0]
+	}
+
+	if command().Disabled {
+		t.Fatal("a cached Deleted Items message on a capable account must be enabled")
+	}
+	if !disabledNotOnDevice([]components.Command{command()})[0].Disabled {
+		t.Fatal("a message the cache lacks must be disabled")
+	}
+	h.view.folderWriteSyncReq = true
+	if !command().Disabled {
+		t.Fatal("a folder that needs a sync must disable the command")
+	}
+	h.view.folderWriteSyncReq = false
+
+	h.view.selectedFolder = &h.inboxRef
+	if got := h.view.permanentDeleteCommands(id); got != nil {
+		t.Fatal("the command must not exist outside Deleted Items")
+	}
+	h.view.selectedFolder = &h.deletedRef
+
+	// The capability case needs its own account: see
+	// TestPermanentDeleteIsOfferedOnlyInDeletedItemsWithTheCapability.
+	noCap := newMailTestHarness(t, capsWithout(domainaccount.MailActionPermanentDelete))
+	defer noCap.view.Close()
+	noCap.view.selectedFolder = &noCap.deletedRef
+	noCap.view.folders = noCap.provider.Folders
+	if got := noCap.view.permanentDeleteCommands(id); got != nil {
+		t.Fatal("the command must not exist without the capability")
 	}
 }

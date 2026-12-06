@@ -202,7 +202,9 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.clearActionFeedback()
-	v.permanentDelete.keptNotice = false
+	if kept := v.permanentDelete.kept; kept != nil && kept.folder == folder {
+		v.permanentDelete.kept = nil
+	}
 	v.clearSearch()
 	fCopy := folder
 	v.setSelectedFolder(&fCopy)
