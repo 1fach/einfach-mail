@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 5
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 23
+	LatestSchemaVersion = 24
 )
 
 type schemaMigration struct {
@@ -19,7 +19,7 @@ type schemaMigration struct {
 }
 
 // schemaMigrations defines the ordered SQLite schema migrations
-// (versions 1..23). Each entry runs inside its own transaction and advances
+// (versions 1..24). Each entry runs inside its own transaction and advances
 // PRAGMA user_version atomically.
 var schemaMigrations = []schemaMigration{
 	{
@@ -944,6 +944,64 @@ CREATE TABLE mail_signature (
     account_id TEXT PRIMARY KEY NOT NULL,
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 1000)
 );
+`,
+	}, {
+		version: 24,
+		sql: `
+-- An event's reminder lead time in minutes, whether it is an online meeting,
+-- and the meeting's provider. A NULL reminder means the event has no reminder;
+-- the provider is NULL unless the event is an online meeting. Cached rows have
+-- none of these values and the delta of an unchanged event never re-sends them.
+ALTER TABLE calendar_events ADD COLUMN reminder_minutes INTEGER
+    CHECK (reminder_minutes IS NULL OR reminder_minutes >= 0);
+ALTER TABLE calendar_events ADD COLUMN is_online_meeting INTEGER NOT NULL DEFAULT 0
+    CHECK (is_online_meeting IN (0, 1));
+ALTER TABLE calendar_events ADD COLUMN online_meeting_provider TEXT
+    CHECK (online_meeting_provider IS NULL OR online_meeting_provider IN ('teamsForBusiness', 'skypeForBusiness', 'skypeForConsumer'));
+
+ALTER TABLE calendar_event_rebuild ADD COLUMN reminder_minutes INTEGER
+    CHECK (reminder_minutes IS NULL OR reminder_minutes >= 0);
+ALTER TABLE calendar_event_rebuild ADD COLUMN is_online_meeting INTEGER NOT NULL DEFAULT 0
+    CHECK (is_online_meeting IN (0, 1));
+ALTER TABLE calendar_event_rebuild ADD COLUMN online_meeting_provider TEXT
+    CHECK (online_meeting_provider IS NULL OR online_meeting_provider IN ('teamsForBusiness', 'skypeForBusiness', 'skypeForConsumer'));
+
+ALTER TABLE calendar_series_template ADD COLUMN reminder_minutes INTEGER
+    CHECK (reminder_minutes IS NULL OR reminder_minutes >= 0);
+ALTER TABLE calendar_series_template ADD COLUMN is_online_meeting INTEGER NOT NULL DEFAULT 0
+    CHECK (is_online_meeting IN (0, 1));
+ALTER TABLE calendar_series_template ADD COLUMN online_meeting_provider TEXT
+    CHECK (online_meeting_provider IS NULL OR online_meeting_provider IN ('teamsForBusiness', 'skypeForBusiness', 'skypeForConsumer'));
+
+-- A saved creation keeps what the user asked for, so recovery matches the same
+-- request. The mode distinguishes "leave to the server" from "off" and "on".
+ALTER TABLE calendar_pending_event_creation ADD COLUMN reminder_mode TEXT NOT NULL DEFAULT 'unspecified'
+    CHECK (reminder_mode IN ('unspecified', 'off', 'on'));
+ALTER TABLE calendar_pending_event_creation ADD COLUMN reminder_minutes INTEGER
+    CHECK (reminder_minutes IS NULL OR reminder_minutes >= 0);
+ALTER TABLE calendar_pending_event_creation ADD COLUMN online_meeting_mode TEXT NOT NULL DEFAULT 'unspecified'
+    CHECK (online_meeting_mode IN ('unspecified', 'off', 'on'));
+ALTER TABLE calendar_pending_event_creation ADD COLUMN online_meeting_provider TEXT
+    CHECK (online_meeting_provider IS NULL OR online_meeting_provider IN ('teamsForBusiness', 'skypeForBusiness', 'skypeForConsumer'));
+
+-- Cached events never had these values, and Graph delta does not re-send an
+-- unchanged event, so every Graph (delta-backed) view restarts as the
+-- replacement scan migration 19 starts: the cached events stay visible until
+-- the scan completes and then give way to what the server holds, now with
+-- their reminders and meetings. A scan already under way or an interrupted
+-- round started without these values, so its partial rows are discarded.
+-- Snapshot views and views never synced have no delta state and are left alone.
+DELETE FROM calendar_series_template WHERE is_rebuild = 1;
+DELETE FROM calendar_series_instance WHERE is_rebuild = 1;
+DELETE FROM calendar_event_rebuild;
+DELETE FROM calendar_event_rebuild_removed;
+
+UPDATE calendar_view_sync_state
+SET replacement_active = 1,
+    next_link = NULL
+WHERE delta_link IS NOT NULL
+   OR next_link IS NOT NULL
+   OR replacement_active = 1;
 `,
 	},
 }
