@@ -36,15 +36,15 @@ type placement struct {
 	lane, lanes int
 }
 
-// timeLayout is the placement of every event of the week, indexed like the
-// week's flat order. allDayRows is the height of the all-day strip in rows,
+// timeLayout is the placement of every event of the period, indexed like the
+// period's flat order. allDayRows is the height of the all-day strip in rows,
 // at most maxAllDayRows.
 type timeLayout struct {
 	placements []placement
 	allDayRows int
 }
 
-func newTimeLayout(spans []eventSpan, days [7]dayColumn) timeLayout {
+func newTimeLayout(spans []eventSpan, days []dayColumn) timeLayout {
 	layout := timeLayout{placements: make([]placement, 0, len(spans))}
 	for _, day := range days {
 		dayPlacements := placeDay(spans[day.start:day.end])

@@ -18,20 +18,23 @@ const (
 	agendaTimeWidth float32 = 120
 )
 
-// buildAgenda builds the week as one listbox of day-grouped events, moved
+// buildAgenda builds the period as one listbox of day-grouped events, moved
 // through with Up, Down, Home and End; Enter opens the selected event.
-func (v *View) buildAgenda(c *ui.Context, agenda weekAgenda) {
+func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
 	p := theme.Of(c)
 	selected := v.selectedIndex(agenda)
 	ui.Scroll(c.Key("calendar-agenda")).Grow(1).Basis(0).Children(func() {
 		components.ListBox(c, components.ListBoxSpec{
 			ID:         "agenda-events",
-			Label:      "Events this week",
+			Label:      "Events this " + v.period.Kind().noun(),
 			OnNavigate: v.navigateEvents,
 		}, func() {
 			for _, day := range agenda.days {
-				components.GroupHeader(c, "agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
 				events := agenda.dayEvents(day)
+				if len(events) == 0 && v.period.Kind() == PeriodMonth {
+					continue
+				}
+				components.GroupHeader(c, "agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
 				if len(events) == 0 {
 					ui.Text(c.Key("agenda-empty-"+dateKey(day.date)), "No events").
 						FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
@@ -47,7 +50,7 @@ func (v *View) buildAgenda(c *ui.Context, agenda weekAgenda) {
 				}
 			}
 			if len(agenda.events) == 0 {
-				ui.Text(c.Key("agenda-empty-week"), v.emptyWeekMessage()).TextColor(p.TextMuted).Padding(theme.SpaceL)
+				ui.Text(c.Key("agenda-empty-period"), v.emptyPeriodMessage()).TextColor(p.TextMuted).Padding(theme.SpaceL)
 			}
 		})
 	})
@@ -73,21 +76,22 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 	})
 }
 
-func (v *View) emptyWeekMessage() string {
+func (v *View) emptyPeriodMessage() string {
+	noun := v.period.Kind().noun()
 	switch v.status {
 	case statusIdle:
-		return "Sync this calendar to load events for this week."
+		return "Sync this calendar to load events for this " + noun + "."
 	case statusLoadingCache, statusSyncing:
-		return "Loading events for this week…"
+		return "Loading events for this " + noun + "…"
 	case statusFailed:
-		return "No cached events are available for this week."
+		return "No cached events are available for this " + noun + "."
 	default:
-		return "No events this week."
+		return "No events this " + noun + "."
 	}
 }
 
 // selectedIndex returns the selected event's flat index, or NoSelection.
-func (v *View) selectedIndex(agenda weekAgenda) int {
+func (v *View) selectedIndex(agenda periodAgenda) int {
 	if key, ok := v.selected.Get(); ok {
 		return agenda.positionOf(key)
 	}
@@ -111,7 +115,7 @@ func (v *View) activateEvent(key agendaKey) {
 // buildEventDetails shows the selected event: its title, local time range,
 // location and zone, with the actions the account supports. Every value is
 // shown as plain text.
-func (v *View) buildEventDetails(c *ui.Context, agenda weekAgenda) {
+func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
 	selected, ok := v.selectedEvent(agenda)
 	if !ok {
 		return
@@ -132,7 +136,7 @@ func (v *View) buildEventDetails(c *ui.Context, agenda weekAgenda) {
 			if event.IsOnlineMeeting() {
 				ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
 			}
-			ui.Text(c, "Times in "+v.week.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			ui.Text(c, "Times in "+v.period.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
 				v.buildDetailActions(c, selected)
 			})
@@ -161,7 +165,7 @@ func (v *View) openEventForDeletion(selected displayEvent) {
 	}
 }
 
-// eventTimeRange writes the event's local time range in the week's zone.
+// eventTimeRange writes the event's local time range in the period's zone.
 func (v *View) eventTimeRange(selected displayEvent) string {
 	if startDate, endDate, ok := selected.event.Time().AllDay(); ok {
 		start, last := fromDomainDate(startDate), fromDomainDate(endDate).AddDays(-1)
@@ -171,7 +175,7 @@ func (v *View) eventTimeRange(selected displayEvent) string {
 		return dateLabel(start) + " – " + dateLabel(last) + " · All day"
 	}
 	start, end, _ := selected.event.Time().Timed()
-	return formatLocalRange(start.In(v.week.Zone()), end.In(v.week.Zone()), v.hourCycle)
+	return formatLocalRange(start.In(v.period.Zone()), end.In(v.period.Zone()), v.hourCycle)
 }
 
 // formatLocalRange writes a timed range, with the end's date only when it

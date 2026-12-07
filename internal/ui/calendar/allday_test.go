@@ -51,8 +51,8 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 			for _, hour := range []int{0, 23} {
 				start := date(tc.start[0], time.Month(tc.start[1]), tc.start[2])
 				last := date(tc.last[0], time.Month(tc.last[1]), tc.last[2])
-				week := weekForZone(account, start, zone, time.Monday)
-				c := newCreateComposer(week, domaincalendar.PendingEventCreation{}, false, "New event")
+				week := periodForZone(PeriodWeek, account, start, zone, time.Monday)
+				c := newCreateComposer(week, week.Start(), domaincalendar.PendingEventCreation{}, false, "New event")
 				c.subject, c.allDay = "Synthetic offsite", true
 				c.start = time.Date(start.Year, start.Month, start.Day, hour, 30, 0, 0, zone)
 				c.end = time.Date(last.Year, last.Month, last.Day, hour, 30, 0, 0, zone)
@@ -75,9 +75,9 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 
 func TestAllDayCreationRefusesEndBeforeStartAndDatesOutsideTheWeek(t *testing.T) {
 	zone := mustZone(t, "Europe/Berlin")
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 9), zone, time.Monday)
+	week := periodForZone(PeriodWeek, applicationtest.AccountID("calendar"), date(2030, time.January, 9), zone, time.Monday)
 	build := func(start, last components.Date) draftError {
-		c := newCreateComposer(week, domaincalendar.PendingEventCreation{}, false, "New event")
+		c := newCreateComposer(week, week.Start(), domaincalendar.PendingEventCreation{}, false, "New event")
 		c.subject, c.allDay = "Synthetic offsite", true
 		c.start = time.Date(start.Year, start.Month, start.Day, 9, 0, 0, 0, zone)
 		c.end = time.Date(last.Year, last.Month, last.Day, 9, 0, 0, 0, zone)
@@ -118,7 +118,7 @@ func TestEditingAnAllDayEventShowsAndWritesInclusiveDatesInEveryZone(t *testing.
 		for _, tc := range allDayZoneCases {
 			start := date(tc.start[0], time.Month(tc.start[1]), tc.start[2])
 			last := date(tc.last[0], time.Month(tc.last[1]), tc.last[2])
-			week := weekForZone(account, start, zone, time.Monday)
+			week := periodForZone(PeriodWeek, account, start, zone, time.Monday)
 			event := applicationtest.AllDayOccurrence(week.View(), "all-day", "Synthetic offsite",
 				domainDateOf(t, tc.start[0], time.Month(tc.start[1]), tc.start[2]),
 				domaincalendar.DateOf(time.Date(tc.last[0], time.Month(tc.last[1]), tc.last[2]+1, 0, 0, 0, 0, time.UTC)))
@@ -154,7 +154,7 @@ func TestEditingAnAllDayEventShowsAndWritesInclusiveDatesInEveryZone(t *testing.
 
 func TestEditingTogglesBetweenTimedAndAllDay(t *testing.T) {
 	zone := mustZone(t, "America/Los_Angeles")
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.March, 10), zone, time.Monday)
+	week := periodForZone(PeriodWeek, applicationtest.AccountID("calendar"), date(2030, time.March, 10), zone, time.Monday)
 	start := time.Date(2030, time.March, 10, 9, 0, 0, 0, zone) // the day clocks go forward in Los Angeles
 	timed := applicationtest.Occurrence(week.View(), "timed", "Synthetic offsite", start.UTC(), start.Add(time.Hour).UTC())
 
@@ -257,7 +257,7 @@ func TestCreateAllDayEventFromTheComposer(t *testing.T) {
 	h.mustHave(ui.RoleGroup, "First day")
 	h.mustHave(ui.RoleGroup, "Last day")
 
-	zone := h.cal.week.Zone()
+	zone := h.cal.period.Zone()
 	h.cal.composer.subject = "Synthetic offsite"
 	h.cal.composer.start = time.Date(2030, time.January, 8, 23, 30, 0, 0, zone)
 	h.cal.composer.end = time.Date(2030, time.January, 9, 0, 0, 0, 0, zone)
@@ -313,7 +313,7 @@ func TestEditAllDayEventDatesAndToggleToTimed(t *testing.T) {
 	if !h.cal.composer.allDay {
 		t.Fatal("an all-day event opened with the All day toggle off")
 	}
-	zone := h.cal.week.Zone()
+	zone := h.cal.period.Zone()
 	h.cal.composer.end = time.Date(2030, time.January, 10, 12, 0, 0, 0, zone) // Thursday, inclusive
 	h.click("Save changes")
 	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
