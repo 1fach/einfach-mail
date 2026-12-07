@@ -126,7 +126,8 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 	for _, call := range h.provider.Calls() {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
-			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendMail", "SendDraft":
+			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendMail", "SendDraft",
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride":
 			t.Errorf("an uncached result reached the provider write %s", call)
 		}
 	}
@@ -354,7 +355,8 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 	for _, call := range h.provider.Calls() {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
-			"DeleteMessage", "ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft":
+			"DeleteMessage", "ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft",
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride":
 			t.Errorf("the overflow menu reached the provider write %s", call)
 		}
 	}
@@ -373,6 +375,8 @@ func TestWriteHandlersRefuseAnUncachedResult(t *testing.T) {
 	v.startWellKnownMove(domainmail.FolderKindArchive)
 	v.startWellKnownMove(domainmail.FolderKindDeletedItems)
 	v.openMessagePicker(false)
+	v.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
+	v.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
 	if v.messageUpdateActive {
 		t.Error("a write handler started an update on an uncached result")
 	}

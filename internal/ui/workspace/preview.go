@@ -264,6 +264,14 @@ func (p *previewProvider) SetMessageFollowUpFlagStatus(context.Context, domainma
 	return 0, appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) SetMessageInferenceClassification(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.InferenceClassification) (domainmail.InferenceClassification, error) {
+	return 0, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) SetSenderInferenceClassificationOverride(context.Context, domainshared.AccountID, domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error) {
+	return 0, appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) MoveMessage(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.FolderReference) (domainshared.MessageID, error) {
 	return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
 }
@@ -629,6 +637,10 @@ func (c *previewSessionCache) SetMessageFollowUpFlagStatus(context.Context, doma
 	return nil
 }
 
+func (c *previewSessionCache) SetMessageInferenceClassification(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.InferenceClassification) error {
+	return nil
+}
+
 func (c *previewSessionCache) FolderWriteSyncRequired(context.Context, domainmail.FolderReference) (bool, error) {
 	return false, nil
 }
@@ -859,6 +871,10 @@ func withPreviewImportance(msg domainmail.Message, importance domainmail.Importa
 	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithImportance(domainshared.Some(importance)))
 }
 
+func withPreviewClassification(msg domainmail.Message, classification domainmail.InferenceClassification) domainmail.Message {
+	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithInferenceClassification(domainshared.Some(classification)))
+}
+
 func previewSeedMail(
 	accountID domainshared.AccountID,
 	now time.Time,
@@ -914,6 +930,17 @@ func previewSeedMail(
 		"Lunch notes from yesterday",
 		"Following up on yesterday's design sync notes.",
 	)
+	m4Other := mustPreviewMessage(
+		inbox.Reference(),
+		"msg-inbox-4",
+		"updates@example.test",
+		"Product Updates",
+		yesterday.Add(-30*time.Minute),
+		domainmail.ReadStateRead,
+		false,
+		"Monthly product newsletter",
+		"Release highlights and synthetic community updates.",
+	)
 	m4 := mustPreviewMessage(
 		sent.Reference(),
 		"msg-sent-1",
@@ -939,8 +966,16 @@ func previewSeedMail(
 	m2 = withPreviewImportance(m2, domainmail.ImportanceHigh)
 	m3 = withPreviewImportance(m3, domainmail.ImportanceHigh)
 
+	// The Inbox is split into Focused and Other: the first three messages are
+	// Focused and the newsletter is Other. It is read, so the Inbox unread count
+	// stays 2.
+	m1 = withPreviewClassification(m1, domainmail.InferenceClassificationFocused)
+	m2 = withPreviewClassification(m2, domainmail.InferenceClassificationFocused)
+	m3 = withPreviewClassification(m3, domainmail.InferenceClassificationFocused)
+	m4Other = withPreviewClassification(m4Other, domainmail.InferenceClassificationOther)
+
 	messages := map[domainmail.FolderReference][]domainmail.Message{
-		inbox.Reference(): {m1, m2, m3},
+		inbox.Reference(): {m1, m2, m3, m4Other},
 		sent.Reference():  {m4},
 	}
 	bodies := map[domainshared.MessageID]domainmail.MessageBody{
@@ -971,6 +1006,10 @@ func previewSeedMail(
 		m3.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,
 			"Following up on yesterday's design sync notes.",
+		),
+		m4Other.ID(): domainmail.NewMessageBody(
+			domainmail.BodyTypeText,
+			"Release highlights and synthetic community updates.\n\nThis synthetic newsletter lives in the Other view of the Inbox.",
 		),
 		m4.ID(): domainmail.NewMessageBody(
 			domainmail.BodyTypeText,

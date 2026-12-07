@@ -209,6 +209,9 @@ func (v *View) listMessages() []domainmail.Message {
 	if v.search.shown {
 		return v.search.messages
 	}
+	if v.showingInboxTabs() {
+		return v.inboxTabMessages(v.inboxTab)
+	}
 	return v.messages
 }
 
