@@ -46,7 +46,7 @@
     │   └── calendar/             # CalendarCache port, CalendarProvider port, CalendarWorkflow
     ├── persistence/              # ncruces/go-sqlite3 + Adiantum + mygo.Secrets + XDG settings
     │   ├── crypto/               # SecretStore interface, MyGoSecretStore, 256-bit key lifecycle, zeroing helpers
-    │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..24
+    │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..27
     │   ├── account/              # AccountCache implementation and EWS non-secret connection settings store
     │   ├── mail/                 # MailCache implementation (folders, 90-day cutoff, delta, bodies, previews, unread counts)
     │   ├── calendar/             # CalendarCache implementation (views, occurrences, recurring-series templates, instances and exception links, delta/snapshot replacement, recovery markers)
@@ -241,6 +241,32 @@ Rejected: reading the tab setting from a mailbox setting (Graph v1.0 has none), 
 **UI.** `theme.Palette.CategoryColors` maps a Graph preset (0 through 24, with any other index as neutral) to a fill, text, border and dot color. Every preset keeps 4.5:1 text contrast and 3:1 dot contrast over the fill, on both content and card surfaces, in light and dark. A list row shows up to two chips and a `+N` badge, and its accessible details name every category. The reader shows every chip, wrapping. The Categories command shows on a cached message when the capability is present, and stays disabled while a sync runs, a write is pending, the folder needs a sync, or the message's categories are unknown. The picker lists the catalog and then any assigned category the catalog lacks, so none is dropped silently, with Clear all, Apply (one write) and Cancel. A non-blocking note says when the catalog could not be read.
 
 Rejected: a `/beta/` call, retrying an uncertain write, and creating, renaming or recoloring catalog entries (out of scope for this issue).
+
+## Contacts Sync for Recipient Suggestions
+
+**Decision (issue #517).** On a Microsoft Graph account the app keeps an encrypted local copy of the mailbox's contacts and suggests addresses from it while the user types a recipient. The feature adds the delegated scope `Contacts.Read` and nothing else. It reads names and email addresses only. It never writes, creates or deletes a contact. **Live Microsoft 365 behavior is unverified.** Every claim below rests on Microsoft documentation and synthetic fixtures. No real mailbox was read, and the live behavior of `Contacts.Read` and `GET /v1.0/me/contacts` has not been observed.
+
+**Graph v1.0 only.** The client never calls `/beta/`.
+
+| Need | Request |
+| --- | --- |
+| Read contacts | `GET /v1.0/me/contacts?$select=id,displayName,emailAddresses&$top=100`, then each `@odata.nextLink` the server returns, through the same opaque-link rules as other paged reads. |
+
+**Data minimization.** Only `id`, `displayName` and `emailAddresses` are selected. Phone numbers, postal addresses, notes, photos and company data are never requested and never stored. A sync reads at most 50 pages. At most 2000 contacts are kept: the read stops at 2000 without fetching more pages, and the truncation is silent. A response that still has a next page after 50 pages fails with `ErrPaginationLimitExceeded`, and the cached snapshot stays. A contact whose id is invalid or that has no valid address is dropped. The first contact of a repeated id wins. Each contact keeps 1 to 16 distinct addresses, compared ignoring case.
+
+**Sanitization (domain).** `mail.Contact` is a value object built by `NewContact`. An id must be non-blank after trimming, at most 512 bytes, valid UTF-8 and free of control characters. The trimmed id is what is stored and compared. A display name is never rejected. Control characters, bidirectional controls and invalid UTF-8 become spaces, whitespace runs collapse to one space, the result is cut to 256 runes and trimmed. A display name may end up empty, and a suggestion then shows the address alone. `ContactSuggestions` flattens contacts in provider order into one suggestion per address and drops a repeated address, ignoring case. `Contact` and `ContactSuggestion` redact themselves in `String`, `GoString` and `Format`.
+
+**Scope and sign-in.** `Contacts.Read` joins the full scope set. An existing refresh token that predates it can fail with `invalid_grant` when the refresh asks for the new scope. `config.FallbackScopeSets` lists the earlier sets in order: the full set without `Contacts.Read`, then `config.LegacyScopes`. `Refresh` tries each in that order, each only after the previous attempt failed with `invalid_grant`, and only for the current permission level. Any other failure stops the chain. A signed-in account therefore keeps working without contacts, and the read reports access denied. The permission review text and the requested-access card name `Contacts.Read` and say it suggests addresses while composing.
+
+**Capability.** `MailActionReadContacts` is a read action. It is in `FullMailCapabilities` and `IsReadOnly` ignores it, so a view-only account can still use suggestions. Graph declares it. EWS never does, and `ListContacts` returns `ErrUnsupportedOperation` without a request. The router refuses the call when the action is absent. EWS contacts are out of scope for this issue.
+
+**Cache.** Migration 27 adds `mail_contacts` (account, contact id, display name, an address list as JSON, and sort order) and the index `mail_contacts_order`. It sets `store.LatestSchemaVersion` to 27. `store.MessageQueryVersion` stays 7 and no folder rescans. `ReplaceContacts` swaps the whole snapshot in one transaction, because Graph offers no contact delta that this client uses. The `/me/contacts/delta` endpoint is rejected for that reason. A failed read keeps the previous snapshot. A read treats every row as untrusted. It requires the canonical JSON the writer produces, parses each address again with `ParseRecipient`, rebuilds each contact with `NewContact` and bounds the row count at 2000. Any damaged row fails the whole read with `ErrCacheInvalidData`. The cache lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged.
+
+**Sync.** Each account sync refreshes the contacts after the master categories, and only when the provider declares the capability. A denied read sets `ContactsAccessDenied` in the sync report. An unsupported operation, a failed read and a failed cache write set `ContactsSyncFailed`. Neither fails the mail sync. Cancellation, an ended session and another account's data abandon the sync with a wrapped error. The sync sends no write, so nothing is retried and no recovery marker applies.
+
+**UI.** `components.RecipientInput` builds on `ui.ComboboxBase`. It suggests at most 6 addresses, matches the token anywhere in the address or the name, ignoring case, lists matches that start with it first, and shows nothing for an empty token or a token that is already an exact address. Choosing a suggestion fills the address. A typed address that is no contact stays as typed. The "To" field of New message takes one address. The "Forward to" field accepts several, suggests for the token after the last comma or semicolon, and leaves out addresses already entered. The component imports neither `domain` nor `application`, and `internal/ui/mail` maps contacts into its own suggestion type. The View reads the cached contacts with each snapshot, including the snapshot a sync takes after the folders reload, so a user who changed folder meanwhile still gets them. A denied read with no cached contacts shows one muted line in both composers that names `Contacts.Read` and points to "Review permissions in Accounts". Sending is unaffected. The offline preview workspace seeds four synthetic contacts on `example.test`.
+
+Rejected: a `/beta/` call, `/me/contacts/delta`, reading contact folders or the GAL, storing fields beyond the three selected, and writing contacts.
 
 ## Account Signature
 
