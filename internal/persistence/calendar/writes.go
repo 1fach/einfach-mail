@@ -317,7 +317,8 @@ func (c *Cache) CommitEventUpdate(
 	if err := c.checkAccount(event.Reference().AccountID()); err != nil {
 		return err
 	}
-	if !update.Confirms(event) {
+	// The server may apply an update without an online meeting it declined to add.
+	if !update.Confirms(event) && !update.ConfirmsWithoutOnlineMeeting(event) {
 		return appshared.ErrCacheInvalidData
 	}
 
@@ -412,6 +413,10 @@ type rawPendingCreation struct {
 	resolution     string
 	viewScope      string
 	isAllDay       bool
+	reminderMode   string
+	reminderMins   sql.NullInt64
+	onlineMode     string
+	onlineProvider sql.NullString
 }
 
 func readPendingEventCreation(
@@ -429,7 +434,8 @@ func readPendingEventCreation(
 		        local_start_seconds, local_start_nanoseconds,
 		        local_end_seconds, local_end_nanoseconds,
 		        time_zone, start_seconds, start_nanoseconds,
-		        end_seconds, end_nanoseconds, resolution, view_scope, is_all_day
+		        end_seconds, end_nanoseconds, resolution, view_scope, is_all_day,
+		        reminder_mode, reminder_minutes, online_meeting_mode, online_meeting_provider
 		 FROM calendar_pending_event_creation
 		 WHERE account_id = ?1`,
 		accountID,
@@ -454,6 +460,10 @@ func readPendingEventCreation(
 		&raw.resolution,
 		&raw.viewScope,
 		&raw.isAllDay,
+		&raw.reminderMode,
+		&raw.reminderMins,
+		&raw.onlineMode,
+		&raw.onlineProvider,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domaincalendar.PendingEventCreation{}, false, nil
@@ -514,6 +524,15 @@ func decodePendingEventCreation(
 	if err != nil {
 		return domaincalendar.PendingEventCreation{}, err
 	}
+	reminder, err := decodeReminderSetting(raw.reminderMode, raw.reminderMins)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, err
+	}
+	onlineMeeting, err := decodeOnlineMeetingSetting(raw.onlineMode, raw.onlineProvider)
+	if err != nil {
+		return domaincalendar.PendingEventCreation{}, err
+	}
+	draft = draft.WithReminder(reminder).WithOnlineMeeting(onlineMeeting)
 	creationID, err := domaincalendar.ParseEventCreationID(raw.creationID)
 	if err != nil {
 		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
@@ -606,6 +625,8 @@ func writePendingEventCreation(
 	localEndSec, localEndNano := store.TimeToParts(draft.LocalEnd().AssumeUTC())
 	startSec, startNano := store.TimeToParts(start)
 	endSec, endNano := store.TimeToParts(end)
+	reminderMode, reminderMinutes := reminderSettingColumns(draft.Reminder())
+	onlineMode, onlineProvider := onlineMeetingSettingColumns(draft.OnlineMeeting())
 
 	if _, err := exec.ExecContext(
 		ctx,
@@ -629,10 +650,15 @@ func writePendingEventCreation(
 			end_seconds,
 			end_nanoseconds,
 			view_scope,
-			is_all_day
+			is_all_day,
+			reminder_mode,
+			reminder_minutes,
+			online_meeting_mode,
+			online_meeting_provider
 		) VALUES (
 			?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded', ?19
+			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded', ?19,
+			?20, ?21, ?22, ?23
 		)`,
 		creation.View().AccountID().Value(),
 		scope.startSeconds,
@@ -653,6 +679,10 @@ func writePendingEventCreation(
 		endSec,
 		endNano,
 		allDay,
+		reminderMode,
+		reminderMinutes,
+		onlineMode,
+		onlineProvider,
 	); err != nil {
 		return mapStorageError("insert pending event creation", err)
 	}
@@ -768,6 +798,9 @@ func rebaseOccurrenceView(
 	patch.SetLocation(event.Location())
 	patch.SetOriginalStartTimeZone(event.OriginalStartTimeZone())
 	patch.SetOriginalEndTimeZone(event.OriginalEndTimeZone())
+	patch.SetReminder(event.Reminder())
+	patch.SetOnlineMeeting(event.IsOnlineMeeting())
+	patch.SetOnlineMeetingProvider(event.OnlineMeetingProvider())
 	patch.SetTime(timePatch)
 	occ, err := patch.NewOccurrence(view, event.ID())
 	if err != nil {
@@ -839,11 +872,16 @@ func calendarRebuildEventWasRemoved(
 	return removed, nil
 }
 
+// confirmsCreation reports whether event is the requested creation. The
+// server may create the event without an online meeting it declined to add.
 func confirmsCreation(creation domaincalendar.EventCreation, event domaincalendar.Occurrence) bool {
 	subject, hasSubject := event.Subject().Get()
+	meeting := creation.Draft().OnlineMeeting()
 	return event.Reference().Equal(creation.View()) &&
 		hasSubject && subject == creation.Draft().Subject() &&
 		event.Time().Equal(creation.Draft().Time()) &&
+		creation.Draft().Reminder().Matches(event.Reminder()) &&
+		(meeting.Matches(event.IsOnlineMeeting()) || meeting.Kind() == domaincalendar.OnlineMeetingOn) &&
 		event.OverlapsView()
 }
 
@@ -855,5 +893,7 @@ func creationsEqual(a, b domaincalendar.EventCreation) bool {
 		a.Draft().LocalEnd() == b.Draft().LocalEnd() &&
 		a.Draft().TimeZone() == b.Draft().TimeZone() &&
 		a.Draft().Time().Equal(b.Draft().Time()) &&
+		a.Draft().Reminder() == b.Draft().Reminder() &&
+		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting() &&
 		a.IsLegacyPending() == b.IsLegacyPending()
 }
