@@ -19,7 +19,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Capture both the initial/action context and the resulting UI or side-effect state, not just the final screen.
 - Live desktop proof requires the `capture` bundle (`.a11y.txt`, `.state.json`, `.meta.json`, and `.png` when screenshot capture succeeds).
-- Headless component proof requires verbatim `go test` and `go tool mygo vet` output across `.` and all `internal/ui/*` packages.
+- Headless component proof requires verbatim `go test` and `go tool mygo vet` output across `.`, `internal/app`, and all `internal/ui/*` packages.
 - Side-effect persistence proof (such as `window-state.json` on clean exit) reports the observed `cleanup` JSON (`windowStateSavedBeforeCleanup: true`).
 - Record the `feature` ID and `entry` name with every `capture` call; never mark a skipped entry point as verified via a different path.
 
@@ -37,4 +37,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Launch and window state](./launch-and-window-state.md) covers pure-Go startup in production mode, `Einfach Mail` frame mapping, single-instance locking, Settings > Accounts landing / Entra setup notice, isolated XDG storage, and `window-state.json` persistence on exit.
 - [Navigation and settings](./navigation-and-settings.md) covers top-level destination navigation (`Mail`, `Calendar`, `Settings`; `Cmd+1..3`), compact drawer toggling, Settings sections (`Accounts`, `Appearance`, `Experimental`), theme selection (`System`/`Light`/`Dark`), translucent navigation toggle, and account management controls inside `Settings > Accounts`.
 - [Mail and calendar preview](./mail-and-calendar-preview.md) covers end-to-end Mail (folders, grouped messages, sanitized message reader with remote content blocking) and Calendar (Monday-first week grid, Agenda switch, event details) using offline `--preview full-access`.
-- [UI components headless](./ui-components-headless.md) covers testing shared Fluent theme tokens, reusable widgets, workspace shell, settings, accounts, mail, calendar, and `main_test.go` composition via headless `ui.NewTester` and `go tool mygo vet`.
+- [UI components headless](./ui-components-headless.md) covers testing shared Fluent theme tokens, reusable widgets, workspace shell, settings, accounts, mail, calendar, and `internal/app/app_test.go` composition via headless `ui.NewTester` and `go tool mygo vet`.

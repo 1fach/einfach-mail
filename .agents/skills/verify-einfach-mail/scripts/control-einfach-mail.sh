@@ -427,8 +427,8 @@ print(json.dumps({
 
 cmd_headless() {
   cd "$REPO_ROOT"
-  CGO_ENABLED=0 go test -count=1 . ./internal/ui/...
-  for pkg in . internal/ui/theme internal/ui/components internal/ui/settings internal/ui/account internal/ui/workspace internal/ui/mail internal/ui/calendar; do
+  CGO_ENABLED=0 go test -count=1 . ./internal/app ./internal/ui/...
+  for pkg in . internal/app internal/ui/theme internal/ui/components internal/ui/settings internal/ui/account internal/ui/workspace internal/ui/mail internal/ui/calendar; do
     go tool mygo vet "$pkg"
   done
 }
