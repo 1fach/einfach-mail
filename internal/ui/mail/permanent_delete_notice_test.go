@@ -127,3 +127,33 @@ func TestPermanentDeleteNotDeletedNoticeClearsWhenAnotherDeleteStarts(t *testing
 		t.Fatal("the earlier notice survived a new delete")
 	}
 }
+
+// The same race through the real retry: a read begins, the user retries from
+// the UI, and the read then returns.
+func TestPermanentDeleteRetryFromTheUIDropsAnEarlierReconciliationRead(t *testing.T) {
+	h := newMailTestHarness(t, fullCaps())
+	tt := ui.NewTester(h.renderShell, 1600, 800)
+	defer h.view.Close()
+	target := unresolvedDelete(t, h, tt)
+
+	h.view.permanentDelete.unresolved = nil
+	staleSeq := h.view.permanentDelete.beginReconciliation()
+	h.view.permanentDelete.confirmOpen = false
+	h.provider.PermanentDeleteFn = func() error { return nil }
+	if err := tt.Click("Sync mail"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Alice <alice@example.test>. Synthetic m1"); err != nil {
+		t.Fatalf("select message: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for m1") }, "message opened")
+	clickCommandBarAction(t, tt, permanentDeleteLabel)
+	waitMailUntil(t, tt, func() bool { return tt.HasText("This cannot be undone.") }, "confirmation dialog")
+	clickDialogButton(t, tt, permanentDeleteLabel)
+	waitMailUntil(t, tt, func() bool { return h.provider.Count("PermanentDeleteMessage") == 2 }, "the retry")
+
+	h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil)
+	if h.view.permanentDelete.kept != nil {
+		t.Fatal("a read that began before the retry set a notice after it")
+	}
+}
