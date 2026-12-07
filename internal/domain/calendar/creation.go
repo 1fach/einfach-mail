@@ -106,6 +106,8 @@ type EventDraft struct {
 	localStart, localEnd LocalDateTime
 	timeZone             TimeZoneID
 	time                 OccurrenceTime
+	reminder             ReminderSetting
+	onlineMeeting        OnlineMeetingSetting
 }
 
 // NewTimedEventDraft creates a valid one-off timed event draft.
@@ -174,6 +176,25 @@ func (d EventDraft) TimeZone() TimeZoneID { return d.timeZone }
 
 // Time returns the resolved UTC timed range, or the all-day date range.
 func (d EventDraft) Time() OccurrenceTime { return d.time }
+
+// Reminder returns the requested reminder, unspecified unless WithReminder set it.
+func (d EventDraft) Reminder() ReminderSetting { return d.reminder }
+
+// OnlineMeeting returns the requested online meeting, unspecified unless
+// WithOnlineMeeting set it.
+func (d EventDraft) OnlineMeeting() OnlineMeetingSetting { return d.onlineMeeting }
+
+// WithReminder returns a copy of the draft that requests reminder.
+func (d EventDraft) WithReminder(reminder ReminderSetting) EventDraft {
+	d.reminder = reminder
+	return d
+}
+
+// WithOnlineMeeting returns a copy of the draft that requests onlineMeeting.
+func (d EventDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSetting) EventDraft {
+	d.onlineMeeting = onlineMeeting
+	return d
+}
 
 func (EventDraft) String() string { return "EventDraft(" + shared.Redacted + ")" }
 

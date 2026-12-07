@@ -192,24 +192,24 @@ func isMidnight(t time.Time) bool {
 	return t.Equal(DateOf(t).MidnightUTC())
 }
 
-// optionalField is one optional field of a sparse provider update: unchanged,
+// optionalValue is one optional field of a sparse provider update: unchanged,
 // set to a value, or cleared.
-type optionalField struct {
-	value shared.Option[string]
+type optionalValue[T any] struct {
+	value shared.Option[T]
 	set   bool
 }
 
-func setOptional(value shared.Option[string]) optionalField {
-	return optionalField{value: value, set: true}
+func setOptional[T any](value shared.Option[T]) optionalValue[T] {
+	return optionalValue[T]{value: value, set: true}
 }
 
-func (f optionalField) applyTo(target *shared.Option[string]) {
+func (f optionalValue[T]) applyTo(target *shared.Option[T]) {
 	if f.set {
 		*target = f.value
 	}
 }
 
-func (f optionalField) String() string {
+func (f optionalValue[T]) String() string {
 	switch {
 	case !f.set:
 		return "unchanged"
@@ -220,15 +220,79 @@ func (f optionalField) String() string {
 	}
 }
 
+// eventDetailsPatch is the reminder and online meeting part of a sparse
+// provider update, shared by occurrences and series templates.
+type eventDetailsPatch struct {
+	reminder optionalValue[Reminder]
+	// reminderOnlyIfOn limits reminder to replacing the lead time of a
+	// reminder that is already on, for sparse deltas that carry the lead
+	// time without the on/off flag.
+	reminderOnlyIfOn      bool
+	onlineMeeting         shared.Option[bool]
+	onlineMeetingProvider optionalValue[OnlineMeetingProvider]
+}
+
+func (p *eventDetailsPatch) setReminder(reminder shared.Option[Reminder]) {
+	p.reminder, p.reminderOnlyIfOn = setOptional(reminder), false
+}
+
+func (p *eventDetailsPatch) setReminderMinutesIfOn(reminder Reminder) {
+	p.reminder, p.reminderOnlyIfOn = setOptional(shared.Some(reminder)), true
+}
+
+// applyTo applies the changed fields. A meeting turned off drops its provider
+// unless the patch sets one, and a provider never outlives its meeting.
+func (p eventDetailsPatch) applyTo(
+	reminder *shared.Option[Reminder],
+	onlineMeeting *bool,
+	provider *shared.Option[OnlineMeetingProvider],
+) {
+	if !p.reminderOnlyIfOn || reminder.IsSome() {
+		p.reminder.applyTo(reminder)
+	}
+	if online, ok := p.onlineMeeting.Get(); ok {
+		*onlineMeeting = online
+		if !online {
+			*provider = shared.None[OnlineMeetingProvider]()
+		}
+	}
+	p.onlineMeetingProvider.applyTo(provider)
+	if !*onlineMeeting {
+		*provider = shared.None[OnlineMeetingProvider]()
+	}
+}
+
+// newValues returns the fields of a new record: a reminder lead time alone
+// does not turn a reminder on.
+func (p eventDetailsPatch) newValues() (shared.Option[Reminder], bool, shared.Option[OnlineMeetingProvider]) {
+	var (
+		reminder      shared.Option[Reminder]
+		onlineMeeting bool
+		provider      shared.Option[OnlineMeetingProvider]
+	)
+	p.applyTo(&reminder, &onlineMeeting, &provider)
+	return reminder, onlineMeeting, provider
+}
+
+func (p eventDetailsPatch) String() string {
+	return fmt.Sprintf(
+		"reminder: %v, is_online_meeting: %v, online_meeting_provider: %v",
+		p.reminder,
+		p.onlineMeeting,
+		p.onlineMeetingProvider,
+	)
+}
+
 // OccurrencePatch is a sparse provider update to one calendar occurrence.
 //
 // The zero value changes nothing. Setting a field to None clears it.
 type OccurrencePatch struct {
-	subject               optionalField
-	location              optionalField
+	subject               optionalValue[string]
+	location              optionalValue[string]
 	time                  shared.Option[OccurrenceTimePatch]
-	originalStartTimeZone optionalField
-	originalEndTimeZone   optionalField
+	originalStartTimeZone optionalValue[string]
+	originalEndTimeZone   optionalValue[string]
+	details               eventDetailsPatch
 }
 
 // SetSubject sets or clears the occurrence subject.
@@ -256,6 +320,28 @@ func (p *OccurrencePatch) SetOriginalEndTimeZone(timeZone shared.Option[string])
 	p.originalEndTimeZone = setOptional(timeZone)
 }
 
+// SetReminder sets or clears the occurrence reminder.
+func (p *OccurrencePatch) SetReminder(reminder shared.Option[Reminder]) {
+	p.details.setReminder(reminder)
+}
+
+// SetReminderMinutesIfOn replaces the reminder lead time only when the
+// occurrence already has a reminder, and leaves a missing reminder unchanged.
+func (p *OccurrencePatch) SetReminderMinutesIfOn(reminder Reminder) {
+	p.details.setReminderMinutesIfOn(reminder)
+}
+
+// SetOnlineMeeting sets whether the occurrence is an online meeting. Turning
+// it off clears the provider unless SetOnlineMeetingProvider also sets one.
+func (p *OccurrencePatch) SetOnlineMeeting(onlineMeeting bool) {
+	p.details.onlineMeeting = shared.Some(onlineMeeting)
+}
+
+// SetOnlineMeetingProvider sets or clears the online meeting provider.
+func (p *OccurrencePatch) SetOnlineMeetingProvider(provider shared.Option[OnlineMeetingProvider]) {
+	p.details.onlineMeetingProvider = setOptional(provider)
+}
+
 // ApplyTo applies the changed fields to a cached occurrence.
 //
 // It returns ErrInvalidOccurrenceTime, and leaves occurrence unchanged, when
@@ -273,6 +359,7 @@ func (p OccurrencePatch) ApplyTo(occurrence *Occurrence) error {
 	p.location.applyTo(&occurrence.location)
 	p.originalStartTimeZone.applyTo(&occurrence.originalStartTimeZone)
 	p.originalEndTimeZone.applyTo(&occurrence.originalEndTimeZone)
+	p.details.applyTo(&occurrence.reminder, &occurrence.onlineMeeting, &occurrence.onlineMeetingProvider)
 	return nil
 }
 
@@ -290,6 +377,7 @@ func (p OccurrencePatch) NewOccurrence(reference ViewReference, id shared.EventI
 	if err != nil {
 		return Occurrence{}, err
 	}
+	reminder, onlineMeeting, provider := p.details.newValues()
 	return Occurrence{
 		reference:             reference,
 		id:                    id,
@@ -298,6 +386,9 @@ func (p OccurrencePatch) NewOccurrence(reference ViewReference, id shared.EventI
 		time:                  occurrenceTime,
 		originalStartTimeZone: p.originalStartTimeZone.value,
 		originalEndTimeZone:   p.originalEndTimeZone.value,
+		reminder:              reminder,
+		onlineMeeting:         onlineMeeting,
+		onlineMeetingProvider: provider,
 	}, nil
 }
 
@@ -308,12 +399,13 @@ func (p OccurrencePatch) String() string {
 	}
 	return fmt.Sprintf(
 		"OccurrencePatch{subject: %v, location: %v, time: %s, original_start_time_zone: %v, "+
-			"original_end_time_zone: %v}",
+			"original_end_time_zone: %v, %v}",
 		p.subject,
 		p.location,
 		timeText,
 		p.originalStartTimeZone,
 		p.originalEndTimeZone,
+		p.details,
 	)
 }
 
@@ -397,6 +489,9 @@ type Occurrence struct {
 	time                  OccurrenceTime
 	originalStartTimeZone shared.Option[string]
 	originalEndTimeZone   shared.Option[string]
+	reminder              shared.Option[Reminder]
+	onlineMeeting         bool
+	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
 }
 
 // Reference returns the account and fixed view range that scope this occurrence.
@@ -419,6 +514,18 @@ func (o Occurrence) OriginalStartTimeZone() shared.Option[string] { return o.ori
 
 // OriginalEndTimeZone returns the original end time-zone identifier without mapping it.
 func (o Occurrence) OriginalEndTimeZone() shared.Option[string] { return o.originalEndTimeZone }
+
+// Reminder returns the reminder lead time, or None when the event has no reminder.
+func (o Occurrence) Reminder() shared.Option[Reminder] { return o.reminder }
+
+// IsOnlineMeeting reports whether the event has an online meeting.
+func (o Occurrence) IsOnlineMeeting() bool { return o.onlineMeeting }
+
+// OnlineMeetingProvider returns the online meeting's provider when the server
+// reported a recognized one.
+func (o Occurrence) OnlineMeetingProvider() shared.Option[OnlineMeetingProvider] {
+	return o.onlineMeetingProvider
+}
 
 // OverlapsView reports whether this occurrence intersects its referenced view range.
 func (o Occurrence) OverlapsView() bool { return o.time.Overlaps(o.reference.viewRange) }
