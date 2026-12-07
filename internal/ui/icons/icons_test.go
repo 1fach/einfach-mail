@@ -134,21 +134,32 @@ func inkBounds(img *image.RGBA, bg color.RGBA) (image.Rectangle, bool) {
 	return box, found
 }
 
-// renderIcon draws one icon in the theme at a text scale and returns the
-// frame and the background it was drawn on.
+// renderIcon draws one icon in the theme at a text scale, as the interface
+// does, and returns the frame and the background it was drawn on.
 func renderIcon(svg *ui.SVG, dark bool, scale float32) (*image.RGBA, color.RGBA) {
-	var bg ui.Color
+	img, bg, _ := renderIconAt(svg, dark, scale, 0)
+	return img, bg
+}
+
+// renderIconAt is renderIcon at a font size of px; zero means the body size. It
+// also returns the theme's text color, which tints the icon.
+func renderIconAt(svg *ui.SVG, dark bool, scale, px float32) (*image.RGBA, color.RGBA, color.RGBA) {
+	var bg, text ui.Color
 	view := func(c *ui.Context) {
 		p := theme.Install(c, false)
-		bg = p.Content
+		bg, text = p.Content, p.Text
 		c.Root().Background(p.Content).Padding(8)
-		ui.Icon(c, svg).FontSize(theme.Body(c)).TextColor(p.Text)
+		size := px
+		if size == 0 {
+			size = theme.Body(c)
+		}
+		ui.Icon(c, svg).FontSize(size)
 	}
 	tt := ui.NewTesterWith(view, 200, 120, ui.TesterOptions{
 		Dark:        dark,
 		Preferences: ui.Preferences{TextScale: scale},
 	})
-	return tt.Image(), color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: 255}
+	return tt.Image(), color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: 255}, color.RGBA{R: text.R, G: text.G, B: text.B, A: 255}
 }
 
 func TestRenderIconsThemesAndTextScale(t *testing.T) {
@@ -196,4 +207,33 @@ func TestIconHeightFollowsTextScale(t *testing.T) {
 			t.Errorf("scale %v: icon height %d, want about %.1f", scale, got.Dy(), want)
 		}
 	}
+}
+
+// TestIconsTintWithTheThemeTextColor draws each icon large enough to have solid
+// pixels and checks they take the text color of the light and the dark theme,
+// not a color the file carries.
+func TestIconsTintWithTheThemeTextColor(t *testing.T) {
+	for _, e := range catalog {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dark=%v", e.name, dark), func(t *testing.T) {
+				img, _, text := renderIconAt(e.svg, dark, 1, 96)
+				if !hasPixelNear(img, text) {
+					t.Errorf("no pixel of the icon has the text color %+v", text)
+				}
+			})
+		}
+	}
+}
+
+func hasPixelNear(img *image.RGBA, want color.RGBA) bool {
+	near := func(a, b uint8) bool { return a-b <= 2 || b-a <= 2 }
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if got := img.RGBAAt(x, y); near(got.R, want.R) && near(got.G, want.G) && near(got.B, want.B) {
+				return true
+			}
+		}
+	}
+	return false
 }
