@@ -14,13 +14,13 @@ const noReminder = -1
 // reminderLeadTimes are the lead times, in minutes, the picker always offers.
 var reminderLeadTimes = []int{0, 5, 10, 15, 30, 60, 120, 1440, 10080}
 
-// meetingSupport is what the composer knows about whether the organization
+// meetingAvailability is what the composer knows about whether the organization
 // lets the signed-in user add an online meeting.
-type meetingSupport int
+type meetingAvailability int
 
 const (
 	// meetingSupportChecking is the answer until the calendar server replies.
-	meetingSupportChecking meetingSupport = iota
+	meetingSupportChecking meetingAvailability = iota
 	meetingSupportAllowed
 	// meetingSupportDenied is an organization that does not allow online meetings.
 	meetingSupportDenied
