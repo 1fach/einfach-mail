@@ -34,6 +34,20 @@ func arrival(t *testing.T, name, display, address, subject string) appmail.NewIn
 	return appmail.NewInboxMessage{Folder: folder, Message: domainmail.NewMessage(folder, applicationtest.MessageID(name), metadata)}
 }
 
+func TestBuildNewMailNotificationFallsBackToTheSenderRole(t *testing.T) {
+	t.Parallel()
+	folder := applicationtest.FolderRef(applicationtest.AccountID("mail"), "inbox")
+	sender := applicationtest.Must(domainmail.NewMailbox("delegate@example.test", domainshared.Some("Delegate")))
+	origin := domainmail.NewMessageOrigin(domainshared.None[domainmail.Mailbox](), domainshared.Some(sender))
+	metadata := domainmail.NewMessageMetadata(origin, time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC), domainmail.ReadStateUnread).
+		WithSubject(domainshared.Some("Subject"))
+	arrived := appmail.NewInboxMessage{Folder: folder, Message: domainmail.NewMessage(folder, applicationtest.MessageID("a"), metadata)}
+	n, ok := appmail.BuildNewMailNotification(applicationtest.AccountID("mail"), appmail.NotificationSenderAndSubject, []appmail.NewInboxMessage{arrived})
+	if !ok || n.Title != "Delegate" {
+		t.Fatalf("title = %q ok=%t, want the Sender mailbox when From is absent", n.Title, ok)
+	}
+}
+
 func TestNotificationDetailZeroValueIsPrivate(t *testing.T) {
 	t.Parallel()
 	var mode appmail.NotificationDetail
