@@ -52,8 +52,8 @@ func requireClassificationUnknownAndRowsKept(t *testing.T, db *sql.DB) {
 
 func requireQueryVersionIsLatest(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if store.MessageQueryVersion != 6 || store.LatestSchemaVersion != 25 {
-		t.Fatalf("versions = (query %d, schema %d), want (6, 25)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion != 26 {
+		t.Fatalf("versions = (query %d, schema %d), want (7, 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 	var queryVersion int
 	if err := db.QueryRowContext(context.Background(), `SELECT query_version FROM mail_account_sync_scope WHERE account_id = 'account'`).Scan(&queryVersion); err != nil || queryVersion != store.MessageQueryVersion {
@@ -86,7 +86,7 @@ func TestMigrations_ClassificationKeepsPopulatedSchema24CacheReadableAndForcesRe
 	}
 	requireQueryVersionIsLatest(t, db)
 	requireClassificationUnknownAndRowsKept(t, db)
-	requireRestartedScan(t, db, 1)
+	requireRestartedScan(t, db, 2)
 
 	var importance sql.NullString
 	var attachments sql.NullInt64
@@ -113,7 +113,7 @@ func TestMigrations_ClassificationFromSchema22RestartsTheScanOnce(t *testing.T) 
 	}
 	requireQueryVersionIsLatest(t, db)
 	requireClassificationUnknownAndRowsKept(t, db)
-	requireRestartedScan(t, db, 1)
+	requireRestartedScan(t, db, 2)
 }
 
 func TestMigrations_ClassificationFromSchema21RestartsTheScanOnce(t *testing.T) {
@@ -131,7 +131,7 @@ func TestMigrations_ClassificationFromSchema21RestartsTheScanOnce(t *testing.T) 
 	}
 	requireQueryVersionIsLatest(t, db)
 	requireClassificationUnknownAndRowsKept(t, db)
-	requireRestartedScan(t, db, 2)
+	requireRestartedScan(t, db, 3)
 }
 
 func TestMigrations_ClassificationConstraint(t *testing.T) {
