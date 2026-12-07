@@ -15,12 +15,8 @@
 ├── README.md
 ├── go.mod
 ├── go.sum
-├── bootstrap.go
-├── main.go                       # Single-instance lock, composition root, mygo.NewWindow
-├── main_test.go                  # Top-level app smoke & composition tests
+├── main.go                       # Thin entry point delegating to internal/app
 ├── mygo.json
-├── preview_env.go
-├── settings_adapter.go
 ├── scripts/
 │   └── check-linux-local.sh      # Full pure-Go build, vet, boundary, sync, and race gate
 ├── resources/
@@ -29,6 +25,14 @@
 │   ├── architecture.md           # This file
 │   └── ews-design.md             # Exchange EWS transport, auth, Autodiscover, and SOAP design
 └── internal/
+    ├── app/                      # Composition root (package app); the only layer that wires every other one
+    │   ├── run.go                # Run: single-instance lock, composition, lifecycle, mygo.NewWindow
+    │   ├── bootstrap.go          # Production workspace assembly and Graph/EWS provider wiring
+    │   ├── preview_env.go        # Offline preview environment parsing and preview workspace
+    │   ├── desktop_notifier.go   # Desktop notification adapter
+    │   ├── html_webview.go       # Native HTML web view adapter
+    │   ├── settings_adapter.go   # XDG appearance settings adapter
+    │   └── *_test.go             # Composition, preview navigation, notifier, clock, and text-scale tests
     ├── domain/                   # Pure Go stdlib only
     │   ├── shared/               # AccountID, FolderID, MessageID, EventID, OperationID, TimeRange
     │   ├── account/              # ProviderKind, MailAction, CalendarAction, AccountCapabilities, Profile
@@ -106,7 +110,7 @@ Views never read `ui.Preferences` themselves, and `internal/ui/theme` and `inter
 
 **Layout at larger text.** Rows in the message list are not fixed-height: each row is as tall as its text, so list offsets follow the text size with no table of constants. Fixed heights that hold text are scaled as above. The expanded navigation pane keeps its 256 px, because a wider pane would take room from the content beside it, and the rail grows with its icons. The breakpoints that choose the rail and the one-pane mail layout are unchanged. A single-line title, name or event that no longer fits its column is truncated with an ellipsis, as it already was at the usual size; wrapping text wraps.
 
-**Verification.** `textscale_test.go` runs the preview Mail, Calendar (grid, agenda, all-day overflow), Accounts, account setup, Settings and both composers under factors 1.25 and 1.5 in a 1280×800 and a compact window. It fails when a single-line text does not grow with the factor (a fixed box clips it) or when two texts cross where they did not at the usual size. Theme tests cover the factor in `Install`, the type scale and live changes.
+**Verification.** `internal/app/textscale_test.go` runs the preview Mail, Calendar (grid, agenda, all-day overflow), Accounts, account setup, Settings and both composers under factors 1.25 and 1.5 in a 1280×800 and a compact window. It fails when a single-line text does not grow with the factor (a fixed box clips it) or when two texts cross where they did not at the usual size. Theme tests cover the factor in `Install`, the type scale and live changes.
 
 ## Message Attachment Indicator
 
@@ -415,7 +419,7 @@ The action is `MailWorkflow.EmptyDeletedItems` (capability `MailActionEmptyDelet
 
 No mode shows a body or preview. Sender and subject are untrusted provider text: control characters, Unicode bidirectional overrides and isolates, and `<` `>` (a daemon may read the body as markup) are dropped, whitespace collapses, and titles and bodies are capped at 100 and 160 runes with an ellipsis. The notification ID is `new-mail-` plus 16 hex characters of a SHA-256 over the account and the sorted message IDs, so it carries no mailbox data, and showing the same set again replaces the notification. `SyncReport`, `NewInboxMessage` and `NewMailNotification` print redacted for every verb.
 
-**Delivery** (`desktop_notifier.go`). The notifier runs off the UI thread with a 5 second timeout, and its failure is dropped: a notification the desktop cannot show is not a mail error. MyGo panics when a notification call runs before `App.Run`, so the notifier does nothing until `App.WhenReady` marks it ready and does nothing again after `App.OnWillQuit` closes it. Settings shows *Desktop notifications are unavailable in this session.* when the desktop reports no notification service, and still saves the choice. Clicking a notification shows the window and opens Mail. Offline previews pass no notifier, so they and the tests never reach the session bus.
+**Delivery** (`internal/app/desktop_notifier.go`). The notifier runs off the UI thread with a 5 second timeout, and its failure is dropped: a notification the desktop cannot show is not a mail error. MyGo panics when a notification call runs before `App.Run`, so the notifier does nothing until `App.WhenReady` marks it ready and does nothing again after `App.OnWillQuit` closes it. Settings shows *Desktop notifications are unavailable in this session.* when the desktop reports no notification service, and still saves the choice. Clicking a notification shows the window and opens Mail. Offline previews pass no notifier, so they and the tests never reach the session bus.
 
 **Clearing.** Notifications are removed when the account signs out, when a restore starts, and when the app quits, so a signed-out account's mail does not stay on screen.
 
@@ -423,7 +427,7 @@ No mode shows a body or preview. Sender and subject are untrusted provider text:
 
 ## Security & Reliability Contracts
 
-1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`.
+1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`. `internal/app` is the composition root and may import `domain`, `application`, `persistence`, `providers`, and `ui`; root `main.go` may import only `internal/app`; no other layer may import `internal/app` or the root package.
 2. **Encryption & Secret Service:**
    - 256-bit random database keys generated via `crypto/rand` and stored via `SecretStore` (`mygo.Secrets` in production; in-memory fake in tests).
    - Missing key on an existing database file returns a typed error and **never** regenerates a replacement key.
