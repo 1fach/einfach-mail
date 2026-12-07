@@ -434,14 +434,17 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 		switch cs.mode {
 		case composerNewMessage:
 			ui.Field(c, "To", func() {
-				inp := ui.TextInput(c.Key(fmt.Sprintf("mail-recipient-input-%d", sess)), &cs.to).
-					Placeholder("name@example.com").
-					Label("To").
-					Disabled(disabled)
-				if cs.mode == composerNewMessage {
-					inp.AutoFocus()
-				}
+				components.RecipientInput(c, components.RecipientInputSpec{
+					ID:          fmt.Sprintf("mail-recipient-input-%d", sess),
+					Label:       "To",
+					Placeholder: "name@example.com",
+					Value:       &cs.to,
+					Suggestions: v.contactSuggestions,
+					Disabled:    disabled,
+					AutoFocus:   true,
+				})
 			})
+			v.buildContactsNotice(c)
 			ui.Field(c, "Cc", func() {
 				ui.TextInput(c.Key(fmt.Sprintf("mail-cc-input-%d", sess)), &cs.cc).
 					Placeholder("Optional (single-recipient To only)").
@@ -471,12 +474,18 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerForward:
 			ui.Field(c, "Forward to", func() {
-				ui.TextInput(c.Key(fmt.Sprintf("mail-forward-recipient-input-%d", sess)), &cs.to).
-					Placeholder("name@example.com").
-					Label("Forward to").
-					AutoFocus().
-					Disabled(disabled)
+				components.RecipientInput(c, components.RecipientInputSpec{
+					ID:          fmt.Sprintf("mail-forward-recipient-input-%d", sess),
+					Label:       "Forward to",
+					Placeholder: "name@example.com",
+					Value:       &cs.to,
+					Suggestions: v.contactSuggestions,
+					Multi:       true,
+					Disabled:    disabled,
+					AutoFocus:   true,
+				})
 			})
+			v.buildContactsNotice(c)
 			buildComposerSourceContext(c, "mail-forward-context",
 				"Forward the original message.",
 				cs.sourceSubject, cs.hasSourceSubj)

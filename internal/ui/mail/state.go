@@ -291,6 +291,8 @@ type View struct {
 	categoryPicker         categoryPickerState
 	categories             []domainmail.MasterCategory
 	categoriesNotice       categoriesNoticeKind
+	contactSuggestions     []components.RecipientSuggestion
+	contactsAccessDenied   bool
 	composer               *composerState
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]

@@ -33,6 +33,9 @@ type mailSnapshot struct {
 	// categories is the cached category catalog, valid when categoriesLoaded.
 	categories       []domainmail.MasterCategory
 	categoriesLoaded bool
+	// contacts are the cached contacts, valid when contactsLoaded.
+	contacts       []domainmail.Contact
+	contactsLoaded bool
 }
 
 func (v *View) loadCacheAndSync() {
@@ -114,6 +117,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 		v.syncTaskActive = false
 		v.notifyNewMail(report)
 		v.applyCategoriesReport(report, syncErr)
+		v.applyContactsReport(report, syncErr, snapshot, snapErr)
 		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
 		if reopenID != nil {
 			v.openMessage(*reopenID)
@@ -222,6 +226,9 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	if s.categoriesLoaded {
 		v.categories = s.categories
 	}
+	if s.contactsLoaded {
+		v.setContacts(s.contacts)
+	}
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++
@@ -298,6 +305,8 @@ func loadMailSnapshot(
 	// The catalog only colors chips, so a cache read that fails keeps the
 	// catalog already on screen instead of failing the snapshot.
 	categories, categoriesErr := workflow.ListMasterCategories(ctx)
+	// Contacts only suggest recipients, so they are treated the same way.
+	contacts, contactsErr := workflow.ListContacts(ctx)
 
 	selected := resolveSelectedFolder(folders, preferred)
 	if selected == nil {
@@ -307,6 +316,8 @@ func loadMailSnapshot(
 			pendingSendErr:   pendingErr,
 			categories:       categories,
 			categoriesLoaded: categoriesErr == nil,
+			contacts:         contacts,
+			contactsLoaded:   contactsErr == nil,
 		}, nil
 	}
 	snap, err := loadFolderSnapshot(ctx, workflow, *selected)
@@ -323,6 +334,8 @@ func loadMailSnapshot(
 		pendingSendErr:     pendingErr,
 		categories:         categories,
 		categoriesLoaded:   categoriesErr == nil,
+		contacts:           contacts,
+		contactsLoaded:     contactsErr == nil,
 	}, nil
 }
 
