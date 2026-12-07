@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -421,6 +422,7 @@ type previewSessionCache struct {
 	messages   map[domainmail.FolderReference][]domainmail.Message
 	bodies     map[domainshared.MessageID]domainmail.MessageBody
 	signature  domainmail.Signature
+	categories []domainmail.MasterCategory
 	events     map[previewViewKey][]domaincalendar.Occurrence
 	viewStates map[previewViewKey]appcalendar.SyncState
 }
@@ -467,6 +469,7 @@ func newPreviewSessionCache(
 		syncStates: syncStates,
 		messages:   messages,
 		bodies:     bodies,
+		categories: previewMasterCategories(),
 		events:     make(map[previewViewKey][]domaincalendar.Occurrence),
 		viewStates: make(map[previewViewKey]appcalendar.SyncState),
 	}
@@ -654,10 +657,15 @@ func (c *previewSessionCache) SetMessageCategories(context.Context, domainmail.F
 }
 
 func (c *previewSessionCache) ListMasterCategories(context.Context, domainshared.AccountID) ([]domainmail.MasterCategory, error) {
-	return nil, nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.categories), nil
 }
 
-func (c *previewSessionCache) ReplaceMasterCategories(context.Context, domainshared.AccountID, []domainmail.MasterCategory) error {
+func (c *previewSessionCache) ReplaceMasterCategories(_ context.Context, _ domainshared.AccountID, categories []domainmail.MasterCategory) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.categories = slices.Clone(categories)
 	return nil
 }
 
@@ -891,6 +899,40 @@ func withPreviewImportance(msg domainmail.Message, importance domainmail.Importa
 	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithImportance(domainshared.Some(importance)))
 }
 
+func withPreviewCategories(msg domainmail.Message, names ...string) domainmail.Message {
+	categories := make([]domainmail.CategoryName, 0, len(names))
+	for _, raw := range names {
+		name, err := domainmail.ParseCategoryName(raw)
+		if err != nil {
+			panic(err)
+		}
+		categories = append(categories, name)
+	}
+	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithCategories(domainshared.Some(categories)))
+}
+
+// previewMasterCategories is the synthetic category catalog the preview mailbox
+// has, in four of the preset colors.
+func previewMasterCategories() []domainmail.MasterCategory {
+	entry := func(id, name string, color domainmail.CategoryColor) domainmail.MasterCategory {
+		displayName, err := domainmail.ParseCategoryName(name)
+		if err != nil {
+			panic(err)
+		}
+		category, err := domainmail.NewMasterCategory(id, displayName, color)
+		if err != nil {
+			panic(err)
+		}
+		return category
+	}
+	return []domainmail.MasterCategory{
+		entry("preview-category-urgent", "Urgent", domainmail.CategoryColorPreset0),
+		entry("preview-category-work", "Work", domainmail.CategoryColorPreset7),
+		entry("preview-category-finance", "Finance", domainmail.CategoryColorPreset4),
+		entry("preview-category-follow-up", "Follow up", domainmail.CategoryColorPreset8),
+	}
+}
+
 func withPreviewClassification(msg domainmail.Message, classification domainmail.InferenceClassification) domainmail.Message {
 	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithInferenceClassification(domainshared.Some(classification)))
 }
@@ -993,6 +1035,11 @@ func previewSeedMail(
 	m2 = withPreviewClassification(m2, domainmail.InferenceClassificationFocused)
 	m3 = withPreviewClassification(m3, domainmail.InferenceClassificationFocused)
 	m4Other = withPreviewClassification(m4Other, domainmail.InferenceClassificationOther)
+
+	// Two Inbox messages carry categories, so the list shows chips and the
+	// second one shows a +N badge beside them.
+	m1 = withPreviewCategories(m1, "Urgent", "Work", "Follow up")
+	m2 = withPreviewCategories(m2, "Finance")
 
 	messages := map[domainmail.FolderReference][]domainmail.Message{
 		inbox.Reference(): {m1, m2, m3, m4Other},

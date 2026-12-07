@@ -188,12 +188,12 @@ func (v *View) buildMessageRow(
 			v.openMessage(id)
 		},
 	}, func() {
-		buildMessageRowBody(c, summary, p)
+		v.buildMessageRowBody(c, summary, p)
 	})
 	opt.Description(summary.accessibleDetails)
 }
 
-func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
+func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 	timeColor := p.TextMuted
 	if s.unread {
 		timeColor = p.Primary
@@ -241,6 +241,7 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
 				}
 			})
+			v.buildRowCategories(c, p, s.categories)
 			if s.preview != "" {
 				ui.Text(c, s.preview).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
 			} else {
@@ -262,6 +263,7 @@ type messageRowSummary struct {
 	notOnDevice       bool
 	highImportance    bool
 	preview           string
+	categories        []domainmail.CategoryName
 	accessibleLabel   string
 	accessibleDetails string
 }
@@ -304,6 +306,10 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	if hasAttachments {
 		details = append(details, "Has attachments")
 	}
+	categories, _ := categoriesOf(msg)
+	if len(categories) > 0 {
+		details = append(details, "Categories: "+categoryNames(categories))
+	}
 	if previewText != "" {
 		details = append(details, previewText)
 	}
@@ -319,6 +325,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		hasAttachments:    hasAttachments,
 		highImportance:    highImportance,
 		preview:           previewText,
+		categories:        categories,
 		accessibleLabel:   fmt.Sprintf("%s. %s", senderFull, subject),
 		accessibleDetails: strings.Join(details, ". "),
 	}

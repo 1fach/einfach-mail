@@ -270,6 +270,7 @@ type View struct {
 	readStateFeedback      messageWriteStatus
 	flagFeedback           messageWriteStatus
 	classificationFeedback messageWriteStatus
+	categoryFeedback       messageWriteStatus
 	inboxTab               inboxTab
 	junkFeedback           messageWriteStatus
 	moveFeedback           messageWriteStatus
@@ -287,6 +288,9 @@ type View struct {
 	folderFeedbackAlert    bool
 	folderFeedbackPerm     bool
 	messagePicker          messagePickerDialogState
+	categoryPicker         categoryPickerState
+	categories             []domainmail.MasterCategory
+	categoriesNotice       categoriesNoticeKind
 	composer               *composerState
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
@@ -550,6 +554,7 @@ func (v *View) clearActionFeedback() {
 	v.readStateFeedback = messageWriteStatus{}
 	v.flagFeedback = messageWriteStatus{}
 	v.classificationFeedback = messageWriteStatus{}
+	v.categoryFeedback = messageWriteStatus{}
 	v.junkFeedback = messageWriteStatus{}
 	v.moveFeedback = messageWriteStatus{}
 	v.copyFeedback = messageWriteStatus{}
