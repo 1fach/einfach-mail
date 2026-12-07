@@ -60,6 +60,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 		account:  account,
 		restores: restores,
 		failSync: opts.Scenario == PreviewMailSyncRecovery,
+		seededAt: now,
 		folders:  folders,
 		bodies:   bodies,
 	}
@@ -133,6 +134,8 @@ type previewProvider struct {
 	account  appaccount.ConnectedAccount
 	restores bool
 	failSync bool
+	// seededAt is the instant the synthetic calendar is built around.
+	seededAt time.Time
 	folders  []domainmail.Folder
 	bodies   map[domainshared.MessageID]domainmail.MessageBody
 }
@@ -366,7 +369,7 @@ func (p *previewProvider) CalendarOnlineMeetingSupport(context.Context, domainsh
 
 func (p *previewProvider) CalendarViewSnapshot(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
 	return appcalendar.SnapshotResponse{
-		Occurrences: previewCalendarEventsForView(view),
+		Occurrences: previewCalendarEventsForView(view, p.seededAt),
 	}, nil
 }
 
@@ -808,7 +811,7 @@ func (c *previewSessionCache) ListEvents(_ context.Context, view domaincalendar.
 			return out, nil
 		}
 	}
-	return previewCalendarEventsForView(view), nil
+	return previewCalendarEventsForView(view, c.seededAt), nil
 }
 
 func (c *previewSessionCache) StageEventCreation(context.Context, domaincalendar.EventCreation) (appcalendar.CreationStage, error) {
@@ -1086,12 +1089,23 @@ func previewSeedMail(
 	return folders, messages, bodies
 }
 
-func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincalendar.Occurrence {
-	start := view.Range().Start().UTC()
-	wedDate := view.Range().StartDate()
-	tueStart := wedDate.MidnightUTC().Add(24 * time.Hour)
+// previewWeekStart returns the Monday that starts the week containing seededAt.
+func previewWeekStart(seededAt time.Time) time.Time {
+	day := time.Date(seededAt.Year(), seededAt.Month(), seededAt.Day(), 0, 0, 0, 0, time.UTC)
+	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
+}
+
+// previewCalendarEventsForView returns the synthetic events that overlap view:
+// a busy week around seededAt, and a few events in the weeks before and after
+// it, so a day, work week, week or month each has something to show.
+func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt time.Time) []domaincalendar.Occurrence {
+	start := previewWeekStart(seededAt)
+	tueStart := start.Add(24 * time.Hour)
 	wedStart := tueStart.Add(24 * time.Hour)
 	thuEnd := wedStart.Add(24 * time.Hour)
+	week := func(days int, hour int) time.Time {
+		return start.AddDate(0, 0, days).Add(time.Duration(hour) * time.Hour)
+	}
 
 	// Tuesday holds five all-day events, past the grid's cap of three, so the
 	// preview shows the "+N more" control: these four and the offsite chip.
@@ -1168,7 +1182,34 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincal
 			false,
 			domainshared.Some("https://meet.example.test/design"),
 		),
+		mustPreviewOccurrence(
+			view, "evt-preview-9", "Sprint Kickoff",
+			week(-6, 10), week(-6, 11), false, domainshared.Some("Room 2B"),
+		),
+		mustPreviewOccurrence(
+			view, "evt-preview-10", "Training Day",
+			week(-4, 0), week(-3, 0), true, domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view, "evt-preview-11", "Architecture Sync",
+			week(8, 14), week(8, 15), false, domainshared.Some("Room 4A"),
+		),
+		mustPreviewOccurrence(
+			view, "evt-preview-12", "Budget Check-in",
+			week(14, 9), week(14, 10), false, domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view, "evt-preview-13", "Product Launch",
+			week(15, 0), week(16, 0), true, domainshared.None[string](),
+		),
+		mustPreviewOccurrence(
+			view, "evt-preview-14", "Quarterly Review",
+			week(21, 13), week(21, 14), false, domainshared.Some("Conference Center"),
+		),
 	}
+	events = slices.DeleteFunc(events, func(event domaincalendar.Occurrence) bool {
+		return !event.Time().Overlaps(view.Range())
+	})
 	// Two events carry a reminder and an online meeting, so the details pane
 	// shows both.
 	for i, event := range events {

@@ -50,35 +50,35 @@ func (a eventSortKey) compare(b eventSortKey) int {
 	return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.originalIndex, b.originalIndex))
 }
 
-// dayColumn is one day of the week and the range of the flat order that holds
-// its events.
+// dayColumn is one day of the period and the range of the flat order that
+// holds its events.
 type dayColumn struct {
 	date       components.Date
 	isToday    bool
 	start, end int
 }
 
-// weekAgenda is the week's events in the one order the keyboard, assistive
-// technology and both layouts share: day by day, then by time.
-type weekAgenda struct {
+// periodAgenda is the period's events in the one order the keyboard, assistive
+// technology and every layout share: day by day, then by time.
+type periodAgenda struct {
 	events []displayEvent
-	days   [7]dayColumn
+	days   []dayColumn
 	time   timeLayout
 }
 
-// buildWeekAgenda groups events into the seven days of week, writing their
-// times on hourCycle.
-func buildWeekAgenda(
+// buildPeriodAgenda groups events into the days of period, writing their times
+// on hourCycle.
+func buildPeriodAgenda(
 	events []domaincalendar.Occurrence,
-	week CalendarWeek,
+	period CalendarPeriod,
 	today components.Date,
 	hourCycle int,
-) weekAgenda {
-	var agenda weekAgenda
-	for i, date := range week.Days() {
+) periodAgenda {
+	var agenda periodAgenda
+	for _, date := range period.Days() {
 		first := len(agenda.events)
-		agenda.events = append(agenda.events, displayEventsForDay(events, date, week.Zone(), hourCycle)...)
-		agenda.days[i] = dayColumn{date: date, isToday: date == today, start: first, end: len(agenda.events)}
+		agenda.events = append(agenda.events, displayEventsForDay(events, date, period.Zone(), hourCycle)...)
+		agenda.days = append(agenda.days, dayColumn{date: date, isToday: date == today, start: first, end: len(agenda.events)})
 	}
 	spans := make([]eventSpan, len(agenda.events))
 	for i, event := range agenda.events {
@@ -89,7 +89,7 @@ func buildWeekAgenda(
 }
 
 // positionOf returns the flat index of key, or components.NoSelection.
-func (a weekAgenda) positionOf(key agendaKey) int {
+func (a periodAgenda) positionOf(key agendaKey) int {
 	for i, event := range a.events {
 		if event.key == key {
 			return i
@@ -99,7 +99,7 @@ func (a weekAgenda) positionOf(key agendaKey) int {
 }
 
 // dayEvents returns the events of one day.
-func (a weekAgenda) dayEvents(day dayColumn) []displayEvent { return a.events[day.start:day.end] }
+func (a periodAgenda) dayEvents(day dayColumn) []displayEvent { return a.events[day.start:day.end] }
 
 // displayEventsForDay returns the events that show on date in zone, in order,
 // with times written on hourCycle.

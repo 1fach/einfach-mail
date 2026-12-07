@@ -1,11 +1,13 @@
 package calendar
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -18,7 +20,7 @@ const (
 
 // hiddenAllDayCount is how many all-day events of day the grid does not draw
 // as chips.
-func (a weekAgenda) hiddenAllDayCount(day dayColumn) int {
+func (a periodAgenda) hiddenAllDayCount(day dayColumn) int {
 	hidden := 0
 	for _, placed := range a.time.placements[day.start:day.end] {
 		if placed.allDay && placed.hidden {
@@ -29,7 +31,7 @@ func (a weekAgenda) hiddenAllDayCount(day dayColumn) int {
 }
 
 // allDay returns every all-day event of day, shown or hidden, in flat order.
-func (a weekAgenda) allDay(day dayColumn) []displayEvent {
+func (a periodAgenda) allDay(day dayColumn) []displayEvent {
 	var events []displayEvent
 	for i := day.start; i < day.end; i++ {
 		if a.time.placements[i].allDay {
@@ -41,7 +43,7 @@ func (a weekAgenda) allDay(day dayColumn) []displayEvent {
 
 // hidesSelected reports whether the selected event is an all-day event of day
 // that the grid does not draw as a chip.
-func (v *View) hidesSelected(agenda weekAgenda, day dayColumn) bool {
+func (v *View) hidesSelected(agenda periodAgenda, day dayColumn) bool {
 	for i := day.start; i < day.end; i++ {
 		if placed := agenda.time.placements[i]; placed.allDay && placed.hidden && v.isSelected(agenda.events[i].key) {
 			return true
@@ -50,49 +52,78 @@ func (v *View) hidesSelected(agenda weekAgenda, day dayColumn) bool {
 	return false
 }
 
+// moreControl describes a "+N more" control and the list of a day's events it
+// opens.
+type moreControl struct {
+	date components.Date
+	// hidden is how many events the day does not draw, and events the whole
+	// list the control opens.
+	hidden int
+	events []displayEvent
+	// selected says the selected event is among the hidden ones; label and
+	// listLabel name the control and the list.
+	selected         bool
+	label, listLabel string
+}
+
+// selectsAmong reports whether the selected event is one of events.
+func (v *View) selectsAmong(events []displayEvent) bool {
+	return slices.ContainsFunc(events, func(event displayEvent) bool { return v.isSelected(event.key) })
+}
+
 // buildAllDayMore builds the "+N more" control of the day at index d and the
 // list of the day's all-day events it opens. A day that fits the cap has
 // neither, and drops a list left open.
-func (v *View) buildAllDayMore(c *ui.Context, agenda weekAgenda, d int, p theme.Palette) {
+func (v *View) buildAllDayMore(c *ui.Context, agenda periodAgenda, d int, p theme.Palette) {
 	day := agenda.days[d]
-	open := &v.allDayListOpen[d]
 	hidden := agenda.hiddenAllDayCount(day)
 	if hidden == 0 {
-		*open = false
+		*v.moreOpen(day.date) = false
 		return
 	}
 	selected := v.hidesSelected(agenda, day)
-	more := ui.ButtonBase(c.Key("all-day-more-"+dateKey(day.date))).
-		Label(moreAllDayLabel(hidden, day.date, selected)).
-		AccessSelected(selected).
+	v.buildMoreControl(c, moreControl{
+		date: day.date, hidden: hidden, events: agenda.allDay(day), selected: selected,
+		label:     moreLabel(hidden, "all-day events", day.date, selected),
+		listLabel: "All-day events on " + dateLabel(day.date),
+	}, p)
+}
+
+// buildMoreControl builds the control that opens a day's list of events, which
+// it keeps keyboard focus on when the list closes.
+func (v *View) buildMoreControl(c *ui.Context, more moreControl, p theme.Palette) {
+	open := v.moreOpen(more.date)
+	control := ui.ButtonBase(c.Key("all-day-more-"+dateKey(more.date))).
+		Label(more.label).
+		AccessSelected(more.selected).
 		Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).
 		Margin(0, 1).
 		Padding(theme.SpaceXXS, theme.SpaceXS).
 		Radius(theme.RadiusControl).
 		AlignItems(ui.Center)
 	switch {
-	case selected:
-		more.Background(p.Primary)
-	case more.Hovered():
-		more.Background(p.ListHover)
+	case more.selected:
+		control.Background(p.Primary)
+	case control.Hovered():
+		control.Background(p.ListHover)
 	}
-	if more.Clicked() {
+	if control.Clicked() {
 		*open = !*open
 	}
-	more.Children(func() {
-		text := ui.Text(c, "+"+strconv.Itoa(hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine()
-		if selected {
+	control.Children(func() {
+		text := ui.Text(c, "+"+strconv.Itoa(more.hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine()
+		if more.selected {
 			text.TextColor(p.OnPrimary)
 		} else {
 			text.TextColor(p.TextAccent)
 		}
 	})
-	ui.PopoverBase(c, more, open, func(panel ui.Element) {
+	ui.PopoverBase(c, control, open, func(panel ui.Element) {
 		panel.Margin(theme.SpaceXXS, 0, 0, 0).Padding(theme.SpaceXS).
 			Radius(theme.RadiusCard).Background(p.Elevated).Border(1, p.Divider).
 			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.2)).
-			Width(theme.Scaled(c, allDayListWidth)).Label("All-day events on " + dateLabel(day.date))
-		v.buildAllDayList(c, agenda.allDay(day), open, p)
+			Width(theme.Scaled(c, allDayListWidth)).Label(more.listLabel)
+		v.buildAllDayList(c, more.events, open, p)
 	})
 }
 

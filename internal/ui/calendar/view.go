@@ -62,7 +62,7 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 	})
 }
 
-// buildSyncAge says when the week last synced.
+// buildSyncAge says when the period last synced.
 func (v *View) buildSyncAge(c *ui.Context) {
 	if v.lastSync.IsZero() {
 		return
@@ -73,12 +73,12 @@ func (v *View) buildSyncAge(c *ui.Context) {
 		FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
-// buildMiniMonth builds the month a person picks a week from.
+// buildMiniMonth builds the month a person picks a day from.
 func (v *View) buildMiniMonth(c *ui.Context) {
 	p := theme.Of(c)
-	grid := monthGridOf(v.miniMonth, v.week.FirstWeekday())
+	grid := monthGridOf(v.miniMonth, v.period.FirstWeekday())
 	today := v.today()
-	ui.Column(c.Key("calendar-mini-month")).Gap(theme.SpaceXXS).Role(ui.RoleGroup).Label("Month").Children(func() {
+	ui.Column(c.Key("calendar-mini-month")).Gap(theme.SpaceXXS).Role(ui.RoleGroup).Label("Mini calendar").Children(func() {
 		ui.Row(c.Key("month-header")).AlignItems(ui.Center).Children(func() {
 			iconButton(c, "previous-month", "Previous month", icons.ChevronLeft, func() { v.miniMonth = addMonths(v.miniMonth, -1) })
 			ui.Text(c, monthTitle(grid.monthStart)).Bold().Grow(1).Basis(0).TextAlign(ui.Center)
@@ -102,23 +102,23 @@ func (v *View) buildMiniMonth(c *ui.Context) {
 
 func (v *View) buildMiniMonthDay(c *ui.Context, grid monthGrid, day, today components.Date) {
 	p := theme.Of(c)
-	selectedWeek := v.week.Contains(day)
+	inPeriod := v.period.Contains(day)
 	label := fullDateLabel(day)
 	if day == today {
 		label += ", today"
 	}
-	if selectedWeek {
-		label += ", in the shown week"
+	if inPeriod {
+		label += shownLabel(v.period.Kind())
 	}
 	cell := ui.ButtonBase(c.Key("day-" + dateKey(day))).
 		Label(label).
-		AccessSelected(selectedWeek).
+		AccessSelected(inPeriod).
 		Grow(1).Basis(0).Height(theme.Scaled(c, miniMonthDayHeight)).
 		Radius(theme.RadiusControl).
 		AlignItems(ui.Center).Justify(ui.Center).
 		OnClick(func() { v.ShowDate(day) })
 	switch {
-	case selectedWeek:
+	case inPeriod:
 		cell.Background(p.ListActive)
 	case cell.Hovered():
 		cell.Background(p.ListHover)
@@ -142,26 +142,31 @@ func iconButton(c *ui.Context, key, label string, svg *ui.SVG, onClick func()) u
 		Children(func() { ui.Icon(c, svg).FontSize(theme.Body(c) + 2) })
 }
 
-// BuildContent builds the week: its header and commands, the status bars,
+// BuildContent builds the period: its header and commands, the status bars,
 // the grid or agenda, the selected event's details and the event dialog.
 func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.prepare(c)
-	agenda := v.weekAgenda()
+	agenda := v.periodAgenda()
 	ui.Column(c.Key("calendar-content")).Fill().Children(func() {
 		components.PaneHeader(c, components.PaneHeaderSpec{
 			ID:     "calendar-header",
-			Title:  weekTitle(v.week.Start()),
-			Status: weekRangeLabel(v.week.Start()) + " · Times in " + v.week.ZoneLabel(),
+			Title:  periodTitle(v.period),
+			Status: periodRangeLabel(v.period) + " · Times in " + v.period.ZoneLabel(),
 		})
 		ui.Row(c.Key("calendar-toolbar")).Shrink(0).Gap(theme.SpaceS).PaddingX(theme.SpaceL).PaddingY(theme.SpaceXS).
 			AlignItems(ui.Center).Children(func() { v.buildCommands(c) })
+		ui.Row(c.Key("calendar-switchers")).Shrink(0).Wrap().Gap(theme.SpaceS).PaddingX(theme.SpaceL).PaddingY(theme.SpaceXS).
+			AlignItems(ui.Center).Children(func() { v.buildSwitchers(c) })
 		ui.Column(c.Key("calendar-notices")).Shrink(0).Gap(theme.SpaceS).Padding(theme.SpaceS, theme.SpaceL).Children(func() {
 			v.buildNotices(c)
 		})
 		ui.Row(c.Key("calendar-body")).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if v.Layout() == LayoutAgenda {
+			switch {
+			case v.Layout() == LayoutAgenda:
 				v.buildAgenda(c, agenda)
-			} else {
+			case v.period.Kind() == PeriodMonth:
+				v.buildMonthGrid(c, agenda)
+			default:
 				v.buildGrid(c, agenda)
 			}
 			v.buildEventDetails(c, agenda)
@@ -170,16 +175,17 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.buildComposer(c)
 }
 
-// buildCommands builds the week's commands and the layout switcher.
+// buildCommands builds the period's commands.
 func (v *View) buildCommands(c *ui.Context) {
 	label, _ := creationAction(v.pendingCreation.Get())
+	kind := v.period.Kind()
 	components.CommandBar(c, components.CommandBarSpec{
 		ID:    "calendar-commands",
 		Label: "Calendar commands",
 		Commands: []components.Command{
-			{ID: "previous-week", Label: "Previous week", Icon: icons.ChevronLeft, OnClick: func() { v.ChangeWeek(-1) }},
+			{ID: "previous-period", Label: stepLabel("Previous", kind), Icon: icons.ChevronLeft, OnClick: func() { v.ChangePeriod(-1) }},
 			{ID: "today", Label: "Today", Disabled: v.showsToday(), OnClick: v.ShowToday},
-			{ID: "next-week", Label: "Next week", Icon: icons.ChevronRight, OnClick: func() { v.ChangeWeek(1) }},
+			{ID: "next-period", Label: stepLabel("Next", kind), Icon: icons.ChevronRight, OnClick: func() { v.ChangePeriod(1) }},
 			{ID: "refresh", Label: "Refresh", Icon: icons.Sync, Disabled: v.status.active(), OnClick: v.Refresh, Secondary: true},
 			{
 				ID: "new-event", Label: strings.TrimSuffix(label, "…"), Icon: icons.Plus,
@@ -187,7 +193,14 @@ func (v *View) buildCommands(c *ui.Context) {
 			},
 		},
 	})
-	ui.Segmented(c.Key("calendar-layout"), &v.layout, layoutLabels...).Label("Week layout")
+}
+
+// buildSwitchers builds the period switcher and the layout switcher, on a line
+// of their own that wraps when the pane is narrow or the text large.
+func (v *View) buildSwitchers(c *ui.Context) {
+	ui.Segmented(c.Key("calendar-period"), &v.periodChoice, periodLabels...).Label("Calendar period").
+		OnChange(func() { v.SetPeriod(PeriodKind(v.periodChoice)) })
+	ui.Segmented(c.Key("calendar-layout"), &v.layout, layoutLabels...).Label(v.period.Kind().String() + " layout")
 }
 
 // buildNotices builds the status, time zone, write readiness and saved
@@ -198,13 +211,13 @@ func (v *View) buildNotices(c *ui.Context) {
 		ID: "calendar-status", Tone: tone, Message: message, Alert: alert, AccessibleLabel: message,
 	}
 	if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrDeltaCursorRejected) {
-		status.ActionLabel, status.OnAction = rebuildWeekLabel, v.RebuildWeek
+		status.ActionLabel, status.OnAction = rebuildLabel(v.period.Kind()), v.RebuildPeriod
 	}
 	components.InfoBar(c, status)
-	if v.week.IsUTCFallback() {
+	if v.period.IsUTCFallback() {
 		components.InfoBar(c, components.InfoBarSpec{ID: "calendar-utc", Tone: theme.ToneWarning, Message: utcFallbackMessage})
 	}
-	if msg := writeReadinessMessage(v.writeReadiness); msg != "" && !v.status.active() && v.hasWriteCapability() {
+	if msg := writeReadinessMessage(v.writeReadiness, v.period.Kind()); msg != "" && !v.status.active() && v.hasWriteCapability() {
 		components.InfoBar(c, components.InfoBarSpec{
 			ID: "calendar-write-readiness", Tone: theme.ToneInfo, Message: msg,
 			ActionLabel: "Sync", OnAction: v.Refresh,
@@ -225,7 +238,7 @@ func (v *View) statusNotice() (message string, tone theme.Tone, alert bool) {
 	case statusUpToDate:
 		return "Calendar is ready.", theme.ToneSuccess, false
 	case statusFailed:
-		return calendarErrorMessage(v.statusErr, len(v.events) > 0, v.canReviewWritePermission()), theme.ToneError, true
+		return calendarErrorMessage(v.statusErr, len(v.events) > 0, v.canReviewWritePermission(), v.period.Kind()), theme.ToneError, true
 	default:
 		return "Calendar is ready to sync", theme.ToneInfo, false
 	}

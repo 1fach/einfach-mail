@@ -122,18 +122,18 @@ type composer struct {
 // newCreateComposer opens a draft, or the account's saved creation, which is
 // only checked or cleared and never sent again.
 func newCreateComposer(
-	week CalendarWeek,
+	period CalendarPeriod,
+	day components.Date,
 	pending domaincalendar.PendingEventCreation,
 	hasPending bool,
 	title string,
 ) *composer {
-	day := week.Start()
 	c := &composer{
 		phase:           phaseDraft,
 		title:           title,
 		open:            true,
-		start:           localMidnight(day, week.Zone()).Add(defaultStartMinute * time.Minute),
-		end:             localMidnight(day, week.Zone()).Add(defaultEndMinute * time.Minute),
+		start:           localMidnight(day, period.Zone()).Add(defaultStartMinute * time.Minute),
+		end:             localMidnight(day, period.Zone()).Add(defaultEndMinute * time.Minute),
 		reminderChoice:  reminderDefaultLabel,
 		reminderInitial: reminderDefaultLabel,
 		reminderLoaded:  noReminder,
