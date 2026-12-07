@@ -226,7 +226,10 @@ func TestIconsTintWithTheThemeTextColor(t *testing.T) {
 }
 
 func hasPixelNear(img *image.RGBA, want color.RGBA) bool {
-	near := func(a, b uint8) bool { return a-b <= 2 || b-a <= 2 }
+	near := func(a, b uint8) bool {
+		d := int(a) - int(b)
+		return d >= -2 && d <= 2
+	}
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
@@ -236,4 +239,32 @@ func hasPixelNear(img *image.RGBA, want color.RGBA) bool {
 		}
 	}
 	return false
+}
+
+func TestHasPixelNearComparesWithoutWraparound(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		got, want uint8
+		near      bool
+	}{
+		{"black is not white", 0x00, 0xFF, false},
+		{"white is not black", 0xFF, 0x00, false},
+		{"FE is not 01", 0xFE, 0x01, false},
+		{"00 is not 03", 0x00, 0x03, false},
+		{"equal", 0x80, 0x80, true},
+		{"two below", 0x7E, 0x80, true},
+		{"two above", 0x82, 0x80, true},
+		{"three above", 0x83, 0x80, false},
+		{"00 is near 02", 0x00, 0x02, true},
+		{"FF is near FD", 0xFF, 0xFD, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+			img.SetRGBA(0, 0, color.RGBA{R: tc.got, G: tc.got, B: tc.got, A: 255})
+			want := color.RGBA{R: tc.want, G: tc.want, B: tc.want, A: 255}
+			if got := hasPixelNear(img, want); got != tc.near {
+				t.Errorf("hasPixelNear(%#02x, %#02x) = %v, want %v", tc.got, tc.want, got, tc.near)
+			}
+		})
+	}
 }
