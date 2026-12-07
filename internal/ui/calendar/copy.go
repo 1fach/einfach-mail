@@ -266,6 +266,8 @@ func updateErrorText(err error) string {
 		return "This event changed while the editor was open. Close this dialog, sync every calendar week already synced for this account, and open Edit again."
 	case errors.Is(err, appcalendar.ErrUpdateOutcomeUnknown):
 		return "The calendar server may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+	case errors.Is(err, appcalendar.ErrOnlineMeetingRejected):
+		return meetingRefusedUpdate
 	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
 		return "The calendar server rejected these changes. The event was not changed."
 	case errors.Is(err, appshared.ErrAccessDenied):
@@ -303,6 +305,68 @@ func deletionErrorText(err error) string {
 	}
 }
 
+const (
+	reminderDefaultLabel = "Calendar default"
+	reminderNoneLabel    = "No reminder"
+)
+
+// reminderLeadLabel names a reminder lead time, such as "15 minutes before".
+func reminderLeadLabel(minutes int) string {
+	switch {
+	case minutes == 0:
+		return "At the start"
+	case minutes%10080 == 0:
+		return pluralBefore(minutes/10080, "week")
+	case minutes%1440 == 0:
+		return pluralBefore(minutes/1440, "day")
+	case minutes%60 == 0:
+		return pluralBefore(minutes/60, "hour")
+	default:
+		return pluralBefore(minutes, "minute")
+	}
+}
+
+func pluralBefore(count int, unit string) string {
+	if count == 1 {
+		return "1 " + unit + " before"
+	}
+	return strconv.Itoa(count) + " " + unit + "s before"
+}
+
+// meetingProviderLabel names an online meeting provider.
+func meetingProviderLabel(provider domaincalendar.OnlineMeetingProvider) string {
+	switch provider {
+	case domaincalendar.OnlineMeetingProviderTeamsForBusiness:
+		return "Microsoft Teams"
+	case domaincalendar.OnlineMeetingProviderSkypeForBusiness:
+		return "Skype for Business"
+	case domaincalendar.OnlineMeetingProviderSkypeForConsumer:
+		return "Skype"
+	default:
+		return "an online meeting service"
+	}
+}
+
+// onlineMeetingDetail names the online meeting of an event, with its provider
+// when the server named one.
+func onlineMeetingDetail(event domaincalendar.Occurrence) string {
+	if provider, ok := event.OnlineMeetingProvider().Get(); ok {
+		return "Online meeting: " + meetingProviderLabel(provider)
+	}
+	return "Online meeting"
+}
+
+const (
+	remindersUnavailableNote = "Reminders cannot be set for this account."
+	meetingsUnavailableNote  = "Online meetings cannot be added for this account."
+	meetingCheckingNote      = "Checking whether your organization allows online meetings…"
+	meetingDeniedNote        = "Your organization does not allow online meetings on this calendar."
+	meetingCheckFailedNote   = "Online meeting availability could not be checked. Close this dialog and open it again to retry."
+	meetingNotEnabledNote    = "Your organization did not allow an online meeting for this event, so it was saved without one."
+	meetingRefusedCreation   = "The calendar server refused to add an online meeting, so the event was not created. Turn off Online meeting and submit a new event."
+	meetingRefusedUpdate     = "The calendar server refused to add an online meeting. The event was not changed. Turn off Online meeting and save again."
+)
+
 func draftErrorText(err draftError) string {
 	switch err {
 	case draftMissingSubject:
@@ -316,7 +380,11 @@ func draftErrorText(err draftError) string {
 	case draftInvalidDates:
 		return "The last day must not be before the first day."
 	case draftNoChanges:
-		return "Change the title or event time before saving."
+		return "Change the title, time, reminder, or online meeting before saving."
+	case draftInvalidReminder:
+		return "Choose a reminder from the list."
+	case draftMeetingUnavailable:
+		return "Online meetings are not available for this event."
 	default:
 		return ""
 	}
