@@ -67,11 +67,43 @@ func (p ThemePreference) Apply(c *ui.Context, translucent bool) theme.Palette {
 	return theme.Install(c, translucent)
 }
 
-// AppearanceSettings holds the persisted workspace appearance preferences.
-// Its zero value uses System appearance with an opaque navigation pane.
+// NotificationPreference selects what a new-mail desktop notification shows.
+// Its zero value is private, so an unset preference never puts a sender or
+// subject on a locked screen.
+type NotificationPreference int
+
+// Supported new-mail notification preferences.
+const (
+	// NotificationPrivate shows only that new mail arrived.
+	NotificationPrivate NotificationPreference = iota
+	// NotificationSenderAndSubject shows the sender and subject of one new message.
+	NotificationSenderAndSubject
+	// NotificationOff shows no notification.
+	NotificationOff
+)
+
+// String returns the user-facing label for the notification preference.
+func (p NotificationPreference) String() string {
+	switch p {
+	case NotificationSenderAndSubject:
+		return "Sender and subject"
+	case NotificationOff:
+		return "Off"
+	default:
+		return "Private"
+	}
+}
+
+// Valid reports whether p is a defined notification preference.
+func (p NotificationPreference) Valid() bool { return p >= NotificationPrivate && p <= NotificationOff }
+
+// AppearanceSettings holds the persisted workspace appearance and new-mail
+// notification preferences. Its zero value uses System appearance, an opaque
+// navigation pane and private notifications.
 type AppearanceSettings struct {
 	Theme          ThemePreference
 	TranslucentNav bool
+	Notifications  NotificationPreference
 }
 
 // SettingsStore loads and saves appearance settings. Implementations must be
@@ -189,6 +221,7 @@ const (
 	SectionAppearance Section = iota
 	SectionExperimental
 	SectionAccounts
+	SectionNotifications
 )
 
 // Title returns the section's display title.
@@ -198,6 +231,8 @@ func (s Section) Title() string {
 		return "Accounts"
 	case SectionExperimental:
 		return "Experimental"
+	case SectionNotifications:
+		return "Notifications"
 	case SectionAppearance:
 		return "Appearance"
 	default:
@@ -210,6 +245,8 @@ func (s Section) Description() string {
 	switch s {
 	case SectionAccounts:
 		return "Connect and manage your active mail and calendar account."
+	case SectionNotifications:
+		return "Choose what Einfach Mail shows when new mail arrives."
 	case SectionExperimental:
 		return "Try features that are still in testing. They can change or go away in a later version."
 	default:
@@ -221,10 +258,15 @@ func (s Section) Description() string {
 // and any load/save failure notice.
 type State struct {
 	store            SettingsStore
-	settings         AppearanceSettings
 	notice           NoticeKind
 	section          Section
 	onVibrancyChange func(enabled bool)
+
+	// mu guards settings and notificationsUnavailable, which background
+	// goroutines read while the UI thread changes them.
+	mu                       sync.RWMutex
+	settings                 AppearanceSettings
+	notificationsUnavailable bool
 }
 
 // NewState loads settings from store. A nil store or failing Load keeps the
@@ -237,7 +279,7 @@ func NewState(store SettingsStore) *State {
 		return s
 	}
 	loaded, err := store.Load()
-	if err != nil || !loaded.Theme.Valid() {
+	if err != nil || !loaded.Theme.Valid() || !loaded.Notifications.Valid() {
 		s.notice = NoticeLoadFailed
 		return s
 	}
@@ -252,7 +294,34 @@ func (s *State) SetVibrancyHandler(fn func(enabled bool)) {
 }
 
 // Settings returns the active appearance settings.
-func (s *State) Settings() AppearanceSettings { return s.settings }
+func (s *State) Settings() AppearanceSettings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
+// NotificationPreference returns the active new-mail notification preference.
+// Unlike the rest of State it is safe to call from any goroutine.
+func (s *State) NotificationPreference() NotificationPreference {
+	return s.Settings().Notifications
+}
+
+// NotificationsSupported reports whether the desktop can show notifications.
+// It is true until the host reports otherwise, and safe to call from any
+// goroutine.
+func (s *State) NotificationsSupported() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.notificationsUnavailable
+}
+
+// SetNotificationsSupported records whether the desktop can show
+// notifications. The preference stays editable either way.
+func (s *State) SetNotificationsSupported(supported bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notificationsUnavailable = !supported
+}
 
 // Notice returns the current load or save notice.
 func (s *State) Notice() NoticeKind { return s.notice }
@@ -267,14 +336,17 @@ func (s *State) SetSection(section Section) { s.section = section }
 // If saving fails, next stays active for the session and Notice is set to
 // NoticeSaveFailed.
 func (s *State) Change(next AppearanceSettings) bool {
-	if !next.Theme.Valid() {
+	if !next.Theme.Valid() || !next.Notifications.Valid() {
 		return false
 	}
-	if next == s.settings && s.notice == NoticeNone {
+	current := s.Settings()
+	if next == current && s.notice == NoticeNone {
 		return false
 	}
-	prevTranslucent := s.settings.TranslucentNav
+	prevTranslucent := current.TranslucentNav
+	s.mu.Lock()
 	s.settings = next
+	s.mu.Unlock()
 	if prevTranslucent != next.TranslucentNav && s.onVibrancyChange != nil {
 		s.onVibrancyChange(next.TranslucentNav)
 	}
@@ -288,7 +360,7 @@ func (s *State) Change(next AppearanceSettings) bool {
 
 // ChangeTheme updates the theme preference and persists the change.
 func (s *State) ChangeTheme(pref ThemePreference) bool {
-	next := s.settings
+	next := s.Settings()
 	next.Theme = pref
 	return s.Change(next)
 }
@@ -296,12 +368,21 @@ func (s *State) ChangeTheme(pref ThemePreference) bool {
 // ChangeTranslucentNav updates the translucent navigation preference and
 // persists the change.
 func (s *State) ChangeTranslucentNav(enabled bool) bool {
-	next := s.settings
+	next := s.Settings()
 	next.TranslucentNav = enabled
+	return s.Change(next)
+}
+
+// ChangeNotifications updates the new-mail notification preference and
+// persists the change.
+func (s *State) ChangeNotifications(pref NotificationPreference) bool {
+	next := s.Settings()
+	next.Notifications = pref
 	return s.Change(next)
 }
 
 // Apply installs the active theme and translucency settings onto c.
 func (s *State) Apply(c *ui.Context) theme.Palette {
-	return s.settings.Theme.Apply(c, s.settings.TranslucentNav)
+	settings := s.Settings()
+	return settings.Theme.Apply(c, settings.TranslucentNav)
 }

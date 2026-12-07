@@ -321,14 +321,14 @@ func TestAccountsSectionEmbedsBodyAndDynamicDescription(t *testing.T) {
 	var order []string
 	for _, node := range tt.AccessAll() {
 		switch node.Name {
-		case "Accounts", "Appearance", "Experimental":
+		case "Accounts", "Appearance", "Notifications", "Experimental":
 			if node.Role == ui.RoleButton {
 				order = append(order, node.Name)
 			}
 		}
 	}
-	if got := fmt.Sprint(order); got != "[Accounts Appearance Experimental]" {
-		t.Fatalf("sidebar order = %v, want [Accounts Appearance Experimental]", order)
+	if got := fmt.Sprint(order); got != "[Accounts Appearance Notifications Experimental]" {
+		t.Fatalf("sidebar order = %v, want [Accounts Appearance Notifications Experimental]", order)
 	}
 	if !tt.HasText("Embedded accounts body") || !tt.HasText("Accounts status one") {
 		t.Fatalf("missing embedded body or description; texts %q", tt.Texts())
