@@ -277,6 +277,10 @@ func (p *previewProvider) ListMasterCategories(context.Context, domainshared.Acc
 	return nil, appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
+	return previewContacts(), nil
+}
+
 func (p *previewProvider) SetMessageCategories(context.Context, domainmail.FolderReference, domainshared.MessageID, []domainmail.CategoryName) ([]domainmail.CategoryName, error) {
 	return nil, appshared.ErrUnsupportedOperation
 }
@@ -431,6 +435,7 @@ type previewSessionCache struct {
 	bodies     map[domainshared.MessageID]domainmail.MessageBody
 	signature  domainmail.Signature
 	categories []domainmail.MasterCategory
+	contacts   []domainmail.Contact
 	events     map[previewViewKey][]domaincalendar.Occurrence
 	viewStates map[previewViewKey]appcalendar.SyncState
 }
@@ -478,6 +483,7 @@ func newPreviewSessionCache(
 		messages:   messages,
 		bodies:     bodies,
 		categories: previewMasterCategories(),
+		contacts:   previewContacts(),
 		events:     make(map[previewViewKey][]domaincalendar.Occurrence),
 		viewStates: make(map[previewViewKey]appcalendar.SyncState),
 	}
@@ -674,6 +680,19 @@ func (c *previewSessionCache) ReplaceMasterCategories(_ context.Context, _ domai
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.categories = slices.Clone(categories)
+	return nil
+}
+
+func (c *previewSessionCache) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.contacts), nil
+}
+
+func (c *previewSessionCache) ReplaceContacts(_ context.Context, _ domainshared.AccountID, contacts []domainmail.Contact) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.contacts = slices.Clone(contacts)
 	return nil
 }
 
@@ -938,6 +957,32 @@ func previewMasterCategories() []domainmail.MasterCategory {
 		entry("preview-category-work", "Work", domainmail.CategoryColorPreset7),
 		entry("preview-category-finance", "Finance", domainmail.CategoryColorPreset4),
 		entry("preview-category-follow-up", "Follow up", domainmail.CategoryColorPreset8),
+	}
+}
+
+// previewContacts is the synthetic address book the preview mailbox has. Every
+// address is on the reserved example.test domain.
+func previewContacts() []domainmail.Contact {
+	entry := func(id, name string, addresses ...string) domainmail.Contact {
+		recipients := make([]domainmail.Recipient, 0, len(addresses))
+		for _, address := range addresses {
+			recipient, err := domainmail.ParseRecipient(address)
+			if err != nil {
+				panic(err)
+			}
+			recipients = append(recipients, recipient)
+		}
+		contact, err := domainmail.NewContact(id, name, recipients)
+		if err != nil {
+			panic(err)
+		}
+		return contact
+	}
+	return []domainmail.Contact{
+		entry("preview-contact-claire", "Claire Example", "claire@example.test"),
+		entry("preview-contact-david", "David Example", "david@example.test"),
+		entry("preview-contact-elena", "Elena Example", "elena@example.test", "elena.alt@example.test"),
+		entry("preview-contact-finance", "Finance Team", "finance@example.test"),
 	}
 }
 
