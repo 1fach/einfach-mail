@@ -43,10 +43,10 @@ type Contact struct {
 //
 // It returns ErrInvalidContact when id is blank, has surrounding whitespace,
 // is longer than MaxContactIDBytes, is not valid UTF-8, or holds a control
-// character, and when addresses holds no
-// address or more than MaxContactAddresses distinct ones. Zero-value
-// recipients and addresses that repeat an earlier one ignoring case are
-// dropped, keeping the order of first appearance.
+// character, and when addresses holds no address or more than
+// MaxContactAddresses distinct ones. Zero-value recipients and addresses that
+// repeat an earlier one ignoring case are dropped, keeping the order of first
+// appearance.
 //
 // The display name is untrusted text that the interface echoes, so it is
 // sanitized and never rejected: control, line and paragraph separator and
