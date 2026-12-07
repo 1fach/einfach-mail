@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	appmail "einfach-mail/internal/application/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
@@ -66,6 +67,9 @@ type FeatureViewArgs struct {
 	Session           *appaccount.AccountSession
 	RequestPermission func(appaccount.PermissionRequest)
 	PostUI            func(func())
+	// NotificationMode returns how much a new-mail notification may show,
+	// following the Settings choice live.
+	NotificationMode func() appmail.NotificationDetail
 }
 
 // MailViewFactory constructs the Mail feature pane for a connected session.
@@ -90,8 +94,11 @@ type Options struct {
 	MailViewFactory        MailViewFactory
 	CalendarViewFactory    CalendarViewFactory
 	OnVibrancyChange       func(enabled bool)
-	PostUI                 func(func())
-	SkipInitialRestore     bool
+	// OnClearNotifications removes the desktop notifications already shown,
+	// when the account signs out or reconnects and when the app quits.
+	OnClearNotifications func()
+	PostUI               func(func())
+	SkipInitialRestore   bool
 }
 
 type placeholderPane struct {
