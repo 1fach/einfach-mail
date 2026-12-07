@@ -156,7 +156,7 @@ func TestMigrations_ClassificationConstraint(t *testing.T) {
 			t.Errorf("classification %s rejected: %v", id, err)
 		}
 	}
-	for id, value := range map[string]any{"upper": "FOCUSED", "unlisted": "primary", "empty": "", "number": 1} {
+	for id, value := range map[string]any{"upper": "FOCUSED", "unlisted": "primary", "short": "x", "unknown": "unknown", "padded": "focused ", "empty": "", "number": 1} {
 		if err := insert(id, value); err == nil {
 			t.Errorf("classification %s accepted, want the CHECK to reject it", id)
 		}
