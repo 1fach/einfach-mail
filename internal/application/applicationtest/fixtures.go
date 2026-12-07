@@ -64,6 +64,13 @@ func View(account domainshared.AccountID) domaincalendar.ViewReference {
 	return domaincalendar.NewViewReference(account, viewRange)
 }
 
+// ViewBetween returns the view of the UTC days from start up to, and not
+// including, end.
+func ViewBetween(account domainshared.AccountID, start, end time.Time) domaincalendar.ViewReference {
+	viewRange := Must(domaincalendar.NewViewRange(start, end, domaincalendar.DateOf(start), domaincalendar.DateOf(end)))
+	return domaincalendar.NewViewReference(account, viewRange)
+}
+
 // Creation returns a valid one-hour event creation in view.
 func Creation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
 	start := view.Range().Start().Add(9 * time.Hour)
