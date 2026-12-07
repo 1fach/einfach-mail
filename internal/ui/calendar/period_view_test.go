@@ -8,6 +8,7 @@ import (
 
 	"einfach-mail/internal/application/applicationtest"
 	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/ui/components"
@@ -244,5 +245,40 @@ func TestSwitchingPeriodDropsSelectionAndOpenListsAndIgnoresStaleLoads(t *testin
 	h.waitSynced()
 	if h.tt.HasText("Stale week event") {
 		t.Fatal("the stale event is shown")
+	}
+}
+
+// The rebuild command and the explanation of a rejected sync position name the
+// period they belong to.
+func TestRebuildNamesTheShownPeriod(t *testing.T) {
+	for _, tc := range []struct{ label, noun string }{
+		{"Day", "day"}, {"Work week", "work week"}, {"Week", "week"}, {"Month", "month"},
+	} {
+		t.Run(tc.noun, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+			h.waitSynced()
+			h.chooseRadio(tc.label)
+			h.waitSynced()
+			h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrDeltaCursorRejected}}
+			h.clickButton("Refresh")
+			h.waitFor("rejection", func() bool { return h.cal.status == statusFailed })
+			h.mustHave(ui.RoleAlert, "The calendar server rejected this "+tc.noun+"'s saved sync position. Rebuild the "+tc.noun+" to download it again.")
+			h.mustHave(ui.RoleButton, "Rebuild this "+tc.noun)
+			h.provider.Deltas = nil
+			h.clickButton("Rebuild this " + tc.noun)
+			h.waitSynced()
+		})
+	}
+}
+
+func TestWriteReadinessMessageNamesTheShownPeriod(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.chooseRadio("Month")
+	h.waitSynced()
+	h.cal.writeReadiness = appshared.CalendarViewSyncRequired
+	h.tt.Frame()
+	if !h.tt.HasText("Sync this calendar month before creating, editing, or deleting appointments.") {
+		t.Fatalf("texts = %q", h.tt.Texts())
 	}
 }

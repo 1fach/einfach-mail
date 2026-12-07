@@ -20,8 +20,8 @@ const (
 )
 
 // monthHarness syncs the week, then seeds the events of the month and shows
-// it: four events on Wednesday the 9th, one on Monday the 7th and one on
-// Monday the 21st.
+// it: four events on Wednesday the 9th, three on Wednesday the 16th, one on
+// Monday the 7th and one on Monday the 21st.
 func monthHarness(t *testing.T, region i18n.Region) *harness {
 	t.Helper()
 	h := newHarnessInRegion(t, region, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(),
@@ -34,10 +34,13 @@ func monthHarness(t *testing.T, region i18n.Region) *harness {
 		h.event("e2", "Second", 2*day+10*time.Hour),
 		h.event("e3", "Third", 2*day+11*time.Hour),
 		h.event("e4", "Fourth", 2*day+12*time.Hour),
+		h.event("t1", "Trio one", 9*day+9*time.Hour),
+		h.event("t2", "Trio two", 9*day+10*time.Hour),
+		h.event("t3", "Trio three", 9*day+11*time.Hour),
 		h.event("late", "Late review", 14*day+9*time.Hour),
 	)
 	h.switchTo("Month", PeriodMonth)
-	h.waitFor("month events", func() bool { return len(h.cal.events) == 6 })
+	h.waitFor("month events", func() bool { return len(h.cal.events) == 9 })
 	return h
 }
 
@@ -88,9 +91,9 @@ func TestMonthGridShowsWeekRowsDayHeadersChipsAndOverflow(t *testing.T) {
 
 	h.mustHave(ui.RoleButton, "Wednesday, January 9, 09:00 UTC–10:00 UTC, First")
 	h.mustHave(ui.RoleButton, "Wednesday, January 9, 10:00 UTC–11:00 UTC, Second")
-	for _, hidden := range []string{"Third", "Fourth"} {
-		if _, ok := h.tt.AccessByRole(ui.RoleButton, "Wednesday, January 9, 11:00 UTC–12:00 UTC, "+hidden); ok && hidden == "Third" {
-			t.Fatal("a day with more than three events draws only two chips")
+	for name, hidden := range map[string]string{"Third": "11:00 UTC–12:00 UTC", "Fourth": "12:00 UTC–13:00 UTC"} {
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, "Wednesday, January 9, "+hidden+", "+name); ok {
+			t.Fatalf("a day with four events draws a chip for the %s one", name)
 		}
 	}
 	h.mustHave(ui.RoleButton, moreOnTheNinth)
@@ -98,6 +101,15 @@ func TestMonthGridShowsWeekRowsDayHeadersChipsAndOverflow(t *testing.T) {
 		t.Fatalf("missing +2 more; texts=%q", h.tt.Texts())
 	}
 	// Three events fit without an overflow control.
+	h.mustHave(ui.RoleButton, "Wednesday, January 16, 3 events")
+	for _, name := range []string{"Trio one", "Trio two", "Trio three"} {
+		h.mustHave(ui.RoleButton, "Wednesday, January 16, "+map[string]string{
+			"Trio one": "09:00 UTC–10:00 UTC", "Trio two": "10:00 UTC–11:00 UTC", "Trio three": "11:00 UTC–12:00 UTC",
+		}[name]+", "+name)
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "1 more events on Wednesday, January 16"); ok {
+		t.Fatal("three events drew an overflow control")
+	}
 	h.mustHave(ui.RoleButton, "Monday, January 21, 1 event")
 	h.mustHave(ui.RoleButton, "Monday, January 21, 09:00 UTC–10:00 UTC, Late review")
 }
@@ -136,7 +148,7 @@ func TestMonthGridArrowsMoveTheFocusedDayByDaysAndWeeks(t *testing.T) {
 	h.pressAndSettle(ui.KeyLeft)
 	h.requireAnchorFocused(utcMidnight(2030, 1, 9), wednesdayCell)
 	h.pressAndSettle(ui.KeyDown)
-	h.requireAnchorFocused(utcMidnight(2030, 1, 16), "Wednesday, January 16")
+	h.requireAnchorFocused(utcMidnight(2030, 1, 16), "Wednesday, January 16, 3 events")
 	h.pressAndSettle(ui.KeyUp)
 	h.pressAndSettle(ui.KeyUp)
 	// Up from the 9th is the 2nd, in the first week.
@@ -147,28 +159,24 @@ func TestMonthGridArrowsMoveTheFocusedDayByDaysAndWeeks(t *testing.T) {
 }
 
 func TestMonthGridHomeAndEndFollowTheRegionsFirstWeekday(t *testing.T) {
-	for name, tc := range map[string]struct {
-		region    i18n.Region
-		home, end time.Time
-		homeLabel string
-		endLabel  string
+	cases := []struct {
+		name   string
+		region i18n.Region
+		key    ui.Key
+		want   time.Time
+		label  string
 	}{
-		"monday first": {
-			regionDE, utcMidnight(2030, 1, 7), utcMidnight(2030, 1, 13), "Monday, January 7, 1 event", "Sunday, January 13",
-		},
-		"sunday first": {
-			regionUS, utcMidnight(2030, 1, 6), utcMidnight(2030, 1, 12), "Sunday, January 6", "Saturday, January 12",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
+		{"home, monday first", regionDE, ui.KeyHome, utcMidnight(2030, 1, 7), "Monday, January 7, 1 event"},
+		{"end, monday first", regionDE, ui.KeyEnd, utcMidnight(2030, 1, 13), "Sunday, January 13"},
+		{"home, sunday first", regionUS, ui.KeyHome, utcMidnight(2030, 1, 6), "Sunday, January 6"},
+		{"end, sunday first", regionUS, ui.KeyEnd, utcMidnight(2030, 1, 12), "Saturday, January 12"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			h := monthHarness(t, tc.region)
 			h.focusDay(utcMidnight(2030, 1, 9))
-			h.pressAndSettle(ui.KeyHome)
-			h.requireAnchorFocused(tc.home, tc.homeLabel)
-			h.focusDay(utcMidnight(2030, 1, 9))
-			h.cal.anchor = date(2030, time.January, 9)
-			h.pressAndSettle(ui.KeyEnd)
-			h.requireAnchorFocused(tc.end, tc.endLabel)
+			h.pressAndSettle(tc.key)
+			h.requireAnchorFocused(tc.want, tc.label)
 		})
 	}
 }
@@ -268,8 +276,8 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 			options++
 		}
 	}
-	if options != 6 {
-		t.Fatalf("%d options, want the month's six events", options)
+	if options != 9 {
+		t.Fatalf("%d options, want the month's nine events", options)
 	}
 	if hasExactText(h, "Tuesday, January 8") || hasExactText(h, "No events") {
 		t.Fatalf("an empty day is listed; texts=%q", h.tt.Texts())
