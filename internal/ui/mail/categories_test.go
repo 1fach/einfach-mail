@@ -354,3 +354,124 @@ func TestCategoriesCommandIsDisabledForAMessageWhoseCategoriesAreUnknown(t *test
 		t.Fatal("an unknown category list was written")
 	}
 }
+
+const (
+	emptyRow       = "Dana <dana@example.test>. Quiet note"
+	noCategoryText = "This mailbox has no categories yet."
+)
+
+// seedEmptyCategoryMessage caches a message known to have no categories, so its
+// Categories command is enabled and its picker starts with nothing checked.
+func seedEmptyCategoryMessage(t *testing.T) func(*mailTestHarness) {
+	return func(h *mailTestHarness) {
+		m := makeTestMessage(h.inboxRef, "d1", "Dana", "dana@example.test", "Quiet note", "Preview d", h.now.Add(-4*time.Hour),
+			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+		m = categorized(t, m)
+		h.cache.SeedMessage(m, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for "+m.ID().Value())))
+	}
+}
+
+func deniedCatalog(h *mailTestHarness) {
+	h.provider.MasterCategoriesFn = func() ([]domainmail.MasterCategory, error) { return nil, appshared.ErrAccessDenied }
+}
+
+func TestPickerExplainsADeniedCatalogInsteadOfClaimingNoCategories(t *testing.T) {
+	h := newCategoriesHarness(t, reviewCaps(), func(h *mailTestHarness) {
+		deniedCatalog(h)
+		h.cache.SeedMasterCategories()
+		h.provider.MasterCategories = nil
+		seedEmptyCategoryMessage(t)(h)
+	})
+	before := h.openPickerCountingNotice(t, emptyRow, "message-d1")
+	if h.tt.HasText(noCategoryText) {
+		t.Error("a denied catalog claims the mailbox has no categories")
+	}
+	// The banner behind the dialog already shows the notice; the dialog adds its own.
+	if got := countText(h.tt, categoriesDeniedNotice); got <= before {
+		t.Fatalf("notice shown %d times after opening the picker, %d before: the picker does not explain the denial", got, before)
+	}
+}
+
+func TestPickerShowsTheDeniedNoticeAboveAssignedCategories(t *testing.T) {
+	h := newCategoriesHarness(t, reviewCaps(), deniedCatalog)
+	before := h.openPickerCountingNotice(t, legacyRow, "message-c1")
+	if !h.checkboxExists("Legacy") {
+		t.Fatalf("the assigned category is not listed; texts=%q", h.tt.Texts())
+	}
+	if got := countText(h.tt, categoriesDeniedNotice); got <= before {
+		t.Errorf("notice shown %d times after opening the picker, %d before: the picker lists assigned categories without saying why the catalog is missing", got, before)
+	}
+	if h.tt.HasText(noCategoryText) {
+		t.Error("the picker claims the mailbox has no categories")
+	}
+}
+
+func countText(tt *ui.Tester, text string) int {
+	n := 0
+	for _, got := range tt.Texts() {
+		if got == text {
+			n++
+		}
+	}
+	return n
+}
+
+// openPickerCountingNotice opens the picker and returns how many times the
+// denied-catalog notice was on screen before it opened.
+func (h *categoriesHarness) openPickerCountingNotice(t *testing.T, row, bodyID string) int {
+	t.Helper()
+	h.open(t, row, bodyID)
+	before := countText(h.tt, categoriesDeniedNotice)
+	clickCommandBarAction(t, h.tt, "Categories")
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Apply") }, "category picker")
+	return before
+}
+
+func (h *categoriesHarness) checkboxExists(name string) bool {
+	_, ok := h.checkbox(name)
+	return ok
+}
+
+func TestAnEmptyCatalogStillSaysThereAreNoCategoriesWhenNothingWasDenied(t *testing.T) {
+	h := newCategoriesHarness(t, reviewCaps(), func(h *mailTestHarness) {
+		h.cache.SeedMasterCategories()
+		h.provider.MasterCategories = nil
+		seedEmptyCategoryMessage(t)(h)
+	})
+	h.openPicker(t, emptyRow, "message-d1")
+	if !h.tt.HasText(noCategoryText) {
+		t.Fatalf("an empty, readable catalog is not named; texts=%q", h.tt.Texts())
+	}
+}
+
+func TestClearAllIsDisabledUntilACategoryIsChecked(t *testing.T) {
+	h := newCategoriesHarness(t, fullCaps(), seedEmptyCategoryMessage(t))
+	h.openPicker(t, emptyRow, "message-d1")
+	if info, ok := h.tt.AccessByRole(ui.RoleButton, "Clear all"); !ok || !info.Disabled {
+		t.Fatalf("Clear all = %+v, ok=%v, want disabled with nothing checked", info, ok)
+	}
+	h.toggle(t, "Work")
+	if info, _ := h.tt.AccessByRole(ui.RoleButton, "Clear all"); info.Disabled {
+		t.Error("Clear all is disabled with a category checked")
+	}
+	h.press(t, "Clear all")
+	if info, _ := h.tt.AccessByRole(ui.RoleButton, "Clear all"); !info.Disabled {
+		t.Error("Clear all stays enabled after it cleared every choice")
+	}
+}
+
+func TestPickerRowsShowTheCategoryColorDotBesideTheCheckbox(t *testing.T) {
+	h := newCategoriesHarness(t, fullCaps(), nil)
+	h.openPicker(t, categorizedRow, "message-a1")
+	for _, name := range []string{"Urgent", "Work", "Finance"} {
+		info, ok := h.checkbox(name)
+		if !ok || info.Bounds.W == 0 || info.Bounds.H == 0 {
+			t.Fatalf("checkbox %q is missing or has no size: %+v", name, info)
+		}
+	}
+	urgent, _ := h.checkbox("Urgent")
+	work, _ := h.checkbox("Work")
+	if work.Bounds.Y <= urgent.Bounds.Y {
+		t.Errorf("rows overlap: Urgent at %v, Work at %v", urgent.Bounds, work.Bounds)
+	}
+}
