@@ -42,7 +42,7 @@ func writeReadinessMessage(readiness appshared.CalendarWriteReadiness, kind Peri
 	case appshared.CalendarWriteReady:
 		return ""
 	case appshared.CalendarAccountSyncRequired:
-		return "Sync every calendar week already synced for this account before writing calendar changes."
+		return "Sync every calendar view already synced for this account before writing calendar changes."
 	default:
 		return "Sync this calendar " + kind.noun() + " before creating, editing, or deleting appointments."
 	}
@@ -305,13 +305,13 @@ func updateErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
-		return "Return to the calendar and sync every calendar week already synced for this account before editing this event."
+		return "Return to the calendar and sync every calendar view already synced for this account before editing this event."
 	case errors.Is(err, appcalendar.ErrEventNotEditable):
 		return "The calendar server did not confirm that this event is a standalone appointment that can be edited here."
 	case errors.Is(err, appcalendar.ErrEventChanged):
-		return "This event changed while the editor was open. Close this dialog, sync every calendar week already synced for this account, and open Edit again."
+		return "This event changed while the editor was open. Close this dialog, sync every calendar view already synced for this account, and open Edit again."
 	case errors.Is(err, appcalendar.ErrUpdateOutcomeUnknown):
-		return "The calendar server may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server may have applied these changes. Sync every calendar view already synced for this account before editing another event."
 	case errors.Is(err, appcalendar.ErrOnlineMeetingRejected):
 		return meetingRefusedUpdate
 	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
@@ -323,7 +323,7 @@ func updateErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar service returned event details that cannot be edited safely."
 	case errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation):
-		return "The calendar server returned an update that did not match the requested changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server returned an update that did not match the requested changes. Sync every calendar view already synced for this account before editing another event."
 	default:
 		return "The event could not be updated. Check the calendar and try again."
 	}
@@ -337,11 +337,11 @@ func deletionErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrEventDeletionRejected):
 		return "The calendar server rejected the deletion. The appointment was not removed."
 	case errors.Is(err, appcalendar.ErrEventChanged):
-		return "This appointment changed while the editor was open. Sync every calendar week already synced for this account, then review it again."
+		return "This appointment changed while the editor was open. Sync every calendar view already synced for this account, then review it again."
 	case errors.Is(err, appcalendar.ErrEventNotEditable), errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar server did not confirm that this appointment can be deleted here."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
-		return "Return to the calendar and sync every calendar week already synced for this account before deleting this appointment."
+		return "Return to the calendar and sync every calendar view already synced for this account before deleting this appointment."
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "The calendar server denied access to delete this appointment."
 	case errors.Is(err, appshared.ErrOperationInProgress):
@@ -421,8 +421,8 @@ func draftErrorText(err draftError) string {
 		return "The end must be later than the start."
 	case draftAmbiguousLocalTime:
 		return "This local time does not exist or occurs twice because of a clock change. Choose another time."
-	case draftOutsideSelectedWeek:
-		return "Choose start and end dates inside the week currently shown in the calendar."
+	case draftOutsideShownPeriod:
+		return "Choose start and end dates inside the days currently shown in the calendar."
 	case draftInvalidDates:
 		return "The last day must not be before the first day."
 	case draftNoChanges:

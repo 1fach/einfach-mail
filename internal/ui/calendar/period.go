@@ -106,10 +106,6 @@ type CalendarPeriod struct {
 	view  domaincalendar.ViewReference
 }
 
-// CalendarWeek is the name the seven-day period had before the calendar
-// showed other periods.
-type CalendarWeek = CalendarPeriod
-
 // zoneChoice is the zone a period is measured in and the IANA name events
 // created in it carry.
 type zoneChoice struct {

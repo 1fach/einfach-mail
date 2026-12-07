@@ -64,7 +64,7 @@ const (
 	draftMissingSubject
 	draftInvalidTime
 	draftAmbiguousLocalTime
-	draftOutsideSelectedWeek
+	draftOutsideShownPeriod
 	draftInvalidDates
 	draftNoChanges
 	draftInvalidReminder
@@ -316,17 +316,17 @@ func (c *composer) statusText() string {
 		}
 		return "Event changes were saved to the calendar."
 	case phaseUpdatedNotCached:
-		return "The calendar server confirmed the changes, but they could not be saved locally. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server confirmed the changes, but they could not be saved locally. Sync every calendar view already synced for this account before editing another event."
 	case phaseUpdateUnknown:
-		return "The calendar server may have applied these changes. Sync every calendar week already synced for this account before editing another event."
+		return "The calendar server may have applied these changes. Sync every calendar view already synced for this account before editing another event."
 	case phaseDeleting:
 		return "Deleting the appointment…"
 	case phaseDeleted:
 		return "Appointment deleted from the calendar."
 	case phaseDeletedNotCached:
-		return "The calendar server confirmed the deletion, but the local calendar could not be updated. Sync every calendar week already synced for this account before making another calendar change."
+		return "The calendar server confirmed the deletion, but the local calendar could not be updated. Sync every calendar view already synced for this account before making another calendar change."
 	case phaseDeleteUnknown:
-		return "The calendar server may have deleted this appointment. Sync every calendar week already synced for this account before making another calendar change."
+		return "The calendar server may have deleted this appointment. Sync every calendar view already synced for this account before making another calendar change."
 	case phaseDeleteFailed:
 		return deletionErrorText(c.err)
 	default:
@@ -394,8 +394,8 @@ func wallTime(date components.Date, minutes int, zone *time.Location) time.Time 
 	return time.Date(date.Year, date.Month, date.Day, minutes/60, minutes%60, 0, 0, zone)
 }
 
-// buildCreation turns the form into a creation in week.
-func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreation, draftError) {
+// buildCreation turns the form into a creation in period.
+func (c *composer) buildCreation(period CalendarPeriod) (domaincalendar.EventCreation, draftError) {
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
 		return domaincalendar.EventCreation{}, draftMissingSubject
@@ -403,9 +403,9 @@ func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreatio
 	var draft domaincalendar.EventDraft
 	var draftErr draftError
 	if c.allDay {
-		draft, draftErr = c.allDayDraft(subject, week)
+		draft, draftErr = c.allDayDraft(subject, period)
 	} else {
-		draft, draftErr = c.timedDraft(subject, week)
+		draft, draftErr = c.timedDraft(subject, period)
 	}
 	if draftErr != draftOK {
 		return domaincalendar.EventCreation{}, draftErr
@@ -418,28 +418,28 @@ func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreatio
 	if draftErr != draftOK {
 		return domaincalendar.EventCreation{}, draftErr
 	}
-	creation, err := domaincalendar.NewEventCreation(week.View(), draft.WithReminder(reminder).WithOnlineMeeting(meeting))
+	creation, err := domaincalendar.NewEventCreation(period.View(), draft.WithReminder(reminder).WithOnlineMeeting(meeting))
 	if err != nil {
 		return domaincalendar.EventCreation{}, draftInvalidTime
 	}
 	return creation, draftOK
 }
 
-func (c *composer) timedDraft(subject string, week CalendarWeek) (domaincalendar.EventDraft, draftError) {
+func (c *composer) timedDraft(subject string, period CalendarPeriod) (domaincalendar.EventDraft, draftError) {
 	localStart, startOK := localDateTime(c.start)
 	localEnd, endOK := localDateTime(c.end)
 	if !startOK || !endOK {
 		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
-	start, okStart := resolveLocal(c.start, week.Zone())
-	end, okEnd := resolveLocal(c.end, week.Zone())
+	start, okStart := resolveLocal(c.start, period.Zone())
+	end, okEnd := resolveLocal(c.end, period.Zone())
 	if !okStart || !okEnd {
 		return domaincalendar.EventDraft{}, draftAmbiguousLocalTime
 	}
-	if !week.Contains(components.DateOf(c.start)) || !week.Contains(components.DateOf(c.end)) {
-		return domaincalendar.EventDraft{}, draftOutsideSelectedWeek
+	if !period.Contains(components.DateOf(c.start)) || !period.Contains(components.DateOf(c.end)) {
+		return domaincalendar.EventDraft{}, draftOutsideShownPeriod
 	}
-	zoneID, err := domaincalendar.NewTimeZoneID(week.ZoneLabel())
+	zoneID, err := domaincalendar.NewTimeZoneID(period.ZoneLabel())
 	if err != nil {
 		return domaincalendar.EventDraft{}, draftInvalidTime
 	}
@@ -457,9 +457,9 @@ func (c *composer) timedDraft(subject string, week CalendarWeek) (domaincalendar
 	return draft, draftOK
 }
 
-func (c *composer) allDayDraft(subject string, week CalendarWeek) (domaincalendar.EventDraft, draftError) {
-	if !week.Contains(components.DateOf(c.start)) || !week.Contains(components.DateOf(c.end)) {
-		return domaincalendar.EventDraft{}, draftOutsideSelectedWeek
+func (c *composer) allDayDraft(subject string, period CalendarPeriod) (domaincalendar.EventDraft, draftError) {
+	if !period.Contains(components.DateOf(c.start)) || !period.Contains(components.DateOf(c.end)) {
+		return domaincalendar.EventDraft{}, draftOutsideShownPeriod
 	}
 	start, endExclusive, draftErr := c.allDayDates()
 	if draftErr != draftOK {

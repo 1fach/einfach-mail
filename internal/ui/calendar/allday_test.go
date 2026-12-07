@@ -90,18 +90,18 @@ func TestAllDayCreationRefusesEndBeforeStartAndDatesOutsideTheWeek(t *testing.T)
 	if got := build(date(2030, time.January, 9), date(2030, time.January, 9)); got != draftOK {
 		t.Errorf("a one-day event (same start and end date) = %v, want draftOK", got)
 	}
-	if got := build(date(2030, time.January, 13), date(2030, time.January, 14)); got != draftOutsideSelectedWeek {
-		t.Errorf("end date in the next week = %v, want draftOutsideSelectedWeek", got)
+	if got := build(date(2030, time.January, 13), date(2030, time.January, 14)); got != draftOutsideShownPeriod {
+		t.Errorf("end date in the next week = %v, want draftOutsideShownPeriod", got)
 	}
-	if got := build(date(2030, time.January, 6), date(2030, time.January, 7)); got != draftOutsideSelectedWeek {
-		t.Errorf("start date in the previous week = %v, want draftOutsideSelectedWeek", got)
+	if got := build(date(2030, time.January, 6), date(2030, time.January, 7)); got != draftOutsideShownPeriod {
+		t.Errorf("start date in the previous week = %v, want draftOutsideShownPeriod", got)
 	}
 	if text := draftErrorText(draftInvalidDates); text == "" {
 		t.Error("draftInvalidDates has no message")
 	}
 }
 
-func loadedComposer(t *testing.T, week CalendarWeek, event domaincalendar.Occurrence) *composer {
+func loadedComposer(t *testing.T, week CalendarPeriod, event domaincalendar.Occurrence) *composer {
 	t.Helper()
 	c := newEditComposer("Edit calendar event")
 	c.loadEvent(applicationtest.Versioned(event), week.Zone())
