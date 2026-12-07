@@ -26,7 +26,7 @@ type rescanFixture struct {
 }
 
 // newUpgradedRescanFixture rewinds a synchronized cache to schema fromSchema
-// (20, 21, 22 or 24) and reopens it, so every later migration runs once.
+// (20, 21, 22, 24 or 25) and reopens it, so every later migration runs once.
 func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -63,7 +63,15 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 
 	// Rewind to what an older cache held, then reopen so the migrations run.
-	rewind := []string{`ALTER TABLE mail_messages DROP COLUMN inference_classification`}
+	rewind := []string{
+		`DROP TABLE mail_master_categories`,
+		`ALTER TABLE mail_messages DROP COLUMN categories_json`,
+		`ALTER TABLE mail_messages DROP COLUMN inference_classification`,
+	}
+	if fromSchema == 25 {
+		// Schema 25 already holds the classification column.
+		rewind = rewind[:2]
+	}
 	if fromSchema < 24 {
 		rewind = append(rewind, dropCalendarReminderColumns...)
 	}
@@ -83,6 +91,8 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 4`)
 	case 22, 24:
 		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 5`)
+	case 25:
+		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 6`)
 	default:
 		t.Fatalf("no rewind to schema %d", fromSchema)
 	}

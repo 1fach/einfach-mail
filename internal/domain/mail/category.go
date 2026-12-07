@@ -16,6 +16,9 @@ const (
 	MaxCategoryNameRunes = 255
 	// MaxMessageCategories is the most categories one message carries.
 	MaxMessageCategories = 64
+	// MaxMasterCategories is the most catalog entries a mailbox keeps or a
+	// provider reads.
+	MaxMasterCategories = 500
 
 	maxMasterCategoryIDBytes = 512
 	redactedCategoryName     = "CategoryName(" + shared.Redacted + ")"
