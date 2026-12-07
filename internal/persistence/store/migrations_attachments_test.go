@@ -111,9 +111,9 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		revision, generation, active int64
 	}
 	for folder, w := range map[string]want{
-		"inbox":   {revision: 9, generation: 1, active: 1},
-		"archive": {revision: 4, generation: 1, active: 1},
-		"empty":   {revision: 6, generation: 0, active: 0},
+		"inbox":   {revision: 10, generation: 1, active: 1},
+		"archive": {revision: 5, generation: 1, active: 1},
+		"empty":   {revision: 7, generation: 0, active: 0},
 	} {
 		var c checkpoint
 		if err := db.QueryRowContext(ctx, `
