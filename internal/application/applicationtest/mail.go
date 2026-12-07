@@ -33,6 +33,7 @@ type MailCache struct {
 	writeMarkers    map[domainmail.FolderReference]bool
 	pending         domainshared.Option[domainmail.PendingSend]
 	signature       domainmail.Signature
+	masterCats      []domainmail.MasterCategory
 	cutoff          domainshared.Option[time.Time]
 	unresolvedKinds bool
 	failures        map[string]error
@@ -485,6 +486,57 @@ func (c *MailCache) SetMessageInferenceClassification(
 	})
 }
 
+// SetMessageCategories implements appmail.MailCache.
+func (c *MailCache) SetMessageCategories(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	categories []domainmail.CategoryName,
+) error {
+	return c.patchMessage("SetMessageCategories", folder, id, func(patch *domainmail.MessageMetadataPatch) {
+		patch.SetCategories(domainshared.Some(categories))
+	})
+}
+
+// SeedMasterCategories stores the category catalog as if a sync had replaced it.
+func (c *MailCache) SeedMasterCategories(categories ...domainmail.MasterCategory) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.masterCats = slices.Clone(categories)
+}
+
+// MasterCategories returns the stored category catalog.
+func (c *MailCache) MasterCategories() []domainmail.MasterCategory {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.masterCats)
+}
+
+// ListMasterCategories implements appmail.MailCache.
+func (c *MailCache) ListMasterCategories(_ context.Context, account domainshared.AccountID) ([]domainmail.MasterCategory, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ListMasterCategories", account); err != nil {
+		return nil, err
+	}
+	return slices.Clone(c.masterCats), nil
+}
+
+// ReplaceMasterCategories implements appmail.MailCache.
+func (c *MailCache) ReplaceMasterCategories(
+	_ context.Context,
+	account domainshared.AccountID,
+	categories []domainmail.MasterCategory,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReplaceMasterCategories", account); err != nil {
+		return err
+	}
+	c.masterCats = slices.Clone(categories)
+	return nil
+}
+
 func (c *MailCache) patchMessage(
 	method string,
 	folder domainmail.FolderReference,
@@ -762,6 +814,12 @@ type MailProvider struct {
 	JunkFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
 	// SetClassificationFn scripts SetMessageInferenceClassification. Without it the request is confirmed.
 	SetClassificationFn func(requested domainmail.InferenceClassification) (domainmail.InferenceClassification, error)
+	// MasterCategories is what ListMasterCategories returns without MasterCategoriesFn.
+	MasterCategories []domainmail.MasterCategory
+	// MasterCategoriesFn scripts ListMasterCategories.
+	MasterCategoriesFn func() ([]domainmail.MasterCategory, error)
+	// SetCategoriesFn scripts SetMessageCategories. Without it the request is confirmed as sent.
+	SetCategoriesFn func(requested []domainmail.CategoryName) ([]domainmail.CategoryName, error)
 	// SetSenderOverrideFn scripts SetSenderInferenceClassificationOverride. Without it the rule is confirmed.
 	SetSenderOverrideFn func(override domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error)
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
@@ -792,6 +850,14 @@ type MailProvider struct {
 
 	sentBodies      []string
 	senderOverrides []domainmail.SenderClassificationOverride
+	categoryWrites  [][]domainmail.CategoryName
+}
+
+// CategoryWrites returns the category list of each SetMessageCategories the provider received, in order.
+func (p *MailProvider) CategoryWrites() [][]domainmail.CategoryName {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.categoryWrites)
 }
 
 // SenderOverrides returns each sender classification rule the provider received, in order.
@@ -832,6 +898,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionPermanentDelete,
 		domainaccount.MailActionEmptyDeletedItems,
 		domainaccount.MailActionSetInferenceClassification,
+		domainaccount.MailActionSetCategories,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -989,6 +1056,32 @@ func (p *MailProvider) SetMessageInferenceClassification(
 		return p.SetClassificationFn(requested)
 	}
 	return requested, nil
+}
+
+// ListMasterCategories implements appmail.MailProvider.
+func (p *MailProvider) ListMasterCategories(context.Context, domainshared.AccountID) ([]domainmail.MasterCategory, error) {
+	p.Record("ListMasterCategories")
+	if p.MasterCategoriesFn != nil {
+		return p.MasterCategoriesFn()
+	}
+	return slices.Clone(p.MasterCategories), nil
+}
+
+// SetMessageCategories implements appmail.MailProvider.
+func (p *MailProvider) SetMessageCategories(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	_ domainshared.MessageID,
+	categories []domainmail.CategoryName,
+) ([]domainmail.CategoryName, error) {
+	p.write("SetMessageCategories")
+	p.mu.Lock()
+	p.categoryWrites = append(p.categoryWrites, slices.Clone(categories))
+	p.mu.Unlock()
+	if p.SetCategoriesFn != nil {
+		return p.SetCategoriesFn(categories)
+	}
+	return slices.Clone(categories), nil
 }
 
 // SetSenderInferenceClassificationOverride implements appmail.MailProvider.

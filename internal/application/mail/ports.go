@@ -327,6 +327,24 @@ type MailCache interface {
 		messageID domainshared.MessageID,
 		classification domainmail.InferenceClassification,
 	) error
+	// SetMessageCategories stores a confirmed category list and removes the
+	// folder recovery marker in one transaction. An empty list means the message
+	// has none. An absent message is ErrMessageNotCached.
+	SetMessageCategories(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		categories []domainmail.CategoryName,
+	) error
+	// ListMasterCategories returns the cached category catalog in provider order.
+	ListMasterCategories(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.MasterCategory, error)
+	// ReplaceMasterCategories replaces the cached category catalog, keeping the
+	// order of categories, in one transaction.
+	ReplaceMasterCategories(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		categories []domainmail.MasterCategory,
+	) error
 	// FolderWriteSyncRequired reports whether folder is blocked until a
 	// complete delta round commits.
 	FolderWriteSyncRequired(ctx context.Context, folder domainmail.FolderReference) (bool, error)
@@ -481,6 +499,21 @@ type MailProvider interface {
 		messageID domainshared.MessageID,
 		requested domainmail.InferenceClassification,
 	) (domainmail.InferenceClassification, error)
+	// ListMasterCategories reads the mailbox category catalog. It is a read and
+	// is safe to cancel. A provider without categories returns
+	// appshared.ErrUnsupportedOperation, and a mailbox that denies the catalog
+	// returns appshared.ErrAccessDenied.
+	ListMasterCategories(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.MasterCategory, error)
+	// SetMessageCategories replaces one message's categories and returns the
+	// confirmed list, or ErrMessageUpdateOutcomeUnknown. The request is never
+	// retried. Category names are private: implementations must not log them or
+	// put them in an error.
+	SetMessageCategories(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		categories []domainmail.CategoryName,
+	) ([]domainmail.CategoryName, error)
 	// SetSenderInferenceClassificationOverride sets where a sender's future
 	// messages go and returns the confirmed classification, or
 	// ErrSenderClassificationOutcomeUnknown. It is never retried.

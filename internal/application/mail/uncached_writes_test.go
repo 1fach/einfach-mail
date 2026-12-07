@@ -32,6 +32,10 @@ func TestEveryCacheBackedWriteRefusesAnUncachedMessage(t *testing.T) {
 			_, err := f.workflow.SetMessageReadState(ctx, f.inbox, missing, domainmail.ReadStateRead)
 			return err
 		}},
+		"categories": {appmail.ErrMessageNotCached, func(f *mailFixture) error {
+			_, err := f.workflow.SetMessageCategories(ctx, f.inbox, missing, nil)
+			return err
+		}},
 		"flag": {appmail.ErrMessageNotCached, func(f *mailFixture) error {
 			_, err := f.workflow.SetMessageFollowUpFlagStatus(ctx, f.inbox, missing, domainmail.FollowUpFlagged)
 			return err
