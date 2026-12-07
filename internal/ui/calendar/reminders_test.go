@@ -203,6 +203,11 @@ func TestComposerOffersRemindersAndOnlineMeetingsOnlyWithTheirCapabilities(t *te
 			if got := h.provider.Count("CalendarOnlineMeetingSupport"); got != tc.wantSupportRq {
 				t.Errorf("support checks = %d, want %d", got, tc.wantSupportRq)
 			}
+			h.cal.workers.Wait()
+			h.tt.Frame()
+			if tc.wantSupportRq == 0 && h.cal.composer.meetingSupport != meetingSupportChecking {
+				t.Error("an account that cannot write online meetings started a support check")
+			}
 		})
 	}
 }
