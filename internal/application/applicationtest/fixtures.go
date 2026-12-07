@@ -147,13 +147,50 @@ func AllDayOccurrence(
 }
 
 // CreatedOccurrence returns the occurrence a provider confirms for creation.
+//
+// It carries the reminder and online meeting the draft requested.
 func CreatedOccurrence(creation domaincalendar.EventCreation, id string) domaincalendar.Occurrence {
-	return occurrenceAt(
+	occurrence := occurrenceAt(
 		creation.View(),
 		Must(domainshared.NewEventID("event-"+id)),
 		creation.Draft().Subject(),
 		creation.Draft().Time(),
 	)
+	return withRequestedDetails(occurrence, creation.Draft().Reminder(), creation.Draft().OnlineMeeting())
+}
+
+// WithoutOnlineMeeting returns event as a server that declined an online
+// meeting would report it.
+func WithoutOnlineMeeting(event domaincalendar.Occurrence) domaincalendar.Occurrence {
+	var patch domaincalendar.OccurrencePatch
+	patch.SetOnlineMeeting(false)
+	Must(struct{}{}, patch.ApplyTo(&event))
+	return event
+}
+
+// withRequestedDetails applies the reminder and online meeting a request
+// specified and leaves the occurrence's other values alone.
+func withRequestedDetails(
+	occurrence domaincalendar.Occurrence,
+	reminder domaincalendar.ReminderSetting,
+	onlineMeeting domaincalendar.OnlineMeetingSetting,
+) domaincalendar.Occurrence {
+	var patch domaincalendar.OccurrencePatch
+	switch requested, on := reminder.Reminder(); {
+	case on:
+		patch.SetReminder(domainshared.Some(requested))
+	case reminder.Kind() == domaincalendar.ReminderOff:
+		patch.SetReminder(domainshared.None[domaincalendar.Reminder]())
+	}
+	switch provider, on := onlineMeeting.Provider(); {
+	case on:
+		patch.SetOnlineMeeting(true)
+		patch.SetOnlineMeetingProvider(domainshared.Some(provider))
+	case onlineMeeting.Kind() == domaincalendar.OnlineMeetingOff:
+		patch.SetOnlineMeeting(false)
+	}
+	Must(struct{}{}, patch.ApplyTo(&occurrence))
+	return occurrence
 }
 
 // Versioned pairs an occurrence with a synthetic provider version.
@@ -171,9 +208,17 @@ func Must[T any](value T, err error) T {
 }
 
 // UpdatedOccurrence returns the occurrence a provider confirms for update.
+//
+// It keeps the source's reminder and online meeting unless the draft specifies them.
 func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurrence {
 	source := update.Source().Occurrence()
-	return occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
+	occurrence := occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
+	var keep domaincalendar.OccurrencePatch
+	keep.SetReminder(source.Reminder())
+	keep.SetOnlineMeeting(source.IsOnlineMeeting())
+	keep.SetOnlineMeetingProvider(source.OnlineMeetingProvider())
+	Must(struct{}{}, keep.ApplyTo(&occurrence))
+	return withRequestedDetails(occurrence, update.Draft().Reminder(), update.Draft().OnlineMeeting())
 }
 
 // Update returns an update that moves event one hour later with a new subject.

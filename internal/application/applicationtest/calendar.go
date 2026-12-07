@@ -456,6 +456,11 @@ type CalendarProvider struct {
 	// DeltaRequests records the continuation link of every CalendarDeltaPage call.
 	DeltaRequests []domainshared.Option[domaincalendar.DeltaLink]
 	Snapshot      func(view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error)
+	// OnlineMeetingSupport is the CalendarOnlineMeetingSupport answer; the
+	// zero value reports unsupported meetings and NewCalendarProvider allows Teams.
+	OnlineMeetingSupport domaincalendar.OnlineMeetingSupport
+	// OnlineMeetingSupportErr makes CalendarOnlineMeetingSupport fail.
+	OnlineMeetingSupportErr error
 
 	CreateFn  func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
 	RecoverFn func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
@@ -473,8 +478,9 @@ type CalendarDeltaStep struct {
 // NewCalendarProvider returns a delta provider with full calendar capabilities.
 func NewCalendarProvider() *CalendarProvider {
 	return &CalendarProvider{
-		Capabilities: domainaccount.FullCalendarCapabilities(),
-		Strategy:     appcalendar.SyncByDelta,
+		Capabilities:         domainaccount.FullCalendarCapabilities(),
+		Strategy:             appcalendar.SyncByDelta,
+		OnlineMeetingSupport: Must(domaincalendar.AllowedOnlineMeetings(domaincalendar.OnlineMeetingProviderTeamsForBusiness)),
 	}
 }
 
@@ -508,6 +514,15 @@ func (p *CalendarProvider) CalendarDeltaPage(
 	step := p.Deltas[0]
 	p.Deltas = p.Deltas[1:]
 	return step.Response, step.Err
+}
+
+// CalendarOnlineMeetingSupport implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) CalendarOnlineMeetingSupport(
+	context.Context,
+	domainshared.AccountID,
+) (domaincalendar.OnlineMeetingSupport, error) {
+	p.Record("CalendarOnlineMeetingSupport")
+	return p.OnlineMeetingSupport, p.OnlineMeetingSupportErr
 }
 
 // CalendarViewSnapshot implements appcalendar.CalendarProvider.
