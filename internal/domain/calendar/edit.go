@@ -67,10 +67,13 @@ func (VersionedEvent) String() string { return "VersionedEvent(" + shared.Redact
 // Format prints the redacted form for every verb.
 func (e VersionedEvent) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, e.String()) }
 
-// EventUpdateDraft is the changed subject and timed or all-day range submitted for an event update.
+// EventUpdateDraft is the subject, timed or all-day range, and optional reminder and
+// online meeting submitted for an event update.
 type EventUpdateDraft struct {
-	subject string
-	time    OccurrenceTime
+	subject       string
+	time          OccurrenceTime
+	reminder      ReminderSetting
+	onlineMeeting OnlineMeetingSetting
 }
 
 // NewTimedEventUpdateDraft creates a trimmed non-empty subject and an ordered UTC timed range.
@@ -112,9 +115,34 @@ func (d EventUpdateDraft) Subject() string { return d.subject }
 // Time returns the requested UTC time range or all-day date range.
 func (d EventUpdateDraft) Time() OccurrenceTime { return d.time }
 
-// matches reports whether occurrence already has the draft's subject and time.
+// Reminder returns the requested reminder, unspecified unless WithReminder set it.
+func (d EventUpdateDraft) Reminder() ReminderSetting { return d.reminder }
+
+// OnlineMeeting returns the requested online meeting, unspecified unless
+// WithOnlineMeeting set it.
+func (d EventUpdateDraft) OnlineMeeting() OnlineMeetingSetting { return d.onlineMeeting }
+
+// WithReminder returns a copy of the draft that requests reminder.
+func (d EventUpdateDraft) WithReminder(reminder ReminderSetting) EventUpdateDraft {
+	d.reminder = reminder
+	return d
+}
+
+// WithOnlineMeeting returns a copy of the draft that requests onlineMeeting.
+func (d EventUpdateDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSetting) EventUpdateDraft {
+	d.onlineMeeting = onlineMeeting
+	return d
+}
+
+// matches reports whether occurrence already has everything the draft requests.
 func (d EventUpdateDraft) matches(occurrence Occurrence) bool {
-	return occurrence.subject == shared.Some(d.subject) && occurrence.time.Equal(d.time)
+	return d.matchesExceptOnlineMeeting(occurrence) && d.onlineMeeting.Matches(occurrence.onlineMeeting)
+}
+
+func (d EventUpdateDraft) matchesExceptOnlineMeeting(occurrence Occurrence) bool {
+	return occurrence.subject == shared.Some(d.subject) &&
+		occurrence.time.Equal(d.time) &&
+		d.reminder.Matches(occurrence.reminder)
 }
 
 func (EventUpdateDraft) String() string { return "EventUpdateDraft(" + shared.Redacted + ")" }
@@ -128,7 +156,8 @@ type EventUpdate struct {
 	draft  EventUpdateDraft
 }
 
-// NewEventUpdate creates an update when the subject, time or dates changed.
+// NewEventUpdate creates an update when the subject, time, dates, reminder, or
+// online meeting changed.
 //
 // It returns ErrNoEventChanges when the requested values equal the captured event.
 func NewEventUpdate(source VersionedEvent, draft EventUpdateDraft) (EventUpdate, error) {
@@ -145,10 +174,24 @@ func (u EventUpdate) Source() VersionedEvent { return u.source }
 func (u EventUpdate) Draft() EventUpdateDraft { return u.draft }
 
 // Confirms reports whether event is the captured event, in the same account
-// and view, with the requested subject and time.
+// and view, with everything the update requested.
 func (u EventUpdate) Confirms(event Occurrence) bool {
+	return u.isCapturedEvent(event) && u.draft.matches(event)
+}
+
+// ConfirmsWithoutOnlineMeeting reports whether event is the captured event
+// with everything the update requested except an online meeting the server
+// declined to add, as an organization policy can do without failing the write.
+func (u EventUpdate) ConfirmsWithoutOnlineMeeting(event Occurrence) bool {
+	return u.isCapturedEvent(event) &&
+		u.draft.matchesExceptOnlineMeeting(event) &&
+		u.draft.onlineMeeting.Kind() == OnlineMeetingOn &&
+		!event.onlineMeeting
+}
+
+func (u EventUpdate) isCapturedEvent(event Occurrence) bool {
 	captured := u.source.occurrence
-	return event.reference.Equal(captured.reference) && event.id == captured.id && u.draft.matches(event)
+	return event.reference.Equal(captured.reference) && event.id == captured.id
 }
 
 func (EventUpdate) String() string { return "EventUpdate(" + shared.Redacted + ")" }
