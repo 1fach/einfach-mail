@@ -20,7 +20,7 @@ const (
 	// FolderSelect is the Graph $select projection for folder listing and well-known folder lookup.
 	FolderSelect = "id,displayName,isHidden,unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
-	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification"
+	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories"
 	// MaxSearchLinkBytes bounds a message search continuation link. Real links
 	// are a few hundred bytes; the cap keeps a bad server from making the
 	// client hold or send an unbounded URL.
@@ -288,6 +288,12 @@ func (a Authority) MessagePermanentDeleteBatchPath(messageID string) (string, er
 // InferenceClassificationOverridesURL returns POST /v1.0/me/inferenceClassification/overrides.
 func (a Authority) InferenceClassificationOverridesURL() (URL, error) {
 	return a.buildURL("me/inferenceClassification/overrides", "")
+}
+
+// MasterCategoriesURL returns GET /v1.0/me/outlook/masterCategories with the
+// fields the cache keeps. It is always v1.0, never beta.
+func (a Authority) MasterCategoriesURL() (URL, error) {
+	return a.buildURL("me/outlook/masterCategories", "$select=id,displayName,color")
 }
 
 // MessageBodyURL returns GET /v1.0/me/messages/{id}?$select=body.

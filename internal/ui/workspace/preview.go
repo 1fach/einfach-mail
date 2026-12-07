@@ -268,6 +268,14 @@ func (p *previewProvider) SetMessageInferenceClassification(context.Context, dom
 	return 0, appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) ListMasterCategories(context.Context, domainshared.AccountID) ([]domainmail.MasterCategory, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) SetMessageCategories(context.Context, domainmail.FolderReference, domainshared.MessageID, []domainmail.CategoryName) ([]domainmail.CategoryName, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) SetSenderInferenceClassificationOverride(context.Context, domainshared.AccountID, domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error) {
 	return 0, appshared.ErrUnsupportedOperation
 }
@@ -638,6 +646,18 @@ func (c *previewSessionCache) SetMessageFollowUpFlagStatus(context.Context, doma
 }
 
 func (c *previewSessionCache) SetMessageInferenceClassification(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.InferenceClassification) error {
+	return nil
+}
+
+func (c *previewSessionCache) SetMessageCategories(context.Context, domainmail.FolderReference, domainshared.MessageID, []domainmail.CategoryName) error {
+	return nil
+}
+
+func (c *previewSessionCache) ListMasterCategories(context.Context, domainshared.AccountID) ([]domainmail.MasterCategory, error) {
+	return nil, nil
+}
+
+func (c *previewSessionCache) ReplaceMasterCategories(context.Context, domainshared.AccountID, []domainmail.MasterCategory) error {
 	return nil
 }
 

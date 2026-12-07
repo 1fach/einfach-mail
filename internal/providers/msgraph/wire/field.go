@@ -103,6 +103,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionPermanentDelete,
 		account.MailActionEmptyDeletedItems,
 		account.MailActionSetInferenceClassification,
+		account.MailActionSetCategories,
 	}
 }
 
