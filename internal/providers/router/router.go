@@ -693,6 +693,20 @@ func (r *AccountProviderRouter) CalendarSyncStrategy(ctx context.Context) (appca
 	return backend.CalendarSyncStrategy(ctx)
 }
 
+// CalendarOnlineMeetingSupport enforces CalendarActionWriteOnlineMeetings
+// before dispatching, so an account that cannot write online meetings never
+// reaches its provider's settings.
+func (r *AccountProviderRouter) CalendarOnlineMeetingSupport(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) (domaincalendar.OnlineMeetingSupport, error) {
+	backend, err := r.requireCalendarActions(ctx, accountID, domainaccount.CalendarActionWriteOnlineMeetings)
+	if err != nil {
+		return domaincalendar.OnlineMeetingSupport{}, err
+	}
+	return backend.CalendarOnlineMeetingSupport(ctx, accountID)
+}
+
 // CalendarDeltaPage enforces CalendarActionViewEvents before dispatching.
 func (r *AccountProviderRouter) CalendarDeltaPage(
 	ctx context.Context,

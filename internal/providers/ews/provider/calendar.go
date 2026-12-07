@@ -48,6 +48,23 @@ func (p *Provider) CalendarSyncStrategy(_ context.Context) (appcalendar.SyncStra
 	return appcalendar.SyncBySnapshot, nil
 }
 
+// CalendarOnlineMeetingSupport implements [appcalendar.CalendarProvider]. EWS
+// writes no online meetings, so the account never offers one.
+func (p *Provider) CalendarOnlineMeetingSupport(
+	_ context.Context,
+	_ domainshared.AccountID,
+) (domaincalendar.OnlineMeetingSupport, error) {
+	return domaincalendar.OnlineMeetingSupport{}, appshared.ErrUnsupportedOperation
+}
+
+// writesUnsupportedDetails reports a draft that asks for a reminder or an
+// online meeting. EWS cannot write either, and silently dropping one would
+// save a different event than the user asked for.
+func writesUnsupportedDetails(reminder domaincalendar.ReminderSetting, meeting domaincalendar.OnlineMeetingSetting) bool {
+	return reminder.Kind() != domaincalendar.ReminderUnspecified ||
+		meeting.Kind() != domaincalendar.OnlineMeetingUnspecified
+}
+
 // CalendarDeltaPage implements [appcalendar.CalendarProvider]. EWS uses snapshot sync.
 func (p *Provider) CalendarDeltaPage(
 	_ context.Context,
@@ -259,6 +276,9 @@ func (p *Provider) CreateEvent(
 	if !timed {
 		return domaincalendar.Occurrence{}, appcalendar.ErrEventCreationRejected
 	}
+	if writesUnsupportedDetails(creation.Draft().Reminder(), creation.Draft().OnlineMeeting()) {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 
 	op := wire.CreateCalendarItem{
 		Folder: wire.Distinguished("calendar"),
@@ -411,6 +431,9 @@ func (p *Provider) UpdateEvent(
 ) (domaincalendar.Occurrence, error) {
 	source := update.Source()
 	captured := source.Occurrence()
+	if writesUnsupportedDetails(update.Draft().Reminder(), update.Draft().OnlineMeeting()) {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(captured.Reference().AccountID())
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
