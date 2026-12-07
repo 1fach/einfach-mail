@@ -314,6 +314,31 @@ func classifyMessageUpdate(resp *http.Response, maxBytes int64, now time.Time) (
 	}
 }
 
+// classifyInferenceClassificationOverride accepts the documented 201 and the 200
+// Graph answers when a rule for the sender already exists. A 4xx other than the
+// token, permission and throttle answers is a definite refusal. Any other
+// answer, or a body that cannot be read, may follow a rule that was saved.
+func classifyInferenceClassificationOverride(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrSenderClassificationOutcomeUnknown
+		}
+		return body, nil
+	case isClientErrorStatus(resp.StatusCode) && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusConflict:
+		return nil, ErrTransport
+	default:
+		return nil, ErrSenderClassificationOutcomeUnknown
+	}
+}
+
 func classifyCalendarEventCreate(resp *http.Response, maxBytes int64) ([]byte, error) {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:

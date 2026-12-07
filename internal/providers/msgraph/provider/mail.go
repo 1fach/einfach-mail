@@ -188,6 +188,31 @@ func (p *Provider) SetMessageReadState(
 	})
 }
 
+// SetMessageInferenceClassification moves one message to Focused or Other
+// without retrying.
+func (p *Provider) SetMessageInferenceClassification(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+	requested domainmail.InferenceClassification,
+) (domainmail.InferenceClassification, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domainmail.InferenceClassification, error) {
+		return p.api.SetMessageInferenceClassification(opCtx, messageID, requested, token)
+	})
+}
+
+// SetSenderInferenceClassificationOverride saves the rule that sends a sender's
+// future messages to Focused or Other, without retrying.
+func (p *Provider) SetSenderInferenceClassificationOverride(
+	ctx context.Context,
+	accountID shared.AccountID,
+	override domainmail.SenderClassificationOverride,
+) (domainmail.InferenceClassification, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.InferenceClassification, error) {
+		return p.api.SetSenderInferenceClassificationOverride(opCtx, override, token)
+	})
+}
+
 // MarkFolderRead marks every unread message in folder read if no read receipt risk exists.
 func (p *Provider) MarkFolderRead(
 	ctx context.Context,
@@ -616,6 +641,8 @@ func mapMailGraphError(err error) error {
 		return appmail.ErrCopyOutcomeUnknown
 	case errors.Is(err, transport.ErrMessagePermanentDeleteOutcomeUnknown):
 		return appmail.ErrPermanentDeleteOutcomeUnknown
+	case errors.Is(err, transport.ErrSenderClassificationOutcomeUnknown):
+		return appmail.ErrSenderClassificationOutcomeUnknown
 	case errors.Is(err, wire.ErrEmptyFolderTooLarge):
 		return &appmail.EmptyFolderTooLargeError{Limit: wire.EmptyFolderMaxMessages}
 	case errors.Is(err, transport.ErrMessageNotFound):

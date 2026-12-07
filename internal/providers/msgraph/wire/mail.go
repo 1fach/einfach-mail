@@ -232,6 +232,60 @@ func (a *API) SetMessageFollowUpFlagStatus(
 	return ConfirmFollowUpFlagResponse(body, status)
 }
 
+// SetMessageInferenceClassification sends a single PATCH
+// {"inferenceClassification":...} and confirms the echoed value.
+func (a *API) SetMessageInferenceClassification(
+	ctx context.Context,
+	messageID shared.MessageID,
+	requested mail.InferenceClassification,
+	token *auth.AccessToken,
+) (mail.InferenceClassification, error) {
+	payload, err := InferenceClassificationPatchBody(requested)
+	if err != nil {
+		return 0, err
+	}
+	target, err := a.authority.MessageUpdateURL(messageID.Value())
+	if err != nil {
+		return 0, err
+	}
+	body, err := a.transport.PatchJSON(ctx, transport.PatchJSONRequest{
+		Operation: transport.PatchMessageUpdate,
+		URL:       target,
+		Body:      payload,
+	}, token)
+	if err != nil {
+		return 0, err
+	}
+	return ConfirmInferenceClassificationResponse(body, requested)
+}
+
+// SetSenderInferenceClassificationOverride sends a single POST to
+// /me/inferenceClassification/overrides and confirms the echoed rule. Graph
+// answers 201 for a new rule and 200 when it updates the sender's existing one.
+func (a *API) SetSenderInferenceClassificationOverride(
+	ctx context.Context,
+	override mail.SenderClassificationOverride,
+	token *auth.AccessToken,
+) (mail.InferenceClassification, error) {
+	payload, err := EncodeSenderClassificationOverrideRequest(override)
+	if err != nil {
+		return 0, err
+	}
+	target, err := a.authority.InferenceClassificationOverridesURL()
+	if err != nil {
+		return 0, err
+	}
+	body, err := a.transport.PostJSON(ctx, transport.PostJSONRequest{
+		Operation: transport.PostInferenceClassificationOverride,
+		URL:       target,
+		Body:      payload,
+	}, token)
+	if err != nil {
+		return 0, err
+	}
+	return ConfirmSenderClassificationOverrideResponse(body, override)
+}
+
 // MoveMessage moves messageID via POST /move with Prefer: IdType="ImmutableId" and confirms
 // that Graph preserved the exact immutable messageID and moved it into destination.
 func (a *API) MoveMessage(
@@ -884,7 +938,10 @@ type WireMessageChange struct {
 	// Importance stays raw for the same reason: a value that is not a known
 	// importance name becomes "unknown" instead of failing the page.
 	Importance Field[json.RawMessage] `json:"importance"`
-	Removed    *Removed               `json:"@removed"`
+	// InferenceClassification stays raw for the same reason: a value that is
+	// neither focused nor other becomes "unknown" instead of failing the page.
+	InferenceClassification Field[json.RawMessage] `json:"inferenceClassification"`
+	Removed                 *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -914,6 +971,7 @@ func (c WireMessageChange) ToDomain() (mail.DeltaChange, error) {
 	applyPreviewField(c.BodyPreview, &patch)
 	applyHasAttachmentsField(c.HasAttachments, &patch)
 	applyImportanceField(c.Importance, &patch)
+	applyInferenceClassificationField(c.InferenceClassification, &patch)
 	return mail.NewUpsertChange(id, patch), nil
 }
 
@@ -1034,6 +1092,23 @@ func applyImportanceField(importance Field[json.RawMessage], patch *mail.Message
 	patch.SetImportance(shared.None[mail.Importance]())
 }
 
+// applyInferenceClassificationField leaves the classification unchanged when
+// Graph omits it. Only a JSON string that is focused or other is known; null or
+// any other value makes it unknown and never focused.
+func applyInferenceClassificationField(classification Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
+	if classification.State == FieldMissing {
+		return
+	}
+	var name string
+	if err := json.Unmarshal(classification.Value, &name); err == nil {
+		if value, ok := mail.ParseInferenceClassification(name); ok {
+			patch.SetInferenceClassification(shared.Some(value))
+			return
+		}
+	}
+	patch.SetInferenceClassification(shared.None[mail.InferenceClassification]())
+}
+
 func parseFollowUpFlagStatus(raw string) (mail.FollowUpFlagStatus, error) {
 	switch raw {
 	case "notFlagged":
@@ -1073,6 +1148,91 @@ func ConfirmReadStateResponse(raw []byte, requested mail.ReadState) (mail.ReadSt
 	}
 	if confirmed != requested {
 		return 0, transport.ErrMessageUpdateOutcomeUnknown
+	}
+	return confirmed, nil
+}
+
+// InferenceClassificationPatchBody encodes the PATCH body for moving a message
+// to Focused or Other.
+func InferenceClassificationPatchBody(classification mail.InferenceClassification) ([]byte, error) {
+	switch classification {
+	case mail.InferenceClassificationFocused:
+		return []byte(`{"inferenceClassification":"focused"}`), nil
+	case mail.InferenceClassificationOther:
+		return []byte(`{"inferenceClassification":"other"}`), nil
+	default:
+		return nil, transport.ErrInvalidRecord
+	}
+}
+
+// ConfirmInferenceClassificationResponse verifies Graph's PATCH response echoes
+// the requested classification.
+func ConfirmInferenceClassificationResponse(
+	raw []byte,
+	requested mail.InferenceClassification,
+) (mail.InferenceClassification, error) {
+	var resp struct {
+		InferenceClassification *string `json:"inferenceClassification"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || resp.InferenceClassification == nil {
+		return 0, transport.ErrMessageUpdateOutcomeUnknown
+	}
+	confirmed, ok := mail.ParseInferenceClassification(*resp.InferenceClassification)
+	if !ok || confirmed != requested {
+		return 0, transport.ErrMessageUpdateOutcomeUnknown
+	}
+	return confirmed, nil
+}
+
+// EncodeSenderClassificationOverrideRequest encodes the POST body of a sender
+// classification rule. The name is left out when the override has none.
+func EncodeSenderClassificationOverrideRequest(override mail.SenderClassificationOverride) ([]byte, error) {
+	if !override.ClassifyAs().Valid() || override.Sender().Value() == "" {
+		return nil, transport.ErrInvalidRecord
+	}
+	type senderAddress struct {
+		Address string  `json:"address"`
+		Name    *string `json:"name,omitempty"`
+	}
+	request := struct {
+		ClassifyAs         string        `json:"classifyAs"`
+		SenderEmailAddress senderAddress `json:"senderEmailAddress"`
+	}{
+		ClassifyAs:         strings.ToLower(override.ClassifyAs().String()),
+		SenderEmailAddress: senderAddress{Address: override.Sender().Value()},
+	}
+	if name, ok := override.DisplayName().Get(); ok {
+		request.SenderEmailAddress.Name = &name
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return nil, transport.ErrInvalidRecord
+	}
+	return payload, nil
+}
+
+// ConfirmSenderClassificationOverrideResponse verifies Graph echoes the rule it
+// saved: the requested classification for the requested sender. The address
+// compares without case. Anything else is an unknown outcome, because the rule
+// may exist for another sender or view.
+func ConfirmSenderClassificationOverrideResponse(
+	raw []byte,
+	override mail.SenderClassificationOverride,
+) (mail.InferenceClassification, error) {
+	var resp struct {
+		ClassifyAs         *string `json:"classifyAs"`
+		SenderEmailAddress *struct {
+			Address *string `json:"address"`
+		} `json:"senderEmailAddress"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil ||
+		resp.ClassifyAs == nil || resp.SenderEmailAddress == nil || resp.SenderEmailAddress.Address == nil {
+		return 0, transport.ErrSenderClassificationOutcomeUnknown
+	}
+	confirmed, ok := mail.ParseInferenceClassification(*resp.ClassifyAs)
+	if !ok || confirmed != override.ClassifyAs() ||
+		!strings.EqualFold(*resp.SenderEmailAddress.Address, override.Sender().Value()) {
+		return 0, transport.ErrSenderClassificationOutcomeUnknown
 	}
 	return confirmed, nil
 }

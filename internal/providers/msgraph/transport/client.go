@@ -74,6 +74,9 @@ const (
 	// PostTranslateExchangeIDs converts message ids between formats. It reads
 	// and writes nothing, so it carries no recovery marker.
 	PostTranslateExchangeIDs
+	// PostInferenceClassificationOverride creates or updates the rule that
+	// sends a sender's future messages to Focused or Other.
+	PostInferenceClassificationOverride
 )
 
 // PatchOperation names a non-idempotent Graph JSON PATCH write operation (zero automatic retry).
@@ -598,6 +601,8 @@ func classifyPostJSONResponse(
 		return classifyDraftCreate(resp, maxBytes, now)
 	case PostTranslateExchangeIDs:
 		return classifyTranslateExchangeIDs(resp, maxBytes, now)
+	case PostInferenceClassificationOverride:
+		return classifyInferenceClassificationOverride(resp, maxBytes, now)
 	default:
 		return nil, ErrTransport
 	}
@@ -678,6 +683,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrCalendarEventCreationOutcomeUnknown
 	case PostReplyAllDraftCreate, PostForwardDraftCreate:
 		return ErrSendOutcomeUnknown
+	case PostInferenceClassificationOverride:
+		return ErrSenderClassificationOutcomeUnknown
 	default:
 		return ErrTransport
 	}

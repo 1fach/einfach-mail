@@ -102,6 +102,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionSearchServer,
 		account.MailActionPermanentDelete,
 		account.MailActionEmptyDeletedItems,
+		account.MailActionSetInferenceClassification,
 	}
 }
 
