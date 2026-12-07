@@ -597,7 +597,10 @@ func finalizeCalendarReplacement(
 			start_julian_day,
 			end_julian_day,
 			original_start_time_zone,
-			original_end_time_zone
+			original_end_time_zone,
+			reminder_minutes,
+			is_online_meeting,
+			online_meeting_provider
 		)
 		SELECT
 			account_id,
@@ -618,7 +621,10 @@ func finalizeCalendarReplacement(
 			start_julian_day,
 			end_julian_day,
 			original_start_time_zone,
-			original_end_time_zone
+			original_end_time_zone,
+			reminder_minutes,
+			is_online_meeting,
+			online_meeting_provider
 		FROM calendar_event_rebuild`+calendarScopeFilterSQL+` AND is_in_view = 1`,
 		targetArgs...,
 	); err != nil {

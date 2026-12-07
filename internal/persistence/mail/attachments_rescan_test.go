@@ -63,7 +63,10 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 
 	// Rewind to what an older cache held, then reopen so the migrations run.
-	rewind := []string{`DROP TABLE mail_signature`, `ALTER TABLE mail_messages DROP COLUMN importance`}
+	rewind := append(
+		[]string{`DROP TABLE mail_signature`, `ALTER TABLE mail_messages DROP COLUMN importance`},
+		dropCalendarReminderColumns...,
+	)
 	switch fromSchema {
 	case 20:
 		rewind = append(rewind,
@@ -214,4 +217,22 @@ func TestInterruptedMigrationScanPrunesNothingAndResumes(t *testing.T) {
 	f.requireVisible(t, "after the resumed scan completes", map[domainshared.MessageID]domainshared.Option[bool]{
 		f.a: domainshared.Some(true), f.b: domainshared.Some(false),
 	})
+}
+
+// dropCalendarReminderColumns undoes the calendar columns migration 24 adds, so
+// a rewound cache re-runs that migration when it reopens.
+var dropCalendarReminderColumns = []string{
+	`ALTER TABLE calendar_events DROP COLUMN reminder_minutes`,
+	`ALTER TABLE calendar_events DROP COLUMN is_online_meeting`,
+	`ALTER TABLE calendar_events DROP COLUMN online_meeting_provider`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN reminder_minutes`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN is_online_meeting`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN online_meeting_provider`,
+	`ALTER TABLE calendar_series_template DROP COLUMN reminder_minutes`,
+	`ALTER TABLE calendar_series_template DROP COLUMN is_online_meeting`,
+	`ALTER TABLE calendar_series_template DROP COLUMN online_meeting_provider`,
+	`ALTER TABLE calendar_pending_event_creation DROP COLUMN reminder_mode`,
+	`ALTER TABLE calendar_pending_event_creation DROP COLUMN reminder_minutes`,
+	`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_mode`,
+	`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_provider`,
 }

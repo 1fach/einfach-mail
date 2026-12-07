@@ -499,7 +499,8 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
 
 	// Rewind the cache to schema version 18: no link table, no links, no all-day
-	// marker column, no attachment flag, importance column or signature table.
+	// marker column, no attachment flag, importance column, signature table, or reminder and
+	// online meeting columns.
 	db := env.accountDB.DB()
 	for _, statement := range []string{
 		`DROP TABLE calendar_series_exception`,
@@ -507,6 +508,19 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN is_all_day`,
 		`ALTER TABLE mail_messages DROP COLUMN has_attachments`,
 		`ALTER TABLE mail_messages DROP COLUMN importance`,
+		`ALTER TABLE calendar_events DROP COLUMN reminder_minutes`,
+		`ALTER TABLE calendar_events DROP COLUMN is_online_meeting`,
+		`ALTER TABLE calendar_events DROP COLUMN online_meeting_provider`,
+		`ALTER TABLE calendar_event_rebuild DROP COLUMN reminder_minutes`,
+		`ALTER TABLE calendar_event_rebuild DROP COLUMN is_online_meeting`,
+		`ALTER TABLE calendar_event_rebuild DROP COLUMN online_meeting_provider`,
+		`ALTER TABLE calendar_series_template DROP COLUMN reminder_minutes`,
+		`ALTER TABLE calendar_series_template DROP COLUMN is_online_meeting`,
+		`ALTER TABLE calendar_series_template DROP COLUMN online_meeting_provider`,
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN reminder_mode`,
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN reminder_minutes`,
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_mode`,
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_provider`,
 		`PRAGMA user_version = 18`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
