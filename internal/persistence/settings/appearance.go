@@ -87,10 +87,70 @@ func (m *ThemeMode) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// AppearanceSettings holds the persisted desktop UI theme and navigation pane preferences.
+// NotificationMode selects what a new-mail desktop notification shows. Its
+// zero value is the private one, so a settings file that predates the field
+// keeps the lock-screen-safe default.
+type NotificationMode int
+
+const (
+	// NotificationPrivate shows only that new mail arrived.
+	NotificationPrivate NotificationMode = iota
+	// NotificationSenderAndSubject shows the sender and subject of one new message.
+	NotificationSenderAndSubject
+	// NotificationOff shows no notification.
+	NotificationOff
+)
+
+// Valid reports whether m is a defined NotificationMode.
+func (m NotificationMode) Valid() bool { return m >= NotificationPrivate && m <= NotificationOff }
+
+// String returns the canonical name of m.
+func (m NotificationMode) String() string {
+	switch m {
+	case NotificationPrivate:
+		return "private"
+	case NotificationSenderAndSubject:
+		return "sender_and_subject"
+	case NotificationOff:
+		return "off"
+	default:
+		return fmt.Sprintf("NotificationMode(%d)", int(m))
+	}
+}
+
+// MarshalJSON encodes m as its canonical JSON string.
+func (m NotificationMode) MarshalJSON() ([]byte, error) {
+	if !m.Valid() {
+		return nil, ErrInvalidSettings
+	}
+	return json.Marshal(m.String())
+}
+
+// UnmarshalJSON decodes a canonical JSON string into NotificationMode.
+func (m *NotificationMode) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return ErrInvalidSettings
+	}
+	switch raw {
+	case "private":
+		*m = NotificationPrivate
+	case "sender_and_subject":
+		*m = NotificationSenderAndSubject
+	case "off":
+		*m = NotificationOff
+	default:
+		return ErrInvalidSettings
+	}
+	return nil
+}
+
+// AppearanceSettings holds the persisted desktop UI theme, navigation pane,
+// and new-mail notification preferences.
 type AppearanceSettings struct {
-	Theme              ThemeMode `json:"theme"`
-	TranslucentNavPane bool      `json:"translucent_nav_pane"`
+	Theme              ThemeMode        `json:"theme"`
+	TranslucentNavPane bool             `json:"translucent_nav_pane"`
+	Notifications      NotificationMode `json:"new_mail_notifications"`
 }
 
 // DefaultAppearanceSettings returns the default appearance settings (System theme, opaque nav pane).
@@ -158,7 +218,7 @@ func (s *AppearanceSettingsStore) Save(ctx context.Context, settings AppearanceS
 	if ctx != nil && ctx.Err() != nil {
 		return fmt.Errorf("save appearance settings cancelled: %w", ErrSettingsUnavailable)
 	}
-	if !settings.Theme.Valid() {
+	if !settings.Theme.Valid() || !settings.Notifications.Valid() {
 		return ErrInvalidSettings
 	}
 	payload, err := json.MarshalIndent(settings, "", "  ")
