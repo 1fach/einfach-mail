@@ -214,6 +214,34 @@ Rejected: a boolean `IsHighImportance` (the issue asks for the enum, and low and
 
 Rejected: reading the tab setting from a mailbox setting (Graph v1.0 has none), a per-message `/beta/` call, and retrying the rule write (an uncertain write must never be replayed).
 
+## Mail Categories
+
+**Decision (issue #503).** On a Microsoft Graph account a message shows its categories as colored chips, the mailbox's category catalog supplies the names and colors, and the user can replace one message's categories from a picker. The feature adds the delegated scope `MailboxSettings.Read` (reading the catalog) and nothing else: `Mail.ReadWrite` already covers reading and writing a message's `categories`. **Live Microsoft 365 behavior is unverified.** Every claim below rests on Microsoft documentation and synthetic fixtures, and no real mailbox was read or written.
+
+**Graph v1.0 only.** The client never calls `/beta/`.
+
+| Need | Request |
+| --- | --- |
+| Read message categories | `categories` is added to `$select` of the message list and delta calls. |
+| Read the catalog | `GET /v1.0/me/outlook/masterCategories?$select=id,displayName,color`, read in at most 10 pages and 500 entries. |
+| Replace a message's categories | `PATCH /v1.0/me/messages/{id}` with `{"categories":[...]}`. Clearing sends `[]`, never `null`. |
+
+**Scope and sign-in.** `MailboxSettings.Read` joins the full scope set. An existing refresh token that predates it can fail with `invalid_grant` when the refresh asks for the new scope. The refresh then retries once with the earlier scope set (`config.LegacyScopes`), so an account keeps working without the catalog, and the catalog read reports access denied. The permission review text names `MailboxSettings.Read`, and a denied catalog offers "Review permissions…".
+
+**Capability.** `MailActionSetCategories` gates the chips' catalog read, the Categories command and the picker. Graph declares it. EWS never does, and both EWS provider methods return `ErrUnsupportedOperation` without a request. The router refuses either call when the action is absent.
+
+**Domain.** `mail.CategoryName` is trimmed, at most 255 runes and free of control and bidirectional-override characters. It compares ignoring case and redacts itself in `String`, `GoString` and `Format`, as does `MasterCategory`. `MessageMetadata.Categories()` is an `Option`: none is unknown, an empty list is known to have no categories, and a list is the known set. A message holds at most 64 distinct names and a catalog at most 500. A response with a malformed list makes the categories unknown and never empty.
+
+**Write safety.** The write follows the other message writes. The folder's durable write marker commits before the `PATCH`, the request is sent once and never retried, and the response must echo the requested set, matched ignoring case, order and duplicates. A definite failure clears the marker. An uncertain outcome, a missing or different echo, or a cache that cannot store the result keeps the folder blocked until a complete delta round reconciles it. Error text never carries a category name.
+
+**Cache.** Migration 26 adds `mail_master_categories` (account, id, display name 1 to 255 characters, a color restricted to `none` or `preset0` through `preset24`, and sort order) and the nullable `mail_messages.categories_json`. It sets `store.MessageQueryVersion` to 7 and `store.LatestSchemaVersion` to 26 and restarts every folder as the replacement scan that migrations 21, 22 and 25 start, so cached messages gain their categories without user action and nothing is pruned until a complete round commits. A damaged row fails closed with `ErrCacheInvalidData`. The cache lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged.
+
+**Sync.** Each account sync refreshes the catalog after the folders. A denied or failed catalog read never fails the mail sync: the cached catalog stays, and the report says which of the two happened.
+
+**UI.** `theme.Palette.CategoryColors` maps a Graph preset (0 through 24, with any other index as neutral) to a fill, text, border and dot color. Every preset keeps 4.5:1 text contrast and 3:1 dot contrast over the fill, on both content and card surfaces, in light and dark. A list row shows up to two chips and a `+N` badge, and its accessible details name every category. The reader shows every chip, wrapping. The Categories command shows on a cached message when the capability is present, and stays disabled while a sync runs, a write is pending, the folder needs a sync, or the message's categories are unknown. The picker lists the catalog and then any assigned category the catalog lacks, so none is dropped silently, with Clear all, Apply (one write) and Cancel. A non-blocking note says when the catalog could not be read.
+
+Rejected: a `/beta/` call, retrying an uncertain write, and creating, renaming or recoloring catalog entries (out of scope for this issue).
+
 ## Account Signature
 
 **Decision (issue #507).** Each account has one plain-text signature. The app inserts it into the editable body when a composer opens, so the user sees it and can edit or delete it per message. It is app-local: nothing stores it on the server, and a send carries it only as part of the body text the user left.

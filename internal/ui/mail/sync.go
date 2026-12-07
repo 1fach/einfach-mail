@@ -30,6 +30,9 @@ type mailSnapshot struct {
 	folderWriteSyncReq bool
 	pendingSend        *domainmail.PendingSend
 	pendingSendErr     error
+	// categories is the cached category catalog, valid when categoriesLoaded.
+	categories       []domainmail.MasterCategory
+	categoriesLoaded bool
 }
 
 func (v *View) loadCacheAndSync() {
@@ -110,6 +113,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 		}
 		v.syncTaskActive = false
 		v.notifyNewMail(report)
+		v.applyCategoriesReport(report, syncErr)
 		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
 		if reopenID != nil {
 			v.openMessage(*reopenID)
@@ -191,6 +195,7 @@ func (v *View) finishSync(
 		v.wellKnownFeedback = messageWriteStatus{}
 		v.junkFeedback = messageWriteStatus{}
 		v.classificationFeedback = messageWriteStatus{}
+		v.categoryFeedback = messageWriteStatus{}
 		if v.folderRead.kind == writeConfirmed && !v.folderRead.isAlert && gen > v.folderRead.syncGen {
 			v.folderRead = folderReadState{}
 		}
@@ -214,6 +219,9 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	v.pendingSendLoaded = true
 	v.pendingSend = s.pendingSend
 	v.pendingSendErr = s.pendingSendErr
+	if s.categoriesLoaded {
+		v.categories = s.categories
+	}
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++
@@ -287,12 +295,18 @@ func loadMailSnapshot(
 		pendingPtr = &pCopy
 	}
 
+	// The catalog only colors chips, so a cache read that fails keeps the
+	// catalog already on screen instead of failing the snapshot.
+	categories, categoriesErr := workflow.ListMasterCategories(ctx)
+
 	selected := resolveSelectedFolder(folders, preferred)
 	if selected == nil {
 		return mailSnapshot{
-			folders:        folders,
-			pendingSend:    pendingPtr,
-			pendingSendErr: pendingErr,
+			folders:          folders,
+			pendingSend:      pendingPtr,
+			pendingSendErr:   pendingErr,
+			categories:       categories,
+			categoriesLoaded: categoriesErr == nil,
 		}, nil
 	}
 	snap, err := loadFolderSnapshot(ctx, workflow, *selected)
@@ -307,6 +321,8 @@ func loadMailSnapshot(
 		folderWriteSyncReq: snap.folderWriteSyncReq,
 		pendingSend:        pendingPtr,
 		pendingSendErr:     pendingErr,
+		categories:         categories,
+		categoriesLoaded:   categoriesErr == nil,
 	}, nil
 }
 
