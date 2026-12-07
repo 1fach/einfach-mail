@@ -17,6 +17,28 @@ import (
 
 const unreadQueryPageSize = 100
 
+// SetMessageInferenceClassification implements [appmail.MailProvider]. Focused
+// and Other is a Microsoft Graph feature, so EWS never offers it and a call is
+// refused without any request.
+func (p *Provider) SetMessageInferenceClassification(
+	context.Context,
+	domainmail.FolderReference,
+	domainshared.MessageID,
+	domainmail.InferenceClassification,
+) (domainmail.InferenceClassification, error) {
+	return 0, appshared.ErrUnsupportedOperation
+}
+
+// SetSenderInferenceClassificationOverride implements [appmail.MailProvider].
+// It is refused for the same reason as SetMessageInferenceClassification.
+func (p *Provider) SetSenderInferenceClassificationOverride(
+	context.Context,
+	domainshared.AccountID,
+	domainmail.SenderClassificationOverride,
+) (domainmail.InferenceClassification, error) {
+	return 0, appshared.ErrUnsupportedOperation
+}
+
 // SetMessageReadState implements [appmail.MailProvider].
 func (p *Provider) SetMessageReadState(
 	ctx context.Context,
