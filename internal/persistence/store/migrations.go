@@ -986,7 +986,7 @@ ALTER TABLE calendar_pending_event_creation ADD COLUMN online_meeting_provider T
 
 -- Cached events never had these values, and Graph delta does not re-send an
 -- unchanged event, so every Graph (delta-backed) view restarts as the
--- replacement scan migration 19 starts: the cached events stay visible until
+-- replacement scan migration 12 added: the cached events stay visible until
 -- the scan completes and then give way to what the server holds, now with
 -- their reminders and meetings. A scan already under way or an interrupted
 -- round started without these values, so its partial rows are discarded.
