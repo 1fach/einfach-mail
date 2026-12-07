@@ -184,6 +184,15 @@ func (o MessageOrigin) From() shared.Option[Mailbox] { return o.from }
 // Sender returns the actual sender, when available.
 func (o MessageOrigin) Sender() shared.Option[Mailbox] { return o.sender }
 
+// ClassificationSender returns the mailbox a sender classification rule applies
+// to: the from mailbox, or the sender mailbox when the message has no from.
+func (o MessageOrigin) ClassificationSender() (Mailbox, bool) {
+	if from, ok := o.from.Get(); ok {
+		return from, true
+	}
+	return o.sender.Get()
+}
+
 func (o MessageOrigin) String() string {
 	return fmt.Sprintf("MessageOrigin{from: %v, sender: %v}", o.from, o.sender)
 }
@@ -202,10 +211,12 @@ type MessageMetadata struct {
 	preview            shared.Option[Preview]
 	hasAttachments     shared.Option[bool]
 	importance         shared.Option[Importance]
+
+	inferenceClassification shared.Option[InferenceClassification]
 }
 
 // NewMessageMetadata creates message-list metadata with no subject, follow-up
-// status, preview, attachment flag, or importance. The received instant is stored in UTC.
+// status, preview, attachment flag, importance, or inference classification. The received instant is stored in UTC.
 func NewMessageMetadata(origin MessageOrigin, receivedAt time.Time, readState ReadState) MessageMetadata {
 	return MessageMetadata{origin: origin, receivedAt: receivedAt.UTC(), readState: readState}
 }
@@ -237,6 +248,13 @@ func (m MessageMetadata) WithHasAttachments(hasAttachments shared.Option[bool]) 
 // WithImportance returns a copy with the importance, or none when it is unknown.
 func (m MessageMetadata) WithImportance(importance shared.Option[Importance]) MessageMetadata {
 	m.importance = importance
+	return m
+}
+
+// WithInferenceClassification returns a copy with the Focused or Other
+// classification, or none when it is unknown.
+func (m MessageMetadata) WithInferenceClassification(classification shared.Option[InferenceClassification]) MessageMetadata {
+	m.inferenceClassification = classification
 	return m
 }
 
@@ -275,6 +293,15 @@ func (m MessageMetadata) HasAttachments() shared.Option[bool] { return m.hasAtta
 // something that is not a known level. It never means Normal.
 func (m MessageMetadata) Importance() shared.Option[Importance] { return m.importance }
 
+// InferenceClassification returns the Focused or Other classification the
+// server gave the message.
+//
+// None means the value is unknown: the provider has not sent it, or sent
+// something that is neither. It never means Focused.
+func (m MessageMetadata) InferenceClassification() shared.Option[InferenceClassification] {
+	return m.inferenceClassification
+}
+
 // ApplyPatch applies the changed fields in patch.
 func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.subject.applyTo(&m.subject)
@@ -286,12 +313,14 @@ func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.preview.applyTo(&m.preview)
 	patch.hasAttachments.applyTo(&m.hasAttachments)
 	patch.importance.applyTo(&m.importance)
+	patch.inferenceClassification.applyTo(&m.inferenceClassification)
 }
 
 func (m MessageMetadata) String() string {
 	return fmt.Sprintf(
 		"MessageMetadata{subject: %s, origin: %v, received_at: %s, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
+			"inference_classification: %v}",
 		shared.Redacted,
 		m.origin,
 		shared.Redacted,
@@ -300,6 +329,7 @@ func (m MessageMetadata) String() string {
 		m.preview,
 		m.hasAttachments,
 		m.importance,
+		m.inferenceClassification,
 	)
 }
 
@@ -343,6 +373,8 @@ type MessageMetadataPatch struct {
 	preview            fieldUpdate[shared.Option[Preview]]
 	hasAttachments     fieldUpdate[shared.Option[bool]]
 	importance         fieldUpdate[shared.Option[Importance]]
+
+	inferenceClassification fieldUpdate[shared.Option[InferenceClassification]]
 }
 
 // SetSubject replaces or clears the subject when the patch is applied.
@@ -392,10 +424,17 @@ func (p *MessageMetadataPatch) SetImportance(importance shared.Option[Importance
 	p.importance = setTo(importance)
 }
 
+// SetInferenceClassification replaces the classification, or makes it unknown
+// with None, when the patch is applied.
+func (p *MessageMetadataPatch) SetInferenceClassification(classification shared.Option[InferenceClassification]) {
+	p.inferenceClassification = setTo(classification)
+}
+
 // CompleteMessage builds a new message when the patch sets the subject, from,
 // sender, received instant, and read state.
 //
-// An unset follow-up status, preview, attachment flag, or importance becomes None. It reports false when a
+// An unset follow-up status, preview, attachment flag, importance, or
+// inference classification becomes None. It reports false when a
 // required field is unchanged.
 func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.MessageID) (Message, bool) {
 	complete := p.subject.set && p.from.set && p.sender.set && p.receivedAt.set && p.readState.set
@@ -411,14 +450,16 @@ func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.
 		WithFollowUpFlagStatus(p.followUpFlagStatus.value).
 		WithPreview(p.preview.value).
 		WithHasAttachments(p.hasAttachments.value).
-		WithImportance(p.importance.value)
+		WithImportance(p.importance.value).
+		WithInferenceClassification(p.inferenceClassification.value)
 	return NewMessage(folder, id, metadata), true
 }
 
 func (p MessageMetadataPatch) String() string {
 	return fmt.Sprintf(
 		"MessageMetadataPatch{subject: %v, from: %v, sender: %v, received_at: %v, read_state: %v, "+
-			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v}",
+			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
+			"inference_classification: %v}",
 		p.subject,
 		p.from,
 		p.sender,
@@ -428,6 +469,7 @@ func (p MessageMetadataPatch) String() string {
 		p.preview,
 		p.hasAttachments,
 		p.importance,
+		p.inferenceClassification,
 	)
 }
 

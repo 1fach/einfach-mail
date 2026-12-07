@@ -52,6 +52,10 @@ const (
 	// user cannot recover them. It is separate from MailActionPermanentDelete,
 	// which acts on one message, because a provider can support one and not the other.
 	MailActionEmptyDeletedItems
+	// MailActionSetInferenceClassification moves a message between the Focused
+	// and Other views of the Inbox, and sets how a sender's future messages are
+	// classified. It is a write, so it makes an account writable.
+	MailActionSetInferenceClassification
 )
 
 var mailActionNames = map[MailAction]string{
@@ -72,6 +76,8 @@ var mailActionNames = map[MailAction]string{
 	MailActionSearchServer:          "SearchServer",
 	MailActionPermanentDelete:       "PermanentDelete",
 	MailActionEmptyDeletedItems:     "EmptyDeletedItems",
+
+	MailActionSetInferenceClassification: "SetInferenceClassification",
 }
 
 func (a MailAction) String() string {
@@ -82,7 +88,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionEmptyDeletedItems
+	return a >= MailActionSetReadState && a <= MailActionSetInferenceClassification
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -131,6 +137,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionMarkFolderRead,
 		MailActionPermanentDelete,
 		MailActionEmptyDeletedItems,
+		MailActionSetInferenceClassification,
 	)
 }
 
@@ -145,7 +152,7 @@ func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSe
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionEmptyDeletedItems; action++ {
+	for action := MailActionSetReadState; action <= MailActionSetInferenceClassification; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
