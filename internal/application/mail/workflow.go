@@ -60,10 +60,18 @@ const (
 // NewInboxMessages lists the unread messages the sync added to the Inbox that
 // no earlier sync of this workflow reported. A failed sync can still carry
 // the ones it committed before it failed.
+//
+// MasterCategoriesAccessDenied is true when the provider refused to read the
+// category catalog, which means the account never granted the permission to
+// read it. MasterCategoriesSyncFailed is true when the catalog could not be
+// read or cached for any other reason. Either way the previously cached
+// catalog stays and the mail sync itself is unaffected.
 type SyncReport struct {
-	FolderCount      int
-	PageCount        int
-	NewInboxMessages []NewInboxMessage
+	FolderCount                  int
+	PageCount                    int
+	NewInboxMessages             []NewInboxMessage
+	MasterCategoriesAccessDenied bool
+	MasterCategoriesSyncFailed   bool
 }
 
 // Format prints counts only for every verb, as the new messages hold senders
@@ -104,6 +112,14 @@ func (m OpenedMessage) Format(state fmt.State, _ rune) {
 type ReadStateUpdateOutcome struct {
 	State    domainmail.ReadState
 	CacheErr error
+}
+
+// CategoriesUpdateOutcome is a provider-confirmed category list for one
+// message. CacheErr is non-nil when the cache could not store it; the folder
+// then stays blocked until the next sync reconciles it.
+type CategoriesUpdateOutcome struct {
+	Categories []domainmail.CategoryName
+	CacheErr   error
 }
 
 // FollowUpFlagUpdateOutcome is a provider-confirmed follow-up status.

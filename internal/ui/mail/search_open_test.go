@@ -127,7 +127,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
 			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendMail", "SendDraft",
-			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride":
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride", "SetMessageCategories":
 			t.Errorf("an uncached result reached the provider write %s", call)
 		}
 	}
@@ -356,7 +356,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 		switch call {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MoveMessage", "CopyMessage", "SetJunkStatus",
 			"DeleteMessage", "ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft",
-			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride":
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride", "SetMessageCategories":
 			t.Errorf("the overflow menu reached the provider write %s", call)
 		}
 	}
