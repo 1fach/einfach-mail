@@ -41,8 +41,9 @@ type Contact struct {
 
 // NewContact creates a contact.
 //
-// It returns ErrInvalidContact when id is blank, longer than MaxContactIDBytes,
-// not valid UTF-8, or holds a control character, and when addresses holds no
+// It returns ErrInvalidContact when id is blank, has surrounding whitespace,
+// is longer than MaxContactIDBytes, is not valid UTF-8, or holds a control
+// character, and when addresses holds no
 // address or more than MaxContactAddresses distinct ones. Zero-value
 // recipients and addresses that repeat an earlier one ignoring case are
 // dropped, keeping the order of first appearance.
@@ -53,7 +54,7 @@ type Contact struct {
 // spaces collapse and the ends are trimmed, and the result is cut to
 // MaxContactDisplayNameRunes runes. The display name may be empty.
 func NewContact(id, displayName string, addresses []Recipient) (Contact, error) {
-	if !validServerID(id) {
+	if !validServerID(id) || id != strings.TrimSpace(id) {
 		return Contact{}, ErrInvalidContact
 	}
 	kept := distinctAddresses(addresses)

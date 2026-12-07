@@ -9,10 +9,10 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-func TestMigrations_CategoriesAreVersionTwentySix(t *testing.T) {
+func TestMigrations_CategoriesSetQueryVersionSeven(t *testing.T) {
 	t.Parallel()
-	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion != 26 {
-		t.Fatalf("versions = (query %d, schema %d), want (7, 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion < 26 {
+		t.Fatalf("versions = (query %d, schema %d), want (7, at least 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 }
 

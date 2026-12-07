@@ -64,13 +64,14 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 
 	// Rewind to what an older cache held, then reopen so the migrations run.
 	rewind := []string{
+		`DROP TABLE mail_contacts`,
 		`DROP TABLE mail_master_categories`,
 		`ALTER TABLE mail_messages DROP COLUMN categories_json`,
 		`ALTER TABLE mail_messages DROP COLUMN inference_classification`,
 	}
 	if fromSchema == 25 {
 		// Schema 25 already holds the classification column.
-		rewind = rewind[:2]
+		rewind = rewind[:3]
 	}
 	if fromSchema < 24 {
 		rewind = append(rewind, dropCalendarReminderColumns...)
