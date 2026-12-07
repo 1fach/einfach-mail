@@ -345,3 +345,12 @@ func TestASyncClosesAPickerOpenedOnTheOldList(t *testing.T) {
 		t.Fatal("closing the picker sent a write")
 	}
 }
+
+func TestCategoriesCommandIsDisabledForAMessageWhoseCategoriesAreUnknown(t *testing.T) {
+	h := newCategoriesHarness(t, fullCaps(), nil)
+	h.open(t, plainRow, "message-b1")
+	requireCommandDisabled(t, h.tt, "Categories")
+	if len(h.provider.CategoryWrites()) != 0 {
+		t.Fatal("an unknown category list was written")
+	}
+}

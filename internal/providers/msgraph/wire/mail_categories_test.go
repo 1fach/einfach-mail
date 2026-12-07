@@ -188,8 +188,9 @@ func TestAPI_ListMasterCategoriesBoundsTheCatalog(t *testing.T) {
 		if _, err := api.ListMasterCategories(context.Background(), syntheticToken(t)); !errors.Is(err, transport.ErrPaginationLimitExceeded) {
 			t.Fatalf("error = %v, want ErrPaginationLimitExceeded", err)
 		}
-		if requests.Load() > wire.MaxMasterCategoryPages {
-			t.Fatalf("requests = %d, want at most %d", requests.Load(), wire.MaxMasterCategoryPages)
+		// The catalog holds at most 500 entries, so ten pages is already generous.
+		if requests.Load() != 10 {
+			t.Fatalf("requests = %d, want the traversal to stop after 10 pages", requests.Load())
 		}
 	})
 
