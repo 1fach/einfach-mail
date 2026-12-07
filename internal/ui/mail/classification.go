@@ -179,10 +179,8 @@ func (v *View) buildEmptyInboxTab(c *ui.Context, p theme.Palette) {
 	other := v.inboxTab.opposite()
 	ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Gap(theme.SpaceS).Children(func() {
 		ui.Text(c, fmt.Sprintf("No %s messages.", v.inboxTab.label())).TextColor(p.TextMuted)
-		if len(v.inboxTabMessages(other)) > 0 {
-			ui.Button(c.Key("mail-show-"+other.label()), "Show "+other.label()).
-				OnClick(func() { v.selectInboxTab(other) })
-		}
+		ui.Button(c.Key("mail-show-"+other.label()), "Show "+other.label()).
+			OnClick(func() { v.selectInboxTab(other) })
 	})
 }
 
