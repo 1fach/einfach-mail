@@ -58,6 +58,7 @@
     │   └── router/               # Selects active Graph or EWS provider and enforces declared AccountCapabilities
     └── ui/                       # Pure MyGo package ui
         ├── theme/                # Fluent light & dark palette, spacing, typography, translucent nav support
+        ├── icons/                # `//go:embed` Phosphor Icons `regular` (`@phosphor-icons/core@2.1.1`, MIT), parsed once as `*ui.SVG`; imports no `einfach-mail/*` package
         ├── components/           # Reusable domain-agnostic MyGo widgets & keyboard/accessibility helpers
         ├── workspace/            # Persistent shell, Mail/Calendar/Settings destinations (Cmd+1..3), single AccountSession lifecycle, preview harness
         ├── settings/             # Settings sections (Accounts host slot, Appearance, Experimental), theme and translucent nav preferences, persisted appearance
@@ -81,6 +82,7 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 | Microsoft Graph HTTP & OAuth PKCE | Go stdlib `net/http`, `crypto/sha256`, `net`, `encoding/json` | Direct IPv4 loopback PKCE listener + custom `CheckRedirect` disabling authed redirects |
 | EWS SOAP XML & Autodiscover | Go stdlib `encoding/xml`, `net.LookupSRV`, `net/http` | Explicit XML namespaces/attributes and pure-Go DNS SRV lookup |
 | Timezones & Calendar Math | Go stdlib `time` + `time/tzdata` | IANA TZ database embedded when needed, explicit UTC vs all-day date handling |
+| Interface icons | Vendored `@phosphor-icons/core@2.1.1` `regular` SVG subset under `internal/ui/icons/assets` (MIT, `assets/LICENSE`), embedded with Go stdlib `embed` and parsed once by `ui.MustParseSVG` | No new module and no CGO: only the used icons are vendored, copied unchanged from the npm tarball (SHA-256 recorded in `internal/ui/icons/doc.go`), and tinted by `ui.Icon` with the theme text color |
 | Linux desktop notifications | `github.com/egoist/mygo` (`NewNotification`, `ShowContext`, `OnClick`, `ClearNotifications`, `NotificationsSupported`) | Already a dependency: no new module and no CGO. Its Linux backend sends `org.freedesktop.Notifications.Notify` and listens for `ActionInvoked` on the session bus through the GLib/GIO that MyGo already loads for its windows. Reviewed for issue #508 and rejected: `libnotify` through CGO (breaks `CGO_ENABLED=0`), a hand-written `libnotify` binding through `purego` (a second native library and binding that duplicates MyGo's), and a separate D-Bus client such as `godbus/dbus` (a new dependency and a second session-bus connection that would have to rebuild the click signal MyGo already routes) |
 
 ---
@@ -106,7 +108,7 @@ Everything else reads the size back from the theme (`theme.Scale`), so there is 
 - `theme.Caption`, `Body`, `Subtitle` and `Title` are the type scale at the window's text size. The base sizes (12, 14, 20 and 24 px) are unexported.
 - `theme.Scaled(c, px)` scales a length that must hold a line of text: row, header, chip and hour heights, the hour-grid label column, avatar sizes and the width of the icon rail. Spacing, radii and borders keep their size.
 
-Views never read `ui.Preferences` themselves, and `internal/ui/theme` and `internal/ui/components` still import neither `domain` nor `application`.
+Views never read `ui.Preferences` themselves, and `internal/ui/theme`, `internal/ui/icons` and `internal/ui/components` still import neither `domain` nor `application`.
 
 **Layout at larger text.** Rows in the message list are not fixed-height: each row is as tall as its text, so list offsets follow the text size with no table of constants. Fixed heights that hold text are scaled as above. The expanded navigation pane keeps its 256 px, because a wider pane would take room from the content beside it, and the rail grows with its icons. The breakpoints that choose the rail and the one-pane mail layout are unchanged. A single-line title, name or event that no longer fits its column is truncated with an ellipsis, as it already was at the usual size; wrapping text wraps.
 

@@ -14,7 +14,7 @@ CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
 
 echo "=== 3. MyGo UI vet ==="
-for pkg in . ./internal/app ./internal/ui/theme ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar; do
+for pkg in . ./internal/app ./internal/ui/theme ./internal/ui/icons ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar; do
   echo "mygo vet $pkg"
   go tool mygo vet "$pkg"
 done
@@ -27,8 +27,9 @@ import sys
 
 MODULE = "einfach-mail"
 APP = MODULE + "/internal/app"
+ICONS = MODULE + "/internal/ui/icons"
 LOWER_LAYERS = tuple(MODULE + "/internal/" + layer for layer in ("domain", "application", "persistence", "providers", "ui"))
-SHARED_UI = tuple(MODULE + "/internal/ui/" + name for name in ("theme", "components"))
+SHARED_UI = tuple(MODULE + "/internal/ui/" + name for name in ("theme", "icons", "components"))
 HIGHER_LAYERS = tuple(MODULE + "/internal/" + layer for layer in ("domain", "application"))
 
 
@@ -97,6 +98,10 @@ for info in packages:
         if in_any(pkg, SHARED_UI):
             for imp in forbidden_in(every_import, HIGHER_LAYERS):
                 errors.append(f"{pkg} imports {imp}; shared UI helpers must not import domain or application")
+        if pkg == ICONS:
+            for imp in imports:
+                if in_layer(imp, MODULE):
+                    errors.append(f"{pkg} imports {imp}; icons production code may import only the standard library and mygo/ui")
 
 if errors:
     for err in errors:
