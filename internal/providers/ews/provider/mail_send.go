@@ -83,12 +83,22 @@ func (p *Provider) SendMimeMessage(
 	return err
 }
 
+// VerifiedSenders implements [appmail.MailProvider]. It is unsupported: EWS
+// sends only from the signed-in mailbox, so no request names another From
+// address.
+func (*Provider) VerifiedSenders(context.Context, domainshared.AccountID) ([]domainmail.Recipient, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
 // SendMail implements [appmail.MailProvider].
 func (p *Provider) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
 	draft domainmail.Draft,
 ) error {
+	if draft.From().IsSome() {
+		return appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
 		return err
@@ -115,6 +125,9 @@ func (p *Provider) ReplyToMessage(
 ) error {
 	if draft.Source().AccountID() != accountID {
 		return appshared.ErrAccountMismatch
+	}
+	if draft.From().IsSome() {
+		return appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
@@ -241,6 +254,9 @@ func (p *Provider) CreateReplyAllDraft(
 	if draft.Source().AccountID() != accountID {
 		return domainshared.MessageID{}, appshared.ErrAccountMismatch
 	}
+	if draft.From().IsSome() {
+		return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(accountID)
 	if err != nil {
 		return domainshared.MessageID{}, err
@@ -285,6 +301,9 @@ func (p *Provider) CreateForwardDraft(
 ) (domainshared.MessageID, error) {
 	if submission.Source().AccountID() != accountID {
 		return domainshared.MessageID{}, appshared.ErrAccountMismatch
+	}
+	if submission.From().IsSome() {
+		return domainshared.MessageID{}, appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(accountID)
 	if err != nil {

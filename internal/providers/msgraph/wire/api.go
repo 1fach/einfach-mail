@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strings"
 
 	"einfach-mail/internal/domain/account"
 	"einfach-mail/internal/domain/shared"
@@ -49,10 +50,11 @@ func (a *API) LoadProfile(
 
 // WireUserProfile is the Graph /me JSON response payload.
 type WireUserProfile struct {
-	ID                *string `json:"id"`
-	DisplayName       *string `json:"displayName"`
-	Mail              *string `json:"mail"`
-	UserPrincipalName *string `json:"userPrincipalName"`
+	ID                *string  `json:"id"`
+	DisplayName       *string  `json:"displayName"`
+	Mail              *string  `json:"mail"`
+	UserPrincipalName *string  `json:"userPrincipalName"`
+	ProxyAddresses    []string `json:"proxyAddresses"`
 }
 
 // DecodeUserProfile decodes a Graph /me JSON payload into an account.Profile.
@@ -72,12 +74,28 @@ func DecodeUserProfile(raw []byte) (account.Profile, error) {
 		DisplayName:       derefString(wire.DisplayName),
 		MailboxAddress:    derefString(wire.Mail),
 		UserPrincipalName: derefString(wire.UserPrincipalName),
+		Aliases:           smtpProxyAddresses(wire.ProxyAddresses),
 	}
 	profile, err := account.NewProfile(accountID, identity, GraphAccountCapabilities())
 	if err != nil {
 		return account.Profile{}, transport.ErrInvalidRecord
 	}
 	return profile, nil
+}
+
+// smtpProxyAddresses returns the address of each SMTP proxy address. Exchange
+// marks the primary one SMTP: and the others smtp:. SIP:, X500:, SPO: and any
+// other scheme name something the account cannot send from, so they are dropped.
+// The profile discards values that are not one valid address.
+func smtpProxyAddresses(proxyAddresses []string) []string {
+	var addresses []string
+	for _, proxy := range proxyAddresses {
+		scheme, address, found := strings.Cut(strings.TrimSpace(proxy), ":")
+		if found && strings.EqualFold(scheme, "smtp") {
+			addresses = append(addresses, address)
+		}
+	}
+	return addresses
 }
 
 func derefString(p *string) string {

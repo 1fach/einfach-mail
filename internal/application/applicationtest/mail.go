@@ -847,8 +847,13 @@ type MailProvider struct {
 
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
+	// Senders is what VerifiedSenders returns without VerifiedSendersFn.
+	Senders []domainmail.Recipient
+	// VerifiedSendersFn scripts VerifiedSenders.
+	VerifiedSendersFn func() ([]domainmail.Recipient, error)
 
 	sentBodies      []string
+	sentFroms       []domainshared.Option[domainmail.Recipient]
 	senderOverrides []domainmail.SenderClassificationOverride
 	categoryWrites  [][]domainmail.CategoryName
 }
@@ -875,10 +880,19 @@ func (p *MailProvider) SentBodies() []string {
 	return slices.Clone(p.sentBodies)
 }
 
-func (p *MailProvider) recordBody(body string) {
+// SentFroms returns the chosen sender of each send, reply, reply-all draft and
+// forward draft the provider received, in order. None is the primary address.
+func (p *MailProvider) SentFroms() []domainshared.Option[domainmail.Recipient] {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sentFroms)
+}
+
+func (p *MailProvider) recordSend(body string, from domainshared.Option[domainmail.Recipient]) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sentBodies = append(p.sentBodies, body)
+	p.sentFroms = append(p.sentFroms, from)
 }
 
 // DeltaStep is one scripted delta response or error.
@@ -899,6 +913,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionEmptyDeletedItems,
 		domainaccount.MailActionSetInferenceClassification,
 		domainaccount.MailActionSetCategories,
+		domainaccount.MailActionSendFromAlias,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1204,15 +1219,24 @@ func (p *MailProvider) FolderKinds(context.Context, domainshared.AccountID) (dom
 	return p.Kinds()
 }
 
+// VerifiedSenders implements appmail.MailProvider.
+func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) ([]domainmail.Recipient, error) {
+	p.Record("VerifiedSenders")
+	if p.VerifiedSendersFn != nil {
+		return p.VerifiedSendersFn()
+	}
+	return slices.Clone(p.Senders), nil
+}
+
 // SendMail implements appmail.MailProvider.
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
-	p.recordBody(draft.Body())
+	p.recordSend(draft.Body(), draft.From())
 	return p.send("SendMail")
 }
 
 // ReplyToMessage implements appmail.MailProvider.
 func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
-	p.recordBody(draft.Body())
+	p.recordSend(draft.Body(), draft.From())
 	return p.send("ReplyToMessage")
 }
 
@@ -1272,7 +1296,7 @@ func (p *MailProvider) CreateReplyAllDraft(
 	_ domainshared.AccountID,
 	draft domainmail.ReplyAllDraft,
 ) (domainshared.MessageID, error) {
-	p.recordBody(draft.Body().Value())
+	p.recordSend(draft.Body().Value(), draft.From())
 	return p.createDraft("CreateReplyAllDraft")
 }
 
@@ -1282,7 +1306,7 @@ func (p *MailProvider) CreateForwardDraft(
 	_ domainshared.AccountID,
 	submission domainmail.ForwardSubmission,
 ) (domainshared.MessageID, error) {
-	p.recordBody(submission.Body().Value())
+	p.recordSend(submission.Body().Value(), submission.From())
 	return p.createDraft("CreateForwardDraft")
 }
 

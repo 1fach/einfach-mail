@@ -119,6 +119,7 @@ func previewAccount(scenario PreviewScenario) appaccount.ConnectedAccount {
 		DisplayName:       "Einfach Mail Preview",
 		MailboxAddress:    "preview@example.test",
 		UserPrincipalName: "preview@example.test",
+		Aliases:           []string{"billing@example.test", "support@example.test"},
 	}, caps)
 	if err != nil {
 		panic(err)
@@ -310,6 +311,10 @@ func (p *previewProvider) WellKnownFolder(context.Context, domainshared.AccountI
 
 func (p *previewProvider) FolderKinds(context.Context, domainshared.AccountID) (domainmail.FolderKindResolution, error) {
 	return domainmail.FolderKindResolution{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) VerifiedSenders(context.Context, domainshared.AccountID) ([]domainmail.Recipient, error) {
+	return p.account.Profile.VerifiedSenders(), nil
 }
 
 func (p *previewProvider) SendMail(context.Context, domainshared.AccountID, domainmail.Draft) error {

@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"einfach-mail/internal/domain/account"
@@ -25,6 +26,9 @@ func TestSendFromAliasIsItsOwnMailAction(t *testing.T) {
 	}
 	if account.MailActionSendFromAlias.String() != "SendFromAlias" {
 		t.Errorf("name = %q", account.MailActionSendFromAlias)
+	}
+	if !strings.Contains(only.String(), "SendFromAlias") {
+		t.Errorf("capability listing %q omits SendFromAlias", only)
 	}
 	if !account.FullMailCapabilities().Supports(account.MailActionSendFromAlias) {
 		t.Error("full mail capabilities omit SendFromAlias")
@@ -83,9 +87,12 @@ func TestProfileSenderListsAreCopies(t *testing.T) {
 	aliases := []string{"billing@example.test"}
 	profile := newProfile(t, account.Identity{MailboxAddress: "ada@example.test", Aliases: aliases}, account.FullAccessCapabilities())
 	aliases[0] = "changed@example.test"
-	senders := profile.VerifiedSenders()
-	senders[0] = senders[1]
-	profile.SenderAliases()[0] = senders[0]
+	other, err := mail.ParseRecipient("changed@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.VerifiedSenders()[1] = other
+	profile.SenderAliases()[0] = other
 	if got := senderAddresses(profile.VerifiedSenders()); !slices.Equal(got, []string{"ada@example.test", "billing@example.test"}) {
 		t.Errorf("VerifiedSenders() = %q after caller edits", got)
 	}

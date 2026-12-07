@@ -600,13 +600,25 @@ func (r *AccountProviderRouter) FolderKinds(
 	return backend.FolderKinds(ctx, accountID)
 }
 
+// VerifiedSenders enforces MailActionSendFromAlias before dispatching.
+func (r *AccountProviderRouter) VerifiedSenders(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domainmail.Recipient, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendFromAlias)
+	if err != nil {
+		return nil, err
+	}
+	return backend.VerifiedSenders(ctx, accountID)
+}
+
 // SendMail enforces MailActionSend before dispatching.
 func (r *AccountProviderRouter) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
 	draft domainmail.Draft,
 ) error {
-	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSend)
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSend, draft.From())
 	if err != nil {
 		return err
 	}
@@ -622,7 +634,7 @@ func (r *AccountProviderRouter) ReplyToMessage(
 	if draft.Source().AccountID() != accountID {
 		return appshared.ErrAccountMismatch
 	}
-	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReply)
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionReply, draft.From())
 	if err != nil {
 		return err
 	}
@@ -689,7 +701,7 @@ func (r *AccountProviderRouter) CreateReplyAllDraft(
 	if draft.Source().AccountID() != accountID {
 		return domainshared.MessageID{}, appshared.ErrAccountMismatch
 	}
-	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReplyAll)
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionReplyAll, draft.From())
 	if err != nil {
 		return domainshared.MessageID{}, err
 	}
@@ -705,7 +717,7 @@ func (r *AccountProviderRouter) CreateForwardDraft(
 	if submission.Source().AccountID() != accountID {
 		return domainshared.MessageID{}, appshared.ErrAccountMismatch
 	}
-	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionForward)
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionForward, submission.From())
 	if err != nil {
 		return domainshared.MessageID{}, err
 	}
@@ -878,6 +890,22 @@ func (r *AccountProviderRouter) requireMailAction(
 	action domainaccount.MailAction,
 ) (Provider, error) {
 	return r.requireAnyMailAction(ctx, accountID, action)
+}
+
+// requireSendActions requires the send-like action and, when the request names
+// a From address, MailActionSendFromAlias too, so no backend sees an alias send
+// its account cannot make.
+func (r *AccountProviderRouter) requireSendActions(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	action domainaccount.MailAction,
+	from domainshared.Option[domainmail.Recipient],
+) (Provider, error) {
+	backend, err := r.requireMailAction(ctx, accountID, action)
+	if err != nil || !from.IsSome() {
+		return backend, err
+	}
+	return r.requireMailAction(ctx, accountID, domainaccount.MailActionSendFromAlias)
 }
 
 func (r *AccountProviderRouter) requireAnyMailAction(
