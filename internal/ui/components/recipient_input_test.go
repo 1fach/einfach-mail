@@ -117,6 +117,7 @@ type recipientApp struct {
 	to, other string
 	multi     bool
 	disabled  bool
+	autoFocus bool
 	list      []RecipientSuggestion
 }
 
@@ -131,6 +132,7 @@ func (a *recipientApp) view(c *ui.Context) {
 			Suggestions: a.list,
 			Multi:       a.multi,
 			Disabled:    a.disabled,
+			AutoFocus:   a.autoFocus,
 		})
 		ui.TextInput(c.Key("other"), &a.other).Label("Subject")
 	})
@@ -246,5 +248,53 @@ func TestRecipientInputIsANamedComboBoxThatCanBeDisabled(t *testing.T) {
 	info, _ = tt.AccessByRole(ui.RoleComboBox, "To")
 	if !info.Disabled {
 		t.Fatal("a disabled spec must disable the field")
+	}
+}
+
+func TestMatchRecipientSuggestionsRanksANamePrefixBeforeAnAddressSubstring(t *testing.T) {
+	t.Parallel()
+	list := []RecipientSuggestion{
+		{DisplayName: "Zed Example", Address: "x.dav@example.test"},
+		{DisplayName: "David Example", Address: "b@example.test"},
+	}
+	got := suggestedAddresses(MatchRecipientSuggestions("dav", list, false, 6))
+	if want := []string{"b@example.test", "x.dav@example.test"}; !slices.Equal(got, want) {
+		t.Fatalf("matches = %v, want %v", got, want)
+	}
+}
+
+func TestRecipientInputShowsItsPlaceholderWhileEmpty(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
+	if !ok || info.Placeholder != "name@example.test" {
+		t.Fatalf("placeholder = %q (found %v), want name@example.test", info.Placeholder, ok)
+	}
+}
+
+func TestRecipientInputTakesTypingAtOnceOnlyWhenAutoFocused(t *testing.T) {
+	for _, autoFocus := range []bool{true, false} {
+		app := newRecipientApp()
+		app.autoFocus = autoFocus
+		tt := ui.NewTester(app.view, 700, 500)
+		tt.Type("abc@example.test")
+		if got := app.to != ""; got != autoFocus {
+			t.Fatalf("autoFocus = %v but the field holds %q after typing", autoFocus, app.to)
+		}
+	}
+}
+
+func TestRecipientInputListsAContactWithoutANameAsItsAddressAlone(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("plain")
+	if !tt.HasText("plain@example.test") {
+		t.Fatalf("the nameless contact is not listed; texts %q", tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), "") {
+		t.Fatalf("a nameless contact left an empty name line; texts %q", tt.Texts())
 	}
 }

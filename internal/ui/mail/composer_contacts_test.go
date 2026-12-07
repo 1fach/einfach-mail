@@ -212,3 +212,101 @@ func TestComposerWithoutTheContactsCapabilityShowsNoNoticeAndNoSuggestions(t *te
 		t.Fatal("contacts were read without the capability")
 	}
 }
+
+func TestComposerFieldsTakeTypingAtOnce(t *testing.T) {
+	h, tt := openContactsHarness(t, syntheticContacts(t))
+	if err := tt.Click("New mail"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("first@example.test")
+	if got := h.view.composer.to; got != "first@example.test" {
+		t.Fatalf("New message To = %q, want the address typed without a click", got)
+	}
+}
+
+func TestForwardFieldTakesTypingAtOnce(t *testing.T) {
+	h := newMailTestHarness(t, capabilitiesWithContacts())
+	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Forward") }, "reader ready")
+	if err := tt.Click("Forward"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("first@example.test")
+	if got := h.view.composer.to; got != "first@example.test" {
+		t.Fatalf("Forward to = %q, want the address typed without a click", got)
+	}
+}
+
+func TestForwardComposerExplainsDeniedContacts(t *testing.T) {
+	h := newMailTestHarness(t, capabilitiesWithContacts())
+	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
+	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Forward") }, "reader ready")
+	if err := tt.Click("Forward"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Contacts.Read") || !tt.HasText("Review permissions in Accounts") {
+		t.Fatalf("the Forward composer must explain denied contacts; texts=%q", tt.Texts())
+	}
+}
+
+func TestRecipientFieldIsDisabledWhileAMessageIsSending(t *testing.T) {
+	h := newMailTestHarness(t, capabilitiesWithContacts())
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	h.provider.SendFn = func() error { <-gate; return nil }
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+	if err := tt.Click("New mail"); err != nil {
+		t.Fatal(err)
+	}
+	for label, text := range map[string]string{"To": "to@example.test", "Subject": "Hello", "Plain-text message": "Body"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("focus %s: %v", label, err)
+		}
+		tt.Type(text)
+	}
+	if info, ok := tt.AccessByRole(ui.RoleComboBox, "To"); !ok || info.Disabled {
+		t.Fatalf("the To field should be enabled before sending: %+v, found %v", info, ok)
+	}
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool {
+		info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
+		return ok && info.Disabled
+	}, "the To field to be disabled while sending")
+}
+
+func TestAFailedSyncKeepsTheDeniedContactsNotice(t *testing.T) {
+	h := newMailTestHarness(t, capabilitiesWithContacts())
+	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+
+	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrSignInRequired }
+	h.view.Refresh()
+	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncFailed && !h.view.syncTaskActive }, "the second sync to fail")
+	if err := tt.Click("New mail"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Contacts.Read") {
+		t.Fatalf("a sync that never reached the contacts must keep the earlier notice; texts=%q", tt.Texts())
+	}
+}

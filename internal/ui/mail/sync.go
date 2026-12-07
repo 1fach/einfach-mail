@@ -117,7 +117,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 		v.syncTaskActive = false
 		v.notifyNewMail(report)
 		v.applyCategoriesReport(report, syncErr)
-		v.applyContactsReport(report, syncErr, snapshot, snapErr)
+		v.applyContactsReport(report, syncErr, snapshot)
 		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
 		if reopenID != nil {
 			v.openMessage(*reopenID)
@@ -226,9 +226,6 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	if s.categoriesLoaded {
 		v.categories = s.categories
 	}
-	if s.contactsLoaded {
-		v.setContacts(s.contacts)
-	}
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++
@@ -308,35 +305,28 @@ func loadMailSnapshot(
 	// Contacts only suggest recipients, so they are treated the same way.
 	contacts, contactsErr := workflow.ListContacts(ctx)
 
+	snapshot := mailSnapshot{
+		folders:          folders,
+		pendingSend:      pendingPtr,
+		pendingSendErr:   pendingErr,
+		categories:       categories,
+		categoriesLoaded: categoriesErr == nil,
+		contacts:         contacts,
+		contactsLoaded:   contactsErr == nil,
+	}
 	selected := resolveSelectedFolder(folders, preferred)
 	if selected == nil {
-		return mailSnapshot{
-			folders:          folders,
-			pendingSend:      pendingPtr,
-			pendingSendErr:   pendingErr,
-			categories:       categories,
-			categoriesLoaded: categoriesErr == nil,
-			contacts:         contacts,
-			contactsLoaded:   contactsErr == nil,
-		}, nil
+		return snapshot, nil
 	}
-	snap, err := loadFolderSnapshot(ctx, workflow, *selected)
+	folder, err := loadFolderSnapshot(ctx, workflow, *selected)
 	if err != nil {
 		return mailSnapshot{}, err
 	}
-	return mailSnapshot{
-		folders:            folders,
-		selectedFolder:     selected,
-		messages:           snap.messages,
-		syncState:          snap.syncState,
-		folderWriteSyncReq: snap.folderWriteSyncReq,
-		pendingSend:        pendingPtr,
-		pendingSendErr:     pendingErr,
-		categories:         categories,
-		categoriesLoaded:   categoriesErr == nil,
-		contacts:           contacts,
-		contactsLoaded:     contactsErr == nil,
-	}, nil
+	snapshot.selectedFolder = selected
+	snapshot.messages = folder.messages
+	snapshot.syncState = folder.syncState
+	snapshot.folderWriteSyncReq = folder.folderWriteSyncReq
+	return snapshot, nil
 }
 
 func loadFolderSnapshot(
