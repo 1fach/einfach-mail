@@ -126,7 +126,7 @@ func (f *mailFixture) writes() int {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MarkFolderRead", "MoveMessage",
 			"CopyMessage", "SetJunkStatus", "CreateFolder", "RenameFolder", "MoveFolder", "SendMail",
 			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendDraft", "PermanentDeleteMessage",
-			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride":
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride", "SetMessageCategories":
 			count++
 		}
 	}

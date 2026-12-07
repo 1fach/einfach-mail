@@ -82,8 +82,11 @@ func (w *MailWorkflow) synchronizeReserved(
 			report.NewInboxMessages = append(report.NewInboxMessages, w.newInboxMessages(ctx, watch)...)
 		}
 	}
-	w.recovery.MarkMailSyncReady()
 	report.FolderCount = len(folders)
+	if err := w.syncMasterCategories(ctx, &report); err != nil {
+		return report, err
+	}
+	w.recovery.MarkMailSyncReady()
 	return report, nil
 }
 
