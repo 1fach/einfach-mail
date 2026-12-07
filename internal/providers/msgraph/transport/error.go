@@ -46,6 +46,10 @@ var (
 
 	// ErrSendRejected reports an explicit client-side rejection of a send or draft-create request.
 	ErrSendRejected = errors.New("mail send rejected")
+	// ErrSenderRejected reports that Graph definitively refused the message's
+	// From address. Nothing was sent. It is not ErrAccessDenied: the account may
+	// still send as itself.
+	ErrSenderRejected = errors.New("graph sender address rejected")
 	// ErrSendOutcomeUnknown reports an uncertain send, reply, or draft-create outcome.
 	ErrSendOutcomeUnknown = errors.New("mail send outcome unknown")
 	// ErrMessageMoveOutcomeUnknown reports an uncertain message move outcome.

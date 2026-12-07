@@ -49,13 +49,16 @@ type mailTestHarness struct {
 	now        time.Time
 }
 
-func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities) *mailTestHarness {
+// newMailTestHarness builds a view for ada@example.test. aliases are extra
+// addresses the account may send from.
+func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities, aliases ...string) *mailTestHarness {
 	t.Helper()
 	accID := applicationtest.AccountID("mail-ui")
 	profile, err := domainaccount.NewProfile(accID, domainaccount.Identity{
 		DisplayName:       "Ada Example",
 		MailboxAddress:    "ada@example.test",
 		UserPrincipalName: "ada@tenant.example.test",
+		Aliases:           aliases,
 	}, caps)
 	if err != nil {
 		t.Fatalf("new profile: %v", err)
@@ -89,6 +92,7 @@ func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities) *mailTest
 	cache.SeedFolders(folders...)
 	provider := applicationtest.NewMailProvider()
 	provider.Capabilities = caps.Mail()
+	provider.Senders = profile.VerifiedSenders()
 	provider.Folders = folders
 	provider.WellKnown = map[domainmail.FolderKind]domainmail.FolderReference{
 		domainmail.FolderKindInbox:        inboxRef,

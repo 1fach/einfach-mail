@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	appshared "einfach-mail/internal/application/shared"
@@ -53,7 +55,7 @@ func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingS
 // A body-free marker is committed before the single provider request and
 // kept until the provider's answer is known.
 func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, createdAt time.Time) (SendOutcome, error) {
-	reservation, err := w.reserveSend(ctx, domainaccount.MailActionSend)
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionSend, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
 	}
@@ -74,7 +76,7 @@ func (w *MailWorkflow) ReplyToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
-	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReply)
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReply, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
 	}
@@ -114,7 +116,7 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
-	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReplyAll)
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReplyAll, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
 	}
@@ -143,7 +145,7 @@ func (w *MailWorkflow) ForwardMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
-	reservation, err := w.reserveSend(ctx, domainaccount.MailActionForward)
+	reservation, err := w.reserveSend(ctx, domainaccount.MailActionForward, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
 	}
@@ -186,10 +188,18 @@ func (w *MailWorkflow) ResolvePendingSend(ctx context.Context, operationID domai
 	return nil
 }
 
-// reserveSend checks the send capability, reserves the account, and refuses
-// while an earlier send is unresolved.
-func (w *MailWorkflow) reserveSend(ctx context.Context, action domainaccount.MailAction) (*appshared.Reservation, error) {
+// reserveSend checks the send capability and the chosen sender, reserves the
+// account, and refuses while an earlier send is unresolved. It runs before any
+// marker is staged, so a refused sender leaves no trace.
+func (w *MailWorkflow) reserveSend(
+	ctx context.Context,
+	action domainaccount.MailAction,
+	from domainshared.Option[domainmail.Recipient],
+) (*appshared.Reservation, error) {
 	if err := w.ensureMailAction(ctx, action); err != nil {
+		return nil, err
+	}
+	if err := w.ensureVerifiedSender(ctx, from); err != nil {
 		return nil, err
 	}
 	reservation, err := w.reservations.ReserveAccount(w.accountID)
@@ -205,6 +215,28 @@ func (w *MailWorkflow) reserveSend(ctx context.Context, action domainaccount.Mai
 		return nil, err
 	}
 	return reservation, nil
+}
+
+// ensureVerifiedSender refuses a chosen From address the account may not use.
+// No chosen sender means the primary address and needs no alias capability.
+func (w *MailWorkflow) ensureVerifiedSender(ctx context.Context, from domainshared.Option[domainmail.Recipient]) error {
+	sender, chosen := from.Get()
+	if !chosen {
+		return nil
+	}
+	if err := w.ensureMailAction(ctx, domainaccount.MailActionSendFromAlias); err != nil {
+		return err
+	}
+	verified, err := w.provider.VerifiedSenders(ctx, w.accountID)
+	if err != nil {
+		return fmt.Errorf("read verified senders: %w", err)
+	}
+	if !slices.ContainsFunc(verified, func(allowed domainmail.Recipient) bool {
+		return strings.EqualFold(allowed.Value(), sender.Value())
+	}) {
+		return ErrSenderNotAllowed
+	}
+	return nil
 }
 
 func (w *MailWorkflow) cachedSourceSubject(

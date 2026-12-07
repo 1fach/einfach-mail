@@ -53,6 +53,13 @@ var (
 	ErrSendPermissionRequired = errors.New("the mail service denied permission to send mail")
 	// ErrSendRejected reports that the provider definitively rejected the message.
 	ErrSendRejected = errors.New("the mail service rejected the message")
+	// ErrSenderNotAllowed reports a From address that is not one of the
+	// account's verified senders. Nothing was staged or sent.
+	ErrSenderNotAllowed = errors.New("sending from that address is not allowed for this account")
+	// ErrSenderRejected reports that the provider definitively refused the
+	// chosen From address. Nothing was sent, and it is not
+	// ErrSendPermissionRequired because the account may send as itself.
+	ErrSenderRejected = errors.New("the mail service rejected sending from that address")
 	// ErrSendOutcomeUnknown reports a send request that may have reached the
 	// provider without confirmation. It is never retried automatically.
 	ErrSendOutcomeUnknown = errors.New("the send outcome is unknown")

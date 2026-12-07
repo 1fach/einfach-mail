@@ -397,7 +397,7 @@ func (a *API) ReplyToMessage(ctx context.Context, draft mail.ReplyDraft, token *
 	if err != nil {
 		return err
 	}
-	payload, err := encodeReplyTextBody(draft.Body())
+	payload, err := encodeReplyTextBody(draft.Body(), draft.From())
 	if err != nil {
 		return err
 	}
@@ -414,7 +414,7 @@ func (a *API) CreateReplyAllDraft(
 	if err != nil {
 		return shared.MessageID{}, err
 	}
-	payload, err := encodeReplyTextBody(draft.Body().Value())
+	payload, err := encodeReplyTextBody(draft.Body().Value(), draft.From())
 	if err != nil {
 		return shared.MessageID{}, err
 	}
@@ -1333,12 +1333,23 @@ type wireSendRecipient struct {
 	EmailAddress wireSendAddress `json:"emailAddress"`
 }
 
+// wireOptionalFrom returns the message's "from" value, or nil so omitempty
+// leaves the key out and Graph sends from the account's primary address.
+func wireOptionalFrom(from shared.Option[mail.Recipient]) *wireSendRecipient {
+	sender, ok := from.Get()
+	if !ok {
+		return nil
+	}
+	return &wireSendRecipient{EmailAddress: wireSendAddress{Address: sender.Value()}}
+}
+
 // EncodeSendMailRequest encodes a plain-text /me/sendMail payload saving to Sent Items.
 func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	type sendMsg struct {
 		Subject      string              `json:"subject"`
 		Body         wireSendBody        `json:"body"`
 		ToRecipients []wireSendRecipient `json:"toRecipients"`
+		From         *wireSendRecipient  `json:"from,omitempty"`
 	}
 	payload, err := json.Marshal(struct {
 		Message         sendMsg `json:"message"`
@@ -1353,6 +1364,7 @@ func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 			ToRecipients: []wireSendRecipient{
 				{EmailAddress: wireSendAddress{Address: draft.Recipient().Value()}},
 			},
+			From: wireOptionalFrom(draft.From()),
 		},
 		SaveToSentItems: true,
 	})
@@ -1362,9 +1374,10 @@ func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	return payload, nil
 }
 
-func encodeReplyTextBody(body string) ([]byte, error) {
+func encodeReplyTextBody(body string, from shared.Option[mail.Recipient]) ([]byte, error) {
 	type replyMsg struct {
-		Body wireSendBody `json:"body"`
+		Body wireSendBody       `json:"body"`
+		From *wireSendRecipient `json:"from,omitempty"`
 	}
 	payload, err := json.Marshal(struct {
 		Message replyMsg `json:"message"`
@@ -1374,6 +1387,7 @@ func encodeReplyTextBody(body string) ([]byte, error) {
 				ContentType: "Text",
 				Content:     body,
 			},
+			From: wireOptionalFrom(from),
 		},
 	})
 	if err != nil {
@@ -1394,6 +1408,7 @@ func EncodeForwardDraftRequest(submission mail.ForwardSubmission) ([]byte, error
 	type forwardMsg struct {
 		Body         wireSendBody        `json:"body"`
 		ToRecipients []wireSendRecipient `json:"toRecipients"`
+		From         *wireSendRecipient  `json:"from,omitempty"`
 	}
 	payload, err := json.Marshal(struct {
 		Message forwardMsg `json:"message"`
@@ -1404,6 +1419,7 @@ func EncodeForwardDraftRequest(submission mail.ForwardSubmission) ([]byte, error
 				Content:     submission.Body().Value(),
 			},
 			ToRecipients: wireRecips,
+			From:         wireOptionalFrom(submission.From()),
 		},
 	})
 	if err != nil {

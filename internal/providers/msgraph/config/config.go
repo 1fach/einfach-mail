@@ -24,7 +24,7 @@ const (
 	// DefaultTokenEndpoint is the Microsoft Entra common v2.0 token URL for Microsoft 365 and personal Microsoft accounts.
 	DefaultTokenEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 	// DefaultGraphMeEndpoint is the Microsoft Graph v1.0 profile endpoint.
-	DefaultGraphMeEndpoint = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName"
+	DefaultGraphMeEndpoint = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,proxyAddresses"
 	// DefaultGraphBaseURL is the Microsoft Graph v1.0 API root URL.
 	DefaultGraphBaseURL = "https://graph.microsoft.com/v1.0/"
 

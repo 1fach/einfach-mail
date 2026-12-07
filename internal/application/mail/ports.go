@@ -578,6 +578,11 @@ type MailProvider interface {
 	) (folder domainmail.FolderReference, found bool, err error)
 	// FolderKinds resolves which folder the mailbox uses for each kind.
 	FolderKinds(ctx context.Context, accountID domainshared.AccountID) (domainmail.FolderKindResolution, error)
+	// VerifiedSenders returns the addresses the account may send from, its
+	// primary address first. The list is empty when the provider cannot name a
+	// primary address. It performs no write and returns
+	// appshared.ErrUnsupportedOperation when the provider has no alias sending.
+	VerifiedSenders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Recipient, error)
 	// SendMail sends one plain-text message, or returns ErrSendOutcomeUnknown.
 	SendMail(ctx context.Context, accountID domainshared.AccountID, draft domainmail.Draft) error
 	// ReplyToMessage replies using the source's reply recipients.
