@@ -604,6 +604,7 @@ func (p *Provider) startDiscovery(
 
 	cfg := autodiscover.Config{
 		Email:     mailbox,
+		SeedURL:   strings.TrimSpace(request.SeedURL()),
 		NewPoster: newPoster,
 		Resolver:  p.cfg.DiscoveryResolver,
 		HTTP:      p.cfg.DiscoveryHTTP,
@@ -878,6 +879,8 @@ func mapDiscoveryError(err error) error {
 		return err
 	case errors.Is(err, autodiscover.ErrInvalidMailbox):
 		return fmt.Errorf("%w: %w", appaccount.ErrInvalidConnectionDetails, err)
+	case errors.Is(err, autodiscover.ErrInvalidSeed):
+		return fmt.Errorf("%w: %w", appaccount.ErrInvalidDiscoverySeed, err)
 	case errors.Is(err, autodiscover.ErrAuthRequired):
 		return fmt.Errorf("%w: %w", appaccount.ErrAutodiscoverAuthRequired, err)
 	case isAuthError(err):
