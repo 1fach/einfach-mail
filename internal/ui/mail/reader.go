@@ -51,6 +51,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 
 	v.buildMarkFolderReadAlert(c)
 	v.buildMessagePickerModal(c)
+	v.buildCategoryPickerModal(c)
 	v.buildPermanentDeleteDialog(c)
 	v.buildEmptyDeletedDialog(c)
 	v.buildFolderDialogs(c)
@@ -137,7 +138,7 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 	if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
 		hasBanner = true
 	}
-	if v.emptyDeletedNoticeVisible() {
+	if v.emptyDeletedNoticeVisible() || v.categoriesNoticeVisible() {
 		hasBanner = true
 	}
 	if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
@@ -183,6 +184,7 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 			components.InfoBar(c, spec)
 		}
 		v.buildEmptyDeletedNotice(c)
+		v.buildCategoriesNotice(c)
 		if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
 			tone := theme.ToneSuccess
 			if v.folderFeedbackAlert {
@@ -414,7 +416,9 @@ func (v *View) buildOpenedMessageHeader(
 
 			v.buildWriteStatusBar(c, "message-read-state-feedback", v.readStateFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-follow-up-flag-feedback", v.flagFeedback, msgID)
+			v.buildReaderCategories(c, p, msgID)
 			v.buildWriteStatusBar(c, "message-classification-feedback", v.classificationFeedback, msgID)
+			v.buildWriteStatusBar(c, "message-categories-feedback", v.categoryFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-junk-status-feedback", v.junkFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-copy-feedback", v.copyFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-move-feedback", v.moveFeedback, msgID)
@@ -529,6 +533,9 @@ func (v *View) buildMessageCommandBar(c *ui.Context) {
 	}
 	if caps.Supports(domainaccount.MailActionSetInferenceClassification) {
 		cmds = append(cmds, v.classificationCommands(msgID)...)
+	}
+	if caps.Supports(domainaccount.MailActionSetCategories) {
+		cmds = append(cmds, v.categoriesCommands(msgID)...)
 	}
 	if caps.Supports(domainaccount.MailActionSetJunkStatus) {
 		if status, ok := v.selectedJunkStatus(); ok {
