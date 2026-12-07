@@ -65,6 +65,9 @@ const (
 	// address. It adds to, and never replaces, the send, reply, reply-all and
 	// forward actions.
 	MailActionSendFromAlias
+	// MailActionReadContacts reads the mailbox's contacts so the composer can
+	// suggest recipients. It is a read, so it does not make an account writable.
+	MailActionReadContacts
 )
 
 var mailActionNames = map[MailAction]string{
@@ -89,6 +92,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionSetInferenceClassification: "SetInferenceClassification",
 	MailActionSetCategories:              "SetCategories",
 	MailActionSendFromAlias:              "SendFromAlias",
+	MailActionReadContacts:               "ReadContacts",
 }
 
 func (a MailAction) String() string {
@@ -99,7 +103,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSendFromAlias
+	return a >= MailActionSetReadState && a <= MailActionReadContacts
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -151,6 +155,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionSetInferenceClassification,
 		MailActionSetCategories,
 		MailActionSendFromAlias,
+		MailActionReadContacts,
 	)
 }
 
@@ -160,12 +165,14 @@ func (c MailCapabilities) Supports(action MailAction) bool {
 }
 
 // IsReadOnly reports whether the account has no mail write actions. Server
-// search is a read and does not count.
-func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSearchServer) == 0 }
+// search and reading contacts are reads and do not count.
+func (c MailCapabilities) IsReadOnly() bool {
+	return c.actions&^(1<<MailActionSearchServer|1<<MailActionReadContacts) == 0
+}
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSendFromAlias; action++ {
+	for action := MailActionSetReadState; action <= MailActionReadContacts; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
