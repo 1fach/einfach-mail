@@ -333,3 +333,15 @@ func TestNoteIsAbsentWhenTheCatalogReadSucceeds(t *testing.T) {
 		t.Error("a healthy catalog shows a note")
 	}
 }
+
+func TestASyncClosesAPickerOpenedOnTheOldList(t *testing.T) {
+	h := newCategoriesHarness(t, fullCaps(), nil)
+	h.openPicker(t, categorizedRow, "message-a1")
+	h.view.Refresh()
+	waitMailUntil(t, h.tt, func() bool {
+		return h.view.syncStatus == syncUpToDate && !h.view.syncTaskActive && !h.view.categoryPicker.open
+	}, "the sync to close the picker")
+	if len(h.provider.CategoryWrites()) != 0 {
+		t.Fatal("closing the picker sent a write")
+	}
+}

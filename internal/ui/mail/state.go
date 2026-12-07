@@ -560,4 +560,6 @@ func (v *View) clearActionFeedback() {
 	v.copyFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.permanentFeedback = messageWriteStatus{}
+	// A picker opened on the old message list must not apply to the new one.
+	v.categoryPicker = categoryPickerState{}
 }
