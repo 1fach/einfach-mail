@@ -25,7 +25,7 @@ type wireMasterCategory struct {
 
 // ListMasterCategories reads GET /v1.0/me/outlook/masterCategories.
 //
-// An entry with no usable id or name is skipped, a repeated name keeps its
+// An entry with no usable id or name is skipped, a repeated name or id keeps its
 // first entry, and a color that is not none or a preset becomes none. It
 // returns transport.ErrPaginationLimitExceeded when the catalog has more than
 // MaxMasterCategoryPages pages or mail.MaxMasterCategories entries.
@@ -37,6 +37,7 @@ func (a *API) ListMasterCategories(ctx context.Context, token *auth.AccessToken)
 	traversal := newPageTraversal(a, transport.ReadMasterCategories, token)
 	traversal.budget.maxPages = MaxMasterCategoryPages
 	seen := map[string]struct{}{}
+	seenIDs := map[string]struct{}{}
 	entries := 0
 	catalog := []mail.MasterCategory{}
 	for {
@@ -54,9 +55,15 @@ func (a *API) ListMasterCategories(ctx context.Context, token *auth.AccessToken)
 			return nil, transport.ErrPaginationLimitExceeded
 		}
 		for _, entry := range page.Value {
-			if category, ok := entry.toDomain(); ok && !catalogHasName(catalog, category.DisplayName()) {
-				catalog = append(catalog, category)
+			category, ok := entry.toDomain()
+			if !ok || catalogHasName(catalog, category.DisplayName()) {
+				continue
 			}
+			if _, dup := seenIDs[category.ID()]; dup {
+				continue
+			}
+			seenIDs[category.ID()] = struct{}{}
+			catalog = append(catalog, category)
 		}
 		if page.NextLink == nil {
 			return catalog, nil
