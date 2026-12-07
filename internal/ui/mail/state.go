@@ -37,6 +37,13 @@ type Options struct {
 	// SearchDebounce is the pause after the last keystroke before the search
 	// runs. Zero means the default.
 	SearchDebounce time.Duration
+	// Notifier shows a desktop notification when a sync adds new Inbox mail.
+	// Nil shows none.
+	Notifier DesktopNotifier
+	// NotificationMode returns how much a notification may show, read at
+	// each notification so a Settings change applies at once. Nil means
+	// appmail.NotificationPrivate.
+	NotificationMode func() appmail.NotificationDetail
 }
 
 type compactMailPane int
