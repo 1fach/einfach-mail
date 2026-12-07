@@ -1,0 +1,52 @@
+package mail
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+const contactsDeniedNotice = "Recipient suggestions need the Contacts.Read permission. " +
+	"Review permissions in Accounts to turn them on. Sending is not affected."
+
+// setContacts replaces the recipient suggestions with the ones the cached
+// contacts offer.
+func (v *View) setContacts(contacts []domainmail.Contact) {
+	suggestions := domainmail.ContactSuggestions(contacts)
+	v.contactSuggestions = make([]components.RecipientSuggestion, 0, len(suggestions))
+	for _, suggestion := range suggestions {
+		v.contactSuggestions = append(v.contactSuggestions, components.RecipientSuggestion{
+			DisplayName: suggestion.DisplayName,
+			Address:     suggestion.Address,
+		})
+	}
+}
+
+// applyContactsReport takes the contacts a finished sync cached and records
+// whether it was denied them. Contacts belong to the account, not to a folder,
+// so they apply even when the folder snapshot is dropped because the user moved
+// to another folder meanwhile. A sync that failed before it reached the contacts
+// says nothing, so the last answer stays.
+func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, snapshot mailSnapshot, snapErr error) {
+	if snapErr == nil && snapshot.contactsLoaded {
+		v.setContacts(snapshot.contacts)
+	}
+	if syncErr != nil {
+		return
+	}
+	v.contactsAccessDenied = report.ContactsAccessDenied
+}
+
+// buildContactsNotice says, without blocking anything, why a composer has no
+// recipient suggestions, when the account was denied its contacts.
+func (v *View) buildContactsNotice(c *ui.Context) {
+	if !v.contactsAccessDenied || len(v.contactSuggestions) > 0 {
+		return
+	}
+	ui.Text(c.Key("mail-contacts-notice"), contactsDeniedNotice).
+		FontSize(theme.Caption(c)).
+		TextColor(theme.Of(c).TextMuted)
+}
