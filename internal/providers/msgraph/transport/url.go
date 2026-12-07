@@ -296,6 +296,14 @@ func (a Authority) MasterCategoriesURL() (URL, error) {
 	return a.buildURL("me/outlook/masterCategories", "$select=id,displayName,color")
 }
 
+// ContactsURL returns GET /v1.0/me/contacts selecting only the identifier, the
+// display name and the mail addresses, 100 to a page. It is always v1.0, never
+// beta, and never asks for phone numbers, street addresses, notes, photos or
+// any other contact detail.
+func (a Authority) ContactsURL() (URL, error) {
+	return a.buildURL("me/contacts", "$select=id,displayName,emailAddresses&$top=100")
+}
+
 // MessageBodyURL returns GET /v1.0/me/messages/{id}?$select=body.
 func (a Authority) MessageBodyURL(messageID string) (URL, error) {
 	p, err := messageItemRelPath(messageID)

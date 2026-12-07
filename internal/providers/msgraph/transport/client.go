@@ -46,6 +46,8 @@ const (
 	ReadCalendarSettings
 	// ReadMasterCategories reads the mailbox category catalog.
 	ReadMasterCategories
+	// ReadContacts reads the mailbox contacts that recipient suggestions use.
+	ReadContacts
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.

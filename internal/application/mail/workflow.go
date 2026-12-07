@@ -66,12 +66,18 @@ const (
 // read it. MasterCategoriesSyncFailed is true when the catalog could not be
 // read or cached for any other reason. Either way the previously cached
 // catalog stays and the mail sync itself is unaffected.
+//
+// ContactsAccessDenied and ContactsSyncFailed say the same of the contacts that
+// recipient suggestions use: denied means the account never granted the
+// permission to read them, and either way the cached contacts stay.
 type SyncReport struct {
 	FolderCount                  int
 	PageCount                    int
 	NewInboxMessages             []NewInboxMessage
 	MasterCategoriesAccessDenied bool
 	MasterCategoriesSyncFailed   bool
+	ContactsAccessDenied         bool
+	ContactsSyncFailed           bool
 }
 
 // Format prints counts only for every verb, as the new messages hold senders

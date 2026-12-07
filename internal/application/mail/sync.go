@@ -86,6 +86,9 @@ func (w *MailWorkflow) synchronizeReserved(
 	if err := w.syncMasterCategories(ctx, &report); err != nil {
 		return report, err
 	}
+	if err := w.syncContacts(ctx, &report); err != nil {
+		return report, err
+	}
 	w.recovery.MarkMailSyncReady()
 	return report, nil
 }

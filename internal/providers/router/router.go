@@ -482,6 +482,18 @@ func (r *AccountProviderRouter) ListMasterCategories(
 	return backend.ListMasterCategories(ctx, accountID)
 }
 
+// ListContacts enforces MailActionReadContacts before dispatching.
+func (r *AccountProviderRouter) ListContacts(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domainmail.Contact, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionReadContacts)
+	if err != nil {
+		return nil, err
+	}
+	return backend.ListContacts(ctx, accountID)
+}
+
 // SetMessageCategories enforces MailActionSetCategories before dispatching.
 func (r *AccountProviderRouter) SetMessageCategories(
 	ctx context.Context,

@@ -334,9 +334,10 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 		Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
-				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Calendars.ReadWrite, and offline_access "+
+				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access "+
 					"so reading, sending, deleting, and managing mail and calendar events work right away. "+
-					"MailboxSettings.Read only reads your mail category names and colors.")
+					"MailboxSettings.Read only reads your mail category names and colors. "+
+					"Contacts.Read is used to suggest email addresses while composing messages, and reads only contact names and email addresses.")
 			},
 		},
 	})

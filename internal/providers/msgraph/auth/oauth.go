@@ -133,13 +133,14 @@ func Authorize(ctx context.Context, req AuthorizeRequest) (TokenResponse, error)
 
 // Refresh exchanges a saved refresh token for a fresh access token (and optional rotated refresh token).
 //
-// A refresh token granted before MailboxSettings.Read was requested cannot be
-// exchanged for it, and the token endpoint answers invalid_grant. When the
-// caller asked for the current scopes, Refresh then retries once with
-// config.LegacyScopes so that sign-in keeps working; mail categories stay
-// unreadable until the user reviews permissions. The retry is made only after
-// the first request failed definitively, never after any other failure, and
-// its result is final.
+// A refresh token granted before Contacts.Read, or before MailboxSettings.Read,
+// cannot be exchanged for them, and the token endpoint answers invalid_grant.
+// When the caller asked for the current scopes, Refresh then retries with each
+// of config.FallbackScopeSets in order (without Contacts.Read, then without
+// MailboxSettings.Read as well) so that sign-in keeps working; recipient
+// suggestions and mail categories stay unavailable until the user reviews
+// permissions. A retry is made only after the previous request failed
+// definitively, never after any other failure, and the last result is final.
 func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
 	scope := req.Scope
 	if scope == 0 {
@@ -152,8 +153,14 @@ func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
 		return TokenResponse{}, ErrServiceUnavailable
 	}
 	response, err := postRefresh(ctx, req, scope.Scopes())
-	if errors.Is(err, ErrSignInExpired) && scope == config.PermissionCurrent {
-		return postRefresh(ctx, req, config.LegacyScopes())
+	if scope != config.PermissionCurrent {
+		return response, err
+	}
+	for _, fallback := range config.FallbackScopeSets() {
+		if !errors.Is(err, ErrSignInExpired) {
+			break
+		}
+		response, err = postRefresh(ctx, req, fallback)
 	}
 	return response, err
 }
