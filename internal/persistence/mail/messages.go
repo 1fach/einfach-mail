@@ -32,6 +32,7 @@ var messageColumns = []messageColumn{
 	{name: "preview", nullable: true},
 	{name: "has_attachments", nullable: true},
 	{name: "importance", nullable: true},
+	{name: "inference_classification", nullable: true},
 }
 
 func messageColumnsSQL(render func(string) string) string {
@@ -359,6 +360,46 @@ func (c *Cache) SetMessageFollowUpFlagStatus(
 	})
 }
 
+// SetMessageInferenceClassification stores a confirmed Focused or Other value
+// and clears the folder write marker atomically.
+func (c *Cache) SetMessageInferenceClassification(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	classification domainmail.InferenceClassification,
+) error {
+	if err := c.checkFolder(folder); err != nil {
+		return err
+	}
+	name, ok := inferenceClassificationName(classification)
+	if !ok {
+		return appshared.ErrCacheInvalidData
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(
+			ctx,
+			`UPDATE mail_messages SET inference_classification = ?4
+			 WHERE account_id = ?1 AND folder_id = ?2 AND message_id = ?3`,
+			folder.AccountID().Value(),
+			folder.FolderID().Value(),
+			messageID.Value(),
+			name,
+		)
+		if err != nil {
+			return mapStorageError("update message inference classification", err)
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapStorageError("inspect updated classification rows", err)
+		}
+		if affected == 0 {
+			return appmail.ErrMessageNotCached
+		}
+		return deleteFolderWriteSyncRequirement(ctx, tx, folder)
+	})
+}
+
 // RemoveCachedMessage deletes a message the provider confirmed deleted
 // permanently, with its body, and clears the folder write marker atomically.
 func (c *Cache) RemoveCachedMessage(
@@ -597,6 +638,8 @@ type rawMessage struct {
 	preview             sql.NullString
 	hasAttachments      sql.NullInt64
 	importance          sql.NullString
+
+	inferenceClassification sql.NullString
 }
 
 type rowScanner interface {
@@ -619,6 +662,7 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 		&raw.preview,
 		&raw.hasAttachments,
 		&raw.importance,
+		&raw.inferenceClassification,
 	)
 	if err != nil {
 		return rawMessage{}, err
@@ -644,6 +688,7 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.preview,
 		&raw.hasAttachments,
 		&raw.importance,
+		&raw.inferenceClassification,
 		&bodyType,
 		&bodyContent,
 	)
@@ -692,6 +737,11 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		return domainmail.Message{}, err
 	}
 
+	classification, err := decodeInferenceClassification(raw.inferenceClassification)
+	if err != nil {
+		return domainmail.Message{}, err
+	}
+
 	metadata := domainmail.NewMessageMetadata(
 		domainmail.NewMessageOrigin(from, sender),
 		receivedAt,
@@ -701,7 +751,8 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		WithFollowUpFlagStatus(flagStatus).
 		WithPreview(previewOpt).
 		WithHasAttachments(hasAttachments).
-		WithImportance(importance)
+		WithImportance(importance).
+		WithInferenceClassification(classification)
 
 	return domainmail.NewMessage(folder, msgID, metadata), nil
 }
@@ -737,6 +788,34 @@ func decodeImportance(col sql.NullString) (domainshared.Option[domainmail.Import
 		return domainshared.Some(domainmail.ImportanceHigh), nil
 	default:
 		return domainshared.None[domainmail.Importance](), appshared.ErrCacheInvalidData
+	}
+}
+
+// decodeInferenceClassification reads the nullable Focused or Other value. NULL
+// is unknown. The column's CHECK allows only the two names, so another value
+// means a damaged cache.
+func decodeInferenceClassification(col sql.NullString) (domainshared.Option[domainmail.InferenceClassification], error) {
+	if !col.Valid {
+		return domainshared.None[domainmail.InferenceClassification](), nil
+	}
+	switch col.String {
+	case "focused":
+		return domainshared.Some(domainmail.InferenceClassificationFocused), nil
+	case "other":
+		return domainshared.Some(domainmail.InferenceClassificationOther), nil
+	default:
+		return domainshared.None[domainmail.InferenceClassification](), appshared.ErrCacheInvalidData
+	}
+}
+
+func inferenceClassificationName(classification domainmail.InferenceClassification) (string, bool) {
+	switch classification {
+	case domainmail.InferenceClassificationFocused:
+		return "focused", true
+	case domainmail.InferenceClassificationOther:
+		return "other", true
+	default:
+		return "", false
 	}
 }
 

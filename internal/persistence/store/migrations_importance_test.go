@@ -58,7 +58,7 @@ func seedSyncedCache(t *testing.T, db *sql.DB, queryVersion int) {
 	}
 }
 
-// requireRestartedScan checks the state migration 22 leaves behind: the old
+// requireRestartedScan checks the state the mail-scan migrations (21, 22 and 25) leave behind: the old
 // links are gone, a folder that caches messages restarts as a replacement scan
 // awaiting its initial query, and an empty folder restarts as a plain initial
 // sync. baseRevision is the revision each folder held before the migrations.
@@ -147,8 +147,8 @@ func TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan
 	if err != nil || version != store.LatestSchemaVersion || store.LatestSchemaVersion < 22 {
 		t.Fatalf("schema version = (%d, %v), latest = %d, want the latest at or after 22", version, err, store.LatestSchemaVersion)
 	}
-	if store.MessageQueryVersion != 5 {
-		t.Fatalf("MessageQueryVersion = %d, want 5", store.MessageQueryVersion)
+	if store.MessageQueryVersion < 5 {
+		t.Fatalf("MessageQueryVersion = %d, want at least 5", store.MessageQueryVersion)
 	}
 	requireImportanceUnknownAndRowsKept(t, db)
 
@@ -160,12 +160,12 @@ func TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan
 	if err := db.QueryRowContext(ctx, `SELECT query_version FROM mail_account_sync_scope WHERE account_id = 'account'`).Scan(&queryVersion); err != nil || queryVersion != store.MessageQueryVersion {
 		t.Fatalf("query_version = (%d, %v), want %d", queryVersion, err, store.MessageQueryVersion)
 	}
-	requireRestartedScan(t, db, 1)
+	requireRestartedScan(t, db, 2)
 }
 
 // TestMigrations_ImportanceFromSchema20RestartsTheScanOnce checks that
-// migrations 21 and 22 compose: a cache upgraded across both ends in the one
-// restarted scan, with the revision bumped by each migration.
+// migrations 21, 22 and 25 compose: a cache upgraded across all of them ends in
+// the one restarted scan, with the revision bumped by each migration.
 func TestMigrations_ImportanceFromSchema20RestartsTheScanOnce(t *testing.T) {
 	t.Parallel()
 
@@ -183,7 +183,7 @@ func TestMigrations_ImportanceFromSchema20RestartsTheScanOnce(t *testing.T) {
 		t.Fatalf("schema version = (%d, %v), want %d", version, err, store.LatestSchemaVersion)
 	}
 	requireImportanceUnknownAndRowsKept(t, db)
-	requireRestartedScan(t, db, 2)
+	requireRestartedScan(t, db, 3)
 
 	var attachments sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT has_attachments FROM mail_messages WHERE message_id = 'one'`).Scan(&attachments); err != nil || attachments.Valid {

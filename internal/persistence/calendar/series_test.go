@@ -508,6 +508,7 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN is_all_day`,
 		`ALTER TABLE mail_messages DROP COLUMN has_attachments`,
 		`ALTER TABLE mail_messages DROP COLUMN importance`,
+		`ALTER TABLE mail_messages DROP COLUMN inference_classification`,
 		`ALTER TABLE calendar_events DROP COLUMN reminder_minutes`,
 		`ALTER TABLE calendar_events DROP COLUMN is_online_meeting`,
 		`ALTER TABLE calendar_events DROP COLUMN online_meeting_provider`,

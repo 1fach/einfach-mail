@@ -15,8 +15,8 @@ import (
 var rescanCutoff = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // rescanFixture is a cache that was last synchronized under an older schema
-// and then upgraded: three cached messages with no attachment flag or
-// importance, a folder write marker, and a pending send.
+// and then upgraded: three cached messages with no attachment flag,
+// importance, or inference classification, a folder write marker, and a pending send.
 type rescanFixture struct {
 	env     *mailTestEnv
 	inbox   domainmail.FolderReference
@@ -26,7 +26,7 @@ type rescanFixture struct {
 }
 
 // newUpgradedRescanFixture rewinds a synchronized cache to schema fromSchema
-// (20 or 21) and reopens it, so every later migration runs once.
+// (20, 21, 22 or 24) and reopens it, so every later migration runs once.
 func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -63,10 +63,16 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	}
 
 	// Rewind to what an older cache held, then reopen so the migrations run.
-	rewind := append(
-		[]string{`DROP TABLE mail_signature`, `ALTER TABLE mail_messages DROP COLUMN importance`},
-		dropCalendarReminderColumns...,
-	)
+	rewind := []string{`ALTER TABLE mail_messages DROP COLUMN inference_classification`}
+	if fromSchema < 24 {
+		rewind = append(rewind, dropCalendarReminderColumns...)
+	}
+	if fromSchema < 23 {
+		rewind = append(rewind, `DROP TABLE mail_signature`)
+	}
+	if fromSchema < 22 {
+		rewind = append(rewind, `ALTER TABLE mail_messages DROP COLUMN importance`)
+	}
 	switch fromSchema {
 	case 20:
 		rewind = append(rewind,
@@ -75,6 +81,8 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 		)
 	case 21:
 		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 4`)
+	case 22, 24:
+		rewind = append(rewind, `UPDATE mail_account_sync_scope SET query_version = 5`)
 	default:
 		t.Fatalf("no rewind to schema %d", fromSchema)
 	}
