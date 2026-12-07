@@ -11,6 +11,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 )
 
@@ -280,5 +281,60 @@ func TestWriteReadinessMessageNamesTheShownPeriod(t *testing.T) {
 	h.tt.Frame()
 	if !h.tt.HasText("Sync this calendar month before creating, editing, or deleting appointments.") {
 		t.Fatalf("texts = %q", h.tt.Texts())
+	}
+}
+
+// A view without a workflow shows what switching period leaves behind, since
+// nothing loads over it.
+func viewAt(t *testing.T, h *harness, now time.Time) *View {
+	t.Helper()
+	clock := components.ClockAt(time.UTC, now)
+	v := NewView(Options{Account: h.account, Clock: &clock, SkipInitialLoad: true})
+	t.Cleanup(v.Close)
+	return v
+}
+
+func TestSwitchingPeriodResetsWhatBelongedToTheOldOne(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	v := viewAt(t, h, time.Date(2030, time.January, 2, 10, 0, 0, 0, time.UTC))
+	cancelled := false
+	v.refreshCancel = func() { cancelled = true }
+	requestID := v.requestID
+	v.events = []domaincalendar.Occurrence{{}}
+	v.status = statusUpToDate
+	v.lastSync = time.Unix(1, 0)
+	v.hoursOpened = true
+	v.selected = domainshared.Some(agendaKey{})
+	v.writeReadiness = appshared.CalendarWriteReady
+	v.miniMonth = date(2000, time.January, 1)
+	*v.moreOpen(date(2030, time.January, 2)) = true
+
+	v.SetPeriod(PeriodWorkWeek)
+
+	switch {
+	case !cancelled || v.refreshCancel != nil:
+		t.Error("the running refresh was not cancelled")
+	case v.requestID == requestID:
+		t.Error("an answer to the old period's request would still apply")
+	case v.events != nil || !v.lastSync.IsZero() || v.status != statusIdle:
+		t.Errorf("events %v, lastSync %v, status %v", v.events, v.lastSync, v.status)
+	case v.hoursOpened:
+		t.Error("the hours scroll was not reset")
+	case v.selected.IsSome() || *v.moreOpen(date(2030, time.January, 2)):
+		t.Error("the selection or an open list stayed")
+	case v.writeReadiness != appshared.CalendarViewSyncRequired:
+		t.Errorf("writeReadiness = %v", v.writeReadiness)
+	case v.miniMonth != date(2030, time.January, 1):
+		// The work week of Monday Dec 31 is mostly in January.
+		t.Errorf("miniMonth = %v, want the week's mostly-covered month", v.miniMonth)
+	}
+}
+
+func TestNewEventOnAWeekendOfAWorkWeekStartsOnItsFirstDay(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	v := viewAt(t, h, time.Date(2030, time.January, 12, 10, 0, 0, 0, time.UTC))
+	v.SetPeriod(PeriodWorkWeek)
+	if got, want := v.newEventDay(), date(2030, time.January, 7); got != want {
+		t.Fatalf("new event day = %v, want %v: the anchor lies outside the period", got, want)
 	}
 }

@@ -133,9 +133,47 @@ func TestMonthGridTabVisitsTheAnchorDayThenLeaves(t *testing.T) {
 	h.tt.Key(0, ui.KeyTab)
 	h.tt.Frame()
 	for _, info := range h.tt.AccessAll() {
-		if info.Focused && strings.HasPrefix(info.Name, "Thursday, January 10") {
-			t.Fatalf("Tab moved on to the next day header %q", info.Name)
+		inGrid := info.Role == ui.RoleButton && (strings.HasPrefix(info.Name, "Thursday, January 10") || strings.Contains(info.Name, " UTC–"))
+		if info.Focused && inGrid {
+			t.Fatalf("Tab moved on to another day or event of the grid: %q", info.Name)
 		}
+	}
+}
+
+// Only the anchor's day header takes the movement keys: another day's header,
+// given the focus, leaves the anchor where it is.
+func TestMonthGridKeysMoveOnlyFromTheAnchorsDay(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	before := h.cal.anchor
+	h.focusDay(utcMidnight(2030, 1, 10))
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if h.cal.anchor != before {
+		t.Fatalf("a key on a day that is not the anchor moved the anchor from %v to %v", before, h.cal.anchor)
+	}
+}
+
+// A day that drops to three events or fewer needs no "+N more" list, and does
+// not reopen one when it grows again.
+func TestMonthDayClosesItsMoreListWhenItFits(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	ninth := date(2030, time.January, 9)
+	h.clickButton(moreOnTheNinth)
+	if !*h.cal.moreOpen(ninth) {
+		t.Fatal("the list did not open")
+	}
+	all := slices.Clone(h.cal.events)
+	h.cal.events = slices.DeleteFunc(slices.Clone(all), func(event domaincalendar.Occurrence) bool {
+		return event.ID().Value() == "event-e4"
+	})
+	h.tt.Frame()
+	if *h.cal.moreOpen(ninth) {
+		t.Fatal("a day that fits kept its list open")
+	}
+	h.cal.events = all
+	h.tt.Frame()
+	if *h.cal.moreOpen(ninth) {
+		t.Fatal("the list reopened when the day grew again")
 	}
 }
 

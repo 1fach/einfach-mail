@@ -35,8 +35,9 @@ func (v *View) eventsKnown() bool {
 }
 
 // buildGrid builds a day, work week or week as day columns: a header strip, an
-// all-day row and a scrolling 24-hour timeline. Events keep the period's flat order in
-// the tree, so Tab and assistive technology read them as the agenda does.
+// all-day row and a scrolling 24-hour timeline. Events keep the period's flat
+// order in the tree, so Tab and assistive technology read them as the agenda
+// does.
 func (v *View) buildGrid(c *ui.Context, agenda periodAgenda) {
 	p := theme.Of(c)
 	if !v.hoursOpened && v.eventsKnown() {
