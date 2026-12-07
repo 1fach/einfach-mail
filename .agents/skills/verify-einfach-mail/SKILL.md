@@ -10,7 +10,7 @@ Use this skill to build, launch in isolation, drive, capture proof for, and tear
 ## Surface & Isolation
 
 - **Primary surface:** Native Linux desktop window (`Einfach Mail`, built pure-Go with `CGO_ENABLED=0` using `github.com/egoist/mygo` / GTK3 on Wayland/X11) driven through Linux AT-SPI via `orca computer`.
-- **Secondary surface:** Headless in-memory UI simulation (`github.com/egoist/mygo/ui.Tester`) and `go tool mygo vet` covering [internal/app/app_test.go](../../../../internal/app/app_test.go) and all packages under `internal/ui/{theme,components,settings,account,workspace,mail,calendar}`.
+- **Secondary surface:** Headless in-memory UI simulation (`github.com/egoist/mygo/ui.Tester`) and `go tool mygo vet` covering [internal/app/app_test.go](../../../../internal/app/app_test.go) and all packages under `internal/ui/{theme,icons,components,settings,account,workspace,mail,calendar}`.
 - **Per-run isolation:** `launch` builds into `/tmp/einfach-mail-verify-<run-id>/bin/einfach-mail` and overrides `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` under `/tmp/einfach-mail-verify-<run-id>/xdg/` while preserving `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DISPLAY`, and `DBUS_SESSION_BUS_ADDRESS`. Never reuse a `--run-id` that already owns a live PID.
 - **Preview & production modes:**
   - Default (no `--preview`): Launches production mode wired with Microsoft Graph + Exchange EWS providers, encrypted SQLite persistence, and `mygo.App.RequestSingleInstanceLock()`. Only one production instance can hold the desktop single-instance lock at a time; shut down any prior production instance before launching another.
