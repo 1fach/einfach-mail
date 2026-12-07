@@ -100,7 +100,7 @@ for info in packages:
                 errors.append(f"{pkg} imports {imp}; shared UI helpers must not import domain or application")
         if pkg == ICONS:
             for imp in imports:
-                if in_layer(imp, MODULE):
+                if in_layer(imp, MODULE) or ("." in imp and imp != "github.com/egoist/mygo/ui"):
                     errors.append(f"{pkg} imports {imp}; icons production code may import only the standard library and mygo/ui")
 
 if errors:
