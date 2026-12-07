@@ -74,19 +74,24 @@ func NewReplyAddressing(replyTo []Recipient, from shared.Option[Recipient], to, 
 
 // ReplyAll computes who a reply all goes to. Reply-To replaces From as the
 // first To recipient, the original To follows, and the original Cc becomes Cc.
-// self is removed from every list, case-insensitively, so the account never
-// addresses itself, including when it sent the source message.
-func (a ReplyAddressing) ReplyAll(self Recipient) (ReplyAllRecipients, error) {
+// self and the account's aliases are removed from every list,
+// case-insensitively, so the account never addresses itself, including when it
+// sent the source message or received it at an alias.
+func (a ReplyAddressing) ReplyAll(self Recipient, aliases ...Recipient) (ReplyAllRecipients, error) {
 	answer := a.replyTo
 	if len(answer) == 0 {
 		if from, ok := a.from.Get(); ok {
 			answer = []Recipient{from}
 		}
 	}
+	isOwn := func(recipient Recipient) bool {
+		return strings.EqualFold(recipient.address, self.address) ||
+			slices.ContainsFunc(aliases, func(alias Recipient) bool { return strings.EqualFold(recipient.address, alias.address) })
+	}
 	others := func(list ...[]Recipient) []Recipient {
 		var out []Recipient
 		for _, recipient := range slices.Concat(list...) {
-			if !strings.EqualFold(recipient.address, self.address) {
+			if !isOwn(recipient) {
 				out = append(out, recipient)
 			}
 		}
