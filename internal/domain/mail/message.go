@@ -213,6 +213,8 @@ type MessageMetadata struct {
 	importance         shared.Option[Importance]
 
 	inferenceClassification shared.Option[InferenceClassification]
+
+	categories shared.Option[[]CategoryName]
 }
 
 // NewMessageMetadata creates message-list metadata with no subject, follow-up
@@ -302,6 +304,31 @@ func (m MessageMetadata) InferenceClassification() shared.Option[InferenceClassi
 	return m.inferenceClassification
 }
 
+// WithCategories returns a copy with the message's categories. None means they
+// are unknown, and Some of an empty list means the message has none. The list
+// is copied.
+func (m MessageMetadata) WithCategories(categories shared.Option[[]CategoryName]) MessageMetadata {
+	m.categories = copyCategories(categories)
+	return m
+}
+
+// Categories returns a copy of the message's categories.
+//
+// None means they are unknown: the provider has not sent them, or sent
+// something unusable. It never means the message has none, which is Some of an
+// empty list.
+func (m MessageMetadata) Categories() shared.Option[[]CategoryName] {
+	return copyCategories(m.categories)
+}
+
+func copyCategories(categories shared.Option[[]CategoryName]) shared.Option[[]CategoryName] {
+	list, ok := categories.Get()
+	if !ok {
+		return categories
+	}
+	return shared.Some(append(make([]CategoryName, 0, len(list)), list...))
+}
+
 // ApplyPatch applies the changed fields in patch.
 func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.subject.applyTo(&m.subject)
@@ -314,13 +341,16 @@ func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.hasAttachments.applyTo(&m.hasAttachments)
 	patch.importance.applyTo(&m.importance)
 	patch.inferenceClassification.applyTo(&m.inferenceClassification)
+	if patch.categories.set {
+		m.categories = copyCategories(patch.categories.value)
+	}
 }
 
 func (m MessageMetadata) String() string {
 	return fmt.Sprintf(
 		"MessageMetadata{subject: %s, origin: %v, received_at: %s, read_state: %v, "+
 			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
-			"inference_classification: %v}",
+			"inference_classification: %v, categories: %v}",
 		shared.Redacted,
 		m.origin,
 		shared.Redacted,
@@ -330,6 +360,7 @@ func (m MessageMetadata) String() string {
 		m.hasAttachments,
 		m.importance,
 		m.inferenceClassification,
+		m.categories,
 	)
 }
 
@@ -375,6 +406,8 @@ type MessageMetadataPatch struct {
 	importance         fieldUpdate[shared.Option[Importance]]
 
 	inferenceClassification fieldUpdate[shared.Option[InferenceClassification]]
+
+	categories fieldUpdate[shared.Option[[]CategoryName]]
 }
 
 // SetSubject replaces or clears the subject when the patch is applied.
@@ -430,6 +463,12 @@ func (p *MessageMetadataPatch) SetInferenceClassification(classification shared.
 	p.inferenceClassification = setTo(classification)
 }
 
+// SetCategories replaces the categories, or makes them unknown with None, when
+// the patch is applied. The list is copied.
+func (p *MessageMetadataPatch) SetCategories(categories shared.Option[[]CategoryName]) {
+	p.categories = setTo(copyCategories(categories))
+}
+
 // CompleteMessage builds a new message when the patch sets the subject, from,
 // sender, received instant, and read state.
 //
@@ -451,7 +490,8 @@ func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.
 		WithPreview(p.preview.value).
 		WithHasAttachments(p.hasAttachments.value).
 		WithImportance(p.importance.value).
-		WithInferenceClassification(p.inferenceClassification.value)
+		WithInferenceClassification(p.inferenceClassification.value).
+		WithCategories(p.categories.value)
 	return NewMessage(folder, id, metadata), true
 }
 
@@ -459,7 +499,7 @@ func (p MessageMetadataPatch) String() string {
 	return fmt.Sprintf(
 		"MessageMetadataPatch{subject: %v, from: %v, sender: %v, received_at: %v, read_state: %v, "+
 			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
-			"inference_classification: %v}",
+			"inference_classification: %v, categories: %v}",
 		p.subject,
 		p.from,
 		p.sender,
@@ -470,6 +510,7 @@ func (p MessageMetadataPatch) String() string {
 		p.hasAttachments,
 		p.importance,
 		p.inferenceClassification,
+		p.categories,
 	)
 }
 

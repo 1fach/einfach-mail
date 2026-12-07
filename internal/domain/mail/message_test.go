@@ -1,6 +1,7 @@
 package mail_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestMessageMetadataPatchPreservesUnchangedFields(t *testing.T) {
 	original := syntheticMetadata(t).WithPreview(shared.Some(preview(t, "Synthetic")))
 	metadata := original
 	metadata.ApplyPatch(mail.MessageMetadataPatch{})
-	if metadata != original {
+	if !reflect.DeepEqual(metadata, original) {
 		t.Error("an empty patch changed the metadata")
 	}
 }
@@ -302,7 +303,7 @@ func TestDeltaChangesAndProgressExposeTheirParts(t *testing.T) {
 	var patch mail.MessageMetadataPatch
 	patch.SetReadState(mail.ReadStateUnread)
 	upsert := mail.NewUpsertChange(messageID(t, "message-1"), patch)
-	if got, ok := upsert.Upsert(); !ok || got != patch || upsert.IsRemoved() {
+	if got, ok := upsert.Upsert(); !ok || !reflect.DeepEqual(got, patch) || upsert.IsRemoved() {
 		t.Error("upsert change lost its patch")
 	}
 	removed := mail.NewRemovedChange(messageID(t, "message-2"))
