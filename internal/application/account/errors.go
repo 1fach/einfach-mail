@@ -10,6 +10,8 @@ var (
 	ErrSignInCancelled = errors.New("sign-in was cancelled")
 	// ErrInvalidConnectionDetails reports an invalid Exchange endpoint, mailbox, or sign-in identity.
 	ErrInvalidConnectionDetails = errors.New("the Exchange server details are invalid")
+	// ErrInvalidDiscoverySeed reports an Exchange homepage or Autodiscover URL that is not a valid HTTPS URL.
+	ErrInvalidDiscoverySeed = errors.New("invalid EWS discovery seed URL")
 	// ErrAutodiscoverFailed reports that Autodiscover found no usable EWS endpoint.
 	ErrAutodiscoverFailed = errors.New("the Exchange Autodiscover lookup found no usable EWS endpoint")
 	// ErrAutodiscoverAuthRequired reports that Autodiscover requires credentials to respond.
