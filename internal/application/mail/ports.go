@@ -345,6 +345,12 @@ type MailCache interface {
 		accountID domainshared.AccountID,
 		categories []domainmail.MasterCategory,
 	) error
+	// ListContacts returns the cached contacts in provider order.
+	ListContacts(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Contact, error)
+	// ReplaceContacts replaces the cached contact snapshot, keeping the order of
+	// contacts, in one transaction. A list the cache cannot store leaves the
+	// snapshot unchanged.
+	ReplaceContacts(ctx context.Context, accountID domainshared.AccountID, contacts []domainmail.Contact) error
 	// FolderWriteSyncRequired reports whether folder is blocked until a
 	// complete delta round commits.
 	FolderWriteSyncRequired(ctx context.Context, folder domainmail.FolderReference) (bool, error)
@@ -504,6 +510,12 @@ type MailProvider interface {
 	// appshared.ErrUnsupportedOperation, and a mailbox that denies the catalog
 	// returns appshared.ErrAccessDenied.
 	ListMasterCategories(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.MasterCategory, error)
+	// ListContacts reads the mailbox contacts that recipient suggestions use. It
+	// is a read and is safe to cancel. A provider without contacts returns
+	// appshared.ErrUnsupportedOperation, and a mailbox that denies them returns
+	// appshared.ErrAccessDenied. Contacts are private: implementations must not
+	// log them or put them in an error.
+	ListContacts(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Contact, error)
 	// SetMessageCategories replaces one message's categories and returns the
 	// confirmed list, or ErrMessageUpdateOutcomeUnknown. The request is never
 	// retried. Category names are private: implementations must not log them or

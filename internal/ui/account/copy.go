@@ -132,10 +132,11 @@ func CacheRemovalErrorMessage(err error) string {
 
 // PermissionReviewDisclosure explains the requested Microsoft Graph permission scopes.
 func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
-	const fullScopeSummary = "Microsoft will review the delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Calendars.ReadWrite, and offline_access."
+	const fullScopeSummary = "Microsoft will review the delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access."
 	switch request {
 	case appaccount.PermissionCurrent:
 		return fullScopeSummary + " MailboxSettings.Read is used to read your mail category names and colors. " +
+			"Contacts.Read is used to suggest email addresses while composing messages. " +
 			"Continue opens Microsoft in your system browser."
 	case appaccount.PermissionMailReadWrite:
 		return fullScopeSummary + " Mail.ReadWrite is used to set read state, update or clear follow-up flags, move messages between folders, manage mail folders, and delete selected messages. " +

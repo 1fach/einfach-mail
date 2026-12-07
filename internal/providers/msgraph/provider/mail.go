@@ -705,6 +705,14 @@ func (p *Provider) ListMasterCategories(
 	})
 }
 
+// ListContacts reads the mailbox contacts from the v1.0 endpoint. It is a
+// read, so a rate limit may be retried by the transport.
+func (p *Provider) ListContacts(ctx context.Context, accountID shared.AccountID) ([]domainmail.Contact, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.Contact, error) {
+		return p.api.ListContacts(opCtx, token)
+	})
+}
+
 // SetMessageCategories replaces one message's categories without retrying and
 // returns the list the server echoed back.
 func (p *Provider) SetMessageCategories(

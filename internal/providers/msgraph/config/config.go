@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -181,6 +182,18 @@ const (
 
 var fullScopes = []string{
 	"Calendars.ReadWrite",
+	"Contacts.Read",
+	"Mail.ReadWrite",
+	"Mail.Send",
+	"MailboxSettings.Read",
+	"User.Read",
+	"offline_access",
+}
+
+// scopesWithoutContacts are the delegated scopes of a sign-in that predates
+// reading contacts with Contacts.Read.
+var scopesWithoutContacts = []string{
+	"Calendars.ReadWrite",
 	"Mail.ReadWrite",
 	"Mail.Send",
 	"MailboxSettings.Read",
@@ -237,6 +250,15 @@ func LegacyScopes() []string {
 	out := make([]string, len(legacyScopes))
 	copy(out, legacyScopes)
 	return out
+}
+
+// FallbackScopeSets returns fresh copies of the scope sets a silent refresh
+// tries, in order, after the current scopes fail with invalid_grant: first the
+// scopes without Contacts.Read, then LegacyScopes. Each drops the newest
+// permission an older refresh token cannot be exchanged for, so such a sign-in
+// keeps working.
+func FallbackScopeSets() [][]string {
+	return [][]string{slices.Clone(scopesWithoutContacts), LegacyScopes()}
 }
 
 // Endpoints holds the Microsoft Entra authorization/token endpoints and Graph /me endpoint.

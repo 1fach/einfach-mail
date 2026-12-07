@@ -105,6 +105,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionSetInferenceClassification,
 		account.MailActionSetCategories,
 		account.MailActionSendFromAlias,
+		account.MailActionReadContacts,
 	}
 }
 
