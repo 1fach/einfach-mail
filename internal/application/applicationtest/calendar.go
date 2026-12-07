@@ -394,8 +394,12 @@ func (c *CalendarCache) CommitEventCreation(
 	if err := c.begin("CommitEventCreation", creation.View().AccountID()); err != nil {
 		return err
 	}
-	entry := c.ensureLocked(creation.View())
-	entry.events = append(entry.events, event)
+	own := c.ensureLocked(creation.View())
+	for _, entry := range c.views {
+		if entry == own || event.Time().Overlaps(entry.view.Range()) {
+			entry.events = append(entry.events, event)
+		}
+	}
 	c.pending = domainshared.None[domaincalendar.PendingEventCreation]()
 	return nil
 }
