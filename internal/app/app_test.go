@@ -213,6 +213,24 @@ func TestAppearanceSettingsAdapterRoundTrip(t *testing.T) {
 	}
 }
 
+// A non-empty override that cannot name a file must fail, not fall back to the
+// default preferences location.
+func TestAppearanceSettingsAdapterRejectsUnusableOverridePath(t *testing.T) {
+	adapter := newAppearanceSettingsAdapter("   ")
+	if _, err := adapter.Load(); err == nil {
+		t.Fatal("Load with an unusable override path succeeded")
+	}
+	if err := adapter.Save(uisettings.AppearanceSettings{}); err == nil {
+		t.Fatal("Save with an unusable override path succeeded")
+	}
+}
+
+func TestOpenEwsSettingsStoreRejectsUnusableOverridePath(t *testing.T) {
+	if store, err := openEwsSettingsStore("   "); err == nil {
+		t.Fatalf("openEwsSettingsStore with an unusable override path = %v, want error", store)
+	}
+}
+
 func TestAppearanceSettingsAdapterMapsEveryNotificationPreference(t *testing.T) {
 	t.Parallel()
 	for _, pref := range []uisettings.NotificationPreference{
