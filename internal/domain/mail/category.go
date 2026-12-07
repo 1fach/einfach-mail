@@ -20,8 +20,7 @@ const (
 	// provider reads.
 	MaxMasterCategories = 500
 
-	maxMasterCategoryIDBytes = 512
-	redactedCategoryName     = "CategoryName(" + shared.Redacted + ")"
+	redactedCategoryName = "CategoryName(" + shared.Redacted + ")"
 )
 
 var (
@@ -150,14 +149,14 @@ func ParseCategoryName(raw string) (CategoryName, error) {
 		return CategoryName{}, ErrInvalidCategoryName
 	}
 	for _, r := range trimmed {
-		if isForbiddenCategoryRune(r) {
+		if isForbiddenTextRune(r) {
 			return CategoryName{}, ErrInvalidCategoryName
 		}
 	}
 	return CategoryName{value: trimmed}, nil
 }
 
-func isForbiddenCategoryRune(r rune) bool {
+func isForbiddenTextRune(r rune) bool {
 	switch {
 	case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
 		return true
@@ -201,11 +200,21 @@ type MasterCategory struct {
 // not valid UTF-8, or holds a control character, when displayName is the zero
 // CategoryName, or when color is not None or a preset.
 func NewMasterCategory(id string, displayName CategoryName, color CategoryColor) (MasterCategory, error) {
-	if strings.TrimSpace(id) == "" || len(id) > maxMasterCategoryIDBytes || !utf8.ValidString(id) ||
-		strings.IndexFunc(id, unicode.IsControl) >= 0 || displayName.value == "" || !color.Valid() {
+	if !validServerID(id) || displayName.value == "" || !color.Valid() {
 		return MasterCategory{}, ErrInvalidMasterCategory
 	}
 	return MasterCategory{id: id, displayName: displayName, color: color}, nil
+}
+
+// maxServerIDBytes is the longest server identifier a catalog entry or a
+// contact keeps.
+const maxServerIDBytes = 512
+
+// validServerID reports whether id is a usable provider identifier: not blank,
+// at most maxServerIDBytes, valid UTF-8, and free of control characters.
+func validServerID(id string) bool {
+	return strings.TrimSpace(id) != "" && len(id) <= maxServerIDBytes && utf8.ValidString(id) &&
+		strings.IndexFunc(id, unicode.IsControl) < 0
 }
 
 // ID returns the server identifier of the category.
