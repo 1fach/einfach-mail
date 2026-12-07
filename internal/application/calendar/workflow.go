@@ -60,6 +60,14 @@ type CreationOutcome struct {
 	Event domaincalendar.Occurrence
 	// CacheErr is the cache failure of a ConfirmedButNotCached or RejectedButPending outcome.
 	CacheErr error
+	// RejectionErr is the provider's rejection of a Rejected or
+	// RejectedButPending outcome. It matches ErrOnlineMeetingRejected when the
+	// request asked for an online meeting the server refused.
+	RejectionErr error
+	// OnlineMeetingNotEnabled reports that the server created the event without
+	// the requested online meeting, as an organization policy can do. Event is
+	// the event the server created.
+	OnlineMeetingNotEnabled bool
 }
 
 // UpdateOutcome is a provider-confirmed update. CacheErr is non-nil when the
@@ -67,6 +75,9 @@ type CreationOutcome struct {
 type UpdateOutcome struct {
 	Event    domaincalendar.Occurrence
 	CacheErr error
+	// OnlineMeetingNotEnabled reports that the server applied the update
+	// without the requested online meeting, as an organization policy can do.
+	OnlineMeetingNotEnabled bool
 }
 
 // DeletionOutcome is a provider-confirmed deletion. CacheErr is non-nil when
@@ -200,6 +211,23 @@ func (w *CalendarWorkflow) RebuildView(ctx context.Context, view domaincalendar.
 	return report, nil
 }
 
+// OnlineMeetingSupport reports whether the account's organization lets the
+// user add online meetings. It is a read-only query that reserves nothing.
+//
+// It returns appshared.ErrUnsupportedOperation when the account cannot write
+// online meetings.
+func (w *CalendarWorkflow) OnlineMeetingSupport(ctx context.Context) (domaincalendar.OnlineMeetingSupport, error) {
+	err := w.ensureCalendarActions(ctx, []domainaccount.CalendarAction{domainaccount.CalendarActionWriteOnlineMeetings})
+	if err != nil {
+		return domaincalendar.OnlineMeetingSupport{}, err
+	}
+	support, err := w.provider.CalendarOnlineMeetingSupport(ctx, w.accountID)
+	if err != nil {
+		return domaincalendar.OnlineMeetingSupport{}, fmt.Errorf("read online meeting support: %w", err)
+	}
+	return support, nil
+}
+
 // CreateEvent stages a creation marker and sends it once. An existing
 // unresolved marker for the same creation is recovered instead of resent.
 func (w *CalendarWorkflow) CreateEvent(
@@ -306,10 +334,15 @@ func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalenda
 	if err != nil {
 		return UpdateOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("update event: %w", err), ErrUpdateOutcomeUnknown)
 	}
-	if !update.Confirms(event) {
+	declined := !update.Confirms(event)
+	if declined && !update.ConfirmsWithoutOnlineMeeting(event) {
 		return UpdateOutcome{}, ErrInvalidUpdateConfirmation
 	}
-	return UpdateOutcome{Event: event, CacheErr: w.cache.CommitEventUpdate(ctx, update, event)}, nil
+	return UpdateOutcome{
+		Event:                   event,
+		CacheErr:                w.cache.CommitEventUpdate(ctx, update, event),
+		OnlineMeetingNotEnabled: declined,
+	}, nil
 }
 
 // DeleteEvent deletes a versioned event once, with the marker rules of UpdateEvent.
@@ -327,23 +360,49 @@ func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar
 }
 
 // RequiredCreateActions returns the calendar actions a creation needs: the
-// create action, and for an all-day event the all-day action too.
+// create action, the all-day action for an all-day event, and the reminder
+// and online meeting actions for a draft that specifies either.
 func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccount.CalendarAction {
-	return withAllDayAction(domainaccount.CalendarActionCreateEvent, creation.Draft().Time().IsAllDay())
+	draft := creation.Draft()
+	return requiredWriteActions(
+		domainaccount.CalendarActionCreateEvent,
+		draft.Time().IsAllDay(),
+		draft.Reminder(),
+		draft.OnlineMeeting(),
+	)
 }
 
 // RequiredUpdateActions returns the calendar actions an update needs: the
-// update action, and the all-day action when the event is or becomes all-day.
+// update action, the all-day action when the event is or becomes all-day, and
+// the reminder and online meeting actions for a draft that specifies either.
 func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.CalendarAction {
-	involvesAllDay := update.Source().Occurrence().Time().IsAllDay() || update.Draft().Time().IsAllDay()
-	return withAllDayAction(domainaccount.CalendarActionUpdateEvent, involvesAllDay)
+	draft := update.Draft()
+	involvesAllDay := update.Source().Occurrence().Time().IsAllDay() || draft.Time().IsAllDay()
+	return requiredWriteActions(
+		domainaccount.CalendarActionUpdateEvent,
+		involvesAllDay,
+		draft.Reminder(),
+		draft.OnlineMeeting(),
+	)
 }
 
-func withAllDayAction(action domainaccount.CalendarAction, allDay bool) []domainaccount.CalendarAction {
+func requiredWriteActions(
+	action domainaccount.CalendarAction,
+	allDay bool,
+	reminder domaincalendar.ReminderSetting,
+	onlineMeeting domaincalendar.OnlineMeetingSetting,
+) []domainaccount.CalendarAction {
+	actions := []domainaccount.CalendarAction{action}
 	if allDay {
-		return []domainaccount.CalendarAction{action, domainaccount.CalendarActionWriteAllDayEvents}
+		actions = append(actions, domainaccount.CalendarActionWriteAllDayEvents)
 	}
-	return []domainaccount.CalendarAction{action}
+	if reminder.IsSpecified() {
+		actions = append(actions, domainaccount.CalendarActionWriteEventReminders)
+	}
+	if onlineMeeting.IsSpecified() {
+		actions = append(actions, domainaccount.CalendarActionWriteOnlineMeetings)
+	}
+	return actions
 }
 
 // reserveWrite checks the account and the capabilities, reserves the
@@ -450,30 +509,34 @@ func (w *CalendarWorkflow) finishCreation(
 ) (CreationOutcome, error) {
 	switch {
 	case errors.Is(providerErr, ErrEventCreationRejected):
-		return w.clearRejectedCreation(ctx, creation), nil
+		return w.clearRejectedCreation(ctx, creation, providerErr), nil
 	case providerErr != nil:
 		return CreationOutcome{}, fmt.Errorf("create event: %w", providerErr)
-	case !confirmsCreation(creation, event):
+	}
+	declined := !confirmsCreation(creation, event)
+	if declined && !confirmsCreationWithoutOnlineMeeting(creation, event) {
 		return CreationOutcome{}, ErrInvalidConfirmation
 	}
+	outcome := CreationOutcome{Kind: CreationCached, Event: event, OnlineMeetingNotEnabled: declined}
 	if err := w.cache.CommitEventCreation(ctx, creation, event); err != nil {
-		return CreationOutcome{Kind: CreationConfirmedButNotCached, Event: event, CacheErr: err}, nil
+		outcome.Kind, outcome.CacheErr = CreationConfirmedButNotCached, err
 	}
-	return CreationOutcome{Kind: CreationCached, Event: event}, nil
+	return outcome, nil
 }
 
 func (w *CalendarWorkflow) clearRejectedCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
+	rejection error,
 ) CreationOutcome {
 	err := w.cache.MarkEventCreationRejected(ctx, creation)
 	if err == nil {
 		err = w.cache.DiscardEventCreation(ctx, creation)
 	}
 	if err != nil {
-		return CreationOutcome{Kind: CreationRejectedButPending, CacheErr: err}
+		return CreationOutcome{Kind: CreationRejectedButPending, CacheErr: err, RejectionErr: rejection}
 	}
-	return CreationOutcome{Kind: CreationRejected}
+	return CreationOutcome{Kind: CreationRejected, RejectionErr: rejection}
 }
 
 func (w *CalendarWorkflow) syncSnapshot(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
@@ -548,10 +611,30 @@ func (w *CalendarWorkflow) ensureAccount(accountID domainshared.AccountID) error
 
 // confirmsCreation reports whether event is the requested creation in its view.
 func confirmsCreation(creation domaincalendar.EventCreation, event domaincalendar.Occurrence) bool {
+	return confirmsCreationExceptOnlineMeeting(creation, event) &&
+		creation.Draft().OnlineMeeting().Matches(event.IsOnlineMeeting())
+}
+
+// confirmsCreationWithoutOnlineMeeting reports whether event is the requested
+// creation except for an online meeting the server declined to add.
+func confirmsCreationWithoutOnlineMeeting(
+	creation domaincalendar.EventCreation,
+	event domaincalendar.Occurrence,
+) bool {
+	return confirmsCreationExceptOnlineMeeting(creation, event) &&
+		creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn &&
+		!event.IsOnlineMeeting()
+}
+
+func confirmsCreationExceptOnlineMeeting(
+	creation domaincalendar.EventCreation,
+	event domaincalendar.Occurrence,
+) bool {
 	subject, hasSubject := event.Subject().Get()
 	return event.Reference().Equal(creation.View()) &&
 		hasSubject && subject == creation.Draft().Subject() &&
 		event.Time().Equal(creation.Draft().Time()) &&
+		creation.Draft().Reminder().Matches(event.Reminder()) &&
 		event.OverlapsView()
 }
 
@@ -560,5 +643,7 @@ func sameCreation(a, b domaincalendar.EventCreation) bool {
 	return a.ID() == b.ID() &&
 		a.View().Equal(b.View()) &&
 		a.Draft().Subject() == b.Draft().Subject() &&
-		a.Draft().Time().Equal(b.Draft().Time())
+		a.Draft().Time().Equal(b.Draft().Time()) &&
+		a.Draft().Reminder() == b.Draft().Reminder() &&
+		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting()
 }

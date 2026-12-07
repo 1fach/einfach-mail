@@ -283,6 +283,14 @@ type CalendarProvider interface {
 		view domaincalendar.ViewReference,
 		continuation domainshared.Option[domaincalendar.DeltaLink],
 	) (DeltaResponse, error)
+	// CalendarOnlineMeetingSupport reports whether the account's organization
+	// lets the user add online meetings, and with which default provider. It
+	// is a read-only query. A provider without online meetings returns
+	// appshared.ErrUnsupportedOperation.
+	CalendarOnlineMeetingSupport(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+	) (domaincalendar.OnlineMeetingSupport, error)
 	// CalendarViewSnapshot loads a complete snapshot of one view.
 	CalendarViewSnapshot(ctx context.Context, view domaincalendar.ViewReference) (SnapshotResponse, error)
 	// CreateEvent sends a newly staged creation. ErrEventCreationRejected
