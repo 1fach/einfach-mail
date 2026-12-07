@@ -151,3 +151,29 @@ func TestReplyAllDraftCarriesItsRecipients(t *testing.T) {
 		t.Errorf("draft recipients = %q", addresses(draft.Recipients().To()))
 	}
 }
+
+func TestReplyAllExcludesTheAccountsAliases(t *testing.T) {
+	t.Parallel()
+	addressing := mail.NewReplyAddressing(
+		nil,
+		shared.Some(recipient(t, "bob@example.test")),
+		parseAll(t, "billing@example.test", "carol@example.test"),
+		parseAll(t, "SUPPORT@example.test", "dave@example.test"),
+	)
+	got, err := addressing.ReplyAll(recipient(t, "ada@example.test"), parseAll(t, "Billing@example.test", "support@example.test")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(addresses(got.To()), []string{"bob@example.test", "carol@example.test"}) ||
+		!slices.Equal(addresses(got.Cc()), []string{"dave@example.test"}) {
+		t.Errorf("To=%q Cc=%q", addresses(got.To()), addresses(got.Cc()))
+	}
+}
+
+func TestReplyAllToOnlyOwnAliasesIsAnError(t *testing.T) {
+	t.Parallel()
+	addressing := mail.NewReplyAddressing(nil, shared.Some(recipient(t, "billing@example.test")), parseAll(t, "ada@example.test"), nil)
+	if _, err := addressing.ReplyAll(recipient(t, "ada@example.test"), recipient(t, "billing@example.test")); !errors.Is(err, mail.ErrNoReplyAllRecipients) {
+		t.Fatalf("error = %v, want ErrNoReplyAllRecipients", err)
+	}
+}

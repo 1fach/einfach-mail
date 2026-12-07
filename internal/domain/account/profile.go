@@ -3,6 +3,7 @@ package account
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"einfach-mail/internal/domain/mail"
@@ -19,6 +20,10 @@ type Identity struct {
 	DisplayName       string
 	MailboxAddress    string
 	UserPrincipalName string
+	// Aliases are the extra SMTP addresses the account may send from. Values
+	// that are not one bare address, or repeat the mailbox or an earlier alias
+	// ignoring case, are discarded.
+	Aliases []string
 }
 
 // Profile is the provider-independent identity of one connected account.
@@ -27,6 +32,7 @@ type Profile struct {
 	displayName       string
 	mailbox           shared.Option[mail.Mailbox]
 	userPrincipalName string
+	aliases           []mail.Recipient
 	capabilities      Capabilities
 }
 
@@ -50,10 +56,31 @@ func NewProfile(id shared.AccountID, identity Identity, capabilities Capabilitie
 		}
 		profile.mailbox = shared.Some(mailbox)
 	}
+	profile.aliases = distinctAliases(identity.Aliases, profile.mailbox)
 	if profile.displayName == "" && !profile.mailbox.IsSome() && profile.userPrincipalName == "" {
 		return Profile{}, ErrMissingAccountLabel
 	}
 	return profile, nil
+}
+
+// distinctAliases parses aliases, dropping invalid values and values equal,
+// ignoring case, to the mailbox or an earlier alias.
+func distinctAliases(values []string, mailbox shared.Option[mail.Mailbox]) []mail.Recipient {
+	var kept []mail.Recipient
+	taken := func(address string) bool {
+		if box, ok := mailbox.Get(); ok && strings.EqualFold(box.Address(), address) {
+			return true
+		}
+		return slices.ContainsFunc(kept, func(alias mail.Recipient) bool { return strings.EqualFold(alias.Value(), address) })
+	}
+	for _, value := range values {
+		alias, err := mail.ParseRecipient(value)
+		if err != nil || taken(alias.Value()) {
+			continue
+		}
+		kept = append(kept, alias)
+	}
+	return kept
 }
 
 // ID returns the provider-issued account ID.
@@ -67,6 +94,26 @@ func (p Profile) Mailbox() shared.Option[mail.Mailbox] { return p.mailbox }
 
 // UserPrincipalName returns the trimmed sign-in name, or "" when the provider supplied none.
 func (p Profile) UserPrincipalName() string { return p.userPrincipalName }
+
+// SenderAliases returns a copy of the account's alias addresses, in the order
+// the provider reported them and without the mailbox address.
+func (p Profile) SenderAliases() []mail.Recipient { return slices.Clone(p.aliases) }
+
+// VerifiedSenders returns the addresses the account may send from: its mailbox
+// address first, then its aliases. It is empty when the provider reported no
+// mailbox address, because the composer's default sender is the mailbox and an
+// alias list without it would misname that default. The result is a copy.
+func (p Profile) VerifiedSenders() []mail.Recipient {
+	box, ok := p.mailbox.Get()
+	if !ok {
+		return nil
+	}
+	primary, err := mail.ParseRecipient(box.Address())
+	if err != nil {
+		return nil
+	}
+	return slices.Concat([]mail.Recipient{primary}, p.aliases)
+}
 
 // Capabilities returns the actions this account's provider supports.
 func (p Profile) Capabilities() Capabilities { return p.capabilities }

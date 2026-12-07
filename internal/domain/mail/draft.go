@@ -41,6 +41,7 @@ type Draft struct {
 	recipient Recipient
 	subject   Subject
 	body      string
+	from      shared.Option[Recipient]
 }
 
 // NewDraft creates a message draft with a validated recipient and subject.
@@ -56,6 +57,17 @@ func (d Draft) Subject() Subject { return d.subject }
 
 // Body returns the plain-text message body.
 func (d Draft) Body() string { return d.body }
+
+// WithFrom returns a copy that is sent from one of the account's own
+// addresses instead of its primary address. The application checks the address
+// against the account's verified senders before dispatch.
+func (d Draft) WithFrom(from Recipient) Draft {
+	d.from = shared.Some(from)
+	return d
+}
+
+// From returns the chosen sender, or none for the account's primary address.
+func (d Draft) From() shared.Option[Recipient] { return d.from }
 
 // PendingSend creates the body-free operation marker saved before submission.
 func (d Draft) PendingSend(accountID shared.AccountID, attempt SendAttempt) PendingSend {
@@ -74,6 +86,7 @@ func (d Draft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.
 type ReplyDraft struct {
 	source ReplySource
 	body   string
+	from   shared.Option[Recipient]
 }
 
 // NewReplyDraft creates a reply draft with its source message and plain-text body.
@@ -86,6 +99,17 @@ func (d ReplyDraft) Source() ReplySource { return d.source }
 
 // Body returns the plain-text reply body.
 func (d ReplyDraft) Body() string { return d.body }
+
+// WithFrom returns a copy that is sent from one of the account's own
+// addresses instead of its primary address. The application checks the address
+// against the account's verified senders before dispatch.
+func (d ReplyDraft) WithFrom(from Recipient) ReplyDraft {
+	d.from = shared.Some(from)
+	return d
+}
+
+// From returns the chosen sender, or none for the account's primary address.
+func (d ReplyDraft) From() shared.Option[Recipient] { return d.from }
 
 // PendingSend creates the body-free operation marker saved before submission.
 func (d ReplyDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
@@ -104,6 +128,7 @@ type ReplyAllDraft struct {
 	source     ReplySource
 	recipients ReplyAllRecipients
 	body       PlainTextBody
+	from       shared.Option[Recipient]
 }
 
 // NewReplyAllDraft creates a reply-all draft with its source message, the
@@ -120,6 +145,17 @@ func (d ReplyAllDraft) Recipients() ReplyAllRecipients { return d.recipients }
 
 // Body returns the plain-text reply body.
 func (d ReplyAllDraft) Body() PlainTextBody { return d.body }
+
+// WithFrom returns a copy that is sent from one of the account's own
+// addresses instead of its primary address. The application checks the address
+// against the account's verified senders before dispatch.
+func (d ReplyAllDraft) WithFrom(from Recipient) ReplyAllDraft {
+	d.from = shared.Some(from)
+	return d
+}
+
+// From returns the chosen sender, or none for the account's primary address.
+func (d ReplyAllDraft) From() shared.Option[Recipient] { return d.from }
 
 // PendingSend creates body-free metadata for the reply-all operation.
 func (d ReplyAllDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
@@ -138,6 +174,7 @@ type ForwardDraft struct {
 	source     ReplySource
 	recipients Recipients
 	note       PlainTextBody
+	from       shared.Option[Recipient]
 }
 
 // NewForwardDraft creates a forward draft with a cached source, validated
@@ -154,6 +191,17 @@ func (d ForwardDraft) Recipients() Recipients { return d.recipients }
 
 // Note returns the user's plain-text note.
 func (d ForwardDraft) Note() PlainTextBody { return d.note }
+
+// WithFrom returns a copy that is sent from one of the account's own
+// addresses instead of its primary address. The application checks the address
+// against the account's verified senders before dispatch.
+func (d ForwardDraft) WithFrom(from Recipient) ForwardDraft {
+	d.from = shared.Some(from)
+	return d
+}
+
+// From returns the chosen sender, or none for the account's primary address.
+func (d ForwardDraft) From() shared.Option[Recipient] { return d.from }
 
 // PendingSend creates body-free metadata for the forward operation.
 func (d ForwardDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Option[string]) PendingSend {
@@ -173,6 +221,7 @@ func (d ForwardDraft) Compose(sourceText ForwardSourceText) ForwardSubmission {
 		source:     d.source,
 		recipients: d.recipients,
 		body:       NewPlainTextBody(body.String()),
+		from:       d.from,
 	}
 }
 
@@ -281,6 +330,7 @@ type ForwardSubmission struct {
 	source     ReplySource
 	recipients Recipients
 	body       PlainTextBody
+	from       shared.Option[Recipient]
 }
 
 // Source returns the cached source identity that the provider must use.
@@ -291,6 +341,9 @@ func (s ForwardSubmission) Recipients() Recipients { return s.recipients }
 
 // Body returns the fully composed plain-text body.
 func (s ForwardSubmission) Body() PlainTextBody { return s.body }
+
+// From returns the chosen sender, or none for the account's primary address.
+func (s ForwardSubmission) From() shared.Option[Recipient] { return s.from }
 
 func (ForwardSubmission) String() string { return "ForwardSubmission(" + shared.Redacted + ")" }
 
