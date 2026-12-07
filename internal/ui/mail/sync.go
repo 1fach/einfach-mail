@@ -190,6 +190,7 @@ func (v *View) finishSync(
 		v.moveFeedback = messageWriteStatus{}
 		v.wellKnownFeedback = messageWriteStatus{}
 		v.junkFeedback = messageWriteStatus{}
+		v.classificationFeedback = messageWriteStatus{}
 		if v.folderRead.kind == writeConfirmed && !v.folderRead.isAlert && gen > v.folderRead.syncGen {
 			v.folderRead = folderReadState{}
 		}
@@ -231,6 +232,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	}
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
+	v.inboxTab = inboxTabFocused
 	v.clearActionFeedback()
 	if kept := v.permanentDelete.kept; kept != nil && kept.folder == folder {
 		v.permanentDelete.kept = nil

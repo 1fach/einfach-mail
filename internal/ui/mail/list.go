@@ -26,6 +26,7 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 		BorderColor(p.Divider).
 		Children(func() {
 			v.buildSearchHeader(c, p)
+			v.buildInboxTabs(c, p)
 			switch v.listState {
 			case listLoading:
 				ui.Column(c.Key("mail-list-loading")).Padding(theme.SpaceL).Children(func() {
@@ -72,6 +73,10 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 		notice := "No messages in this folder."
 		if v.search.shown {
 			notice = searchNoMatches
+		}
+		if v.showingInboxTabs() {
+			v.buildEmptyInboxTab(c, p)
+			return
 		}
 		ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Children(func() {
 			ui.Text(c, notice).TextColor(p.TextMuted)

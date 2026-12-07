@@ -85,6 +85,7 @@ const (
 	detailMoveCompleted
 	detailDeleteCompleted
 	detailPermanentDeleteCompleted
+	detailClassificationCompleted
 	detailFailed
 )
 
@@ -109,6 +110,12 @@ type messageDetailState struct {
 	destination      domainmail.FolderReference
 	destinationLabel string
 	openActionLabel  string
+	// completionText, completionAlert and completionPerm describe a finished
+	// Focused or Other move: what to say, whether it is a warning, and whether
+	// to offer the permission review.
+	completionText  string
+	completionAlert bool
+	completionPerm  bool
 
 	htmlState htmlViewState
 	richHTML  *appmail.SanitizedRichHTML
@@ -260,25 +267,27 @@ type View struct {
 	openHTMLGen         uint64
 	messageUpdateActive bool
 
-	readStateFeedback   messageWriteStatus
-	flagFeedback        messageWriteStatus
-	junkFeedback        messageWriteStatus
-	moveFeedback        messageWriteStatus
-	copyFeedback        messageWriteStatus
-	wellKnownFeedback   messageWriteStatus
-	permanentFeedback   messageWriteStatus
-	permanentDelete     permanentDeleteState
-	emptyDeleted        emptyDeletedState
-	folderRead          folderReadState
-	confirmFolderRead   bool
-	folderCreate        folderCreateDialogState
-	folderRename        folderRenameDialogState
-	folderMove          folderMoveDialogState
-	folderFeedbackMsg   string
-	folderFeedbackAlert bool
-	folderFeedbackPerm  bool
-	messagePicker       messagePickerDialogState
-	composer            *composerState
+	readStateFeedback      messageWriteStatus
+	flagFeedback           messageWriteStatus
+	classificationFeedback messageWriteStatus
+	inboxTab               inboxTab
+	junkFeedback           messageWriteStatus
+	moveFeedback           messageWriteStatus
+	copyFeedback           messageWriteStatus
+	wellKnownFeedback      messageWriteStatus
+	permanentFeedback      messageWriteStatus
+	permanentDelete        permanentDeleteState
+	emptyDeleted           emptyDeletedState
+	folderRead             folderReadState
+	confirmFolderRead      bool
+	folderCreate           folderCreateDialogState
+	folderRename           folderRenameDialogState
+	folderMove             folderMoveDialogState
+	folderFeedbackMsg      string
+	folderFeedbackAlert    bool
+	folderFeedbackPerm     bool
+	messagePicker          messagePickerDialogState
+	composer               *composerState
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
 	messageFocus components.FocusGroup[domainshared.MessageID]
@@ -540,6 +549,7 @@ func (v *View) selectedMessageIsCached(id domainshared.MessageID) bool {
 func (v *View) clearActionFeedback() {
 	v.readStateFeedback = messageWriteStatus{}
 	v.flagFeedback = messageWriteStatus{}
+	v.classificationFeedback = messageWriteStatus{}
 	v.junkFeedback = messageWriteStatus{}
 	v.moveFeedback = messageWriteStatus{}
 	v.copyFeedback = messageWriteStatus{}

@@ -68,6 +68,10 @@ var textScreens = []textScreen{
 		clicks: []string{"Appearance"}, ready: "Dark"},
 	{name: "experimental", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		clicks: []string{"Experimental"}, ready: "Translucent navigation pane"},
+	{name: "mail-inbox-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Other"}, ready: "Monthly product newsletter"},
+	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
 }
 
 // destinationLoaded is a text that shows once a destination's content has
@@ -149,8 +153,11 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		// The destination loads asynchronously, and the compact layout shows
 		// its controls only once it has. Until then "not found" says the
 		// screen is still loading, not that the control is in the drawer.
-		loaded := destinationLoaded[s.dest]
-		waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
+		// Only the first click needs it: a later click follows one that already
+		// changed what the destination shows.
+		if loaded := destinationLoaded[s.dest]; i == 0 {
+			waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
+		}
 		// The compact layout keeps the navigation actions in the drawer.
 		if _, ok := tt.Find(click); !ok && tt.HasText("Open navigation") {
 			clickWhenReady(t, tt, "Open navigation")

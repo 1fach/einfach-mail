@@ -285,6 +285,8 @@ func (v *View) buildMessageReaderPane(
 					ui.Button(c.Key("open-moved-message-folder"), v.detail.openActionLabel).
 						OnClick(func() { v.selectFolder(dest) })
 				})
+			case detailClassificationCompleted:
+				v.buildClassificationCompleted(c, p)
 			case detailDeleteCompleted:
 				ui.Column(c.Key("message-delete-completed")).Fill().Center().Role(ui.RoleStatus).Children(func() {
 					ui.Text(c, "Moved to Deleted Items.")
@@ -374,7 +376,7 @@ func (v *View) buildOpenedMessageHeader(
 					ui.Text(c, "Sender: "+sender.Address()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 			}
-			ui.Row(c).Gap(theme.SpaceM).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(theme.SpaceM).AlignItems(ui.Center).Wrap().Children(func() {
 				ui.Text(c, "Received: "+clock.FormatInstant(meta.ReceivedAt())).
 					FontSize(theme.Caption(c)).
 					TextColor(p.TextMuted)
@@ -387,6 +389,7 @@ func (v *View) buildOpenedMessageHeader(
 						ui.Text(c, highImportanceLabel).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
 					})
 				}
+				v.buildInferenceClassificationBadge(c, p, msgID)
 				readState := meta.ReadState()
 				if rs, ok := v.cachedReadState(msgID); ok {
 					readState = rs
@@ -410,6 +413,7 @@ func (v *View) buildOpenedMessageHeader(
 
 			v.buildWriteStatusBar(c, "message-read-state-feedback", v.readStateFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-follow-up-flag-feedback", v.flagFeedback, msgID)
+			v.buildWriteStatusBar(c, "message-classification-feedback", v.classificationFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-junk-status-feedback", v.junkFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-copy-feedback", v.copyFeedback, msgID)
 			v.buildWriteStatusBar(c, "message-move-feedback", v.moveFeedback, msgID)
@@ -521,6 +525,9 @@ func (v *View) buildMessageCommandBar(c *ui.Context) {
 	}
 	if caps.Supports(domainaccount.MailActionSetFollowUpFlagStatus) {
 		cmds = append(cmds, v.followUpFlagCommands(msgID)...)
+	}
+	if caps.Supports(domainaccount.MailActionSetInferenceClassification) {
+		cmds = append(cmds, v.classificationCommands(msgID)...)
 	}
 	if caps.Supports(domainaccount.MailActionSetJunkStatus) {
 		if status, ok := v.selectedJunkStatus(); ok {
