@@ -12,6 +12,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/icons"
 )
 
 func newConnectedTestAccount(profile domainaccount.Profile) appaccount.ConnectedAccount {
@@ -227,5 +228,27 @@ func TestFolderCreateAccessDeniedOffersPermissionReview(t *testing.T) {
 	reqs := h.permissionRequests()
 	if len(reqs) != 1 || reqs[0] != appaccount.PermissionMailReadWrite {
 		t.Fatalf("permission requests = %v, want [PermissionMailReadWrite]", reqs)
+	}
+}
+
+func TestIconForFolderPicksTheIconOfTheFolderKind(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind domainshared.Option[domainmail.FolderKind]
+		want *ui.SVG
+	}{
+		{"inbox", domainshared.Some(domainmail.FolderKindInbox), icons.Inbox},
+		{"drafts", domainshared.Some(domainmail.FolderKindDrafts), icons.Drafts},
+		{"sent", domainshared.Some(domainmail.FolderKindSentItems), icons.Send},
+		{"archive", domainshared.Some(domainmail.FolderKindArchive), icons.Archive},
+		{"junk", domainshared.Some(domainmail.FolderKindJunkEmail), icons.ShieldWarning},
+		{"deleted", domainshared.Some(domainmail.FolderKindDeletedItems), icons.Trash},
+		{"ordinary", domainshared.None[domainmail.FolderKind](), icons.Folder},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := iconForFolder(tc.kind); got != tc.want {
+				t.Error("folder shows the wrong icon")
+			}
+		})
 	}
 }
