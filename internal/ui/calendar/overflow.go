@@ -64,6 +64,9 @@ type moreControl struct {
 	// listLabel name the control and the list.
 	selected         bool
 	label, listLabel string
+	// tabStop says the control is a tab stop. A month grid's is only the
+	// anchor's day's.
+	tabStop bool
 }
 
 // selectsAmong reports whether the selected event is one of events.
@@ -78,12 +81,12 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda periodAgenda, d int, p them
 	day := agenda.days[d]
 	hidden := agenda.hiddenAllDayCount(day)
 	if hidden == 0 {
-		*v.moreOpen(day.date) = false
+		v.closeMore(day.date)
 		return
 	}
 	selected := v.hidesSelected(agenda, day)
 	v.buildMoreControl(c, moreControl{
-		date: day.date, hidden: hidden, events: agenda.allDay(day), selected: selected,
+		date: day.date, hidden: hidden, events: agenda.allDay(day), selected: selected, tabStop: true,
 		label:     moreLabel(hidden, "all-day events", day.date, selected),
 		listLabel: "All-day events on " + dateLabel(day.date),
 	}, p)
@@ -95,6 +98,7 @@ func (v *View) buildMoreControl(c *ui.Context, more moreControl, p theme.Palette
 	open := v.moreOpen(more.date)
 	control := ui.ButtonBase(c.Key("all-day-more-"+dateKey(more.date))).
 		Label(more.label).
+		TabStop(more.tabStop).
 		AccessSelected(more.selected).
 		Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).
 		Margin(0, 1).

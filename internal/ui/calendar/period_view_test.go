@@ -338,3 +338,22 @@ func TestNewEventOnAWeekendOfAWorkWeekStartsOnItsFirstDay(t *testing.T) {
 		t.Fatalf("new event day = %v, want %v: the anchor lies outside the period", got, want)
 	}
 }
+
+// A period that cannot be represented leaves the shown one, and the switcher
+// shows the shown one rather than the choice that failed.
+func TestSetPeriodThatCannotBeShownKeepsTheSwitcherOnTheShownPeriod(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	v := viewAt(t, h, time.Date(2030, time.January, 2, 10, 0, 0, 0, time.UTC))
+	shown := v.Period()
+	v.anchor = components.Date{Year: 2030, Month: time.January, Day: 40} // names no day, so no day view exists
+	v.periodChoice = int(PeriodDay)
+
+	v.SetPeriod(PeriodDay)
+
+	if v.Period() != shown {
+		t.Fatalf("the period changed to %v", v.Period().Start())
+	}
+	if v.periodChoice != int(shown.Kind()) {
+		t.Fatalf("the switcher shows %d, the period is %v", v.periodChoice, shown.Kind())
+	}
+}
