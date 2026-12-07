@@ -355,3 +355,26 @@ func TestAPI_SetMessageCategoriesRefusesWhatItCannotConfirm(t *testing.T) {
 		t.Fatalf("invalid name error = %v, patches = %d", err, patches.Load())
 	}
 }
+
+func TestAPI_ListMasterCategoriesKeepsTheFirstEntryOfARepeatedID(t *testing.T) {
+	t.Parallel()
+
+	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"value":[
+			{"id":"c1","displayName":"Red","color":"preset0"},
+			{"id":"c1","displayName":"Crimson","color":"preset1"},
+			{"id":"c2","displayName":"Blue","color":"preset7"}
+		]}`))
+	}))
+	got, err := api.ListMasterCategories(context.Background(), syntheticToken(t))
+	if err != nil {
+		t.Fatalf("ListMasterCategories: %v", err)
+	}
+	want := []masterRow{
+		{"c1", "Red", mail.CategoryColorPreset0},
+		{"c2", "Blue", mail.CategoryColorPreset7},
+	}
+	if fmt.Sprint(masterRows(got)) != fmt.Sprint(want) {
+		t.Fatalf("catalog = %v, want %v: a repeated id would fail the whole cache replace", masterRows(got), want)
+	}
+}
