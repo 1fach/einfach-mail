@@ -31,4 +31,7 @@ func TestReadContactsIsAReadCapability(t *testing.T) {
 	if !account.FullMailCapabilities().Supports(account.MailActionReadContacts) {
 		t.Fatal("FullMailCapabilities omits reading contacts")
 	}
+	if got := only.String(); got != "MailCapabilities[ReadContacts]" {
+		t.Fatalf("String() = %q, want the contacts action listed", got)
+	}
 }

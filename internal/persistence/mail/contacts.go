@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -134,23 +133,23 @@ func marshalAddresses(addresses []domainmail.Recipient) (string, error) {
 // reformatted or damaged is refused rather than repaired.
 func decodeContact(id, displayName, addresses string) (domainmail.Contact, error) {
 	var stored []string
-	if err := json.Unmarshal([]byte(addresses), &stored); err != nil || stored == nil {
+	if err := json.Unmarshal([]byte(addresses), &stored); err != nil {
 		return domainmail.Contact{}, fmt.Errorf("invalid cached contact addresses: %w", appshared.ErrCacheInvalidData)
 	}
 	parsed := make([]domainmail.Recipient, 0, len(stored))
 	for _, raw := range stored {
 		address, err := domainmail.ParseRecipient(raw)
-		if err != nil || address.Value() != raw {
+		if err != nil {
 			return domainmail.Contact{}, fmt.Errorf("invalid cached contact address: %w", appshared.ErrCacheInvalidData)
 		}
 		parsed = append(parsed, address)
 	}
 	contact, err := domainmail.NewContact(id, displayName, parsed)
-	if err != nil || contact.DisplayName() != displayName || len(contact.Addresses()) != len(stored) {
+	if err != nil || contact.DisplayName() != displayName {
 		return domainmail.Contact{}, fmt.Errorf("invalid cached contact: %w", appshared.ErrCacheInvalidData)
 	}
 	canonical, err := marshalAddresses(contact.Addresses())
-	if err != nil || !bytes.Equal([]byte(canonical), []byte(addresses)) {
+	if err != nil || canonical != addresses {
 		return domainmail.Contact{}, fmt.Errorf("non-canonical cached contact addresses: %w", appshared.ErrCacheInvalidData)
 	}
 	return contact, nil
