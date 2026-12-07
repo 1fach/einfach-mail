@@ -46,6 +46,7 @@ func (a *appearanceSettingsAdapter) Load() (uisettings.AppearanceSettings, error
 	return uisettings.AppearanceSettings{
 		Theme:          toUIThemePreference(stored.Theme),
 		TranslucentNav: stored.TranslucentNavPane,
+		Notifications:  toUINotificationPreference(stored.Notifications),
 	}, nil
 }
 
@@ -58,6 +59,7 @@ func (a *appearanceSettingsAdapter) Save(settings uisettings.AppearanceSettings)
 	return a.store.Save(ctx, persistsettings.AppearanceSettings{
 		Theme:              toPersistThemeMode(settings.Theme),
 		TranslucentNavPane: settings.TranslucentNav,
+		Notifications:      toPersistNotificationMode(settings.Notifications),
 	})
 }
 
@@ -80,5 +82,27 @@ func toPersistThemeMode(pref uisettings.ThemePreference) persistsettings.ThemeMo
 		return persistsettings.ThemeDark
 	default:
 		return persistsettings.ThemeSystem
+	}
+}
+
+func toUINotificationPreference(mode persistsettings.NotificationMode) uisettings.NotificationPreference {
+	switch mode {
+	case persistsettings.NotificationSenderAndSubject:
+		return uisettings.NotificationSenderAndSubject
+	case persistsettings.NotificationOff:
+		return uisettings.NotificationOff
+	default:
+		return uisettings.NotificationPrivate
+	}
+}
+
+func toPersistNotificationMode(pref uisettings.NotificationPreference) persistsettings.NotificationMode {
+	switch pref {
+	case uisettings.NotificationSenderAndSubject:
+		return persistsettings.NotificationSenderAndSubject
+	case uisettings.NotificationOff:
+		return persistsettings.NotificationOff
+	default:
+		return persistsettings.NotificationPrivate
 	}
 }
