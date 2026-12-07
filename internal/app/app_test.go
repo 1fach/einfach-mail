@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/persistence/crypto"
@@ -410,6 +411,60 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account after returning to Accounts; texts=%q", tt.Texts())
 	}
+}
+
+func TestVibrancyFor(t *testing.T) {
+	tests := []struct {
+		name        string
+		translucent bool
+		want        mygo.Vibrancy
+	}{
+		{"translucent uses Mica", true, mygo.VibrancyMica},
+		{"opaque uses none", false, mygo.VibrancyNone},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := vibrancyFor(tc.translucent); got != tc.want {
+				t.Fatalf("vibrancyFor(%v) = %v, want %v", tc.translucent, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWindowDimensions(t *testing.T) {
+	tests := []struct {
+		name         string
+		cfg          previewConfig
+		wantW, wantH int
+		wantStateKey string
+	}{
+		{
+			name:         "default keeps persisted main geometry",
+			cfg:          previewConfig{},
+			wantW:        defaultWindowWidth,
+			wantH:        defaultWindowHeight,
+			wantStateKey: "main",
+		},
+		{
+			name:         "explicit preview size is not persisted",
+			cfg:          previewConfig{HasWindowSize: true, WindowWidth: 640, WindowHeight: 480},
+			wantW:        640,
+			wantH:        480,
+			wantStateKey: "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			w, h, key := windowDimensions(tc.cfg)
+			if w != tc.wantW || h != tc.wantH || key != tc.wantStateKey {
+				t.Fatalf("windowDimensions = (%d, %d, %q), want (%d, %d, %q)", w, h, key, tc.wantW, tc.wantH, tc.wantStateKey)
+			}
+		})
+	}
+}
+
+func TestOpenMailIgnoresMissingWindow(t *testing.T) {
+	openMail(nil, nil)
 }
 
 // previewHTMLRenderer accepts every document without a native web view.
