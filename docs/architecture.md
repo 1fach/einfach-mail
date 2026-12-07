@@ -180,6 +180,34 @@ Rejected: a boolean `IsHighImportance` (the issue asks for the enum, and low and
 
 **Verification.** Synthetic Graph and EWS fixtures cover each level, mixed case, missing, null and invalid values. Persistence tests cover the round trip, a move, a damaged column, a populated schema 21 cache and a schema 20 cache that migrate with their rows intact and their scan state set, a first complete round that prunes a row the server dropped, and an interrupted scan that prunes nothing and resumes after a reopen. A headless `ui.NewTester` test compares row pixels and the accessible description for each level and checks the reader header. The cache lifecycle model check runs because the store changes: `--check-sync` reports no drift, because the covered lifecycle files are unchanged and the schema migrations are outside the model, and TLC finds no error over the baseline state space. Its default config still stops at the known `NoRemovalOfReplacedDatabase` finding that the skill records.
 
+## Focused and Other Inbox
+
+**Decision (issue #504).** On a Microsoft Graph account the Inbox splits into Focused and Other tabs when the server has classified its mail, and the user can move one message, or every future message from its sender, between them. The feature adds no OAuth scope: `Mail.ReadWrite` already covers reading `inferenceClassification` and writing it. Live Microsoft 365 behavior is unverified; every claim below rests on Microsoft documentation and synthetic fixtures.
+
+**Graph v1.0 only.** The client never calls `/beta/`.
+
+| Need | Request |
+| --- | --- |
+| Read | `inferenceClassification` is added to `$select` of the message list and delta calls. |
+| Move one message | `PATCH /v1.0/me/messages/{id}` with `{"inferenceClassification":"focused"}` or `"other"`. |
+| Sender rule | `POST /v1.0/me/inferenceClassification/overrides` with `classifyAs` and `senderEmailAddress` (`address`, and `name` when known). |
+
+**No on/off switch.** Graph v1.0 exposes no `focusedInboxOn` setting. The tabs therefore show only when the Inbox is selected, the account supports the capability, no search is shown, and at least one cached Inbox message carries a classification. A message the server has not classified is never hidden: it lists under Focused. The tab views partition the Inbox, so every cached message appears in exactly one of them and a search lists both.
+
+**Capability.** `MailActionSetInferenceClassification` gates the tabs, the reader badge and both commands. Graph declares it. EWS never does, and both EWS provider methods return `ErrUnsupportedOperation`. The router refuses either call when the action is absent.
+
+**Domain.** `mail.InferenceClassification` has `Focused` and `Other`, its zero value is neither, and `MessageMetadata.InferenceClassification()` is an `Option`, so unknown is never Focused or Other. `SenderClassificationOverride` carries the sender's address and display name and redacts both in `String` and `Format`.
+
+**Write safety.** Moving one message follows the other message writes. The folder's durable write marker commits before the `PATCH`, the request is sent once and never retried, a definite failure clears the marker, and an uncertain outcome keeps the folder blocked until a complete delta round reconciles it. The provider's reply must echo the requested value, or the write counts as unconfirmed. The sender rule changes future server behavior, not a cached item, so it holds no folder marker and has its own unknown-outcome error.
+
+**Always move.** `ReclassifySender` runs the message write first and the rule second, as two requests sent once each. A message that already has the requested value is not written. If the rule fails after the message moved, the outcome reports the moved message beside the error, and the UI says the message moved but the rule was not saved, or may not have been when the outcome is unknown. The address in a failure never reaches the message text. A message with no usable sender address cannot get a rule, and the command is disabled.
+
+**Cache.** Migration 25 adds the nullable `mail_messages.inference_classification TEXT` with `CHECK (inference_classification IS NULL OR inference_classification IN ('focused', 'other'))`. It sets `store.MessageQueryVersion` to 6 and `store.LatestSchemaVersion` to 25, and restarts every folder as the replacement scan that migrations 21 and 22 start, so a cache fills in its classifications without user action and prunes nothing until a complete round commits. A decoded value outside the two names returns `ErrCacheInvalidData`. The cache lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged.
+
+**UI.** The tabs are a tab list in `internal/ui/mail` with the selected state and an accessible description of each tab's total and unread count. The Other tab shows an unread dot when it is not selected and holds unread mail. An empty tab says so and offers the other one. The tab choice resets to Focused when the folder changes. The reader header names the view ("In Focused" or "In Other"), and the metadata line wraps at large text sizes. The move commands show only on a cached Inbox message and stay disabled while the folder needs a sync, a sync runs, or another write is pending. When a move takes the message out of the tab on screen, the reader shows a completion with a button to show the tab it moved to.
+
+Rejected: reading the tab setting from a mailbox setting (Graph v1.0 has none), a per-message `/beta/` call, and retrying the rule write (an uncertain write must never be replayed).
+
 ## Account Signature
 
 **Decision (issue #507).** Each account has one plain-text signature. The app inserts it into the editable body when a composer opens, so the user sees it and can edit or delete it per message. It is app-local: nothing stores it on the server, and a send carries it only as part of the body text the user left.
