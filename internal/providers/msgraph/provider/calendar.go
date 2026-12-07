@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
@@ -46,6 +47,17 @@ func (p *Provider) CalendarDeltaPage(
 	})
 }
 
+// CalendarOnlineMeetingSupport reads whether the primary calendar lets the
+// signed-in user add an online meeting, and with which provider by default.
+func (p *Provider) CalendarOnlineMeetingSupport(
+	ctx context.Context,
+	accountID shared.AccountID,
+) (domaincalendar.OnlineMeetingSupport, error) {
+	return runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.OnlineMeetingSupport, error) {
+		return p.api.CalendarOnlineMeetingSupport(opCtx, token)
+	})
+}
+
 // CalendarViewSnapshot is unsupported by Microsoft Graph (which uses SyncByDelta).
 func (p *Provider) CalendarViewSnapshot(
 	context.Context,
@@ -59,9 +71,11 @@ func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	return runCalendarOp(ctx, p, creation.View().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
+	asksForMeeting := creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
+	occurrence, err := runCalendarOp(ctx, p, creation.View().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
 		return p.api.CreateCalendarEvent(opCtx, creation, token)
 	})
+	return occurrence, markOnlineMeetingRejection(err, appcalendar.ErrEventCreationRejected, asksForMeeting)
 }
 
 // RecoverEventCreation resolves an unresolved event creation using Graph's transactionId.
@@ -88,9 +102,11 @@ func (p *Provider) UpdateEvent(
 	update domaincalendar.EventUpdate,
 ) (domaincalendar.Occurrence, error) {
 	accountID := update.Source().Occurrence().Reference().AccountID()
-	return runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
+	asksForMeeting := update.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
+	occurrence, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
 		return p.api.UpdateCalendarEvent(opCtx, update, token)
 	})
+	return occurrence, markOnlineMeetingRejection(err, appcalendar.ErrEventUpdateRejected, asksForMeeting)
 }
 
 // DeleteEvent verifies changeKey and deletes the event with If-Match without retrying.
@@ -102,6 +118,17 @@ func (p *Provider) DeleteEvent(
 	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
 		return struct{}{}, p.api.DeleteCalendarEvent(opCtx, event, token)
 	})
+	return err
+}
+
+// markOnlineMeetingRejection tags a proven rejection of a write that asked for
+// an online meeting, so the user can retry without one. Graph reports a tenant
+// policy refusal as a plain 4xx, so the request is the only evidence of the
+// cause. Every other error passes through unchanged.
+func markOnlineMeetingRejection(err, rejection error, asksForMeeting bool) error {
+	if err != nil && asksForMeeting && errors.Is(err, rejection) {
+		return fmt.Errorf("%w: %w", err, appcalendar.ErrOnlineMeetingRejected)
+	}
 	return err
 }
 
@@ -145,6 +172,8 @@ func mapCalendarGraphError(err error) error {
 		return appcalendar.ErrEventCreationRejected
 	case errors.Is(err, transport.ErrCalendarEventCreationOutcomeUnknown):
 		return appcalendar.ErrCreationOutcomeUnknown
+	case errors.Is(err, transport.ErrCalendarEventUpdateRejected):
+		return appcalendar.ErrEventUpdateRejected
 	case errors.Is(err, transport.ErrCalendarEventNotEditable):
 		return appcalendar.ErrEventNotEditable
 	case errors.Is(err, transport.ErrCalendarEventChanged):

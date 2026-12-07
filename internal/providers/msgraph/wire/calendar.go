@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -205,6 +206,51 @@ func (a *API) UpdateCalendarEvent(
 	return confirmCalendarEventUpdate(update, current.versioned, body)
 }
 
+// CalendarOnlineMeetingSupport reads whether the primary calendar lets the
+// user add online meetings and which provider to request by default.
+//
+// A calendar that lists no recognized provider reports unsupported meetings.
+func (a *API) CalendarOnlineMeetingSupport(
+	ctx context.Context,
+	token *auth.AccessToken,
+) (calendar.OnlineMeetingSupport, error) {
+	target, err := a.authority.PrimaryCalendarOnlineMeetingSupportURL()
+	if err != nil {
+		return calendar.OnlineMeetingSupport{}, err
+	}
+	body, err := a.transport.Get(ctx, transport.ReadCalendarSettings, target, token)
+	if err != nil {
+		return calendar.OnlineMeetingSupport{}, err
+	}
+	var settings struct {
+		Allowed Field[[]string] `json:"allowedOnlineMeetingProviders"`
+		Default Field[string]   `json:"defaultOnlineMeetingProvider"`
+	}
+	if err := json.Unmarshal(body, &settings); err != nil {
+		return calendar.OnlineMeetingSupport{}, transport.ErrInvalidResponse
+	}
+	var allowed []calendar.OnlineMeetingProvider
+	for _, name := range settings.Allowed.Value {
+		if provider, ok := calendar.ParseOnlineMeetingProvider(name); ok && !slices.Contains(allowed, provider) {
+			allowed = append(allowed, provider)
+		}
+	}
+	if len(allowed) == 0 {
+		return calendar.UnsupportedOnlineMeetings(), nil
+	}
+	chosen := allowed[0]
+	if preferred, ok := calendar.ParseOnlineMeetingProvider(settings.Default.Value); ok && slices.Contains(allowed, preferred) {
+		chosen = preferred
+	} else if slices.Contains(allowed, calendar.OnlineMeetingProviderTeamsForBusiness) {
+		chosen = calendar.OnlineMeetingProviderTeamsForBusiness
+	}
+	support, err := calendar.AllowedOnlineMeetings(chosen)
+	if err != nil {
+		return calendar.OnlineMeetingSupport{}, transport.ErrInvalidResponse
+	}
+	return support, nil
+}
+
 // DeleteCalendarEvent verifies the current changeKey and deletes the event using If-Match ETag.
 func (a *API) DeleteCalendarEvent(
 	ctx context.Context,
@@ -306,10 +352,14 @@ type WireCalendarEvent struct {
 	SeriesMasterID        *string                     `json:"seriesMasterId"`
 	IsOrganizer           *bool                       `json:"isOrganizer"`
 	Attendees             *[]json.RawMessage          `json:"attendees"`
-	IsOnlineMeeting       *bool                       `json:"isOnlineMeeting"`
-	ChangeKey             *string                     `json:"changeKey"`
-	ODataETag             *string                     `json:"@odata.etag"`
-	Removed               *Removed                    `json:"@removed"`
+	IsOnlineMeeting       Field[bool]                 `json:"isOnlineMeeting"`
+	OnlineMeetingProvider Field[string]               `json:"onlineMeetingProvider"`
+	IsReminderOn          Field[bool]                 `json:"isReminderOn"`
+	// ReminderMinutesBeforeStart keeps its previous value when isReminderOn is false.
+	ReminderMinutesBeforeStart Field[int] `json:"reminderMinutesBeforeStart"`
+	ChangeKey                  *string    `json:"changeKey"`
+	ODataETag                  *string    `json:"@odata.etag"`
+	Removed                    *Removed   `json:"@removed"`
 }
 
 // ToDeltaChange maps a sparse Graph calendar event into a domain calendar.DeltaChange.
@@ -334,6 +384,9 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 	var patch calendar.OccurrencePatch
 	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
 	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
+	if err := ev.applyCalendarDetailFields(&patch); err != nil {
+		return calendar.DeltaChange{}, err
+	}
 	timePatch, hasTime, err := buildCalendarTimePatch(ev.Start, ev.End, ev.IsAllDay)
 	if err != nil {
 		return calendar.DeltaChange{}, err
@@ -380,6 +433,9 @@ func (ev WireCalendarEvent) seriesMasterChange(id shared.EventID) (calendar.Delt
 	var patch calendar.SeriesTemplatePatch
 	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
 	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
+	if err := ev.applyCalendarDetailFields(&patch); err != nil {
+		return calendar.DeltaChange{}, err
+	}
 	switch ev.IsAllDay.State {
 	case FieldNull:
 		return calendar.DeltaChange{}, transport.ErrInvalidRecord
@@ -463,10 +519,10 @@ func (ev WireCalendarEvent) hasSupportedWriteShape() bool {
 	isSingle := ev.EventType != nil && *ev.EventType == "singleInstance"
 	isOrg := ev.IsOrganizer != nil && *ev.IsOrganizer
 	noAttendees := ev.Attendees != nil && len(*ev.Attendees) == 0
-	notOnline := ev.IsOnlineMeeting != nil && !*ev.IsOnlineMeeting
+	knownOnline := ev.IsOnlineMeeting.State == FieldValue
 	knownAllDay := ev.IsAllDay.State == FieldValue
 	validSubject := ev.Subject.State == FieldValue && isValidEditableSubject(ev.Subject.Value)
-	return isSingle && isOrg && noAttendees && notOnline && knownAllDay && validSubject
+	return isSingle && isOrg && noAttendees && knownOnline && knownAllDay && validSubject
 }
 
 func isValidEditableSubject(subject string) bool {
@@ -485,6 +541,14 @@ func isValidEditableSubject(subject string) bool {
 type calendarContentSetter interface {
 	SetSubject(shared.Option[string])
 	SetLocation(shared.Option[string])
+}
+
+// calendarDetailSetter is a sparse update that carries a reminder and an online meeting.
+type calendarDetailSetter interface {
+	SetReminder(shared.Option[calendar.Reminder])
+	SetReminderMinutesIfOn(calendar.Reminder)
+	SetOnlineMeeting(bool)
+	SetOnlineMeetingProvider(shared.Option[calendar.OnlineMeetingProvider])
 }
 
 // calendarZoneSetter is a sparse update that carries original time zones.
@@ -533,6 +597,69 @@ func applyCalendarZoneFields(
 	case FieldValue:
 		patch.SetOriginalEndTimeZone(shared.Some(origEnd.Value))
 	}
+}
+
+// applyCalendarDetailFields maps the reminder and online meeting properties of
+// a record. A record that omits a property leaves it unchanged.
+func (ev WireCalendarEvent) applyCalendarDetailFields(patch calendarDetailSetter) error {
+	if err := ev.applyReminderFields(patch); err != nil {
+		return err
+	}
+	return ev.applyOnlineMeetingFields(patch)
+}
+
+func (ev WireCalendarEvent) applyReminderFields(patch calendarDetailSetter) error {
+	if ev.IsReminderOn.State == FieldNull || ev.ReminderMinutesBeforeStart.State == FieldNull {
+		return transport.ErrInvalidRecord
+	}
+	var (
+		reminder   calendar.Reminder
+		hasMinutes = ev.ReminderMinutesBeforeStart.State == FieldValue
+	)
+	if hasMinutes {
+		var err error
+		if reminder, err = calendar.NewReminder(ev.ReminderMinutesBeforeStart.Value); err != nil {
+			return transport.ErrInvalidRecord
+		}
+	}
+	switch {
+	case ev.IsReminderOn.State == FieldValue && !ev.IsReminderOn.Value:
+		// Graph keeps the previous lead time on a reminder that is off.
+		patch.SetReminder(shared.None[calendar.Reminder]())
+	case ev.IsReminderOn.State == FieldValue && !hasMinutes:
+		return transport.ErrInvalidRecord
+	case ev.IsReminderOn.State == FieldValue:
+		patch.SetReminder(shared.Some(reminder))
+	case hasMinutes:
+		patch.SetReminderMinutesIfOn(reminder)
+	}
+	return nil
+}
+
+func (ev WireCalendarEvent) applyOnlineMeetingFields(patch calendarDetailSetter) error {
+	switch ev.IsOnlineMeeting.State {
+	case FieldNull:
+		return transport.ErrInvalidRecord
+	case FieldValue:
+		patch.SetOnlineMeeting(ev.IsOnlineMeeting.Value)
+		if !ev.IsOnlineMeeting.Value {
+			// Graph may name a provider, even "unknown", on a meeting that is off.
+			return nil
+		}
+	}
+	switch ev.OnlineMeetingProvider.State {
+	case FieldNull:
+		patch.SetOnlineMeetingProvider(shared.None[calendar.OnlineMeetingProvider]())
+	case FieldValue:
+		// A provider this version does not know leaves the meeting without one.
+		provider, known := calendar.ParseOnlineMeetingProvider(ev.OnlineMeetingProvider.Value)
+		if known {
+			patch.SetOnlineMeetingProvider(shared.Some(provider))
+		} else {
+			patch.SetOnlineMeetingProvider(shared.None[calendar.OnlineMeetingProvider]())
+		}
+	}
+	return nil
 }
 
 func buildCalendarTimePatch(
@@ -627,6 +754,52 @@ func encodeTimeRange(occurrenceTime calendar.OccurrenceTime) (start, end wireCre
 		wireCreateDateTime{DateTime: endText, TimeZone: "UTC"}, nil
 }
 
+// wireEventDetails is the reminder and online meeting part of a write payload.
+// A nil field is left out, so the server keeps its default or current value.
+type wireEventDetails struct {
+	IsReminderOn               *bool  `json:"isReminderOn,omitempty"`
+	ReminderMinutesBeforeStart *int   `json:"reminderMinutesBeforeStart,omitempty"`
+	IsOnlineMeeting            *bool  `json:"isOnlineMeeting,omitempty"`
+	OnlineMeetingProvider      string `json:"onlineMeetingProvider,omitempty"`
+}
+
+func (d wireEventDetails) isEmpty() bool { return d == wireEventDetails{} }
+
+// eventDetails encodes what a draft requests of an event's reminder and
+// online meeting. A nil source is a new event, which takes every specified
+// value. For an existing event it leaves out a value the source already has,
+// because Graph can reject or reset a PATCH that re-sends an unchanged online
+// meeting.
+func eventDetails(
+	reminder calendar.ReminderSetting,
+	onlineMeeting calendar.OnlineMeetingSetting,
+	source *calendar.Occurrence,
+) wireEventDetails {
+	var details wireEventDetails
+	switch requested, on := reminder.Reminder(); {
+	case on:
+		if source == nil || source.Reminder() != shared.Some(requested) {
+			minutes := requested.Minutes()
+			details.IsReminderOn, details.ReminderMinutesBeforeStart = ptr(true), &minutes
+		}
+	case reminder.Kind() == calendar.ReminderOff:
+		if source == nil || source.Reminder().IsSome() {
+			details.IsReminderOn = ptr(false)
+		}
+	}
+	switch provider, on := onlineMeeting.Provider(); {
+	case on:
+		if source == nil || !source.IsOnlineMeeting() {
+			details.IsOnlineMeeting, details.OnlineMeetingProvider = ptr(true), provider.WireValue()
+		}
+	case onlineMeeting.Kind() == calendar.OnlineMeetingOff:
+		if source == nil || source.IsOnlineMeeting() {
+			details.IsOnlineMeeting = ptr(false)
+		}
+	}
+	return details
+}
+
 // EncodeCreateCalendarEventRequest encodes a POST /me/calendar/events payload with transactionId.
 func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, error) {
 	occurrenceTime := creation.Draft().Time()
@@ -638,18 +811,21 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 	if occurrenceTime.IsAllDay() {
 		allDay = ptr(true)
 	}
+	draft := creation.Draft()
 	payload, err := json.Marshal(struct {
 		Subject       string             `json:"subject"`
 		Start         wireCreateDateTime `json:"start"`
 		End           wireCreateDateTime `json:"end"`
 		IsAllDay      *bool              `json:"isAllDay,omitempty"`
 		TransactionID string             `json:"transactionId"`
+		wireEventDetails
 	}{
-		Subject:       creation.Draft().Subject(),
-		Start:         start,
-		End:           end,
-		IsAllDay:      allDay,
-		TransactionID: creation.ID().UUID().String(),
+		Subject:          draft.Subject(),
+		Start:            start,
+		End:              end,
+		IsAllDay:         allDay,
+		TransactionID:    creation.ID().UUID().String(),
+		wireEventDetails: eventDetails(draft.Reminder(), draft.OnlineMeeting(), nil),
 	})
 	if err != nil {
 		return nil, transport.ErrInvalidRecord
@@ -659,7 +835,8 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 
 // EncodeCalendarEventUpdateRequest encodes a minimal PATCH /me/events/{id} payload.
 //
-// isAllDay is sent only when the update turns a timed event all-day or an
+// A reminder or online meeting is sent only when it differs from the source
+// event. isAllDay is sent only when the update turns a timed event all-day or an
 // all-day event timed; moving the dates of an all-day event sends start and end.
 func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, error) {
 	source := update.Source().Occurrence()
@@ -685,7 +862,8 @@ func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, erro
 		}
 	}
 
-	if subjectPtr == nil && startPtr == nil {
+	details := eventDetails(draft.Reminder(), draft.OnlineMeeting(), &source)
+	if subjectPtr == nil && startPtr == nil && details.isEmpty() {
 		return nil, transport.ErrInvalidRecord
 	}
 	payload, err := json.Marshal(struct {
@@ -693,11 +871,13 @@ func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, erro
 		Start    *wireCreateDateTime `json:"start,omitempty"`
 		End      *wireCreateDateTime `json:"end,omitempty"`
 		IsAllDay *bool               `json:"isAllDay,omitempty"`
+		wireEventDetails
 	}{
-		Subject:  subjectPtr,
-		Start:    startPtr,
-		End:      endPtr,
-		IsAllDay: allDayPtr,
+		Subject:          subjectPtr,
+		Start:            startPtr,
+		End:              endPtr,
+		IsAllDay:         allDayPtr,
+		wireEventDetails: details,
 	})
 	if err != nil {
 		return nil, transport.ErrInvalidRecord
@@ -728,7 +908,8 @@ func confirmCalendarEventUpdate(
 	if err := patch.ApplyTo(&updated); err != nil {
 		return calendar.Occurrence{}, transport.ErrCalendarEventUpdateOutcomeUnknown
 	}
-	if !update.Confirms(updated) {
+	// An organization policy can apply the update without the online meeting.
+	if !update.Confirms(updated) && !update.ConfirmsWithoutOnlineMeeting(updated) {
 		return calendar.Occurrence{}, transport.ErrCalendarEventUpdateOutcomeUnknown
 	}
 	return updated, nil

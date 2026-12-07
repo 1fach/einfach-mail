@@ -309,7 +309,9 @@ func TestToVersionedEvent_AllowsAllDaySingleInstancesOnly(t *testing.T) {
 	}{
 		{"all-day single instance", `{"id":"e","type":"singleInstance","attendees":[],"isOnlineMeeting":false,` + allDayBody + `"x":0}`, true},
 		{"all-day meeting with attendees", `{"id":"e","type":"singleInstance","attendees":[{}],"isOnlineMeeting":false,` + allDayBody + `"x":0}`, false},
-		{"all-day online meeting", `{"id":"e","type":"singleInstance","attendees":[],"isOnlineMeeting":true,` + allDayBody + `"x":0}`, false},
+		{"all-day online meeting", `{"id":"e","type":"singleInstance","attendees":[],"isOnlineMeeting":true,` + allDayBody + `"x":0}`, true},
+		{"all-day unknown online meeting state", `{"id":"e","type":"singleInstance","attendees":[],"isOnlineMeeting":null,` + allDayBody + `"x":0}`, false},
+		{"all-day missing online meeting state", `{"id":"e","type":"singleInstance","attendees":[],` + allDayBody + `"x":0}`, false},
 		{"all-day series master", `{"id":"e","type":"seriesMaster","attendees":[],"isOnlineMeeting":false,` + allDayBody + `"x":0}`, false},
 		{"all-day exception", `{"id":"e","type":"exception","attendees":[],"isOnlineMeeting":false,` + allDayBody + `"x":0}`, false},
 		{"missing all-day flag", `{"id":"e","type":"singleInstance","attendees":[],"isOnlineMeeting":false,"isOrganizer":true,"changeKey":"ck-1","subject":"S"}`, false},
