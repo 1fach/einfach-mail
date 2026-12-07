@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	appcalendar "einfach-mail/internal/application/calendar"
@@ -280,6 +281,16 @@ func (c *Cache) CommitEventCreation(
 			return appshared.ErrCacheInvalidData
 		}
 		if err := writeCalendarEvent(ctx, tx, scope, event); err != nil {
+			return err
+		}
+		// Other cached periods that overlap the event show it too, so
+		// switching from the period it was created in does not hide it.
+		cached, err := cachedCalendarScopes(ctx, tx, accountID)
+		if err != nil {
+			return err
+		}
+		others := slices.DeleteFunc(cached, func(s calendarScope) bool { return s == scope })
+		if err := writeEventToCachedScopes(ctx, tx, others, event); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(
