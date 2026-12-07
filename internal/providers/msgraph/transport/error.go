@@ -60,6 +60,9 @@ var (
 	ErrMessagePermanentDeleteBatchOutcomeUnknownInvalidateAccessToken = errors.New("message permanent delete batch outcome unknown; invalidate access token")
 	// ErrMessagePermanentDeleteOutcomeUnknown reports an uncertain permanent delete outcome.
 	ErrMessagePermanentDeleteOutcomeUnknown = errors.New("message permanent delete outcome unknown")
+	// ErrSenderClassificationOutcomeUnknown reports an uncertain sender
+	// classification override POST outcome.
+	ErrSenderClassificationOutcomeUnknown = errors.New("sender classification override outcome unknown")
 	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
 	ErrMessageNotFound = errors.New("message not found")
 
