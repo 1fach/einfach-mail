@@ -107,7 +107,7 @@ type composer struct {
 	// started with. meetingSupport and meetingProvider are the organization's
 	// answer, read when the dialog opens.
 	meetingOn, meetingInitial bool
-	meetingSupport            meetingSupport
+	meetingSupport            meetingAvailability
 	meetingProvider           domaincalendar.OnlineMeetingProvider
 	// meetingNotEnabled says the server saved the event without the online
 	// meeting that was asked for.
