@@ -169,6 +169,14 @@ const (
 	// converts events between timed and all-day. It adds to, and never
 	// replaces, the create and update actions.
 	CalendarActionWriteAllDayEvents
+	// CalendarActionWriteEventReminders sets and clears an event's reminder
+	// when creating or editing it. It adds to, and never replaces, the create
+	// and update actions.
+	CalendarActionWriteEventReminders
+	// CalendarActionWriteOnlineMeetings turns an event's online meeting on and
+	// off when creating or editing it. It adds to, and never replaces, the
+	// create and update actions.
+	CalendarActionWriteOnlineMeetings
 )
 
 func (a CalendarAction) String() string {
@@ -183,25 +191,30 @@ func (a CalendarAction) String() string {
 		return "DeleteEvent"
 	case CalendarActionWriteAllDayEvents:
 		return "WriteAllDayEvents"
+	case CalendarActionWriteEventReminders:
+		return "WriteEventReminders"
+	case CalendarActionWriteOnlineMeetings:
+		return "WriteOnlineMeetings"
 	default:
 		return fmt.Sprintf("CalendarAction(%d)", int(a))
 	}
 }
 
 func (a CalendarAction) valid() bool {
-	return a >= CalendarActionViewEvents && a <= CalendarActionWriteAllDayEvents
+	return a >= CalendarActionViewEvents && a <= CalendarActionWriteOnlineMeetings
 }
 
 func (a CalendarAction) isWrite() bool {
 	return a == CalendarActionCreateEvent || a == CalendarActionUpdateEvent ||
-		a == CalendarActionDeleteEvent || a == CalendarActionWriteAllDayEvents
+		a == CalendarActionDeleteEvent || a == CalendarActionWriteAllDayEvents ||
+		a == CalendarActionWriteEventReminders || a == CalendarActionWriteOnlineMeetings
 }
 
 // CalendarCapabilities is the set of calendar operations an account's provider supports.
 //
 // The zero value is empty: calendar data is unavailable. Any write action also
 // includes CalendarActionViewEvents.
-type CalendarCapabilities struct{ actions uint8 }
+type CalendarCapabilities struct{ actions uint16 }
 
 // NewCalendarCapabilities creates a set from the actions a provider supports.
 //
@@ -234,11 +247,14 @@ func FullCalendarCapabilities() CalendarCapabilities {
 		CalendarActionUpdateEvent,
 		CalendarActionDeleteEvent,
 		CalendarActionWriteAllDayEvents,
+		CalendarActionWriteEventReminders,
+		CalendarActionWriteOnlineMeetings,
 	)
 }
 
 // TimedCalendarCapabilities returns every calendar action except writing
-// all-day events, for providers that only write timed events.
+// all-day events, reminders, and online meetings, for providers that only
+// write timed events.
 func TimedCalendarCapabilities() CalendarCapabilities {
 	return NewCalendarCapabilities(
 		CalendarActionViewEvents,
@@ -260,7 +276,7 @@ func (c CalendarCapabilities) IsReadOnly() bool {
 
 func (c CalendarCapabilities) String() string {
 	var supported []CalendarAction
-	for action := CalendarActionViewEvents; action <= CalendarActionWriteAllDayEvents; action++ {
+	for action := CalendarActionViewEvents; action <= CalendarActionWriteOnlineMeetings; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

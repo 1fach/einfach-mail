@@ -294,3 +294,43 @@ func TestAllDayEventWritesAreTheirOwnCalendarCapability(t *testing.T) {
 		t.Error("an all-day write must also enable viewing and count as a write")
 	}
 }
+
+func TestEventReminderAndOnlineMeetingWritesAreTheirOwnCalendarCapabilities(t *testing.T) {
+	t.Parallel()
+	for _, action := range []account.CalendarAction{
+		account.CalendarActionWriteEventReminders,
+		account.CalendarActionWriteOnlineMeetings,
+	} {
+		if !account.FullCalendarCapabilities().Supports(action) {
+			t.Errorf("full calendar capabilities lack %v", action)
+		}
+		if account.TimedCalendarCapabilities().Supports(action) {
+			t.Errorf("timed-only calendar capabilities include %v", action)
+		}
+		if account.ViewOnlyCalendarCapabilities().Supports(action) {
+			t.Errorf("view-only calendar capabilities include %v", action)
+		}
+		only := account.NewCalendarCapabilities(action)
+		if !only.Supports(account.CalendarActionViewEvents) || only.IsReadOnly() {
+			t.Errorf("%v alone must enable viewing and count as a write", action)
+		}
+		if only.Supports(account.CalendarActionCreateEvent) || only.Supports(account.CalendarActionUpdateEvent) {
+			t.Errorf("%v alone must not enable creating or updating", action)
+		}
+	}
+	if got := account.CalendarActionWriteEventReminders.String(); got != "WriteEventReminders" {
+		t.Errorf("name = %q", got)
+	}
+	if got := account.CalendarActionWriteOnlineMeetings.String(); got != "WriteOnlineMeetings" {
+		t.Errorf("name = %q", got)
+	}
+	want := "CalendarCapabilities[ViewEvents CreateEvent UpdateEvent DeleteEvent WriteAllDayEvents " +
+		"WriteEventReminders WriteOnlineMeetings]"
+	if got := account.FullCalendarCapabilities().String(); got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+	if account.NewCalendarCapabilities(account.CalendarActionWriteOnlineMeetings + 1).Supports(
+		account.CalendarActionWriteOnlineMeetings + 1) {
+		t.Error("an action outside the defined set must be ignored")
+	}
+}

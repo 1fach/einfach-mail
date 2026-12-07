@@ -8,6 +8,21 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
+func TestEwsCalendarCapabilitiesDoNotIncludeReminderOrOnlineMeetingWrites(t *testing.T) {
+	t.Parallel()
+	for _, version := range []wire.Version{wire.Exchange2007SP1, wire.Exchange2013} {
+		calendar := provider.CapabilitiesForVersion(version).Calendar()
+		for _, action := range []domainaccount.CalendarAction{
+			domainaccount.CalendarActionWriteEventReminders,
+			domainaccount.CalendarActionWriteOnlineMeetings,
+		} {
+			if calendar.Supports(action) {
+				t.Errorf("version %v advertises %v; EWS reminders and online meetings stay gated off", version, action)
+			}
+		}
+	}
+}
+
 func TestEwsCalendarCapabilitiesDoNotIncludeAllDayEventWrites(t *testing.T) {
 	t.Parallel()
 	for _, version := range []wire.Version{wire.Exchange2007SP1, wire.Exchange2013} {

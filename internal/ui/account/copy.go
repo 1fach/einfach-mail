@@ -185,6 +185,8 @@ func CalendarActionsSummary(capabilities domainaccount.CalendarCapabilities) str
 		{domainaccount.CalendarActionUpdateEvent, "update events"},
 		{domainaccount.CalendarActionDeleteEvent, "delete events"},
 		{domainaccount.CalendarActionWriteAllDayEvents, "write all-day events"},
+		{domainaccount.CalendarActionWriteEventReminders, "write event reminders"},
+		{domainaccount.CalendarActionWriteOnlineMeetings, "write online meetings"},
 	} {
 		if capabilities.Supports(entry.action) {
 			actions = append(actions, entry.label)

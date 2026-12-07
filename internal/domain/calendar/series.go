@@ -19,6 +19,9 @@ type SeriesTemplate struct {
 	allDay                bool
 	originalStartTimeZone shared.Option[string]
 	originalEndTimeZone   shared.Option[string]
+	reminder              shared.Option[Reminder]
+	onlineMeeting         bool
+	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
 }
 
 // Subject returns the optional series subject.
@@ -35,6 +38,18 @@ func (t SeriesTemplate) OriginalStartTimeZone() shared.Option[string] { return t
 
 // OriginalEndTimeZone returns the series end time-zone identifier without mapping it.
 func (t SeriesTemplate) OriginalEndTimeZone() shared.Option[string] { return t.originalEndTimeZone }
+
+// Reminder returns the series reminder lead time, or None when it has no reminder.
+func (t SeriesTemplate) Reminder() shared.Option[Reminder] { return t.reminder }
+
+// IsOnlineMeeting reports whether every occurrence of the series has an online meeting.
+func (t SeriesTemplate) IsOnlineMeeting() bool { return t.onlineMeeting }
+
+// OnlineMeetingProvider returns the series online meeting provider when the
+// server reported a recognized one.
+func (t SeriesTemplate) OnlineMeetingProvider() shared.Option[OnlineMeetingProvider] {
+	return t.onlineMeetingProvider
+}
 
 // Instance creates the occurrence of the series at the provider-supplied instants.
 //
@@ -57,6 +72,9 @@ func (t SeriesTemplate) Instance(
 		time:                  occurrenceTime,
 		originalStartTimeZone: t.originalStartTimeZone,
 		originalEndTimeZone:   t.originalEndTimeZone,
+		reminder:              t.reminder,
+		onlineMeeting:         t.onlineMeeting,
+		onlineMeetingProvider: t.onlineMeetingProvider,
 	}, nil
 }
 
@@ -69,11 +87,12 @@ func (t SeriesTemplate) Format(state fmt.State, _ rune) { shared.WriteFormatted(
 //
 // The zero value changes nothing. Setting a field to None clears it.
 type SeriesTemplatePatch struct {
-	subject               optionalField
-	location              optionalField
+	subject               optionalValue[string]
+	location              optionalValue[string]
 	allDay                shared.Option[bool]
-	originalStartTimeZone optionalField
-	originalEndTimeZone   optionalField
+	originalStartTimeZone optionalValue[string]
+	originalEndTimeZone   optionalValue[string]
+	details               eventDetailsPatch
 }
 
 // SetSubject sets or clears the series subject.
@@ -99,6 +118,28 @@ func (p *SeriesTemplatePatch) SetOriginalEndTimeZone(timeZone shared.Option[stri
 	p.originalEndTimeZone = setOptional(timeZone)
 }
 
+// SetReminder sets or clears the series reminder.
+func (p *SeriesTemplatePatch) SetReminder(reminder shared.Option[Reminder]) {
+	p.details.setReminder(reminder)
+}
+
+// SetReminderMinutesIfOn replaces the reminder lead time only when the series
+// already has a reminder, and leaves a missing reminder unchanged.
+func (p *SeriesTemplatePatch) SetReminderMinutesIfOn(reminder Reminder) {
+	p.details.setReminderMinutesIfOn(reminder)
+}
+
+// SetOnlineMeeting sets whether the series' occurrences are online meetings.
+// Turning it off clears the provider unless SetOnlineMeetingProvider also sets one.
+func (p *SeriesTemplatePatch) SetOnlineMeeting(onlineMeeting bool) {
+	p.details.onlineMeeting = shared.Some(onlineMeeting)
+}
+
+// SetOnlineMeetingProvider sets or clears the series online meeting provider.
+func (p *SeriesTemplatePatch) SetOnlineMeetingProvider(provider shared.Option[OnlineMeetingProvider]) {
+	p.details.onlineMeetingProvider = setOptional(provider)
+}
+
 // ApplyTo applies the changed fields to a cached template.
 func (p SeriesTemplatePatch) ApplyTo(template *SeriesTemplate) {
 	if allDay, ok := p.allDay.Get(); ok {
@@ -108,6 +149,7 @@ func (p SeriesTemplatePatch) ApplyTo(template *SeriesTemplate) {
 	p.location.applyTo(&template.location)
 	p.originalStartTimeZone.applyTo(&template.originalStartTimeZone)
 	p.originalEndTimeZone.applyTo(&template.originalEndTimeZone)
+	p.details.applyTo(&template.reminder, &template.onlineMeeting, &template.onlineMeetingProvider)
 }
 
 // NewTemplate creates a template from a patch returned for a new series.
@@ -118,7 +160,11 @@ func (p SeriesTemplatePatch) NewTemplate() (SeriesTemplate, error) {
 	if !ok {
 		return SeriesTemplate{}, ErrIncompleteSeriesTemplate
 	}
+	reminder, onlineMeeting, provider := p.details.newValues()
 	return SeriesTemplate{
+		reminder:              reminder,
+		onlineMeeting:         onlineMeeting,
+		onlineMeetingProvider: provider,
 		subject:               p.subject.value,
 		location:              p.location.value,
 		allDay:                allDay,
@@ -130,12 +176,13 @@ func (p SeriesTemplatePatch) NewTemplate() (SeriesTemplate, error) {
 func (p SeriesTemplatePatch) String() string {
 	return fmt.Sprintf(
 		"SeriesTemplatePatch{subject: %v, location: %v, is_all_day: %v, original_start_time_zone: %v, "+
-			"original_end_time_zone: %v}",
+			"original_end_time_zone: %v, %v}",
 		p.subject,
 		p.location,
 		p.allDay,
 		p.originalStartTimeZone,
 		p.originalEndTimeZone,
+		p.details,
 	)
 }
 
