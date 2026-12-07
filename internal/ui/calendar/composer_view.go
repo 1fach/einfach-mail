@@ -112,11 +112,11 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	if comp.allDay {
 		buildDateField(c, "composer-first-day", "First day", &comp.start)
 		buildDateField(c, "composer-last-day", "Last day", &comp.end)
-		return
+	} else {
+		buildDateTimeField(c, "composer-start", "Starts", &comp.start)
+		buildDateTimeField(c, "composer-end", "Ends", &comp.end)
+		ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 	}
-	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
-	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
-	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 	v.buildReminderField(c, comp)
 	v.buildOnlineMeetingField(c, comp)
 }
