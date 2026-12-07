@@ -91,7 +91,7 @@ func (v *View) Refresh() {
 }
 
 func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *appmail.MailWorkflow) {
-	_, syncErr := workflow.SynchronizeAccount(ctx, time.Now(), func(progress appmail.SyncProgress) {
+	report, syncErr := workflow.SynchronizeAccount(ctx, time.Now(), func(progress appmail.SyncProgress) {
 		if progress == appmail.SyncRebuilding {
 			v.postUI(func() {
 				if gen != v.syncGen {
@@ -109,11 +109,40 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 			return
 		}
 		v.syncTaskActive = false
+		v.notifyNewMail(report)
 		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
 		if reopenID != nil {
 			v.openMessage(*reopenID)
 		}
 	})
+}
+
+// notifyTimeout bounds one desktop notification attempt.
+const notifyTimeout = 5 * time.Second
+
+// notifyNewMail shows a desktop notification for the Inbox mail a sync
+// reported, in the mode the user has set now. The notifier runs off the UI
+// thread, and its failure is dropped: a notification the desktop cannot show
+// is not a mail problem. It also covers a failed sync that committed Inbox
+// mail before it failed.
+func (v *View) notifyNewMail(report appmail.SyncReport) {
+	if len(report.NewInboxMessages) == 0 || v.opts.Notifier == nil {
+		return
+	}
+	mode := appmail.NotificationPrivate
+	if v.opts.NotificationMode != nil {
+		mode = v.opts.NotificationMode()
+	}
+	notification, ok := appmail.BuildNewMailNotification(v.account.Profile.ID(), mode, report.NewInboxMessages)
+	if !ok {
+		return
+	}
+	notifier, parent := v.opts.Notifier, v.rootCtx
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, notifyTimeout)
+		defer cancel()
+		_ = notifier.Notify(ctx, notification)
+	}()
 }
 
 func (v *View) finishSync(
