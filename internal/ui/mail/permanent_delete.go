@@ -12,6 +12,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -81,7 +82,7 @@ func (v *View) permanentDeleteCommands(msgID domainshared.MessageID) []component
 	return []components.Command{{
 		ID:        "message-permanent-delete",
 		Label:     label,
-		Icon:      trashIcon,
+		Icon:      icons.Trash,
 		Secondary: true,
 		Disabled:  !v.mailWriteAllowed(domainaccount.MailActionPermanentDelete),
 		OnClick:   v.askPermanentDelete,

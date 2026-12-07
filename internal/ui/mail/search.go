@@ -15,6 +15,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -38,11 +39,6 @@ const (
 	searchCappedText   = "Showing the first 200 results. Refine your search to narrow them."
 	searchLocalOnly    = "Older mail on the server is not searched for this account."
 	searchNeedsTwo     = "Type at least 2 characters to search the server."
-)
-
-var (
-	searchIcon = svgIcon(`<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`)
-	closeIcon  = svgIcon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`)
 )
 
 type searchPhase int
@@ -433,7 +429,7 @@ func (v *View) searchStatusText() string {
 func (v *View) buildSearchHeader(c *ui.Context, p theme.Palette) {
 	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS).Gap(theme.SpaceXS).Children(func() {
 		ui.Row(c.Key("mail-search")).Role(ui.RoleSearch).Label(searchLandmark).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
-			ui.Icon(c, searchIcon).FontSize(theme.Body(c)).TextColor(p.TextMuted)
+			ui.Icon(c, icons.Search).FontSize(theme.Body(c)).TextColor(p.TextMuted)
 			field := ui.TextInput(c.Key("mail-search-field"), &v.search.text).
 				Placeholder(searchFieldLabel).
 				Label(searchFieldLabel).
@@ -450,7 +446,7 @@ func (v *View) buildSearchHeader(c *ui.Context, p theme.Palette) {
 					Tooltip(searchClearLabel).
 					OnClick(v.clearSearch).
 					Children(func() {
-						ui.Icon(c, closeIcon).FontSize(theme.Body(c))
+						ui.Icon(c, icons.Close).FontSize(theme.Body(c))
 					})
 			}
 		})

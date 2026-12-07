@@ -13,6 +13,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -87,7 +88,7 @@ func (v *View) buildHeader(c *ui.Context, clock components.LocalClock) {
 				OnClick(v.Refresh).
 				Gap(theme.SpaceXS).
 				Children(func() {
-					ui.Icon(c, syncIcon).FontSize(theme.Body(c))
+					ui.Icon(c, icons.Sync).FontSize(theme.Body(c))
 					ui.Text(c, syncLabel).SingleLine()
 				})
 			v.buildMarkFolderReadButton(c)
@@ -225,7 +226,7 @@ func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p t
 					OnClick(v.returnToMessageList).
 					Gap(theme.SpaceXS).
 					Children(func() {
-						ui.Icon(c, backIcon).FontSize(theme.Body(c))
+						ui.Icon(c, icons.ChevronLeft).FontSize(theme.Body(c))
 						ui.Text(c, "Back").SingleLine()
 					})
 				v.buildMessageCommandBar(c)
@@ -385,7 +386,7 @@ func (v *View) buildOpenedMessageHeader(
 					TextColor(p.TextMuted)
 				if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
 					ui.Row(c).Gap(theme.SpaceXXS).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, importanceIcon).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+						ui.Icon(c, icons.Exclamation).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
 						ui.Text(c, highImportanceLabel).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
 					})
 				}
@@ -569,9 +570,9 @@ func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.C
 		icon    *ui.SVG
 		onClick func()
 	}{
-		{domainaccount.MailActionReply, "message-reply", "Reply", replyIcon, v.openReplyComposer},
-		{domainaccount.MailActionReplyAll, "message-reply-all", "Reply all", replyAllIco, v.openReplyAllComposer},
-		{domainaccount.MailActionForward, "message-forward", "Forward", forwardIcon, v.openForwardComposer},
+		{domainaccount.MailActionReply, "message-reply", "Reply", icons.Reply, v.openReplyComposer},
+		{domainaccount.MailActionReplyAll, "message-reply-all", "Reply all", icons.ReplyAll, v.openReplyAllComposer},
+		{domainaccount.MailActionForward, "message-forward", "Forward", icons.Forward, v.openForwardComposer},
 	}
 	var cmds []components.Command
 	for _, s := range specs {
@@ -607,7 +608,7 @@ func (v *View) folderTransferCommands(
 		cmds = append(cmds, components.Command{
 			ID:       "message-copy",
 			Label:    label,
-			Icon:     copyIcon,
+			Icon:     icons.Copy,
 			Tooltip:  tooltip,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionCopy) || len(dests) == 0,
 			OnClick:  func() { v.openMessagePicker(true) },
@@ -622,7 +623,7 @@ func (v *View) folderTransferCommands(
 			cmds = append(cmds, components.Command{
 				ID:       "message-archive",
 				Label:    label,
-				Icon:     archiveIcon,
+				Icon:     icons.Archive,
 				Disabled: !v.mailWriteAllowed(domainaccount.MailActionMove),
 				OnClick:  func() { v.startWellKnownMove(domainmail.FolderKindArchive) },
 			})
@@ -635,7 +636,7 @@ func (v *View) folderTransferCommands(
 		cmds = append(cmds, components.Command{
 			ID:       "message-move",
 			Label:    moveLabel,
-			Icon:     moveIcon,
+			Icon:     icons.Move,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionMove) || len(moveDests) == 0,
 			OnClick:  func() { v.openMessagePicker(false) },
 		})
@@ -648,7 +649,7 @@ func (v *View) folderTransferCommands(
 		cmds = append(cmds, components.Command{
 			ID:       "message-delete",
 			Label:    label,
-			Icon:     trashIcon,
+			Icon:     icons.Trash,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionDelete),
 			OnClick:  func() { v.startWellKnownMove(domainmail.FolderKindDeletedItems) },
 		})
@@ -660,10 +661,10 @@ func (v *View) folderTransferCommands(
 func (v *View) readStateCommand(msgID domainshared.MessageID) components.Command {
 	current, ok := v.cachedReadState(msgID)
 	label := "Mark read"
-	icon := markReadIco
+	icon := icons.EnvelopeOpen
 	if ok && current == domainmail.ReadStateRead {
 		label = "Mark unread"
-		icon = markUnrIco
+		icon = icons.Envelope
 	}
 	if v.readStateFeedback.kind == writePending && v.readStateFeedback.messageID == msgID {
 		label = "Updating…"
@@ -694,7 +695,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 			{
 				ID:        "message-follow-up-complete",
 				Label:     completeLabel,
-				Icon:      flagIcon,
+				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
 				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpComplete) },
@@ -702,7 +703,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 			{
 				ID:        "message-follow-up-clear",
 				Label:     clearLabel,
-				Icon:      flagIcon,
+				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
 				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpNotFlagged) },
@@ -713,7 +714,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 			{
 				ID:        "message-follow-up-flag",
 				Label:     "Flag",
-				Icon:      flagIcon,
+				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
 				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged) },
@@ -721,7 +722,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 			{
 				ID:        "message-follow-up-clear",
 				Label:     "Clear flag",
-				Icon:      flagIcon,
+				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
 				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpNotFlagged) },
@@ -736,7 +737,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 			{
 				ID:        "message-follow-up-flag",
 				Label:     label,
-				Icon:      flagIcon,
+				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
 				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged) },
@@ -759,7 +760,7 @@ func (v *View) junkStatusCommand(msgID domainshared.MessageID, status domainmail
 	return components.Command{
 		ID:        "message-junk-status",
 		Label:     label,
-		Icon:      junkIcon,
+		Icon:      icons.ShieldWarning,
 		Tooltip:   junkStatusExplanation(v.account.ProviderKind, status),
 		Secondary: true,
 		Disabled:  disabled,

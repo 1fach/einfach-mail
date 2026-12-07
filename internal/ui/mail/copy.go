@@ -13,6 +13,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/icons"
 )
 
 const (
@@ -28,57 +29,26 @@ const (
 	highImportanceLabel = "High importance"
 )
 
-var (
-	newMailIcon    = svgIcon(`<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>`)
-	syncIcon       = svgIcon(`<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>`)
-	backIcon       = svgIcon(`<path d="m15 18-6-6 6-6"/>`)
-	moreIcon       = svgIcon(`<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`)
-	inboxIcon      = svgIcon(`<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>`)
-	draftsIcon     = svgIcon(`<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/>`)
-	sentIcon       = svgIcon(`<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>`)
-	archiveIcon    = svgIcon(`<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>`)
-	junkIcon       = svgIcon(`<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/>`)
-	trashIcon      = svgIcon(`<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>`)
-	folderIcon     = svgIcon(`<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>`)
-	replyIcon      = svgIcon(`<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>`)
-	replyAllIco    = svgIcon(`<polyline points="7 17 2 12 7 7"/><polyline points="12 17 7 12 12 7"/><path d="M22 18v-2a4 4 0 0 0-4-4H7"/>`)
-	forwardIcon    = svgIcon(`<polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>`)
-	moveIcon       = svgIcon(`<path d="M18 8L22 12L18 16"/><path d="M2 12H22"/>`)
-	copyIcon       = svgIcon(`<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`)
-	markReadIco    = svgIcon(`<path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/>`)
-	markUnrIco     = svgIcon(`<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>`)
-	flagIcon       = svgIcon(`<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>`)
-	paperclipIcon  = svgIcon(`<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>`)
-	importanceIcon = svgIcon(`<path d="M12 4v11"/><path d="M12 20h.01"/>`)
-)
-
-func svgIcon(shapes string) *ui.SVG {
-	return ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			shapes + `</svg>`,
-	))
-}
-
 func iconForFolder(kind domainshared.Option[domainmail.FolderKind]) *ui.SVG {
 	k, ok := kind.Get()
 	if !ok {
-		return folderIcon
+		return icons.Folder
 	}
 	switch k {
 	case domainmail.FolderKindInbox:
-		return inboxIcon
+		return icons.Inbox
 	case domainmail.FolderKindDrafts:
-		return draftsIcon
+		return icons.Drafts
 	case domainmail.FolderKindSentItems:
-		return sentIcon
+		return icons.Send
 	case domainmail.FolderKindArchive:
-		return archiveIcon
+		return icons.Archive
 	case domainmail.FolderKindJunkEmail:
-		return junkIcon
+		return icons.ShieldWarning
 	case domainmail.FolderKindDeletedItems:
-		return trashIcon
+		return icons.Trash
 	default:
-		return folderIcon
+		return icons.Folder
 	}
 }
 
