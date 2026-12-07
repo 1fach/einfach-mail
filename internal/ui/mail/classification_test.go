@@ -2,6 +2,7 @@ package mail
 
 import (
 	"errors"
+	"image"
 	"strings"
 	"testing"
 	"time"
@@ -399,4 +400,101 @@ func TestClassificationCommandsAreAbsentWithoutTheCapability(t *testing.T) {
 			t.Errorf("%q is offered without the capability", label)
 		}
 	}
+}
+
+func tabPixels(t *testing.T, h *classificationHarness, name string) *image.RGBA {
+	t.Helper()
+	info, ok := h.tab(name)
+	if !ok {
+		t.Fatalf("tab %q not shown", name)
+	}
+	b := info.Bounds
+	rect := image.Rect(int(b.X), int(b.Y), int(b.X+b.W)+1, int(b.Y+b.H)+1)
+	src := h.tt.Image()
+	out := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
+	for y := 0; y < rect.Dy(); y++ {
+		for x := 0; x < rect.Dx(); x++ {
+			out.Set(x, y, src.At(rect.Min.X+x, rect.Min.Y+y))
+		}
+	}
+	return out
+}
+
+func (h *classificationHarness) setReadState(state domainmail.ReadState) {
+	h.view.patchCachedReadState(applicationtest.MessageID("o1"), state)
+	h.tt.Frame()
+}
+
+// Only a tab the user is not on carries the dot: the selected tab already
+// shows its mail, so a dot on it would say nothing.
+func TestOnlyAnUnselectedOtherTabWithUnreadMailShowsTheUnreadDot(t *testing.T) {
+	h := newClassificationHarness(t, fullCaps())
+	withUnread := tabPixels(t, h, "Other")
+	h.setReadState(domainmail.ReadStateRead)
+	if samePixels(withUnread, tabPixels(t, h, "Other")) {
+		t.Error("the unselected Other tab paints the same with and without unread mail, want a dot for unread mail")
+	}
+
+	h.clickTab(t, "Other")
+	selectedRead := tabPixels(t, h, "Other")
+	h.setReadState(domainmail.ReadStateUnread)
+	if !samePixels(selectedRead, tabPixels(t, h, "Other")) {
+		t.Error("the selected Other tab paints a dot for unread mail")
+	}
+}
+
+func TestChoosingATabIsRefusedWhileAWriteIsPending(t *testing.T) {
+	h := newClassificationHarness(t, fullCaps())
+	h.view.messageUpdateActive = true
+	h.view.selectInboxTab(inboxTabOther)
+	if h.view.inboxTab != inboxTabFocused {
+		t.Error("the tab changed while a message write was in flight")
+	}
+	h.view.messageUpdateActive = false
+	h.view.selectInboxTab(inboxTabOther)
+	if h.view.inboxTab != inboxTabOther {
+		t.Error("the tab did not change once the write finished")
+	}
+}
+
+// The disabled buttons are not the only guard: the handler refuses on its own.
+func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
+	t.Run("folder needs a sync", func(t *testing.T) {
+		h := newClassificationHarness(t, fullCaps())
+		h.open(t, focusedRow, "message-f1")
+		h.view.folderWriteSyncReq = true
+		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
+		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
+		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
+			t.Error("a write started while the folder needed a sync")
+		}
+	})
+	t.Run("message is not cached", func(t *testing.T) {
+		h := newClassificationHarness(t, fullCaps())
+		h.open(t, focusedRow, "message-f1")
+		h.view.messages = nil
+		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
+		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
+			t.Error("a write started for a message the cache lacks")
+		}
+	})
+	t.Run("no sender address", func(t *testing.T) {
+		h := newMailTestHarness(t, fullCaps())
+		meta := domainmail.NewMessageMetadata(domainmail.NewMessageOrigin(domainshared.None[domainmail.Mailbox](), domainshared.None[domainmail.Mailbox]()), h.now.Add(-time.Hour), domainmail.ReadStateRead).
+			WithSubject(domainshared.Some("Anonymous note")).
+			WithInferenceClassification(domainshared.Some(domainmail.InferenceClassificationFocused))
+		h.cache.SeedMessage(domainmail.NewMessage(h.inboxRef, applicationtest.MessageID("anon"), meta),
+			domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for anon")))
+		tt := ui.NewTester(h.renderShell, 1600, 800)
+		defer h.view.Close()
+		h.waitSynced(t, tt)
+		if err := tt.Click("Anonymous note"); err != nil {
+			t.Fatalf("select the message: %v", err)
+		}
+		waitMailUntil(t, tt, func() bool { return tt.HasText("Body for anon") }, "message opened")
+		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
+		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
+			t.Error("a rule write started for a message with no sender address")
+		}
+	})
 }
