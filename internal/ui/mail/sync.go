@@ -226,6 +226,9 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	if s.categoriesLoaded {
 		v.categories = s.categories
 	}
+	if s.contactsLoaded {
+		v.setContacts(s.contacts)
+	}
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++

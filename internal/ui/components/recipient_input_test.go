@@ -298,3 +298,32 @@ func TestRecipientInputListsAContactWithoutANameAsItsAddressAlone(t *testing.T) 
 		t.Fatalf("a nameless contact left an empty name line; texts %q", tt.Texts())
 	}
 }
+
+func TestRecipientInputAnnouncesAListOfSuggestions(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
+	if !ok || info.AutoComplete != ui.AutoCompleteList {
+		t.Fatalf("AutoComplete = %d (found %v), want ui.AutoCompleteList", info.AutoComplete, ok)
+	}
+}
+
+func TestRecipientInputSuggestsNothingWhileDisabled(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("dav")
+	if !tt.HasText("David Example") {
+		t.Fatalf("the enabled field must list the match; texts %q", tt.Texts())
+	}
+	app.disabled = true
+	tt.Frame()
+	if tt.HasText("David Example") {
+		t.Fatalf("a field disabled while its list was open kept listing; texts %q", tt.Texts())
+	}
+	if app.to != "dav" {
+		t.Fatalf("a disabled field changed its value to %q", app.to)
+	}
+}
