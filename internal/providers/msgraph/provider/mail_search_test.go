@@ -24,7 +24,7 @@ import (
 	"einfach-mail/internal/providers/msgraph/provider"
 )
 
-const searchSelect = "id%2Csubject%2Cfrom%2Csender%2CreceivedDateTime%2CisRead%2Cflag%2CbodyPreview%2ChasAttachments%2Cimportance%2CinferenceClassification"
+const searchSelect = "id%2Csubject%2Cfrom%2Csender%2CreceivedDateTime%2CisRead%2Cflag%2CbodyPreview%2ChasAttachments%2Cimportance%2CinferenceClassification%2Ccategories"
 
 type searchRequest struct {
 	method, path, rawQuery, prefer, consistency string

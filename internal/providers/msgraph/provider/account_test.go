@@ -164,7 +164,7 @@ func TestProvider_ConnectPKCEProfileStorageAndSignOut(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"access-1","refresh_token":"refresh-1","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"}`))
+			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"access-1","refresh_token":"refresh-1","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me":
 			if r.Header.Get("Authorization") != "Bearer access-1" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -612,7 +612,7 @@ func TestProvider_RestoreADR0041AndReauthorize(t *testing.T) {
 		if err != nil || reauthed.Profile.ID() != acc.Profile.ID() {
 			t.Fatalf("ReauthorizeAccount err = %v", err)
 		}
-		const wantFullScope = "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"
+		const wantFullScope = "Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access"
 		if len(scopesSeen) < 3 || scopesSeen[0] != wantFullScope || scopesSeen[2] != wantFullScope {
 			t.Fatalf("expected full mail & calendar scopes on initial connect and reauthorization, got %v", scopesSeen)
 		}

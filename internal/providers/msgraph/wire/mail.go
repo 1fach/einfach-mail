@@ -941,7 +941,10 @@ type WireMessageChange struct {
 	// InferenceClassification stays raw for the same reason: a value that is
 	// neither focused nor other becomes "unknown" instead of failing the page.
 	InferenceClassification Field[json.RawMessage] `json:"inferenceClassification"`
-	Removed                 *Removed               `json:"@removed"`
+	// Categories stays raw so a list that is not an array of valid names
+	// becomes "unknown" instead of failing the page.
+	Categories Field[json.RawMessage] `json:"categories"`
+	Removed    *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -972,6 +975,7 @@ func (c WireMessageChange) ToDomain() (mail.DeltaChange, error) {
 	applyHasAttachmentsField(c.HasAttachments, &patch)
 	applyImportanceField(c.Importance, &patch)
 	applyInferenceClassificationField(c.InferenceClassification, &patch)
+	applyCategoriesField(c.Categories, &patch)
 	return mail.NewUpsertChange(id, patch), nil
 }
 

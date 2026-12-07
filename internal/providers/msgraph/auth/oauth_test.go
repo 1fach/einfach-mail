@@ -37,7 +37,7 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
 			"redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&state=test-state&" +
-			"scope=Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20User.Read%20offline_access&" +
+			"scope=Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20MailboxSettings.Read%20User.Read%20offline_access&" +
 			"code_challenge_method=S256&code_challenge=synthetic-challenge",
 	)
 
@@ -63,7 +63,7 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
 			"redirect_uri=http%3A%2F%2F127.0.0.1%3A1234%2Fcallback&state=test-state&" +
-			"scope=openid%20Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20User.Read%20offline_access&nonce=abc&" +
+			"scope=openid%20Calendars.ReadWrite%20Mail.ReadWrite%20Mail.Send%20MailboxSettings.Read%20User.Read%20offline_access&nonce=abc&" +
 			"code_challenge_method=S256&code_challenge=synthetic-challenge",
 	)
 	if err := auth.ValidateAuthorizationRequest(oidcURL, expectedBase); !errors.Is(err, auth.ErrSignInFailed) {
@@ -119,14 +119,14 @@ func TestAuthorize_PKCELoopbackFlowEndToEnd(t *testing.T) {
 			r.Form.Get("client_id") != clientID.String() ||
 			r.Form.Get("code") != "synthetic-auth-code" ||
 			r.Form.Get("redirect_uri") != wantRedirect ||
-			r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access" {
+			r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access" {
 			t.Errorf("unexpected token form: %v", r.Form)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-1","refresh_token":"synthetic-refresh-1","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"}`))
+		_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-1","refresh_token":"synthetic-refresh-1","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access"}`))
 	}))
 	defer tokenSrv.Close()
 
@@ -346,13 +346,13 @@ func TestRefresh_ErrorsAndNoRedirects(t *testing.T) {
 			if r.Form.Get("grant_type") != "refresh_token" ||
 				r.Form.Get("client_id") != clientID.String() ||
 				r.Form.Get("refresh_token") != "synthetic-refresh" ||
-				r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access" {
+				r.Form.Get("scope") != "Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access" {
 				t.Errorf("unexpected refresh form: %v", r.Form)
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-refreshed","refresh_token":"synthetic-refresh-rotated","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"}`))
+			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-refreshed","refresh_token":"synthetic-refresh-rotated","scope":"Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access"}`))
 		}))
 		defer srv.Close()
 
@@ -401,4 +401,145 @@ func TestRefresh_ErrorsAndNoRedirects(t *testing.T) {
 			t.Fatalf("redirect on token endpoint must never be followed")
 		}
 	})
+}
+
+const (
+	currentScopeForm = "Calendars.ReadWrite Mail.ReadWrite Mail.Send MailboxSettings.Read User.Read offline_access"
+	legacyScopeForm  = "Calendars.ReadWrite Mail.ReadWrite Mail.Send User.Read offline_access"
+)
+
+// scopeRecordingServer answers each refresh by the scope it asked for and
+// records the scopes in order.
+func scopeRecordingServer(t *testing.T, respond func(scope string, w http.ResponseWriter)) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var scopes []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		scope := r.Form.Get("scope")
+		mu.Lock()
+		scopes = append(scopes, scope)
+		mu.Unlock()
+		respond(scope, w)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), scopes...)
+	}
+}
+
+func refreshWith(t *testing.T, srv *httptest.Server, scope config.PermissionScope) (auth.TokenResponse, error) {
+	t.Helper()
+	clientID, _ := shared.ParseUUID("00000000-0000-0000-0000-000000000001")
+	rt, _ := auth.NewRefreshToken("synthetic-refresh")
+	tokenURL, _ := url.Parse(srv.URL + "/token")
+	return auth.Refresh(context.Background(), auth.RefreshRequest{
+		ClientID:     clientID,
+		Endpoints:    config.Endpoints{Token: tokenURL},
+		Scope:        scope,
+		HTTPClient:   srv.Client(),
+		RefreshToken: rt,
+	})
+}
+
+func writeInvalidGrant(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+}
+
+func writeToken(w http.ResponseWriter, scope string) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"synthetic-access-refreshed","refresh_token":"synthetic-refresh-rotated","scope":"` + scope + `"}`))
+}
+
+func TestRefresh_FirstAskForMailboxSettingsReadAndSendItOnce(t *testing.T) {
+	t.Parallel()
+
+	srv, recorded := scopeRecordingServer(t, func(scope string, w http.ResponseWriter) { writeToken(w, scope) })
+	if _, err := refreshWith(t, srv, config.PermissionCurrent); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if got := recorded(); len(got) != 1 || got[0] != currentScopeForm {
+		t.Fatalf("scopes requested = %q, want one request for %q", got, currentScopeForm)
+	}
+}
+
+func TestRefresh_RetriesOnceWithLegacyScopesWhenTheTokenPredatesMailboxSettings(t *testing.T) {
+	t.Parallel()
+
+	for name, scope := range map[string]config.PermissionScope{"unset": 0, "current": config.PermissionCurrent} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, recorded := scopeRecordingServer(t, func(scope string, w http.ResponseWriter) {
+				if scope == currentScopeForm {
+					writeInvalidGrant(w)
+					return
+				}
+				writeToken(w, scope)
+			})
+			resp, err := refreshWith(t, srv, scope)
+			if err != nil {
+				t.Fatalf("Refresh: %v", err)
+			}
+			if resp.Scope != legacyScopeForm {
+				t.Fatalf("granted scope = %q, want the legacy scopes", resp.Scope)
+			}
+			if got := recorded(); len(got) != 2 || got[0] != currentScopeForm || got[1] != legacyScopeForm {
+				t.Fatalf("scopes requested = %q, want the current scopes, then the legacy scopes once", got)
+			}
+		})
+	}
+}
+
+func TestRefresh_DoesNotFallBackAgainWhenTheLegacyRetryAlsoFails(t *testing.T) {
+	t.Parallel()
+
+	srv, recorded := scopeRecordingServer(t, func(_ string, w http.ResponseWriter) { writeInvalidGrant(w) })
+	_, err := refreshWith(t, srv, config.PermissionCurrent)
+	if !errors.Is(err, auth.ErrSignInExpired) {
+		t.Fatalf("err = %v, want ErrSignInExpired", err)
+	}
+	if got := recorded(); len(got) != 2 {
+		t.Fatalf("requests = %q, want exactly the first ask and one legacy retry", got)
+	}
+}
+
+func TestRefresh_DoesNotFallBackForOtherFailuresOrScopes(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		scope   config.PermissionScope
+		respond func(w http.ResponseWriter)
+		want    error
+	}{
+		"server error": {config.PermissionCurrent, func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) }, auth.ErrServiceUnavailable},
+		"invalid_scope": {config.PermissionCurrent, func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_scope"}`))
+		}, auth.ErrServiceUnavailable},
+		"invalid_client": {config.PermissionCurrent, func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+		}, auth.ErrServiceUnavailable},
+		"explicit mail scope":     {config.PermissionMailReadWrite, writeInvalidGrant, auth.ErrSignInExpired},
+		"explicit calendar scope": {config.PermissionCalendarReadWrite, writeInvalidGrant, auth.ErrSignInExpired},
+		"explicit send scope":     {config.PermissionSendMail, writeInvalidGrant, auth.ErrSignInExpired},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, recorded := scopeRecordingServer(t, func(_ string, w http.ResponseWriter) { tc.respond(w) })
+			_, err := refreshWith(t, srv, tc.scope)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if got := recorded(); len(got) != 1 || got[0] != currentScopeForm {
+				t.Fatalf("requests = %q, want a single request with the current scopes", got)
+			}
+		})
+	}
 }

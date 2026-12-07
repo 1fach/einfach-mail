@@ -674,3 +674,27 @@ func mapSendGraphError(err error) error {
 		return appshared.ErrServiceUnavailable
 	}
 }
+
+// ListMasterCategories reads the mailbox category catalog from the v1.0
+// endpoint. It is a read, so a rate limit may be retried by the transport.
+func (p *Provider) ListMasterCategories(
+	ctx context.Context,
+	accountID shared.AccountID,
+) ([]domainmail.MasterCategory, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.MasterCategory, error) {
+		return p.api.ListMasterCategories(opCtx, token)
+	})
+}
+
+// SetMessageCategories replaces one message's categories without retrying and
+// returns the list the server echoed back.
+func (p *Provider) SetMessageCategories(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+	categories []domainmail.CategoryName,
+) ([]domainmail.CategoryName, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.CategoryName, error) {
+		return p.api.SetMessageCategories(opCtx, messageID, categories, token)
+	})
+}

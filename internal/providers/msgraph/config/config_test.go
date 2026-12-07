@@ -252,7 +252,7 @@ func TestValidateLoopbackRedirectURI(t *testing.T) {
 func TestPermissionScope_Scopes(t *testing.T) {
 	t.Parallel()
 
-	wantFull := []string{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "User.Read", "offline_access"}
+	wantFull := []string{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.Read", "User.Read", "offline_access"}
 	tests := []struct {
 		name  string
 		scope config.PermissionScope
@@ -341,5 +341,25 @@ func TestClientConfigValidation(t *testing.T) {
 	badEndpoints.GraphMe = httpMe
 	if _, err := config.NewClientConfig(clientID, fixedPort, badEndpoints); !errors.Is(err, config.ErrInvalidEndpoint) {
 		t.Fatalf("expected ErrInvalidEndpoint for http graph endpoint, got %v", err)
+	}
+}
+
+func TestLegacyScopesAreTheFiveScopesBeforeMailboxSettings(t *testing.T) {
+	t.Parallel()
+
+	want := []string{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "User.Read", "offline_access"}
+	got := config.LegacyScopes()
+	if !slices.Equal(got, want) {
+		t.Fatalf("LegacyScopes() = %v, want %v", got, want)
+	}
+	got[0] = "mutated"
+	if again := config.LegacyScopes(); !slices.Equal(again, want) {
+		t.Fatalf("LegacyScopes() = %v after a caller mutated a copy, want a fresh slice", again)
+	}
+	if slices.Contains(want, "MailboxSettings.Read") {
+		t.Fatal("legacy scopes must not include MailboxSettings.Read")
+	}
+	if !slices.Contains(config.PermissionCurrent.Scopes(), "MailboxSettings.Read") {
+		t.Fatal("the current scopes must include MailboxSettings.Read")
 	}
 }

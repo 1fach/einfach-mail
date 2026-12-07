@@ -132,6 +132,14 @@ func Authorize(ctx context.Context, req AuthorizeRequest) (TokenResponse, error)
 }
 
 // Refresh exchanges a saved refresh token for a fresh access token (and optional rotated refresh token).
+//
+// A refresh token granted before MailboxSettings.Read was requested cannot be
+// exchanged for it, and the token endpoint answers invalid_grant. When the
+// caller asked for the current scopes, Refresh then retries once with
+// config.LegacyScopes so that sign-in keeps working; mail categories stay
+// unreadable until the user reviews permissions. The retry is made only after
+// the first request failed definitively, never after any other failure, and
+// its result is final.
 func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
 	scope := req.Scope
 	if scope == 0 {
@@ -143,11 +151,19 @@ func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
 	if invalidClient || invalidToken || invalidEndpoint || !scope.Valid() {
 		return TokenResponse{}, ErrServiceUnavailable
 	}
+	response, err := postRefresh(ctx, req, scope.Scopes())
+	if errors.Is(err, ErrSignInExpired) && scope == config.PermissionCurrent {
+		return postRefresh(ctx, req, config.LegacyScopes())
+	}
+	return response, err
+}
+
+func postRefresh(ctx context.Context, req RefreshRequest, scopes []string) (TokenResponse, error) {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"client_id":     {req.ClientID.String()},
 		"refresh_token": {req.RefreshToken.value},
-		"scope":         {strings.Join(scope.Scopes(), " ")},
+		"scope":         {strings.Join(scopes, " ")},
 	}
 	return postTokenForm(ctx, tokenPostInput{
 		baseClient:    req.HTTPClient,

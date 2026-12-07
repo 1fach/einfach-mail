@@ -183,6 +183,17 @@ var fullScopes = []string{
 	"Calendars.ReadWrite",
 	"Mail.ReadWrite",
 	"Mail.Send",
+	"MailboxSettings.Read",
+	"User.Read",
+	"offline_access",
+}
+
+// legacyScopes are the delegated scopes of a sign-in that predates reading mail
+// categories with MailboxSettings.Read.
+var legacyScopes = []string{
+	"Calendars.ReadWrite",
+	"Mail.ReadWrite",
+	"Mail.Send",
 	"User.Read",
 	"offline_access",
 }
@@ -216,6 +227,15 @@ func (s PermissionScope) Scopes() []string {
 	}
 	out := make([]string, len(fullScopes))
 	copy(out, fullScopes)
+	return out
+}
+
+// LegacyScopes returns a fresh sorted slice of the delegated scopes a refresh
+// token granted before MailboxSettings.Read was requested. A silent refresh
+// falls back to them so such a sign-in keeps working without that permission.
+func LegacyScopes() []string {
+	out := make([]string, len(legacyScopes))
+	copy(out, legacyScopes)
 	return out
 }
 
