@@ -318,6 +318,15 @@ type MailCache interface {
 		messageID domainshared.MessageID,
 		readState domainmail.ReadState,
 	) error
+	// SetMessageInferenceClassification stores a confirmed Focused or Other
+	// classification and removes the folder recovery marker in one transaction.
+	// An absent message is ErrMessageNotCached.
+	SetMessageInferenceClassification(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		classification domainmail.InferenceClassification,
+	) error
 	// FolderWriteSyncRequired reports whether folder is blocked until a
 	// complete delta round commits.
 	FolderWriteSyncRequired(ctx context.Context, folder domainmail.FolderReference) (bool, error)
@@ -463,6 +472,23 @@ type MailProvider interface {
 		messageID domainshared.MessageID,
 		requested domainmail.ReadState,
 	) (domainmail.ReadState, error)
+	// SetMessageInferenceClassification moves one Inbox message to the Focused
+	// or Other view and returns the confirmed classification, or
+	// ErrMessageUpdateOutcomeUnknown. It is never retried.
+	SetMessageInferenceClassification(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		requested domainmail.InferenceClassification,
+	) (domainmail.InferenceClassification, error)
+	// SetSenderInferenceClassificationOverride sets where a sender's future
+	// messages go and returns the confirmed classification, or
+	// ErrSenderClassificationOutcomeUnknown. It is never retried.
+	SetSenderInferenceClassificationOverride(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		override domainmail.SenderClassificationOverride,
+	) (domainmail.InferenceClassification, error)
 	// MarkFolderRead marks every currently unread message of folder read.
 	MarkFolderRead(ctx context.Context, folder domainmail.FolderReference) (MarkFolderReadReport, error)
 	// SetMessageFollowUpFlagStatus sets Flagged, Complete, or NotFlagged and

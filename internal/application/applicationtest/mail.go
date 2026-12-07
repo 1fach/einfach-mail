@@ -473,6 +473,18 @@ func (c *MailCache) SetMessageFollowUpFlagStatus(
 	})
 }
 
+// SetMessageInferenceClassification implements appmail.MailCache.
+func (c *MailCache) SetMessageInferenceClassification(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	id domainshared.MessageID,
+	classification domainmail.InferenceClassification,
+) error {
+	return c.patchMessage("SetMessageInferenceClassification", folder, id, func(patch *domainmail.MessageMetadataPatch) {
+		patch.SetInferenceClassification(domainshared.Some(classification))
+	})
+}
+
 func (c *MailCache) patchMessage(
 	method string,
 	folder domainmail.FolderReference,
@@ -748,6 +760,10 @@ type MailProvider struct {
 	MoveFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
 	CopyFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
 	JunkFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
+	// SetClassificationFn scripts SetMessageInferenceClassification. Without it the request is confirmed.
+	SetClassificationFn func(requested domainmail.InferenceClassification) (domainmail.InferenceClassification, error)
+	// SetSenderOverrideFn scripts SetSenderInferenceClassificationOverride. Without it the rule is confirmed.
+	SetSenderOverrideFn func(override domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error)
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
 	PermanentDeleteFn func() error
 	// EmptyFolderFn scripts EmptyFolder. Without it the whole folder is emptied.
@@ -774,7 +790,15 @@ type MailProvider struct {
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
 
-	sentBodies []string
+	sentBodies      []string
+	senderOverrides []domainmail.SenderClassificationOverride
+}
+
+// SenderOverrides returns each sender classification rule the provider received, in order.
+func (p *MailProvider) SenderOverrides() []domainmail.SenderClassificationOverride {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.senderOverrides)
 }
 
 // SentBodies returns the body of each send, reply, reply-all draft and
@@ -803,7 +827,12 @@ func NewMailProvider() *MailProvider {
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionMoveFolder; action++ {
 		actions = append(actions, action)
 	}
-	actions = append(actions, domainaccount.MailActionPermanentDelete, domainaccount.MailActionEmptyDeletedItems)
+	actions = append(
+		actions,
+		domainaccount.MailActionPermanentDelete,
+		domainaccount.MailActionEmptyDeletedItems,
+		domainaccount.MailActionSetInferenceClassification,
+	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
 		Body:         domainmail.NewMessageBody(domainmail.BodyTypeText, "synthetic body"),
@@ -946,6 +975,36 @@ func (p *MailProvider) SetMessageReadState(
 		return p.SetReadStateFn(requested)
 	}
 	return requested, nil
+}
+
+// SetMessageInferenceClassification implements appmail.MailProvider.
+func (p *MailProvider) SetMessageInferenceClassification(
+	_ context.Context,
+	_ domainmail.FolderReference,
+	_ domainshared.MessageID,
+	requested domainmail.InferenceClassification,
+) (domainmail.InferenceClassification, error) {
+	p.write("SetMessageInferenceClassification")
+	if p.SetClassificationFn != nil {
+		return p.SetClassificationFn(requested)
+	}
+	return requested, nil
+}
+
+// SetSenderInferenceClassificationOverride implements appmail.MailProvider.
+func (p *MailProvider) SetSenderInferenceClassificationOverride(
+	_ context.Context,
+	_ domainshared.AccountID,
+	override domainmail.SenderClassificationOverride,
+) (domainmail.InferenceClassification, error) {
+	p.write("SetSenderInferenceClassificationOverride")
+	p.mu.Lock()
+	p.senderOverrides = append(p.senderOverrides, override)
+	p.mu.Unlock()
+	if p.SetSenderOverrideFn != nil {
+		return p.SetSenderOverrideFn(override)
+	}
+	return override.ClassifyAs(), nil
 }
 
 // MarkFolderRead implements appmail.MailProvider.
