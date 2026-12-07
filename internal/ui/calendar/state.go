@@ -359,9 +359,12 @@ func (v *View) showDate(date components.Date) {
 
 // SetPeriod shows the period of kind that contains the anchor date.
 func (v *View) SetPeriod(kind PeriodKind) {
-	if period, ok := v.period.OfKind(kind, v.anchor); ok {
-		v.showPeriod(period)
+	period, ok := v.period.OfKind(kind, v.anchor)
+	if !ok {
+		v.periodChoice = int(v.period.Kind())
+		return
 	}
+	v.showPeriod(period)
 }
 
 // showPeriod moves to period and loads it. Its events are not known yet, so
@@ -394,6 +397,13 @@ func (v *View) moreOpen(date components.Date) *bool {
 		v.moreListOpen[date] = open
 	}
 	return open
+}
+
+// closeMore closes date's "+N more" list, which a day that fits has none of.
+func (v *View) closeMore(date components.Date) {
+	if open, ok := v.moreListOpen[date]; ok {
+		*open = false
+	}
 }
 
 // stopRefresh cancels the running refresh, if any.

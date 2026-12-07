@@ -91,12 +91,12 @@ func (v *View) buildMonthDay(
 		if hidden > 0 {
 			selected := v.selectsAmong(events[len(chips):])
 			v.buildMoreControl(c, moreControl{
-				date: day, hidden: hidden, events: events, selected: selected,
+				date: day, hidden: hidden, events: events, selected: selected, tabStop: day == v.anchor,
 				label:     moreLabel(hidden, "events", day, selected),
 				listLabel: "Events on " + dateLabel(day),
 			}, p)
 		} else {
-			*v.moreOpen(day) = false
+			v.closeMore(day)
 		}
 	})
 }

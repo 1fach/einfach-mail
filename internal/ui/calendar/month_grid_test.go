@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -132,12 +133,44 @@ func TestMonthGridTabVisitsTheAnchorDayThenLeaves(t *testing.T) {
 	}
 	h.tt.Key(0, ui.KeyTab)
 	h.tt.Frame()
+	h.requireNoGridControlFocused()
+}
+
+// monthDayHeaderName matches the name of a month grid day header, such as
+// "Thursday, January 10" or "Wednesday, January 9, today, 4 events".
+var monthDayHeaderName = regexp.MustCompile(`^[A-Z][a-z]+day, [A-Z][a-z]+ \d+(,|$)`)
+
+// requireNoGridControlFocused fails when a day header, event chip or "+N more"
+// control of the month grid has the focus. The mini month's day buttons carry a
+// year, which the grid's do not.
+func (h *harness) requireNoGridControlFocused() {
+	h.t.Helper()
 	for _, info := range h.tt.AccessAll() {
-		inGrid := info.Role == ui.RoleButton && (strings.HasPrefix(info.Name, "Thursday, January 10") || strings.Contains(info.Name, " UTC–"))
-		if info.Focused && inGrid {
-			t.Fatalf("Tab moved on to another day or event of the grid: %q", info.Name)
+		if !info.Focused || info.Role != ui.RoleButton || strings.Contains(info.Name, ", 2030") {
+			continue
+		}
+		if monthDayHeaderName.MatchString(info.Name) || strings.Contains(info.Name, "more events on") {
+			h.t.Fatalf("Tab landed on %q, a control of the grid beyond the anchor's day", info.Name)
 		}
 	}
+}
+
+// The anchor's day is the grid's one tab stop, whichever other days overflow:
+// Tab leaves the grid after the anchor's last control instead of visiting
+// another day's "+N more".
+func TestMonthGridTabSkipsTheMoreControlOfOtherDays(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.cal.ShowDate(date(2030, time.January, 7))
+	h.focusDay(utcMidnight(2030, 1, 7))
+	h.mustHave(ui.RoleButton, moreOnTheNinth)
+	h.tt.Key(0, ui.KeyTab)
+	h.tt.Frame()
+	if !h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Monday review").Focused {
+		t.Fatal("Tab did not reach the anchor day's only chip")
+	}
+	h.tt.Key(0, ui.KeyTab)
+	h.tt.Frame()
+	h.requireNoGridControlFocused()
 }
 
 // Only the anchor's day header takes the movement keys: another day's header,
@@ -406,4 +439,14 @@ func TestNewEventStartsOnTheAnchorInEveryPeriodButTheWeek(t *testing.T) {
 // HasText, matching parts, cannot tell from the mini month's longer labels.
 func hasExactText(h *harness, s string) bool {
 	return slices.Contains(h.tt.Texts(), s)
+}
+
+// Only a day with a "+N more" control keeps an open/closed state; the days that
+// fit have nothing to remember.
+func TestMonthGridRemembersTheMoreListOfOverflowingDaysOnly(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.tt.Frame()
+	if got := len(h.cal.moreListOpen); got != 1 {
+		t.Fatalf("%d days hold a list state, want only the 9th: %v", got, h.cal.moreListOpen)
+	}
 }
