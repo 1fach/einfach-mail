@@ -60,6 +60,11 @@ const (
 	// write, so it makes an account writable. Reading the category catalog is a
 	// read that rides on the same capability.
 	MailActionSetCategories
+	// MailActionSendFromAlias sends, replies, replies to all, or forwards from
+	// one of the account's own verified alias addresses instead of its primary
+	// address. It adds to, and never replaces, the send, reply, reply-all and
+	// forward actions.
+	MailActionSendFromAlias
 )
 
 var mailActionNames = map[MailAction]string{
@@ -83,6 +88,7 @@ var mailActionNames = map[MailAction]string{
 
 	MailActionSetInferenceClassification: "SetInferenceClassification",
 	MailActionSetCategories:              "SetCategories",
+	MailActionSendFromAlias:              "SendFromAlias",
 }
 
 func (a MailAction) String() string {
@@ -93,7 +99,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSetCategories
+	return a >= MailActionSetReadState && a <= MailActionSendFromAlias
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -144,6 +150,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionEmptyDeletedItems,
 		MailActionSetInferenceClassification,
 		MailActionSetCategories,
+		MailActionSendFromAlias,
 	)
 }
 
@@ -158,7 +165,7 @@ func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSe
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSetCategories; action++ {
+	for action := MailActionSetReadState; action <= MailActionSendFromAlias; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
