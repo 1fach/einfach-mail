@@ -16,6 +16,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/msgraph/provider"
+	"einfach-mail/internal/providers/msgraph/transport"
 )
 
 func connectWithMux(t *testing.T, handler func(w http.ResponseWriter, r *http.Request), clock func() time.Time) (*provider.Provider, shared.AccountID) {
@@ -67,7 +68,7 @@ func TestProvider_MailReadsFoldersDeltaAndMessages(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1.0/me/mailFolders/") && strings.HasSuffix(r.URL.Path, "/messages/delta"):
 			if r.URL.Query().Get("$deltatoken") == "expired" {
-				w.Header().Set("Location", "https://"+r.Host+"/v1.0/me/mailFolders/inbox-id/messages/delta?$deltatoken=&$select=id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance")
+				w.Header().Set("Location", "https://"+r.Host+"/v1.0/me/mailFolders/inbox-id/messages/delta?$deltatoken=&$select="+transport.MessageSelect)
 				w.WriteHeader(http.StatusGone)
 				return
 			}
