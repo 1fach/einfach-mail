@@ -50,6 +50,11 @@ It is informed by comparative protocol inspection against:
 
 ## 3. Autodiscover (`autodiscover`)
 
+- **Optional Exchange homepage / Autodiscover seed URL** (`Config.SeedURL`, the form's "Exchange homepage (optional)" field):
+  - `NormalizeSeedURL` accepts only plain `https` URLs of at most 2 KiB with no userinfo, fragment, opaque form, empty host, or port outside `1..=65535`; anything else fails closed with `ErrInvalidSeed` (surfaced as `ErrInvalidDiscoverySeed`) before any HTTP or DNS call. A blank seed is ignored.
+  - The host is lower-cased and an explicit `:443` dropped. A URL whose path ends in `/autodiscover/autodiscover.xml` (any case) keeps its path and query. Any other URL is an Exchange homepage (`https://mail.example.test`, `/owa/`, `:8443/owa`) and maps to `/autodiscover/autodiscover.xml` on its origin with the query cleared.
+  - **Never guess `/EWS/Exchange.asmx`**: a homepage only names where to ask. The EWS endpoint comes solely from the POX `<EwsUrl>` / `<ASUrl>`.
+  - The seed is probed **first**. On success discovery returns without probing the mailbox domain or SRV hosts. On failure (unless cancelled) the candidates below run, skipping a built-in HTTPS candidate whose canonical URL (lower-cased scheme, host, path, and query, `:443` stripped) equals the seed. If every candidate fails, the most informative error across the seed and the fallbacks is reported, so a seed `401` or TLS error is not hidden behind a DNS error.
 - **Concurrent prioritized POX probing (challenge-first authentication)**:
   1. `POST https://autodiscover.<domain>/autodiscover/autodiscover.xml`
   2. `POST https://<domain>/autodiscover/autodiscover.xml`
@@ -57,11 +62,13 @@ It is informed by comparative protocol inspection against:
   4. DNS SRV `_autodiscover._tcp.<domain>` (sorted by `Priority` ASC, `Weight` DESC): if target port is `80`, treat strictly as an unauthenticated HTTP redirect probe (never attempt TLS on port 80); otherwise build `https://<target>[:<port>]/autodiscover/autodiscover.xml` and require explicit origin confirmation before contacting the host.
 - **Challenge-first credential safety**:
   - Start every HTTPS POX probe anonymously (never pre-sending `Authorization` headers to unknown or non-Exchange hosts). Only respond to an `HTTP 401` challenge (`NTLM`, `Basic`, `Automatic`, or optional `Negotiate`/`Bearer`) when the user provided discovery credentials and already confirmed any host outside the mailbox domain.
+  - The account form has one `Username` field, prefilled from the mailbox address and accepting a UPN or `DOMAIN\user`; there is no separate NTLM domain field. Editing it stops the prefill. The discovered `EWS endpoint` stays editable and can be typed by hand when discovery fails.
   - Surface `401` without credentials as `ErrAuthRequired` / `ErrAutodiscoverAuthRequired` so the user is prompted for credentials rather than a generic lookup failure.
 - **Per-candidate error isolation**:
   - Never abort sibling candidates or DNS SRV when one candidate returns HTML `200 OK`, an invalid redirect, a DNS failure, or times out. Exhaust all candidates and surface the highest-signal error (`401` / TLS error > POX error > network/timeout).
 - **Origin confirmation & redirect safety**:
-  - Auto-approve only the initial domain's `https://autodiscover.<domain>` and `https://<domain>`.
+  - Auto-approve only the exact origins of the initial domain's `https://autodiscover.<domain>` and `https://<domain>` (port 443) and of the user's own seed URL (its exact `host[:port]`). The form shows the seed host before discovery starts.
+  - A redirect from the seed (`3xx`, `<RedirectUrl>`, `<RedirectAddr>`) to any other host **or port** is a new origin and needs confirmation before it is contacted.
   - Require explicit user confirmation (deduplicated per host) before contacting (and, if challenged with HTTP 401, authenticating to) any third-party/redirected HTTPS origin from HTTP 3xx, SRV, `<RedirectUrl>`, or `<RedirectAddr>`.
   - Allow query parameters on validated HTTPS redirect URLs; still reject non-HTTPS schemes, userinfo, URL fragments, port 0, URLs > 2 KiB, redirect chains > 5 hops, and cycles.
   - On `<RedirectAddr>`, update `<EMailAddress>` in the POX request body while keeping the **original** user authentication credentials.
