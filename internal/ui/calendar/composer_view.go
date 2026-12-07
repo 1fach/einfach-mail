@@ -10,8 +10,19 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// composerMaxHeight is the tallest the dialog grows before its form scrolls.
-const composerMaxHeight = 560
+// composerMaxHeight is the tallest the dialog grows before its form scrolls:
+// most of the window, so the title and buttons stay on screen at large text
+// sizes and in short windows.
+func composerMaxHeight(c *ui.Context) float32 {
+	_, windowHeight := c.Size()
+	if windowHeight <= 0 {
+		return composerFallbackMaxHeight
+	}
+	return float32(windowHeight) * 0.9
+}
+
+// composerFallbackMaxHeight bounds the dialog before the window reports a size.
+const composerFallbackMaxHeight = 680
 
 // buildComposer builds the event dialog. It cannot be dismissed while a
 // write is in flight, as its outcome must be shown.
@@ -45,7 +56,7 @@ func (v *View) buildComposer(c *ui.Context) {
 func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 	p := theme.Of(c)
 	caps := v.capabilities()
-	ui.Column(c.Key("composer-body")).Width(420).MaxHeight(composerMaxHeight).Gap(theme.SpaceM).Children(func() {
+	ui.Column(c.Key("composer-body")).Width(420).MaxHeight(composerMaxHeight(c)).Gap(theme.SpaceM).Children(func() {
 		ui.Text(c, comp.title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		// The form scrolls, so the title and the buttons stay reachable at
 		// large text sizes and in short windows.
@@ -57,7 +68,7 @@ func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 }
 
 func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette, caps domainaccount.CalendarCapabilities) {
-	ui.Column(c.Key("composer-form")).Gap(theme.SpaceM).Children(func() {
+	ui.Column(c.Key("composer-form")).Shrink(0).Gap(theme.SpaceM).Children(func() {
 		if comp.phase == phaseLoading {
 			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
 				ui.Spinner(c).Label("Checking event details…")
@@ -144,7 +155,7 @@ func (v *View) buildOnlineMeetingField(c *ui.Context, comp *composer) {
 }
 
 func buildFieldNote(c *ui.Context, key, text string) {
-	ui.Text(c.Key(key), text).FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+	ui.Text(c.Key(key), text).FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted).Shrink(0)
 }
 
 // buildDateField edits one date, whose wall time an all-day event ignores.
