@@ -171,6 +171,7 @@ func (v *View) buildCompactSectionBar(c *ui.Context) {
 	ui.Row(c.Key("settings-compact-sections")).
 		Role(ui.RoleTabList).
 		Label("Settings sections").
+		Wrap().
 		Gap(theme.SpaceS).
 		Children(func() {
 			for _, sec := range v.sections() {

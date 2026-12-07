@@ -45,6 +45,8 @@ type productionOptions struct {
 	OnVibrancyChange       func(bool)
 	SkipInitialRestore     bool
 	HTMLRenderer           uimail.HTMLRenderer
+	// Notifier shows new-mail notifications. Nil shows none.
+	Notifier uimail.DesktopNotifier
 }
 
 func configureGraphProvider(
@@ -148,10 +150,11 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		SessionFactory:         sessionFactory,
 		Microsoft365SetupIssue: setupIssue,
 		SettingsStore:          settingsStore,
-		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer),
+		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer, opts.Notifier),
 		CalendarViewFactory:    newCalendarViewFactory(nil),
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
+		OnClearNotifications:   clearNotificationsOf(opts.Notifier),
 	})
 
 	cleanup := func() {
@@ -170,13 +173,15 @@ func buildPreviewWorkspace(
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
 		Now:                 cfg.Now,
-		MailViewFactory:     newMailViewFactory(htmlRenderer),
+		MailViewFactory:     newMailViewFactory(htmlRenderer, nil),
 		CalendarViewFactory: newCalendarViewFactory(previewClock(cfg.Now)),
 		OnVibrancyChange:    onVibrancyChange,
 	})
 }
 
-func newMailViewFactory(htmlRenderer uimail.HTMLRenderer) workspace.MailViewFactory {
+// newMailViewFactory builds Mail views. A nil notifier shows no desktop
+// notifications, as in offline previews.
+func newMailViewFactory(htmlRenderer uimail.HTMLRenderer, notifier uimail.DesktopNotifier) workspace.MailViewFactory {
 	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
 		return uimail.NewView(uimail.Options{
 			Account:           args.Account,
@@ -184,8 +189,18 @@ func newMailViewFactory(htmlRenderer uimail.HTMLRenderer) workspace.MailViewFact
 			RequestPermission: args.RequestPermission,
 			PostUI:            args.PostUI,
 			HTMLRenderer:      htmlRenderer,
+			Notifier:          notifier,
+			NotificationMode:  args.NotificationMode,
 		})
 	}
+}
+
+// clearNotificationsOf returns notifier's ClearAll, or nil without a notifier.
+func clearNotificationsOf(notifier uimail.DesktopNotifier) func() {
+	if notifier == nil {
+		return nil
+	}
+	return notifier.ClearAll
 }
 
 // previewClock is the calendar's clock for a preview that seeds its data
