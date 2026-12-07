@@ -9,6 +9,10 @@ var (
 	ErrEventCreationRejected = errors.New("the calendar event request was rejected")
 	// ErrEventUpdateRejected reports that the provider rejected the update.
 	ErrEventUpdateRejected = errors.New("the calendar event update was rejected")
+	// ErrOnlineMeetingRejected reports that the server refused a request that
+	// asked for an online meeting. It accompanies ErrEventCreationRejected or
+	// ErrEventUpdateRejected, so the user can retry without the online meeting.
+	ErrOnlineMeetingRejected = errors.New("the calendar server refused to create an online meeting")
 	// ErrCreationOutcomeUnknown reports an event that may exist without confirmation.
 	ErrCreationOutcomeUnknown = errors.New("the calendar event creation outcome is unknown")
 	// ErrEventNotEditable reports an event outside the supported write rules.
