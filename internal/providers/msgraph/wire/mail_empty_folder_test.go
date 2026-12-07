@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,6 +28,7 @@ type emptyFolderServer struct {
 	mu      sync.Mutex
 	gets    []string
 	batches [][]string
+	raw     [][]byte
 }
 
 func (s *emptyFolderServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,13 +65,15 @@ func (s *emptyFolderServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *emptyFolderServer) serveBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Requests []struct {
-			ID     string          `json:"id"`
-			Method string          `json:"method"`
-			URL    string          `json:"url"`
-			Body   json.RawMessage `json:"body"`
+			ID      string            `json:"id"`
+			Method  string            `json:"method"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+			Body    json.RawMessage   `json:"body"`
 		} `json:"requests"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	raw, _ := io.ReadAll(r.Body)
+	if err := json.Unmarshal(raw, &req); err != nil {
 		s.t.Errorf("decode batch: %v", err)
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -78,14 +82,16 @@ func (s *emptyFolderServer) serveBatch(w http.ResponseWriter, r *http.Request) {
 	urls := make([]string, 0, len(req.Requests))
 	for _, sub := range req.Requests {
 		if sub.Method != http.MethodPost || !strings.HasPrefix(sub.URL, "/me/messages/") ||
-			!strings.HasSuffix(sub.URL, "/permanentDelete") || len(sub.Body) != 0 {
-			s.t.Errorf("unexpected batch sub-request %s %s body=%q", sub.Method, sub.URL, sub.Body)
+			!strings.HasSuffix(sub.URL, "/permanentDelete") || string(sub.Body) != "{}" ||
+			sub.Headers["Content-Type"] != "application/json" {
+			s.t.Errorf("unexpected batch sub-request %s %s headers=%v body=%q", sub.Method, sub.URL, sub.Headers, sub.Body)
 		}
 		subIDs = append(subIDs, sub.ID)
 		urls = append(urls, strings.TrimSuffix(strings.TrimPrefix(sub.URL, "/me/messages/"), "/permanentDelete"))
 	}
 	s.mu.Lock()
 	s.batches = append(s.batches, urls)
+	s.raw = append(s.raw, raw)
 	call := len(s.batches)
 	s.mu.Unlock()
 	s.respond(call, subIDs, w)
@@ -102,8 +108,18 @@ func (s *emptyFolderServer) batchSizes() []int {
 }
 
 func writeDeleteBatch(w http.ResponseWriter, subIDs []string, status func(i int) int) {
+	writeDeleteBatchWithBodies(w, subIDs, status, func(int) string { return "" })
+}
+
+// writeDeleteBatchWithBodies answers sub-request i with status(i) and, when
+// body(i) is not empty, that JSON body.
+func writeDeleteBatchWithBodies(w http.ResponseWriter, subIDs []string, status func(i int) int, body func(i int) string) {
 	parts := make([]string, 0, len(subIDs))
 	for i, id := range subIDs {
+		if b := body(i); b != "" {
+			parts = append(parts, fmt.Sprintf(`{"id":%q,"status":%d,"body":%s}`, id, status(i), b))
+			continue
+		}
 		parts = append(parts, fmt.Sprintf(`{"id":%q,"status":%d}`, id, status(i)))
 	}
 	_, _ = fmt.Fprintf(w, `{"responses":[%s]}`, strings.Join(parts, ","))
@@ -270,17 +286,48 @@ func TestAPI_EmptyFolderClassifiesEveryOutcomeAndNeverReplays(t *testing.T) {
 		batches int
 	}{
 		{
-			name: "404 means already gone: counted deleted, run continues",
+			name: "404 ErrorItemNotFound means already gone: counted deleted, run continues",
 			respond: func(w http.ResponseWriter, subIDs []string) {
-				writeDeleteBatch(w, subIDs, func(i int) int {
+				writeDeleteBatchWithBodies(w, subIDs, func(i int) int {
 					if i == 3 {
 						return http.StatusNotFound
 					}
 					return http.StatusNoContent
+				}, func(i int) string {
+					if i == 3 {
+						return notFoundBody("ErrorItemNotFound")
+					}
+					return ""
 				})
 			},
 			want:    wire.EmptyFolderCounts{Total: 41, Deleted: 41},
 			batches: 3,
+		},
+		{
+			name: "404 for an unrouted URL is a definite failure, never a deletion",
+			respond: func(w http.ResponseWriter, subIDs []string) {
+				writeDeleteBatchWithBodies(w, subIDs, func(int) int { return http.StatusNotFound },
+					func(int) string { return notFoundBody("ResourceNotFound") })
+			},
+			want:    wire.EmptyFolderCounts{Total: 41, Failed: 20, NotAttempted: 21},
+			batches: 1,
+		},
+		{
+			name: "404 with no error body is a definite failure",
+			respond: func(w http.ResponseWriter, subIDs []string) {
+				writeDeleteBatch(w, subIDs, func(int) int { return http.StatusNotFound })
+			},
+			want:    wire.EmptyFolderCounts{Total: 41, Failed: 20, NotAttempted: 21},
+			batches: 1,
+		},
+		{
+			name: "404 with a malformed error body is a definite failure",
+			respond: func(w http.ResponseWriter, subIDs []string) {
+				writeDeleteBatchWithBodies(w, subIDs, func(int) int { return http.StatusNotFound },
+					func(int) string { return `"ErrorItemNotFound"` })
+			},
+			want:    wire.EmptyFolderCounts{Total: 41, Failed: 20, NotAttempted: 21},
+			batches: 1,
 		},
 		{
 			name: "403 is a definite failure and stops the run",
@@ -296,7 +343,7 @@ func TestAPI_EmptyFolderClassifiesEveryOutcomeAndNeverReplays(t *testing.T) {
 			batches: 1,
 		},
 		{
-			name: "429 is a definite failure and stops the run",
+			name: "429 was throttled before it ran: definite failure, run stops",
 			respond: func(w http.ResponseWriter, subIDs []string) {
 				writeDeleteBatch(w, subIDs, func(int) int { return http.StatusTooManyRequests })
 			},
@@ -413,5 +460,28 @@ func TestAPI_EmptyFolderClassifiesEveryOutcomeAndNeverReplays(t *testing.T) {
 				t.Fatalf("batches dispatched = %d, want %d: a batch is never resent and nothing follows an unsettled one", got, test.batches)
 			}
 		})
+	}
+}
+
+func notFoundBody(code string) string {
+	return fmt.Sprintf(`{"error":{"code":%q,"message":"synthetic"}}`, code)
+}
+
+// The request is pinned byte for byte: it is the shape Microsoft's JSON
+// batching page shows for a POST action without a body ("body": {} and a
+// Content-Type header), so a change here is a change to what Graph is sent.
+func TestAPI_EmptyFolderBatchRequestMatchesTheDocumentedPostShape(t *testing.T) {
+	t.Parallel()
+	srv := &emptyFolderServer{t: t, pages: [][]string{{"em-verify-a", "em-verify-b"}}, respond: allDeleted}
+	_, api := newWireTLSFixture(t, srv)
+
+	if _, err := api.EmptyFolder(context.Background(), folderReadRef(), syntheticToken(t)); err != nil {
+		t.Fatalf("EmptyFolder: %v", err)
+	}
+	const golden = `{"requests":[` +
+		`{"id":"1","method":"POST","url":"/me/messages/em-verify-a/permanentDelete","headers":{"Content-Type":"application/json"},"body":{}},` +
+		`{"id":"2","method":"POST","url":"/me/messages/em-verify-b/permanentDelete","headers":{"Content-Type":"application/json"},"body":{}}]}`
+	if len(srv.raw) != 1 || string(srv.raw[0]) != golden {
+		t.Fatalf("batch request =\n%s\nwant\n%s", srv.raw, golden)
 	}
 }
