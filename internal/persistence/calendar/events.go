@@ -62,10 +62,13 @@ const upsertCalendarEventSQL = `INSERT INTO calendar_events (
 	start_julian_day,
 	end_julian_day,
 	original_start_time_zone,
-	original_end_time_zone
+	original_end_time_zone,
+	reminder_minutes,
+	is_online_meeting,
+	online_meeting_provider
 ) VALUES (
 	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
-	?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
+	?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
 )
 ON CONFLICT (
 	account_id,
@@ -87,7 +90,10 @@ ON CONFLICT (
 	start_julian_day = excluded.start_julian_day,
 	end_julian_day = excluded.end_julian_day,
 	original_start_time_zone = excluded.original_start_time_zone,
-	original_end_time_zone = excluded.original_end_time_zone`
+	original_end_time_zone = excluded.original_end_time_zone,
+	reminder_minutes = excluded.reminder_minutes,
+	is_online_meeting = excluded.is_online_meeting,
+	online_meeting_provider = excluded.online_meeting_provider`
 
 const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 	account_id,
@@ -109,10 +115,13 @@ const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 	start_julian_day,
 	end_julian_day,
 	original_start_time_zone,
-	original_end_time_zone
+	original_end_time_zone,
+	reminder_minutes,
+	is_online_meeting,
+	online_meeting_provider
 ) VALUES (
 	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20
+	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
 )
 ON CONFLICT (
 	account_id,
@@ -135,7 +144,10 @@ ON CONFLICT (
 	start_julian_day = excluded.start_julian_day,
 	end_julian_day = excluded.end_julian_day,
 	original_start_time_zone = excluded.original_start_time_zone,
-	original_end_time_zone = excluded.original_end_time_zone`
+	original_end_time_zone = excluded.original_end_time_zone,
+	reminder_minutes = excluded.reminder_minutes,
+	is_online_meeting = excluded.is_online_meeting,
+	online_meeting_provider = excluded.online_meeting_provider`
 
 // ListEvents returns cached events that overlap view.
 func (c *Cache) ListEvents(
@@ -156,7 +168,8 @@ func (c *Cache) ListEvents(
 		`SELECT event_id, subject, location, is_all_day,
 		        start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		        start_julian_day, end_julian_day,
-		        original_start_time_zone, original_end_time_zone
+		        original_start_time_zone, original_end_time_zone,
+		        reminder_minutes, is_online_meeting, online_meeting_provider
 		 FROM calendar_events`+calendarScopeFilterSQL+`
 		 ORDER BY is_all_day DESC, start_julian_day, start_seconds, event_id`,
 		scope.params(view.AccountID().Value())...,
@@ -224,6 +237,7 @@ func writeCalendarEvent(
 	event domaincalendar.Occurrence,
 ) error {
 	tc := eventTimeColumnsFromOccurrence(event.Time())
+	dc := detailColumnsOf(event.Reminder(), event.IsOnlineMeeting(), event.OnlineMeetingProvider())
 	_, err := exec.ExecContext(
 		ctx,
 		upsertCalendarEventSQL,
@@ -246,6 +260,9 @@ func writeCalendarEvent(
 		tc.endJulianDay,
 		nullStringFromOption(event.OriginalStartTimeZone()),
 		nullStringFromOption(event.OriginalEndTimeZone()),
+		dc.reminderMinutes,
+		dc.isOnlineMeeting,
+		dc.provider,
 	)
 	if err != nil {
 		return mapStorageError("upsert calendar event", err)
@@ -260,6 +277,7 @@ func writeCalendarRebuildEvent(
 	event domaincalendar.Occurrence,
 ) error {
 	tc := eventTimeColumnsFromOccurrence(event.Time())
+	dc := detailColumnsOf(event.Reminder(), event.IsOnlineMeeting(), event.OnlineMeetingProvider())
 	var inView int64
 	if event.OverlapsView() {
 		inView = 1
@@ -287,6 +305,9 @@ func writeCalendarRebuildEvent(
 		tc.endJulianDay,
 		nullStringFromOption(event.OriginalStartTimeZone()),
 		nullStringFromOption(event.OriginalEndTimeZone()),
+		dc.reminderMinutes,
+		dc.isOnlineMeeting,
+		dc.provider,
 	)
 	if err != nil {
 		return mapStorageError("upsert calendar rebuild event", err)
@@ -304,7 +325,8 @@ func readCalendarEventFrom(
 	query := `SELECT event_id, subject, location, is_all_day,
 		start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		start_julian_day, end_julian_day,
-		original_start_time_zone, original_end_time_zone
+		original_start_time_zone, original_end_time_zone,
+		reminder_minutes, is_online_meeting, online_meeting_provider
 	 FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?8`
 
 	args := append(target.params(), eventID)
@@ -350,6 +372,7 @@ type rawCalendarEvent struct {
 	endJulianDay          sql.NullInt64
 	originalStartTimeZone sql.NullString
 	originalEndTimeZone   sql.NullString
+	details               detailColumns
 }
 
 type rowScanner interface {
@@ -371,6 +394,9 @@ func scanRawCalendarEvent(scanner rowScanner) (rawCalendarEvent, error) {
 		&raw.endJulianDay,
 		&raw.originalStartTimeZone,
 		&raw.originalEndTimeZone,
+		&raw.details.reminderMinutes,
+		&raw.details.isOnlineMeeting,
+		&raw.details.provider,
 	)
 	if err != nil {
 		return rawCalendarEvent{}, err
@@ -388,6 +414,11 @@ func decodeCalendarEvent(raw rawCalendarEvent, view domaincalendar.ViewReference
 		return domaincalendar.Occurrence{}, err
 	}
 
+	details, err := raw.details.decode()
+	if err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
+
 	var timePatch domaincalendar.OccurrenceTimePatch
 	timePatch.SetStart(start)
 	timePatch.SetEnd(end)
@@ -399,6 +430,9 @@ func decodeCalendarEvent(raw rawCalendarEvent, view domaincalendar.ViewReference
 	patch.SetOriginalStartTimeZone(optionFromNullString(raw.originalStartTimeZone))
 	patch.SetOriginalEndTimeZone(optionFromNullString(raw.originalEndTimeZone))
 	patch.SetTime(timePatch)
+	patch.SetReminder(details.reminder)
+	patch.SetOnlineMeeting(details.onlineMeeting)
+	patch.SetOnlineMeetingProvider(details.provider)
 
 	occ, err := patch.NewOccurrence(view, eventID)
 	if err != nil {
