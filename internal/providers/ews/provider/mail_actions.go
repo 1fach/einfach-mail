@@ -39,6 +39,27 @@ func (p *Provider) SetSenderInferenceClassificationOverride(
 	return 0, appshared.ErrUnsupportedOperation
 }
 
+// ListMasterCategories implements [appmail.MailProvider]. Categories are a
+// Microsoft Graph feature, so EWS never offers them and a call is refused
+// without any request.
+func (p *Provider) ListMasterCategories(
+	context.Context,
+	domainshared.AccountID,
+) ([]domainmail.MasterCategory, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
+// SetMessageCategories implements [appmail.MailProvider]. It is refused for the
+// same reason as ListMasterCategories.
+func (p *Provider) SetMessageCategories(
+	context.Context,
+	domainmail.FolderReference,
+	domainshared.MessageID,
+	[]domainmail.CategoryName,
+) ([]domainmail.CategoryName, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
 // SetMessageReadState implements [appmail.MailProvider].
 func (p *Provider) SetMessageReadState(
 	ctx context.Context,

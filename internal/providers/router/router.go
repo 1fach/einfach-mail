@@ -470,6 +470,32 @@ func (r *AccountProviderRouter) SetSenderInferenceClassificationOverride(
 	return backend.SetSenderInferenceClassificationOverride(ctx, accountID, override)
 }
 
+// ListMasterCategories enforces MailActionSetCategories before dispatching.
+func (r *AccountProviderRouter) ListMasterCategories(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domainmail.MasterCategory, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSetCategories)
+	if err != nil {
+		return nil, err
+	}
+	return backend.ListMasterCategories(ctx, accountID)
+}
+
+// SetMessageCategories enforces MailActionSetCategories before dispatching.
+func (r *AccountProviderRouter) SetMessageCategories(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	categories []domainmail.CategoryName,
+) ([]domainmail.CategoryName, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionSetCategories)
+	if err != nil {
+		return nil, err
+	}
+	return backend.SetMessageCategories(ctx, folder, messageID, categories)
+}
+
 // MoveMessage enforces MailActionMove or MailActionDelete before dispatching.
 func (r *AccountProviderRouter) MoveMessage(
 	ctx context.Context,

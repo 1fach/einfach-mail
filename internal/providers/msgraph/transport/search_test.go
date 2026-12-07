@@ -14,7 +14,7 @@ import (
 
 const searchURLPrefix = "https://graph.microsoft.com/v1.0/me/mailFolders/folder-1/messages?$search="
 
-const searchURLSuffix = "&$select=id%2Csubject%2Cfrom%2Csender%2CreceivedDateTime%2CisRead%2Cflag%2CbodyPreview%2ChasAttachments%2Cimportance%2CinferenceClassification&$top=50"
+const searchURLSuffix = "&$select=id%2Csubject%2Cfrom%2Csender%2CreceivedDateTime%2CisRead%2Cflag%2CbodyPreview%2ChasAttachments%2Cimportance%2CinferenceClassification%2Ccategories&$top=50"
 
 func searchQuery(t *testing.T, text string) mail.SearchQuery {
 	t.Helper()
