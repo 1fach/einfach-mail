@@ -56,6 +56,10 @@ const (
 	// and Other views of the Inbox, and sets how a sender's future messages are
 	// classified. It is a write, so it makes an account writable.
 	MailActionSetInferenceClassification
+	// MailActionSetCategories replaces the categories on a message. It is a
+	// write, so it makes an account writable. Reading the category catalog is a
+	// read that rides on the same capability.
+	MailActionSetCategories
 )
 
 var mailActionNames = map[MailAction]string{
@@ -78,6 +82,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionEmptyDeletedItems:     "EmptyDeletedItems",
 
 	MailActionSetInferenceClassification: "SetInferenceClassification",
+	MailActionSetCategories:              "SetCategories",
 }
 
 func (a MailAction) String() string {
@@ -88,7 +93,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSetInferenceClassification
+	return a >= MailActionSetReadState && a <= MailActionSetCategories
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -138,6 +143,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionPermanentDelete,
 		MailActionEmptyDeletedItems,
 		MailActionSetInferenceClassification,
+		MailActionSetCategories,
 	)
 }
 
@@ -152,7 +158,7 @@ func (c MailCapabilities) IsReadOnly() bool { return c.actions&^(1<<MailActionSe
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSetInferenceClassification; action++ {
+	for action := MailActionSetReadState; action <= MailActionSetCategories; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
