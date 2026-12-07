@@ -152,9 +152,6 @@ func NewView(opts Options) *View {
 // Period returns the shown period.
 func (v *View) Period() CalendarPeriod { return v.period }
 
-// Week returns the shown period, which is a week unless another was chosen.
-func (v *View) Week() CalendarWeek { return v.period }
-
 // Layout returns the layout of the period.
 func (v *View) Layout() Layout { return Layout(v.layout) }
 

@@ -184,7 +184,7 @@ func TestBuildCreationValidatesTheDraft(t *testing.T) {
 	}
 	c.start = c.start.AddDate(0, 0, 7)
 	c.end = c.start.Add(time.Hour)
-	if _, err := c.buildCreation(week); err != draftOutsideSelectedWeek {
+	if _, err := c.buildCreation(week); err != draftOutsideShownPeriod {
 		t.Fatalf("next week = %v", err)
 	}
 	c.start, c.end = c.start.AddDate(0, 0, -7), c.end.AddDate(0, 0, -7)

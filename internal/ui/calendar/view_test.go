@@ -221,16 +221,16 @@ func TestWeekNavigationLoadsEachWeek(t *testing.T) {
 	h.waitSynced()
 
 	h.click("Next week")
-	if h.cal.Week().Start() != date(2030, time.January, 14) {
-		t.Fatalf("week = %v", h.cal.Week().Start())
+	if h.cal.Period().Start() != date(2030, time.January, 14) {
+		t.Fatalf("week = %v", h.cal.Period().Start())
 	}
 	h.waitSynced()
 	if h.cal.showsToday() {
 		t.Fatal("next week does not show today")
 	}
 	h.click("Go to today")
-	if h.cal.Week().Start() != date(2030, time.January, 7) {
-		t.Fatalf("Today week = %v", h.cal.Week().Start())
+	if h.cal.Period().Start() != date(2030, time.January, 7) {
+		t.Fatalf("Today week = %v", h.cal.Period().Start())
 	}
 	h.waitSynced()
 
@@ -239,8 +239,8 @@ func TestWeekNavigationLoadsEachWeek(t *testing.T) {
 		t.Fatalf("mini month did not advance; texts=%q", h.tt.Texts())
 	}
 	h.click("Monday, February 18, 2030")
-	if h.cal.Week().Start() != date(2030, time.February, 18) {
-		t.Fatalf("mini month day week = %v", h.cal.Week().Start())
+	if h.cal.Period().Start() != date(2030, time.February, 18) {
+		t.Fatalf("mini month day week = %v", h.cal.Period().Start())
 	}
 	h.waitSynced()
 	h.mustHave(ui.RoleButton, "Wednesday, February 20, 2030, in the shown week")
@@ -400,7 +400,7 @@ func TestEditAndChangedEventRequireAccountSync(t *testing.T) {
 	}
 	h.click("Cancel")
 	h.waitFor("sync notice", func() bool {
-		return h.tt.HasText("Sync every calendar week already synced for this account before writing calendar changes.")
+		return h.tt.HasText("Sync every calendar view already synced for this account before writing calendar changes.")
 	})
 	if h.cal.canCreate() {
 		t.Fatal("writes stay blocked until the account syncs")
