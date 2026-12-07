@@ -22,6 +22,7 @@ type MailWorkflow struct {
 	cache        MailCache
 	reservations *appshared.ReservationRegistry
 	recovery     *appshared.AccountRecovery
+	notified     notifiedMessages
 }
 
 // NewMailWorkflow returns a workflow for accountID. Workflows that share
@@ -54,10 +55,24 @@ const (
 	SyncRebuilding SyncProgress = iota + 1
 )
 
-// SyncReport summarizes a completed account sync.
+// SyncReport summarizes an account sync.
+//
+// NewInboxMessages lists the unread messages the sync added to the Inbox that
+// no earlier sync of this workflow reported. A failed sync can still carry
+// the ones it committed before it failed.
 type SyncReport struct {
-	FolderCount int
-	PageCount   int
+	FolderCount      int
+	PageCount        int
+	NewInboxMessages []NewInboxMessage
+}
+
+// Format prints counts only for every verb, as the new messages hold senders
+// and subjects.
+func (r SyncReport) Format(state fmt.State, _ rune) {
+	domainshared.WriteFormatted(state, fmt.Sprintf(
+		"SyncReport{folder_count: %d, page_count: %d, new_inbox_messages: %d}",
+		r.FolderCount, r.PageCount, len(r.NewInboxMessages),
+	))
 }
 
 // OpenedMessage is a cached message with its body prepared for display.
