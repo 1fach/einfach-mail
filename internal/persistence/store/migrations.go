@@ -8,9 +8,9 @@ import (
 
 const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
-	MessageQueryVersion = 6
+	MessageQueryVersion = 7
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 25
+	LatestSchemaVersion = 26
 )
 
 type schemaMigration struct {
@@ -1017,6 +1017,67 @@ ALTER TABLE mail_messages ADD COLUMN inference_classification TEXT
     CHECK (inference_classification IS NULL OR inference_classification IN ('focused', 'other'));
 
 UPDATE mail_account_sync_scope SET query_version = 6;
+
+UPDATE mail_sync_state
+SET delta_link = NULL,
+    next_link = NULL,
+    last_sync_seconds = NULL,
+    last_sync_nanoseconds = NULL,
+    full_sync_generation = 0,
+    full_sync_active = 0,
+    checkpoint_revision = checkpoint_revision + 1;
+
+UPDATE mail_messages SET full_sync_generation = NULL;
+
+-- A folder that caches messages restarts as a replacement scan with no link yet,
+-- because its first request is the initial query. Rows are pruned only when a
+-- complete round commits, and an interrupted scan resumes from its saved link. A
+-- folder with no cached message has nothing to prune and stays a plain initial
+-- sync.
+UPDATE mail_sync_state
+SET full_sync_generation = 1,
+    full_sync_active = 1
+WHERE EXISTS (
+    SELECT 1 FROM mail_messages
+    WHERE mail_messages.account_id = mail_sync_state.account_id
+      AND mail_messages.folder_id = mail_sync_state.folder_id
+);
+`,
+	},
+	{
+		version: 26,
+		sql: `
+-- The mailbox category catalog, in the order the server returned it. Names are
+-- private user data and stay inside the encrypted database. The color is a
+-- Graph preset name or none; the schema rejects anything else so a damaged row
+-- cannot reach the interface.
+CREATE TABLE mail_master_categories (
+    account_id TEXT NOT NULL,
+    category_id TEXT NOT NULL,
+    display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 255),
+    color TEXT NOT NULL CHECK (color IN (
+        'none',
+        'preset0','preset1','preset2','preset3','preset4',
+        'preset5','preset6','preset7','preset8','preset9',
+        'preset10','preset11','preset12','preset13','preset14',
+        'preset15','preset16','preset17','preset18','preset19',
+        'preset20','preset21','preset22','preset23','preset24'
+    )),
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+    PRIMARY KEY (account_id, category_id)
+);
+CREATE INDEX mail_master_categories_order
+    ON mail_master_categories (account_id, sort_order ASC, display_name ASC);
+
+-- The categories on a message as a JSON array of names. NULL is unknown: cached
+-- rows have no value, and neither Graph delta nor an unchanged message re-sends
+-- it. An empty array is a message known to have none. Like migrations 21, 22 and
+-- 25, every folder restarts as a replacement scan so the value fills in without
+-- user action. A cache that runs 25 and 26 together ends in this same state: the
+-- statements below reset and set again what 25 set, so it rescans once.
+ALTER TABLE mail_messages ADD COLUMN categories_json TEXT;
+
+UPDATE mail_account_sync_scope SET query_version = 7;
 
 UPDATE mail_sync_state
 SET delta_link = NULL,

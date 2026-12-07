@@ -33,6 +33,7 @@ var messageColumns = []messageColumn{
 	{name: "has_attachments", nullable: true},
 	{name: "importance", nullable: true},
 	{name: "inference_classification", nullable: true},
+	{name: "categories_json", nullable: true},
 }
 
 func messageColumnsSQL(render func(string) string) string {
@@ -640,6 +641,7 @@ type rawMessage struct {
 	importance          sql.NullString
 
 	inferenceClassification sql.NullString
+	categoriesJSON          sql.NullString
 }
 
 type rowScanner interface {
@@ -663,6 +665,7 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 		&raw.hasAttachments,
 		&raw.importance,
 		&raw.inferenceClassification,
+		&raw.categoriesJSON,
 	)
 	if err != nil {
 		return rawMessage{}, err
@@ -689,6 +692,7 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.hasAttachments,
 		&raw.importance,
 		&raw.inferenceClassification,
+		&raw.categoriesJSON,
 		&bodyType,
 		&bodyContent,
 	)
@@ -742,6 +746,11 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		return domainmail.Message{}, err
 	}
 
+	categories, err := decodeCategories(raw.categoriesJSON)
+	if err != nil {
+		return domainmail.Message{}, err
+	}
+
 	metadata := domainmail.NewMessageMetadata(
 		domainmail.NewMessageOrigin(from, sender),
 		receivedAt,
@@ -752,7 +761,8 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		WithPreview(previewOpt).
 		WithHasAttachments(hasAttachments).
 		WithImportance(importance).
-		WithInferenceClassification(classification)
+		WithInferenceClassification(classification).
+		WithCategories(categories)
 
 	return domainmail.NewMessage(folder, msgID, metadata), nil
 }
