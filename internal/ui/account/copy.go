@@ -49,6 +49,8 @@ func OperationErrorMessage(err error) string {
 		return "The server denied access. Check the account details and your organization's policies."
 	case errors.Is(err, appaccount.ErrInvalidConnectionDetails):
 		return "The Exchange endpoint or sign-in details are invalid. Check them and try again."
+	case errors.Is(err, appaccount.ErrInvalidDiscoverySeed):
+		return "Enter a valid HTTPS Exchange homepage or Autodiscover URL, or leave it blank."
 	case errors.Is(err, appaccount.ErrAutodiscoverAuthRequired):
 		return "This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually."
 	case errors.Is(err, appaccount.ErrAutodiscoverFailed):
@@ -203,4 +205,16 @@ func providerLabel(kind appaccount.ProviderKind) string {
 	default:
 		return "Other provider"
 	}
+}
+
+// discoverySeedHint previews where discovery will go first for the entered
+// Exchange homepage, or says what the field accepts. It is empty for a blank field.
+func discoverySeedHint(seed string) string {
+	if strings.TrimSpace(seed) == "" {
+		return ""
+	}
+	if host, ok := appaccount.ExchangeEwsDiscoverySeedHost(seed); ok {
+		return "Autodiscover will contact " + host + " first."
+	}
+	return "Enter an HTTPS URL such as https://mail.example.com."
 }

@@ -122,7 +122,10 @@ func (d DiscoveryStatus) isBusy() bool {
 
 // EwsFormState holds the user's editable Exchange Server connection inputs.
 type EwsFormState struct {
-	Endpoint        string
+	Endpoint string
+	// DiscoverySeed is an optional Exchange homepage or Autodiscover URL that
+	// discovery contacts before the mailbox domain.
+	DiscoverySeed   string
 	MailboxAddress  string
 	Username        string
 	Password        string
@@ -131,14 +134,28 @@ type EwsFormState struct {
 	DiscoveryError  string
 	Confirmation    *appaccount.ExchangeEwsDiscoveryConfirmation
 	secretSession   uint64
+	// usernameSynced keeps Username equal to MailboxAddress until the user
+	// edits Username, so a custom UPN or DOMAIN\user is never overwritten.
+	usernameSynced bool
 }
 
 func newEwsFormState(session uint64) *EwsFormState {
 	return &EwsFormState{
-		AuthScheme:    appaccount.EwsAuthNTLM,
-		secretSession: session,
+		AuthScheme:     appaccount.EwsAuthNTLM,
+		secretSession:  session,
+		usernameSynced: true,
 	}
 }
+
+// mailboxEdited keeps Username following MailboxAddress until Username is edited.
+func (f *EwsFormState) mailboxEdited() {
+	if f.usernameSynced {
+		f.Username = f.MailboxAddress
+	}
+}
+
+// usernameEdited stops Username from following MailboxAddress.
+func (f *EwsFormState) usernameEdited() { f.usernameSynced = false }
 
 // SignOutDisposition tells the owning workspace whether to release or retain the AccountSession.
 type SignOutDisposition int
