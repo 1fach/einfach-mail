@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
+	appmail "einfach-mail/internal/application/mail"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
 	uimail "einfach-mail/internal/ui/mail"
@@ -58,6 +59,8 @@ type Workspace struct {
 	activePane      FeaturePane
 	mailFactory     MailViewFactory
 	calendarFactory CalendarViewFactory
+	// clearNotifications removes shown desktop notifications; nil does nothing.
+	clearNotifications func()
 
 	opening            bool
 	openingTarget      Destination
@@ -91,6 +94,8 @@ func NewWorkspace(opts Options) *Workspace {
 		mailFactory:     opts.MailViewFactory,
 		calendarFactory: opts.CalendarViewFactory,
 		postUIFn:        opts.PostUI,
+
+		clearNotifications: opts.OnClearNotifications,
 	}
 
 	w.accountView = uiaccount.NewView(uiaccount.Options{
@@ -279,7 +284,8 @@ func (w *Workspace) mountAccountPane(
 		RequestPermission: func(req appaccount.PermissionRequest) {
 			w.reviewPermission(req)
 		},
-		PostUI: w.postUI,
+		PostUI:           w.postUI,
+		NotificationMode: w.notificationDetail,
 	}
 	switch target {
 	case DestinationMail:
@@ -303,7 +309,28 @@ func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	w.accountView.PreparePermissionReview(req)
 }
 
+// notificationDetail maps the Settings choice to what a notification may show.
+func (w *Workspace) notificationDetail() appmail.NotificationDetail {
+	switch w.settingsView.State().NotificationPreference() {
+	case uisettings.NotificationSenderAndSubject:
+		return appmail.NotificationSenderAndSubject
+	case uisettings.NotificationOff:
+		return appmail.NotificationOff
+	default:
+		return appmail.NotificationPrivate
+	}
+}
+
+// clearShownNotifications removes notifications that name an account the
+// app is about to disconnect or stop showing.
+func (w *Workspace) clearShownNotifications() {
+	if w.clearNotifications != nil {
+		w.clearNotifications()
+	}
+}
+
 func (w *Workspace) onRestoreStarted() {
+	w.clearShownNotifications()
 	w.closeActivePane()
 	w.releaseSession()
 	w.sessionOpenErr = nil
@@ -313,6 +340,7 @@ func (w *Workspace) onSignOutRequested() {
 	if w.opening {
 		return
 	}
+	w.clearShownNotifications()
 	w.closeActivePane()
 	w.showAccountsSection()
 	w.sessionOpenErr = nil
@@ -355,6 +383,7 @@ func closeDiscardedSession(session *appaccount.AccountSession) {
 // and the session's cache handle. An open that finishes later is discarded
 // and closed. Call it on the UI thread after the window has closed.
 func (w *Workspace) Close() {
+	w.clearShownNotifications()
 	w.closeActivePane()
 	w.releaseSession()
 	w.opening = false
