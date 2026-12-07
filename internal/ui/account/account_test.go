@@ -421,10 +421,10 @@ func TestExchangeEwsAutodiscoverApprovalAndManualFallback(t *testing.T) {
 	if err := tt.Click("Basic"); err != nil {
 		t.Fatalf("select Basic auth scheme: %v", err)
 	}
-	if err := tt.Click("Username"); err != nil {
-		t.Fatalf("focus username: %v", err)
+	// The username defaults to the mailbox address, so it needs no typing.
+	if view.ewsForm.Username != "ada@example.test" {
+		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
 	}
-	tt.Type("ada@example.test")
 	if err := tt.Click("Password"); err != nil {
 		t.Fatalf("focus password: %v", err)
 	}
@@ -672,10 +672,11 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 	if err := tt.Click("Basic"); err != nil {
 		t.Fatalf("select Basic auth scheme: %v", err)
 	}
-	if err := tt.Click("Username"); err != nil {
-		t.Fatalf("focus username: %v", err)
+	if view.ewsForm.Username != "alice@rwth-test.invalid" {
+		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
 	}
-	tt.Type(`RWTH\alice`)
+	// A server that wants DOMAIN\user replaces the default and keeps it.
+	typeInto(t, tt, "Username", `RWTH\alice`)
 	if err := tt.Click("Password"); err != nil {
 		t.Fatalf("focus password: %v", err)
 	}

@@ -145,6 +145,7 @@ func (v *View) StartEwsDiscovery() {
 		return
 	}
 	v.ewsForm.DiscoveryError = ""
+	seed := strings.TrimSpace(v.ewsForm.DiscoverySeed)
 	username := strings.TrimSpace(v.ewsForm.Username)
 	if username != "" && v.ewsForm.Password != "" && v.ewsForm.AuthScheme != appaccount.EwsAuthBearer {
 		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(username, v.ewsForm.Password, v.ewsForm.AuthScheme)
@@ -153,10 +154,10 @@ func (v *View) StartEwsDiscovery() {
 			v.ewsForm.DiscoveryError = OperationErrorMessage(err)
 			return
 		}
-		v.runEwsDiscovery(appaccount.StartEwsDiscoveryWithCredentials(mailbox, creds))
+		v.runEwsDiscovery(appaccount.StartEwsDiscoveryWithCredentials(mailbox, creds).WithSeedURL(seed))
 		return
 	}
-	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox))
+	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox).WithSeedURL(seed))
 }
 
 // ApproveEwsDiscovery continues Autodiscover after the user approves the pending destination URL.

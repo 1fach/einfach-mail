@@ -403,7 +403,8 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 		ui.TextInput(c.Key("ews-mailbox"), &f.MailboxAddress).
 			Placeholder("name@example.com").
 			Label("Mailbox address").
-			Disabled(disabled)
+			Disabled(disabled).
+			OnChange(f.mailboxEdited)
 	})
 	ui.Field(c, "Auth scheme", func() {
 		ui.RadioGroup(c.Key("ews-auth-scheme"), func() {
@@ -411,13 +412,14 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 				ui.Radio(c.Key(opt.label), &f.AuthScheme, opt.scheme, opt.label).
 					Disabled(disabled)
 			}
-		}).Row().Gap(theme.SpaceM).Label("Auth scheme")
+		}).Row().Wrap().Gap(theme.SpaceM).Label("Auth scheme")
 	})
 	ui.Field(c, "Username", func() {
 		ui.TextInput(c.Key("ews-username"), &f.Username).
-			Placeholder("DOMAIN\\username").
+			Placeholder("name@example.com or DOMAIN\\username").
 			Label("Username").
-			Disabled(disabled)
+			Disabled(disabled).
+			OnChange(f.usernameEdited)
 	})
 	ui.Field(c, "Password", func() {
 		ui.TextInput(c.Key(fmt.Sprintf("ews-password-%d", f.secretSession)), &f.Password).
@@ -428,6 +430,17 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 }
 
 func (v *View) buildEwsEndpointFields(c *ui.Context, f *EwsFormState, disabled bool) {
+	ui.Field(c, "Exchange homepage (optional)", func() {
+		ui.TextInput(c.Key("ews-discovery-seed"), &f.DiscoverySeed).
+			Placeholder("https://mail.example.com").
+			Label("Exchange homepage (optional)").
+			Disabled(disabled)
+	})
+	if hint := discoverySeedHint(f.DiscoverySeed); hint != "" {
+		ui.Text(c.Key("ews-discovery-seed-hint"), hint).
+			FontSize(theme.Caption(c)).
+			TextColor(theme.Of(c).TextMuted)
+	}
 	ui.Field(c, "EWS endpoint", func() {
 		ui.TextInput(c.Key("ews-endpoint"), &f.Endpoint).
 			Placeholder("https://mail.example/EWS/Exchange.asmx").
