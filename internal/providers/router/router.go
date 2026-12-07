@@ -441,6 +441,35 @@ func (r *AccountProviderRouter) SetMessageFollowUpFlagStatus(
 	return backend.SetMessageFollowUpFlagStatus(ctx, folder, messageID, status)
 }
 
+// SetMessageInferenceClassification enforces MailActionSetInferenceClassification
+// before dispatching.
+func (r *AccountProviderRouter) SetMessageInferenceClassification(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	requested domainmail.InferenceClassification,
+) (domainmail.InferenceClassification, error) {
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionSetInferenceClassification)
+	if err != nil {
+		return 0, err
+	}
+	return backend.SetMessageInferenceClassification(ctx, folder, messageID, requested)
+}
+
+// SetSenderInferenceClassificationOverride enforces
+// MailActionSetInferenceClassification before dispatching.
+func (r *AccountProviderRouter) SetSenderInferenceClassificationOverride(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	override domainmail.SenderClassificationOverride,
+) (domainmail.InferenceClassification, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSetInferenceClassification)
+	if err != nil {
+		return 0, err
+	}
+	return backend.SetSenderInferenceClassificationOverride(ctx, accountID, override)
+}
+
 // MoveMessage enforces MailActionMove or MailActionDelete before dispatching.
 func (r *AccountProviderRouter) MoveMessage(
 	ctx context.Context,
