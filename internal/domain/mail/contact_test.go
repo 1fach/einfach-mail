@@ -155,6 +155,9 @@ func TestContactStaysRedacted(t *testing.T) {
 	if contact.String() != "Contact(<redacted>)" {
 		t.Fatalf("String() = %q", contact.String())
 	}
+	if contact.GoString() != "Contact(<redacted>)" {
+		t.Fatalf("GoString() = %q", contact.GoString())
+	}
 	var zero mail.Contact
 	if zero.ID() != "" || zero.DisplayName() != "" || len(zero.Addresses()) != 0 {
 		t.Fatal("the zero Contact is empty")
@@ -193,5 +196,8 @@ func TestContactSuggestionStaysRedacted(t *testing.T) {
 	redacttest.AssertHides(t, []mail.ContactSuggestion{suggestion}, "Claire", "example.test")
 	if suggestion.String() != "ContactSuggestion(<redacted>)" {
 		t.Fatalf("String() = %q", suggestion.String())
+	}
+	if suggestion.GoString() != "ContactSuggestion(<redacted>)" {
+		t.Fatalf("GoString() = %q", suggestion.GoString())
 	}
 }

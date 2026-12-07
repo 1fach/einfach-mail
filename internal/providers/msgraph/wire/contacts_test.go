@@ -152,8 +152,8 @@ func TestAPI_ListContactsBoundsThePageChain(t *testing.T) {
 	if _, err := api.ListContacts(context.Background(), syntheticToken(t)); !errors.Is(err, transport.ErrPaginationLimitExceeded) {
 		t.Fatalf("error = %v, want ErrPaginationLimitExceeded", err)
 	}
-	if requests.Load() != wire.MaxContactPages {
-		t.Fatalf("requests = %d, want the traversal to stop after %d pages", requests.Load(), wire.MaxContactPages)
+	if requests.Load() != 50 || wire.MaxContactPages != 50 {
+		t.Fatalf("requests = %d, limit = %d, want the traversal to stop after 50 pages", requests.Load(), wire.MaxContactPages)
 	}
 }
 
