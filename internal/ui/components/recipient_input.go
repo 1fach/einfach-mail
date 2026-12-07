@@ -117,7 +117,6 @@ func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
 	cb := ui.ComboboxBase(c.Key(spec.ID), spec.Value)
 	p, t := theme.Of(c), c.Theme()
 	cb.Input.Placeholder(spec.Placeholder).Label(spec.Label).Disabled(spec.Disabled).
-		AutoComplete(ui.AutoCompleteList).
 		Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Radius).Background(t.Surface).Border(1, t.Border)
 	if spec.AutoFocus {
 		cb.Input.AutoFocus()

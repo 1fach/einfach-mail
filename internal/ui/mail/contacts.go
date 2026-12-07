@@ -30,8 +30,8 @@ func (v *View) setContacts(contacts []domainmail.Contact) {
 // so they apply even when the folder snapshot is dropped because the user moved
 // to another folder meanwhile. A sync that failed before it reached the contacts
 // says nothing, so the last answer stays.
-func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, snapshot mailSnapshot, snapErr error) {
-	if snapErr == nil && snapshot.contactsLoaded {
+func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, snapshot mailSnapshot) {
+	if snapshot.contactsLoaded {
 		v.setContacts(snapshot.contacts)
 	}
 	if syncErr != nil {
