@@ -443,3 +443,80 @@ func TestComposerFitsTheWindowAtLargeTextSizes(t *testing.T) {
 		})
 	}
 }
+
+func TestAllDayCreationOffersAndSendsTheReminderAndOnlineMeeting(t *testing.T) {
+	var sent []domaincalendar.EventCreation
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			sent = append(sent, creation)
+			return applicationtest.CreatedOccurrence(creation, "created"), nil
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	h.clickCheckbox("All day")
+	if !h.cal.composer.allDay {
+		t.Fatal("the All day box did not turn all-day on")
+	}
+	h.mustHave(ui.RoleCheckBox, "Online meeting")
+	if !h.tt.HasText(reminderDefaultLabel) {
+		t.Fatal("an all-day event does not offer the reminder picker")
+	}
+	h.clickCheckbox("Online meeting")
+	h.cal.composer.reminderChoice = reminderLeadLabel(1440)
+	h.cal.composer.subject = "Synthetic offsite"
+	h.click("Create event")
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	if len(sent) != 1 {
+		t.Fatalf("CreateEvent calls = %d, want 1", len(sent))
+	}
+	draft := sent[0].Draft()
+	if !draft.Time().IsAllDay() {
+		t.Error("the creation is not all-day")
+	}
+	if draft.Reminder() != domaincalendar.SetReminder(syntheticReminder(t, 1440)) {
+		t.Errorf("reminder = %v, want 1 day before", draft.Reminder())
+	}
+	if draft.OnlineMeeting().Kind() != domaincalendar.OnlineMeetingOn {
+		t.Errorf("online meeting = %v, want On", draft.OnlineMeeting().Kind())
+	}
+}
+
+func TestAllDayEditOffersAndSendsTheReminderAndOnlineMeeting(t *testing.T) {
+	var updates []domaincalendar.EventUpdate
+	var event domaincalendar.Occurrence
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		event = h.seedAllDayDelta("all-day", "Synthetic offsite", domainDateOf(t, 2030, time.January, 8), domainDateOf(t, 2030, time.January, 9))
+		h.provider.UpdateFn = func(update domaincalendar.EventUpdate) (domaincalendar.Occurrence, error) {
+			updates = append(updates, update)
+			return applicationtest.UpdatedOccurrence(update), nil
+		}
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic offsite") })
+	h.cal.OpenEventComposer(event)
+	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	h.waitMeetingSupport(meetingSupportAllowed)
+	if !h.cal.composer.allDay {
+		t.Fatal("an all-day event opened with the All day box off")
+	}
+	h.mustHave(ui.RoleCheckBox, "Online meeting")
+	if !h.tt.HasText(reminderNoneLabel) {
+		t.Fatal("an all-day event does not offer the reminder picker")
+	}
+	h.clickCheckbox("Online meeting")
+	h.cal.composer.reminderChoice = reminderLeadLabel(60)
+	h.click("Save changes")
+	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	if len(updates) != 1 {
+		t.Fatalf("UpdateEvent calls = %d, want 1", len(updates))
+	}
+	draft := updates[0].Draft()
+	if draft.Reminder() != domaincalendar.SetReminder(syntheticReminder(t, 60)) {
+		t.Errorf("reminder = %v, want 1 hour before", draft.Reminder())
+	}
+	if draft.OnlineMeeting().Kind() != domaincalendar.OnlineMeetingOn {
+		t.Errorf("online meeting = %v, want On", draft.OnlineMeeting().Kind())
+	}
+}
