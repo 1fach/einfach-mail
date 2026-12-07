@@ -252,7 +252,7 @@ func TestValidateLoopbackRedirectURI(t *testing.T) {
 func TestPermissionScope_Scopes(t *testing.T) {
 	t.Parallel()
 
-	wantFull := []string{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.Read", "User.Read", "offline_access"}
+	wantFull := []string{"Calendars.ReadWrite", "Contacts.Read", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.Read", "User.Read", "offline_access"}
 	tests := []struct {
 		name  string
 		scope config.PermissionScope
@@ -361,5 +361,35 @@ func TestLegacyScopesAreTheFiveScopesBeforeMailboxSettings(t *testing.T) {
 	}
 	if !slices.Contains(config.PermissionCurrent.Scopes(), "MailboxSettings.Read") {
 		t.Fatal("the current scopes must include MailboxSettings.Read")
+	}
+}
+
+func TestFallbackScopeSetsDropContactsReadThenMailboxSettingsRead(t *testing.T) {
+	t.Parallel()
+
+	want := [][]string{
+		{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "MailboxSettings.Read", "User.Read", "offline_access"},
+		{"Calendars.ReadWrite", "Mail.ReadWrite", "Mail.Send", "User.Read", "offline_access"},
+	}
+	got := config.FallbackScopeSets()
+	if len(got) != len(want) {
+		t.Fatalf("FallbackScopeSets() = %v, want %d sets", got, len(want))
+	}
+	for i := range want {
+		if !slices.Equal(got[i], want[i]) {
+			t.Fatalf("FallbackScopeSets()[%d] = %v, want %v", i, got[i], want[i])
+		}
+	}
+	got[0][0] = "mutated"
+	got[1][0] = "mutated"
+	again := config.FallbackScopeSets()
+	if !slices.Equal(again[0], want[0]) || !slices.Equal(again[1], want[1]) {
+		t.Fatalf("FallbackScopeSets() = %v after a caller mutated a copy, want fresh slices", again)
+	}
+	if slices.Contains(want[0], "Contacts.Read") || slices.Contains(want[1], "Contacts.Read") {
+		t.Fatal("no fallback set may include Contacts.Read")
+	}
+	if !slices.Contains(config.PermissionCurrent.Scopes(), "Contacts.Read") {
+		t.Fatal("the current scopes must include Contacts.Read")
 	}
 }

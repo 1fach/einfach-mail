@@ -49,6 +49,13 @@ func (p *Provider) ListMasterCategories(
 	return nil, appshared.ErrUnsupportedOperation
 }
 
+// ListContacts implements [appmail.MailProvider]. Contacts sync is a Microsoft
+// Graph feature, so EWS never offers it and a call is refused without any
+// request.
+func (p *Provider) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
+	return nil, appshared.ErrUnsupportedOperation
+}
+
 // SetMessageCategories implements [appmail.MailProvider]. It is refused for the
 // same reason as ListMasterCategories.
 func (p *Provider) SetMessageCategories(

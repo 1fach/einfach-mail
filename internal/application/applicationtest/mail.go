@@ -34,6 +34,7 @@ type MailCache struct {
 	pending         domainshared.Option[domainmail.PendingSend]
 	signature       domainmail.Signature
 	masterCats      []domainmail.MasterCategory
+	contacts        []domainmail.Contact
 	cutoff          domainshared.Option[time.Time]
 	unresolvedKinds bool
 	failures        map[string]error
@@ -537,6 +538,41 @@ func (c *MailCache) ReplaceMasterCategories(
 	return nil
 }
 
+// SeedContacts stores the contact snapshot as if a sync had replaced it.
+func (c *MailCache) SeedContacts(contacts ...domainmail.Contact) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.contacts = slices.Clone(contacts)
+}
+
+// Contacts returns the stored contact snapshot.
+func (c *MailCache) Contacts() []domainmail.Contact {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.contacts)
+}
+
+// ListContacts implements appmail.MailCache.
+func (c *MailCache) ListContacts(_ context.Context, account domainshared.AccountID) ([]domainmail.Contact, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ListContacts", account); err != nil {
+		return nil, err
+	}
+	return slices.Clone(c.contacts), nil
+}
+
+// ReplaceContacts implements appmail.MailCache.
+func (c *MailCache) ReplaceContacts(_ context.Context, account domainshared.AccountID, contacts []domainmail.Contact) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReplaceContacts", account); err != nil {
+		return err
+	}
+	c.contacts = slices.Clone(contacts)
+	return nil
+}
+
 func (c *MailCache) patchMessage(
 	method string,
 	folder domainmail.FolderReference,
@@ -818,6 +854,10 @@ type MailProvider struct {
 	MasterCategories []domainmail.MasterCategory
 	// MasterCategoriesFn scripts ListMasterCategories.
 	MasterCategoriesFn func() ([]domainmail.MasterCategory, error)
+	// Contacts is what ListContacts returns without ContactsFn.
+	Contacts []domainmail.Contact
+	// ContactsFn scripts ListContacts.
+	ContactsFn func() ([]domainmail.Contact, error)
 	// SetCategoriesFn scripts SetMessageCategories. Without it the request is confirmed as sent.
 	SetCategoriesFn func(requested []domainmail.CategoryName) ([]domainmail.CategoryName, error)
 	// SetSenderOverrideFn scripts SetSenderInferenceClassificationOverride. Without it the rule is confirmed.
@@ -914,6 +954,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionSetInferenceClassification,
 		domainaccount.MailActionSetCategories,
 		domainaccount.MailActionSendFromAlias,
+		domainaccount.MailActionReadContacts,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1080,6 +1121,15 @@ func (p *MailProvider) ListMasterCategories(context.Context, domainshared.Accoun
 		return p.MasterCategoriesFn()
 	}
 	return slices.Clone(p.MasterCategories), nil
+}
+
+// ListContacts implements appmail.MailProvider.
+func (p *MailProvider) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
+	p.Record("ListContacts")
+	if p.ContactsFn != nil {
+		return p.ContactsFn()
+	}
+	return slices.Clone(p.Contacts), nil
 }
 
 // SetMessageCategories implements appmail.MailProvider.
