@@ -220,6 +220,7 @@ const (
 type ExchangeEwsDiscoveryRequest struct {
 	action         DiscoveryAction
 	mailboxAddress string
+	seedURL        string
 	credentials    ExchangeEwsDiscoveryCredentials
 	hasCredentials bool
 	confirmation   ExchangeEwsDiscoveryConfirmation
@@ -244,6 +245,14 @@ func StartEwsDiscoveryWithCredentials(
 	}
 }
 
+// WithSeedURL returns a copy that tries seedURL, an HTTPS Exchange homepage or
+// Autodiscover URL, before the mailbox-domain candidates. The provider
+// validates it and reports [ErrInvalidDiscoverySeed] when it is unusable.
+func (r ExchangeEwsDiscoveryRequest) WithSeedURL(seedURL string) ExchangeEwsDiscoveryRequest {
+	r.seedURL = seedURL
+	return r
+}
+
 // ContinueEwsDiscovery continues after the user approved confirmation.
 func ContinueEwsDiscovery(confirmation ExchangeEwsDiscoveryConfirmation) ExchangeEwsDiscoveryRequest {
 	return ExchangeEwsDiscoveryRequest{action: DiscoveryContinue, confirmation: confirmation}
@@ -259,6 +268,9 @@ func (r ExchangeEwsDiscoveryRequest) Action() DiscoveryAction { return r.action 
 
 // MailboxAddress returns the address of a DiscoveryStart request.
 func (r ExchangeEwsDiscoveryRequest) MailboxAddress() string { return r.mailboxAddress }
+
+// SeedURL returns the optional Exchange homepage or Autodiscover URL of a DiscoveryStart request.
+func (r ExchangeEwsDiscoveryRequest) SeedURL() string { return r.seedURL }
 
 // Credentials returns any optional challenge-gated credentials on a start request.
 func (r ExchangeEwsDiscoveryRequest) Credentials() (ExchangeEwsDiscoveryCredentials, bool) {
