@@ -49,7 +49,7 @@ func TestSignInCardNamesContactsRead(t *testing.T) {
 		SkipInitialRestore: true,
 	})
 	tt := ui.NewTester(renderAccount(view), 1000, 900)
-	if !tt.HasText("Contacts.Read") || !tt.HasText("suggest email addresses while composing messages") {
+	if !tt.HasText("MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite") || !tt.HasText("suggest email addresses while composing messages") {
 		t.Fatal("the requested access card must name Contacts.Read and say what it is for")
 	}
 }
