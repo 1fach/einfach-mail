@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -194,4 +195,21 @@ func TestInfoBarUnknownToneReadsAsInfo(t *testing.T) {
 	bar := mustRole(t, tt, ui.RoleStatus, "")
 	info := theme.Light().StatusColors(theme.ToneInfo)
 	assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), info.Border)
+}
+
+func TestInfoBarGlyphsNameTheirTone(t *testing.T) {
+	for _, tc := range []struct {
+		tone theme.Tone
+		want *ui.SVG
+	}{
+		{theme.ToneInfo, icons.Info},
+		{theme.ToneSuccess, icons.CheckCircle},
+		{theme.ToneWarning, icons.Warning},
+		{theme.ToneError, icons.XCircle},
+		{theme.Tone(99), icons.Info},
+	} {
+		if got := glyphFor(tc.tone); got != tc.want {
+			t.Errorf("glyphFor(%v) is not the expected icon", tc.tone)
+		}
+	}
 }
