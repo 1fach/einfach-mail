@@ -310,3 +310,22 @@ func TestAFailedSyncKeepsTheDeniedContactsNotice(t *testing.T) {
 		t.Fatalf("a sync that never reached the contacts must keep the earlier notice; texts=%q", tt.Texts())
 	}
 }
+
+// A New mail button is disabled while a sync runs, so the cached contacts are
+// asserted on the state a composer opened right after the sync would read.
+func TestCachedContactsSuggestRightAfterTheCacheLoadWhileTheSyncStillRuns(t *testing.T) {
+	h := newMailTestHarness(t, capabilitiesWithContacts())
+	h.cache.SeedContacts(syntheticContacts(t)...)
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { <-gate; return nil, nil }
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.view.loadCacheAndSync()
+	waitMailUntil(t, tt, func() bool {
+		return h.view.syncStatus == syncSyncing && h.view.listState == listReady
+	}, "the cached mail to show while the sync runs")
+	if got := len(h.view.contactSuggestions); got != 4 {
+		t.Fatalf("suggestions = %d right after the cache load, want the 4 addresses of the cached contacts", got)
+	}
+}

@@ -117,6 +117,7 @@ func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
 	cb := ui.ComboboxBase(c.Key(spec.ID), spec.Value)
 	p, t := theme.Of(c), c.Theme()
 	cb.Input.Placeholder(spec.Placeholder).Label(spec.Label).Disabled(spec.Disabled).
+		AutoComplete(ui.AutoCompleteList).
 		Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Radius).Background(t.Surface).Border(1, t.Border)
 	if spec.AutoFocus {
 		cb.Input.AutoFocus()
@@ -125,7 +126,10 @@ func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
 		cb.Input.BorderColor(p.Primary)
 	}
 
-	matches := MatchRecipientSuggestions(*spec.Value, spec.Suggestions, spec.Multi, MaxRecipientSuggestions)
+	var matches []RecipientSuggestion
+	if !spec.Disabled {
+		matches = MatchRecipientSuggestions(*spec.Value, spec.Suggestions, spec.Multi, MaxRecipientSuggestions)
+	}
 	cb.Popup(func(panel ui.Element) {
 		panel.Padding(theme.SpaceXS).Background(p.Elevated).Border(1, p.Divider).Radius(theme.RadiusCard)
 		for _, s := range matches {
