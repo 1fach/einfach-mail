@@ -149,11 +149,24 @@ func (a *API) collectFolderMessageIDs(
 	return ids, nil
 }
 
+// buildPermanentDeleteBatchBody builds one $batch of permanentDelete POSTs.
+//
+// permanentDelete takes no request body, but Microsoft's JSON batching page
+// (https://learn.microsoft.com/en-us/graph/json-batching) shows its own
+// body-less POST action as "body": {} with "headers": {"Content-Type":
+// "application/json"}, and says a request that supplies a body must carry that
+// header. Each sub-request follows that example exactly, as the verified
+// mark-all-read PATCH sub-requests also carry both.
 func buildPermanentDeleteBatchBody(authority transport.Authority, ids []shared.MessageID) ([]byte, []string, error) {
+	type subHeaders struct {
+		ContentType string `json:"Content-Type"`
+	}
 	type subReq struct {
-		ID     string `json:"id"`
-		Method string `json:"method"`
-		URL    string `json:"url"`
+		ID      string     `json:"id"`
+		Method  string     `json:"method"`
+		URL     string     `json:"url"`
+		Headers subHeaders `json:"headers"`
+		Body    struct{}   `json:"body"`
 	}
 	reqs := make([]subReq, 0, len(ids))
 	reqIDs := make([]string, 0, len(ids))
@@ -164,7 +177,12 @@ func buildPermanentDeleteBatchBody(authority transport.Authority, ids []shared.M
 		}
 		rid := strconv.Itoa(i + 1)
 		reqIDs = append(reqIDs, rid)
-		reqs = append(reqs, subReq{ID: rid, Method: http.MethodPost, URL: relURL})
+		reqs = append(reqs, subReq{
+			ID:      rid,
+			Method:  http.MethodPost,
+			URL:     relURL,
+			Headers: subHeaders{ContentType: "application/json"},
+		})
 	}
 	payload, err := json.Marshal(struct {
 		Requests []subReq `json:"requests"`
@@ -175,17 +193,47 @@ func buildPermanentDeleteBatchBody(authority transport.Authority, ids []shared.M
 	return payload, reqIDs, nil
 }
 
+// errorItemNotFound is the code Outlook mail returns, in the sub-response's
+// error body, for a message that does not exist. It is the Exchange response
+// code of the same name ("The specified object was not found in the store",
+// https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/responsecode).
+// Graph's error page (https://learn.microsoft.com/en-us/graph/errors) defines a
+// 404 only as "the requested resource doesn't exist" and lists no item code, so
+// the live batch check is what confirms this exact string.
+const errorItemNotFound = "ErrorItemNotFound"
+
 // classifyPermanentDeleteSubresponse accepts only the documented 204 as a
-// deletion. A 404 means the message is already gone, which is the outcome the
-// user asked for. Any other 4xx is a definite refusal; everything else,
-// including an unexpected 2xx, may follow a delete that happened.
-func classifyPermanentDeleteSubresponse(status int, _ json.RawMessage) FolderReadItemOutcome {
+// deletion. A 404 is "already gone" only when its error body names the item as
+// not found; any other 404, such as an unrouted URL, deleted nothing and is a
+// definite failure. Any other 4xx except 408 is a definite refusal, and a 429
+// inside a batch was throttled before it ran, so it is definite too. Everything
+// else, including an unexpected 2xx, may follow a delete that happened.
+func classifyPermanentDeleteSubresponse(status int, body json.RawMessage) FolderReadItemOutcome {
 	switch {
-	case status == http.StatusNoContent || status == http.StatusNotFound:
+	case status == http.StatusNoContent:
 		return FolderReadItemConfirmed
+	case status == http.StatusNotFound:
+		if subresponseErrorCode(body) == errorItemNotFound {
+			return FolderReadItemConfirmed
+		}
+		return FolderReadItemFailed
 	case status >= 400 && status <= 499 && status != http.StatusRequestTimeout:
 		return FolderReadItemFailed
 	default:
 		return FolderReadItemUncertain
 	}
+}
+
+// subresponseErrorCode returns the Graph error code of a sub-response body, or
+// "" when the body holds none.
+func subresponseErrorCode(body json.RawMessage) string {
+	var parsed struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return ""
+	}
+	return parsed.Error.Code
 }
