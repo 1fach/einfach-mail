@@ -64,6 +64,14 @@ func TestEveryCacheBackedWriteRefusesAnUncachedMessage(t *testing.T) {
 			_, err := f.workflow.PermanentlyDeleteMessage(ctx, f.deleted, missing)
 			return err
 		}},
+		"move to other": {appmail.ErrMessageNotCached, func(f *mailFixture) error {
+			_, err := f.workflow.SetMessageInferenceClassification(ctx, f.inbox, missing, domainmail.InferenceClassificationOther)
+			return err
+		}},
+		"always move to other": {appmail.ErrMessageNotCached, func(f *mailFixture) error {
+			_, err := f.workflow.ReclassifySender(ctx, f.inbox, missing, domainmail.InferenceClassificationOther)
+			return err
+		}},
 		"reply": {appmail.ErrReplySourceNotCached, func(f *mailFixture) error {
 			draft := domainmail.NewReplyDraft(domainmail.NewReplySource(f.inbox, missing), "reply")
 			_, err := f.workflow.ReplyToMessage(ctx, draft, syncStart)

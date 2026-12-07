@@ -30,6 +30,10 @@ var (
 	// ErrEmptyFolderTooLarge reports a folder the provider refused to empty
 	// because it holds more messages than one run takes. Nothing was deleted.
 	ErrEmptyFolderTooLarge = errors.New("the folder has too many messages to empty at once")
+	// ErrSenderClassificationOutcomeUnknown reports a sender classification rule
+	// that may have reached the provider without exact confirmation. It is never
+	// retried automatically.
+	ErrSenderClassificationOutcomeUnknown = errors.New("the sender classification update outcome is unknown")
 	// ErrCopyOutcomeUnknown reports a copy that may have happened without exact confirmation.
 	ErrCopyOutcomeUnknown = errors.New("the message copy outcome is unknown")
 	// ErrReadReceiptRisk reports that a provider refused, before any write,
@@ -95,6 +99,11 @@ var (
 	ErrFolderSyncRequired = errors.New("the folder must sync before another message update")
 	// ErrPermanentDeleteScope reports a permanent delete outside Deleted Items.
 	ErrPermanentDeleteScope = errors.New("only a message in Deleted Items can be deleted permanently")
+	// ErrInferenceClassificationScope reports a Focused or Other change outside the Inbox.
+	ErrInferenceClassificationScope = errors.New("only messages in Inbox can change Focused or Other classification")
+	// ErrSenderNotReclassifiable reports a message with no sender address a
+	// classification rule can name.
+	ErrSenderNotReclassifiable = errors.New("this message has no valid sender email address to reclassify")
 	// ErrEmptyFolderScope reports an empty of a folder other than Deleted Items.
 	ErrEmptyFolderScope = errors.New("only Deleted Items can be emptied")
 	// ErrAlreadyInWellKnownFolder reports a message already in the requested

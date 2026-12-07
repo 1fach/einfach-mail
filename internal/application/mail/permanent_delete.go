@@ -63,8 +63,19 @@ func (w *MailWorkflow) PermanentlyDeleteMessage(
 }
 
 // ensureDeletedItems returns scopeErr for a folder the cache does not know as
-// Deleted Items. A folder whose kind is unresolved is not Deleted Items.
+// Deleted Items.
 func (w *MailWorkflow) ensureDeletedItems(ctx context.Context, folder domainmail.FolderReference, scopeErr error) error {
+	return w.ensureFolderKind(ctx, folder, domainmail.FolderKindDeletedItems, scopeErr)
+}
+
+// ensureFolderKind returns scopeErr for a folder the cache does not know as
+// kind. A folder whose kind is unresolved is not any kind.
+func (w *MailWorkflow) ensureFolderKind(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	kind domainmail.FolderKind,
+	scopeErr error,
+) error {
 	visible, err := w.cache.ListFolders(ctx, w.accountID)
 	if err != nil {
 		return fmt.Errorf("list cached mail folders: %w", err)
@@ -73,7 +84,7 @@ func (w *MailWorkflow) ensureDeletedItems(ctx context.Context, folder domainmail
 	if !ok {
 		return scopeErr
 	}
-	if kind, known := found.Kind().Get(); !known || kind != domainmail.FolderKindDeletedItems {
+	if known, resolved := found.Kind().Get(); !resolved || known != kind {
 		return scopeErr
 	}
 	return nil
