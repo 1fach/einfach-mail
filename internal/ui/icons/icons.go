@@ -69,6 +69,7 @@ var (
 	ShieldWarning = register("ShieldWarning", "shield-warning.svg")
 	Sun           = register("Sun", "sun.svg")
 	Sync          = register("Sync", "arrows-clockwise.svg")
+	Tag           = register("Tag", "tag.svg")
 	Trash         = register("Trash", "trash.svg")
 	User          = register("User", "user.svg")
 	Warning       = register("Warning", "warning.svg")
