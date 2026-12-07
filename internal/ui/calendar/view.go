@@ -9,22 +9,9 @@ import (
 
 	appshared "einfach-mail/internal/application/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
-
-var (
-	plusIcon = icon(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
-	syncIcon = icon(`<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>` +
-		`<path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>`)
-	chevronLeftIcon  = icon(`<path d="m15 18-6-6 6-6"/>`)
-	chevronRightIcon = icon(`<path d="m9 18 6-6-6-6"/>`)
-)
-
-func icon(shapes string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ` +
-		`stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-		shapes + `</svg>`))
-}
 
 // miniMonthDayHeight is the height of a day of the month picker at the usual
 // text size.
@@ -52,7 +39,7 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 		components.PaneAction(c, components.PaneActionSpec{
 			ID:       "calendar-nav-new-event",
 			Label:    label,
-			Icon:     plusIcon,
+			Icon:     icons.Plus,
 			IconOnly: rail,
 			Disabled: !v.canCreate(),
 			OnClick:  v.OpenCreateComposer,
@@ -60,7 +47,7 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 		if rail {
 			ui.Button(c.Key("calendar-nav-sync"), "").Label("Sync calendar").Tooltip("Sync calendar").
 				Disabled(v.status.active()).OnClick(v.Refresh).
-				Children(func() { ui.Icon(c, syncIcon).FontSize(theme.Subtitle(c)) })
+				Children(func() { ui.Icon(c, icons.Sync).FontSize(theme.Subtitle(c)) })
 			return
 		}
 		v.buildMiniMonth(c)
@@ -93,9 +80,9 @@ func (v *View) buildMiniMonth(c *ui.Context) {
 	today := v.today()
 	ui.Column(c.Key("calendar-mini-month")).Gap(theme.SpaceXXS).Role(ui.RoleGroup).Label("Month").Children(func() {
 		ui.Row(c.Key("month-header")).AlignItems(ui.Center).Children(func() {
-			iconButton(c, "previous-month", "Previous month", chevronLeftIcon, func() { v.miniMonth = addMonths(v.miniMonth, -1) })
+			iconButton(c, "previous-month", "Previous month", icons.ChevronLeft, func() { v.miniMonth = addMonths(v.miniMonth, -1) })
 			ui.Text(c, monthTitle(grid.monthStart)).Bold().Grow(1).Basis(0).TextAlign(ui.Center)
-			iconButton(c, "next-month", "Next month", chevronRightIcon, func() { v.miniMonth = addMonths(v.miniMonth, 1) })
+			iconButton(c, "next-month", "Next month", icons.ChevronRight, func() { v.miniMonth = addMonths(v.miniMonth, 1) })
 		})
 		ui.Row(c.Key("month-weekdays")).Children(func() {
 			for _, day := range grid.weeks[0] {
@@ -190,12 +177,12 @@ func (v *View) buildCommands(c *ui.Context) {
 		ID:    "calendar-commands",
 		Label: "Calendar commands",
 		Commands: []components.Command{
-			{ID: "previous-week", Label: "Previous week", Icon: chevronLeftIcon, OnClick: func() { v.ChangeWeek(-1) }},
+			{ID: "previous-week", Label: "Previous week", Icon: icons.ChevronLeft, OnClick: func() { v.ChangeWeek(-1) }},
 			{ID: "today", Label: "Today", Disabled: v.showsToday(), OnClick: v.ShowToday},
-			{ID: "next-week", Label: "Next week", Icon: chevronRightIcon, OnClick: func() { v.ChangeWeek(1) }},
-			{ID: "refresh", Label: "Refresh", Icon: syncIcon, Disabled: v.status.active(), OnClick: v.Refresh, Secondary: true},
+			{ID: "next-week", Label: "Next week", Icon: icons.ChevronRight, OnClick: func() { v.ChangeWeek(1) }},
+			{ID: "refresh", Label: "Refresh", Icon: icons.Sync, Disabled: v.status.active(), OnClick: v.Refresh, Secondary: true},
 			{
-				ID: "new-event", Label: strings.TrimSuffix(label, "…"), Icon: plusIcon,
+				ID: "new-event", Label: strings.TrimSuffix(label, "…"), Icon: icons.Plus,
 				Disabled: !v.canCreate(), OnClick: v.OpenCreateComposer, Secondary: true,
 			},
 		},

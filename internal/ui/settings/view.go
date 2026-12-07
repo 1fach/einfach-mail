@@ -4,34 +4,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
-)
-
-var (
-	appearanceIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<circle cx="12" cy="12" r="4"/>` +
-			`<path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>` +
-			`<path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>` +
-			`</svg>`,
-	))
-	accountsIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>` +
-			`</svg>`,
-	))
-	notificationsIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="M10.268 21a2 2 0 0 0 3.464 0"/>` +
-			`<path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>` +
-			`</svg>`,
-	))
-	experimentalIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/>` +
-			`<path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/>` +
-			`</svg>`,
-	))
 )
 
 var themeOptions = []ThemePreference{
@@ -206,7 +180,7 @@ func (v *View) buildAppearanceCard(c *ui.Context) {
 		ID:          "settings-appearance-group",
 		Title:       "Appearance",
 		Description: "Follow the desktop theme or choose light or dark.",
-		Leading:     func() { ui.Icon(c, appearanceIcon).FontSize(theme.Subtitle(c)) },
+		Leading:     func() { ui.Icon(c, icons.Sun).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.RadioGroup(c.Key("appearance-preference"), func() {
 				for _, opt := range themeOptions {
@@ -226,7 +200,7 @@ func (v *View) buildNotificationsCard(c *ui.Context) {
 		ID:          "settings-notifications-group",
 		Title:       "New mail notifications",
 		Description: "Message bodies are never shown. Private hides sender and subject from the lock screen.",
-		Leading:     func() { ui.Icon(c, notificationsIcon).FontSize(theme.Subtitle(c)) },
+		Leading:     func() { ui.Icon(c, icons.Bell).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.RadioGroup(c.Key("notification-preference"), func() {
 				for _, opt := range notificationOptions {
@@ -256,7 +230,7 @@ func (v *View) buildExperimentalCard(c *ui.Context) {
 		Title: "Translucent navigation pane",
 		Description: "Lets the desktop show through the navigation pane and rail. " +
 			"Mail, the reader and Calendar stay opaque. On X11 without a compositor, the pane may look dark.",
-		Leading: func() { ui.Icon(c, experimentalIcon).FontSize(theme.Subtitle(c)) },
+		Leading: func() { ui.Icon(c, icons.Flask).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.Switch(c.Key("settings-translucent-navigation"), &translucent).
 				Label("Translucent navigation pane")
@@ -283,13 +257,13 @@ func sectionNavID(s Section) string {
 func sectionIcon(s Section) *ui.SVG {
 	switch s {
 	case SectionAccounts:
-		return accountsIcon
+		return icons.User
 	case SectionNotifications:
-		return notificationsIcon
+		return icons.Bell
 	case SectionExperimental:
-		return experimentalIcon
+		return icons.Flask
 	default:
-		return appearanceIcon
+		return icons.Sun
 	}
 }
 
