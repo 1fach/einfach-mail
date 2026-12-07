@@ -340,6 +340,10 @@ func sendErrorMessage(err error) string {
 		return "The mail service denied send permission."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return "This account is read-only and cannot send mail."
+	case errors.Is(err, appmail.ErrSenderRejected):
+		return "The mail service rejected sending from that address. Nothing was sent. Choose another From address or send from your primary address."
+	case errors.Is(err, appmail.ErrSenderNotAllowed):
+		return "This account is not allowed to send from that address. Nothing was sent. Choose another From address."
 	case errors.Is(err, appmail.ErrSendRejected):
 		return "The mail service explicitly rejected this message. Check the recipient and subject before trying again."
 	case errors.Is(err, appshared.ErrRateLimited):

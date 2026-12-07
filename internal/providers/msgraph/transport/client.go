@@ -357,7 +357,7 @@ func (c *Client) PostMail(
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	return classifySendMail(resp, c.now())
+	return classifySendMail(resp, c.maxBytes, c.now())
 }
 
 // SendDraft submits a zero-body POST /me/messages/{id}/send with ImmutableId and zero automatic retry.

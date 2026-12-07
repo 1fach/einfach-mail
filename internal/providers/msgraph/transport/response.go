@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,20 +101,20 @@ func classifyStandardRead(resp *http.Response, maxBytes int64) ([]byte, error) {
 	}
 }
 
-func classifySendMail(resp *http.Response, now time.Time) error {
+func classifySendMail(resp *http.Response, maxBytes int64, now time.Time) error {
 	switch {
 	case resp.StatusCode == http.StatusAccepted:
 		return nil
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return ErrAccessDenied
+		return classifySendDenial(resp, maxBytes, ErrAccessDenied)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return NewRateLimitError(RetryAfterHint(resp.Header, now))
 	case resp.StatusCode == http.StatusRequestTimeout:
 		return ErrSendOutcomeUnknown
 	case isClientErrorStatus(resp.StatusCode):
-		return ErrSendRejected
+		return classifySendDenial(resp, maxBytes, ErrSendRejected)
 	default:
 		return ErrSendOutcomeUnknown
 	}
@@ -124,7 +125,7 @@ func classifyDraftSend(resp *http.Response, maxBytes int64, now time.Time) error
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return ErrAccessDenied
+		return classifySendDenial(resp, maxBytes, ErrAccessDenied)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusAccepted:
@@ -138,7 +139,7 @@ func classifyDraftSend(resp *http.Response, maxBytes int64, now time.Time) error
 	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode) || isSuccessStatus(resp.StatusCode):
 		return ErrSendOutcomeUnknown
 	case isClientErrorStatus(resp.StatusCode):
-		return ErrSendRejected
+		return classifySendDenial(resp, maxBytes, ErrSendRejected)
 	default:
 		return ErrSendOutcomeUnknown
 	}
@@ -149,7 +150,7 @@ func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrAccessTokenRejected
 	case resp.StatusCode == http.StatusForbidden:
-		return nil, ErrAccessDenied
+		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
 	case resp.StatusCode == http.StatusRequestTimeout:
@@ -163,10 +164,35 @@ func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]
 		}
 		return body, nil
 	case isClientErrorStatus(resp.StatusCode):
-		return nil, ErrSendRejected
+		return nil, classifySendDenial(resp, maxBytes, ErrSendRejected)
 	default:
 		return nil, ErrSendOutcomeUnknown
 	}
+}
+
+// senderRejectionCodes are the Graph error codes that mean the From address was
+// refused, not that the account may not send at all.
+var senderRejectionCodes = []string{
+	"ErrorSendAsDenied",
+	"ErrorSendAsNotAllowed",
+	"ErrorInvalidSender",
+	"ErrorCannotUseFromAddress",
+}
+
+// classifySendDenial reports ErrSenderRejected when a client-error response
+// carries a valid Graph error naming a refused sender, and otherwise denial.
+// A body that cannot be read or does not validate never matches, so a missing
+// permission is not mistaken for a refused sender.
+func classifySendDenial(resp *http.Response, maxBytes int64, denial error) error {
+	body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes))
+	if err != nil {
+		return denial
+	}
+	code, _ := graphErrorCode(body)
+	if slices.ContainsFunc(senderRejectionCodes, func(rejection string) bool { return strings.EqualFold(rejection, code) }) {
+		return ErrSenderRejected
+	}
+	return denial
 }
 
 // classifyTranslateExchangeIDs classifies the id translation. It is a read, so
@@ -509,27 +535,34 @@ func isSyncStateNotFound(body []byte) bool {
 }
 
 func isValidGraphErrorResponse(body []byte) bool {
+	_, valid := graphErrorCode(body)
+	return valid
+}
+
+// graphErrorCode returns the error code of a body that is exactly one Graph
+// error envelope. For anything else it returns an empty code and false.
+func graphErrorCode(body []byte) (string, bool) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil || len(top) != 1 {
-		return false
+		return "", false
 	}
 	rawErr, ok := top["error"]
 	if !ok {
-		return false
+		return "", false
 	}
 	var errObj map[string]json.RawMessage
 	if err := json.Unmarshal(rawErr, &errObj); err != nil {
-		return false
+		return "", false
 	}
 	var code string
 	var message string
 	if rawCode, ok := errObj["code"]; !ok || json.Unmarshal(rawCode, &code) != nil || strings.TrimSpace(code) == "" {
-		return false
+		return "", false
 	}
 	if rawMsg, ok := errObj["message"]; !ok || json.Unmarshal(rawMsg, &message) != nil {
-		return false
+		return "", false
 	}
-	return true
+	return code, true
 }
 
 func isSuccessStatus(code int) bool     { return code >= 200 && code <= 299 }

@@ -664,6 +664,8 @@ func mapSendGraphError(err error) error {
 		return appshared.ErrSignInRequired
 	case errors.Is(err, transport.ErrAccessDenied):
 		return appmail.ErrSendPermissionRequired
+	case errors.Is(err, transport.ErrSenderRejected):
+		return appmail.ErrSenderRejected
 	case errors.Is(err, transport.ErrSendRejected):
 		return appmail.ErrSendRejected
 	case errors.Is(err, transport.ErrSendOutcomeUnknown):
@@ -673,6 +675,23 @@ func mapSendGraphError(err error) error {
 	default:
 		return appshared.ErrServiceUnavailable
 	}
+}
+
+// VerifiedSenders reads the signed-in user's profile and returns the addresses
+// the account may send from, its mailbox first. It reads Graph on every call, so
+// an alias the tenant removed after sign-in is neither offered nor accepted. It
+// is a read, so the transport may retry a rate limit.
+func (p *Provider) VerifiedSenders(ctx context.Context, accountID shared.AccountID) ([]domainmail.Recipient, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.Recipient, error) {
+		profile, err := p.api.LoadProfile(opCtx, p.endpoints.GraphMe, token)
+		if err != nil {
+			return nil, err
+		}
+		if profile.ID() != accountID {
+			return nil, transport.ErrInvalidRecord
+		}
+		return profile.VerifiedSenders(), nil
+	})
 }
 
 // ListMasterCategories reads the mailbox category catalog from the v1.0

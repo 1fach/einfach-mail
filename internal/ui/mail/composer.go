@@ -13,6 +13,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -83,6 +84,13 @@ type composerState struct {
 	rejectedErr    error
 	inFlight       bool
 	session        uint64
+
+	// verifiedSenders is the account's mailbox address followed by its aliases,
+	// and is set only when the provider can send from an alias. fromChoice is
+	// the address the From picker holds; the mailbox address, the first entry,
+	// is the default and sends with no chosen sender.
+	verifiedSenders []domainmail.Recipient
+	fromChoice      string
 
 	// recipients is the reply-all load state; replyAllRecipients is the set the
 	// user is shown and that is sent, valid only when recipients is ready.
@@ -183,13 +191,13 @@ func (v *View) loadReplyContext(cs *composerState) {
 		cs.forwardCheckFailed = true
 		return
 	}
-	var self domainmail.Recipient
-	selfKnown := false
+	self := domainshared.None[domainmail.Recipient]()
 	if mailbox, ok := v.account.Profile.Mailbox().Get(); ok {
 		if parsed, err := domainmail.ParseRecipient(mailbox.Address()); err == nil {
-			self, selfKnown = parsed, true
+			self = domainshared.Some(parsed)
 		}
 	}
+	aliases := v.account.Profile.SenderAliases()
 	workflow, ctx, source := v.workflow, v.rootCtx, cs.source
 	go func() {
 		replyContext, err := workflow.LoadReplyContext(ctx, source)
@@ -197,24 +205,31 @@ func (v *View) loadReplyContext(cs *composerState) {
 			if v.composer != cs {
 				return
 			}
-			cs.applyReplyContext(replyContext, err, self, selfKnown)
+			cs.applyReplyContext(replyContext, err, self, aliases)
 		})
 	}()
 }
 
 // applyReplyContext records a loaded context. Without a known own address the
 // account could not be excluded from a reply all, so that case fails closed.
-func (cs *composerState) applyReplyContext(replyContext domainmail.ReplyContext, loadErr error, self domainmail.Recipient, selfKnown bool) {
+// The account's aliases are excluded like its own address.
+func (cs *composerState) applyReplyContext(
+	replyContext domainmail.ReplyContext,
+	loadErr error,
+	self domainshared.Option[domainmail.Recipient],
+	aliases []domainmail.Recipient,
+) {
 	switch cs.mode {
 	case composerForward:
 		cs.forwardCheckFailed = loadErr != nil
 		cs.forwardOmitsAttachments = loadErr == nil && replyContext.ForwardOmitsAttachments()
 	case composerReplyAll:
-		if loadErr != nil || !selfKnown {
+		own, known := self.Get()
+		if loadErr != nil || !known {
 			cs.recipients = recipientsFailed
 			return
 		}
-		recipients, err := replyContext.Addressing().ReplyAll(self)
+		recipients, err := replyContext.Addressing().ReplyAll(own, aliases...)
 		switch {
 		case errors.Is(err, domainmail.ErrNoReplyAllRecipients):
 			cs.recipients = recipientsEmpty
@@ -241,6 +256,12 @@ func (v *View) openComposerState(st composerState) {
 	}
 	if v.pendingSend != nil {
 		st.certainty = certaintyUnknown
+	}
+	if v.mailCaps().Supports(domainaccount.MailActionSendFromAlias) {
+		st.verifiedSenders = v.account.Profile.VerifiedSenders()
+	}
+	if len(st.verifiedSenders) > 0 {
+		st.fromChoice = st.verifiedSenders[0].Value()
 	}
 	v.composer = &st
 	v.settleSignature(&st)
@@ -403,6 +424,13 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 	disabled := v.composerFieldsDisabled()
 	sess := cs.session
 	ui.Form(c.Key("mail-composer-form"), func() {
+		if len(cs.verifiedSenders) > 1 {
+			ui.Field(c, "From", func() {
+				ui.Select(c.Key(fmt.Sprintf("mail-from-select-%d", sess)), &cs.fromChoice, senderOptions(cs.verifiedSenders)).
+					Label("From").
+					Disabled(disabled)
+			})
+		}
 		switch cs.mode {
 		case composerNewMessage:
 			ui.Field(c, "To", func() {
@@ -500,6 +528,35 @@ func buildForwardAttachmentNotice(c *ui.Context, cs *composerState) {
 		ui.Text(c, "Could not check the message for attachments. Attachments may not be included.").
 			FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
 	}
+}
+
+func senderOptions(senders []domainmail.Recipient) []string {
+	options := make([]string, 0, len(senders))
+	for _, sender := range senders {
+		options = append(options, sender.Value())
+	}
+	return options
+}
+
+// chosenSender is the alias the From picker holds. It is none for the mailbox
+// address, which is every send's default, so a primary-address send carries no
+// From at all.
+func (cs *composerState) chosenSender() domainshared.Option[domainmail.Recipient] {
+	for i, sender := range cs.verifiedSenders {
+		if i > 0 && sender.Value() == cs.fromChoice {
+			return domainshared.Some(sender)
+		}
+	}
+	return domainshared.None[domainmail.Recipient]()
+}
+
+// withChosenSender sends draft from the alias the From picker holds, and
+// returns it unchanged for the mailbox address.
+func withChosenSender[D any](cs *composerState, draft D, withFrom func(D, domainmail.Recipient) D) D {
+	if from, ok := cs.chosenSender().Get(); ok {
+		return withFrom(draft, from)
+	}
+	return draft
 }
 
 func joinRecipients(list []domainmail.Recipient) string {
@@ -726,20 +783,21 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 		}
 		return validatedSubmission{
 			mode:  composerNewMessage,
-			draft: domainmail.NewDraft(rec, subj, cs.body),
+			draft: withChosenSender(cs, domainmail.NewDraft(rec, subj, cs.body), domainmail.Draft.WithFrom),
 		}, ""
 	case composerReply:
 		return validatedSubmission{
 			mode:       composerReply,
-			replyDraft: domainmail.NewReplyDraft(cs.source, cs.body),
+			replyDraft: withChosenSender(cs, domainmail.NewReplyDraft(cs.source, cs.body), domainmail.ReplyDraft.WithFrom),
 		}, ""
 	case composerReplyAll:
 		if cs.recipients != recipientsReady {
 			return validatedSubmission{}, "Reply all recipients are not ready."
 		}
+		replyAll := domainmail.NewReplyAllDraft(cs.source, cs.replyAllRecipients, domainmail.NewPlainTextBody(cs.body))
 		return validatedSubmission{
 			mode:     composerReplyAll,
-			replyAll: domainmail.NewReplyAllDraft(cs.source, cs.replyAllRecipients, domainmail.NewPlainTextBody(cs.body)),
+			replyAll: withChosenSender(cs, replyAll, domainmail.ReplyAllDraft.WithFrom),
 		}, ""
 	case composerForward:
 		list, err := parseRecipientList(cs.to)
@@ -750,9 +808,10 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 		if err != nil {
 			return validatedSubmission{}, "Enter one or more valid email addresses."
 		}
+		forward := domainmail.NewForwardDraft(cs.source, recipients, domainmail.NewPlainTextBody(cs.body))
 		return validatedSubmission{
 			mode:    composerForward,
-			forward: domainmail.NewForwardDraft(cs.source, recipients, domainmail.NewPlainTextBody(cs.body)),
+			forward: withChosenSender(cs, forward, domainmail.ForwardDraft.WithFrom),
 		}, ""
 	default:
 		return validatedSubmission{}, "Invalid composer state."

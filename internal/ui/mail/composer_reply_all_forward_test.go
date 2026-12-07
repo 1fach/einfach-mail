@@ -27,9 +27,9 @@ next:
 	).WithWritePermissionReview()
 }
 
-func openSeededMessage(t *testing.T, caps domainaccount.Capabilities) (*mailTestHarness, *ui.Tester) {
+func openSeededMessage(t *testing.T, caps domainaccount.Capabilities, aliases ...string) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
-	h := newMailTestHarness(t, caps)
+	h := newMailTestHarness(t, caps, aliases...)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
 	tt := ui.NewTester(h.renderShell, 1280, 800)

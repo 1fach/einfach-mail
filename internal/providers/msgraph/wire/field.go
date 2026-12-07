@@ -104,6 +104,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionEmptyDeletedItems,
 		account.MailActionSetInferenceClassification,
 		account.MailActionSetCategories,
+		account.MailActionSendFromAlias,
 	}
 }
 
