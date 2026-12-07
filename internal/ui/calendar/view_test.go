@@ -58,6 +58,13 @@ func newHarnessWithAccount(t *testing.T, account domainaccount.Capabilities, set
 // from the first frame the view builds.
 func newHarnessInRegion(t *testing.T, region i18n.Region, account domainaccount.Capabilities, setup func(h *harness)) *harness {
 	t.Helper()
+	return newHarnessSized(t, region, account, 1400, 900, ui.TesterOptions{}, setup)
+}
+
+// newHarnessSized is newHarnessInRegion in a window of width by height with
+// the desktop's preferences opts, such as a larger text size.
+func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Capabilities, width, height int, opts ui.TesterOptions, setup func(h *harness)) *harness {
+	t.Helper()
 	caps := account.Calendar()
 	id := applicationtest.AccountID("calendar")
 	profile, err := domainaccount.NewProfile(id, domainaccount.Identity{
@@ -90,7 +97,7 @@ func newHarnessInRegion(t *testing.T, region i18n.Region, account domainaccount.
 	// The tester renders a frame as it starts, before it can be given a
 	// region, so the view is not built until the region is set.
 	regionSet := false
-	h.tt = ui.NewTester(func(c *ui.Context) {
+	h.tt = ui.NewTesterWith(func(c *ui.Context) {
 		if !regionSet {
 			return
 		}
@@ -99,7 +106,7 @@ func newHarnessInRegion(t *testing.T, region i18n.Region, account domainaccount.
 			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
 			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
 		})
-	}, 1400, 900)
+	}, width, height, opts)
 	h.tt.SetRegion(region)
 	regionSet = true
 	h.tt.Frame()
@@ -369,7 +376,7 @@ func TestEditAndChangedEventRequireAccountSync(t *testing.T) {
 	h.click("Edit…")
 	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
 	h.click("Save changes")
-	h.waitFor("no changes", func() bool { return h.tt.HasText("Change the title or event time before saving.") })
+	h.waitFor("no changes", func() bool { return h.tt.HasText("Change the title, time, reminder, or online meeting before saving.") })
 
 	h.cal.composer.subject = "Synthetic review (moved)"
 	h.click("Save changes")

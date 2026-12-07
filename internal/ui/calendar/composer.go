@@ -67,6 +67,8 @@ const (
 	draftOutsideSelectedWeek
 	draftInvalidDates
 	draftNoChanges
+	draftInvalidReminder
+	draftMeetingUnavailable
 )
 
 // defaultStartMinute and defaultEndMinute are the times a new event starts
@@ -94,6 +96,23 @@ type composer struct {
 	allDay     bool
 	start, end time.Time
 
+	// reminderChoice is the picker's selection, one of reminderOptions.
+	// reminderInitial is what the form started with, so a picker the person
+	// left alone sends nothing. reminderLoaded is the loaded event's lead
+	// time in minutes, or noReminder, which keeps an unusual lead time
+	// selectable.
+	reminderChoice, reminderInitial string
+	reminderLoaded                  int
+	// meetingOn is the Online meeting box; meetingInitial is what the form
+	// started with. meetingSupport and meetingProvider are the organization's
+	// answer, read when the dialog opens.
+	meetingOn, meetingInitial bool
+	meetingSupport            meetingSupport
+	meetingProvider           domaincalendar.OnlineMeetingProvider
+	// meetingNotEnabled says the server saved the event without the online
+	// meeting that was asked for.
+	meetingNotEnabled bool
+
 	open          bool
 	confirmDelete bool
 	// confirmOnLoad asks to confirm deletion as soon as the event loads.
@@ -110,11 +129,14 @@ func newCreateComposer(
 ) *composer {
 	day := week.Start()
 	c := &composer{
-		phase: phaseDraft,
-		title: title,
-		open:  true,
-		start: localMidnight(day, week.Zone()).Add(defaultStartMinute * time.Minute),
-		end:   localMidnight(day, week.Zone()).Add(defaultEndMinute * time.Minute),
+		phase:           phaseDraft,
+		title:           title,
+		open:            true,
+		start:           localMidnight(day, week.Zone()).Add(defaultStartMinute * time.Minute),
+		end:             localMidnight(day, week.Zone()).Add(defaultEndMinute * time.Minute),
+		reminderChoice:  reminderDefaultLabel,
+		reminderInitial: reminderDefaultLabel,
+		reminderLoaded:  noReminder,
 	}
 	if hasPending {
 		c.creation = pending.Creation()
@@ -128,7 +150,7 @@ func newCreateComposer(
 
 // newEditComposer opens an existing event while its versioned copy loads.
 func newEditComposer(title string) *composer {
-	return &composer{edit: true, phase: phaseLoading, title: title, open: true}
+	return &composer{edit: true, phase: phaseLoading, title: title, open: true, reminderLoaded: noReminder}
 }
 
 // isPending reports whether the composer holds a saved creation.
@@ -271,8 +293,14 @@ func (c *composer) statusText() string {
 	case phaseStillUnresolved:
 		return "The calendar server could not confirm whether this event exists. The saved draft remains unresolved."
 	case phaseCreated:
+		if c.meetingNotEnabled {
+			return "Event created and saved to the calendar. " + meetingNotEnabledNote
+		}
 		return "Event created and saved to the calendar."
 	case phaseRejected:
+		if errors.Is(c.err, appcalendar.ErrOnlineMeetingRejected) {
+			return meetingRefusedCreation
+		}
 		return "The calendar server rejected this event. Correct the details and submit a new event."
 	case phaseRejectedCleanupFailed:
 		return "The calendar server rejected this event, but its saved draft could not be cleared: " + rejectedCleanupErrorText(c.err)
@@ -283,6 +311,9 @@ func (c *composer) statusText() string {
 	case phaseLoadFailed, phaseUpdateFailed:
 		return updateErrorText(c.err)
 	case phaseUpdated:
+		if c.meetingNotEnabled {
+			return "Event changes were saved to the calendar. " + meetingNotEnabledNote
+		}
 		return "Event changes were saved to the calendar."
 	case phaseUpdatedNotCached:
 		return "The calendar server confirmed the changes, but they could not be saved locally. Sync every calendar week already synced for this account before editing another event."
@@ -305,7 +336,12 @@ func (c *composer) statusText() string {
 
 func (c *composer) statusTone() theme.Tone {
 	switch c.phase {
-	case phaseCreated, phaseUpdated, phaseDeleted:
+	case phaseCreated, phaseUpdated:
+		if c.meetingNotEnabled {
+			return theme.ToneWarning
+		}
+		return theme.ToneSuccess
+	case phaseDeleted:
 		return theme.ToneSuccess
 	case phaseDeleting:
 		return theme.ToneInfo
@@ -347,6 +383,7 @@ func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time
 		c.allDay = false
 		c.start, c.end = start.In(zone), end.In(zone)
 	}
+	c.loadReminderAndMeeting(versioned.Occurrence())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
 }
@@ -373,7 +410,15 @@ func (c *composer) buildCreation(week CalendarWeek) (domaincalendar.EventCreatio
 	if draftErr != draftOK {
 		return domaincalendar.EventCreation{}, draftErr
 	}
-	creation, err := domaincalendar.NewEventCreation(week.View(), draft)
+	reminder, draftErr := c.reminderSetting()
+	if draftErr != draftOK {
+		return domaincalendar.EventCreation{}, draftErr
+	}
+	meeting, draftErr := c.onlineMeetingSetting()
+	if draftErr != draftOK {
+		return domaincalendar.EventCreation{}, draftErr
+	}
+	creation, err := domaincalendar.NewEventCreation(week.View(), draft.WithReminder(reminder).WithOnlineMeeting(meeting))
 	if err != nil {
 		return domaincalendar.EventCreation{}, draftInvalidTime
 	}
@@ -467,7 +512,15 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 	if err != nil {
 		return domaincalendar.EventUpdate{}, draftInvalidTime
 	}
-	update, err := domaincalendar.NewEventUpdate(c.versioned, draft)
+	reminder, draftErr := c.reminderSetting()
+	if draftErr != draftOK {
+		return domaincalendar.EventUpdate{}, draftErr
+	}
+	meeting, draftErr := c.onlineMeetingSetting()
+	if draftErr != draftOK {
+		return domaincalendar.EventUpdate{}, draftErr
+	}
+	update, err := domaincalendar.NewEventUpdate(c.versioned, draft.WithReminder(reminder).WithOnlineMeeting(meeting))
 	if errors.Is(err, domaincalendar.ErrNoEventChanges) {
 		return domaincalendar.EventUpdate{}, draftNoChanges
 	}

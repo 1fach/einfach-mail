@@ -10,6 +10,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// composerMaxHeight is the tallest the dialog grows before its form scrolls.
+const composerMaxHeight = 560
+
 // buildComposer builds the event dialog. It cannot be dismissed while a
 // write is in flight, as its outcome must be shown.
 func (v *View) buildComposer(c *ui.Context) {
@@ -42,8 +45,19 @@ func (v *View) buildComposer(c *ui.Context) {
 func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 	p := theme.Of(c)
 	caps := v.capabilities()
-	ui.Column(c.Key("composer-body")).Width(420).Gap(theme.SpaceM).Children(func() {
+	ui.Column(c.Key("composer-body")).Width(420).MaxHeight(composerMaxHeight).Gap(theme.SpaceM).Children(func() {
 		ui.Text(c, comp.title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+		// The form scrolls, so the title and the buttons stay reachable at
+		// large text sizes and in short windows.
+		ui.Scroll(c.Key("composer-scroll")).Grow(1).MinHeight(0).Children(func() {
+			v.buildComposerForm(c, comp, p, caps)
+		})
+		v.buildComposerButtons(c, comp)
+	})
+}
+
+func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette, caps domainaccount.CalendarCapabilities) {
+	ui.Column(c.Key("composer-form")).Gap(theme.SpaceM).Children(func() {
 		if comp.phase == phaseLoading {
 			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
 				ui.Spinner(c).Label("Checking event details…")
@@ -74,7 +88,6 @@ func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 			}
 			components.InfoBar(c, spec)
 		}
-		v.buildComposerButtons(c, comp)
 	})
 }
 
@@ -93,6 +106,45 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
 	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
 	ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+	v.buildReminderField(c, comp)
+	v.buildOnlineMeetingField(c, comp)
+}
+
+// buildReminderField offers the reminder picker, or says the account cannot
+// set reminders.
+func (v *View) buildReminderField(c *ui.Context, comp *composer) {
+	if !v.supports(domainaccount.CalendarActionWriteEventReminders) {
+		buildFieldNote(c, "composer-reminder-note", remindersUnavailableNote)
+		return
+	}
+	ui.Field(c, "Reminder", func() {
+		ui.Select(c.Key("composer-reminder"), &comp.reminderChoice, comp.reminderOptions()).Label("Reminder")
+	})
+}
+
+// buildOnlineMeetingField offers the Online meeting box with the state of the
+// organization's permission, or says the account cannot add meetings.
+func (v *View) buildOnlineMeetingField(c *ui.Context, comp *composer) {
+	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
+		buildFieldNote(c, "composer-meeting-note", meetingsUnavailableNote)
+		return
+	}
+	ui.Checkbox(c.Key("composer-online-meeting"), &comp.meetingOn, "Online meeting").
+		Disabled(!comp.canToggleMeeting())
+	switch comp.meetingSupport {
+	case meetingSupportChecking:
+		buildFieldNote(c, "composer-meeting-note", meetingCheckingNote)
+	case meetingSupportDenied:
+		buildFieldNote(c, "composer-meeting-note", meetingDeniedNote)
+	case meetingSupportFailed:
+		buildFieldNote(c, "composer-meeting-note", meetingCheckFailedNote)
+	case meetingSupportAllowed:
+		buildFieldNote(c, "composer-meeting-note", "Hosted on "+meetingProviderLabel(comp.meetingProvider)+".")
+	}
+}
+
+func buildFieldNote(c *ui.Context, key, text string) {
+	ui.Text(c.Key(key), text).FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
 // buildDateField edits one date, whose wall time an all-day event ignores.

@@ -34,6 +34,9 @@ func (v *View) OpenCreateComposer() {
 	pending, hasPending := v.pendingCreation.Get()
 	_, title := creationAction(pending, hasPending)
 	v.openComposer(newCreateComposer(v.week, pending, hasPending, title))
+	if !hasPending {
+		v.checkOnlineMeetingSupport()
+	}
 }
 
 // canOpenEvent reports whether the selected event action is available for
@@ -56,6 +59,7 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 		title = "Edit calendar event"
 	}
 	v.openComposer(newEditComposer(title))
+	v.checkOnlineMeetingSupport()
 	id, workflow, zone := v.composerID, v.workflow, v.week.Zone()
 	v.spawn(func(ctx context.Context) func() {
 		versioned, err := workflow.LoadVersionedEvent(ctx, event)
@@ -69,6 +73,24 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 				return
 			}
 			c.loadEvent(versioned, zone)
+		}
+	})
+}
+
+// checkOnlineMeetingSupport asks whether the organization lets the person add
+// an online meeting. It runs only for an account that can write them, and it
+// changes nothing on the server.
+func (v *View) checkOnlineMeetingSupport() {
+	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
+		return
+	}
+	id, workflow := v.composerID, v.workflow
+	v.spawn(func(ctx context.Context) func() {
+		support, err := workflow.OnlineMeetingSupport(ctx)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applyMeetingSupport(support, err)
+			}
 		}
 	})
 }
@@ -174,11 +196,11 @@ func (c *composer) applyCreationOutcome(outcome appcalendar.CreationOutcome, err
 	case err != nil:
 		c.setFailure(phaseRecoveryFailed, err)
 	case outcome.Kind == appcalendar.CreationCached:
-		c.phase, c.err = phaseCreated, nil
+		c.phase, c.err, c.meetingNotEnabled = phaseCreated, nil, outcome.OnlineMeetingNotEnabled
 	case outcome.Kind == appcalendar.CreationConfirmedButNotCached:
 		c.setFailure(phaseConfirmedNotCached, outcome.CacheErr)
 	case outcome.Kind == appcalendar.CreationRejected:
-		c.phase, c.err = phaseRejected, nil
+		c.phase, c.err = phaseRejected, outcome.RejectionErr
 	default:
 		c.setFailure(phaseRejectedCleanupFailed, outcome.CacheErr)
 	}
@@ -267,7 +289,7 @@ func (v *View) submitUpdate(c *composer) {
 func (c *composer) applyUpdate(outcome appcalendar.UpdateOutcome, err error) {
 	switch {
 	case err == nil && outcome.CacheErr == nil:
-		c.phase, c.err = phaseUpdated, nil
+		c.phase, c.err, c.meetingNotEnabled = phaseUpdated, nil, outcome.OnlineMeetingNotEnabled
 	case err == nil:
 		c.setFailure(phaseUpdatedNotCached, outcome.CacheErr)
 	case appshared.OutcomeUnknown(err, appcalendar.ErrUpdateOutcomeUnknown),

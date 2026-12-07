@@ -126,6 +126,12 @@ func (v *View) buildEventDetails(c *ui.Context, agenda weekAgenda) {
 			if location, ok := event.Location().Get(); ok && location != "" {
 				ui.Text(c, "Location: "+location)
 			}
+			if reminder, ok := event.Reminder().Get(); ok {
+				ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
+			}
+			if event.IsOnlineMeeting() {
+				ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
+			}
 			ui.Text(c, "Times in "+v.week.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
 				v.buildDetailActions(c, selected)

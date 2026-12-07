@@ -341,6 +341,12 @@ func (p *previewProvider) CalendarDeltaPage(context.Context, domaincalendar.View
 	return appcalendar.NewDeltaPageResponse(domaincalendar.NewDeltaPage(nil, domaincalendar.CompletedDeltaRound(link)), 0), nil
 }
 
+// CalendarOnlineMeetingSupport reports no online meetings: the preview account
+// cannot write events.
+func (p *previewProvider) CalendarOnlineMeetingSupport(context.Context, domainshared.AccountID) (domaincalendar.OnlineMeetingSupport, error) {
+	return domaincalendar.OnlineMeetingSupport{}, appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) CalendarViewSnapshot(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
 	return appcalendar.SnapshotResponse{
 		Occurrences: previewCalendarEventsForView(view),
@@ -983,7 +989,7 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincal
 
 	// Tuesday holds five all-day events, past the grid's cap of three, so the
 	// preview shows the "+N more" control: these four and the offsite chip.
-	return []domaincalendar.Occurrence{
+	events := []domaincalendar.Occurrence{
 		mustPreviewOccurrence(
 			view,
 			"evt-preview-1",
@@ -1057,6 +1063,36 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference) []domaincal
 			domainshared.Some("https://meet.example.test/design"),
 		),
 	}
+	// Two events carry a reminder and an online meeting, so the details pane
+	// shows both.
+	for i, event := range events {
+		switch event.ID().Value() {
+		case "evt-preview-1":
+			events[i] = withPreviewDetails(event, 10, domaincalendar.OnlineMeetingProvider(0))
+		case "evt-preview-3":
+			events[i] = withPreviewDetails(event, 15, domaincalendar.OnlineMeetingProviderTeamsForBusiness)
+		}
+	}
+	return events
+}
+
+// withPreviewDetails gives event a reminder, and an online meeting when
+// provider is a defined provider.
+func withPreviewDetails(event domaincalendar.Occurrence, reminderMinutes int, provider domaincalendar.OnlineMeetingProvider) domaincalendar.Occurrence {
+	reminder, err := domaincalendar.NewReminder(reminderMinutes)
+	if err != nil {
+		panic(err)
+	}
+	var patch domaincalendar.OccurrencePatch
+	patch.SetReminder(domainshared.Some(reminder))
+	if provider.Valid() {
+		patch.SetOnlineMeeting(true)
+		patch.SetOnlineMeetingProvider(domainshared.Some(provider))
+	}
+	if err := patch.ApplyTo(&event); err != nil {
+		panic(err)
+	}
+	return event
 }
 
 func mustPreviewOccurrence(
