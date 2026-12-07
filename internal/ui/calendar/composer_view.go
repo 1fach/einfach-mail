@@ -115,7 +115,7 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	} else {
 		buildDateTimeField(c, "composer-start", "Starts", &comp.start)
 		buildDateTimeField(c, "composer-end", "Ends", &comp.end)
-		ui.Text(c, "Times use "+v.week.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+		ui.Text(c, "Times use "+v.period.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 	}
 	v.buildReminderField(c, comp)
 	v.buildOnlineMeetingField(c, comp)

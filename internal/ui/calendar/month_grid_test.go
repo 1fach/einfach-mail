@@ -1,0 +1,363 @@
+package calendar
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	appcalendar "einfach-mail/internal/application/calendar"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+)
+
+const (
+	wednesdayCell  = "Wednesday, January 9, today, 4 events"
+	moreOnTheNinth = "2 more events on Wednesday, January 9"
+)
+
+// monthHarness syncs the week, then seeds the events of the month and shows
+// it: four events on Wednesday the 9th, one on Monday the 7th and one on
+// Monday the 21st.
+func monthHarness(t *testing.T, region i18n.Region) *harness {
+	t.Helper()
+	h := newHarnessInRegion(t, region, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(),
+		domainaccount.FullCalendarCapabilities()).WithWritePermissionReview(), nil)
+	h.waitSynced()
+	day := 24 * time.Hour
+	h.seedDelta(
+		h.event("m1", "Monday review", 9*time.Hour),
+		h.event("e1", "First", 2*day+9*time.Hour),
+		h.event("e2", "Second", 2*day+10*time.Hour),
+		h.event("e3", "Third", 2*day+11*time.Hour),
+		h.event("e4", "Fourth", 2*day+12*time.Hour),
+		h.event("late", "Late review", 14*day+9*time.Hour),
+	)
+	h.switchTo("Month", PeriodMonth)
+	h.waitFor("month events", func() bool { return len(h.cal.events) == 6 })
+	return h
+}
+
+func (h *harness) focusDay(day time.Time) {
+	h.t.Helper()
+	h.cal.dayFocus.Focus(date(day.Year(), day.Month(), day.Day()))
+	h.tt.Frame()
+}
+
+func (h *harness) pressAndSettle(key ui.Key) {
+	h.t.Helper()
+	h.tt.Key(0, key)
+	h.tt.Frame()
+	h.waitSynced()
+}
+
+func (h *harness) requireAnchorFocused(want time.Time, label string) {
+	h.t.Helper()
+	if h.cal.anchor != date(want.Year(), want.Month(), want.Day()) {
+		h.t.Fatalf("anchor = %v, want %v", h.cal.anchor, want)
+	}
+	if !h.mustHave(ui.RoleButton, label).Focused {
+		h.t.Fatalf("%q does not have the focus", label)
+	}
+}
+
+func TestMonthGridShowsWeekRowsDayHeadersChipsAndOverflow(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.mustHave(ui.RoleGrid, "Month grid")
+	for _, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+		h.mustHave(ui.RoleColumnHeader, name)
+	}
+	rows := 0
+	for _, info := range h.tt.AccessAll() {
+		if info.Role == ui.RoleRow {
+			rows++
+		}
+	}
+	if rows != 6 { // the weekday header and the five weeks of January 2030
+		t.Fatalf("grid has %d rows, want the weekday header and five weeks", rows)
+	}
+
+	h.mustHave(ui.RoleButton, "Monday, December 31, outside the shown month")
+	h.mustHave(ui.RoleButton, "Sunday, February 3, outside the shown month")
+	h.mustHave(ui.RoleButton, "Monday, January 7, 1 event")
+	h.mustHave(ui.RoleButton, "Tuesday, January 8")
+	h.mustHave(ui.RoleButton, wednesdayCell)
+
+	h.mustHave(ui.RoleButton, "Wednesday, January 9, 09:00 UTC–10:00 UTC, First")
+	h.mustHave(ui.RoleButton, "Wednesday, January 9, 10:00 UTC–11:00 UTC, Second")
+	for _, hidden := range []string{"Third", "Fourth"} {
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, "Wednesday, January 9, 11:00 UTC–12:00 UTC, "+hidden); ok && hidden == "Third" {
+			t.Fatal("a day with more than three events draws only two chips")
+		}
+	}
+	h.mustHave(ui.RoleButton, moreOnTheNinth)
+	if !h.tt.HasText("+2 more") {
+		t.Fatalf("missing +2 more; texts=%q", h.tt.Texts())
+	}
+	// Three events fit without an overflow control.
+	h.mustHave(ui.RoleButton, "Monday, January 21, 1 event")
+	h.mustHave(ui.RoleButton, "Monday, January 21, 09:00 UTC–10:00 UTC, Late review")
+}
+
+// Tab enters the grid at the anchor's day header and then walks that day's
+// chips and its +N more control, not 42 day headers.
+func TestMonthGridTabVisitsTheAnchorDayThenLeaves(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.focusDay(utcMidnight(2030, 1, 9))
+	for _, name := range []string{
+		"Wednesday, January 9, 09:00 UTC–10:00 UTC, First",
+		"Wednesday, January 9, 10:00 UTC–11:00 UTC, Second",
+		moreOnTheNinth,
+	} {
+		h.tt.Key(0, ui.KeyTab)
+		h.tt.Frame()
+		if !h.mustHave(ui.RoleButton, name).Focused {
+			t.Fatalf("Tab did not reach %q", name)
+		}
+	}
+	h.tt.Key(0, ui.KeyTab)
+	h.tt.Frame()
+	for _, info := range h.tt.AccessAll() {
+		if info.Focused && strings.HasPrefix(info.Name, "Thursday, January 10") {
+			t.Fatalf("Tab moved on to the next day header %q", info.Name)
+		}
+	}
+}
+
+func TestMonthGridArrowsMoveTheFocusedDayByDaysAndWeeks(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.focusDay(utcMidnight(2030, 1, 9))
+
+	h.pressAndSettle(ui.KeyRight)
+	h.requireAnchorFocused(utcMidnight(2030, 1, 10), "Thursday, January 10")
+	h.pressAndSettle(ui.KeyLeft)
+	h.requireAnchorFocused(utcMidnight(2030, 1, 9), wednesdayCell)
+	h.pressAndSettle(ui.KeyDown)
+	h.requireAnchorFocused(utcMidnight(2030, 1, 16), "Wednesday, January 16")
+	h.pressAndSettle(ui.KeyUp)
+	h.pressAndSettle(ui.KeyUp)
+	// Up from the 9th is the 2nd, in the first week.
+	h.requireAnchorFocused(utcMidnight(2030, 1, 2), "Wednesday, January 2")
+	if h.cal.Period().Kind() != PeriodMonth || h.cal.Period().Start() != date(2030, time.January, 1) {
+		t.Fatalf("moving inside the month changed the period to %v %v", h.cal.Period().Kind(), h.cal.Period().Start())
+	}
+}
+
+func TestMonthGridHomeAndEndFollowTheRegionsFirstWeekday(t *testing.T) {
+	for name, tc := range map[string]struct {
+		region    i18n.Region
+		home, end time.Time
+		homeLabel string
+		endLabel  string
+	}{
+		"monday first": {
+			regionDE, utcMidnight(2030, 1, 7), utcMidnight(2030, 1, 13), "Monday, January 7, 1 event", "Sunday, January 13",
+		},
+		"sunday first": {
+			regionUS, utcMidnight(2030, 1, 6), utcMidnight(2030, 1, 12), "Sunday, January 6", "Saturday, January 12",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := monthHarness(t, tc.region)
+			h.focusDay(utcMidnight(2030, 1, 9))
+			h.pressAndSettle(ui.KeyHome)
+			h.requireAnchorFocused(tc.home, tc.homeLabel)
+			h.focusDay(utcMidnight(2030, 1, 9))
+			h.cal.anchor = date(2030, time.January, 9)
+			h.pressAndSettle(ui.KeyEnd)
+			h.requireAnchorFocused(tc.end, tc.endLabel)
+		})
+	}
+}
+
+func TestMonthGridPageKeysMoveByMonthsAndEdgesLoadTheNeighborMonth(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.focusDay(utcMidnight(2030, 1, 9))
+
+	h.pressAndSettle(ui.KeyPageDown)
+	h.requirePeriod(PeriodMonth, utcMidnight(2030, 2, 1), utcMidnight(2030, 3, 1))
+	h.requireAnchorFocused(utcMidnight(2030, 2, 9), "Saturday, February 9")
+	h.pressAndSettle(ui.KeyPageUp)
+	h.requirePeriod(PeriodMonth, utcMidnight(2030, 1, 1), utcMidnight(2030, 2, 1))
+	h.requireAnchorFocused(utcMidnight(2030, 1, 9), wednesdayCell)
+
+	// A day padded in from the next month is one the focus can reach.
+	h.cal.ShowDate(date(2030, time.January, 31))
+	h.waitSynced()
+	h.focusDay(utcMidnight(2030, 1, 31))
+	h.pressAndSettle(ui.KeyRight)
+	h.requirePeriod(PeriodMonth, utcMidnight(2030, 2, 1), utcMidnight(2030, 3, 1))
+	h.requireAnchorFocused(utcMidnight(2030, 2, 1), "Friday, February 1")
+}
+
+func TestMonthGridEnterAndClickOpenTheDay(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.cal.SetLayout(LayoutGrid)
+	h.focusDay(utcMidnight(2030, 1, 9))
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.requirePeriod(PeriodDay, utcMidnight(2030, 1, 9), utcMidnight(2030, 1, 10))
+	h.waitSynced()
+
+	h.switchTo("Month", PeriodMonth)
+	h.clickButton("Monday, January 21, 1 event")
+	h.requirePeriod(PeriodDay, utcMidnight(2030, 1, 21), utcMidnight(2030, 1, 22))
+	if h.cal.anchor != date(2030, time.January, 21) {
+		t.Fatalf("anchor = %v", h.cal.anchor)
+	}
+}
+
+func TestMonthChipSelectsTheEventAndSecondClickOpensIt(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.clickButton("Monday, January 21, 09:00 UTC–10:00 UTC, Late review")
+	key, ok := h.cal.selected.Get()
+	if !ok || key.eventID.Value() != "event-late" || h.cal.anchor != date(2030, time.January, 21) {
+		t.Fatalf("selected = %v %v, anchor %v", key, ok, h.cal.anchor)
+	}
+	h.mustHave(ui.RoleRegion, "Event details")
+	h.clickButton("Monday, January 21, 09:00 UTC–10:00 UTC, Late review")
+	h.waitFor("edit dialog", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+}
+
+func TestMonthOverflowListSelectsHiddenEventsAndEscapeRestoresFocus(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.clickButton(moreOnTheNinth)
+	if !*h.cal.moreOpen(date(2030, time.January, 9)) {
+		t.Fatal("the +N more control did not open the day's list")
+	}
+	h.mustHave(ui.RoleButton, "Wednesday, January 9, 12:00 UTC–13:00 UTC, Fourth")
+
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if *h.cal.moreOpen(date(2030, time.January, 9)) {
+		t.Fatal("Escape did not close the list")
+	}
+	if !h.mustHave(ui.RoleButton, moreOnTheNinth).Focused {
+		t.Fatal("closing the list did not return the focus to +N more")
+	}
+
+	h.clickButton(moreOnTheNinth)
+	h.clickButton("Wednesday, January 9, 12:00 UTC–13:00 UTC, Fourth")
+	key, ok := h.cal.selected.Get()
+	if !ok || key.eventID.Value() != "event-e4" {
+		t.Fatalf("selected = %v %v, want the hidden fourth event", key, ok)
+	}
+	h.mustHave(ui.RoleButton, "2 more events on Wednesday, January 9, including the selected event")
+}
+
+func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
+	h := monthHarness(t, regionDE)
+	h.cal.SetLayout(LayoutAgenda)
+	h.tt.Frame()
+	h.mustHave(ui.RoleListBox, "Events this month")
+	listboxes := 0
+	for _, info := range h.tt.AccessAll() {
+		if info.Role == ui.RoleListBox {
+			listboxes++
+		}
+	}
+	if listboxes != 1 {
+		t.Fatalf("%d listboxes, want one", listboxes)
+	}
+	options := 0
+	for _, info := range h.tt.AccessAll() {
+		if info.Role == ui.RoleOption {
+			options++
+		}
+	}
+	if options != 6 {
+		t.Fatalf("%d options, want the month's six events", options)
+	}
+	if hasExactText(h, "Tuesday, January 8") || hasExactText(h, "No events") {
+		t.Fatalf("an empty day is listed; texts=%q", h.tt.Texts())
+	}
+	if !h.tt.HasText("Wednesday, January 9, today") || !h.tt.HasText("Monday, January 21") {
+		t.Fatalf("days with events are not grouped; texts=%q", h.tt.Texts())
+	}
+	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Monday review")
+	h.tt.Key(0, ui.KeyDown)
+	h.tt.Frame()
+	if key, _ := h.cal.selected.Get(); key.eventID.Value() != "event-e1" {
+		t.Fatalf("Down selected %v, want the next event in the month's order", key.eventID.Value())
+	}
+
+	h.click("Next month view")
+	h.waitSynced()
+	if !h.tt.HasText("No events this month.") {
+		t.Fatalf("an empty month does not say so; texts=%q", h.tt.Texts())
+	}
+}
+
+// A creation saved while the week was shown stays recoverable after the
+// person moves to a day and to the month, and its event shows in the month.
+func TestSavedCreationIsRecoverableAfterSwitchingPeriods(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.cal.composer.subject = "Synthetic retry"
+	h.click("Create event")
+	h.waitFor("unresolved", func() bool {
+		return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
+	})
+	h.click("Cancel")
+	notice := "Saved event draft: Synthetic retry. This event may already exist; check its status before creating another."
+
+	for _, step := range []struct {
+		label string
+		kind  PeriodKind
+	}{{"Day", PeriodDay}, {"Work week", PeriodWorkWeek}, {"Month", PeriodMonth}} {
+		h.switchTo(step.label, step.kind)
+		h.waitFor(step.label+" banner", func() bool { return h.tt.HasText(notice) })
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
+			t.Fatalf("%s offers a second event while one is saved", step.label)
+		}
+	}
+
+	h.click("Check event status…")
+	h.clickButton("Check event status")
+	h.waitFor("recovered", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	if h.provider.Count("CreateEvent") != 1 || h.provider.Count("RecoverEventCreation") != 1 {
+		t.Fatalf("CreateEvent=%d RecoverEventCreation=%d, want one each",
+			h.provider.Count("CreateEvent"), h.provider.Count("RecoverEventCreation"))
+	}
+	h.click("Done")
+	h.waitFor("banner cleared", func() bool { return !h.cal.pendingCreation.IsSome() })
+	h.waitFor("created event in the month", func() bool { return len(h.cal.events) == 1 })
+}
+
+func TestNewEventStartsOnTheAnchorInEveryPeriodButTheWeek(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.cal.ShowDate(date(2030, time.January, 10))
+	h.waitSynced()
+	for _, tc := range []struct {
+		label string
+		kind  PeriodKind
+		want  time.Time
+	}{
+		{"Week", PeriodWeek, utcMidnight(2030, 1, 7).Add(9 * time.Hour)},
+		{"Day", PeriodDay, utcMidnight(2030, 1, 10).Add(9 * time.Hour)},
+		{"Work week", PeriodWorkWeek, utcMidnight(2030, 1, 10).Add(9 * time.Hour)},
+		{"Month", PeriodMonth, utcMidnight(2030, 1, 10).Add(9 * time.Hour)},
+	} {
+		h.switchTo(tc.label, tc.kind)
+		h.click("New event")
+		if got := h.cal.composer.start; !got.Equal(tc.want) {
+			t.Fatalf("%s: new event starts %v, want %v", tc.label, got, tc.want)
+		}
+		h.click("Cancel")
+	}
+}
+
+// hasExactText reports whether some text of the last frame is exactly s, which
+// HasText, matching parts, cannot tell from the mini month's longer labels.
+func hasExactText(h *harness, s string) bool {
+	return slices.Contains(h.tt.Texts(), s)
+}

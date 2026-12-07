@@ -15,7 +15,6 @@ const (
 	utcFallbackMessage = "The system time zone is unavailable. Timed events are shown in UTC."
 	untitledEvent      = "(No title)"
 	newEventLabel      = "New event…"
-	rebuildWeekLabel   = "Rebuild this week"
 	permissionReview   = "Review Calendars.ReadWrite…"
 	permissionNote     = "Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar " +
 		"events. Reviewing it does not repeat the failed event action. Your organization's consent " +
@@ -36,42 +35,70 @@ func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool
 	}
 }
 
-// writeReadinessMessage explains why event writes are blocked, or "" when
-// they are allowed.
-func writeReadinessMessage(readiness appshared.CalendarWriteReadiness) string {
+// writeReadinessMessage explains why event writes are blocked in the shown
+// period, or "" when they are allowed.
+func writeReadinessMessage(readiness appshared.CalendarWriteReadiness, kind PeriodKind) string {
 	switch readiness {
 	case appshared.CalendarWriteReady:
 		return ""
 	case appshared.CalendarAccountSyncRequired:
 		return "Sync every calendar week already synced for this account before writing calendar changes."
 	default:
-		return "Sync this calendar week before creating, editing, or deleting appointments."
+		return "Sync this calendar " + kind.noun() + " before creating, editing, or deleting appointments."
 	}
 }
 
-// weekTitle names the week that starts on start: its month, or the two
-// months it spans.
-func weekTitle(start components.Date) string {
-	end := start.AddDays(6)
-	s, e := noonUTC(start), noonUTC(end)
+// rebuildLabel names the command that downloads the shown period again.
+func rebuildLabel(kind PeriodKind) string { return "Rebuild this " + kind.noun() }
+
+// stepLabel names the command that moves one period back ("Previous") or
+// forward ("Next"). A month view says so, to stay apart from the mini month's
+// own "Previous month" and "Next month".
+func stepLabel(direction string, kind PeriodKind) string {
+	if kind == PeriodMonth {
+		return direction + " month view"
+	}
+	return direction + " " + kind.noun()
+}
+
+// shownLabel says, after a day of the mini month, how it relates to the shown
+// period.
+func shownLabel(kind PeriodKind) string {
+	if kind == PeriodDay {
+		return ", the shown day"
+	}
+	return ", in the shown " + kind.noun()
+}
+
+// periodTitle names the period: a day by its date, a month by its name, and a
+// week by its month or the two months it spans.
+func periodTitle(p CalendarPeriod) string {
+	start, last := p.Start(), p.Last()
+	s, e := noonUTC(start), noonUTC(last)
 	switch {
-	case start.Month == end.Month && start.Year == end.Year:
+	case p.Kind() == PeriodDay:
+		return fullDateLabel(start)
+	case start.Month == last.Month && start.Year == last.Year:
 		return s.Format("January 2006")
-	case start.Year == end.Year:
+	case start.Year == last.Year:
 		return s.Format("Jan") + " – " + e.Format("Jan 2006")
 	default:
 		return s.Format("Jan 2006") + " – " + e.Format("Jan 2006")
 	}
 }
 
-// weekRangeLabel names the week's dates, such as "Jan 7 – 13, 2030".
-func weekRangeLabel(start components.Date) string {
-	end := start.AddDays(6)
-	s, e := noonUTC(start), noonUTC(end)
-	if start.Month == end.Month {
-		return fmt.Sprintf("%s – %d, %d", s.Format("Jan 2"), end.Day, end.Year)
+// periodRangeLabel names the period's dates, such as "Jan 7 – 13, 2030".
+func periodRangeLabel(p CalendarPeriod) string {
+	start, last := p.Start(), p.Last()
+	s, e := noonUTC(start), noonUTC(last)
+	switch {
+	case start == last:
+		return s.Format("Jan 2, 2006")
+	case start.Month == last.Month:
+		return fmt.Sprintf("%s – %d, %d", s.Format("Jan 2"), last.Day, last.Year)
+	default:
+		return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
 	}
-	return s.Format("Jan 2") + " – " + e.Format("Jan 2, 2006")
 }
 
 func monthTitle(monthStart components.Date) string { return noonUTC(monthStart).Format("January 2006") }
@@ -80,13 +107,31 @@ func weekdayAbbreviation(date components.Date) string { return noonUTC(date).For
 
 func dateLabel(date components.Date) string { return noonUTC(date).Format("Monday, January 2") }
 
-// moreAllDayLabel names the control that opens the all-day events a crowded
-// day does not draw. It says when the selected event is among them, since no
-// chip in the grid shows it.
-func moreAllDayLabel(hidden int, date components.Date, holdsSelected bool) string {
-	label := strconv.Itoa(hidden) + " more all-day events on " + dateLabel(date)
+// moreLabel names the control that opens the events of a day that the view
+// does not draw, such as "2 more events on Wednesday, January 9". It says when
+// the selected event is among them, since nothing in the view shows it.
+func moreLabel(hidden int, what string, date components.Date, holdsSelected bool) string {
+	label := strconv.Itoa(hidden) + " more " + what + " on " + dateLabel(date)
 	if holdsSelected {
 		label += ", including the selected event"
+	}
+	return label
+}
+
+// monthDayLabel names a day cell of the month grid with how many events it
+// holds, and says when the grid pads it in from a neighboring month.
+func monthDayLabel(date components.Date, isToday bool, events int, inMonth bool) string {
+	label := dateLabel(date)
+	if isToday {
+		label += ", today"
+	}
+	switch {
+	case !inMonth:
+		label += ", outside the shown month"
+	case events == 1:
+		label += ", 1 event"
+	case events > 1:
+		label += ", " + strconv.Itoa(events) + " events"
 	}
 	return label
 }
@@ -123,15 +168,15 @@ func eventAccessibleLabel(event displayEvent) string {
 
 // calendarErrorMessage explains a failed load or sync. Cached events stay
 // visible, which the message says.
-func calendarErrorMessage(err error, hasCachedEvents, canReviewPermission bool) string {
-	message := calendarErrorText(err, canReviewPermission)
+func calendarErrorMessage(err error, hasCachedEvents, canReviewPermission bool, kind PeriodKind) string {
+	message := calendarErrorText(err, canReviewPermission, kind)
 	if hasCachedEvents {
 		return "Showing saved events. " + message
 	}
 	return message
 }
 
-func calendarErrorText(err error, canReviewPermission bool) string {
+func calendarErrorText(err error, canReviewPermission bool, kind PeriodKind) string {
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied):
 		if !canReviewPermission {
@@ -147,7 +192,8 @@ func calendarErrorText(err error, canReviewPermission bool) string {
 		errors.Is(err, appshared.ErrResponseLimitExceeded):
 		return "Calendar sync paused after reaching its request limit. Sync again to continue."
 	case errors.Is(err, appshared.ErrDeltaCursorRejected):
-		return "The calendar server rejected this week's saved sync position. Rebuild the week to download it again."
+		return "The calendar server rejected this " + kind.noun() + "'s saved sync position. Rebuild the " +
+			kind.noun() + " to download it again."
 	case errors.Is(err, appshared.ErrRepeatedCursor):
 		return "Calendar sync stopped because the calendar server repeated a page. Sync again to retry."
 	case errors.Is(err, appshared.ErrOperationInProgress):

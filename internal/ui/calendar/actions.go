@@ -26,6 +26,16 @@ func (v *View) canCreate() bool {
 	return (v.pendingCreation.IsSome() || v.supports(domainaccount.CalendarActionCreateEvent)) && v.canOpenComposer()
 }
 
+// newEventDay is the day a new event starts on: the first day of a week, as
+// the week always had, and the anchor in any other period, or the period's
+// first day when the anchor lies outside it, as a weekend does in a work week.
+func (v *View) newEventDay() components.Date {
+	if v.period.Kind() == PeriodWeek || !v.period.Contains(v.anchor) {
+		return v.period.Start()
+	}
+	return v.anchor
+}
+
 // OpenCreateComposer opens a new event, or the account's saved creation.
 func (v *View) OpenCreateComposer() {
 	if !v.canCreate() {
@@ -33,7 +43,7 @@ func (v *View) OpenCreateComposer() {
 	}
 	pending, hasPending := v.pendingCreation.Get()
 	_, title := creationAction(pending, hasPending)
-	v.openComposer(newCreateComposer(v.week, pending, hasPending, title))
+	v.openComposer(newCreateComposer(v.period, v.newEventDay(), pending, hasPending, title))
 	if !hasPending {
 		v.checkOnlineMeetingSupport()
 	}
@@ -60,7 +70,7 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 	}
 	v.openComposer(newEditComposer(title))
 	v.checkOnlineMeetingSupport()
-	id, workflow, zone := v.composerID, v.workflow, v.week.Zone()
+	id, workflow, zone := v.composerID, v.workflow, v.period.Zone()
 	v.spawn(func(ctx context.Context) func() {
 		versioned, err := workflow.LoadVersionedEvent(ctx, event)
 		return func() {
@@ -135,7 +145,7 @@ func (v *View) SubmitComposer() {
 }
 
 func (v *View) submitCreation(c *composer) {
-	creation, draftErr := c.buildCreation(v.week)
+	creation, draftErr := c.buildCreation(v.period)
 	if draftErr != draftOK {
 		c.phase, c.draftErr = phaseInvalidDraft, draftErr
 		return
@@ -268,7 +278,7 @@ func (v *View) discardRejectedCreation(c *composer) {
 }
 
 func (v *View) submitUpdate(c *composer) {
-	update, draftErr := c.buildUpdate(v.week.Zone())
+	update, draftErr := c.buildUpdate(v.period.Zone())
 	if draftErr != draftOK {
 		c.phase, c.draftErr = phaseEditInvalid, draftErr
 		return
@@ -381,7 +391,7 @@ func (v *View) ReviewWritePermission() {
 }
 
 // selectedEvent returns the selected event's occurrence, if it is shown.
-func (v *View) selectedEvent(agenda weekAgenda) (displayEvent, bool) {
+func (v *View) selectedEvent(agenda periodAgenda) (displayEvent, bool) {
 	key, ok := v.selected.Get()
 	if !ok {
 		return displayEvent{}, false
@@ -400,9 +410,9 @@ func (v *View) selectEvent(key agendaKey) {
 	v.eventFocus.Focus(key)
 }
 
-// navigateEvents moves the selection through the week's flat order.
+// navigateEvents moves the selection through the period's flat order.
 func (v *View) navigateEvents(move components.ListNavigation) {
-	agenda := v.weekAgenda()
+	agenda := v.periodAgenda()
 	current := components.NoSelection
 	if key, ok := v.selected.Get(); ok {
 		current = agenda.positionOf(key)
@@ -416,7 +426,7 @@ func (v *View) navigateEvents(move components.ListNavigation) {
 
 // openSelectedEvent opens the dialog for the selected event.
 func (v *View) openSelectedEvent() {
-	selected, ok := v.selectedEvent(v.weekAgenda())
+	selected, ok := v.selectedEvent(v.periodAgenda())
 	if ok {
 		v.OpenEventComposer(selected.event)
 	}

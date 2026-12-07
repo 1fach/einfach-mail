@@ -34,16 +34,16 @@ func (v *View) eventsKnown() bool {
 	return len(v.events) > 0 || v.status == statusUpToDate || v.status == statusFailed
 }
 
-// buildGrid builds the week as seven day columns: a header strip, an all-day
-// row and a scrolling 24-hour timeline. Events keep the week's flat order in
+// buildGrid builds a day, work week or week as day columns: a header strip, an
+// all-day row and a scrolling 24-hour timeline. Events keep the period's flat order in
 // the tree, so Tab and assistive technology read them as the agenda does.
-func (v *View) buildGrid(c *ui.Context, agenda weekAgenda) {
+func (v *View) buildGrid(c *ui.Context, agenda periodAgenda) {
 	p := theme.Of(c)
 	if !v.hoursOpened && v.eventsKnown() {
 		v.hoursScroll.Y = minuteOffset(c, agenda.time.openingMinute())
 		v.hoursOpened = true
 	}
-	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).Role(ui.RoleGroup).Label("Week grid").Children(func() {
+	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).Role(ui.RoleGroup).Label(v.period.Kind().String() + " grid").Children(func() {
 		ui.Row(c.Key("grid-days")).Height(theme.Scaled(c, dayHeaderHeight)).Shrink(0).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
 			ui.Box(c.Key("axis-corner")).Width(theme.Scaled(c, timeAxisWidth)).Shrink(0)
@@ -79,7 +79,7 @@ func (v *View) buildDayHeader(c *ui.Context, day dayColumn, p theme.Palette) {
 	})
 }
 
-func (v *View) buildAllDayRow(c *ui.Context, agenda weekAgenda, p theme.Palette) {
+func (v *View) buildAllDayRow(c *ui.Context, agenda periodAgenda, p theme.Palette) {
 	height := float32(agenda.time.allDayRows)*theme.Scaled(c, allDayChipHeight) + theme.SpaceXS*2
 	ui.Row(c.Key("grid-all-day")).Height(height).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Divider).Children(func() {
@@ -125,7 +125,7 @@ func hourLabel(hour, hourCycle int) string {
 
 // buildDayColumn draws a day's hour lines, its timed events side by side in
 // their lanes, and the current time on today.
-func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p theme.Palette) {
+func (v *View) buildDayColumn(c *ui.Context, agenda periodAgenda, day dayColumn, p theme.Palette) {
 	ui.Box(c.Key("column-"+dateKey(day.date))).Grow(1).Basis(0).FillHeight().
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
 		for hour := 1; hour < 24; hour++ {
@@ -149,17 +149,18 @@ func (v *View) buildDayColumn(c *ui.Context, agenda weekAgenda, day dayColumn, p
 
 // buildNowLine marks the current minute and redraws at the next one.
 func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
-	now := v.clock.Now().In(v.week.Zone())
+	now := v.clock.Now().In(v.period.Zone())
 	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
 	ui.Box(c.Key("now-line")).Absolute().Top(minuteOffset(c, minuteOfDay(now))).Left(0).Right(0).Height(2).
 		Background(p.Danger.Base).Role(ui.RoleSeparator).Label("Current time " + now.Format(components.ClockLayout(v.hourCycle)))
 }
 
-// buildEventCard is a clickable event block: a click selects the event and
-// a second click on the selected event opens it.
-func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette) ui.Element {
-	key, selected := event.key, v.isSelected(event.key)
-	card := ui.ButtonBase(c.Key("card-"+eventKey(key))).
+// eventButton starts a clickable event block, which the caller fills: a click
+// selects the event and a second click on the selected event opens it.
+func (v *View) eventButton(c *ui.Context, event displayEvent, p theme.Palette) (card ui.Element, selected bool) {
+	key := event.key
+	selected = v.isSelected(key)
+	card = ui.ButtonBase(c.Key("card-"+eventKey(key))).
 		Label(eventAccessibleLabel(event)).
 		AccessSelected(selected).
 		Bind(v.eventFocus.Handle(key)).
@@ -174,16 +175,20 @@ func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette
 	} else {
 		card.Background(p.ListActive)
 	}
+	return card, selected
+}
+
+// buildEventCard is an event block of the time grid: an all-day chip holds its
+// title, a timed block its title and time.
+func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette) ui.Element {
+	card, selected := v.eventButton(c, event, p)
 	return card.Children(func() {
 		if event.span.allDay {
-			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
-			if selected {
-				title.TextColor(p.OnPrimary)
-			}
+			buildChipTitle(c, event, selected, p)
 			return
 		}
 		ui.Column(c).FillWidth().Gap(theme.SpaceXXS).Children(func() {
-			title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
+			title := buildChipTitle(c, event, selected, p)
 			when := ui.Text(c, event.timeLabel).FontSize(theme.Caption(c)).SingleLine()
 			if selected {
 				title.TextColor(p.OnPrimary)
@@ -191,6 +196,15 @@ func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette
 			}
 		})
 	})
+}
+
+// buildChipTitle writes an event's title on one line.
+func buildChipTitle(c *ui.Context, event displayEvent, selected bool, p theme.Palette) ui.Element {
+	title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
+	if selected {
+		title.TextColor(p.OnPrimary)
+	}
+	return title
 }
 
 // timeUntilNextMinute is how long until the wall clock reaches the next minute.

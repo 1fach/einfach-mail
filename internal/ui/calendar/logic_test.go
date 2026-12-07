@@ -29,7 +29,7 @@ func mustZone(t *testing.T, name string) *time.Location {
 func TestWeekBoundsFollowMondayAcrossDST(t *testing.T) {
 	zone := mustZone(t, "America/New_York")
 	account := applicationtest.AccountID("calendar")
-	week := weekForZone(account, date(2030, time.March, 10), zone, time.Monday)
+	week := periodForZone(PeriodWeek, account, date(2030, time.March, 10), zone, time.Monday)
 
 	if week.Start() != date(2030, time.March, 4) {
 		t.Fatalf("Start() = %v, want 2030-03-04", week.Start())
@@ -48,7 +48,7 @@ func TestWeekBoundsFollowMondayAcrossDST(t *testing.T) {
 
 func TestWeekRejectsADayThatIsNotItsFirstWeekdayAndKeepsAccount(t *testing.T) {
 	account := applicationtest.AccountID("calendar")
-	week := weekForZone(account, date(2030, time.January, 9), time.UTC, time.Monday)
+	week := periodForZone(PeriodWeek, account, date(2030, time.January, 9), time.UTC, time.Monday)
 	if week.Start() != date(2030, time.January, 7) {
 		t.Fatalf("Start() = %v", week.Start())
 	}
@@ -65,7 +65,7 @@ func TestWeekRejectsADayThatIsNotItsFirstWeekdayAndKeepsAccount(t *testing.T) {
 }
 
 func TestUnnamedZoneFallsBackToUTC(t *testing.T) {
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 9), time.FixedZone("", 3600), time.Monday)
+	week := periodForZone(PeriodWeek, applicationtest.AccountID("calendar"), date(2030, time.January, 9), time.FixedZone("", 3600), time.Monday)
 	if !week.IsUTCFallback() || week.ZoneLabel() != utcZoneLabel || week.Zone() != time.UTC {
 		t.Fatalf("fallback = %v label = %q", week.IsUTCFallback(), week.ZoneLabel())
 	}
@@ -124,12 +124,12 @@ func TestLanesShareWidthWithinOverlappingClusters(t *testing.T) {
 
 func TestAgendaOrdersDaysAndLabelsEventsCrossingMidnight(t *testing.T) {
 	account := applicationtest.AccountID("calendar")
-	week := weekForZone(account, date(2030, time.January, 7), time.UTC, time.Monday)
+	week := periodForZone(PeriodWeek, account, date(2030, time.January, 7), time.UTC, time.Monday)
 	view := week.View()
 	start := view.Range().Start()
 	late := applicationtest.Occurrence(view, "late", "Late", start.Add(23*time.Hour), start.Add(25*time.Hour))
 	early := applicationtest.Occurrence(view, "early", "Early", start.Add(8*time.Hour), start.Add(9*time.Hour))
-	agenda := buildWeekAgenda([]domaincalendar.Occurrence{late, early}, week, date(2030, time.January, 7), 24)
+	agenda := buildPeriodAgenda([]domaincalendar.Occurrence{late, early}, week, date(2030, time.January, 7), 24)
 
 	monday := agenda.dayEvents(agenda.days[0])
 	if len(monday) != 2 || monday[0].event.ID() != early.ID() {
@@ -172,8 +172,8 @@ func TestResolveLocalRefusesSkippedAndRepeatedMinutes(t *testing.T) {
 }
 
 func TestBuildCreationValidatesTheDraft(t *testing.T) {
-	week := weekForZone(applicationtest.AccountID("calendar"), date(2030, time.January, 7), time.UTC, time.Monday)
-	c := newCreateComposer(week, domaincalendar.PendingEventCreation{}, false, "New")
+	week := periodForZone(PeriodWeek, applicationtest.AccountID("calendar"), date(2030, time.January, 7), time.UTC, time.Monday)
+	c := newCreateComposer(week, week.Start(), domaincalendar.PendingEventCreation{}, false, "New")
 	if _, err := c.buildCreation(week); err != draftMissingSubject {
 		t.Fatalf("empty subject = %v", err)
 	}

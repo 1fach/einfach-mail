@@ -29,20 +29,20 @@ type Options struct {
 	PostUI func(func())
 	// Clock is the local calendar; nil uses components.SystemClock.
 	Clock *components.LocalClock
-	// SkipInitialLoad starts idle without loading the week, for tests.
+	// SkipInitialLoad starts idle without loading the period, for tests.
 	SkipInitialLoad bool
 }
 
-// Layout is how the week is laid out.
+// Layout is how the period is laid out.
 type Layout int
 
-// Week layouts, in switcher order.
+// Period layouts, in switcher order.
 const (
 	LayoutGrid Layout = iota
 	LayoutAgenda
 )
 
-// loadStatus is the phase of loading and syncing the shown week.
+// loadStatus is the phase of loading and syncing the shown period.
 type loadStatus int
 
 const (
@@ -62,17 +62,21 @@ type View struct {
 	requestPermission func(appaccount.PermissionRequest)
 	clock             components.LocalClock
 
-	week      CalendarWeek
+	period    CalendarPeriod
 	miniMonth components.Date
-	layout    int // a Layout, bound to the switcher
+	layout    int // a Layout, bound to the layout switcher
+	// periodChoice is the PeriodKind of the shown period, bound to the period
+	// switcher.
+	periodChoice int
 
-	// anchor is the date the person last chose, which the shown week
-	// contains. The week is derived from it, so a change of the region's
-	// first weekday realigns the week without losing the date.
+	// anchor is the date the person last chose, which the shown period
+	// contains. The period is derived from it, so switching between day,
+	// work week, week and month, or a change of the region's first weekday,
+	// shows the matching period without losing the date.
 	anchor components.Date
 	// hourCycle is the region's, read each frame. regionRead says the first
 	// frame has read the region, and loadPending that the initial load waits
-	// for it, so the week that loads starts on the region's first weekday.
+	// for it, so the period that loads starts on the region's first weekday.
 	hourCycle   int
 	regionRead  bool
 	loadPending bool
@@ -98,13 +102,15 @@ type View struct {
 	closed        bool
 
 	eventFocus components.FocusGroup[agendaKey]
+	// dayFocus holds the focus of the month grid's day headers.
+	dayFocus components.FocusGroup[components.Date]
 	// hoursScroll is the grid's hour scroll; hoursOpened says it was
-	// scrolled to the working day for the shown week.
+	// scrolled to the working day for the shown period.
 	hoursScroll ui.ScrollState
 	hoursOpened bool
-	// allDayListOpen says which day's "+N more" list is open, indexed like
-	// the shown week's days.
-	allDayListOpen [7]bool
+	// moreListOpen holds, by day, whether that day's "+N more" list is open.
+	// The flags are pointers because a popover writes its own closing.
+	moreListOpen map[components.Date]*bool
 
 	mu             sync.Mutex
 	servicesReady  bool
@@ -131,20 +137,25 @@ func NewView(opts Options) *View {
 		ctx:               ctx,
 		cancel:            cancel,
 		postUIFn:          opts.PostUI,
+		moreListOpen:      map[components.Date]*bool{},
+		periodChoice:      int(PeriodWeek),
 	}
 	v.anchor = clock.Today()
 	// A placeholder week: the first build replaces it with the region's week
 	// before anything loads.
-	v.week = weekForZone(opts.Account.Profile.ID(), v.anchor, clock.Zone(), time.Monday)
-	v.miniMonth = monthOfWeek(v.week.Start())
+	v.period = periodForZone(PeriodWeek, opts.Account.Profile.ID(), v.anchor, clock.Zone(), time.Monday)
+	v.miniMonth = v.period.miniMonth()
 	v.loadPending = !opts.SkipInitialLoad
 	return v
 }
 
-// Week returns the shown week.
-func (v *View) Week() CalendarWeek { return v.week }
+// Period returns the shown period.
+func (v *View) Period() CalendarPeriod { return v.period }
 
-// Layout returns the layout of the week.
+// Week returns the shown period, which is a week unless another was chosen.
+func (v *View) Week() CalendarWeek { return v.period }
+
+// Layout returns the layout of the period.
 func (v *View) Layout() Layout { return Layout(v.layout) }
 
 // SetLayout switches between the time grid and the agenda.
@@ -182,14 +193,14 @@ func (v *View) supports(action domainaccount.CalendarAction) bool {
 	return v.capabilities().Supports(action)
 }
 
-// today returns the date that counts as today in the week's zone.
+// today returns the date that counts as today in the period's zone.
 func (v *View) today() components.Date {
-	return components.DateOf(v.clock.Now().In(v.week.Zone()))
+	return components.DateOf(v.clock.Now().In(v.period.Zone()))
 }
 
-// weekAgenda returns the shown week's events as the views show them.
-func (v *View) weekAgenda() weekAgenda {
-	return buildWeekAgenda(v.events, v.week, v.today(), v.hourCycle)
+// periodAgenda returns the shown period's events as the views show them.
+func (v *View) periodAgenda() periodAgenda {
+	return buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
 }
 
 // spawn runs work off the UI thread and applies its result there unless the
@@ -211,12 +222,13 @@ func (v *View) spawnIn(ctx context.Context, work func(ctx context.Context) func(
 	}()
 }
 
-// Refresh shows the cached week, then syncs it and shows the result.
+// Refresh shows the cached period, then syncs it and shows the result.
 func (v *View) Refresh() { v.refresh((*appcalendar.CalendarWorkflow).SyncView) }
 
-// RebuildWeek shows the cached week, then replaces it from a fresh server
-// scan. It is offered when the server rejected the week's saved sync position.
-func (v *View) RebuildWeek() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) }
+// RebuildPeriod shows the cached period, then replaces it from a fresh server
+// scan. It is offered when the server rejected the period's saved sync
+// position.
+func (v *View) RebuildPeriod() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) }
 
 func (v *View) refresh(
 	run func(*appcalendar.CalendarWorkflow, context.Context, domaincalendar.ViewReference) (appcalendar.SyncReport, error),
@@ -226,7 +238,7 @@ func (v *View) refresh(
 	}
 	v.status, v.statusErr = statusLoadingCache, nil
 	v.requestID++
-	id, view, workflow := v.requestID, v.week.View(), v.workflow
+	id, view, workflow := v.requestID, v.period.View(), v.workflow
 	ctx, cancel := context.WithCancel(v.ctx)
 	v.refreshCancel = cancel
 	v.spawnIn(ctx, func(ctx context.Context) func() {
@@ -275,7 +287,7 @@ func (v *View) reloadCachedView() {
 		return
 	}
 	v.requestID++
-	id, view, workflow := v.requestID, v.week.View(), v.workflow
+	id, view, workflow := v.requestID, v.period.View(), v.workflow
 	v.spawn(func(ctx context.Context) func() {
 		snapshot, err := workflow.LoadCachedView(ctx, view)
 		return func() {
@@ -300,71 +312,91 @@ func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
 		v.lastSync = last
 	}
 	if key, ok := v.selected.Get(); ok {
-		if v.weekAgenda().positionOf(key) == components.NoSelection {
+		if v.periodAgenda().positionOf(key) == components.NoSelection {
 			v.selected = domainshared.None[agendaKey]()
 		}
 	}
 }
 
-// requireAccountSync blocks writes until every synced week syncs again,
+// requireAccountSync blocks writes until every synced period syncs again,
 // after a write whose outcome the cache does not reflect.
 func (v *View) requireAccountSync() {
 	v.writeReadiness = appshared.CalendarAccountSyncRequired
 }
 
-// followRegion applies the region the frame was built in. A week that starts
-// on another weekday than the region's is replaced by the week that contains
-// the anchor, which loads as any other week does.
+// followRegion applies the region the frame was built in. A period whose weeks
+// start on another weekday than the region's is replaced by the period that
+// contains the anchor, which loads as any other period does.
 func (v *View) followRegion(region i18n.Region) {
 	v.hourCycle = region.HourCycle
 	first := !v.regionRead
 	v.regionRead = true
-	if !first && region.FirstWeekday == v.week.FirstWeekday() {
+	if !first && region.FirstWeekday == v.period.FirstWeekday() {
 		return
 	}
-	week, ok := v.week.Containing(v.anchor, region.FirstWeekday)
+	period, ok := v.period.Containing(v.anchor, region.FirstWeekday)
 	if !ok {
 		return
 	}
 	if !first {
-		v.showWeek(week)
+		v.showPeriod(period)
 		return
 	}
-	v.week, v.miniMonth = week, monthOfWeek(week.Start())
+	v.period, v.miniMonth = period, period.miniMonth()
 	if v.loadPending {
 		v.loadPending = false
 		v.Refresh()
 	}
 }
 
-// showDate moves to the week that contains date, starting on the shown week's
-// first weekday, and loads it.
+// showDate moves to the period of the shown kind that contains date and loads
+// it.
 func (v *View) showDate(date components.Date) {
-	week, ok := v.week.Containing(date, v.week.FirstWeekday())
+	period, ok := v.period.Containing(date, v.period.FirstWeekday())
 	if !ok {
 		return
 	}
 	v.anchor = date
-	v.showWeek(week)
+	v.showPeriod(period)
 }
 
-// showWeek moves to week and loads it.
-func (v *View) showWeek(week CalendarWeek) {
-	if week.Start() == v.week.Start() {
+// SetPeriod shows the period of kind that contains the anchor date.
+func (v *View) SetPeriod(kind PeriodKind) {
+	if period, ok := v.period.OfKind(kind, v.anchor); ok {
+		v.showPeriod(period)
+	}
+}
+
+// showPeriod moves to period and loads it. Its events are not known yet, so
+// the shown ones, the selection and the open lists go, and writes wait for the
+// period's own sync.
+func (v *View) showPeriod(period CalendarPeriod) {
+	if period.Kind() == v.period.Kind() && period.Start() == v.period.Start() {
 		return
 	}
 	v.stopRefresh()
 	v.requestID++
-	v.week = week
-	v.miniMonth = monthOfWeek(week.Start())
+	v.period = period
+	v.periodChoice = int(period.Kind())
+	v.miniMonth = period.miniMonth()
 	v.status, v.statusErr = statusIdle, nil
 	v.events = nil
 	v.lastSync = time.Time{}
 	v.hoursOpened = false
-	v.allDayListOpen = [7]bool{}
+	clear(v.moreListOpen)
 	v.selected = domainshared.None[agendaKey]()
 	v.writeReadiness = appshared.CalendarViewSyncRequired
 	v.Refresh()
+}
+
+// moreOpen returns the open state of date's "+N more" list.
+func (v *View) moreOpen(date components.Date) *bool {
+	open, ok := v.moreListOpen[date]
+	if !ok {
+		open = new(bool)
+		v.moreListOpen[date] = open
+	}
+	return open
 }
 
 // stopRefresh cancels the running refresh, if any.
@@ -375,16 +407,38 @@ func (v *View) stopRefresh() {
 	}
 }
 
-// ShowDate shows the week containing date.
+// showDay opens the day: the month grid's way to drill down to a date.
+func (v *View) showDay(day components.Date) {
+	v.anchor = day
+	v.SetPeriod(PeriodDay)
+}
+
+// moveToDay moves the month grid's anchor, and its focus, to day. A day the
+// grid pads in from a neighboring month shows that month.
+func (v *View) moveToDay(day components.Date) {
+	if v.period.Contains(day) {
+		v.anchor = day
+	} else {
+		v.showDate(day)
+	}
+	v.dayFocus.Focus(day)
+}
+
+// ShowDate shows the period containing date.
 func (v *View) ShowDate(date components.Date) { v.showDate(date) }
 
-// ShowToday shows the week containing today.
+// ShowToday shows the period containing today.
 func (v *View) ShowToday() { v.ShowDate(v.today()) }
 
-// ChangeWeek moves by weeks, back for a negative count.
-func (v *View) ChangeWeek(weeks int) { v.showDate(v.anchor.AddDays(7 * weeks)) }
+// ChangePeriod moves by periods of the shown kind, back for a negative count.
+func (v *View) ChangePeriod(count int) { v.showDate(v.period.Kind().shift(v.anchor, count)) }
 
-func (v *View) showsToday() bool { return v.week.Contains(v.today()) }
+// showsToday reports whether the shown period is the one that contains today.
+// A work week on a weekend is the one just ended, so it shows today.
+func (v *View) showsToday() bool {
+	current, ok := v.period.Containing(v.today(), v.period.FirstWeekday())
+	return ok && current.Start() == v.period.Start()
+}
 
 func (v *View) captureServices(c *ui.Context) {
 	svc := c.Services()

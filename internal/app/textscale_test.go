@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
@@ -43,6 +44,9 @@ type textScreen struct {
 	// over the rest. The text under it overlaps it by design, so only the
 	// layer's own text is checked for overlap.
 	layer bool
+	// pageReady is the text that shows once the screen under a layer has
+	// loaded, when it is not the destination's usual text.
+	pageReady string
 }
 
 var textScreens = []textScreen{
@@ -58,6 +62,14 @@ var textScreens = []textScreen{
 		clicks: []string{"+3 more"}, ready: "Partner Offsite", layer: true},
 	{name: "calendar-agenda", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Agenda"}, ready: "Design Review"},
+	{name: "calendar-day", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Day", "Previous day", "Previous day"}, ready: "Design Review"},
+	{name: "calendar-work-week", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Work week"}, ready: "Weekly Team Standup"},
+	{name: "calendar-month", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Month"}, ready: "Architecture Sync"},
+	{name: "calendar-month-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Month", "+4 more"}, ready: "Quarterly Planning", layer: true, pageReady: "Architecture Sync"},
 	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"New event…"}, ready: "New calendar event", layer: true},
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
@@ -122,7 +134,7 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 	page := s
 	if s.layer {
 		page.clicks = s.clicks[:len(s.clicks)-1]
-		page.ready = destinationLoaded[s.dest]
+		page.ready = cmp.Or(s.pageReady, destinationLoaded[s.dest])
 	}
 	size := textScaleWindows[0]
 	ws := buildPreviewWorkspace(previewConfig{
