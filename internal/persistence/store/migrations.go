@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 7
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 26
+	LatestSchemaVersion = 27
 )
 
 type schemaMigration struct {
@@ -1103,6 +1103,26 @@ WHERE EXISTS (
     WHERE mail_messages.account_id = mail_sync_state.account_id
       AND mail_messages.folder_id = mail_sync_state.folder_id
 );
+`,
+	}, {
+		version: 27,
+		sql: `
+-- The mailbox contacts that recipient suggestions read: a bounded snapshot the
+-- sync replaces as a whole, in the order the server returned it. Display names
+-- and addresses are private user data and stay inside the encrypted database.
+-- The addresses are a JSON array of bare mail addresses, which the cache
+-- re-validates on every read. Nothing here touches mail rows or scan checkpoints,
+-- so no folder rescans.
+CREATE TABLE mail_contacts (
+    account_id TEXT NOT NULL,
+    contact_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    email_addresses_json TEXT NOT NULL,
+    sort_order INTEGER NOT NULL CHECK (sort_order >= 0),
+    PRIMARY KEY (account_id, contact_id)
+);
+CREATE INDEX mail_contacts_order
+    ON mail_contacts (account_id, sort_order ASC, display_name ASC);
 `,
 	},
 }

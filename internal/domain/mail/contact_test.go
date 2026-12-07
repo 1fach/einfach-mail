@@ -62,6 +62,7 @@ func TestNewContactRejectsBadIdentifiers(t *testing.T) {
 	for label, id := range map[string]string{
 		"empty":        "",
 		"blank":        "   ",
+		"padded":       " a ",
 		"control":      "a\x00b",
 		"newline":      "a\nb",
 		"invalid utf8": "a\xffb",
