@@ -51,7 +51,7 @@ func (h *harness) seedDeltaWithDetails(id, subject string, minutes int, provider
 	return event
 }
 
-func (h *harness) waitMeetingSupport(want meetingSupport) {
+func (h *harness) waitMeetingSupport(want meetingAvailability) {
 	h.t.Helper()
 	h.waitFor("online meeting support", func() bool {
 		return h.cal.composer != nil && h.cal.composer.meetingSupport == want && h.provider.Count("CalendarOnlineMeetingSupport") == 1
@@ -135,7 +135,7 @@ func TestComposerSaysWhyOnlineMeetingsAreUnavailable(t *testing.T) {
 	for name, tc := range map[string]struct {
 		caps    domainaccount.CalendarCapabilities
 		prepare func(h *harness)
-		want    meetingSupport
+		want    meetingAvailability
 		note    string
 	}{
 		"organization does not allow them": {
