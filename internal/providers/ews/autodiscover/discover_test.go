@@ -136,14 +136,22 @@ func (r fakeResolver) LookupSRV(_ context.Context, service, proto, name string) 
 	return "_autodiscover._tcp." + name + ".", r, nil
 }
 
-func (w *world) config(email string) Config {
+// tlsClient trusts the shared TLS server and never follows redirects.
+func (w *world) tlsClient() *http.Client {
 	pool := x509.NewCertPool()
 	pool.AddCert(w.tlsSrv.Certificate())
+	return &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{
+			DialContext:     w.dialer(w.tlsSrv, w.https),
+			TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "example.com"},
+		},
+	}
+}
+
+func (w *world) config(email string) Config {
+	tlsClient := w.tlsClient()
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	tlsClient := &http.Client{CheckRedirect: noRedirect, Transport: &http.Transport{
-		DialContext:     w.dialer(w.tlsSrv, w.https),
-		TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "example.com"},
-	}}
 	return Config{
 		Email: email,
 		NewPoster: func(endpoint *url.URL) (Poster, error) {

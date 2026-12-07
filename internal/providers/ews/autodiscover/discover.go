@@ -70,6 +70,9 @@ type Config struct {
 	// HTTP sends the unauthenticated plain-HTTP redirect probes. It must not
 	// follow redirects; a default client is built when nil.
 	HTTP *http.Client
+	// SeedURL is an optional HTTPS Exchange homepage or Autodiscover URL that
+	// is tried before the mailbox-domain candidates; see [NormalizeSeedURL].
+	SeedURL string
 }
 
 // Result is a discovered endpoint.
@@ -79,18 +82,27 @@ type Result struct {
 	Email string
 }
 
-// Discover runs every candidate concurrently and returns the result of the
-// highest-priority candidate that succeeds:
+// Discover returns the EWS endpoint of cfg.Email. An optional cfg.SeedURL is
+// tried first, and only when it fails are the remaining candidates run
+// concurrently, returning the result of the highest-priority one that succeeds:
 //
 //  1. https://autodiscover.<domain>
 //  2. https://<domain>
 //  3. an unauthenticated http://autodiscover.<domain> redirect to https
 //  4. DNS SRV _autodiscover._tcp.<domain>
 //
-// Credentials go only to the two https origins of the mailbox domain unless
-// Confirm approves another origin; confirmation prompts are only shown once
-// every higher-priority candidate has failed.
+// A candidate equal to the normalized seed is not probed twice. An invalid
+// seed fails with [ErrInvalidSeed] before any network activity.
+//
+// Credentials go only to the origins of the mailbox domain and of the seed
+// unless Confirm approves another origin; confirmation prompts for the
+// mailbox-domain candidates are only shown once every higher-priority
+// candidate has failed.
 func Discover(ctx context.Context, cfg Config) (Result, error) {
+	seed, err := NormalizeSeedURL(cfg.SeedURL)
+	if err != nil {
+		return Result{}, err
+	}
 	email, domain, err := splitAddress(cfg.Email)
 	if err != nil {
 		return Result{}, err
@@ -98,23 +110,38 @@ func Discover(ctx context.Context, cfg Config) (Result, error) {
 	if cfg.NewPoster == nil {
 		return Result{}, errors.New("autodiscover: NewPoster is required")
 	}
-	d := newDiscoverer(cfg, domain)
+	d := newDiscoverer(cfg, domain, seed)
 	defer d.closePosters()
 
-	probes := []func(context.Context, int) (Result, error){
-		func(ctx context.Context, turn int) (Result, error) {
-			return d.chain(ctx, turn, httpsEndpoint("autodiscover."+domain, 443), email, 0)
-		},
-		func(ctx context.Context, turn int) (Result, error) {
-			return d.chain(ctx, turn, httpsEndpoint(domain, 443), email, 0)
-		},
+	if seed != nil {
+		res, err := d.chain(ctx, 0, seed, email, 0)
+		if err == nil {
+			return res, nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Result{}, ctxErr
+		}
+		d.seedErr = err
+	}
+
+	var probes []func(context.Context, int) (Result, error)
+	for _, host := range []string{"autodiscover." + domain, domain} {
+		endpoint := httpsEndpoint(host, 443)
+		if seed != nil && canonicalURL(endpoint) == canonicalURL(seed) {
+			continue
+		}
+		probes = append(probes, func(ctx context.Context, turn int) (Result, error) {
+			return d.chain(ctx, turn, endpoint, email, 0)
+		})
+	}
+	probes = append(probes,
 		func(ctx context.Context, turn int) (Result, error) {
 			return d.redirectProbe(ctx, turn, "autodiscover."+domain, email)
 		},
 		func(ctx context.Context, turn int) (Result, error) {
 			return d.srv(ctx, turn, domain, email)
 		},
-	}
+	)
 	return d.race(ctx, probes)
 }
 
@@ -153,14 +180,17 @@ func (d *discoverer) race(ctx context.Context, probes []func(context.Context, in
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	return Result{}, fmt.Errorf("%w: %w", ErrNotFound, mostInformative(d.errs))
+	return Result{}, fmt.Errorf("%w: %w", ErrNotFound, mostInformative(append([]error{d.seedErr}, d.errs...)))
 }
 
 type discoverer struct {
 	cfg      Config
 	resolver Resolver
 	http     *http.Client
-	trusted  map[string]bool
+	// trusted holds the origin keys that receive credentials without a prompt.
+	trusted map[string]bool
+	// seedErr is the failure of the explicit seed candidate, if one was tried.
+	seedErr error
 	// done[i] closes once candidate i stored its outcome in errs[i]; a
 	// candidate prompts only after every earlier candidate failed.
 	done []chan struct{}
@@ -173,7 +203,7 @@ type discoverer struct {
 	posters   map[string]Poster
 }
 
-func newDiscoverer(cfg Config, domain string) *discoverer {
+func newDiscoverer(cfg Config, domain string, seed *url.URL) *discoverer {
 	d := &discoverer{
 		cfg:       cfg,
 		resolver:  cfg.Resolver,
@@ -181,6 +211,9 @@ func newDiscoverer(cfg Config, domain string) *discoverer {
 		trusted:   map[string]bool{"autodiscover." + domain: true, domain: true},
 		decisions: map[string]bool{},
 		posters:   map[string]Poster{},
+	}
+	if seed != nil {
+		d.trusted[originKey(seed)] = true
 	}
 	if d.resolver == nil {
 		d.resolver = net.DefaultResolver
@@ -291,14 +324,13 @@ func (d *discoverer) closePosters() {
 	}
 }
 
-// approve allows the mailbox domain's own https origins and asks the user,
-// once per host, for any other origin after all earlier turns failed.
+// approve allows the mailbox domain's own https origins and the user's seed
+// origin, and asks the user, once per host, for any other origin after all
+// earlier turns failed.
 func (d *discoverer) approve(ctx context.Context, turn int, target *url.URL) error {
 	host := strings.ToLower(target.Host)
-	if port := target.Port(); port == "" || port == "443" {
-		if d.trusted[strings.ToLower(target.Hostname())] {
-			return nil
-		}
+	if d.trusted[originKey(target)] {
+		return nil
 	}
 	for earlier, done := range d.done[:turn] {
 		select {
