@@ -136,10 +136,10 @@ func TestWeekGridAndRangeStartOnTheRegionsFirstWeekday(t *testing.T) {
 	for _, tc := range regionCases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := regionHarness(t, tc)
-			if got := h.cal.Week().Start(); got != tc.weekStart {
+			if got := h.cal.Period().Start(); got != tc.weekStart {
 				t.Fatalf("week start = %v, want %v", got, tc.weekStart)
 			}
-			if got, want := len(h.cal.Week().Days()), 7; got != want {
+			if got, want := len(h.cal.Period().Days()), 7; got != want {
 				t.Fatalf("week has %d days, want %d", got, want)
 			}
 			if want := tc.weekRange + " · Times in UTC"; !h.hasLabel(want) {
@@ -148,7 +148,7 @@ func TestWeekGridAndRangeStartOnTheRegionsFirstWeekday(t *testing.T) {
 			if !h.leftOf(tc.firstDay, tc.lastDay) {
 				t.Errorf("grid does not run from %q to %q", tc.firstDay, tc.lastDay)
 			}
-			if view := h.cal.Week().View().Range(); view.End().Sub(view.Start()) != 7*24*time.Hour {
+			if view := h.cal.Period().View().Range(); view.End().Sub(view.Start()) != 7*24*time.Hour {
 				t.Errorf("week window is %v long, want 7 days", view.End().Sub(view.Start()))
 			}
 		})
@@ -180,17 +180,17 @@ func TestShowWeekAndGoToTodayFollowTheRegion(t *testing.T) {
 			h := regionHarness(t, tc)
 			h.click("Next month")
 			h.click("Wednesday, February 20, 2030")
-			if got := h.cal.Week().Start(); got != tc.februaryWeekStart {
+			if got := h.cal.Period().Start(); got != tc.februaryWeekStart {
 				t.Fatalf("Show week start = %v, want %v", got, tc.februaryWeekStart)
 			}
 			h.waitSynced()
 			h.click("Go to today")
-			if got := h.cal.Week().Start(); got != tc.weekStart {
+			if got := h.cal.Period().Start(); got != tc.weekStart {
 				t.Fatalf("Go to today week start = %v, want %v", got, tc.weekStart)
 			}
 			h.waitSynced()
 			h.click("Next week")
-			if got, want := h.cal.Week().Start(), tc.weekStart.AddDays(7); got != want {
+			if got, want := h.cal.Period().Start(), tc.weekStart.AddDays(7); got != want {
 				t.Fatalf("Next week start = %v, want %v", got, want)
 			}
 		})
@@ -245,13 +245,13 @@ func TestRegionChangeRealignsTheShownWeekAndClock(t *testing.T) {
 	h := regionHarness(t, regionCases[1])
 	h.click("Sunday, January 13, 2030, in the shown week")
 	h.waitSynced()
-	if got := h.cal.Week().Start(); got != date(2030, time.January, 7) {
+	if got := h.cal.Period().Start(); got != date(2030, time.January, 7) {
 		t.Fatalf("week start = %v, want Monday January 7", got)
 	}
 
 	h.tt.SetRegion(regionUS)
 	h.tt.Frame()
-	if got, want := h.cal.Week().Start(), date(2030, time.January, 13); got != want {
+	if got, want := h.cal.Period().Start(), date(2030, time.January, 13); got != want {
 		t.Fatalf("after the region changed week start = %v, want %v, the week of the selected date", got, want)
 	}
 	h.waitSynced()
@@ -259,7 +259,7 @@ func TestRegionChangeRealignsTheShownWeekAndClock(t *testing.T) {
 		t.Errorf("hour axis did not follow the new hour cycle; texts=%q", h.tt.Texts())
 	}
 	h.click("Next week")
-	if got, want := h.cal.Week().Start(), date(2030, time.January, 20); got != want {
+	if got, want := h.cal.Period().Start(), date(2030, time.January, 20); got != want {
 		t.Fatalf("Next week start = %v, want %v", got, want)
 	}
 }
