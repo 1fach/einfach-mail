@@ -12,6 +12,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -257,7 +258,7 @@ func (v *View) classificationCommands(msgID domainshared.MessageID) []components
 		{
 			ID:        "message-move-to-" + name,
 			Label:     moveLabel,
-			Icon:      inboxIcon,
+			Icon:      icons.Inbox,
 			Secondary: true,
 			Disabled:  disabled,
 			OnClick:   func() { v.updateSelectedInferenceClassification(target, false) },
@@ -265,7 +266,7 @@ func (v *View) classificationCommands(msgID domainshared.MessageID) []components
 		{
 			ID:        "message-always-" + name,
 			Label:     alwaysLabel,
-			Icon:      inboxIcon,
+			Icon:      icons.Inbox,
 			Tooltip:   alwaysTip,
 			Secondary: true,
 			Disabled:  alwaysDisabled,

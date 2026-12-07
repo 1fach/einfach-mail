@@ -3,20 +3,17 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
-// toneGlyphs are small stroke icons, drawn in the tone color. They are
-// decorations: the bar's message is what assistive technology reads.
+// toneGlyphs are small icons, drawn in the tone color. They are decorations:
+// the bar's message is what assistive technology reads.
 var toneGlyphs = map[theme.Tone]*ui.SVG{
-	theme.ToneInfo: glyph(
-		`<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>`),
-	theme.ToneSuccess: glyph(
-		`<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>`),
-	theme.ToneWarning: glyph(
-		`<path d="M12 3 22 20H2Z"/><path d="M12 10v4"/><path d="M12 17h.01"/>`),
-	theme.ToneError: glyph(
-		`<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>`),
+	theme.ToneInfo:    icons.Info,
+	theme.ToneSuccess: icons.CheckCircle,
+	theme.ToneWarning: icons.Warning,
+	theme.ToneError:   icons.XCircle,
 }
 
 // glyphFor returns the icon of a tone; an unknown tone reads as informational,
@@ -26,12 +23,6 @@ func glyphFor(tone theme.Tone) *ui.SVG {
 		return g
 	}
 	return toneGlyphs[theme.ToneInfo]
-}
-
-func glyph(shapes string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ` +
-		`fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ` +
-		`stroke-linejoin="round">` + shapes + `</svg>`))
 }
 
 // InfoBarSpec describes a tinted message bar that reports the state of an

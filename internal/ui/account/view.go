@@ -9,26 +9,8 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
-)
-
-var (
-	mailIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>` +
-			`</svg>`,
-	))
-	serverIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>` +
-			`<line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>` +
-			`</svg>`,
-	))
-	permissionsIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>` +
-			`</svg>`,
-	))
 )
 
 var ewsAuthSchemes = []struct {
@@ -230,7 +212,7 @@ func (v *View) buildPermissionReviewCard(c *ui.Context) {
 		components.SettingsCard(c, components.SettingsCardSpec{
 			ID:      "account-permissions",
 			Title:   "Permissions",
-			Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
+			Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
 			Trailing: func() {
 				ui.Button(c.Key("review-app-permissions"), "Review sign-in permissions").
 					Disabled(v.workspaceOpening || v.busy).
@@ -243,7 +225,7 @@ func (v *View) buildPermissionReviewCard(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:      "account-permissions",
 		Title:   "Permissions",
-		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
+		Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Column(c.Key("permission-review-disclosure")).
@@ -335,7 +317,7 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 		ID:          "microsoft365-provider",
 		Title:       "Microsoft 365",
 		Description: "Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser.",
-		Leading:     func() { ui.Icon(c, mailIcon).FontSize(theme.Subtitle(c)) },
+		Leading:     func() { ui.Icon(c, icons.Envelope).FontSize(theme.Subtitle(c)) },
 		Trailing:    trailing,
 	})
 	if v.services.Microsoft365SetupIssue != SetupIssueNone {
@@ -349,7 +331,7 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:      "account-requested-access",
 		Title:   "Requested access",
-		Leading: func() { ui.Icon(c, permissionsIcon).FontSize(theme.Subtitle(c)) },
+		Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, and offline_access "+
@@ -364,7 +346,7 @@ func (v *View) buildExchangeEwsCard(c *ui.Context) {
 		ID:          "exchange-ews-provider",
 		Title:       "Exchange Server",
 		Description: "Connect to an on-premises Exchange Server with EWS. Enter an HTTPS endpoint or discover one from your mailbox.",
-		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.Subtitle(c)) },
+		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.Button(c.Key("connect-exchange-ews"), "Connect Exchange Server…").
 				Bind(&v.connectEwsFocus).
@@ -385,7 +367,7 @@ func (v *View) buildEwsFormCard(c *ui.Context, f *EwsFormState) {
 		ID:          "exchange-ews-form",
 		Title:       "Exchange Server",
 		Description: "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before sending them to another host.",
-		Leading:     func() { ui.Icon(c, serverIcon).FontSize(theme.Subtitle(c)) },
+		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Form(c.Key("ews-form"), func() {

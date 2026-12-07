@@ -8,6 +8,7 @@ import (
 
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -225,19 +226,19 @@ func buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 					subjText.Bold()
 				}
 				if s.highImportance {
-					ui.Icon(c, importanceIcon).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+					ui.Icon(c, icons.Exclamation).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
 				}
 				if s.notOnDevice {
 					ui.Badge(c, notOnDeviceText).TextColor(p.TextMuted)
 				}
 				if s.hasAttachments {
-					ui.Icon(c, paperclipIcon).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					ui.Icon(c, icons.Paperclip).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
 				switch s.flagStatus {
 				case domainmail.FollowUpFlagged:
-					ui.Icon(c, flagIcon).FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
+					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
 				case domainmail.FollowUpComplete:
-					ui.Icon(c, flagIcon).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
+					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
 				}
 			})
 			if s.preview != "" {

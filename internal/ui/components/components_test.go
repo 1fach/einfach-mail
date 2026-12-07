@@ -5,12 +5,12 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/icons"
 )
 
-// testIcon is a small SVG for widgets that take an icon.
-var testIcon = ui.MustParseSVG([]byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ` +
-		`stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>`))
+// testIcon is an icon for widgets that take one.
+var testIcon = icons.Envelope
 
 // near reports whether a rendered pixel is within a rounding step of a color.
 func near(got color.RGBA, want ui.Color) bool {

@@ -10,33 +10,10 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	uimail "einfach-mail/internal/ui/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/theme"
-)
-
-var (
-	mailNavIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>` +
-			`</svg>`,
-	))
-	calendarNavIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/>` +
-			`</svg>`,
-	))
-	settingsNavIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<circle cx="12" cy="12" r="3"/>` +
-			`<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>` +
-			`</svg>`,
-	))
-	menuNavIcon = ui.MustParseSVG([]byte(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
-			`<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>` +
-			`</svg>`,
-	))
 )
 
 var allDestinations = []Destination{
@@ -475,7 +452,7 @@ func (w *Workspace) buildRailNavigation(c *ui.Context) {
 			components.NavItem(c, components.NavItemSpec{
 				ID:       "nav-pane-toggle",
 				Label:    "Open navigation",
-				Icon:     menuNavIcon,
+				Icon:     icons.Menu,
 				IconOnly: true,
 				Focus:    &w.drawerToggleFocus,
 				OnClick:  func() { w.drawerOpen = true },
@@ -531,7 +508,7 @@ func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) u
 				components.NavItem(c, components.NavItemSpec{
 					ID:       "nav-pane-close",
 					Label:    "Close navigation",
-					Icon:     menuNavIcon,
+					Icon:     icons.Menu,
 					IconOnly: true,
 					OnClick:  w.closeDrawer,
 				}).AutoFocus()
@@ -693,11 +670,11 @@ func (w *Workspace) closeSignatureEditor() {
 func destinationIcon(dest Destination) *ui.SVG {
 	switch dest {
 	case DestinationMail:
-		return mailNavIcon
+		return icons.Envelope
 	case DestinationCalendar:
-		return calendarNavIcon
+		return icons.Calendar
 	default:
-		return settingsNavIcon
+		return icons.Settings
 	}
 }
 

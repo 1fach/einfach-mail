@@ -13,6 +13,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -124,7 +125,7 @@ func (v *View) buildRailNavigation(c *ui.Context) {
 			components.PaneAction(c, components.PaneActionSpec{
 				ID:       "new-mail-message",
 				Label:    label,
-				Icon:     newMailIcon,
+				Icon:     icons.Compose,
 				IconOnly: true,
 				Disabled: v.syncStatus.isActive(),
 				Focus:    &v.newMailFocus,
@@ -147,7 +148,7 @@ func (v *View) buildExpandedNavigation(c *ui.Context) {
 				components.PaneAction(c, components.PaneActionSpec{
 					ID:       "new-mail-message",
 					Label:    v.newMailLabel(),
-					Icon:     newMailIcon,
+					Icon:     icons.Compose,
 					Disabled: v.syncStatus.isActive(),
 					Focus:    &v.newMailFocus,
 					OnClick:  v.openNewComposer,
@@ -297,7 +298,7 @@ func (v *View) buildFolderOptionsButton(
 		Disabled(disabled).
 		PaddingX(theme.SpaceXS).
 		Children(func() {
-			ui.Icon(c, moreIcon).FontSize(theme.Body(c))
+			ui.Icon(c, icons.More).FontSize(theme.Body(c))
 		})
 	if !disabled {
 		btn.PopoverMenuButton(func(m *ui.Menu) {
