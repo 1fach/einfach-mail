@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -196,6 +197,7 @@ func TestAppearanceSettingsAdapterRoundTrip(t *testing.T) {
 	want := uisettings.AppearanceSettings{
 		Theme:          uisettings.ThemeDark,
 		TranslucentNav: true,
+		Notifications:  uisettings.NotificationSenderAndSubject,
 	}
 	if err := adapter.Save(want); err != nil {
 		t.Fatalf("Save error: %v", err)
@@ -207,6 +209,63 @@ func TestAppearanceSettingsAdapterRoundTrip(t *testing.T) {
 	}
 	if reloaded != want {
 		t.Fatalf("reloaded settings = %+v, want %+v", reloaded, want)
+	}
+}
+
+func TestAppearanceSettingsAdapterMapsEveryNotificationPreference(t *testing.T) {
+	t.Parallel()
+	for _, pref := range []uisettings.NotificationPreference{
+		uisettings.NotificationPrivate, uisettings.NotificationSenderAndSubject, uisettings.NotificationOff,
+	} {
+		path := filepath.Join(t.TempDir(), "einfach-mail", "preferences.json")
+		want := uisettings.AppearanceSettings{Theme: uisettings.ThemeLight, Notifications: pref}
+		if err := newAppearanceSettingsAdapter(path).Save(want); err != nil {
+			t.Fatalf("Save(%v) error: %v", pref, err)
+		}
+		got, err := newAppearanceSettingsAdapter(path).Load()
+		if err != nil || got != want {
+			t.Fatalf("Load() = %+v, %v; want %+v", got, err, want)
+		}
+	}
+}
+
+func TestAppearanceSettingsAdapterKeepsPrivateNotificationsForLegacyFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "preferences.json")
+	if err := os.WriteFile(path, []byte(`{"theme":"dark","translucent_nav_pane":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := newAppearanceSettingsAdapter(path).Load()
+	if err != nil {
+		t.Fatalf("Load legacy error: %v", err)
+	}
+	if got.Notifications != uisettings.NotificationPrivate || got.Theme != uisettings.ThemeDark || !got.TranslucentNav {
+		t.Fatalf("legacy settings = %+v, want Dark + translucent + Private", got)
+	}
+}
+
+func TestBuildProductionWorkspaceClearsNotificationsOnClose(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	backend := &fakeNotificationBackend{supported: true}
+	notifier := newDesktopNotifierWith(backend, func() {})
+	notifier.markReady()
+	ws, cleanup, err := buildProductionWorkspace(productionOptions{
+		LookupEnv:              mapLookup(nil),
+		Secrets:                crypto.NewFakeSecretStore(),
+		DataRoot:               filepath.Join(tmp, "data"),
+		EwsSettingsPath:        filepath.Join(tmp, "config", "ews.json"),
+		AppearanceSettingsPath: filepath.Join(tmp, "config", "preferences.json"),
+		SkipInitialRestore:     true,
+		Notifier:               notifier,
+	})
+	if err != nil {
+		t.Fatalf("buildProductionWorkspace error: %v", err)
+	}
+	defer cleanup()
+	ws.Close()
+	if backend.cleared != 1 {
+		t.Fatalf("closing the workspace cleared notifications %d times, want 1", backend.cleared)
 	}
 }
 
