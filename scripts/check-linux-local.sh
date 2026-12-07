@@ -14,53 +14,96 @@ CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
 
 echo "=== 3. MyGo UI vet ==="
-for pkg in . ./internal/ui/theme ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar; do
+for pkg in . ./internal/app ./internal/ui/theme ./internal/ui/components ./internal/ui/settings ./internal/ui/account ./internal/ui/workspace ./internal/ui/mail ./internal/ui/calendar; do
   echo "mygo vet $pkg"
   go tool mygo vet "$pkg"
 done
 
 echo "=== 4. Import boundary checks ==="
-go list -f '{{.ImportPath}} {{.Imports}}' ./... | python3 -c '
+import_graph="$(go list -json ./...)"
+python3 -c '
+import json
 import sys
 
+MODULE = "einfach-mail"
+APP = MODULE + "/internal/app"
+LOWER_LAYERS = tuple(MODULE + "/internal/" + layer for layer in ("domain", "application", "persistence", "providers", "ui"))
+SHARED_UI = tuple(MODULE + "/internal/ui/" + name for name in ("theme", "components"))
+HIGHER_LAYERS = tuple(MODULE + "/internal/" + layer for layer in ("domain", "application"))
+
+
+def in_layer(path, root):
+    return path == root or path.startswith(root + "/")
+
+
+def in_any(path, roots):
+    return any(in_layer(path, root) for root in roots)
+
+
+def forbidden_in(imports, roots):
+    return [imp for imp in imports if in_any(imp, roots)]
+
+
+packages = []
+decoder = json.JSONDecoder()
+data = sys.stdin.read()
+pos = 0
+while pos < len(data):
+    while pos < len(data) and data[pos].isspace():
+        pos += 1
+    if pos >= len(data):
+        break
+    obj, pos = decoder.raw_decode(data, pos)
+    packages.append(obj)
+
 errors = []
-for raw_line in sys.stdin:
-    line = raw_line.strip()
-    if not line:
+for info in packages:
+    pkg = info["ImportPath"]
+    imports = info.get("Imports") or []
+    every_import = imports + (info.get("TestImports") or []) + (info.get("XTestImports") or [])
+
+    if pkg == MODULE:
+        for imp in every_import:
+            if in_layer(imp, MODULE) and imp != APP:
+                errors.append(f"{pkg} imports {imp}; root may import only {APP}")
         continue
-    pkg, rest = line.split(" ", 1)
-    imports = rest.strip("[]").split()
-    if pkg.startswith("einfach-mail/internal/domain"):
+    if pkg == APP:
+        continue
+
+    if in_any(pkg, LOWER_LAYERS):
+        for imp in every_import:
+            if imp == MODULE or in_layer(imp, APP):
+                errors.append(f"{pkg} imports composition root {imp}")
+
+    if in_layer(pkg, MODULE + "/internal/domain"):
         for imp in imports:
-            if "." in imp or (imp.startswith("einfach-mail/") and not imp.startswith("einfach-mail/internal/domain")):
+            if "." in imp or (in_layer(imp, MODULE) and not in_layer(imp, MODULE + "/internal/domain")):
                 errors.append(f"{pkg} imports disallowed package {imp}")
-    elif pkg.startswith("einfach-mail/internal/application"):
-        for imp in imports:
-            if imp.startswith(("einfach-mail/internal/persistence", "einfach-mail/internal/providers", "einfach-mail/internal/ui")):
-                errors.append(f"{pkg} imports forbidden layer {imp}")
-    elif pkg.startswith("einfach-mail/internal/persistence"):
-        for imp in imports:
-            if imp.startswith(("einfach-mail/internal/providers", "einfach-mail/internal/ui")):
-                errors.append(f"{pkg} imports forbidden layer {imp}")
-    elif pkg.startswith("einfach-mail/internal/providers"):
-        for imp in imports:
-            if imp.startswith("einfach-mail/internal/ui"):
-                errors.append(f"{pkg} imports forbidden layer {imp}")
-    elif pkg.startswith("einfach-mail/internal/ui"):
-        for imp in imports:
-            if imp.startswith(("einfach-mail/internal/persistence", "einfach-mail/internal/providers")):
-                errors.append(f"{pkg} imports forbidden layer {imp}")
-        if pkg in ("einfach-mail/internal/ui/mail", "einfach-mail/internal/ui/calendar"):
-            for imp in imports:
-                if imp == "einfach-mail/internal/ui/workspace" or imp.startswith("einfach-mail/internal/ui/workspace/"):
-                    errors.append(f"{pkg} imports forbidden package {imp}")
+    elif in_layer(pkg, MODULE + "/internal/application"):
+        for imp in forbidden_in(imports, [MODULE + "/internal/" + n for n in ("persistence", "providers", "ui")]):
+            errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif in_layer(pkg, MODULE + "/internal/persistence"):
+        for imp in forbidden_in(imports, [MODULE + "/internal/" + n for n in ("providers", "ui")]):
+            errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif in_layer(pkg, MODULE + "/internal/providers"):
+        for imp in forbidden_in(imports, [MODULE + "/internal/ui"]):
+            errors.append(f"{pkg} imports forbidden layer {imp}")
+    elif in_layer(pkg, MODULE + "/internal/ui"):
+        for imp in forbidden_in(imports, [MODULE + "/internal/" + n for n in ("persistence", "providers")]):
+            errors.append(f"{pkg} imports forbidden layer {imp}")
+        if pkg in (MODULE + "/internal/ui/mail", MODULE + "/internal/ui/calendar"):
+            for imp in forbidden_in(imports, [MODULE + "/internal/ui/workspace"]):
+                errors.append(f"{pkg} imports forbidden package {imp}")
+        if in_any(pkg, SHARED_UI):
+            for imp in forbidden_in(every_import, HIGHER_LAYERS):
+                errors.append(f"{pkg} imports {imp}; shared UI helpers must not import domain or application")
 
 if errors:
     for err in errors:
         sys.stderr.write("error: " + err + "\n")
     sys.exit(1)
 print("Import boundaries OK")
-'
+' <<<"$import_graph"
 
 echo "=== 5. Formal cache-lifecycle sync check ==="
 .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --check-sync

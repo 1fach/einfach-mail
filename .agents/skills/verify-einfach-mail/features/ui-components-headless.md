@@ -4,11 +4,11 @@ UI components headless verifies the Fluent theme tokens, accessible MyGo widgets
 
 ## Sub-features
 
-- `ui-main-composition` verifies `main_test.go` Entra setup validation, preview config parsing, XDG settings adapter round-trips, production workspace assembly, and end-to-end preview navigation across Mail, Calendar, and Settings (Accounts, Appearance, and Experimental sections).
+- `ui-main-composition` verifies `internal/app/app_test.go` Entra setup validation, preview config parsing, XDG settings adapter round-trips, production workspace assembly, and end-to-end preview navigation across Mail, Calendar, and Settings (Accounts, Appearance, and Experimental sections).
 - `ui-theme-tokens` verifies light/dark Fluent palettes, spacing/radius tokens, and contrast checks under `internal/ui/theme`.
 - `ui-components` verifies reusable widgets (`CommandBar`, `Focus`, `InfoBar`, `ListOption`, `NavItem`, `Page`, `Pane`, `SettingsCard`, `Shell`, `LocalTime`, `SyncAge`) under `internal/ui/components`.
 - `ui-feature-views` verifies `internal/ui/workspace`, `internal/ui/settings`, `internal/ui/account`, `internal/ui/mail`, and `internal/ui/calendar` via headless `ui.NewTester` + `tt.Access`.
-- `ui-mygo-vet` runs `go tool mygo vet` separately on `.` and every package under `internal/ui/`.
+- `ui-mygo-vet` runs `go tool mygo vet` separately on `.`, `internal/app`, and every package under `internal/ui/`.
 
 ## How to get to it (user POV)
 
@@ -20,10 +20,10 @@ Preconditions:
 
 - Go toolchain (`go` 1.27+) and pure-Go build environment (`CGO_ENABLED=0`) in the repository root.
 
-- **Run headless tests and mygo vet.** Execute `CGO_ENABLED=0 go test -count=1 . ./internal/ui/...` and per-package `mygo vet` checks. Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh headless`. Exits `0` with `.` and all 7 `internal/ui/*` packages reporting `ok` and all 8 `go tool mygo vet` invocations exiting `0`.
-- **Inspect race safety.** Run `go test -race -count=1 . ./internal/ui/...` directly when checking goroutine synchronization across Mail/Calendar/Account background workers and `postUI`.
+- **Run headless tests and mygo vet.** Execute `CGO_ENABLED=0 go test -count=1 . ./internal/app ./internal/ui/...` and per-package `mygo vet` checks. Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh headless`. Exits `0` with `.` (no test files), `internal/app`, and all 7 `internal/ui/*` packages reporting `ok` and all 9 `go tool mygo vet` invocations exiting `0`.
+- **Inspect race safety.** Run `go test -race -count=1 . ./internal/app ./internal/ui/...` directly when checking goroutine synchronization across Mail/Calendar/Account background workers and `postUI`.
 
 ## Gotchas
 
-- `go tool mygo vet` takes a single package path per invocation and rejects `./internal/ui/...`; `control-einfach-mail.sh headless` invokes `.` and all seven `internal/ui/*` packages individually.
+- `go tool mygo vet` takes a single package path per invocation and rejects `./internal/ui/...`; `control-einfach-mail.sh headless` invokes `.`, `internal/app`, and all seven `internal/ui/*` packages individually.
 - Passing `headless` tests prove in-memory MyGo UI widget logic and `ui.Tester` accessibility metadata, NOT live Wayland/GTK3 AT-SPI rendering — pair headless checks with a live launch capture whenever changing window wiring or AT-SPI roles/labels.
