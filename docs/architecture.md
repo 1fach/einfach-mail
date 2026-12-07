@@ -77,6 +77,7 @@ Every dependency must compile cleanly with `CGO_ENABLED=0` on Linux (`linux/amd6
 | Microsoft Graph HTTP & OAuth PKCE | Go stdlib `net/http`, `crypto/sha256`, `net`, `encoding/json` | Direct IPv4 loopback PKCE listener + custom `CheckRedirect` disabling authed redirects |
 | EWS SOAP XML & Autodiscover | Go stdlib `encoding/xml`, `net.LookupSRV`, `net/http` | Explicit XML namespaces/attributes and pure-Go DNS SRV lookup |
 | Timezones & Calendar Math | Go stdlib `time` + `time/tzdata` | IANA TZ database embedded when needed, explicit UTC vs all-day date handling |
+| Linux desktop notifications | `github.com/egoist/mygo` (`NewNotification`, `ShowContext`, `OnClick`, `ClearNotifications`, `NotificationsSupported`) | Already a dependency: no new module and no CGO. Its Linux backend sends `org.freedesktop.Notifications.Notify` and listens for `ActionInvoked` on the session bus through the GLib/GIO that MyGo already loads for its windows. Reviewed for issue #508 and rejected: `libnotify` through CGO (breaks `CGO_ENABLED=0`), a hand-written `libnotify` binding through `purego` (a second native library and binding that duplicates MyGo's), and a separate D-Bus client such as `godbus/dbus` (a new dependency and a second session-bus connection that would have to rebuild the click signal MyGo already routes) |
 
 ---
 
@@ -343,6 +344,36 @@ The action is `MailWorkflow.EmptyDeletedItems` (capability `MailActionEmptyDelet
 - **Subfolders: out of scope.** Graph has no recursive empty and a recursive walk multiplies the irreversible calls; EWS `EmptyFolder` is sent with `DeleteSubFolders="false"` for the same meaning. The confirmation says "Subfolders and their messages are not deleted."
 - **EWS.** One `EmptyFolder DeleteType="HardDelete" DeleteSubFolders="false"` on Exchange 2010 and later. The response must hold exactly one folder message; anything else, or a lost connection after the request was sent, is uncertain. `ErrorFolderNotFound` and `ErrorAccessDenied` are definite. EWS reports no per-message counts, so the notice says only that Deleted Items was emptied.
 - **Not verified live.** No Microsoft 365 tenant or recorded Exchange server was used, and Empty is not run against a real mailbox without the owner's consent.
+
+## New-Mail Desktop Notifications
+
+**Decision (issue #508).** A sync that adds unread mail to the Inbox shows one desktop notification. There is no push subscription, so notifications follow the syncs the app already runs (opening Mail and the Sync button). Both providers use the same path: the delta sync already reports every added message.
+
+**Detection** (`MailWorkflow.SynchronizeAccount`, `SyncReport.NewInboxMessages`).
+
+- The Inbox is found from the cached folders *after* `resolveFolderKinds`, because EWS lists folders without kinds.
+- Only an incremental round is eligible: the Inbox has a completed delta link and is not rebuilding. The first sync (the 90-day backfill) and a replacement scan report nothing, and so does a round where the provider resets the cursor part-way (`syncFolder` reports `rebuilt`).
+- The report holds messages that were not in the cached Inbox before the round, are unread now, and no earlier sync of this `MailWorkflow` reported. A message that is read on arrival, only updated, or in another folder is not new mail.
+- Failure is partial: if a folder after the Inbox fails, `SynchronizeAccount` returns the report with the Inbox mail already committed *and* the error, because the next sync no longer sees those messages as new. The Mail view notifies in both cases.
+- Listing the cache for this is best effort. If it fails, the sync still runs and no notification is shown.
+
+**Once only.** `notifiedMessages` remembers reported message IDs for the life of the account session, so a message moved out of the Inbox and back does not repeat. It holds at most 4096 IDs and starts over when full, so memory stays bounded; a message that returns after that many others may notify again. It is memory only: a restart forgets it, and the first sync after a restart is incremental, so it reports only mail that arrived since the last sync.
+
+**Privacy.** `NotificationDetail` has `Private` as its zero value, `SenderAndSubject`, and `Off`; the Settings *Notifications* section persists it as `new_mail_notifications` (`private`, `sender_and_subject`, `off`) in `preferences.json`. A file without the field loads as private. The setting is read at each notification, so a change applies at once.
+
+| Mode | One new message | Several |
+| --- | --- | --- |
+| Private (default) | `New mail` / `You have a new message in Inbox.` | `New mail` / `You have N new messages in Inbox.` |
+| Sender and subject | Sender display name (else address, else `New mail`) / subject (else `(No subject)`) | Same as Private |
+| Off | none | none |
+
+No mode shows a body or preview. Sender and subject are untrusted provider text: control characters, Unicode bidirectional overrides and isolates, and `<` `>` (a daemon may read the body as markup) are dropped, whitespace collapses, and titles and bodies are capped at 100 and 160 runes with an ellipsis. The notification ID is `new-mail-` plus 16 hex characters of a SHA-256 over the account and the sorted message IDs, so it carries no mailbox data, and showing the same set again replaces the notification. `SyncReport`, `NewInboxMessage` and `NewMailNotification` print redacted for every verb.
+
+**Delivery** (`desktop_notifier.go`). The notifier runs off the UI thread with a 5 second timeout, and its failure is dropped: a notification the desktop cannot show is not a mail error. MyGo panics when a notification call runs before `App.Run`, so the notifier does nothing until `App.WhenReady` marks it ready and does nothing again after `App.OnWillQuit` closes it. Settings shows *Desktop notifications are unavailable in this session.* when the desktop reports no notification service, and still saves the choice. Clicking a notification shows the window and opens Mail. Offline previews pass no notifier, so they and the tests never reach the session bus.
+
+**Clearing.** Notifications are removed when the account signs out, when a restore starts, and when the app quits, so a signed-out account's mail does not stay on screen.
+
+**Not verified live.** Delivery on a real desktop session and against a Microsoft 365 or Exchange mailbox is not claimed. The tests use synthetic fixtures and fakes for the notification service.
 
 ## Security & Reliability Contracts
 
