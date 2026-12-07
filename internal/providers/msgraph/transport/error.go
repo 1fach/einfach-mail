@@ -67,6 +67,8 @@ var (
 	ErrCalendarEventCreationRejected = errors.New("calendar event creation rejected")
 	// ErrCalendarEventCreationOutcomeUnknown reports an uncertain calendar event creation outcome.
 	ErrCalendarEventCreationOutcomeUnknown = errors.New("calendar event creation outcome unknown")
+	// ErrCalendarEventUpdateRejected reports an explicit client-side rejection of an event update.
+	ErrCalendarEventUpdateRejected = errors.New("calendar event update rejected")
 	// ErrCalendarEventUpdateOutcomeUnknown reports an uncertain calendar event update outcome.
 	ErrCalendarEventUpdateOutcomeUnknown = errors.New("calendar event update outcome unknown")
 	// ErrCalendarEventDeletionRejected reports an explicit client-side rejection of event deletion.

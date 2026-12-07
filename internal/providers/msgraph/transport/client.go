@@ -42,6 +42,8 @@ const (
 	ReadSearchMessages
 	// ReadFolderMessageIDs lists only the ids of a folder's messages.
 	ReadFolderMessageIDs
+	// ReadCalendarSettings reads the primary calendar's online meeting settings.
+	ReadCalendarSettings
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.

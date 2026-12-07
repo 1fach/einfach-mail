@@ -345,12 +345,14 @@ func classifyCalendarEventUpdate(resp *http.Response, maxBytes int64, now time.T
 		return nil, ErrAccessDenied
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return nil, RateLimitErrorFromHeaders(resp.Header, now)
-	case resp.StatusCode == http.StatusNotFound:
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
 		return nil, ErrCalendarEventChanged
-	case resp.StatusCode == http.StatusRequestTimeout:
+	case resp.StatusCode == http.StatusConflict || resp.StatusCode == http.StatusRequestTimeout:
 		return nil, ErrCalendarEventUpdateOutcomeUnknown
 	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode):
 		return nil, ErrCalendarEventUpdateOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, ErrCalendarEventUpdateRejected
 	case resp.StatusCode == http.StatusOK:
 		body, err := readLimitedBody(resp, maxBytes)
 		if err != nil {
