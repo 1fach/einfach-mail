@@ -81,6 +81,12 @@ func (v *View) showingInboxTabs() bool {
 	if v.search.shown || !v.mailCaps().Supports(domainaccount.MailActionSetInferenceClassification) || !v.selectedFolderIsInbox() {
 		return false
 	}
+	return v.inboxHasClassification()
+}
+
+// inboxHasClassification reports whether the server classified any cached
+// message of the folder on screen.
+func (v *View) inboxHasClassification() bool {
 	for _, m := range v.messages {
 		if m.Metadata().InferenceClassification().IsSome() {
 			return true
@@ -100,7 +106,12 @@ func (v *View) inboxTabMessages(tab inboxTab) []domainmail.Message {
 }
 
 func (v *View) selectInboxTab(tab inboxTab) {
-	if v.inboxTab == tab || v.messageUpdateInProgress() {
+	if v.messageUpdateInProgress() {
+		return
+	}
+	// A compact window shows the list or the reader, and the user chose a list.
+	v.compactPane = compactPaneList
+	if v.inboxTab == tab {
 		return
 	}
 	v.inboxTab = tab
@@ -209,10 +220,11 @@ func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.I
 
 // buildInferenceClassificationBadge names the Inbox view of the opened message.
 func (v *View) buildInferenceClassificationBadge(c *ui.Context, p theme.Palette, id domainshared.MessageID) {
-	if !v.showsClassificationFor(id) {
+	classification, known := v.cachedInferenceClassification(id)
+	if !known || !v.showsClassificationFor(id) {
 		return
 	}
-	ui.Badge(c, "In "+v.inferenceClassificationOf(id).String()).Background(p.Muted).TextColor(p.Text)
+	ui.Badge(c, "In "+classification.String()).Background(p.Muted).TextColor(p.Text)
 }
 
 func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
@@ -224,6 +236,9 @@ func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
 // other Inbox view, once or for every future message from its sender.
 func (v *View) classificationCommands(msgID domainshared.MessageID) []components.Command {
 	if !v.showsClassificationFor(msgID) {
+		return nil
+	}
+	if _, known := v.cachedInferenceClassification(msgID); !known && !v.inboxHasClassification() {
 		return nil
 	}
 	target, _ := v.inferenceClassificationOf(msgID).Opposite()
@@ -353,8 +368,6 @@ func (v *View) finishInferenceClassification(
 	text := "Moved to " + name + "."
 	alert := false
 	switch {
-	case r.cacheErr != nil:
-		text += " Sync this folder to update the encrypted cache."
 	case senderRule && r.ruleSaved:
 		text += " Future messages from this sender go to " + name + "."
 	case senderRule && appshared.OutcomeUnknown(r.err, appmail.ErrSenderClassificationOutcomeUnknown):
@@ -363,6 +376,9 @@ func (v *View) finishInferenceClassification(
 	case senderRule:
 		text = "Moved to " + name + ", but " + senderRuleNotSaved + "."
 		alert = true
+	}
+	if r.cacheErr != nil {
+		text += " Sync this folder to update the encrypted cache."
 	}
 	allowPerm := senderRule && errors.Is(r.err, appshared.ErrAccessDenied)
 

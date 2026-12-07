@@ -36,6 +36,11 @@ type classificationHarness struct {
 // and one unread Other message, and waits for the first sync.
 func newClassificationHarness(t *testing.T, caps domainaccount.Capabilities) *classificationHarness {
 	t.Helper()
+	return newSizedClassificationHarness(t, caps, 1600, 800)
+}
+
+func newSizedClassificationHarness(t *testing.T, caps domainaccount.Capabilities, width, height int) *classificationHarness {
+	t.Helper()
 	h := newMailTestHarness(t, caps)
 	none := domainshared.None[domainmail.FollowUpFlagStatus]()
 	body := func(id string) domainshared.Option[domainmail.MessageBody] {
@@ -47,7 +52,7 @@ func newClassificationHarness(t *testing.T, caps domainaccount.Capabilities) *cl
 	for _, m := range []domainmail.Message{f, u, o} {
 		h.cache.SeedMessage(m, body(m.ID().Value()))
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := ui.NewTester(h.renderShell, width, height)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return &classificationHarness{mailTestHarness: h, tt: tt}
@@ -495,6 +500,89 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a rule write started for a message with no sender address")
+		}
+	})
+}
+
+// In a compact window the reader replaces the list. Showing the tab a message
+// moved to must bring the list back, or the user lands on an empty reader.
+func TestShowOtherAfterAMoveReturnsToTheListInACompactWindow(t *testing.T) {
+	h := newSizedClassificationHarness(t, fullCaps(), 640, 720)
+	if err := h.tt.Click(focusedRow); err != nil {
+		t.Fatalf("select the message: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Body for message-f1") }, "message opened")
+	h.clickButton(t, "Move to Other")
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Moved to Other.") }, "moved to Other")
+	if err := h.tt.Click("Show Other"); err != nil {
+		t.Fatalf("click Show Other: %v", err)
+	}
+	waitMailUntil(t, h.tt, func() bool { return h.hasRow(focusedRow) }, "moved message listed under Other")
+	if h.tt.HasText("Select a message to read it") {
+		t.Error("the compact window stays on the empty reader after Show Other")
+	}
+	if info, _ := h.tab("Other"); !info.Selected {
+		t.Error("Other is not the selected tab")
+	}
+}
+
+func TestAlwaysMoveReportsTheRuleOutcomeBesideAnUnsavedCache(t *testing.T) {
+	const sync = " Sync this folder to update the encrypted cache."
+	cases := map[string]struct {
+		ruleErr error
+		want    string
+		alert   bool
+	}{
+		"rule saved":       {nil, "Moved to Other. Future messages from this sender go to Other." + sync, false},
+		"rule denied":      {appshared.ErrAccessDenied, "Moved to Other, but the rule for future messages was not saved." + sync, true},
+		"rule unknown":     {appmail.ErrSenderClassificationOutcomeUnknown, "Moved to Other, but the rule for future messages may not have been saved." + sync, true},
+		"rule unreachable": {appshared.ErrServiceUnavailable, "Moved to Other, but the rule for future messages was not saved." + sync, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newClassificationHarness(t, fullCaps())
+			h.cache.Fail("SetMessageInferenceClassification", errors.New("cache unavailable"))
+			if tc.ruleErr != nil {
+				h.provider.SetSenderOverrideFn = func(domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error) {
+					return 0, tc.ruleErr
+				}
+			}
+			h.open(t, focusedRow, "message-f1")
+			h.clickButton(t, "Always move to Other")
+			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(tc.want) }, tc.want)
+			if got := h.view.detail.completionAlert; got != tc.alert {
+				t.Errorf("completion alert = %v, want %v", got, tc.alert)
+			}
+		})
+	}
+}
+
+func TestAnUnclassifiedMessageNeverShowsAFocusedBadge(t *testing.T) {
+	t.Run("inbox with no classified message", func(t *testing.T) {
+		h := newMailTestHarness(t, fullCaps())
+		h.cache.SeedMessage(makeTestMessage(h.inboxRef, "u1", "Bob", "bob@example.test", "Plain note", "p", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()),
+			domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for message-u1")))
+		tt := ui.NewTester(h.renderShell, 1600, 800)
+		defer h.view.Close()
+		h.waitSynced(t, tt)
+		if err := tt.Click(unlabeledRow); err != nil {
+			t.Fatalf("select the message: %v", err)
+		}
+		waitMailUntil(t, tt, func() bool { return tt.HasText("Body for message-u1") }, "message opened")
+		if tt.HasText("In Focused") || tt.HasText("In Other") {
+			t.Errorf("an unclassified message shows a view badge; texts=%q", tt.Texts())
+		}
+		for _, label := range []string{"Move to Other", "Always move to Other", "Move to Focused"} {
+			if _, ok := readerButton(tt, label); ok {
+				t.Errorf("%q is offered while the server has classified nothing", label)
+			}
+		}
+	})
+	t.Run("inbox with classified mail", func(t *testing.T) {
+		h := newClassificationHarness(t, fullCaps())
+		h.open(t, unlabeledRow, "message-u1")
+		if h.tt.HasText("In Focused") || h.tt.HasText("In Other") {
+			t.Errorf("an unclassified message shows a view badge; texts=%q", h.tt.Texts())
 		}
 	})
 }
