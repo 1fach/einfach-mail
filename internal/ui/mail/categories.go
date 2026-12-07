@@ -99,12 +99,16 @@ func (v *View) buildCategoriesNotice(c *ui.Context) {
 	if !v.categoriesNoticeVisible() {
 		return
 	}
+	v.buildCategoriesNoticeBar(c, "mail-categories-notice")
+}
+
+func (v *View) buildCategoriesNoticeBar(c *ui.Context, id string) {
 	message := categoriesFailedNotice
 	if v.categoriesNotice == categoriesNoticeDenied {
 		message = categoriesDeniedNotice
 	}
 	spec := components.InfoBarSpec{
-		ID:              "mail-categories-notice",
+		ID:              id,
 		Tone:            theme.ToneWarning,
 		Message:         message,
 		AccessibleLabel: message,
@@ -278,24 +282,38 @@ func (v *View) buildCategoryPickerModal(c *ui.Context) {
 	picker := &v.categoryPicker
 	ui.Modal(c.Key("mail-category-picker-modal"), &picker.open, func() {
 		ui.Text(c, "Categories").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+		// A denied catalog is why the list is short or empty, so say it here
+		// rather than claim the mailbox has no categories.
+		denied := v.categoriesNoticeVisible() && v.categoriesNotice == categoriesNoticeDenied
+		if denied {
+			v.buildCategoriesNoticeBar(c, "mail-category-picker-denied")
+		}
 		if len(picker.choices) == 0 {
-			components.InfoBar(c, components.InfoBarSpec{
-				ID:      "mail-category-picker-empty",
-				Tone:    theme.ToneInfo,
-				Message: "This mailbox has no categories yet.",
-			})
+			if !denied {
+				components.InfoBar(c, components.InfoBarSpec{
+					ID:      "mail-category-picker-empty",
+					Tone:    theme.ToneInfo,
+					Message: "This mailbox has no categories yet.",
+				})
+			}
 		} else {
+			p := theme.Of(c)
 			ui.Scroll(c.Key("mail-category-picker-scroll")).MaxHeight(280).Children(func() {
 				ui.Column(c.Key("mail-category-picker-list")).Gap(theme.SpaceXS).Children(func() {
 					for i := range picker.choices {
-						ui.Checkbox(c.Key(fmt.Sprintf("mail-category-choice-%d", i)), &picker.choices[i].checked, picker.choices[i].name.Value())
+						choice := &picker.choices[i]
+						ui.Row(c.Key(fmt.Sprintf("mail-category-row-%d", i))).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
+							// The dot repeats the color the chips use. The name is the checkbox label.
+							ui.Box(c).Size(8, 8).Radius(theme.RadiusPill).Background(v.categoryColors(p, choice.name).Dot).Shrink(0)
+							ui.Checkbox(c.Key(fmt.Sprintf("mail-category-choice-%d", i)), &choice.checked, choice.name.Value())
+						})
 					}
 				})
 			})
 		}
 		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
 			ui.Button(c.Key("mail-category-picker-clear"), "Clear all").
-				Disabled(len(picker.choices) == 0).
+				Disabled(len(picker.selected()) == 0).
 				OnClick(func() {
 					for i := range picker.choices {
 						picker.choices[i].checked = false
