@@ -442,3 +442,20 @@ func TestEmptyDeletedItemsHoldsTheFolderReservationForTheWholeDispatch(t *testin
 		t.Fatalf("EmptyDeletedItems() error = %v", err)
 	}
 }
+
+// A provider that answers success with a report of no known shape settled
+// nothing: the cache and the marker stay for the next sync to decide.
+func TestEmptyDeletedItemsReportOfNoKnownShapeSettlesNothing(t *testing.T) {
+	t.Parallel()
+	f := newMailFixture(t).synced(t)
+	ids := f.seedDeleted(2)
+	f.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) { return appmail.EmptyFolderReport{}, nil }
+
+	outcome, err := f.workflow.EmptyDeletedItems(context.Background(), f.deleted)
+	if err != nil || outcome.CacheCleared || !outcome.SyncRequired {
+		t.Fatalf("outcome = %+v, %v; want sync required and nothing cleared", outcome, err)
+	}
+	if !f.cache.WriteMarker(f.deleted) || f.cachedCount(ids) != 2 {
+		t.Fatal("an unreadable report must keep the marker and the rows")
+	}
+}

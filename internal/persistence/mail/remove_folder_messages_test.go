@@ -3,6 +3,7 @@ package mail_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"einfach-mail/internal/application/applicationtest"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -43,18 +44,32 @@ func TestRemoveCachedFolderMessagesLeavesOtherFoldersAlone(t *testing.T) {
 	env := newMailTestEnv(t)
 	ctx := context.Background()
 	deleted := seedFolderWithMessage(t, env, "deleted", applicationtest.MessageID("m1"), false)
-	// seedFolderWithMessage reseeds the folder list, so a second seed would replace
-	// the first; the folder under test is emptied while its sibling keeps its state.
+	sibling := applicationtest.FolderRef(env.accountID, "dest")
+	cutoff := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	state, err := env.cache.EnsureFolderSyncState(ctx, sibling, cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblingID := applicationtest.MessageID("keep-me")
+	page := domainmail.NewDeltaPage(
+		[]domainmail.DeltaChange{makeUpsert(siblingID, "Kept", cutoff.Add(time.Hour), domainmail.ReadStateRead, "")},
+		domainmail.CompletedDeltaRound(domainmail.NewDeltaLink("https://example.test/d2")),
+	)
+	if _, err := env.cache.CommitMessageDeltaPage(ctx, sibling, state, page, cutoff.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	if err := env.cache.RequireFolderWriteSync(ctx, deleted); err != nil {
 		t.Fatal(err)
 	}
-	sibling := applicationtest.FolderRef(env.accountID, "dest")
 	if err := env.cache.RequireFolderWriteSync(ctx, sibling); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := env.cache.RemoveCachedFolderMessages(ctx, deleted); err != nil {
 		t.Fatalf("RemoveCachedFolderMessages() error = %v", err)
+	}
+	if _, found, err := env.cache.ReadMessage(ctx, sibling, siblingID); err != nil || !found {
+		t.Fatalf("emptying one folder removed another folder's message: found %t, err %v", found, err)
 	}
 	if required, err := env.cache.FolderWriteSyncRequired(ctx, sibling); err != nil || !required {
 		t.Fatalf("emptying one folder changed another's marker: required %t, err %v", required, err)
