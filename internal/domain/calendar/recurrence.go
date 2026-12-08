@@ -373,6 +373,19 @@ func (r Recurrence) Equal(other Recurrence) bool {
 	return r.pattern.Equal(other.pattern) && r.span.Equal(other.span)
 }
 
+// MatchesConfirmed reports whether other is the same recurrence as r once a
+// provider has stored it. It differs from Equal only in the zone, where an IANA
+// name and its Windows time zone ID count as the same, because Microsoft Graph
+// returns Windows IDs for series written with IANA names.
+func (r Recurrence) MatchesConfirmed(other Recurrence) bool {
+	return r.pattern.Equal(other.pattern) &&
+		r.span.kind == other.span.kind &&
+		r.span.startDate == other.span.startDate &&
+		r.span.endDate == other.span.endDate &&
+		r.span.occurrences == other.span.occurrences &&
+		SameTimeZone(r.span.timeZone, other.span.timeZone)
+}
+
 func (Recurrence) String() string { return "Recurrence(" + shared.Redacted + ")" }
 
 // Format prints the redacted form for every verb.

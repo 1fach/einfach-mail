@@ -875,7 +875,7 @@ func confirmsRecurringCreationExceptOnlineMeeting(
 		master.Subject() == draft.Subject() &&
 		master.Time().Equal(draft.Time()) &&
 		master.Time().Overlaps(creation.View().Range()) &&
-		master.Recurrence().Equal(recurrence) &&
+		master.Recurrence().MatchesConfirmed(recurrence) &&
 		draft.Reminder().Matches(master.Reminder())
 }
 

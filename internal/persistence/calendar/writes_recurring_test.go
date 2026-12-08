@@ -119,6 +119,27 @@ func TestCommitRecurringEventCreationStoresNoOccurrenceAndMarksViewsForSync(t *t
 	}
 }
 
+func TestCommitRecurringEventCreationConfirmsAMasterInTheSameZoneUnderAnotherName(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	env := newCalendarTestEnv(t)
+	view := applicationtest.View(env.accountID)
+	syncViewDelta(t, env, view)
+	creation := applicationtest.RecurringCreation(view, "Standup")
+	if _, err := env.cache.StageEventCreation(ctx, creation); err != nil {
+		t.Fatal(err)
+	}
+	created := applicationtest.CreatedSeriesMaster(creation, "new")
+	elsewhere := applicationtest.WithRecurrenceZone(created, "W. Europe Standard Time")
+	if err := env.cache.CommitRecurringEventCreation(ctx, creation, elsewhere); !errors.Is(err, appshared.ErrCacheInvalidData) {
+		t.Fatalf("a master in another zone: error = %v, want ErrCacheInvalidData", err)
+	}
+	renamed := applicationtest.WithRecurrenceZone(created, "Coordinated Universal Time")
+	if err := env.cache.CommitRecurringEventCreation(ctx, creation, renamed); err != nil {
+		t.Fatalf("the same zone under its Windows name: error = %v", err)
+	}
+}
+
 func TestCommitRecurringEventCreationRejectsUnconfirmedMasters(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -388,7 +409,7 @@ func TestSeriesMasterScheduleUpdateKeepsViewsMarkedForSync(t *testing.T) {
 		Subject:    "Weekly sync",
 		LocalStart: applicationtest.Must(domaincalendar.NewLocalDateTime(startDate, 11, 0, 0)),
 		LocalEnd:   applicationtest.Must(domaincalendar.NewLocalDateTime(startDate, 12, 0, 0)),
-		TimeZone:   applicationtest.Must(domaincalendar.NewTimeZoneID("UTC")),
+		TimeZone:   "UTC",
 		Start:      start.Add(2 * time.Hour),
 		End:        end.Add(2 * time.Hour),
 		Recurrence: source.Master().Recurrence(),

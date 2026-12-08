@@ -346,3 +346,17 @@ func recurrenceOf(draft domaincalendar.EventDraft) domaincalendar.Recurrence {
 	recurrence, _ := draft.Recurrence().Get()
 	return recurrence
 }
+
+// WithRecurrenceZone returns master with its no-end recurrence kept in zone, as a
+// provider reports a zone under another name.
+func WithRecurrenceZone(master domaincalendar.SeriesMaster, zone string) domaincalendar.SeriesMaster {
+	span := master.Recurrence().Range()
+	renamed := Must(domaincalendar.NewNoEndRecurrenceRange(span.StartDate(), zone))
+	return Must(domaincalendar.NewSeriesMaster(domaincalendar.SeriesMasterInput{
+		Reference:  master.Reference(),
+		ID:         master.ID(),
+		Subject:    master.Subject(),
+		Time:       master.Time(),
+		Recurrence: Must(domaincalendar.NewRecurrence(master.Recurrence().Pattern(), renamed)),
+	}))
+}

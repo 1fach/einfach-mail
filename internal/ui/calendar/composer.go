@@ -139,10 +139,13 @@ type composer struct {
 	// pattern the form cannot express keeps its schedule: scheduleLocked.
 	repeat         repeatForm
 	scheduleLocked bool
-	// seriesZone and seriesZoneID are the zone a loaded series keeps its
-	// local time in.
-	seriesZone   *time.Location
-	seriesZoneID domaincalendar.TimeZoneID
+	// seriesZone is the zone a loaded series keeps its local time in.
+	// seriesZoneName is the zone exactly as the provider stored it, an IANA
+	// name or a Windows time zone ID, and is what an update sends back.
+	// seriesZoneLabel is what the form shows for it.
+	seriesZone      *time.Location
+	seriesZoneName  string
+	seriesZoneLabel string
 
 	open          bool
 	confirmDelete bool

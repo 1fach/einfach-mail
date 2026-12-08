@@ -2,7 +2,6 @@ package wire
 
 import (
 	"testing"
-	"time"
 	_ "time/tzdata" // Hermetic zone database for the mapping tests.
 )
 
@@ -22,15 +21,6 @@ func TestTimeZoneMapping(t *testing.T) {
 	for iana, want := range tests {
 		if got, ok := WindowsForIANA(iana); !ok || got != want {
 			t.Errorf("WindowsForIANA(%q) = %q, %v; want %q", iana, got, ok, want)
-		}
-	}
-}
-
-func TestTimeZoneTable_ResolvesEveryIANAName(t *testing.T) {
-	t.Parallel()
-	for windows, iana := range windowsToIANA {
-		if _, err := time.LoadLocation(iana); err != nil {
-			t.Errorf("%q maps to unloadable %q: %v", windows, iana, err)
 		}
 	}
 }

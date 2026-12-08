@@ -1196,7 +1196,7 @@ func confirmsRecurringCreation(creation domaincalendar.EventCreation, master dom
 		master.Subject() == draft.Subject() &&
 		master.Time().Equal(draft.Time()) &&
 		master.Time().Overlaps(creation.View().Range()) &&
-		master.Recurrence().Equal(recurrence) &&
+		master.Recurrence().MatchesConfirmed(recurrence) &&
 		draft.Reminder().Matches(master.Reminder()) &&
 		(meeting.Matches(master.IsOnlineMeeting()) || meeting.Kind() == domaincalendar.OnlineMeetingOn)
 }

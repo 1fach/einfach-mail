@@ -45,7 +45,7 @@ func scheduleDraft(t *testing.T, subject string, start, end time.Time, recurrenc
 		Subject:    subject,
 		LocalStart: local(t, 2030, time.January, 8, start.Hour(), 0),
 		LocalEnd:   local(t, 2030, time.January, 8, end.Hour(), 0),
-		TimeZone:   timeZone(t, "UTC"),
+		TimeZone:   "UTC",
 		Start:      start,
 		End:        end,
 		Recurrence: recurrence,
@@ -94,7 +94,7 @@ func TestSeriesMasterUpdateDraftsEnforceTheirRecurrenceStart(t *testing.T) {
 		"unordered local":  {Subject: "Standup", Recurrence: recurrence, LocalStart: local(t, 2030, time.January, 8, 10, 0), LocalEnd: local(t, 2030, time.January, 8, 9, 0)},
 	}
 	for name, input := range bad {
-		input.TimeZone = timeZone(t, "UTC")
+		input.TimeZone = "UTC"
 		input.Start, input.End = timestamp(9), timestamp(10)
 		if input.LocalStart == (calendar.LocalDateTime{}) {
 			input.LocalStart, input.LocalEnd = local(t, 2030, time.January, 8, 9, 0), local(t, 2030, time.January, 8, 10, 0)
@@ -242,5 +242,73 @@ func TestSeriesEditValuesHideTheirContentsInFormatting(t *testing.T) {
 	}
 	for _, value := range []any{source.Master(), source, draft, update} {
 		redacttest.AssertHides(t, value, "Standup", "Secret subject", "synthetic-master", "synthetic-account", "version-1", "2030")
+	}
+}
+
+func TestSeriesMasterUpdateConfirmsAWindowsZoneButDetectsChangesExactly(t *testing.T) {
+	t.Parallel()
+	source := versionedMaster(t, "Europe/Berlin")
+	windows := weeklyRecurrence(t, date(t, 2030, time.January, 8), "W. Europe Standard Time")
+	draft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+		Subject:    "Standup",
+		LocalStart: local(t, 2030, time.January, 8, 9, 0),
+		LocalEnd:   local(t, 2030, time.January, 8, 10, 0),
+		TimeZone:   "W. Europe Standard Time",
+		Start:      timestamp(9),
+		End:        timestamp(10),
+		Recurrence: windows,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update, err := calendar.NewSeriesMasterUpdate(source, draft)
+	if err != nil {
+		t.Fatalf("writing the zone another way is a change: error = %v", err)
+	}
+	if !update.ChangesSchedule() {
+		t.Error("a recurrence written in another zone name changes the schedule")
+	}
+	echoed := calendar.NewVersionedSeriesMaster(seriesMaster(t, "Standup", "W. Europe Standard Time"), version(t, "version-2"))
+	if !update.Confirms(echoed.Master()) {
+		t.Error("the Windows zone name Graph stores for the draft's zone must confirm")
+	}
+	other := calendar.NewVersionedSeriesMaster(seriesMaster(t, "Standup", "Eastern Standard Time"), version(t, "version-2"))
+	if update.Confirms(other.Master()) {
+		t.Error("another zone must not confirm")
+	}
+}
+
+func TestTimedSeriesMasterUpdateDraftAcceptsAnyUsableZoneName(t *testing.T) {
+	t.Parallel()
+	for zone, want := range map[string]bool{
+		"UTC": true, "Europe/Berlin": true, "W. Europe Standard Time": true, "Local": false,
+	} {
+		_, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+			Subject:    "Standup",
+			LocalStart: local(t, 2030, time.January, 8, 9, 0),
+			LocalEnd:   local(t, 2030, time.January, 8, 10, 0),
+			TimeZone:   zone,
+			Start:      timestamp(9),
+			End:        timestamp(10),
+			Recurrence: weeklyRecurrence(t, date(t, 2030, time.January, 8), zone),
+		})
+		if (err == nil) != want {
+			t.Errorf("zone %q: error = %v, want accepted = %v", zone, err, want)
+		}
+	}
+	// A draft whose zone differs from its recurrence's, or names no zone, is invalid.
+	for _, zone := range []string{"", "Europe/Berlin"} {
+		_, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+			Subject:    "Standup",
+			LocalStart: local(t, 2030, time.January, 8, 9, 0),
+			LocalEnd:   local(t, 2030, time.January, 8, 10, 0),
+			TimeZone:   zone,
+			Start:      timestamp(9),
+			End:        timestamp(10),
+			Recurrence: weeklyRecurrence(t, date(t, 2030, time.January, 8), "UTC"),
+		})
+		if err == nil {
+			t.Errorf("zone %q against a UTC recurrence was accepted", zone)
+		}
 	}
 }

@@ -139,7 +139,7 @@ type TimedSeriesMasterUpdateInput struct {
 	Subject    string
 	LocalStart LocalDateTime
 	LocalEnd   LocalDateTime
-	TimeZone   TimeZoneID
+	TimeZone   string
 	Start      time.Time
 	End        time.Time
 	Recurrence Recurrence
@@ -171,7 +171,8 @@ func NewTimedSeriesMasterUpdateDraft(input TimedSeriesMasterUpdateInput) (Series
 	occurrenceTime, err := NewTimedOccurrence(input.Start, input.End)
 	span := input.Recurrence.Range()
 	if !ok || err != nil || input.LocalStart.Compare(input.LocalEnd) >= 0 || input.Recurrence.IsZero() ||
-		span.StartDate() != input.LocalStart.date || span.TimeZone() != input.TimeZone.value {
+		span.StartDate() != input.LocalStart.date || span.TimeZone() != input.TimeZone ||
+		!validRecurrenceTimeZone(input.TimeZone) || input.TimeZone == "Local" {
 		return SeriesMasterUpdateDraft{}, ErrInvalidSeriesMasterUpdateDraft
 	}
 	return SeriesMasterUpdateDraft{
@@ -179,7 +180,7 @@ func NewTimedSeriesMasterUpdateDraft(input TimedSeriesMasterUpdateInput) (Series
 		time:       occurrenceTime,
 		localStart: input.LocalStart,
 		localEnd:   input.LocalEnd,
-		timeZone:   input.TimeZone.value,
+		timeZone:   input.TimeZone,
 		recurrence: input.Recurrence,
 	}, nil
 }
@@ -266,14 +267,20 @@ func (d SeriesMasterUpdateDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSe
 	return d
 }
 
-func (d SeriesMasterUpdateDraft) matches(master SeriesMaster) bool {
-	return d.matchesExceptOnlineMeeting(master) && d.onlineMeeting.Matches(master.onlineMeeting)
+// matches reports whether master holds the draft's values. sameRecurrence
+// decides whether the recurrences agree: exact for change detection, and
+// zone-tolerant for confirming a provider's reply.
+func (d SeriesMasterUpdateDraft) matches(master SeriesMaster, sameRecurrence func(a, b Recurrence) bool) bool {
+	return d.matchesExceptOnlineMeeting(master, sameRecurrence) && d.onlineMeeting.Matches(master.onlineMeeting)
 }
 
-func (d SeriesMasterUpdateDraft) matchesExceptOnlineMeeting(master SeriesMaster) bool {
+func (d SeriesMasterUpdateDraft) matchesExceptOnlineMeeting(
+	master SeriesMaster,
+	sameRecurrence func(a, b Recurrence) bool,
+) bool {
 	return master.subject == d.subject &&
 		master.time.Equal(d.time) &&
-		master.recurrence.Equal(d.recurrence) &&
+		sameRecurrence(master.recurrence, d.recurrence) &&
 		d.reminder.Matches(master.reminder)
 }
 
@@ -297,7 +304,7 @@ type SeriesMasterUpdate struct {
 //
 // It returns ErrNoEventChanges when the requested values equal the captured master.
 func NewSeriesMasterUpdate(source VersionedSeriesMaster, draft SeriesMasterUpdateDraft) (SeriesMasterUpdate, error) {
-	if draft.matches(source.master) {
+	if draft.matches(source.master, Recurrence.Equal) {
 		return SeriesMasterUpdate{}, ErrNoEventChanges
 	}
 	return SeriesMasterUpdate{source: source, draft: draft}, nil
@@ -319,7 +326,7 @@ func (u SeriesMasterUpdate) ChangesSchedule() bool {
 // Confirms reports whether master is the captured series, in the same
 // account and view, with everything the update requested.
 func (u SeriesMasterUpdate) Confirms(master SeriesMaster) bool {
-	return u.isCapturedMaster(master) && u.draft.matches(master)
+	return u.isCapturedMaster(master) && u.draft.matches(master, Recurrence.MatchesConfirmed)
 }
 
 // ConfirmsWithoutOnlineMeeting reports whether master is the captured series
@@ -327,7 +334,7 @@ func (u SeriesMasterUpdate) Confirms(master SeriesMaster) bool {
 // declined to add, as an organization policy can do without failing the write.
 func (u SeriesMasterUpdate) ConfirmsWithoutOnlineMeeting(master SeriesMaster) bool {
 	return u.isCapturedMaster(master) &&
-		u.draft.matchesExceptOnlineMeeting(master) &&
+		u.draft.matchesExceptOnlineMeeting(master, Recurrence.MatchesConfirmed) &&
 		u.draft.onlineMeeting.Kind() == OnlineMeetingOn &&
 		!master.onlineMeeting
 }

@@ -150,7 +150,7 @@ func (v *View) buildScheduleFields(c *ui.Context, comp *composer) {
 	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
 	zone := v.period.ZoneLabel()
 	if comp.scope == scopeSeries {
-		zone = comp.seriesZoneID.Value()
+		zone = comp.seriesZoneLabel
 	}
 	ui.Text(c, "Times use "+zone+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
