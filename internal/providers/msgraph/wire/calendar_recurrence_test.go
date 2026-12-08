@@ -666,3 +666,225 @@ func TestAPI_EventThatMovedToAnotherSeriesIsRejected(t *testing.T) {
 		t.Fatalf("UpdateCalendarEvent error = %v, want ErrCalendarEventChanged", err)
 	}
 }
+
+func weeklyBerlinRecurrenceFrom(t *testing.T, date calendar.Date) calendar.Recurrence {
+	t.Helper()
+	pattern, err := calendar.NewWeeklyRecurrencePattern(1, []time.Weekday{time.Monday, time.Wednesday}, time.Sunday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span, err := calendar.NewNoEndRecurrenceRange(date, berlinZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustRecurrence(t, pattern, span)
+}
+
+// berlinSeriesReply is a Graph series master whose first occurrence starts at
+// start and ends at end in zone, for the series that starts on rangeStart.
+func berlinSeriesReply(transactionID, start, end, zone, rangeStart string) string {
+	reply := `{"id":"series-1","type":"seriesMaster","subject":"Synthetic standup","isAllDay":false,` +
+		`"isReminderOn":false,"isOnlineMeeting":false,"isOrganizer":true,"attendees":[],"changeKey":"ck-1",` +
+		`"@odata.etag":"W/\"etag-1\"",` +
+		`"start":{"dateTime":"` + start + `","timeZone":"` + zone + `"},` +
+		`"end":{"dateTime":"` + end + `","timeZone":"` + zone + `"},` +
+		`"recurrence":{"pattern":{"type":"weekly","interval":1,"month":0,"dayOfMonth":0,` +
+		`"daysOfWeek":["monday","wednesday"],"firstDayOfWeek":"sunday","index":"first"},` +
+		`"range":{"type":"noEnd","startDate":"` + rangeStart + `","endDate":"0001-01-01","numberOfOccurrences":0,` +
+		`"recurrenceTimeZone":"` + berlinZone + `"}}`
+	if transactionID != "" {
+		reply += `,"transactionId":"` + transactionID + `"`
+	}
+	return reply + `}`
+}
+
+func berlinSeriesCreation(t *testing.T, view calendar.ViewReference, day calendar.Date, startUTC time.Time) calendar.EventCreation {
+	t.Helper()
+	localStart, _ := calendar.NewLocalDateTime(day, 9, 0, 0)
+	localEnd, _ := calendar.NewLocalDateTime(day, 10, 0, 0)
+	zone, _ := calendar.NewTimeZoneID(berlinZone)
+	draft, err := calendar.NewTimedEventDraft(calendar.TimedEventInput{
+		Subject: "Synthetic standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: zone,
+		Start: startUTC, End: startUTC.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft, err = draft.WithRecurrence(weeklyBerlinRecurrenceFrom(t, day)); err != nil {
+		t.Fatal(err)
+	}
+	creation, err := calendar.NewEventCreation(view, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return creation
+}
+
+func TestToCreatedSeriesMaster_ConfirmsUTCOrTheZoneTheDraftSent(t *testing.T) {
+	t.Parallel()
+	view := wideViewFor(t, 2030)
+	winter := berlinSeriesCreation(t, view, mustDate(t, 2030, time.January, 7), time.Date(2030, time.January, 7, 8, 0, 0, 0, time.UTC))
+	summer := berlinSeriesCreation(t, view, mustDate(t, 2030, time.July, 1), time.Date(2030, time.July, 1, 7, 0, 0, 0, time.UTC))
+	tests := []struct {
+		name      string
+		creation  calendar.EventCreation
+		start     string
+		end       string
+		zone      string
+		rangeDate string
+		wantStart time.Time
+		wantErr   bool
+	}{
+		{"winter in UTC", winter, "2030-01-07T08:00:00.0000000", "2030-01-07T09:00:00.0000000", "UTC", "2030-01-07",
+			time.Date(2030, time.January, 7, 8, 0, 0, 0, time.UTC), false},
+		{"winter in Europe/Berlin (CET)", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", berlinZone, "2030-01-07",
+			time.Date(2030, time.January, 7, 8, 0, 0, 0, time.UTC), false},
+		{"summer in UTC", summer, "2030-07-01T07:00:00.0000000", "2030-07-01T08:00:00.0000000", "UTC", "2030-07-01",
+			time.Date(2030, time.July, 1, 7, 0, 0, 0, time.UTC), false},
+		{"summer in Europe/Berlin (CEST)", summer, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", berlinZone, "2030-07-01",
+			time.Date(2030, time.July, 1, 7, 0, 0, 0, time.UTC), false},
+		{"another IANA zone", winter, "2030-01-07T03:00:00.0000000", "2030-01-07T04:00:00.0000000", "America/New_York", "2030-01-07",
+			time.Time{}, true},
+		{"a Windows zone name", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "W. Europe Standard Time", "2030-01-07",
+			time.Time{}, true},
+		{"a zone that cannot be loaded", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "Mars/Olympus", "2030-01-07",
+			time.Time{}, true},
+		{"a wall clock inside a daylight saving gap", winter, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", berlinZone, "2030-03-31",
+			time.Time{}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var event wire.WireCalendarEvent
+			reply := berlinSeriesReply(test.creation.ID().UUID().String(), test.start, test.end, test.zone, test.rangeDate)
+			if err := json.Unmarshal([]byte(reply), &event); err != nil {
+				t.Fatal(err)
+			}
+			master, err := event.ToCreatedSeriesMaster(test.creation)
+			if test.wantErr {
+				if !errors.Is(err, transport.ErrInvalidRecord) {
+					t.Fatalf("ToCreatedSeriesMaster error = %v, want ErrInvalidRecord", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ToCreatedSeriesMaster: %v", err)
+			}
+			start, end, timed := master.Time().Timed()
+			if !timed || !start.Equal(test.wantStart) || !end.Equal(test.wantStart.Add(time.Hour)) {
+				t.Fatalf("master range = %v to %v, want %v for an hour", start, end, test.wantStart)
+			}
+		})
+	}
+}
+
+func TestAPI_UpdateSeriesMasterConfirmsUTCOrTheZoneTheDraftSent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		day       calendar.Date
+		hour      int
+		start     string
+		end       string
+		zone      string
+		rangeDate string
+		wantErr   bool
+	}{
+		{"winter in UTC", mustDate(t, 2030, time.January, 7), 10, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "UTC", "2030-01-07", false},
+		{"winter in Europe/Berlin (CET)", mustDate(t, 2030, time.January, 7), 10, "2030-01-07T10:00:00.0000000", "2030-01-07T11:00:00.0000000", berlinZone, "2030-01-07", false},
+		{"summer in UTC", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T07:00:00.0000000", "2030-07-01T08:00:00.0000000", "UTC", "2030-07-01", false},
+		{"summer in Europe/Berlin (CEST)", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", berlinZone, "2030-07-01", false},
+		{"summer wall clock one hour off", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T08:00:00.0000000", "2030-07-01T09:00:00.0000000", berlinZone, "2030-07-01", true},
+		{"summer UTC instant one hour off", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T08:00:00.0000000", "2030-07-01T09:00:00.0000000", "UTC", "2030-07-01", true},
+		{"another IANA zone", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T03:00:00.0000000", "2030-07-01T04:00:00.0000000", "America/New_York", "2030-07-01", true},
+		{"a Windows zone name", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", "W. Europe Standard Time", "2030-07-01", true},
+		{"a wall clock inside a daylight saving gap", mustDate(t, 2030, time.July, 1), 9, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", berlinZone, "2030-07-01", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			view := wideViewFor(t, 2030)
+			fixture := &seriesFixture{changeKey: "ck-1"}
+			_, api := newWireTLSFixture(t, fixture.handler(t, recurringCreationFor(t, view)))
+			tok := syntheticToken(t)
+			ctx := context.Background()
+			versioned, err := api.LoadVersionedSeriesMaster(ctx, view, mustEventID(t, "series-1"), tok)
+			if err != nil {
+				t.Fatalf("LoadVersionedSeriesMaster: %v", err)
+			}
+			localStart, _ := calendar.NewLocalDateTime(test.day, test.hour, 0, 0)
+			localEnd, _ := calendar.NewLocalDateTime(test.day, test.hour+1, 0, 0)
+			zone, _ := calendar.NewTimeZoneID(berlinZone)
+			offset := time.Hour
+			if test.day == mustDate(t, 2030, time.July, 1) {
+				offset = 2 * time.Hour
+			}
+			startUTC := time.Date(test.day.Year(), test.day.Month(), test.day.Day(), test.hour, 0, 0, 0, time.UTC).Add(-offset)
+			draft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+				Subject: "Synthetic standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: zone,
+				Start: startUTC, End: startUTC.Add(time.Hour), Recurrence: weeklyBerlinRecurrenceFrom(t, test.day),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			update, err := calendar.NewSeriesMasterUpdate(versioned, draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture.patchReply = berlinSeriesReply("", test.start, test.end, test.zone, test.rangeDate)
+			_, err = api.UpdateSeriesMaster(ctx, update, tok)
+			if test.wantErr {
+				if !errors.Is(err, transport.ErrCalendarEventUpdateOutcomeUnknown) {
+					t.Fatalf("UpdateSeriesMaster error = %v, want ErrCalendarEventUpdateOutcomeUnknown", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("UpdateSeriesMaster: %v", err)
+			}
+		})
+	}
+}
+
+func mustEventID(t *testing.T, value string) shared.EventID {
+	t.Helper()
+	id, err := shared.NewEventID(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestToSeriesMaster_IgnoresPlaceholderWeekdaysOnTypesThatDoNotUseThem(t *testing.T) {
+	t.Parallel()
+	const head = `{"id":"series-1","type":"seriesMaster","subject":"Synthetic series","isAllDay":false,` +
+		`"isReminderOn":false,"isOnlineMeeting":false,` +
+		`"start":{"dateTime":"2030-01-07T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-07T09:00:00.0000000","timeZone":"UTC"},"recurrence":`
+	const span = `"range":{"type":"noEnd","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}`
+	tests := []struct {
+		name    string
+		pattern string
+		wantErr bool
+	}{
+		{"daily with an unused weekday", `{"type":"daily","interval":1,"daysOfWeek":["someday"]}`, false},
+		{"absolute monthly with an unused weekday", `{"type":"absoluteMonthly","interval":1,"dayOfMonth":7,"daysOfWeek":["someday"]}`, false},
+		{"absolute yearly with an unused weekday", `{"type":"absoluteYearly","interval":1,"month":1,"dayOfMonth":7,"daysOfWeek":["someday"]}`, false},
+		{"weekly with an unknown weekday", `{"type":"weekly","interval":1,"daysOfWeek":["someday"],"firstDayOfWeek":"sunday"}`, true},
+		{"relative monthly with an unknown weekday", `{"type":"relativeMonthly","interval":1,"index":"first","daysOfWeek":["someday"]}`, true},
+		{"relative yearly with an unknown weekday", `{"type":"relativeYearly","interval":1,"month":1,"index":"first","daysOfWeek":["someday"]}`, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var event wire.WireCalendarEvent
+			if err := json.Unmarshal([]byte(head+`{"pattern":`+test.pattern+`,`+span+`}}`), &event); err != nil {
+				t.Fatal(err)
+			}
+			_, err := event.ToSeriesMaster(sampleCalendarView(t))
+			if test.wantErr != errors.Is(err, transport.ErrInvalidRecord) || (!test.wantErr && err != nil) {
+				t.Fatalf("ToSeriesMaster error = %v, wantErr %v", err, test.wantErr)
+			}
+		})
+	}
+}

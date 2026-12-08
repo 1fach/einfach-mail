@@ -167,7 +167,7 @@ func (ev WireCalendarEvent) ToCreatedSeriesMaster(creation calendar.EventCreatio
 	if ev.TransactionID == nil || *ev.TransactionID != creation.ID().UUID().String() {
 		return calendar.SeriesMaster{}, transport.ErrInvalidRecord
 	}
-	return ev.ToSeriesMaster(creation.View())
+	return ev.toSeriesMaster(creation.View(), creation.Draft().TimeZone().Value())
 }
 
 // ToVersionedSeriesMaster validates editable write-shape constraints and extracts changeKey.
@@ -195,9 +195,17 @@ func (ev WireCalendarEvent) hasSupportedSeriesMasterShape() bool {
 }
 
 // ToSeriesMaster maps a complete Graph seriesMaster record. Its start and end
-// are the first occurrence in UTC, and its recurrence names the zone in which
-// the series keeps its local time.
+// are the first occurrence in UTC, or in the zone its recurrence names when
+// that is an IANA zone, and its recurrence names the zone in which the series
+// keeps its local time.
 func (ev WireCalendarEvent) ToSeriesMaster(view calendar.ViewReference) (calendar.SeriesMaster, error) {
+	return ev.toSeriesMaster(view, "")
+}
+
+// toSeriesMaster maps a seriesMaster whose start and end arrive in UTC or in
+// zone, the IANA zone a write sent them in. An empty zone falls back to the
+// zone of the series' own recurrence range.
+func (ev WireCalendarEvent) toSeriesMaster(view calendar.ViewReference, zone string) (calendar.SeriesMaster, error) {
 	id, err := ev.eventID()
 	if err != nil || derefString(ev.EventType) != graphEventTypeSeriesMaster || ev.Removed != nil {
 		return calendar.SeriesMaster{}, transport.ErrInvalidRecord
@@ -210,7 +218,10 @@ func (ev WireCalendarEvent) ToSeriesMaster(view calendar.ViewReference) (calenda
 	if err != nil {
 		return calendar.SeriesMaster{}, err
 	}
-	occurrenceTime, err := seriesMasterTime(ev.Start, ev.End, ev.IsAllDay.Value)
+	if zone == "" {
+		zone = recurrence.Range().TimeZone()
+	}
+	occurrenceTime, err := seriesMasterTime(ev.Start, ev.End, ev.IsAllDay.Value, zone)
 	if err != nil {
 		return calendar.SeriesMaster{}, err
 	}
@@ -264,15 +275,22 @@ func (d *seriesMasterDetails) SetOnlineMeetingProvider(provider shared.Option[ca
 	d.provider = provider
 }
 
+// seriesMasterTime reads a series master's first occurrence. A timed range is
+// UTC or the wall clock of zone, the IANA zone a write sent it in; an all-day
+// range is UTC midnights.
 func seriesMasterTime(
 	startField, endField Field[WireDateTimeTimeZone],
 	allDay bool,
+	zone string,
 ) (calendar.OccurrenceTime, error) {
-	start, hasStart, err := parseOptionalCalendarTime(startField)
+	if allDay {
+		zone = ""
+	}
+	start, hasStart, err := parseSeriesMasterDateTime(startField, zone)
 	if err != nil {
 		return calendar.OccurrenceTime{}, err
 	}
-	end, hasEnd, err := parseOptionalCalendarTime(endField)
+	end, hasEnd, err := parseSeriesMasterDateTime(endField, zone)
 	if err != nil {
 		return calendar.OccurrenceTime{}, err
 	}
@@ -292,6 +310,48 @@ func seriesMasterTime(
 		return calendar.OccurrenceTime{}, transport.ErrInvalidRecord
 	}
 	return occurrenceTime, nil
+}
+
+// parseSeriesMasterDateTime parses a start or end that Graph sends in UTC, or
+// in zone when zone names a loadable IANA zone. A wall clock that does not
+// exist in zone, as one inside a daylight saving gap, fails closed.
+func parseSeriesMasterDateTime(field Field[WireDateTimeTimeZone], zone string) (time.Time, bool, error) {
+	if field.State != FieldValue {
+		return parseOptionalCalendarTime(field)
+	}
+	dt := field.Value
+	if dt.DateTime == nil || dt.TimeZone == nil || *dt.TimeZone == "UTC" {
+		return parseOptionalCalendarTime(field)
+	}
+	if zone == "" || zone == "Local" || *dt.TimeZone != zone {
+		return time.Time{}, false, transport.ErrInvalidRecord
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return time.Time{}, false, transport.ErrInvalidRecord
+	}
+	wall, err := time.Parse(time.RFC3339Nano, *dt.DateTime+"Z")
+	if err != nil {
+		return time.Time{}, false, transport.ErrInvalidRecord
+	}
+	parsed, err := time.ParseInLocation(graphLocalDateTimeLayout, *dt.DateTime, location)
+	if err != nil {
+		return time.Time{}, false, transport.ErrInvalidRecord
+	}
+	if !sameWallClock(parsed.In(location), wall) {
+		return time.Time{}, false, transport.ErrInvalidRecord
+	}
+	return parsed.UTC(), true, nil
+}
+
+const graphLocalDateTimeLayout = "2006-01-02T15:04:05"
+
+// sameWallClock reports whether local shows the same calendar date and clock
+// time as wall, which was read as if it were UTC.
+func sameWallClock(local, wall time.Time) bool {
+	return local.Year() == wall.Year() && local.Month() == wall.Month() && local.Day() == wall.Day() &&
+		local.Hour() == wall.Hour() && local.Minute() == wall.Minute() &&
+		local.Second() == wall.Second() && local.Nanosecond() == wall.Nanosecond()
 }
 
 func isUTCMidnight(t time.Time) bool {
@@ -411,7 +471,7 @@ func confirmSeriesMasterUpdate(update calendar.SeriesMasterUpdate, response []by
 		return calendar.SeriesMaster{}, transport.ErrCalendarEventUpdateOutcomeUnknown
 	}
 	captured := update.Source().Master()
-	master, err := ev.ToSeriesMaster(captured.Reference())
+	master, err := ev.toSeriesMaster(captured.Reference(), update.Draft().TimeZone())
 	if err != nil {
 		return calendar.SeriesMaster{}, transport.ErrCalendarEventUpdateOutcomeUnknown
 	}

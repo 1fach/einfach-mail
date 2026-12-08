@@ -65,12 +65,20 @@ func (r WirePatternedRecurrence) toDomain() (calendar.Recurrence, error) {
 }
 
 func (p WireRecurrencePattern) toDomain() (calendar.RecurrencePattern, error) {
-	days, err := parseGraphWeekdays(p.DaysOfWeek)
-	if err != nil {
-		return calendar.RecurrencePattern{}, err
-	}
 	index := calendar.RecurrenceWeekIndex(p.Index)
-	var pattern calendar.RecurrencePattern
+	var (
+		pattern calendar.RecurrencePattern
+		days    []time.Weekday
+		err     error
+	)
+	// Only the types that use daysOfWeek read it, as Graph fills the others
+	// with placeholders.
+	switch calendar.RecurrencePatternType(p.Type) {
+	case calendar.RecurrenceWeekly, calendar.RecurrenceRelativeMonthly, calendar.RecurrenceRelativeYearly:
+		if days, err = parseGraphWeekdays(p.DaysOfWeek); err != nil {
+			return calendar.RecurrencePattern{}, err
+		}
+	}
 	switch calendar.RecurrencePatternType(p.Type) {
 	case calendar.RecurrenceDaily:
 		pattern, err = calendar.NewDailyRecurrencePattern(p.Interval)
