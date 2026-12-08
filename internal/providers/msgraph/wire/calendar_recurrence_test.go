@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -625,4 +626,43 @@ func seriesInstanceFor(t *testing.T, view calendar.ViewReference) calendar.Occur
 		t.Fatalf("NewOccurrence: %v", err)
 	}
 	return occurrence
+}
+
+func TestAPI_EventThatMovedToAnotherSeriesIsRejected(t *testing.T) {
+	t.Parallel()
+	view := wideViewFor(t, 2030)
+	const fields = `"subject":"Synthetic standup","isAllDay":false,"isReminderOn":false,"isOnlineMeeting":false,` +
+		`"changeKey":"ck-1","isOrganizer":true,"attendees":[],"@odata.etag":"W/\"etag-1\"",` +
+		`"start":{"dateTime":"2030-01-09T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-09T09:00:00.0000000","timeZone":"UTC"}`
+	master := "series-1"
+	var mu sync.Mutex
+	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		_, _ = w.Write([]byte(`{"id":"occ-1","type":"occurrence","seriesMasterId":"` + master + `",` + fields + `}`))
+	}))
+	tok := syntheticToken(t)
+	source := seriesInstanceFor(t, view)
+
+	versioned, err := api.LoadVersionedCalendarEvent(context.Background(), source, tok)
+	if err != nil {
+		t.Fatalf("LoadVersionedCalendarEvent: %v", err)
+	}
+	draft, _ := calendar.NewTimedEventUpdateDraft("Synthetic renamed",
+		time.Date(2030, time.January, 9, 8, 0, 0, 0, time.UTC), time.Date(2030, time.January, 9, 9, 0, 0, 0, time.UTC))
+	update, err := calendar.NewEventUpdate(versioned, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	master = "series-2"
+	mu.Unlock()
+	if _, err := api.LoadVersionedCalendarEvent(context.Background(), source, tok); !errors.Is(err, transport.ErrInvalidRecord) {
+		t.Fatalf("LoadVersionedCalendarEvent error = %v, want ErrInvalidRecord", err)
+	}
+	if _, err := api.UpdateCalendarEvent(context.Background(), update, tok); !errors.Is(err, transport.ErrCalendarEventChanged) {
+		t.Fatalf("UpdateCalendarEvent error = %v, want ErrCalendarEventChanged", err)
+	}
 }
