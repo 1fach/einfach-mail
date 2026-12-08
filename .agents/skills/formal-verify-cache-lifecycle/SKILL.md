@@ -9,7 +9,7 @@ Use this skill whenever a change touches account cache opening, closing, locking
 
 ## Coverage Record & Sync Commit
 
-- **Sync commit:** `9c9f8d092de` (last commit at which the TLA+ model was confirmed to match the Go code)
+- **Sync commit:** `6f0ebbc46f4` (last commit at which the TLA+ model was confirmed to match the Go code)
 - **Covered Go files and functions:**
 
 | Go File | Covered Symbols | TLA+ Correspondence |
@@ -44,7 +44,7 @@ Advance `SYNC_COMMIT` in [scripts/check-cache-lifecycle.sh](scripts/check-cache-
 
 ### Known Baseline Findings (Open, Verified in Go)
 
-At sync commit `9c9f8d092de`, TLC (`30,657` distinct states) confirms `TypeOK`, `LockMutualExclusion`, `NoOrphanedKeyForCurrentDB`, `NoSidecarWithoutMainDB`, `NoRemovalWhileHandleOpen`, `NoRemovalWithPendingRecovery`, `OpenHandleProtectedByLockOrSeal`, `SealedIntegrity`, `NoUnexpectedSealWithoutOSFailure`, and `NoDeadlock` all **hold** (`NoUnexpectedSealWithoutOSFailure` was resolved in `22739942529` by serializing `AccountDB.Close` and `AccountDB.Remove` with `AccountDB.lifecycleMu`). One open finding remains and reproduces against real Go under `go test -race`:
+At sync commit `6f0ebbc46f4`, TLC (`30,657` distinct states) confirms `TypeOK`, `LockMutualExclusion`, `NoOrphanedKeyForCurrentDB`, `NoSidecarWithoutMainDB`, `NoRemovalWhileHandleOpen`, `NoRemovalWithPendingRecovery`, `OpenHandleProtectedByLockOrSeal`, `SealedIntegrity`, `NoUnexpectedSealWithoutOSFailure`, and `NoDeadlock` all **hold** (`NoUnexpectedSealWithoutOSFailure` was resolved in `4698bfbfc62` by serializing `AccountDB.Close` and `AccountDB.Remove` with `AccountDB.lifecycleMu`). One open finding remains and reproduces against real Go under `go test -race`:
 
 1. **`NoRemovalOfReplacedDatabase` violates in 16 steps (uncoordinated external replace TOCTOU):** `verifyRemovable` checks `a.identity.MatchesPath` before closing SQLite and deleting `-wal`, `-shm`, and `mail.db` via `os.Remove`. An uncoordinated external process that swaps `mail.db` after `verifyRemovable` passes will have its replacement file unlinked (Linux `flock` is advisory).
 
@@ -89,7 +89,7 @@ Read every TLC result with the pstack `/statechart` skill against [spec/CacheLif
 
 ## Distinguishing a Real Bug from a Modeling Error & Updating the Model
 
-1. **Inspect `--check-sync`:** If covered Go files changed since `9c9f8d092de`, compare the Go diff against [spec/CacheLifecycle.tla](spec/CacheLifecycle.tla) first.
+1. **Inspect `--check-sync`:** If covered Go files changed since `6f0ebbc46f4`, compare the Go diff against [spec/CacheLifecycle.tla](spec/CacheLifecycle.tla) first.
 2. **Replay every new violation in Go:** Translate TLC's numbered shortest trace step by step into a synthetic Go test in `internal/persistence/store` (run with `go test -v -race`) before claiming a bug or editing the spec:
    - If the Go code reproduces the counterexample, **report the real bug** with the Go trace; never weaken an invariant or hide the transition in TLA+.
    - If Go forbids that transition (for example, a newly added mutex or reordered lock check prevents the modeled step), fix the diverging TLA+ action so it matches Go faithfully.
