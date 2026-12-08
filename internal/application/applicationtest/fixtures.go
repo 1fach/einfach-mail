@@ -225,7 +225,12 @@ func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurre
 	keep.SetOnlineMeeting(source.IsOnlineMeeting())
 	keep.SetOnlineMeetingProvider(source.OnlineMeetingProvider())
 	Must(struct{}{}, keep.ApplyTo(&occurrence))
-	return withRequestedDetails(occurrence, update.Draft().Reminder(), update.Draft().OnlineMeeting())
+	occurrence = withRequestedDetails(occurrence, update.Draft().Reminder(), update.Draft().OnlineMeeting())
+	if masterID, recurring := source.SeriesMasterID().Get(); recurring {
+		// A provider reports an edited occurrence as an exception of its series.
+		return Must(occurrence.WithSeriesMembership(domaincalendar.OccurrenceSeriesException, domainshared.Some(masterID)))
+	}
+	return occurrence
 }
 
 // Update returns an update that moves event one hour later with a new subject.
@@ -233,4 +238,110 @@ func Update(event domaincalendar.VersionedEvent, subject string) domaincalendar.
 	start, end, _ := event.Occurrence().Time().Timed()
 	draft := Must(domaincalendar.NewTimedEventUpdateDraft(subject, start.Add(time.Hour), end.Add(time.Hour)))
 	return Must(domaincalendar.NewEventUpdate(event, draft))
+}
+
+// RecurringCreation returns a valid weekly recurring timed creation in view on
+// the view's second date, in UTC, that never ends.
+func RecurringCreation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
+	day := view.Range().Start().AddDate(0, 0, 1)
+	startDate := domaincalendar.DateOf(day)
+	start, end := day.Add(9*time.Hour), day.Add(10*time.Hour)
+	localStart := Must(domaincalendar.NewLocalDateTime(startDate, 9, 0, 0))
+	localEnd := Must(domaincalendar.NewLocalDateTime(startDate, 10, 0, 0))
+	draft := Must(domaincalendar.NewTimedEventDraft(domaincalendar.TimedEventInput{
+		Subject:    subject,
+		LocalStart: localStart,
+		LocalEnd:   localEnd,
+		TimeZone:   Must(domaincalendar.NewTimeZoneID("UTC")),
+		Start:      start,
+		End:        end,
+	}))
+	recurring := Must(draft.WithRecurrence(weeklyRecurrence(startDate, day.Weekday(), "UTC")))
+	return Must(domaincalendar.NewEventCreation(view, recurring))
+}
+
+func weeklyRecurrence(startDate domaincalendar.Date, weekday time.Weekday, zone string) domaincalendar.Recurrence {
+	pattern := Must(domaincalendar.NewWeeklyRecurrencePattern(1, []time.Weekday{weekday}, time.Sunday))
+	return Must(domaincalendar.NewRecurrence(pattern, Must(domaincalendar.NewNoEndRecurrenceRange(startDate, zone))))
+}
+
+// CreatedSeriesMaster returns the series master a provider confirms for a
+// recurring creation. It carries the reminder and online meeting the draft requested.
+func CreatedSeriesMaster(creation domaincalendar.EventCreation, id string) domaincalendar.SeriesMaster {
+	draft := creation.Draft()
+	input := domaincalendar.SeriesMasterInput{
+		Reference:  creation.View(),
+		ID:         Must(domainshared.NewEventID("series-" + id)),
+		Subject:    draft.Subject(),
+		Time:       draft.Time(),
+		Recurrence: recurrenceOf(draft),
+	}
+	return Must(domaincalendar.NewSeriesMaster(withRequestedSeriesDetails(input, draft.Reminder(), draft.OnlineMeeting())))
+}
+
+// SeriesMaster returns a weekly recurring timed series master in view whose
+// first occurrence is on the view's second date, in UTC.
+func SeriesMaster(view domaincalendar.ViewReference, id domainshared.EventID, subject string) domaincalendar.SeriesMaster {
+	day := view.Range().Start().AddDate(0, 0, 1)
+	return Must(domaincalendar.NewSeriesMaster(domaincalendar.SeriesMasterInput{
+		Reference:  view,
+		ID:         id,
+		Subject:    subject,
+		Time:       Must(domaincalendar.NewTimedOccurrence(day.Add(9*time.Hour), day.Add(10*time.Hour))),
+		Recurrence: weeklyRecurrence(domaincalendar.DateOf(day), day.Weekday(), "UTC"),
+	}))
+}
+
+// VersionedSeriesMaster pairs a series master with a synthetic provider version.
+func VersionedSeriesMaster(master domaincalendar.SeriesMaster) domaincalendar.VersionedSeriesMaster {
+	return domaincalendar.NewVersionedSeriesMaster(master, Must(domaincalendar.NewEventVersion("v1")))
+}
+
+// SeriesMasterUpdate returns an update that renames a series and keeps its schedule.
+func SeriesMasterUpdate(source domaincalendar.VersionedSeriesMaster, subject string) domaincalendar.SeriesMasterUpdate {
+	draft := Must(domaincalendar.NewSeriesMasterTemplateUpdateDraft(source.Master(), subject))
+	return Must(domaincalendar.NewSeriesMasterUpdate(source, draft))
+}
+
+// UpdatedSeriesMaster returns the series master a provider confirms for an
+// update. It keeps the source's reminder and online meeting unless the draft specifies them.
+func UpdatedSeriesMaster(update domaincalendar.SeriesMasterUpdate) domaincalendar.SeriesMaster {
+	source := update.Source().Master()
+	draft := update.Draft()
+	input := domaincalendar.SeriesMasterInput{
+		Reference:             source.Reference(),
+		ID:                    source.ID(),
+		Subject:               draft.Subject(),
+		Time:                  draft.Time(),
+		Recurrence:            draft.Recurrence(),
+		Reminder:              source.Reminder(),
+		OnlineMeeting:         source.IsOnlineMeeting(),
+		OnlineMeetingProvider: source.OnlineMeetingProvider(),
+	}
+	return Must(domaincalendar.NewSeriesMaster(withRequestedSeriesDetails(input, draft.Reminder(), draft.OnlineMeeting())))
+}
+
+func withRequestedSeriesDetails(
+	input domaincalendar.SeriesMasterInput,
+	reminder domaincalendar.ReminderSetting,
+	onlineMeeting domaincalendar.OnlineMeetingSetting,
+) domaincalendar.SeriesMasterInput {
+	switch requested, on := reminder.Reminder(); {
+	case on:
+		input.Reminder = domainshared.Some(requested)
+	case reminder.Kind() == domaincalendar.ReminderOff:
+		input.Reminder = domainshared.None[domaincalendar.Reminder]()
+	}
+	switch provider, on := onlineMeeting.Provider(); {
+	case on:
+		input.OnlineMeeting, input.OnlineMeetingProvider = true, domainshared.Some(provider)
+	case onlineMeeting.Kind() == domaincalendar.OnlineMeetingOff:
+		input.OnlineMeeting, input.OnlineMeetingProvider = false, domainshared.None[domaincalendar.OnlineMeetingProvider]()
+	}
+	return input
+}
+
+func recurrenceOf(draft domaincalendar.EventDraft) domaincalendar.Recurrence {
+	recurrence, _ := draft.Recurrence().Get()
+	return recurrence
 }

@@ -444,6 +444,78 @@ func (c *CalendarCache) CommitEventDeletion(_ context.Context, event domaincalen
 	return nil
 }
 
+// CommitRecurringEventCreation implements appcalendar.CalendarCache. Like the
+// real cache it stores no occurrence; it marks every synced view for a sync.
+func (c *CalendarCache) CommitRecurringEventCreation(
+	_ context.Context,
+	creation domaincalendar.EventCreation,
+	_ domaincalendar.SeriesMaster,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("CommitRecurringEventCreation", creation.View().AccountID()); err != nil {
+		return err
+	}
+	for _, entry := range c.views {
+		entry.marked = entry.marked || entry.state.LastSynchronizedAt().IsSome()
+	}
+	c.pending = domainshared.None[domaincalendar.PendingEventCreation]()
+	return nil
+}
+
+// CommitSeriesMasterUpdate implements appcalendar.CalendarCache. A template
+// update renames the series' cached instances and clears the markers; a
+// schedule update leaves the markers for the next sync.
+func (c *CalendarCache) CommitSeriesMasterUpdate(
+	_ context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+	master domaincalendar.SeriesMaster,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("CommitSeriesMasterUpdate", master.Reference().AccountID()); err != nil {
+		return err
+	}
+	if update.ChangesSchedule() {
+		return nil
+	}
+	for _, entry := range c.views {
+		for index, cached := range entry.events {
+			if cached.Kind() != domaincalendar.OccurrenceSeriesInstance || cached.SeriesMasterID() != domainshared.Some(master.ID()) {
+				continue
+			}
+			var patch domaincalendar.OccurrencePatch
+			patch.SetSubject(domainshared.Some(master.Subject()))
+			patch.SetReminder(master.Reminder())
+			patch.SetOnlineMeeting(master.IsOnlineMeeting())
+			patch.SetOnlineMeetingProvider(master.OnlineMeetingProvider())
+			Must(struct{}{}, patch.ApplyTo(&entry.events[index]))
+		}
+	}
+	c.clearMarkersLocked()
+	return nil
+}
+
+// CommitSeriesMasterDeletion implements appcalendar.CalendarCache.
+func (c *CalendarCache) CommitSeriesMasterDeletion(
+	_ context.Context,
+	master domaincalendar.VersionedSeriesMaster,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("CommitSeriesMasterDeletion", master.Master().Reference().AccountID()); err != nil {
+		return err
+	}
+	masterID := domainshared.Some(master.Master().ID())
+	for _, entry := range c.views {
+		entry.events = slices.DeleteFunc(entry.events, func(cached domaincalendar.Occurrence) bool {
+			return cached.SeriesMasterID() == masterID
+		})
+	}
+	c.clearMarkersLocked()
+	return nil
+}
+
 // CalendarProvider is a scriptable in-memory appcalendar.CalendarProvider.
 //
 // Writes call their function field when set and otherwise confirm the
@@ -471,6 +543,12 @@ type CalendarProvider struct {
 	LoadFn    func(event domaincalendar.Occurrence) (domaincalendar.VersionedEvent, error)
 	UpdateFn  func(update domaincalendar.EventUpdate) (domaincalendar.Occurrence, error)
 	DeleteFn  func(event domaincalendar.VersionedEvent) error
+
+	CreateRecurringFn  func(creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error)
+	RecoverRecurringFn func(creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error)
+	LoadSeriesFn       func(view domaincalendar.ViewReference, id domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error)
+	UpdateSeriesFn     func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error)
+	DeleteSeriesFn     func(master domaincalendar.VersionedSeriesMaster) error
 }
 
 // CalendarDeltaStep is one scripted calendar delta response or error.
@@ -594,6 +672,64 @@ func (p *CalendarProvider) DeleteEvent(_ context.Context, event domaincalendar.V
 	p.Record("DeleteEvent")
 	if p.DeleteFn != nil {
 		return p.DeleteFn(event)
+	}
+	return nil
+}
+
+// CreateRecurringEvent implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) CreateRecurringEvent(
+	_ context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	p.Record("CreateRecurringEvent")
+	if p.CreateRecurringFn != nil {
+		return p.CreateRecurringFn(creation)
+	}
+	return CreatedSeriesMaster(creation, "created-series"), nil
+}
+
+// RecoverRecurringEventCreation implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) RecoverRecurringEventCreation(
+	_ context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	p.Record("RecoverRecurringEventCreation")
+	if p.RecoverRecurringFn != nil {
+		return p.RecoverRecurringFn(creation)
+	}
+	return CreatedSeriesMaster(creation, "recovered-series"), nil
+}
+
+// LoadVersionedSeriesMaster implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) LoadVersionedSeriesMaster(
+	_ context.Context,
+	view domaincalendar.ViewReference,
+	masterID domainshared.EventID,
+) (domaincalendar.VersionedSeriesMaster, error) {
+	p.Record("LoadVersionedSeriesMaster")
+	if p.LoadSeriesFn != nil {
+		return p.LoadSeriesFn(view, masterID)
+	}
+	return VersionedSeriesMaster(SeriesMaster(view, masterID, "Series")), nil
+}
+
+// UpdateSeriesMaster implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) UpdateSeriesMaster(
+	_ context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+) (domaincalendar.SeriesMaster, error) {
+	p.Record("UpdateSeriesMaster")
+	if p.UpdateSeriesFn != nil {
+		return p.UpdateSeriesFn(update)
+	}
+	return UpdatedSeriesMaster(update), nil
+}
+
+// DeleteSeriesMaster implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) DeleteSeriesMaster(_ context.Context, master domaincalendar.VersionedSeriesMaster) error {
+	p.Record("DeleteSeriesMaster")
+	if p.DeleteSeriesFn != nil {
+		return p.DeleteSeriesFn(master)
 	}
 	return nil
 }

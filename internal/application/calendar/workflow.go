@@ -68,6 +68,11 @@ type CreationOutcome struct {
 	// the requested online meeting, as an organization policy can do. Event is
 	// the event the server created.
 	OnlineMeetingNotEnabled bool
+	// SeriesMaster is the confirmed series of a recurring creation. Event is
+	// then the zero value, because the provider supplies the occurrences.
+	SeriesMaster domainshared.Option[domaincalendar.SeriesMaster]
+	// NeedsSync reports that the views must sync to show the created series' occurrences.
+	NeedsSync bool
 }
 
 // UpdateOutcome is a provider-confirmed update. CacheErr is non-nil when the
@@ -78,6 +83,19 @@ type UpdateOutcome struct {
 	// OnlineMeetingNotEnabled reports that the server applied the update
 	// without the requested online meeting, as an organization policy can do.
 	OnlineMeetingNotEnabled bool
+}
+
+// SeriesUpdateOutcome is a provider-confirmed series update. CacheErr is
+// non-nil when the cache could not store it.
+type SeriesUpdateOutcome struct {
+	Master   domaincalendar.SeriesMaster
+	CacheErr error
+	// OnlineMeetingNotEnabled reports that the server applied the update
+	// without the requested online meeting, as an organization policy can do.
+	OnlineMeetingNotEnabled bool
+	// NeedsSync reports that the update changed the schedule or recurrence, so
+	// the views must sync to show the series' new occurrences.
+	NeedsSync bool
 }
 
 // DeletionOutcome is a provider-confirmed deletion. CacheErr is non-nil when
@@ -243,6 +261,9 @@ func (w *CalendarWorkflow) CreateEvent(
 	if err != nil {
 		return CreationOutcome{}, fmt.Errorf("stage event creation: %w", err)
 	}
+	if creation.Draft().IsRecurring() {
+		return w.dispatchRecurringCreation(ctx, creation, stage)
+	}
 	var event domaincalendar.Occurrence
 	if stage == CreationNewlyStaged {
 		event, err = w.provider.CreateEvent(ctx, creation)
@@ -250,6 +271,23 @@ func (w *CalendarWorkflow) CreateEvent(
 		event, err = w.provider.RecoverEventCreation(ctx, creation)
 	}
 	return w.finishCreation(ctx, creation, event, err)
+}
+
+func (w *CalendarWorkflow) dispatchRecurringCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+	stage CreationStage,
+) (CreationOutcome, error) {
+	var (
+		master domaincalendar.SeriesMaster
+		err    error
+	)
+	if stage == CreationNewlyStaged {
+		master, err = w.provider.CreateRecurringEvent(ctx, creation)
+	} else {
+		master, err = w.provider.RecoverRecurringEventCreation(ctx, creation)
+	}
+	return w.finishRecurringCreation(ctx, creation, master, err)
 }
 
 // RecoverEventCreation asks the provider for the outcome of the account's
@@ -269,6 +307,10 @@ func (w *CalendarWorkflow) RecoverEventCreation(
 	}
 	if !found || pending.IsRejected() || !sameCreation(pending.Creation(), creation) {
 		return CreationOutcome{}, ErrPendingCreationNotFound
+	}
+	if creation.Draft().IsRecurring() {
+		master, err := w.provider.RecoverRecurringEventCreation(ctx, creation)
+		return w.finishRecurringCreation(ctx, creation, master, err)
 	}
 	event, err := w.provider.RecoverEventCreation(ctx, creation)
 	return w.finishCreation(ctx, creation, event, err)
@@ -302,7 +344,7 @@ func (w *CalendarWorkflow) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
-	reservation, err := w.reserveWrite(ctx, event.Reference())
+	reservation, err := w.reserveWrite(ctx, event.Reference(), recurringAction(event.IsRecurring())...)
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, err
 	}
@@ -312,8 +354,31 @@ func (w *CalendarWorkflow) LoadVersionedEvent(
 		return domaincalendar.VersionedEvent{}, fmt.Errorf("load versioned event: %w", err)
 	}
 	loaded := versioned.Occurrence()
-	if !loaded.Reference().Equal(event.Reference()) || loaded.ID() != event.ID() {
+	if !loaded.Reference().Equal(event.Reference()) || loaded.ID() != event.ID() ||
+		loaded.IsRecurring() != event.IsRecurring() || loaded.SeriesMasterID() != event.SeriesMasterID() {
 		return domaincalendar.VersionedEvent{}, ErrInvalidVersionedEvent
+	}
+	return versioned, nil
+}
+
+// LoadVersionedSeriesMaster loads the provider version of a recurring series
+// before an edit of the whole series.
+func (w *CalendarWorkflow) LoadVersionedSeriesMaster(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	masterID domainshared.EventID,
+) (domaincalendar.VersionedSeriesMaster, error) {
+	reservation, err := w.reserveWrite(ctx, view, domainaccount.CalendarActionWriteRecurringEvents)
+	if err != nil {
+		return domaincalendar.VersionedSeriesMaster{}, err
+	}
+	defer reservation.Release()
+	versioned, err := w.provider.LoadVersionedSeriesMaster(ctx, view, masterID)
+	if err != nil {
+		return domaincalendar.VersionedSeriesMaster{}, fmt.Errorf("load versioned series master: %w", err)
+	}
+	if loaded := versioned.Master(); !loaded.Reference().Equal(view) || loaded.ID() != masterID {
+		return domaincalendar.VersionedSeriesMaster{}, ErrInvalidVersionedEvent
 	}
 	return versioned, nil
 }
@@ -348,7 +413,9 @@ func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalenda
 // DeleteEvent deletes a versioned event once, with the marker rules of UpdateEvent.
 func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) (DeletionOutcome, error) {
 	view := event.Occurrence().Reference()
-	reservation, err := w.reserveMarkedWrite(ctx, view, domainaccount.CalendarActionDeleteEvent)
+	actions := append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
+		recurringAction(event.Occurrence().IsRecurring())...)
+	reservation, err := w.reserveMarkedWrite(ctx, view, actions...)
 	if err != nil {
 		return DeletionOutcome{}, err
 	}
@@ -359,17 +426,64 @@ func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar
 	return DeletionOutcome{CacheErr: w.cache.CommitEventDeletion(ctx, event)}, nil
 }
 
+// UpdateSeriesMaster updates a versioned series master once, with the marker
+// rules of UpdateEvent.
+func (w *CalendarWorkflow) UpdateSeriesMaster(
+	ctx context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+) (SeriesUpdateOutcome, error) {
+	view := update.Source().Master().Reference()
+	reservation, err := w.reserveMarkedWrite(ctx, view, RequiredSeriesMasterUpdateActions(update)...)
+	if err != nil {
+		return SeriesUpdateOutcome{}, err
+	}
+	defer reservation.Release()
+	master, err := w.provider.UpdateSeriesMaster(ctx, update)
+	if err != nil {
+		return SeriesUpdateOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("update series master: %w", err), ErrUpdateOutcomeUnknown)
+	}
+	declined := !update.Confirms(master)
+	if declined && !update.ConfirmsWithoutOnlineMeeting(master) {
+		return SeriesUpdateOutcome{}, ErrInvalidUpdateConfirmation
+	}
+	return SeriesUpdateOutcome{
+		Master:                  master,
+		CacheErr:                w.cache.CommitSeriesMasterUpdate(ctx, update, master),
+		OnlineMeetingNotEnabled: declined,
+		NeedsSync:               update.ChangesSchedule(),
+	}, nil
+}
+
+// DeleteSeriesMaster deletes a whole recurring series once, with the marker
+// rules of UpdateEvent.
+func (w *CalendarWorkflow) DeleteSeriesMaster(
+	ctx context.Context,
+	master domaincalendar.VersionedSeriesMaster,
+) (DeletionOutcome, error) {
+	view := master.Master().Reference()
+	reservation, err := w.reserveMarkedWrite(ctx, view,
+		domainaccount.CalendarActionDeleteEvent, domainaccount.CalendarActionWriteRecurringEvents)
+	if err != nil {
+		return DeletionOutcome{}, err
+	}
+	defer reservation.Release()
+	if err := w.provider.DeleteSeriesMaster(ctx, master); err != nil {
+		return DeletionOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("delete series master: %w", err), ErrDeleteOutcomeUnknown)
+	}
+	return DeletionOutcome{CacheErr: w.cache.CommitSeriesMasterDeletion(ctx, master)}, nil
+}
+
 // RequiredCreateActions returns the calendar actions a creation needs: the
 // create action, the all-day action for an all-day event, and the reminder
 // and online meeting actions for a draft that specifies either.
 func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccount.CalendarAction {
 	draft := creation.Draft()
-	return requiredWriteActions(
+	return append(requiredWriteActions(
 		domainaccount.CalendarActionCreateEvent,
 		draft.Time().IsAllDay(),
 		draft.Reminder(),
 		draft.OnlineMeeting(),
-	)
+	), recurringAction(draft.IsRecurring())...)
 }
 
 // RequiredUpdateActions returns the calendar actions an update needs: the
@@ -378,12 +492,35 @@ func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccoun
 func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.CalendarAction {
 	draft := update.Draft()
 	involvesAllDay := update.Source().Occurrence().Time().IsAllDay() || draft.Time().IsAllDay()
-	return requiredWriteActions(
+	return append(requiredWriteActions(
 		domainaccount.CalendarActionUpdateEvent,
 		involvesAllDay,
 		draft.Reminder(),
 		draft.OnlineMeeting(),
-	)
+	), recurringAction(update.Source().Occurrence().IsRecurring())...)
+}
+
+// RequiredSeriesMasterUpdateActions returns the calendar actions a series
+// update needs: the update and recurring actions, the all-day action when the
+// series is or becomes all-day, and the reminder and online meeting actions
+// for a draft that specifies either.
+func RequiredSeriesMasterUpdateActions(update domaincalendar.SeriesMasterUpdate) []domainaccount.CalendarAction {
+	draft := update.Draft()
+	involvesAllDay := update.Source().Master().Time().IsAllDay() || draft.Time().IsAllDay()
+	return append(requiredWriteActions(
+		domainaccount.CalendarActionUpdateEvent,
+		involvesAllDay,
+		draft.Reminder(),
+		draft.OnlineMeeting(),
+	), domainaccount.CalendarActionWriteRecurringEvents)
+}
+
+// recurringAction returns the recurring-events action when the write involves a series.
+func recurringAction(recurring bool) []domainaccount.CalendarAction {
+	if !recurring {
+		return nil
+	}
+	return []domainaccount.CalendarAction{domainaccount.CalendarActionWriteRecurringEvents}
 }
 
 func requiredWriteActions(
@@ -524,6 +661,34 @@ func (w *CalendarWorkflow) finishCreation(
 	return outcome, nil
 }
 
+func (w *CalendarWorkflow) finishRecurringCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+	master domaincalendar.SeriesMaster,
+	providerErr error,
+) (CreationOutcome, error) {
+	switch {
+	case errors.Is(providerErr, ErrEventCreationRejected):
+		return w.clearRejectedCreation(ctx, creation, providerErr), nil
+	case providerErr != nil:
+		return CreationOutcome{}, fmt.Errorf("create recurring event: %w", providerErr)
+	}
+	declined := !confirmsRecurringCreation(creation, master)
+	if declined && !confirmsRecurringCreationWithoutOnlineMeeting(creation, master) {
+		return CreationOutcome{}, ErrInvalidConfirmation
+	}
+	outcome := CreationOutcome{
+		Kind:                    CreationCached,
+		SeriesMaster:            domainshared.Some(master),
+		OnlineMeetingNotEnabled: declined,
+		NeedsSync:               true,
+	}
+	if err := w.cache.CommitRecurringEventCreation(ctx, creation, master); err != nil {
+		outcome.Kind, outcome.CacheErr = CreationConfirmedButNotCached, err
+	}
+	return outcome, nil
+}
+
 func (w *CalendarWorkflow) clearRejectedCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -638,6 +803,38 @@ func confirmsCreationExceptOnlineMeeting(
 		event.OverlapsView()
 }
 
+// confirmsRecurringCreation reports whether master is the requested recurring creation in its view.
+func confirmsRecurringCreation(creation domaincalendar.EventCreation, master domaincalendar.SeriesMaster) bool {
+	return confirmsRecurringCreationExceptOnlineMeeting(creation, master) &&
+		creation.Draft().OnlineMeeting().Matches(master.IsOnlineMeeting())
+}
+
+// confirmsRecurringCreationWithoutOnlineMeeting reports whether master is the
+// requested recurring creation except for an online meeting the server declined to add.
+func confirmsRecurringCreationWithoutOnlineMeeting(
+	creation domaincalendar.EventCreation,
+	master domaincalendar.SeriesMaster,
+) bool {
+	return confirmsRecurringCreationExceptOnlineMeeting(creation, master) &&
+		creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn &&
+		!master.IsOnlineMeeting()
+}
+
+func confirmsRecurringCreationExceptOnlineMeeting(
+	creation domaincalendar.EventCreation,
+	master domaincalendar.SeriesMaster,
+) bool {
+	draft := creation.Draft()
+	recurrence, recurring := draft.Recurrence().Get()
+	return recurring &&
+		master.Reference().Equal(creation.View()) &&
+		master.Subject() == draft.Subject() &&
+		master.Time().Equal(draft.Time()) &&
+		master.Time().Overlaps(creation.View().Range()) &&
+		master.Recurrence().Equal(recurrence) &&
+		draft.Reminder().Matches(master.Reminder())
+}
+
 // sameCreation reports whether two creations are the same operation.
 func sameCreation(a, b domaincalendar.EventCreation) bool {
 	return a.ID() == b.ID() &&
@@ -645,5 +842,6 @@ func sameCreation(a, b domaincalendar.EventCreation) bool {
 		a.Draft().Subject() == b.Draft().Subject() &&
 		a.Draft().Time().Equal(b.Draft().Time()) &&
 		a.Draft().Reminder() == b.Draft().Reminder() &&
-		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting()
+		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting() &&
+		a.Draft().Recurrence() == b.Draft().Recurrence()
 }

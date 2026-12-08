@@ -263,6 +263,27 @@ type CalendarCache interface {
 	// CommitEventDeletion removes every cached copy of a confirmed deleted
 	// event and clears the account's write markers in one transaction.
 	CommitEventDeletion(ctx context.Context, event domaincalendar.VersionedEvent) error
+	// CommitRecurringEventCreation removes the matching creation marker and
+	// marks the account's synced views for a sync, so the series' occurrences
+	// arrive from the provider. It stores no occurrence of its own.
+	CommitRecurringEventCreation(
+		ctx context.Context,
+		creation domaincalendar.EventCreation,
+		master domaincalendar.SeriesMaster,
+	) error
+	// CommitSeriesMasterUpdate stores a confirmed series update. A template
+	// update replaces the series' cached occurrences that carry no exception
+	// and clears the account's write markers. A schedule update keeps the
+	// markers so the views sync the series' occurrences again.
+	CommitSeriesMasterUpdate(
+		ctx context.Context,
+		update domaincalendar.SeriesMasterUpdate,
+		master domaincalendar.SeriesMaster,
+	) error
+	// CommitSeriesMasterDeletion removes every cached occurrence, exception,
+	// and template of a confirmed deleted series and clears the account's
+	// write markers in one transaction.
+	CommitSeriesMasterDeletion(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error
 }
 
 // CalendarProvider is the calendar operations the application needs from
@@ -309,4 +330,27 @@ type CalendarProvider interface {
 	// DeleteEvent rechecks the captured version and deletes the event, or
 	// returns ErrEventChanged or ErrDeleteOutcomeUnknown.
 	DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) error
+	// CreateRecurringEvent sends a newly staged recurring creation and returns
+	// the series master the provider created, with the same rejection and
+	// unknown-outcome errors as CreateEvent.
+	CreateRecurringEvent(ctx context.Context, creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error)
+	// RecoverRecurringEventCreation resolves a recurring creation the cache
+	// already stores, like RecoverEventCreation.
+	RecoverRecurringEventCreation(
+		ctx context.Context,
+		creation domaincalendar.EventCreation,
+	) (domaincalendar.SeriesMaster, error)
+	// LoadVersionedSeriesMaster loads a series master's current values and
+	// provider version, or ErrEventNotEditable.
+	LoadVersionedSeriesMaster(
+		ctx context.Context,
+		view domaincalendar.ViewReference,
+		masterID domainshared.EventID,
+	) (domaincalendar.VersionedSeriesMaster, error)
+	// UpdateSeriesMaster rechecks the captured version and updates the series,
+	// or returns ErrEventChanged or ErrUpdateOutcomeUnknown.
+	UpdateSeriesMaster(ctx context.Context, update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error)
+	// DeleteSeriesMaster rechecks the captured version and deletes the whole
+	// series, or returns ErrEventChanged or ErrDeleteOutcomeUnknown.
+	DeleteSeriesMaster(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error
 }
