@@ -76,17 +76,22 @@ func (c *Cache) MarkCalendarWriteSyncRequired(ctx context.Context, view domainca
 		if !sourceSynced {
 			return appshared.ErrCacheInvalidData
 		}
-		if _, err := tx.ExecContext(
-			ctx,
-			`UPDATE calendar_view_sync_state
-			 SET write_sync_required = 1
-			 WHERE account_id = ?1 AND `+synchronizedViewPredicate,
-			accountID,
-		); err != nil {
-			return mapStorageError("mark calendar write sync required", err)
-		}
-		return nil
+		return markWriteSyncRequiredForAccount(ctx, tx, accountID)
 	})
+}
+
+// markWriteSyncRequiredForAccount marks every synchronized view of the account for a sync.
+func markWriteSyncRequiredForAccount(ctx context.Context, exec sqlExecutor, accountID string) error {
+	if _, err := exec.ExecContext(
+		ctx,
+		`UPDATE calendar_view_sync_state
+		 SET write_sync_required = 1
+		 WHERE account_id = ?1 AND `+synchronizedViewPredicate,
+		accountID,
+	); err != nil {
+		return mapStorageError("mark calendar write sync required", err)
+	}
+	return nil
 }
 
 // AccountHasCalendarWriteSyncRequired reports whether any view of accountID requires a sync after a write.
@@ -293,25 +298,69 @@ func (c *Cache) CommitEventCreation(
 		if err := writeEventToCachedScopes(ctx, tx, others, event); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(
-			ctx,
-			`DELETE FROM calendar_pending_event_creation
-			 WHERE account_id = ?1 AND creation_id = ?2`,
-			accountID,
-			creation.ID().UUID().String(),
-		)
+		return deletePendingCreation(ctx, tx, accountID, creation)
+	})
+}
+
+// CommitRecurringEventCreation clears the matching creation marker and marks
+// every synchronized view for a sync, atomically. It stores no occurrence: the
+// provider's next delta round delivers the series' occurrences, so the cache
+// never holds an invented copy of the series master.
+func (c *Cache) CommitRecurringEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+	master domaincalendar.SeriesMaster,
+) error {
+	if _, err := c.checkView(creation.View()); err != nil {
+		return err
+	}
+	if err := c.checkAccount(master.Reference().AccountID()); err != nil {
+		return err
+	}
+	if !creation.Draft().IsRecurring() || !confirmsRecurringCreation(creation, master) {
+		return appshared.ErrCacheInvalidData
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := creation.View().AccountID().Value()
+		pending, found, err := readPendingEventCreation(ctx, tx, accountID)
 		if err != nil {
-			return mapStorageError("delete committed event creation", err)
+			return err
 		}
-		affected, err := res.RowsAffected()
-		if err != nil {
-			return mapStorageError("inspect committed creation rows", err)
-		}
-		if affected != 1 {
+		if !found || pending.IsRejected() || !creationsEqual(pending.Creation(), creation) {
 			return appshared.ErrCacheInvalidData
 		}
-		return nil
+		if err := deletePendingCreation(ctx, tx, accountID, creation); err != nil {
+			return err
+		}
+		return markWriteSyncRequiredForAccount(ctx, tx, accountID)
 	})
+}
+
+func deletePendingCreation(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+	creation domaincalendar.EventCreation,
+) error {
+	res, err := exec.ExecContext(
+		ctx,
+		`DELETE FROM calendar_pending_event_creation
+		 WHERE account_id = ?1 AND creation_id = ?2`,
+		accountID,
+		creation.ID().UUID().String(),
+	)
+	if err != nil {
+		return mapStorageError("delete committed event creation", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return mapStorageError("inspect committed creation rows", err)
+	}
+	if affected != 1 {
+		return appshared.ErrCacheInvalidData
+	}
+	return nil
 }
 
 // CommitEventUpdate replaces every cached copy of a confirmed updated event and clears write markers.
@@ -332,6 +381,10 @@ func (c *Cache) CommitEventUpdate(
 	if !update.Confirms(event) && !update.ConfirmsWithoutOnlineMeeting(event) {
 		return appshared.ErrCacheInvalidData
 	}
+	source := update.Source().Occurrence()
+	if !keepsSeriesMembership(source, event) {
+		return appshared.ErrCacheInvalidData
+	}
 
 	return c.withTx(ctx, func(tx *sql.Tx) error {
 		accountID := sourceView.AccountID().Value()
@@ -350,11 +403,47 @@ func (c *Cache) CommitEventUpdate(
 		); err != nil {
 			return mapStorageError("delete stale event copies before update", err)
 		}
+		if err := deleteSeriesMembership(ctx, tx, accountID, event.ID()); err != nil {
+			return err
+		}
 		if err := writeEventToCachedScopes(ctx, tx, scopes, event); err != nil {
 			return err
 		}
 		return clearWriteMarkers(ctx, tx, accountID)
 	})
+}
+
+// keepsSeriesMembership reports whether an update leaves the event in its series.
+// An edited occurrence of a series becomes an exception of the same series; a
+// one-off event stays one.
+func keepsSeriesMembership(source, updated domaincalendar.Occurrence) bool {
+	if !source.IsRecurring() {
+		return !updated.IsRecurring()
+	}
+	return updated.Kind() == domaincalendar.OccurrenceSeriesException &&
+		updated.SeriesMasterID() == source.SeriesMasterID()
+}
+
+// deleteSeriesMembership drops the instance and exception rows of the event in
+// every cached view, so the event is no longer part of a series until a caller
+// links it again.
+func deleteSeriesMembership(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+	eventID domainshared.EventID,
+) error {
+	for _, table := range []string{"calendar_series_instance", "calendar_series_exception"} {
+		if _, err := exec.ExecContext(
+			ctx,
+			`DELETE FROM `+table+` WHERE account_id = ?1 AND event_id = ?2 AND is_rebuild = 0`,
+			accountID,
+			eventID.Value(),
+		); err != nil {
+			return mapStorageError("delete calendar series membership", err)
+		}
+	}
+	return nil
 }
 
 // CommitEventDeletion removes every cached copy of a confirmed deleted event and clears write markers.
@@ -378,8 +467,128 @@ func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.Ve
 		); err != nil {
 			return mapStorageError("delete event copies", err)
 		}
+		if err := deleteSeriesMembership(ctx, tx, accountID, event.Occurrence().ID()); err != nil {
+			return err
+		}
 		return clearWriteMarkers(ctx, tx, accountID)
 	})
+}
+
+// CommitSeriesMasterUpdate stores a confirmed series update. A template update
+// rewrites the series' occurrences that are not exceptions in every cached view
+// that knows the series, and clears the write markers. A schedule update keeps
+// every synchronized view marked, so the next sync replaces the occurrences.
+func (c *Cache) CommitSeriesMasterUpdate(
+	ctx context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+	master domaincalendar.SeriesMaster,
+) error {
+	sourceView := update.Source().Master().Reference()
+	sourceScope, err := c.checkView(sourceView)
+	if err != nil {
+		return err
+	}
+	if err := c.checkAccount(master.Reference().AccountID()); err != nil {
+		return err
+	}
+	if !update.Confirms(master) && !update.ConfirmsWithoutOnlineMeeting(master) {
+		return appshared.ErrCacheInvalidData
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := sourceView.AccountID().Value()
+		if err := requireCachedSourceView(ctx, tx, accountID, sourceScope); err != nil {
+			return err
+		}
+		if update.ChangesSchedule() {
+			return markWriteSyncRequiredForAccount(ctx, tx, accountID)
+		}
+		if err := rewriteSeriesTemplates(ctx, tx, master); err != nil {
+			return err
+		}
+		return clearWriteMarkers(ctx, tx, accountID)
+	})
+}
+
+// rewriteSeriesTemplates applies the master's subject and details to the
+// series template of every cached view that has one, which rewrites the
+// series' occurrences and leaves its exceptions untouched.
+func rewriteSeriesTemplates(
+	ctx context.Context,
+	tx *sql.Tx,
+	master domaincalendar.SeriesMaster,
+) error {
+	var patch domaincalendar.SeriesTemplatePatch
+	patch.SetSubject(domainshared.Some(master.Subject()))
+	patch.SetReminder(master.Reminder())
+	patch.SetOnlineMeeting(master.IsOnlineMeeting())
+	patch.SetOnlineMeetingProvider(master.OnlineMeetingProvider())
+
+	targets, err := cachedCalendarTargets(ctx, tx, master.Reference().AccountID())
+	if err != nil {
+		return err
+	}
+	for _, scopedTarget := range targets {
+		_, found, err := readSeriesTemplate(ctx, tx, scopedTarget, eventTableActive, master.ID())
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		if err := applySeriesMasterChange(ctx, tx, scopedTarget, eventTableActive, master.ID(), patch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CommitSeriesMasterDeletion removes the occurrences, exceptions, and template
+// of a confirmed deleted series from every cached view and clears write markers.
+func (c *Cache) CommitSeriesMasterDeletion(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error {
+	sourceView := master.Master().Reference()
+	sourceScope, err := c.checkView(sourceView)
+	if err != nil {
+		return err
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		accountID := sourceView.AccountID().Value()
+		if err := requireCachedSourceView(ctx, tx, accountID, sourceScope); err != nil {
+			return err
+		}
+		targets, err := cachedCalendarTargets(ctx, tx, sourceView.AccountID())
+		if err != nil {
+			return err
+		}
+		for _, target := range targets {
+			if err := removeSeriesRecords(ctx, tx, target, eventTableActive, master.Master().ID()); err != nil {
+				return err
+			}
+		}
+		return clearWriteMarkers(ctx, tx, accountID)
+	})
+}
+
+// cachedCalendarTargets returns a target for every cached view of the account.
+func cachedCalendarTargets(
+	ctx context.Context,
+	exec sqlExecutor,
+	account domainshared.AccountID,
+) ([]calendarTarget, error) {
+	scopes, err := cachedCalendarScopes(ctx, exec, account.Value())
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]calendarTarget, 0, len(scopes))
+	for _, scope := range scopes {
+		viewRange, err := scope.viewRange()
+		if err != nil {
+			return nil, err
+		}
+		targets = append(targets, newCalendarTarget(domaincalendar.NewViewReference(account, viewRange), scope))
+	}
+	return targets, nil
 }
 
 func clearWriteMarkers(ctx context.Context, exec sqlExecutor, accountID string) error {
@@ -428,6 +637,7 @@ type rawPendingCreation struct {
 	reminderMins   sql.NullInt64
 	onlineMode     string
 	onlineProvider sql.NullString
+	recurrence     sql.NullString
 }
 
 func readPendingEventCreation(
@@ -446,7 +656,8 @@ func readPendingEventCreation(
 		        local_end_seconds, local_end_nanoseconds,
 		        time_zone, start_seconds, start_nanoseconds,
 		        end_seconds, end_nanoseconds, resolution, view_scope, is_all_day,
-		        reminder_mode, reminder_minutes, online_meeting_mode, online_meeting_provider
+		        reminder_mode, reminder_minutes, online_meeting_mode, online_meeting_provider,
+		        recurrence_json
 		 FROM calendar_pending_event_creation
 		 WHERE account_id = ?1`,
 		accountID,
@@ -475,6 +686,7 @@ func readPendingEventCreation(
 		&raw.reminderMins,
 		&raw.onlineMode,
 		&raw.onlineProvider,
+		&raw.recurrence,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domaincalendar.PendingEventCreation{}, false, nil
@@ -544,6 +756,12 @@ func decodePendingEventCreation(
 		return domaincalendar.PendingEventCreation{}, err
 	}
 	draft = draft.WithReminder(reminder).WithOnlineMeeting(onlineMeeting)
+	if raw.recurrence.Valid {
+		draft, err = withStoredRecurrence(draft, raw.recurrence.String)
+		if err != nil {
+			return domaincalendar.PendingEventCreation{}, err
+		}
+	}
 	creationID, err := domaincalendar.ParseEventCreationID(raw.creationID)
 	if err != nil {
 		return domaincalendar.PendingEventCreation{}, appshared.ErrCacheInvalidData
@@ -608,6 +826,19 @@ func decodePendingDraft(
 	return draft, nil
 }
 
+// withStoredRecurrence restores the repeat rule of a pending recurring draft.
+func withStoredRecurrence(draft domaincalendar.EventDraft, encoded string) (domaincalendar.EventDraft, error) {
+	recurrence, err := decodeRecurrence(encoded)
+	if err != nil {
+		return domaincalendar.EventDraft{}, err
+	}
+	draft, err = draft.WithRecurrence(recurrence)
+	if err != nil {
+		return domaincalendar.EventDraft{}, appshared.ErrCacheInvalidData
+	}
+	return draft, nil
+}
+
 func decodeLocalDateTime(seconds, nanoseconds int64) (domaincalendar.LocalDateTime, error) {
 	t, err := store.TimeFromParts(seconds, nanoseconds)
 	if err != nil {
@@ -638,6 +869,10 @@ func writePendingEventCreation(
 	endSec, endNano := store.TimeToParts(end)
 	reminderMode, reminderMinutes := reminderSettingColumns(draft.Reminder())
 	onlineMode, onlineProvider := onlineMeetingSettingColumns(draft.OnlineMeeting())
+	recurrence, err := draftRecurrenceColumn(draft)
+	if err != nil {
+		return err
+	}
 
 	if _, err := exec.ExecContext(
 		ctx,
@@ -665,11 +900,12 @@ func writePendingEventCreation(
 			reminder_mode,
 			reminder_minutes,
 			online_meeting_mode,
-			online_meeting_provider
+			online_meeting_provider,
+			recurrence_json
 		) VALUES (
 			?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
 			?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'bounded', ?19,
-			?20, ?21, ?22, ?23
+			?20, ?21, ?22, ?23, ?24
 		)`,
 		creation.View().AccountID().Value(),
 		scope.startSeconds,
@@ -694,6 +930,7 @@ func writePendingEventCreation(
 		reminderMinutes,
 		onlineMode,
 		onlineProvider,
+		recurrence,
 	); err != nil {
 		return mapStorageError("insert pending event creation", err)
 	}
@@ -783,6 +1020,12 @@ func writeEventToCachedScopes(
 		if err := writeCalendarEvent(ctx, exec, scope, scopedEvent); err != nil {
 			return err
 		}
+		if masterID, ok := event.SeriesMasterID().Get(); ok && event.Kind() == domaincalendar.OccurrenceSeriesException {
+			target := newCalendarTarget(scopedView, scope)
+			if err := writeSeriesException(ctx, exec, target, eventTableActive, event.ID(), masterID); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -814,6 +1057,10 @@ func rebaseOccurrenceView(
 	patch.SetOnlineMeetingProvider(event.OnlineMeetingProvider())
 	patch.SetTime(timePatch)
 	occ, err := patch.NewOccurrence(view, event.ID())
+	if err != nil {
+		return domaincalendar.Occurrence{}, appshared.ErrCacheInvalidData
+	}
+	occ, err = occ.WithSeriesMembership(event.Kind(), event.SeriesMasterID())
 	if err != nil {
 		return domaincalendar.Occurrence{}, appshared.ErrCacheInvalidData
 	}
@@ -896,6 +1143,23 @@ func confirmsCreation(creation domaincalendar.EventCreation, event domaincalenda
 		event.OverlapsView()
 }
 
+// confirmsRecurringCreation reports whether master is the requested recurring
+// creation. The server may create the series without an online meeting it
+// declined to add.
+func confirmsRecurringCreation(creation domaincalendar.EventCreation, master domaincalendar.SeriesMaster) bool {
+	draft := creation.Draft()
+	recurrence, recurring := draft.Recurrence().Get()
+	meeting := draft.OnlineMeeting()
+	return recurring &&
+		master.Reference().Equal(creation.View()) &&
+		master.Subject() == draft.Subject() &&
+		master.Time().Equal(draft.Time()) &&
+		master.Time().Overlaps(creation.View().Range()) &&
+		master.Recurrence().Equal(recurrence) &&
+		draft.Reminder().Matches(master.Reminder()) &&
+		(meeting.Matches(master.IsOnlineMeeting()) || meeting.Kind() == domaincalendar.OnlineMeetingOn)
+}
+
 func creationsEqual(a, b domaincalendar.EventCreation) bool {
 	return a.ID() == b.ID() &&
 		a.View().Equal(b.View()) &&
@@ -906,5 +1170,6 @@ func creationsEqual(a, b domaincalendar.EventCreation) bool {
 		a.Draft().Time().Equal(b.Draft().Time()) &&
 		a.Draft().Reminder() == b.Draft().Reminder() &&
 		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting() &&
+		a.Draft().Recurrence() == b.Draft().Recurrence() &&
 		a.IsLegacyPending() == b.IsLegacyPending()
 }

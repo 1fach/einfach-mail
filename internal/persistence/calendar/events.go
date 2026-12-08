@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	appshared "einfach-mail/internal/application/shared"
@@ -169,7 +170,8 @@ func (c *Cache) ListEvents(
 		        start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		        start_julian_day, end_julian_day,
 		        original_start_time_zone, original_end_time_zone,
-		        reminder_minutes, is_online_meeting, online_meeting_provider
+		        reminder_minutes, is_online_meeting, online_meeting_provider`+
+			seriesMembershipColumnsSQL(eventTableActive)+`
 		 FROM calendar_events`+calendarScopeFilterSQL+`
 		 ORDER BY is_all_day DESC, start_julian_day, start_seconds, event_id`,
 		scope.params(view.AccountID().Value())...,
@@ -326,7 +328,8 @@ func readCalendarEventFrom(
 		start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		start_julian_day, end_julian_day,
 		original_start_time_zone, original_end_time_zone,
-		reminder_minutes, is_online_meeting, online_meeting_provider
+		reminder_minutes, is_online_meeting, online_meeting_provider` +
+		seriesMembershipColumnsSQL(table) + `
 	 FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?8`
 
 	args := append(target.params(), eventID)
@@ -359,6 +362,27 @@ func deleteCalendarEventFrom(
 	return nil
 }
 
+// seriesMembershipColumnsSQL selects the series master of the event in table,
+// as an instance and as an exception. Both come from correlated subqueries on
+// the outer event row, whose generation is the one table holds.
+func seriesMembershipColumnsSQL(table eventTable) string {
+	owner := func(seriesTable string) string {
+		return fmt.Sprintf(`(SELECT series.master_id FROM %[1]s AS series
+		   WHERE series.account_id = %[2]s.account_id
+		     AND series.range_start_seconds = %[2]s.range_start_seconds
+		     AND series.range_start_nanoseconds = %[2]s.range_start_nanoseconds
+		     AND series.range_end_seconds = %[2]s.range_end_seconds
+		     AND series.range_end_nanoseconds = %[2]s.range_end_nanoseconds
+		     AND series.local_start_julian_day = %[2]s.local_start_julian_day
+		     AND series.local_end_julian_day = %[2]s.local_end_julian_day
+		     AND series.event_id = %[2]s.event_id
+		     AND series.is_rebuild = %[3]d)`, seriesTable, table.name(), table.isRebuild())
+	}
+	return `,
+		` + owner("calendar_series_instance") + `,
+		` + owner("calendar_series_exception")
+}
+
 type rawCalendarEvent struct {
 	id                    string
 	subject               sql.NullString
@@ -373,6 +397,8 @@ type rawCalendarEvent struct {
 	originalStartTimeZone sql.NullString
 	originalEndTimeZone   sql.NullString
 	details               detailColumns
+	instanceMasterID      sql.NullString
+	exceptionMasterID     sql.NullString
 }
 
 type rowScanner interface {
@@ -397,6 +423,8 @@ func scanRawCalendarEvent(scanner rowScanner) (rawCalendarEvent, error) {
 		&raw.details.reminderMinutes,
 		&raw.details.isOnlineMeeting,
 		&raw.details.provider,
+		&raw.instanceMasterID,
+		&raw.exceptionMasterID,
 	)
 	if err != nil {
 		return rawCalendarEvent{}, err
@@ -433,12 +461,36 @@ func decodeCalendarEvent(raw rawCalendarEvent, view domaincalendar.ViewReference
 	patch.SetReminder(details.reminder)
 	patch.SetOnlineMeeting(details.onlineMeeting)
 	patch.SetOnlineMeetingProvider(details.provider)
+	if err := setCachedSeriesMembership(&patch, raw); err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
 
 	occ, err := patch.NewOccurrence(view, eventID)
 	if err != nil {
 		return domaincalendar.Occurrence{}, appshared.ErrCacheInvalidData
 	}
 	return occ, nil
+}
+
+// setCachedSeriesMembership marks the patch with the series the cache links the
+// event to. An exception wins over a stale instance row of the same event,
+// because an exception is only ever recorded after the occurrence it replaced.
+func setCachedSeriesMembership(patch *domaincalendar.OccurrencePatch, raw rawCalendarEvent) error {
+	switch {
+	case raw.exceptionMasterID.Valid:
+		masterID, err := domainshared.NewEventID(raw.exceptionMasterID.String)
+		if err != nil {
+			return appshared.ErrCacheInvalidData
+		}
+		patch.SetSeriesException(masterID)
+	case raw.instanceMasterID.Valid:
+		masterID, err := domainshared.NewEventID(raw.instanceMasterID.String)
+		if err != nil {
+			return appshared.ErrCacheInvalidData
+		}
+		patch.SetSeriesInstance(masterID)
+	}
+	return nil
 }
 
 func decodeEventRange(raw rawCalendarEvent) (time.Time, time.Time, bool, error) {

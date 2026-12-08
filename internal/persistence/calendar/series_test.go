@@ -503,6 +503,7 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 	// online meeting columns.
 	db := env.accountDB.DB()
 	for _, statement := range []string{
+		`ALTER TABLE calendar_pending_event_creation DROP COLUMN recurrence_json`,
 		`DROP TABLE calendar_series_exception`,
 		`DROP TABLE mail_signature`,
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN is_all_day`,

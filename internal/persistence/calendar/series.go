@@ -433,7 +433,9 @@ func writeSeriesInstance(
 	return nil
 }
 
-// writeSeriesException remembers that the event id is an exception of the series masterID.
+// writeSeriesException remembers that the event id is an exception of the
+// series masterID, and drops the instance row of the occurrence it replaced so
+// a later change of the series template cannot overwrite the exception.
 func writeSeriesException(
 	ctx context.Context,
 	exec sqlExecutor,
@@ -442,6 +444,13 @@ func writeSeriesException(
 	id domainshared.EventID,
 	masterID domainshared.EventID,
 ) error {
+	if _, err := exec.ExecContext(
+		ctx,
+		`DELETE FROM calendar_series_instance`+seriesGenerationFilterSQL+` AND event_id = ?9`,
+		append(target.params(), table.isRebuild(), id.Value())...,
+	); err != nil {
+		return mapStorageError("drop calendar series instance of exception", err)
+	}
 	args := append(target.params(), id.Value(), table.isRebuild(), masterID.Value())
 	if _, err := exec.ExecContext(ctx, upsertSeriesExceptionSQL, args...); err != nil {
 		return mapStorageError("upsert calendar series exception", err)
