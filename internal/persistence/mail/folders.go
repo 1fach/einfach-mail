@@ -24,11 +24,21 @@ FROM mail_folders f
 WHERE f.account_id = ?1
 ORDER BY f.display_name, f.folder_id`
 
+// rebaselineUnreadSQL derives the uncached unread count from the provider's
+// report only while that report is fresh, so a folder the current sync never
+// refreshed keeps the count it had. Either way the report is spent: the next
+// derivation needs a new report.
 const rebaselineUnreadSQL = `UPDATE mail_folders AS f
-SET unread_uncached = MAX(0, f.unread_reported - ` + cachedUnreadSubquery + `)
+SET unread_uncached = CASE WHEN f.unread_reported_fresh = 1
+		THEN MAX(0, f.unread_reported - ` + cachedUnreadSubquery + `)
+		ELSE f.unread_uncached END,
+	unread_reported_fresh = 0
 WHERE f.account_id = ?1 AND f.folder_id = ?2`
 
 // ReplaceFolders replaces the visible folder tree and preserves stored folder kinds.
+//
+// Every row's unread report becomes fresh, and a saved folder delta cursor is
+// dropped because the snapshot did not come from that delta.
 func (c *Cache) ReplaceFolders(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -42,28 +52,71 @@ func (c *Cache) ReplaceFolders(
 	}
 
 	return c.withTx(ctx, func(tx *sql.Tx) error {
-		if err := resetSeenFoldersTable(ctx, tx); err != nil {
+		if err := replaceFolderRows(ctx, tx, accountID, folders); err != nil {
 			return err
 		}
-		for _, folder := range folders {
-			if err := upsertFolderRow(ctx, tx, accountID.Value(), folder); err != nil {
-				return err
-			}
+		return deleteFolderDeltaCursor(ctx, tx, accountID)
+	})
+}
+
+// ReplaceFoldersWithCursor replaces the visible folder tree as ReplaceFolders
+// does and saves cursor in the same transaction, so the tree and the position
+// that continues it never disagree.
+func (c *Cache) ReplaceFoldersWithCursor(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	folders []domainmail.Folder,
+	cursor domainmail.FolderDeltaCursor,
+) error {
+	if err := c.checkAccount(accountID); err != nil {
+		return err
+	}
+	if err := validateFolderSnapshot(accountID, folders); err != nil {
+		return err
+	}
+
+	return c.withTx(ctx, func(tx *sql.Tx) error {
+		if err := replaceFolderRows(ctx, tx, accountID, folders); err != nil {
+			return err
+		}
+		return saveFolderDeltaCursor(ctx, tx, accountID, cursor)
+	})
+}
+
+func replaceFolderRows(
+	ctx context.Context,
+	tx *sql.Tx,
+	accountID domainshared.AccountID,
+	folders []domainmail.Folder,
+) error {
+	if err := resetSeenFoldersTable(ctx, tx); err != nil {
+		return err
+	}
+	for _, folder := range folders {
+		if err := upsertFolderRow(ctx, tx, accountID.Value(), folder, true); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(
 			ctx,
-			`DELETE FROM mail_folders
-			 WHERE account_id = ?1
-			   AND folder_id NOT IN (SELECT folder_id FROM seen_mail_folders)`,
-			accountID.Value(),
+			`INSERT INTO seen_mail_folders (folder_id) VALUES (?1)`,
+			folder.Reference().FolderID().Value(),
 		); err != nil {
-			return mapStorageError("prune removed mail folders", err)
+			return mapStorageError("record seen mail folder", err)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM seen_mail_folders`); err != nil {
-			return mapStorageError("clear temp folder table", err)
-		}
-		return nil
-	})
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM mail_folders
+		 WHERE account_id = ?1
+		   AND folder_id NOT IN (SELECT folder_id FROM seen_mail_folders)`,
+		accountID.Value(),
+	); err != nil {
+		return mapStorageError("prune removed mail folders", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM seen_mail_folders`); err != nil {
+		return mapStorageError("clear temp folder table", err)
+	}
+	return nil
 }
 
 // HasUnresolvedFolderKinds reports whether any cached folder has an unknown kind
@@ -181,7 +234,10 @@ func resetSeenFoldersTable(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func upsertFolderRow(ctx context.Context, tx *sql.Tx, accountID string, folder domainmail.Folder) error {
+// upsertFolderRow writes a folder's tree position, name, and provider-reported
+// unread count. It keeps the stored kind and uncached unread count. fresh marks
+// the report as one the next completed message round may trust.
+func upsertFolderRow(ctx context.Context, tx *sql.Tx, accountID string, folder domainmail.Folder, fresh bool) error {
 	folderID := folder.Reference().FolderID().Value()
 	var parentID sql.NullString
 	if parent, hasParent := folder.Parent().Get(); hasParent {
@@ -194,26 +250,21 @@ func upsertFolderRow(ctx context.Context, tx *sql.Tx, accountID string, folder d
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO mail_folders (
-			account_id, folder_id, parent_folder_id, display_name, unread_reported
-		) VALUES (?1, ?2, ?3, ?4, ?5)
+			account_id, folder_id, parent_folder_id, display_name, unread_reported, unread_reported_fresh
+		) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 		ON CONFLICT (account_id, folder_id) DO UPDATE SET
 			parent_folder_id = excluded.parent_folder_id,
 			display_name = excluded.display_name,
-			unread_reported = excluded.unread_reported`,
+			unread_reported = excluded.unread_reported,
+			unread_reported_fresh = excluded.unread_reported_fresh`,
 		accountID,
 		folderID,
 		parentID,
 		folder.DisplayName(),
 		unreadReported,
+		fresh,
 	); err != nil {
 		return mapStorageError("upsert mail folder", err)
-	}
-	if _, err := tx.ExecContext(
-		ctx,
-		`INSERT INTO seen_mail_folders (folder_id) VALUES (?1)`,
-		folderID,
-	); err != nil {
-		return mapStorageError("record seen mail folder", err)
 	}
 	return nil
 }

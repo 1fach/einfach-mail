@@ -133,6 +133,25 @@ func TestAccountScopeMismatchRejectedAcrossAllMethods(t *testing.T) {
 				applicationtest.Folder(foreignFolder, domainshared.None[domainmail.FolderKind]()),
 			})
 		}},
+		{"LoadFolderDeltaCursor", func() error {
+			_, _, err := env.cache.LoadFolderDeltaCursor(ctx, env.otherID)
+			return err
+		}},
+		{"ClearFolderDeltaCursor", func() error { return env.cache.ClearFolderDeltaCursor(ctx, env.otherID) }},
+		{"ReplaceFoldersWithCursor", func() error {
+			return env.cache.ReplaceFoldersWithCursor(ctx, env.otherID, nil, domainmail.FolderDeltaCursor{})
+		}},
+		{"ApplyFolderDelta", func() error {
+			return env.cache.ApplyFolderDelta(ctx, env.otherID, nil, nil, domainmail.FolderDeltaCursor{})
+		}},
+		{"ApplyFolderDelta foreign item", func() error {
+			return env.cache.ApplyFolderDelta(ctx, env.accountID, []domainmail.Folder{
+				applicationtest.Folder(foreignFolder, domainshared.None[domainmail.FolderKind]()),
+			}, nil, domainmail.FolderDeltaCursor{})
+		}},
+		{"RebaselineFolderUnread", func() error {
+			return env.cache.RebaselineFolderUnread(ctx, foreignFolder, domainshared.None[domainmail.UnreadCount]())
+		}},
 		{"HasUnresolvedFolderKinds", func() error {
 			_, err := env.cache.HasUnresolvedFolderKinds(ctx, env.otherID)
 			return err

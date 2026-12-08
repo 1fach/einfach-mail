@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 7
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 28
+	LatestSchemaVersion = 29
 )
 
 type schemaMigration struct {
@@ -1132,6 +1132,27 @@ CREATE INDEX mail_contacts_order
 -- its repeat rule. A one-off creation leaves it NULL. No mail row, calendar
 -- sync checkpoint, or cached event changes, so no view resyncs.
 ALTER TABLE calendar_pending_event_creation ADD COLUMN recurrence_json TEXT;
+`,
+	}, {
+		version: 29,
+		sql: `
+-- The saved position of an account's folder hierarchy delta and the mailbox root
+-- ID that its top-level folders name as their parent. The link is an opaque
+-- provider URL and stays inside the encrypted database. A provider without a
+-- folder delta never writes a row, and replacing the folder tree without a
+-- cursor deletes it. No mail row or message checkpoint changes, so no folder
+-- rescans.
+CREATE TABLE mail_folder_sync_state (
+    account_id TEXT PRIMARY KEY NOT NULL,
+    delta_link TEXT NOT NULL CHECK (length(delta_link) > 0),
+    mailbox_root_id TEXT NOT NULL CHECK (length(mailbox_root_id) > 0)
+);
+
+-- 1 when the last write to unread_reported came from the provider in the
+-- current sync, so a completed message round may derive unread_uncached from
+-- it. Existing rows start at 0 and become fresh at the next folder sync.
+ALTER TABLE mail_folders ADD COLUMN unread_reported_fresh INTEGER NOT NULL DEFAULT 0
+    CHECK (unread_reported_fresh IN (0, 1));
 `,
 	},
 }

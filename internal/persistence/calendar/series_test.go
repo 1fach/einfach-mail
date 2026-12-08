@@ -504,6 +504,8 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 	db := env.accountDB.DB()
 	for _, statement := range []string{
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN recurrence_json`,
+		`ALTER TABLE mail_folders DROP COLUMN unread_reported_fresh`,
+		`DROP TABLE mail_folder_sync_state`,
 		`DROP TABLE calendar_series_exception`,
 		`DROP TABLE mail_signature`,
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN is_all_day`,
