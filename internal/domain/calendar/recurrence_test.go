@@ -271,3 +271,36 @@ func TestRecurrenceValuesHideTheirContentsInFormatting(t *testing.T) {
 		redacttest.AssertHides(t, value, markers...)
 	}
 }
+
+func TestRecurrenceMatchesConfirmedTreatsAWindowsZoneAsItsIANAName(t *testing.T) {
+	t.Parallel()
+	start := date(t, 2030, time.January, 7)
+	berlin := weeklyRecurrence(t, start, "Europe/Berlin")
+	windows := weeklyRecurrence(t, start, "W. Europe Standard Time")
+	if berlin.Equal(windows) || windows.Equal(berlin) {
+		t.Error("Equal must keep comparing the zone exactly")
+	}
+	if !berlin.MatchesConfirmed(windows) || !windows.MatchesConfirmed(berlin) || !berlin.MatchesConfirmed(berlin) {
+		t.Error("an IANA zone and its Windows ID must match once confirmed")
+	}
+	pattern, _ := calendar.NewDailyRecurrencePattern(1)
+	daily, _ := calendar.NewRecurrence(pattern, berlin.Range())
+	endDate, _ := calendar.NewEndDateRecurrenceRange(start, date(t, 2030, time.February, 7), "Europe/Berlin")
+	numbered, _ := calendar.NewNumberedRecurrenceRange(start, 4, "Europe/Berlin")
+	ends, _ := calendar.NewRecurrence(berlin.Pattern(), endDate)
+	counted, _ := calendar.NewRecurrence(berlin.Pattern(), numbered)
+	for name, other := range map[string]calendar.Recurrence{
+		"other pattern":    daily,
+		"other start date": weeklyRecurrence(t, date(t, 2030, time.January, 14), "W. Europe Standard Time"),
+		"other zone":       weeklyRecurrence(t, start, "Eastern Standard Time"),
+		"other range kind": ends,
+		"other count":      counted,
+	} {
+		if berlin.MatchesConfirmed(other) {
+			t.Errorf("%s must not match", name)
+		}
+	}
+	if ends.MatchesConfirmed(counted) {
+		t.Error("an end date and an occurrence count must not match")
+	}
+}

@@ -313,7 +313,7 @@ func seriesMasterTime(
 }
 
 // parseSeriesMasterDateTime parses a start or end that Graph sends in UTC, or
-// in zone when zone names a loadable IANA zone. A wall clock that does not
+// in zone, as an IANA name or the Windows time zone ID Graph reports for it. A wall clock that does not
 // exist in zone, as one inside a daylight saving gap, fails closed.
 func parseSeriesMasterDateTime(field Field[WireDateTimeTimeZone], zone string) (time.Time, bool, error) {
 	if field.State != FieldValue {
@@ -323,11 +323,11 @@ func parseSeriesMasterDateTime(field Field[WireDateTimeTimeZone], zone string) (
 	if dt.DateTime == nil || dt.TimeZone == nil || *dt.TimeZone == "UTC" {
 		return parseOptionalCalendarTime(field)
 	}
-	if zone == "" || zone == "Local" || *dt.TimeZone != zone {
+	if !calendar.SameTimeZone(*dt.TimeZone, zone) {
 		return time.Time{}, false, transport.ErrInvalidRecord
 	}
-	location, err := time.LoadLocation(zone)
-	if err != nil {
+	location, _, ok := calendar.LoadTimeZoneLocation(*dt.TimeZone)
+	if !ok {
 		return time.Time{}, false, transport.ErrInvalidRecord
 	}
 	wall, err := time.Parse(time.RFC3339Nano, *dt.DateTime+"Z")

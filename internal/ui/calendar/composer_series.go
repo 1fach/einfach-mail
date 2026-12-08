@@ -44,8 +44,8 @@ func (c *composer) recurringDraft(draft domaincalendar.EventDraft) (domaincalend
 
 // loadSeriesMaster fills the form from a loaded series. The form shows the
 // series' first occurrence in the zone the series keeps its local time in. A
-// series in a zone Go cannot load, or one the Repeat controls cannot express,
-// keeps its schedule and offers only the title, reminder, and online meeting.
+// series in a zone Go cannot map to an IANA zone, or one the Repeat controls
+// cannot express, keeps its schedule and offers only the title, reminder, and online meeting.
 func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMaster, firstDay time.Weekday) {
 	master := versioned.Master()
 	c.master = versioned
@@ -54,18 +54,20 @@ func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMast
 	c.scheduleLocked = true
 	if startDate, endExclusive, allDay := master.Time().AllDay(); allDay {
 		first, last := fromDomainDate(startDate), fromDomainDate(endExclusive).AddDays(-1)
-		c.allDay, c.seriesZone = true, time.UTC
+		c.allDay, c.seriesZone, c.seriesZoneName, c.seriesZoneLabel = true, time.UTC, "UTC", "UTC"
 		c.start, c.end = wallTime(first, defaultStartMinute, time.UTC), wallTime(last, defaultEndMinute, time.UTC)
 		c.scheduleLocked = zone != "UTC"
 	} else {
 		start, end, _ := master.Time().Timed()
 		c.allDay, c.start, c.end = false, start.UTC(), end.UTC()
-		if location, err := time.LoadLocation(zone); err == nil {
-			if zoneID, idErr := domaincalendar.NewTimeZoneID(zone); idErr == nil {
-				c.seriesZone, c.seriesZoneID = location, zoneID
-				c.start, c.end = start.In(location), end.In(location)
-				c.scheduleLocked = false
+		c.seriesZoneLabel = "UTC"
+		if location, displayIANA, ok := domaincalendar.LoadTimeZoneLocation(zone); ok {
+			c.seriesZone, c.seriesZoneName, c.seriesZoneLabel = location, zone, zone
+			if zone != displayIANA {
+				c.seriesZoneLabel = displayIANA + " (" + zone + ")"
 			}
+			c.start, c.end = start.In(location), end.In(location)
+			c.scheduleLocked = false
 		}
 	}
 	var expressible bool
@@ -121,8 +123,7 @@ func (c *composer) scheduleDraft(
 	subject string,
 	master domaincalendar.SeriesMaster,
 ) (domaincalendar.SeriesMasterUpdateDraft, draftError) {
-	zone := master.Recurrence().Range().TimeZone()
-	recurrence, draftErr := c.repeat.recurrence(c.start, zone)
+	recurrence, draftErr := c.repeat.recurrence(c.start, c.seriesZoneName)
 	if draftErr != draftOK {
 		return domaincalendar.SeriesMasterUpdateDraft{}, draftErr
 	}
@@ -152,7 +153,7 @@ func (c *composer) scheduleDraft(
 			Subject:    subject,
 			LocalStart: localStart,
 			LocalEnd:   localEnd,
-			TimeZone:   c.seriesZoneID,
+			TimeZone:   c.seriesZoneName,
 			Start:      start,
 			End:        end,
 			Recurrence: recurrence,

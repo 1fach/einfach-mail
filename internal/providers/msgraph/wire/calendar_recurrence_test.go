@@ -450,12 +450,11 @@ func TestAPI_RecurringSeriesCreateLoadUpdateAndDelete(t *testing.T) {
 		day := mustDate(t, 2030, time.January, 7)
 		localStart, _ := calendar.NewLocalDateTime(day, 10, 0, 0)
 		localEnd, _ := calendar.NewLocalDateTime(day, 11, 0, 0)
-		zone, _ := calendar.NewTimeZoneID(berlinZone)
 		draft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
 			Subject:    "Synthetic standup",
 			LocalStart: localStart,
 			LocalEnd:   localEnd,
-			TimeZone:   zone,
+			TimeZone:   berlinZone,
 			Start:      time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC),
 			End:        time.Date(2030, time.January, 7, 10, 0, 0, 0, time.UTC),
 			Recurrence: weeklyBerlinRecurrence(t),
@@ -745,11 +744,19 @@ func TestToCreatedSeriesMaster_ConfirmsUTCOrTheZoneTheDraftSent(t *testing.T) {
 			time.Date(2030, time.July, 1, 7, 0, 0, 0, time.UTC), false},
 		{"another IANA zone", winter, "2030-01-07T03:00:00.0000000", "2030-01-07T04:00:00.0000000", "America/New_York", "2030-01-07",
 			time.Time{}, true},
-		{"a Windows zone name", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "W. Europe Standard Time", "2030-01-07",
+		{"the Windows zone name of the draft's zone", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "W. Europe Standard Time", "2030-01-07",
+			time.Date(2030, time.January, 7, 8, 0, 0, 0, time.UTC), false},
+		{"the Windows zone name in summer", summer, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", "W. Europe Standard Time", "2030-07-01",
+			time.Date(2030, time.July, 1, 7, 0, 0, 0, time.UTC), false},
+		{"another Windows zone name", winter, "2030-01-07T03:00:00.0000000", "2030-01-07T04:00:00.0000000", "Eastern Standard Time", "2030-01-07",
+			time.Time{}, true},
+		{"a Windows zone name Graph cannot map", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "Customized Time Zone", "2030-01-07",
 			time.Time{}, true},
 		{"a zone that cannot be loaded", winter, "2030-01-07T09:00:00.0000000", "2030-01-07T10:00:00.0000000", "Mars/Olympus", "2030-01-07",
 			time.Time{}, true},
 		{"a wall clock inside a daylight saving gap", winter, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", berlinZone, "2030-03-31",
+			time.Time{}, true},
+		{"a wall clock inside a daylight saving gap in a Windows zone", winter, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", "W. Europe Standard Time", "2030-03-31",
 			time.Time{}, true},
 	}
 	for _, test := range tests {
@@ -797,8 +804,11 @@ func TestAPI_UpdateSeriesMasterConfirmsUTCOrTheZoneTheDraftSent(t *testing.T) {
 		{"summer wall clock one hour off", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T08:00:00.0000000", "2030-07-01T09:00:00.0000000", berlinZone, "2030-07-01", true},
 		{"summer UTC instant one hour off", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T08:00:00.0000000", "2030-07-01T09:00:00.0000000", "UTC", "2030-07-01", true},
 		{"another IANA zone", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T03:00:00.0000000", "2030-07-01T04:00:00.0000000", "America/New_York", "2030-07-01", true},
-		{"a Windows zone name", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", "W. Europe Standard Time", "2030-07-01", true},
+		{"the Windows zone name of the draft's zone", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", "W. Europe Standard Time", "2030-07-01", false},
+		{"another Windows zone name", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T03:00:00.0000000", "2030-07-01T04:00:00.0000000", "Eastern Standard Time", "2030-07-01", true},
+		{"a Windows zone name Graph cannot map", mustDate(t, 2030, time.July, 1), 9, "2030-07-01T09:00:00.0000000", "2030-07-01T10:00:00.0000000", "Customized Time Zone", "2030-07-01", true},
 		{"a wall clock inside a daylight saving gap", mustDate(t, 2030, time.July, 1), 9, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", berlinZone, "2030-07-01", true},
+		{"a wall clock inside a daylight saving gap in a Windows zone", mustDate(t, 2030, time.July, 1), 9, "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", "W. Europe Standard Time", "2030-07-01", true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -814,14 +824,13 @@ func TestAPI_UpdateSeriesMasterConfirmsUTCOrTheZoneTheDraftSent(t *testing.T) {
 			}
 			localStart, _ := calendar.NewLocalDateTime(test.day, test.hour, 0, 0)
 			localEnd, _ := calendar.NewLocalDateTime(test.day, test.hour+1, 0, 0)
-			zone, _ := calendar.NewTimeZoneID(berlinZone)
 			offset := time.Hour
 			if test.day == mustDate(t, 2030, time.July, 1) {
 				offset = 2 * time.Hour
 			}
 			startUTC := time.Date(test.day.Year(), test.day.Month(), test.day.Day(), test.hour, 0, 0, 0, time.UTC).Add(-offset)
 			draft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
-				Subject: "Synthetic standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: zone,
+				Subject: "Synthetic standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: berlinZone,
 				Start: startUTC, End: startUTC.Add(time.Hour), Recurrence: weeklyBerlinRecurrenceFrom(t, test.day),
 			})
 			if err != nil {

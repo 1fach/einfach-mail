@@ -96,6 +96,28 @@ func TestCreateRecurringEventOutcomes(t *testing.T) {
 			t.Error("an unconfirmed creation dropped its marker")
 		}
 	})
+	t.Run("a master in the same zone under its Windows name is a confirmation", func(t *testing.T) {
+		t.Parallel()
+		f := newCalendarFixture(t).synced(t)
+		creation := applicationtest.RecurringCreation(f.view, "Standup")
+		f.provider.CreateRecurringFn = func(creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error) {
+			return applicationtest.WithRecurrenceZone(applicationtest.CreatedSeriesMaster(creation, "new"), "Coordinated Universal Time"), nil
+		}
+		outcome, err := f.workflow.CreateEvent(context.Background(), creation)
+		if err != nil || outcome.Kind != appcalendar.CreationCached {
+			t.Fatalf("CreateEvent() = %+v, %v", outcome, err)
+		}
+	})
+	t.Run("a master in another zone is not a confirmation", func(t *testing.T) {
+		t.Parallel()
+		f := newCalendarFixture(t).synced(t)
+		f.provider.CreateRecurringFn = func(creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error) {
+			return applicationtest.WithRecurrenceZone(applicationtest.CreatedSeriesMaster(creation, "new"), "W. Europe Standard Time"), nil
+		}
+		if _, err := f.workflow.CreateEvent(context.Background(), applicationtest.RecurringCreation(f.view, "Standup")); !errors.Is(err, appcalendar.ErrInvalidConfirmation) {
+			t.Fatalf("CreateEvent() error = %v, want ErrInvalidConfirmation", err)
+		}
+	})
 	t.Run("a cache failure keeps the marker", func(t *testing.T) {
 		t.Parallel()
 		f := newCalendarFixture(t).synced(t)
@@ -194,7 +216,7 @@ func TestUpdateSeriesMasterScheduleChangeKeepsTheSyncMarker(t *testing.T) {
 		Subject:    source.Master().Subject(),
 		LocalStart: applicationtest.Must(domaincalendar.NewLocalDateTime(source.Master().Recurrence().Range().StartDate(), 11, 0, 0)),
 		LocalEnd:   applicationtest.Must(domaincalendar.NewLocalDateTime(source.Master().Recurrence().Range().StartDate(), 12, 0, 0)),
-		TimeZone:   applicationtest.Must(domaincalendar.NewTimeZoneID("UTC")),
+		TimeZone:   "UTC",
 		Start:      start.Add(2 * time.Hour),
 		End:        end.Add(2 * time.Hour),
 		Recurrence: source.Master().Recurrence(),
@@ -426,7 +448,7 @@ func TestSyncWriteRequiredViewsClearsTheMarkerOfEveryPeriodAfterAScheduleUpdate(
 		Subject:    "Synthetic series",
 		LocalStart: applicationtest.Must(domaincalendar.NewLocalDateTime(date, start.Hour()+1, 0, 0)),
 		LocalEnd:   applicationtest.Must(domaincalendar.NewLocalDateTime(date, end.Hour()+1, 0, 0)),
-		TimeZone:   applicationtest.Must(domaincalendar.NewTimeZoneID("UTC")),
+		TimeZone:   "UTC",
 		Start:      start.Add(time.Hour),
 		End:        end.Add(time.Hour),
 		Recurrence: master.Master().Recurrence(),

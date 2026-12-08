@@ -355,14 +355,17 @@ func TestSeriesLoadFailureIsShownAndNothingIsWritten(t *testing.T) {
 	}
 }
 
-const windowsZone = "W. Europe Standard Time"
+const (
+	windowsZone = "W. Europe Standard Time"
+	customZone  = "Customized Time Zone"
+)
 
-// windowsZoneSeries is a weekly series Graph keeps in a Windows zone name, which
-// Go cannot load.
-func windowsZoneSeries(view domaincalendar.ViewReference, id domainshared.EventID) domaincalendar.VersionedSeriesMaster {
+// zonedSeries is a weekly series the provider keeps in zone, as Graph does
+// with the Windows zone names it reports for IANA zones.
+func zonedSeries(view domaincalendar.ViewReference, id domainshared.EventID, zone string) domaincalendar.VersionedSeriesMaster {
 	day := view.Range().Start().AddDate(0, 0, 1)
 	pattern := applicationtest.Must(domaincalendar.NewWeeklyRecurrencePattern(1, []time.Weekday{day.Weekday()}, time.Sunday))
-	span := applicationtest.Must(domaincalendar.NewNoEndRecurrenceRange(domaincalendar.DateOf(day), windowsZone))
+	span := applicationtest.Must(domaincalendar.NewNoEndRecurrenceRange(domaincalendar.DateOf(day), zone))
 	return applicationtest.VersionedSeriesMaster(applicationtest.Must(domaincalendar.NewSeriesMaster(domaincalendar.SeriesMasterInput{
 		Reference:  view,
 		ID:         id,
@@ -372,12 +375,12 @@ func windowsZoneSeries(view domaincalendar.ViewReference, id domainshared.EventI
 	})))
 }
 
-func TestSeriesInAZoneGoCannotLoadKeepsItsScheduleAndSavesOnlyTheTemplate(t *testing.T) {
+func TestSeriesInAnUnmappedZoneKeepsItsScheduleAndSavesOnlyTheTemplate(t *testing.T) {
 	var updates []domaincalendar.SeriesMasterUpdate
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
 		h.provider.LoadSeriesFn = func(view domaincalendar.ViewReference, id domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error) {
-			return windowsZoneSeries(view, id), nil
+			return zonedSeries(view, id, customZone), nil
 		}
 		h.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
 			updates = append(updates, update)
@@ -389,7 +392,7 @@ func TestSeriesInAZoneGoCannotLoadKeepsItsScheduleAndSavesOnlyTheTemplate(t *tes
 	h.tt.Frame()
 
 	if !h.cal.composer.scheduleLocked || !h.tt.HasText(seriesScheduleLockedNote) {
-		t.Fatalf("a series in %q is not locked; note shown %v", windowsZone, h.tt.HasText(seriesScheduleLockedNote))
+		t.Fatalf("a series in %q is not locked; note shown %v", customZone, h.tt.HasText(seriesScheduleLockedNote))
 	}
 	for _, hidden := range []string{"Starts", "Ends", "Repeat", "Repeat every", "Repeat on"} {
 		if slices.Contains(h.tt.Texts(), hidden) {
@@ -405,8 +408,51 @@ func TestSeriesInAZoneGoCannotLoadKeepsItsScheduleAndSavesOnlyTheTemplate(t *tes
 		t.Fatalf("locked series update = %d updates, changes schedule %v", len(updates), len(updates) == 1 && updates[0].ChangesSchedule())
 	}
 	draft := updates[0].Draft()
-	if draft.Subject() != "Synthetic standup renamed" || draft.Recurrence().Range().TimeZone() != windowsZone {
-		t.Fatalf("draft = %q in %q, want the renamed title in %q", draft.Subject(), draft.Recurrence().Range().TimeZone(), windowsZone)
+	if draft.Subject() != "Synthetic standup renamed" || draft.Recurrence().Range().TimeZone() != customZone {
+		t.Fatalf("draft = %q in %q, want the renamed title in %q", draft.Subject(), draft.Recurrence().Range().TimeZone(), customZone)
+	}
+}
+
+func TestSeriesInAWindowsZoneEditsItsScheduleInTheMappedZone(t *testing.T) {
+	var updates []domaincalendar.SeriesMasterUpdate
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+		h.provider.LoadSeriesFn = func(view domaincalendar.ViewReference, id domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error) {
+			return zonedSeries(view, id, windowsZone), nil
+		}
+		h.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+			updates = append(updates, update)
+			return applicationtest.UpdatedSeriesMaster(update), nil
+		}
+	})
+	h.openSeriesDialog()
+	h.chooseScopeButton("Entire series")
+	h.tt.Frame()
+
+	composer := h.cal.composer
+	if composer.scheduleLocked || h.tt.HasText(seriesScheduleLockedNote) {
+		t.Fatalf("a series in %q is locked", windowsZone)
+	}
+	for _, shown := range []string{"Starts", "Ends", "Repeat every"} {
+		if !slices.Contains(h.tt.Texts(), shown) {
+			t.Errorf("%q is not shown for an editable series", shown)
+		}
+	}
+	if !h.tt.HasText("Times use Europe/Berlin (" + windowsZone + ").") {
+		t.Errorf("the form does not name the series' zone; texts = %v", h.tt.Texts())
+	}
+
+	composer.start, composer.end = composer.start.Add(time.Hour), composer.end.Add(time.Hour)
+	h.tt.Frame()
+	h.clickButton("Save changes")
+	h.waitFor("saved", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	if len(updates) != 1 || !updates[0].ChangesSchedule() {
+		t.Fatalf("schedule update = %d updates", len(updates))
+	}
+	draft := updates[0].Draft()
+	start, _, _ := draft.Time().Timed()
+	if draft.TimeZone() != windowsZone || draft.Recurrence().Range().TimeZone() != windowsZone || start.UTC().Hour() != 10 {
+		t.Fatalf("draft = %q / %q starting %v, want the series' own zone and 11:00 Berlin", draft.TimeZone(), draft.Recurrence().Range().TimeZone(), start)
 	}
 }
 
