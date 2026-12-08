@@ -155,6 +155,15 @@ func TestAPI_FolderDeltaRejectsUnsafeOrMalformedPages(t *testing.T) {
 		{"link without a state token", func(host string) string {
 			return `{"value":[],"@odata.deltaLink":"https://` + host + `/v1.0/me/mailFolders/delta"}`
 		}, transport.ErrUnsafeLink},
+		{"nextLink to another resource", func(host string) string {
+			return `{"value":[],"@odata.nextLink":"https://` + host + `/v1.0/me/messages/delta?$skiptoken=x"}`
+		}, transport.ErrUnsafeLink},
+		{"nextLink without a state token", func(host string) string {
+			return `{"value":[],"@odata.nextLink":"https://` + host + `/v1.0/me/mailFolders/delta"}`
+		}, transport.ErrUnsafeLink},
+		{"oversized nextLink", func(host string) string {
+			return `{"value":[],"@odata.nextLink":"https://` + host + `/v1.0/me/mailFolders/delta?$skiptoken=` + strings.Repeat("a", transport.MaxFolderDeltaURLBytes) + `"}`
+		}, transport.ErrResponseTooLarge},
 		{"link with userinfo", func(host string) string {
 			return `{"value":[],"@odata.deltaLink":"https://user@` + host + `/v1.0/me/mailFolders/delta?$deltatoken=x"}`
 		}, transport.ErrUnsafeLink},

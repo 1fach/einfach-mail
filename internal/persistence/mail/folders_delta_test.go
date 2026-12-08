@@ -401,3 +401,27 @@ func TestRebaselineFolderUnreadDerivesTheUncachedCountAndSpendsTheReport(t *test
 		t.Fatalf("uncached folder error = %v, want ErrCacheInvalidData", err)
 	}
 }
+
+func TestApplyFolderDeltaExpiresAReportAnEarlierInterruptedSyncLeftFresh(t *testing.T) {
+	t.Parallel()
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	// The folder list stores a fresh report, and the sync is interrupted before any message round spends it.
+	if err := env.cache.ReplaceFoldersWithCursor(ctx, env.accountID, env.folders(t,
+		folderSpec{name: "idle", unread: someUnread(4)},
+		folderSpec{name: "other"},
+	), testCursor("link-1")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next sync's folder delta does not mention idle, so its report is no longer current.
+	if err := env.cache.ApplyFolderDelta(ctx, env.accountID,
+		env.folders(t, folderSpec{name: "other", unread: someUnread(1)}), nil, testCursor("link-2")); err != nil {
+		t.Fatal(err)
+	}
+	env.commitRound(t, "idle", applicationtest.UpsertChange(applicationtest.MessageID("i1")))
+
+	if env.displayedUnread(t, "idle").IsSome() {
+		t.Fatal("a round derived a count from a report that an earlier sync left behind")
+	}
+}

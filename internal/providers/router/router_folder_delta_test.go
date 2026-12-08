@@ -24,10 +24,14 @@ func TestRouter_FolderDeltaAndUnreadDelegateOnlyForTheActiveAccount(t *testing.T
 
 	backend := newFakeBackend(appaccount.ProviderMicrosoftGraph, accountID, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.ViewOnlyCalendarCapabilities()))
 	round := domainmail.NewFolderDeltaRound(nil, domainmail.NewDeltaLink("link"), true)
-	backend.MailProvider.FolderDeltaFn = func(shared.Option[domainmail.FolderDeltaCursor]) (domainmail.FolderDeltaRound, error) {
+	var continuation shared.Option[domainmail.FolderDeltaCursor]
+	backend.MailProvider.FolderDeltaFn = func(c shared.Option[domainmail.FolderDeltaCursor]) (domainmail.FolderDeltaRound, error) {
+		continuation = c
 		return round, nil
 	}
-	backend.MailProvider.FolderUnreadFn = func(domainmail.FolderReference) (shared.Option[domainmail.UnreadCount], error) {
+	var askedAbout domainmail.FolderReference
+	backend.MailProvider.FolderUnreadFn = func(asked domainmail.FolderReference) (shared.Option[domainmail.UnreadCount], error) {
+		askedAbout = asked
 		return shared.Some(domainmail.UnreadCount(4)), nil
 	}
 	r := router.NewAccountProviderRouter(backend, nil, true)
@@ -42,13 +46,18 @@ func TestRouter_FolderDeltaAndUnreadDelegateOnlyForTheActiveAccount(t *testing.T
 		t.Fatalf("ConnectAccount: %v", err)
 	}
 
-	got, err := r.FolderDelta(context.Background(), accountID, none)
+	root, _ := shared.NewFolderID("root")
+	saved := shared.Some(domainmail.NewFolderDeltaCursor(domainmail.NewDeltaLink("saved"), root))
+	got, err := r.FolderDelta(context.Background(), accountID, saved)
 	if err != nil || got.NextLink().Value() != "link" || !got.IsInitial() {
 		t.Fatalf("FolderDelta = (%v, %v)", got, err)
 	}
+	if cursor, ok := continuation.Get(); !ok || cursor.DeltaLink().Value() != "saved" {
+		t.Fatalf("the backend saw continuation %v, want the saved cursor", continuation)
+	}
 	unread, err := r.FolderUnreadCount(context.Background(), folder)
-	if count, ok := unread.Get(); err != nil || !ok || count != 4 {
-		t.Fatalf("FolderUnreadCount = (%v, %v)", unread, err)
+	if count, ok := unread.Get(); err != nil || !ok || count != 4 || askedAbout != folder {
+		t.Fatalf("FolderUnreadCount = (%v, %v), backend asked about %v", unread, err, askedAbout)
 	}
 
 	if _, err := r.FolderDelta(context.Background(), other, none); !errors.Is(err, appshared.ErrAccountMismatch) {
