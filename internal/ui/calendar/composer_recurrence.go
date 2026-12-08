@@ -300,7 +300,7 @@ func (v *View) buildRepeatFields(c *ui.Context, comp *composer) {
 	})
 	switch form.choice {
 	case repeatWeekly:
-		ui.Row(c.Key("event-repeat-days")).Gap(theme.SpaceS).Children(func() {
+		ui.Row(c.Key("event-repeat-days")).Wrap().Gap(theme.SpaceS).Children(func() {
 			for day, name := range weekdayAbbreviations {
 				ui.Checkbox(c.Key("event-repeat-day-"+strings.ToLower(name)), &form.days[day], name)
 			}
