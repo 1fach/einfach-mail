@@ -3,6 +3,7 @@ package calendar_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -450,5 +451,72 @@ func TestSeriesCommitsRequireACachedSourceView(t *testing.T) {
 	otherSource := applicationtest.VersionedSeriesMaster(applicationtest.SeriesMaster(foreign, eventIDOf(t, "master-1"), "x"))
 	if err := env.cache.CommitSeriesMasterDeletion(ctx, otherSource); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
 		t.Errorf("a foreign account: error = %v", err)
+	}
+}
+
+func TestCalendarWriteSyncRequiredViewsListsOnlyMarkedViewsChronologically(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	ctx := context.Background()
+	views := januaryPeriodViews(env.accountID)
+	if got, err := env.cache.CalendarWriteSyncRequiredViews(ctx, env.accountID); err != nil || len(got) != 0 {
+		t.Fatalf("CalendarWriteSyncRequiredViews on an empty cache = %v, %v; want none", got, err)
+	}
+	// Sync in an order unlike the chronological one.
+	for _, view := range []domaincalendar.ViewReference{views.week, views.day, views.month, views.workWeek} {
+		syncViewDelta(t, env, view)
+	}
+	if got, err := env.cache.CalendarWriteSyncRequiredViews(ctx, env.accountID); err != nil || len(got) != 0 {
+		t.Fatalf("CalendarWriteSyncRequiredViews before a write = %v, %v; want none", got, err)
+	}
+	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, views.week); err != nil {
+		t.Fatalf("MarkCalendarWriteSyncRequired: %v", err)
+	}
+
+	want := []domaincalendar.ViewReference{views.month, views.workWeek, views.week, views.day}
+	requireViews := func(step string, want []domaincalendar.ViewReference) {
+		t.Helper()
+		got, err := env.cache.CalendarWriteSyncRequiredViews(ctx, env.accountID)
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("%s: views = %d, %v; want %d", step, len(got), err, len(want))
+		}
+		for i := range want {
+			if !got[i].Equal(want[i]) {
+				t.Fatalf("%s: view %d = %v, want %v", step, i, got[i].Range(), want[i].Range())
+			}
+		}
+	}
+	requireViews("after the write", want)
+
+	// Each sync clears only its own view.
+	syncViewDelta(t, env, views.month)
+	requireViews("after the month", want[1:])
+	syncViewDelta(t, env, views.workWeek)
+	requireViews("after the work week", []domaincalendar.ViewReference{views.week, views.day})
+	syncViewDelta(t, env, views.day)
+	requireViews("after the day", []domaincalendar.ViewReference{views.week})
+	syncViewDelta(t, env, views.week)
+	requireViews("after every view", nil)
+
+	// A view that never synced is not marked by a write.
+	unsynced := applicationtest.ViewBetween(env.accountID, time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2031, 1, 2, 0, 0, 0, 0, time.UTC))
+	if _, err := env.cache.EnsureView(ctx, unsynced); err != nil {
+		t.Fatalf("EnsureView: %v", err)
+	}
+	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, views.day); err != nil {
+		t.Fatalf("MarkCalendarWriteSyncRequired: %v", err)
+	}
+	if got, _ := env.cache.CalendarWriteSyncRequiredViews(ctx, env.accountID); slices.ContainsFunc(got, func(v domaincalendar.ViewReference) bool { return v.Equal(unsynced) }) {
+		t.Error("a view that never synced was listed as needing a sync")
+	}
+}
+
+func TestCalendarWriteSyncRequiredViewsRefusesAForeignAccount(t *testing.T) {
+	t.Parallel()
+
+	env := newCalendarTestEnv(t)
+	if _, err := env.cache.CalendarWriteSyncRequiredViews(context.Background(), env.otherID); !errors.Is(err, appshared.ErrCacheAccountMismatch) {
+		t.Fatalf("CalendarWriteSyncRequiredViews(foreign) = %v, want ErrCacheAccountMismatch", err)
 	}
 }

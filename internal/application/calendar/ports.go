@@ -205,6 +205,10 @@ type CalendarCache interface {
 	// AccountHasCalendarWriteSyncRequired reports whether any view still needs
 	// a sync after an event write.
 	AccountHasCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) (bool, error)
+	// CalendarWriteSyncRequiredViews returns every view of the account
+	// currently marked as needing a sync after an event write, in
+	// chronological order.
+	CalendarWriteSyncRequiredViews(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.ViewReference, error)
 	// ClearCalendarWriteSyncRequired clears every write marker of the account
 	// after a definitive provider outcome.
 	ClearCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) error

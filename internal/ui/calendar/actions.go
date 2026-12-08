@@ -226,7 +226,7 @@ func (v *View) submitCreation(c *composer) {
 // not in the cache until the period syncs, so it syncs instead.
 func (v *View) afterCreation(outcome appcalendar.CreationOutcome) {
 	if outcome.NeedsSync {
-		v.Refresh()
+		v.SyncWriteRequired()
 		return
 	}
 	v.reloadCachedView()
@@ -404,7 +404,7 @@ func (v *View) submitSeriesUpdate(c *composer) {
 				c.applySeriesUpdate(outcome, err)
 			}
 			if err == nil && outcome.NeedsSync {
-				v.Refresh()
+				v.SyncWriteRequired()
 				return
 			}
 			v.afterEventWrite(seriesUpdateNeedsSync(outcome, err))

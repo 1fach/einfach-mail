@@ -810,6 +810,10 @@ func (c *previewSessionCache) AccountHasCalendarWriteSyncRequired(context.Contex
 	return false, nil
 }
 
+func (c *previewSessionCache) CalendarWriteSyncRequiredViews(context.Context, domainshared.AccountID) ([]domaincalendar.ViewReference, error) {
+	return nil, nil
+}
+
 func (c *previewSessionCache) ClearCalendarWriteSyncRequired(context.Context, domainshared.AccountID) error {
 	return nil
 }

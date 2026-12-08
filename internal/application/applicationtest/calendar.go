@@ -162,6 +162,31 @@ func (c *CalendarCache) AccountHasCalendarWriteSyncRequired(
 	return slices.ContainsFunc(c.views, func(entry *viewEntry) bool { return entry.marked }), nil
 }
 
+// CalendarWriteSyncRequiredViews implements appcalendar.CalendarCache.
+func (c *CalendarCache) CalendarWriteSyncRequiredViews(
+	_ context.Context,
+	account domainshared.AccountID,
+) ([]domaincalendar.ViewReference, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("CalendarWriteSyncRequiredViews", account); err != nil {
+		return nil, err
+	}
+	var views []domaincalendar.ViewReference
+	for _, entry := range c.views {
+		if entry.marked {
+			views = append(views, entry.view)
+		}
+	}
+	slices.SortStableFunc(views, func(a, b domaincalendar.ViewReference) int {
+		if c := a.Range().Start().Compare(b.Range().Start()); c != 0 {
+			return c
+		}
+		return a.Range().End().Compare(b.Range().End())
+	})
+	return views, nil
+}
+
 // ClearCalendarWriteSyncRequired implements appcalendar.CalendarCache.
 func (c *CalendarCache) ClearCalendarWriteSyncRequired(_ context.Context, account domainshared.AccountID) error {
 	c.mu.Lock()
