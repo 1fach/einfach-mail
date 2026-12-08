@@ -172,9 +172,10 @@ func lastFolderChanges(changes []domainmail.FolderDeltaChange) []domainmail.Fold
 // visibleFolderTree builds the folders an initial round lists. Removed and
 // hidden folders, and every folder below a hidden one, are left out.
 //
-// It reports false unless the visible folders form one coherent tree: every
-// folder names a parent, all top-level folders share one parent that is not
-// itself listed (the mailbox root), and every folder reaches that root.
+// It reports false unless the visible folders form one coherent tree: there is
+// at least one, every folder names a parent, all top-level folders share one
+// parent that is not itself listed (the mailbox root), and every folder reaches
+// that root.
 func visibleFolderTree(
 	accountID domainshared.AccountID,
 	changes []domainmail.FolderDeltaChange,
@@ -196,9 +197,6 @@ func visibleFolderTree(
 		if _, isHidden := hidden[id]; !isHidden {
 			visible = append(visible, upserts[id])
 		}
-	}
-	if len(visible) == 0 {
-		return nil, none, false
 	}
 
 	listed := make(map[domainshared.FolderID]struct{}, len(visible))
