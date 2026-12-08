@@ -192,3 +192,62 @@ func TestAuthority_MessageDeltaResetLink(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthority_FolderDeltaURLs(t *testing.T) {
+	t.Parallel()
+
+	prod := mustProdAuthority(t)
+
+	start, err := prod.FolderDeltaURL()
+	if err != nil || start.Raw() != "https://graph.microsoft.com/v1.0/me/mailFolders/delta" {
+		t.Fatalf("FolderDeltaURL = (%q, %v)", start.Raw(), err)
+	}
+	unread, err := prod.FolderUnreadURL("id/with space")
+	if err != nil || unread.Raw() != "https://graph.microsoft.com/v1.0/me/mailFolders/id%2Fwith%20space?$select=unreadItemCount" {
+		t.Fatalf("FolderUnreadURL = (%q, %v)", unread.Raw(), err)
+	}
+	if _, err := prod.FolderUnreadURL(""); !errors.Is(err, transport.ErrInvalidRecord) {
+		t.Fatalf("FolderUnreadURL(empty) error = %v, want ErrInvalidRecord", err)
+	}
+
+	const base = "https://graph.microsoft.com/v1.0/me/mailFolders/delta"
+	for _, raw := range []string{
+		base + "?$skiptoken=abc",
+		base + "?$deltatoken=abc",
+	} {
+		link, err := prod.FolderDeltaContinuationURL(raw)
+		if err != nil || link.Raw() != raw {
+			t.Fatalf("FolderDeltaContinuationURL(%q) = (%q, %v), want the link unchanged", raw, link.Raw(), err)
+		}
+	}
+
+	for _, raw := range []string{
+		"",
+		base,
+		base + "?",
+		"https://evil.example/v1.0/me/mailFolders/delta?$deltatoken=abc",
+		"https://graph.microsoft.com.evil.example/v1.0/me/mailFolders/delta?$deltatoken=abc",
+		"http://graph.microsoft.com/v1.0/me/mailFolders/delta?$deltatoken=abc",
+		"https://graph.microsoft.com:8443/v1.0/me/mailFolders/delta?$deltatoken=abc",
+		"https://user@graph.microsoft.com/v1.0/me/mailFolders/delta?$deltatoken=abc",
+		"https://graph.microsoft.com/beta/me/mailFolders/delta?$deltatoken=abc",
+		"https://graph.microsoft.com/v1.0/me/mailFolders/delta/?$deltatoken=abc",
+		"https://graph.microsoft.com/v1.0/me/mailFolders?$deltatoken=abc",
+		"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=abc",
+		"https://graph.microsoft.com/v1.0/me/mailFolders/x/../delta?$deltatoken=abc",
+		base + "?$deltatoken=abc#fragment",
+	} {
+		if _, err := prod.FolderDeltaContinuationURL(raw); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("FolderDeltaContinuationURL(%q) error = %v, want ErrUnsafeLink", raw, err)
+		}
+	}
+
+	oversized := base + "?$deltatoken=" + strings.Repeat("a", transport.MaxFolderDeltaURLBytes)
+	if _, err := prod.FolderDeltaContinuationURL(oversized); !errors.Is(err, transport.ErrResponseTooLarge) {
+		t.Fatalf("oversized link error = %v, want ErrResponseTooLarge", err)
+	}
+	atLimit := base + "?$deltatoken=" + strings.Repeat("a", transport.MaxFolderDeltaURLBytes-len(base)-len("?$deltatoken="))
+	if _, err := prod.FolderDeltaContinuationURL(atLimit); err != nil {
+		t.Fatalf("link of exactly the cap error = %v, want accepted", err)
+	}
+}

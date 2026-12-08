@@ -48,6 +48,16 @@ const (
 	ReadMasterCategories
 	// ReadContacts reads the mailbox contacts that recipient suggestions use.
 	ReadContacts
+	// ReadFolderUnread reads one folder's unread count.
+	ReadFolderUnread
+)
+
+// FolderDeltaOperation distinguishes initial vs continuation folder hierarchy delta GETs.
+type FolderDeltaOperation int
+
+const (
+	FolderDeltaInitial FolderDeltaOperation = iota + 1
+	FolderDeltaContinuation
 )
 
 // CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.
@@ -199,6 +209,9 @@ func (c *Client) Get(
 	if op == ReadSearchMessages && resp.StatusCode == http.StatusBadRequest {
 		return nil, ErrSearchRejected
 	}
+	if op == ReadFolderUnread && resp.StatusCode == http.StatusNotFound {
+		return nil, ErrFolderNotFound
+	}
 	return classifyStandardRead(resp, c.maxBytes)
 }
 
@@ -303,6 +316,32 @@ func (c *Client) GetMessageDelta(
 		return MessageDeltaTransportResponse{}, err
 	}
 	return MessageDeltaTransportResponse{Body: body}, nil
+}
+
+// GetFolderDelta executes an initial or continuation folder hierarchy delta GET
+// with bounded 429 Retry-After retry and no redirects. A continuation that Graph
+// no longer accepts returns ErrDeltaCursorRejected.
+func (c *Client) GetFolderDelta(
+	ctx context.Context,
+	op FolderDeltaOperation,
+	target URL,
+	token *auth.AccessToken,
+) ([]byte, error) {
+	spec := requestSpec{
+		method:   http.MethodGet,
+		target:   target,
+		safeRead: true,
+	}
+	resp, err := c.doWithSafeRetry(ctx, spec, token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if op == FolderDeltaContinuation {
+		return classifyFolderDeltaContinuation(resp, c.maxBytes)
+	}
+	return classifyStandardRead(resp, c.maxBytes)
 }
 
 // GetCalendarDelta executes an initial or continuation calendar view delta GET with
