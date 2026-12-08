@@ -47,6 +47,9 @@ type textScreen struct {
 	// pageReady is the text that shows once the screen under a layer has
 	// loaded, when it is not the destination's usual text.
 	pageReady string
+	// footer is a button under the layer's scrolling form. The form's edge
+	// cuts a text just above it, and scrolling shows the text whole.
+	footer string
 }
 
 var textScreens = []textScreen{
@@ -71,7 +74,7 @@ var textScreens = []textScreen{
 	{name: "calendar-month-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Month", "+4 more"}, ready: "Quarterly Planning", layer: true, pageReady: "Architecture Sync"},
 	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
-		clicks: []string{"New event…"}, ready: "New calendar event", layer: true},
+		clicks: []string{"New event…"}, ready: "New calendar event", layer: true, footer: "Cancel"},
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		ready: "Einfach Mail Preview"},
 	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
@@ -103,6 +106,8 @@ type textScreenView struct {
 	// rules are the labels of elements drawn as a rule with no text, as the
 	// calendar's current-time line.
 	rules map[string]bool
+	// footer is the label of the button under the layer's form, if any.
+	footer string
 }
 
 // openTextScreen lays the screen out in a window of size under the desktop's
@@ -119,7 +124,7 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		Preferences: ui.Preferences{TextScale: scale},
 		Now:         testNow,
 	})
-	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s)}
+	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s), footer: s.footer}
 }
 
 // ruleLabels returns the labels of the screen's rules: elements with the
@@ -398,7 +403,7 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
 		// box.
-		if !ok || touchesEdge(got, size) {
+		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -476,6 +481,16 @@ func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 
 func touchesEdge(r ui.Rect, size windowSize) bool {
 	return r.X <= 0 || r.Y <= 0 || r.X+r.W >= float32(size.width) || r.Y+r.H >= float32(size.height)
+}
+
+// cutAboveFooter reports whether the box ends at the form that scrolls above
+// the layer's footer, where the form cuts a text instead of sizing it.
+func cutAboveFooter(tt *textScreenView, r ui.Rect) bool {
+	if tt.footer == "" {
+		return false
+	}
+	footer, ok := textBox(tt, tt.footer)
+	return ok && r.Y+r.H <= footer.Y && footer.Y-(r.Y+r.H) < 2*theme.SpaceL
 }
 
 func overlapArea(a, b ui.Rect) float32 {
