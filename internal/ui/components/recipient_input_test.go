@@ -3,6 +3,7 @@ package components
 import (
 	"slices"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -114,17 +115,18 @@ func TestApplyRecipientSuggestion(t *testing.T) {
 }
 
 type recipientApp struct {
-	to, other string
-	multi     bool
-	disabled  bool
-	autoFocus bool
-	list      []RecipientSuggestion
+	to, other     string
+	anchor, caret int
+	multi         bool
+	disabled      bool
+	autoFocus     bool
+	list          []RecipientSuggestion
 }
 
 func (a *recipientApp) view(c *ui.Context) {
 	theme.Install(c, false)
 	ui.Column(c).Gap(theme.SpaceS).Padding(theme.SpaceM).Children(func() {
-		RecipientInput(c, RecipientInputSpec{
+		a.anchor, a.caret = RecipientInput(c, RecipientInputSpec{
 			ID:          "to",
 			Label:       "To",
 			Placeholder: "name@example.test",
@@ -133,7 +135,7 @@ func (a *recipientApp) view(c *ui.Context) {
 			Multi:       a.multi,
 			Disabled:    a.disabled,
 			AutoFocus:   a.autoFocus,
-		})
+		}).TextAnchorCaret()
 		ui.TextInput(c.Key("other"), &a.other).Label("Subject")
 	})
 }
@@ -325,5 +327,169 @@ func TestRecipientInputSuggestsNothingWhileDisabled(t *testing.T) {
 	}
 	if app.to != "dav" {
 		t.Fatalf("a disabled field changed its value to %q", app.to)
+	}
+}
+
+func TestRecipientInputClickChoiceMovesCaretToEnd(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("cla")
+	if err := tt.Click("Claire Example"); err != nil {
+		t.Fatal(err)
+	}
+	wantPos := utf8.RuneCountInString("claire@example.test")
+	if app.to != "claire@example.test" || app.anchor != wantPos || app.caret != wantPos {
+		t.Fatalf("after click: value=%q anchor=%d caret=%d, want value=%q pos=%d",
+			app.to, app.anchor, app.caret, "claire@example.test", wantPos)
+	}
+	tt.Type("!")
+	if app.to != "claire@example.test!" {
+		t.Fatalf("value after typing = %q, want %q", app.to, "claire@example.test!")
+	}
+}
+
+func TestRecipientInputKeyboardChoiceMovesCaretToEnd(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("cla")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	wantPos := utf8.RuneCountInString("rock@example.test")
+	if app.to != "rock@example.test" || app.anchor != wantPos || app.caret != wantPos {
+		t.Fatalf("after keyboard choice: value=%q anchor=%d caret=%d, want value=%q pos=%d",
+			app.to, app.anchor, app.caret, "rock@example.test", wantPos)
+	}
+	tt.Type("!")
+	if app.to != "rock@example.test!" {
+		t.Fatalf("value after typing = %q, want %q", app.to, "rock@example.test!")
+	}
+}
+
+func TestRecipientInputMultiContinuesTypingAfterChoiceWithoutManualEnd(t *testing.T) {
+	app := newRecipientApp()
+	app.multi = true
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("cla")
+	if err := tt.Click("Claire Example"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(", dav")
+	tt.Key(0, ui.KeyEnter)
+	want := "claire@example.test, david@example.test"
+	wantPos := utf8.RuneCountInString(want)
+	if app.to != want || app.anchor != wantPos || app.caret != wantPos {
+		t.Fatalf("multi chained choice: value=%q anchor=%d caret=%d, want value=%q pos=%d",
+			app.to, app.anchor, app.caret, want, wantPos)
+	}
+}
+
+func TestRecipientInputPrefixCollisionPopupStaysClosedAfterChoice(t *testing.T) {
+	app := newRecipientApp()
+	app.list = []RecipientSuggestion{
+		{DisplayName: "Claire Example", Address: "claire@example.test"},
+		{DisplayName: "Claire Org", Address: "claire@example.test.org"},
+	}
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("cla")
+	if !tt.HasText("Claire Example") || !tt.HasText("Claire Org") {
+		t.Fatalf("expected both prefix-colliding suggestions; texts %q", tt.Texts())
+	}
+	if err := tt.Click("Claire Example"); err != nil {
+		t.Fatal(err)
+	}
+	if app.to != "claire@example.test" {
+		t.Fatalf("value after choosing = %q, want %q", app.to, "claire@example.test")
+	}
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("Claire Example") || tt.HasText("Claire Org") {
+		t.Fatalf("popup reopened or stayed open after choosing; texts %q", tt.Texts())
+	}
+}
+
+func TestRecipientInputMidStringCaretOnEqualAddressMovesCaretToEnd(t *testing.T) {
+	app := newRecipientApp()
+	app.list = []RecipientSuggestion{
+		{DisplayName: "Claire Example", Address: "claire@example.test"},
+		{DisplayName: "Claire Org", Address: "claire@example.test.org"},
+	}
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("claire@example.test")
+	if !tt.HasText("Claire Example") || !tt.HasText("Claire Org") {
+		t.Fatalf("expected prefix-colliding suggestions while text matches shorter address; texts %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyLeft)
+	wantEnd := utf8.RuneCountInString("claire@example.test")
+	if app.caret != wantEnd-1 {
+		t.Fatalf("caret after KeyLeft = %d, want %d", app.caret, wantEnd-1)
+	}
+	if err := tt.Click("Claire Example"); err != nil {
+		t.Fatal(err)
+	}
+	if app.to != "claire@example.test" || app.anchor != wantEnd || app.caret != wantEnd {
+		t.Fatalf("after clicking equal address: value=%q anchor=%d caret=%d, want value=%q pos=%d",
+			app.to, app.anchor, app.caret, "claire@example.test", wantEnd)
+	}
+	tt.Type("!")
+	if app.to != "claire@example.test!" {
+		t.Fatalf("value after typing = %q, want %q", app.to, "claire@example.test!")
+	}
+}
+
+func TestRecipientInputUndoRestoresTypedTextBeforeChoice(t *testing.T) {
+	app := newRecipientApp()
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("cla")
+	if err := tt.Click("Claire Example"); err != nil {
+		t.Fatal(err)
+	}
+	if app.to != "claire@example.test" {
+		t.Fatalf("value after choosing = %q, want %q", app.to, "claire@example.test")
+	}
+	tt.Key(ui.Cmd, ui.KeyZ)
+	if app.to != "cla" {
+		t.Fatalf("value after Undo = %q, want %q", app.to, "cla")
+	}
+}
+
+func TestRecipientInputChoiceShorterThanTypedQueryReplacesWholeValue(t *testing.T) {
+	app := newRecipientApp()
+	app.list = []RecipientSuggestion{
+		{DisplayName: "Alexander Example Extended Name", Address: "a@example.test"},
+	}
+	tt := ui.NewTester(app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Alexander Example Extended")
+	if err := tt.Click("Alexander Example Extended Name"); err != nil {
+		t.Fatal(err)
+	}
+	wantPos := utf8.RuneCountInString("a@example.test")
+	if app.to != "a@example.test" || app.anchor != wantPos || app.caret != wantPos {
+		t.Fatalf("after choosing shorter address: value=%q anchor=%d caret=%d, want value=%q pos=%d",
+			app.to, app.anchor, app.caret, "a@example.test", wantPos)
+	}
+	tt.Type(".")
+	if app.to != "a@example.test." {
+		t.Fatalf("value after typing = %q, want %q", app.to, "a@example.test.")
 	}
 }
