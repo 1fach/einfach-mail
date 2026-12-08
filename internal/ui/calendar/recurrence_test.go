@@ -526,3 +526,32 @@ func TestSyncActionClearsEveryPeriodAWriteMarked(t *testing.T) {
 		t.Error("the write notice is still shown")
 	}
 }
+
+// A schedule edit marks every synced period, as a creation does, and syncs
+// them all so the series stays editable.
+func TestChangingTheSeriesScheduleAfterBrowsingPeriodsLeavesWritesReady(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+		h.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+			return applicationtest.UpdatedSeriesMaster(update), nil
+		}
+	})
+	h.waitSynced()
+	h.switchTo("Day", PeriodDay)
+	h.switchTo("Month", PeriodMonth)
+	h.switchTo("Week", PeriodWeek)
+	h.openSeriesDialog()
+	h.chooseScopeButton("Entire series")
+	composer := h.cal.composer
+	composer.start, composer.end = composer.start.Add(time.Hour), composer.end.Add(time.Hour)
+	h.tt.Frame()
+	h.clickButton("Save changes")
+	h.waitFor("saved", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	h.waitFor("every marked period synced", func() bool {
+		marked, _ := h.cache.AccountHasCalendarWriteSyncRequired(context.Background(), h.view.AccountID())
+		return !marked && h.cal.status == statusUpToDate
+	})
+	if h.cal.writeReadiness != appshared.CalendarWriteReady {
+		t.Fatalf("readiness = %v after the schedule edit synced, want ready", h.cal.writeReadiness)
+	}
+}

@@ -932,3 +932,65 @@ func TestLoadedSeriesMasterFailsClosedOnAWallClockInsideADaylightSavingGap(t *te
 		})
 	}
 }
+
+// A wall clock Graph reports inside the spring-forward gap does not exist. Go
+// would resolve it to an instant, so the check must refuse it even when that
+// instant is the one the draft sent; the neighbouring valid wall clock confirms.
+func TestToCreatedSeriesMaster_RefusesAWallClockInsideADaylightSavingGap(t *testing.T) {
+	t.Parallel()
+	berlin, err := time.LoadLocation(berlinZone)
+	if err != nil {
+		t.Skipf("time zone data unavailable: %v", err)
+	}
+	day := mustDate(t, 2030, time.March, 31)
+	pattern, err := calendar.NewDailyRecurrencePattern(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span, err := calendar.NewNoEndRecurrenceRange(day, berlinZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := func(startUTC time.Time) calendar.EventCreation {
+		localStart, _ := calendar.NewLocalDateTime(day, 9, 0, 0)
+		localEnd, _ := calendar.NewLocalDateTime(day, 10, 0, 0)
+		zone, _ := calendar.NewTimeZoneID(berlinZone)
+		draft, err := calendar.NewTimedEventDraft(calendar.TimedEventInput{
+			Subject: "Synthetic standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: zone,
+			Start: startUTC, End: startUTC.Add(time.Hour),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if draft, err = draft.WithRecurrence(mustRecurrence(t, pattern, span)); err != nil {
+			t.Fatal(err)
+		}
+		creation, err := calendar.NewEventCreation(wideViewFor(t, 2030), draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return creation
+	}
+	gapInstant := time.Date(2030, time.March, 31, 2, 30, 0, 0, berlin).UTC()
+	for _, zone := range []string{berlinZone, "W. Europe Standard Time"} {
+		for name, tc := range map[string]struct {
+			start, end string
+			startUTC   time.Time
+			wantErr    bool
+		}{
+			"a start inside the gap": {"2030-03-31T02:30:00.0000000", "2030-03-31T04:30:00.0000000", gapInstant, true},
+			"the same hour after it": {"2030-03-31T03:30:00.0000000", "2030-03-31T04:30:00.0000000", time.Date(2030, time.March, 31, 1, 30, 0, 0, time.UTC), false},
+		} {
+			creation := build(tc.startUTC)
+			var event wire.WireCalendarEvent
+			reply := berlinSeriesReply(creation.ID().UUID().String(), tc.start, tc.end, zone, "2030-03-31")
+			if err := json.Unmarshal([]byte(reply), &event); err != nil {
+				t.Fatal(err)
+			}
+			_, err := event.ToCreatedSeriesMaster(creation)
+			if tc.wantErr != errors.Is(err, transport.ErrInvalidRecord) || (!tc.wantErr && err != nil) {
+				t.Errorf("%s in %q: error = %v, want invalid record = %v", name, zone, err, tc.wantErr)
+			}
+		}
+	}
+}

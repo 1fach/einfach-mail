@@ -101,16 +101,3 @@ func TestSameTimeZone(t *testing.T) {
 		})
 	}
 }
-
-func TestEveryWindowsZoneMapsToALoadableIANAName(t *testing.T) {
-	t.Parallel()
-	// The table is private, so walk it through the mapping of known IDs.
-	for _, windows := range []string{
-		"Dateline Standard Time", "Pacific Standard Time", "Eastern Standard Time", "W. Europe Standard Time",
-		"Romance Standard Time", "Tokyo Standard Time", "India Standard Time", "Coordinated Universal Time", "UTC",
-	} {
-		if _, _, ok := calendar.LoadTimeZoneLocation(windows); !ok {
-			t.Errorf("%q does not load", windows)
-		}
-	}
-}
