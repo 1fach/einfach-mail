@@ -32,7 +32,8 @@ func TestCalendarGraphURLsUseOnlyTheV1Endpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{support.Raw(), versioned.Raw()} {
+	events, _ := authority.PrimaryCalendarEventsURL()
+	for _, raw := range []string{support.Raw(), versioned.Raw(), events.Raw()} {
 		if !strings.Contains(raw, "/v1.0/") || strings.Contains(raw, "/beta") {
 			t.Errorf("URL %q is not a /v1.0/ URL", raw)
 		}
@@ -42,7 +43,7 @@ func TestCalendarGraphURLsUseOnlyTheV1Endpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	selected := strings.Split(parsed.Query().Get("$select"), ",")
-	for _, field := range []string{"isOnlineMeeting", "isReminderOn", "reminderMinutesBeforeStart", "onlineMeetingProvider", "changeKey"} {
+	for _, field := range []string{"isOnlineMeeting", "isReminderOn", "reminderMinutesBeforeStart", "onlineMeetingProvider", "seriesMasterId", "recurrence", "changeKey"} {
 		found := false
 		for _, name := range selected {
 			found = found || name == field

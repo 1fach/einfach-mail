@@ -32,7 +32,7 @@ const (
 	// ReplyContextSelect is the Graph $select projection for the addressing a reply all is computed from.
 	ReplyContextSelect = "id,from,sender,replyTo,toRecipients,ccRecipients"
 	// CalendarEventEditSelect is the Graph $select projection for versioned calendar event reads.
-	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,onlineMeetingProvider,changeKey"
+	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,onlineMeetingProvider,seriesMasterId,recurrence,changeKey"
 	// CalendarOnlineMeetingSupportSelect is the Graph $select projection that reads which online
 	// meeting providers the user's primary calendar allows and which one it defaults to.
 	CalendarOnlineMeetingSupportSelect = "allowedOnlineMeetingProviders,defaultOnlineMeetingProvider"

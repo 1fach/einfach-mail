@@ -811,11 +811,15 @@ func (r *AccountProviderRouter) CalendarViewSnapshot(
 	return backend.CalendarViewSnapshot(ctx, view)
 }
 
-// CreateEvent enforces CalendarActionCreateEvent before dispatching.
+// CreateEvent enforces CalendarActionCreateEvent before dispatching. A
+// recurring creation must use CreateRecurringEvent, so it is refused here.
 func (r *AccountProviderRouter) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if creation.Draft().IsRecurring() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
@@ -823,11 +827,15 @@ func (r *AccountProviderRouter) CreateEvent(
 	return backend.CreateEvent(ctx, creation)
 }
 
-// RecoverEventCreation enforces CalendarActionCreateEvent before dispatching.
+// RecoverEventCreation enforces CalendarActionCreateEvent before dispatching. A
+// recurring creation must use RecoverRecurringEventCreation, so it is refused here.
 func (r *AccountProviderRouter) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if creation.Draft().IsRecurring() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
@@ -835,12 +843,13 @@ func (r *AccountProviderRouter) RecoverEventCreation(
 	return backend.RecoverEventCreation(ctx, creation)
 }
 
-// LoadVersionedEvent enforces CalendarActionViewEvents before dispatching.
+// LoadVersionedEvent enforces CalendarActionViewEvents, and the recurring
+// action for a series occurrence, before dispatching.
 func (r *AccountProviderRouter) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
-	backend, err := r.requireCalendarActions(ctx, event.Reference().AccountID(), domainaccount.CalendarActionViewEvents)
+	backend, err := r.requireCalendarActions(ctx, event.Reference().AccountID(), appcalendar.RequiredLoadActions(event)...)
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, err
 	}
@@ -860,17 +869,89 @@ func (r *AccountProviderRouter) UpdateEvent(
 	return backend.UpdateEvent(ctx, update)
 }
 
-// DeleteEvent enforces CalendarActionDeleteEvent before dispatching.
+// DeleteEvent enforces CalendarActionDeleteEvent, and the recurring action for
+// a series occurrence, before dispatching.
 func (r *AccountProviderRouter) DeleteEvent(
 	ctx context.Context,
 	event domaincalendar.VersionedEvent,
 ) error {
 	accountID := event.Occurrence().Reference().AccountID()
-	backend, err := r.requireCalendarActions(ctx, accountID, domainaccount.CalendarActionDeleteEvent)
+	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredDeleteActions(event.Occurrence())...)
 	if err != nil {
 		return err
 	}
 	return backend.DeleteEvent(ctx, event)
+}
+
+// CreateRecurringEvent enforces the create and recurring actions before dispatching.
+func (r *AccountProviderRouter) CreateRecurringEvent(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	if !creation.Draft().IsRecurring() {
+		return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+	}
+	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
+	if err != nil {
+		return domaincalendar.SeriesMaster{}, err
+	}
+	return backend.CreateRecurringEvent(ctx, creation)
+}
+
+// RecoverRecurringEventCreation enforces the create and recurring actions before dispatching.
+func (r *AccountProviderRouter) RecoverRecurringEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	if !creation.Draft().IsRecurring() {
+		return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+	}
+	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
+	if err != nil {
+		return domaincalendar.SeriesMaster{}, err
+	}
+	return backend.RecoverRecurringEventCreation(ctx, creation)
+}
+
+// LoadVersionedSeriesMaster enforces the view and recurring actions before dispatching.
+func (r *AccountProviderRouter) LoadVersionedSeriesMaster(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	masterID domainshared.EventID,
+) (domaincalendar.VersionedSeriesMaster, error) {
+	backend, err := r.requireCalendarActions(ctx, view.AccountID(),
+		domainaccount.CalendarActionViewEvents, domainaccount.CalendarActionWriteRecurringEvents)
+	if err != nil {
+		return domaincalendar.VersionedSeriesMaster{}, err
+	}
+	return backend.LoadVersionedSeriesMaster(ctx, view, masterID)
+}
+
+// UpdateSeriesMaster enforces the update and recurring actions before dispatching.
+func (r *AccountProviderRouter) UpdateSeriesMaster(
+	ctx context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+) (domaincalendar.SeriesMaster, error) {
+	accountID := update.Source().Master().Reference().AccountID()
+	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredSeriesMasterUpdateActions(update)...)
+	if err != nil {
+		return domaincalendar.SeriesMaster{}, err
+	}
+	return backend.UpdateSeriesMaster(ctx, update)
+}
+
+// DeleteSeriesMaster enforces the delete and recurring actions before dispatching.
+func (r *AccountProviderRouter) DeleteSeriesMaster(
+	ctx context.Context,
+	master domaincalendar.VersionedSeriesMaster,
+) error {
+	accountID := master.Master().Reference().AccountID()
+	backend, err := r.requireCalendarActions(ctx, accountID,
+		domainaccount.CalendarActionDeleteEvent, domainaccount.CalendarActionWriteRecurringEvents)
+	if err != nil {
+		return err
+	}
+	return backend.DeleteSeriesMaster(ctx, master)
 }
 
 func (r *AccountProviderRouter) requireActiveBackend() (Provider, activeBinding, error) {

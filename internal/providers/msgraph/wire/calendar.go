@@ -171,7 +171,8 @@ func (a *API) LoadVersionedCalendarEvent(
 		return calendar.VersionedEvent{}, err
 	}
 	occ := checked.versioned.Occurrence()
-	if !occ.Reference().Equal(event.Reference()) || occ.ID().Value() != event.ID().Value() {
+	if !occ.Reference().Equal(event.Reference()) || occ.ID().Value() != event.ID().Value() ||
+		!sameSeries(occ, event) {
 		return calendar.VersionedEvent{}, transport.ErrInvalidRecord
 	}
 	return checked.versioned, nil
@@ -271,6 +272,13 @@ func (a *API) DeleteCalendarEvent(
 	return a.transport.DeleteCalendarEvent(ctx, target, token, current.etag)
 }
 
+// sameSeries reports whether both occurrences are single events, or both
+// belong to the same series. An instance edited into an exception stays in its
+// series.
+func sameSeries(a, b calendar.Occurrence) bool {
+	return a.SeriesMasterID() == b.SeriesMasterID()
+}
+
 type checkedVersionedEvent struct {
 	versioned calendar.VersionedEvent
 	etag      string
@@ -320,7 +328,7 @@ func (a *API) currentVersionedEvent(
 	sameRef := curOcc.Reference().Equal(srcOcc.Reference())
 	sameID := curOcc.ID().Value() == srcOcc.ID().Value()
 	sameVersion := current.versioned.Version().Value() == source.Version().Value()
-	if !sameRef || !sameID || !sameVersion {
+	if !sameRef || !sameID || !sameVersion || !sameSeries(curOcc, srcOcc) {
 		return checkedVersionedEvent{}, transport.ErrCalendarEventChanged
 	}
 	return current, nil
@@ -356,20 +364,18 @@ type WireCalendarEvent struct {
 	OnlineMeetingProvider Field[string]               `json:"onlineMeetingProvider"`
 	IsReminderOn          Field[bool]                 `json:"isReminderOn"`
 	// ReminderMinutesBeforeStart keeps its previous value when isReminderOn is false.
-	ReminderMinutesBeforeStart Field[int] `json:"reminderMinutesBeforeStart"`
-	ChangeKey                  *string    `json:"changeKey"`
-	ODataETag                  *string    `json:"@odata.etag"`
-	Removed                    *Removed   `json:"@removed"`
+	ReminderMinutesBeforeStart Field[int]                     `json:"reminderMinutesBeforeStart"`
+	Recurrence                 Field[WirePatternedRecurrence] `json:"recurrence"`
+	ChangeKey                  *string                        `json:"changeKey"`
+	ODataETag                  *string                        `json:"@odata.etag"`
+	Removed                    *Removed                       `json:"@removed"`
 }
 
 // ToDeltaChange maps a sparse Graph calendar event into a domain calendar.DeltaChange.
 func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
-	if ev.ID == nil {
-		return calendar.DeltaChange{}, transport.ErrInvalidRecord
-	}
-	id, err := shared.NewEventID(*ev.ID)
+	id, err := ev.eventID()
 	if err != nil {
-		return calendar.DeltaChange{}, transport.ErrInvalidRecord
+		return calendar.DeltaChange{}, err
 	}
 	if ev.Removed != nil {
 		return calendar.NewRemovedChange(id), nil
@@ -381,18 +387,9 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 		return ev.seriesInstanceChange(id)
 	}
 
-	var patch calendar.OccurrencePatch
-	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
-	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
-	if err := ev.applyCalendarDetailFields(&patch); err != nil {
-		return calendar.DeltaChange{}, err
-	}
-	timePatch, hasTime, err := buildCalendarTimePatch(ev.Start, ev.End, ev.IsAllDay)
+	patch, err := ev.occurrencePatch()
 	if err != nil {
 		return calendar.DeltaChange{}, err
-	}
-	if hasTime {
-		patch.SetTime(timePatch)
 	}
 	if derefString(ev.EventType) == graphEventTypeException {
 		masterID, err := ev.seriesMasterID()
@@ -404,15 +401,45 @@ func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 	return calendar.NewUpsertChange(id, patch), nil
 }
 
+func (ev WireCalendarEvent) eventID() (shared.EventID, error) {
+	if ev.ID == nil {
+		return shared.EventID{}, transport.ErrInvalidRecord
+	}
+	id, err := shared.NewEventID(*ev.ID)
+	if err != nil {
+		return shared.EventID{}, transport.ErrInvalidRecord
+	}
+	return id, nil
+}
+
+// occurrencePatch maps every occurrence field the record carries.
+func (ev WireCalendarEvent) occurrencePatch() (calendar.OccurrencePatch, error) {
+	var patch calendar.OccurrencePatch
+	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
+	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
+	if err := ev.applyCalendarDetailFields(&patch); err != nil {
+		return calendar.OccurrencePatch{}, err
+	}
+	timePatch, hasTime, err := buildCalendarTimePatch(ev.Start, ev.End, ev.IsAllDay)
+	if err != nil {
+		return calendar.OccurrencePatch{}, err
+	}
+	if hasTime {
+		patch.SetTime(timePatch)
+	}
+	return patch, nil
+}
+
 // Graph sends a recurring series as one seriesMaster record with every field
 // and one sparse occurrence record per instance in the view. Exceptions and
 // single instances are ordinary events with every field. An exception also
 // names its master, the only link to it: deleting the series sends one
 // removal for the master and nothing for its exceptions.
 const (
-	graphEventTypeSeriesMaster = "seriesMaster"
-	graphEventTypeOccurrence   = "occurrence"
-	graphEventTypeException    = "exception"
+	graphEventTypeSingleInstance = "singleInstance"
+	graphEventTypeSeriesMaster   = "seriesMaster"
+	graphEventTypeOccurrence     = "occurrence"
+	graphEventTypeException      = "exception"
 )
 
 // seriesMasterID returns the series master a record of a series names.
@@ -470,30 +497,56 @@ func (ev WireCalendarEvent) seriesInstanceChange(id shared.EventID) (calendar.De
 	return calendar.NewSeriesInstanceChange(id, instance), nil
 }
 
-// ToOccurrence maps a complete Graph calendar event into a domain calendar.Occurrence.
+// ToOccurrence maps a complete Graph calendar event into a domain
+// calendar.Occurrence: a single event, or an instance or exception of a series.
+// A series master is not an occurrence.
 func (ev WireCalendarEvent) ToOccurrence(view calendar.ViewReference) (calendar.Occurrence, error) {
-	change, err := ev.ToDeltaChange()
+	id, err := ev.eventID()
+	if err != nil || ev.Removed != nil {
+		return calendar.Occurrence{}, transport.ErrInvalidRecord
+	}
+	patch, err := ev.occurrencePatch()
 	if err != nil {
 		return calendar.Occurrence{}, err
 	}
-	patch, isUpsert := change.Upsert()
-	if !isUpsert {
+	switch derefString(ev.EventType) {
+	case graphEventTypeSeriesMaster:
 		return calendar.Occurrence{}, transport.ErrInvalidRecord
+	case graphEventTypeOccurrence:
+		masterID, err := ev.seriesMasterID()
+		if err != nil {
+			return calendar.Occurrence{}, err
+		}
+		patch.SetSeriesInstance(masterID)
+	case graphEventTypeException:
+		masterID, err := ev.seriesMasterID()
+		if err != nil {
+			return calendar.Occurrence{}, err
+		}
+		patch.SetSeriesException(masterID)
 	}
-	occ, err := patch.NewOccurrence(view, change.ID())
+	occ, err := patch.NewOccurrence(view, id)
 	if err != nil {
 		return calendar.Occurrence{}, transport.ErrInvalidRecord
 	}
 	return occ, nil
 }
 
-// ToCreatedOccurrence verifies transactionId and maps a newly created Graph event.
+// ToCreatedOccurrence verifies transactionId and maps a newly created one-off Graph event.
 func (ev WireCalendarEvent) ToCreatedOccurrence(creation calendar.EventCreation) (calendar.Occurrence, error) {
 	expectedTxID := creation.ID().UUID().String()
-	if ev.TransactionID == nil || *ev.TransactionID != expectedTxID {
+	if ev.TransactionID == nil || *ev.TransactionID != expectedTxID || ev.isSeriesRecord() {
 		return calendar.Occurrence{}, transport.ErrInvalidRecord
 	}
 	return ev.ToOccurrence(creation.View())
+}
+
+func (ev WireCalendarEvent) isSeriesRecord() bool {
+	switch derefString(ev.EventType) {
+	case graphEventTypeSeriesMaster, graphEventTypeOccurrence, graphEventTypeException:
+		return true
+	}
+	return false
 }
 
 // ToVersionedEvent validates editable write-shape constraints and extracts changeKey.
@@ -516,13 +569,20 @@ func (ev WireCalendarEvent) ToVersionedEvent(view calendar.ViewReference) (calen
 }
 
 func (ev WireCalendarEvent) hasSupportedWriteShape() bool {
-	isSingle := ev.EventType != nil && *ev.EventType == "singleInstance"
+	editableType := false
+	switch derefString(ev.EventType) {
+	case graphEventTypeSingleInstance:
+		editableType = true
+	case graphEventTypeOccurrence, graphEventTypeException:
+		_, err := ev.seriesMasterID()
+		editableType = err == nil
+	}
 	isOrg := ev.IsOrganizer != nil && *ev.IsOrganizer
 	noAttendees := ev.Attendees != nil && len(*ev.Attendees) == 0
 	knownOnline := ev.IsOnlineMeeting.State == FieldValue
 	knownAllDay := ev.IsAllDay.State == FieldValue
 	validSubject := ev.Subject.State == FieldValue && isValidEditableSubject(ev.Subject.Value)
-	return isSingle && isOrg && noAttendees && knownOnline && knownAllDay && validSubject
+	return editableType && isOrg && noAttendees && knownOnline && knownAllDay && validSubject
 }
 
 func isValidEditableSubject(subject string) bool {
@@ -765,6 +825,12 @@ type wireEventDetails struct {
 
 func (d wireEventDetails) isEmpty() bool { return d == wireEventDetails{} }
 
+// currentDetails is the reminder and online meeting an existing event has.
+type currentDetails struct {
+	reminder      shared.Option[calendar.Reminder]
+	onlineMeeting bool
+}
+
 // eventDetails encodes what a draft requests of an event's reminder and
 // online meeting. A nil source is a new event, which takes every specified
 // value. For an existing event it leaves out a value the source already has,
@@ -773,27 +839,27 @@ func (d wireEventDetails) isEmpty() bool { return d == wireEventDetails{} }
 func eventDetails(
 	reminder calendar.ReminderSetting,
 	onlineMeeting calendar.OnlineMeetingSetting,
-	source *calendar.Occurrence,
+	source *currentDetails,
 ) wireEventDetails {
 	var details wireEventDetails
 	switch requested, on := reminder.Reminder(); {
 	case on:
-		if source == nil || source.Reminder() != shared.Some(requested) {
+		if source == nil || source.reminder != shared.Some(requested) {
 			minutes := requested.Minutes()
 			details.IsReminderOn, details.ReminderMinutesBeforeStart = ptr(true), &minutes
 		}
 	case reminder.Kind() == calendar.ReminderOff:
-		if source == nil || source.Reminder().IsSome() {
+		if source == nil || source.reminder.IsSome() {
 			details.IsReminderOn = ptr(false)
 		}
 	}
 	switch provider, on := onlineMeeting.Provider(); {
 	case on:
-		if source == nil || !source.IsOnlineMeeting() {
+		if source == nil || !source.onlineMeeting {
 			details.IsOnlineMeeting, details.OnlineMeetingProvider = ptr(true), provider.WireValue()
 		}
 	case onlineMeeting.Kind() == calendar.OnlineMeetingOff:
-		if source == nil || source.IsOnlineMeeting() {
+		if source == nil || source.onlineMeeting {
 			details.IsOnlineMeeting = ptr(false)
 		}
 	}
@@ -802,6 +868,9 @@ func eventDetails(
 
 // EncodeCreateCalendarEventRequest encodes a POST /me/calendar/events payload with transactionId.
 func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, error) {
+	if creation.Draft().IsRecurring() {
+		return nil, transport.ErrInvalidRecord
+	}
 	occurrenceTime := creation.Draft().Time()
 	start, end, err := encodeTimeRange(occurrenceTime)
 	if err != nil {
@@ -862,7 +931,10 @@ func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, erro
 		}
 	}
 
-	details := eventDetails(draft.Reminder(), draft.OnlineMeeting(), &source)
+	details := eventDetails(
+		draft.Reminder(), draft.OnlineMeeting(),
+		&currentDetails{reminder: source.Reminder(), onlineMeeting: source.IsOnlineMeeting()},
+	)
 	if subjectPtr == nil && startPtr == nil && details.isEmpty() {
 		return nil, transport.ErrInvalidRecord
 	}
@@ -902,6 +974,17 @@ func confirmCalendarEventUpdate(
 	}
 	patch, isUpsert := change.Upsert()
 	if !isUpsert || change.ID().Value() != update.Source().Occurrence().ID().Value() {
+		return calendar.Occurrence{}, transport.ErrCalendarEventUpdateOutcomeUnknown
+	}
+	source := update.Source().Occurrence()
+	exceptionOf, isException := change.ExceptionOf()
+	if source.IsRecurring() {
+		// Editing one occurrence of a series makes it an exception of that series.
+		if sourceMaster, _ := source.SeriesMasterID().Get(); !isException || exceptionOf.Value() != sourceMaster.Value() {
+			return calendar.Occurrence{}, transport.ErrCalendarEventUpdateOutcomeUnknown
+		}
+		patch.SetSeriesException(exceptionOf)
+	} else if isException {
 		return calendar.Occurrence{}, transport.ErrCalendarEventUpdateOutcomeUnknown
 	}
 	updated := current.Occurrence()
