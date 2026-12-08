@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -349,5 +350,60 @@ func TestSeriesLoadFailureIsShownAndNothingIsWritten(t *testing.T) {
 	})
 	if h.provider.Count("UpdateSeriesMaster") != 0 {
 		t.Fatal("a series that failed to load was written")
+	}
+}
+
+const windowsZone = "W. Europe Standard Time"
+
+// windowsZoneSeries is a weekly series Graph keeps in a Windows zone name, which
+// Go cannot load.
+func windowsZoneSeries(view domaincalendar.ViewReference, id domainshared.EventID) domaincalendar.VersionedSeriesMaster {
+	day := view.Range().Start().AddDate(0, 0, 1)
+	pattern := applicationtest.Must(domaincalendar.NewWeeklyRecurrencePattern(1, []time.Weekday{day.Weekday()}, time.Sunday))
+	span := applicationtest.Must(domaincalendar.NewNoEndRecurrenceRange(domaincalendar.DateOf(day), windowsZone))
+	return applicationtest.VersionedSeriesMaster(applicationtest.Must(domaincalendar.NewSeriesMaster(domaincalendar.SeriesMasterInput{
+		Reference:  view,
+		ID:         id,
+		Subject:    "Synthetic standup",
+		Time:       applicationtest.Must(domaincalendar.NewTimedOccurrence(day.Add(9*time.Hour), day.Add(10*time.Hour))),
+		Recurrence: applicationtest.Must(domaincalendar.NewRecurrence(pattern, span)),
+	})))
+}
+
+func TestSeriesInAZoneGoCannotLoadKeepsItsScheduleAndSavesOnlyTheTemplate(t *testing.T) {
+	var updates []domaincalendar.SeriesMasterUpdate
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+		h.provider.LoadSeriesFn = func(view domaincalendar.ViewReference, id domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error) {
+			return windowsZoneSeries(view, id), nil
+		}
+		h.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+			updates = append(updates, update)
+			return applicationtest.UpdatedSeriesMaster(update), nil
+		}
+	})
+	h.openSeriesDialog()
+	h.chooseScopeButton("Entire series")
+	h.tt.Frame()
+
+	if !h.cal.composer.scheduleLocked || !h.tt.HasText(seriesScheduleLockedNote) {
+		t.Fatalf("a series in %q is not locked; note shown %v", windowsZone, h.tt.HasText(seriesScheduleLockedNote))
+	}
+	for _, hidden := range []string{"Starts", "Ends", "Repeat", "Repeat every", "Repeat on"} {
+		if slices.Contains(h.tt.Texts(), hidden) {
+			t.Errorf("%q is shown for a series whose schedule is locked", hidden)
+		}
+	}
+
+	h.cal.composer.subject = "Synthetic standup renamed"
+	h.tt.Frame()
+	h.clickButton("Save changes")
+	h.waitFor("saved", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	if len(updates) != 1 || updates[0].ChangesSchedule() {
+		t.Fatalf("locked series update = %d updates, changes schedule %v", len(updates), len(updates) == 1 && updates[0].ChangesSchedule())
+	}
+	draft := updates[0].Draft()
+	if draft.Subject() != "Synthetic standup renamed" || draft.Recurrence().Range().TimeZone() != windowsZone {
+		t.Fatalf("draft = %q in %q, want the renamed title in %q", draft.Subject(), draft.Recurrence().Range().TimeZone(), windowsZone)
 	}
 }

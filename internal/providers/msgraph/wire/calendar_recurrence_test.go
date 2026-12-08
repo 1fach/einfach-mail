@@ -888,3 +888,38 @@ func TestToSeriesMaster_IgnoresPlaceholderWeekdaysOnTypesThatDoNotUseThem(t *tes
 		})
 	}
 }
+
+func TestLoadedSeriesMasterFailsClosedOnAWallClockInsideADaylightSavingGap(t *testing.T) {
+	t.Parallel()
+	// 2030-03-31 02:00 Europe/Berlin springs forward to 03:00, so 02:30 never
+	// happens. The reply is otherwise the same valid series.
+	tests := []struct {
+		name    string
+		start   string
+		end     string
+		wantErr bool
+	}{
+		{"a wall clock after the gap", "2030-03-31T03:30:00.0000000", "2030-03-31T04:30:00.0000000", false},
+		{"a wall clock inside the gap", "2030-03-31T02:30:00.0000000", "2030-03-31T03:30:00.0000000", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var event wire.WireCalendarEvent
+			if err := json.Unmarshal([]byte(berlinSeriesReply("", test.start, test.end, berlinZone, "2030-03-31")), &event); err != nil {
+				t.Fatal(err)
+			}
+			view := wideViewFor(t, 2030)
+			_, masterErr := event.ToSeriesMaster(view)
+			_, versionedErr := event.ToVersionedSeriesMaster(view)
+			for name, err := range map[string]error{"ToSeriesMaster": masterErr, "ToVersionedSeriesMaster": versionedErr} {
+				if test.wantErr && !errors.Is(err, transport.ErrInvalidRecord) {
+					t.Errorf("%s error = %v, want ErrInvalidRecord", name, err)
+				}
+				if !test.wantErr && err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
+		})
+	}
+}
