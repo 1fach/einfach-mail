@@ -28,6 +28,7 @@ type MailCache struct {
 	mu              sync.Mutex
 	account         domainshared.AccountID
 	folders         []domainmail.Folder
+	deltaCursor     domainshared.Option[domainmail.FolderDeltaCursor]
 	messages        map[domainmail.FolderReference][]cachedEntry
 	states          map[domainmail.FolderReference]appmail.SyncState
 	writeMarkers    map[domainmail.FolderReference]bool
@@ -161,7 +162,147 @@ func (c *MailCache) ReplaceFolders(_ context.Context, account domainshared.Accou
 		return err
 	}
 	c.folders = slices.Clone(folders)
+	c.deltaCursor = domainshared.None[domainmail.FolderDeltaCursor]()
 	return nil
+}
+
+// LoadFolderDeltaCursor implements appmail.MailCache.
+func (c *MailCache) LoadFolderDeltaCursor(_ context.Context, account domainshared.AccountID) (domainmail.FolderDeltaCursor, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadFolderDeltaCursor", account); err != nil {
+		return domainmail.FolderDeltaCursor{}, false, err
+	}
+	cursor, found := c.deltaCursor.Get()
+	return cursor, found, nil
+}
+
+// ClearFolderDeltaCursor implements appmail.MailCache.
+func (c *MailCache) ClearFolderDeltaCursor(_ context.Context, account domainshared.AccountID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ClearFolderDeltaCursor", account); err != nil {
+		return err
+	}
+	c.deltaCursor = domainshared.None[domainmail.FolderDeltaCursor]()
+	return nil
+}
+
+// ReplaceFoldersWithCursor implements appmail.MailCache.
+func (c *MailCache) ReplaceFoldersWithCursor(
+	_ context.Context,
+	account domainshared.AccountID,
+	folders []domainmail.Folder,
+	cursor domainmail.FolderDeltaCursor,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReplaceFoldersWithCursor", account); err != nil {
+		return err
+	}
+	c.folders = slices.Clone(folders)
+	c.deltaCursor = domainshared.Some(cursor)
+	return nil
+}
+
+// ApplyFolderDelta implements appmail.MailCache. It mirrors the real cache:
+// upserts keep a folder's kind, removals cascade to children, and a round that
+// leaves a missing parent or a parent cycle changes nothing.
+func (c *MailCache) ApplyFolderDelta(
+	_ context.Context,
+	account domainshared.AccountID,
+	upserts []domainmail.Folder,
+	removed []domainshared.FolderID,
+	cursor domainmail.FolderDeltaCursor,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ApplyFolderDelta", account); err != nil {
+		return err
+	}
+	next := slices.Clone(c.folders)
+	for _, upsert := range upserts {
+		at := slices.IndexFunc(next, func(f domainmail.Folder) bool { return f.Reference() == upsert.Reference() })
+		if at < 0 {
+			next = append(next, upsert)
+			continue
+		}
+		merged := upsert.WithKind(next[at].Kind())
+		if !upsert.UnreadCount().IsSome() {
+			merged = merged.WithUnreadCount(next[at].UnreadCount())
+		}
+		next[at] = merged
+	}
+	for _, id := range removed {
+		next = removeFolderTree(next, id)
+	}
+	if !validFolderTree(next) {
+		return appshared.ErrCacheInvalidData
+	}
+	c.folders = next
+	c.deltaCursor = domainshared.Some(cursor)
+	return nil
+}
+
+// RebaselineFolderUnread implements appmail.MailCache.
+func (c *MailCache) RebaselineFolderUnread(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	unread domainshared.Option[domainmail.UnreadCount],
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("RebaselineFolderUnread", folder.AccountID()); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(c.folders, func(f domainmail.Folder) bool { return f.Reference() == folder })
+	if at < 0 {
+		return appshared.ErrCacheInvalidData
+	}
+	c.folders[at] = c.folders[at].WithUnreadCount(unread)
+	return nil
+}
+
+func removeFolderTree(folders []domainmail.Folder, id domainshared.FolderID) []domainmail.Folder {
+	gone := map[domainshared.FolderID]struct{}{id: {}}
+	for grew := true; grew; {
+		grew = false
+		for _, folder := range folders {
+			parent, ok := folder.Parent().Get()
+			if _, parentGone := gone[parent.FolderID()]; ok && parentGone {
+				if _, already := gone[folder.Reference().FolderID()]; !already {
+					gone[folder.Reference().FolderID()] = struct{}{}
+					grew = true
+				}
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(folders), func(f domainmail.Folder) bool {
+		_, remove := gone[f.Reference().FolderID()]
+		return remove
+	})
+}
+
+func validFolderTree(folders []domainmail.Folder) bool {
+	parents := make(map[domainshared.FolderID]domainshared.Option[domainmail.FolderReference], len(folders))
+	for _, folder := range folders {
+		parents[folder.Reference().FolderID()] = folder.Parent()
+	}
+	for _, folder := range folders {
+		id := folder.Reference().FolderID()
+		for steps := 0; ; steps++ {
+			parent, known := parents[id]
+			if !known || steps > len(folders) {
+				return false
+			}
+			next, hasParent := parent.Get()
+			if !hasParent {
+				break
+			}
+			id = next.FolderID()
+		}
+	}
+	return true
 }
 
 // HasUnresolvedFolderKinds implements appmail.MailCache.
@@ -834,6 +975,10 @@ type MailProvider struct {
 	Capabilities   domainaccount.MailCapabilities
 	CapabilitiesFn func() (domainaccount.MailCapabilities, error)
 	Folders        []domainmail.Folder
+	// FolderDeltaFn scripts FolderDelta. Without it the provider has no folder delta.
+	FolderDeltaFn func(continuation domainshared.Option[domainmail.FolderDeltaCursor]) (domainmail.FolderDeltaRound, error)
+	// FolderUnreadFn scripts FolderUnreadCount. Without it the provider cannot read one folder's count.
+	FolderUnreadFn func(folder domainmail.FolderReference) (domainshared.Option[domainmail.UnreadCount], error)
 	Hierarchy      func() (appmail.FolderHierarchySnapshot, error)
 	Kinds          func() (domainmail.FolderKindResolution, error)
 	WellKnown      map[domainmail.FolderKind]domainmail.FolderReference
@@ -985,6 +1130,31 @@ func (p *MailProvider) MailCapabilities(context.Context, domainshared.AccountID)
 func (p *MailProvider) ListFolders(context.Context, domainshared.AccountID) ([]domainmail.Folder, error) {
 	p.Record("ListFolders")
 	return slices.Clone(p.Folders), nil
+}
+
+// FolderDelta implements appmail.MailProvider.
+func (p *MailProvider) FolderDelta(
+	_ context.Context,
+	_ domainshared.AccountID,
+	continuation domainshared.Option[domainmail.FolderDeltaCursor],
+) (domainmail.FolderDeltaRound, error) {
+	p.Record("FolderDelta")
+	if p.FolderDeltaFn == nil {
+		return domainmail.FolderDeltaRound{}, appshared.ErrUnsupportedOperation
+	}
+	return p.FolderDeltaFn(continuation)
+}
+
+// FolderUnreadCount implements appmail.MailProvider.
+func (p *MailProvider) FolderUnreadCount(
+	_ context.Context,
+	folder domainmail.FolderReference,
+) (domainshared.Option[domainmail.UnreadCount], error) {
+	p.Record("FolderUnreadCount")
+	if p.FolderUnreadFn == nil {
+		return domainshared.None[domainmail.UnreadCount](), appshared.ErrUnsupportedOperation
+	}
+	return p.FolderUnreadFn(folder)
 }
 
 // FreshFolderHierarchy implements appmail.MailProvider.

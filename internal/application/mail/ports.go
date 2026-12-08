@@ -239,6 +239,39 @@ type MailCache interface {
 	// displayed count follows it only when a delta round completes. Folder
 	// kinds are ignored: a cached folder keeps its stored kind.
 	ReplaceFolders(ctx context.Context, accountID domainshared.AccountID, folders []domainmail.Folder) error
+	// LoadFolderDeltaCursor returns the saved folder delta cursor. It reports
+	// false when the cached tree did not come from a folder delta, which
+	// includes any tree stored by ReplaceFolders.
+	LoadFolderDeltaCursor(ctx context.Context, accountID domainshared.AccountID) (domainmail.FolderDeltaCursor, bool, error)
+	// ClearFolderDeltaCursor forgets the saved cursor and keeps the cached folders.
+	ClearFolderDeltaCursor(ctx context.Context, accountID domainshared.AccountID) error
+	// ReplaceFoldersWithCursor replaces the visible folder tree as ReplaceFolders
+	// does and saves cursor in the same transaction.
+	ReplaceFoldersWithCursor(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		folders []domainmail.Folder,
+		cursor domainmail.FolderDeltaCursor,
+	) error
+	// ApplyFolderDelta applies a folder delta round and saves its cursor in one
+	// transaction. Upserts keep a folder's stored kind, reparent it as needed,
+	// and run before removals so a folder moved out of a removed parent
+	// survives. A round that would leave a cached folder with no cached parent,
+	// or a parent cycle, changes nothing and returns appshared.ErrCacheInvalidData.
+	ApplyFolderDelta(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		upserts []domainmail.Folder,
+		removed []domainshared.FolderID,
+		cursor domainmail.FolderDeltaCursor,
+	) error
+	// RebaselineFolderUnread stores a provider-reported unread count for one
+	// folder and derives its uncached unread count from it immediately.
+	RebaselineFolderUnread(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		unread domainshared.Option[domainmail.UnreadCount],
+	) error
 	// HasUnresolvedFolderKinds reports whether folder-kind resolution needs
 	// another provider attempt, including a pending account-level retry.
 	HasUnresolvedFolderKinds(ctx context.Context, accountID domainshared.AccountID) (bool, error)
@@ -438,6 +471,24 @@ type MailProvider interface {
 	MailCapabilities(ctx context.Context, accountID domainshared.AccountID) (domainaccount.MailCapabilities, error)
 	// ListFolders lists the account's visible mail folders.
 	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
+	// FolderDelta reads one complete round of folder hierarchy changes. A none
+	// continuation starts a round that lists the whole visible tree; a cursor
+	// continues from its saved position. It returns appshared.ErrDeltaCursorRejected
+	// for a cursor the provider no longer accepts, and
+	// appshared.ErrUnsupportedOperation for a provider with no folder delta.
+	FolderDelta(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		continuation domainshared.Option[domainmail.FolderDeltaCursor],
+	) (domainmail.FolderDeltaRound, error)
+	// FolderUnreadCount reads one folder's current unread count. None means the
+	// provider reported no count. It returns ErrFolderNotFound for a folder the
+	// provider no longer has and appshared.ErrUnsupportedOperation for a
+	// provider that cannot read one folder's count.
+	FolderUnreadCount(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+	) (domainshared.Option[domainmail.UnreadCount], error)
 	// FreshFolderHierarchy reads and validates the complete folder hierarchy,
 	// hidden and unsupported folders included.
 	FreshFolderHierarchy(ctx context.Context, accountID domainshared.AccountID) (FolderHierarchySnapshot, error)

@@ -218,6 +218,21 @@ func (p *previewProvider) ListFolders(context.Context, domainshared.AccountID) (
 	return result, nil
 }
 
+func (p *previewProvider) FolderDelta(
+	context.Context,
+	domainshared.AccountID,
+	domainshared.Option[domainmail.FolderDeltaCursor],
+) (domainmail.FolderDeltaRound, error) {
+	return domainmail.FolderDeltaRound{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) FolderUnreadCount(
+	context.Context,
+	domainmail.FolderReference,
+) (domainshared.Option[domainmail.UnreadCount], error) {
+	return domainshared.None[domainmail.UnreadCount](), appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) FreshFolderHierarchy(context.Context, domainshared.AccountID) (appmail.FolderHierarchySnapshot, error) {
 	return appmail.FolderHierarchySnapshot{}, appshared.ErrUnsupportedOperation
 }
@@ -514,6 +529,44 @@ func (c *previewSessionCache) RemoveAccount(context.Context, domainshared.Accoun
 }
 
 func (c *previewSessionCache) Close() error { return nil }
+
+func (c *previewSessionCache) LoadFolderDeltaCursor(
+	context.Context,
+	domainshared.AccountID,
+) (domainmail.FolderDeltaCursor, bool, error) {
+	return domainmail.FolderDeltaCursor{}, false, nil
+}
+
+func (c *previewSessionCache) ClearFolderDeltaCursor(context.Context, domainshared.AccountID) error {
+	return nil
+}
+
+func (c *previewSessionCache) ReplaceFoldersWithCursor(
+	ctx context.Context,
+	account domainshared.AccountID,
+	folders []domainmail.Folder,
+	_ domainmail.FolderDeltaCursor,
+) error {
+	return c.ReplaceFolders(ctx, account, folders)
+}
+
+func (c *previewSessionCache) ApplyFolderDelta(
+	context.Context,
+	domainshared.AccountID,
+	[]domainmail.Folder,
+	[]domainshared.FolderID,
+	domainmail.FolderDeltaCursor,
+) error {
+	return appshared.ErrUnsupportedOperation
+}
+
+func (c *previewSessionCache) RebaselineFolderUnread(
+	context.Context,
+	domainmail.FolderReference,
+	domainshared.Option[domainmail.UnreadCount],
+) error {
+	return nil
+}
 
 func (c *previewSessionCache) ReplaceFolders(_ context.Context, _ domainshared.AccountID, folders []domainmail.Folder) error {
 	c.mu.Lock()

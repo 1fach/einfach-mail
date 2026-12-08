@@ -300,6 +300,31 @@ func (r *AccountProviderRouter) ListFolders(
 	return backend.ListFolders(ctx, accountID)
 }
 
+// FolderDelta delegates to the active provider.
+func (r *AccountProviderRouter) FolderDelta(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	continuation domainshared.Option[domainmail.FolderDeltaCursor],
+) (domainmail.FolderDeltaRound, error) {
+	backend, err := r.requireMailRead(accountID)
+	if err != nil {
+		return domainmail.FolderDeltaRound{}, err
+	}
+	return backend.FolderDelta(ctx, accountID, continuation)
+}
+
+// FolderUnreadCount delegates to the active provider.
+func (r *AccountProviderRouter) FolderUnreadCount(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (domainshared.Option[domainmail.UnreadCount], error) {
+	backend, err := r.requireMailRead(folder.AccountID())
+	if err != nil {
+		return domainshared.None[domainmail.UnreadCount](), err
+	}
+	return backend.FolderUnreadCount(ctx, folder)
+}
+
 // FreshFolderHierarchy delegates to the active provider.
 func (r *AccountProviderRouter) FreshFolderHierarchy(
 	ctx context.Context,
