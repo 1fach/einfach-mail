@@ -121,6 +121,62 @@ func (p *Provider) DeleteEvent(
 	return err
 }
 
+// CreateRecurringEvent creates a recurring series with transactionId without retrying.
+func (p *Provider) CreateRecurringEvent(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	asksForMeeting := creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
+	master, err := runCalendarOp(ctx, p, creation.View().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.SeriesMaster, error) {
+		return p.api.CreateRecurringCalendarEvent(opCtx, creation, token)
+	})
+	return master, markOnlineMeetingRejection(err, appcalendar.ErrEventCreationRejected, asksForMeeting)
+}
+
+// RecoverRecurringEventCreation resolves an unresolved recurring creation using Graph's transactionId.
+func (p *Provider) RecoverRecurringEventCreation(
+	ctx context.Context,
+	creation domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	return p.CreateRecurringEvent(ctx, creation)
+}
+
+// LoadVersionedSeriesMaster loads a series master's editable fields and provider changeKey.
+func (p *Provider) LoadVersionedSeriesMaster(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	masterID shared.EventID,
+) (domaincalendar.VersionedSeriesMaster, error) {
+	return runCalendarOp(ctx, p, view.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.VersionedSeriesMaster, error) {
+		return p.api.LoadVersionedSeriesMaster(opCtx, view, masterID, token)
+	})
+}
+
+// UpdateSeriesMaster verifies changeKey and sends a minimal PATCH without retrying.
+func (p *Provider) UpdateSeriesMaster(
+	ctx context.Context,
+	update domaincalendar.SeriesMasterUpdate,
+) (domaincalendar.SeriesMaster, error) {
+	accountID := update.Source().Master().Reference().AccountID()
+	asksForMeeting := update.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
+	master, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.SeriesMaster, error) {
+		return p.api.UpdateSeriesMaster(opCtx, update, token)
+	})
+	return master, markOnlineMeetingRejection(err, appcalendar.ErrEventUpdateRejected, asksForMeeting)
+}
+
+// DeleteSeriesMaster verifies changeKey and deletes the whole series with If-Match without retrying.
+func (p *Provider) DeleteSeriesMaster(
+	ctx context.Context,
+	master domaincalendar.VersionedSeriesMaster,
+) error {
+	accountID := master.Master().Reference().AccountID()
+	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.DeleteSeriesMaster(opCtx, master, token)
+	})
+	return err
+}
+
 // markOnlineMeetingRejection tags a proven rejection of a write that asked for
 // an online meeting, so the user can retry without one. Graph reports a tenant
 // policy refusal as a plain 4xx, so the request is the only evidence of the

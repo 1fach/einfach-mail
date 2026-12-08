@@ -413,9 +413,7 @@ func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalenda
 // DeleteEvent deletes a versioned event once, with the marker rules of UpdateEvent.
 func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) (DeletionOutcome, error) {
 	view := event.Occurrence().Reference()
-	actions := append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
-		recurringAction(event.Occurrence().IsRecurring())...)
-	reservation, err := w.reserveMarkedWrite(ctx, view, actions...)
+	reservation, err := w.reserveMarkedWrite(ctx, view, RequiredDeleteActions(event.Occurrence())...)
 	if err != nil {
 		return DeletionOutcome{}, err
 	}
@@ -471,6 +469,20 @@ func (w *CalendarWorkflow) DeleteSeriesMaster(
 		return DeletionOutcome{}, w.finishFailedWrite(ctx, fmt.Errorf("delete series master: %w", err), ErrDeleteOutcomeUnknown)
 	}
 	return DeletionOutcome{CacheErr: w.cache.CommitSeriesMasterDeletion(ctx, master)}, nil
+}
+
+// RequiredLoadActions returns the calendar actions loading an event for an
+// edit needs: the view action, plus the recurring action for a series occurrence.
+func RequiredLoadActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
+	return append([]domainaccount.CalendarAction{domainaccount.CalendarActionViewEvents},
+		recurringAction(event.IsRecurring())...)
+}
+
+// RequiredDeleteActions returns the calendar actions deleting an event needs:
+// the delete action, plus the recurring action for a series occurrence.
+func RequiredDeleteActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
+	return append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
+		recurringAction(event.IsRecurring())...)
 }
 
 // RequiredCreateActions returns the calendar actions a creation needs: the

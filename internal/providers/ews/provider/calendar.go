@@ -268,6 +268,9 @@ func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if creation.Draft().IsRecurring() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(creation.View().AccountID())
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
@@ -320,6 +323,9 @@ func (p *Provider) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if creation.Draft().IsRecurring() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	return p.CheckEventCreationStatus(ctx, creation)
 }
 
@@ -399,6 +405,9 @@ func (p *Provider) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
+	if event.IsRecurring() {
+		return domaincalendar.VersionedEvent{}, appshared.ErrUnsupportedOperation
+	}
 	if event.Time().IsAllDay() {
 		return domaincalendar.VersionedEvent{}, appcalendar.ErrEventNotEditable
 	}
@@ -431,6 +440,9 @@ func (p *Provider) UpdateEvent(
 ) (domaincalendar.Occurrence, error) {
 	source := update.Source()
 	captured := source.Occurrence()
+	if captured.IsRecurring() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	if writesUnsupportedDetails(update.Draft().Reminder(), update.Draft().OnlineMeeting()) {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
@@ -491,6 +503,9 @@ func (p *Provider) UpdateEvent(
 // DeleteEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	occ := event.Occurrence()
+	if occ.IsRecurring() {
+		return appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(occ.Reference().AccountID())
 	if err != nil {
 		return err
@@ -751,4 +766,42 @@ func mapCalendarDeleteResponseError(err error) error {
 		return mapCommonError(err)
 	}
 	return fmt.Errorf("%w: %w", appcalendar.ErrEventDeletionRejected, err)
+}
+
+// CreateRecurringEvent is unsupported: EWS accounts do not write recurring series.
+func (p *Provider) CreateRecurringEvent(
+	context.Context,
+	domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+// RecoverRecurringEventCreation is unsupported: EWS accounts do not write recurring series.
+func (p *Provider) RecoverRecurringEventCreation(
+	context.Context,
+	domaincalendar.EventCreation,
+) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+// LoadVersionedSeriesMaster is unsupported: EWS accounts do not write recurring series.
+func (p *Provider) LoadVersionedSeriesMaster(
+	context.Context,
+	domaincalendar.ViewReference,
+	domainshared.EventID,
+) (domaincalendar.VersionedSeriesMaster, error) {
+	return domaincalendar.VersionedSeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+// UpdateSeriesMaster is unsupported: EWS accounts do not write recurring series.
+func (p *Provider) UpdateSeriesMaster(
+	context.Context,
+	domaincalendar.SeriesMasterUpdate,
+) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+// DeleteSeriesMaster is unsupported: EWS accounts do not write recurring series.
+func (p *Provider) DeleteSeriesMaster(context.Context, domaincalendar.VersionedSeriesMaster) error {
+	return appshared.ErrUnsupportedOperation
 }

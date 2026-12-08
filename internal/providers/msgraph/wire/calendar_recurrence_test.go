@@ -1,0 +1,628 @@
+package wire_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/providers/msgraph/transport"
+	"einfach-mail/internal/providers/msgraph/wire"
+)
+
+const berlinZone = "Europe/Berlin"
+
+func mustRecurrence(t *testing.T, pattern calendar.RecurrencePattern, span calendar.RecurrenceRange) calendar.Recurrence {
+	t.Helper()
+	recurrence, err := calendar.NewRecurrence(pattern, span)
+	if err != nil {
+		t.Fatalf("NewRecurrence: %v", err)
+	}
+	return recurrence
+}
+
+func weeklyBerlinRecurrence(t *testing.T) calendar.Recurrence {
+	t.Helper()
+	pattern, err := calendar.NewWeeklyRecurrencePattern(1, []time.Weekday{time.Monday, time.Wednesday}, time.Sunday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span, err := calendar.NewNoEndRecurrenceRange(mustDate(t, 2030, time.January, 7), berlinZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mustRecurrence(t, pattern, span)
+}
+
+func recurringCreationFor(t *testing.T, view calendar.ViewReference) calendar.EventCreation {
+	t.Helper()
+	day := mustDate(t, 2030, time.January, 7)
+	localStart, _ := calendar.NewLocalDateTime(day, 9, 0, 0)
+	localEnd, _ := calendar.NewLocalDateTime(day, 10, 0, 0)
+	zone, err := calendar.NewTimeZoneID(berlinZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := calendar.NewTimedEventDraft(calendar.TimedEventInput{
+		Subject:    "Synthetic standup",
+		LocalStart: localStart,
+		LocalEnd:   localEnd,
+		TimeZone:   zone,
+		Start:      time.Date(2030, time.January, 7, 8, 0, 0, 0, time.UTC),
+		End:        time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err = draft.WithRecurrence(weeklyBerlinRecurrence(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creation, err := calendar.NewEventCreation(view, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return creation
+}
+
+func allDayRecurringCreationFor(t *testing.T, view calendar.ViewReference) calendar.EventCreation {
+	t.Helper()
+	start := mustDate(t, 2030, time.March, 1)
+	draft, err := calendar.NewAllDayEventDraft("Synthetic review", start, mustDate(t, 2030, time.March, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern, err := calendar.NewAbsoluteYearlyRecurrencePattern(1, 3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span, err := calendar.NewNumberedRecurrenceRange(start, 5, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err = draft.WithRecurrence(mustRecurrence(t, pattern, span))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creation, err := calendar.NewEventCreation(view, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return creation
+}
+
+func TestEncodeCreateRecurringCalendarEventRequest_TimedSendsLocalWallClockInTheSeriesZone(t *testing.T) {
+	t.Parallel()
+	creation := recurringCreationFor(t, sampleCalendarView(t))
+
+	payload, err := wire.EncodeCreateRecurringCalendarEventRequest(creation)
+	if err != nil {
+		t.Fatalf("EncodeCreateRecurringCalendarEventRequest: %v", err)
+	}
+	got := decodeJSONObject(t, payload)
+	want := map[string]any{
+		"subject":       "Synthetic standup",
+		"start":         map[string]any{"dateTime": "2030-01-07T09:00:00", "timeZone": berlinZone},
+		"end":           map[string]any{"dateTime": "2030-01-07T10:00:00", "timeZone": berlinZone},
+		"transactionId": creation.ID().UUID().String(),
+		"recurrence": map[string]any{
+			"pattern": map[string]any{
+				"type":           "weekly",
+				"interval":       float64(1),
+				"daysOfWeek":     []any{"monday", "wednesday"},
+				"firstDayOfWeek": "sunday",
+			},
+			"range": map[string]any{
+				"type":               "noEnd",
+				"startDate":          "2030-01-07",
+				"recurrenceTimeZone": berlinZone,
+			},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("payload = %v, want %v", got, want)
+	}
+}
+
+func TestEncodeCreateRecurringCalendarEventRequest_AllDaySendsUTCMidnightsAndCount(t *testing.T) {
+	t.Parallel()
+	creation := allDayRecurringCreationFor(t, wideViewFor(t, 2030))
+
+	payload, err := wire.EncodeCreateRecurringCalendarEventRequest(creation)
+	if err != nil {
+		t.Fatalf("EncodeCreateRecurringCalendarEventRequest: %v", err)
+	}
+	got := decodeJSONObject(t, payload)
+	if got["isAllDay"] != true ||
+		!reflect.DeepEqual(got["start"], map[string]any{"dateTime": "2030-03-01T00:00:00", "timeZone": "UTC"}) ||
+		!reflect.DeepEqual(got["end"], map[string]any{"dateTime": "2030-03-02T00:00:00", "timeZone": "UTC"}) {
+		t.Fatalf("all-day schedule = %v", got)
+	}
+	wantRecurrence := map[string]any{
+		"pattern": map[string]any{"type": "absoluteYearly", "interval": float64(1), "month": float64(3), "dayOfMonth": float64(1)},
+		"range": map[string]any{
+			"type": "numbered", "startDate": "2030-03-01", "numberOfOccurrences": float64(5), "recurrenceTimeZone": "UTC",
+		},
+	}
+	if !reflect.DeepEqual(got["recurrence"], wantRecurrence) {
+		t.Fatalf("recurrence = %v, want %v", got["recurrence"], wantRecurrence)
+	}
+}
+
+func TestEncodeCreateRequests_RefuseTheOtherKindOfDraft(t *testing.T) {
+	t.Parallel()
+	view := sampleCalendarView(t)
+	if _, err := wire.EncodeCreateCalendarEventRequest(recurringCreationFor(t, view)); !errors.Is(err, transport.ErrInvalidRecord) {
+		t.Fatalf("one-off encoder on a recurring draft = %v, want ErrInvalidRecord", err)
+	}
+	oneOff := allDayCreationFor(t, view, mustDate(t, 2030, time.January, 8), mustDate(t, 2030, time.January, 9))
+	if _, err := wire.EncodeCreateRecurringCalendarEventRequest(oneOff); !errors.Is(err, transport.ErrInvalidRecord) {
+		t.Fatalf("recurring encoder on a one-off draft = %v, want ErrInvalidRecord", err)
+	}
+}
+
+func TestToSeriesMaster_DecodesEveryPatternType(t *testing.T) {
+	t.Parallel()
+	start := mustDate(t, 2030, time.January, 7)
+	end := mustDate(t, 2030, time.June, 7)
+	patterns := map[string]func() (calendar.RecurrencePattern, error){
+		"daily": func() (calendar.RecurrencePattern, error) { return calendar.NewDailyRecurrencePattern(3) },
+		"weekly": func() (calendar.RecurrencePattern, error) {
+			return calendar.NewWeeklyRecurrencePattern(2, []time.Weekday{time.Tuesday, time.Saturday}, time.Monday)
+		},
+		"absoluteMonthly": func() (calendar.RecurrencePattern, error) { return calendar.NewAbsoluteMonthlyRecurrencePattern(2, 15) },
+		"relativeMonthly": func() (calendar.RecurrencePattern, error) {
+			return calendar.NewRelativeMonthlyRecurrencePattern(1, calendar.WeekIndexLast, []time.Weekday{time.Friday})
+		},
+		"absoluteYearly": func() (calendar.RecurrencePattern, error) {
+			return calendar.NewAbsoluteYearlyRecurrencePattern(1, 2, 29)
+		},
+		"relativeYearly": func() (calendar.RecurrencePattern, error) {
+			return calendar.NewRelativeYearlyRecurrencePattern(1, 11, calendar.WeekIndexFourth, []time.Weekday{time.Thursday})
+		},
+	}
+	for name, build := range patterns {
+		pattern, err := build()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		span, _ := calendar.NewEndDateRecurrenceRange(start, end, "UTC")
+		master := wireMasterJSON(name, pattern, span)
+		var event wire.WireCalendarEvent
+		if err := json.Unmarshal([]byte(master), &event); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := event.ToSeriesMaster(sampleCalendarView(t))
+		if err != nil {
+			t.Fatalf("%s ToSeriesMaster: %v", name, err)
+		}
+		if !got.Recurrence().Equal(mustRecurrence(t, pattern, span)) {
+			t.Errorf("%s decoded recurrence differs from the encoded one", name)
+		}
+	}
+}
+
+// wireMasterJSON writes the series master Graph would return for pattern and
+// span, with placeholders for every field the pattern and range do not use.
+func wireMasterJSON(name string, pattern calendar.RecurrencePattern, span calendar.RecurrenceRange) string {
+	var days []string
+	for _, day := range pattern.DaysOfWeek() {
+		days = append(days, `"`+strings.ToLower(day.String())+`"`)
+	}
+	endDate := "0001-01-01"
+	if end, ok := span.EndDate(); ok {
+		endDate = end.String()
+	}
+	occurrences := 0
+	if count, ok := span.Occurrences(); ok {
+		occurrences = count
+	}
+	index := string(pattern.Index())
+	if index == "" {
+		index = "first"
+	}
+	return `{"id":"series-` + name + `","type":"seriesMaster","subject":"Synthetic series","isAllDay":false,` +
+		`"isReminderOn":false,"isOnlineMeeting":false,` +
+		`"start":{"dateTime":"2030-01-07T09:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-07T10:00:00.0000000","timeZone":"UTC"},` +
+		`"recurrence":{"pattern":{"type":"` + string(pattern.Type()) + `","interval":` + itoa(pattern.Interval()) +
+		`,"month":` + itoa(pattern.Month()) + `,"dayOfMonth":` + itoa(pattern.DayOfMonth()) +
+		`,"daysOfWeek":[` + strings.Join(days, ",") + `],"firstDayOfWeek":"` + strings.ToLower(pattern.FirstDayOfWeek().String()) + `","index":"` + index + `"},` +
+		`"range":{"type":"` + string(span.Type()) + `","startDate":"` + span.StartDate().String() +
+		`","endDate":"` + endDate + `","numberOfOccurrences":` + itoa(occurrences) +
+		`,"recurrenceTimeZone":"` + span.TimeZone() + `"}}}`
+}
+
+func itoa(value int) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
+}
+
+func TestToSeriesMaster_IgnoresGraphPlaceholdersAndFailsClosedOnUnknownValues(t *testing.T) {
+	t.Parallel()
+	const head = `{"id":"series-1","type":"seriesMaster","subject":"Synthetic series","isAllDay":false,` +
+		`"isReminderOn":true,"reminderMinutesBeforeStart":15,"isOnlineMeeting":false,` +
+		`"start":{"dateTime":"2030-01-07T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-07T09:00:00.0000000","timeZone":"UTC"},"recurrence":`
+	const dailyPattern = `{"type":"daily","interval":2,"month":0,"dayOfMonth":0,"daysOfWeek":[],"firstDayOfWeek":"sunday","index":"first"}`
+	tests := []struct {
+		name       string
+		recurrence string
+		valid      bool
+	}{
+		{"daily ignoring placeholders",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"noEnd","startDate":"2030-01-07","endDate":"0001-01-01","numberOfOccurrences":0,"recurrenceTimeZone":"W. Europe Standard Time"}}`, true},
+		{"numbered range",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"numbered","startDate":"2030-01-07","endDate":"0001-01-01","numberOfOccurrences":10,"recurrenceTimeZone":"UTC"}}`, true},
+		{"end date range",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"endDate","startDate":"2030-01-07","endDate":"2030-02-07","numberOfOccurrences":0,"recurrenceTimeZone":"UTC"}}`, true},
+		{"unknown pattern type",
+			`{"pattern":{"type":"hourly","interval":1},"range":{"type":"noEnd","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}}`, false},
+		{"unknown range type",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"forever","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}}`, false},
+		{"interval above the cap",
+			`{"pattern":{"type":"daily","interval":1000},"range":{"type":"noEnd","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}}`, false},
+		{"weekly without weekdays",
+			`{"pattern":{"type":"weekly","interval":1,"daysOfWeek":[],"firstDayOfWeek":"sunday"},"range":{"type":"noEnd","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}}`, false},
+		{"unknown weekday",
+			`{"pattern":{"type":"weekly","interval":1,"daysOfWeek":["someday"],"firstDayOfWeek":"sunday"},"range":{"type":"noEnd","startDate":"2030-01-07","recurrenceTimeZone":"UTC"}}`, false},
+		{"end date range without an end date",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"endDate","startDate":"2030-01-07","endDate":"","recurrenceTimeZone":"UTC"}}`, false},
+		{"numbered range without a count",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"numbered","startDate":"2030-01-07","numberOfOccurrences":0,"recurrenceTimeZone":"UTC"}}`, false},
+		{"missing zone",
+			`{"pattern":` + dailyPattern + `,"range":{"type":"noEnd","startDate":"2030-01-07"}}`, false},
+		{"no range", `{"pattern":` + dailyPattern + `}`, false},
+		{"null recurrence", `null`, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var event wire.WireCalendarEvent
+			if err := json.Unmarshal([]byte(head+test.recurrence+`}`), &event); err != nil {
+				t.Fatal(err)
+			}
+			master, err := event.ToSeriesMaster(sampleCalendarView(t))
+			if test.valid {
+				if err != nil || master.Recurrence().Pattern().Interval() != 2 {
+					t.Fatalf("ToSeriesMaster = (%v, %v), want a daily every-2 series", master, err)
+				}
+				return
+			}
+			if !errors.Is(err, transport.ErrInvalidRecord) {
+				t.Fatalf("ToSeriesMaster error = %v, want ErrInvalidRecord", err)
+			}
+		})
+	}
+}
+
+func TestToVersionedEvent_AcceptsSeriesOccurrencesAndExceptionsThatNameTheirMaster(t *testing.T) {
+	t.Parallel()
+	view := wideViewFor(t, 2030)
+	const body = `"subject":"Synthetic standup","isAllDay":false,"isReminderOn":false,"isOnlineMeeting":false,` +
+		`"changeKey":"ck-1","isOrganizer":true,"attendees":[],` +
+		`"start":{"dateTime":"2030-01-09T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-09T09:00:00.0000000","timeZone":"UTC"}`
+	tests := []struct {
+		name string
+		json string
+		kind calendar.OccurrenceKind
+		ok   bool
+	}{
+		{"instance", `{"id":"occ-1","type":"occurrence","seriesMasterId":"series-1",` + body + `}`, calendar.OccurrenceSeriesInstance, true},
+		{"exception", `{"id":"occ-1","type":"exception","seriesMasterId":"series-1",` + body + `}`, calendar.OccurrenceSeriesException, true},
+		{"single event", `{"id":"occ-1","type":"singleInstance",` + body + `}`, calendar.OccurrenceSingle, true},
+		{"instance without a master", `{"id":"occ-1","type":"occurrence",` + body + `}`, 0, false},
+		{"series master", `{"id":"occ-1","type":"seriesMaster","seriesMasterId":"series-1",` + body + `}`, 0, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var event wire.WireCalendarEvent
+			if err := json.Unmarshal([]byte(test.json), &event); err != nil {
+				t.Fatal(err)
+			}
+			versioned, err := event.ToVersionedEvent(view)
+			if !test.ok {
+				if !errors.Is(err, transport.ErrCalendarEventNotEditable) {
+					t.Fatalf("ToVersionedEvent error = %v, want ErrCalendarEventNotEditable", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ToVersionedEvent: %v", err)
+			}
+			occurrence := versioned.Occurrence()
+			if occurrence.Kind() != test.kind {
+				t.Fatalf("kind = %v, want %v", occurrence.Kind(), test.kind)
+			}
+			if master, isSeries := occurrence.SeriesMasterID().Get(); isSeries != (test.kind != calendar.OccurrenceSingle) ||
+				(isSeries && master.Value() != "series-1") {
+				t.Fatalf("series master = (%v, %v)", master, isSeries)
+			}
+		})
+	}
+}
+
+// seriesFixture is a synthetic Graph calendar with one series master and one
+// occurrence that records what the client writes.
+type seriesFixture struct {
+	changeKey  string
+	posted     map[string]any
+	patched    map[string]any
+	patchReply string
+	deleteTag  string
+	deletes    int
+}
+
+func (f *seriesFixture) master(extra string) string {
+	const masterHead = `"id":"series-1","type":"seriesMaster","subject":"Synthetic standup","isAllDay":false,` +
+		`"isReminderOn":false,"isOnlineMeeting":false,"isOrganizer":true,"attendees":[],"@odata.etag":"W/\"etag-1\"",` +
+		`"start":{"dateTime":"2030-01-07T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-07T09:00:00.0000000","timeZone":"UTC"},` +
+		`"recurrence":{"pattern":{"type":"weekly","interval":1,"month":0,"dayOfMonth":0,"daysOfWeek":["monday","wednesday"],` +
+		`"firstDayOfWeek":"sunday","index":"first"},"range":{"type":"noEnd","startDate":"2030-01-07","endDate":"0001-01-01",` +
+		`"numberOfOccurrences":0,"recurrenceTimeZone":"` + berlinZone + `"}}`
+	return `{` + masterHead + `,"changeKey":"` + f.changeKey + `"` + extra + `}`
+}
+
+func (f *seriesFixture) handler(t *testing.T, creation calendar.EventCreation) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/calendar/events":
+			raw, _ := io.ReadAll(r.Body)
+			f.posted = decodeJSONObject(t, raw)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(f.master(`,"transactionId":"` + creation.ID().UUID().String() + `"`)))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/events/series-1":
+			_, _ = w.Write([]byte(f.master("")))
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1.0/me/events/series-1":
+			raw, _ := io.ReadAll(r.Body)
+			f.patched = decodeJSONObject(t, raw)
+			_, _ = w.Write([]byte(f.patchReply))
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1.0/me/events/series-1":
+			f.deleteTag = r.Header.Get("If-Match")
+			f.deletes++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+func TestAPI_RecurringSeriesCreateLoadUpdateAndDelete(t *testing.T) {
+	t.Parallel()
+	view := sampleCalendarView(t)
+	creation := recurringCreationFor(t, view)
+	fixture := &seriesFixture{changeKey: "ck-1"}
+	_, api := newWireTLSFixture(t, fixture.handler(t, creation))
+	tok := syntheticToken(t)
+	ctx := context.Background()
+
+	created, err := api.CreateRecurringCalendarEvent(ctx, creation, tok)
+	if err != nil {
+		t.Fatalf("CreateRecurringCalendarEvent: %v", err)
+	}
+	if created.ID().Value() != "series-1" || !created.Recurrence().Equal(weeklyBerlinRecurrence(t)) {
+		t.Fatalf("created master = %+v", created)
+	}
+	if fixture.posted["transactionId"] != creation.ID().UUID().String() {
+		t.Fatalf("posted transactionId = %v", fixture.posted["transactionId"])
+	}
+
+	versioned, err := api.LoadVersionedSeriesMaster(ctx, view, created.ID(), tok)
+	if err != nil || versioned.Version().Value() != "ck-1" {
+		t.Fatalf("LoadVersionedSeriesMaster = (%v, %v)", versioned, err)
+	}
+
+	t.Run("a template update sends only the changed subject", func(t *testing.T) {
+		draft, err := calendar.NewSeriesMasterTemplateUpdateDraft(versioned.Master(), "Synthetic standup renamed")
+		if err != nil {
+			t.Fatal(err)
+		}
+		update, err := calendar.NewSeriesMasterUpdate(versioned, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.patchReply = strings.Replace(fixture.master(""), "Synthetic standup", "Synthetic standup renamed", 1)
+		updated, err := api.UpdateSeriesMaster(ctx, update, tok)
+		if err != nil {
+			t.Fatalf("UpdateSeriesMaster: %v", err)
+		}
+		if updated.Subject() != "Synthetic standup renamed" {
+			t.Fatalf("updated subject = %q", updated.Subject())
+		}
+		if want := map[string]any{"subject": "Synthetic standup renamed"}; !reflect.DeepEqual(fixture.patched, want) {
+			t.Fatalf("PATCH body = %v, want only %v", fixture.patched, want)
+		}
+	})
+
+	t.Run("a schedule update sends the zone wall clock and the recurrence", func(t *testing.T) {
+		day := mustDate(t, 2030, time.January, 7)
+		localStart, _ := calendar.NewLocalDateTime(day, 10, 0, 0)
+		localEnd, _ := calendar.NewLocalDateTime(day, 11, 0, 0)
+		zone, _ := calendar.NewTimeZoneID(berlinZone)
+		draft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+			Subject:    "Synthetic standup",
+			LocalStart: localStart,
+			LocalEnd:   localEnd,
+			TimeZone:   zone,
+			Start:      time.Date(2030, time.January, 7, 9, 0, 0, 0, time.UTC),
+			End:        time.Date(2030, time.January, 7, 10, 0, 0, 0, time.UTC),
+			Recurrence: weeklyBerlinRecurrence(t),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		update, err := calendar.NewSeriesMasterUpdate(versioned, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.patchReply = strings.NewReplacer(
+			"2030-01-07T08:00:00", "2030-01-07T09:00:00", "2030-01-07T09:00:00.0000000\",\"timeZone\":\"UTC\"},\"recurrence",
+			"2030-01-07T10:00:00.0000000\",\"timeZone\":\"UTC\"},\"recurrence",
+		).Replace(fixture.master(""))
+		if _, err := api.UpdateSeriesMaster(ctx, update, tok); err != nil {
+			t.Fatalf("UpdateSeriesMaster: %v", err)
+		}
+		patched := fixture.patched
+		if _, hasSubject := patched["subject"]; hasSubject ||
+			!reflect.DeepEqual(patched["start"], map[string]any{"dateTime": "2030-01-07T10:00:00", "timeZone": berlinZone}) ||
+			!reflect.DeepEqual(patched["end"], map[string]any{"dateTime": "2030-01-07T11:00:00", "timeZone": berlinZone}) ||
+			patched["isAllDay"] != false || patched["recurrence"] == nil {
+			t.Fatalf("PATCH body = %v", patched)
+		}
+	})
+
+	t.Run("a reply that does not carry the requested change has an unknown outcome", func(t *testing.T) {
+		draft, _ := calendar.NewSeriesMasterTemplateUpdateDraft(versioned.Master(), "Synthetic standup renamed again")
+		update, _ := calendar.NewSeriesMasterUpdate(versioned, draft)
+		fixture.patchReply = fixture.master("")
+		if _, err := api.UpdateSeriesMaster(ctx, update, tok); !errors.Is(err, transport.ErrCalendarEventUpdateOutcomeUnknown) {
+			t.Fatalf("UpdateSeriesMaster error = %v, want ErrCalendarEventUpdateOutcomeUnknown", err)
+		}
+	})
+
+	t.Run("delete sends If-Match and a drifted changeKey stops before any write", func(t *testing.T) {
+		if err := api.DeleteSeriesMaster(ctx, versioned, tok); err != nil {
+			t.Fatalf("DeleteSeriesMaster: %v", err)
+		}
+		if fixture.deleteTag != `W/"etag-1"` || fixture.deletes != 1 {
+			t.Fatalf("DELETE If-Match = %q after %d deletes", fixture.deleteTag, fixture.deletes)
+		}
+		fixture.changeKey = "ck-drifted"
+		fixture.patched = nil
+		draft, _ := calendar.NewSeriesMasterTemplateUpdateDraft(versioned.Master(), "Synthetic drifted")
+		update, _ := calendar.NewSeriesMasterUpdate(versioned, draft)
+		if _, err := api.UpdateSeriesMaster(ctx, update, tok); !errors.Is(err, transport.ErrCalendarEventChanged) {
+			t.Fatalf("drifted UpdateSeriesMaster error = %v, want ErrCalendarEventChanged", err)
+		}
+		if err := api.DeleteSeriesMaster(ctx, versioned, tok); !errors.Is(err, transport.ErrCalendarEventChanged) {
+			t.Fatalf("drifted DeleteSeriesMaster error = %v, want ErrCalendarEventChanged", err)
+		}
+		if fixture.patched != nil || fixture.deletes != 1 {
+			t.Fatalf("a drifted series was written: patched=%v deletes=%d", fixture.patched, fixture.deletes)
+		}
+	})
+}
+
+func TestAPI_CreateRecurringEventWithAnotherTransactionIsAnUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	view := sampleCalendarView(t)
+	creation := recurringCreationFor(t, view)
+	other := recurringCreationFor(t, view)
+	fixture := &seriesFixture{changeKey: "ck-1"}
+	_, api := newWireTLSFixture(t, fixture.handler(t, other))
+
+	if _, err := api.CreateRecurringCalendarEvent(context.Background(), creation, syntheticToken(t)); !errors.Is(err, transport.ErrCalendarEventCreationOutcomeUnknown) {
+		t.Fatalf("error = %v, want ErrCalendarEventCreationOutcomeUnknown", err)
+	}
+}
+
+func TestAPI_EditingOneSeriesOccurrenceConfirmsAnExceptionOfTheSameSeries(t *testing.T) {
+	t.Parallel()
+	view := wideViewFor(t, 2030)
+	const fields = `"subject":"%s","isAllDay":false,"isReminderOn":false,"isOnlineMeeting":false,` +
+		`"changeKey":"ck-1","isOrganizer":true,"attendees":[],"@odata.etag":"W/\"etag-1\"",` +
+		`"start":{"dateTime":"2030-01-09T08:00:00.0000000","timeZone":"UTC"},` +
+		`"end":{"dateTime":"2030-01-09T09:00:00.0000000","timeZone":"UTC"}`
+	reply := func(typ, master string) string {
+		head := `{"id":"occ-1","type":"` + typ + `",`
+		if master != "" {
+			head += `"seriesMasterId":"` + master + `",`
+		}
+		return head + strings.Replace(fields, "%s", "Synthetic renamed", 1) + `}`
+	}
+	tests := []struct {
+		name    string
+		reply   string
+		wantErr error
+	}{
+		{"exception of the same series", reply("exception", "series-1"), nil},
+		{"exception of another series", reply("exception", "series-2"), transport.ErrCalendarEventUpdateOutcomeUnknown},
+		{"still an instance", reply("occurrence", "series-1"), transport.ErrCalendarEventUpdateOutcomeUnknown},
+		{"a single event", reply("singleInstance", ""), transport.ErrCalendarEventUpdateOutcomeUnknown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodGet:
+					_, _ = w.Write([]byte(`{"id":"occ-1","type":"occurrence","seriesMasterId":"series-1",` +
+						strings.Replace(fields, "%s", "Synthetic standup", 1) + `}`))
+				case http.MethodPatch:
+					_, _ = w.Write([]byte(test.reply))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			tok := syntheticToken(t)
+			occurrence := seriesInstanceFor(t, view)
+			versioned, err := api.LoadVersionedCalendarEvent(context.Background(), occurrence, tok)
+			if err != nil {
+				t.Fatalf("LoadVersionedCalendarEvent: %v", err)
+			}
+			if versioned.Occurrence().Kind() != calendar.OccurrenceSeriesInstance {
+				t.Fatalf("loaded kind = %v, want a series instance", versioned.Occurrence().Kind())
+			}
+			draft, _ := calendar.NewTimedEventUpdateDraft("Synthetic renamed",
+				time.Date(2030, time.January, 9, 8, 0, 0, 0, time.UTC), time.Date(2030, time.January, 9, 9, 0, 0, 0, time.UTC))
+			update, err := calendar.NewEventUpdate(versioned, draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			updated, err := api.UpdateCalendarEvent(context.Background(), update, tok)
+			if test.wantErr != nil {
+				if !errors.Is(err, test.wantErr) {
+					t.Fatalf("UpdateCalendarEvent error = %v, want %v", err, test.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("UpdateCalendarEvent: %v", err)
+			}
+			if updated.Kind() != calendar.OccurrenceSeriesException {
+				t.Fatalf("updated kind = %v, want an exception", updated.Kind())
+			}
+			if master, _ := updated.SeriesMasterID().Get(); master.Value() != "series-1" {
+				t.Fatalf("updated series master = %v", master)
+			}
+		})
+	}
+}
+
+func seriesInstanceFor(t *testing.T, view calendar.ViewReference) calendar.Occurrence {
+	t.Helper()
+	id, err := shared.NewEventID("occ-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	master, err := shared.NewEventID("series-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patch calendar.OccurrencePatch
+	patch.SetSubject(shared.Some("Synthetic standup"))
+	var timePatch calendar.OccurrenceTimePatch
+	timePatch.SetStart(time.Date(2030, time.January, 9, 8, 0, 0, 0, time.UTC))
+	timePatch.SetEnd(time.Date(2030, time.January, 9, 9, 0, 0, 0, time.UTC))
+	timePatch.SetIsAllDay(false)
+	patch.SetTime(timePatch)
+	patch.SetReminder(shared.None[calendar.Reminder]())
+	patch.SetOnlineMeeting(false)
+	patch.SetSeriesInstance(master)
+	occurrence, err := patch.NewOccurrence(view, id)
+	if err != nil {
+		t.Fatalf("NewOccurrence: %v", err)
+	}
+	return occurrence
+}
