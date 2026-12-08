@@ -522,6 +522,31 @@ func classifyCalendarDeltaContinuation(resp *http.Response, maxBytes int64) (Cal
 	}
 }
 
+// classifyFolderDeltaContinuation reads a folder delta continuation response.
+// HTTP 410, and a client error whose Graph error code says the saved sync state
+// is gone, reject the cursor; any other failure is an ordinary read failure.
+func classifyFolderDeltaContinuation(resp *http.Response, maxBytes int64) ([]byte, error) {
+	if resp.StatusCode == http.StatusGone {
+		return nil, ErrDeltaCursorRejected
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
+		!isClientErrorStatus(resp.StatusCode) {
+		return classifyStandardRead(resp, maxBytes)
+	}
+	body, err := readLimitedBody(resp, min(maxBytes, MaxErrorBodyBytes))
+	if err != nil {
+		return nil, ErrTransport
+	}
+	if code, valid := graphErrorCode(body); valid && isFolderDeltaResetCode(code) {
+		return nil, ErrDeltaCursorRejected
+	}
+	return nil, ErrTransport
+}
+
+func isFolderDeltaResetCode(code string) bool {
+	return strings.EqualFold(code, "syncStateNotFound") || strings.EqualFold(code, "resyncRequired")
+}
+
 func isSyncStateNotFound(body []byte) bool {
 	var envelope struct {
 		Error *struct {

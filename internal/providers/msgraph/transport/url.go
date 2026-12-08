@@ -19,6 +19,8 @@ const (
 	GraphAPIPathPrefix = "/v1.0/"
 	// FolderSelect is the Graph $select projection for folder listing and well-known folder lookup.
 	FolderSelect = "id,displayName,isHidden,unreadItemCount"
+	// FolderUnreadSelect is the Graph $select projection that reads one folder's unread count.
+	FolderUnreadSelect = "unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
 	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories"
 	// MaxSearchLinkBytes bounds a message search continuation link. Real links
@@ -38,6 +40,8 @@ const (
 	CalendarOnlineMeetingSupportSelect = "allowedOnlineMeetingProviders,defaultOnlineMeetingProvider"
 	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs.
 	MaxCalendarDeltaURLBytes = 16 * 1024
+	// MaxFolderDeltaURLBytes bounds folder hierarchy delta continuation URLs.
+	MaxFolderDeltaURLBytes = 16 * 1024
 )
 
 // URL is a validated Microsoft Graph URL belonging to a configured Authority.
@@ -131,6 +135,42 @@ func (a Authority) RootFoldersURL() (URL, error) {
 // FolderHierarchyRootURL returns GET /v1.0/me/mailFolders?includeHiddenFolders=true.
 func (a Authority) FolderHierarchyRootURL() (URL, error) {
 	return a.buildURL("me/mailFolders", "includeHiddenFolders=true")
+}
+
+// folderDeltaPath is the escaped path of every folder hierarchy delta request and link.
+const folderDeltaPath = "/v1.0/me/mailFolders/delta"
+
+// FolderDeltaURL returns GET /v1.0/me/mailFolders/delta, which starts a delta
+// over the whole visible folder tree.
+func (a Authority) FolderDeltaURL() (URL, error) {
+	return a.buildURL("me/mailFolders/delta", "")
+}
+
+// FolderDeltaContinuationURL validates a folder delta @odata.nextLink or
+// @odata.deltaLink: within the 16 KiB cap, on the pinned origin, at exactly the
+// folder delta path, and carrying a query for the state token.
+func (a Authority) FolderDeltaContinuationURL(raw string) (URL, error) {
+	if len(raw) > MaxFolderDeltaURLBytes {
+		return URL{}, ErrResponseTooLarge
+	}
+	link, err := a.OpaqueLink(raw)
+	if err != nil {
+		return URL{}, err
+	}
+	parsed, err := url.Parse(link.raw)
+	if err != nil || parsed.EscapedPath() != folderDeltaPath || parsed.RawQuery == "" {
+		return URL{}, ErrUnsafeLink
+	}
+	return link, nil
+}
+
+// FolderUnreadURL returns GET /v1.0/me/mailFolders/{id}?$select=unreadItemCount.
+func (a Authority) FolderUnreadURL(folderID string) (URL, error) {
+	p, err := folderItemRelPath(folderID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select="+FolderUnreadSelect)
 }
 
 // FolderCreateRootURL returns POST /v1.0/me/mailFolders.

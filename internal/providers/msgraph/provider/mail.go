@@ -34,6 +34,28 @@ func (p *Provider) ListFolders(
 	})
 }
 
+// FolderDelta reads one complete folder hierarchy delta round for accountID.
+// A saved cursor Graph no longer accepts returns appshared.ErrDeltaCursorRejected.
+func (p *Provider) FolderDelta(
+	ctx context.Context,
+	accountID shared.AccountID,
+	continuation shared.Option[domainmail.FolderDeltaCursor],
+) (domainmail.FolderDeltaRound, error) {
+	return runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domainmail.FolderDeltaRound, error) {
+		return p.api.FolderDelta(opCtx, continuation, token)
+	})
+}
+
+// FolderUnreadCount reads one folder's current unread count.
+func (p *Provider) FolderUnreadCount(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+) (shared.Option[domainmail.UnreadCount], error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (shared.Option[domainmail.UnreadCount], error) {
+		return p.api.FolderUnreadCount(opCtx, folder, token)
+	})
+}
+
 // FreshFolderHierarchy reads and validates the complete folder hierarchy for accountID.
 func (p *Provider) FreshFolderHierarchy(
 	ctx context.Context,
@@ -621,6 +643,10 @@ func mapMailGraphError(err error) error {
 		return appshared.ErrAccessDenied
 	case errors.Is(err, transport.ErrSearchRejected):
 		return appshared.ErrUnsupportedOperation
+	case errors.Is(err, transport.ErrDeltaCursorRejected):
+		return appshared.ErrDeltaCursorRejected
+	case errors.Is(err, transport.ErrFolderNotFound):
+		return appmail.ErrFolderNotFound
 	case errors.Is(err, transport.ErrMessageUpdateOutcomeUnknown):
 		return appmail.ErrMessageUpdateOutcomeUnknown
 	case errors.Is(err, transport.ErrFolderWriteOutcomeUnknown),

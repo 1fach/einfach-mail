@@ -25,9 +25,10 @@ var (
 	// ErrSearchRejected reports HTTP 400 for a message search: the server refused the
 	// $search request. The response body is never read, because it may echo the query.
 	ErrSearchRejected = errors.New("microsoft graph rejected the message search")
-	// ErrDeltaCursorRejected reports a calendar delta continuation that Graph refused with a
-	// client error other than a documented reset, so the saved cursor cannot be reused.
-	ErrDeltaCursorRejected = errors.New("microsoft graph rejected the calendar delta cursor")
+	// ErrDeltaCursorRejected reports a calendar or folder delta continuation that Graph
+	// refused, so the saved cursor cannot be reused: a calendar client error other than a
+	// documented reset, or a folder delta 410 or sync-state error.
+	ErrDeltaCursorRejected = errors.New("microsoft graph rejected the delta cursor")
 
 	// ErrMessageUpdateOutcomeUnknown reports an uncertain message PATCH outcome.
 	ErrMessageUpdateOutcomeUnknown = errors.New("message update outcome unknown")
@@ -67,6 +68,8 @@ var (
 	// ErrSenderClassificationOutcomeUnknown reports an uncertain sender
 	// classification override POST outcome.
 	ErrSenderClassificationOutcomeUnknown = errors.New("sender classification override outcome unknown")
+	// ErrFolderNotFound reports that Graph has no such folder (HTTP 404 on a folder read).
+	ErrFolderNotFound = errors.New("folder not found")
 	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
 	ErrMessageNotFound = errors.New("message not found")
 
