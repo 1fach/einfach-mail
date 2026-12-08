@@ -2,11 +2,13 @@ package calendar_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/domain/shared/redacttest"
 )
 
 func seriesTemplate(t *testing.T, subject string, allDay bool) calendar.SeriesTemplate {
@@ -138,5 +140,86 @@ func TestSeriesChangesAreNotPlainUpserts(t *testing.T) {
 	}
 	if got, ok := instance.SeriesInstance(); !ok || got.MasterID().Value() != "master-1" {
 		t.Error("instance change does not expose its series instance")
+	}
+}
+
+func TestOccurrenceSeriesMembership(t *testing.T) {
+	t.Parallel()
+	view := viewForAccount(t, "synthetic-account")
+	single := timedOccurrence(t, view, "synthetic-event", "Planning", timestamp(9), timestamp(10))
+	if single.Kind() != calendar.OccurrenceSingle || single.IsRecurring() || single.SeriesMasterID().IsSome() {
+		t.Fatal("a new occurrence must be a single event")
+	}
+
+	masterID := eventID(t, "synthetic-master")
+	instance, err := seriesTemplate(t, "Standup", false).Instance(view, eventID(t, "synthetic-instance"),
+		seriesInstance(t, "synthetic-master", timestamp(9), timestamp(10)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := instance.SeriesMasterID().Get(); instance.Kind() != calendar.OccurrenceSeriesInstance || !instance.IsRecurring() || !ok || got != masterID {
+		t.Errorf("instance kind = %v, master = %v", instance.Kind(), got)
+	}
+
+	var patch calendar.OccurrencePatch
+	patch.SetSeriesException(masterID)
+	if err := patch.ApplyTo(&instance); err != nil {
+		t.Fatal(err)
+	}
+	if instance.Kind() != calendar.OccurrenceSeriesException {
+		t.Errorf("kind after an exception patch = %v", instance.Kind())
+	}
+	patch.ClearSeriesMembership()
+	if err := patch.ApplyTo(&instance); err != nil || instance.IsRecurring() || instance.SeriesMasterID().IsSome() {
+		t.Errorf("cleared membership: recurring = %v, error = %v", instance.IsRecurring(), err)
+	}
+	var untouched calendar.OccurrencePatch
+	untouched.SetSubject(shared.Some("Renamed"))
+	recurring, _ := single.WithSeriesMembership(calendar.OccurrenceSeriesInstance, shared.Some(masterID))
+	if err := untouched.ApplyTo(&recurring); err != nil || recurring.Kind() != calendar.OccurrenceSeriesInstance {
+		t.Errorf("a patch without membership changed the kind to %v (%v)", recurring.Kind(), err)
+	}
+}
+
+func TestOccurrenceWithSeriesMembershipRejectsMismatches(t *testing.T) {
+	t.Parallel()
+	single := timedOccurrence(t, viewForAccount(t, "synthetic-account"), "synthetic-event", "Planning", timestamp(9), timestamp(10))
+	masterID := shared.Some(eventID(t, "synthetic-master"))
+	for name, test := range map[string]struct {
+		kind     calendar.OccurrenceKind
+		masterID shared.Option[shared.EventID]
+	}{
+		"single with a master":       {calendar.OccurrenceSingle, masterID},
+		"instance without a master":  {calendar.OccurrenceSeriesInstance, shared.None[shared.EventID]()},
+		"exception without a master": {calendar.OccurrenceSeriesException, shared.None[shared.EventID]()},
+		"unknown kind":               {calendar.OccurrenceKind(9), masterID},
+	} {
+		if _, err := single.WithSeriesMembership(test.kind, test.masterID); !errors.Is(err, calendar.ErrInvalidSeriesMembership) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	if _, err := single.WithSeriesMembership(calendar.OccurrenceSeriesException, masterID); err != nil {
+		t.Errorf("valid exception: %v", err)
+	}
+}
+
+func TestSeriesMembershipIsRedactedInFormatting(t *testing.T) {
+	t.Parallel()
+	masterID := eventID(t, "synthetic-master")
+	var patch calendar.OccurrencePatch
+	patch.SetSeriesInstance(masterID)
+	occurrence, err := patch.NewOccurrence(viewForAccount(t, "synthetic-account"), eventID(t, "synthetic-event"))
+	if err == nil {
+		t.Fatalf("a patch without time created %v", occurrence)
+	}
+	instance, _ := seriesTemplate(t, "Standup", false).Instance(viewForAccount(t, "synthetic-account"), eventID(t, "synthetic-instance"),
+		seriesInstance(t, "synthetic-master", timestamp(9), timestamp(10)))
+	redacttest.AssertHides(t, instance, "synthetic-master")
+	redacttest.AssertHides(t, patch, "synthetic-master")
+	if got := instance.String(); !strings.Contains(got, "series_master_id: Some(<redacted>)") {
+		t.Errorf("String() = %q", got)
+	}
+	if got := patch.String(); !strings.Contains(got, "series_master_id: Some(<redacted>)") {
+		t.Errorf("patch String() = %q", got)
 	}
 }

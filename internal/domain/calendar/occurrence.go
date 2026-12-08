@@ -15,7 +15,36 @@ var (
 	ErrInvalidOccurrenceTime = errors.New("calendar occurrence bounds must be non-empty and ordered")
 	// ErrIncompleteNewOccurrence reports a new occurrence without a start, end, or all-day flag.
 	ErrIncompleteNewOccurrence = errors.New("a new calendar occurrence is missing required time fields")
+	// ErrInvalidSeriesMembership reports an occurrence whose kind and series master disagree.
+	ErrInvalidSeriesMembership = errors.New("a recurring occurrence needs a series master and a single event has none")
 )
+
+// OccurrenceKind is how an occurrence relates to a recurring series.
+type OccurrenceKind int
+
+const (
+	// OccurrenceSingle is a one-off event that belongs to no series.
+	OccurrenceSingle OccurrenceKind = iota
+	// OccurrenceSeriesInstance is an occurrence that inherits from its series template.
+	OccurrenceSeriesInstance
+	// OccurrenceSeriesException is an occurrence of a series that carries its own values.
+	OccurrenceSeriesException
+)
+
+// seriesMembership is the kind and series master of an occurrence. A single
+// event has no master; every series occurrence has one.
+type seriesMembership struct {
+	kind     OccurrenceKind
+	masterID shared.Option[shared.EventID]
+}
+
+func newSeriesMembership(kind OccurrenceKind, masterID shared.Option[shared.EventID]) (seriesMembership, error) {
+	validKind := kind >= OccurrenceSingle && kind <= OccurrenceSeriesException
+	if !validKind || (kind == OccurrenceSingle) == masterID.IsSome() {
+		return seriesMembership{}, ErrInvalidSeriesMembership
+	}
+	return seriesMembership{kind: kind, masterID: masterID}, nil
+}
 
 // ViewRange is a fixed calendar view's UTC instant bounds and local date bounds.
 //
@@ -293,6 +322,22 @@ type OccurrencePatch struct {
 	originalStartTimeZone optionalValue[string]
 	originalEndTimeZone   optionalValue[string]
 	details               eventDetailsPatch
+	series                shared.Option[seriesMembership]
+}
+
+// SetSeriesInstance marks the occurrence as an instance of the series masterID.
+func (p *OccurrencePatch) SetSeriesInstance(masterID shared.EventID) {
+	p.series = shared.Some(seriesMembership{kind: OccurrenceSeriesInstance, masterID: shared.Some(masterID)})
+}
+
+// SetSeriesException marks the occurrence as an exception of the series masterID.
+func (p *OccurrencePatch) SetSeriesException(masterID shared.EventID) {
+	p.series = shared.Some(seriesMembership{kind: OccurrenceSeriesException, masterID: shared.Some(masterID)})
+}
+
+// ClearSeriesMembership marks the occurrence as a single event.
+func (p *OccurrencePatch) ClearSeriesMembership() {
+	p.series = shared.Some(seriesMembership{})
 }
 
 // SetSubject sets or clears the occurrence subject.
@@ -360,6 +405,9 @@ func (p OccurrencePatch) ApplyTo(occurrence *Occurrence) error {
 	p.originalStartTimeZone.applyTo(&occurrence.originalStartTimeZone)
 	p.originalEndTimeZone.applyTo(&occurrence.originalEndTimeZone)
 	p.details.applyTo(&occurrence.reminder, &occurrence.onlineMeeting, &occurrence.onlineMeetingProvider)
+	if membership, ok := p.series.Get(); ok {
+		occurrence.kind, occurrence.seriesMasterID = membership.kind, membership.masterID
+	}
 	return nil
 }
 
@@ -378,7 +426,10 @@ func (p OccurrencePatch) NewOccurrence(reference ViewReference, id shared.EventI
 		return Occurrence{}, err
 	}
 	reminder, onlineMeeting, provider := p.details.newValues()
+	membership, _ := p.series.Get()
 	return Occurrence{
+		kind:                  membership.kind,
+		seriesMasterID:        membership.masterID,
 		reference:             reference,
 		id:                    id,
 		subject:               p.subject.value,
@@ -397,15 +448,17 @@ func (p OccurrencePatch) String() string {
 	if p.time.IsSome() {
 		timeText = shared.Redacted
 	}
+	membership, _ := p.series.Get()
 	return fmt.Sprintf(
 		"OccurrencePatch{subject: %v, location: %v, time: %s, original_start_time_zone: %v, "+
-			"original_end_time_zone: %v, %v}",
+			"original_end_time_zone: %v, %v, series_master_id: %s}",
 		p.subject,
 		p.location,
 		timeText,
 		p.originalStartTimeZone,
 		p.originalEndTimeZone,
 		p.details,
+		redactedIfSome(membership.masterID),
 	)
 }
 
@@ -482,6 +535,8 @@ func (p OccurrenceTimePatch) Format(state fmt.State, _ rune) {
 // Occurrence is one provider-independent occurrence in an account's primary
 // calendar view. OccurrencePatch.NewOccurrence creates one.
 type Occurrence struct {
+	kind                  OccurrenceKind
+	seriesMasterID        shared.Option[shared.EventID]
 	reference             ViewReference
 	id                    shared.EventID
 	subject               shared.Option[string]
@@ -492,6 +547,31 @@ type Occurrence struct {
 	reminder              shared.Option[Reminder]
 	onlineMeeting         bool
 	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
+}
+
+// Kind returns whether the occurrence is a single event or part of a recurring series.
+func (o Occurrence) Kind() OccurrenceKind { return o.kind }
+
+// SeriesMasterID returns the series master of a recurring occurrence, or None for a single event.
+func (o Occurrence) SeriesMasterID() shared.Option[shared.EventID] { return o.seriesMasterID }
+
+// IsRecurring reports whether the occurrence belongs to a recurring series.
+func (o Occurrence) IsRecurring() bool { return o.kind != OccurrenceSingle }
+
+// WithSeriesMembership returns a copy of the occurrence in the given series role.
+//
+// It returns ErrInvalidSeriesMembership unless a single event has no series
+// master and every series occurrence has one.
+func (o Occurrence) WithSeriesMembership(
+	kind OccurrenceKind,
+	masterID shared.Option[shared.EventID],
+) (Occurrence, error) {
+	membership, err := newSeriesMembership(kind, masterID)
+	if err != nil {
+		return Occurrence{}, err
+	}
+	o.kind, o.seriesMasterID = membership.kind, membership.masterID
+	return o, nil
 }
 
 // Reference returns the account and fixed view range that scope this occurrence.
@@ -531,21 +611,23 @@ func (o Occurrence) OnlineMeetingProvider() shared.Option[OnlineMeetingProvider]
 func (o Occurrence) OverlapsView() bool { return o.time.Overlaps(o.reference.viewRange) }
 
 func (o Occurrence) String() string {
-	redactedIfSome := func(value shared.Option[string]) string {
-		if value.IsSome() {
-			return "Some(" + shared.Redacted + ")"
-		}
-		return "None"
-	}
 	return fmt.Sprintf(
 		"Occurrence{reference: %[1]s, id: %[1]s, subject: %[2]s, location: %[3]s, time: %[1]s, "+
-			"original_start_time_zone: %[4]s, original_end_time_zone: %[5]s}",
+			"original_start_time_zone: %[4]s, original_end_time_zone: %[5]s, series_master_id: %[6]s}",
 		shared.Redacted,
 		redactedIfSome(o.subject),
 		redactedIfSome(o.location),
 		redactedIfSome(o.originalStartTimeZone),
 		redactedIfSome(o.originalEndTimeZone),
+		redactedIfSome(o.seriesMasterID),
 	)
+}
+
+func redactedIfSome[T any](value shared.Option[T]) string {
+	if value.IsSome() {
+		return "Some(" + shared.Redacted + ")"
+	}
+	return "None"
 }
 
 // Format prints the redacted form for every verb.
