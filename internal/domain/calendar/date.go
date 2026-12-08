@@ -52,6 +52,9 @@ func (d Date) Month() time.Month { return d.month }
 // Day returns the day of the month.
 func (d Date) Day() int { return d.day }
 
+// IsZero reports whether d is the zero value, which names no calendar date.
+func (d Date) IsZero() bool { return d == Date{} }
+
 // Compare returns -1, 0, or +1 when d is before, equal to, or after other.
 func (d Date) Compare(other Date) int {
 	return cmp.Or(

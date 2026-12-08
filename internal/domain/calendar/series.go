@@ -65,6 +65,8 @@ func (t SeriesTemplate) Instance(
 		return Occurrence{}, err
 	}
 	return Occurrence{
+		kind:                  OccurrenceSeriesInstance,
+		seriesMasterID:        shared.Some(instance.masterID),
 		reference:             reference,
 		id:                    id,
 		subject:               t.subject,

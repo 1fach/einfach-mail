@@ -108,6 +108,7 @@ type EventDraft struct {
 	time                 OccurrenceTime
 	reminder             ReminderSetting
 	onlineMeeting        OnlineMeetingSetting
+	recurrence           shared.Option[Recurrence]
 }
 
 // NewTimedEventDraft creates a valid one-off timed event draft.
@@ -195,6 +196,26 @@ func (d EventDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSetting) EventD
 	d.onlineMeeting = onlineMeeting
 	return d
 }
+
+// WithRecurrence returns a copy of the draft that repeats as recurrence.
+//
+// It returns ErrInvalidRecurrence unless recurrence starts on the draft's
+// local start date and fixes the local time in the draft's own zone. An
+// all-day draft's zone is UTC.
+func (d EventDraft) WithRecurrence(recurrence Recurrence) (EventDraft, error) {
+	span := recurrence.Range()
+	if recurrence.IsZero() || span.StartDate() != d.localStart.date || span.TimeZone() != d.timeZone.value {
+		return EventDraft{}, ErrInvalidRecurrence
+	}
+	d.recurrence = shared.Some(recurrence)
+	return d, nil
+}
+
+// Recurrence returns how the draft repeats, or None for a one-off event.
+func (d EventDraft) Recurrence() shared.Option[Recurrence] { return d.recurrence }
+
+// IsRecurring reports whether the draft creates a recurring series.
+func (d EventDraft) IsRecurring() bool { return d.recurrence.IsSome() }
 
 func (EventDraft) String() string { return "EventDraft(" + shared.Redacted + ")" }
 

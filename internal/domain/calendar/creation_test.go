@@ -250,3 +250,71 @@ func TestPendingEventCreationKeepsItsOutcome(t *testing.T) {
 		redacttest.AssertHides(t, value, "Planning", "synthetic-account", "UTC", "2030")
 	}
 }
+
+func weeklyRecurrence(t *testing.T, start calendar.Date, zone string) calendar.Recurrence {
+	t.Helper()
+	pattern, err := calendar.NewWeeklyRecurrencePattern(1, []time.Weekday{time.Monday}, time.Sunday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	span, err := calendar.NewNoEndRecurrenceRange(start, zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recurrence, err := calendar.NewRecurrence(pattern, span)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recurrence
+}
+
+func TestEventDraftWithRecurrenceRequiresTheDraftsStartDateAndZone(t *testing.T) {
+	t.Parallel()
+	localStart, localEnd := local(t, 2030, time.January, 8, 9, 0), local(t, 2030, time.January, 8, 10, 0)
+	draft, err := calendar.NewTimedEventDraft(calendar.TimedEventInput{
+		Subject: "Standup", LocalStart: localStart, LocalEnd: localEnd, TimeZone: timeZone(t, "Europe/Berlin"),
+		Start: localStart.AssumeUTC(), End: localEnd.AssumeUTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.IsRecurring() || draft.Recurrence().IsSome() {
+		t.Fatal("a new draft must not recur")
+	}
+	recurrence := weeklyRecurrence(t, date(t, 2030, time.January, 8), "Europe/Berlin")
+	recurring, err := draft.WithRecurrence(recurrence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := recurring.Recurrence().Get(); !ok || !got.Equal(recurrence) || !recurring.IsRecurring() {
+		t.Errorf("recurrence = %v, %v", got, ok)
+	}
+	if draft.IsRecurring() {
+		t.Error("WithRecurrence changed the receiver")
+	}
+	for name, bad := range map[string]calendar.Recurrence{
+		"other start date": weeklyRecurrence(t, date(t, 2030, time.January, 9), "Europe/Berlin"),
+		"other zone":       weeklyRecurrence(t, date(t, 2030, time.January, 8), "UTC"),
+		"zero":             {},
+	} {
+		if _, err := draft.WithRecurrence(bad); !errors.Is(err, calendar.ErrInvalidRecurrence) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+}
+
+func TestAllDayEventDraftRecursInUTC(t *testing.T) {
+	t.Parallel()
+	start := date(t, 2030, time.January, 8)
+	draft, err := calendar.NewAllDayEventDraft("Holiday", start, date(t, 2030, time.January, 9))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draft.WithRecurrence(weeklyRecurrence(t, start, "Europe/Berlin")); !errors.Is(err, calendar.ErrInvalidRecurrence) {
+		t.Errorf("a non-UTC all-day recurrence: error = %v", err)
+	}
+	recurring, err := draft.WithRecurrence(weeklyRecurrence(t, start, "UTC"))
+	if err != nil || !recurring.IsRecurring() {
+		t.Fatalf("recurring = %v, error = %v", recurring.IsRecurring(), err)
+	}
+}
