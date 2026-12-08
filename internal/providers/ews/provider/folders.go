@@ -46,6 +46,25 @@ func (p *Provider) MailCapabilities(
 	return CapabilitiesForVersion(session.ews.Version()).Mail(), nil
 }
 
+// FolderDelta implements [appmail.MailProvider]. Exchange Web Services has no
+// folder hierarchy delta this client uses, so every sync lists the folders.
+func (p *Provider) FolderDelta(
+	context.Context,
+	domainshared.AccountID,
+	domainshared.Option[domainmail.FolderDeltaCursor],
+) (domainmail.FolderDeltaRound, error) {
+	return domainmail.FolderDeltaRound{}, appshared.ErrUnsupportedOperation
+}
+
+// FolderUnreadCount implements [appmail.MailProvider]. A folder listing reports
+// every unread count, so no single-folder read exists.
+func (p *Provider) FolderUnreadCount(
+	context.Context,
+	domainmail.FolderReference,
+) (domainshared.Option[domainmail.UnreadCount], error) {
+	return domainshared.None[domainmail.UnreadCount](), appshared.ErrUnsupportedOperation
+}
+
 // ListFolders implements [appmail.MailProvider].
 func (p *Provider) ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error) {
 	session, err := p.requireSession(accountID)

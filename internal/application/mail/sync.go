@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,8 +11,15 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SynchronizeAccount replaces the cached folder tree and runs one bounded
-// delta round per folder.
+// SynchronizeAccount brings the cached folder tree up to date and runs one
+// bounded delta round per folder.
+//
+// The folder tree follows the provider's folder delta when it has one, and is
+// replaced by a full folder listing otherwise, including when the provider
+// rejects the saved folder position. After a folder delta continuation, a
+// folder whose messages changed, or whose unread count was never known, reads
+// its own unread count, because that delta does not announce a count that
+// changed alone.
 //
 // The first sync of an account fixes its cutoff at appshared.MailSyncWindow
 // before syncStartedAt. A provider cursor reset starts a replacement
@@ -44,21 +52,11 @@ func (w *MailWorkflow) synchronizeReserved(
 ) (SyncReport, error) {
 	w.recovery.MarkMailSyncRequired()
 	cutoff := appshared.MailSyncCutoff(syncStartedAt.UTC())
-	folders, err := w.provider.ListFolders(ctx, w.accountID)
+	tree, err := w.syncFolderTree(ctx, cutoff)
 	if err != nil {
-		return SyncReport{}, fmt.Errorf("list provider mail folders: %w", err)
+		return SyncReport{}, err
 	}
-	for _, folder := range folders {
-		if err := w.ensureFolderAccount(folder.Reference()); err != nil {
-			return SyncReport{}, err
-		}
-	}
-	if err := w.cache.EnsureAccountSyncScope(ctx, w.accountID, cutoff); err != nil {
-		return SyncReport{}, fmt.Errorf("store mail sync scope: %w", err)
-	}
-	if err := w.cache.ReplaceFolders(ctx, w.accountID, folders); err != nil {
-		return SyncReport{}, fmt.Errorf("replace cached mail folders: %w", err)
-	}
+	folders := tree.folders
 	if err := w.resolveFolderKinds(ctx); err != nil {
 		return SyncReport{}, err
 	}
@@ -73,8 +71,11 @@ func (w *MailWorkflow) synchronizeReserved(
 				return report, err
 			}
 		}
-		folderPages, rebuilt, err := w.syncFolder(ctx, reference, cutoff, progress)
+		folderPages, rebuilt, hadChanges, err := w.syncFolder(ctx, reference, cutoff, progress)
 		if err != nil {
+			return report, err
+		}
+		if err := w.refreshFolderUnread(ctx, tree, folder, hadChanges || rebuilt); err != nil {
 			return report, err
 		}
 		report.PageCount += folderPages
@@ -189,56 +190,109 @@ func (w *MailWorkflow) newInboxMessages(ctx context.Context, watch inboxWatch) [
 
 // syncFolder runs one folder's delta rounds. rebuilt reports that the
 // provider reset the cursor and the folder started a replacement snapshot.
+// hadChanges reports that the folder's messages may have changed since the last
+// sync that completed: a committed page carried a change, the provider reset
+// the cursor, or this sync resumed a scan an earlier sync left unfinished.
 func (w *MailWorkflow) syncFolder(
 	ctx context.Context,
 	folder domainmail.FolderReference,
 	cutoff time.Time,
 	progress func(SyncProgress),
-) (pages int, rebuilt bool, err error) {
+) (pages int, rebuilt, hadChanges bool, err error) {
 	state, err := w.cache.EnsureFolderSyncState(ctx, folder, cutoff)
 	if err != nil {
-		return 0, rebuilt, fmt.Errorf("load folder sync state: %w", err)
+		return 0, rebuilt, hadChanges, fmt.Errorf("load folder sync state: %w", err)
 	}
+	hadChanges = state.NextLink().IsSome() || state.IsRebuilding()
 	attempt := appshared.NewSyncAttempt()
 	for {
 		request := state.Request()
 		link, resuming := request.Get()
 		if err := attempt.StartRequest(link.Value(), !resuming); err != nil {
-			return 0, rebuilt, err
+			return 0, rebuilt, hadChanges, err
 		}
 		response, err := w.provider.MessageDeltaPage(ctx, folder, request)
 		if err != nil {
-			return 0, rebuilt, fmt.Errorf("load message delta page: %w", err)
+			return 0, rebuilt, hadChanges, fmt.Errorf("load message delta page: %w", err)
 		}
 		if resetLink, isReset := response.Reset(); isReset {
 			state, err = w.cache.BeginMessageFullResync(ctx, folder, state, resetLink)
 			if err != nil {
-				return 0, rebuilt, fmt.Errorf("begin folder replacement: %w", err)
+				return 0, rebuilt, hadChanges, fmt.Errorf("begin folder replacement: %w", err)
 			}
 			rebuilt = true
 			if progress != nil {
 				progress(SyncRebuilding)
 			}
 			if err := attempt.RestartAfterReset(); err != nil {
-				return 0, rebuilt, err
+				return 0, rebuilt, hadChanges, err
 			}
 			continue
 		}
 		page, responseBytes, _ := response.Page()
 		next := page.Progress()
 		if err := attempt.AcceptPage(responseBytes, next.Link().Value(), !next.IsComplete()); err != nil {
-			return 0, rebuilt, err
+			return 0, rebuilt, hadChanges, err
 		}
 		state, err = w.cache.CommitMessageDeltaPage(ctx, folder, state, page, time.Now().UTC())
 		if err != nil {
-			return 0, rebuilt, fmt.Errorf("commit message delta page: %w", err)
+			return 0, rebuilt, hadChanges, fmt.Errorf("commit message delta page: %w", err)
 		}
+		hadChanges = hadChanges || len(page.Changes()) > 0
 		complete := !state.NextLink().IsSome()
 		if err := attempt.PageCommitted(complete); err != nil {
-			return 0, rebuilt, err
+			return 0, rebuilt, hadChanges, err
 		}
 		if complete {
-			return attempt.Pages(), rebuilt, nil
+			return attempt.Pages(), rebuilt, hadChanges, nil
 		}
 	}
+}
+
+// refreshFolderUnread reads folder's unread count from the provider and stores
+// it when a folder delta left the stored report stale: the delta continuation
+// does not announce a count that changed alone, so a folder whose messages
+// changed, or whose count was never known, asks for its own. A folder whose
+// unread count the delta itself reported already has a fresh one.
+//
+// A read that fails leaves the count unknown, which the next sync refreshes,
+// rather than a count that no later sync would revisit.
+func (w *MailWorkflow) refreshFolderUnread(
+	ctx context.Context,
+	tree syncedFolders,
+	folder domainmail.Folder,
+	messagesChanged bool,
+) error {
+	reference := folder.Reference()
+	if !tree.incremental {
+		return nil
+	}
+	if _, reported := tree.reportedUnread[reference.FolderID()]; reported {
+		return nil
+	}
+	if !messagesChanged && folder.UnreadCount().IsSome() {
+		return nil
+	}
+	unread, err := w.provider.FolderUnreadCount(ctx, reference)
+	switch {
+	case err == nil:
+	case errors.Is(err, appshared.ErrUnsupportedOperation):
+		return nil
+	case errors.Is(err, ErrFolderNotFound):
+		// The folder was removed after the folder delta; the next one drops it.
+		return w.markUnreadUnknown(ctx, reference)
+	default:
+		return errors.Join(fmt.Errorf("load folder unread count: %w", err), w.markUnreadUnknown(ctx, reference))
+	}
+	if err := w.cache.RebaselineFolderUnread(ctx, reference, unread); err != nil {
+		return fmt.Errorf("store folder unread count: %w", err)
+	}
+	return nil
+}
+
+func (w *MailWorkflow) markUnreadUnknown(ctx context.Context, folder domainmail.FolderReference) error {
+	if err := w.cache.RebaselineFolderUnread(ctx, folder, domainshared.None[domainmail.UnreadCount]()); err != nil {
+		return fmt.Errorf("store folder unread count: %w", err)
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -217,4 +219,28 @@ func TestFolders_CreateRenameStaleRetryAndMove(t *testing.T) {
 	if !sawStaleRetry || !sawMoveNoDestCK {
 		t.Fatalf("sawStaleRetry=%v sawMoveNoDestCK=%v", sawStaleRetry, sawMoveNoDestCK)
 	}
+}
+
+func TestFolders_NoFolderDeltaSoEverySyncListsTheFolders(t *testing.T) {
+	t.Parallel()
+	var srv *syntheticEWS
+	srv = newSyntheticEWS(t, profile2013SP1, false, defaultBootstrapHandler(&srv))
+	prov, _, _, accountID := connectSyntheticProvider(t, srv, appaccount.EwsAuthBasic)
+
+	if _, err := prov.FolderDelta(t.Context(), accountID, domainshared.None[domainmail.FolderDeltaCursor]()); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+		t.Fatalf("FolderDelta err = %v, want ErrUnsupportedOperation", err)
+	}
+	folder := domainmail.NewFolderReference(accountID, applicationtestFolderID(t, "inbox-id"))
+	if _, err := prov.FolderUnreadCount(t.Context(), folder); !errors.Is(err, appshared.ErrUnsupportedOperation) {
+		t.Fatalf("FolderUnreadCount err = %v, want ErrUnsupportedOperation", err)
+	}
+}
+
+func applicationtestFolderID(t *testing.T, value string) domainshared.FolderID {
+	t.Helper()
+	id, err := domainshared.NewFolderID(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
