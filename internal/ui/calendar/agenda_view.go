@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -136,11 +137,28 @@ func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
 			if event.IsOnlineMeeting() {
 				ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
 			}
+			v.buildRecurrenceDetail(c, event)
 			ui.Text(c, "Times in "+v.period.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
 				v.buildDetailActions(c, selected)
 			})
 		})
+}
+
+// buildRecurrenceDetail says an event repeats, and that this account cannot
+// change it when it lacks the recurring capability.
+func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurrence) {
+	if !event.IsRecurring() {
+		return
+	}
+	label := repeatingEventLabel
+	if event.Kind() == domaincalendar.OccurrenceSeriesException {
+		label = editedOccurrenceLabel
+	}
+	ui.Text(c.Key("event-recurrence"), label)
+	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
+		buildFieldNote(c, "event-recurrence-unsupported", repeatingUnsupportedNote)
+	}
 }
 
 func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {

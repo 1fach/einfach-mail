@@ -431,6 +431,14 @@ func draftErrorText(err draftError) string {
 		return "Choose a reminder from the list."
 	case draftMeetingUnavailable:
 		return "Online meetings are not available for this event."
+	case draftRepeatNeedsDay:
+		return "Choose at least one day of the week to repeat on."
+	case draftRepeatStartNotOnDay:
+		return "The first occurrence must fall on one of the chosen days of the week."
+	case draftRepeatEndBeforeStart:
+		return "The repeat must not end before the first occurrence."
+	case draftRepeatInvalid:
+		return "Choose a repeat the calendar can use."
 	default:
 		return ""
 	}
@@ -445,3 +453,13 @@ func isCacheError(err error) bool {
 		errors.Is(err, appshared.ErrCacheAccountMismatch) ||
 		errors.Is(err, appcalendar.ErrCreationAlreadyPending)
 }
+
+// Notes of the dialog of a repeating event.
+const (
+	occurrenceScopeNote      = "Only this occurrence changes. Edit the series to change the others."
+	seriesScopeNote          = "Changes apply to every occurrence of the series, and the first occurrence sets its start and end."
+	seriesScheduleLockedNote = "This series repeats in a way or time zone that cannot be edited here. Its title, reminder, and online meeting can still change."
+	repeatingEventLabel      = "Repeating event"
+	editedOccurrenceLabel    = "Repeating event (edited occurrence)"
+	repeatingUnsupportedNote = "This account cannot change repeating events."
+)

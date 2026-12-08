@@ -46,7 +46,7 @@ func (v *View) buildComposer(c *ui.Context) {
 		subject = "this appointment"
 	}
 	switch ui.AlertDialogWith(c, &comp.confirmDelete, "Delete “"+subject+"”?",
-		"This removes the appointment from your calendar. This cannot be undone.",
+		comp.deleteMessage(),
 		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: "Delete", Destructive: true}) {
 	case 1:
 		v.ConfirmDelete()
@@ -69,6 +69,9 @@ func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
 
 func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette, caps domainaccount.CalendarCapabilities) {
 	ui.Column(c.Key("composer-form")).Shrink(0).Gap(theme.SpaceM).Children(func() {
+		if comp.phase == phaseChooseScope {
+			v.buildScopeChoice(c)
+		}
 		if comp.phase == phaseLoading {
 			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
 				ui.Spinner(c).Label("Checking event details…")
@@ -102,23 +105,54 @@ func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette,
 	})
 }
 
+// buildScopeChoice asks whether to change one occurrence of a repeating event
+// or the whole series.
+func (v *View) buildScopeChoice(c *ui.Context) {
+	ui.Text(c, "This is a repeating event. What do you want to change?")
+	ui.Row(c.Key("event-scope")).Gap(theme.SpaceS).Children(func() {
+		ui.Button(c.Key("event-scope-occurrence"), "This occurrence").OnClick(func() { v.chooseScope(scopeOccurrence) })
+		ui.Button(c.Key("event-scope-series"), "Entire series").OnClick(func() { v.chooseScope(scopeSeries) })
+		ui.Button(c.Key("event-scope-cancel"), "Cancel").OnClick(v.CloseComposer)
+	})
+}
+
 func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	ui.Field(c, "Title", func() {
 		ui.TextInput(c.Key("composer-title"), &comp.subject).Placeholder("Event title").AutoFocus()
 	})
-	if v.supports(domainaccount.CalendarActionWriteAllDayEvents) {
+	switch {
+	case comp.scope == scopeOccurrence:
+		buildFieldNote(c, "composer-occurrence-note", occurrenceScopeNote)
+	case comp.scope == scopeSeries && comp.scheduleLocked:
+		buildFieldNote(c, "composer-series-locked-note", seriesScheduleLockedNote)
+	case comp.scope == scopeSeries:
+		buildFieldNote(c, "composer-series-note", seriesScopeNote)
+	}
+	if comp.showSchedule() {
+		v.buildScheduleFields(c, comp)
+	}
+	v.buildRepeatFields(c, comp)
+	v.buildReminderField(c, comp)
+	v.buildOnlineMeetingField(c, comp)
+}
+
+// buildScheduleFields builds the date and time fields of the event.
+func (v *View) buildScheduleFields(c *ui.Context, comp *composer) {
+	if comp.scope != scopeSeries && v.supports(domainaccount.CalendarActionWriteAllDayEvents) {
 		ui.Checkbox(c.Key("composer-all-day"), &comp.allDay, "All day")
 	}
 	if comp.allDay {
 		buildDateField(c, "composer-first-day", "First day", &comp.start)
 		buildDateField(c, "composer-last-day", "Last day", &comp.end)
-	} else {
-		buildDateTimeField(c, "composer-start", "Starts", &comp.start)
-		buildDateTimeField(c, "composer-end", "Ends", &comp.end)
-		ui.Text(c, "Times use "+v.period.ZoneLabel()+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+		return
 	}
-	v.buildReminderField(c, comp)
-	v.buildOnlineMeetingField(c, comp)
+	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
+	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
+	zone := v.period.ZoneLabel()
+	if comp.scope == scopeSeries {
+		zone = comp.seriesZoneID.Value()
+	}
+	ui.Text(c, "Times use "+zone+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
 // buildReminderField offers the reminder picker, or says the account cannot
@@ -176,6 +210,9 @@ func buildDateTimeField(c *ui.Context, key, label string, value *time.Time) {
 }
 
 func (v *View) buildComposerButtons(c *ui.Context, comp *composer) {
+	if comp.phase == phaseChooseScope {
+		return
+	}
 	caps := v.capabilities()
 	ui.Row(c.Key("composer-buttons")).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
 		if comp.canDelete(caps) {

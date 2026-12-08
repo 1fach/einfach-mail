@@ -402,6 +402,26 @@ func (p *previewProvider) DeleteEvent(context.Context, domaincalendar.VersionedE
 	return appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) CreateRecurringEvent(context.Context, domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) RecoverRecurringEventCreation(context.Context, domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) LoadVersionedSeriesMaster(context.Context, domaincalendar.ViewReference, domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error) {
+	return domaincalendar.VersionedSeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) UpdateSeriesMaster(context.Context, domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) DeleteSeriesMaster(context.Context, domaincalendar.VersionedSeriesMaster) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 type previewCacheFactory struct {
 	accountID domainshared.AccountID
 	cache     *previewSessionCache
@@ -866,6 +886,18 @@ func (c *previewSessionCache) CommitEventDeletion(context.Context, domaincalenda
 	return nil
 }
 
+func (c *previewSessionCache) CommitRecurringEventCreation(context.Context, domaincalendar.EventCreation, domaincalendar.SeriesMaster) error {
+	return nil
+}
+
+func (c *previewSessionCache) CommitSeriesMasterUpdate(context.Context, domaincalendar.SeriesMasterUpdate, domaincalendar.SeriesMaster) error {
+	return nil
+}
+
+func (c *previewSessionCache) CommitSeriesMasterDeletion(context.Context, domaincalendar.VersionedSeriesMaster) error {
+	return nil
+}
+
 func mustPreviewFolder(
 	accountID domainshared.AccountID,
 	id string,
@@ -1256,6 +1288,9 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 			view, "evt-preview-14", "Quarterly Review",
 			week(21, 13), week(21, 14), false, domainshared.Some("Conference Center"),
 		),
+		previewStandup(view, "preview-standup-mon", week(0, 8)),
+		previewStandup(view, "preview-standup-wed", week(2, 8)),
+		previewStandup(view, "preview-standup-fri", week(4, 8)),
 	}
 	events = slices.DeleteFunc(events, func(event domaincalendar.Occurrence) bool {
 		return !event.Time().Overlaps(view.Range())
@@ -1271,6 +1306,21 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 		}
 	}
 	return events
+}
+
+// previewStandup is one occurrence of the preview's repeating standup series,
+// so the details pane shows an event that repeats.
+func previewStandup(view domaincalendar.ViewReference, id string, start time.Time) domaincalendar.Occurrence {
+	occurrence := mustPreviewOccurrence(view, id, "Daily Sync", start, start.Add(15*time.Minute), false, domainshared.None[string]())
+	masterID, err := domainshared.NewEventID("preview-series-standup")
+	if err != nil {
+		panic(err)
+	}
+	occurrence, err = occurrence.WithSeriesMembership(domaincalendar.OccurrenceSeriesInstance, domainshared.Some(masterID))
+	if err != nil {
+		panic(err)
+	}
+	return occurrence
 }
 
 // withPreviewDetails gives event a reminder, and an online meeting when
