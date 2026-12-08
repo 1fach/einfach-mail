@@ -219,8 +219,21 @@ func (v *View) spawnIn(ctx context.Context, work func(ctx context.Context) func(
 	}()
 }
 
-// Refresh shows the cached period, then syncs it and shows the result.
-func (v *View) Refresh() { v.refresh((*appcalendar.CalendarWorkflow).SyncView) }
+// Refresh shows the cached period, then syncs it and shows the result. While
+// a write blocks every synced period, it syncs all of them.
+func (v *View) Refresh() {
+	if v.writeReadiness == appshared.CalendarAccountSyncRequired {
+		v.SyncWriteRequired()
+		return
+	}
+	v.refresh((*appcalendar.CalendarWorkflow).SyncView)
+}
+
+// SyncWriteRequired shows the cached period, then syncs it and every other
+// synced period a write left marked, so event writes become available again.
+func (v *View) SyncWriteRequired() {
+	v.refresh((*appcalendar.CalendarWorkflow).SyncWriteRequiredViews)
+}
 
 // RebuildPeriod shows the cached period, then replaces it from a fresh server
 // scan. It is offered when the server rejected the period's saved sync

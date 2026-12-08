@@ -121,6 +121,33 @@ func (c *Cache) AccountHasCalendarWriteSyncRequired(
 	return required, nil
 }
 
+// CalendarWriteSyncRequiredViews lists every view of accountID that still needs a sync after an event write.
+func (c *Cache) CalendarWriteSyncRequiredViews(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domaincalendar.ViewReference, error) {
+	if err := c.checkAccount(accountID); err != nil {
+		return nil, err
+	}
+	db, err := c.db()
+	if err != nil {
+		return nil, err
+	}
+	scopes, err := calendarScopesWhere(ctx, db, accountID.Value(), " AND write_sync_required = 1")
+	if err != nil {
+		return nil, err
+	}
+	views := make([]domaincalendar.ViewReference, 0, len(scopes))
+	for _, scope := range scopes {
+		viewRange, err := scope.viewRange()
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, domaincalendar.NewViewReference(accountID, viewRange))
+	}
+	return views, nil
+}
+
 // ClearCalendarWriteSyncRequired clears every write recovery marker for accountID.
 func (c *Cache) ClearCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) error {
 	if err := c.checkAccount(accountID); err != nil {
@@ -962,13 +989,27 @@ func cachedCalendarScopes(
 	exec sqlExecutor,
 	accountID string,
 ) ([]calendarScope, error) {
+	return calendarScopesWhere(ctx, exec, accountID, "")
+}
+
+// calendarScopesWhere lists the account's view scopes that satisfy the extra
+// SQL predicate, in chronological order.
+func calendarScopesWhere(
+	ctx context.Context,
+	exec sqlExecutor,
+	accountID string,
+	predicate string,
+) ([]calendarScope, error) {
 	rows, err := exec.QueryContext(
 		ctx,
 		`SELECT range_start_seconds, range_start_nanoseconds,
 		        range_end_seconds, range_end_nanoseconds,
 		        local_start_julian_day, local_end_julian_day
 		 FROM calendar_view_sync_state
-		 WHERE account_id = ?1`,
+		 WHERE account_id = ?1`+predicate+`
+		 ORDER BY range_start_seconds, range_start_nanoseconds,
+		          range_end_seconds, range_end_nanoseconds,
+		          local_start_julian_day, local_end_julian_day`,
 		accountID,
 	)
 	if err != nil {

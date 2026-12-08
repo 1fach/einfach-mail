@@ -198,6 +198,38 @@ func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.Vie
 	return report, nil
 }
 
+// SyncWriteRequiredViews synchronizes current, then every other view of the
+// account still marked as needing a sync after an event write, so one call
+// clears the account-wide write marker. It stops at the first failing view and
+// leaves that view and the remaining ones marked.
+func (w *CalendarWorkflow) SyncWriteRequiredViews(
+	ctx context.Context,
+	current domaincalendar.ViewReference,
+) (SyncReport, error) {
+	if err := w.ensureAccount(current.AccountID()); err != nil {
+		return SyncReport{}, err
+	}
+	report, err := w.SyncView(ctx, current)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	dirty, err := w.cache.CalendarWriteSyncRequiredViews(ctx, w.accountID)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("list calendar views needing a sync: %w", err)
+	}
+	for _, view := range dirty {
+		if view.Equal(current) {
+			continue
+		}
+		other, err := w.SyncView(ctx, view)
+		if err != nil {
+			return SyncReport{}, err
+		}
+		report.ResponseCount += other.ResponseCount
+	}
+	return report, nil
+}
+
 // RebuildView replaces a delta-backed view from a fresh initial request, for a
 // saved cursor the provider rejected. It starts the same replacement scan as a
 // provider reset, so the cached events stay visible until the final page

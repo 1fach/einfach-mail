@@ -351,3 +351,143 @@ func TestRequiredRecurringActions(t *testing.T) {
 		t.Error("a series update must also require the update action")
 	}
 }
+
+// syncedPeriods syncs a day, a work week, a week, and a month of the fixture's
+// account, as browsing every period does.
+func (f *calendarFixture) syncedPeriods(t *testing.T) (day, workWeek, week, month domaincalendar.ViewReference) {
+	t.Helper()
+	utc := func(m time.Month, d int) time.Time { return time.Date(2030, m, d, 0, 0, 0, 0, time.UTC) }
+	day = applicationtest.ViewBetween(f.account, utc(1, 9), utc(1, 10))
+	workWeek = applicationtest.ViewBetween(f.account, utc(1, 7), utc(1, 12))
+	week = applicationtest.ViewBetween(f.account, utc(1, 7), utc(1, 14))
+	month = applicationtest.ViewBetween(f.account, utc(1, 1), utc(2, 1))
+	for _, view := range []domaincalendar.ViewReference{day, workWeek, week, month} {
+		if _, err := f.workflow.SyncView(context.Background(), view); err != nil {
+			t.Fatalf("SyncView() error = %v", err)
+		}
+	}
+	return day, workWeek, week, month
+}
+
+func (f *calendarFixture) dirtyViews(t *testing.T) []domaincalendar.ViewReference {
+	t.Helper()
+	views, err := f.cache.CalendarWriteSyncRequiredViews(context.Background(), f.account)
+	if err != nil {
+		t.Fatalf("CalendarWriteSyncRequiredViews() error = %v", err)
+	}
+	return views
+}
+
+// Creating a series from one period marks every synced period. Syncing only
+// that period leaves the others blocking writes; SyncWriteRequiredViews syncs
+// them all.
+func TestSyncWriteRequiredViewsClearsTheMarkerOfEveryPeriodAfterACreation(t *testing.T) {
+	t.Parallel()
+	f := newCalendarFixture(t)
+	ctx := context.Background()
+	day, workWeek, week, month := f.syncedPeriods(t)
+	if _, err := f.workflow.CreateEvent(ctx, applicationtest.RecurringCreation(week, "Standup")); err != nil {
+		t.Fatalf("CreateEvent() error = %v", err)
+	}
+	if got := f.dirtyViews(t); len(got) != 4 {
+		t.Fatalf("dirty views after the creation = %d, want 4", len(got))
+	}
+
+	if _, err := f.workflow.SyncView(ctx, week); err != nil {
+		t.Fatalf("SyncView(week) error = %v", err)
+	}
+	if blocked, _ := f.cache.AccountHasCalendarWriteSyncRequired(ctx, f.account); !blocked {
+		t.Fatal("syncing one period cleared the other periods' markers; the single-view sync contract changed")
+	}
+
+	if _, err := f.workflow.SyncWriteRequiredViews(ctx, week); err != nil {
+		t.Fatalf("SyncWriteRequiredViews() error = %v", err)
+	}
+	if blocked, _ := f.cache.AccountHasCalendarWriteSyncRequired(ctx, f.account); blocked {
+		t.Fatal("a view is still marked after syncing every marked view")
+	}
+	for name, view := range map[string]domaincalendar.ViewReference{"day": day, "work week": workWeek, "week": week, "month": month} {
+		snapshot, err := f.workflow.LoadCachedView(ctx, view)
+		if err != nil || snapshot.WriteReadiness != appshared.CalendarWriteReady {
+			t.Errorf("%s readiness = %v, %v; want ready", name, snapshot.WriteReadiness, err)
+		}
+	}
+}
+
+func TestSyncWriteRequiredViewsClearsTheMarkerOfEveryPeriodAfterAScheduleUpdate(t *testing.T) {
+	t.Parallel()
+	f := newCalendarFixture(t)
+	ctx := context.Background()
+	_, _, week, _ := f.syncedPeriods(t)
+	master := applicationtest.VersionedSeriesMaster(applicationtest.SeriesMaster(week, applicationtest.Must(domainshared.NewEventID("series-existing")), "Synthetic series"))
+	start, end, _ := master.Master().Time().Timed()
+	date := domaincalendar.DateOf(start)
+	draft := applicationtest.Must(domaincalendar.NewTimedSeriesMasterUpdateDraft(domaincalendar.TimedSeriesMasterUpdateInput{
+		Subject:    "Synthetic series",
+		LocalStart: applicationtest.Must(domaincalendar.NewLocalDateTime(date, start.Hour()+1, 0, 0)),
+		LocalEnd:   applicationtest.Must(domaincalendar.NewLocalDateTime(date, end.Hour()+1, 0, 0)),
+		TimeZone:   applicationtest.Must(domaincalendar.NewTimeZoneID("UTC")),
+		Start:      start.Add(time.Hour),
+		End:        end.Add(time.Hour),
+		Recurrence: master.Master().Recurrence(),
+	}))
+	update := applicationtest.Must(domaincalendar.NewSeriesMasterUpdate(master, draft))
+	f.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+		return applicationtest.UpdatedSeriesMaster(update), nil
+	}
+	outcome, err := f.workflow.UpdateSeriesMaster(ctx, update)
+	if err != nil || !outcome.NeedsSync {
+		t.Fatalf("UpdateSeriesMaster() = %+v, %v; want a result that needs a sync", outcome, err)
+	}
+	if len(f.dirtyViews(t)) == 0 {
+		t.Fatal("the schedule update marked no view")
+	}
+	if _, err := f.workflow.SyncWriteRequiredViews(ctx, week); err != nil {
+		t.Fatalf("SyncWriteRequiredViews() error = %v", err)
+	}
+	if got := f.dirtyViews(t); len(got) != 0 {
+		t.Fatalf("%d views are still marked", len(got))
+	}
+	if snapshot, err := f.workflow.LoadCachedView(ctx, week); err != nil || snapshot.WriteReadiness != appshared.CalendarWriteReady {
+		t.Fatalf("week readiness = %v, %v; want ready", snapshot.WriteReadiness, err)
+	}
+}
+
+// A period that fails to sync keeps its marker, so writes stay blocked and the
+// next Sync tries it again.
+func TestSyncWriteRequiredViewsStopsAtAFailingViewAndKeepsItMarked(t *testing.T) {
+	t.Parallel()
+	f := newCalendarFixture(t)
+	ctx := context.Background()
+	_, _, week, month := f.syncedPeriods(t)
+	if _, err := f.workflow.CreateEvent(ctx, applicationtest.RecurringCreation(week, "Standup")); err != nil {
+		t.Fatalf("CreateEvent() error = %v", err)
+	}
+	failure := errors.New("synthetic sync failure")
+	f.provider.Deltas = []applicationtest.CalendarDeltaStep{
+		page("week", true, 10, upsert(t, week, "w")),
+		{Err: failure},
+	}
+	if _, err := f.workflow.SyncWriteRequiredViews(ctx, week); !errors.Is(err, failure) {
+		t.Fatalf("SyncWriteRequiredViews() error = %v, want the sync failure", err)
+	}
+	dirty := f.dirtyViews(t)
+	if len(dirty) == 0 || !slices.ContainsFunc(dirty, func(v domaincalendar.ViewReference) bool { return v.Equal(month) }) {
+		t.Fatalf("the failing month is not marked among %d views", len(dirty))
+	}
+	if slices.ContainsFunc(dirty, func(v domaincalendar.ViewReference) bool { return v.Equal(week) }) {
+		t.Error("the synced week is still marked")
+	}
+}
+
+func TestSyncWriteRequiredViewsRejectsAnotherAccount(t *testing.T) {
+	t.Parallel()
+	f := newCalendarFixture(t)
+	foreign := applicationtest.View(applicationtest.AccountID("other"))
+	if _, err := f.workflow.SyncWriteRequiredViews(context.Background(), foreign); !errors.Is(err, appshared.ErrAccountMismatch) {
+		t.Fatalf("SyncWriteRequiredViews(foreign) error = %v, want ErrAccountMismatch", err)
+	}
+	if f.provider.Count("CalendarDeltaPage") != 0 {
+		t.Error("a foreign view reached the provider")
+	}
+}

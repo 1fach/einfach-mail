@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"einfach-mail/internal/application/applicationtest"
 	appcalendar "einfach-mail/internal/application/calendar"
+	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainshared "einfach-mail/internal/domain/shared"
@@ -405,5 +407,76 @@ func TestSeriesInAZoneGoCannotLoadKeepsItsScheduleAndSavesOnlyTheTemplate(t *tes
 	draft := updates[0].Draft()
 	if draft.Subject() != "Synthetic standup renamed" || draft.Recurrence().Range().TimeZone() != windowsZone {
 		t.Fatalf("draft = %q in %q, want the renamed title in %q", draft.Subject(), draft.Recurrence().Range().TimeZone(), windowsZone)
+	}
+}
+
+const writeBlockedNote = "Sync every calendar view already synced for this account before writing calendar changes."
+
+// Browsing other periods and then creating a series marks every synced period.
+// The creation's own sync clears them all, so the series stays editable.
+func TestCreatingASeriesAfterBrowsingPeriodsLeavesTheSeriesEditable(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+		h.provider.CreateRecurringFn = func(creation domaincalendar.EventCreation) (domaincalendar.SeriesMaster, error) {
+			return applicationtest.CreatedSeriesMaster(creation, "created"), nil
+		}
+	})
+	h.waitSynced()
+	h.switchTo("Day", PeriodDay)
+	h.switchTo("Month", PeriodMonth)
+	h.switchTo("Week", PeriodWeek)
+
+	h.click("New event")
+	h.cal.composer.subject = "Synthetic standup"
+	h.cal.composer.repeat.choice = repeatDaily
+	h.tt.Frame()
+	h.clickButton("Create event")
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	h.waitFor("every marked period synced", func() bool {
+		marked, _ := h.cache.AccountHasCalendarWriteSyncRequired(context.Background(), h.view.AccountID())
+		return !marked && h.cal.status == statusUpToDate
+	})
+	h.clickButton("Done")
+
+	if h.tt.HasText(writeBlockedNote) || h.cal.writeReadiness != appshared.CalendarWriteReady {
+		t.Fatalf("writes are still blocked after the series synced; readiness = %v", h.cal.writeReadiness)
+	}
+	h.click(seriesLabel)
+	if edit := h.mustHave(ui.RoleButton, "Edit…"); edit.Disabled {
+		t.Error("Edit… is disabled after creating a series")
+	}
+	if del := h.mustHave(ui.RoleButton, "Delete…"); del.Disabled {
+		t.Error("Delete… is disabled after creating a series")
+	}
+	if news := h.mustHave(ui.RoleButton, "New event…"); news.Disabled {
+		t.Error("New event… is disabled after creating a series")
+	}
+}
+
+// The Sync action of the write notice syncs every period a write left marked,
+// not only the one on screen.
+func TestSyncActionClearsEveryPeriodAWriteMarked(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.switchTo("Day", PeriodDay)
+	h.switchTo("Week", PeriodWeek)
+	ctx := context.Background()
+	if err := h.cache.MarkCalendarWriteSyncRequired(ctx, h.view); err != nil {
+		t.Fatalf("MarkCalendarWriteSyncRequired() error = %v", err)
+	}
+	// Showing the day syncs only the day, so the week stays marked.
+	h.switchTo("Day", PeriodDay)
+	h.waitFor("write notice", func() bool { return h.tt.HasText(writeBlockedNote) })
+	if h.cal.writeReadiness != appshared.CalendarAccountSyncRequired {
+		t.Fatalf("readiness = %v, want an account-wide sync", h.cal.writeReadiness)
+	}
+
+	h.clickButton("Sync")
+	h.waitFor("writes ready", func() bool { return h.cal.writeReadiness == appshared.CalendarWriteReady })
+	if marked, _ := h.cache.AccountHasCalendarWriteSyncRequired(ctx, h.view.AccountID()); marked {
+		t.Fatal("a period is still marked after Sync")
+	}
+	if h.tt.HasText(writeBlockedNote) {
+		t.Error("the write notice is still shown")
 	}
 }
