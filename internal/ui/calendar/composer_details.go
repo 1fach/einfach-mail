@@ -6,6 +6,7 @@ import (
 
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // noReminder is the lead time of an event without a reminder.
@@ -44,16 +45,16 @@ func (c *composer) applyMeetingSupport(support domaincalendar.OnlineMeetingSuppo
 }
 
 // loadReminderAndMeeting starts the reminder picker and the Online meeting
-// box from the loaded event.
-func (c *composer) loadReminderAndMeeting(event domaincalendar.Occurrence) {
+// box from the loaded event or series.
+func (c *composer) loadReminderAndMeeting(reminder domainshared.Option[domaincalendar.Reminder], onlineMeeting bool) {
 	c.reminderLoaded = noReminder
 	c.reminderChoice = reminderNoneLabel
-	if reminder, ok := event.Reminder().Get(); ok {
+	if reminder, ok := reminder.Get(); ok {
 		c.reminderLoaded = reminder.Minutes()
 		c.reminderChoice = reminderLeadLabel(reminder.Minutes())
 	}
 	c.reminderInitial = c.reminderChoice
-	c.meetingOn = event.IsOnlineMeeting()
+	c.meetingOn = onlineMeeting
 	c.meetingInitial = c.meetingOn
 }
 

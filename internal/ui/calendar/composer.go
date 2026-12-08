@@ -54,6 +54,19 @@ const (
 	phaseDeletedNotCached
 	phaseDeleteUnknown
 	phaseDeleteFailed
+
+	// A repeating event waits for the choice of what to edit.
+	phaseChooseScope
+)
+
+// composerScope is what the dialog changes of an event: a single event, one
+// occurrence of a repeating event, or the whole series.
+type composerScope int
+
+const (
+	scopeSingle composerScope = iota
+	scopeOccurrence
+	scopeSeries
 )
 
 // draftError is a form value the composer cannot turn into a write.
@@ -69,6 +82,10 @@ const (
 	draftNoChanges
 	draftInvalidReminder
 	draftMeetingUnavailable
+	draftRepeatNeedsDay
+	draftRepeatStartNotOnDay
+	draftRepeatEndBeforeStart
+	draftRepeatInvalid
 )
 
 // defaultStartMinute and defaultEndMinute are the times a new event starts
@@ -113,6 +130,20 @@ type composer struct {
 	// meeting that was asked for.
 	meetingNotEnabled bool
 
+	// scope is what an edit changes. source is the occurrence of a repeating
+	// event the dialog was opened for, and master the loaded series.
+	scope  composerScope
+	source domaincalendar.Occurrence
+	master domaincalendar.VersionedSeriesMaster
+	// repeat is the Repeat controls' form. A series whose time zone or repeat
+	// pattern the form cannot express keeps its schedule: scheduleLocked.
+	repeat         repeatForm
+	scheduleLocked bool
+	// seriesZone and seriesZoneID are the zone a loaded series keeps its
+	// local time in.
+	seriesZone   *time.Location
+	seriesZoneID domaincalendar.TimeZoneID
+
 	open          bool
 	confirmDelete bool
 	// confirmOnLoad asks to confirm deletion as soon as the event loads.
@@ -137,6 +168,7 @@ func newCreateComposer(
 		reminderChoice:  reminderDefaultLabel,
 		reminderInitial: reminderDefaultLabel,
 		reminderLoaded:  noReminder,
+		repeat:          newRepeatForm(localMidnight(day, period.Zone()), period.FirstWeekday()),
 	}
 	if hasPending {
 		c.creation = pending.Creation()
@@ -187,8 +219,14 @@ func (c *composer) canSubmit(caps domainaccount.CalendarCapabilities) bool {
 		ready := c.phase == phaseDraft || c.phase == phaseInvalidDraft || c.phase == phaseDraftFailed
 		return ready && caps.Supports(domainaccount.CalendarActionCreateEvent)
 	default:
-		return c.editReady() && caps.Supports(domainaccount.CalendarActionUpdateEvent)
+		return c.editReady() && caps.Supports(domainaccount.CalendarActionUpdateEvent) && c.supportsScope(caps)
 	}
+}
+
+// supportsScope reports whether the account may write what the dialog edits:
+// anything of a repeating event needs the recurring capability.
+func (c *composer) supportsScope(caps domainaccount.CalendarCapabilities) bool {
+	return c.scope == scopeSingle || caps.Supports(domainaccount.CalendarActionWriteRecurringEvents)
 }
 
 // editReady reports whether the loaded event accepts another write.
@@ -223,7 +261,13 @@ func (c *composer) isTerminalFailure() bool {
 }
 
 func (c *composer) canDelete(caps domainaccount.CalendarCapabilities) bool {
-	return c.edit && c.editReady() && caps.Supports(domainaccount.CalendarActionDeleteEvent)
+	return c.edit && c.editReady() && caps.Supports(domainaccount.CalendarActionDeleteEvent) && c.supportsScope(caps)
+}
+
+// showSchedule reports whether the date and time fields are shown: not for a
+// series whose schedule the form cannot express.
+func (c *composer) showSchedule() bool {
+	return c.scope != scopeSeries || !c.scheduleLocked
 }
 
 // showFields reports whether the form fields are shown: for a draft, and for
@@ -383,7 +427,7 @@ func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time
 		c.allDay = false
 		c.start, c.end = start.In(zone), end.In(zone)
 	}
-	c.loadReminderAndMeeting(versioned.Occurrence())
+	c.loadReminderAndMeeting(versioned.Occurrence().Reminder(), versioned.Occurrence().IsOnlineMeeting())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
 }
@@ -409,6 +453,11 @@ func (c *composer) buildCreation(period CalendarPeriod) (domaincalendar.EventCre
 	}
 	if draftErr != draftOK {
 		return domaincalendar.EventCreation{}, draftErr
+	}
+	if c.repeat.repeats() {
+		if draft, draftErr = c.recurringDraft(draft); draftErr != draftOK {
+			return domaincalendar.EventCreation{}, draftErr
+		}
 	}
 	reminder, draftErr := c.reminderSetting()
 	if draftErr != draftOK {

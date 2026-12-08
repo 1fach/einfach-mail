@@ -50,16 +50,19 @@ func (v *View) OpenCreateComposer() {
 }
 
 // canOpenEvent reports whether the selected event action is available for
-// event: editing or deleting needs a capability, and an all-day event also
-// needs the all-day capability.
+// event: editing or deleting needs a capability, an all-day event also needs
+// the all-day capability, and an event of a repeating series needs the
+// recurring capability.
 func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 	allDayOK := !event.Time().IsAllDay() || v.supports(domainaccount.CalendarActionWriteAllDayEvents)
-	return allDayOK && v.canOpenComposer() &&
+	recurringOK := !event.IsRecurring() || v.supports(domainaccount.CalendarActionWriteRecurringEvents)
+	return allDayOK && recurringOK && v.canOpenComposer() &&
 		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
 }
 
 // OpenEventComposer loads event's provider version before showing, changing
-// or deleting it.
+// or deleting it. An event of a repeating series first asks whether to change
+// only that occurrence or the whole series.
 func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 	if !v.canOpenEvent(event) {
 		return
@@ -68,7 +71,35 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
 		title = "Edit calendar event"
 	}
-	v.openComposer(newEditComposer(title))
+	c := newEditComposer(title)
+	if event.IsRecurring() {
+		c.phase, c.source = phaseChooseScope, event
+		v.openComposer(c)
+		return
+	}
+	v.openComposer(c)
+	v.loadOccurrence(event)
+}
+
+// chooseScope continues a repeating event's dialog with the part of the
+// series the person chose to change.
+func (v *View) chooseScope(scope composerScope) {
+	c := v.composer
+	if c == nil || c.phase != phaseChooseScope {
+		return
+	}
+	c.scope, c.phase, c.err = scope, phaseLoading, nil
+	if scope == scopeSeries {
+		c.title = "Edit repeating event"
+		v.loadSeries(c)
+		return
+	}
+	c.title = "Edit this occurrence"
+	v.loadOccurrence(c.source)
+}
+
+// loadOccurrence loads event's provider version into the open dialog.
+func (v *View) loadOccurrence(event domaincalendar.Occurrence) {
 	v.checkOnlineMeetingSupport()
 	id, workflow, zone := v.composerID, v.workflow, v.period.Zone()
 	v.spawn(func(ctx context.Context) func() {
@@ -83,6 +114,31 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 				return
 			}
 			c.loadEvent(versioned, zone)
+		}
+	})
+}
+
+// loadSeries loads the provider version of the series c.source belongs to.
+func (v *View) loadSeries(c *composer) {
+	masterID, ok := c.source.SeriesMasterID().Get()
+	if !ok {
+		c.setFailure(phaseLoadFailed, appcalendar.ErrInvalidVersionedEvent)
+		return
+	}
+	v.checkOnlineMeetingSupport()
+	id, workflow, view, firstDay := v.composerID, v.workflow, c.source.Reference(), v.period.FirstWeekday()
+	v.spawn(func(ctx context.Context) func() {
+		versioned, err := workflow.LoadVersionedSeriesMaster(ctx, view, masterID)
+		return func() {
+			c := v.composerFor(id)
+			if c == nil {
+				return
+			}
+			if err != nil {
+				c.setFailure(phaseLoadFailed, err)
+				return
+			}
+			c.loadSeriesMaster(versioned, firstDay)
 		}
 	})
 }
@@ -137,6 +193,8 @@ func (v *View) SubmitComposer() {
 		v.discardRejectedCreation(c)
 	case c.isPending():
 		v.checkPendingCreation(c)
+	case c.edit && c.scope == scopeSeries:
+		v.submitSeriesUpdate(c)
 	case c.edit:
 		v.submitUpdate(c)
 	default:
@@ -159,9 +217,19 @@ func (v *View) submitCreation(c *composer) {
 			if c := v.composerFor(id); c != nil {
 				c.applyCreation(outcome, err, conflict)
 			}
-			v.reloadCachedView()
+			v.afterCreation(outcome)
 		}
 	})
+}
+
+// afterCreation shows what a creation left in the cache. A new series is
+// not in the cache until the period syncs, so it syncs instead.
+func (v *View) afterCreation(outcome appcalendar.CreationOutcome) {
+	if outcome.NeedsSync {
+		v.Refresh()
+		return
+	}
+	v.reloadCachedView()
 }
 
 // pendingLookup is the account's saved creation read after a conflict.
@@ -253,7 +321,7 @@ func (v *View) checkPendingCreation(c *composer) {
 			if c := v.composerFor(id); c != nil {
 				c.applyCreationOutcome(outcome, err)
 			}
-			v.reloadCachedView()
+			v.afterCreation(outcome)
 		}
 	})
 }
@@ -321,6 +389,29 @@ func updateNeedsSync(outcome appcalendar.UpdateOutcome, err error) bool {
 		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
 }
 
+func (v *View) submitSeriesUpdate(c *composer) {
+	update, draftErr := c.buildSeriesUpdate()
+	if draftErr != draftOK {
+		c.phase, c.draftErr = phaseEditInvalid, draftErr
+		return
+	}
+	c.phase, c.err = phaseSubmitting, nil
+	id, workflow := v.composerID, v.workflow
+	v.spawn(func(ctx context.Context) func() {
+		outcome, err := workflow.UpdateSeriesMaster(ctx, update)
+		return func() {
+			if c := v.composerFor(id); c != nil {
+				c.applySeriesUpdate(outcome, err)
+			}
+			if err == nil && outcome.NeedsSync {
+				v.Refresh()
+				return
+			}
+			v.afterEventWrite(seriesUpdateNeedsSync(outcome, err))
+		}
+	})
+}
+
 // RequestDelete asks to confirm deleting the loaded event.
 func (v *View) RequestDelete() {
 	if c := v.composer; c != nil && c.canDelete(v.capabilities()) {
@@ -339,9 +430,18 @@ func (v *View) ConfirmDelete() {
 		return
 	}
 	c.phase, c.err = phaseDeleting, nil
-	id, workflow, event := v.composerID, v.workflow, c.versioned
+	id, workflow, event, master := v.composerID, v.workflow, c.versioned, c.master
+	series := c.scope == scopeSeries
 	v.spawn(func(ctx context.Context) func() {
-		outcome, err := workflow.DeleteEvent(ctx, event)
+		var (
+			outcome appcalendar.DeletionOutcome
+			err     error
+		)
+		if series {
+			outcome, err = workflow.DeleteSeriesMaster(ctx, master)
+		} else {
+			outcome, err = workflow.DeleteEvent(ctx, event)
+		}
 		return func() {
 			if c := v.composerFor(id); c != nil {
 				c.applyDeletion(outcome, err)
