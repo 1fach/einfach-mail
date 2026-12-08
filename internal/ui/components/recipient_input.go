@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -148,7 +149,9 @@ func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
 		}
 	})
 	if address, ok := cb.Chosen(); ok {
-		*spec.Value = ApplyRecipientSuggestion(*spec.Value, address, spec.Multi)
+		next := ApplyRecipientSuggestion(*spec.Value, address, spec.Multi)
+		cb.Input.ReplaceText(0, math.MaxInt, next)
+		cb.Input.SetTextSelection(math.MaxInt, math.MaxInt)
 	}
 	return cb.Input
 }
