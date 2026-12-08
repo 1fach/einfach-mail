@@ -276,6 +276,30 @@ func TestSeriesMasterUpdateConfirmsAWindowsZoneButDetectsChangesExactly(t *testi
 	if update.Confirms(other.Master()) {
 		t.Error("another zone must not confirm")
 	}
+
+	// A draft written in the IANA name is confirmed by the Windows name Graph echoes.
+	berlinDraft, err := calendar.NewTimedSeriesMasterUpdateDraft(calendar.TimedSeriesMasterUpdateInput{
+		Subject:    "Renamed",
+		LocalStart: local(t, 2030, time.January, 8, 9, 0),
+		LocalEnd:   local(t, 2030, time.January, 8, 10, 0),
+		TimeZone:   "Europe/Berlin",
+		Start:      timestamp(9),
+		End:        timestamp(10),
+		Recurrence: weeklyRecurrence(t, date(t, 2030, time.January, 8), "Europe/Berlin"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := calendar.NewSeriesMasterUpdate(calendar.NewVersionedSeriesMaster(seriesMaster(t, "Standup", "Europe/Berlin"), version(t, "version-1")), berlinDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !renamed.Confirms(seriesMaster(t, "Renamed", "W. Europe Standard Time")) {
+		t.Error("the Windows name of the draft's zone must confirm")
+	}
+	if renamed.Confirms(seriesMaster(t, "Renamed", "Eastern Standard Time")) {
+		t.Error("another zone must not confirm")
+	}
 }
 
 func TestTimedSeriesMasterUpdateDraftAcceptsAnyUsableZoneName(t *testing.T) {
