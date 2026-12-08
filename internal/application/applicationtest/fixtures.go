@@ -221,6 +221,7 @@ func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurre
 	source := update.Source().Occurrence()
 	occurrence := occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
 	var keep domaincalendar.OccurrencePatch
+	keep.SetLocation(source.Location())
 	keep.SetReminder(source.Reminder())
 	keep.SetOnlineMeeting(source.IsOnlineMeeting())
 	keep.SetOnlineMeetingProvider(source.OnlineMeetingProvider())

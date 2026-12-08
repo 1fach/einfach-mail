@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 7
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 27
+	LatestSchemaVersion = 28
 )
 
 type schemaMigration struct {
@@ -1123,6 +1123,15 @@ CREATE TABLE mail_contacts (
 );
 CREATE INDEX mail_contacts_order
     ON mail_contacts (account_id, sort_order ASC, display_name ASC);
+`,
+	}, {
+		version: 28,
+		sql: `
+-- The recurrence of a pending recurring event creation, as a JSON document the
+-- cache re-validates on every read, so crash recovery restores the draft with
+-- its repeat rule. A one-off creation leaves it NULL. No mail row, calendar
+-- sync checkpoint, or cached event changes, so no view resyncs.
+ALTER TABLE calendar_pending_event_creation ADD COLUMN recurrence_json TEXT;
 `,
 	},
 }

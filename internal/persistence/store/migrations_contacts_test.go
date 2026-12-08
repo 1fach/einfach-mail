@@ -9,8 +9,8 @@ import (
 
 func TestMigrations_ContactsAreVersionTwentySevenAndKeepTheMessageQueryVersion(t *testing.T) {
 	t.Parallel()
-	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion != 27 {
-		t.Fatalf("versions = (query %d, schema %d), want (7, 27)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion < 27 {
+		t.Fatalf("versions = (query %d, schema %d), want (7, at least 27)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 }
 
