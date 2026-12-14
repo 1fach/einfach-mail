@@ -51,6 +51,29 @@ type Folder struct {
 	ChildFolderCount   int                `xml:"ChildFolderCount"`
 	UnreadCount        int                `xml:"UnreadCount"`
 	ExtendedProperties ExtendedProperties `xml:"ExtendedProperty"`
+	// EffectiveRights is present only when the request asked for
+	// folder:EffectiveRights.
+	EffectiveRights *EffectiveRights `xml:"EffectiveRights"`
+}
+
+// EffectiveRights is the signed-in user's access to a folder.
+type EffectiveRights struct {
+	CreateContents bool `xml:"CreateContents"`
+	Modify         bool `xml:"Modify"`
+	Delete         bool `xml:"Delete"`
+}
+
+// CanEdit reports whether the user may add, change, and remove items. An
+// absent element reads as false, so a missing answer never grants a write.
+func (r *EffectiveRights) CanEdit() bool {
+	return r != nil && r.CreateContents && r.Modify && r.Delete
+}
+
+// IsCalendar reports a <t:CalendarFolder>, or a folder whose class is
+// "IPF.Appointment" or starts with "IPF.Appointment.".
+func (f Folder) IsCalendar() bool {
+	return f.XMLName.Local == "CalendarFolder" ||
+		f.FolderClass == "IPF.Appointment" || strings.HasPrefix(f.FolderClass, "IPF.Appointment.")
 }
 
 // Hidden reports PidTagAttributeHidden; an absent property means visible.
@@ -192,6 +215,36 @@ func (op GetFolder) Body(Version) (any, error) {
 		return nil, errors.New("GetFolder: no folder ids")
 	}
 	return getFolderBody{FolderShape: mailFolderShape(), FolderIDs: op.IDs}, nil
+}
+
+// calendarFolderPaths are the folder properties used to discover calendars.
+var calendarFolderPaths = Paths{
+	FieldURI{FieldURI: "folder:ParentFolderId"},
+	FieldURI{FieldURI: "folder:FolderClass"},
+	FieldURI{FieldURI: "folder:DisplayName"},
+	FieldURI{FieldURI: "folder:EffectiveRights"},
+	HiddenProperty,
+}
+
+// GetCalendarFolders fetches folders with the properties calendar discovery
+// needs, including the user's effective rights.
+type GetCalendarFolders struct {
+	IDs FolderIDs
+}
+
+func (GetCalendarFolders) Action() string      { return "GetFolder" }
+func (GetCalendarFolders) MinVersion() Version { return Exchange2007SP1 }
+func (GetCalendarFolders) ReadOnly() bool      { return true }
+
+// Body implements [Operation].
+func (op GetCalendarFolders) Body(Version) (any, error) {
+	if len(op.IDs) == 0 {
+		return nil, errors.New("GetCalendarFolders: no folder ids")
+	}
+	return getFolderBody{
+		FolderShape: FolderShape{BaseShape: ShapeIDOnly, AdditionalProperties: calendarFolderPaths},
+		FolderIDs:   op.IDs,
+	}, nil
 }
 
 // ArchiveFolderProbe is the isolated optional GetFolder for the "archive"
