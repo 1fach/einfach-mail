@@ -600,7 +600,8 @@ func finalizeCalendarReplacement(
 			original_end_time_zone,
 			reminder_minutes,
 			is_online_meeting,
-			online_meeting_provider
+			online_meeting_provider,
+			`+meetingColumnNames+`
 		)
 		SELECT
 			account_id,
@@ -624,7 +625,8 @@ func finalizeCalendarReplacement(
 			original_end_time_zone,
 			reminder_minutes,
 			is_online_meeting,
-			online_meeting_provider
+			online_meeting_provider,
+			`+meetingColumnNames+`
 		FROM calendar_event_rebuild`+calendarScopeFilterSQL+` AND is_in_view = 1`,
 		targetArgs...,
 	); err != nil {

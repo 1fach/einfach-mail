@@ -10,7 +10,7 @@ const (
 	// MessageQueryVersion tracks the current mail delta query/projection version.
 	MessageQueryVersion = 7
 	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
-	LatestSchemaVersion = 29
+	LatestSchemaVersion = 30
 )
 
 type schemaMigration struct {
@@ -1153,6 +1153,73 @@ CREATE TABLE mail_folder_sync_state (
 -- it. Existing rows start at 0 and become fresh at the next folder sync.
 ALTER TABLE mail_folders ADD COLUMN unread_reported_fresh INTEGER NOT NULL DEFAULT 0
     CHECK (unread_reported_fresh IN (0, 1));
+`,
+	}, {
+		version: 30,
+		sql: `
+-- Who organizes an event, its attendees and the user's answer. NULL is_organizer
+-- means unknown; organizer_json and attendees_json are JSON documents the cache
+-- re-validates on every read, and a NULL attendees_json means no attendees.
+-- Cached rows have none of these values and Graph delta never re-sends an
+-- unchanged event.
+ALTER TABLE calendar_events ADD COLUMN is_organizer INTEGER
+    CHECK (is_organizer IS NULL OR is_organizer IN (0, 1));
+ALTER TABLE calendar_events ADD COLUMN organizer_json TEXT;
+ALTER TABLE calendar_events ADD COLUMN attendees_json TEXT;
+ALTER TABLE calendar_events ADD COLUMN my_response TEXT
+    CHECK (my_response IS NULL OR my_response IN
+        ('none', 'organizer', 'tentativelyAccepted', 'accepted', 'declined', 'notResponded'));
+ALTER TABLE calendar_events ADD COLUMN response_requested INTEGER
+    CHECK (response_requested IS NULL OR response_requested IN (0, 1));
+ALTER TABLE calendar_events ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0
+    CHECK (is_cancelled IN (0, 1));
+
+ALTER TABLE calendar_event_rebuild ADD COLUMN is_organizer INTEGER
+    CHECK (is_organizer IS NULL OR is_organizer IN (0, 1));
+ALTER TABLE calendar_event_rebuild ADD COLUMN organizer_json TEXT;
+ALTER TABLE calendar_event_rebuild ADD COLUMN attendees_json TEXT;
+ALTER TABLE calendar_event_rebuild ADD COLUMN my_response TEXT
+    CHECK (my_response IS NULL OR my_response IN
+        ('none', 'organizer', 'tentativelyAccepted', 'accepted', 'declined', 'notResponded'));
+ALTER TABLE calendar_event_rebuild ADD COLUMN response_requested INTEGER
+    CHECK (response_requested IS NULL OR response_requested IN (0, 1));
+ALTER TABLE calendar_event_rebuild ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0
+    CHECK (is_cancelled IN (0, 1));
+
+ALTER TABLE calendar_series_template ADD COLUMN is_organizer INTEGER
+    CHECK (is_organizer IS NULL OR is_organizer IN (0, 1));
+ALTER TABLE calendar_series_template ADD COLUMN organizer_json TEXT;
+ALTER TABLE calendar_series_template ADD COLUMN attendees_json TEXT;
+ALTER TABLE calendar_series_template ADD COLUMN my_response TEXT
+    CHECK (my_response IS NULL OR my_response IN
+        ('none', 'organizer', 'tentativelyAccepted', 'accepted', 'declined', 'notResponded'));
+ALTER TABLE calendar_series_template ADD COLUMN response_requested INTEGER
+    CHECK (response_requested IS NULL OR response_requested IN (0, 1));
+ALTER TABLE calendar_series_template ADD COLUMN is_cancelled INTEGER NOT NULL DEFAULT 0
+    CHECK (is_cancelled IN (0, 1));
+
+-- A saved creation keeps the attendees it invited, so recovery matches the
+-- request that was sent.
+ALTER TABLE calendar_pending_event_creation ADD COLUMN attendees_json TEXT;
+
+-- Every Graph (delta-backed) view restarts as the replacement scan migration 12
+-- added: the cached events stay visible until the scan completes and then give
+-- way to what the server holds, now with organizers, attendees and responses.
+-- A scan already under way or an interrupted round started without these
+-- values, so its partial rows are discarded. Snapshot views and views never
+-- synced have no delta state and are left alone.
+DELETE FROM calendar_series_template WHERE is_rebuild = 1;
+DELETE FROM calendar_series_instance WHERE is_rebuild = 1;
+DELETE FROM calendar_series_exception WHERE is_rebuild = 1;
+DELETE FROM calendar_event_rebuild;
+DELETE FROM calendar_event_rebuild_removed;
+
+UPDATE calendar_view_sync_state
+SET replacement_active = 1,
+    next_link = NULL
+WHERE delta_link IS NOT NULL
+   OR next_link IS NOT NULL
+   OR replacement_active = 1;
 `,
 	},
 }
