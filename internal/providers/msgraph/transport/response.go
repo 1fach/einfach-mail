@@ -462,6 +462,36 @@ func classifyCalendarEventDelete(resp *http.Response, now time.Time) error {
 	}
 }
 
+// classifyCalendarEventResponse accepts only the documented 202 with an empty body.
+// The server applies the response afterwards, so any other success, a redirect, a
+// timeout, a conflict or a server error may follow a response that was accepted.
+func classifyCalendarEventResponse(resp *http.Response, maxBytes int64, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
+		return ErrCalendarEventChanged
+	case resp.StatusCode == http.StatusAccepted:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil || len(body) != 0 {
+			return ErrCalendarEventResponseOutcomeUnknown
+		}
+		return nil
+	case resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusConflict:
+		return ErrCalendarEventResponseOutcomeUnknown
+	case isServerErrorStatus(resp.StatusCode) || isRedirectionStatus(resp.StatusCode) || isSuccessStatus(resp.StatusCode):
+		return ErrCalendarEventResponseOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrCalendarEventResponseRejected
+	default:
+		return ErrCalendarEventResponseOutcomeUnknown
+	}
+}
+
 func classifyCalendarDeltaContinuation(resp *http.Response, maxBytes int64) (CalendarDeltaTransportResponse, error) {
 	if resp.StatusCode == http.StatusGone {
 		locOpt, err := ParseCalendarResetLocation(resp.Header)

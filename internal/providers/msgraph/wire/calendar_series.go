@@ -188,10 +188,8 @@ func (ev WireCalendarEvent) ToVersionedSeriesMaster(view calendar.ViewReference)
 
 func (ev WireCalendarEvent) hasSupportedSeriesMasterShape() bool {
 	isMaster := derefString(ev.EventType) == graphEventTypeSeriesMaster
-	isOrg := ev.IsOrganizer != nil && *ev.IsOrganizer
-	noAttendees := ev.Attendees != nil && len(*ev.Attendees) == 0
 	validSubject := ev.Subject.State == FieldValue && isValidEditableSubject(ev.Subject.Value)
-	return isMaster && isOrg && noAttendees && validSubject
+	return isMaster && ev.hasEditableMeetingShape() && validSubject
 }
 
 // ToSeriesMaster maps a complete Graph seriesMaster record. Its start and end
@@ -240,6 +238,7 @@ func (ev WireCalendarEvent) toSeriesMaster(view calendar.ViewReference, zone str
 		Reminder:              details.reminder,
 		OnlineMeeting:         details.onlineMeeting,
 		OnlineMeetingProvider: details.provider,
+		Attendees:             ev.lenientAttendees(),
 	})
 	if err != nil {
 		return calendar.SeriesMaster{}, transport.ErrInvalidRecord
@@ -385,6 +384,7 @@ func EncodeCreateRecurringCalendarEventRequest(creation calendar.EventCreation) 
 		IsAllDay      *bool              `json:"isAllDay,omitempty"`
 		Recurrence    wireRecurrenceOut  `json:"recurrence"`
 		TransactionID string             `json:"transactionId"`
+		Attendees     *[]wireAttendeeOut `json:"attendees,omitempty"`
 		wireEventDetails
 	}{
 		Subject:          draft.Subject(),
@@ -393,6 +393,7 @@ func EncodeCreateRecurringCalendarEventRequest(creation calendar.EventCreation) 
 		IsAllDay:         allDay,
 		Recurrence:       encodeRecurrence(recurrence),
 		TransactionID:    creation.ID().UUID().String(),
+		Attendees:        encodeNewAttendees(draft.Attendees()),
 		wireEventDetails: eventDetails(draft.Reminder(), draft.OnlineMeeting(), nil),
 	})
 	if err != nil {
@@ -444,8 +445,12 @@ func EncodeSeriesMasterUpdateRequest(update calendar.SeriesMasterUpdate) ([]byte
 		End        *wireCreateDateTime `json:"end,omitempty"`
 		IsAllDay   *bool               `json:"isAllDay,omitempty"`
 		Recurrence *wireRecurrenceOut  `json:"recurrence,omitempty"`
+		Attendees  *[]wireAttendeeOut  `json:"attendees,omitempty"`
 		wireEventDetails
 	}{Subject: subject, wireEventDetails: details}
+	if update.ChangesAttendees() {
+		body.Attendees = encodeAttendees(draft.Attendees())
+	}
 
 	if update.ChangesSchedule() {
 		start, end, err := encodeSeriesRange(draft.Time(), draft.LocalStart(), draft.LocalEnd(), draft.TimeZone())
@@ -455,7 +460,7 @@ func EncodeSeriesMasterUpdateRequest(update calendar.SeriesMasterUpdate) ([]byte
 		recurrence := encodeRecurrence(draft.Recurrence())
 		body.Start, body.End, body.Recurrence = &start, &end, &recurrence
 		body.IsAllDay = ptr(draft.Time().IsAllDay())
-	} else if subject == nil && details.isEmpty() {
+	} else if subject == nil && details.isEmpty() && body.Attendees == nil {
 		return nil, transport.ErrInvalidRecord
 	}
 	payload, err := json.Marshal(body)

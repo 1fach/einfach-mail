@@ -85,6 +85,13 @@ var (
 	ErrCalendarEventDeletionRejected = errors.New("calendar event deletion rejected")
 	// ErrCalendarEventDeletionOutcomeUnknown reports an uncertain calendar event deletion outcome.
 	ErrCalendarEventDeletionOutcomeUnknown = errors.New("calendar event deletion outcome unknown")
+	// ErrCalendarEventNotRespondable reports a calendar event that is not an invitation the
+	// user can answer: organized by the user, cancelled, or of another shape.
+	ErrCalendarEventNotRespondable = errors.New("calendar event is not respondable")
+	// ErrCalendarEventResponseRejected reports an explicit client-side rejection of a meeting response.
+	ErrCalendarEventResponseRejected = errors.New("calendar event response rejected")
+	// ErrCalendarEventResponseOutcomeUnknown reports an uncertain meeting response outcome.
+	ErrCalendarEventResponseOutcomeUnknown = errors.New("calendar event response outcome unknown")
 	// ErrCalendarEventNotEditable reports a calendar event outside the editable write shape.
 	ErrCalendarEventNotEditable = errors.New("calendar event is not editable")
 	// ErrCalendarEventChanged reports a calendar event deleted or modified concurrently (404/412/version drift).

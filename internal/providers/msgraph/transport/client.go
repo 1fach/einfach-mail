@@ -423,6 +423,31 @@ func (c *Client) SendDraft(
 	return classifyDraftSend(resp, c.maxBytes, c.now())
 }
 
+// PostCalendarEventResponse submits one accept, tentativelyAccept or decline POST with
+// ImmutableId and zero automatic retry. Only a 202 with an empty body is success.
+func (c *Client) PostCalendarEventResponse(
+	ctx context.Context,
+	target URL,
+	body []byte,
+	token *auth.AccessToken,
+) error {
+	spec := requestSpec{
+		method:          http.MethodPost,
+		target:          target,
+		body:            body,
+		jsonContentType: true,
+		prefer:          preferImmutableID,
+		uncertainErr:    ErrCalendarEventResponseOutcomeUnknown,
+	}
+	resp, err := c.doOnce(ctx, spec, token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	return classifyCalendarEventResponse(resp, c.maxBytes, c.now())
+}
+
 // PostJSONRequest bundles a JSON POST write operation, validated URL, and JSON payload.
 type PostJSONRequest struct {
 	Operation PostJSONOperation
