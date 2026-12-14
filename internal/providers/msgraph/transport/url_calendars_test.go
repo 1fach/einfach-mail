@@ -93,6 +93,7 @@ func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 		{"odata key missing the closing quote", team, base + "me/calendars('cal+team=)/calendarView/delta?$deltatoken=abc", false},
 		{"odata key missing the opening quote", team, base + "me/calendars(cal+team=')/calendarView/delta?$deltatoken=abc", false},
 		{"odata key for the primary view", primary, teamKey + "?$deltatoken=abc", false},
+		{"empty odata key for the primary view", primary, base + "me/calendars('')/calendarView/delta?$deltatoken=abc", false},
 		{"primary cursor for a secondary view", team, primaryP + "?$deltatoken=abc", false},
 		{"secondary cursor for the primary view", primary, teamP + "?$deltatoken=abc", false},
 		{"another calendar's cursor", team, otherTeam + "?$deltatoken=abc", false},
