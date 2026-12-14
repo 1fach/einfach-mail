@@ -45,10 +45,16 @@ type calendarScope struct {
 	endNanoseconds      int64
 	localStartJulianDay int64
 	localEndJulianDay   int64
+	// calendarID is empty for the primary calendar.
+	calendarID string
 }
 
 func scopeFromView(view domaincalendar.ViewReference) calendarScope {
 	r := view.Range()
+	var calendarID string
+	if id, ok := view.CalendarID().Get(); ok {
+		calendarID = id.Value()
+	}
 	startSec, startNano := store.TimeToParts(r.Start())
 	endSec, endNano := store.TimeToParts(r.End())
 	return calendarScope{
@@ -58,6 +64,7 @@ func scopeFromView(view domaincalendar.ViewReference) calendarScope {
 		endNanoseconds:      endNano,
 		localStartJulianDay: dateToJulianDay(r.StartDate()),
 		localEndJulianDay:   dateToJulianDay(r.EndDateExclusive()),
+		calendarID:          calendarID,
 	}
 }
 
@@ -94,6 +101,7 @@ func (s calendarScope) params(accountID string) []any {
 		s.endNanoseconds,
 		s.localStartJulianDay,
 		s.localEndJulianDay,
+		s.calendarID,
 	}
 }
 
@@ -109,6 +117,20 @@ func (c *Cache) checkView(view domaincalendar.ViewReference) (calendarScope, err
 		return calendarScope{}, err
 	}
 	return scopeFromView(view), nil
+}
+
+// checkPrimaryView is checkView for writes. Event writes, recovery markers,
+// and the pending creation belong to the primary calendar alone, so a view of
+// a secondary calendar never reaches them.
+func (c *Cache) checkPrimaryView(view domaincalendar.ViewReference) (calendarScope, error) {
+	scope, err := c.checkView(view)
+	if err != nil {
+		return calendarScope{}, err
+	}
+	if !view.IsPrimaryCalendar() {
+		return calendarScope{}, appshared.ErrUnsupportedOperation
+	}
+	return scope, nil
 }
 
 func (c *Cache) db() (*sql.DB, error) {

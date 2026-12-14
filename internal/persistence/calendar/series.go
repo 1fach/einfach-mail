@@ -31,7 +31,7 @@ import (
 // rows alone and promotes them with the event rows, so a scan never resolves
 // against a template from the snapshot it replaces.
 
-const seriesGenerationFilterSQL = calendarScopeFilterSQL + ` AND is_rebuild = ?8`
+const seriesGenerationFilterSQL = calendarScopeFilterSQL + ` AND is_rebuild = ?9`
 
 const upsertSeriesTemplateSQL = `INSERT INTO calendar_series_template (
 	account_id,
@@ -41,6 +41,7 @@ const upsertSeriesTemplateSQL = `INSERT INTO calendar_series_template (
 	range_end_nanoseconds,
 	local_start_julian_day,
 	local_end_julian_day,
+	calendar_id,
 	master_id,
 	is_rebuild,
 	subject,
@@ -57,10 +58,10 @@ const upsertSeriesTemplateSQL = `INSERT INTO calendar_series_template (
 	my_response,
 	response_requested,
 	is_cancelled
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-	?18, ?19, ?20, ?21, ?22, ?23)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -93,6 +94,7 @@ const upsertSeriesInstanceSQL = `INSERT INTO calendar_series_instance (
 	range_end_nanoseconds,
 	local_start_julian_day,
 	local_end_julian_day,
+	calendar_id,
 	event_id,
 	is_rebuild,
 	master_id,
@@ -100,9 +102,10 @@ const upsertSeriesInstanceSQL = `INSERT INTO calendar_series_instance (
 	start_nanoseconds,
 	end_seconds,
 	end_nanoseconds
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -126,12 +129,14 @@ const upsertSeriesExceptionSQL = `INSERT INTO calendar_series_exception (
 	range_end_nanoseconds,
 	local_start_julian_day,
 	local_end_julian_day,
+	calendar_id,
 	event_id,
 	is_rebuild,
 	master_id
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -227,11 +232,11 @@ func removeSeriesRecords(
 	}
 	args := append(target.params(), table.isRebuild(), id.Value())
 	for _, statement := range []string{
-		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
-		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
-		`DELETE FROM calendar_series_template` + seriesGenerationFilterSQL + ` AND master_id = ?9`,
-		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND event_id = ?9`,
-		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND event_id = ?9`,
+		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND master_id = ?10`,
+		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND master_id = ?10`,
+		`DELETE FROM calendar_series_template` + seriesGenerationFilterSQL + ` AND master_id = ?10`,
+		`DELETE FROM calendar_series_instance` + seriesGenerationFilterSQL + ` AND event_id = ?10`,
+		`DELETE FROM calendar_series_exception` + seriesGenerationFilterSQL + ` AND event_id = ?10`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 			return mapStorageError("remove calendar series records", err)
@@ -357,7 +362,7 @@ func readSeriesTemplate(
 		`SELECT subject, location, is_all_day, original_start_time_zone, original_end_time_zone,
 		        reminder_minutes, is_online_meeting, online_meeting_provider,
 		        `+meetingColumnNames+`
-		 FROM calendar_series_template`+seriesGenerationFilterSQL+` AND master_id = ?9`,
+		 FROM calendar_series_template`+seriesGenerationFilterSQL+` AND master_id = ?10`,
 		append(target.params(), table.isRebuild(), masterID.Value())...,
 	).Scan(append(
 		[]any{&subject, &location, &isAllDay, &startZone, &endZone,
@@ -470,7 +475,7 @@ func writeSeriesException(
 ) error {
 	if _, err := exec.ExecContext(
 		ctx,
-		`DELETE FROM calendar_series_instance`+seriesGenerationFilterSQL+` AND event_id = ?9`,
+		`DELETE FROM calendar_series_instance`+seriesGenerationFilterSQL+` AND event_id = ?10`,
 		append(target.params(), table.isRebuild(), id.Value())...,
 	); err != nil {
 		return mapStorageError("drop calendar series instance of exception", err)
@@ -491,7 +496,7 @@ func listSeriesExceptionIDs(
 ) ([]string, error) {
 	rows, err := exec.QueryContext(
 		ctx,
-		`SELECT event_id FROM calendar_series_exception`+seriesGenerationFilterSQL+` AND master_id = ?9
+		`SELECT event_id FROM calendar_series_exception`+seriesGenerationFilterSQL+` AND master_id = ?10
 		 ORDER BY event_id`,
 		append(target.params(), table.isRebuild(), masterID.Value())...,
 	)
@@ -524,7 +529,7 @@ func listSeriesInstances(
 	rows, err := exec.QueryContext(
 		ctx,
 		`SELECT event_id, start_seconds, start_nanoseconds, end_seconds, end_nanoseconds
-		 FROM calendar_series_instance`+seriesGenerationFilterSQL+` AND master_id = ?9
+		 FROM calendar_series_instance`+seriesGenerationFilterSQL+` AND master_id = ?10
 		 ORDER BY event_id`,
 		append(target.params(), table.isRebuild(), masterID.Value())...,
 	)

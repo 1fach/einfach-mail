@@ -103,6 +103,8 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	default:
 		t.Fatalf("no rewind to schema %d", fromSchema)
 	}
+	// Migration 32 creates the calendars table; the reopened cache runs it again.
+	rewind = append(rewind, `DROP TABLE calendars`)
 	rewind = append(rewind, fmt.Sprintf(`PRAGMA user_version = %d`, fromSchema))
 	db := f.env.accountDB.DB()
 	for _, statement := range rewind {

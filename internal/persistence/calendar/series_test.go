@@ -502,6 +502,9 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 	// marker column, no attachment flag, importance column, signature table, or reminder and
 	// online meeting columns.
 	db := env.accountDB.DB()
+	if _, err := db.ExecContext(ctx, rewindToSchema31SQL); err != nil {
+		t.Fatalf("rewind to schema 31: %v", err)
+	}
 	for _, statement := range []string{
 		`ALTER TABLE calendar_pending_event_creation DROP COLUMN attendees_json`,
 		`ALTER TABLE calendar_events DROP COLUMN is_organizer`,
