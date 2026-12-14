@@ -669,7 +669,7 @@ All draft writes are sent once and never retried. A transport that cannot be sur
 
 **Create.** `SaveNewDraft` generates an operation ID and commits a body-free `mail_pending_draft_creation` marker (account, operation ID, optional subject, time) before it sends one `CreateServerDraft`, which tags the draft with the ID. The workflow holds an account reservation and refuses a second create while a marker exists (`ErrDraftCreationAlreadyPending`).
 
-- Confirmed (the server echoes a draft with the tag, `isDraft` true and a change key): the marker clears and the composer binds to the server draft.
+- Confirmed (the server echoes a draft with `isDraft` true and a change key; a tag that is echoed must match, and a mismatched one is an unknown outcome, while a missing one is accepted): the marker clears and the composer binds to the server draft.
 - Definitely rejected (a 4xx, authentication, permission, sender refusal): the marker clears, and nothing was created.
 - Uncertain (timeout, lost connection, `5xx`, an unexpected reply): the marker stays and the composer shows the recovery banner.
 
@@ -685,7 +685,14 @@ Migration 31 adds the nullable `mail_messages.is_draft INTEGER CHECK (is_draft I
 
 ### UI
 
-The list row and the reader header show a "Draft" badge when `IsDraft()` is true. For a draft the reader hides Reply, Reply all and Forward and shows "Edit draft" when the account supports `MailActionSaveDraft`. The composer gets "Save draft" (new message and saved draft) and, for a saved draft, "Discard draft" behind a confirmation. Saving allows no recipient, an empty subject and an empty body. Sending still needs a recipient and a subject. Neither the confirmation title nor any notice names a subject or an address. Closing the composer after a confirmed save, discard or send refreshes the folder, and an unsaved edit is never lost to that refresh.
+The list row and the reader header show a "Draft" badge when `IsDraft()` is true. For a draft the reader hides Reply, Reply all and Forward and shows "Edit draft" when the account supports `MailActionSaveDraft`. The composer gets "Save draft" (new message and saved draft) and, for a saved draft, "Discard draft" behind a confirmation. Saving allows no recipient, an empty subject and an empty body. Sending still needs a recipient and a subject. Neither the confirmation title nor any notice names a subject or an address. Closing a composer that wrote to the server refreshes the folder. A plain Send of a new message that was never saved keeps its single-recipient rules; Cc, Bcc and several recipients go through a saved draft, so Send on a saved draft is the multi-recipient path. The recovery banner (`Check Drafts`, `Dismiss notice`) shows on the page and in the composer while a creation marker exists.
+
+**Known limitations.**
+
+- The cache-removal gate in `store.go`, which is frozen by the cache lifecycle model, checks `mail_pending_send` and the calendar creation marker only. A pending `mail_pending_draft_creation` marker therefore does not block sign-out or cache removal; removing the cache drops the marker, and the user can find a possible draft in Drafts.
+- A draft whose HTML body is a skeleton with no visible text (for example `<html><body> </body></html>`) counts as non-empty HTML and fails closed.
+- Recipient display names are not kept when a draft is edited; the address is.
+- Graph's send has no `If-Match`, so the preflight narrows the window between read and send but cannot close it.
 
 Rejected: a local-only draft row with a placeholder ID that is remapped after the server answers (the remap window is the duplicate and loss risk the issue names), retrying an uncertain create (the one way to make a duplicate), `/beta/` draft endpoints, creating a draft through `createReply` or `createForward` (out of scope), and saving a draft whose server copy holds HTML or attachments (the save would strip them).
 
