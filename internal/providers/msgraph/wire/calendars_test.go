@@ -294,3 +294,37 @@ func TestAPI_ListCalendarsOrdersSecondariesByNameThenID(t *testing.T) {
 		t.Fatalf("order = %v, want %s (primary, then names case-insensitively, then ids)", got, want)
 	}
 }
+
+func TestAPI_CalendarDeltaResetLinkMustNameTheViewsCalendar(t *testing.T) {
+	t.Parallel()
+	team := calendar.NewViewReference(sampleCalendarView(t).AccountID(), sampleCalendarView(t).Range())
+	id, err := calendar.NewCalendarID("team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	team = team.ForCalendar(id)
+	for name, tc := range map[string]struct {
+		path string
+		ok   bool
+	}{
+		"own calendar":     {"/v1.0/me/calendars/team/calendarView/delta", true},
+		"primary calendar": {"/v1.0/me/calendarView/delta", false},
+		"other calendar":   {"/v1.0/me/calendars/other/calendarView/delta", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", "https://"+r.Host+tc.path+"?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken=")
+				w.WriteHeader(http.StatusGone)
+			}))
+			cursor := calendar.NewDeltaLink(srv.URL + "/v1.0/me/calendars/team/calendarView/delta?$deltatoken=t1")
+			res, err := api.CalendarDeltaPage(context.Background(), team, wire.ContinueCalendarDeltaRequest(cursor), syntheticToken(t))
+			switch {
+			case tc.ok && (err != nil || !res.IsReset || !res.ResetLink.IsSome()):
+				t.Fatalf("CalendarDeltaPage 410 = (%+v, %v), want a reset with its link", res, err)
+			case !tc.ok && !errors.Is(err, transport.ErrUnsafeLink):
+				t.Fatalf("CalendarDeltaPage 410 err = %v, want ErrUnsafeLink", err)
+			}
+		})
+	}
+}
