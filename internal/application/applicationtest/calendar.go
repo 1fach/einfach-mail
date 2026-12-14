@@ -25,11 +25,12 @@ type viewEntry struct {
 type CalendarCache struct {
 	CallLog
 
-	mu       sync.Mutex
-	account  domainshared.AccountID
-	views    []*viewEntry
-	pending  domainshared.Option[domaincalendar.PendingEventCreation]
-	failures map[string]error
+	mu        sync.Mutex
+	account   domainshared.AccountID
+	views     []*viewEntry
+	calendars []domaincalendar.Calendar
+	pending   domainshared.Option[domaincalendar.PendingEventCreation]
+	failures  map[string]error
 }
 
 // NewCalendarCache returns an empty cache owned by account.
@@ -127,7 +128,83 @@ func (c *CalendarCache) AccountHasActiveReplacement(_ context.Context, account d
 	if err := c.begin("AccountHasActiveReplacement", account); err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(c.views, func(entry *viewEntry) bool { return entry.state.ReplacementActive() }), nil
+	return slices.ContainsFunc(c.views, func(entry *viewEntry) bool {
+		return entry.view.IsPrimaryCalendar() && entry.state.ReplacementActive()
+	}), nil
+}
+
+// ListCalendars implements appcalendar.CalendarCache.
+func (c *CalendarCache) ListCalendars(_ context.Context, account domainshared.AccountID) ([]domaincalendar.Calendar, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ListCalendars", account); err != nil {
+		return nil, err
+	}
+	return slices.Clone(c.calendars), nil
+}
+
+// ReplaceCalendars implements appcalendar.CalendarCache. Like the SQLite cache
+// it keeps the visibility of calendars it already has and drops the views of
+// secondary calendars that are gone.
+func (c *CalendarCache) ReplaceCalendars(
+	_ context.Context,
+	account domainshared.AccountID,
+	calendars []domaincalendar.Calendar,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ReplaceCalendars", account); err != nil {
+		return err
+	}
+	visible := make(map[domaincalendar.CalendarID]bool, len(c.calendars))
+	for _, existing := range c.calendars {
+		visible[existing.ID()] = existing.Visible()
+	}
+	kept := make(map[domaincalendar.CalendarID]bool, len(calendars))
+	next := make([]domaincalendar.Calendar, 0, len(calendars))
+	for _, cal := range calendars {
+		if shown, ok := visible[cal.ID()]; ok {
+			cal = cal.WithVisible(shown)
+		} else {
+			cal = cal.WithVisible(true)
+		}
+		kept[cal.ID()] = true
+		next = append(next, cal)
+	}
+	c.calendars = next
+	c.views = slices.DeleteFunc(c.views, func(entry *viewEntry) bool {
+		id, secondary := entry.view.CalendarID().Get()
+		return secondary && !kept[id]
+	})
+	return nil
+}
+
+// SetCalendarVisible implements appcalendar.CalendarCache.
+func (c *CalendarCache) SetCalendarVisible(
+	_ context.Context,
+	account domainshared.AccountID,
+	calendarID domaincalendar.CalendarID,
+	visible bool,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("SetCalendarVisible", account); err != nil {
+		return err
+	}
+	for i, cal := range c.calendars {
+		if cal.ID() == calendarID {
+			c.calendars[i] = cal.WithVisible(visible)
+			return nil
+		}
+	}
+	return appcalendar.ErrCalendarNotFound
+}
+
+// SeedCalendars stores calendars without validation, for tests.
+func (c *CalendarCache) SeedCalendars(calendars ...domaincalendar.Calendar) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calendars = slices.Clone(calendars)
 }
 
 // MarkCalendarWriteSyncRequired implements appcalendar.CalendarCache.
@@ -557,6 +634,16 @@ type CalendarProvider struct {
 	// DeltaRequests records the continuation link of every CalendarDeltaPage call.
 	DeltaRequests []domainshared.Option[domaincalendar.DeltaLink]
 	Snapshot      func(view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error)
+	// DeltaViews records the view of every CalendarDeltaPage call.
+	DeltaViews []domaincalendar.ViewReference
+	// DeltaFn, when set, answers CalendarDeltaPage instead of the Deltas queue,
+	// so tests can script a different response per calendar.
+	DeltaFn func(view domaincalendar.ViewReference, continuation domainshared.Option[domaincalendar.DeltaLink]) (appcalendar.DeltaResponse, error)
+	// Calendars is the ListCalendars answer. With CalendarsErr unset and no
+	// calendars the provider reports ErrUnsupportedOperation, like a provider
+	// that cannot list calendars.
+	Calendars    []domaincalendar.Calendar
+	CalendarsErr error
 	// OnlineMeetingSupport is the CalendarOnlineMeetingSupport answer; the
 	// zero value reports unsupported meetings and NewCalendarProvider allows Teams.
 	OnlineMeetingSupport domaincalendar.OnlineMeetingSupport
@@ -613,13 +700,17 @@ func (p *CalendarProvider) CalendarSyncStrategy(context.Context) (appcalendar.Sy
 // CalendarDeltaPage implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarDeltaPage(
 	_ context.Context,
-	_ domaincalendar.ViewReference,
+	view domaincalendar.ViewReference,
 	continuation domainshared.Option[domaincalendar.DeltaLink],
 ) (appcalendar.DeltaResponse, error) {
 	p.Record("CalendarDeltaPage")
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.DeltaRequests = append(p.DeltaRequests, continuation)
+	p.DeltaViews = append(p.DeltaViews, view)
+	if p.DeltaFn != nil {
+		return p.DeltaFn(view, continuation)
+	}
 	if len(p.Deltas) == 0 {
 		link := domaincalendar.NewDeltaLink("https://example.test/calendar/delta")
 		page := domaincalendar.NewDeltaPage(nil, domaincalendar.CompletedDeltaRound(link))
@@ -628,6 +719,23 @@ func (p *CalendarProvider) CalendarDeltaPage(
 	step := p.Deltas[0]
 	p.Deltas = p.Deltas[1:]
 	return step.Response, step.Err
+}
+
+// ListCalendars implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) ListCalendars(
+	context.Context,
+	domainshared.AccountID,
+) ([]domaincalendar.Calendar, error) {
+	p.Record("ListCalendars")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.CalendarsErr != nil {
+		return nil, p.CalendarsErr
+	}
+	if p.Calendars == nil {
+		return nil, appshared.ErrUnsupportedOperation
+	}
+	return slices.Clone(p.Calendars), nil
 }
 
 // CalendarOnlineMeetingSupport implements appcalendar.CalendarProvider.

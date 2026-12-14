@@ -151,15 +151,15 @@ func (v *View) buildAllDayList(c *ui.Context, events []displayEvent, open *bool,
 					})
 				switch {
 				case selected:
-					row.Background(p.Primary)
+					row.Background(v.colorsOf(event, p).SelectedFill)
 				case row.Hovered():
 					row.Background(p.ListHover)
 				}
 				row.Children(func() {
-					title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
-					if selected {
-						title.TextColor(p.OnPrimary)
-					}
+					ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
+						v.buildCalendarDot(c, event, selected, p)
+						v.buildChipTitle(c, event, selected, p)
+					})
 				})
 			}
 		})

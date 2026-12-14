@@ -21,6 +21,7 @@ const (
 const (
 	CodeItemNotFound                 = "ErrorItemNotFound"
 	CodeFolderNotFound               = "ErrorFolderNotFound"
+	CodeCalendarFolderInvalid        = "ErrorCalendarFolderIsInvalidForCalendarView"
 	CodeSchemaValidation             = "ErrorSchemaValidation"
 	CodeQueryFilterTooLong           = "ErrorQueryFilterTooLong"
 	CodeInvalidIndexedPagingParams   = "ErrorInvalidIndexedPagingParameters"

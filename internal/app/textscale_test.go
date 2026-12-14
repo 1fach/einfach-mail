@@ -432,7 +432,7 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
 		// box.
-		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) {
+		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -522,6 +522,17 @@ func cutAboveFooter(tt *textScreenView, r ui.Rect) bool {
 	return ok && r.Y+r.H <= footer.Y && footer.Y-(r.Y+r.H) < 2*theme.SpaceL
 }
 
+// cutByNavigationScroll reports whether the box ends where the calendar's
+// navigation pane stops scrolling, which cuts a text at larger sizes instead of
+// sizing it.
+func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
+	const slack = 0.5
+	region, ok := textBox(tt, "Calendar navigation")
+	return ok &&
+		r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
+		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
+}
+
 func overlapArea(a, b ui.Rect) float32 {
 	w := min(a.X+a.W, b.X+b.W) - max(a.X, b.X)
 	h := min(a.Y+a.H, b.Y+b.H) - max(a.Y, b.Y)
@@ -561,5 +572,49 @@ func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 	checkTextGrew(&got, open(1), open(1.5), windowSize{"test", 400, 200}, 1.5)
 	if len(got.problems) == 0 {
 		t.Error("a text that did not grow with the text size was not reported")
+	}
+}
+
+// The navigation pane's scroll cut exempts only texts inside the pane: a text
+// to its right that ends at the same height is a main-pane text that must
+// still grow with the text size.
+func TestTextScaleNavigationScrollCutIgnoresTextsOutsideThePane(t *testing.T) {
+	view := func(c *ui.Context) {
+		theme.Install(c, false)
+		ui.Row(c).Padding(20).Children(func() {
+			ui.Text(c, "Calendar navigation").Height(4)
+			ui.Text(c, "Main pane label").Height(4)
+		})
+	}
+	open := func(scale float32) *textScreenView {
+		return &textScreenView{Tester: ui.NewTesterWith(view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
+	}
+	base, scaled := open(1), open(1.5)
+	region, ok := textBox(scaled, "Calendar navigation")
+	if !ok {
+		t.Fatal("the navigation region was not drawn")
+	}
+	bottom := region.Y + region.H
+	inside := ui.Rect{X: region.X, Y: bottom - 2, W: region.W, H: 2}
+	right := ui.Rect{X: region.X + region.W, Y: bottom - 2, W: 20, H: 2}
+	if !cutByNavigationScroll(scaled, inside) {
+		t.Error("a text ending at the pane's bottom edge was not treated as cut by its scroll")
+	}
+	if cutByNavigationScroll(scaled, right) {
+		t.Error("a text to the right of the pane was treated as cut by its scroll")
+	}
+
+	var got recorded
+	checkTextGrew(&got, base, scaled, windowSize{"test", 400, 200}, 1.5)
+	var main, nav bool
+	for _, problem := range got.problems {
+		main = main || strings.Contains(problem, `"Main pane label"`)
+		nav = nav || strings.Contains(problem, `"Calendar navigation"`)
+	}
+	if !main {
+		t.Errorf("a clipped text right of the pane was not reported: %v", got.problems)
+	}
+	if nav {
+		t.Errorf("a clipped text in the pane was reported: %v", got.problems)
 	}
 }

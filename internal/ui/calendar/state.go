@@ -81,7 +81,21 @@ type View struct {
 	regionRead  bool
 	loadPending bool
 
-	events          []domaincalendar.Occurrence
+	events []domaincalendar.Occurrence
+	// calendars is the cached calendar list, primary first, and styles what
+	// each one's events show, by calendar key. syncedCalendars says which
+	// secondary calendars have synced this period. calendarVisible holds each
+	// calendar's checkbox: a checkbox writes its own flag, so the flags are
+	// pointers.
+	calendars       []domaincalendar.Calendar
+	styles          map[string]calendarStyle
+	syncedCalendars map[domaincalendar.CalendarID]bool
+	calendarVisible map[domaincalendar.CalendarID]*bool
+	// calendarWarn says a calendar did not refresh: the list, or a secondary
+	// calendar. cursorRejected says a secondary calendar's saved sync position
+	// was rejected, which a rebuild repairs.
+	calendarWarn    bool
+	cursorRejected  bool
 	pendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
 	lastSync        time.Time
 	writeReadiness  appshared.CalendarWriteReadiness
@@ -140,6 +154,7 @@ func NewView(opts Options) *View {
 		cancel:            cancel,
 		postUIFn:          opts.PostUI,
 		moreListOpen:      map[components.Date]*bool{},
+		calendarVisible:   map[domaincalendar.CalendarID]*bool{},
 		periodChoice:      int(PeriodWeek),
 	}
 	v.anchor = clock.Today()
@@ -199,7 +214,13 @@ func (v *View) today() components.Date {
 
 // periodAgenda returns the shown period's events as the views show them.
 func (v *View) periodAgenda() periodAgenda {
-	return buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
+	agenda := buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
+	if v.showsCalendarNames() {
+		for i := range agenda.events {
+			agenda.events[i].calendarName = v.styles[agenda.events[i].key.calendarID].name
+		}
+	}
+	return agenda
 }
 
 // spawn runs work off the UI thread and applies its result there unless the
@@ -248,21 +269,30 @@ func (v *View) refresh(
 	if v.status.active() || v.closed || v.workflow == nil {
 		return
 	}
-	v.status, v.statusErr = statusLoadingCache, nil
-	v.requestID++
-	id, view, workflow := v.requestID, v.period.View(), v.workflow
-	ctx, cancel := context.WithCancel(v.ctx)
-	v.refreshCancel = cancel
+	ctx, id, view, workflow := v.beginRefresh()
 	v.spawnIn(ctx, func(ctx context.Context) func() {
 		cached, err := workflow.LoadCachedView(ctx, view)
 		if err != nil {
 			return func() { v.finishRefresh(id, appcalendar.Snapshot{}, err, nil) }
 		}
 		v.postUI(func() { v.showCached(id, cached) })
-		_, syncErr := run(workflow, ctx, view)
+		report, syncErr := run(workflow, ctx, view)
 		snapshot, err := workflow.LoadCachedView(ctx, view)
-		return func() { v.finishRefresh(id, snapshot, err, syncErr) }
+		return func() {
+			v.noteCalendarSync(id, report)
+			v.finishRefresh(id, snapshot, err, syncErr)
+		}
 	})
+}
+
+// beginRefresh marks the view as loading and returns what the request needs: a
+// context that stopRefresh cancels, the request id, and the period's view.
+func (v *View) beginRefresh() (context.Context, uint64, domaincalendar.ViewReference, *appcalendar.CalendarWorkflow) {
+	v.status, v.statusErr = statusLoadingCache, nil
+	v.requestID++
+	ctx, cancel := context.WithCancel(v.ctx)
+	v.refreshCancel = cancel
+	return ctx, v.requestID, v.period.View(), v.workflow
 }
 
 // showCached shows the saved events while the sync runs.
@@ -318,6 +348,7 @@ func (v *View) reloadCachedView() {
 // applySnapshot shows a snapshot and drops a selection whose event is gone.
 func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
 	v.events = snapshot.Events
+	v.applyCalendars(snapshot)
 	v.pendingCreation = snapshot.PendingCreation
 	v.writeReadiness = snapshot.WriteReadiness
 	if last, ok := snapshot.SyncState.LastSynchronizedAt().Get(); ok {
@@ -395,6 +426,7 @@ func (v *View) showPeriod(period CalendarPeriod) {
 	v.periodChoice = int(period.Kind())
 	v.miniMonth = period.miniMonth()
 	v.status, v.statusErr = statusIdle, nil
+	v.calendarWarn, v.cursorRejected = false, false
 	v.events = nil
 	v.lastSync = time.Time{}
 	v.hoursOpened = false

@@ -25,6 +25,7 @@ const synchronizedViewPredicate = `(
 		  AND snap.range_end_nanoseconds = calendar_view_sync_state.range_end_nanoseconds
 		  AND snap.local_start_julian_day = calendar_view_sync_state.local_start_julian_day
 		  AND snap.local_end_julian_day = calendar_view_sync_state.local_end_julian_day
+		  AND snap.calendar_id = calendar_view_sync_state.calendar_id
 	)
 )`
 
@@ -45,7 +46,7 @@ func (c *Cache) AccountHasActiveReplacement(
 		ctx,
 		`SELECT EXISTS (
 			SELECT 1 FROM calendar_view_sync_state
-			WHERE account_id = ?1 AND replacement_active = 1
+			WHERE account_id = ?1 AND calendar_id = '' AND replacement_active = 1
 		)`,
 		accountID.Value(),
 	).Scan(&active)
@@ -57,7 +58,7 @@ func (c *Cache) AccountHasActiveReplacement(
 
 // MarkCalendarWriteSyncRequired marks every previously synchronized view of the account before an event write.
 func (c *Cache) MarkCalendarWriteSyncRequired(ctx context.Context, view domaincalendar.ViewReference) error {
-	scope, err := c.checkView(view)
+	scope, err := c.checkPrimaryView(view)
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func markWriteSyncRequiredForAccount(ctx context.Context, exec sqlExecutor, acco
 		ctx,
 		`UPDATE calendar_view_sync_state
 		 SET write_sync_required = 1
-		 WHERE account_id = ?1 AND `+synchronizedViewPredicate,
+		 WHERE account_id = ?1 AND calendar_id = '' AND `+synchronizedViewPredicate,
 		accountID,
 	); err != nil {
 		return mapStorageError("mark calendar write sync required", err)
@@ -111,7 +112,7 @@ func (c *Cache) AccountHasCalendarWriteSyncRequired(
 		ctx,
 		`SELECT EXISTS (
 			SELECT 1 FROM calendar_view_sync_state
-			WHERE account_id = ?1 AND write_sync_required = 1
+			WHERE account_id = ?1 AND calendar_id = '' AND write_sync_required = 1
 		)`,
 		accountID.Value(),
 	).Scan(&required)
@@ -163,7 +164,7 @@ func (c *Cache) StageEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (appcalendar.CreationStage, error) {
-	scope, err := c.checkView(creation.View())
+	scope, err := c.checkPrimaryView(creation.View())
 	if err != nil {
 		return 0, err
 	}
@@ -217,7 +218,7 @@ func (c *Cache) PendingEventCreation(
 
 // MarkEventCreationRejected records a definitive provider rejection of creation.
 func (c *Cache) MarkEventCreationRejected(ctx context.Context, creation domaincalendar.EventCreation) error {
-	if _, err := c.checkView(creation.View()); err != nil {
+	if _, err := c.checkPrimaryView(creation.View()); err != nil {
 		return err
 	}
 	return c.withTx(ctx, func(tx *sql.Tx) error {
@@ -253,7 +254,7 @@ func (c *Cache) MarkEventCreationRejected(ctx context.Context, creation domainca
 
 // DiscardEventCreation removes the matching rejected creation.
 func (c *Cache) DiscardEventCreation(ctx context.Context, creation domaincalendar.EventCreation) error {
-	if _, err := c.checkView(creation.View()); err != nil {
+	if _, err := c.checkPrimaryView(creation.View()); err != nil {
 		return err
 	}
 	return c.withTx(ctx, func(tx *sql.Tx) error {
@@ -292,7 +293,7 @@ func (c *Cache) CommitEventCreation(
 	creation domaincalendar.EventCreation,
 	event domaincalendar.Occurrence,
 ) error {
-	scope, err := c.checkView(creation.View())
+	scope, err := c.checkPrimaryView(creation.View())
 	if err != nil {
 		return err
 	}
@@ -338,7 +339,7 @@ func (c *Cache) CommitRecurringEventCreation(
 	creation domaincalendar.EventCreation,
 	master domaincalendar.SeriesMaster,
 ) error {
-	if _, err := c.checkView(creation.View()); err != nil {
+	if _, err := c.checkPrimaryView(creation.View()); err != nil {
 		return err
 	}
 	if err := c.checkAccount(master.Reference().AccountID()); err != nil {
@@ -397,7 +398,7 @@ func (c *Cache) CommitEventUpdate(
 	event domaincalendar.Occurrence,
 ) error {
 	sourceView := update.Source().Occurrence().Reference()
-	sourceScope, err := c.checkView(sourceView)
+	sourceScope, err := c.checkPrimaryView(sourceView)
 	if err != nil {
 		return err
 	}
@@ -424,7 +425,7 @@ func (c *Cache) CommitEventUpdate(
 		}
 		if _, err := tx.ExecContext(
 			ctx,
-			`DELETE FROM calendar_events WHERE account_id = ?1 AND event_id = ?2`,
+			`DELETE FROM calendar_events WHERE account_id = ?1 AND calendar_id = '' AND event_id = ?2`,
 			accountID,
 			event.ID().Value(),
 		); err != nil {
@@ -463,7 +464,7 @@ func deleteSeriesMembership(
 	for _, table := range []string{"calendar_series_instance", "calendar_series_exception"} {
 		if _, err := exec.ExecContext(
 			ctx,
-			`DELETE FROM `+table+` WHERE account_id = ?1 AND event_id = ?2 AND is_rebuild = 0`,
+			`DELETE FROM `+table+` WHERE account_id = ?1 AND calendar_id = '' AND event_id = ?2 AND is_rebuild = 0`,
 			accountID,
 			eventID.Value(),
 		); err != nil {
@@ -476,7 +477,7 @@ func deleteSeriesMembership(
 // CommitEventDeletion removes every cached copy of a confirmed deleted event and clears write markers.
 func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	sourceView := event.Occurrence().Reference()
-	sourceScope, err := c.checkView(sourceView)
+	sourceScope, err := c.checkPrimaryView(sourceView)
 	if err != nil {
 		return err
 	}
@@ -488,7 +489,7 @@ func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.Ve
 		}
 		if _, err := tx.ExecContext(
 			ctx,
-			`DELETE FROM calendar_events WHERE account_id = ?1 AND event_id = ?2`,
+			`DELETE FROM calendar_events WHERE account_id = ?1 AND calendar_id = '' AND event_id = ?2`,
 			accountID,
 			event.Occurrence().ID().Value(),
 		); err != nil {
@@ -511,7 +512,7 @@ func (c *Cache) CommitSeriesMasterUpdate(
 	master domaincalendar.SeriesMaster,
 ) error {
 	sourceView := update.Source().Master().Reference()
-	sourceScope, err := c.checkView(sourceView)
+	sourceScope, err := c.checkPrimaryView(sourceView)
 	if err != nil {
 		return err
 	}
@@ -575,7 +576,7 @@ func rewriteSeriesTemplates(
 // of a confirmed deleted series from every cached view and clears write markers.
 func (c *Cache) CommitSeriesMasterDeletion(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error {
 	sourceView := master.Master().Reference()
-	sourceScope, err := c.checkView(sourceView)
+	sourceScope, err := c.checkPrimaryView(sourceView)
 	if err != nil {
 		return err
 	}
@@ -622,7 +623,7 @@ func cachedCalendarTargets(
 func clearWriteMarkers(ctx context.Context, exec sqlExecutor, accountID string) error {
 	if _, err := exec.ExecContext(
 		ctx,
-		`UPDATE calendar_view_sync_state SET write_sync_required = 0 WHERE account_id = ?1`,
+		`UPDATE calendar_view_sync_state SET write_sync_required = 0 WHERE account_id = ?1 AND calendar_id = ''`,
 		accountID,
 	); err != nil {
 		return mapStorageError("clear calendar write sync markers", err)
@@ -1024,7 +1025,7 @@ func calendarScopesWhere(
 		        range_end_seconds, range_end_nanoseconds,
 		        local_start_julian_day, local_end_julian_day
 		 FROM calendar_view_sync_state
-		 WHERE account_id = ?1`+predicate+`
+		 WHERE account_id = ?1 AND calendar_id = ''`+predicate+`
 		 ORDER BY range_start_seconds, range_start_nanoseconds,
 		          range_end_seconds, range_end_nanoseconds,
 		          local_start_julian_day, local_end_julian_day`,
@@ -1149,8 +1150,9 @@ func markCalendarRebuildRemoved(
 			range_end_nanoseconds,
 			local_start_julian_day,
 			local_end_julian_day,
+			calendar_id,
 			event_id
-		) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+		) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
 		args...,
 	); err != nil {
 		return mapStorageError("mark calendar rebuild event removed", err)
@@ -1167,7 +1169,7 @@ func clearCalendarRebuildRemoved(
 	args := append(target.params(), eventID)
 	if _, err := exec.ExecContext(
 		ctx,
-		`DELETE FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?8`,
+		`DELETE FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?9`,
 		args...,
 	); err != nil {
 		return mapStorageError("clear calendar rebuild removed mark", err)
@@ -1186,7 +1188,7 @@ func calendarRebuildEventWasRemoved(
 	if err := exec.QueryRowContext(
 		ctx,
 		`SELECT EXISTS (
-			SELECT 1 FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?8
+			SELECT 1 FROM calendar_event_rebuild_removed`+calendarScopeFilterSQL+` AND event_id = ?9
 		)`,
 		args...,
 	).Scan(&removed); err != nil {

@@ -59,6 +59,9 @@ const (
 	ReadDraftByOperationID
 	// ReadMessageAttachments lists attachment metadata for one message.
 	ReadMessageAttachments
+	// ReadCalendars lists the mailbox's calendars. Calendar containers need no
+	// ImmutableId header, so it sends none.
+	ReadCalendars
 )
 
 // FolderDeltaOperation distinguishes initial vs continuation folder hierarchy delta GETs.
@@ -418,6 +421,9 @@ func (c *Client) GetCalendarDelta(
 
 	if op == CalendarDeltaContinuation {
 		return classifyCalendarDeltaContinuation(resp, c.maxBytes)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return CalendarDeltaTransportResponse{}, ErrCalendarNotFound
 	}
 	body, err := classifyStandardRead(resp, c.maxBytes)
 	if err != nil {

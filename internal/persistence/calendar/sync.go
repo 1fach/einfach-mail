@@ -20,7 +20,8 @@ WHERE account_id = ?1
   AND range_end_seconds = ?4
   AND range_end_nanoseconds = ?5
   AND local_start_julian_day = ?6
-  AND local_end_julian_day = ?7`
+  AND local_end_julian_day = ?7
+  AND calendar_id = ?8`
 
 const selectCalendarSyncStateSQL = `SELECT state.delta_link, state.next_link,
 	state.last_sync_seconds, state.last_sync_nanoseconds, state.replacement_active,
@@ -34,21 +35,23 @@ LEFT JOIN calendar_view_snapshot_state AS snapshot
    AND snapshot.range_end_nanoseconds = state.range_end_nanoseconds
    AND snapshot.local_start_julian_day = state.local_start_julian_day
    AND snapshot.local_end_julian_day = state.local_end_julian_day
+   AND snapshot.calendar_id = state.calendar_id
 WHERE state.account_id = ?1
   AND state.range_start_seconds = ?2
   AND state.range_start_nanoseconds = ?3
   AND state.range_end_seconds = ?4
   AND state.range_end_nanoseconds = ?5
   AND state.local_start_julian_day = ?6
-  AND state.local_end_julian_day = ?7`
+  AND state.local_end_julian_day = ?7
+  AND state.calendar_id = ?8`
 
 const updateCalendarSyncProgressSQL = `UPDATE calendar_view_sync_state
-SET delta_link = COALESCE(?8, delta_link),
-	next_link = ?9,
-	last_sync_seconds = COALESCE(?10, last_sync_seconds),
-	last_sync_nanoseconds = COALESCE(?11, last_sync_nanoseconds),
-	write_sync_required = CASE WHEN ?10 IS NOT NULL THEN 0 ELSE write_sync_required END,
-	replacement_active = CASE WHEN ?12 = 1 THEN 0 ELSE replacement_active END` + calendarScopeFilterSQL
+SET delta_link = COALESCE(?9, delta_link),
+	next_link = ?10,
+	last_sync_seconds = COALESCE(?11, last_sync_seconds),
+	last_sync_nanoseconds = COALESCE(?12, last_sync_nanoseconds),
+	write_sync_required = CASE WHEN ?11 IS NOT NULL THEN 0 ELSE write_sync_required END,
+	replacement_active = CASE WHEN ?13 = 1 THEN 0 ELSE replacement_active END` + calendarScopeFilterSQL
 
 const clearCalendarDeltaSyncStateSQL = `UPDATE calendar_view_sync_state
 SET delta_link = NULL,
@@ -60,6 +63,7 @@ SET delta_link = NULL,
 
 const upsertCalendarSnapshotStateSQL = `INSERT INTO calendar_view_snapshot_state (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -68,9 +72,10 @@ const upsertCalendarSnapshotStateSQL = `INSERT INTO calendar_view_snapshot_state
 	local_end_julian_day,
 	completed_seconds,
 	completed_nanoseconds
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10)
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -287,7 +292,7 @@ func (c *Cache) BeginCalendarFullResync(
 		res, err := tx.ExecContext(
 			ctx,
 			`UPDATE calendar_view_sync_state
-			 SET next_link = ?8, replacement_active = 1`+calendarScopeFilterSQL,
+			 SET next_link = ?9, replacement_active = 1`+calendarScopeFilterSQL,
 			args...,
 		)
 		if err != nil {
@@ -341,13 +346,14 @@ func insertCalendarViewState(
 		ctx,
 		`INSERT OR IGNORE INTO calendar_view_sync_state (
 			account_id,
+			calendar_id,
 			range_start_seconds,
 			range_start_nanoseconds,
 			range_end_seconds,
 			range_end_nanoseconds,
 			local_start_julian_day,
 			local_end_julian_day
-		) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+		) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)`,
 		scope.params(accountID)...,
 	); err != nil {
 		return mapStorageError("insert calendar view sync state", err)
@@ -580,6 +586,7 @@ func finalizeCalendarReplacement(
 		ctx,
 		`INSERT INTO calendar_events (
 			account_id,
+			calendar_id,
 			range_start_seconds,
 			range_start_nanoseconds,
 			range_end_seconds,
@@ -605,6 +612,7 @@ func finalizeCalendarReplacement(
 		)
 		SELECT
 			account_id,
+			calendar_id,
 			range_start_seconds,
 			range_start_nanoseconds,
 			range_end_seconds,

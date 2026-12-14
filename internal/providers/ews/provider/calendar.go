@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -12,6 +14,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/ews"
 	"einfach-mail/internal/providers/ews/transport"
@@ -74,7 +77,211 @@ func (p *Provider) CalendarDeltaPage(
 	return appcalendar.DeltaResponse{}, appshared.ErrUnsupportedOperation
 }
 
+// calendarFolderFor names the folder a view reads: the well-known calendar for
+// the primary view, the stored folder id for a secondary one.
+func calendarFolderFor(view domaincalendar.ViewReference) wire.BaseFolderID {
+	if id, secondary := view.CalendarID().Get(); secondary {
+		return wire.FolderID{ID: id.Value()}
+	}
+	return wire.Distinguished("calendar")
+}
+
+const (
+	calendarRightsBatch    = 50
+	calendarAncestorsLimit = 64
+	primaryCalendarName    = "Calendar"
+)
+
+// ListCalendars implements [appcalendar.CalendarProvider]. The primary
+// calendar is the well-known calendar folder; the others are the visible
+// calendar folders of the mailbox hierarchy, except those under Deleted Items
+// or Junk Email. A folder is editable only when its effective rights allow
+// creating, changing, and deleting items; a missing answer means read-only.
+func (p *Provider) ListCalendars(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domaincalendar.Calendar, error) {
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return nil, err
+	}
+	resolution, _, err := session.resolveWellKnownBatch1(ctx)
+	if err != nil {
+		return nil, mapSessionReadError(err)
+	}
+	primaryFolders, err := getCalendarFolders(ctx, session, wire.FolderIDs{wire.Distinguished("calendar")})
+	if err != nil {
+		return nil, mapSessionReadError(err)
+	}
+	if msgErr := primaryFolders[0].Err(); msgErr != nil {
+		return nil, mapSessionReadError(msgErr)
+	}
+	primaryFolder, err := primaryFolders[0].Folders.Single()
+	if err != nil || primaryFolder.FolderID.ID == "" {
+		return nil, appshared.ErrInvalidResponse
+	}
+	primary, err := newFolderCalendar(accountID, primaryFolder, true, 0)
+	if err != nil {
+		return nil, appshared.ErrInvalidResponse
+	}
+
+	hierarchy, err := session.syncFolderHierarchy(ctx)
+	if err != nil {
+		return nil, mapSessionReadError(err)
+	}
+	candidates := secondaryCalendarFolders(hierarchy, primaryFolder.FolderID.ID, resolution)
+	if len(candidates) >= domaincalendar.MaxCalendars {
+		return nil, appshared.ErrResourceLimitExceeded
+	}
+	rights, err := calendarFolderRights(ctx, session, candidates)
+	if err != nil {
+		return nil, err
+	}
+	list := []domaincalendar.Calendar{primary}
+	for _, folder := range candidates {
+		known, ok := rights[folder.FolderID.ID]
+		if !ok {
+			continue
+		}
+		folder.EffectiveRights = known.EffectiveRights
+		calendar, err := newFolderCalendar(accountID, folder, false, len(list))
+		if err != nil {
+			continue
+		}
+		list = append(list, calendar)
+	}
+	if err := domaincalendar.ValidateCalendarList(accountID, list); err != nil {
+		return nil, appshared.ErrInvalidResponse
+	}
+	return list, nil
+}
+
+func getCalendarFolders(ctx context.Context, session *accountSession, ids wire.FolderIDs) ([]wire.FolderMessage, error) {
+	resp, err := ews.Call[wire.FolderResponse](ctx, session.ews, wire.GetCalendarFolders{IDs: ids})
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Messages.Items) != len(ids) {
+		return nil, appshared.ErrInvalidResponse
+	}
+	return resp.Messages.Items, nil
+}
+
+// secondaryCalendarFolders returns the visible calendar folders other than the
+// primary one, outside Deleted Items and Junk Email, ordered by name then id.
+func secondaryCalendarFolders(
+	hierarchy []wire.Folder,
+	primaryID string,
+	resolution domainmail.FolderKindResolution,
+) []wire.Folder {
+	byID := make(map[string]wire.Folder, len(hierarchy))
+	for _, folder := range hierarchy {
+		byID[folder.FolderID.ID] = folder
+	}
+	excluded := map[string]bool{}
+	for kind, id := range resolution.Assignments() {
+		if kind == domainmail.FolderKindDeletedItems || kind == domainmail.FolderKindJunkEmail {
+			excluded[id.Value()] = true
+		}
+	}
+	var out []wire.Folder
+	for _, folder := range hierarchy {
+		if !folder.IsCalendar() || folder.Hidden() || folder.FolderID.ID == "" || folder.FolderID.ID == primaryID ||
+			underExcludedFolder(folder, byID, excluded) {
+			continue
+		}
+		out = append(out, folder)
+	}
+	slices.SortFunc(out, func(a, b wire.Folder) int {
+		return cmp.Or(strings.Compare(a.DisplayName, b.DisplayName), strings.Compare(a.FolderID.ID, b.FolderID.ID))
+	})
+	return out
+}
+
+// underExcludedFolder walks the parent chain, bounded and cycle-safe, and
+// reports whether it passes through an excluded folder.
+func underExcludedFolder(folder wire.Folder, byID map[string]wire.Folder, excluded map[string]bool) bool {
+	seen := map[string]bool{folder.FolderID.ID: true}
+	current := folder
+	for range calendarAncestorsLimit {
+		if current.ParentFolderID == nil {
+			return false
+		}
+		parentID := current.ParentFolderID.ID
+		if excluded[parentID] {
+			return true
+		}
+		parent, known := byID[parentID]
+		if !known || seen[parentID] {
+			return false
+		}
+		seen[parentID] = true
+		current = parent
+	}
+	return true
+}
+
+// calendarFolderRights fetches the effective rights of folders in batches. A
+// folder whose answer is an error is left out of the result. A failure of any
+// whole request is returned and discards the partial result, so the caller
+// never mistakes a transient outage for a calendar list without those folders.
+func calendarFolderRights(
+	ctx context.Context,
+	session *accountSession,
+	folders []wire.Folder,
+) (map[string]wire.Folder, error) {
+	out := make(map[string]wire.Folder, len(folders))
+	for batch := range slices.Chunk(folders, calendarRightsBatch) {
+		ids := make(wire.FolderIDs, 0, len(batch))
+		for _, folder := range batch {
+			ids = append(ids, wire.FolderID{ID: folder.FolderID.ID})
+		}
+		messages, err := getCalendarFolders(ctx, session, ids)
+		if err != nil {
+			return nil, mapSessionReadError(err)
+		}
+		for i, msg := range messages {
+			if msg.Err() != nil {
+				continue
+			}
+			answered, err := msg.Folders.Single()
+			if err != nil || answered.FolderID.ID != batch[i].FolderID.ID {
+				continue
+			}
+			out[answered.FolderID.ID] = answered
+		}
+	}
+	return out, nil
+}
+
+func newFolderCalendar(
+	accountID domainshared.AccountID,
+	folder wire.Folder,
+	isPrimary bool,
+	sortOrder int,
+) (domaincalendar.Calendar, error) {
+	id, err := domaincalendar.NewCalendarID(folder.FolderID.ID)
+	if err != nil {
+		return domaincalendar.Calendar{}, err
+	}
+	name := folder.DisplayName
+	if isPrimary && strings.TrimSpace(name) == "" {
+		name = primaryCalendarName
+	}
+	return domaincalendar.NewCalendar(domaincalendar.CalendarInput{
+		AccountID: accountID,
+		ID:        id,
+		Name:      name,
+		Color:     domaincalendar.CalendarColorAuto,
+		IsPrimary: isPrimary,
+		CanEdit:   folder.EffectiveRights.CanEdit(),
+		Visible:   true,
+		SortOrder: sortOrder,
+	})
+}
+
 type findCalendarViewOp struct {
+	folder     wire.BaseFolderID
 	start, end time.Time
 }
 
@@ -102,7 +309,7 @@ func (op findCalendarViewOp) Body(v wire.Version) (any, error) {
 		)
 	}
 	return wire.FindItem{
-		Folders: wire.FolderIDs{wire.Distinguished("calendar")},
+		Folders: wire.FolderIDs{op.folder},
 		Shape:   wire.ItemShape{BaseShape: wire.ShapeIDOnly, AdditionalProperties: paths},
 		CalendarView: &wire.CalendarView{
 			Start:      op.start,
@@ -166,8 +373,9 @@ func (p *Provider) CalendarViewSnapshot(
 	var totalBytes atomic.Int64
 	fetch := func(fetchCtx context.Context, start, end time.Time) (wire.FindItemRoot, error) {
 		resp, n, err := ews.CallWithSize[wire.FindItemResponse](fetchCtx, session.ews, findCalendarViewOp{
-			start: start,
-			end:   end,
+			folder: calendarFolderFor(view),
+			start:  start,
+			end:    end,
 		})
 		totalBytes.Add(int64(n))
 		if err != nil {
@@ -185,6 +393,9 @@ func (p *Provider) CalendarViewSnapshot(
 
 	items, err := wire.CollectCalendarView(ctx, fetch, view.Range().Start(), view.Range().End(), calendarViewMinSplit)
 	if err != nil {
+		if !view.IsPrimaryCalendar() && wire.HasCode(err, wire.CodeFolderNotFound, wire.CodeCalendarFolderInvalid) {
+			return appcalendar.SnapshotResponse{}, appcalendar.ErrCalendarNotFound
+		}
 		return appcalendar.SnapshotResponse{}, mapCalendarReadError(err)
 	}
 
@@ -268,7 +479,7 @@ func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	if creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
+	if !creation.View().IsPrimaryCalendar() || creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(creation.View().AccountID())
@@ -323,7 +534,7 @@ func (p *Provider) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	if creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
+	if !creation.View().IsPrimaryCalendar() || creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	return p.CheckEventCreationStatus(ctx, creation)
@@ -335,6 +546,9 @@ func (p *Provider) CheckEventCreationStatus(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if !creation.View().IsPrimaryCalendar() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	session, err := p.requireSession(creation.View().AccountID())
 	if err != nil {
 		return domaincalendar.Occurrence{}, err
@@ -405,7 +619,7 @@ func (p *Provider) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
-	if event.IsRecurring() {
+	if !event.Reference().IsPrimaryCalendar() || event.IsRecurring() {
 		return domaincalendar.VersionedEvent{}, appshared.ErrUnsupportedOperation
 	}
 	if event.Time().IsAllDay() {
@@ -440,7 +654,7 @@ func (p *Provider) UpdateEvent(
 ) (domaincalendar.Occurrence, error) {
 	source := update.Source()
 	captured := source.Occurrence()
-	if captured.IsRecurring() || captured.HasAttendees() || len(update.Draft().Attendees()) > 0 {
+	if !captured.Reference().IsPrimaryCalendar() || captured.IsRecurring() || captured.HasAttendees() || len(update.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	if writesUnsupportedDetails(update.Draft().Reminder(), update.Draft().OnlineMeeting()) {
@@ -503,7 +717,7 @@ func (p *Provider) UpdateEvent(
 // DeleteEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	occ := event.Occurrence()
-	if occ.IsRecurring() || occ.HasAttendees() {
+	if !occ.Reference().IsPrimaryCalendar() || occ.IsRecurring() || occ.HasAttendees() {
 		return appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(occ.Reference().AccountID())

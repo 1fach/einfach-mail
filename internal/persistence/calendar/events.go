@@ -52,6 +52,7 @@ const upsertCalendarEventSQL = `INSERT INTO calendar_events (
 	range_end_nanoseconds,
 	local_start_julian_day,
 	local_end_julian_day,
+	calendar_id,
 	event_id,
 	subject,
 	location,
@@ -74,12 +75,13 @@ const upsertCalendarEventSQL = `INSERT INTO calendar_events (
 	response_requested,
 	is_cancelled
 ) VALUES (
-	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
-	?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-	?23, ?24, ?25, ?26, ?27, ?28
+	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23,
+	?24, ?25, ?26, ?27, ?28, ?29
 )
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -117,6 +119,7 @@ const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 	range_end_nanoseconds,
 	local_start_julian_day,
 	local_end_julian_day,
+	calendar_id,
 	event_id,
 	is_in_view,
 	subject,
@@ -142,10 +145,11 @@ const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 ) VALUES (
 	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
 	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23,
-	?24, ?25, ?26, ?27, ?28, ?29
+	?24, ?25, ?26, ?27, ?28, ?29, ?30
 )
 ON CONFLICT (
 	account_id,
+	calendar_id,
 	range_start_seconds,
 	range_start_nanoseconds,
 	range_end_seconds,
@@ -279,6 +283,7 @@ func writeCalendarEvent(
 		scope.endNanoseconds,
 		scope.localStartJulianDay,
 		scope.localEndJulianDay,
+		scope.calendarID,
 		event.ID().Value(),
 		nullStringFromOption(event.Subject()),
 		nullStringFromOption(event.Location()),
@@ -326,6 +331,7 @@ func writeCalendarRebuildEvent(
 		scope.endNanoseconds,
 		scope.localStartJulianDay,
 		scope.localEndJulianDay,
+		scope.calendarID,
 		event.ID().Value(),
 		inView,
 		nullStringFromOption(event.Subject()),
@@ -364,7 +370,7 @@ func readCalendarEventFrom(
 		reminder_minutes, is_online_meeting, online_meeting_provider,
 		` + meetingColumnNames +
 		seriesMembershipColumnsSQL(table) + `
-	 FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?8`
+	 FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?9`
 
 	args := append(target.params(), eventID)
 	raw, err := scanRawCalendarEvent(exec.QueryRowContext(ctx, query, args...))
@@ -388,7 +394,7 @@ func deleteCalendarEventFrom(
 	eventID string,
 	table eventTable,
 ) error {
-	query := `DELETE FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?8`
+	query := `DELETE FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?9`
 	args := append(target.params(), eventID)
 	if _, err := exec.ExecContext(ctx, query, args...); err != nil {
 		return mapStorageError("delete calendar event", err)
@@ -409,6 +415,7 @@ func seriesMembershipColumnsSQL(table eventTable) string {
 		     AND series.range_end_nanoseconds = %[2]s.range_end_nanoseconds
 		     AND series.local_start_julian_day = %[2]s.local_start_julian_day
 		     AND series.local_end_julian_day = %[2]s.local_end_julian_day
+		     AND series.calendar_id = %[2]s.calendar_id
 		     AND series.event_id = %[2]s.event_id
 		     AND series.is_rebuild = %[3]d)`, seriesTable, table.name(), table.isRebuild())
 	}

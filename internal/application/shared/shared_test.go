@@ -298,3 +298,48 @@ func TestOutcomeUnknownTreatsCancellationAsUncertain(t *testing.T) {
 		})
 	}
 }
+
+func TestCalendarViewReservationsAreIndependentPerCalendar(t *testing.T) {
+	t.Parallel()
+	registry := appshared.NewReservationRegistry()
+	account := applicationtest.AccountID("acct-multi")
+	primary := applicationtest.View(account)
+	one := primary.ForCalendar(applicationtest.Must(domaincalendar.NewCalendarID("one")))
+	two := primary.ForCalendar(applicationtest.Must(domaincalendar.NewCalendarID("two")))
+
+	primaryHeld, err := registry.ReserveCalendarView(primary)
+	if err != nil {
+		t.Fatalf("ReserveCalendarView(primary) error = %v", err)
+	}
+	oneHeld, err := registry.ReserveCalendarView(one)
+	if err != nil {
+		t.Fatalf("ReserveCalendarView(one) beside primary error = %v", err)
+	}
+	twoHeld, err := registry.ReserveCalendarView(two)
+	if err != nil {
+		t.Fatalf("ReserveCalendarView(two) beside primary and one error = %v", err)
+	}
+	if _, err := registry.ReserveCalendarView(one); !errors.Is(err, appshared.ErrOperationInProgress) {
+		t.Fatalf("ReserveCalendarView(one again) error = %v, want ErrOperationInProgress", err)
+	}
+	if _, err := registry.ReserveCalendarView(primary); !errors.Is(err, appshared.ErrOperationInProgress) {
+		t.Fatalf("ReserveCalendarView(primary again) error = %v, want ErrOperationInProgress", err)
+	}
+	if _, err := registry.ReserveAccount(account); !errors.Is(err, appshared.ErrOperationInProgress) {
+		t.Fatalf("ReserveAccount() with secondary views held error = %v, want ErrOperationInProgress", err)
+	}
+	primaryHeld.Release()
+	twoHeld.Release()
+	if _, err := registry.ReserveAccount(account); !errors.Is(err, appshared.ErrOperationInProgress) {
+		t.Fatalf("ReserveAccount() with one view still held error = %v, want ErrOperationInProgress", err)
+	}
+	oneHeld.Release()
+	account2, err := registry.ReserveAccount(account)
+	if err != nil {
+		t.Fatalf("ReserveAccount() after releases error = %v", err)
+	}
+	if _, err := registry.ReserveCalendarView(two); !errors.Is(err, appshared.ErrOperationInProgress) {
+		t.Fatalf("ReserveCalendarView(secondary) under account error = %v, want ErrOperationInProgress", err)
+	}
+	account2.Release()
+}

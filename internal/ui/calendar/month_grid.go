@@ -86,7 +86,10 @@ func (v *View) buildMonthDay(
 		for _, event := range chips {
 			card, selected := v.eventButton(c, event, p)
 			card.TabStop(day == v.anchor).Height(theme.Scaled(c, allDayChipHeight) - theme.SpaceXXS).
-				Children(func() { buildChipTitle(c, event, selected, p) })
+				Children(func() {
+					v.buildEventStripe(c, event, selected, p)
+					v.buildChipTitle(c, event, selected, p)
+				})
 		}
 		if hidden > 0 {
 			selected := v.selectsAmong(events[len(chips):])

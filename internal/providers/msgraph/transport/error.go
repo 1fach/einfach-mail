@@ -70,6 +70,8 @@ var (
 	ErrSenderClassificationOutcomeUnknown = errors.New("sender classification override outcome unknown")
 	// ErrFolderNotFound reports that Graph has no such folder (HTTP 404 on a folder read).
 	ErrFolderNotFound = errors.New("folder not found")
+	// ErrCalendarNotFound reports that Graph has no such calendar (HTTP 404 on its first delta request).
+	ErrCalendarNotFound = errors.New("calendar not found")
 	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
 	ErrMessageNotFound = errors.New("message not found")
 	// ErrAttachmentNotFound reports that Graph has no such attachment (HTTP 404).

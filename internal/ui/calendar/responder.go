@@ -114,7 +114,8 @@ func (r *responder) request() (domaincalendar.MeetingResponseRequest, error) {
 // account answers invitations, the event is an open invitation, and no other
 // dialog or sync holds the view.
 func (v *View) canRespond(event domaincalendar.Occurrence) bool {
-	return v.supports(domainaccount.CalendarActionWriteMeetingInvites) && event.CanRespond() && v.canOpenComposer()
+	return event.Reference().IsPrimaryCalendar() && v.supports(domainaccount.CalendarActionWriteMeetingInvites) &&
+		event.CanRespond() && v.canOpenComposer()
 }
 
 // OpenResponder opens the response dialog for event with action selected.

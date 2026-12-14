@@ -636,12 +636,46 @@ func (a Authority) MailSendURL() (URL, error) {
 	return a.buildURL("me/sendMail", "")
 }
 
+// CalendarListSelect is the $select of the calendar list request. Color and
+// hexColor are untrusted: the wire layer maps them to a closed token and never
+// keeps the raw value.
+const CalendarListSelect = "id,name,color,hexColor,isDefaultCalendar,canEdit"
+
+// CalendarListPageSize is the $top of the calendar list request.
+const CalendarListPageSize = 100
+
+// CalendarsURL returns GET /v1.0/me/calendars?$select=...&$top=100.
+func (a Authority) CalendarsURL() (URL, error) {
+	return a.buildURL("me/calendars", "$select="+url.QueryEscape(CalendarListSelect)+"&$top="+strconv.Itoa(CalendarListPageSize))
+}
+
+// calendarViewDeltaPath returns the escaped path under /v1.0/ of a view's
+// calendarView delta: the primary calendar's, or a secondary calendar's by id.
+func calendarViewDeltaPath(view calendar.ViewReference) (string, error) {
+	id, secondary := view.CalendarID().Get()
+	if !secondary {
+		return "me/calendarView/delta", nil
+	}
+	segment, err := escapeStrictPathSegment(id.Value())
+	if err != nil {
+		return "", err
+	}
+	return "me/calendars/" + segment + "/calendarView/delta", nil
+}
+
 // CalendarViewDeltaURL returns GET /v1.0/me/calendarView/delta?startDateTime=...&endDateTime=...
-func (a Authority) CalendarViewDeltaURL(viewRange calendar.ViewRange) (URL, error) {
+// for the primary calendar, or the same query on /v1.0/me/calendars/{id}/calendarView/delta
+// for a secondary calendar.
+func (a Authority) CalendarViewDeltaURL(view calendar.ViewReference) (URL, error) {
+	viewRange := view.Range()
 	start := formatRFC3339UTC(viewRange.Start())
 	end := formatRFC3339UTC(viewRange.End())
 	q := "startDateTime=" + url.QueryEscape(start) + "&endDateTime=" + url.QueryEscape(end)
-	return a.buildURL("me/calendarView/delta", q)
+	path, err := calendarViewDeltaPath(view)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(path, q)
 }
 
 // PrimaryCalendarEventsURL returns POST /v1.0/me/calendar/events.
@@ -721,10 +755,42 @@ func (a Authority) CalendarDeltaOpaqueLink(raw string) (URL, error) {
 	return a.OpaqueLink(raw)
 }
 
+// CalendarDeltaContinuationURL validates a calendar delta link, a stored cursor or a
+// provider next or delta link, within the 16 KiB cap. The link must name the delta path of
+// view's own calendar and carry a query, so a cursor of one calendar can never be followed
+// for another. The path is compared decoded, which tolerates how the provider escapes an id.
+func (a Authority) CalendarDeltaContinuationURL(view calendar.ViewReference, raw string) (URL, error) {
+	link, err := a.CalendarDeltaOpaqueLink(raw)
+	if err != nil {
+		return URL{}, err
+	}
+	parsed, err := url.Parse(link.raw)
+	if err != nil || parsed.RawQuery == "" {
+		return URL{}, ErrUnsafeLink
+	}
+	if err := requireCalendarDeltaPath(view, parsed); err != nil {
+		return URL{}, err
+	}
+	return link, nil
+}
+
+func requireCalendarDeltaPath(view calendar.ViewReference, parsed *url.URL) error {
+	relative, err := calendarViewDeltaPath(view)
+	if err != nil {
+		return ErrUnsafeLink
+	}
+	expected, err := url.PathUnescape(GraphAPIPathPrefix + relative)
+	if err != nil || parsed.Path != expected {
+		return ErrUnsafeLink
+	}
+	return nil
+}
+
 // CalendarDeltaResetLink validates a 410 Gone or syncStateNotFound Location header against
-// the configured authority, /v1.0/me/calendarView/delta path, exact range bounds, and a
-// single empty $deltatoken parameter.
-func (a Authority) CalendarDeltaResetLink(viewRange calendar.ViewRange, location string) (URL, error) {
+// the configured authority, the delta path of view's own calendar, the view's exact range
+// bounds, and a single empty $deltatoken parameter.
+func (a Authority) CalendarDeltaResetLink(view calendar.ViewReference, location string) (URL, error) {
+	viewRange := view.Range()
 	resetLink, err := a.CalendarDeltaOpaqueLink(location)
 	if err != nil {
 		return URL{}, err
@@ -733,8 +799,11 @@ func (a Authority) CalendarDeltaResetLink(viewRange calendar.ViewRange, location
 	if err != nil {
 		return URL{}, ErrUnsafeLink
 	}
-	if parsed.EscapedPath() != "/v1.0/me/calendarView/delta" || parsed.RawQuery == "" {
+	if parsed.RawQuery == "" {
 		return URL{}, ErrUnsafeLink
+	}
+	if err := requireCalendarDeltaPath(view, parsed); err != nil {
+		return URL{}, err
 	}
 	pairs, err := parseStrictQueryPairs(parsed.RawQuery)
 	if err != nil {

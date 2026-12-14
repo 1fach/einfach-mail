@@ -164,6 +164,9 @@ func eventAccessibleLabel(event displayEvent) string {
 	if location, ok := event.event.Location().Get(); ok && location != "" {
 		label += ", " + location
 	}
+	if event.calendarName != "" {
+		label += ", " + event.calendarName
+	}
 	return label
 }
 

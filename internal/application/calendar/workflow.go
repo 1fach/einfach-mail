@@ -16,24 +16,49 @@ import (
 type SyncReport struct {
 	// ResponseCount is the number of committed provider responses.
 	ResponseCount int
+	// CalendarListErr is the failure of the calendar discovery that preceded a
+	// primary-view sync. The cached calendar list is unchanged, and the
+	// view's events synced anyway. It is nil when discovery succeeded or the
+	// provider does not list calendars.
+	CalendarListErr error
+	// SecondaryFailures holds the sync failure of each visible secondary
+	// calendar that did not sync. The other calendars synced.
+	SecondaryFailures map[domaincalendar.CalendarID]error
 }
+
+func (r SyncReport) String() string {
+	return fmt.Sprintf("SyncReport{responses: %d, calendar_list_failed: %t, secondary_failures: %d}",
+		r.ResponseCount, r.CalendarListErr != nil, len(r.SecondaryFailures))
+}
+
+// Format prints counts only for every verb, never calendar identifiers.
+func (r SyncReport) Format(state fmt.State, _ rune) { domainshared.WriteFormatted(state, r.String()) }
 
 // Snapshot is a cached view with the state the calendar UI needs.
 type Snapshot struct {
+	// Events holds the primary calendar's events and those of every visible
+	// secondary calendar, when the primary calendar is shown.
 	Events          []domaincalendar.Occurrence
 	SyncState       SyncState
 	PendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
 	WriteReadiness  appshared.CalendarWriteReadiness
+	// Calendars is the cached calendar list, primary first.
+	Calendars []domaincalendar.Calendar
+	// SyncedCalendars reports, for each secondary calendar, whether this view
+	// of it has completed a sync.
+	SyncedCalendars map[domaincalendar.CalendarID]bool
 }
 
 // Format prints the redacted form for every verb.
 func (s Snapshot) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, fmt.Sprintf(
-		"Snapshot{events: %d, sync_state: %v, pending_creation: %t, write_readiness: %v}",
+		"Snapshot{events: %d, sync_state: %v, pending_creation: %t, write_readiness: %v, calendars: %d, synced_calendars: %d}",
 		len(s.Events),
 		s.SyncState,
 		s.PendingCreation.IsSome(),
 		s.WriteReadiness,
+		len(s.Calendars),
+		len(s.SyncedCalendars),
 	))
 }
 
@@ -146,19 +171,57 @@ func NewCalendarWorkflow(
 // AccountID returns the account this workflow is bound to.
 func (w *CalendarWorkflow) AccountID() domainshared.AccountID { return w.accountID }
 
-// LoadCachedView returns a view's cached events, sync state, pending
-// creation, and write readiness.
+// LoadCachedView returns the primary view's cached events, the visible
+// secondary calendars' events for the same range, the sync state, pending
+// creation, and write readiness. It rejects a secondary view with
+// appshared.ErrUnsupportedOperation, because secondary calendars load as part
+// of the primary view.
 func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalendar.ViewReference) (Snapshot, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return Snapshot{}, err
+	}
+	if !view.IsPrimaryCalendar() {
+		return Snapshot{}, appshared.ErrUnsupportedOperation
 	}
 	state, err := w.cache.EnsureView(ctx, view)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("load calendar view state: %w", err)
 	}
-	events, err := w.cache.ListEvents(ctx, view)
+	calendars, err := w.cache.ListCalendars(ctx, w.accountID)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("list cached events: %w", err)
+		return Snapshot{}, fmt.Errorf("list cached calendars: %w", err)
+	}
+	primaryVisible := true
+	for _, cal := range calendars {
+		if cal.IsPrimary() {
+			primaryVisible = cal.Visible()
+		}
+	}
+	var events []domaincalendar.Occurrence
+	if primaryVisible {
+		if events, err = w.cache.ListEvents(ctx, view); err != nil {
+			return Snapshot{}, fmt.Errorf("list cached events: %w", err)
+		}
+	}
+	synced := make(map[domaincalendar.CalendarID]bool)
+	for _, cal := range calendars {
+		if cal.IsPrimary() {
+			continue
+		}
+		secondary := view.ForCalendar(cal.ID())
+		secondaryState, err := w.cache.EnsureView(ctx, secondary)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("load secondary calendar view state: %w", err)
+		}
+		synced[cal.ID()] = secondaryState.LastSynchronizedAt().IsSome()
+		if !cal.Visible() {
+			continue
+		}
+		secondaryEvents, err := w.cache.ListEvents(ctx, secondary)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("list cached secondary calendar events: %w", err)
+		}
+		events = append(events, secondaryEvents...)
 	}
 	pending, found, err := w.cache.PendingEventCreation(ctx, w.accountID)
 	if err != nil {
@@ -168,16 +231,60 @@ func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalend
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snapshot := Snapshot{Events: events, SyncState: state, WriteReadiness: readiness}
+	snapshot := Snapshot{
+		Events: events, SyncState: state, WriteReadiness: readiness,
+		Calendars: calendars, SyncedCalendars: synced,
+	}
 	if found {
 		snapshot.PendingCreation = domainshared.Some(pending)
 	}
 	return snapshot, nil
 }
 
-// SyncView synchronizes one view with the provider's strategy and, on
-// success, allows event writes from it in this process.
+// SetCalendarVisible stores whether the user shows a calendar. It does not
+// sync; the caller loads the cached view again and syncs a calendar that has
+// not synced yet.
+func (w *CalendarWorkflow) SetCalendarVisible(
+	ctx context.Context,
+	calendarID domaincalendar.CalendarID,
+	visible bool,
+) error {
+	if err := w.cache.SetCalendarVisible(ctx, w.accountID, calendarID, visible); err != nil {
+		return fmt.Errorf("set calendar visibility: %w", err)
+	}
+	return nil
+}
+
+// SyncView synchronizes a view with the provider's strategy.
+//
+// For the primary view it first discovers the account's calendars, then syncs
+// the primary calendar and, on success, allows event writes from the view in
+// this process. It then syncs each visible secondary calendar for the same
+// range under its own view reservation. A failed discovery or a failed
+// secondary calendar is reported in SyncReport and does not fail the sync;
+// sign-in, account, and cancellation failures stop it. A secondary view syncs
+// alone and never makes writes ready.
 func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	return w.refreshView(ctx, view, false)
+}
+
+// SyncCalendarView synchronizes one secondary calendar's view. It returns
+// appshared.ErrUnsupportedOperation for the primary view.
+func (w *CalendarWorkflow) SyncCalendarView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
+	if err := w.ensureAccount(view.AccountID()); err != nil {
+		return SyncReport{}, err
+	}
+	if view.IsPrimaryCalendar() {
+		return SyncReport{}, appshared.ErrUnsupportedOperation
+	}
+	return w.refreshView(ctx, view, false)
+}
+
+func (w *CalendarWorkflow) refreshView(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	rebuild bool,
+) (SyncReport, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return SyncReport{}, err
 	}
@@ -186,24 +293,118 @@ func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.Vie
 		return SyncReport{}, err
 	}
 	defer reservation.Release()
-	strategy, err := w.provider.CalendarSyncStrategy(ctx)
+	if !view.IsPrimaryCalendar() {
+		return w.syncReservedView(ctx, view, rebuild)
+	}
+	listErr, err := w.discoverCalendars(ctx)
 	if err != nil {
-		return SyncReport{}, fmt.Errorf("read calendar sync strategy: %w", err)
+		return SyncReport{}, err
 	}
-	var report SyncReport
-	switch strategy {
-	case SyncByDelta:
-		report, err = w.syncDelta(ctx, view)
-	case SyncBySnapshot:
-		report, err = w.syncSnapshot(ctx, view)
-	default:
-		err = appshared.ErrUnsupportedOperation
-	}
+	report, err := w.syncReservedView(ctx, view, rebuild)
 	if err != nil {
 		return SyncReport{}, err
 	}
 	w.recovery.MarkCalendarViewSynchronized(view)
+	report.CalendarListErr = listErr
+	calendars, err := w.cache.ListCalendars(ctx, w.accountID)
+	if err != nil {
+		report.CalendarListErr = fmt.Errorf("list cached calendars: %w", err)
+		return report, nil
+	}
+	for _, cal := range calendars {
+		if cal.IsPrimary() || !cal.Visible() {
+			continue
+		}
+		secondaryReport, secondaryErr := w.syncSecondary(ctx, view.ForCalendar(cal.ID()), rebuild)
+		switch {
+		case secondaryErr == nil:
+			report.ResponseCount += secondaryReport.ResponseCount
+		case stopsSync(secondaryErr):
+			return SyncReport{}, secondaryErr
+		default:
+			if report.SecondaryFailures == nil {
+				report.SecondaryFailures = make(map[domaincalendar.CalendarID]error)
+			}
+			report.SecondaryFailures[cal.ID()] = secondaryErr
+		}
+	}
 	return report, nil
+}
+
+// stopsSync reports failures that make every further request pointless.
+func stopsSync(err error) bool {
+	return errors.Is(err, appshared.ErrSignInRequired) || errors.Is(err, appshared.ErrAccountMismatch) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// discoverCalendars refreshes the cached calendar list. A failure other than
+// one that stops the sync leaves the cached list intact and is returned as
+// listErr. A provider without calendar discovery is not a failure.
+func (w *CalendarWorkflow) discoverCalendars(ctx context.Context) (listErr, err error) {
+	found, err := w.provider.ListCalendars(ctx, w.accountID)
+	switch {
+	case err == nil:
+	case stopsSync(err):
+		return nil, fmt.Errorf("list calendars: %w", err)
+	case errors.Is(err, appshared.ErrUnsupportedOperation):
+		return nil, nil
+	default:
+		return fmt.Errorf("list calendars: %w", err), nil
+	}
+	if err := domaincalendar.ValidateCalendarList(w.accountID, found); err != nil {
+		return fmt.Errorf("validate calendars: %w", err), nil
+	}
+	if err := w.cache.ReplaceCalendars(ctx, w.accountID, found); err != nil {
+		if stopsSync(err) {
+			return nil, fmt.Errorf("store calendars: %w", err)
+		}
+		return fmt.Errorf("store calendars: %w", err), nil
+	}
+	return nil, nil
+}
+
+// syncSecondary syncs one secondary view under its own reservation.
+func (w *CalendarWorkflow) syncSecondary(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	rebuild bool,
+) (SyncReport, error) {
+	reservation, err := w.reservations.ReserveCalendarView(view)
+	if err != nil {
+		return SyncReport{}, err
+	}
+	defer reservation.Release()
+	return w.syncReservedView(ctx, view, rebuild)
+}
+
+// syncReservedView runs one view's sync or rebuild. The caller holds the
+// view's reservation.
+func (w *CalendarWorkflow) syncReservedView(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	rebuild bool,
+) (SyncReport, error) {
+	strategy, err := w.provider.CalendarSyncStrategy(ctx)
+	if err != nil {
+		return SyncReport{}, fmt.Errorf("read calendar sync strategy: %w", err)
+	}
+	if rebuild {
+		if strategy != SyncByDelta {
+			return SyncReport{}, appshared.ErrUnsupportedOperation
+		}
+		if _, err := w.cache.BeginCalendarFullResync(ctx, view, domainshared.None[domaincalendar.DeltaLink]()); err != nil {
+			return SyncReport{}, fmt.Errorf("begin calendar rebuild: %w", err)
+		}
+		return w.syncDelta(ctx, view)
+	}
+	switch strategy {
+	case SyncByDelta:
+		return w.syncDelta(ctx, view)
+	case SyncBySnapshot:
+		return w.syncSnapshot(ctx, view)
+	default:
+		return SyncReport{}, appshared.ErrUnsupportedOperation
+	}
 }
 
 // SyncWriteRequiredViews synchronizes current, then every other view of the
@@ -241,32 +442,10 @@ func (w *CalendarWorkflow) SyncWriteRequiredViews(
 // RebuildView replaces a delta-backed view from a fresh initial request, for a
 // saved cursor the provider rejected. It starts the same replacement scan as a
 // provider reset, so the cached events stay visible until the final page
-// commits, and it never retries: each call is one user-requested attempt.
+// commits, and it never retries: each call is one user-requested attempt. For
+// the primary view it also rebuilds each visible secondary calendar's view.
 func (w *CalendarWorkflow) RebuildView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
-	if err := w.ensureAccount(view.AccountID()); err != nil {
-		return SyncReport{}, err
-	}
-	reservation, err := w.reservations.ReserveCalendarView(view)
-	if err != nil {
-		return SyncReport{}, err
-	}
-	defer reservation.Release()
-	strategy, err := w.provider.CalendarSyncStrategy(ctx)
-	if err != nil {
-		return SyncReport{}, fmt.Errorf("read calendar sync strategy: %w", err)
-	}
-	if strategy != SyncByDelta {
-		return SyncReport{}, appshared.ErrUnsupportedOperation
-	}
-	if _, err := w.cache.BeginCalendarFullResync(ctx, view, domainshared.None[domaincalendar.DeltaLink]()); err != nil {
-		return SyncReport{}, fmt.Errorf("begin calendar rebuild: %w", err)
-	}
-	report, err := w.syncDelta(ctx, view)
-	if err != nil {
-		return SyncReport{}, err
-	}
-	w.recovery.MarkCalendarViewSynchronized(view)
-	return report, nil
+	return w.refreshView(ctx, view, true)
 }
 
 // OnlineMeetingSupport reports whether the account's organization lets the
@@ -364,6 +543,9 @@ func (w *CalendarWorkflow) DiscardRejectedEventCreation(
 ) error {
 	if err := w.ensureAccount(creation.View().AccountID()); err != nil {
 		return err
+	}
+	if !creation.View().IsPrimaryCalendar() {
+		return appshared.ErrUnsupportedOperation
 	}
 	reservation, err := w.reservations.ReserveCalendarView(creation.View())
 	if err != nil {
@@ -691,6 +873,9 @@ func (w *CalendarWorkflow) reserveWrite(
 ) (*appshared.Reservation, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return nil, err
+	}
+	if !view.IsPrimaryCalendar() {
+		return nil, appshared.ErrUnsupportedOperation
 	}
 	if err := w.ensureCalendarActions(ctx, actions); err != nil {
 		return nil, err

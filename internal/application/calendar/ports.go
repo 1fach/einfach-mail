@@ -194,6 +194,22 @@ func (r SnapshotResponse) Format(state fmt.State, _ rune) {
 type CalendarCache interface {
 	// EnsureView returns the view's sync state, creating an empty one when needed.
 	EnsureView(ctx context.Context, view domaincalendar.ViewReference) (SyncState, error)
+
+	// ListCalendars returns the account's cached calendars, primary first.
+	// It returns appshared.ErrCacheInvalidData for a damaged row.
+	ListCalendars(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.Calendar, error)
+	// ReplaceCalendars stores a validated discovery result atomically. It keeps
+	// the user's visibility for calendars that already exist, shows new ones,
+	// and removes the cached views of secondary calendars that disappeared.
+	ReplaceCalendars(ctx context.Context, accountID domainshared.AccountID, calendars []domaincalendar.Calendar) error
+	// SetCalendarVisible stores the user's visibility choice. It returns
+	// ErrCalendarNotFound when the calendar is not cached.
+	SetCalendarVisible(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		calendarID domaincalendar.CalendarID,
+		visible bool,
+	) error
 	// AccountHasActiveReplacement reports whether any view of the account has
 	// an incomplete replacement scan.
 	AccountHasActiveReplacement(ctx context.Context, accountID domainshared.AccountID) (bool, error)
@@ -301,6 +317,11 @@ type CalendarProvider interface {
 	CalendarCapabilities(ctx context.Context) (domainaccount.CalendarCapabilities, error)
 	// CalendarSyncStrategy returns the synchronization protocol of the account's provider.
 	CalendarSyncStrategy(ctx context.Context) (SyncStrategy, error)
+
+	// ListCalendars discovers the account's calendars. The primary calendar is
+	// first. It returns appshared.ErrUnsupportedOperation when the provider
+	// cannot list calendars.
+	ListCalendars(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.Calendar, error)
 	// CalendarDeltaPage loads one delta page, or a reset for an expired
 	// continuation cursor. continuation is None for the initial query.
 	CalendarDeltaPage(

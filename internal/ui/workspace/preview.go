@@ -425,8 +425,12 @@ func (p *previewProvider) CalendarOnlineMeetingSupport(context.Context, domainsh
 
 func (p *previewProvider) CalendarViewSnapshot(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error) {
 	return appcalendar.SnapshotResponse{
-		Occurrences: previewCalendarEventsForView(view, p.seededAt),
+		Occurrences: previewEventsOfCalendar(view, p.seededAt),
 	}, nil
+}
+
+func (p *previewProvider) ListCalendars(_ context.Context, accountID domainshared.AccountID) ([]domaincalendar.Calendar, error) {
+	return previewCalendars(accountID), nil
 }
 
 func (p *previewProvider) CreateEvent(context.Context, domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
@@ -540,19 +544,25 @@ type previewSessionCache struct {
 	contacts   []domainmail.Contact
 	events     map[previewViewKey][]domaincalendar.Occurrence
 	viewStates map[previewViewKey]appcalendar.SyncState
+	calendars  []domaincalendar.Calendar
 }
 
 type previewViewKey struct {
-	startUnix int64
-	endUnix   int64
+	startUnix  int64
+	endUnix    int64
+	calendarID string
 }
 
 func viewKeyFor(view domaincalendar.ViewReference) previewViewKey {
 	r := view.Range()
-	return previewViewKey{
+	key := previewViewKey{
 		startUnix: r.Start().UTC().UnixNano(),
 		endUnix:   r.End().UTC().UnixNano(),
 	}
+	if id, secondary := view.CalendarID().Get(); secondary {
+		key.calendarID = id.Value()
+	}
+	return key
 }
 
 func newPreviewSessionCache(
@@ -588,6 +598,7 @@ func newPreviewSessionCache(
 		contacts:   previewContacts(),
 		events:     make(map[previewViewKey][]domaincalendar.Occurrence),
 		viewStates: make(map[previewViewKey]appcalendar.SyncState),
+		calendars:  previewCalendars(accountID),
 	}
 }
 
@@ -991,7 +1002,49 @@ func (c *previewSessionCache) ListEvents(_ context.Context, view domaincalendar.
 			return out, nil
 		}
 	}
-	return previewCalendarEventsForView(view, c.seededAt), nil
+	return previewEventsOfCalendar(view, c.seededAt), nil
+}
+
+func (c *previewSessionCache) ListCalendars(context.Context, domainshared.AccountID) ([]domaincalendar.Calendar, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.calendars), nil
+}
+
+// ReplaceCalendars keeps the visibility of calendars the preview already shows.
+func (c *previewSessionCache) ReplaceCalendars(_ context.Context, _ domainshared.AccountID, calendars []domaincalendar.Calendar) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	shown := make(map[domaincalendar.CalendarID]bool, len(c.calendars))
+	for _, existing := range c.calendars {
+		shown[existing.ID()] = existing.Visible()
+	}
+	replaced := make([]domaincalendar.Calendar, len(calendars))
+	for i, calendar := range calendars {
+		if visible, known := shown[calendar.ID()]; known {
+			calendar = calendar.WithVisible(visible)
+		}
+		replaced[i] = calendar
+	}
+	c.calendars = replaced
+	return nil
+}
+
+func (c *previewSessionCache) SetCalendarVisible(
+	_ context.Context,
+	_ domainshared.AccountID,
+	calendarID domaincalendar.CalendarID,
+	visible bool,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, calendar := range c.calendars {
+		if calendar.ID() == calendarID {
+			c.calendars[i] = calendar.WithVisible(visible)
+			return nil
+		}
+	}
+	return appcalendar.ErrCalendarNotFound
 }
 
 func (c *previewSessionCache) StageEventCreation(context.Context, domaincalendar.EventCreation) (appcalendar.CreationStage, error) {
@@ -1578,4 +1631,58 @@ func mustPreviewOccurrence(
 		panic(err)
 	}
 	return occ
+}
+
+// previewCalendars is the preview account's synthetic calendar list: its own
+// calendar, a team calendar it may edit, and a read-only holiday calendar.
+func previewCalendars(accountID domainshared.AccountID) []domaincalendar.Calendar {
+	newCalendar := func(id, name string, color domaincalendar.CalendarColor, primary, canEdit bool, order int) domaincalendar.Calendar {
+		calendarID, err := domaincalendar.NewCalendarID(id)
+		if err != nil {
+			panic(err)
+		}
+		calendar, err := domaincalendar.NewCalendar(domaincalendar.CalendarInput{
+			AccountID: accountID, ID: calendarID, Name: name, Color: color,
+			IsPrimary: primary, CanEdit: canEdit, Visible: true, SortOrder: order,
+		})
+		if err != nil {
+			panic(err)
+		}
+		return calendar
+	}
+	return []domaincalendar.Calendar{
+		newCalendar("preview-calendar", "Calendar", domaincalendar.CalendarColorLightBlue, true, true, 0),
+		newCalendar("preview-team", "Team Releases", domaincalendar.CalendarColorLightGreen, false, true, 1),
+		newCalendar("preview-holidays", "Company Holidays", domaincalendar.CalendarColorLightOrange, false, false, 2),
+	}
+}
+
+// previewEventsOfCalendar returns the events of the view's calendar.
+func previewEventsOfCalendar(view domaincalendar.ViewReference, seededAt time.Time) []domaincalendar.Occurrence {
+	id, secondary := view.CalendarID().Get()
+	if !secondary {
+		return previewCalendarEventsForView(view, seededAt)
+	}
+	start := previewWeekStart(seededAt)
+	var events []domaincalendar.Occurrence
+	switch id.Value() {
+	case "preview-team":
+		events = []domaincalendar.Occurrence{
+			mustPreviewOccurrence(view, "team-release-train", "Release Train",
+				start.Add(2*24*time.Hour+15*time.Hour), start.Add(2*24*time.Hour+16*time.Hour),
+				false, domainshared.Some("Build Room")),
+			mustPreviewOccurrence(view, "team-hotfix-window", "Hotfix Window",
+				start.Add(3*24*time.Hour+9*time.Hour), start.Add(3*24*time.Hour+10*time.Hour),
+				false, domainshared.None[string]()),
+		}
+	case "preview-holidays":
+		events = []domaincalendar.Occurrence{
+			mustPreviewOccurrence(view, "holiday-founders-day", "Founders Day",
+				start.Add(4*24*time.Hour), start.Add(5*24*time.Hour),
+				true, domainshared.None[string]()),
+		}
+	}
+	return slices.DeleteFunc(events, func(event domaincalendar.Occurrence) bool {
+		return !event.Time().Overlaps(view.Range())
+	})
 }

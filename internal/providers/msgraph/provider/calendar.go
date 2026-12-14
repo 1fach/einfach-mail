@@ -25,6 +25,26 @@ func (p *Provider) CalendarSyncStrategy(context.Context) (appcalendar.SyncStrate
 	return appcalendar.SyncByDelta, nil
 }
 
+// ListCalendars discovers the mailbox's calendars with a safe, bounded read.
+func (p *Provider) ListCalendars(
+	ctx context.Context,
+	accountID shared.AccountID,
+) ([]domaincalendar.Calendar, error) {
+	return runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) ([]domaincalendar.Calendar, error) {
+		return p.api.ListCalendars(opCtx, accountID, token)
+	})
+}
+
+// requirePrimaryCalendar refuses a write that names a secondary calendar. Event
+// writes address events by id and would reach any calendar, so a secondary view
+// is stopped here before any request.
+func requirePrimaryCalendar(view domaincalendar.ViewReference) error {
+	if !view.IsPrimaryCalendar() {
+		return appshared.ErrUnsupportedOperation
+	}
+	return nil
+}
+
 // CalendarDeltaPage loads one calendarView/delta page or reset signal.
 func (p *Provider) CalendarDeltaPage(
 	ctx context.Context,
@@ -71,6 +91,9 @@ func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if err := requirePrimaryCalendar(creation.View()); err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
 	asksForMeeting := creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
 	occurrence, err := runCalendarOp(ctx, p, creation.View().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
 		return p.api.CreateCalendarEvent(opCtx, creation, token)
@@ -91,6 +114,9 @@ func (p *Provider) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
+	if err := requirePrimaryCalendar(event.Reference()); err != nil {
+		return domaincalendar.VersionedEvent{}, err
+	}
 	return runCalendarOp(ctx, p, event.Reference().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.VersionedEvent, error) {
 		return p.api.LoadVersionedCalendarEvent(opCtx, event, token)
 	})
@@ -101,6 +127,9 @@ func (p *Provider) UpdateEvent(
 	ctx context.Context,
 	update domaincalendar.EventUpdate,
 ) (domaincalendar.Occurrence, error) {
+	if err := requirePrimaryCalendar(update.Source().Occurrence().Reference()); err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
 	accountID := update.Source().Occurrence().Reference().AccountID()
 	asksForMeeting := update.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
 	occurrence, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.Occurrence, error) {
@@ -114,6 +143,9 @@ func (p *Provider) DeleteEvent(
 	ctx context.Context,
 	event domaincalendar.VersionedEvent,
 ) error {
+	if err := requirePrimaryCalendar(event.Occurrence().Reference()); err != nil {
+		return err
+	}
 	accountID := event.Occurrence().Reference().AccountID()
 	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
 		return struct{}{}, p.api.DeleteCalendarEvent(opCtx, event, token)
@@ -126,6 +158,9 @@ func (p *Provider) CreateRecurringEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.SeriesMaster, error) {
+	if err := requirePrimaryCalendar(creation.View()); err != nil {
+		return domaincalendar.SeriesMaster{}, err
+	}
 	asksForMeeting := creation.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
 	master, err := runCalendarOp(ctx, p, creation.View().AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.SeriesMaster, error) {
 		return p.api.CreateRecurringCalendarEvent(opCtx, creation, token)
@@ -147,6 +182,9 @@ func (p *Provider) LoadVersionedSeriesMaster(
 	view domaincalendar.ViewReference,
 	masterID shared.EventID,
 ) (domaincalendar.VersionedSeriesMaster, error) {
+	if err := requirePrimaryCalendar(view); err != nil {
+		return domaincalendar.VersionedSeriesMaster{}, err
+	}
 	return runCalendarOp(ctx, p, view.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.VersionedSeriesMaster, error) {
 		return p.api.LoadVersionedSeriesMaster(opCtx, view, masterID, token)
 	})
@@ -157,6 +195,9 @@ func (p *Provider) UpdateSeriesMaster(
 	ctx context.Context,
 	update domaincalendar.SeriesMasterUpdate,
 ) (domaincalendar.SeriesMaster, error) {
+	if err := requirePrimaryCalendar(update.Source().Master().Reference()); err != nil {
+		return domaincalendar.SeriesMaster{}, err
+	}
 	accountID := update.Source().Master().Reference().AccountID()
 	asksForMeeting := update.Draft().OnlineMeeting().Kind() == domaincalendar.OnlineMeetingOn
 	master, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.SeriesMaster, error) {
@@ -170,6 +211,9 @@ func (p *Provider) DeleteSeriesMaster(
 	ctx context.Context,
 	master domaincalendar.VersionedSeriesMaster,
 ) error {
+	if err := requirePrimaryCalendar(master.Master().Reference()); err != nil {
+		return err
+	}
 	accountID := master.Master().Reference().AccountID()
 	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
 		return struct{}{}, p.api.DeleteSeriesMaster(opCtx, master, token)
@@ -185,6 +229,9 @@ func (p *Provider) LoadVersionedInvitation(
 	eventID shared.EventID,
 	seriesMaster bool,
 ) (domaincalendar.VersionedInvitation, error) {
+	if err := requirePrimaryCalendar(view); err != nil {
+		return domaincalendar.VersionedInvitation{}, err
+	}
 	return runCalendarOp(ctx, p, view.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.VersionedInvitation, error) {
 		return p.api.LoadVersionedInvitation(opCtx, view, eventID, seriesMaster, token)
 	})
@@ -196,6 +243,9 @@ func (p *Provider) RespondToInvitation(
 	ctx context.Context,
 	request domaincalendar.MeetingResponseRequest,
 ) error {
+	if err := requirePrimaryCalendar(request.Invitation().View()); err != nil {
+		return err
+	}
 	accountID := request.Invitation().View().AccountID()
 	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
 		return struct{}{}, p.api.RespondToInvitation(opCtx, request, token)
@@ -250,6 +300,8 @@ func mapCalendarGraphError(err error) error {
 		return appshared.ErrAccessDenied
 	case errors.Is(err, transport.ErrDeltaCursorRejected):
 		return appshared.ErrDeltaCursorRejected
+	case errors.Is(err, transport.ErrCalendarNotFound):
+		return appcalendar.ErrCalendarNotFound
 	case errors.Is(err, transport.ErrCalendarEventCreationRejected):
 		return appcalendar.ErrEventCreationRejected
 	case errors.Is(err, transport.ErrCalendarEventCreationOutcomeUnknown):

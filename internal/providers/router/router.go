@@ -940,6 +940,18 @@ func (r *AccountProviderRouter) CalendarOnlineMeetingSupport(
 	return backend.CalendarOnlineMeetingSupport(ctx, accountID)
 }
 
+// ListCalendars enforces CalendarActionViewEvents before dispatching.
+func (r *AccountProviderRouter) ListCalendars(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+) ([]domaincalendar.Calendar, error) {
+	backend, err := r.requireCalendarActions(ctx, accountID, domainaccount.CalendarActionViewEvents)
+	if err != nil {
+		return nil, err
+	}
+	return backend.ListCalendars(ctx, accountID)
+}
+
 // CalendarDeltaPage enforces CalendarActionViewEvents before dispatching.
 func (r *AccountProviderRouter) CalendarDeltaPage(
 	ctx context.Context,
@@ -971,6 +983,9 @@ func (r *AccountProviderRouter) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if !creation.View().IsPrimaryCalendar() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	if creation.Draft().IsRecurring() {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
@@ -987,6 +1002,9 @@ func (r *AccountProviderRouter) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
+	if !creation.View().IsPrimaryCalendar() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	if creation.Draft().IsRecurring() {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
@@ -1003,6 +1021,9 @@ func (r *AccountProviderRouter) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
 ) (domaincalendar.VersionedEvent, error) {
+	if !event.Reference().IsPrimaryCalendar() {
+		return domaincalendar.VersionedEvent{}, appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(ctx, event.Reference().AccountID(), appcalendar.RequiredLoadActions(event)...)
 	if err != nil {
 		return domaincalendar.VersionedEvent{}, err
@@ -1015,6 +1036,9 @@ func (r *AccountProviderRouter) UpdateEvent(
 	ctx context.Context,
 	update domaincalendar.EventUpdate,
 ) (domaincalendar.Occurrence, error) {
+	if !update.Source().Occurrence().Reference().IsPrimaryCalendar() {
+		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+	}
 	accountID := update.Source().Occurrence().Reference().AccountID()
 	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredUpdateActions(update)...)
 	if err != nil {
@@ -1029,6 +1053,9 @@ func (r *AccountProviderRouter) DeleteEvent(
 	ctx context.Context,
 	event domaincalendar.VersionedEvent,
 ) error {
+	if !event.Occurrence().Reference().IsPrimaryCalendar() {
+		return appshared.ErrUnsupportedOperation
+	}
 	accountID := event.Occurrence().Reference().AccountID()
 	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredDeleteActions(event.Occurrence())...)
 	if err != nil {
@@ -1042,7 +1069,7 @@ func (r *AccountProviderRouter) CreateRecurringEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.SeriesMaster, error) {
-	if !creation.Draft().IsRecurring() {
+	if !creation.View().IsPrimaryCalendar() || !creation.Draft().IsRecurring() {
 		return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
 	}
 	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
@@ -1057,7 +1084,7 @@ func (r *AccountProviderRouter) RecoverRecurringEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.SeriesMaster, error) {
-	if !creation.Draft().IsRecurring() {
+	if !creation.View().IsPrimaryCalendar() || !creation.Draft().IsRecurring() {
 		return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
 	}
 	backend, err := r.requireCalendarActions(ctx, creation.View().AccountID(), appcalendar.RequiredCreateActions(creation)...)
@@ -1073,6 +1100,9 @@ func (r *AccountProviderRouter) LoadVersionedSeriesMaster(
 	view domaincalendar.ViewReference,
 	masterID domainshared.EventID,
 ) (domaincalendar.VersionedSeriesMaster, error) {
+	if !view.IsPrimaryCalendar() {
+		return domaincalendar.VersionedSeriesMaster{}, appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(ctx, view.AccountID(),
 		domainaccount.CalendarActionViewEvents, domainaccount.CalendarActionWriteRecurringEvents)
 	if err != nil {
@@ -1086,6 +1116,9 @@ func (r *AccountProviderRouter) UpdateSeriesMaster(
 	ctx context.Context,
 	update domaincalendar.SeriesMasterUpdate,
 ) (domaincalendar.SeriesMaster, error) {
+	if !update.Source().Master().Reference().IsPrimaryCalendar() {
+		return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
+	}
 	accountID := update.Source().Master().Reference().AccountID()
 	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredSeriesMasterUpdateActions(update)...)
 	if err != nil {
@@ -1099,6 +1132,9 @@ func (r *AccountProviderRouter) DeleteSeriesMaster(
 	ctx context.Context,
 	master domaincalendar.VersionedSeriesMaster,
 ) error {
+	if !master.Master().Reference().IsPrimaryCalendar() {
+		return appshared.ErrUnsupportedOperation
+	}
 	accountID := master.Master().Reference().AccountID()
 	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredDeleteSeriesMasterActions(master.Master())...)
 	if err != nil {
@@ -1114,6 +1150,9 @@ func (r *AccountProviderRouter) LoadVersionedInvitation(
 	eventID domainshared.EventID,
 	seriesMaster bool,
 ) (domaincalendar.VersionedInvitation, error) {
+	if !view.IsPrimaryCalendar() {
+		return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(ctx, view.AccountID(), domainaccount.CalendarActionWriteMeetingInvites)
 	if err != nil {
 		return domaincalendar.VersionedInvitation{}, err
@@ -1126,6 +1165,9 @@ func (r *AccountProviderRouter) RespondToInvitation(
 	ctx context.Context,
 	request domaincalendar.MeetingResponseRequest,
 ) error {
+	if !request.Invitation().View().IsPrimaryCalendar() {
+		return appshared.ErrUnsupportedOperation
+	}
 	backend, err := r.requireCalendarActions(
 		ctx, request.Invitation().View().AccountID(), domainaccount.CalendarActionWriteMeetingInvites)
 	if err != nil {

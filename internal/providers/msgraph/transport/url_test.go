@@ -9,6 +9,7 @@ import (
 
 	"einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/domain/shared/redacttest"
 	"einfach-mail/internal/providers/msgraph/transport"
 )
@@ -24,6 +25,15 @@ func mustProdAuthority(t *testing.T) transport.Authority {
 		t.Fatalf("NewAuthorityFromProfileEndpoint: %v", err)
 	}
 	return auth
+}
+
+func mustCalendarView(t *testing.T) calendar.ViewReference {
+	t.Helper()
+	account, err := shared.NewAccountID("account-synthetic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return calendar.NewViewReference(account, mustCalendarViewRange(t))
 }
 
 func mustCalendarViewRange(t *testing.T) calendar.ViewRange {
@@ -135,7 +145,7 @@ func TestAuthority_CalendarDeltaResetLink(t *testing.T) {
 	t.Parallel()
 
 	prod := mustProdAuthority(t)
-	vr := mustCalendarViewRange(t)
+	vr := mustCalendarView(t)
 
 	valid := "https://graph.microsoft.com/v1.0/me/calendarView/delta?startDateTime=2030-01-07T00%3A00%3A00Z&endDateTime=2030-01-14T00%3A00%3A00Z&$deltatoken="
 	got, err := prod.CalendarDeltaResetLink(vr, valid)
