@@ -63,6 +63,16 @@ var (
 	// ErrSendOutcomeUnknown reports a send request that may have reached the
 	// provider without confirmation. It is never retried automatically.
 	ErrSendOutcomeUnknown = errors.New("the send outcome is unknown")
+	// ErrAttachmentNotFound reports an attachment that no longer exists on the server.
+	ErrAttachmentNotFound = errors.New("the attachment could not be found")
+	// ErrAttachmentNotDownloadable reports an item, reference, or other non-file attachment.
+	ErrAttachmentNotDownloadable = errors.New("this attachment type cannot be downloaded")
+	// ErrAttachmentTooLarge reports an attachment exceeding the allowed size limit.
+	ErrAttachmentTooLarge = errors.New("the attachment exceeds the maximum supported size")
+	// ErrAttachmentUploadFailed reports a pre-send attachment upload failure before dispatch.
+	ErrAttachmentUploadFailed = errors.New("uploading the attachment failed before sending")
+	// ErrAttachmentUploadCanceled reports that attachment upload was canceled before sending.
+	ErrAttachmentUploadCanceled = errors.New("attachment upload was canceled before sending")
 )
 
 // Cache errors specific to mail. Mail caches also return the shared

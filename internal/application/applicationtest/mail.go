@@ -1116,9 +1116,18 @@ type MailProvider struct {
 	Senders []domainmail.Recipient
 	// VerifiedSendersFn scripts VerifiedSenders.
 	VerifiedSendersFn func() ([]domainmail.Recipient, error)
+	// AttachmentsByMessage scripts default attachment listings by message ID.
+	AttachmentsByMessage map[domainshared.MessageID][]domainmail.Attachment
+	// ListAttachmentsFn scripts ListMessageAttachments.
+	ListAttachmentsFn func(folder domainmail.FolderReference, messageID domainshared.MessageID) ([]domainmail.Attachment, error)
+	// AttachmentBytesByID scripts default attachment payloads by attachment ID value.
+	AttachmentBytesByID map[string][]byte
+	// DownloadAttachmentFn scripts DownloadMessageAttachment.
+	DownloadAttachmentFn func(folder domainmail.FolderReference, messageID domainshared.MessageID, attachmentID domainmail.AttachmentID) ([]byte, error)
 
 	sentBodies      []string
 	sentFroms       []domainshared.Option[domainmail.Recipient]
+	sentAttachments [][]domainmail.OutgoingAttachment
 	senderOverrides []domainmail.SenderClassificationOverride
 	categoryWrites  [][]domainmail.CategoryName
 	createdDrafts   []domainmail.DraftContent
@@ -1156,6 +1165,17 @@ func (p *MailProvider) SentFroms() []domainshared.Option[domainmail.Recipient] {
 	return slices.Clone(p.sentFroms)
 }
 
+// SentAttachments returns the outgoing attachments of each SendMail call, in order.
+func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([][]domainmail.OutgoingAttachment, len(p.sentAttachments))
+	for i, list := range p.sentAttachments {
+		out[i] = slices.Clone(list)
+	}
+	return out
+}
+
 func (p *MailProvider) recordSend(body string, from domainshared.Option[domainmail.Recipient]) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1184,6 +1204,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionSendFromAlias,
 		domainaccount.MailActionReadContacts,
 		domainaccount.MailActionSaveDraft,
+		domainaccount.MailActionSendAttachments,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1535,7 +1556,45 @@ func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) 
 // SendMail implements appmail.MailProvider.
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
 	p.recordSend(draft.Body(), draft.From())
+	p.mu.Lock()
+	p.sentAttachments = append(p.sentAttachments, draft.Attachments())
+	p.mu.Unlock()
 	return p.send("SendMail")
+}
+
+// ListMessageAttachments implements appmail.MailProvider.
+func (p *MailProvider) ListMessageAttachments(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) ([]domainmail.Attachment, error) {
+	p.Record("ListMessageAttachments")
+	if p.ListAttachmentsFn != nil {
+		return p.ListAttachmentsFn(folder, messageID)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.AttachmentsByMessage[messageID]), nil
+}
+
+// DownloadMessageAttachment implements appmail.MailProvider.
+func (p *MailProvider) DownloadMessageAttachment(
+	_ context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	attachmentID domainmail.AttachmentID,
+) ([]byte, error) {
+	p.Record("DownloadMessageAttachment")
+	if p.DownloadAttachmentFn != nil {
+		return p.DownloadAttachmentFn(folder, messageID, attachmentID)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	data, ok := p.AttachmentBytesByID[attachmentID.Value()]
+	if !ok {
+		return nil, appmail.ErrAttachmentNotFound
+	}
+	return slices.Clone(data), nil
 }
 
 // ReplyToMessage implements appmail.MailProvider.

@@ -556,6 +556,23 @@ type MailProvider interface {
 		folder domainmail.FolderReference,
 		messageID domainshared.MessageID,
 	) (domainmail.MessageBody, error)
+	// ListMessageAttachments lists sanitized metadata for attachments on messageID.
+	// It is a read, requires no write capability, and returns at most
+	// domainmail.MaxListedAttachments entries.
+	ListMessageAttachments(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+	) ([]domainmail.Attachment, error)
+	// DownloadMessageAttachment downloads untrusted raw bytes for one file
+	// attachment on messageID, bounded at domainmail.MaxAttachmentDownloadBytes.
+	// It is a read and requires no write capability.
+	DownloadMessageAttachment(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		messageID domainshared.MessageID,
+		attachmentID domainmail.AttachmentID,
+	) ([]byte, error)
 	// SetMessageReadState sets one message's read state and returns the
 	// confirmed state, or ErrMessageUpdateOutcomeUnknown.
 	SetMessageReadState(
