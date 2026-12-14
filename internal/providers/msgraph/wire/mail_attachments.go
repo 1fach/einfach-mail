@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -227,7 +228,8 @@ func encodeAttachmentTempDraftRequest(draft mail.Draft) ([]byte, error) {
 // (small < 3 MB via POST /attachments; >= 3 MB via createUploadSession + 320 KiB-aligned
 // sequential PUT chunks without Authorization), and dispatches POST /send once with zero retry.
 // Any failure before SendDraft cleans up the upload session and temp draft on a best-effort
-// basis and returns a pre-send error (never ErrSendOutcomeUnknown).
+// basis and returns a pre-send error (never ErrSendOutcomeUnknown). A definite SendDraft
+// rejection also deletes the temp draft; an uncertain one never does.
 func (a *API) sendMailWithAttachments(
 	ctx context.Context,
 	draft mail.Draft,
@@ -293,7 +295,13 @@ func (a *API) sendMailWithAttachments(
 		}
 	}
 
-	return a.SendDraft(ctx, draftID, token)
+	err = a.SendDraft(ctx, draftID, token)
+	// A definite rejection (for example 4xx) must not orphan the temporary draft and its
+	// attachments in Drafts. Uncertain outcomes keep the draft as server-side evidence.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, transport.ErrSendOutcomeUnknown) {
+		cleanupDraft()
+	}
+	return err
 }
 
 func decodeTempDraftID(raw []byte) (shared.MessageID, error) {

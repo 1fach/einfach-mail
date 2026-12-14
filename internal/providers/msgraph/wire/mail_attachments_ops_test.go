@@ -329,5 +329,48 @@ func TestSendMailSmallAndLargeAttachmentPathsAndCleanup(t *testing.T) {
 		}
 	})
 
+	t.Run("definite SendDraft rejection deletes the temp draft", func(t *testing.T) {
+		for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden} {
+			t.Run(http.StatusText(status), func(t *testing.T) {
+				var mu sync.Mutex
+				var sendCalls, deleteCalls int
+				api, tok, _, closeFn := newWireTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					defer mu.Unlock()
+					switch r.Method + " " + r.URL.Path {
+					case "POST /v1.0/me/messages":
+						w.WriteHeader(http.StatusCreated)
+						_, _ = w.Write([]byte(`{"id":"tmp-draft-rejected"}`))
+					case "POST /v1.0/me/messages/tmp-draft-rejected/attachments":
+						w.WriteHeader(http.StatusCreated)
+						_, _ = w.Write([]byte(`{"id":"att-1"}`))
+					case "POST /v1.0/me/messages/tmp-draft-rejected/send":
+						sendCalls++
+						w.WriteHeader(status)
+					case "DELETE /v1.0/me/messages/tmp-draft-rejected":
+						deleteCalls++
+						w.WriteHeader(http.StatusNoContent)
+					}
+				})
+				defer closeFn()
+
+				att, _ := mail.NewOutgoingAttachment("a.txt", "text/plain", []byte("x"))
+				draft, _ := mail.NewDraft(rec, subj, "body").WithAttachments([]mail.OutgoingAttachment{att})
+				err := api.SendMail(context.Background(), draft, tok)
+				if err == nil || errors.Is(err, transport.ErrSendOutcomeUnknown) {
+					t.Fatalf("err = %v, want a definite rejection", err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if sendCalls != 1 {
+					t.Fatalf("sendCalls = %d, want exactly 1 (no retry)", sendCalls)
+				}
+				if deleteCalls != 1 {
+					t.Fatalf("deleteCalls = %d, want 1 temp draft cleanup", deleteCalls)
+				}
+			})
+		}
+	})
+
 	_ = shared.Redacted
 }

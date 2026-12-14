@@ -1,6 +1,8 @@
 package mail
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -145,7 +147,7 @@ func (v *View) buildComposerAttachmentsSection(c *ui.Context, cs *composerState,
 
 		for i, f := range cs.attachments {
 			idx := i
-			rowKey := fmt.Sprintf("mail-composer-att-%d-%d", sess, i)
+			rowKey := composerAttachmentRowKey(sess, f.Path)
 			ui.Row(c.Key(rowKey)).
 				Padding(theme.SpaceXS, theme.SpaceS).
 				Gap(theme.SpaceS).
@@ -169,6 +171,13 @@ func (v *View) buildComposerAttachmentsSection(c *ui.Context, cs *composerState,
 				FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		}
 	})
+}
+
+// composerAttachmentRowKey derives a widget key from the attachment's local path
+// so removing an earlier row never shifts the keys (and focus/state) of later rows.
+func composerAttachmentRowKey(session uint64, path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return fmt.Sprintf("mail-composer-att-%d-%s", session, hex.EncodeToString(sum[:6]))
 }
 
 func localAttachmentReadMessage(err error) string {

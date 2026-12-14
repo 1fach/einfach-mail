@@ -4,27 +4,30 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
 type fakeAttachmentBackend struct {
-	mu           sync.Mutex
-	openPaths    []string
-	openErr      error
-	savePath     string
-	saveErr      error
-	openCalls    int
-	saveCalls    int
-	revealPaths  []string
-	openedPaths  []string
-	openPathErr  error
-	lastDefault  string
+	mu          sync.Mutex
+	openPaths   []string
+	openErr     error
+	savePath    string
+	saveErr     error
+	openCalls   int
+	saveCalls   int
+	revealPaths []string
+	openedPaths []string
+	openPathErr error
+	lastDefault string
 }
 
 func (f *fakeAttachmentBackend) OpenDialog(string) ([]string, error) {
@@ -221,5 +224,163 @@ func TestDesktopAttachmentFilesAtomicWrite0600AndSafety(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), ".einfach-mail-att-") {
 			t.Errorf("leftover temp file: %s", entry.Name())
 		}
+	}
+}
+
+func TestOpenSavedFileRechecksFileAndPolicyBeforeLaunching(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	newReady := func() (*desktopAttachmentFiles, *fakeAttachmentBackend) {
+		backend := &fakeAttachmentBackend{}
+		files := newDesktopAttachmentFilesWith(backend)
+		files.markReady()
+		return files, backend
+	}
+
+	refused := map[string]struct {
+		path func() string
+		want error
+	}{
+		"missing file":    {func() string { return filepath.Join(dir, "missing.pdf") }, errAttachmentNotRegularFile},
+		"directory":       {func() string { return dir }, errAttachmentNotRegularFile},
+		"symlink":         {func() string { return linkTo(t, dir, write("real.pdf", []byte("%PDF-1.7"))) }, errAttachmentNotRegularFile},
+		"shell extension": {func() string { return write("report.sh", []byte("plain notes")) }, errAttachmentOpenBlocked},
+		"desktop entry":   {func() string { return write("report.desktop", []byte("plain notes")) }, errAttachmentOpenBlocked},
+		"html extension":  {func() string { return write("report.html", []byte("plain notes")) }, errAttachmentOpenBlocked},
+		"ELF as pdf":      {func() string { return write("invoice.pdf", []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}) }, errAttachmentOpenBlocked},
+		"shebang as txt":  {func() string { return write("notes.txt", []byte("#!/bin/sh\necho hi")) }, errAttachmentOpenBlocked},
+	}
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			files, backend := newReady()
+			err := files.OpenSavedFile(tc.path())
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("OpenSavedFile = %v, want %v", err, tc.want)
+			}
+			if len(backend.openedPaths) != 0 {
+				t.Fatalf("backend.OpenPath called for refused file: %v", backend.openedPaths)
+			}
+			if err != nil && strings.Contains(err.Error(), dir) {
+				t.Fatalf("error leaks path: %v", err)
+			}
+		})
+	}
+
+	for name, data := range map[string][]byte{"clean.pdf": []byte("%PDF-1.7 body"), "clean.txt": []byte("plain notes")} {
+		t.Run("allows "+name, func(t *testing.T) {
+			files, backend := newReady()
+			p := write(name, data)
+			if err := files.OpenSavedFile(p); err != nil {
+				t.Fatalf("OpenSavedFile = %v", err)
+			}
+			if len(backend.openedPaths) != 1 || backend.openedPaths[0] != p {
+				t.Fatalf("opened = %v, want [%s]", backend.openedPaths, p)
+			}
+		})
+	}
+}
+
+func linkTo(t *testing.T, dir, target string) string {
+	t.Helper()
+	link := filepath.Join(dir, "link-"+filepath.Base(target))
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+// fakeReadFile misreports a small size on Stat but streams more bytes than
+// allowed, recording how many bytes the caller consumed.
+type fakeReadFile struct {
+	statSize int64
+	supply   int64
+	consumed int64
+}
+
+type fakeFileInfo struct{ size int64 }
+
+func (fakeFileInfo) Name() string           { return "x" }
+func (i fakeFileInfo) Size() int64          { return i.size }
+func (fakeFileInfo) Mode() fs.FileMode      { return 0o600 }
+func (fakeFileInfo) ModTime() (t time.Time) { return }
+func (fakeFileInfo) IsDir() bool            { return false }
+func (fakeFileInfo) Sys() any               { return nil }
+
+func (f *fakeReadFile) Stat() (os.FileInfo, error) { return fakeFileInfo{size: f.statSize}, nil }
+func (f *fakeReadFile) Close() error               { return nil }
+func (f *fakeReadFile) Read(p []byte) (int, error) {
+	remaining := f.supply - f.consumed
+	if remaining <= 0 {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	if n > remaining {
+		n = remaining
+	}
+	for i := int64(0); i < n; i++ {
+		p[i] = 'a'
+	}
+	f.consumed += n
+	return int(n), nil
+}
+
+func TestReadAttachmentBoundsTheReadEvenWhenTheFileGrowsAfterStat(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "grow.txt")
+	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const maxBytes = 10
+	fake := &fakeReadFile{statSize: 3, supply: 1 << 20}
+	files := newDesktopAttachmentFilesWith(&fakeAttachmentBackend{})
+	files.openRead = func(string) (attachmentReadFile, error) { return fake, nil }
+
+	_, err := files.ReadAttachment(context.Background(), path, maxBytes)
+	if !errors.Is(err, domainmail.ErrAttachmentTooLarge) {
+		t.Fatalf("ReadAttachment = %v, want ErrAttachmentTooLarge", err)
+	}
+	if fake.consumed != maxBytes+1 {
+		t.Fatalf("consumed %d bytes, want exactly maxBytes+1 = %d", fake.consumed, maxBytes+1)
+	}
+
+	// Exactly maxBytes of data is accepted.
+	exact := &fakeReadFile{statSize: 3, supply: maxBytes}
+	files.openRead = func(string) (attachmentReadFile, error) { return exact, nil }
+	out, err := files.ReadAttachment(context.Background(), path, maxBytes)
+	if err != nil || out.Size() != maxBytes {
+		t.Fatalf("ReadAttachment exact = %v, %v", out.Size(), err)
+	}
+}
+
+func TestWriteAttachmentFileRemovesTempFileWhenRenameFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := newDesktopAttachmentFilesWith(&fakeAttachmentBackend{})
+	renameErr := errors.New("rename failed")
+	files.rename = func(string, string) error { return renameErr }
+
+	dest := filepath.Join(dir, "invoice.pdf")
+	if err := files.WriteAttachmentFile(context.Background(), dest, []byte("%PDF-data")); !errors.Is(err, renameErr) {
+		t.Fatalf("WriteAttachmentFile = %v, want rename error", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("files left behind after failed rename: %v", names)
 	}
 }

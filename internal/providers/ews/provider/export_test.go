@@ -1,5 +1,7 @@
 package provider
 
+import domainmail "einfach-mail/internal/domain/mail"
+
 // RememberedChangeKey returns the ChangeKey the active session remembers for
 // an item, or "" when it remembers none.
 func (p *Provider) RememberedChangeKey(itemID string) string {
@@ -10,4 +12,16 @@ func (p *Provider) RememberedChangeKey(itemID string) string {
 		return ""
 	}
 	return session.itemChangeKey(itemID)
+}
+
+// BuildMultipartMixedMIMEForTest exposes the multipart/mixed builder so tests can
+// inspect headers and base64 framing without a synthetic server.
+func BuildMultipartMixedMIMEForTest(from, subject, inReplyTo, body string, attachments []domainmail.OutgoingAttachment) []byte {
+	return buildMultipartMixedMIME(mimeComposeParams{
+		From:      from,
+		To:        []string{"bob@example.test"},
+		Subject:   subject,
+		InReplyTo: inReplyTo,
+		Body:      body,
+	}, attachments)
 }

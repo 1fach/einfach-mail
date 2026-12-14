@@ -352,3 +352,53 @@ func TestPostAttachmentPreSendErrorsNeverYieldSendOutcomeUnknown(t *testing.T) {
 		t.Fatalf("attempts = %d, want 3 (zero retry)", attempts.Load())
 	}
 }
+
+func TestPutUploadChunkRejectsMismatchedSuccessStatusForChunkPosition(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/upload/created":
+			w.WriteHeader(http.StatusCreated)
+		case "/upload/accepted":
+			w.WriteHeader(http.StatusAccepted)
+		case "/upload/ok":
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+	a := mustLoopbackAuthority(t, srv.URL)
+	client := transport.NewClient(transport.ClientConfig{})
+	session := func(path string) transport.UploadSessionURL {
+		t.Helper()
+		u, err := a.AttachmentUploadSessionURL(srv.URL + path)
+		if err != nil {
+			t.Fatalf("AttachmentUploadSessionURL: %v", err)
+		}
+		return u
+	}
+
+	cases := []struct {
+		name    string
+		path    string
+		isFinal bool
+		wantOK  bool
+	}{
+		{"201 on a non-final chunk is not accepted", "/upload/created", false, false},
+		{"201 on the final chunk is accepted", "/upload/created", true, true},
+		{"202 on the final chunk is not accepted", "/upload/accepted", true, false},
+		{"202 on a non-final chunk is accepted", "/upload/accepted", false, true},
+		{"200 on a non-final chunk is accepted", "/upload/ok", false, true},
+		{"200 on the final chunk is accepted", "/upload/ok", true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := client.PutUploadChunk(context.Background(), session(tc.path), 0, 10, []byte("01234"), tc.isFinal)
+			switch {
+			case tc.wantOK && err != nil:
+				t.Fatalf("err = %v, want success", err)
+			case !tc.wantOK && !errors.Is(err, transport.ErrAttachmentUploadFailed):
+				t.Fatalf("err = %v, want ErrAttachmentUploadFailed", err)
+			}
+		})
+	}
+}

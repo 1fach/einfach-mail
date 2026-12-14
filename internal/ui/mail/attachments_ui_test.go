@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ type fakeUIAttachmentFiles struct {
 	shownFolders []string
 	openedPaths  []string
 	openErr      error
+	chooseGate   chan struct{}
 }
 
 func newFakeUIAttachmentFiles() *fakeUIAttachmentFiles {
@@ -59,8 +61,20 @@ func (f *fakeUIAttachmentFiles) ReadAttachment(_ context.Context, path string, _
 
 func (f *fakeUIAttachmentFiles) ChooseSavePath(_ context.Context, _ string) (string, bool, error) {
 	f.mu.Lock()
+	gate := f.chooseGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.savePath, f.saveChosen, f.saveErr
+}
+
+func (f *fakeUIAttachmentFiles) setSavePath(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.savePath = path
 }
 
 func (f *fakeUIAttachmentFiles) WriteAttachmentFile(_ context.Context, destPath string, data []byte) error {
@@ -324,5 +338,298 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	h.view.composer.removeAttachmentAt(0)
 	if !h.view.canSaveDraft() {
 		t.Fatal("Save draft should re-enable after removing attachments")
+	}
+}
+
+// attachmentReaderHarness opens a message that has one attachment on a harness
+// whose provider serves name/contentType/data for it.
+func attachmentReaderHarness(
+	t *testing.T,
+	name, contentType string,
+	data []byte,
+) (*mailTestHarness, *ui.Tester, *fakeUIAttachmentFiles, domainmail.Attachment, domainmail.Message) {
+	t.Helper()
+	h := newMailTestHarness(t, domainaccount.ReadOnlyMailCapabilities())
+	files := newFakeUIAttachmentFiles()
+	files.saveChosen = true
+	h.view.opts.AttachmentFiles = files
+
+	msg := makeMessageWithHasAttachments(h.inboxRef, "msg-att", "With File", domainshared.Some(true), h.now)
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "body")))
+	id := applicationtest.Must(domainmail.NewAttachmentID("att-1"))
+	att := applicationtest.Must(domainmail.NewAttachment(id, name, contentType, domainshared.Some(int64(len(data))), domainmail.AttachmentKindFile, false))
+	h.provider.AttachmentsByMessage = map[domainshared.MessageID][]domainmail.Attachment{msg.ID(): {att}}
+	h.provider.AttachmentBytesByID = map[string][]byte{"att-1": data}
+
+	h.view.folders = h.provider.Folders
+	h.view.setSelectedFolder(&h.inboxRef)
+	h.view.messages = []domainmail.Message{msg}
+	h.view.syncStatus = syncUpToDate
+
+	tt := ui.NewTester(h.renderShell, 1280, 900)
+	t.Cleanup(h.view.Close)
+	tt.Frame()
+	h.view.openMessage(msg.ID())
+	waitMailUntil(t, tt, func() bool {
+		return h.view.detail.kind == detailOpened && h.view.detail.attachState == attachLoaded && len(h.view.detail.attachments) == 1
+	}, "attachment loaded")
+	tt.Frame()
+	return h, tt, files, att, msg
+}
+
+func saveAttachmentAndWait(t *testing.T, h *mailTestHarness, tt *ui.Tester, att domainmail.Attachment) {
+	t.Helper()
+	delete(h.view.detail.savedAttachments, att.ID().Value())
+	h.view.startSaveAttachment(att)
+	waitMailUntil(t, tt, func() bool {
+		_, ok := h.view.detail.savedAttachments[att.ID().Value()]
+		return ok && !h.view.detail.attachSaveActive
+	}, "attachment saved")
+	tt.Frame()
+}
+
+func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
+	t.Parallel()
+	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
+
+	for _, dest := range []string{"/tmp/report.sh", "/tmp/report.html", "/tmp/report.desktop"} {
+		files.setSavePath(dest)
+		saveAttachmentAndWait(t, h, tt, att)
+
+		saved := h.view.detail.savedAttachments["att-1"]
+		if saved.path != dest || saved.policy != domainmail.OpenPolicyBlocked {
+			t.Fatalf("saved as %s = %+v, want OpenPolicyBlocked", dest, saved)
+		}
+		if tt.HasText("Open…") {
+			t.Fatalf("Open… offered after renaming to %s", dest)
+		}
+		if !tt.HasText("Show in folder") || !tt.HasText("Direct open blocked for safety — use Show in folder.") {
+			t.Fatalf("expected only Show in folder with blocked notice for %s", dest)
+		}
+		h.view.askOpenSavedAttachment(saved)
+		if h.view.confirmOpenAttach {
+			t.Fatalf("open confirmation shown for %s", dest)
+		}
+	}
+	if files.openedCount() != 0 {
+		t.Fatalf("OpenSavedFile called %d times, want 0", files.openedCount())
+	}
+
+	// Control: keeping a safe name still offers Open….
+	files.setSavePath("/tmp/report.txt")
+	saveAttachmentAndWait(t, h, tt, att)
+	if got := h.view.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyConfirm {
+		t.Fatalf("safe destination policy = %v, want OpenPolicyConfirm", got)
+	}
+	if !tt.HasText("Open…") {
+		t.Fatal("Open… should be offered for a safe destination")
+	}
+}
+
+func TestSwitchingMessagesDropsOpenConfirmation(t *testing.T) {
+	t.Parallel()
+	h, tt, files, att, _ := attachmentReaderHarness(t, "report.pdf", "application/pdf", []byte("%PDF-1.7\n"))
+	other := makeMessageWithHasAttachments(h.inboxRef, "msg-other", "Other", domainshared.Some(false), h.now)
+	h.cache.SeedMessage(other, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "other")))
+	h.view.messages = append(h.view.messages, other)
+
+	files.setSavePath("/tmp/report.pdf")
+	saveAttachmentAndWait(t, h, tt, att)
+	h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-1"])
+	tt.Frame()
+	if !h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "/tmp/report.pdf" || !tt.HasText("Open saved attachment?") {
+		t.Fatal("expected open confirmation to be showing")
+	}
+
+	genBefore := h.view.openAttachGen
+	h.view.openMessage(other.ID())
+	waitMailUntil(t, tt, func() bool {
+		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == other.ID()
+	}, "other message opened")
+	tt.Frame()
+
+	if h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "" {
+		t.Fatalf("confirmation survived message switch: open=%v path=%q", h.view.confirmOpenAttach, h.view.confirmOpenAttachPath)
+	}
+	if h.view.openAttachGen <= genBefore {
+		t.Fatalf("openAttachGen = %d, want > %d", h.view.openAttachGen, genBefore)
+	}
+	if tt.HasText("Open saved attachment?") {
+		t.Fatal("confirmation dialog still rendered for another message")
+	}
+	if files.openedCount() != 0 {
+		t.Fatal("OpenSavedFile fired for a previous message")
+	}
+
+	// Direct reset must also clear state and bump the generation on its own.
+	h.view.confirmOpenAttach = true
+	h.view.confirmOpenAttachPath = "/tmp/stale.pdf"
+	genBefore = h.view.openAttachGen
+	h.view.resetDetail(messageDetailState{kind: detailEmpty})
+	if h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "" || h.view.openAttachGen != genBefore+1 {
+		t.Fatalf("resetDetail left confirm=%v path=%q gen=%d (was %d)",
+			h.view.confirmOpenAttach, h.view.confirmOpenAttachPath, h.view.openAttachGen, genBefore)
+	}
+}
+
+func TestCanNavigateAwayIsBlockedWhileAnAttachmentSaveIsInFlight(t *testing.T) {
+	t.Parallel()
+	h, tt, files, att, _ := attachmentReaderHarness(t, "report.pdf", "application/pdf", []byte("%PDF-1.7\n"))
+	gate := make(chan struct{})
+	files.mu.Lock()
+	files.chooseGate = gate
+	files.mu.Unlock()
+	files.setSavePath("/tmp/report.pdf")
+
+	if !h.view.CanNavigateAway() {
+		t.Fatal("CanNavigateAway = false before any save")
+	}
+	h.view.startSaveAttachment(att)
+	if !h.view.detail.attachSaveActive || h.view.CanNavigateAway() {
+		t.Fatalf("CanNavigateAway = true while save in flight (active=%v)", h.view.detail.attachSaveActive)
+	}
+	close(gate)
+	waitMailUntil(t, tt, func() bool {
+		_, ok := h.view.detail.savedAttachments["att-1"]
+		return ok && !h.view.detail.attachSaveActive
+	}, "save completed")
+	if !h.view.CanNavigateAway() {
+		t.Fatal("CanNavigateAway = false after save completed")
+	}
+}
+
+func composerAttachmentHarness(t *testing.T) (*mailTestHarness, *ui.Tester, *fakeUIAttachmentFiles) {
+	t.Helper()
+	h := newMailTestHarness(t, mailCapsWithAttachmentsAndDrafts())
+	files := newFakeUIAttachmentFiles()
+	h.view.opts.AttachmentFiles = files
+	h.view.folders = h.provider.Folders
+	h.view.setSelectedFolder(&h.inboxRef)
+	h.view.syncStatus = syncUpToDate
+	h.view.pendingSendLoaded = true
+	tt := ui.NewTester(h.renderShell, 1280, 900)
+	t.Cleanup(h.view.Close)
+	h.view.openNewComposer()
+	tt.Frame()
+	return h, tt, files
+}
+
+func TestComposerSendIsDisabledWhileAFilePickerIsOpen(t *testing.T) {
+	t.Parallel()
+	h, tt, _ := composerAttachmentHarness(t)
+
+	if !h.view.canComposerSend() {
+		t.Fatal("Send should be enabled on a fresh composer")
+	}
+	if info, ok := tt.AccessByRole(ui.RoleButton, "Send"); !ok || info.Disabled {
+		t.Fatalf("Send button before picking: %+v found=%v", info, ok)
+	}
+
+	h.view.composer.attachPicking = true
+	tt.Frame()
+	if h.view.canComposerSend() {
+		t.Fatal("canComposerSend = true while attachPicking")
+	}
+	if info, ok := tt.AccessByRole(ui.RoleButton, "Send"); !ok || !info.Disabled {
+		t.Fatalf("Send button while picking: %+v found=%v, want disabled", info, ok)
+	}
+	// submitComposer must refuse as well, not only the button.
+	h.view.submitComposer()
+	if h.view.composer.inFlight || countCalls(h, "SendMail") != 0 {
+		t.Fatal("submitComposer proceeded while attachPicking")
+	}
+}
+
+func TestAttachFileIsHiddenWhenEditingABoundServerDraft(t *testing.T) {
+	t.Parallel()
+	h, tt, _ := composerAttachmentHarness(t)
+	if !tt.HasText("Attach file…") {
+		t.Fatal("Attach file… should be shown for a new unbound composer")
+	}
+	h.view.composer.bound = true
+	tt.Frame()
+	if tt.HasText("Attach file…") {
+		t.Fatal("Attach file… must be hidden while editing a bound server draft")
+	}
+	h.view.pickComposerAttachments()
+	if h.view.composer.attachPicking {
+		t.Fatal("pickComposerAttachments ran for a bound draft")
+	}
+}
+
+func TestComposerEnforcesCumulativeAttachmentLimitAcrossPicks(t *testing.T) {
+	t.Parallel()
+	const mib = int64(1024 * 1024)
+	h, tt, files := composerAttachmentHarness(t)
+
+	pick := func(f ...SelectedLocalFile) {
+		files.mu.Lock()
+		files.picked = f
+		files.mu.Unlock()
+		h.view.pickComposerAttachments()
+		waitMailUntil(t, tt, func() bool { return !h.view.composer.attachPicking }, "picker settled")
+		tt.Frame()
+	}
+	file := func(name string, size int64) SelectedLocalFile {
+		return SelectedLocalFile{Path: "/tmp/" + name, Name: name, ContentType: "text/plain", Size: size}
+	}
+
+	pick(file("a.txt", 13*mib))
+	if len(h.view.composer.attachments) != 1 {
+		t.Fatalf("first 13 MiB file not attached: %d", len(h.view.composer.attachments))
+	}
+	pick(file("b.txt", 13*mib))
+	if len(h.view.composer.attachments) != 1 {
+		t.Fatalf("second 13 MiB file exceeded the 25 MiB cumulative cap: %d attached", len(h.view.composer.attachments))
+	}
+	if !tt.HasText("Total attachment size cannot exceed 25 MiB.") {
+		t.Fatal("expected cumulative size notice")
+	}
+
+	// Exactly reaching 25 MiB is allowed; one more byte is not.
+	pick(file("c.txt", 12*mib))
+	if len(h.view.composer.attachments) != 2 || h.view.composer.totalAttachedBytes() != 25*mib {
+		t.Fatalf("exact 25 MiB total rejected: %d files, %d bytes", len(h.view.composer.attachments), h.view.composer.totalAttachedBytes())
+	}
+	pick(file("d.txt", 1))
+	if len(h.view.composer.attachments) != 2 {
+		t.Fatal("file beyond the 25 MiB total was attached")
+	}
+
+	// A single pick of several files is bounded cumulatively too.
+	h.view.openNewComposer()
+	tt.Frame()
+	pick(file("e.txt", 13*mib), file("f.txt", 13*mib))
+	if len(h.view.composer.attachments) != 1 {
+		t.Fatalf("multi-file pick exceeded cap: %d attached", len(h.view.composer.attachments))
+	}
+}
+
+func TestComposerAttachmentRowKeysFollowThePathNotThePosition(t *testing.T) {
+	t.Parallel()
+	a := composerAttachmentRowKey(3, "/tmp/a.txt")
+	b := composerAttachmentRowKey(3, "/tmp/b.txt")
+	if a == b {
+		t.Fatalf("distinct paths share key %q", a)
+	}
+	if a != composerAttachmentRowKey(3, "/tmp/a.txt") {
+		t.Fatal("key is not deterministic for one path")
+	}
+	if a == composerAttachmentRowKey(4, "/tmp/a.txt") {
+		t.Fatal("key ignores the composer session")
+	}
+	if strings.Contains(a, "a.txt") || strings.Contains(a, "/tmp") {
+		t.Fatalf("key %q exposes the local path", a)
+	}
+
+	cs := &composerState{}
+	cs.addPickedAttachments([]SelectedLocalFile{
+		{Path: "/tmp/a.txt", Name: "a.txt", Size: 1},
+		{Path: "/tmp/b.txt", Name: "b.txt", Size: 1},
+	})
+	before := composerAttachmentRowKey(3, cs.attachments[1].Path)
+	cs.removeAttachmentAt(0)
+	if after := composerAttachmentRowKey(3, cs.attachments[0].Path); after != before {
+		t.Fatalf("removing an earlier row changed the later row key: %q -> %q", before, after)
 	}
 }
