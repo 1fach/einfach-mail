@@ -1,0 +1,394 @@
+package mail
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
+	"einfach-mail/internal/ui/theme"
+)
+
+type attachmentListState int
+
+const (
+	attachIdle attachmentListState = iota
+	attachLoading
+	attachLoaded
+	attachFailed
+)
+
+type savedAttachmentInfo struct {
+	path   string
+	policy domainmail.AttachmentOpenPolicy
+}
+
+// loadOpenedMessageAttachments fetches attachment metadata on demand when the opened
+// message has HasAttachments() == Some(true). Results are guarded by openAttachGen.
+func (v *View) loadOpenedMessageAttachments() {
+	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil {
+		return
+	}
+	hasAtt, known := v.detail.opened.Message().Metadata().HasAttachments().Get()
+	if !known || !hasAtt {
+		return
+	}
+	folder := *v.selectedFolder
+	msgID := v.detail.opened.Message().ID()
+	v.openAttachGen++
+	gen := v.openAttachGen
+	v.detail.attachState = attachLoading
+	v.detail.attachments = nil
+	v.detail.attachErr = ""
+	v.detail.attachNotice = ""
+	v.detail.attachNoticeAlert = false
+
+	workflow := v.workflow
+	ctx := v.rootCtx
+	go func() {
+		list, err := workflow.ListMessageAttachments(ctx, folder, msgID)
+		v.postUI(func() {
+			if gen != v.openAttachGen || v.detail.kind != detailOpened || v.detail.opened.Message().ID() != msgID {
+				return
+			}
+			if err != nil {
+				v.detail.attachState = attachFailed
+				v.detail.attachErr = attachmentListErrorMessage(err)
+				return
+			}
+			v.detail.attachState = attachLoaded
+			v.detail.attachments = list
+		})
+	}()
+}
+
+func (v *View) startSaveAttachment(att domainmail.Attachment) {
+	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
+		v.opts.AttachmentFiles == nil || v.detail.attachSaveActive {
+		return
+	}
+	if att.Kind() != domainmail.AttachmentKindFile || att.IsTooLargeToDownload() {
+		return
+	}
+	folder := *v.selectedFolder
+	msgID := v.detail.opened.Message().ID()
+	gen := v.openAttachGen
+	files := v.opts.AttachmentFiles
+	workflow := v.workflow
+	ctx := v.rootCtx
+
+	v.detail.attachSaveActive = true
+	v.detail.attachSaveID = att.ID().Value()
+	v.detail.attachNotice = ""
+	v.detail.attachNoticeAlert = false
+
+	go func() {
+		// Pick destination first before downloading untrusted bytes.
+		destPath, chosen, pickErr := files.ChooseSavePath(ctx, att.Name())
+		if pickErr != nil {
+			v.postUI(func() {
+				if gen != v.openAttachGen {
+					return
+				}
+				v.detail.attachSaveActive = false
+				v.detail.attachSaveID = ""
+				v.detail.attachNotice = "Could not choose a save location for the attachment."
+				v.detail.attachNoticeAlert = true
+			})
+			return
+		}
+		if !chosen || destPath == "" {
+			v.postUI(func() {
+				if gen != v.openAttachGen {
+					return
+				}
+				v.detail.attachSaveActive = false
+				v.detail.attachSaveID = ""
+			})
+			return
+		}
+
+		data, dlErr := workflow.DownloadMessageAttachment(ctx, folder, msgID, att)
+		if dlErr != nil {
+			v.postUI(func() {
+				if gen != v.openAttachGen {
+					return
+				}
+				v.detail.attachSaveActive = false
+				v.detail.attachSaveID = ""
+				v.detail.attachNotice = attachmentDownloadErrorMessage(dlErr)
+				v.detail.attachNoticeAlert = true
+			})
+			return
+		}
+
+		rawBytes := data.Bytes()
+		if writeErr := files.WriteAttachmentFile(ctx, destPath, rawBytes); writeErr != nil {
+			v.postUI(func() {
+				if gen != v.openAttachGen {
+					return
+				}
+				v.detail.attachSaveActive = false
+				v.detail.attachSaveID = ""
+				v.detail.attachNotice = "Could not save the attachment file safely to the chosen location."
+				v.detail.attachNoticeAlert = true
+			})
+			return
+		}
+
+		policy := domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes)
+		v.postUI(func() {
+			if gen != v.openAttachGen {
+				return
+			}
+			v.detail.attachSaveActive = false
+			v.detail.attachSaveID = ""
+			if v.detail.savedAttachments == nil {
+				v.detail.savedAttachments = make(map[string]savedAttachmentInfo)
+			}
+			v.detail.savedAttachments[att.ID().Value()] = savedAttachmentInfo{
+				path:   destPath,
+				policy: policy,
+			}
+			v.detail.attachNotice = "Attachment saved. Attachments are never opened automatically."
+			v.detail.attachNoticeAlert = false
+		})
+	}()
+}
+
+func (v *View) showSavedAttachmentInFolder(path string) {
+	if v.opts.AttachmentFiles == nil || path == "" {
+		return
+	}
+	files := v.opts.AttachmentFiles
+	go func() {
+		files.ShowInFolder(path)
+	}()
+}
+
+func (v *View) askOpenSavedAttachment(saved savedAttachmentInfo) {
+	// Never allow opening blocked attachments directly.
+	if saved.policy != domainmail.OpenPolicyConfirm || saved.path == "" || v.opts.AttachmentFiles == nil {
+		return
+	}
+	v.confirmOpenAttach = true
+	v.confirmOpenAttachPath = saved.path
+}
+
+func (v *View) confirmOpenSavedAttachment() {
+	path := v.confirmOpenAttachPath
+	v.confirmOpenAttachPath = ""
+	if path == "" || v.opts.AttachmentFiles == nil {
+		return
+	}
+	gen := v.openAttachGen
+	files := v.opts.AttachmentFiles
+	go func() {
+		err := files.OpenSavedFile(path)
+		if err != nil {
+			v.postUI(func() {
+				if gen != v.openAttachGen {
+					return
+				}
+				v.detail.attachNotice = "Could not open the saved attachment with the system application."
+				v.detail.attachNoticeAlert = true
+			})
+		}
+	}()
+}
+
+func (v *View) buildOpenAttachmentConfirmDialog(c *ui.Context) {
+	if !v.confirmOpenAttach {
+		return
+	}
+	switch ui.AlertDialogWith(
+		c,
+		&v.confirmOpenAttach,
+		"Open saved attachment?",
+		"Only open attachments from senders you trust. Opening a saved file launches an external application.",
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Open"},
+	) {
+	case 1:
+		v.confirmOpenSavedAttachment()
+	case 0:
+		v.confirmOpenAttachPath = ""
+	}
+}
+
+func (v *View) buildMessageAttachmentsStrip(c *ui.Context, p theme.Palette) {
+	if v.detail.kind != detailOpened || v.detail.attachState == attachIdle {
+		return
+	}
+	if v.detail.attachState == attachLoaded && len(v.detail.attachments) == 0 && v.detail.attachNotice == "" {
+		return
+	}
+
+	ui.Column(c.Key("mail-attachments-strip")).
+		Padding(theme.SpaceS, theme.SpaceL).
+		Gap(theme.SpaceXS).
+		BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Divider).
+		Background(p.Content).
+		Children(func() {
+			switch v.detail.attachState {
+			case attachLoading:
+				ui.Row(c.Key("mail-attachments-loading")).Gap(theme.SpaceXS).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
+					ui.Icon(c, icons.Paperclip).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					ui.Text(c, "Loading attachments…").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				})
+			case attachFailed:
+				components.InfoBar(c, components.InfoBarSpec{
+					ID:              "mail-attachments-error",
+					Tone:            theme.ToneError,
+					Message:         v.detail.attachErr,
+					Alert:           true,
+					AccessibleLabel: v.detail.attachErr,
+					ActionLabel:     "Retry",
+					OnAction:        v.loadOpenedMessageAttachments,
+				})
+			case attachLoaded:
+				ui.Row(c.Key("mail-attachments-heading")).Gap(theme.SpaceXS).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, icons.Paperclip).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					ui.Text(c, fmt.Sprintf("Attachments (%d)", len(v.detail.attachments))).
+						FontSize(theme.Caption(c)).Bold().TextColor(p.TextMuted)
+				})
+				if v.detail.attachNotice != "" {
+					tone := theme.ToneInfo
+					if v.detail.attachNoticeAlert {
+						tone = theme.ToneError
+					}
+					components.InfoBar(c, components.InfoBarSpec{
+						ID:              "mail-attachments-notice",
+						Tone:            tone,
+						Message:         v.detail.attachNotice,
+						Alert:           v.detail.attachNoticeAlert,
+						AccessibleLabel: v.detail.attachNotice,
+					})
+				}
+				ui.Scroll(c.Key("mail-attachments-list")).MaxHeight(180).Children(func() {
+					ui.Column(c).Gap(theme.SpaceXS).Children(func() {
+						for i, att := range v.detail.attachments {
+							v.buildAttachmentRow(c, i, att, p)
+						}
+					})
+				})
+			}
+		})
+}
+
+func (v *View) buildAttachmentRow(c *ui.Context, idx int, att domainmail.Attachment, p theme.Palette) {
+	attID := att.ID().Value()
+	saved, isSaved := v.detail.savedAttachments[attID]
+	savingThis := v.detail.attachSaveActive && v.detail.attachSaveID == attID
+	keyPrefix := "mail-att-" + strconv.Itoa(idx)
+
+	ui.Row(c.Key(keyPrefix)).
+		Padding(theme.SpaceXS, theme.SpaceS).
+		Gap(theme.SpaceS).
+		AlignItems(ui.Center).
+		Background(p.Card).
+		Border(1, p.Divider).
+		Radius(theme.RadiusCard).
+		Wrap().
+		Children(func() {
+			ui.Column(c.Key(keyPrefix+"-meta")).Grow(1).MinWidth(160).Gap(theme.SpaceXXS).Children(func() {
+				ui.Text(c, att.Name()).FontSize(theme.Body(c)).SingleLine()
+				meta := formatAttachmentMeta(att)
+				ui.Text(c, meta).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+				if isSaved && saved.policy == domainmail.OpenPolicyBlocked {
+					ui.Text(c, "Direct open blocked for safety — use Show in folder.").
+						FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				}
+			})
+
+			switch {
+			case att.Kind() != domainmail.AttachmentKindFile:
+				ui.Text(c, "Not downloadable").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			case att.IsTooLargeToDownload():
+				ui.Text(c, "Too large (25 MiB limit)").FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
+			default:
+				saveLabel := "Save…"
+				if savingThis {
+					saveLabel = "Saving…"
+				}
+				attCopy := att
+				ui.Button(c.Key(keyPrefix+"-save"), saveLabel).
+					Disabled(v.opts.AttachmentFiles == nil || v.detail.attachSaveActive).
+					OnClick(func() { v.startSaveAttachment(attCopy) })
+				if isSaved {
+					savedCopy := saved
+					ui.Button(c.Key(keyPrefix+"-reveal"), "Show in folder").
+						Disabled(v.opts.AttachmentFiles == nil).
+						OnClick(func() { v.showSavedAttachmentInFolder(savedCopy.path) })
+					if savedCopy.policy == domainmail.OpenPolicyConfirm {
+						ui.Button(c.Key(keyPrefix+"-open"), "Open…").
+							Disabled(v.opts.AttachmentFiles == nil).
+							OnClick(func() { v.askOpenSavedAttachment(savedCopy) })
+					}
+				}
+			}
+		})
+}
+
+func formatAttachmentMeta(att domainmail.Attachment) string {
+	sizeText := formatOptionalByteSize(att.Size())
+	if att.IsInline() {
+		return sizeText + " · Inline"
+	}
+	return sizeText
+}
+
+func formatOptionalByteSize(size domainshared.Option[int64]) string {
+	n, ok := size.Get()
+	if !ok || n < 0 {
+		return "Size unknown"
+	}
+	return formatByteSize(n)
+}
+
+func formatByteSize(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+}
+
+func attachmentListErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, appshared.ErrSignInRequired):
+		return "Sign-in is required before loading attachments."
+	case errors.Is(err, appshared.ErrResourceLimitExceeded):
+		return "This message has more attachments than can be listed at once."
+	case errors.Is(err, appmail.ErrMessageChanged):
+		return "This message is no longer available on the server."
+	default:
+		return "Attachments could not be loaded right now."
+	}
+}
+
+func attachmentDownloadErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, appmail.ErrAttachmentNotFound):
+		return "This attachment is no longer available on the server."
+	case errors.Is(err, appmail.ErrAttachmentNotDownloadable):
+		return "This attachment type cannot be downloaded."
+	case errors.Is(err, appmail.ErrAttachmentTooLarge):
+		return "This attachment exceeds the 25 MiB download limit."
+	case errors.Is(err, appshared.ErrSignInRequired):
+		return "Sign-in is required before downloading attachments."
+	default:
+		return "The attachment could not be downloaded right now."
+	}
+}

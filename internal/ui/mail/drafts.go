@@ -231,7 +231,7 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 // may exist is held until its creation marker is resolved.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
-	if cs == nil || cs.mode != composerNewMessage || !v.draftWritesSupported() || !v.canComposerSend() {
+	if cs == nil || cs.mode != composerNewMessage || len(cs.attachments) > 0 || !v.draftWritesSupported() || !v.canComposerSend() {
 		return false
 	}
 	return cs.bound || v.pendingDraft == nil

@@ -44,6 +44,9 @@ type Options struct {
 	// each notification so a Settings change applies at once. Nil means
 	// appmail.NotificationPrivate.
 	NotificationMode func() appmail.NotificationDetail
+	// AttachmentFiles bridges native file dialogs, safe reads, atomic saves,
+	// and reveal/open actions. Nil disables attachment file operations.
+	AttachmentFiles AttachmentFiles
 }
 
 type compactMailPane int
@@ -121,6 +124,15 @@ type messageDetailState struct {
 	richHTML  *appmail.SanitizedRichHTML
 	htmlDark  bool
 	htmlErr   string
+
+	attachState       attachmentListState
+	attachments       []domainmail.Attachment
+	attachErr         string
+	attachSaveActive  bool
+	attachSaveID      string
+	savedAttachments  map[string]savedAttachmentInfo
+	attachNotice      string
+	attachNoticeAlert bool
 }
 
 type writeRecoveryReason int
@@ -272,6 +284,9 @@ type View struct {
 	detail              messageDetailState
 	openMessageGen      uint64
 	openHTMLGen         uint64
+	openAttachGen       uint64
+	confirmOpenAttach     bool
+	confirmOpenAttachPath string
 	messageUpdateActive bool
 
 	readStateFeedback      messageWriteStatus
@@ -362,6 +377,9 @@ func (v *View) CanNavigateAway() bool {
 	if v.draftBusy {
 		return false
 	}
+	if v.detail.attachSaveActive {
+		return false
+	}
 	if v.composer != nil && v.composer.inFlight {
 		return false
 	}
@@ -378,15 +396,21 @@ func (v *View) Close() {
 	v.syncGen++
 	v.openMessageGen++
 	v.openHTMLGen++
+	v.openAttachGen++
+	v.confirmOpenAttach = false
+	v.confirmOpenAttachPath = ""
 	v.clearHTMLRenderer()
 	v.search.reset()
 	v.rootCancel()
 }
 
-// resetDetail replaces the reader detail and drops any rendered HTML, so
-// HTML never outlives the message it belongs to.
+// resetDetail replaces the reader detail and drops any rendered HTML and
+// attachment list/save state so neither outlives the message it belongs to.
 func (v *View) resetDetail(next messageDetailState) {
 	v.openHTMLGen++
+	v.openAttachGen++
+	v.confirmOpenAttach = false
+	v.confirmOpenAttachPath = ""
 	v.clearHTMLRenderer()
 	v.detail = next
 }

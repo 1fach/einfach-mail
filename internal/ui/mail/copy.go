@@ -346,6 +346,12 @@ func sendErrorMessage(err error) string {
 		return "This account is not allowed to send from that address. Nothing was sent. Choose another From address."
 	case errors.Is(err, appmail.ErrSendRejected):
 		return "The mail service explicitly rejected this message. Check the recipient and subject before trying again."
+	case errors.Is(err, appmail.ErrAttachmentTooLarge):
+		return "One or more attachments exceed the mail service size limit. Nothing was sent."
+	case errors.Is(err, appmail.ErrAttachmentUploadCanceled):
+		return "Attachment upload was canceled before sending. Nothing was sent."
+	case errors.Is(err, appmail.ErrAttachmentUploadFailed):
+		return "Uploading an attachment failed before sending. Nothing was sent."
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail service rejected this send because the account is being throttled. Wait before trying again."
 	case errors.Is(err, appshared.ErrServiceUnavailable):
