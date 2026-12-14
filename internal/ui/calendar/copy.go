@@ -9,6 +9,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 const (
@@ -426,7 +427,7 @@ func draftErrorText(err draftError) string {
 	case draftInvalidDates:
 		return "The last day must not be before the first day."
 	case draftNoChanges:
-		return "Change the title, time, reminder, or online meeting before saving."
+		return "Change the title, time, reminder, online meeting, or attendees before saving."
 	case draftInvalidReminder:
 		return "Choose a reminder from the list."
 	case draftMeetingUnavailable:
@@ -439,6 +440,10 @@ func draftErrorText(err draftError) string {
 		return "The repeat must not end before the first occurrence."
 	case draftRepeatInvalid:
 		return "Choose a repeat the calendar can use."
+	case draftAttendeeNotAdded:
+		return "Add the email address you typed, or clear it, before saving."
+	case draftAttendeesInvalid:
+		return "These attendees cannot be invited. Remove any you did not add, then try again."
 	default:
 		return ""
 	}
@@ -452,6 +457,69 @@ func isCacheError(err error) bool {
 		errors.Is(err, appshared.ErrCacheInvalidData) ||
 		errors.Is(err, appshared.ErrCacheAccountMismatch) ||
 		errors.Is(err, appcalendar.ErrCreationAlreadyPending)
+}
+
+// Copy of meeting invitations, attendees and responses. It names no provider.
+const (
+	invitationUnsupportedNote = "This account cannot answer meeting invitations here."
+	attendeesUnavailableNote  = "Attendees cannot be invited from this account."
+	meetingEventUnsupported   = "This account cannot change meetings with attendees."
+	attendeeEmailNote         = "Attendees are notified by email when you save."
+	sendResponseNote          = "The organizer is told your answer by email."
+	silentResponseNote        = "The organizer is not told your answer. Their copy of the meeting will not change."
+	declineNote               = "Declining removes this event from your calendar."
+	inviteConfirmMessage      = "Everyone invited is notified by email. Emails that were sent cannot be recalled."
+)
+
+// responseValidationText explains a response the form cannot send.
+func responseValidationText(err error) string {
+	if errors.Is(err, domaincalendar.ErrInvalidResponseComment) {
+		return "The comment must be plain text of at most 1000 characters."
+	}
+	return "This response cannot be sent. Check your choices and try again."
+}
+
+// outcomeText returns the message and tone of a finished or failed answer.
+func (r *responder) outcomeText() (string, theme.Tone) {
+	switch r.phase {
+	case responseSent:
+		return "Your response was accepted. The calendar is syncing to show it.", theme.ToneSuccess
+	case responseUnknown:
+		return "The calendar server may have applied your response. It will not be sent again. " +
+			"Sync every calendar view already synced for this account, then check your response.", theme.ToneWarning
+	case responseChanged:
+		return "This invitation changed while the dialog was open, so nothing was sent. " +
+			"Sync every calendar view already synced for this account, then answer again.", theme.ToneWarning
+	case responseLoadFailed, responseRefused:
+		return responseErrorText(r.err), theme.ToneError
+	default:
+		return "", theme.ToneInfo
+	}
+}
+
+// responseErrorText explains a response that was not applied.
+func responseErrorText(err error) string {
+	if text, ok := commonWriteErrorText(err, "try again"); ok {
+		return text
+	}
+	switch {
+	case errors.Is(err, appcalendar.ErrEventNotRespondable):
+		return "This event is cancelled or no longer an invitation you can answer."
+	case errors.Is(err, appcalendar.ErrEventResponseRejected):
+		return "The calendar server rejected this response. Nothing was sent."
+	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
+		return "Sync every calendar view already synced for this account before answering this invitation."
+	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
+		return "The calendar service returned invitation details that cannot be answered safely."
+	case errors.Is(err, appshared.ErrAccessDenied):
+		return "The calendar server denied access to answer this invitation."
+	case errors.Is(err, appshared.ErrOperationInProgress):
+		return "The calendar is syncing. Answer this invitation when sync finishes."
+	case errors.Is(err, appshared.ErrUnsupportedOperation):
+		return invitationUnsupportedNote
+	default:
+		return "The response could not be sent. Check the calendar and try again."
+	}
 }
 
 // Notes of the dialog of a repeating event.

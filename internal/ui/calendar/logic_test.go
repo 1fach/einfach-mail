@@ -174,21 +174,21 @@ func TestResolveLocalRefusesSkippedAndRepeatedMinutes(t *testing.T) {
 func TestBuildCreationValidatesTheDraft(t *testing.T) {
 	week := periodForZone(PeriodWeek, applicationtest.AccountID("calendar"), date(2030, time.January, 7), time.UTC, time.Monday)
 	c := newCreateComposer(week, week.Start(), domaincalendar.PendingEventCreation{}, false, "New")
-	if _, err := c.buildCreation(week); err != draftMissingSubject {
+	if _, err := c.buildCreation(week, nil); err != draftMissingSubject {
 		t.Fatalf("empty subject = %v", err)
 	}
 	c.subject = "  Planning  "
 	c.end = c.start
-	if _, err := c.buildCreation(week); err != draftInvalidTime {
+	if _, err := c.buildCreation(week, nil); err != draftInvalidTime {
 		t.Fatalf("empty range = %v", err)
 	}
 	c.start = c.start.AddDate(0, 0, 7)
 	c.end = c.start.Add(time.Hour)
-	if _, err := c.buildCreation(week); err != draftOutsideShownPeriod {
+	if _, err := c.buildCreation(week, nil); err != draftOutsideShownPeriod {
 		t.Fatalf("next week = %v", err)
 	}
 	c.start, c.end = c.start.AddDate(0, 0, -7), c.end.AddDate(0, 0, -7)
-	creation, err := c.buildCreation(week)
+	creation, err := c.buildCreation(week, nil)
 	if err != draftOK || creation.Draft().Subject() != "Planning" || creation.Draft().TimeZone().Value() != "UTC" {
 		t.Fatalf("creation err = %v", err)
 	}

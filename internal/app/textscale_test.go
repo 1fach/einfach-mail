@@ -75,6 +75,13 @@ var textScreens = []textScreen{
 		clicks: []string{"Month", "+4 more"}, ready: "Quarterly Planning", layer: true, pageReady: "Architecture Sync"},
 	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"New event…"}, ready: "New calendar event", layer: true, footer: "Cancel"},
+	{name: "calendar-meeting-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Agenda", "Project Kickoff"}, ready: "Casey Lane"},
+	{name: "calendar-invitation-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Agenda", "Budget Review"}, ready: "Morgan Ellis"},
+	{name: "calendar-response-dialog", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
+		clicks: []string{"Agenda", "Budget Review", "Accept"}, ready: "Send response to organizer", layer: true,
+		pageReady: "Budget Review", footer: "Cancel"},
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		ready: "Einfach Mail Preview"},
 	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
@@ -186,10 +193,32 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 				under[text] = true
 			}
 		}
-		clickWhenReady(t, tt, click)
+		clickRevealing(t, tt, click)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
 	return under
+}
+
+// clickRevealing clicks the control showing text, scrolling the screen under
+// the pointer when a large text size pushed the control below the window.
+func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	for range 8 {
+		tt.Frame()
+		r, ok := tt.Find(text)
+		if !ok {
+			break
+		}
+		err := tt.Click(text)
+		if err == nil {
+			return
+		}
+		if !strings.Contains(err.Error(), "outside the window") {
+			break
+		}
+		tt.Scroll(max(r.X, 0), 500, 0, 300)
+	}
+	clickWhenReady(t, tt, text)
 }
 
 // textHeight returns the height of the box of text, and whether it is drawn.

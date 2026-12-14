@@ -9,6 +9,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 )
@@ -16,7 +17,7 @@ import (
 // canOpenComposer reports whether the dialog may open: writes need a synced
 // week, and a sync must not hold the view's reservation.
 func (v *View) canOpenComposer() bool {
-	return v.composer == nil && !v.status.active() && v.workflow != nil &&
+	return v.composer == nil && v.responder == nil && !v.status.active() && v.workflow != nil &&
 		v.writeReadiness == appshared.CalendarWriteReady
 }
 
@@ -51,12 +52,16 @@ func (v *View) OpenCreateComposer() {
 
 // canOpenEvent reports whether the selected event action is available for
 // event: editing or deleting needs a capability, an all-day event also needs
-// the all-day capability, and an event of a repeating series needs the
-// recurring capability.
+// the all-day capability, an event of a repeating series needs the
+// recurring capability, and an event with attendees needs the meeting
+// capability. An invitation from somebody else and a cancelled event are
+// answered or read, not edited.
 func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 	allDayOK := !event.Time().IsAllDay() || v.supports(domainaccount.CalendarActionWriteAllDayEvents)
 	recurringOK := !event.IsRecurring() || v.supports(domainaccount.CalendarActionWriteRecurringEvents)
-	return allDayOK && recurringOK && v.canOpenComposer() &&
+	meetingOK := !event.HasAttendees() || v.supports(domainaccount.CalendarActionWriteMeetingInvites)
+	editable := !event.IsMeetingInvitation() && !event.IsCancelled()
+	return editable && allDayOK && recurringOK && meetingOK && v.canOpenComposer() &&
 		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
 }
 
@@ -203,9 +208,12 @@ func (v *View) SubmitComposer() {
 }
 
 func (v *View) submitCreation(c *composer) {
-	creation, draftErr := c.buildCreation(v.period)
+	creation, draftErr := c.buildCreation(v.period, v.ownAddresses())
 	if draftErr != draftOK {
 		c.phase, c.draftErr = phaseInvalidDraft, draftErr
+		return
+	}
+	if !c.confirmedToEmail() {
 		return
 	}
 	c.creation, c.phase, c.err = creation, phaseCreating, nil
@@ -351,6 +359,9 @@ func (v *View) submitUpdate(c *composer) {
 		c.phase, c.draftErr = phaseEditInvalid, draftErr
 		return
 	}
+	if !c.confirmedToEmail() {
+		return
+	}
 	c.phase, c.err = phaseSubmitting, nil
 	id, workflow := v.composerID, v.workflow
 	v.spawn(func(ctx context.Context) func() {
@@ -395,6 +406,9 @@ func (v *View) submitSeriesUpdate(c *composer) {
 		c.phase, c.draftErr = phaseEditInvalid, draftErr
 		return
 	}
+	if !c.confirmedToEmail() {
+		return
+	}
 	c.phase, c.err = phaseSubmitting, nil
 	id, workflow := v.composerID, v.workflow
 	v.spawn(func(ctx context.Context) func() {
@@ -410,6 +424,21 @@ func (v *View) submitSeriesUpdate(c *composer) {
 			v.afterEventWrite(seriesUpdateNeedsSync(outcome, err))
 		}
 	})
+}
+
+// ownAddresses returns the addresses the account's user is, which an event
+// cannot invite.
+func (v *View) ownAddresses() []domainmail.Recipient { return v.account.Profile.VerifiedSenders() }
+
+// ConfirmInvites sends the invitations or updates the person confirmed, once.
+func (v *View) ConfirmInvites() {
+	c := v.composer
+	if c == nil {
+		return
+	}
+	// The alert closed itself, clearing confirmInvites, as it returned the choice.
+	c.confirmInvites, c.invitesConfirmed = false, true
+	v.SubmitComposer()
 }
 
 // RequestDelete asks to confirm deleting the loaded event.

@@ -173,6 +173,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 		})
 	})
 	v.buildComposer(c)
+	v.buildResponder(c)
 }
 
 // buildCommands builds the period's commands.

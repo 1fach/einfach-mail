@@ -438,11 +438,33 @@ func (p *previewProvider) DeleteSeriesMaster(context.Context, domaincalendar.Ver
 }
 
 func (p *previewProvider) LoadVersionedInvitation(
-	context.Context,
-	domaincalendar.ViewReference,
-	domainshared.EventID,
-	bool,
+	_ context.Context,
+	view domaincalendar.ViewReference,
+	eventID domainshared.EventID,
+	seriesMaster bool,
 ) (domaincalendar.VersionedInvitation, error) {
+	if seriesMaster {
+		return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+	}
+	version, err := domaincalendar.NewEventVersion("preview-version")
+	if err != nil {
+		return domaincalendar.VersionedInvitation{}, err
+	}
+	for _, event := range previewCalendarEventsForView(view, p.seededAt) {
+		if event.ID() != eventID || !event.CanRespond() {
+			continue
+		}
+		return domaincalendar.NewVersionedInvitation(domaincalendar.VersionedInvitationInput{
+			View:              view,
+			EventID:           eventID,
+			Subject:           event.Subject(),
+			Time:              event.Time(),
+			Organizer:         event.Organizer(),
+			MyResponse:        event.MyResponse(),
+			ResponseRequested: event.ResponseRequested() == domainshared.Some(true),
+			Version:           version,
+		})
+	}
 	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
 }
 
@@ -1361,6 +1383,8 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 		previewStandup(view, "preview-standup-mon", week(0, 8)),
 		previewStandup(view, "preview-standup-wed", week(2, 8)),
 		previewStandup(view, "preview-standup-fri", week(4, 8)),
+		previewOrganizedMeeting(view, "evt-preview-meeting-1", "Project Kickoff", week(3, 10), week(3, 11)),
+		previewInvitation(view, "evt-preview-invite-1", "Budget Review", week(3, 8), week(3, 9)),
 	}
 	events = slices.DeleteFunc(events, func(event domaincalendar.Occurrence) bool {
 		return !event.Time().Overlaps(view.Range())
@@ -1388,6 +1412,77 @@ func previewStandup(view domaincalendar.ViewReference, id string, start time.Tim
 	}
 	occurrence, err = occurrence.WithSeriesMembership(domaincalendar.OccurrenceSeriesInstance, domainshared.Some(masterID))
 	if err != nil {
+		panic(err)
+	}
+	return occurrence
+}
+
+// previewParticipant is a synthetic person at the reserved example.test domain.
+func previewParticipant(local, name string) domaincalendar.Participant {
+	address, err := domainmail.ParseRecipient(local + "@example.test")
+	if err != nil {
+		panic(err)
+	}
+	return domaincalendar.NewParticipant(address, domainshared.Some(name))
+}
+
+// previewAttendee is a synthetic attendee who answered with status.
+func previewAttendee(
+	local, name string,
+	kind domaincalendar.AttendeeType,
+	status domaincalendar.ResponseStatus,
+) domaincalendar.Attendee {
+	participant := previewParticipant(local, name)
+	attendee, err := domaincalendar.NewAttendee(
+		participant.Address(), participant.Name(), kind, domainshared.Some(status),
+	)
+	if err != nil {
+		panic(err)
+	}
+	return attendee
+}
+
+// previewOrganizedMeeting is a meeting the signed-in user organizes, so the
+// details pane lists its attendees and their answers.
+func previewOrganizedMeeting(
+	view domaincalendar.ViewReference,
+	id, subject string,
+	start, end time.Time,
+) domaincalendar.Occurrence {
+	occurrence := mustPreviewOccurrence(view, id, subject, start, end, false, domainshared.None[string]())
+	var patch domaincalendar.OccurrencePatch
+	patch.SetIsOrganizer(domainshared.Some(true))
+	patch.SetOrganizer(domainshared.Some(previewParticipant("preview.user", "Preview User")))
+	patch.SetAttendees([]domaincalendar.Attendee{
+		previewAttendee("avery", "Avery Stone", domaincalendar.AttendeeRequired, domaincalendar.ResponseAccepted),
+		previewAttendee("blake", "Blake Rivers", domaincalendar.AttendeeRequired, domaincalendar.ResponseTentativelyAccepted),
+		previewAttendee("casey", "Casey Lane", domaincalendar.AttendeeOptional, domaincalendar.ResponseNotResponded),
+		previewAttendee("room-4a", "Room 4A", domaincalendar.AttendeeResource, domaincalendar.ResponseAccepted),
+	})
+	if err := patch.ApplyTo(&occurrence); err != nil {
+		panic(err)
+	}
+	return occurrence
+}
+
+// previewInvitation is a meeting someone else organizes and the signed-in user
+// has not answered, so the details pane offers the three answers.
+func previewInvitation(
+	view domaincalendar.ViewReference,
+	id, subject string,
+	start, end time.Time,
+) domaincalendar.Occurrence {
+	occurrence := mustPreviewOccurrence(view, id, subject, start, end, false, domainshared.None[string]())
+	var patch domaincalendar.OccurrencePatch
+	patch.SetIsOrganizer(domainshared.Some(false))
+	patch.SetOrganizer(domainshared.Some(previewParticipant("morgan", "Morgan Ellis")))
+	patch.SetMyResponse(domainshared.Some(domaincalendar.ResponseNotResponded))
+	patch.SetResponseRequested(domainshared.Some(true))
+	patch.SetAttendees([]domaincalendar.Attendee{
+		previewAttendee("morgan", "Morgan Ellis", domaincalendar.AttendeeRequired, domaincalendar.ResponseAccepted),
+		previewAttendee("preview.user", "Preview User", domaincalendar.AttendeeRequired, domaincalendar.ResponseNotResponded),
+	})
+	if err := patch.ApplyTo(&occurrence); err != nil {
 		panic(err)
 	}
 	return occurrence
