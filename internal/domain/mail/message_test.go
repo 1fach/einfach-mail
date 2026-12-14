@@ -104,9 +104,6 @@ func TestIncompleteDeltaPatchCannotCreateAMessage(t *testing.T) {
 	t.Parallel()
 	folder := folderReference(t, "account-1", "folder-1")
 	required := map[string]func(*mail.MessageMetadataPatch){
-		"subject":     func(p *mail.MessageMetadataPatch) { p.SetSubject(shared.Some("Synthetic subject")) },
-		"from":        func(p *mail.MessageMetadataPatch) { p.SetFrom(shared.None[mail.Mailbox]()) },
-		"sender":      func(p *mail.MessageMetadataPatch) { p.SetSender(shared.None[mail.Mailbox]()) },
 		"received_at": func(p *mail.MessageMetadataPatch) { p.SetReceivedAt(time.Unix(0, 0)) },
 		"read_state":  func(p *mail.MessageMetadataPatch) { p.SetReadState(mail.ReadStateRead) },
 	}
@@ -120,6 +117,37 @@ func TestIncompleteDeltaPatchCannotCreateAMessage(t *testing.T) {
 		if _, ok := patch.CompleteMessage(folder, messageID(t, "message-1")); ok {
 			t.Errorf("patch without %s created a message", missing)
 		}
+	}
+}
+
+func TestCompleteDeltaPatchDefaultsOmittedNullableFieldsToNone(t *testing.T) {
+	t.Parallel()
+	folder := folderReference(t, "account-1", "folder-1")
+	var patch mail.MessageMetadataPatch
+	patch.SetReceivedAt(time.Unix(0, 0))
+	patch.SetReadState(mail.ReadStateRead)
+
+	message, ok := patch.CompleteMessage(folder, messageID(t, "draft-1"))
+	if !ok {
+		t.Fatal("patch with received_at and read_state did not create a message")
+	}
+	metadata := message.Metadata()
+	if metadata.Subject().IsSome() || metadata.Origin().From().IsSome() || metadata.Origin().Sender().IsSome() {
+		t.Error("omitted subject, from, and sender did not default to None")
+	}
+
+	cached := syntheticMetadata(t)
+	var later mail.MessageMetadataPatch
+	later.SetReadState(mail.ReadStateUnread)
+	cached.ApplyPatch(later)
+	if subject, _ := cached.Subject().Get(); subject != "Synthetic subject" {
+		t.Errorf("omitted subject changed a cached message to %q", subject)
+	}
+	if from, _ := cached.Origin().From().Get(); from.Address() != "from@example.test" {
+		t.Errorf("omitted from changed a cached message to %q", from.Address())
+	}
+	if sender, _ := cached.Origin().Sender().Get(); sender.Address() != "sender@example.test" {
+		t.Errorf("omitted sender changed a cached message to %q", sender.Address())
 	}
 }
 

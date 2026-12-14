@@ -663,6 +663,10 @@ The reference behavior was read for behavior only and nothing was copied: `wino-
 
 Sending a saved draft needs `MailActionSaveDraft` and `MailActionSend`, and also `MailActionSendFromAlias` when the draft's From is an alias. A From that is not one of the account's verified senders is refused with `ErrSenderNotAllowed` before any marker or request, as for every other send.
 
+### Folder delta of an unsent draft
+
+Graph folder delta returns an unsent draft with `subject`, `receivedDateTime`, `isRead` and `isDraft: true` but omits `from` and `sender` (omitted, not JSON `null`), and omits `subject` when it is empty. `MessageMetadataPatch.CompleteMessage` therefore requires only `received_at` and `read_state` to create a message, and an omitted subject, from, sender or other optional field becomes `None`. A message already in the cache is unaffected, because `ApplyPatch` keeps the cached value of an omitted field and clears it only for an explicit `null`. Message search decodes records the same way, so an unsent draft is also a search hit.
+
 ### Local versus server draft identity
 
 An unsaved draft lives in memory only. The cache gets no local-only row and no fake message ID, so `mail_messages` holds server messages and nothing else.

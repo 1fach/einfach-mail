@@ -90,6 +90,91 @@ func TestIsDraftFlagRoundTripsThroughTheEncryptedCache(t *testing.T) {
 	check("after explicit unknown")
 }
 
+// draftUpsert builds the patch Graph delta yields for a saved draft: it omits from and
+// sender, and omits the subject when it is empty.
+func draftUpsert(id domainshared.MessageID, subject domainshared.Option[string], received time.Time) domainmail.DeltaChange {
+	var patch domainmail.MessageMetadataPatch
+	if value, ok := subject.Get(); ok {
+		patch.SetSubject(domainshared.Some(value))
+	}
+	patch.SetReceivedAt(received)
+	patch.SetReadState(domainmail.ReadStateRead)
+	patch.SetIsDraft(domainshared.Some(true))
+	return domainmail.NewUpsertChange(id, patch)
+}
+
+func TestSavedDraftWithoutFromOrSenderIsCached(t *testing.T) {
+	t.Parallel()
+
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	drafts := seedFolder(t, env, "drafts")
+	cutoff := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	state, err := env.cache.EnsureFolderSyncState(ctx, drafts, cutoff)
+	if err != nil {
+		t.Fatalf("EnsureFolderSyncState failed: %v", err)
+	}
+	titled := applicationtest.MessageID("titled")
+	untitled := applicationtest.MessageID("untitled")
+	commitPage(t, env, drafts, state, []domainmail.DeltaChange{
+		draftUpsert(titled, domainshared.Some("Synthetic draft"), cutoff.Add(2*time.Hour)),
+		draftUpsert(untitled, domainshared.None[string](), cutoff.Add(time.Hour)),
+	}, cutoff.Add(3*time.Hour))
+
+	messages, err := env.cache.ListMessages(ctx, drafts)
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("ListMessages = %d messages, %v, want both drafts", len(messages), err)
+	}
+	for _, message := range messages {
+		metadata := message.Metadata()
+		if metadata.IsDraft() != domainshared.Some(true) {
+			t.Errorf("%s IsDraft = %v, want Some(true)", message.ID().Value(), metadata.IsDraft())
+		}
+		if metadata.Origin().From().IsSome() || metadata.Origin().Sender().IsSome() {
+			t.Errorf("%s has a from or sender, want None", message.ID().Value())
+		}
+		wantSubject := domainshared.None[string]()
+		if message.ID() == titled {
+			wantSubject = domainshared.Some("Synthetic draft")
+		}
+		if metadata.Subject() != wantSubject {
+			t.Errorf("%s subject = %v, want %v", message.ID().Value(), metadata.Subject(), wantSubject)
+		}
+	}
+}
+
+func TestDraftUpdateWithoutFromOrSenderKeepsTheCachedOnes(t *testing.T) {
+	t.Parallel()
+
+	env := newMailTestEnv(t)
+	ctx := context.Background()
+	drafts := seedFolder(t, env, "drafts")
+	cutoff := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	state, err := env.cache.EnsureFolderSyncState(ctx, drafts, cutoff)
+	if err != nil {
+		t.Fatalf("EnsureFolderSyncState failed: %v", err)
+	}
+	id := applicationtest.MessageID("draft")
+	state = commitPage(t, env, drafts, state, []domainmail.DeltaChange{
+		upsertWithIsDraft(id, cutoff.Add(time.Hour), &[]domainshared.Option[bool]{domainshared.Some(true)}[0]),
+	}, cutoff.Add(2*time.Hour))
+	commitPage(t, env, drafts, state, []domainmail.DeltaChange{
+		draftUpsert(id, domainshared.Some("Edited draft"), cutoff.Add(time.Hour)),
+	}, cutoff.Add(3*time.Hour))
+
+	read, found, err := env.cache.ReadMessage(ctx, drafts, id)
+	if err != nil || !found {
+		t.Fatalf("ReadMessage = %v, %v", found, err)
+	}
+	metadata := read.Message.Metadata()
+	if subject, _ := metadata.Subject().Get(); subject != "Edited draft" {
+		t.Errorf("subject = %q, want the edit", subject)
+	}
+	if from, ok := metadata.Origin().From().Get(); !ok || from.Address() != "ada@example.test" {
+		t.Errorf("from = (%v, %v), want the cached sender kept", from, ok)
+	}
+}
+
 func TestMovedMessageKeepsItsDraftFlag(t *testing.T) {
 	t.Parallel()
 
