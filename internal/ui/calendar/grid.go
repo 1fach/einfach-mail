@@ -19,6 +19,9 @@ const (
 	timeAxisWidth    float32 = 56
 	dayHeaderHeight  float32 = 40
 	allDayChipHeight float32 = 24
+	// eventStripeWidth is the width of the stripe in a calendar's accent color
+	// at the start of an event bar.
+	eventStripeWidth float32 = 3
 )
 
 // minuteOffset is the distance of minute below midnight in the hour grid.
@@ -166,15 +169,15 @@ func (v *View) eventButton(c *ui.Context, event displayEvent, p theme.Palette) (
 		AccessSelected(selected).
 		Bind(v.eventFocus.Handle(key)).
 		Radius(theme.RadiusControl).
-		Padding(theme.SpaceXXS, theme.SpaceXS).
+		Padding(theme.SpaceXXS, theme.SpaceXS, theme.SpaceXXS, theme.SpaceXS+eventStripeWidth).
 		Margin(0, 1).
 		ClipY().
-		Border(1, p.Primary).
 		OnClick(func() { v.activateEvent(key) })
+	colors := v.colorsOf(event, p)
 	if selected {
-		card.Background(p.Primary)
+		card.Background(colors.SelectedFill).Border(1, colors.SelectedFill)
 	} else {
-		card.Background(p.ListActive)
+		card.Background(colors.Fill).Border(1, colors.Border)
 	}
 	return card, selected
 }
@@ -184,28 +187,46 @@ func (v *View) eventButton(c *ui.Context, event displayEvent, p theme.Palette) (
 func (v *View) buildEventCard(c *ui.Context, event displayEvent, p theme.Palette) ui.Element {
 	card, selected := v.eventButton(c, event, p)
 	return card.Children(func() {
+		v.buildEventStripe(c, event, selected, p)
 		if event.span.allDay {
-			buildChipTitle(c, event, selected, p)
+			v.buildChipTitle(c, event, selected, p)
 			return
 		}
 		ui.Column(c).FillWidth().Gap(theme.SpaceXXS).Children(func() {
-			title := buildChipTitle(c, event, selected, p)
-			when := ui.Text(c, event.timeLabel).FontSize(theme.Caption(c)).SingleLine()
-			if selected {
-				title.TextColor(p.OnPrimary)
-				when.TextColor(p.OnPrimary)
-			}
+			v.buildChipTitle(c, event, selected, p)
+			ui.Text(c, event.timeLabel).FontSize(theme.Caption(c)).SingleLine().
+				TextColor(v.eventTextColor(event, selected, p))
 		})
 	})
 }
 
-// buildChipTitle writes an event's title on one line.
-func buildChipTitle(c *ui.Context, event displayEvent, selected bool, p theme.Palette) ui.Element {
-	title := ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine()
+// buildChipTitle writes an event's title on one line, in its calendar's text
+// color.
+func (v *View) buildChipTitle(c *ui.Context, event displayEvent, selected bool, p theme.Palette) ui.Element {
+	return ui.Text(c, eventSubject(event.event)).FontSize(theme.Caption(c)).Bold().SingleLine().
+		TextColor(v.eventTextColor(event, selected, p))
+}
+
+// eventTextColor is the color of the text on an event's bar: its calendar's text
+// color, or the one for a selected bar.
+func (v *View) eventTextColor(event displayEvent, selected bool, p theme.Palette) ui.Color {
+	colors := v.colorsOf(event, p)
 	if selected {
-		title.TextColor(p.OnPrimary)
+		return colors.SelectedText
 	}
-	return title
+	return colors.Text
+}
+
+// buildEventStripe draws the stripe in the calendar's accent color at the start
+// of an event bar. A selected bar has the color of its text, which contrasts
+// with the selected fill.
+func (v *View) buildEventStripe(c *ui.Context, event displayEvent, selected bool, p theme.Palette) {
+	colors := v.colorsOf(event, p)
+	stripe := colors.Accent
+	if selected {
+		stripe = colors.SelectedText
+	}
+	ui.Box(c.Key("event-stripe")).Absolute().Top(0).Bottom(0).Left(0).Width(eventStripeWidth).Background(stripe)
 }
 
 // timeUntilNextMinute is how long until the wall clock reaches the next minute.

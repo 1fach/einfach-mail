@@ -17,6 +17,9 @@ import (
 // text size.
 const miniMonthDayHeight float32 = 28
 
+// calendarNavigationLabel names the navigation pane's scrolling region.
+const calendarNavigationLabel = "Calendar navigation"
+
 // layoutLabels are the switcher segments, in Layout order.
 var layoutLabels = []string{"Grid", "Agenda"}
 
@@ -50,15 +53,23 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 				Children(func() { ui.Icon(c, icons.Sync).FontSize(theme.Subtitle(c)) })
 			return
 		}
-		v.buildMiniMonth(c)
-		ui.Row(c.Key("calendar-nav-actions")).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-			ui.Button(c.Key("calendar-nav-today"), "Today").Label("Go to today").
-				Disabled(v.showsToday()).OnClick(v.ShowToday)
-			ui.Button(c.Key("calendar-nav-sync"), "Sync").Label("Sync calendar").
-				Disabled(v.status.active()).OnClick(v.Refresh)
+		// The month, the commands and the calendar list scroll together, so a
+		// long list of calendars never pushes the layout switcher out of reach.
+		ui.Scroll(c.Key("calendar-nav-scroll")).Grow(1).Basis(0).MinHeight(0).
+			Role(ui.RoleRegion).Label(calendarNavigationLabel).Children(func() {
+			ui.Column(c.Key("calendar-nav-body")).Gap(theme.SpaceM).Children(func() {
+				v.buildMiniMonth(c)
+				ui.Row(c.Key("calendar-nav-actions")).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
+					ui.Button(c.Key("calendar-nav-today"), "Today").Label("Go to today").
+						Disabled(v.showsToday()).OnClick(v.ShowToday)
+					ui.Button(c.Key("calendar-nav-sync"), "Sync").Label("Sync calendar").
+						Disabled(v.status.active()).OnClick(v.Refresh)
+				})
+				v.buildSyncAge(c)
+				ui.Segmented(c.Key("calendar-nav-layout"), &v.layout, layoutLabels...).FillEqually().Label("Calendar layout")
+				v.buildCalendarList(c)
+			})
 		})
-		v.buildSyncAge(c)
-		ui.Segmented(c.Key("calendar-nav-layout"), &v.layout, layoutLabels...).FillEqually().Label("Calendar layout")
 	})
 }
 
@@ -215,6 +226,7 @@ func (v *View) buildNotices(c *ui.Context) {
 		status.ActionLabel, status.OnAction = rebuildLabel(v.period.Kind()), v.RebuildPeriod
 	}
 	components.InfoBar(c, status)
+	v.buildCalendarNotice(c)
 	if v.period.IsUTCFallback() {
 		components.InfoBar(c, components.InfoBarSpec{ID: "calendar-utc", Tone: theme.ToneWarning, Message: utcFallbackMessage})
 	}

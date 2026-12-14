@@ -67,6 +67,7 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 	place.Focus = v.eventFocus.Handle(key)
 	place.OnActivate = func() { v.activateEvent(key) }
 	components.ListOption(c, place, func() {
+		v.buildCalendarDot(c, event, false, p)
 		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
 		ui.Column(c).Grow(1).Children(func() {
 			ui.Text(c, eventSubject(event.event)).Bold().SingleLine()
@@ -131,6 +132,7 @@ func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
 			Role(ui.RoleRegion).Label("Event details").
 			Children(func() {
 				ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+				v.buildEventCalendar(c, selected, p)
 				ui.Text(c, v.eventTimeRange(selected))
 				if location, ok := event.Location().Get(); ok && location != "" {
 					ui.Text(c, "Location: "+location)
@@ -169,6 +171,10 @@ func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurre
 
 func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {
 	event := selected.event
+	if !event.Reference().IsPrimaryCalendar() {
+		buildFieldNote(c, "event-calendar-readonly", secondaryReadOnlyNote)
+		return
+	}
 	if event.IsMeetingInvitation() {
 		v.buildResponseActions(c, event)
 		return

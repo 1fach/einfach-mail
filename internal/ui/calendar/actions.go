@@ -60,7 +60,7 @@ func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 	allDayOK := !event.Time().IsAllDay() || v.supports(domainaccount.CalendarActionWriteAllDayEvents)
 	recurringOK := !event.IsRecurring() || v.supports(domainaccount.CalendarActionWriteRecurringEvents)
 	meetingOK := !event.HasAttendees() || v.supports(domainaccount.CalendarActionWriteMeetingInvites)
-	editable := !event.IsMeetingInvitation() && !event.IsCancelled()
+	editable := event.Reference().IsPrimaryCalendar() && !event.IsMeetingInvitation() && !event.IsCancelled()
 	return editable && allDayOK && recurringOK && meetingOK && v.canOpenComposer() &&
 		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
 }

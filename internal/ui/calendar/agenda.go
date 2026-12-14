@@ -13,12 +13,29 @@ import (
 // agendaKey identifies one event on one day. An event that spans days has a
 // key for each day it shows on.
 type agendaKey struct {
-	date    components.Date
-	eventID domainshared.EventID
+	date components.Date
+	// calendarID names a secondary calendar and is empty for the primary
+	// one, so events of two calendars never share a key.
+	calendarID string
+	eventID    domainshared.EventID
 }
 
 // eventKey writes key as a widget key, unique among the week's events.
-func eventKey(key agendaKey) string { return dateKey(key.date) + "/" + key.eventID.Value() }
+func eventKey(key agendaKey) string {
+	if key.calendarID != "" {
+		return dateKey(key.date) + "@" + key.calendarID + "/" + key.eventID.Value()
+	}
+	return dateKey(key.date) + "/" + key.eventID.Value()
+}
+
+// calendarKeyOf is the calendar an event belongs to as a map key: the empty
+// string for the primary calendar.
+func calendarKeyOf(event domaincalendar.Occurrence) string {
+	if id, secondary := event.Reference().CalendarID().Get(); secondary {
+		return id.Value()
+	}
+	return ""
+}
 
 // displayEvent is what one event shows on one day.
 type displayEvent struct {
@@ -28,8 +45,11 @@ type displayEvent struct {
 	// zone once; spokenTimeLabel adds it for the accessible name.
 	timeLabel       string
 	spokenTimeLabel string
-	span            eventSpan
-	sortKey         eventSortKey
+	// calendarName is the name of the event's calendar. The view fills it when
+	// more than one calendar is shown, so a spoken label tells them apart.
+	calendarName string
+	span         eventSpan
+	sortKey      eventSortKey
 }
 
 // eventSortKey orders a day's events: all-day first, then by start, then by
@@ -137,7 +157,7 @@ type dayRange struct {
 // day, or false when it does not overlap the day.
 func (d dayRange) displayEvent(event domaincalendar.Occurrence, index int) (displayEvent, bool) {
 	date, dayStart, dayEnd, zone := d.date, d.start, d.end, d.zone
-	display := displayEvent{key: agendaKey{date: date, eventID: event.ID()}, event: event}
+	display := displayEvent{key: agendaKey{date: date, calendarID: calendarKeyOf(event), eventID: event.ID()}, event: event}
 	if startDate, endDate, allDay := event.Time().AllDay(); allDay {
 		if compareDates(fromDomainDate(startDate), date) > 0 || compareDates(date, fromDomainDate(endDate)) >= 0 {
 			return displayEvent{}, false

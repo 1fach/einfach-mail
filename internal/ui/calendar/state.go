@@ -81,7 +81,23 @@ type View struct {
 	regionRead  bool
 	loadPending bool
 
-	events          []domaincalendar.Occurrence
+	events []domaincalendar.Occurrence
+	// calendars is the cached calendar list, primary first, and styles what
+	// each one's events show, by calendar key. syncedCalendars says which
+	// secondary calendars have synced this period. calendarVisible holds each
+	// calendar's checkbox: a checkbox writes its own flag, so the flags are
+	// pointers.
+	calendars       []domaincalendar.Calendar
+	styles          map[string]calendarStyle
+	syncedCalendars map[domaincalendar.CalendarID]bool
+	calendarVisible map[domaincalendar.CalendarID]*bool
+	// calendarWarn says a calendar did not refresh: the list, or a secondary
+	// calendar. cursorRejected says a secondary calendar's saved sync position
+	// was rejected, which a rebuild repairs. visibilityBusy holds the
+	// checkboxes while a change of visibility is stored and loaded.
+	calendarWarn    bool
+	cursorRejected  bool
+	visibilityBusy  bool
 	pendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
 	lastSync        time.Time
 	writeReadiness  appshared.CalendarWriteReadiness
@@ -140,6 +156,7 @@ func NewView(opts Options) *View {
 		cancel:            cancel,
 		postUIFn:          opts.PostUI,
 		moreListOpen:      map[components.Date]*bool{},
+		calendarVisible:   map[domaincalendar.CalendarID]*bool{},
 		periodChoice:      int(PeriodWeek),
 	}
 	v.anchor = clock.Today()
@@ -199,7 +216,13 @@ func (v *View) today() components.Date {
 
 // periodAgenda returns the shown period's events as the views show them.
 func (v *View) periodAgenda() periodAgenda {
-	return buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
+	agenda := buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
+	if v.showsCalendarNames() {
+		for i := range agenda.events {
+			agenda.events[i].calendarName = v.styles[agenda.events[i].key.calendarID].name
+		}
+	}
+	return agenda
 }
 
 // spawn runs work off the UI thread and applies its result there unless the
@@ -259,9 +282,12 @@ func (v *View) refresh(
 			return func() { v.finishRefresh(id, appcalendar.Snapshot{}, err, nil) }
 		}
 		v.postUI(func() { v.showCached(id, cached) })
-		_, syncErr := run(workflow, ctx, view)
+		report, syncErr := run(workflow, ctx, view)
 		snapshot, err := workflow.LoadCachedView(ctx, view)
-		return func() { v.finishRefresh(id, snapshot, err, syncErr) }
+		return func() {
+			v.noteCalendarSync(id, report)
+			v.finishRefresh(id, snapshot, err, syncErr)
+		}
 	})
 }
 
@@ -318,6 +344,7 @@ func (v *View) reloadCachedView() {
 // applySnapshot shows a snapshot and drops a selection whose event is gone.
 func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
 	v.events = snapshot.Events
+	v.applyCalendars(snapshot)
 	v.pendingCreation = snapshot.PendingCreation
 	v.writeReadiness = snapshot.WriteReadiness
 	if last, ok := snapshot.SyncState.LastSynchronizedAt().Get(); ok {
