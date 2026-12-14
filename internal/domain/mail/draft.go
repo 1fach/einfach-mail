@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -38,10 +39,11 @@ func (s ReplySource) Format(state fmt.State, _ rune) { shared.WriteFormatted(sta
 
 // Draft is an in-memory plain-text message ready for explicit submission.
 type Draft struct {
-	recipient Recipient
-	subject   Subject
-	body      string
-	from      shared.Option[Recipient]
+	recipient   Recipient
+	subject     Subject
+	body        string
+	from        shared.Option[Recipient]
+	attachments []OutgoingAttachment
 }
 
 // NewDraft creates a message draft with a validated recipient and subject.
@@ -69,6 +71,35 @@ func (d Draft) WithFrom(from Recipient) Draft {
 // From returns the chosen sender, or none for the account's primary address.
 func (d Draft) From() shared.Option[Recipient] { return d.from }
 
+// WithAttachments returns a copy carrying validated outgoing file attachments.
+func (d Draft) WithAttachments(list []OutgoingAttachment) (Draft, error) {
+	if err := ValidateOutgoingAttachments(list); err != nil {
+		return Draft{}, err
+	}
+	if len(list) == 0 {
+		d.attachments = nil
+		return d, nil
+	}
+	cloned := make([]OutgoingAttachment, len(list))
+	for i, att := range list {
+		cloned[i] = OutgoingAttachment{
+			name:        att.name,
+			contentType: att.contentType,
+			data:        att.Bytes(),
+		}
+	}
+	d.attachments = cloned
+	return d, nil
+}
+
+// Attachments returns a defensive copy of the draft's outgoing attachments.
+func (d Draft) Attachments() []OutgoingAttachment {
+	if len(d.attachments) == 0 {
+		return nil
+	}
+	return slices.Clone(d.attachments)
+}
+
 // PendingSend creates the body-free operation marker saved before submission.
 func (d Draft) PendingSend(accountID shared.AccountID, attempt SendAttempt) PendingSend {
 	return NewPendingNewMessage(accountID, attempt, d.recipient, d.subject)
@@ -78,6 +109,9 @@ func (Draft) String() string {
 	return "Draft{recipient: " + shared.Redacted + ", subject: " + shared.Redacted +
 		", body: " + shared.Redacted + "}"
 }
+
+// GoString prints the redacted form for %#v.
+func (d Draft) GoString() string { return d.String() }
 
 // Format prints the redacted form for every verb.
 func (d Draft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.String()) }
