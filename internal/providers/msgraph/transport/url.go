@@ -51,6 +51,10 @@ const (
 	MaxCalendarDeltaURLBytes = 16 * 1024
 	// MaxFolderDeltaURLBytes bounds folder hierarchy delta continuation URLs.
 	MaxFolderDeltaURLBytes = 16 * 1024
+	// MessageAttachmentsSelect is the Graph $select projection for listing message attachments.
+	MessageAttachmentsSelect = "id,name,contentType,size,isInline"
+	// MaxAttachmentUploadURLBytes bounds provider-supplied attachment upload session URLs.
+	MaxAttachmentUploadURLBytes = 16 * 1024
 )
 
 // URL is a validated Microsoft Graph URL belonging to a configured Authority.
@@ -77,6 +81,33 @@ func (URL) String() string {
 // GoString prevents URL disclosure via %#v.
 func (URL) GoString() string {
 	return "GraphURL(<redacted>)"
+}
+
+// UploadSessionURL is a validated Microsoft Graph attachment upload session URL.
+// It is distinct from URL so bearer tokens can never be attached to upload PUT/DELETE calls.
+// All fmt verbs print a redacted placeholder.
+type UploadSessionURL struct {
+	raw string
+}
+
+// Raw returns the exact validated upload session URL string without normalization.
+func (u UploadSessionURL) Raw() string {
+	return u.raw
+}
+
+// Format prints a redacted representation for every fmt verb.
+func (UploadSessionURL) Format(state fmt.State, _ rune) {
+	shared.WriteFormatted(state, "GraphUploadSessionURL(<redacted>)")
+}
+
+// String prevents accidental upload URL or SAS token disclosure.
+func (UploadSessionURL) String() string {
+	return "GraphUploadSessionURL(<redacted>)"
+}
+
+// GoString prevents upload URL disclosure via %#v.
+func (UploadSessionURL) GoString() string {
+	return "GraphUploadSessionURL(<redacted>)"
 }
 
 type graphOrigin struct {
@@ -462,6 +493,142 @@ func (a Authority) MessageCreateForwardURL(messageID string) (URL, error) {
 // MessageSendDraftURL returns POST /v1.0/me/messages/{id}/send.
 func (a Authority) MessageSendDraftURL(messageID string) (URL, error) {
 	return a.messageActionURL(messageID, "send")
+}
+
+// MessageAttachmentsURL returns GET /v1.0/me/messages/{id}/attachments?$select=id,name,contentType,size,isInline.
+func (a Authority) MessageAttachmentsURL(messageID string) (URL, error) {
+	escapedMsg, err := escapeStrictPathSegment(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/messages/"+escapedMsg+"/attachments", "$select="+url.QueryEscape(MessageAttachmentsSelect))
+}
+
+// MessageAttachmentsCreateURL returns POST /v1.0/me/messages/{id}/attachments.
+func (a Authority) MessageAttachmentsCreateURL(messageID string) (URL, error) {
+	escapedMsg, err := escapeStrictPathSegment(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/messages/"+escapedMsg+"/attachments", "")
+}
+
+// MessageAttachmentValueURL returns GET /v1.0/me/messages/{id}/attachments/{attId}/$value.
+func (a Authority) MessageAttachmentValueURL(messageID, attachmentID string) (URL, error) {
+	escapedMsg, err := escapeStrictPathSegment(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	escapedAtt, err := escapeStrictPathSegment(attachmentID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/messages/"+escapedMsg+"/attachments/"+escapedAtt+"/$value", "")
+}
+
+// MessageAttachmentCreateUploadSessionURL returns POST /v1.0/me/messages/{id}/attachments/createUploadSession.
+func (a Authority) MessageAttachmentCreateUploadSessionURL(messageID string) (URL, error) {
+	escapedMsg, err := escapeStrictPathSegment(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL("me/messages/"+escapedMsg+"/attachments/createUploadSession", "")
+}
+
+var allowedUploadSessionDomains = []string{
+	"graph.microsoft.com",
+	"outlook.office.com",
+	"outlook.office365.com",
+	"outlook.com",
+	"live.com",
+	"1drv.com",
+	"sharepoint.com",
+}
+
+// AttachmentUploadSessionURL validates a provider-supplied uploadUrl for large attachment
+// chunk uploads without normalizing it. In loopback mode it pins exact a.origin; in
+// production mode it requires HTTPS port 443 and a non-IP hostname matching the allowed
+// Microsoft upload domains.
+func (a Authority) AttachmentUploadSessionURL(raw string) (UploadSessionURL, error) {
+	if raw == "" {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if len(raw) > MaxAttachmentUploadURLBytes {
+		return UploadSessionURL{}, ErrResponseTooLarge
+	}
+	if hasUserInfoSeparator(raw) {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || parsed.Fragment != "" || parsed.Opaque != "" {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if !hasSafeUploadPath(parsed) {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if a.allowLoopback {
+		origin, err := originFromURL(parsed)
+		if err != nil || origin != a.origin {
+			return UploadSessionURL{}, ErrUnsafeLink
+		}
+		return UploadSessionURL{raw: raw}, nil
+	}
+	if !strings.EqualFold(parsed.Scheme, "https") {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if port := parsed.Port(); port != "" && port != "443" {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" || strings.HasSuffix(host, ".") {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	if !isAllowedUploadSessionHost(host) {
+		return UploadSessionURL{}, ErrUnsafeLink
+	}
+	return UploadSessionURL{raw: raw}, nil
+}
+
+func isAllowedUploadSessionHost(host string) bool {
+	for _, domain := range allowedUploadSessionDomains {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSafeUploadPath(u *url.URL) bool {
+	escaped := u.EscapedPath()
+	if !strings.HasPrefix(escaped, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(escaped, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func escapeStrictPathSegment(seg string) (string, error) {
+	if seg == "" || seg == "." || seg == ".." {
+		return "", ErrInvalidRecord
+	}
+	for _, r := range seg {
+		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' {
+			return "", ErrInvalidRecord
+		}
+	}
+	return url.PathEscape(seg), nil
 }
 
 // MailSendURL returns POST /v1.0/me/sendMail.

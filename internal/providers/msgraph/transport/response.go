@@ -702,6 +702,100 @@ func graphErrorCode(body []byte) (string, bool) {
 	return code, true
 }
 
+func classifyAttachmentValueRead(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case http.StatusNotFound:
+		return nil, ErrAttachmentNotFound
+	case http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if errors.Is(err, ErrResponseTooLarge) {
+			return nil, ErrAttachmentTooLarge
+		}
+		return body, err
+	default:
+		return nil, ErrTransport
+	}
+}
+
+// classifyAttachmentDraftCreate classifies POST /v1.0/me/messages when preparing a
+// temporary draft for a message with attachments. Because SendDraft has not been
+// dispatched yet, failures never yield ErrSendOutcomeUnknown.
+func classifyAttachmentDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		return nil, ErrAttachmentTooLarge
+	case resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrAttachmentUploadFailed
+		}
+		return body, nil
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, classifySendDenial(resp, maxBytes, ErrSendRejected)
+	default:
+		return nil, ErrAttachmentUploadFailed
+	}
+}
+
+// classifyAttachmentPreSendWrite classifies POST /attachments and
+// POST /attachments/createUploadSession before SendDraft is dispatched.
+// Never returns ErrSendOutcomeUnknown.
+func classifyAttachmentPreSendWrite(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case http.StatusRequestEntityTooLarge:
+		return nil, ErrAttachmentTooLarge
+	case http.StatusNotFound:
+		return nil, ErrMessageNotFound
+	case http.StatusOK, http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrAttachmentUploadFailed
+		}
+		return body, nil
+	default:
+		return nil, ErrAttachmentUploadFailed
+	}
+}
+
+func classifyUploadChunkResponse(resp *http.Response, isFinal bool, now time.Time) error {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusCreated:
+		if isFinal {
+			return nil
+		}
+		return ErrAttachmentUploadFailed
+	case http.StatusAccepted:
+		if !isFinal {
+			return nil
+		}
+		return ErrAttachmentUploadFailed
+	case http.StatusRequestEntityTooLarge:
+		return ErrAttachmentTooLarge
+	case http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	default:
+		return ErrAttachmentUploadFailed
+	}
+}
+
 func isSuccessStatus(code int) bool     { return code >= 200 && code <= 299 }
 func isRedirectionStatus(code int) bool { return code >= 300 && code <= 399 }
 func isClientErrorStatus(code int) bool { return code >= 400 && code <= 499 }

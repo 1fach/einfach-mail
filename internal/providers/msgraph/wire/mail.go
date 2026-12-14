@@ -378,8 +378,13 @@ func (a *API) SetMessageJunkStatus(
 	return a.MoveMessage(ctx, req.MessageID, req.Destination, token)
 }
 
-// SendMail submits a single plain-text POST /me/sendMail request.
+// SendMail submits a single plain-text POST /me/sendMail request when draft has no
+// attachments, or creates a temporary draft, uploads attachments, and dispatches
+// POST /me/messages/{draftId}/send once when attachments are present.
 func (a *API) SendMail(ctx context.Context, draft mail.Draft, token *auth.AccessToken) error {
+	if attachments := draft.Attachments(); len(attachments) > 0 {
+		return a.sendMailWithAttachments(ctx, draft, attachments, token)
+	}
 	target, err := a.authority.MailSendURL()
 	if err != nil {
 		return err
