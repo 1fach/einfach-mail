@@ -35,7 +35,8 @@ func TestCalendarColorsFallBackToTheAccentOutsideTheTokens(t *testing.T) {
 	for name, p := range categoryPalettes() {
 		t.Run(name, func(t *testing.T) {
 			none := p.CalendarColors(-1)
-			if none.Dot != p.Primary || none.SelectedFill != p.Primary || none.SelectedText != p.OnPrimary {
+			if none.Dot != p.Primary || none.SelectedFill != p.Primary || none.SelectedText != p.OnPrimary ||
+				none.Fill != p.ListActive || none.Border != p.ControlBorder || none.Accent != p.Primary || none.Text != p.Text {
 				t.Fatalf("neutral token = %+v, want the palette accent", none)
 			}
 			for _, token := range []int{-1000, -2, CalendarColorCount, CalendarColorCount + 1, 1 << 30} {
