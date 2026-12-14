@@ -72,6 +72,14 @@ var (
 	ErrFolderNotFound = errors.New("folder not found")
 	// ErrMessageNotFound reports that Graph has no such message, so a write did nothing.
 	ErrMessageNotFound = errors.New("message not found")
+	// ErrAttachmentNotFound reports that Graph has no such attachment (HTTP 404).
+	ErrAttachmentNotFound = errors.New("attachment not found")
+	// ErrAttachmentTooLarge reports an attachment exceeding the allowed size limit (HTTP 413 or byte cap).
+	ErrAttachmentTooLarge = errors.New("attachment too large")
+	// ErrAttachmentUploadFailed reports a pre-send attachment draft/upload failure before dispatch.
+	ErrAttachmentUploadFailed = errors.New("attachment upload failed")
+	// ErrAttachmentUploadCanceled reports that a pre-send attachment upload was canceled before dispatch.
+	ErrAttachmentUploadCanceled = errors.New("attachment upload canceled")
 
 	// ErrCalendarEventCreationRejected reports an explicit client-side rejection of event creation.
 	ErrCalendarEventCreationRejected = errors.New("calendar event creation rejected")

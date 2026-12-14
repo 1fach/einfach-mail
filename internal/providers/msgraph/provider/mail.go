@@ -198,6 +198,29 @@ func (p *Provider) FetchMessageBody(
 	})
 }
 
+// ListMessageAttachments lists attachment metadata for messageID on demand.
+func (p *Provider) ListMessageAttachments(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+) ([]domainmail.Attachment, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) ([]domainmail.Attachment, error) {
+		return p.api.ListMessageAttachments(opCtx, messageID, token)
+	})
+}
+
+// DownloadMessageAttachment downloads raw bytes for one file attachment on demand.
+func (p *Provider) DownloadMessageAttachment(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID shared.MessageID,
+	attachmentID domainmail.AttachmentID,
+) ([]byte, error) {
+	return runMailOp(ctx, p, folder.AccountID(), func(opCtx context.Context, token *auth.AccessToken) ([]byte, error) {
+		return p.api.DownloadMessageAttachment(opCtx, messageID, attachmentID, token)
+	})
+}
+
 // SetMessageReadState updates one message's read state without retrying.
 func (p *Provider) SetMessageReadState(
 	ctx context.Context,
@@ -673,6 +696,14 @@ func mapMailGraphError(err error) error {
 		return &appmail.EmptyFolderTooLargeError{Limit: wire.EmptyFolderMaxMessages}
 	case errors.Is(err, transport.ErrMessageNotFound):
 		return appmail.ErrMessageChanged
+	case errors.Is(err, transport.ErrAttachmentNotFound):
+		return appmail.ErrAttachmentNotFound
+	case errors.Is(err, transport.ErrAttachmentTooLarge):
+		return appmail.ErrAttachmentTooLarge
+	case errors.Is(err, transport.ErrAttachmentUploadFailed):
+		return appmail.ErrAttachmentUploadFailed
+	case errors.Is(err, transport.ErrAttachmentUploadCanceled):
+		return appmail.ErrAttachmentUploadCanceled
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:
@@ -696,6 +727,14 @@ func mapSendGraphError(err error) error {
 		return appmail.ErrSendRejected
 	case errors.Is(err, transport.ErrSendOutcomeUnknown):
 		return appmail.ErrSendOutcomeUnknown
+	case errors.Is(err, transport.ErrAttachmentNotFound):
+		return appmail.ErrAttachmentNotFound
+	case errors.Is(err, transport.ErrAttachmentTooLarge):
+		return appmail.ErrAttachmentTooLarge
+	case errors.Is(err, transport.ErrAttachmentUploadFailed):
+		return appmail.ErrAttachmentUploadFailed
+	case errors.Is(err, transport.ErrAttachmentUploadCanceled):
+		return appmail.ErrAttachmentUploadCanceled
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	default:

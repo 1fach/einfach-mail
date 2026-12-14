@@ -3,8 +3,11 @@ package transport
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +57,8 @@ const (
 	ReadServerDraft
 	// ReadDraftByOperationID lists the drafts tagged with one operation ID.
 	ReadDraftByOperationID
+	// ReadMessageAttachments lists attachment metadata for one message.
+	ReadMessageAttachments
 )
 
 // FolderDeltaOperation distinguishes initial vs continuation folder hierarchy delta GETs.
@@ -97,6 +102,12 @@ const (
 	PostInferenceClassificationOverride
 	// PostServerDraftCreate creates a draft in the Drafts folder.
 	PostServerDraftCreate
+	// PostAttachmentDraftCreate creates a temporary draft before attaching files and sending.
+	PostAttachmentDraftCreate
+	// PostAttachmentCreate attaches a small (<3 MB) file to a temporary draft.
+	PostAttachmentCreate
+	// PostAttachmentUploadSession creates an upload session for a >=3 MB attachment.
+	PostAttachmentUploadSession
 )
 
 // PatchOperation names a non-idempotent Graph JSON PATCH write operation (zero automatic retry).
@@ -223,7 +234,36 @@ func (c *Client) Get(
 	if op == ReadServerDraft && resp.StatusCode == http.StatusNotFound {
 		return nil, ErrDraftChanged
 	}
+	if op == ReadMessageAttachments && resp.StatusCode == http.StatusNotFound {
+		return nil, ErrMessageNotFound
+	}
 	return classifyStandardRead(resp, c.maxBytes)
+}
+
+// GetAttachmentValue downloads raw attachment bytes via GET .../attachments/{attId}/$value
+// with ImmutableId, redirects disabled, safe 429 retry, and strict maxBytes enforcement.
+func (c *Client) GetAttachmentValue(
+	ctx context.Context,
+	target URL,
+	token *auth.AccessToken,
+	maxBytes int64,
+) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, ErrAttachmentTooLarge
+	}
+	spec := requestSpec{
+		method:   http.MethodGet,
+		target:   target,
+		prefer:   preferImmutableID,
+		safeRead: true,
+	}
+	resp, err := c.doWithSafeRetry(ctx, spec, token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	return classifyAttachmentValueRead(resp, maxBytes)
 }
 
 // GetFolderAlias reads a well-known folder alias, returning (nil, false, nil) on HTTP 404.
@@ -578,6 +618,123 @@ func (c *Client) DeleteServerDraft(
 	return classifyServerDraftDelete(resp, c.maxBytes, c.now())
 }
 
+// DeleteTempDraft performs a best-effort single DELETE of a temporary attachment draft
+// with Prefer: IdType="ImmutableId" and zero automatic retry.
+func (c *Client) DeleteTempDraft(
+	ctx context.Context,
+	target URL,
+	token *auth.AccessToken,
+) error {
+	spec := requestSpec{
+		method: http.MethodDelete,
+		target: target,
+		prefer: preferImmutableID,
+	}
+	resp, err := c.doOnce(ctx, spec, token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNoContent, http.StatusNotFound:
+		return nil
+	case http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case http.StatusForbidden:
+		return ErrAccessDenied
+	default:
+		return ErrTransport
+	}
+}
+
+// PutUploadChunk uploads one sequential byte range to a validated UploadSessionURL.
+// It takes NO access token and sends NO Authorization header, disables redirects,
+// and performs zero automatic retry.
+func (c *Client) PutUploadChunk(
+	ctx context.Context,
+	target UploadSessionURL,
+	start, total int64,
+	chunk []byte,
+	isFinal bool,
+) error {
+	if target.raw == "" {
+		return ErrUnsafeLink
+	}
+	if len(chunk) == 0 || start < 0 || total <= 0 {
+		return ErrInvalidRecord
+	}
+	end := start + int64(len(chunk)) - 1
+	if end >= total {
+		return ErrInvalidRecord
+	}
+	if err := c.acquireSlot(ctx); err != nil {
+		return ErrAttachmentUploadCanceled
+	}
+	defer c.releaseSlot()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.raw, bytes.NewReader(chunk))
+	if err != nil {
+		return ErrAttachmentUploadFailed
+	}
+	req.ContentLength = int64(len(chunk))
+	req.Header.Set("Content-Length", strconv.Itoa(len(chunk)))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
+	req.Header.Set("User-Agent", userAgentHeader)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ErrAttachmentUploadCanceled
+		}
+		return ErrAttachmentUploadFailed
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxErrorBodyBytes))
+		_ = resp.Body.Close()
+	}()
+
+	return classifyUploadChunkResponse(resp, isFinal, c.now())
+}
+
+// DeleteUploadSession cancels an in-progress upload session. It takes NO access token,
+// sends NO Authorization header, disables redirects, and performs zero automatic retry.
+func (c *Client) DeleteUploadSession(
+	ctx context.Context,
+	target UploadSessionURL,
+) error {
+	if target.raw == "" {
+		return ErrUnsafeLink
+	}
+	if err := c.acquireSlot(ctx); err != nil {
+		return ErrTransport
+	}
+	defer c.releaseSlot()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, target.raw, nil)
+	if err != nil {
+		return ErrTransport
+	}
+	req.Header.Set("User-Agent", userAgentHeader)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return ErrTransport
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, MaxErrorBodyBytes))
+		_ = resp.Body.Close()
+	}()
+
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusAccepted, http.StatusNoContent, http.StatusNotFound, http.StatusGone:
+		return nil
+	default:
+		return ErrTransport
+	}
+}
+
 func (c *Client) doWithSafeRetry(
 	ctx context.Context,
 	spec requestSpec,
@@ -618,6 +775,9 @@ func (c *Client) doOnce(
 	}
 
 	if err := c.acquireSlot(ctx); err != nil {
+		if spec.uncertainErr == ErrAttachmentUploadFailed {
+			return nil, ErrAttachmentUploadCanceled
+		}
 		return nil, ErrTransport
 	}
 	defer c.releaseSlot()
@@ -629,6 +789,9 @@ func (c *Client) doOnce(
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		if spec.uncertainErr == ErrAttachmentUploadFailed && ctx.Err() != nil {
+			return nil, ErrAttachmentUploadCanceled
+		}
 		if spec.uncertainErr != nil {
 			return nil, spec.uncertainErr
 		}
@@ -713,6 +876,10 @@ func classifyPostJSONResponse(
 		return classifyDraftCreate(resp, maxBytes, now)
 	case PostServerDraftCreate:
 		return classifyServerDraftCreate(resp, maxBytes, now)
+	case PostAttachmentDraftCreate:
+		return classifyAttachmentDraftCreate(resp, maxBytes, now)
+	case PostAttachmentCreate, PostAttachmentUploadSession:
+		return classifyAttachmentPreSendWrite(resp, maxBytes, now)
 	case PostTranslateExchangeIDs:
 		return classifyTranslateExchangeIDs(resp, maxBytes, now)
 	case PostInferenceClassificationOverride:
@@ -747,7 +914,7 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadServerDraft, ReadDraftByOperationID:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadServerDraft, ReadDraftByOperationID, ReadMessageAttachments:
 		// ReadSearchMessages is absent on purpose: Graph ignores the header on
 		// $search and returns REST ids, which the provider translates.
 		return preferImmutableID
@@ -766,7 +933,10 @@ func postPreferHeader(op PostJSONOperation) string {
 		PostCalendarEventCreate,
 		PostReplyAllDraftCreate,
 		PostForwardDraftCreate,
-		PostServerDraftCreate:
+		PostServerDraftCreate,
+		PostAttachmentDraftCreate,
+		PostAttachmentCreate,
+		PostAttachmentUploadSession:
 		return preferImmutableID
 	default:
 		return ""
@@ -804,6 +974,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrSenderClassificationOutcomeUnknown
 	case PostServerDraftCreate:
 		return ErrDraftSaveOutcomeUnknown
+	case PostAttachmentDraftCreate, PostAttachmentCreate, PostAttachmentUploadSession:
+		return ErrAttachmentUploadFailed
 	default:
 		return ErrTransport
 	}
