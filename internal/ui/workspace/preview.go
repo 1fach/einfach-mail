@@ -372,6 +372,30 @@ func (p *previewProvider) SendDraft(context.Context, domainshared.AccountID, dom
 	return appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) LoadServerDraft(context.Context, domainshared.AccountID, domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+	return domainmail.VersionedServerDraft{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) CreateServerDraft(context.Context, domainshared.AccountID, domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+	return domainmail.VersionedServerDraft{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) RecoverServerDraftCreation(context.Context, domainshared.AccountID, domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
+	return domainmail.VersionedServerDraft{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) UpdateServerDraft(context.Context, domainshared.AccountID, domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
+	return domainmail.VersionedServerDraft{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) DiscardServerDraft(context.Context, domainshared.AccountID, domainshared.MessageID, domainmail.DraftVersion) error {
+	return appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) SendSavedDraft(context.Context, domainshared.AccountID, domainmail.VersionedServerDraft) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 func (p *previewProvider) CalendarCapabilities(context.Context) (domainaccount.CalendarCapabilities, error) {
 	return p.account.Profile.Capabilities().Calendar(), nil
 }
@@ -868,6 +892,18 @@ func (c *previewSessionCache) AdvancePendingSend(context.Context, domainmail.Pen
 }
 
 func (c *previewSessionCache) ClearPendingSend(context.Context, domainshared.AccountID, domainmail.SendOperationID) error {
+	return nil
+}
+
+func (c *previewSessionCache) LoadPendingDraftCreation(context.Context, domainshared.AccountID) (domainmail.PendingDraftCreation, bool, error) {
+	return domainmail.PendingDraftCreation{}, false, nil
+}
+
+func (c *previewSessionCache) StagePendingDraftCreation(context.Context, domainmail.PendingDraftCreation) error {
+	return nil
+}
+
+func (c *previewSessionCache) ClearPendingDraftCreation(context.Context, domainshared.AccountID, domainmail.DraftOperationID) error {
 	return nil
 }
 

@@ -132,7 +132,7 @@ func (v *View) folderReadUnavailableReason() string {
 
 func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalClock) {
 	hasBanner := v.syncStatus == syncFailed
-	if v.pendingSend != nil {
+	if v.pendingSend != nil || v.pendingDraft != nil || v.draftNotice.visible() {
 		hasBanner = true
 	}
 	if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
@@ -165,6 +165,8 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 			}
 			components.InfoBar(c, spec)
 		}
+		v.buildPendingDraftBanner(c, "mail-pending-draft-banner")
+		v.buildDraftNotice(c)
 		if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
 			tone := theme.ToneInfo
 			if v.folderRead.isAlert {
@@ -400,6 +402,9 @@ func (v *View) buildOpenedMessageHeader(
 				if readState == domainmail.ReadStateUnread {
 					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
 				}
+				if isDraft, _ := meta.IsDraft().Get(); isDraft {
+					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
+				}
 				flagStatus, hasFlag := v.cachedFollowUpFlag(msgID)
 				if !hasFlag {
 					flagStatus, hasFlag = meta.FollowUpFlagStatus().Get()
@@ -568,6 +573,9 @@ func disabledNotOnDevice(cmds []components.Command) []components.Command {
 }
 
 func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.Command {
+	if v.selectedMessageIsDraft() {
+		return v.draftCommands(caps)
+	}
 	noPendingSend := v.pendingSendLoaded && v.pendingSend == nil && v.pendingSendErr == nil
 	disabled := v.syncStatus.isActive() || v.messageUpdateInProgress() || !noPendingSend
 	specs := []struct {

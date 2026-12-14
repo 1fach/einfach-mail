@@ -30,6 +30,10 @@ type mailSnapshot struct {
 	folderWriteSyncReq bool
 	pendingSend        *domainmail.PendingSend
 	pendingSendErr     error
+	// pendingDraft is the unresolved draft creation marker; pendingDraftErr is
+	// why it could not be read.
+	pendingDraft    *domainmail.PendingDraftCreation
+	pendingDraftErr error
 	// categories is the cached category catalog, valid when categoriesLoaded.
 	categories       []domainmail.MasterCategory
 	categoriesLoaded bool
@@ -223,6 +227,7 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	v.pendingSendLoaded = true
 	v.pendingSend = s.pendingSend
 	v.pendingSendErr = s.pendingSendErr
+	v.applyPendingDraft(s.pendingDraft, s.pendingDraftErr)
 	if s.categoriesLoaded {
 		v.categories = s.categories
 	}
@@ -302,6 +307,8 @@ func loadMailSnapshot(
 		pendingPtr = &pCopy
 	}
 
+	pendingDraftPtr, pendingDraftErr := loadPendingDraft(ctx, workflow)
+
 	// The catalog only colors chips, so a cache read that fails keeps the
 	// catalog already on screen instead of failing the snapshot.
 	categories, categoriesErr := workflow.ListMasterCategories(ctx)
@@ -312,6 +319,8 @@ func loadMailSnapshot(
 		folders:          folders,
 		pendingSend:      pendingPtr,
 		pendingSendErr:   pendingErr,
+		pendingDraft:     pendingDraftPtr,
+		pendingDraftErr:  pendingDraftErr,
 		categories:       categories,
 		categoriesLoaded: categoriesErr == nil,
 		contacts:         contacts,

@@ -251,6 +251,13 @@ type View struct {
 	pendingSend       *domainmail.PendingSend
 	pendingSendErr    error
 
+	// pendingDraft is the unresolved draft creation marker: a save that may
+	// have created a draft. draftNotice is the last draft outcome that has no
+	// composer to show it; draftBusy covers a draft read or recovery.
+	pendingDraft *domainmail.PendingDraftCreation
+	draftNotice  draftNotice
+	draftBusy    bool
+
 	// signature is the account's signature once signatureLoaded; a failed
 	// load settles as loaded with the empty signature.
 	signature       domainmail.Signature
@@ -562,6 +569,7 @@ func (v *View) clearActionFeedback() {
 	v.copyFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.permanentFeedback = messageWriteStatus{}
+	v.draftNotice = draftNotice{}
 	// A picker opened on the old message list must not apply to the new one.
 	v.categoryPicker = categoryPickerState{}
 }

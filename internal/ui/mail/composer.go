@@ -53,6 +53,16 @@ const (
 	composerCacheUnavailable
 	composerDuplicateConfirmation
 	composerDraftNotSent
+	composerDraftSaving
+	composerDraftSaved
+	composerDraftUnchanged
+	composerDraftNotCreated
+	composerDraftReloaded
+	composerDraftFailed
+	composerDraftConflict
+	composerDraftOutcomeUnknown
+	composerDraftDiscarding
+	composerDraftDiscarded
 )
 
 // recipientsPhase is how far loading a reply-all or forward source context got.
@@ -100,6 +110,16 @@ type composerState struct {
 	// source's attachments; forwardCheckFailed when that could not be read.
 	forwardOmitsAttachments bool
 	forwardCheckFailed      bool
+
+	// draft is the draft on the server the composer is bound to once bound.
+	// Its content is what the server holds, so an edit is a save only when it
+	// differs. serverDirty is set when the composer changed the server's
+	// drafts, and closing it then syncs the lists. confirmDiscard is the
+	// Discard draft confirmation.
+	draft          domainmail.VersionedServerDraft
+	bound          bool
+	serverDirty    bool
+	confirmDiscard bool
 
 	// caretToStart asks the body field to put its caret before the inserted
 	// signature on the next build, so the user types above it.
@@ -271,6 +291,9 @@ func (c *composerState) title(hasPending bool) string {
 	if c.mode == composerNewMessage && hasPending {
 		return "Resolve pending send"
 	}
+	if c.bound {
+		return "Edit draft"
+	}
 	switch c.mode {
 	case composerReply:
 		return "Reply to message"
@@ -310,7 +333,8 @@ func (v *View) canComposerSend() bool {
 		return false
 	}
 	switch v.composer.status {
-	case composerSending, composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown, composerDraftNotSent:
+	case composerSending, composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown, composerDraftNotSent,
+		composerDraftSaving, composerDraftDiscarding, composerDraftDiscarded, composerDraftConflict, composerDraftOutcomeUnknown:
 		return false
 	default:
 		return true
@@ -325,7 +349,8 @@ func (v *View) composerFieldsDisabled() bool {
 		return true
 	}
 	switch v.composer.status {
-	case composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown:
+	case composerAccepted, composerDuplicateConfirmation, composerResolvedUnknown,
+		composerDraftSaving, composerDraftDiscarding, composerDraftDiscarded, composerDraftOutcomeUnknown:
 		return true
 	default:
 		return false
@@ -348,6 +373,7 @@ func (v *View) buildComposerModal(c *ui.Context) {
 					if v.pendingSend != nil {
 						v.buildPendingSendRecoveryBanner(c, *v.pendingSend, cs, p)
 					}
+					v.buildPendingDraftBanner(c, "mail-composer-pending-draft")
 					v.buildComposerFormFields(c, cs)
 					v.buildComposerStatusBanner(c, cs, p)
 					v.buildComposerDisclaimer(c, cs, p)
@@ -361,8 +387,9 @@ func (v *View) buildComposerModal(c *ui.Context) {
 			cs.open = true
 			return
 		}
-		v.composer = nil
+		v.closeComposer()
 	}
+	v.buildDiscardDraftDialog(c)
 }
 
 func (v *View) buildPendingSendRecoveryBanner(
@@ -408,6 +435,11 @@ func (v *View) buildPendingSendRecoveryBanner(
 				if s, ok := target.Subject().Get(); ok {
 					ui.Text(c, "Original subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 				}
+			case domainmail.SendTargetSavedDraft:
+				ui.Text(c, "Send the saved draft").FontSize(theme.Caption(c))
+				if s, ok := target.Subject().Get(); ok {
+					ui.Text(c, "Subject: "+s).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				}
 			}
 			ui.Text(c, "Started: "+pending.CreatedAt().Format(time.RFC3339)).
 				FontSize(theme.Caption(c)).
@@ -422,6 +454,7 @@ func (v *View) buildPendingSendRecoveryBanner(
 
 func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 	disabled := v.composerFieldsDisabled()
+	draftsEnabled := v.draftWritesSupported()
 	sess := cs.session
 	ui.Form(c.Key("mail-composer-form"), func() {
 		if len(cs.verifiedSenders) > 1 {
@@ -440,6 +473,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 					Placeholder: "name@example.com",
 					Value:       &cs.to,
 					Suggestions: v.contactSuggestions,
+					Multi:       draftsEnabled,
 					Disabled:    disabled,
 					AutoFocus:   true,
 				})
@@ -447,13 +481,13 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			v.buildContactsNotice(c)
 			ui.Field(c, "Cc", func() {
 				ui.TextInput(c.Key(fmt.Sprintf("mail-cc-input-%d", sess)), &cs.cc).
-					Placeholder("Optional (single-recipient To only)").
+					Placeholder(ccBccPlaceholder(draftsEnabled)).
 					Label("Cc").
 					Disabled(disabled)
 			})
 			ui.Field(c, "Bcc", func() {
 				ui.TextInput(c.Key(fmt.Sprintf("mail-bcc-input-%d", sess)), &cs.bcc).
-					Placeholder("Optional (single-recipient To only)").
+					Placeholder(ccBccPlaceholder(draftsEnabled)).
 					Label("Bcc").
 					Disabled(disabled)
 			})
@@ -506,6 +540,15 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			cs.keepCaretAboveSignature(c, ta)
 		})
 	})
+}
+
+// ccBccPlaceholder says who may use Cc and Bcc: a plain send takes one
+// recipient, while a saved draft keeps any number.
+func ccBccPlaceholder(draftsEnabled bool) string {
+	if draftsEnabled {
+		return "Optional (saved with the draft; sending needs a saved draft)"
+	}
+	return "Optional (single-recipient To only)"
 }
 
 func buildReplyAllRecipients(c *ui.Context, cs *composerState) {
@@ -610,6 +653,9 @@ func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme
 		text = "Your note uses plain text. The app saves no message body in its local send status."
 	default:
 		text = "Messages use plain text and one recipient. The app saves no message body in its local send status."
+		if v.draftWritesSupported() {
+			text = "Messages use plain text. Save draft keeps the message on the mail server, where it is not encrypted by this app. The app saves no message body in its local send status."
+		}
 	}
 	ui.Text(c, text).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 }
@@ -636,6 +682,9 @@ func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ the
 				v.requestSendPermission()
 			}
 		}
+	case "reload":
+		spec.ActionLabel = "Reload draft"
+		spec.OnAction = v.reloadDraft
 	case "duplicate":
 		spec.ActionLabel = "Allow another send"
 		spec.OnAction = func() {
@@ -648,6 +697,9 @@ func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ the
 }
 
 func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.Tone, alert bool, actionKind string) {
+	if msg, tone, alert, actionKind, ok := v.draftStatusDetails(cs); ok {
+		return msg, tone, alert, actionKind
+	}
 	switch cs.status {
 	case composerEditing:
 		return "", theme.ToneInfo, false, ""
@@ -713,15 +765,26 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 func (v *View) buildComposerActions(c *ui.Context, cs *composerState) {
 	isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
 	hideSubmit := cs.status == composerResolvedUnknown || isDraftPending
-	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-		ui.Button(c.Key("mail-compose-cancel"), "Cancel").
+	discarded := cs.status == composerDraftDiscarded
+	cancelLabel := "Cancel"
+	if cs.bound {
+		cancelLabel = "Close"
+	}
+	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Wrap().Children(func() {
+		if cs.bound && !discarded {
+			ui.Button(c.Key("mail-discard-draft-button"), "Discard draft").
+				Disabled(!v.canDiscardDraft()).
+				OnClick(v.askDiscardDraft)
+		}
+		ui.Button(c.Key("mail-compose-cancel"), cancelLabel).
 			Disabled(cs.inFlight).
-			OnClick(func() {
-				if !cs.inFlight {
-					v.composer = nil
-				}
-			})
-		if !hideSubmit {
+			OnClick(v.closeComposer)
+		if v.draftWritesSupported() && cs.mode == composerNewMessage && !hideSubmit && !discarded {
+			ui.Button(c.Key("mail-save-draft-button"), "Save draft").
+				Disabled(!v.canSaveDraft()).
+				OnClick(v.saveDraft)
+		}
+		if !hideSubmit && !discarded {
 			ui.PrimaryButton(c.Key("mail-send-button"), cs.sendButtonLabel()).
 				Disabled(!v.canComposerSend()).
 				OnClick(v.submitComposer)
@@ -734,6 +797,10 @@ func (v *View) submitComposer() {
 		return
 	}
 	cs := v.composer
+	if cs.bound {
+		v.sendBoundDraft()
+		return
+	}
 	submission, errMsg := validateComposerDraft(cs)
 	if errMsg != "" {
 		cs.status = composerInvalidDraft
@@ -947,6 +1014,10 @@ func (v *View) finishComposerSend(
 		cs.statusErr = sendErr
 		return
 	}
+	if errors.Is(sendErr, appmail.ErrDraftChanged) {
+		cs.status, cs.statusErr = composerDraftConflict, sendErr
+		return
+	}
 	if isCacheError(sendErr) {
 		cs.status = composerCacheFailed
 		cs.statusCacheErr = sendErr
@@ -1015,7 +1086,8 @@ func (v *View) resolvePendingSend() {
 }
 
 func isDraftSendTarget(kind domainmail.SendTargetKind) bool {
-	return kind == domainmail.SendTargetReplyAll || kind == domainmail.SendTargetForward
+	return kind == domainmail.SendTargetReplyAll || kind == domainmail.SendTargetForward ||
+		kind == domainmail.SendTargetSavedDraft
 }
 
 func pendingOperationLabel(target domainmail.SendTarget) string {
@@ -1028,6 +1100,8 @@ func pendingOperationLabel(target domainmail.SendTarget) string {
 		return "Reply all to the source message"
 	case domainmail.SendTargetForward:
 		return "Forward the source message"
+	case domainmail.SendTargetSavedDraft:
+		return "Send a saved draft"
 	default:
 		return "Mail operation"
 	}
