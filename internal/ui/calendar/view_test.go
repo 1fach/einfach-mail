@@ -376,7 +376,9 @@ func TestEditAndChangedEventRequireAccountSync(t *testing.T) {
 	h.click("Edit…")
 	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
 	h.click("Save changes")
-	h.waitFor("no changes", func() bool { return h.tt.HasText("Change the title, time, reminder, or online meeting before saving.") })
+	h.waitFor("no changes", func() bool {
+		return h.tt.HasText("Change the title, time, reminder, online meeting, or attendees before saving.")
+	})
 
 	h.cal.composer.subject = "Synthetic review (moved)"
 	h.click("Save changes")

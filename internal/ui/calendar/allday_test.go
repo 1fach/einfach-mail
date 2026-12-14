@@ -57,7 +57,7 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 				c.start = time.Date(start.Year, start.Month, start.Day, hour, 30, 0, 0, zone)
 				c.end = time.Date(last.Year, last.Month, last.Day, hour, 30, 0, 0, zone)
 
-				creation, draftErr := c.buildCreation(week)
+				creation, draftErr := c.buildCreation(week, nil)
 				if draftErr != draftOK {
 					t.Fatalf("%s %s %02d:30: draft error = %v", zoneName, tc.name, hour, draftErr)
 				}
@@ -81,7 +81,7 @@ func TestAllDayCreationRefusesEndBeforeStartAndDatesOutsideTheWeek(t *testing.T)
 		c.subject, c.allDay = "Synthetic offsite", true
 		c.start = time.Date(start.Year, start.Month, start.Day, 9, 0, 0, 0, zone)
 		c.end = time.Date(last.Year, last.Month, last.Day, 9, 0, 0, 0, zone)
-		_, err := c.buildCreation(week)
+		_, err := c.buildCreation(week, nil)
 		return err
 	}
 	if got := build(date(2030, time.January, 9), date(2030, time.January, 8)); got != draftInvalidDates {

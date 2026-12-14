@@ -123,26 +123,32 @@ func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
 	}
 	p := theme.Of(c)
 	event := selected.event
-	ui.Column(c.Key("event-details")).Width(detailsWidth).Shrink(0).Padding(theme.SpaceL).Gap(theme.SpaceS).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Role(ui.RoleRegion).Label("Event details").
-		Children(func() {
-			ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
-			ui.Text(c, v.eventTimeRange(selected))
-			if location, ok := event.Location().Get(); ok && location != "" {
-				ui.Text(c, "Location: "+location)
-			}
-			if reminder, ok := event.Reminder().Get(); ok {
-				ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
-			}
-			if event.IsOnlineMeeting() {
-				ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
-			}
-			v.buildRecurrenceDetail(c, event)
-			ui.Text(c, "Times in "+v.period.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-			ui.Row(c.Key("event-detail-actions")).Gap(theme.SpaceS).Children(func() {
-				v.buildDetailActions(c, selected)
+	// The pane scrolls, so the actions stay reachable at large text sizes and
+	// in short windows however many attendees the event has.
+	ui.Scroll(c.Key("event-details-scroll")).Width(detailsWidth).Shrink(0).MinHeight(0).
+		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
+		ui.Column(c.Key("event-details")).Padding(theme.SpaceL).Gap(theme.SpaceS).
+			Role(ui.RoleRegion).Label("Event details").
+			Children(func() {
+				ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+				ui.Text(c, v.eventTimeRange(selected))
+				if location, ok := event.Location().Get(); ok && location != "" {
+					ui.Text(c, "Location: "+location)
+				}
+				if reminder, ok := event.Reminder().Get(); ok {
+					ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
+				}
+				if event.IsOnlineMeeting() {
+					ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
+				}
+				v.buildRecurrenceDetail(c, event)
+				v.buildMeetingDetails(c, event)
+				ui.Text(c, "Times in "+v.period.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				ui.Row(c.Key("event-detail-actions")).Wrap().Gap(theme.SpaceS).Children(func() {
+					v.buildDetailActions(c, selected)
+				})
 			})
-		})
+	})
 }
 
 // buildRecurrenceDetail says an event repeats, and that this account cannot
@@ -163,7 +169,14 @@ func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurre
 
 func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {
 	event := selected.event
+	if event.IsMeetingInvitation() {
+		v.buildResponseActions(c, event)
+		return
+	}
 	enabled := v.canOpenEvent(event)
+	if event.HasAttendees() && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
+		buildFieldNote(c, "event-meeting-unsupported", meetingEventUnsupported)
+	}
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
 		ui.Button(c.Key("event-edit"), "Edit…").Disabled(!enabled).
 			OnClick(func() { v.OpenEventComposer(event) })
@@ -185,14 +198,19 @@ func (v *View) openEventForDeletion(selected displayEvent) {
 
 // eventTimeRange writes the event's local time range in the period's zone.
 func (v *View) eventTimeRange(selected displayEvent) string {
-	if startDate, endDate, ok := selected.event.Time().AllDay(); ok {
+	return v.timeRange(selected.event.Time())
+}
+
+// timeRange writes a time range in the period's zone.
+func (v *View) timeRange(occurrenceTime domaincalendar.OccurrenceTime) string {
+	if startDate, endDate, ok := occurrenceTime.AllDay(); ok {
 		start, last := fromDomainDate(startDate), fromDomainDate(endDate).AddDays(-1)
 		if start == last {
 			return dateLabel(start) + " · All day"
 		}
 		return dateLabel(start) + " – " + dateLabel(last) + " · All day"
 	}
-	start, end, _ := selected.event.Time().Timed()
+	start, end, _ := occurrenceTime.Timed()
 	return formatLocalRange(start.In(v.period.Zone()), end.In(v.period.Zone()), v.hourCycle)
 }
 

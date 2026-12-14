@@ -74,6 +74,7 @@ func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMast
 	c.repeat, expressible = repeatFormOf(master.Recurrence(), c.start, zone, firstDay)
 	c.scheduleLocked = c.scheduleLocked || !expressible
 	c.loadReminderAndMeeting(master.Reminder(), master.IsOnlineMeeting())
+	c.attendees.load(master.Attendees())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
 }
@@ -85,6 +86,9 @@ func (c *composer) buildSeriesUpdate() (domaincalendar.SeriesMasterUpdate, draft
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
 		return domaincalendar.SeriesMasterUpdate{}, draftMissingSubject
+	}
+	if c.attendees.hasUnaddedText() {
+		return domaincalendar.SeriesMasterUpdate{}, draftAttendeeNotAdded
 	}
 	master := c.master.Master()
 	draft, err := domaincalendar.NewSeriesMasterTemplateUpdateDraft(master, subject)
@@ -108,7 +112,13 @@ func (c *composer) buildSeriesUpdate() (domaincalendar.SeriesMasterUpdate, draft
 	if draftErr != draftOK {
 		return domaincalendar.SeriesMasterUpdate{}, draftErr
 	}
-	update, err := domaincalendar.NewSeriesMasterUpdate(c.master, draft.WithReminder(reminder).WithOnlineMeeting(meeting))
+	draft = draft.WithReminder(reminder).WithOnlineMeeting(meeting)
+	if attendees, changed := c.attendees.attendeesFor(); changed {
+		if draft, err = draft.WithAttendees(attendees); err != nil {
+			return domaincalendar.SeriesMasterUpdate{}, draftAttendeesInvalid
+		}
+	}
+	update, err := domaincalendar.NewSeriesMasterUpdate(c.master, draft)
 	if errors.Is(err, domaincalendar.ErrNoEventChanges) {
 		return domaincalendar.SeriesMasterUpdate{}, draftNoChanges
 	}
@@ -187,12 +197,17 @@ func seriesUpdateNeedsSync(outcome appcalendar.SeriesUpdateOutcome, err error) b
 
 // deleteMessage is the question the deletion dialog asks.
 func (c *composer) deleteMessage() string {
+	var message string
 	switch c.scope {
 	case scopeSeries:
-		return "This removes every occurrence of this repeating event from your calendar. This cannot be undone."
+		message = "This removes every occurrence of this repeating event from your calendar. This cannot be undone."
 	case scopeOccurrence:
-		return "This removes only this occurrence from your calendar. This cannot be undone."
+		message = "This removes only this occurrence from your calendar. This cannot be undone."
 	default:
-		return "This removes the appointment from your calendar. This cannot be undone."
+		message = "This removes the appointment from your calendar. This cannot be undone."
 	}
+	if len(c.attendees.loaded) > 0 {
+		message += " Attendees are sent a cancellation by email."
+	}
+	return message
 }

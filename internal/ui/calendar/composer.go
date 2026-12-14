@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
@@ -86,6 +88,8 @@ const (
 	draftRepeatStartNotOnDay
 	draftRepeatEndBeforeStart
 	draftRepeatInvalid
+	draftAttendeeNotAdded
+	draftAttendeesInvalid
 )
 
 // defaultStartMinute and defaultEndMinute are the times a new event starts
@@ -146,6 +150,13 @@ type composer struct {
 	seriesZone      *time.Location
 	seriesZoneName  string
 	seriesZoneLabel string
+
+	// attendees is the invited people. confirmInvites asks, in an alert,
+	// whether to send the email a save causes, and invitesConfirmed is the
+	// answer for the one save that follows.
+	attendees        attendeeForm
+	confirmInvites   bool
+	invitesConfirmed bool
 
 	open          bool
 	confirmDelete bool
@@ -431,6 +442,7 @@ func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time
 		c.start, c.end = start.In(zone), end.In(zone)
 	}
 	c.loadReminderAndMeeting(versioned.Occurrence().Reminder(), versioned.Occurrence().IsOnlineMeeting())
+	c.attendees.load(versioned.Occurrence().Attendees())
 	c.phase, c.err = phaseEditing, nil
 	c.confirmDelete = c.confirmOnLoad
 }
@@ -441,11 +453,42 @@ func wallTime(date components.Date, minutes int, zone *time.Location) time.Time 
 	return time.Date(date.Year, date.Month, date.Day, minutes/60, minutes%60, 0, 0, zone)
 }
 
+// confirmedToEmail reports whether a save may proceed. A save that emails
+// attendees first asks, in an alert, whether to send; the answer covers that
+// one save, so a retry asks again.
+func (c *composer) confirmedToEmail() bool {
+	if !c.attendees.emailsPeople() {
+		return true
+	}
+	if c.invitesConfirmed {
+		c.invitesConfirmed = false
+		return true
+	}
+	c.confirmInvites = true
+	return false
+}
+
+// inviteWording returns the confirmation alert's title and send button: a new
+// meeting sends invitations, and a change to one that has attendees sends
+// updates.
+func (c *composer) inviteWording() (title, send string) {
+	if c.edit && len(c.attendees.loaded) > 0 {
+		return "Send updates to attendees?", "Send updates"
+	}
+	return "Send invitations?", "Send invitations"
+}
+
 // buildCreation turns the form into a creation in period.
-func (c *composer) buildCreation(period CalendarPeriod) (domaincalendar.EventCreation, draftError) {
+func (c *composer) buildCreation(period CalendarPeriod, own []domainmail.Recipient) (domaincalendar.EventCreation, draftError) {
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
 		return domaincalendar.EventCreation{}, draftMissingSubject
+	}
+	if c.attendees.hasUnaddedText() {
+		return domaincalendar.EventCreation{}, draftAttendeeNotAdded
+	}
+	if slices.ContainsFunc(c.attendees.list, func(a domaincalendar.Attendee) bool { return isOwnAddress(a.Address(), own) }) {
+		return domaincalendar.EventCreation{}, draftAttendeesInvalid
 	}
 	var draft domaincalendar.EventDraft
 	var draftErr draftError
@@ -470,7 +513,14 @@ func (c *composer) buildCreation(period CalendarPeriod) (domaincalendar.EventCre
 	if draftErr != draftOK {
 		return domaincalendar.EventCreation{}, draftErr
 	}
-	creation, err := domaincalendar.NewEventCreation(period.View(), draft.WithReminder(reminder).WithOnlineMeeting(meeting))
+	draft = draft.WithReminder(reminder).WithOnlineMeeting(meeting)
+	if len(c.attendees.list) > 0 {
+		var attendeesErr error
+		if draft, attendeesErr = draft.WithAttendees(c.attendees.list); attendeesErr != nil {
+			return domaincalendar.EventCreation{}, draftAttendeesInvalid
+		}
+	}
+	creation, err := domaincalendar.NewEventCreation(period.View(), draft)
 	if err != nil {
 		return domaincalendar.EventCreation{}, draftInvalidTime
 	}
@@ -546,6 +596,9 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 	if subject == "" {
 		return domaincalendar.EventUpdate{}, draftMissingSubject
 	}
+	if c.attendees.hasUnaddedText() {
+		return domaincalendar.EventUpdate{}, draftAttendeeNotAdded
+	}
 	var draft domaincalendar.EventUpdateDraft
 	var err error
 	if c.allDay {
@@ -572,7 +625,13 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 	if draftErr != draftOK {
 		return domaincalendar.EventUpdate{}, draftErr
 	}
-	update, err := domaincalendar.NewEventUpdate(c.versioned, draft.WithReminder(reminder).WithOnlineMeeting(meeting))
+	draft = draft.WithReminder(reminder).WithOnlineMeeting(meeting)
+	if attendees, changed := c.attendees.attendeesFor(); changed {
+		if draft, err = draft.WithAttendees(attendees); err != nil {
+			return domaincalendar.EventUpdate{}, draftAttendeesInvalid
+		}
+	}
+	update, err := domaincalendar.NewEventUpdate(c.versioned, draft)
 	if errors.Is(err, domaincalendar.ErrNoEventChanges) {
 		return domaincalendar.EventUpdate{}, draftNoChanges
 	}

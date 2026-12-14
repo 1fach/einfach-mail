@@ -51,6 +51,12 @@ func (v *View) buildComposer(c *ui.Context) {
 	case 1:
 		v.ConfirmDelete()
 	}
+	title, send := comp.inviteWording()
+	switch ui.AlertDialogWith(c.Key("composer-confirm-invites"), &comp.confirmInvites, title,
+		inviteConfirmMessage, ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: send}) {
+	case 1:
+		v.ConfirmInvites()
+	}
 }
 
 func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
@@ -134,6 +140,7 @@ func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
 	v.buildRepeatFields(c, comp)
 	v.buildReminderField(c, comp)
 	v.buildOnlineMeetingField(c, comp)
+	v.buildAttendeeFields(c, comp)
 }
 
 // buildScheduleFields builds the date and time fields of the event.

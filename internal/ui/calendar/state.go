@@ -89,11 +89,13 @@ type View struct {
 	statusErr       error
 	selected        domainshared.Option[agendaKey]
 	composer        *composer
+	responder       *responder
 
 	// requestID rejects results of loads the view no longer waits for;
 	// composerID does the same for a dialog that was closed and reopened.
-	requestID  uint64
-	composerID uint64
+	requestID   uint64
+	composerID  uint64
+	responderID uint64
 
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -161,7 +163,7 @@ func (v *View) SetLayout(layout Layout) { v.layout = int(layout) }
 // CanNavigateAway reports whether the workspace may leave the calendar: not
 // while an event write is in flight, as its outcome must be shown.
 func (v *View) CanNavigateAway() bool {
-	return v.composer == nil || !v.composer.writeInFlight()
+	return (v.composer == nil || !v.composer.writeInFlight()) && (v.responder == nil || !v.responder.inFlight())
 }
 
 // Close cancels every workflow call the view started and drops their results.
