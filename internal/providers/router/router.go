@@ -779,6 +779,99 @@ func (r *AccountProviderRouter) SendDraft(
 	return backend.SendDraft(ctx, accountID, draftID)
 }
 
+// LoadServerDraft enforces MailActionSaveDraft before dispatching.
+func (r *AccountProviderRouter) LoadServerDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	messageID domainshared.MessageID,
+) (domainmail.VersionedServerDraft, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSaveDraft)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return backend.LoadServerDraft(ctx, accountID, messageID)
+}
+
+// CreateServerDraft enforces MailActionSaveDraft, and MailActionSendFromAlias
+// when the draft names a From address, before dispatching.
+func (r *AccountProviderRouter) CreateServerDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	operationID domainmail.DraftOperationID,
+	content domainmail.DraftContent,
+) (domainmail.VersionedServerDraft, error) {
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSaveDraft, content.From())
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return backend.CreateServerDraft(ctx, accountID, operationID, content)
+}
+
+// RecoverServerDraftCreation enforces MailActionSaveDraft before dispatching.
+func (r *AccountProviderRouter) RecoverServerDraftCreation(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	operationID domainmail.DraftOperationID,
+) (domainmail.VersionedServerDraft, error) {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSaveDraft)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return backend.RecoverServerDraftCreation(ctx, accountID, operationID)
+}
+
+// UpdateServerDraft enforces MailActionSaveDraft, and MailActionSendFromAlias
+// when the updated draft names a From address, before dispatching.
+func (r *AccountProviderRouter) UpdateServerDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	update domainmail.DraftUpdate,
+) (domainmail.VersionedServerDraft, error) {
+	if update.Source().AccountID() != accountID {
+		return domainmail.VersionedServerDraft{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSaveDraft, update.Updated().From())
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return backend.UpdateServerDraft(ctx, accountID, update)
+}
+
+// DiscardServerDraft enforces MailActionSaveDraft before dispatching.
+func (r *AccountProviderRouter) DiscardServerDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	messageID domainshared.MessageID,
+	version domainmail.DraftVersion,
+) error {
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSaveDraft)
+	if err != nil {
+		return err
+	}
+	return backend.DiscardServerDraft(ctx, accountID, messageID, version)
+}
+
+// SendSavedDraft enforces MailActionSaveDraft and MailActionSend, and
+// MailActionSendFromAlias when the draft names a From address, before
+// dispatching.
+func (r *AccountProviderRouter) SendSavedDraft(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	draft domainmail.VersionedServerDraft,
+) error {
+	if draft.AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSaveDraft); err != nil {
+		return err
+	}
+	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSend, draft.Content().From())
+	if err != nil {
+		return err
+	}
+	return backend.SendSavedDraft(ctx, accountID, draft)
+}
+
 // CalendarCapabilities returns the active provider's calendar capabilities.
 func (r *AccountProviderRouter) CalendarCapabilities(ctx context.Context) (domainaccount.CalendarCapabilities, error) {
 	backend, _, err := r.requireActiveBackend()

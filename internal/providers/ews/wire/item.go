@@ -48,7 +48,7 @@ type Item struct {
 	DateTimeReceived   *DateTime          `xml:"DateTimeReceived"`
 	Size               int                `xml:"Size"`
 	Importance         string             `xml:"Importance"`
-	IsDraft            bool               `xml:"IsDraft"`
+	IsDraft            OptionalBool       `xml:"IsDraft"`
 	DateTimeSent       *DateTime          `xml:"DateTimeSent"`
 	DateTimeCreated    *DateTime          `xml:"DateTimeCreated"`
 	HasAttachments     OptionalBool       `xml:"HasAttachments"`

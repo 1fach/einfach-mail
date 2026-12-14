@@ -429,6 +429,8 @@ type CreateMimeMessage struct {
 	SavedFolder BaseFolderID
 	MIME        []byte
 	Bcc         []Mailbox
+	// ExtraProperties are written to the created item after PidTagMessageFlags.
+	ExtraProperties []ExtendedProperty
 }
 
 type createMimeBody struct {
@@ -441,9 +443,9 @@ type createMimeBody struct {
 }
 
 type mimeMessage struct {
-	MimeContent   MimeContent       `xml:"MimeContent"`
-	MessageFlags  *ExtendedProperty `xml:"ExtendedProperty,omitempty"`
-	BccRecipients []Mailbox         `xml:"BccRecipients>Mailbox,omitempty"`
+	MimeContent   MimeContent        `xml:"MimeContent"`
+	Properties    []ExtendedProperty `xml:"ExtendedProperty,omitempty"`
+	BccRecipients []Mailbox          `xml:"BccRecipients>Mailbox,omitempty"`
 }
 
 func (CreateMimeMessage) Action() string      { return "CreateItem" }
@@ -468,18 +470,19 @@ func (op CreateMimeMessage) Body(Version) (any, error) {
 	}
 	switch op.Disposition {
 	case SaveOnly:
-		body.Items.Message.MessageFlags = messageFlags(MessageFlagRead | MessageFlagUnsent)
+		body.Items.Message.Properties = []ExtendedProperty{messageFlags(MessageFlagRead | MessageFlagUnsent)}
 	case SendAndSaveCopy:
-		body.Items.Message.MessageFlags = messageFlags(MessageFlagRead)
+		body.Items.Message.Properties = []ExtendedProperty{messageFlags(MessageFlagRead)}
 	case SendOnly:
 	default:
 		return nil, fmt.Errorf("CreateItem: unknown disposition %q", op.Disposition)
 	}
+	body.Items.Message.Properties = append(body.Items.Message.Properties, op.ExtraProperties...)
 	return body, nil
 }
 
-func messageFlags(flags int) *ExtendedProperty {
-	return &ExtendedProperty{FieldURI: MessageFlagsProperty, Value: strconv.Itoa(flags)}
+func messageFlags(flags int) ExtendedProperty {
+	return ExtendedProperty{FieldURI: MessageFlagsProperty, Value: strconv.Itoa(flags)}
 }
 
 // stripBccHeader removes every Bcc header (with folded continuation lines)
