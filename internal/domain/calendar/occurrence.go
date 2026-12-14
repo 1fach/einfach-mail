@@ -97,15 +97,34 @@ func (ViewRange) String() string { return "ViewRange(" + shared.Redacted + ")" }
 // Format prints the redacted form for every verb.
 func (r ViewRange) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, r.String()) }
 
-// ViewReference is an account-scoped view of the user's primary calendar.
+// ViewReference is an account-scoped view of one calendar over a fixed range.
+// The zero calendar identifier means the account's primary calendar.
 type ViewReference struct {
-	accountID shared.AccountID
-	viewRange ViewRange
+	accountID  shared.AccountID
+	viewRange  ViewRange
+	calendarID shared.Option[CalendarID]
 }
 
-// NewViewReference creates a view reference for one account and one fixed range.
+// NewViewReference creates a view of the account's primary calendar.
 func NewViewReference(accountID shared.AccountID, viewRange ViewRange) ViewReference {
 	return ViewReference{accountID: accountID, viewRange: viewRange}
+}
+
+// NewCalendarViewReference creates a view of one secondary calendar.
+func NewCalendarViewReference(accountID shared.AccountID, calendarID CalendarID, viewRange ViewRange) ViewReference {
+	return ViewReference{accountID: accountID, viewRange: viewRange, calendarID: shared.Some(calendarID)}
+}
+
+// CalendarID returns the secondary calendar, or None for the primary calendar.
+func (r ViewReference) CalendarID() shared.Option[CalendarID] { return r.calendarID }
+
+// IsPrimaryCalendar reports whether the view is of the account's primary calendar.
+func (r ViewReference) IsPrimaryCalendar() bool { return !r.calendarID.IsSome() }
+
+// ForCalendar returns the same account and range for a secondary calendar.
+func (r ViewReference) ForCalendar(id CalendarID) ViewReference {
+	r.calendarID = shared.Some(id)
+	return r
 }
 
 // AccountID returns the account that scopes this view.
@@ -114,9 +133,9 @@ func (r ViewReference) AccountID() shared.AccountID { return r.accountID }
 // Range returns the fixed instant and local date bounds of this view.
 func (r ViewReference) Range() ViewRange { return r.viewRange }
 
-// Equal reports whether both references name the same account and range.
+// Equal reports whether both references name the same account, calendar, and range.
 func (r ViewReference) Equal(other ViewReference) bool {
-	return r.accountID == other.accountID && r.viewRange.Equal(other.viewRange)
+	return r.accountID == other.accountID && r.calendarID == other.calendarID && r.viewRange.Equal(other.viewRange)
 }
 
 func (ViewReference) String() string { return "ViewReference(" + shared.Redacted + ")" }
