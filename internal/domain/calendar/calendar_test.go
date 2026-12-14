@@ -2,6 +2,7 @@ package calendar_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -239,7 +240,7 @@ func TestInvalidTimePatchLeavesTheOccurrenceUnchanged(t *testing.T) {
 		if err := patch.ApplyTo(&cached); !errors.Is(err, calendar.ErrInvalidOccurrenceTime) {
 			t.Errorf("ApplyTo error = %v", err)
 		}
-		if cached != original {
+		if !reflect.DeepEqual(cached, original) {
 			t.Error("a failed patch changed the occurrence")
 		}
 	}
@@ -350,7 +351,7 @@ func TestDeltaChangesExposeTheirParts(t *testing.T) {
 	var patch calendar.OccurrencePatch
 	patch.SetSubject(shared.Some("subject"))
 	upsert := calendar.NewUpsertChange(eventID(t, "e1"), patch)
-	if got, ok := upsert.Upsert(); !ok || got != patch || upsert.IsRemoved() {
+	if got, ok := upsert.Upsert(); !ok || !reflect.DeepEqual(got, patch) || upsert.IsRemoved() {
 		t.Error("upsert lost its patch")
 	}
 	removed := calendar.NewRemovedChange(eventID(t, "e2"))

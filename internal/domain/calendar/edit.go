@@ -3,6 +3,7 @@ package calendar
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -74,6 +75,10 @@ type EventUpdateDraft struct {
 	time          OccurrenceTime
 	reminder      ReminderSetting
 	onlineMeeting OnlineMeetingSetting
+	// attendeesSpecified separates "leave the attendees alone" from "invite
+	// exactly these attendees", which may be none.
+	attendeesSpecified bool
+	attendees          []Attendee
 }
 
 // NewTimedEventUpdateDraft creates a trimmed non-empty subject and an ordered UTC timed range.
@@ -134,6 +139,26 @@ func (d EventUpdateDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSetting) 
 	return d
 }
 
+// WithAttendees returns a copy of the draft that asks for exactly these
+// attendees. Without it an update leaves the attendees unchanged.
+//
+// It returns ErrTooManyAttendees or ErrInvalidAttendee for a list that
+// NormalizeAttendees rejects.
+func (d EventUpdateDraft) WithAttendees(attendees []Attendee) (EventUpdateDraft, error) {
+	normalized, err := NormalizeAttendees(attendees)
+	if err != nil {
+		return EventUpdateDraft{}, err
+	}
+	d.attendeesSpecified, d.attendees = true, normalized
+	return d, nil
+}
+
+// AttendeesSpecified reports whether the draft asks for a set of attendees.
+func (d EventUpdateDraft) AttendeesSpecified() bool { return d.attendeesSpecified }
+
+// Attendees returns a copy of the requested attendees.
+func (d EventUpdateDraft) Attendees() []Attendee { return slices.Clone(d.attendees) }
+
 // matches reports whether occurrence already has everything the draft requests.
 func (d EventUpdateDraft) matches(occurrence Occurrence) bool {
 	return d.matchesExceptOnlineMeeting(occurrence) && d.onlineMeeting.Matches(occurrence.onlineMeeting)
@@ -142,7 +167,8 @@ func (d EventUpdateDraft) matches(occurrence Occurrence) bool {
 func (d EventUpdateDraft) matchesExceptOnlineMeeting(occurrence Occurrence) bool {
 	return occurrence.subject == shared.Some(d.subject) &&
 		occurrence.time.Equal(d.time) &&
-		d.reminder.Matches(occurrence.reminder)
+		d.reminder.Matches(occurrence.reminder) &&
+		(!d.attendeesSpecified || AttendeesMatch(d.attendees, occurrence.attendees))
 }
 
 func (EventUpdateDraft) String() string { return "EventUpdateDraft(" + shared.Redacted + ")" }
@@ -172,6 +198,12 @@ func (u EventUpdate) Source() VersionedEvent { return u.source }
 
 // Draft returns the requested event values.
 func (u EventUpdate) Draft() EventUpdateDraft { return u.draft }
+
+// ChangesAttendees reports whether the update invites a different set of
+// attendees than the captured event has, which sends invitations or updates.
+func (u EventUpdate) ChangesAttendees() bool {
+	return u.draft.attendeesSpecified && !AttendeesEqualTarget(u.source.occurrence.attendees, u.draft.attendees)
+}
 
 // Confirms reports whether event is the captured event, in the same account
 // and view, with everything the update requested.

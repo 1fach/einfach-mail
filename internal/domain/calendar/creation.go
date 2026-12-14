@@ -3,6 +3,7 @@ package calendar
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -109,6 +110,7 @@ type EventDraft struct {
 	reminder             ReminderSetting
 	onlineMeeting        OnlineMeetingSetting
 	recurrence           shared.Option[Recurrence]
+	attendees            []Attendee
 }
 
 // NewTimedEventDraft creates a valid one-off timed event draft.
@@ -210,6 +212,23 @@ func (d EventDraft) WithRecurrence(recurrence Recurrence) (EventDraft, error) {
 	d.recurrence = shared.Some(recurrence)
 	return d, nil
 }
+
+// WithAttendees returns a copy of the draft that invites attendees. A later
+// duplicate address is dropped, ignoring case.
+//
+// It returns ErrTooManyAttendees or ErrInvalidAttendee for a list that
+// NormalizeAttendees rejects.
+func (d EventDraft) WithAttendees(attendees []Attendee) (EventDraft, error) {
+	normalized, err := NormalizeAttendees(attendees)
+	if err != nil {
+		return EventDraft{}, err
+	}
+	d.attendees = normalized
+	return d, nil
+}
+
+// Attendees returns a copy of the invited attendees.
+func (d EventDraft) Attendees() []Attendee { return slices.Clone(d.attendees) }
 
 // Recurrence returns how the draft repeats, or None for a one-off event.
 func (d EventDraft) Recurrence() shared.Option[Recurrence] { return d.recurrence }

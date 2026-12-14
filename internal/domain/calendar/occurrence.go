@@ -322,7 +322,8 @@ type OccurrencePatch struct {
 	originalStartTimeZone optionalValue[string]
 	originalEndTimeZone   optionalValue[string]
 	details               eventDetailsPatch
-	series                shared.Option[seriesMembership]
+	meetingPatch
+	series shared.Option[seriesMembership]
 }
 
 // SetSeriesInstance marks the occurrence as an instance of the series masterID.
@@ -405,6 +406,7 @@ func (p OccurrencePatch) ApplyTo(occurrence *Occurrence) error {
 	p.originalStartTimeZone.applyTo(&occurrence.originalStartTimeZone)
 	p.originalEndTimeZone.applyTo(&occurrence.originalEndTimeZone)
 	p.details.applyTo(&occurrence.reminder, &occurrence.onlineMeeting, &occurrence.onlineMeetingProvider)
+	p.meetingPatch.applyTo(&occurrence.meetingFields)
 	if membership, ok := p.series.Get(); ok {
 		occurrence.kind, occurrence.seriesMasterID = membership.kind, membership.masterID
 	}
@@ -440,6 +442,7 @@ func (p OccurrencePatch) NewOccurrence(reference ViewReference, id shared.EventI
 		reminder:              reminder,
 		onlineMeeting:         onlineMeeting,
 		onlineMeetingProvider: provider,
+		meetingFields:         p.meetingPatch.newFields(),
 	}, nil
 }
 
@@ -451,13 +454,14 @@ func (p OccurrencePatch) String() string {
 	membership, _ := p.series.Get()
 	return fmt.Sprintf(
 		"OccurrencePatch{subject: %v, location: %v, time: %s, original_start_time_zone: %v, "+
-			"original_end_time_zone: %v, %v, series_master_id: %s}",
+			"original_end_time_zone: %v, %v, %s, series_master_id: %s}",
 		p.subject,
 		p.location,
 		timeText,
 		p.originalStartTimeZone,
 		p.originalEndTimeZone,
 		p.details,
+		p.meetingPatch.describe(),
 		redactedIfSome(membership.masterID),
 	)
 }
@@ -547,6 +551,7 @@ type Occurrence struct {
 	reminder              shared.Option[Reminder]
 	onlineMeeting         bool
 	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
+	meetingFields
 }
 
 // Kind returns whether the occurrence is a single event or part of a recurring series.
