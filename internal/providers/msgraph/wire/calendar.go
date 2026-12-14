@@ -358,8 +358,13 @@ type WireCalendarEvent struct {
 	OriginalEndTimeZone   Field[string]               `json:"originalEndTimeZone"`
 	EventType             *string                     `json:"type"`
 	SeriesMasterID        *string                     `json:"seriesMasterId"`
-	IsOrganizer           *bool                       `json:"isOrganizer"`
-	Attendees             *[]json.RawMessage          `json:"attendees"`
+	IsOrganizer           Field[bool]                 `json:"isOrganizer"`
+	Organizer             Field[WireRecipient]        `json:"organizer"`
+	Attendees             Field[[]json.RawMessage]    `json:"attendees"`
+	ResponseStatus        Field[WireResponseStatus]   `json:"responseStatus"`
+	ResponseRequested     Field[bool]                 `json:"responseRequested"`
+	IsCancelled           Field[bool]                 `json:"isCancelled"`
+	HideAttendees         Field[bool]                 `json:"hideAttendees"`
 	IsOnlineMeeting       Field[bool]                 `json:"isOnlineMeeting"`
 	OnlineMeetingProvider Field[string]               `json:"onlineMeetingProvider"`
 	IsReminderOn          Field[bool]                 `json:"isReminderOn"`
@@ -420,6 +425,9 @@ func (ev WireCalendarEvent) occurrencePatch() (calendar.OccurrencePatch, error) 
 	if err := ev.applyCalendarDetailFields(&patch); err != nil {
 		return calendar.OccurrencePatch{}, err
 	}
+	if err := ev.applyMeetingFields(&patch); err != nil {
+		return calendar.OccurrencePatch{}, err
+	}
 	timePatch, hasTime, err := buildCalendarTimePatch(ev.Start, ev.End, ev.IsAllDay)
 	if err != nil {
 		return calendar.OccurrencePatch{}, err
@@ -461,6 +469,9 @@ func (ev WireCalendarEvent) seriesMasterChange(id shared.EventID) (calendar.Delt
 	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
 	applyCalendarZoneFields(ev.OriginalStartTimeZone, ev.OriginalEndTimeZone, &patch)
 	if err := ev.applyCalendarDetailFields(&patch); err != nil {
+		return calendar.DeltaChange{}, err
+	}
+	if err := ev.applyMeetingFields(&patch); err != nil {
 		return calendar.DeltaChange{}, err
 	}
 	switch ev.IsAllDay.State {
@@ -577,12 +588,11 @@ func (ev WireCalendarEvent) hasSupportedWriteShape() bool {
 		_, err := ev.seriesMasterID()
 		editableType = err == nil
 	}
-	isOrg := ev.IsOrganizer != nil && *ev.IsOrganizer
-	noAttendees := ev.Attendees != nil && len(*ev.Attendees) == 0
+	meeting := ev.hasEditableMeetingShape()
 	knownOnline := ev.IsOnlineMeeting.State == FieldValue
 	knownAllDay := ev.IsAllDay.State == FieldValue
 	validSubject := ev.Subject.State == FieldValue && isValidEditableSubject(ev.Subject.Value)
-	return editableType && isOrg && noAttendees && knownOnline && knownAllDay && validSubject
+	return editableType && meeting && knownOnline && knownAllDay && validSubject
 }
 
 func isValidEditableSubject(subject string) bool {
@@ -887,6 +897,7 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 		End           wireCreateDateTime `json:"end"`
 		IsAllDay      *bool              `json:"isAllDay,omitempty"`
 		TransactionID string             `json:"transactionId"`
+		Attendees     *[]wireAttendeeOut `json:"attendees,omitempty"`
 		wireEventDetails
 	}{
 		Subject:          draft.Subject(),
@@ -894,6 +905,7 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 		End:              end,
 		IsAllDay:         allDay,
 		TransactionID:    creation.ID().UUID().String(),
+		Attendees:        encodeNewAttendees(draft.Attendees()),
 		wireEventDetails: eventDetails(draft.Reminder(), draft.OnlineMeeting(), nil),
 	})
 	if err != nil {
@@ -935,20 +947,26 @@ func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, erro
 		draft.Reminder(), draft.OnlineMeeting(),
 		&currentDetails{reminder: source.Reminder(), onlineMeeting: source.IsOnlineMeeting()},
 	)
-	if subjectPtr == nil && startPtr == nil && details.isEmpty() {
+	var attendees *[]wireAttendeeOut
+	if update.ChangesAttendees() {
+		attendees = encodeAttendees(draft.Attendees())
+	}
+	if subjectPtr == nil && startPtr == nil && details.isEmpty() && attendees == nil {
 		return nil, transport.ErrInvalidRecord
 	}
 	payload, err := json.Marshal(struct {
-		Subject  *string             `json:"subject,omitempty"`
-		Start    *wireCreateDateTime `json:"start,omitempty"`
-		End      *wireCreateDateTime `json:"end,omitempty"`
-		IsAllDay *bool               `json:"isAllDay,omitempty"`
+		Subject   *string             `json:"subject,omitempty"`
+		Start     *wireCreateDateTime `json:"start,omitempty"`
+		End       *wireCreateDateTime `json:"end,omitempty"`
+		IsAllDay  *bool               `json:"isAllDay,omitempty"`
+		Attendees *[]wireAttendeeOut  `json:"attendees,omitempty"`
 		wireEventDetails
 	}{
 		Subject:          subjectPtr,
 		Start:            startPtr,
 		End:              endPtr,
 		IsAllDay:         allDayPtr,
+		Attendees:        attendees,
 		wireEventDetails: details,
 	})
 	if err != nil {

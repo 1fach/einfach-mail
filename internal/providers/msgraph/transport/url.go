@@ -34,7 +34,7 @@ const (
 	// ReplyContextSelect is the Graph $select projection for the addressing a reply all is computed from.
 	ReplyContextSelect = "id,from,sender,replyTo,toRecipients,ccRecipients"
 	// CalendarEventEditSelect is the Graph $select projection for versioned calendar event reads.
-	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,attendees,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,onlineMeetingProvider,seriesMasterId,recurrence,changeKey"
+	CalendarEventEditSelect = "id,subject,location,start,end,isAllDay,originalStartTimeZone,originalEndTimeZone,type,isOrganizer,organizer,attendees,responseStatus,responseRequested,isCancelled,hideAttendees,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,onlineMeetingProvider,seriesMasterId,recurrence,changeKey"
 	// CalendarOnlineMeetingSupportSelect is the Graph $select projection that reads which online
 	// meeting providers the user's primary calendar allows and which one it defaults to.
 	CalendarOnlineMeetingSupportSelect = "allowedOnlineMeetingProviders,defaultOnlineMeetingProvider"
@@ -446,6 +446,19 @@ func (a Authority) CalendarEventURL(eventID string) (URL, error) {
 		return URL{}, err
 	}
 	return a.buildURL(p, "")
+}
+
+// CalendarEventResponseURL returns POST /v1.0/me/events/{id}/{accept|tentativelyAccept|decline}.
+// It returns ErrUnsafeLink for an unknown action.
+func (a Authority) CalendarEventResponseURL(eventID string, action calendar.MeetingResponseAction) (URL, error) {
+	if !action.Valid() {
+		return URL{}, ErrUnsafeLink
+	}
+	p, err := eventItemRelPath(eventID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p+"/"+action.ActionPath(), "")
 }
 
 // VersionedCalendarEventURL returns GET /v1.0/me/events/{id}?$select=...

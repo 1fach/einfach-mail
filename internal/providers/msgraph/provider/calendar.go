@@ -177,19 +177,30 @@ func (p *Provider) DeleteSeriesMaster(
 	return err
 }
 
-// LoadVersionedInvitation reads a meeting invitation with its changeKey.
+// LoadVersionedInvitation reads a meeting invitation, or the series master of a
+// recurring one, with its changeKey.
 func (p *Provider) LoadVersionedInvitation(
-	context.Context,
-	domaincalendar.ViewReference,
-	shared.EventID,
-	bool,
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	eventID shared.EventID,
+	seriesMaster bool,
 ) (domaincalendar.VersionedInvitation, error) {
-	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+	return runCalendarOp(ctx, p, view.AccountID(), func(opCtx context.Context, token *auth.AccessToken) (domaincalendar.VersionedInvitation, error) {
+		return p.api.LoadVersionedInvitation(opCtx, view, eventID, seriesMaster, token)
+	})
 }
 
-// RespondToInvitation answers a meeting invitation once without retrying.
-func (p *Provider) RespondToInvitation(context.Context, domaincalendar.MeetingResponseRequest) error {
-	return appshared.ErrUnsupportedOperation
+// RespondToInvitation rechecks the invitation's changeKey and answers it once
+// without retrying.
+func (p *Provider) RespondToInvitation(
+	ctx context.Context,
+	request domaincalendar.MeetingResponseRequest,
+) error {
+	accountID := request.Invitation().View().AccountID()
+	_, err := runCalendarOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.RespondToInvitation(opCtx, request, token)
+	})
+	return err
 }
 
 // markOnlineMeetingRejection tags a proven rejection of a write that asked for
@@ -255,6 +266,12 @@ func mapCalendarGraphError(err error) error {
 		return appcalendar.ErrEventDeletionRejected
 	case errors.Is(err, transport.ErrCalendarEventDeletionOutcomeUnknown):
 		return appcalendar.ErrDeleteOutcomeUnknown
+	case errors.Is(err, transport.ErrCalendarEventNotRespondable):
+		return appcalendar.ErrEventNotRespondable
+	case errors.Is(err, transport.ErrCalendarEventResponseRejected):
+		return appcalendar.ErrEventResponseRejected
+	case errors.Is(err, transport.ErrCalendarEventResponseOutcomeUnknown):
+		return appcalendar.ErrResponseOutcomeUnknown
 	case errors.Is(err, transport.ErrResponseTooLarge),
 		errors.Is(err, transport.ErrPaginationLimitExceeded):
 		return appshared.ErrResourceLimitExceeded
