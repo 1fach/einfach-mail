@@ -25,3 +25,6 @@ func BuildMultipartMixedMIMEForTest(from, subject, inReplyTo, body string, attac
 		Body:      body,
 	}, attachments)
 }
+
+// MapSendResponseErrorForTest exposes the message-level send error mapper.
+func MapSendResponseErrorForTest(err error) error { return mapSendResponseError(err) }

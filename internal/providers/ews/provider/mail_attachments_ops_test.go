@@ -304,6 +304,20 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 	}
 }
 
+func TestMapSendResponseErrorKeepsTimeoutAndServerFaultUnknown(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{wire.CodeTimeoutExpired, wire.CodeInternalServerError} {
+		err := provider.MapSendResponseErrorForTest(&wire.ResponseError{Code: code})
+		if !errors.Is(err, appmail.ErrSendOutcomeUnknown) || errors.Is(err, appmail.ErrSendRejected) {
+			t.Errorf("%s -> %v, want ErrSendOutcomeUnknown and not ErrSendRejected", code, err)
+		}
+	}
+	err := provider.MapSendResponseErrorForTest(&wire.ResponseError{Code: "ErrorInvalidRecipients"})
+	if !errors.Is(err, appmail.ErrSendRejected) || errors.Is(err, appmail.ErrSendOutcomeUnknown) {
+		t.Errorf("ErrorInvalidRecipients -> %v, want ErrSendRejected only", err)
+	}
+}
+
 func TestBuildMultipartMixedMIMEHeaderInjectionAndBase64Framing(t *testing.T) {
 	t.Parallel()
 	// 114 raw bytes encode to exactly 152 base64 characters: two full 76 character lines.
@@ -319,6 +333,12 @@ func TestBuildMultipartMixedMIMEHeaderInjectionAndBase64Framing(t *testing.T) {
 		"body",
 		[]domainmail.OutgoingAttachment{att},
 	)
+
+	// A bare CR must not survive either: only the CRLF line endings of the builder may.
+	crRaw := provider.BuildMultipartMixedMIMEForTest("alice@example.test\rBcc: evil@example.test", "Subject", "", "body", []domainmail.OutgoingAttachment{att})
+	if bytes.Contains(crRaw, []byte("\rBcc:")) || bytes.Contains(crRaw, []byte("\nBcc:")) {
+		t.Fatal("bare CR in a header value injected a header line")
+	}
 
 	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil {
