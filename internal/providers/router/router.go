@@ -426,6 +426,35 @@ func (r *AccountProviderRouter) FetchMessageBody(
 	return backend.FetchMessageBody(ctx, folder, messageID)
 }
 
+// ListMessageAttachments delegates to the active provider without requiring
+// write capabilities so read-only accounts can list attachments.
+func (r *AccountProviderRouter) ListMessageAttachments(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+) ([]domainmail.Attachment, error) {
+	backend, err := r.requireMailRead(folder.AccountID())
+	if err != nil {
+		return nil, err
+	}
+	return backend.ListMessageAttachments(ctx, folder, messageID)
+}
+
+// DownloadMessageAttachment delegates to the active provider without requiring
+// write capabilities so read-only accounts can download and save attachments.
+func (r *AccountProviderRouter) DownloadMessageAttachment(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	messageID domainshared.MessageID,
+	attachmentID domainmail.AttachmentID,
+) ([]byte, error) {
+	backend, err := r.requireMailRead(folder.AccountID())
+	if err != nil {
+		return nil, err
+	}
+	return backend.DownloadMessageAttachment(ctx, folder, messageID, attachmentID)
+}
+
 // SetMessageReadState enforces MailActionSetReadState before dispatching.
 func (r *AccountProviderRouter) SetMessageReadState(
 	ctx context.Context,
@@ -649,7 +678,9 @@ func (r *AccountProviderRouter) VerifiedSenders(
 	return backend.VerifiedSenders(ctx, accountID)
 }
 
-// SendMail enforces MailActionSend before dispatching.
+// SendMail enforces MailActionSend (plus MailActionSendAttachments when the
+// draft carries attachments and MailActionSendFromAlias when it names a From
+// address) before dispatching.
 func (r *AccountProviderRouter) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -658,6 +689,11 @@ func (r *AccountProviderRouter) SendMail(
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionSend, draft.From())
 	if err != nil {
 		return err
+	}
+	if len(draft.Attachments()) > 0 {
+		if _, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendAttachments); err != nil {
+			return err
+		}
 	}
 	return backend.SendMail(ctx, accountID, draft)
 }
