@@ -9,8 +9,8 @@ import (
 
 func TestMigrations_ContactsAreVersionTwentySevenAndKeepTheMessageQueryVersion(t *testing.T) {
 	t.Parallel()
-	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion < 27 {
-		t.Fatalf("versions = (query %d, schema %d), want (7, at least 27)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion < 7 || store.LatestSchemaVersion < 27 {
+		t.Fatalf("versions = (query %d, schema %d), want (at least 7, at least 27)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 }
 
@@ -31,10 +31,14 @@ func TestMigrations_ContactsLeaveAPopulatedSchema26CacheUntouched(t *testing.T) 
 		before[folder] = readCheckpoint(t, db, folder)
 	}
 
-	if err := store.ApplySchema(ctx, db); err != nil {
-		t.Fatalf("ApplySchema failed: %v", err)
+	// Stop before migration 31, which restarts every folder on purpose.
+	if err := store.MigrateToVersion(ctx, db, 30); err != nil {
+		t.Fatalf("MigrateToVersion(30) failed: %v", err)
 	}
-	requireQueryVersionIsLatest(t, db)
+	var queryVersion int
+	if err := db.QueryRowContext(ctx, `SELECT query_version FROM mail_account_sync_scope WHERE account_id = 'account'`).Scan(&queryVersion); err != nil || queryVersion != 7 {
+		t.Fatalf("query_version = (%d, %v), want 7 kept", queryVersion, err)
+	}
 	for folder, want := range before {
 		if got := readCheckpoint(t, db, folder); got != want {
 			t.Errorf("%s checkpoint = %+v, want it unchanged from %+v", folder, got, want)

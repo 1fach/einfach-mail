@@ -52,8 +52,8 @@ func requireClassificationUnknownAndRowsKept(t *testing.T, db *sql.DB) {
 
 func requireQueryVersionIsLatest(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion < 26 {
-		t.Fatalf("versions = (query %d, schema %d), want (7, at least 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion < 7 || store.LatestSchemaVersion < 26 {
+		t.Fatalf("versions = (query %d, schema %d), want (at least 7, at least 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 	var queryVersion int
 	if err := db.QueryRowContext(context.Background(), `SELECT query_version FROM mail_account_sync_scope WHERE account_id = 'account'`).Scan(&queryVersion); err != nil || queryVersion != store.MessageQueryVersion {

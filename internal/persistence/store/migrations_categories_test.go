@@ -11,8 +11,8 @@ import (
 
 func TestMigrations_CategoriesSetQueryVersionSeven(t *testing.T) {
 	t.Parallel()
-	if store.MessageQueryVersion != 7 || store.LatestSchemaVersion < 26 {
-		t.Fatalf("versions = (query %d, schema %d), want (7, at least 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
+	if store.MessageQueryVersion < 7 || store.LatestSchemaVersion < 26 {
+		t.Fatalf("versions = (query %d, schema %d), want (at least 7, at least 26)", store.MessageQueryVersion, store.LatestSchemaVersion)
 	}
 }
 

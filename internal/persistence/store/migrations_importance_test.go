@@ -58,12 +58,14 @@ func seedSyncedCache(t *testing.T, db *sql.DB, queryVersion int) {
 	}
 }
 
-// requireRestartedScan checks the state the mail-scan migrations (21, 22, 25 and 26) leave behind: the old
+// requireRestartedScan checks the state the mail-scan migrations (21, 22, 25, 26 and 31) leave behind: the old
 // links are gone, a folder that caches messages restarts as a replacement scan
 // awaiting its initial query, and an empty folder restarts as a plain initial
 // sync. baseRevision is the revision each folder held before the migrations.
 func requireRestartedScan(t *testing.T, db *sql.DB, bump int64) {
 	t.Helper()
+	// Migration 31 (draft flag) restarts the scan once more.
+	bump++
 	type want struct{ revision, generation, active int64 }
 	for folder, w := range map[string]want{
 		"inbox":   {revision: 7 + bump, generation: 1, active: 1},
