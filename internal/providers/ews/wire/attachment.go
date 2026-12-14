@@ -4,7 +4,38 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"einfach-mail/internal/domain/shared"
 )
+
+// OptionalInt64 is an xs:int/xs:long element that may be absent or malformed.
+// Untrusted Exchange XML that carries a missing or non-numeric size decodes as
+// unknown without failing the response.
+type OptionalInt64 struct {
+	value int64
+	known bool
+}
+
+// UnmarshalXML implements [xml.Unmarshaler].
+func (n *OptionalInt64) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	var text string
+	if err := d.DecodeElement(&text, &start); err != nil {
+		return err
+	}
+	parsed, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil {
+		*n = OptionalInt64{}
+		return nil
+	}
+	*n = OptionalInt64{value: parsed, known: true}
+	return nil
+}
+
+// Get returns the value and whether the server sent a valid integer.
+func (n OptionalInt64) Get() (int64, bool) { return n.value, n.known }
 
 // AttachmentID identifies an attachment and, in responses, its root item.
 type AttachmentID struct {
@@ -13,17 +44,29 @@ type AttachmentID struct {
 	RootItemChangeKey string `xml:"RootItemChangeKey,attr,omitempty"`
 }
 
-// Attachment is a decoded FileAttachment or ItemAttachment.
+func (AttachmentID) String() string   { return "EWSAttachmentID(" + shared.Redacted + ")" }
+func (AttachmentID) GoString() string { return "EWSAttachmentID(" + shared.Redacted + ")" }
+func (AttachmentID) Format(state fmt.State, _ rune) {
+	shared.WriteFormatted(state, "EWSAttachmentID("+shared.Redacted+")")
+}
+
+// Attachment is a decoded FileAttachment, ItemAttachment, or ReferenceAttachment.
 type Attachment struct {
 	XMLName        xml.Name
-	AttachmentID   AttachmentID `xml:"AttachmentId"`
-	Name           string       `xml:"Name"`
-	ContentType    string       `xml:"ContentType"`
-	ContentID      string       `xml:"ContentId"`
-	Size           int          `xml:"Size"`
-	IsInline       bool         `xml:"IsInline"`
-	IsContactPhoto bool         `xml:"IsContactPhoto"`
-	Content        string       `xml:"Content"`
+	AttachmentID   AttachmentID  `xml:"AttachmentId"`
+	Name           string        `xml:"Name"`
+	ContentType    string        `xml:"ContentType"`
+	ContentID      string        `xml:"ContentId"`
+	Size           OptionalInt64 `xml:"Size"`
+	IsInline       bool          `xml:"IsInline"`
+	IsContactPhoto bool          `xml:"IsContactPhoto"`
+	Content        string        `xml:"Content"`
+}
+
+func (Attachment) String() string   { return "EWSAttachment(" + shared.Redacted + ")" }
+func (Attachment) GoString() string { return "EWSAttachment(" + shared.Redacted + ")" }
+func (Attachment) Format(state fmt.State, _ rune) {
+	shared.WriteFormatted(state, "EWSAttachment("+shared.Redacted+")")
 }
 
 // Decode returns the base64-decoded attachment content.
@@ -40,6 +83,29 @@ type AttachmentMessage struct {
 // AttachmentResponse decodes GetAttachment and CreateAttachment.
 type AttachmentResponse struct {
 	Messages List[AttachmentMessage] `xml:"ResponseMessages"`
+}
+
+// GetItemAttachments fetches only item attachment metadata via GetItem with
+// ShapeIDOnly and item:Attachments.
+type GetItemAttachments struct {
+	IDs ItemIDs
+}
+
+func (GetItemAttachments) Action() string      { return "GetItem" }
+func (GetItemAttachments) MinVersion() Version { return Exchange2007SP1 }
+func (GetItemAttachments) ReadOnly() bool      { return true }
+
+// Body implements [Operation].
+func (op GetItemAttachments) Body(v Version) (any, error) {
+	return GetItem{
+		IDs: op.IDs,
+		Shape: ItemShape{
+			BaseShape: ShapeIDOnly,
+			AdditionalProperties: Paths{
+				FieldURI{FieldURI: "item:Attachments"},
+			},
+		},
+	}.Body(v)
 }
 
 // GetAttachment fetches attachments with content.
@@ -84,6 +150,12 @@ type FileAttachment struct {
 	// IsContactPhoto marks a contact picture (Exchange 2010+).
 	IsContactPhoto bool
 	Content        []byte
+}
+
+func (FileAttachment) String() string   { return "EWSFileAttachment(" + shared.Redacted + ")" }
+func (FileAttachment) GoString() string { return "EWSFileAttachment(" + shared.Redacted + ")" }
+func (FileAttachment) Format(state fmt.State, _ rune) {
+	shared.WriteFormatted(state, "EWSFileAttachment("+shared.Redacted+")")
 }
 
 type fileAttachmentElement struct {

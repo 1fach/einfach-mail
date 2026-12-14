@@ -16,7 +16,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/ews"
-	"einfach-mail/internal/providers/ews/transport"
 	"einfach-mail/internal/providers/ews/wire"
 )
 
@@ -103,12 +102,21 @@ func (p *Provider) SendMail(
 	if err != nil {
 		return err
 	}
-	rawMIME := buildPlainTextMIME(mimeComposeParams{
+	params := mimeComposeParams{
 		From:    session.settings.MailboxAddress(),
 		To:      []string{draft.Recipient().Value()},
 		Subject: draft.Subject().Value(),
 		Body:    draft.Body(),
-	})
+	}
+	var rawMIME []byte
+	if attachments := draft.Attachments(); len(attachments) > 0 {
+		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
+			return appmail.ErrSendRejected
+		}
+		rawMIME = buildMultipartMixedMIME(params, attachments)
+	} else {
+		rawMIME = buildPlainTextMIME(params)
+	}
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SendAndSaveCopy,
 		SavedFolder: wire.Distinguished("sentitems"),
@@ -541,13 +549,75 @@ func buildPlainTextMIME(params mimeComposeParams) []byte {
 	b.WriteString("Content-Transfer-Encoding: base64\r\n")
 	b.WriteString("\r\n")
 
-	encoded := base64.StdEncoding.EncodeToString([]byte(params.Body))
+	writeBase64Lines(&b, []byte(params.Body))
+	return b.Bytes()
+}
+
+func buildMultipartMixedMIME(params mimeComposeParams, attachments []domainmail.OutgoingAttachment) []byte {
+	var b bytes.Buffer
+	writeHeader := func(name, value string) {
+		clean := sanitizeHeaderValue(value)
+		if clean == "" {
+			return
+		}
+		b.WriteString(name)
+		b.WriteString(": ")
+		b.WriteString(clean)
+		b.WriteString("\r\n")
+	}
+
+	boundary := "einfachmail-" + strings.ReplaceAll(domainshared.NewRandomUUID().String(), "-", "")
+
+	writeHeader("From", params.From)
+	if len(params.To) > 0 {
+		writeHeader("To", strings.Join(params.To, ", "))
+	}
+	if len(params.Cc) > 0 {
+		writeHeader("Cc", strings.Join(params.Cc, ", "))
+	}
+	writeHeader("Subject", encodeSubjectHeader(params.Subject))
+	writeHeader("Date", time.Now().UTC().Format(time.RFC1123Z))
+	writeHeader("Message-ID", fmt.Sprintf("<%s@%s>", domainshared.NewRandomUUID().String(), domainFromAddress(params.From)))
+	writeHeader("In-Reply-To", params.InReplyTo)
+	writeHeader("References", params.References)
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n")
+	b.WriteString("\r\n")
+
+	// Part 1: plain-text body
+	b.WriteString("--" + boundary + "\r\n")
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: base64\r\n")
+	b.WriteString("\r\n")
+	writeBase64Lines(&b, []byte(params.Body))
+
+	// Attachment parts
+	for _, att := range attachments {
+		cleanName := domainmail.SanitizeAttachmentName(att.Name())
+		cleanCT := domainmail.SanitizeAttachmentContentType(att.ContentType())
+		disposition := mime.FormatMediaType("attachment", map[string]string{"filename": cleanName})
+		if disposition == "" {
+			disposition = `attachment; filename="attachment"`
+		}
+		b.WriteString("--" + boundary + "\r\n")
+		b.WriteString("Content-Type: " + cleanCT + "\r\n")
+		b.WriteString("Content-Disposition: " + sanitizeHeaderValue(disposition) + "\r\n")
+		b.WriteString("Content-Transfer-Encoding: base64\r\n")
+		b.WriteString("\r\n")
+		writeBase64Lines(&b, att.Bytes())
+	}
+
+	b.WriteString("--" + boundary + "--\r\n")
+	return b.Bytes()
+}
+
+func writeBase64Lines(b *bytes.Buffer, raw []byte) {
+	encoded := base64.StdEncoding.EncodeToString(raw)
 	for i := 0; i < len(encoded); i += 76 {
 		end := min(i+76, len(encoded))
 		b.WriteString(encoded[i:end])
 		b.WriteString("\r\n")
 	}
-	return b.Bytes()
 }
 
 func sanitizeHeaderValue(v string) string {
@@ -666,9 +736,7 @@ func mapSendPreflightError(err error) error {
 }
 
 func mapSendWriteError(err error) error {
-	if errors.Is(err, transport.ErrOutcomeUnknown) ||
-		errors.Is(err, context.Canceled) ||
-		errors.Is(err, context.DeadlineExceeded) {
+	if isUncertainEWSWriteError(err) {
 		return fmt.Errorf("%w: %w", appmail.ErrSendOutcomeUnknown, err)
 	}
 	return mapSendPreflightError(err)
@@ -678,7 +746,10 @@ func mapSendResponseError(err error) error {
 	if isAccessDeniedCode(err) {
 		return fmt.Errorf("%w: %w", appmail.ErrSendPermissionRequired, err)
 	}
-	if wire.HasCode(err, "ErrorMessageSizeExceeded", "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
+	if wire.HasCode(err, "ErrorMessageSizeExceeded") {
+		return fmt.Errorf("%w: %w", appmail.ErrAttachmentTooLarge, fmt.Errorf("%w: %w", appmail.ErrSendRejected, err))
+	}
+	if wire.HasCode(err, "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
 		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
 	}
 	return fmt.Errorf("%w: %w", appmail.ErrSendRejected, mapCommonError(err))
