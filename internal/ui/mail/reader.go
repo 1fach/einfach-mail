@@ -54,6 +54,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.buildCategoryPickerModal(c)
 	v.buildPermanentDeleteDialog(c)
 	v.buildEmptyDeletedDialog(c)
+	v.buildOpenAttachmentConfirmDialog(c)
 	v.buildFolderDialogs(c)
 	v.buildComposerModal(c)
 }
@@ -306,6 +307,7 @@ func (v *View) buildMessageReaderPane(
 				}
 				v.buildNotOnDeviceNotice(c)
 				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
+				v.buildMessageAttachmentsStrip(c, p)
 				v.buildMessageBody(c, p)
 			}
 		})
@@ -822,6 +824,7 @@ func (v *View) openMessage(id domainshared.MessageID) {
 				state.serverHit = &hit
 			}
 			v.resetDetail(state)
+			v.loadOpenedMessageAttachments()
 		})
 	}()
 }

@@ -272,6 +272,14 @@ func (p *previewProvider) FetchMessageBody(_ context.Context, _ domainmail.Folde
 	return domainmail.NewMessageBody(domainmail.BodyTypeText, "Synthetic preview body"), nil
 }
 
+func (p *previewProvider) ListMessageAttachments(context.Context, domainmail.FolderReference, domainshared.MessageID) ([]domainmail.Attachment, error) {
+	return nil, nil
+}
+
+func (p *previewProvider) DownloadMessageAttachment(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+	return nil, appmail.ErrAttachmentNotFound
+}
+
 func (p *previewProvider) SetMessageReadState(context.Context, domainmail.FolderReference, domainshared.MessageID, domainmail.ReadState) (domainmail.ReadState, error) {
 	return 0, appshared.ErrUnsupportedOperation
 }

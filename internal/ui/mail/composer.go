@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,6 +121,10 @@ type composerState struct {
 	bound          bool
 	serverDirty    bool
 	confirmDiscard bool
+
+	attachments   []SelectedLocalFile
+	attachPicking bool
+	attachErr     string
 
 	// caretToStart asks the body field to put its caret before the inserted
 	// signature on the next build, so the user types above it.
@@ -323,7 +328,7 @@ func (c *composerState) sendButtonLabel() string {
 }
 
 func (v *View) canComposerSend() bool {
-	if v.composer == nil || v.composer.inFlight {
+	if v.composer == nil || v.composer.inFlight || v.composer.attachPicking {
 		return false
 	}
 	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
@@ -342,7 +347,7 @@ func (v *View) canComposerSend() bool {
 }
 
 func (v *View) composerFieldsDisabled() bool {
-	if v.composer == nil || v.composer.inFlight {
+	if v.composer == nil || v.composer.inFlight || v.composer.attachPicking {
 		return true
 	}
 	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
@@ -497,6 +502,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 					Label("Subject").
 					Disabled(disabled)
 			})
+			v.buildComposerAttachmentsSection(c, cs, disabled)
 		case composerReply:
 			buildComposerSourceContext(c, "mail-reply-context",
 				"The mail service will use the original message's reply recipients, including Reply-To when present.",
@@ -811,10 +817,52 @@ func (v *View) submitComposer() {
 	cs.inFlight = true
 	cs.status = composerSending
 	cs.validationErr = ""
+	attached := slices.Clone(cs.attachments)
+	files := v.opts.AttachmentFiles
 	workflow := v.workflow
 	ctx := v.rootCtx
 
 	go func() {
+		if submission.mode == composerNewMessage && len(attached) > 0 {
+			if files == nil {
+				v.postUI(func() {
+					cs.inFlight = false
+					if v.composer == cs {
+						cs.status = composerInvalidDraft
+						cs.validationErr = "Attachment file access is unavailable. Nothing was sent."
+					}
+				})
+				return
+			}
+			outgoing := make([]domainmail.OutgoingAttachment, 0, len(attached))
+			for _, f := range attached {
+				att, readErr := files.ReadAttachment(ctx, f.Path, domainmail.MaxOutgoingAttachmentBytes)
+				if readErr != nil {
+					v.postUI(func() {
+						cs.inFlight = false
+						if v.composer == cs {
+							cs.status = composerInvalidDraft
+							cs.validationErr = localAttachmentReadMessage(readErr)
+						}
+					})
+					return
+				}
+				outgoing = append(outgoing, att)
+			}
+			withAtts, attErr := submission.draft.WithAttachments(outgoing)
+			if attErr != nil {
+				v.postUI(func() {
+					cs.inFlight = false
+					if v.composer == cs {
+						cs.status = composerInvalidDraft
+						cs.validationErr = localAttachmentReadMessage(attErr)
+					}
+				})
+				return
+			}
+			submission.draft = withAtts
+		}
+
 		outcome, sendErr := dispatchComposerSubmission(ctx, workflow, submission)
 		pending, found, pendingErr := workflow.LoadPendingSend(ctx)
 		v.postUI(func() {
