@@ -378,3 +378,42 @@ func WithRecurrenceZone(master domaincalendar.SeriesMaster, zone string) domainc
 		Recurrence: Must(domaincalendar.NewRecurrence(master.Recurrence().Pattern(), renamed)),
 	}))
 }
+
+// Invitation returns a synthetic meeting invitation, or the series master of a
+// recurring one, with a provider version.
+func Invitation(
+	view domaincalendar.ViewReference,
+	eventID domainshared.EventID,
+	seriesMaster bool,
+) domaincalendar.VersionedInvitation {
+	day := view.Range().Start().AddDate(0, 0, 1)
+	organizer := domaincalendar.NewParticipant(
+		Must(domainmail.ParseRecipient("organizer@example.test")), domainshared.Some("Synthetic Organizer"))
+	return Must(domaincalendar.NewVersionedInvitation(domaincalendar.VersionedInvitationInput{
+		View:              view,
+		EventID:           eventID,
+		IsSeriesMaster:    seriesMaster,
+		Subject:           domainshared.Some("Synthetic invitation"),
+		Time:              Must(domaincalendar.NewTimedOccurrence(day.Add(9*time.Hour), day.Add(10*time.Hour))),
+		Organizer:         domainshared.Some(organizer),
+		MyResponse:        domainshared.Some(domaincalendar.ResponseNotResponded),
+		ResponseRequested: true,
+		Version:           Must(domaincalendar.NewEventVersion("v1")),
+	}))
+}
+
+// InvitationOccurrence returns an occurrence organized by somebody else, with
+// one attendee, that the user can answer.
+func InvitationOccurrence(view domaincalendar.ViewReference, id string) domaincalendar.Occurrence {
+	day := view.Range().Start().AddDate(0, 0, 1)
+	event := occurrence(view, Must(domainshared.NewEventID("event-"+id)), "Synthetic invitation",
+		day.Add(9*time.Hour), day.Add(10*time.Hour))
+	var patch domaincalendar.OccurrencePatch
+	patch.SetIsOrganizer(domainshared.Some(false))
+	patch.SetMyResponse(domainshared.Some(domaincalendar.ResponseNotResponded))
+	patch.SetAttendees([]domaincalendar.Attendee{Must(domaincalendar.NewDraftAttendee(
+		Must(domainmail.ParseRecipient("ada@example.test")), domainshared.None[string](),
+		domaincalendar.AttendeeRequired))})
+	Must(struct{}{}, patch.ApplyTo(&event))
+	return event
+}

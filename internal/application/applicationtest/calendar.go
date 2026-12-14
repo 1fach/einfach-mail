@@ -574,6 +574,13 @@ type CalendarProvider struct {
 	LoadSeriesFn       func(view domaincalendar.ViewReference, id domainshared.EventID) (domaincalendar.VersionedSeriesMaster, error)
 	UpdateSeriesFn     func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error)
 	DeleteSeriesFn     func(master domaincalendar.VersionedSeriesMaster) error
+
+	LoadInvitationFn func(
+		view domaincalendar.ViewReference,
+		id domainshared.EventID,
+		seriesMaster bool,
+	) (domaincalendar.VersionedInvitation, error)
+	RespondFn func(request domaincalendar.MeetingResponseRequest) error
 }
 
 // CalendarDeltaStep is one scripted calendar delta response or error.
@@ -755,6 +762,32 @@ func (p *CalendarProvider) DeleteSeriesMaster(_ context.Context, master domainca
 	p.Record("DeleteSeriesMaster")
 	if p.DeleteSeriesFn != nil {
 		return p.DeleteSeriesFn(master)
+	}
+	return nil
+}
+
+// LoadVersionedInvitation implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) LoadVersionedInvitation(
+	_ context.Context,
+	view domaincalendar.ViewReference,
+	eventID domainshared.EventID,
+	seriesMaster bool,
+) (domaincalendar.VersionedInvitation, error) {
+	p.Record("LoadVersionedInvitation")
+	if p.LoadInvitationFn != nil {
+		return p.LoadInvitationFn(view, eventID, seriesMaster)
+	}
+	return Invitation(view, eventID, seriesMaster), nil
+}
+
+// RespondToInvitation implements appcalendar.CalendarProvider.
+func (p *CalendarProvider) RespondToInvitation(
+	_ context.Context,
+	request domaincalendar.MeetingResponseRequest,
+) error {
+	p.Record("RespondToInvitation")
+	if p.RespondFn != nil {
+		return p.RespondFn(request)
 	}
 	return nil
 }

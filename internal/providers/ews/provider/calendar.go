@@ -268,7 +268,7 @@ func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	if creation.Draft().IsRecurring() {
+	if creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(creation.View().AccountID())
@@ -323,7 +323,7 @@ func (p *Provider) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
 ) (domaincalendar.Occurrence, error) {
-	if creation.Draft().IsRecurring() {
+	if creation.Draft().IsRecurring() || len(creation.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	return p.CheckEventCreationStatus(ctx, creation)
@@ -440,7 +440,7 @@ func (p *Provider) UpdateEvent(
 ) (domaincalendar.Occurrence, error) {
 	source := update.Source()
 	captured := source.Occurrence()
-	if captured.IsRecurring() {
+	if captured.IsRecurring() || captured.HasAttendees() || len(update.Draft().Attendees()) > 0 {
 		return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
 	}
 	if writesUnsupportedDetails(update.Draft().Reminder(), update.Draft().OnlineMeeting()) {
@@ -503,7 +503,7 @@ func (p *Provider) UpdateEvent(
 // DeleteEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	occ := event.Occurrence()
-	if occ.IsRecurring() {
+	if occ.IsRecurring() || occ.HasAttendees() {
 		return appshared.ErrUnsupportedOperation
 	}
 	session, err := p.requireSession(occ.Reference().AccountID())
@@ -803,5 +803,22 @@ func (p *Provider) UpdateSeriesMaster(
 
 // DeleteSeriesMaster is unsupported: EWS accounts do not write recurring series.
 func (p *Provider) DeleteSeriesMaster(context.Context, domaincalendar.VersionedSeriesMaster) error {
+	return appshared.ErrUnsupportedOperation
+}
+
+// LoadVersionedInvitation is unsupported: EWS meetings are excluded (ADR 0065),
+// so no request is made.
+func (p *Provider) LoadVersionedInvitation(
+	context.Context,
+	domaincalendar.ViewReference,
+	domainshared.EventID,
+	bool,
+) (domaincalendar.VersionedInvitation, error) {
+	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+}
+
+// RespondToInvitation is unsupported: EWS meetings are excluded (ADR 0065), so
+// no request is made.
+func (p *Provider) RespondToInvitation(context.Context, domaincalendar.MeetingResponseRequest) error {
 	return appshared.ErrUnsupportedOperation
 }

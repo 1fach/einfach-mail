@@ -357,4 +357,17 @@ type CalendarProvider interface {
 	// DeleteSeriesMaster rechecks the captured version and deletes the whole
 	// series, or returns ErrEventChanged or ErrDeleteOutcomeUnknown.
 	DeleteSeriesMaster(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error
+	// LoadVersionedInvitation loads a meeting invitation, or the series master
+	// of a recurring one, with its provider version, or ErrEventNotRespondable.
+	LoadVersionedInvitation(
+		ctx context.Context,
+		view domaincalendar.ViewReference,
+		eventID domainshared.EventID,
+		seriesMaster bool,
+	) (domaincalendar.VersionedInvitation, error)
+	// RespondToInvitation rechecks the captured version and answers the
+	// invitation once, or returns ErrEventChanged, ErrEventNotRespondable,
+	// ErrEventResponseRejected or ErrResponseOutcomeUnknown. A response is
+	// never retried.
+	RespondToInvitation(ctx context.Context, request domaincalendar.MeetingResponseRequest) error
 }

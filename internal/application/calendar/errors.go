@@ -25,6 +25,12 @@ var (
 	ErrEventDeletionRejected = errors.New("the calendar event deletion was rejected")
 	// ErrDeleteOutcomeUnknown reports a deletion that may have applied without confirmation.
 	ErrDeleteOutcomeUnknown = errors.New("the calendar deletion outcome is unknown")
+	// ErrEventNotRespondable reports an event that is not an invitation the user can answer.
+	ErrEventNotRespondable = errors.New("this calendar event is not an invitation that can be answered")
+	// ErrEventResponseRejected reports that the provider proved it did not record the response.
+	ErrEventResponseRejected = errors.New("the meeting response was rejected")
+	// ErrResponseOutcomeUnknown reports a response that may have been recorded without confirmation.
+	ErrResponseOutcomeUnknown = errors.New("the meeting response outcome is unknown")
 )
 
 // ErrSeriesMasterMissing is the cache error for a delta round that ends with a

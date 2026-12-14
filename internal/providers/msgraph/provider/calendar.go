@@ -177,6 +177,21 @@ func (p *Provider) DeleteSeriesMaster(
 	return err
 }
 
+// LoadVersionedInvitation reads a meeting invitation with its changeKey.
+func (p *Provider) LoadVersionedInvitation(
+	context.Context,
+	domaincalendar.ViewReference,
+	shared.EventID,
+	bool,
+) (domaincalendar.VersionedInvitation, error) {
+	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+}
+
+// RespondToInvitation answers a meeting invitation once without retrying.
+func (p *Provider) RespondToInvitation(context.Context, domaincalendar.MeetingResponseRequest) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 // markOnlineMeetingRejection tags a proven rejection of a write that asked for
 // an online meeting, so the user can retry without one. Graph reports a tenant
 // policy refusal as a plain 4xx, so the request is the only evidence of the
