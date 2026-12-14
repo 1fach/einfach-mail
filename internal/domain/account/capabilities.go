@@ -68,6 +68,10 @@ const (
 	// MailActionReadContacts reads the mailbox's contacts so the composer can
 	// suggest recipients. It is a read, so it does not make an account writable.
 	MailActionReadContacts
+	// MailActionSaveDraft saves, edits, discards and sends a draft that lives in
+	// the server's Drafts folder. It is a write, so it makes an account writable.
+	// Sending a saved draft also needs MailActionSend.
+	MailActionSaveDraft
 )
 
 var mailActionNames = map[MailAction]string{
@@ -93,6 +97,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionSetCategories:              "SetCategories",
 	MailActionSendFromAlias:              "SendFromAlias",
 	MailActionReadContacts:               "ReadContacts",
+	MailActionSaveDraft:                  "SaveDraft",
 }
 
 func (a MailAction) String() string {
@@ -103,7 +108,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionReadContacts
+	return a >= MailActionSetReadState && a <= MailActionSaveDraft
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -156,6 +161,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionSetCategories,
 		MailActionSendFromAlias,
 		MailActionReadContacts,
+		MailActionSaveDraft,
 	)
 }
 
@@ -172,7 +178,7 @@ func (c MailCapabilities) IsReadOnly() bool {
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionReadContacts; action++ {
+	for action := MailActionSetReadState; action <= MailActionSaveDraft; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

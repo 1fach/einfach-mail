@@ -211,6 +211,7 @@ type MessageMetadata struct {
 	preview            shared.Option[Preview]
 	hasAttachments     shared.Option[bool]
 	importance         shared.Option[Importance]
+	isDraft            shared.Option[bool]
 
 	inferenceClassification shared.Option[InferenceClassification]
 
@@ -244,6 +245,12 @@ func (m MessageMetadata) WithPreview(preview shared.Option[Preview]) MessageMeta
 // WithHasAttachments returns a copy with the attachment flag, or none when it is unknown.
 func (m MessageMetadata) WithHasAttachments(hasAttachments shared.Option[bool]) MessageMetadata {
 	m.hasAttachments = hasAttachments
+	return m
+}
+
+// WithIsDraft returns a copy with the draft flag, or none when it is unknown.
+func (m MessageMetadata) WithIsDraft(isDraft shared.Option[bool]) MessageMetadata {
+	m.isDraft = isDraft
 	return m
 }
 
@@ -288,6 +295,13 @@ func (m MessageMetadata) Preview() shared.Option[Preview] { return m.preview }
 // None means the value is unknown: the provider has not sent it, or sent
 // something that is not a boolean. It never means false.
 func (m MessageMetadata) HasAttachments() shared.Option[bool] { return m.hasAttachments }
+
+// IsDraft reports whether the server says the message is an unsent draft.
+//
+// None means the value is unknown: the provider has not sent it, or sent
+// something that is not a boolean. It never means true, so an unknown message
+// is never offered for editing as a draft.
+func (m MessageMetadata) IsDraft() shared.Option[bool] { return m.isDraft }
 
 // Importance returns the sender-set importance.
 //
@@ -340,6 +354,7 @@ func (m *MessageMetadata) ApplyPatch(patch MessageMetadataPatch) {
 	patch.preview.applyTo(&m.preview)
 	patch.hasAttachments.applyTo(&m.hasAttachments)
 	patch.importance.applyTo(&m.importance)
+	patch.isDraft.applyTo(&m.isDraft)
 	patch.inferenceClassification.applyTo(&m.inferenceClassification)
 	if patch.categories.set {
 		m.categories = copyCategories(patch.categories.value)
@@ -350,7 +365,7 @@ func (m MessageMetadata) String() string {
 	return fmt.Sprintf(
 		"MessageMetadata{subject: %s, origin: %v, received_at: %s, read_state: %v, "+
 			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
-			"inference_classification: %v, categories: %v}",
+			"is_draft: %v, inference_classification: %v, categories: %v}",
 		shared.Redacted,
 		m.origin,
 		shared.Redacted,
@@ -359,6 +374,7 @@ func (m MessageMetadata) String() string {
 		m.preview,
 		m.hasAttachments,
 		m.importance,
+		m.isDraft,
 		m.inferenceClassification,
 		m.categories,
 	)
@@ -404,6 +420,7 @@ type MessageMetadataPatch struct {
 	preview            fieldUpdate[shared.Option[Preview]]
 	hasAttachments     fieldUpdate[shared.Option[bool]]
 	importance         fieldUpdate[shared.Option[Importance]]
+	isDraft            fieldUpdate[shared.Option[bool]]
 
 	inferenceClassification fieldUpdate[shared.Option[InferenceClassification]]
 
@@ -451,6 +468,12 @@ func (p *MessageMetadataPatch) SetHasAttachments(hasAttachments shared.Option[bo
 	p.hasAttachments = setTo(hasAttachments)
 }
 
+// SetIsDraft replaces the draft flag, or makes it unknown with None, when the
+// patch is applied.
+func (p *MessageMetadataPatch) SetIsDraft(isDraft shared.Option[bool]) {
+	p.isDraft = setTo(isDraft)
+}
+
 // SetImportance replaces the importance, or makes it unknown with None, when
 // the patch is applied.
 func (p *MessageMetadataPatch) SetImportance(importance shared.Option[Importance]) {
@@ -472,8 +495,8 @@ func (p *MessageMetadataPatch) SetCategories(categories shared.Option[[]Category
 // CompleteMessage builds a new message when the patch sets the subject, from,
 // sender, received instant, and read state.
 //
-// An unset follow-up status, preview, attachment flag, importance, or
-// inference classification becomes None. It reports false when a
+// An unset follow-up status, preview, attachment flag, importance, draft flag,
+// or inference classification becomes None. It reports false when a
 // required field is unchanged.
 func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.MessageID) (Message, bool) {
 	complete := p.subject.set && p.from.set && p.sender.set && p.receivedAt.set && p.readState.set
@@ -490,6 +513,7 @@ func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.
 		WithPreview(p.preview.value).
 		WithHasAttachments(p.hasAttachments.value).
 		WithImportance(p.importance.value).
+		WithIsDraft(p.isDraft.value).
 		WithInferenceClassification(p.inferenceClassification.value).
 		WithCategories(p.categories.value)
 	return NewMessage(folder, id, metadata), true
@@ -499,7 +523,7 @@ func (p MessageMetadataPatch) String() string {
 	return fmt.Sprintf(
 		"MessageMetadataPatch{subject: %v, from: %v, sender: %v, received_at: %v, read_state: %v, "+
 			"follow_up_flag_status: %v, preview: %v, has_attachments: %v, importance: %v, "+
-			"inference_classification: %v, categories: %v}",
+			"is_draft: %v, inference_classification: %v, categories: %v}",
 		p.subject,
 		p.from,
 		p.sender,
@@ -509,6 +533,7 @@ func (p MessageMetadataPatch) String() string {
 		p.preview,
 		p.hasAttachments,
 		p.importance,
+		p.isDraft,
 		p.inferenceClassification,
 		p.categories,
 	)

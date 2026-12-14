@@ -48,6 +48,9 @@ const (
 	SendTargetReplyAll
 	// SendTargetForward is a forward tied to its original cached message.
 	SendTargetForward
+	// SendTargetSavedDraft is a draft that already exists in the server's
+	// Drafts folder and is sent in place.
+	SendTargetSavedDraft
 )
 
 func (k SendTargetKind) String() string {
@@ -60,6 +63,8 @@ func (k SendTargetKind) String() string {
 		return "ReplyAll"
 	case SendTargetForward:
 		return "Forward"
+	case SendTargetSavedDraft:
+		return "SavedDraft"
 	default:
 		return fmt.Sprintf("SendTargetKind(%d)", int(k))
 	}
@@ -94,6 +99,7 @@ func (t SendTarget) Recipient() shared.Option[Recipient] {
 //
 // Replies retain none because the provider selects them. Reply-alls retain
 // none because their recipients are shown to the user and held only in memory.
+// A saved draft retains every To, Cc and Bcc address it was sent to.
 func (t SendTarget) Recipients() []Recipient {
 	return append([]Recipient{}, t.recipients...)
 }
@@ -103,7 +109,7 @@ func (t SendTarget) Subject() shared.Option[string] { return t.subject }
 
 // ReplySource returns the source message of a reply, reply-all, or forward.
 func (t SendTarget) ReplySource() shared.Option[ReplySource] {
-	if t.kind == SendTargetNewMessage {
+	if t.kind == SendTargetNewMessage || t.kind == SendTargetSavedDraft {
 		return shared.None[ReplySource]()
 	}
 	return shared.Some(t.source)
@@ -113,7 +119,12 @@ func (t SendTarget) acceptsRecoveredPhase(phase SendPhase) bool {
 	switch phase.kind {
 	case PhaseSingleRequestMayHaveDispatched:
 		return t.kind == SendTargetNewMessage || t.kind == SendTargetReply
-	case PhaseCreateMayHaveDispatched, PhaseDraftReady, PhaseSendMayHaveDispatched:
+	case PhaseCreateMayHaveDispatched, PhaseDraftReady:
+		return t.kind.usesDraft()
+	case PhaseSendMayHaveDispatched:
+		if t.kind == SendTargetSavedDraft {
+			return phase.draftID.Value() != ""
+		}
 		return t.kind.usesDraft()
 	default:
 		return false
@@ -261,6 +272,34 @@ func NewPendingForward(
 	return newPendingSend(source.AccountID(), target, attempt, CreateMayHaveDispatched())
 }
 
+// NewPendingSavedDraft creates body-free metadata for sending a draft that
+// already exists in the server's Drafts folder.
+//
+// The send request is the only request, so the marker starts in the
+// send-may-have-dispatched phase and holds the draft ID. It returns
+// ErrEmptyRecipients when recipients is empty and shared.ErrEmptyIdentifier
+// when draftID is the zero value.
+func NewPendingSavedDraft(
+	accountID shared.AccountID,
+	draftID shared.MessageID,
+	attempt SendAttempt,
+	recipients []Recipient,
+	subject shared.Option[string],
+) (PendingSend, error) {
+	if len(recipients) == 0 {
+		return PendingSend{}, ErrEmptyRecipients
+	}
+	if draftID.Value() == "" {
+		return PendingSend{}, shared.ErrEmptyIdentifier
+	}
+	target := SendTarget{
+		kind:       SendTargetSavedDraft,
+		recipients: append([]Recipient{}, recipients...),
+		subject:    subject,
+	}
+	return newPendingSend(accountID, target, attempt, SendMayHaveDispatched(draftID)), nil
+}
+
 func newPendingSend(
 	accountID shared.AccountID,
 	target SendTarget,
@@ -316,7 +355,8 @@ func (p PendingSend) AfterRejectedDraftSend() (PendingSend, error) {
 // WithRecoveredPhase restores a phase decoded from the encrypted cache.
 //
 // New messages and replies accept only the single-request phase; reply-alls
-// and forwards accept only the draft phases. Any other combination returns
+// and forwards accept only the draft phases; a saved draft accepts only the
+// send phase. Any other combination returns
 // ErrSendPhaseTransition.
 func (p PendingSend) WithRecoveredPhase(phase SendPhase) (PendingSend, error) {
 	if !p.target.acceptsRecoveredPhase(phase) {
