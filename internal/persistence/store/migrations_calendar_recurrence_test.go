@@ -37,11 +37,12 @@ func TestMigrations_CalendarRecurrenceAddsANullableColumnAndKeepsViewsSynced(t *
 		t.Fatalf("insert v27 calendar fixture failed: %v", err)
 	}
 
-	if err := store.ApplySchema(ctx, db); err != nil {
-		t.Fatalf("ApplySchema failed: %v", err)
+	// Stop before migration 30, which restarts every delta view on purpose.
+	if err := store.MigrateToVersion(ctx, db, 29); err != nil {
+		t.Fatalf("MigrateToVersion(29) failed: %v", err)
 	}
-	if version, err := store.SchemaVersion(ctx, db); err != nil || version != store.LatestSchemaVersion || version < 28 {
-		t.Fatalf("schema version = (%d, %v), want the latest at or after 28", version, err)
+	if version, err := store.SchemaVersion(ctx, db); err != nil || version != 29 {
+		t.Fatalf("schema version = (%d, %v), want 29", version, err)
 	}
 
 	var recurrence sql.NullString

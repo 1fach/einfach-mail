@@ -50,8 +50,15 @@ const upsertSeriesTemplateSQL = `INSERT INTO calendar_series_template (
 	original_end_time_zone,
 	reminder_minutes,
 	is_online_meeting,
-	online_meeting_provider
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+	online_meeting_provider,
+	is_organizer,
+	organizer_json,
+	attendees_json,
+	my_response,
+	response_requested,
+	is_cancelled
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+	?18, ?19, ?20, ?21, ?22, ?23)
 ON CONFLICT (
 	account_id,
 	range_start_seconds,
@@ -70,7 +77,13 @@ ON CONFLICT (
 	original_end_time_zone = excluded.original_end_time_zone,
 	reminder_minutes = excluded.reminder_minutes,
 	is_online_meeting = excluded.is_online_meeting,
-	online_meeting_provider = excluded.online_meeting_provider`
+	online_meeting_provider = excluded.online_meeting_provider,
+	is_organizer = excluded.is_organizer,
+	organizer_json = excluded.organizer_json,
+	attendees_json = excluded.attendees_json,
+	my_response = excluded.my_response,
+	response_requested = excluded.response_requested,
+	is_cancelled = excluded.is_cancelled`
 
 const upsertSeriesInstanceSQL = `INSERT INTO calendar_series_instance (
 	account_id,
@@ -337,17 +350,20 @@ func readSeriesTemplate(
 		subject, location, startZone, endZone sql.NullString
 		isAllDay                              int64
 		columns                               detailColumns
+		meeting                               meetingColumns
 	)
 	err := exec.QueryRowContext(
 		ctx,
 		`SELECT subject, location, is_all_day, original_start_time_zone, original_end_time_zone,
-		        reminder_minutes, is_online_meeting, online_meeting_provider
+		        reminder_minutes, is_online_meeting, online_meeting_provider,
+		        `+meetingColumnNames+`
 		 FROM calendar_series_template`+seriesGenerationFilterSQL+` AND master_id = ?9`,
 		append(target.params(), table.isRebuild(), masterID.Value())...,
-	).Scan(
-		&subject, &location, &isAllDay, &startZone, &endZone,
-		&columns.reminderMinutes, &columns.isOnlineMeeting, &columns.provider,
-	)
+	).Scan(append(
+		[]any{&subject, &location, &isAllDay, &startZone, &endZone,
+			&columns.reminderMinutes, &columns.isOnlineMeeting, &columns.provider},
+		meeting.scanTargets()...,
+	)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domaincalendar.SeriesTemplate{}, false, nil
 	}
@@ -368,6 +384,9 @@ func readSeriesTemplate(
 	patch.SetIsAllDay(isAllDay == 1)
 	patch.SetOriginalStartTimeZone(optionFromNullString(startZone))
 	patch.SetOriginalEndTimeZone(optionFromNullString(endZone))
+	if err := meeting.applyTo(&patch); err != nil {
+		return domaincalendar.SeriesTemplate{}, false, err
+	}
 	template, err := patch.NewTemplate()
 	if err != nil {
 		return domaincalendar.SeriesTemplate{}, false, appshared.ErrCacheInvalidData
@@ -388,6 +407,10 @@ func writeSeriesTemplate(
 		isAllDay = 1
 	}
 	dc := detailColumnsOf(template.Reminder(), template.IsOnlineMeeting(), template.OnlineMeetingProvider())
+	mc, err := meetingColumnsOf(template)
+	if err != nil {
+		return err
+	}
 	args := append(
 		target.params(),
 		masterID.Value(),
@@ -401,6 +424,7 @@ func writeSeriesTemplate(
 		dc.isOnlineMeeting,
 		dc.provider,
 	)
+	args = append(args, mc.args()...)
 	if _, err := exec.ExecContext(ctx, upsertSeriesTemplateSQL, args...); err != nil {
 		return mapStorageError("upsert calendar series template", err)
 	}

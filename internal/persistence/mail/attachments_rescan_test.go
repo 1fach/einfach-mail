@@ -76,6 +76,7 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 		// Schema 25 already holds the classification column.
 		rewind = rewind[:6]
 	}
+	rewind = append(rewind, dropCalendarMeetingColumns...)
 	if fromSchema < 24 {
 		rewind = append(rewind, dropCalendarReminderColumns...)
 	}
@@ -257,4 +258,27 @@ var dropCalendarReminderColumns = []string{
 	`ALTER TABLE calendar_pending_event_creation DROP COLUMN reminder_minutes`,
 	`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_mode`,
 	`ALTER TABLE calendar_pending_event_creation DROP COLUMN online_meeting_provider`,
+}
+
+// dropCalendarMeetingColumns undoes the calendar columns migration 30 adds.
+var dropCalendarMeetingColumns = []string{
+	`ALTER TABLE calendar_pending_event_creation DROP COLUMN attendees_json`,
+	`ALTER TABLE calendar_events DROP COLUMN is_organizer`,
+	`ALTER TABLE calendar_events DROP COLUMN organizer_json`,
+	`ALTER TABLE calendar_events DROP COLUMN attendees_json`,
+	`ALTER TABLE calendar_events DROP COLUMN my_response`,
+	`ALTER TABLE calendar_events DROP COLUMN response_requested`,
+	`ALTER TABLE calendar_events DROP COLUMN is_cancelled`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN is_organizer`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN organizer_json`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN attendees_json`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN my_response`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN response_requested`,
+	`ALTER TABLE calendar_event_rebuild DROP COLUMN is_cancelled`,
+	`ALTER TABLE calendar_series_template DROP COLUMN is_organizer`,
+	`ALTER TABLE calendar_series_template DROP COLUMN organizer_json`,
+	`ALTER TABLE calendar_series_template DROP COLUMN attendees_json`,
+	`ALTER TABLE calendar_series_template DROP COLUMN my_response`,
+	`ALTER TABLE calendar_series_template DROP COLUMN response_requested`,
+	`ALTER TABLE calendar_series_template DROP COLUMN is_cancelled`,
 }

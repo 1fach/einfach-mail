@@ -163,6 +163,9 @@ func CreatedOccurrence(creation domaincalendar.EventCreation, id string) domainc
 		creation.Draft().Subject(),
 		creation.Draft().Time(),
 	)
+	var attendees domaincalendar.OccurrencePatch
+	attendees.SetAttendees(creation.Draft().Attendees())
+	Must(struct{}{}, attendees.ApplyTo(&occurrence))
 	return withRequestedDetails(occurrence, creation.Draft().Reminder(), creation.Draft().OnlineMeeting())
 }
 
@@ -216,7 +219,8 @@ func Must[T any](value T, err error) T {
 
 // UpdatedOccurrence returns the occurrence a provider confirms for update.
 //
-// It keeps the source's reminder and online meeting unless the draft specifies them.
+// It keeps the source's reminder, online meeting and meeting state unless the
+// draft specifies them.
 func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurrence {
 	source := update.Source().Occurrence()
 	occurrence := occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
@@ -225,6 +229,15 @@ func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurre
 	keep.SetReminder(source.Reminder())
 	keep.SetOnlineMeeting(source.IsOnlineMeeting())
 	keep.SetOnlineMeetingProvider(source.OnlineMeetingProvider())
+	keep.SetIsOrganizer(source.IsOrganizer())
+	keep.SetOrganizer(source.Organizer())
+	keep.SetAttendees(source.Attendees())
+	keep.SetMyResponse(source.MyResponse())
+	keep.SetResponseRequested(source.ResponseRequested())
+	keep.SetIsCancelled(source.IsCancelled())
+	if update.Draft().AttendeesSpecified() {
+		keep.SetAttendees(update.Draft().Attendees())
+	}
 	Must(struct{}{}, keep.ApplyTo(&occurrence))
 	occurrence = withRequestedDetails(occurrence, update.Draft().Reminder(), update.Draft().OnlineMeeting())
 	if masterID, recurring := source.SeriesMasterID().Get(); recurring {
@@ -276,6 +289,7 @@ func CreatedSeriesMaster(creation domaincalendar.EventCreation, id string) domai
 		Subject:    draft.Subject(),
 		Time:       draft.Time(),
 		Recurrence: recurrenceOf(draft),
+		Attendees:  draft.Attendees(),
 	}
 	return Must(domaincalendar.NewSeriesMaster(withRequestedSeriesDetails(input, draft.Reminder(), draft.OnlineMeeting())))
 }
@@ -318,6 +332,10 @@ func UpdatedSeriesMaster(update domaincalendar.SeriesMasterUpdate) domaincalenda
 		Reminder:              source.Reminder(),
 		OnlineMeeting:         source.IsOnlineMeeting(),
 		OnlineMeetingProvider: source.OnlineMeetingProvider(),
+		Attendees:             source.Attendees(),
+	}
+	if draft.AttendeesSpecified() {
+		input.Attendees = draft.Attendees()
 	}
 	return Must(domaincalendar.NewSeriesMaster(withRequestedSeriesDetails(input, draft.Reminder(), draft.OnlineMeeting())))
 }

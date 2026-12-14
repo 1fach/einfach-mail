@@ -66,10 +66,17 @@ const upsertCalendarEventSQL = `INSERT INTO calendar_events (
 	original_end_time_zone,
 	reminder_minutes,
 	is_online_meeting,
-	online_meeting_provider
+	online_meeting_provider,
+	is_organizer,
+	organizer_json,
+	attendees_json,
+	my_response,
+	response_requested,
+	is_cancelled
 ) VALUES (
 	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
-	?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
+	?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
+	?23, ?24, ?25, ?26, ?27, ?28
 )
 ON CONFLICT (
 	account_id,
@@ -94,7 +101,13 @@ ON CONFLICT (
 	original_end_time_zone = excluded.original_end_time_zone,
 	reminder_minutes = excluded.reminder_minutes,
 	is_online_meeting = excluded.is_online_meeting,
-	online_meeting_provider = excluded.online_meeting_provider`
+	online_meeting_provider = excluded.online_meeting_provider,
+	is_organizer = excluded.is_organizer,
+	organizer_json = excluded.organizer_json,
+	attendees_json = excluded.attendees_json,
+	my_response = excluded.my_response,
+	response_requested = excluded.response_requested,
+	is_cancelled = excluded.is_cancelled`
 
 const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 	account_id,
@@ -119,10 +132,17 @@ const upsertCalendarRebuildEventSQL = `INSERT INTO calendar_event_rebuild (
 	original_end_time_zone,
 	reminder_minutes,
 	is_online_meeting,
-	online_meeting_provider
+	online_meeting_provider,
+	is_organizer,
+	organizer_json,
+	attendees_json,
+	my_response,
+	response_requested,
+	is_cancelled
 ) VALUES (
 	?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
+	?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23,
+	?24, ?25, ?26, ?27, ?28, ?29
 )
 ON CONFLICT (
 	account_id,
@@ -148,7 +168,13 @@ ON CONFLICT (
 	original_end_time_zone = excluded.original_end_time_zone,
 	reminder_minutes = excluded.reminder_minutes,
 	is_online_meeting = excluded.is_online_meeting,
-	online_meeting_provider = excluded.online_meeting_provider`
+	online_meeting_provider = excluded.online_meeting_provider,
+	is_organizer = excluded.is_organizer,
+	organizer_json = excluded.organizer_json,
+	attendees_json = excluded.attendees_json,
+	my_response = excluded.my_response,
+	response_requested = excluded.response_requested,
+	is_cancelled = excluded.is_cancelled`
 
 // ListEvents returns cached events that overlap view.
 func (c *Cache) ListEvents(
@@ -170,7 +196,8 @@ func (c *Cache) ListEvents(
 		        start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		        start_julian_day, end_julian_day,
 		        original_start_time_zone, original_end_time_zone,
-		        reminder_minutes, is_online_meeting, online_meeting_provider`+
+		        reminder_minutes, is_online_meeting, online_meeting_provider,
+		        `+meetingColumnNames+
 			seriesMembershipColumnsSQL(eventTableActive)+`
 		 FROM calendar_events`+calendarScopeFilterSQL+`
 		 ORDER BY is_all_day DESC, start_julian_day, start_seconds, event_id`,
@@ -240,9 +267,11 @@ func writeCalendarEvent(
 ) error {
 	tc := eventTimeColumnsFromOccurrence(event.Time())
 	dc := detailColumnsOf(event.Reminder(), event.IsOnlineMeeting(), event.OnlineMeetingProvider())
-	_, err := exec.ExecContext(
-		ctx,
-		upsertCalendarEventSQL,
+	mc, err := meetingColumnsOf(event)
+	if err != nil {
+		return err
+	}
+	args := []any{
 		event.Reference().AccountID().Value(),
 		scope.startSeconds,
 		scope.startNanoseconds,
@@ -265,7 +294,8 @@ func writeCalendarEvent(
 		dc.reminderMinutes,
 		dc.isOnlineMeeting,
 		dc.provider,
-	)
+	}
+	_, err = exec.ExecContext(ctx, upsertCalendarEventSQL, append(args, mc.args()...)...)
 	if err != nil {
 		return mapStorageError("upsert calendar event", err)
 	}
@@ -280,13 +310,15 @@ func writeCalendarRebuildEvent(
 ) error {
 	tc := eventTimeColumnsFromOccurrence(event.Time())
 	dc := detailColumnsOf(event.Reminder(), event.IsOnlineMeeting(), event.OnlineMeetingProvider())
+	mc, err := meetingColumnsOf(event)
+	if err != nil {
+		return err
+	}
 	var inView int64
 	if event.OverlapsView() {
 		inView = 1
 	}
-	_, err := exec.ExecContext(
-		ctx,
-		upsertCalendarRebuildEventSQL,
+	args := []any{
 		event.Reference().AccountID().Value(),
 		scope.startSeconds,
 		scope.startNanoseconds,
@@ -310,7 +342,8 @@ func writeCalendarRebuildEvent(
 		dc.reminderMinutes,
 		dc.isOnlineMeeting,
 		dc.provider,
-	)
+	}
+	_, err = exec.ExecContext(ctx, upsertCalendarRebuildEventSQL, append(args, mc.args()...)...)
 	if err != nil {
 		return mapStorageError("upsert calendar rebuild event", err)
 	}
@@ -328,7 +361,8 @@ func readCalendarEventFrom(
 		start_seconds, start_nanoseconds, end_seconds, end_nanoseconds,
 		start_julian_day, end_julian_day,
 		original_start_time_zone, original_end_time_zone,
-		reminder_minutes, is_online_meeting, online_meeting_provider` +
+		reminder_minutes, is_online_meeting, online_meeting_provider,
+		` + meetingColumnNames +
 		seriesMembershipColumnsSQL(table) + `
 	 FROM ` + table.name() + calendarScopeFilterSQL + ` AND event_id = ?8`
 
@@ -397,6 +431,7 @@ type rawCalendarEvent struct {
 	originalStartTimeZone sql.NullString
 	originalEndTimeZone   sql.NullString
 	details               detailColumns
+	meeting               meetingColumns
 	instanceMasterID      sql.NullString
 	exceptionMasterID     sql.NullString
 }
@@ -407,7 +442,7 @@ type rowScanner interface {
 
 func scanRawCalendarEvent(scanner rowScanner) (rawCalendarEvent, error) {
 	var raw rawCalendarEvent
-	err := scanner.Scan(
+	dest := []any{
 		&raw.id,
 		&raw.subject,
 		&raw.location,
@@ -423,10 +458,10 @@ func scanRawCalendarEvent(scanner rowScanner) (rawCalendarEvent, error) {
 		&raw.details.reminderMinutes,
 		&raw.details.isOnlineMeeting,
 		&raw.details.provider,
-		&raw.instanceMasterID,
-		&raw.exceptionMasterID,
-	)
-	if err != nil {
+	}
+	dest = append(dest, raw.meeting.scanTargets()...)
+	dest = append(dest, &raw.instanceMasterID, &raw.exceptionMasterID)
+	if err := scanner.Scan(dest...); err != nil {
 		return rawCalendarEvent{}, err
 	}
 	return raw, nil
@@ -461,6 +496,9 @@ func decodeCalendarEvent(raw rawCalendarEvent, view domaincalendar.ViewReference
 	patch.SetReminder(details.reminder)
 	patch.SetOnlineMeeting(details.onlineMeeting)
 	patch.SetOnlineMeetingProvider(details.provider)
+	if err := raw.meeting.applyTo(&patch); err != nil {
+		return domaincalendar.Occurrence{}, err
+	}
 	if err := setCachedSeriesMembership(&patch, raw); err != nil {
 		return domaincalendar.Occurrence{}, err
 	}
