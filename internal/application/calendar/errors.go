@@ -5,6 +5,8 @@ import "errors"
 // Provider errors specific to calendar. Calendar providers also return the
 // shared categories in the application shared package.
 var (
+	// ErrCalendarNotFound reports a calendar that the provider or cache does not have.
+	ErrCalendarNotFound = errors.New("calendar not found")
 	// ErrEventCreationRejected reports that the provider proved it did not create the event.
 	ErrEventCreationRejected = errors.New("the calendar event request was rejected")
 	// ErrEventUpdateRejected reports that the provider rejected the update.
