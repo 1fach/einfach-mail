@@ -432,7 +432,7 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
 		// box.
-		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) {
+		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -520,6 +520,14 @@ func cutAboveFooter(tt *textScreenView, r ui.Rect) bool {
 	}
 	footer, ok := textBox(tt, tt.footer)
 	return ok && r.Y+r.H <= footer.Y && footer.Y-(r.Y+r.H) < 2*theme.SpaceL
+}
+
+// cutByNavigationScroll reports whether the box ends where the calendar's
+// navigation pane stops scrolling, which cuts a text at larger sizes instead of
+// sizing it.
+func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
+	region, ok := textBox(tt, "Calendar navigation")
+	return ok && r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-0.5
 }
 
 func overlapArea(a, b ui.Rect) float32 {
