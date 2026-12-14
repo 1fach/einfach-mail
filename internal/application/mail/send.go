@@ -50,11 +50,19 @@ func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingS
 	return pending, found, nil
 }
 
-// SendMessage sends a new plain-text message.
+// SendMessage sends a new plain-text message, optionally with outgoing attachments.
 //
 // A body-free marker is committed before the single provider request and
 // kept until the provider's answer is known.
 func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, createdAt time.Time) (SendOutcome, error) {
+	if attachments := draft.Attachments(); len(attachments) > 0 {
+		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
+			return SendOutcome{}, err
+		}
+		if err := w.ensureMailAction(ctx, domainaccount.MailActionSendAttachments); err != nil {
+			return SendOutcome{}, err
+		}
+	}
 	reservation, err := w.reserveSend(ctx, domainaccount.MailActionSend, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
