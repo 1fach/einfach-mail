@@ -137,17 +137,23 @@ func (r *ReservationRegistry) newReservation(free func()) *Reservation {
 // the exact instant and date bounds that calendar.ViewReference.Equal compares.
 type viewKey struct {
 	account          domainshared.AccountID
+	calendarID       string // empty for the primary calendar
 	start, end       int64
 	startDate, until calendar.Date
 }
 
 func newViewKey(view calendar.ViewReference) viewKey {
 	viewRange := view.Range()
+	var calendarID string
+	if id, ok := view.CalendarID().Get(); ok {
+		calendarID = id.Value()
+	}
 	return viewKey{
-		account:   view.AccountID(),
-		start:     viewRange.Start().UnixNano(),
-		end:       viewRange.End().UnixNano(),
-		startDate: viewRange.StartDate(),
-		until:     viewRange.EndDateExclusive(),
+		account:    view.AccountID(),
+		calendarID: calendarID,
+		start:      viewRange.Start().UnixNano(),
+		end:        viewRange.End().UnixNano(),
+		startDate:  viewRange.StartDate(),
+		until:      viewRange.EndDateExclusive(),
 	}
 }
