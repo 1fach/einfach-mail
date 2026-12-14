@@ -758,7 +758,8 @@ func (a Authority) CalendarDeltaOpaqueLink(raw string) (URL, error) {
 // CalendarDeltaContinuationURL validates a calendar delta link, a stored cursor or a
 // provider next or delta link, within the 16 KiB cap. The link must name the delta path of
 // view's own calendar and carry a query, so a cursor of one calendar can never be followed
-// for another. The path is compared decoded, which tolerates how the provider escapes an id.
+// for another. The path is compared decoded, which tolerates how the provider escapes an id,
+// and a secondary calendar may be named as calendars/{id} or as the OData key calendars('{id}').
 func (a Authority) CalendarDeltaContinuationURL(view calendar.ViewReference, raw string) (URL, error) {
 	link, err := a.CalendarDeltaOpaqueLink(raw)
 	if err != nil {
@@ -780,10 +781,21 @@ func requireCalendarDeltaPath(view calendar.ViewReference, parsed *url.URL) erro
 		return ErrUnsafeLink
 	}
 	expected, err := url.PathUnescape(GraphAPIPathPrefix + relative)
-	if err != nil || parsed.Path != expected {
+	if err != nil {
 		return ErrUnsafeLink
 	}
-	return nil
+	if parsed.Path == expected {
+		return nil
+	}
+	// Graph names a secondary calendar in its own links with the OData key form
+	// calendars('<id>'), where a quote inside the id is doubled.
+	if id, secondary := view.CalendarID().Get(); secondary {
+		odata := GraphAPIPathPrefix + "me/calendars('" + strings.ReplaceAll(id.Value(), "'", "''") + "')/calendarView/delta"
+		if parsed.Path == odata {
+			return nil
+		}
+	}
+	return ErrUnsafeLink
 }
 
 // CalendarDeltaResetLink validates a 410 Gone or syncStateNotFound Location header against

@@ -63,12 +63,15 @@ func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 	t.Parallel()
 	prod := mustProdAuthority(t)
 	primary, team, spaced := mustCalendarView(t), secondaryTestView(t, "cal+team="), secondaryTestView(t, "AAMk id")
+	quoted := secondaryTestView(t, "cal'1")
 	const (
 		base      = "https://graph.microsoft.com/v1.0/"
 		primaryP  = base + "me/calendarView/delta"
 		teamP     = base + "me/calendars/cal+team=/calendarView/delta"
 		teamEnc   = base + "me/calendars/cal%2Bteam%3D/calendarView/delta"
 		otherTeam = base + "me/calendars/other/calendarView/delta"
+		teamKey   = base + "me/calendars('cal+team=')/calendarView/delta"
+		teamKeyEn = base + "me/calendars(%27cal%2Bteam%3D%27)/calendarView/delta"
 	)
 	for _, tc := range []struct {
 		name string
@@ -80,6 +83,16 @@ func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 		{"secondary cursor", team, teamP + "?$deltatoken=abc", true},
 		{"secondary cursor escaped differently", team, teamEnc + "?$skiptoken=abc", true},
 		{"secondary cursor of an id needing escapes", spaced, base + "me/calendars/AAMk%20id/calendarView/delta?$skiptoken=abc", true},
+		{"odata key cursor", team, teamKey + "?$deltatoken=abc", true},
+		{"odata key cursor percent-encoded", team, teamKeyEn + "?$deltatoken=abc", true},
+		{"odata key cursor of an id needing escapes", spaced, base + "me/calendars('AAMk%20id')/calendarView/delta?$skiptoken=abc", true},
+		{"odata key cursor doubles a quote in the id", quoted, base + "me/calendars('cal''1')/calendarView/delta?$deltatoken=abc", true},
+		{"odata key of another calendar", team, base + "me/calendars('other')/calendarView/delta?$deltatoken=abc", false},
+		{"odata key with an undoubled quote", quoted, base + "me/calendars('cal'1')/calendarView/delta?$deltatoken=abc", false},
+		{"unquoted odata key", team, base + "me/calendars(cal+team=)/calendarView/delta?$deltatoken=abc", false},
+		{"odata key missing the closing quote", team, base + "me/calendars('cal+team=)/calendarView/delta?$deltatoken=abc", false},
+		{"odata key missing the opening quote", team, base + "me/calendars(cal+team=')/calendarView/delta?$deltatoken=abc", false},
+		{"odata key for the primary view", primary, teamKey + "?$deltatoken=abc", false},
 		{"primary cursor for a secondary view", team, primaryP + "?$deltatoken=abc", false},
 		{"secondary cursor for the primary view", primary, teamP + "?$deltatoken=abc", false},
 		{"another calendar's cursor", team, otherTeam + "?$deltatoken=abc", false},
@@ -104,12 +117,17 @@ func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 	if got, err := prod.CalendarDeltaResetLink(team, teamP+rng); err != nil || got.Raw() != teamP+rng {
 		t.Fatalf("secondary reset link = (%q, %v)", got.Raw(), err)
 	}
-	for _, link := range []string{primaryP + rng, otherTeam + rng} {
+	if got, err := prod.CalendarDeltaResetLink(team, teamKey+rng); err != nil || got.Raw() != teamKey+rng {
+		t.Fatalf("odata key reset link = (%q, %v)", got.Raw(), err)
+	}
+	for _, link := range []string{primaryP + rng, otherTeam + rng, base + "me/calendars('other')/calendarView/delta" + rng} {
 		if _, err := prod.CalendarDeltaResetLink(team, link); !errors.Is(err, transport.ErrUnsafeLink) {
 			t.Errorf("reset link %q for the secondary view: %v, want ErrUnsafeLink", link, err)
 		}
 	}
-	if _, err := prod.CalendarDeltaResetLink(primary, teamP+rng); !errors.Is(err, transport.ErrUnsafeLink) {
-		t.Errorf("secondary reset link for the primary view: %v, want ErrUnsafeLink", err)
+	for _, link := range []string{teamP + rng, teamKey + rng} {
+		if _, err := prod.CalendarDeltaResetLink(primary, link); !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Errorf("secondary reset link %q for the primary view: %v, want ErrUnsafeLink", link, err)
+		}
 	}
 }

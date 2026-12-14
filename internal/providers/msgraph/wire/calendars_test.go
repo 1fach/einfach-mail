@@ -308,6 +308,8 @@ func TestAPI_CalendarDeltaResetLinkMustNameTheViewsCalendar(t *testing.T) {
 		ok   bool
 	}{
 		"own calendar":     {"/v1.0/me/calendars/team/calendarView/delta", true},
+		"own odata key":    {"/v1.0/me/calendars('team')/calendarView/delta", true},
+		"other odata key":  {"/v1.0/me/calendars('other')/calendarView/delta", false},
 		"primary calendar": {"/v1.0/me/calendarView/delta", false},
 		"other calendar":   {"/v1.0/me/calendars/other/calendarView/delta", false},
 	} {
@@ -326,5 +328,67 @@ func TestAPI_CalendarDeltaResetLinkMustNameTheViewsCalendar(t *testing.T) {
 				t.Fatalf("CalendarDeltaPage 410 err = %v, want ErrUnsafeLink", err)
 			}
 		})
+	}
+}
+
+func TestAPI_SecondaryCalendarDeltaFollowsGraphODataKeyLinks(t *testing.T) {
+	t.Parallel()
+	const keyPath = "/v1.0/me/calendars('cal-team')/calendarView/delta"
+	view := sampleCalendarView(t)
+	id, err := calendar.NewCalendarID("cal-team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = view.ForCalendar(id)
+
+	var paths []string
+	srv, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path+"?"+r.URL.Query().Encode())
+		switch {
+		case r.URL.Path == "/v1.0/me/calendars/cal-team/calendarView/delta":
+			_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://` + r.Host + keyPath + `?$skiptoken=s1"}`))
+		case r.URL.Path == keyPath && r.URL.Query().Get("$skiptoken") == "s1":
+			_, _ = w.Write([]byte(`{"value":[],"@odata.deltaLink":"https://` + r.Host + keyPath + `?$deltatoken=d1"}`))
+		case r.URL.Path == keyPath && r.URL.Query().Get("$deltatoken") == "d1":
+			_, _ = w.Write([]byte(`{"value":[],"@odata.deltaLink":"https://` + r.Host + keyPath + `?$deltatoken=d2"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	_ = srv
+
+	tok := syntheticToken(t)
+	ctx := context.Background()
+	first, err := api.CalendarDeltaPage(ctx, view, wire.InitialCalendarDeltaRequest(), tok)
+	if err != nil || first.Page.Progress().IsComplete() {
+		t.Fatalf("initial page = (%+v, %v), want a next link", first, err)
+	}
+	second, err := api.CalendarDeltaPage(ctx, view, wire.ContinueCalendarDeltaRequest(first.Page.Progress().Link()), tok)
+	if err != nil || !second.Page.Progress().IsComplete() {
+		t.Fatalf("OData next link page = (%+v, %v), want a delta link", second, err)
+	}
+	third, err := api.CalendarDeltaPage(ctx, view, wire.ContinueCalendarDeltaRequest(second.Page.Progress().Link()), tok)
+	if err != nil || !third.Page.Progress().IsComplete() {
+		t.Fatalf("OData delta link page = (%+v, %v), want a delta link", third, err)
+	}
+	if len(paths) != 3 {
+		t.Fatalf("requests = %v, want 3", paths)
+	}
+}
+
+func TestAPI_SecondaryCalendarDeltaRejectsODataKeyLinkOfAnotherCalendar(t *testing.T) {
+	t.Parallel()
+	view := sampleCalendarView(t)
+	id, err := calendar.NewCalendarID("cal-team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view = view.ForCalendar(id)
+	_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"value":[],"@odata.deltaLink":"https://` + r.Host + `/v1.0/me/calendars('other')/calendarView/delta?$deltatoken=d1"}`))
+	}))
+	_, err = api.CalendarDeltaPage(context.Background(), view, wire.InitialCalendarDeltaRequest(), syntheticToken(t))
+	if !errors.Is(err, transport.ErrUnsafeLink) {
+		t.Fatalf("CalendarDeltaPage err = %v, want ErrUnsafeLink", err)
 	}
 }
