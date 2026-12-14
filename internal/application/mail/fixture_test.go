@@ -80,7 +80,9 @@ func (f *mailFixture) kinds() domainmail.FolderKindResolution {
 		resolution.Assign(kind, folder.FolderID())
 	}
 	resolution.ConfirmAbsent(domainmail.FolderKindSentItems)
-	resolution.ConfirmAbsent(domainmail.FolderKindDrafts)
+	if _, hasDrafts := f.provider.WellKnown[domainmail.FolderKindDrafts]; !hasDrafts {
+		resolution.ConfirmAbsent(domainmail.FolderKindDrafts)
+	}
 	return resolution
 }
 

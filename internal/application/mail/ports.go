@@ -449,6 +449,23 @@ type MailCache interface {
 		accountID domainshared.AccountID,
 		operationID domainmail.SendOperationID,
 	) error
+	// LoadPendingDraftCreation returns the account's unresolved, body-free
+	// draft creation marker.
+	LoadPendingDraftCreation(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+	) (domainmail.PendingDraftCreation, bool, error)
+	// StagePendingDraftCreation durably stores a draft creation marker before
+	// dispatch. An existing marker is ErrDraftCreationAlreadyPending.
+	StagePendingDraftCreation(ctx context.Context, pending domainmail.PendingDraftCreation) error
+	// ClearPendingDraftCreation removes only the marker with operationID. A
+	// different marker is ErrPendingDraftCreationMismatch; none is
+	// ErrPendingDraftCreationNotFound.
+	ClearPendingDraftCreation(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		operationID domainmail.DraftOperationID,
+	) error
 	// LoadSignature returns the account's signature, empty when none is saved.
 	// The signature is user-authored text, stored only in the encrypted cache.
 	LoadSignature(ctx context.Context, accountID domainshared.AccountID) (domainmail.Signature, error)
@@ -691,4 +708,61 @@ type MailProvider interface {
 	) (domainshared.MessageID, error)
 	// SendDraft sends one previously created draft.
 	SendDraft(ctx context.Context, accountID domainshared.AccountID, draftID domainshared.MessageID) error
+	// LoadServerDraft reads one draft from the server for editing. It
+	// performs no write. It returns ErrDraftNotEditable unless the message is
+	// known to be a draft without attachments, with no HTML body and with
+	// addresses that all parse, and ErrDraftChanged when the draft is gone.
+	LoadServerDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		messageID domainshared.MessageID,
+	) (domainmail.VersionedServerDraft, error)
+	// CreateServerDraft creates one draft in the server's Drafts folder and
+	// tags it with operationID so RecoverServerDraftCreation can find it. It
+	// returns the draft as the server holds it, or ErrDraftSaveOutcomeUnknown
+	// when the request may have reached the server. It is never retried.
+	CreateServerDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		operationID domainmail.DraftOperationID,
+		content domainmail.DraftContent,
+	) (domainmail.VersionedServerDraft, error)
+	// RecoverServerDraftCreation looks in Drafts for the draft tagged with
+	// operationID. It performs no write. Exactly one match is returned,
+	// ErrDraftCreationNotFound means the complete lookup found none, and more
+	// than one match or any failure is an error that is not ErrDraftCreationNotFound.
+	RecoverServerDraftCreation(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		operationID domainmail.DraftOperationID,
+	) (domainmail.VersionedServerDraft, error)
+	// UpdateServerDraft replaces the draft's content if the server still holds
+	// the update's source version, and returns the draft at its new version.
+	// It returns ErrDraftChanged for another version or a missing draft, and
+	// ErrDraftSaveOutcomeUnknown when the request may have reached the server.
+	// It is never retried.
+	UpdateServerDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		update domainmail.DraftUpdate,
+	) (domainmail.VersionedServerDraft, error)
+	// DiscardServerDraft deletes the draft if the server still holds version.
+	// It returns ErrDraftChanged for another version or a missing draft, and
+	// ErrDraftDiscardOutcomeUnknown when the request may have reached the
+	// server. It is never retried.
+	DiscardServerDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		messageID domainshared.MessageID,
+		version domainmail.DraftVersion,
+	) error
+	// SendSavedDraft sends the draft if the server still holds its version.
+	// It returns ErrDraftChanged for another version or a missing draft, and
+	// ErrSendOutcomeUnknown when the request may have reached the server. It
+	// is never retried.
+	SendSavedDraft(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		draft domainmail.VersionedServerDraft,
+	) error
 }

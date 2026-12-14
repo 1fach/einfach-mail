@@ -33,6 +33,7 @@ type MailCache struct {
 	states          map[domainmail.FolderReference]appmail.SyncState
 	writeMarkers    map[domainmail.FolderReference]bool
 	pending         domainshared.Option[domainmail.PendingSend]
+	pendingDraft    domainshared.Option[domainmail.PendingDraftCreation]
 	signature       domainmail.Signature
 	masterCats      []domainmail.MasterCategory
 	contacts        []domainmail.Contact
@@ -83,6 +84,20 @@ func (c *MailCache) SeedPendingSend(pending domainmail.PendingSend) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pending = domainshared.Some(pending)
+}
+
+// SeedPendingDraftCreation stores an unresolved draft creation marker.
+func (c *MailCache) SeedPendingDraftCreation(pending domainmail.PendingDraftCreation) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pendingDraft = domainshared.Some(pending)
+}
+
+// PendingDraft returns the stored draft creation marker.
+func (c *MailCache) PendingDraft() (domainmail.PendingDraftCreation, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pendingDraft.Get()
 }
 
 // WriteMarker reports whether folder has a write recovery marker.
@@ -941,6 +956,56 @@ func (c *MailCache) ClearPendingSend(
 	return nil
 }
 
+// LoadPendingDraftCreation implements appmail.MailCache.
+func (c *MailCache) LoadPendingDraftCreation(
+	_ context.Context,
+	account domainshared.AccountID,
+) (domainmail.PendingDraftCreation, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("LoadPendingDraftCreation", account); err != nil {
+		return domainmail.PendingDraftCreation{}, false, err
+	}
+	pending, found := c.pendingDraft.Get()
+	return pending, found, nil
+}
+
+// StagePendingDraftCreation implements appmail.MailCache.
+func (c *MailCache) StagePendingDraftCreation(_ context.Context, pending domainmail.PendingDraftCreation) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("StagePendingDraftCreation", pending.AccountID()); err != nil {
+		return err
+	}
+	if c.pendingDraft.IsSome() {
+		return appmail.ErrDraftCreationAlreadyPending
+	}
+	c.pendingDraft = domainshared.Some(pending)
+	return nil
+}
+
+// ClearPendingDraftCreation implements appmail.MailCache.
+func (c *MailCache) ClearPendingDraftCreation(
+	_ context.Context,
+	account domainshared.AccountID,
+	operationID domainmail.DraftOperationID,
+) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.begin("ClearPendingDraftCreation", account); err != nil {
+		return err
+	}
+	stored, found := c.pendingDraft.Get()
+	if !found {
+		return appmail.ErrPendingDraftCreationNotFound
+	}
+	if stored.OperationID() != operationID {
+		return appmail.ErrPendingDraftCreationMismatch
+	}
+	c.pendingDraft = domainshared.None[domainmail.PendingDraftCreation]()
+	return nil
+}
+
 // LoadSignature implements appmail.MailCache.
 func (c *MailCache) LoadSignature(_ context.Context, account domainshared.AccountID) (domainmail.Signature, error) {
 	c.mu.Lock()
@@ -1030,6 +1095,21 @@ type MailProvider struct {
 		cursor domainshared.Option[appmail.SearchCursor],
 	) (appmail.SearchPage, error)
 
+	// LoadDraftFn scripts LoadServerDraft. Without it the draft is empty at version "v1".
+	LoadDraftFn func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error)
+	// CreateServerDraftFn scripts CreateServerDraft. Without it the draft is created as "server-draft" at version "v1".
+	CreateServerDraftFn func(
+		operationID domainmail.DraftOperationID,
+		content domainmail.DraftContent,
+	) (domainmail.VersionedServerDraft, error)
+	// RecoverDraftFn scripts RecoverServerDraftCreation. Without it nothing was created.
+	RecoverDraftFn func(operationID domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error)
+	// UpdateServerDraftFn scripts UpdateServerDraft. Without it the update is confirmed at version "v2".
+	UpdateServerDraftFn func(update domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error)
+	// DiscardServerDraftFn scripts DiscardServerDraft. Without it the discard is confirmed.
+	DiscardServerDraftFn func(id domainshared.MessageID, version domainmail.DraftVersion) error
+	// SendSavedDraftFn scripts SendSavedDraft. Without it the send is accepted.
+	SendSavedDraftFn func(draft domainmail.VersionedServerDraft) error
 	// OnWrite runs at the start of every write, before its function field.
 	OnWrite func(method string)
 	// Senders is what VerifiedSenders returns without VerifiedSendersFn.
@@ -1041,6 +1121,9 @@ type MailProvider struct {
 	sentFroms       []domainshared.Option[domainmail.Recipient]
 	senderOverrides []domainmail.SenderClassificationOverride
 	categoryWrites  [][]domainmail.CategoryName
+	createdDrafts   []domainmail.DraftContent
+	draftOperations []domainmail.DraftOperationID
+	draftUpdates    []domainmail.DraftUpdate
 }
 
 // CategoryWrites returns the category list of each SetMessageCategories the provider received, in order.
@@ -1100,6 +1183,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionSetCategories,
 		domainaccount.MailActionSendFromAlias,
 		domainaccount.MailActionReadContacts,
+		domainaccount.MailActionSaveDraft,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1545,4 +1629,147 @@ func (p *MailProvider) SendDraft(context.Context, domainshared.AccountID, domain
 		return p.SendDraftFn()
 	}
 	return nil
+}
+
+// LoadServerDraft implements appmail.MailProvider.
+func (p *MailProvider) LoadServerDraft(
+	_ context.Context,
+	account domainshared.AccountID,
+	id domainshared.MessageID,
+) (domainmail.VersionedServerDraft, error) {
+	p.Record("LoadServerDraft")
+	if p.LoadDraftFn != nil {
+		return p.LoadDraftFn(id)
+	}
+	return serverDraft(account, id, "v1", emptyDraftContent())
+}
+
+// CreateServerDraft implements appmail.MailProvider.
+func (p *MailProvider) CreateServerDraft(
+	_ context.Context,
+	account domainshared.AccountID,
+	operationID domainmail.DraftOperationID,
+	content domainmail.DraftContent,
+) (domainmail.VersionedServerDraft, error) {
+	p.write("CreateServerDraft")
+	p.mu.Lock()
+	p.createdDrafts = append(p.createdDrafts, content)
+	p.draftOperations = append(p.draftOperations, operationID)
+	p.mu.Unlock()
+	if p.CreateServerDraftFn != nil {
+		return p.CreateServerDraftFn(operationID, content)
+	}
+	return serverDraft(account, MessageID("server-draft"), "v1", content)
+}
+
+// RecoverServerDraftCreation implements appmail.MailProvider.
+func (p *MailProvider) RecoverServerDraftCreation(
+	_ context.Context,
+	_ domainshared.AccountID,
+	operationID domainmail.DraftOperationID,
+) (domainmail.VersionedServerDraft, error) {
+	p.Record("RecoverServerDraftCreation")
+	if p.RecoverDraftFn != nil {
+		return p.RecoverDraftFn(operationID)
+	}
+	return domainmail.VersionedServerDraft{}, appmail.ErrDraftCreationNotFound
+}
+
+// UpdateServerDraft implements appmail.MailProvider.
+func (p *MailProvider) UpdateServerDraft(
+	_ context.Context,
+	account domainshared.AccountID,
+	update domainmail.DraftUpdate,
+) (domainmail.VersionedServerDraft, error) {
+	p.write("UpdateServerDraft")
+	p.mu.Lock()
+	p.draftUpdates = append(p.draftUpdates, update)
+	p.mu.Unlock()
+	if p.UpdateServerDraftFn != nil {
+		return p.UpdateServerDraftFn(update)
+	}
+	return serverDraft(account, update.Source().MessageID(), "v2", update.Updated())
+}
+
+// DiscardServerDraft implements appmail.MailProvider.
+func (p *MailProvider) DiscardServerDraft(
+	_ context.Context,
+	_ domainshared.AccountID,
+	id domainshared.MessageID,
+	version domainmail.DraftVersion,
+) error {
+	p.write("DiscardServerDraft")
+	if p.DiscardServerDraftFn != nil {
+		return p.DiscardServerDraftFn(id, version)
+	}
+	return nil
+}
+
+// SendSavedDraft implements appmail.MailProvider.
+func (p *MailProvider) SendSavedDraft(
+	_ context.Context,
+	_ domainshared.AccountID,
+	draft domainmail.VersionedServerDraft,
+) error {
+	p.write("SendSavedDraft")
+	if p.SendSavedDraftFn != nil {
+		return p.SendSavedDraftFn(draft)
+	}
+	return nil
+}
+
+// CreatedDrafts returns the content of each CreateServerDraft the provider received, in order.
+func (p *MailProvider) CreatedDrafts() []domainmail.DraftContent {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.createdDrafts)
+}
+
+// DraftOperations returns the operation ID of each CreateServerDraft the provider received, in order.
+func (p *MailProvider) DraftOperations() []domainmail.DraftOperationID {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.draftOperations)
+}
+
+// DraftUpdates returns each UpdateServerDraft the provider received, in order.
+func (p *MailProvider) DraftUpdates() []domainmail.DraftUpdate {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.draftUpdates)
+}
+
+func emptyDraftContent() domainmail.DraftContent {
+	content, err := domainmail.NewDraftContent(nil, nil, nil, "", domainmail.NewPlainTextBody(""), domainshared.None[domainmail.Recipient]())
+	if err != nil {
+		panic("applicationtest: empty draft content: " + err.Error())
+	}
+	return content
+}
+
+// ServerDraft builds a draft the fake provider could return, from synthetic parts.
+func ServerDraft(
+	account domainshared.AccountID,
+	id domainshared.MessageID,
+	version string,
+	content domainmail.DraftContent,
+) domainmail.VersionedServerDraft {
+	draft, err := serverDraft(account, id, version, content)
+	if err != nil {
+		panic("applicationtest: server draft: " + err.Error())
+	}
+	return draft
+}
+
+func serverDraft(
+	account domainshared.AccountID,
+	id domainshared.MessageID,
+	version string,
+	content domainmail.DraftContent,
+) (domainmail.VersionedServerDraft, error) {
+	changeKey, err := domainmail.NewDraftVersion(version)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	return domainmail.NewVersionedServerDraft(account, id, changeKey, content)
 }
