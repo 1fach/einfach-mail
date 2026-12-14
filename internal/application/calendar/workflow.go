@@ -104,6 +104,14 @@ type DeletionOutcome struct {
 	CacheErr error
 }
 
+// ResponseOutcome is a provider-accepted meeting response. The response is
+// processed by the server after it is accepted, so the views must sync to show
+// the new state of the event.
+type ResponseOutcome struct {
+	// NeedsSync reports that the views must sync before they show the response.
+	NeedsSync bool
+}
+
 // CalendarWorkflow runs one account's calendar view syncs and guarded event writes.
 //
 // Every write checks capabilities and sync readiness, reserves the account,
@@ -491,8 +499,7 @@ func (w *CalendarWorkflow) DeleteSeriesMaster(
 	master domaincalendar.VersionedSeriesMaster,
 ) (DeletionOutcome, error) {
 	view := master.Master().Reference()
-	reservation, err := w.reserveMarkedWrite(ctx, view,
-		domainaccount.CalendarActionDeleteEvent, domainaccount.CalendarActionWriteRecurringEvents)
+	reservation, err := w.reserveMarkedWrite(ctx, view, RequiredDeleteSeriesMasterActions(master.Master())...)
 	if err != nil {
 		return DeletionOutcome{}, err
 	}
@@ -503,6 +510,68 @@ func (w *CalendarWorkflow) DeleteSeriesMaster(
 	return DeletionOutcome{CacheErr: w.cache.CommitSeriesMasterDeletion(ctx, master)}, nil
 }
 
+// LoadVersionedInvitation loads the provider version of a meeting invitation
+// before the user answers it. With wholeSeries it loads the series master of a
+// recurring invitation, otherwise the event itself.
+//
+// It returns ErrEventNotRespondable for an event that is not an invitation, or
+// is cancelled, and for a whole-series load of a one-off event.
+func (w *CalendarWorkflow) LoadVersionedInvitation(
+	ctx context.Context,
+	event domaincalendar.Occurrence,
+	wholeSeries bool,
+) (domaincalendar.VersionedInvitation, error) {
+	if !event.CanRespond() {
+		return domaincalendar.VersionedInvitation{}, ErrEventNotRespondable
+	}
+	eventID := event.ID()
+	if wholeSeries {
+		masterID, recurring := event.SeriesMasterID().Get()
+		if !recurring {
+			return domaincalendar.VersionedInvitation{}, ErrEventNotRespondable
+		}
+		eventID = masterID
+	}
+	view := event.Reference()
+	reservation, err := w.reserveWrite(ctx, view, domainaccount.CalendarActionWriteMeetingInvites)
+	if err != nil {
+		return domaincalendar.VersionedInvitation{}, err
+	}
+	defer reservation.Release()
+	invitation, err := w.provider.LoadVersionedInvitation(ctx, view, eventID, wholeSeries)
+	if err != nil {
+		return domaincalendar.VersionedInvitation{}, fmt.Errorf("load versioned invitation: %w", err)
+	}
+	if !invitation.View().Equal(view) || invitation.EventID() != eventID || invitation.IsSeriesMaster() != wholeSeries {
+		return domaincalendar.VersionedInvitation{}, ErrInvalidVersionedEvent
+	}
+	return invitation, nil
+}
+
+// RespondToInvitation answers a versioned invitation once.
+//
+// Every synced view is marked before dispatch. A definite rejection clears the
+// markers; a changed invitation or an uncertain outcome keeps them until the
+// views sync. An accepted response keeps them too, because the server applies
+// it afterwards and an invitation that was declined may leave the calendar:
+// the caller syncs the views, which clears them. The response is never retried.
+func (w *CalendarWorkflow) RespondToInvitation(
+	ctx context.Context,
+	request domaincalendar.MeetingResponseRequest,
+) (ResponseOutcome, error) {
+	view := request.Invitation().View()
+	reservation, err := w.reserveMarkedWrite(ctx, view, domainaccount.CalendarActionWriteMeetingInvites)
+	if err != nil {
+		return ResponseOutcome{}, err
+	}
+	defer reservation.Release()
+	if err := w.provider.RespondToInvitation(ctx, request); err != nil {
+		return ResponseOutcome{}, w.finishFailedWrite(
+			ctx, fmt.Errorf("respond to invitation: %w", err), ErrResponseOutcomeUnknown)
+	}
+	return ResponseOutcome{NeedsSync: true}, nil
+}
+
 // RequiredLoadActions returns the calendar actions loading an event for an
 // edit needs: the view action, plus the recurring action for a series occurrence.
 func RequiredLoadActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
@@ -511,52 +580,79 @@ func RequiredLoadActions(event domaincalendar.Occurrence) []domainaccount.Calend
 }
 
 // RequiredDeleteActions returns the calendar actions deleting an event needs:
-// the delete action, plus the recurring action for a series occurrence.
+// the delete action, plus the recurring action for a series occurrence and the
+// meeting action for an event with attendees, who are told it is cancelled.
 func RequiredDeleteActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
-	return append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
-		recurringAction(event.IsRecurring())...)
+	return append(append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
+		recurringAction(event.IsRecurring())...), meetingAction(event.HasAttendees())...)
+}
+
+// RequiredDeleteSeriesMasterActions returns the calendar actions deleting a
+// whole series needs: the delete and recurring actions, plus the meeting action
+// for a series with attendees.
+func RequiredDeleteSeriesMasterActions(master domaincalendar.SeriesMaster) []domainaccount.CalendarAction {
+	return append([]domainaccount.CalendarAction{
+		domainaccount.CalendarActionDeleteEvent,
+		domainaccount.CalendarActionWriteRecurringEvents,
+	}, meetingAction(len(master.Attendees()) > 0)...)
 }
 
 // RequiredCreateActions returns the calendar actions a creation needs: the
 // create action, the all-day action for an all-day event, and the reminder
-// and online meeting actions for a draft that specifies either.
+// and online meeting actions for a draft that specifies either, and the
+// meeting action for a draft with attendees.
 func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccount.CalendarAction {
 	draft := creation.Draft()
-	return append(requiredWriteActions(
+	return append(append(requiredWriteActions(
 		domainaccount.CalendarActionCreateEvent,
 		draft.Time().IsAllDay(),
 		draft.Reminder(),
 		draft.OnlineMeeting(),
-	), recurringAction(draft.IsRecurring())...)
+	), recurringAction(draft.IsRecurring())...), meetingAction(len(draft.Attendees()) > 0)...)
 }
 
 // RequiredUpdateActions returns the calendar actions an update needs: the
 // update action, the all-day action when the event is or becomes all-day, and
-// the reminder and online meeting actions for a draft that specifies either.
+// the reminder and online meeting actions for a draft that specifies either,
+// and the meeting action when the event has or will have attendees, who are
+// emailed every change.
 func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.CalendarAction {
 	draft := update.Draft()
-	involvesAllDay := update.Source().Occurrence().Time().IsAllDay() || draft.Time().IsAllDay()
-	return append(requiredWriteActions(
+	source := update.Source().Occurrence()
+	involvesAllDay := source.Time().IsAllDay() || draft.Time().IsAllDay()
+	involvesAttendees := source.HasAttendees() || len(draft.Attendees()) > 0
+	return append(append(requiredWriteActions(
 		domainaccount.CalendarActionUpdateEvent,
 		involvesAllDay,
 		draft.Reminder(),
 		draft.OnlineMeeting(),
-	), recurringAction(update.Source().Occurrence().IsRecurring())...)
+	), recurringAction(source.IsRecurring())...), meetingAction(involvesAttendees)...)
 }
 
 // RequiredSeriesMasterUpdateActions returns the calendar actions a series
 // update needs: the update and recurring actions, the all-day action when the
 // series is or becomes all-day, and the reminder and online meeting actions
-// for a draft that specifies either.
+// for a draft that specifies either, and the meeting action when the series
+// has or will have attendees.
 func RequiredSeriesMasterUpdateActions(update domaincalendar.SeriesMasterUpdate) []domainaccount.CalendarAction {
 	draft := update.Draft()
-	involvesAllDay := update.Source().Master().Time().IsAllDay() || draft.Time().IsAllDay()
-	return append(requiredWriteActions(
+	source := update.Source().Master()
+	involvesAllDay := source.Time().IsAllDay() || draft.Time().IsAllDay()
+	involvesAttendees := len(source.Attendees()) > 0 || len(draft.Attendees()) > 0
+	return append(append(requiredWriteActions(
 		domainaccount.CalendarActionUpdateEvent,
 		involvesAllDay,
 		draft.Reminder(),
 		draft.OnlineMeeting(),
-	), domainaccount.CalendarActionWriteRecurringEvents)
+	), domainaccount.CalendarActionWriteRecurringEvents), meetingAction(involvesAttendees)...)
+}
+
+// meetingAction returns the meeting-invites action when the write involves attendees.
+func meetingAction(attendees bool) []domainaccount.CalendarAction {
+	if !attendees {
+		return nil
+	}
+	return []domainaccount.CalendarAction{domainaccount.CalendarActionWriteMeetingInvites}
 }
 
 // recurringAction returns the recurring-events action when the write involves a series.
@@ -844,6 +940,7 @@ func confirmsCreationExceptOnlineMeeting(
 		hasSubject && subject == creation.Draft().Subject() &&
 		event.Time().Equal(creation.Draft().Time()) &&
 		creation.Draft().Reminder().Matches(event.Reminder()) &&
+		domaincalendar.AttendeesMatch(creation.Draft().Attendees(), event.Attendees()) &&
 		event.OverlapsView()
 }
 
@@ -876,7 +973,8 @@ func confirmsRecurringCreationExceptOnlineMeeting(
 		master.Time().Equal(draft.Time()) &&
 		master.Time().Overlaps(creation.View().Range()) &&
 		master.Recurrence().MatchesConfirmed(recurrence) &&
-		draft.Reminder().Matches(master.Reminder())
+		draft.Reminder().Matches(master.Reminder()) &&
+		domaincalendar.AttendeesMatch(draft.Attendees(), master.Attendees())
 }
 
 // sameCreation reports whether two creations are the same operation.
@@ -887,5 +985,6 @@ func sameCreation(a, b domaincalendar.EventCreation) bool {
 		a.Draft().Time().Equal(b.Draft().Time()) &&
 		a.Draft().Reminder() == b.Draft().Reminder() &&
 		a.Draft().OnlineMeeting() == b.Draft().OnlineMeeting() &&
-		a.Draft().Recurrence() == b.Draft().Recurrence()
+		a.Draft().Recurrence() == b.Draft().Recurrence() &&
+		domaincalendar.AttendeesEqualTarget(a.Draft().Attendees(), b.Draft().Attendees())
 }

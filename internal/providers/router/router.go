@@ -971,12 +971,38 @@ func (r *AccountProviderRouter) DeleteSeriesMaster(
 	master domaincalendar.VersionedSeriesMaster,
 ) error {
 	accountID := master.Master().Reference().AccountID()
-	backend, err := r.requireCalendarActions(ctx, accountID,
-		domainaccount.CalendarActionDeleteEvent, domainaccount.CalendarActionWriteRecurringEvents)
+	backend, err := r.requireCalendarActions(ctx, accountID, appcalendar.RequiredDeleteSeriesMasterActions(master.Master())...)
 	if err != nil {
 		return err
 	}
 	return backend.DeleteSeriesMaster(ctx, master)
+}
+
+// LoadVersionedInvitation enforces the meeting-invites action before dispatching.
+func (r *AccountProviderRouter) LoadVersionedInvitation(
+	ctx context.Context,
+	view domaincalendar.ViewReference,
+	eventID domainshared.EventID,
+	seriesMaster bool,
+) (domaincalendar.VersionedInvitation, error) {
+	backend, err := r.requireCalendarActions(ctx, view.AccountID(), domainaccount.CalendarActionWriteMeetingInvites)
+	if err != nil {
+		return domaincalendar.VersionedInvitation{}, err
+	}
+	return backend.LoadVersionedInvitation(ctx, view, eventID, seriesMaster)
+}
+
+// RespondToInvitation enforces the meeting-invites action before dispatching.
+func (r *AccountProviderRouter) RespondToInvitation(
+	ctx context.Context,
+	request domaincalendar.MeetingResponseRequest,
+) error {
+	backend, err := r.requireCalendarActions(
+		ctx, request.Invitation().View().AccountID(), domainaccount.CalendarActionWriteMeetingInvites)
+	if err != nil {
+		return err
+	}
+	return backend.RespondToInvitation(ctx, request)
 }
 
 func (r *AccountProviderRouter) requireActiveBackend() (Provider, activeBinding, error) {

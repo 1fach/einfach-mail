@@ -437,6 +437,19 @@ func (p *previewProvider) DeleteSeriesMaster(context.Context, domaincalendar.Ver
 	return appshared.ErrUnsupportedOperation
 }
 
+func (p *previewProvider) LoadVersionedInvitation(
+	context.Context,
+	domaincalendar.ViewReference,
+	domainshared.EventID,
+	bool,
+) (domaincalendar.VersionedInvitation, error) {
+	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
+}
+
+func (p *previewProvider) RespondToInvitation(context.Context, domaincalendar.MeetingResponseRequest) error {
+	return appshared.ErrUnsupportedOperation
+}
+
 type previewCacheFactory struct {
 	accountID domainshared.AccountID
 	cache     *previewSessionCache
