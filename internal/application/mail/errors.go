@@ -177,3 +177,71 @@ func (e *EmptyFolderTooLargeError) Error() string {
 }
 
 func (e *EmptyFolderTooLargeError) Unwrap() error { return ErrEmptyFolderTooLarge }
+
+// Server draft errors. Draft ports also return the shared sign-in,
+// account-mismatch, unsupported-operation, service, and rate-limit categories.
+var (
+	// ErrDraftChanged reports a draft that changed or disappeared on the server
+	// after the application last read it. Nothing was written.
+	ErrDraftChanged = errors.New("the draft changed or is no longer on the server")
+	// ErrDraftNotEditable reports a draft the app cannot save without losing
+	// content: it is not known to be a draft, it has attachments or an HTML body,
+	// or an address does not parse.
+	ErrDraftNotEditable = errors.New("the draft cannot be edited here without losing content")
+	// ErrDraftSaveRejected reports that the provider definitively refused to
+	// create or update a draft. Nothing was written.
+	ErrDraftSaveRejected = errors.New("the mail service rejected the draft")
+	// ErrDraftSaveOutcomeUnknown reports a draft create or update that may have
+	// reached the provider without exact confirmation. It is never retried.
+	ErrDraftSaveOutcomeUnknown = errors.New("the draft save outcome is unknown")
+	// ErrDraftDiscardRejected reports that the provider definitively refused to
+	// discard a draft. Nothing was deleted.
+	ErrDraftDiscardRejected = errors.New("the mail service rejected discarding the draft")
+	// ErrDraftDiscardOutcomeUnknown reports a discard that may have reached the
+	// provider without exact confirmation. It is never retried.
+	ErrDraftDiscardOutcomeUnknown = errors.New("the draft discard outcome is unknown")
+	// ErrDraftCreationNotFound reports a complete lookup that found no draft
+	// tagged with the creation's operation ID.
+	ErrDraftCreationNotFound = errors.New("no draft was created for the operation")
+)
+
+// Server draft cache and workflow errors.
+var (
+	// ErrDraftCreationAlreadyPending reports an unresolved draft creation marker
+	// for the account.
+	ErrDraftCreationAlreadyPending = errors.New("a previous draft save needs to be resolved")
+	// ErrPendingDraftCreationNotFound reports that the account has no draft creation marker.
+	ErrPendingDraftCreationNotFound = errors.New("the pending draft save no longer exists")
+	// ErrPendingDraftCreationMismatch reports a stored draft creation marker that
+	// differs from the expected one.
+	ErrPendingDraftCreationMismatch = errors.New("the pending draft save does not match the requested operation")
+)
+
+// PendingDraftResolutionRequiredError reports an unresolved draft creation that
+// must be resolved before another create. It matches ErrDraftCreationAlreadyPending.
+type PendingDraftResolutionRequiredError struct {
+	Pending domainmail.PendingDraftCreation
+}
+
+func (e *PendingDraftResolutionRequiredError) Error() string {
+	return "a previous draft save must be resolved first"
+}
+
+func (e *PendingDraftResolutionRequiredError) Is(target error) bool {
+	return target == ErrDraftCreationAlreadyPending
+}
+
+// RejectedDraftNeedsResolutionError reports a provider rejection of a draft
+// creation whose local marker could not be cleared. The marker stays until the
+// user resolves it. It unwraps to both the provider and the cache error.
+type RejectedDraftNeedsResolutionError struct {
+	Pending  domainmail.PendingDraftCreation
+	Provider error
+	Cache    error
+}
+
+func (e *RejectedDraftNeedsResolutionError) Error() string {
+	return "the provider rejected the draft but the local draft marker remains"
+}
+
+func (e *RejectedDraftNeedsResolutionError) Unwrap() []error { return []error{e.Provider, e.Cache} }

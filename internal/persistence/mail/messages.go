@@ -34,6 +34,7 @@ var messageColumns = []messageColumn{
 	{name: "importance", nullable: true},
 	{name: "inference_classification", nullable: true},
 	{name: "categories_json", nullable: true},
+	{name: "is_draft", nullable: true},
 }
 
 func messageColumnsSQL(render func(string) string) string {
@@ -642,6 +643,7 @@ type rawMessage struct {
 
 	inferenceClassification sql.NullString
 	categoriesJSON          sql.NullString
+	isDraft                 sql.NullInt64
 }
 
 type rowScanner interface {
@@ -666,6 +668,7 @@ func scanRawMessage(scanner rowScanner) (rawMessage, error) {
 		&raw.importance,
 		&raw.inferenceClassification,
 		&raw.categoriesJSON,
+		&raw.isDraft,
 	)
 	if err != nil {
 		return rawMessage{}, err
@@ -693,6 +696,7 @@ func scanRawMessageWithBody(row *sql.Row) (rawMessage, sql.NullString, sql.NullS
 		&raw.importance,
 		&raw.inferenceClassification,
 		&raw.categoriesJSON,
+		&raw.isDraft,
 		&bodyType,
 		&bodyContent,
 	)
@@ -751,6 +755,11 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		return domainmail.Message{}, err
 	}
 
+	isDraft, err := decodeNullableBool(raw.isDraft)
+	if err != nil {
+		return domainmail.Message{}, err
+	}
+
 	metadata := domainmail.NewMessageMetadata(
 		domainmail.NewMessageOrigin(from, sender),
 		receivedAt,
@@ -761,6 +770,7 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 		WithPreview(previewOpt).
 		WithHasAttachments(hasAttachments).
 		WithImportance(importance).
+		WithIsDraft(isDraft).
 		WithInferenceClassification(classification).
 		WithCategories(categories)
 
@@ -770,6 +780,12 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 // decodeHasAttachments reads the nullable attachment flag. NULL is unknown. The
 // column's CHECK allows only 0 and 1, so another value means a damaged cache.
 func decodeHasAttachments(col sql.NullInt64) (domainshared.Option[bool], error) {
+	return decodeNullableBool(col)
+}
+
+// decodeNullableBool reads a nullable 0 or 1 column. NULL is unknown. The
+// column's CHECK allows only 0 and 1, so another value means a damaged cache.
+func decodeNullableBool(col sql.NullInt64) (domainshared.Option[bool], error) {
 	if !col.Valid {
 		return domainshared.None[bool](), nil
 	}

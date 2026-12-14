@@ -150,10 +150,10 @@ func TestMigrations_ReplacementGenerationPreservesV1Snapshot(t *testing.T) {
 	}
 	// Migration 15 (mail metadata) resets the checkpoint. Migrations 21
 	// (attachment flag), 22 (importance), 25 (inference classification) and
-	// 26 (categories) reset it again and, because the folder caches a message, start a
-	// replacement scan with generation 1.
-	if gen != 1 || active != 1 || rev != 5 {
-		t.Fatalf("sync state = (%d, %d, %d), want (1, 1, 5)", gen, active, rev)
+	// 26 (categories) and 31 (draft flag) reset it again and, because the folder
+	// caches a message, start a replacement scan with generation 1.
+	if gen != 1 || active != 1 || rev != 6 {
+		t.Fatalf("sync state = (%d, %d, %d), want (1, 1, 6)", gen, active, rev)
 	}
 
 	var msgGen sql.NullInt64

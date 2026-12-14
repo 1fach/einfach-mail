@@ -274,23 +274,43 @@ func encodePendingSend(pending domainmail.PendingSend) (storedPendingSend, error
 		if !ok || len(recipients) == 0 {
 			return storedPendingSend{}, appshared.ErrCacheInvalidData
 		}
-		values := make([]string, 0, len(recipients))
-		for _, r := range recipients {
-			values = append(values, r.Value())
-		}
-		encoded, err := json.Marshal(values)
+		encoded, err := encodeRecipientsJSON(recipients)
 		if err != nil {
-			return storedPendingSend{}, fmt.Errorf("marshal forward recipients: %w", appshared.ErrCacheInvalidData)
+			return storedPendingSend{}, err
 		}
 		stored.targetKind = "forward"
-		stored.recipientsJSON = sql.NullString{String: string(encoded), Valid: true}
+		stored.recipientsJSON = sql.NullString{String: encoded, Valid: true}
 		stored.subject = nullStringFromOption(target.Subject())
 		stored.sourceFolderID = sql.NullString{String: source.Folder().FolderID().Value(), Valid: true}
 		stored.sourceMessageID = sql.NullString{String: source.MessageID().Value(), Valid: true}
+	case domainmail.SendTargetSavedDraft:
+		recipients := target.Recipients()
+		if len(recipients) == 0 {
+			return storedPendingSend{}, appshared.ErrCacheInvalidData
+		}
+		encoded, err := encodeRecipientsJSON(recipients)
+		if err != nil {
+			return storedPendingSend{}, err
+		}
+		stored.targetKind = "saved_draft"
+		stored.recipientsJSON = sql.NullString{String: encoded, Valid: true}
+		stored.subject = nullStringFromOption(target.Subject())
 	default:
 		return storedPendingSend{}, appshared.ErrCacheInvalidData
 	}
 	return stored, nil
+}
+
+func encodeRecipientsJSON(recipients []domainmail.Recipient) (string, error) {
+	values := make([]string, 0, len(recipients))
+	for _, r := range recipients {
+		values = append(values, r.Value())
+	}
+	encoded, err := json.Marshal(values)
+	if err != nil {
+		return "", fmt.Errorf("marshal recipients: %w", appshared.ErrCacheInvalidData)
+	}
+	return string(encoded), nil
 }
 
 func decodePendingSend(raw storedPendingSend) (domainmail.PendingSend, error) {
@@ -378,6 +398,24 @@ func decodePendingTarget(
 		}
 		return domainmail.NewPendingForward(source, recipients, attempt, optionFromNullString(raw.subject)), nil
 
+	case "saved_draft":
+		if raw.recipient.Valid || raw.sourceFolderID.Valid || raw.sourceMessageID.Valid || !raw.draftID.Valid {
+			return domainmail.PendingSend{}, appshared.ErrCacheInvalidData
+		}
+		recipients, err := decodeRecipientList(raw)
+		if err != nil {
+			return domainmail.PendingSend{}, err
+		}
+		draftID, err := domainshared.NewMessageID(raw.draftID.String)
+		if err != nil {
+			return domainmail.PendingSend{}, appshared.ErrCacheInvalidData
+		}
+		pending, err := domainmail.NewPendingSavedDraft(accountID, draftID, attempt, recipients, optionFromNullString(raw.subject))
+		if err != nil {
+			return domainmail.PendingSend{}, appshared.ErrCacheInvalidData
+		}
+		return pending, nil
+
 	default:
 		return domainmail.PendingSend{}, appshared.ErrCacheInvalidData
 	}
@@ -399,26 +437,36 @@ func decodeReplySource(raw storedPendingSend, accountID domainshared.AccountID) 
 }
 
 func decodeForwardRecipients(raw storedPendingSend) (domainmail.Recipients, error) {
-	if raw.recipient.Valid || !raw.recipientsJSON.Valid {
-		return domainmail.Recipients{}, appshared.ErrCacheInvalidData
-	}
-	var values []string
-	if err := json.Unmarshal([]byte(raw.recipientsJSON.String), &values); err != nil {
-		return domainmail.Recipients{}, appshared.ErrCacheInvalidData
-	}
-	parsed := make([]domainmail.Recipient, 0, len(values))
-	for _, value := range values {
-		recipient, err := domainmail.ParseRecipient(value)
-		if err != nil {
-			return domainmail.Recipients{}, appshared.ErrCacheInvalidData
-		}
-		parsed = append(parsed, recipient)
+	parsed, err := decodeRecipientList(raw)
+	if err != nil {
+		return domainmail.Recipients{}, err
 	}
 	recipients, err := domainmail.NewRecipients(parsed)
 	if err != nil {
 		return domainmail.Recipients{}, appshared.ErrCacheInvalidData
 	}
 	return recipients, nil
+}
+
+// decodeRecipientList re-parses the JSON address list of a forward or a saved
+// draft. The cache is untrusted, so every address is validated again.
+func decodeRecipientList(raw storedPendingSend) ([]domainmail.Recipient, error) {
+	if raw.recipient.Valid || !raw.recipientsJSON.Valid {
+		return nil, appshared.ErrCacheInvalidData
+	}
+	var values []string
+	if err := json.Unmarshal([]byte(raw.recipientsJSON.String), &values); err != nil {
+		return nil, appshared.ErrCacheInvalidData
+	}
+	parsed := make([]domainmail.Recipient, 0, len(values))
+	for _, value := range values {
+		recipient, err := domainmail.ParseRecipient(value)
+		if err != nil {
+			return nil, appshared.ErrCacheInvalidData
+		}
+		parsed = append(parsed, recipient)
+	}
+	return parsed, nil
 }
 
 func encodeSendPhase(phase domainmail.SendPhase) (string, sql.NullString, error) {
