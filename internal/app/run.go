@@ -66,19 +66,22 @@ func Run() error {
 	htmlRenderer := newDesktopHTMLRenderer(getWin)
 
 	var (
-		ws       *workspace.Workspace
-		cleanup  func()
-		notifier *desktopNotifier
+		ws              *workspace.Workspace
+		cleanup         func()
+		notifier        *desktopNotifier
+		attachmentFiles *desktopAttachmentFiles
 	)
 	if previewCfg.Enabled {
 		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer)
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
+		attachmentFiles = newDesktopAttachmentFiles(getWin)
 		ws, cleanup, err = buildProductionWorkspace(productionOptions{
 			LookupEnv:        os.LookupEnv,
 			OnVibrancyChange: onVibrancyChange,
 			HTMLRenderer:     htmlRenderer,
 			Notifier:         notifier,
+			AttachmentFiles:  attachmentFiles,
 		})
 		if err != nil {
 			return err
@@ -89,6 +92,9 @@ func Run() error {
 		ws.Close()
 		if notifier != nil {
 			notifier.close()
+		}
+		if attachmentFiles != nil {
+			attachmentFiles.close()
 		}
 		htmlRenderer.Close()
 		if cleanup != nil {
@@ -108,6 +114,9 @@ func Run() error {
 		if notifier != nil {
 			notifier.markReady()
 			ws.Settings().State().SetNotificationsSupported(notifier.Supported())
+		}
+		if attachmentFiles != nil {
+			attachmentFiles.markReady()
 		}
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Einfach Mail",

@@ -47,6 +47,8 @@ type productionOptions struct {
 	HTMLRenderer           uimail.HTMLRenderer
 	// Notifier shows new-mail notifications. Nil shows none.
 	Notifier uimail.DesktopNotifier
+	// AttachmentFiles bridges native attachment dialogs and file I/O. Nil disables file operations.
+	AttachmentFiles uimail.AttachmentFiles
 }
 
 func configureGraphProvider(
@@ -150,7 +152,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		SessionFactory:         sessionFactory,
 		Microsoft365SetupIssue: setupIssue,
 		SettingsStore:          settingsStore,
-		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer, opts.Notifier),
+		MailViewFactory:        newMailViewFactory(opts.HTMLRenderer, opts.Notifier, opts.AttachmentFiles),
 		CalendarViewFactory:    newCalendarViewFactory(nil),
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
@@ -173,7 +175,7 @@ func buildPreviewWorkspace(
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
 		Now:                 cfg.Now,
-		MailViewFactory:     newMailViewFactory(htmlRenderer, nil),
+		MailViewFactory:     newMailViewFactory(htmlRenderer, nil, nil),
 		CalendarViewFactory: newCalendarViewFactory(previewClock(cfg.Now)),
 		OnVibrancyChange:    onVibrancyChange,
 	})
@@ -181,7 +183,11 @@ func buildPreviewWorkspace(
 
 // newMailViewFactory builds Mail views. A nil notifier shows no desktop
 // notifications, as in offline previews.
-func newMailViewFactory(htmlRenderer uimail.HTMLRenderer, notifier uimail.DesktopNotifier) workspace.MailViewFactory {
+func newMailViewFactory(
+	htmlRenderer uimail.HTMLRenderer,
+	notifier uimail.DesktopNotifier,
+	attachmentFiles uimail.AttachmentFiles,
+) workspace.MailViewFactory {
 	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
 		return uimail.NewView(uimail.Options{
 			Account:           args.Account,
@@ -191,6 +197,7 @@ func newMailViewFactory(htmlRenderer uimail.HTMLRenderer, notifier uimail.Deskto
 			HTMLRenderer:      htmlRenderer,
 			Notifier:          notifier,
 			NotificationMode:  args.NotificationMode,
+			AttachmentFiles:   attachmentFiles,
 		})
 	}
 }
