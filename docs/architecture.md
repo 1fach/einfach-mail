@@ -698,6 +698,80 @@ Rejected: a local-only draft row with a placeholder ID that is remapped after th
 
 **Verification.** Synthetic fixtures cover each request and each response class. Domain tests cover the version, content, update and marker types and their redaction. Persistence tests cover migration 31 from schema 30, its constraints and the rescan. Application tests cover the gates, marker order, every outcome class, recovery with one, none and several matches, and no retry. Provider tests pin the Graph URLs, headers and bodies, the OData filter validation, the EWS SOAP shapes, and every fail-closed rule. Headless `ui.NewTester` tests cover create, edit, conflict and reload, discard confirmation, recovery without a duplicate, a refused HTML or attachment draft, and a saved-draft send. **Live Microsoft 365 tenant and Exchange Server behavior is unverified.** In particular the following are unconfirmed: that a Graph `POST /me/messages` lands in Drafts, that `If-Match` on `PATCH` and `DELETE` returns `412` for a stale tag, that `$filter` on the extended property is accepted, that `changeKey` is stable across a read and the next write, and that EWS accepts the named tag in `FindItem` and `0x0E07` = 9 on `CreateItem`.
 
+## Mail Attachments
+
+**Decision (issue #496).** Users can list attachments on an opened message, explicitly download and save file attachments to disk, reveal or cautiously open safe saved files, and attach local files to new outgoing plain-text messages on both Microsoft Graph v1.0 and Exchange EWS. **Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) behavior is unverified.** Every claim below rests on Microsoft documentation, read-only reference inspection (`wino-mail`, `thunderbird`, `evolution-ews`, `davmail`), and synthetic fixtures.
+
+### Storage policy
+
+- Untrusted attachment bytes and attachment metadata rows are **never** stored in the encrypted local SQLite cache (zero schema migration and zero changes to `internal/persistence/store` or `internal/persistence/crypto`).
+- Listing and downloading happen on demand per opened message.
+- Explicit user Save writes atomically via a temporary file created in the chosen target directory with non-executable `0o600` permissions, followed by `Sync`, `Close`, `Chmod(0o600)`, and `Rename`. Directory and symlink destinations are refused before writing, and temporary files are removed on any error.
+
+### Size and count limits
+
+| Constant | Value | Rationale |
+| --- | --- | --- |
+| `MaxListedAttachments` | `100` | Caps per-message attachment listing metadata. |
+| `MaxAttachmentDownloadBytes` | `25 * 1024 * 1024` (25 MiB) | Bounds downloaded attachment memory; fits EWS 64 MiB SOAP response cap even after base64 expansion. |
+| `MaxOutgoingAttachments` | `20` | Bounds outgoing attachment count per new message. |
+| `MaxOutgoingAttachmentBytes` | `25 * 1024 * 1024` (25 MiB) | Per-file raw byte limit; outgoing attachments must also be non-empty (`> 0` bytes) because Graph rejects empty `contentBytes`. |
+| `MaxOutgoingTotalAttachmentBytes` | `25 * 1024 * 1024` (25 MiB) | Total raw byte limit across all attachments on one outgoing message. |
+| `GraphSimpleAttachmentLimitBytes` | `3_000_000` | Files `< 3,000,000` bytes use `POST /v1.0/me/messages/{draftId}/attachments` so base64 stays under Graph's 4 MB request cap; files `>= 3,000,000` bytes use an upload session. |
+| `GraphUploadChunkUnitBytes` / `GraphUploadChunkBytes` | `320 * 1024` / `10 * 320 * 1024` (3,276,800) | Sequential `PUT` chunks aligned to Graph's required 320 KiB granularity. |
+
+### Filename handling (`SanitizeAttachmentName`)
+
+Provider attachment names are untrusted input and are normalized through `domain/mail.SanitizeAttachmentName`:
+
+1. Strip directory/path prefixes on both `/` and `\`.
+2. Ensure valid UTF-8 (replacing invalid sequences).
+3. Strip NUL, ASCII/Unicode control characters, and Unicode bidirectional overrides/isolates/formatting runes (`U+061C`, `U+200E`, `U+200F`, `U+202A..U+202E`, `U+2066..U+2069`, and `unicode.Cf`).
+4. Replace unsafe path characters (`:`, `*`, `?`, `"`, `<`, `>`, `|`) with `_`.
+5. Strip leading and trailing dots and whitespace.
+6. Prefix reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, matching base name case-insensitively) with `_`.
+7. Cap UTF-8 byte length at 180 bytes while preserving a safe extension of up to 32 bytes.
+8. Fall back to `"attachment"` if the sanitized result is empty.
+
+Every domain, application, wire, and transport type holding attachment names, IDs, upload URLs, or bytes implements redacted `String()`, `GoString()`, and `Format()`.
+
+### Safe open policy
+
+- Attachments **never** open automatically on message arrival, message open, or Save completion.
+- There is no in-app preview rendering of untrusted attachments.
+- After an explicit Save (`0o600`), **Show in folder** (`mygo.Shell.ShowItemInFolder`) is always offered.
+- Explicit **Open…** (`mygo.Shell.OpenPath`) runs `domain/mail.EvaluateAttachmentOpenPolicy(name, contentType, savedBytes)`, combining three checks:
+  1. Strict safe extension allowlist: `.txt`, `.csv`, `.pdf`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.bmp`, `.tif`, `.tiff`, `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.ics`, `.vcf`, `.mp3`, `.wav`, `.ogg`, `.flac`, `.mp4`, `.webm`, `.mov`.
+  2. Dangerous MIME type rejection (executables, scripts, HTML/SVG/XML, archives, shortcuts, `.desktop`, `application/octet-stream`, etc.).
+  3. Magic-byte / content sniffing rejection (`#!`, `\x7fELF`, `MZ`, `[Desktop Entry]`, Mach-O headers, HTML/SVG/script/XML sniffing, archive headers where mismatched, etc.).
+- Classification is `OpenPolicyConfirm` or `OpenPolicyBlocked`.
+- Even `OpenPolicyConfirm` requires an explicit confirmation modal titled `"Open saved attachment?"` (containing **no** filename or message subject in the dialog title) before calling `OpenPath`.
+- `OpenPolicyBlocked` (all executables, scripts, `.desktop`, `.html`, `.svg`, `.docm`, `.zip`, archives, extensionless files, unknown types, or executable/mismatched magic bytes) refuses direct open and leaves only **Show in folder**.
+
+### Capability gating
+
+- `MailActionSendAttachments` is a write capability (bit 23 in `MailCapabilities`, included in `FullMailCapabilities`). Read-only accounts cannot send attachments, while listing and saving attachments require **no** write capability so read-only accounts can still list and download them.
+- Microsoft Graph declares `MailActionSendAttachments`. Exchange EWS declares it from `Exchange2007_SP1` (`CapabilitiesForVersion`).
+- Both `MailWorkflow.SendMessage` and `AccountProviderRouter.SendMail` enforce `MailActionSendAttachments` (alongside `MailActionSend` and optional `MailActionSendFromAlias`) when `len(draft.Attachments()) > 0`, before staging any `PendingSend` marker.
+
+### Provider transport & write-safety
+
+- **Microsoft Graph v1.0 only** (never `/beta/`):
+  - List: paginated `GET /v1.0/me/messages/{id}/attachments?$select=id,name,contentType,size,isInline` with `Prefer: IdType="ImmutableId"`, bounded by 20 pages, 8 MiB cumulative body bytes, and `MaxListedAttachments`.
+  - Download: `GET /v1.0/me/messages/{id}/attachments/{attId}/$value` with `Prefer: IdType="ImmutableId"`, redirects disabled, safe `429` retry, strict `Content-Length` check and `io.LimitReader(resp.Body, MaxAttachmentDownloadBytes+1)`.
+  - Send without attachments keeps `POST /v1.0/me/sendMail`. Send with attachments creates a temporary draft (`POST /v1.0/me/messages`), attaches each file via `POST /v1.0/me/messages/{draftId}/attachments` (`< 3,000,000` bytes) or `POST /v1.0/me/messages/{draftId}/attachments/createUploadSession` + sequential `PUT` chunks (`>= 3,000,000` bytes), then dispatches `POST /v1.0/me/messages/{draftId}/send` **once** with zero automatic retry.
+  - **UploadSessionURL token isolation**: `Authority.AttachmentUploadSessionURL` validates `uploadUrl` (max 16 KiB, no userinfo/fragments/dot segments; pinned exact origin in loopback test mode; in production HTTPS port 443 non-IP host matching `graph.microsoft.com`, `outlook.office.com`, `outlook.office365.com`, `outlook.com`, `live.com`, `1drv.com`, or `sharepoint.com`) and returns a distinct redacted `UploadSessionURL` type. `PutUploadChunk` and `DeleteUploadSession` never accept an access token and never send an `Authorization` header, with redirects disabled and zero automatic retry.
+  - **Pre-send cleanup vs uncertain-send marker retention**: Any draft-create or attachment-upload failure before `SendDraft` triggers best-effort `DeleteUploadSession` and `DeleteTempDraft` (5s timeout on `context.WithoutCancel(ctx)`) and returns a definite pre-send error (never `ErrSendOutcomeUnknown`), allowing `MailWorkflow` to clear the `PendingSend` marker. Once `SendDraft` is dispatched, an uncertain error returns `ErrSendOutcomeUnknown` and retains the durable `PendingSend` marker with zero automatic retry.
+- **Exchange EWS (`>= Exchange2007_SP1`)**:
+  - List: `GetItem` with `BaseShape="IdOnly"` and `item:Attachments` (`ReadOnly: true`), skipping `IsContactPhoto`, handling missing/malformed `<t:Size>` safely as unknown, enforcing `<= MaxListedAttachments`.
+  - Download: `GetAttachment` (`ReadOnly: true`), requiring `FileAttachment` (non-file returns `ErrAttachmentNotDownloadable`), verifying `AttachmentId.RootItemId` matches `messageID` when present, and enforcing pre-decode and post-decode `<= MaxAttachmentDownloadBytes`.
+  - Send with attachments builds RFC 5322 `multipart/mixed` MIME (base64 `text/plain; charset=utf-8` part followed by one base64 attachment part per file with sanitized `Content-Type` and `Content-Disposition`) and dispatches one `CreateItem(SendAndSaveCopy)` with zero automatic retry; post-dispatch uncertain errors map to `ErrSendOutcomeUnknown`.
+
+### Scope boundaries & unverified disclaimer
+
+- Attachments on replies, reply-all, forwards, and saved drafts are out of scope for `#496`. Saving a draft is disabled while files are attached in the new-message composer, preserving `#495`'s fail-closed `hasAttachments` server-draft edit guard.
+- **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) attachment listing, download, upload session, and multipart MIME send behavior has **not** been verified against live services and must not be claimed as live-verified.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`. `internal/app` is the composition root and may import `domain`, `application`, `persistence`, `providers`, and `ui`; root `main.go` may import only `internal/app`; no other layer may import `internal/app` or the root package.
