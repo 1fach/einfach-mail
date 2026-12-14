@@ -277,6 +277,39 @@ func TestLoadCachedViewHidesPrimaryEventsWhenPrimaryIsHidden(t *testing.T) {
 	}
 }
 
+func TestLoadCachedViewOmitsCachedEventsOfAHiddenSecondaryUntilItIsShownAgain(t *testing.T) {
+	t.Parallel()
+	f := newCalendarFixture(t)
+	f.withCalendars(t, "team")
+	ctx := context.Background()
+	if _, err := f.workflow.SyncView(ctx, f.view); err != nil {
+		t.Fatal(err)
+	}
+	team := calID(t, "team")
+	events := func() string {
+		snapshot, err := f.workflow.LoadCachedView(ctx, f.view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(snapshotEventIDs(snapshot), ",")
+	}
+	if got := events(); !strings.Contains(got, "event-team") || !strings.Contains(got, "event-primary") {
+		t.Fatalf("events = %q; want the primary and the synced secondary", got)
+	}
+	if err := f.workflow.SetCalendarVisible(ctx, team, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := events(); got != "event-primary" {
+		t.Fatalf("events = %q; a hidden secondary must not contribute its cached events", got)
+	}
+	if err := f.workflow.SetCalendarVisible(ctx, team, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := events(); !strings.Contains(got, "event-team") {
+		t.Fatalf("events = %q; showing the secondary again must restore its cached events", got)
+	}
+}
+
 func TestSyncCalendarViewSyncsOneSecondaryWithoutWriteReadiness(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)
