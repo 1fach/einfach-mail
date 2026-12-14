@@ -97,6 +97,23 @@ var (
 	// ErrCalendarEventChanged reports a calendar event deleted or modified concurrently (404/412/version drift).
 	ErrCalendarEventChanged = errors.New("calendar event changed on server")
 
+	// ErrDraftSaveRejected reports a definite refusal of a draft create or update.
+	ErrDraftSaveRejected = errors.New("draft save rejected")
+	// ErrDraftSaveOutcomeUnknown reports a draft create or update that may have been applied.
+	ErrDraftSaveOutcomeUnknown = errors.New("draft save outcome unknown")
+	// ErrDraftDiscardRejected reports a definite refusal of a draft delete.
+	ErrDraftDiscardRejected = errors.New("draft discard rejected")
+	// ErrDraftDiscardOutcomeUnknown reports a draft delete that may have been applied.
+	ErrDraftDiscardOutcomeUnknown = errors.New("draft discard outcome unknown")
+	// ErrDraftChanged reports a draft that is gone or no longer at the version the caller
+	// holds (404, 412 or a change key that moved).
+	ErrDraftChanged = errors.New("draft changed on server")
+	// ErrDraftNotEditable reports a draft whose server copy holds more than the composer can
+	// show, so saving it would drop content.
+	ErrDraftNotEditable = errors.New("draft is not editable")
+	// ErrDraftNotFound reports that no draft carries the requested operation tag.
+	ErrDraftNotFound = errors.New("draft not found")
+
 	// ErrInvalidResponse reports a malformed or contract-violating Graph HTTP/JSON response.
 	ErrInvalidResponse = errors.New("invalid microsoft graph response")
 	// ErrUnsafeLink reports a non-HTTPS, cross-origin, path-escaping, or malformed Graph link.

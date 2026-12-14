@@ -50,6 +50,10 @@ const (
 	ReadContacts
 	// ReadFolderUnread reads one folder's unread count.
 	ReadFolderUnread
+	// ReadServerDraft reads one draft for editing. A 404 means the draft changed.
+	ReadServerDraft
+	// ReadDraftByOperationID lists the drafts tagged with one operation ID.
+	ReadDraftByOperationID
 )
 
 // FolderDeltaOperation distinguishes initial vs continuation folder hierarchy delta GETs.
@@ -91,6 +95,8 @@ const (
 	// PostInferenceClassificationOverride creates or updates the rule that
 	// sends a sender's future messages to Focused or Other.
 	PostInferenceClassificationOverride
+	// PostServerDraftCreate creates a draft in the Drafts folder.
+	PostServerDraftCreate
 )
 
 // PatchOperation names a non-idempotent Graph JSON PATCH write operation (zero automatic retry).
@@ -100,6 +106,8 @@ const (
 	PatchMessageUpdate PatchOperation = iota + 1
 	PatchCalendarEventUpdate
 	PatchFolderRename
+	// PatchServerDraftUpdate replaces fields of a draft under If-Match.
+	PatchServerDraftUpdate
 )
 
 // ClientConfig customizes a Graph transport Client. Zero values apply hardened production defaults.
@@ -211,6 +219,9 @@ func (c *Client) Get(
 	}
 	if op == ReadFolderUnread && resp.StatusCode == http.StatusNotFound {
 		return nil, ErrFolderNotFound
+	}
+	if op == ReadServerDraft && resp.StatusCode == http.StatusNotFound {
+		return nil, ErrDraftChanged
 	}
 	return classifyStandardRead(resp, c.maxBytes)
 }
@@ -460,6 +471,8 @@ type PatchJSONRequest struct {
 	Operation PatchOperation
 	URL       URL
 	Body      []byte
+	// IfMatch is the entity tag the write is conditional on. A draft update requires it.
+	IfMatch string
 }
 
 // PostJSON executes a single JSON POST write operation with zero automatic retry.
@@ -491,12 +504,16 @@ func (c *Client) PatchJSON(
 	req PatchJSONRequest,
 	token *auth.AccessToken,
 ) ([]byte, error) {
+	if (req.IfMatch != "" || req.Operation == PatchServerDraftUpdate) && !isValidETag(req.IfMatch) {
+		return nil, ErrInvalidResponse
+	}
 	spec := requestSpec{
 		method:          http.MethodPatch,
 		target:          req.URL,
 		body:            req.Body,
 		jsonContentType: true,
 		prefer:          patchPreferHeader(req.Operation),
+		ifMatch:         req.IfMatch,
 		uncertainErr:    patchUncertainError(req.Operation),
 	}
 	resp, err := c.doOnce(ctx, spec, token)
@@ -532,6 +549,33 @@ func (c *Client) DeleteCalendarEvent(
 	defer func() { _ = resp.Body.Close() }()
 
 	return classifyCalendarEventDelete(resp, c.now())
+}
+
+// DeleteServerDraft executes a single DELETE of a draft under a validated If-Match ETag
+// with zero automatic retry. Only a 204 is success.
+func (c *Client) DeleteServerDraft(
+	ctx context.Context,
+	target URL,
+	token *auth.AccessToken,
+	etag string,
+) error {
+	if !isValidETag(etag) {
+		return ErrInvalidResponse
+	}
+	spec := requestSpec{
+		method:       http.MethodDelete,
+		target:       target,
+		prefer:       preferImmutableID,
+		ifMatch:      etag,
+		uncertainErr: ErrDraftDiscardOutcomeUnknown,
+	}
+	resp, err := c.doOnce(ctx, spec, token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	return classifyServerDraftDelete(resp, c.maxBytes, c.now())
 }
 
 func (c *Client) doWithSafeRetry(
@@ -667,6 +711,8 @@ func classifyPostJSONResponse(
 		return classifyCalendarEventCreate(resp, maxBytes)
 	case PostReplyAllDraftCreate, PostForwardDraftCreate:
 		return classifyDraftCreate(resp, maxBytes, now)
+	case PostServerDraftCreate:
+		return classifyServerDraftCreate(resp, maxBytes, now)
 	case PostTranslateExchangeIDs:
 		return classifyTranslateExchangeIDs(resp, maxBytes, now)
 	case PostInferenceClassificationOverride:
@@ -692,6 +738,8 @@ func classifyPatchJSONResponse(
 			return nil, ErrFolderWriteOutcomeUnknown
 		}
 		return classifyFolderWrite(resp, maxBytes)
+	case PatchServerDraftUpdate:
+		return classifyServerDraftUpdate(resp, maxBytes, now)
 	default:
 		return nil, ErrTransport
 	}
@@ -699,7 +747,7 @@ func classifyPatchJSONResponse(
 
 func readPreferHeader(op ReadOperation) string {
 	switch op {
-	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext:
+	case ReadMessageBody, ReadCalendarEvent, ReadReplyContext, ReadServerDraft, ReadDraftByOperationID:
 		// ReadSearchMessages is absent on purpose: Graph ignores the header on
 		// $search and returns REST ids, which the provider translates.
 		return preferImmutableID
@@ -717,7 +765,8 @@ func postPreferHeader(op PostJSONOperation) string {
 		PostMessagePermanentDelete,
 		PostCalendarEventCreate,
 		PostReplyAllDraftCreate,
-		PostForwardDraftCreate:
+		PostForwardDraftCreate,
+		PostServerDraftCreate:
 		return preferImmutableID
 	default:
 		return ""
@@ -726,7 +775,7 @@ func postPreferHeader(op PostJSONOperation) string {
 
 func patchPreferHeader(op PatchOperation) string {
 	switch op {
-	case PatchMessageUpdate, PatchCalendarEventUpdate:
+	case PatchMessageUpdate, PatchCalendarEventUpdate, PatchServerDraftUpdate:
 		return preferImmutableID
 	default:
 		return ""
@@ -753,6 +802,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrSendOutcomeUnknown
 	case PostInferenceClassificationOverride:
 		return ErrSenderClassificationOutcomeUnknown
+	case PostServerDraftCreate:
+		return ErrDraftSaveOutcomeUnknown
 	default:
 		return ErrTransport
 	}
@@ -766,6 +817,8 @@ func patchUncertainError(op PatchOperation) error {
 		return ErrCalendarEventUpdateOutcomeUnknown
 	case PatchFolderRename:
 		return ErrFolderWriteOutcomeUnknown
+	case PatchServerDraftUpdate:
+		return ErrDraftSaveOutcomeUnknown
 	default:
 		return ErrTransport
 	}
