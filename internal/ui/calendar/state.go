@@ -93,11 +93,9 @@ type View struct {
 	calendarVisible map[domaincalendar.CalendarID]*bool
 	// calendarWarn says a calendar did not refresh: the list, or a secondary
 	// calendar. cursorRejected says a secondary calendar's saved sync position
-	// was rejected, which a rebuild repairs. visibilityBusy holds the
-	// checkboxes while a change of visibility is stored and loaded.
+	// was rejected, which a rebuild repairs.
 	calendarWarn    bool
 	cursorRejected  bool
-	visibilityBusy  bool
 	pendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
 	lastSync        time.Time
 	writeReadiness  appshared.CalendarWriteReadiness

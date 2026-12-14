@@ -65,9 +65,6 @@ func (v *View) applyCalendars(snapshot appcalendar.Snapshot) {
 	}
 }
 
-// neutralStyle is the style of an event whose calendar is not listed.
-func neutralStyle() calendarStyle { return calendarStyle{token: -1} }
-
 // showsCalendarNames reports whether more than one calendar is listed, so an
 // event's calendar is worth naming.
 func (v *View) showsCalendarNames() bool { return len(v.calendars) > 1 }
@@ -76,7 +73,7 @@ func (v *View) showsCalendarNames() bool { return len(v.calendars) > 1 }
 func (v *View) colorsOf(event displayEvent, p theme.Palette) theme.CalendarColors {
 	style, ok := v.styles[event.key.calendarID]
 	if !ok {
-		style = neutralStyle()
+		return p.CalendarColors(-1) // An event of an unlisted calendar gets the neutral color.
 	}
 	return p.CalendarColors(style.token)
 }
