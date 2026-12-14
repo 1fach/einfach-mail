@@ -110,21 +110,22 @@ func TestSanitizeAttachmentName(t *testing.T) {
 	})
 
 	t.Run("exact 180 byte name is kept and 181 byte name is truncated", func(t *testing.T) {
-		exact := strings.Repeat("a", mail.MaxAttachmentNameBytes-len(".pdf")) + ".pdf"
-		if len(exact) != mail.MaxAttachmentNameBytes {
+		// Literal sizes on purpose: the documented limit is 180 UTF-8 bytes.
+		exact := strings.Repeat("a", 176) + ".pdf"
+		if len(exact) != 180 {
 			t.Fatalf("test setup: len = %d", len(exact))
 		}
 		if got := mail.SanitizeAttachmentName(exact); got != exact {
 			t.Fatalf("180 byte name changed: len %d", len(got))
 		}
-		over := strings.Repeat("a", mail.MaxAttachmentNameBytes-len(".pdf")+1) + ".pdf"
+		over := strings.Repeat("a", 177) + ".pdf"
 		got := mail.SanitizeAttachmentName(over)
-		if len(got) != mail.MaxAttachmentNameBytes || !strings.HasSuffix(got, ".pdf") {
+		if len(got) != 180 || !strings.HasSuffix(got, ".pdf") {
 			t.Fatalf("181 byte name = len %d %q, want 180 bytes ending .pdf", len(got), got[len(got)-8:])
 		}
 		// Multi-byte rune straddling the 180 byte boundary is dropped whole.
 		multi := strings.Repeat("a", 179) + "é"
-		if got := mail.SanitizeAttachmentName(multi); !utf8.ValidString(got) || len(got) > mail.MaxAttachmentNameBytes {
+		if got := mail.SanitizeAttachmentName(multi); !utf8.ValidString(got) || len(got) > 180 {
 			t.Fatalf("multi-byte boundary name invalid: len %d", len(got))
 		}
 	})

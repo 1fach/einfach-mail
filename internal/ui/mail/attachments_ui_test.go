@@ -426,6 +426,20 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 	}
 }
 
+func TestSavedAttachmentWithUnsafeServerNameIsNeverOpenableEvenWhenSavedAsText(t *testing.T) {
+	t.Parallel()
+	h, tt, files, att, _ := attachmentReaderHarness(t, "run.sh", "text/plain", []byte("harmless notes"))
+	files.setSavePath("/tmp/notes.txt")
+	saveAttachmentAndWait(t, h, tt, att)
+
+	if got := h.view.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyBlocked {
+		t.Fatalf("policy = %v, want OpenPolicyBlocked for a server-named .sh saved as .txt", got)
+	}
+	if tt.HasText("Open…") {
+		t.Fatal("Open… offered although the server attachment name is not on the safe list")
+	}
+}
+
 func TestSwitchingMessagesDropsOpenConfirmation(t *testing.T) {
 	t.Parallel()
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.pdf", "application/pdf", []byte("%PDF-1.7\n"))
