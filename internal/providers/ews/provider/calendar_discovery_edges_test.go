@@ -274,13 +274,34 @@ func TestListCalendars_RightsAnswersAreCheckedAndFailuresAreScoped(t *testing.T)
 			t.Fatalf("ListCalendars = (%s, %v), want cal-main,a", ids(cals), err)
 		}
 	})
-	t.Run("a failed rights request leaves the primary calendar", func(t *testing.T) {
+	t.Run("a failed rights request fails the discovery", func(t *testing.T) {
 		t.Parallel()
 		d := &discoveryServer{folders: folders}
 		d.rights = func([]string) (int, string) { return http.StatusInternalServerError, "" }
 		cals, err := d.list(t)
-		if err != nil || ids(cals) != "cal-main" {
-			t.Fatalf("ListCalendars = (%s, %v), want only cal-main", ids(cals), err)
+		if err == nil || len(cals) != 0 {
+			t.Fatalf("ListCalendars = (%s, %v), want no calendars and an error", ids(cals), err)
+		}
+	})
+	t.Run("a failed later rights batch fails the whole discovery", func(t *testing.T) {
+		t.Parallel()
+		d := &discoveryServer{folders: manyCalendars(120)}
+		d.rights = func(requested []string) (int, string) {
+			if len(d.batches) == 2 {
+				return http.StatusInternalServerError, ""
+			}
+			var b strings.Builder
+			for _, id := range requested {
+				b.WriteString(rightsMessage(id, "n"))
+			}
+			return http.StatusOK, d.srv.envelope(`<m:GetFolderResponse><m:ResponseMessages>` + b.String() + `</m:ResponseMessages></m:GetFolderResponse>`)
+		}
+		cals, err := d.list(t)
+		if err == nil || len(cals) != 0 {
+			t.Fatalf("ListCalendars = (%d calendars, %v), want none and an error", len(cals), err)
+		}
+		if fmt.Sprint(d.batches) != "[50 50]" {
+			t.Fatalf("rights batches = %v, want [50 50] (the failure stops later batches)", d.batches)
 		}
 	})
 	t.Run("a rejected sign-in stops the discovery", func(t *testing.T) {

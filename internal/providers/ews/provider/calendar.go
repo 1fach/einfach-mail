@@ -222,9 +222,9 @@ func underExcludedFolder(folder wire.Folder, byID map[string]wire.Folder, exclud
 }
 
 // calendarFolderRights fetches the effective rights of folders in batches. A
-// folder whose answer is an error is left out of the result. A failure of the
-// whole request is returned when it is a sign-in, cancellation, or deadline
-// failure and otherwise leaves the batch's folders out.
+// folder whose answer is an error is left out of the result. A failure of any
+// whole request is returned and discards the partial result, so the caller
+// never mistakes a transient outage for a calendar list without those folders.
 func calendarFolderRights(
 	ctx context.Context,
 	session *accountSession,
@@ -238,10 +238,7 @@ func calendarFolderRights(
 		}
 		messages, err := getCalendarFolders(ctx, session, ids)
 		if err != nil {
-			if isAuthError(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return nil, mapSessionReadError(err)
-			}
-			continue
+			return nil, mapSessionReadError(err)
 		}
 		for i, msg := range messages {
 			if msg.Err() != nil {
