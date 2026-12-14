@@ -557,8 +557,7 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:
-		v.draftNotice = draftNotice{msg: "The draft was found in Drafts." + markerNote, tone: theme.ToneSuccess}
-		v.Refresh()
+		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + markerNote, tone: theme.ToneSuccess}
 	default:
 		if cs != nil && !cs.bound {
 			cs.status = composerDraftNotCreated
