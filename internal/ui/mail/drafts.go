@@ -425,15 +425,14 @@ func (v *View) discardDraft(cs *composerState) {
 // now, after the server refused a write because the draft had changed.
 func (v *View) reloadDraft() {
 	cs := v.composer
-	folder, ok := v.draftsFolder()
-	if cs == nil || !cs.bound || cs.inFlight || !ok || !v.draftWritesSupported() {
+	if cs == nil || !cs.bound || cs.inFlight || !v.draftWritesSupported() {
 		return
 	}
 	id := cs.draft.MessageID()
 	cs.inFlight, cs.status = true, composerDraftSaving
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
-		draft, err := workflow.LoadServerDraft(ctx, folder, id)
+		draft, err := workflow.ReloadServerDraft(ctx, id)
 		v.postUI(func() {
 			cs.inFlight = false
 			cs.statusErr = nil

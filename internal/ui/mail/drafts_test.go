@@ -736,3 +736,105 @@ func TestLoadedDraftKeepsItsEmptyBodyWhenASignatureExists(t *testing.T) {
 		t.Fatal("a signature must not be added to a draft loaded from the server")
 	}
 }
+
+func TestSessionCreatedDraftCanReloadOnConflictWithoutPriorSync(t *testing.T) {
+	h := newMailTestHarness(t, draftCapabilities())
+	tt := startDraftTester(t, h)
+	openNewComposerWith(t, tt, "bob@example.test", "Plan", "Mine")
+
+	if err := tt.Click("Save draft"); err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.composer.bound && !h.view.composer.inFlight }, "draft created")
+	draftID := h.view.composer.draft.MessageID()
+	if _, _, cached := h.cache.Entry(h.draftsRef, draftID); cached {
+		t.Fatal("test setup expects newly created draft not to be synced into SQLite yet")
+	}
+
+	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
+		return domainmail.VersionedServerDraft{}, appmail.ErrDraftChanged
+	}
+	h.view.composer.body = "Mine edited"
+	if err := tt.Click("Save draft"); err != nil {
+		t.Fatalf("save conflict: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Reload draft") }, "conflict banner")
+
+	h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+		if id != draftID {
+			t.Errorf("LoadServerDraft id = %v, want %v", id, draftID)
+		}
+		return applicationtest.ServerDraft(h.accountID, id, "v3", draftContent(t, []string{"bob@example.test"}, "Plan", "Server updated")), nil
+	}
+	h.provider.UpdateServerDraftFn = nil
+	if err := tt.Click("Reload draft"); err != nil {
+		t.Fatalf("reload draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.composer.status == composerDraftReloaded }, "draft reloaded")
+	if h.view.composer.body != "Server updated" || h.view.composer.draft.Version().Value() != "v3" {
+		t.Fatalf("composer = (%q, %q), want reloaded content and version v3", h.view.composer.body, h.view.composer.draft.Version().Value())
+	}
+}
+
+func TestCanNavigateAwayIsFalseWhileDraftReadOrRecoveryInFlight(t *testing.T) {
+	t.Run("openEditDraft", func(t *testing.T) {
+		h := newMailTestHarness(t, draftCapabilities())
+		seedDraftMessage(h, "d1", "Plan", domainshared.Some(true))
+		started := make(chan struct{})
+		release := make(chan struct{})
+		h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+			close(started)
+			<-release
+			return applicationtest.ServerDraft(h.accountID, id, "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "Body")), nil
+		}
+		tt := startDraftTester(t, h)
+		openDraftFromDrafts(t, h, tt, "Plan")
+		if !h.view.CanNavigateAway() {
+			t.Fatal("CanNavigateAway() = false before opening draft")
+		}
+		if err := tt.Click("Edit draft"); err != nil {
+			t.Fatalf("edit draft: %v", err)
+		}
+		<-started
+		if h.view.CanNavigateAway() {
+			close(release)
+			t.Fatal("CanNavigateAway() = true while openEditDraft is in flight")
+		}
+		close(release)
+		waitMailUntil(t, tt, func() bool { return h.view.composer != nil && !h.view.draftBusy }, "composer opened")
+		if !h.view.CanNavigateAway() {
+			t.Fatal("CanNavigateAway() = false after openEditDraft finished")
+		}
+	})
+
+	t.Run("recoverPendingDraft", func(t *testing.T) {
+		h := newMailTestHarness(t, draftCapabilities())
+		h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+			h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
+		started := make(chan struct{})
+		release := make(chan struct{})
+		h.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
+			close(started)
+			<-release
+			return domainmail.VersionedServerDraft{}, appmail.ErrDraftCreationNotFound
+		}
+		tt := startDraftTester(t, h)
+		waitMailUntil(t, tt, func() bool { return tt.HasText("Check Drafts") }, "recovery banner")
+		if !h.view.CanNavigateAway() {
+			t.Fatal("CanNavigateAway() = false before recovery")
+		}
+		if err := tt.Click("Check Drafts"); err != nil {
+			t.Fatalf("check drafts: %v", err)
+		}
+		<-started
+		if h.view.CanNavigateAway() {
+			close(release)
+			t.Fatal("CanNavigateAway() = true while recoverPendingDraft is in flight")
+		}
+		close(release)
+		waitMailUntil(t, tt, func() bool { return !h.view.draftBusy && h.view.pendingDraft == nil }, "recovery finished")
+		if !h.view.CanNavigateAway() {
+			t.Fatal("CanNavigateAway() = false after recoverPendingDraft finished")
+		}
+	})
+}

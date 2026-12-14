@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -223,6 +224,9 @@ func (p *Provider) SendSavedDraft(
 		SavedFolder:      wire.Distinguished("sentitems"),
 	})
 	if err != nil {
+		if isUncertainEWSWriteError(err) {
+			return fmt.Errorf("%w: %w", appmail.ErrSendOutcomeUnknown, err)
+		}
 		if isDraftConflict(err) {
 			return appmail.ErrDraftChanged
 		}
@@ -474,7 +478,37 @@ func sameAddresses(a, b []domainmail.Recipient) bool {
 
 // isDraftConflict reports the response codes that mean the draft changed or is gone.
 func isDraftConflict(err error) bool {
-	return wire.HasCode(err, wire.CodeItemNotFound, "ErrorIrresolvableConflict", "ErrorStaleObject")
+	return wire.HasCode(err, wire.CodeItemNotFound, "ErrorIrresolvableConflict", "ErrorStaleObject", "ErrorInvalidChangeKey")
+}
+
+// isUncertainEWSWriteError reports post-dispatch write failures where Exchange may have
+// executed the operation: transmitted-write errors, cancellation or timeouts, malformed
+// replies, HTTP 503/408/409/3xx/5xx statuses, and SOAP ErrorTimeoutExpired or
+// ErrorInternalServerError. Explicit throttling rejections (HTTP 429, ErrorServerBusy,
+// ErrorExceededConnectionCount) stay outside this set so callers receive RateLimitedError.
+func isUncertainEWSWriteError(err error) bool {
+	if errors.Is(err, transport.ErrOutcomeUnknown) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, wire.ErrMalformedResponse) {
+		return true
+	}
+	var throttled *transport.ThrottledError
+	if errors.As(err, &throttled) {
+		switch throttled.Code {
+		case "HTTP 503", wire.CodeTimeoutExpired, wire.CodeInternalServerError:
+			return true
+		}
+		return false
+	}
+	var status *ews.StatusError
+	if errors.As(err, &status) {
+		return status.StatusCode == http.StatusRequestTimeout ||
+			status.StatusCode == http.StatusConflict ||
+			(status.StatusCode >= http.StatusMultipleChoices && status.StatusCode < http.StatusBadRequest) ||
+			status.StatusCode >= http.StatusInternalServerError
+	}
+	return false
 }
 
 // mapDraftReadError maps a read of a draft, including the fail-closed decode results.
@@ -492,18 +526,17 @@ func mapDraftReadError(err error) error {
 }
 
 // mapDraftWriteError maps the error of a dispatched write. A request that may have reached the
-// server, or a canceled one, is unknown. A conflict is the draft having changed.
+// server, or a canceled one, is unknown. A conflict is the draft having changed. Pre-dispatch
+// outages and auth or rate-limit failures stay intact instead of becoming definite rejections.
 func mapDraftWriteError(err error, unknown, rejected error) error {
 	switch {
-	case errors.Is(err, transport.ErrOutcomeUnknown),
-		errors.Is(err, context.Canceled),
-		errors.Is(err, context.DeadlineExceeded):
+	case isUncertainEWSWriteError(err):
 		return fmt.Errorf("%w: %w", unknown, err)
 	case isDraftConflict(err):
 		return appmail.ErrDraftChanged
 	}
 	mapped := mapCommonError(err)
-	if errors.Is(mapped, appshared.ErrServiceUnavailable) || errors.Is(mapped, appshared.ErrInvalidResponse) {
+	if errors.Is(mapped, appshared.ErrInvalidResponse) {
 		return fmt.Errorf("%w: %w", rejected, mapped)
 	}
 	return mapped

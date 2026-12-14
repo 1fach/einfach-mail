@@ -101,6 +101,26 @@ func (w *MailWorkflow) LoadServerDraft(
 	return draft, nil
 }
 
+// ReloadServerDraft reads a draft the composer already holds directly from the
+// server without requiring a local cache row, so drafts created or recovered in
+// the current session can reload after a version conflict. It performs no write.
+func (w *MailWorkflow) ReloadServerDraft(
+	ctx context.Context,
+	messageID domainshared.MessageID,
+) (domainmail.VersionedServerDraft, error) {
+	if err := w.ensureMailAction(ctx, domainaccount.MailActionSaveDraft); err != nil {
+		return domainmail.VersionedServerDraft{}, err
+	}
+	draft, err := w.provider.LoadServerDraft(ctx, w.accountID, messageID)
+	if err != nil {
+		return domainmail.VersionedServerDraft{}, fmt.Errorf("reload server draft: %w", err)
+	}
+	if err := w.ensureDraftIdentity(draft, messageID); err != nil {
+		return domainmail.VersionedServerDraft{}, appshared.ErrInvalidResponse
+	}
+	return draft, nil
+}
+
 // SaveNewDraft creates a draft in the server's Drafts folder.
 //
 // A body-free marker tagged with a new operation ID is committed before the
@@ -293,9 +313,10 @@ func (w *MailWorkflow) DiscardServerDraft(
 // support both saving drafts and sending. A body-free marker with the draft ID
 // is committed before the single request, and the provider only sends while
 // the server still holds the draft's version. An accepted send clears the
-// marker and drops the cached draft row. A definite refusal, ErrDraftChanged
-// among them, clears the marker. An uncertain outcome keeps it, blocks further
-// sends until the user resolves it, and blocks the Drafts folder until a sync.
+// marker and, when Drafts has no unresolved write-sync requirement, drops the
+// cached draft row. A definite refusal, ErrDraftChanged among them, clears the
+// marker. An uncertain outcome keeps it, blocks further sends until the user
+// resolves it, and blocks the Drafts folder until a sync.
 func (w *MailWorkflow) SendSavedDraft(
 	ctx context.Context,
 	draft domainmail.VersionedServerDraft,
@@ -346,8 +367,11 @@ func (w *MailWorkflow) SendSavedDraft(
 	case sendErr == nil:
 		outcome := w.finishAcceptedSend(ctx, pending)
 		// The sent draft has left Drafts. Dropping its cached row is best
-		// effort: the next sync removes it if this fails.
-		_ = w.cache.RemoveCachedMessage(ctx, folder, draft.MessageID())
+		// effort, and must never clear an existing Drafts write-sync marker
+		// because RemoveCachedMessage clears that marker atomically.
+		if required, reqErr := w.cache.FolderWriteSyncRequired(ctx, folder); reqErr == nil && !required {
+			_ = w.cache.RemoveCachedMessage(ctx, folder, draft.MessageID())
+		}
 		return outcome, nil
 	case appshared.OutcomeUnknown(sendErr, ErrSendOutcomeUnknown):
 		if err := w.cache.RequireFolderWriteSync(ctx, folder); err != nil {
