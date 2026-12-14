@@ -187,8 +187,8 @@ func TestAPI_ListCalendarsRejectsUnsafeAndRepeatedLinks(t *testing.T) {
 		srvURL = srv.URL
 		accID, _ := shared.NewAccountID("acc-1")
 		_, err := api.ListCalendars(context.Background(), accID, syntheticToken(t))
-		if err == nil {
-			t.Fatal("a self-referencing page chain succeeded")
+		if !errors.Is(err, transport.ErrUnsafeLink) {
+			t.Fatalf("a self-referencing page chain: err = %v, want ErrUnsafeLink", err)
 		}
 	})
 }
@@ -207,6 +207,9 @@ func TestAPI_ListCalendarsBoundsPagesAndCount(t *testing.T) {
 		_, err := api.ListCalendars(context.Background(), accID, syntheticToken(t))
 		if !errors.Is(err, transport.ErrPaginationLimitExceeded) {
 			t.Fatalf("err = %v, want ErrPaginationLimitExceeded", err)
+		}
+		if wire.MaxCalendarListPages != 10 {
+			t.Fatalf("MaxCalendarListPages = %d, want the documented 10", wire.MaxCalendarListPages)
 		}
 		if got := int(n.Load()); got > wire.MaxCalendarListPages {
 			t.Fatalf("fetched %d pages, limit %d", got+1, wire.MaxCalendarListPages)
@@ -266,4 +269,28 @@ func TestWireCalendarRedactsEveryFormatting(t *testing.T) {
 
 func jsonUnmarshalWireCalendar(dst *wire.WireCalendar, raw string) error {
 	return json.Unmarshal([]byte(raw), dst)
+}
+
+func TestAPI_ListCalendarsOrdersSecondariesByNameThenID(t *testing.T) {
+	t.Parallel()
+	cals, err := listCalendarsFrom(t, serveBody(`{"value":[
+		{"id":"z","name":"Beta"},
+		{"id":"d2","name":"Same"},
+		{"id":"d1","name":"Same"},
+		{"id":"a","name":"alpha"},
+		{"id":"main","name":"Zed","isDefaultCalendar":true}
+	]}`))
+	if err != nil {
+		t.Fatalf("ListCalendars: %v", err)
+	}
+	var got []string
+	for i, c := range cals {
+		got = append(got, c.ID().Value())
+		if c.SortOrder() != i {
+			t.Errorf("calendar %q SortOrder = %d, want %d", c.ID().Value(), c.SortOrder(), i)
+		}
+	}
+	if want := "main,a,z,d1,d2"; strings.Join(got, ",") != want {
+		t.Fatalf("order = %v, want %s (primary, then names case-insensitively, then ids)", got, want)
+	}
 }

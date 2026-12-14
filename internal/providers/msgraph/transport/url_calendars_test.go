@@ -62,7 +62,7 @@ func TestAuthority_CalendarViewDeltaURLNamesTheViewsCalendar(t *testing.T) {
 func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 	t.Parallel()
 	prod := mustProdAuthority(t)
-	primary, team := mustCalendarView(t), secondaryTestView(t, "cal+team=")
+	primary, team, spaced := mustCalendarView(t), secondaryTestView(t, "cal+team="), secondaryTestView(t, "AAMk id")
 	const (
 		base      = "https://graph.microsoft.com/v1.0/"
 		primaryP  = base + "me/calendarView/delta"
@@ -79,6 +79,7 @@ func TestAuthority_CalendarDeltaLinksStayOnTheViewsCalendar(t *testing.T) {
 		{"primary cursor", primary, primaryP + "?$deltatoken=abc", true},
 		{"secondary cursor", team, teamP + "?$deltatoken=abc", true},
 		{"secondary cursor escaped differently", team, teamEnc + "?$skiptoken=abc", true},
+		{"secondary cursor of an id needing escapes", spaced, base + "me/calendars/AAMk%20id/calendarView/delta?$skiptoken=abc", true},
 		{"primary cursor for a secondary view", team, primaryP + "?$deltatoken=abc", false},
 		{"secondary cursor for the primary view", primary, teamP + "?$deltatoken=abc", false},
 		{"another calendar's cursor", team, otherTeam + "?$deltatoken=abc", false},

@@ -131,3 +131,36 @@ func TestProvider_SecondaryCalendarWritesFailClosedBeforeAnyRequest(t *testing.T
 		t.Fatalf("secondary writes sent %d requests, want 0", got)
 	}
 }
+
+func TestProvider_SecondaryCursorsStayOnTheirCalendar(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int32
+	var host atomic.Value
+	var nextPath atomic.Value
+	nextPath.Store("/v1.0/me/calendars/cal-team/calendarView/delta")
+	p, accountID := connectWithMux(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		host.Store(r.Host)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":[],"@odata.deltaLink":"https://` + r.Host + nextPath.Load().(string) + `?$deltatoken=t1"}`))
+	}, nil)
+	ctx := context.Background()
+	view := secondaryView(t, accountID, "cal-team")
+	if _, err := p.CalendarDeltaPage(ctx, view, shared.None[domaincalendar.DeltaLink]()); err != nil {
+		t.Fatalf("CalendarDeltaPage(initial): %v", err)
+	}
+	before := requests.Load()
+	primaryCursor := domaincalendar.NewDeltaLink("https://" + host.Load().(string) + "/v1.0/me/calendarView/delta?$deltatoken=t1")
+	if _, err := p.CalendarDeltaPage(ctx, view, shared.Some(primaryCursor)); err == nil {
+		t.Fatal("a primary calendar cursor was followed for a secondary view")
+	}
+	if requests.Load() != before {
+		t.Fatalf("requests = %d, want %d; a cursor of another calendar must not reach the server", requests.Load(), before)
+	}
+
+	// A response that continues on another calendar is refused too.
+	nextPath.Store("/v1.0/me/calendarView/delta")
+	if _, err := p.CalendarDeltaPage(ctx, view, shared.None[domaincalendar.DeltaLink]()); err == nil {
+		t.Fatal("a delta link of another calendar was accepted from the response")
+	}
+}
