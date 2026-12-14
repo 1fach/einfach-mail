@@ -96,10 +96,25 @@ func (v *View) noteCalendarSync(id uint64, report appcalendar.SyncReport) {
 	}
 }
 
+// noteCalendarFailure adds one calendar's sync failure to the warnings of
+// request id and keeps the ones other calendars already raised. A result the
+// view no longer waits for is dropped.
+func (v *View) noteCalendarFailure(id uint64, err error) {
+	if id != v.requestID {
+		return
+	}
+	v.calendarWarn = true
+	if errors.Is(err, appshared.ErrDeltaCursorRejected) {
+		v.cursorRejected = true
+	}
+}
+
 // SetCalendarVisible shows or hides a calendar's events. It stores the choice,
 // shows the cached events, and syncs a secondary calendar that has not synced
 // before, so its events appear without a manual refresh. While the view loads,
-// the checkboxes are disabled and a change is dropped.
+// the checkboxes are disabled and a change is dropped. The cached events are
+// read after the choice is stored, so the checkbox keeps its new state while
+// the sync runs, and a warning another calendar raised stays.
 func (v *View) SetCalendarVisible(id domaincalendar.CalendarID, visible bool) {
 	if v.status.active() || v.closed || v.workflow == nil {
 		if flag, ok := v.calendarVisible[id]; ok {
@@ -108,20 +123,27 @@ func (v *View) SetCalendarVisible(id domaincalendar.CalendarID, visible bool) {
 		return
 	}
 	needsSync := visible && !v.isPrimaryCalendar(id) && !v.syncedCalendars[id]
-	v.refresh(func(w *appcalendar.CalendarWorkflow, ctx context.Context, view domaincalendar.ViewReference) (appcalendar.SyncReport, error) {
-		if err := w.SetCalendarVisible(ctx, id, visible); err != nil {
-			return appcalendar.SyncReport{}, err
+	ctx, requestID, view, workflow := v.beginRefresh()
+	v.spawnIn(ctx, func(ctx context.Context) func() {
+		setErr := workflow.SetCalendarVisible(ctx, id, visible)
+		cached, err := workflow.LoadCachedView(ctx, view)
+		if err != nil {
+			return func() { v.finishRefresh(requestID, appcalendar.Snapshot{}, err, nil) }
 		}
-		if !needsSync {
-			return appcalendar.SyncReport{}, nil
+		if setErr != nil || !needsSync {
+			return func() { v.finishRefresh(requestID, cached, nil, setErr) }
 		}
-		if _, err := w.SyncCalendarView(ctx, view.ForCalendar(id)); err != nil {
-			if errors.Is(err, appshared.ErrSignInRequired) || errors.Is(err, context.Canceled) {
-				return appcalendar.SyncReport{}, err
+		v.postUI(func() { v.showCached(requestID, cached) })
+		_, syncErr := workflow.SyncCalendarView(ctx, view.ForCalendar(id))
+		snapshot, err := workflow.LoadCachedView(ctx, view)
+		fatal := errors.Is(syncErr, appshared.ErrSignInRequired) || errors.Is(syncErr, context.Canceled)
+		return func() {
+			if syncErr != nil && !fatal {
+				v.noteCalendarFailure(requestID, syncErr)
+				syncErr = nil
 			}
-			return appcalendar.SyncReport{SecondaryFailures: map[domaincalendar.CalendarID]error{id: err}}, nil
+			v.finishRefresh(requestID, snapshot, err, syncErr)
 		}
-		return appcalendar.SyncReport{}, nil
 	})
 }
 

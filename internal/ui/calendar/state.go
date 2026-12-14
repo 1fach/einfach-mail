@@ -269,11 +269,7 @@ func (v *View) refresh(
 	if v.status.active() || v.closed || v.workflow == nil {
 		return
 	}
-	v.status, v.statusErr = statusLoadingCache, nil
-	v.requestID++
-	id, view, workflow := v.requestID, v.period.View(), v.workflow
-	ctx, cancel := context.WithCancel(v.ctx)
-	v.refreshCancel = cancel
+	ctx, id, view, workflow := v.beginRefresh()
 	v.spawnIn(ctx, func(ctx context.Context) func() {
 		cached, err := workflow.LoadCachedView(ctx, view)
 		if err != nil {
@@ -287,6 +283,16 @@ func (v *View) refresh(
 			v.finishRefresh(id, snapshot, err, syncErr)
 		}
 	})
+}
+
+// beginRefresh marks the view as loading and returns what the request needs: a
+// context that stopRefresh cancels, the request id, and the period's view.
+func (v *View) beginRefresh() (context.Context, uint64, domaincalendar.ViewReference, *appcalendar.CalendarWorkflow) {
+	v.status, v.statusErr = statusLoadingCache, nil
+	v.requestID++
+	ctx, cancel := context.WithCancel(v.ctx)
+	v.refreshCancel = cancel
+	return ctx, v.requestID, v.period.View(), v.workflow
 }
 
 // showCached shows the saved events while the sync runs.
@@ -420,6 +426,7 @@ func (v *View) showPeriod(period CalendarPeriod) {
 	v.periodChoice = int(period.Kind())
 	v.miniMonth = period.miniMonth()
 	v.status, v.statusErr = statusIdle, nil
+	v.calendarWarn, v.cursorRejected = false, false
 	v.events = nil
 	v.lastSync = time.Time{}
 	v.hoursOpened = false

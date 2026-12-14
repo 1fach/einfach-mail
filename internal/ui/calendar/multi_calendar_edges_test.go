@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -315,4 +316,81 @@ func TestEventTextUsesTheCalendarsTextColors(t *testing.T) {
 		return
 	}
 	t.Fatal("no release event")
+}
+
+func TestShowingAnUnsyncedCalendarKeepsItsCheckboxCheckedWhileItSyncs(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	h := newMultiCalendarHarness(t, map[string]bool{teamCalendarID: false}, func(h *harness) {
+		good := h.provider.DeltaFn
+		h.provider.DeltaFn = func(view domaincalendar.ViewReference, link domainshared.Option[domaincalendar.DeltaLink]) (appcalendar.DeltaResponse, error) {
+			if id, secondary := view.CalendarID().Get(); secondary && id.Value() == teamCalendarID {
+				once.Do(func() { close(started) })
+				<-release
+			}
+			return good(view, link)
+		}
+	})
+	t.Cleanup(func() { close(release) })
+	h.waitSynced()
+
+	h.clickCheckbox("Show Team Releases")
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the team calendar's sync never started")
+	}
+	h.waitFor("the cached view while the sync runs", func() bool { return h.cal.status == statusSyncing })
+	if !h.mustHave(ui.RoleCheckBox, "Show Team Releases").Checked {
+		t.Fatal("the check box fell back to unchecked while the calendar syncs")
+	}
+	for range 5 {
+		h.tt.Frame()
+		if !h.mustHave(ui.RoleCheckBox, "Show Team Releases").Checked {
+			t.Fatal("the check box flickered back to unchecked while the calendar syncs")
+		}
+	}
+
+	release <- struct{}{}
+	h.waitFor("team events after showing", func() bool {
+		return h.cal.status == statusUpToDate && h.tt.HasText("Synthetic release")
+	})
+	if !h.mustHave(ui.RoleCheckBox, "Show Team Releases").Checked {
+		t.Fatal("the check box is unchecked after the sync")
+	}
+}
+
+func TestTogglingASyncedCalendarKeepsAnotherCalendarsSyncWarning(t *testing.T) {
+	h := newMultiCalendarHarness(t, nil, failingCalendar(holidaysCalendarID, appshared.ErrDeltaCursorRejected))
+	h.waitSynced()
+	h.waitFor("sync warning", func() bool { return h.tt.HasText(calendarsNotRefreshedMessage) })
+
+	h.clickCheckbox("Show Team Releases")
+	h.waitIdle()
+	if h.tt.HasText("Synthetic release") {
+		t.Fatal("the team calendar is still shown")
+	}
+	if !h.cal.calendarWarn || !h.cal.cursorRejected || !h.tt.HasText(calendarsNotRefreshedMessage) {
+		t.Fatalf("toggling a synced calendar dropped the other calendar's warning: warn=%t rejected=%t", h.cal.calendarWarn, h.cal.cursorRejected)
+	}
+	h.mustHave(ui.RoleButton, "Rebuild this week")
+}
+
+func TestSwitchingPeriodsClearsTheSyncWarningsEvenWhenTheNewPeriodFailsToLoad(t *testing.T) {
+	h := newMultiCalendarHarness(t, nil, failingCalendar(holidaysCalendarID, appshared.ErrDeltaCursorRejected))
+	h.waitSynced()
+	h.waitFor("sync warning", func() bool { return h.tt.HasText(calendarsNotRefreshedMessage) })
+	if !h.cal.cursorRejected {
+		t.Fatal("a rejected cursor was not noted")
+	}
+
+	h.cache.Fail("ListEvents", errors.New("synthetic cache failure"))
+	h.cal.ChangePeriod(1)
+	h.waitFor("the new period's failed load", func() bool { return h.cal.status == statusFailed })
+	if h.cal.calendarWarn || h.cal.cursorRejected {
+		t.Fatalf("the previous period's warnings stayed: warn=%t rejected=%t", h.cal.calendarWarn, h.cal.cursorRejected)
+	}
+	if h.tt.HasText(calendarsNotRefreshedMessage) {
+		t.Fatal("the previous period's sync warning is still shown")
+	}
 }
