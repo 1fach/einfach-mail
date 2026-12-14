@@ -72,6 +72,10 @@ const (
 	// the server's Drafts folder. It is a write, so it makes an account writable.
 	// Sending a saved draft also needs MailActionSend.
 	MailActionSaveDraft
+	// MailActionSendAttachments attaches files to an outgoing new message. It is
+	// a write, so it makes an account writable. Sending with attachments also
+	// needs MailActionSend.
+	MailActionSendAttachments
 )
 
 var mailActionNames = map[MailAction]string{
@@ -98,6 +102,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionSendFromAlias:              "SendFromAlias",
 	MailActionReadContacts:               "ReadContacts",
 	MailActionSaveDraft:                  "SaveDraft",
+	MailActionSendAttachments:            "SendAttachments",
 }
 
 func (a MailAction) String() string {
@@ -108,7 +113,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSaveDraft
+	return a >= MailActionSetReadState && a <= MailActionSendAttachments
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -162,6 +167,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionSendFromAlias,
 		MailActionReadContacts,
 		MailActionSaveDraft,
+		MailActionSendAttachments,
 	)
 }
 
@@ -178,7 +184,7 @@ func (c MailCapabilities) IsReadOnly() bool {
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSaveDraft; action++ {
+	for action := MailActionSetReadState; action <= MailActionSendAttachments; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
