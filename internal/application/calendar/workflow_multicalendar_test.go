@@ -159,6 +159,30 @@ func TestSyncViewIgnoresUnsupportedDiscoveryAndStopsOnSessionFailures(t *testing
 	}
 }
 
+func TestSyncViewHandlesDiscoveryStoreFailures(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, stop := range []error{appshared.ErrSignInRequired, appshared.ErrAccountMismatch, context.Canceled, context.DeadlineExceeded} {
+		f := newCalendarFixture(t)
+		f.withCalendars(t, "team")
+		f.cache.Fail("ReplaceCalendars", stop)
+		if _, err := f.workflow.SyncView(ctx, f.view); !errors.Is(err, stop) {
+			t.Fatalf("SyncView() with store failure %v = %v", stop, err)
+		}
+		if f.provider.Count("CalendarDeltaPage") != 0 {
+			t.Fatalf("%v: events synced after a stopping store failure", stop)
+		}
+	}
+	f := newCalendarFixture(t)
+	f.withCalendars(t, "team")
+	storeFailure := errors.New("synthetic store failure")
+	f.cache.Fail("ReplaceCalendars", storeFailure)
+	report, err := f.workflow.SyncView(ctx, f.view)
+	if err != nil || !errors.Is(report.CalendarListErr, storeFailure) {
+		t.Fatalf("SyncView() = %v, %v; want success with CalendarListErr", report, err)
+	}
+}
+
 func TestSyncViewRecordsSecondaryFailuresAndContinues(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)
