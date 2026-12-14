@@ -396,3 +396,51 @@ func TestWriteMarkersAndCreationsBelongToThePrimaryCalendarOnly(t *testing.T) {
 	requireShown(t, listShown(t, env, primary))
 	requireShown(t, listShown(t, env, team), shownEvent{"same-id", "Team event"})
 }
+
+func TestSeriesWithTheSameIDsStayIsolatedPerCalendar(t *testing.T) {
+	t.Parallel()
+	env := newCalendarTestEnv(t)
+	ctx := context.Background()
+	primary := applicationtest.View(env.accountID)
+	team := secondaryView(env, "team")
+	start := primary.Range().Start().Add(9 * time.Hour)
+
+	// Both calendars hold a master, an instance, and an exception under the same ids.
+	series := func(subject string) []domaincalendar.DeltaChange {
+		return []domaincalendar.DeltaChange{
+			masterChange(t, "master-1", subject, false),
+			instanceChange(t, "occ-2", "master-1", start.Add(24*time.Hour), start.Add(24*time.Hour+30*time.Minute)),
+			exceptionChange(t, "exc-1", "master-1", subject+" (moved)", start.Add(time.Hour), start.Add(90*time.Minute)),
+		}
+	}
+	commitPages(t, env, primary, finalPage("p1", series("Primary sync")...))
+	commitPages(t, env, team, finalPage("t1", series("Team sync")...))
+	requireShown(t, listShown(t, env, primary),
+		shownEvent{"exc-1", "Primary sync (moved)"}, shownEvent{"occ-2", "Primary sync"})
+	requireShown(t, listShown(t, env, team),
+		shownEvent{"exc-1", "Team sync (moved)"}, shownEvent{"occ-2", "Team sync"})
+
+	// Renaming the team master changes only the team's occurrences.
+	commitPages(t, env, team, finalPage("t2", masterChange(t, "master-1", "Team renamed", false)))
+	requireShown(t, listShown(t, env, primary),
+		shownEvent{"exc-1", "Primary sync (moved)"}, shownEvent{"occ-2", "Primary sync"})
+	requireShown(t, listShown(t, env, team),
+		shownEvent{"exc-1", "Team sync (moved)"}, shownEvent{"occ-2", "Team renamed"})
+
+	// A replacement scan of the team calendar that drops the master removes the
+	// team series and its exception, and leaves the primary series whole.
+	if _, err := env.cache.BeginCalendarFullResync(ctx, team,
+		domainshared.Some(domaincalendar.NewDeltaLink("https://example.test/cal/reset-team"))); err != nil {
+		t.Fatal(err)
+	}
+	commitPages(t, env, team, finalPage("t3", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))))
+	requireShown(t, listShown(t, env, team))
+	requireShown(t, listShown(t, env, primary),
+		shownEvent{"exc-1", "Primary sync (moved)"}, shownEvent{"occ-2", "Primary sync"})
+
+	// Removing the primary master afterwards leaves the team calendar's series gone and empty,
+	// and a later team sync still cannot resurrect primary rows.
+	commitPages(t, env, primary, finalPage("p2", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))))
+	requireShown(t, listShown(t, env, primary))
+	requireShown(t, listShown(t, env, team))
+}
