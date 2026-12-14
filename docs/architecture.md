@@ -46,7 +46,7 @@
     │   └── calendar/             # CalendarCache port, CalendarProvider port, CalendarWorkflow
     ├── persistence/              # ncruces/go-sqlite3 + Adiantum + mygo.Secrets + XDG settings
     │   ├── crypto/               # SecretStore interface, MyGoSecretStore, 256-bit key lifecycle, zeroing helpers
-    │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..27
+    │   ├── store/                # Encrypted SQLite opener (Adiantum VFS + WAL), XDG paths, lifecycle locks, migrations 1..31
     │   ├── account/              # AccountCache implementation and EWS non-secret connection settings store
     │   ├── mail/                 # MailCache implementation (folders, 90-day cutoff, delta, bodies, previews, unread counts)
     │   ├── calendar/             # CalendarCache implementation (views, occurrences, recurring-series templates, instances and exception links, delta/snapshot replacement, recovery markers)
@@ -612,6 +612,84 @@ No mode shows a body or preview. Sender and subject are untrusted provider text:
 Rejected: `/beta/`, walking `childFolders` after the first sync, trusting a hidden folder's descendants, and refreshing every folder's count on every sync.
 
 **Not verified live.** The tests use synthetic fixtures and fakes. The endpoint behavior above comes from a probe, and no change was run against a real mailbox.
+
+## Server Drafts
+
+**Decision (issue #495).** A draft the user saves in the composer is created in the server's Drafts folder on Microsoft Graph and on Exchange EWS, so the user can continue on another device. The user can edit, discard and send the saved draft in place. **Live Microsoft 365 tenant behavior (Graph) and real or sanitized Exchange Server behavior (EWS) is unverified.** Every claim below rests on Microsoft documentation, read-only reference behavior and synthetic fixtures. No real mailbox was read or written, and nothing here may be reported as live-verified until a Microsoft 365 test tenant or a real or sanitized recorded Exchange server confirms it.
+
+The reference behavior was read for behavior only and nothing was copied: `wino-mail` (`OutlookDraftUpdates.cs`, `OutlookSynchronizer.cs`) for Graph and Thunderbird (`ews_xpcom/src/client/create_message.rs`) for EWS `CreateItem` with `SaveOnly`.
+
+**Graph v1.0 only.** The client never calls `/beta/`. `Mail.ReadWrite` and `Mail.Send` already cover every request below, so the feature adds no OAuth scope.
+
+### Capability gate
+
+`MailActionSaveDraft` is a write action: it makes an account writable, so a read-only account never sees it. Graph declares it. EWS declares it from `Exchange2007_SP1` (`CapabilitiesForVersion`), which is the baseline, and a pre-2007 SP1 server and a read-only account do not. The workflow and the router both check it before they reserve anything or write a marker. A direct call without it returns `ErrUnsupportedOperation`.
+
+Sending a saved draft needs `MailActionSaveDraft` and `MailActionSend`, and also `MailActionSendFromAlias` when the draft's From is an alias. A From that is not one of the account's verified senders is refused with `ErrSenderNotAllowed` before any marker or request, as for every other send.
+
+### Local versus server draft identity
+
+An unsaved draft lives in memory only. The cache gets no local-only row and no fake message ID, so `mail_messages` holds server messages and nothing else.
+
+Once the server has created a draft, its server-issued message ID is its identity: Graph's immutable ID (`Prefer: IdType="ImmutableId"`) and EWS's `ItemId.Id`. The composer binds to `(MessageID, DraftVersion)` at once. The version is the provider change key (`changeKey` on Graph, `ItemId.ChangeKey` on EWS). The next save updates that draft in place, so there is never an ID to remap after a save, and the cached Drafts row and the composer name the same message. `domain/mail.VersionedServerDraft` carries the pair with the content. `DraftContent` holds To, Cc and Bcc (500 addresses together, each list de-duplicated ignoring case), a single-line subject that may be empty, a plain-text body and an optional alias From. All of these redact themselves in `String`, `GoString` and `Format`.
+
+`MessageMetadata.IsDraft()` is an `Option[bool]` that follows the attachment flag: `None` is unknown and never means true, so an unknown message is never offered for editing as a draft.
+
+### Conflict and optimistic-concurrency rules
+
+Every edit, discard and send of an existing server draft names the `DraftVersion` the composer last saw. A write is refused with `ErrDraftChanged` when the server holds another version, and the composer shows a conflict with a "Reload draft" button. It never overwrites silently.
+
+| | Graph v1.0 | EWS (`>= Exchange2007_SP1`) |
+| --- | --- | --- |
+| Create | `POST /v1.0/me/messages` with `Prefer: IdType="ImmutableId"` | `CreateItem MessageDisposition="SaveOnly"` into `Distinguished("drafts")` |
+| Read for edit | `GET /v1.0/me/messages/{id}?$select=...` | `GetItem` with `BodyType="Best"` |
+| Update | `PATCH /v1.0/me/messages/{id}` with `If-Match: <@odata.etag>` | `UpdateItem MessageDisposition="SaveOnly" ConflictResolution="NeverOverwrite"` with `ItemId{ID, ChangeKey}` |
+| Discard | `DELETE /v1.0/me/messages/{id}` with `If-Match` | `DeleteItem DeleteType="MoveToDeletedItems"` with `ItemId{ID, ChangeKey}` |
+| Send | `POST /v1.0/me/messages/{id}/send`, no body | `SendItem SaveItemToFolder="true"` to `Distinguished("sentitems")` with `ItemId{ID, ChangeKey}` |
+| Find after an unknown create | `$filter` on the operation tag, `$top=2` | `FindItem` with `IsEqualTo` on the operation tag, `MaxEntries=2` |
+
+**Graph.** Create is `POST /v1.0/me/messages` with the draft body and a `singleValueExtendedProperties` entry that tags it with the operation ID (property `String {4c2a2922-972e-54f9-bf4a-21e6b6d66d82} Name EinfachMailDraftOperationId`). A message posted to `/me/messages` is created as a draft in Drafts, and the client confirms that by the echoed `isDraft` and the echoed fields. Every read, update, discard and send first reads `GET /v1.0/me/messages/{id}` with a fixed `$select` and `$expand` of the tag, and checks `isDraft == true`, an editable shape, and that `changeKey` matches the version the caller holds. Update and discard also send `If-Match` with the `@odata.etag` of that read. A `404` and a `412` become `ErrDraftChanged`. Send is `POST /v1.0/me/messages/{id}/send` with no body, expects `202` with an empty body, and runs only after the `changeKey` and `isDraft` check. Graph's send has no `If-Match`, so the preflight narrows the window but cannot close it: another client could change the draft between the read and the send. That window is accepted and documented, because the send is a single request and is never retried.
+
+**EWS.** `CreateItem` sends plain-text MIME. The MIME carries To and Cc, and Bcc is stripped from it and sent as `<t:BccRecipients>`. The item gets `PidTagMessageFlags` (`0x0E07`) = `MessageFlagRead | MessageFlagUnsent` = `9`, so the server treats it as an unsent draft that is already read, and the named MAPI property `{PropertySetID: "4c2a2922-972e-54f9-bf4a-21e6b6d66d82", PropertyName: "EinfachMailDraftOperationId", PropertyType: "String"}` set to the operation ID. `GetItem` asks for `BodyType="Best"` and never `"Text"`: `Text` would flatten an HTML body and let a later save strip its formatting, so the client reads what the server holds and fails closed on a non-empty HTML body. `UpdateItem` sets non-empty recipient lists, the subject and the text body with `SetItemField`. It clears a recipient list that was non-empty and is now empty with `DeleteItemField`, and it leaves an unchanged empty list out. EWS refuses an alias From (`content.From().IsSome()`) with `ErrUnsupportedOperation` before it touches the network, because EWS has no alias sending ([Send From Aliases](#send-from-aliases)). `DeleteItem` moves the draft to Deleted Items, as Graph's `DELETE /me/messages/{id}` does. EWS `ErrorItemNotFound` and `ErrorIrresolvableConflict` are conflicts and map to `ErrDraftChanged`, never to a confirmed discard.
+
+### Editable-draft fail-closed rules
+
+Saving a draft from the composer must never strip anything the user cannot see in it. `LoadServerDraft` returns `ErrDraftNotEditable` when:
+
+- `isDraft` is not known to be true,
+- `hasAttachments` is not known to be false,
+- the body is non-empty HTML (Graph `body.contentType` other than `text`, EWS `Best` body type `HTML` with content), or
+- any To, Cc or Bcc address does not parse strictly, including an unresolved EWS `EX` address.
+
+The reader still shows such a draft. Only "Edit draft" is withheld, and the notice says why, without a subject or an address.
+
+### Uncertain draft write recovery without duplicates
+
+All draft writes are sent once and never retried. A transport that cannot be sure whether a write reached the server returns an unknown-outcome error, and the workflow keeps its marker.
+
+**Create.** `SaveNewDraft` generates an operation ID and commits a body-free `mail_pending_draft_creation` marker (account, operation ID, optional subject, time) before it sends one `CreateServerDraft`, which tags the draft with the ID. The workflow holds an account reservation and refuses a second create while a marker exists (`ErrDraftCreationAlreadyPending`).
+
+- Confirmed (the server echoes a draft with the tag, `isDraft` true and a change key): the marker clears and the composer binds to the server draft.
+- Definitely rejected (a 4xx, authentication, permission, sender refusal): the marker clears, and nothing was created.
+- Uncertain (timeout, lost connection, `5xx`, an unexpected reply): the marker stays and the composer shows the recovery banner.
+
+`RecoverPendingDraftCreation` is a read. It lists Drafts for exactly that operation ID, at most two results. Exactly one match clears the marker and binds the composer to that draft, so the next save updates it in place and no duplicate appears. A complete result with no match clears the marker and lets the user save again. More than one match, or any error, keeps the marker and returns `ErrDraftSaveOutcomeUnknown`. A Graph operation ID is validated as a UUID before it enters the `$filter`, so the filter cannot be injected. `DismissPendingDraftCreation` is the manual escape hatch: it drops the marker when the user decides to check Drafts by hand. It sends nothing.
+
+**Update and discard.** The workflow commits `RequireFolderWriteSync` on the cached Drafts folder before dispatch, as every other message write does. A confirmed write and a definite rejection clear it. A confirmed discard removes the cached row and the marker in one transaction (`RemoveCachedMessage`), and clears the marker only when the row was not cached. An uncertain write keeps the marker, and the folder stays blocked until the next complete sync reconciles it.
+
+**Send.** If the composer holds unsaved edits, `UpdateServerDraft` runs first and the send stops on any failure or conflict. Then `SendSavedDraft` stages `mail_pending_send` with `target_kind = 'saved_draft'`, `phase = 'send_may_have_dispatched'` and `draft_id` before the single send request. A definite rejection (`ErrDraftChanged`, a 4xx, a permission or sender refusal) clears the marker. An uncertain outcome keeps it, and it blocks later sends until the user has checked Sent Items. An accepted send clears it and removes the cached draft row on a best-effort basis.
+
+### Cache
+
+Migration 31 adds the nullable `mail_messages.is_draft INTEGER CHECK (is_draft IS NULL OR is_draft IN (0, 1))`, where `NULL` is unknown. It sets `store.MessageQueryVersion` to 8 and `store.LatestSchemaVersion` to 31, and restarts every folder as the replacement scan that migrations 21, 22, 25 and 26 start, so cached Drafts fill in `is_draft` without user action and nothing is pruned until a complete round commits. It creates `mail_pending_draft_creation` (one row per account, a unique operation ID, an optional subject and the creation time). It rebuilds `mail_pending_send` to admit `target_kind = 'saved_draft'`, which needs recipients, a draft ID and the send phase, and copies every row. It deletes no message and no marker. A cache cannot be downgraded. The lifecycle files `store/lifecycle.go`, `store.go`, `flock.go`, `paths.go` and `crypto/key.go` are unchanged, so the cache lifecycle model check reports no drift.
+
+### UI
+
+The list row and the reader header show a "Draft" badge when `IsDraft()` is true. For a draft the reader hides Reply, Reply all and Forward and shows "Edit draft" when the account supports `MailActionSaveDraft`. The composer gets "Save draft" (new message and saved draft) and, for a saved draft, "Discard draft" behind a confirmation. Saving allows no recipient, an empty subject and an empty body. Sending still needs a recipient and a subject. Neither the confirmation title nor any notice names a subject or an address. Closing the composer after a confirmed save, discard or send refreshes the folder, and an unsaved edit is never lost to that refresh.
+
+Rejected: a local-only draft row with a placeholder ID that is remapped after the server answers (the remap window is the duplicate and loss risk the issue names), retrying an uncertain create (the one way to make a duplicate), `/beta/` draft endpoints, creating a draft through `createReply` or `createForward` (out of scope), and saving a draft whose server copy holds HTML or attachments (the save would strip them).
+
+**Verification.** Synthetic fixtures cover each request and each response class. Domain tests cover the version, content, update and marker types and their redaction. Persistence tests cover migration 31 from schema 30, its constraints and the rescan. Application tests cover the gates, marker order, every outcome class, recovery with one, none and several matches, and no retry. Provider tests pin the Graph URLs, headers and bodies, the OData filter validation, the EWS SOAP shapes, and every fail-closed rule. Headless `ui.NewTester` tests cover create, edit, conflict and reload, discard confirmation, recovery without a duplicate, a refused HTML or attachment draft, and a saved-draft send. **Live Microsoft 365 tenant and Exchange Server behavior is unverified.** In particular the following are unconfirmed: that a Graph `POST /me/messages` lands in Drafts, that `If-Match` on `PATCH` and `DELETE` returns `412` for a stale tag, that `$filter` on the extended property is accepted, that `changeKey` is stable across a read and the next write, and that EWS accepts the named tag in `FindItem` and `0x0E07` = 9 on `CreateItem`.
 
 ## Security & Reliability Contracts
 
