@@ -302,4 +302,14 @@ func TestRequiredActionsIncludeTheMeetingActionOnlyForAttendees(t *testing.T) {
 		!slices.Contains(got, domainaccount.CalendarActionDeleteEvent) {
 		t.Errorf("RequiredDeleteSeriesMasterActions(plain) = %v", got)
 	}
+	attendee := applicationtest.Must(domaincalendar.NewDraftAttendee(
+		applicationtest.Must(domainmail.ParseRecipient("ada@example.test")),
+		domainshared.None[string](), domaincalendar.AttendeeRequired))
+	draft := applicationtest.Must(domaincalendar.NewSeriesMasterTemplateUpdateDraft(master, "Series"))
+	draft = applicationtest.Must(draft.WithAttendees([]domaincalendar.Attendee{attendee}))
+	invitedMaster := applicationtest.UpdatedSeriesMaster(applicationtest.Must(
+		domaincalendar.NewSeriesMasterUpdate(applicationtest.VersionedSeriesMaster(master), draft)))
+	if !slices.Contains(appcalendar.RequiredDeleteSeriesMasterActions(invitedMaster), meeting) {
+		t.Error("deleting a series with attendees misses the meeting action")
+	}
 }

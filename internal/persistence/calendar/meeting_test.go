@@ -349,6 +349,7 @@ func TestCorruptMeetingRowsFailClosed(t *testing.T) {
 		"organizer not json":         `UPDATE calendar_events SET organizer_json = 'nope'`,
 		"organizer unknown key":      `UPDATE calendar_events SET organizer_json = '{"address":"a@example.test","name":"","extra":1}'`,
 		"organizer bad address":      `UPDATE calendar_events SET organizer_json = '{"address":"not an address","name":""}'`,
+		"organizer unsanitized name": `UPDATE calendar_events SET organizer_json = '{"address":"a@example.test","name":"  spaced  "}'`,
 		"organizer trailing data":    `UPDATE calendar_events SET organizer_json = '{"address":"a@example.test","name":""} {}'`,
 		"attendees not json":         `UPDATE calendar_events SET attendees_json = '{'`,
 		"attendees empty list":       `UPDATE calendar_events SET attendees_json = '[]'`,

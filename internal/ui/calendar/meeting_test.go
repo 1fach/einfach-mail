@@ -225,6 +225,19 @@ func TestAnsweringAnInvitationSendsOneResponseAndSyncs(t *testing.T) {
 	if cancel, ok := h.tt.AccessByRole(ui.RoleButton, "Cancel"); ok && !cancel.Disabled {
 		t.Fatal("the dialog can be cancelled while the response is in flight")
 	}
+	h.cal.CloseResponder()
+	if h.cal.responder == nil {
+		t.Fatal("CloseResponder closed the dialog during a response")
+	}
+	h.cal.SubmitResponse()
+	// A second send that reached the workflow would be refused at once and
+	// replace the sending state before the first answer returns.
+	for deadline := time.Now().Add(150 * time.Millisecond); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		h.tt.Frame()
+		if h.cal.responder.phase != responseSending {
+			t.Fatalf("phase = %d while the first response is still in flight", h.cal.responder.phase)
+		}
+	}
 	close(gate)
 	h.waitFor("sent", func() bool { return h.tt.HasText("Your response was accepted. The calendar is syncing to show it.") })
 	if request.Action() != domaincalendar.MeetingResponseTentativelyAccept || !request.SendResponse() ||
@@ -233,6 +246,10 @@ func TestAnsweringAnInvitationSendsOneResponseAndSyncs(t *testing.T) {
 			request.Comment().Value(), h.provider.Count("RespondToInvitation"))
 	}
 	h.waitFor("synced after the response", func() bool { return h.cal.status == statusUpToDate && !h.cache.Marked(h.view) })
+	if h.cal.responder.phase != responseSent || h.provider.Count("RespondToInvitation") != 1 {
+		t.Fatalf("phase = %d, calls = %d: a second Send response must not reach the provider",
+			h.cal.responder.phase, h.provider.Count("RespondToInvitation"))
+	}
 	h.click("Done")
 	if h.cal.responder != nil {
 		t.Fatal("Done left the dialog open")
@@ -483,6 +500,44 @@ func TestCreatingWithAttendeesAsksBeforeSendingInvitations(t *testing.T) {
 	}
 }
 
+func TestConfirmationIsAskedAgainAfterACreationThatWasNotDispatched(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			return domaincalendar.Occurrence{}, appshared.ErrUnsupportedOperation
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.cal.composer.subject = "Synthetic planning"
+	h.cal.composer.attendees.input = "ada@example.test"
+	h.clickButton("Add attendee")
+	h.click("Create event")
+	h.waitFor("confirmation", func() bool { return h.tt.HasText("Send invitations?") })
+	h.click("Send invitations")
+	h.waitFor("refusal", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseDraftFailed })
+	h.click("Create event")
+	h.waitFor("confirmation again", func() bool { return h.tt.HasText("Send invitations?") })
+	if got := h.provider.Count("CreateEvent"); got != 1 {
+		t.Fatalf("CreateEvent calls = %d, want 1: the earlier confirmation covered one send", got)
+	}
+}
+
+func TestRemovingEveryAttendeeAsksBeforeCancelling(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic meeting") })
+	h.click(meetingRow)
+	h.click("Edit…")
+	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
+	h.cal.composer.attendees.list = nil
+	h.tt.Frame()
+	h.click("Save changes")
+	h.waitFor("confirmation", func() bool { return h.tt.HasText("Send updates to attendees?") })
+	if h.provider.Count("UpdateEvent") != 0 {
+		t.Fatal("the attendees were removed before the person confirmed")
+	}
+}
+
 func TestCreatingWithoutAttendeesDoesNotAsk(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
@@ -547,5 +602,43 @@ func TestComposerOfAnAccountWithoutMeetingsOffersNoAttendees(t *testing.T) {
 	}
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Add attendee"); ok {
 		t.Fatal("an account without the capability can add attendees")
+	}
+}
+
+func TestRemovingAnAttendeeKeepsRoomsAndEquipment(t *testing.T) {
+	var form attendeeForm
+	form.load([]domaincalendar.Attendee{
+		syntheticAttendee(t, "ada@example.test", domaincalendar.AttendeeRequired, domaincalendar.ResponseAccepted),
+		syntheticAttendee(t, "room-1@example.test", domaincalendar.AttendeeResource, domaincalendar.ResponseAccepted),
+	})
+	form.remove("ADA@example.test")
+	form.remove("room-1@example.test")
+	if len(form.list) != 1 || form.list[0].Address().Value() != "room-1@example.test" {
+		t.Fatalf("attendees after removing both = %d, want only the room", len(form.list))
+	}
+}
+
+func TestInvitationsAndCancelledMeetingsDoNotOpenTheComposer(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		invitation := h.event("invite", "Synthetic invitation", 9*time.Hour)
+		cancelled := h.event("gone", "Synthetic cancelled meeting", 33*time.Hour)
+		h.seedMeetings(map[string]func(*domaincalendar.OccurrencePatch){
+			"event-invite": func(p *domaincalendar.OccurrencePatch) { p.SetIsOrganizer(domainshared.Some(false)) },
+			"event-gone": func(p *domaincalendar.OccurrencePatch) {
+				p.SetIsOrganizer(domainshared.Some(true))
+				p.SetIsCancelled(true)
+			},
+		}, invitation, cancelled)
+	})
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic cancelled meeting") })
+	if len(h.cal.events) != 2 {
+		t.Fatalf("events = %d, want 2", len(h.cal.events))
+	}
+	for _, event := range h.cal.events {
+		h.cal.OpenEventComposer(event)
+		if h.cal.composer != nil {
+			t.Fatalf("the composer opened for %q", event.ID().Value())
+		}
 	}
 }
