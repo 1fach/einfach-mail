@@ -106,6 +106,7 @@ func GraphMailActions() []account.MailAction {
 		account.MailActionSetCategories,
 		account.MailActionSendFromAlias,
 		account.MailActionReadContacts,
+		account.MailActionSaveDraft,
 	}
 }
 

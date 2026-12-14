@@ -944,7 +944,10 @@ type WireMessageChange struct {
 	// Categories stays raw so a list that is not an array of valid names
 	// becomes "unknown" instead of failing the page.
 	Categories Field[json.RawMessage] `json:"categories"`
-	Removed    *Removed               `json:"@removed"`
+	// IsDraft stays raw so a value that is not a JSON boolean becomes "unknown"
+	// instead of failing the page, and is never read as a draft.
+	IsDraft Field[json.RawMessage] `json:"isDraft"`
+	Removed *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -976,6 +979,7 @@ func (c WireMessageChange) ToDomain() (mail.DeltaChange, error) {
 	applyImportanceField(c.Importance, &patch)
 	applyInferenceClassificationField(c.InferenceClassification, &patch)
 	applyCategoriesField(c.Categories, &patch)
+	applyIsDraftField(c.IsDraft, &patch)
 	return mail.NewUpsertChange(id, patch), nil
 }
 
@@ -1076,6 +1080,23 @@ func applyHasAttachmentsField(hasAttachments Field[json.RawMessage], patch *mail
 		patch.SetHasAttachments(shared.Some(false))
 	default:
 		patch.SetHasAttachments(shared.None[bool]())
+	}
+}
+
+// applyIsDraftField leaves the flag unchanged when Graph omits it. Only the JSON
+// literals true and false are known; null or any other value makes the flag
+// unknown and never true.
+func applyIsDraftField(isDraft Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
+	if isDraft.State == FieldMissing {
+		return
+	}
+	switch string(bytes.TrimSpace(isDraft.Value)) {
+	case "true":
+		patch.SetIsDraft(shared.Some(true))
+	case "false":
+		patch.SetIsDraft(shared.Some(false))
+	default:
+		patch.SetIsDraft(shared.None[bool]())
 	}
 }
 

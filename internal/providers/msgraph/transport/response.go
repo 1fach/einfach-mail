@@ -170,6 +170,88 @@ func classifyDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]
 	}
 }
 
+// classifyServerDraftCreate accepts only the documented 201. A 4xx other than the token,
+// permission, throttle and timeout answers is a definite refusal. A timeout, a conflict, a
+// server error, a redirect or an unexpected success may follow a draft that was created.
+func classifyServerDraftCreate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrDraftSaveOutcomeUnknown
+		}
+		return body, nil
+	case isUncertainDraftWriteStatus(resp.StatusCode):
+		return nil, ErrDraftSaveOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, classifySendDenial(resp, maxBytes, ErrDraftSaveRejected)
+	default:
+		return nil, ErrDraftSaveOutcomeUnknown
+	}
+}
+
+// classifyServerDraftUpdate accepts only the documented 200. A 404 or 412 means the draft
+// is gone or changed, so nothing was written.
+func classifyServerDraftUpdate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, classifySendDenial(resp, maxBytes, ErrAccessDenied)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil, RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
+		return nil, ErrDraftChanged
+	case resp.StatusCode == http.StatusOK:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrDraftSaveOutcomeUnknown
+		}
+		return body, nil
+	case isUncertainDraftWriteStatus(resp.StatusCode):
+		return nil, ErrDraftSaveOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return nil, classifySendDenial(resp, maxBytes, ErrDraftSaveRejected)
+	default:
+		return nil, ErrDraftSaveOutcomeUnknown
+	}
+}
+
+// classifyServerDraftDelete accepts only the documented 204. A 404 or 412 means the draft is
+// gone or changed, so this request deleted nothing it should not have.
+func classifyServerDraftDelete(resp *http.Response, _ int64, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusPreconditionFailed:
+		return ErrDraftChanged
+	case isUncertainDraftWriteStatus(resp.StatusCode):
+		return ErrDraftDiscardOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode):
+		return ErrDraftDiscardRejected
+	default:
+		return ErrDraftDiscardOutcomeUnknown
+	}
+}
+
+// isUncertainDraftWriteStatus reports the answers that may follow an applied draft write.
+func isUncertainDraftWriteStatus(code int) bool {
+	return code == http.StatusRequestTimeout || code == http.StatusConflict ||
+		isServerErrorStatus(code) || isRedirectionStatus(code)
+}
+
 // senderRejectionCodes are the Graph error codes that mean the From address was
 // refused, not that the account may not send at all.
 var senderRejectionCodes = []string{

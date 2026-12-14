@@ -9,7 +9,7 @@ import (
 
 func TestMessageSelectProjectsCategories(t *testing.T) {
 	t.Parallel()
-	const want = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories"
+	const want = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories,isDraft"
 	if got := transport.MessageSelect; got != want {
 		t.Fatalf("MessageSelect = %q, want %q", got, want)
 	}

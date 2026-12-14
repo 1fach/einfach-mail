@@ -22,7 +22,7 @@ const (
 	// FolderUnreadSelect is the Graph $select projection that reads one folder's unread count.
 	FolderUnreadSelect = "unreadItemCount"
 	// MessageSelect is the Graph $select projection for folder message delta sync.
-	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories"
+	MessageSelect = "id,subject,from,sender,receivedDateTime,isRead,flag,bodyPreview,hasAttachments,importance,inferenceClassification,categories,isDraft"
 	// MaxSearchLinkBytes bounds a message search continuation link. Real links
 	// are a few hundred bytes; the cap keeps a bad server from making the
 	// client hold or send an unbounded URL.
@@ -38,6 +38,15 @@ const (
 	// CalendarOnlineMeetingSupportSelect is the Graph $select projection that reads which online
 	// meeting providers the user's primary calendar allows and which one it defaults to.
 	CalendarOnlineMeetingSupportSelect = "allowedOnlineMeetingProviders,defaultOnlineMeetingProvider"
+	// DraftEditSelect is the Graph $select projection for reading one draft for editing.
+	DraftEditSelect = "id,subject,body,toRecipients,ccRecipients,bccRecipients,from,isDraft,hasAttachments,changeKey"
+	// DraftOperationPropertyID names the extended property that tags a draft with the
+	// operation ID of the request that created it. It lets a creation whose outcome is
+	// unknown be found again without creating a second draft.
+	DraftOperationPropertyID = "String {4c2a2922-972e-54f9-bf4a-21e6b6d66d82} Name EinfachMailDraftOperationId"
+	// DraftLookupPageSize is the $top of the draft-by-operation lookup. Two results are
+	// enough to tell a unique match from an ambiguous one.
+	DraftLookupPageSize = 2
 	// MaxCalendarDeltaURLBytes bounds calendar delta continuation and reset URLs.
 	MaxCalendarDeltaURLBytes = 16 * 1024
 	// MaxFolderDeltaURLBytes bounds folder hierarchy delta continuation URLs.
@@ -351,6 +360,46 @@ func (a Authority) MessageBodyURL(messageID string) (URL, error) {
 		return URL{}, err
 	}
 	return a.buildURL(p, "$select=body")
+}
+
+// MessagesCreateURL returns POST /v1.0/me/messages, which creates a draft.
+func (a Authority) MessagesCreateURL() (URL, error) {
+	return a.buildURL("me/messages", "")
+}
+
+// ServerDraftURL returns GET /v1.0/me/messages/{id} with the draft projection and
+// the operation tag expanded.
+func (a Authority) ServerDraftURL(messageID string) (URL, error) {
+	p, err := messageItemRelPath(messageID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, draftReadQuery())
+}
+
+// FindDraftByOperationIDURL returns GET /v1.0/me/mailFolders/drafts/messages filtered to
+// the draft tagged with operationID, at most DraftLookupPageSize results. The ID is parsed
+// as a UUID and re-serialized, so no other text can reach the filter.
+func (a Authority) FindDraftByOperationIDURL(operationID string) (URL, error) {
+	id, err := shared.ParseUUID(operationID)
+	if err != nil {
+		return URL{}, ErrInvalidRecord
+	}
+	filter := "singleValueExtendedProperties/any(ep: ep/id eq '" + DraftOperationPropertyID +
+		"' and ep/value eq '" + id.String() + "')"
+	query := "$filter=" + escapeODataQuery(filter) +
+		"&$top=" + strconv.Itoa(DraftLookupPageSize) + "&" + draftReadQuery()
+	return a.buildURL("me/mailFolders/drafts/messages", query)
+}
+
+func draftReadQuery() string {
+	expand := "singleValueExtendedProperties($filter=id eq '" + DraftOperationPropertyID + "')"
+	return "$select=" + url.QueryEscape(DraftEditSelect) + "&$expand=" + escapeODataQuery(expand)
+}
+
+// escapeODataQuery escapes a query value, writing spaces as %20 as Graph documents.
+func escapeODataQuery(value string) string {
+	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
 }
 
 // MessageUpdateURL returns PATCH /v1.0/me/messages/{id}.
