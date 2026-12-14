@@ -215,6 +215,9 @@ func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.P
 				if s.unread {
 					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
 				}
+				if s.isDraft {
+					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
+				}
 				timeText := ui.Text(c, s.timeLabel).FontSize(theme.Caption(c)).TextColor(timeColor).SingleLine().Shrink(0)
 				if s.unread {
 					timeText.Bold()
@@ -258,6 +261,7 @@ type messageRowSummary struct {
 	dayLabel          string
 	timeLabel         string
 	unread            bool
+	isDraft           bool
 	flagStatus        domainmail.FollowUpFlagStatus
 	hasAttachments    bool
 	notOnDevice       bool
@@ -280,6 +284,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		subject = s
 	}
 	unread := meta.ReadState() == domainmail.ReadStateUnread
+	isDraft, _ := meta.IsDraft().Get()
 	flagStatus, _ := meta.FollowUpFlagStatus().Get()
 	hasAttachments, _ := meta.HasAttachments().Get()
 	importance, _ := meta.Importance().Get()
@@ -292,6 +297,9 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	var details []string
 	if unread {
 		details = append(details, "Unread")
+	}
+	if isDraft {
+		details = append(details, draftBadgeLabel)
 	}
 	details = append(details, fmt.Sprintf("%s, %s", day, tm))
 	if highImportance {
@@ -321,6 +329,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 		dayLabel:          day,
 		timeLabel:         tm,
 		unread:            unread,
+		isDraft:           isDraft,
 		flagStatus:        flagStatus,
 		hasAttachments:    hasAttachments,
 		highImportance:    highImportance,

@@ -36,7 +36,7 @@ func (v *View) settleSignature(cs *composerState) {
 	if !v.signatureLoaded {
 		return
 	}
-	if cs.body != "" || cs.status != composerEditing || v.pendingSend != nil {
+	if cs.body != "" || cs.bound || cs.status != composerEditing || v.pendingSend != nil {
 		return
 	}
 	cs.body = v.signature.InitialBody()
