@@ -337,9 +337,6 @@ func TestEditDraftLoadsFromServerAndRefusesNonEditable(t *testing.T) {
 	if !cs.bound || cs.to != "bob@example.test" || cs.subject != "Plan" || cs.body != "Server body" {
 		t.Fatal("composer must hold the server draft's content")
 	}
-	if cs.body == h.view.signature.InitialBody() && cs.body != "Server body" {
-		t.Fatal("a signature must not be inserted into a loaded draft")
-	}
 	if err := tt.Click("Close"); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -651,5 +648,91 @@ func TestDraftListRowSummaryMarksDrafts(t *testing.T) {
 	}
 	if s := summarizeMessageRow(other, clock); s.isDraft || strings.Contains(s.accessibleDetails, draftBadgeLabel) {
 		t.Fatalf("unknown flag must not mark a draft: %+v", s)
+	}
+}
+
+func TestUnresolvedCreationHoldsNewSavesButNotEditsOfASavedDraft(t *testing.T) {
+	h := newMailTestHarness(t, draftCapabilities())
+	seedDraftMessage(h, "d1", "Plan", domainshared.Some(true))
+	h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+		return applicationtest.ServerDraft(h.accountID, id, "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "Body")), nil
+	}
+	h.cache.SeedPendingDraftCreation(domainmail.NewPendingDraftCreation(
+		h.accountID, domainmail.NewDraftOperationID(), domainshared.None[string](), h.now))
+	tt := startDraftTester(t, h)
+	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "marker loaded")
+
+	h.view.openNewComposer()
+	tt.Frame()
+	if h.view.canSaveDraft() {
+		t.Fatal("a new draft must not be created while an earlier creation is unresolved")
+	}
+	h.view.closeComposer()
+	tt.Frame()
+
+	openDraftFromDrafts(t, h, tt, "Plan")
+	if err := tt.Click("Edit draft"); err != nil {
+		t.Fatalf("edit draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
+	if !h.view.canSaveDraft() {
+		t.Fatal("a saved draft can still be updated while another creation is unresolved")
+	}
+
+	// Check Drafts must not swap the draft the composer already edits.
+	h.provider.RecoverDraftFn = func(domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error) {
+		return applicationtest.ServerDraft(h.accountID, applicationtest.MessageID("other"), "v9",
+			draftContent(t, []string{"cy@example.test"}, "Other", "Other body")), nil
+	}
+	if err := tt.Click("Check Drafts"); err != nil {
+		t.Fatalf("check drafts: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft == nil }, "marker resolved")
+	if got := h.view.composer.draft.MessageID(); got != applicationtest.MessageID("d1") {
+		t.Fatalf("composer draft = %q, want it to keep editing d1", got)
+	}
+	if !h.view.draftNotice.visible() {
+		t.Fatal("the found draft must be reported")
+	}
+}
+
+func TestEditDraftIsOfferedOnlyInTheDraftsFolder(t *testing.T) {
+	h := newMailTestHarness(t, draftCapabilities())
+	msg := makeTestMessage(h.archiveRef, "a1", "Ada Example", "ada@example.test", "Archived", "Preview",
+		h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	msg = domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithIsDraft(domainshared.Some(true)))
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body")))
+	tt := startDraftTester(t, h)
+	if err := tt.Click("Archive"); err != nil {
+		t.Fatalf("open Archive: %v", err)
+	}
+	label := "Ada Example <ada@example.test>. Archived"
+	waitMailUntil(t, tt, func() bool { return tt.HasText(label) }, "row")
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("select: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Folder: Archive") }, "reader")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Edit draft"); ok {
+		t.Fatal("Edit draft must only appear in the Drafts folder")
+	}
+}
+
+func TestLoadedDraftKeepsItsEmptyBodyWhenASignatureExists(t *testing.T) {
+	h := newMailTestHarness(t, draftCapabilities())
+	h.cache.SeedSignature(applicationtest.Must(domainmail.ParseSignature(syntheticSignatureText)))
+	h.restartView(h.workflow)
+	seedDraftMessage(h, "d1", "Plan", domainshared.Some(true))
+	h.provider.LoadDraftFn = func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+		return applicationtest.ServerDraft(h.accountID, id, "v1", draftContent(t, []string{"bob@example.test"}, "Plan", "")), nil
+	}
+	tt := startDraftTester(t, h)
+	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
+	openDraftFromDrafts(t, h, tt, "Plan")
+	if err := tt.Click("Edit draft"); err != nil {
+		t.Fatalf("edit draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
+	if h.view.composer.body != "" {
+		t.Fatal("a signature must not be added to a draft loaded from the server")
 	}
 }

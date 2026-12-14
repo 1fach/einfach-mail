@@ -307,11 +307,12 @@ func TestLoadServerDraftEnforcesTheEditableRules(t *testing.T) {
 		"html body":                  {map[string]string{"body": `<t:Body BodyType="HTML"><![CDATA[<p>Formatted</p>]]></t:Body>`}, appmail.ErrDraftNotEditable},
 		"meeting item":               {map[string]string{"class": `<t:ItemClass>IPM.Schedule.Meeting.Request</t:ItemClass>`}, appmail.ErrDraftNotEditable},
 		"unresolved EX":              {map[string]string{"to": `<t:ToRecipients>` + mailbox("/O=EX/CN=USER1", "EX") + `</t:ToRecipients>`}, appmail.ErrDraftNotEditable},
-		"unparsable address":         {map[string]string{"cc": `<t:CcRecipients>` + mailbox("not an address", "SMTP") + `</t:CcRecipients>`}, appmail.ErrDraftNotEditable},
-		"body missing":               {map[string]string{"body": ``}, appshared.ErrInvalidResponse},
-		"no change key":              {map[string]string{"itemid": `<t:ItemId Id="draft-1"/>`}, appshared.ErrInvalidResponse},
-		"another item":               {map[string]string{"itemid": `<t:ItemId Id="other" ChangeKey="ck-1"/>`}, appshared.ErrInvalidResponse},
-		"item not found":             {nil, appmail.ErrDraftChanged},
+		"EX routing with an SMTP-looking address": {map[string]string{"to": `<t:ToRecipients>` + mailbox("bob@example.test", "EX") + `</t:ToRecipients>`}, appmail.ErrDraftNotEditable},
+		"unparsable address":                      {map[string]string{"cc": `<t:CcRecipients>` + mailbox("not an address", "SMTP") + `</t:CcRecipients>`}, appmail.ErrDraftNotEditable},
+		"body missing":                            {map[string]string{"body": ``}, appshared.ErrInvalidResponse},
+		"no change key":                           {map[string]string{"itemid": `<t:ItemId Id="draft-1"/>`}, appshared.ErrInvalidResponse},
+		"another item":                            {map[string]string{"itemid": `<t:ItemId Id="other" ChangeKey="ck-1"/>`}, appshared.ErrInvalidResponse},
+		"item not found":                          {nil, appmail.ErrDraftChanged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
