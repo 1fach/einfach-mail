@@ -95,6 +95,40 @@ func TestSanitizeAttachmentName(t *testing.T) {
 		})
 	}
 
+	t.Run("every reserved Windows device name is prefixed", func(t *testing.T) {
+		names := []string{"CON", "PRN", "AUX", "NUL"}
+		for i := 1; i <= 9; i++ {
+			names = append(names, fmt.Sprintf("COM%d", i), fmt.Sprintf("LPT%d", i))
+		}
+		for _, base := range names {
+			for _, raw := range []string{base, base + ".txt", strings.ToLower(base) + ".pdf"} {
+				if got := mail.SanitizeAttachmentName(raw); got != "_"+raw {
+					t.Errorf("SanitizeAttachmentName(%q) = %q, want %q", raw, got, "_"+raw)
+				}
+			}
+		}
+	})
+
+	t.Run("exact 180 byte name is kept and 181 byte name is truncated", func(t *testing.T) {
+		exact := strings.Repeat("a", mail.MaxAttachmentNameBytes-len(".pdf")) + ".pdf"
+		if len(exact) != mail.MaxAttachmentNameBytes {
+			t.Fatalf("test setup: len = %d", len(exact))
+		}
+		if got := mail.SanitizeAttachmentName(exact); got != exact {
+			t.Fatalf("180 byte name changed: len %d", len(got))
+		}
+		over := strings.Repeat("a", mail.MaxAttachmentNameBytes-len(".pdf")+1) + ".pdf"
+		got := mail.SanitizeAttachmentName(over)
+		if len(got) != mail.MaxAttachmentNameBytes || !strings.HasSuffix(got, ".pdf") {
+			t.Fatalf("181 byte name = len %d %q, want 180 bytes ending .pdf", len(got), got[len(got)-8:])
+		}
+		// Multi-byte rune straddling the 180 byte boundary is dropped whole.
+		multi := strings.Repeat("a", 179) + "é"
+		if got := mail.SanitizeAttachmentName(multi); !utf8.ValidString(got) || len(got) > mail.MaxAttachmentNameBytes {
+			t.Fatalf("multi-byte boundary name invalid: len %d", len(got))
+		}
+	})
+
 	t.Run("cap 180 bytes preserving extension", func(t *testing.T) {
 		longStem := strings.Repeat("é", 120) // 240 UTF-8 bytes
 		got := mail.SanitizeAttachmentName(longStem + ".pdf")
@@ -246,6 +280,23 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		t.Fatalf("Draft.WithAttachments(tooMany) err = %v", err)
 	}
 
+	// Attachment redaction is asserted directly, not only through fmt.Sprintf.
+	wantRedacted := "Attachment(" + shared.Redacted + ")"
+	if att.String() != wantRedacted || att.GoString() != wantRedacted {
+		t.Fatalf("Attachment String/GoString = %q / %q, want %q", att.String(), att.GoString(), wantRedacted)
+	}
+	for _, verb := range []string{"%v", "%s", "%+v", "%#v", "%d", "%q"} {
+		if got := fmt.Sprintf(verb, att); got != wantRedacted {
+			t.Errorf("Sprintf(%s, att) = %q, want %q", verb, got, wantRedacted)
+		}
+	}
+	combined := fmt.Sprintf("%v/%#v/%s", att, att, att)
+	for _, secret := range []string{att.ID().Value(), att.Name(), att.ContentType()} {
+		if strings.Contains(att.String(), secret) || strings.Contains(att.GoString(), secret) || strings.Contains(combined, secret) {
+			t.Errorf("Attachment rendering leaked %q", secret)
+		}
+	}
+
 	// Redaction checks
 	secrets := []string{"att-1", "secret-plan.pdf", "secret-file-payload", "secret-outgoing.txt", "hello-outgoing", "alice@example.test", "Budget"}
 	values := []any{att, data, out, draft}
@@ -297,6 +348,10 @@ func TestEvaluateAttachmentOpenPolicy(t *testing.T) {
 		{"clip.webm", "video/webm", []byte{0x1a, 0x45, 0xdf, 0xa3}},
 		{"clip.mov", "video/quicktime", []byte{0x00, 0x00, 0x00, 0x14, 'f', 't', 'y', 'p'}},
 		{"UPPER.PDF", "application/pdf", []byte("%PDF-1.7")},
+		{"report.pdf", "application/octet-stream", []byte("%PDF-1.7 clean")},
+		{"report.pdf", "", []byte("%PDF-1.7 clean")},
+		{"report.pdf", "binary/octet-stream", []byte("%PDF-1.7 clean")},
+		{"notes.txt", "application/octet-stream", []byte("plain notes")},
 	}
 	for _, tc := range safeExts {
 		if got := mail.EvaluateAttachmentOpenPolicy(tc.name, tc.ct, tc.data); got != mail.OpenPolicyConfirm {
@@ -319,7 +374,10 @@ func TestEvaluateAttachmentOpenPolicy(t *testing.T) {
 		{"zip ext", "bundle.zip", "application/pdf", []byte{'P', 'K', 0x03, 0x04}},
 		{"extensionless", "README", "text/plain", []byte("hello")},
 		{"unknown ext", "file.xyz", "text/plain", []byte("hello")},
-		{"octet-stream mime", "report.pdf", "application/octet-stream", []byte("%PDF-1.7")},
+		{"octet-stream with ELF bytes", "report.pdf", "application/octet-stream", []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}},
+		{"omitted type with ELF bytes", "report.pdf", "", []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}},
+		{"octet-stream non-allowlisted ext", "payload.bin", "application/octet-stream", []byte("clean bytes")},
+		{"binary octet-stream non-allowlisted ext", "payload.bin", "binary/octet-stream", []byte("clean bytes")},
 		{"html mime", "notes.txt", "text/html", []byte("plain")},
 		{"svg mime", "pic.png", "image/svg+xml", []byte{0x89, 'P', 'N', 'G'}},
 		{"xml mime", "notes.txt", "application/xml", []byte("plain")},

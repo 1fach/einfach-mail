@@ -160,7 +160,7 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 	t.Parallel()
 	var capturedMIME []byte
 	var createCalls atomic.Int32
-	var mode atomic.Int32 // 0 = ok, 1 = ErrorMessageSizeExceeded, 2 = HTTP 500
+	var mode atomic.Int32 // 0 = ok, 1 = ErrorMessageSizeExceeded, 2 = HTTP 500, 3/4 = message-level timeout/server fault
 	var srv *syntheticEWS
 	base := defaultBootstrapHandler(&srv)
 
@@ -174,6 +174,14 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 				)
 			case 2:
 				return http.StatusInternalServerError, `internal error`
+			case 3, 4:
+				code := "ErrorTimeoutExpired"
+				if mode.Load() == 4 {
+					code = "ErrorInternalServerError"
+				}
+				return http.StatusOK, srv.envelope(
+					`<m:CreateItemResponse><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Error"><m:ResponseCode>` + code + `</m:ResponseCode></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse>`,
+				)
 			}
 			// Extract MimeContent base64 from SOAP XML
 			var env struct {
@@ -276,5 +284,128 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 	}
 	if createCalls.Load() != 1 {
 		t.Fatalf("HTTP 500 retried: calls = %d, want 1", createCalls.Load())
+	}
+
+	// An HTTP 200 SOAP response carrying a timeout or server fault is not a definite
+	// rejection: the outcome is unknown and must keep the pending-send marker.
+	for _, tc := range []struct {
+		name string
+		mode int32
+	}{{"ErrorTimeoutExpired", 3}, {"ErrorInternalServerError", 4}} {
+		createCalls.Store(0)
+		mode.Store(tc.mode)
+		err = prov.SendMail(t.Context(), accountID, draft)
+		if !errors.Is(err, appmail.ErrSendOutcomeUnknown) || errors.Is(err, appmail.ErrSendRejected) {
+			t.Fatalf("%s err = %v, want ErrSendOutcomeUnknown and not ErrSendRejected", tc.name, err)
+		}
+		if createCalls.Load() != 1 {
+			t.Fatalf("%s retried: calls = %d, want 1", tc.name, createCalls.Load())
+		}
+	}
+}
+
+func TestBuildMultipartMixedMIMEHeaderInjectionAndBase64Framing(t *testing.T) {
+	t.Parallel()
+	// 114 raw bytes encode to exactly 152 base64 characters: two full 76 character lines.
+	payload := bytes.Repeat([]byte{0xAB}, 114)
+	att, err := domainmail.NewOutgoingAttachment("data.bin", "application/octet-stream", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := provider.BuildMultipartMixedMIMEForTest(
+		"alice@example.test\nBcc: evil@example.test",
+		"Subject",
+		"<id@example.test>\nX-Injected: yes",
+		"body",
+		[]domainmail.OutgoingAttachment{att},
+	)
+
+	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("ReadMessage: %v", err)
+	}
+	for _, injected := range []string{"Bcc", "X-Injected"} {
+		if v := parsed.Header.Get(injected); v != "" {
+			t.Fatalf("LF in a header value injected %s: %q", injected, v)
+		}
+	}
+	if from := parsed.Header.Get("From"); !strings.Contains(from, "alice@example.test") || strings.ContainsAny(from, "\r\n") {
+		t.Fatalf("From = %q, want LF replaced by a space", from)
+	}
+	if got := parsed.Header.Get("In-Reply-To"); got != "<id@example.test> X-Injected: yes" {
+		t.Fatalf("In-Reply-To = %q, want LF replaced by a space", got)
+	}
+
+	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mr := multipart.NewReader(parsed.Body, params["boundary"])
+	if _, err := mr.NextPart(); err != nil {
+		t.Fatalf("text part: %v", err)
+	}
+	part, err := mr.NextPart()
+	if err != nil {
+		t.Fatalf("attachment part: %v", err)
+	}
+	body, _ := io.ReadAll(part)
+	lines := strings.Split(strings.TrimSuffix(string(body), "\r\n"), "\r\n")
+	if len(lines) != 2 || len(lines[0]) != 76 || len(lines[1]) != 76 {
+		t.Fatalf("base64 lines = %d (lengths %v), want two lines of exactly 76", len(lines), lineLengths(lines))
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.Join(lines, ""))
+	if err != nil || !bytes.Equal(decoded, payload) {
+		t.Fatalf("attachment round trip failed: %v", err)
+	}
+}
+
+func lineLengths(lines []string) []int {
+	out := make([]int, len(lines))
+	for i, l := range lines {
+		out[i] = len(l)
+	}
+	return out
+}
+
+func TestEWSDownloadAttachmentPostDecodeSizeLimit(t *testing.T) {
+	t.Parallel()
+	max := int(domainmail.MaxAttachmentDownloadBytes)
+	// 25 MiB + 1 byte encodes to exactly EncodedLen(25 MiB) characters, so only the
+	// post-decode length check can reject it.
+	over := base64.StdEncoding.EncodeToString(make([]byte, max+1))
+	if len(over) != base64.StdEncoding.EncodedLen(max) {
+		t.Fatalf("test setup: encoded len %d != EncodedLen(max) %d", len(over), base64.StdEncoding.EncodedLen(max))
+	}
+	exact := base64.StdEncoding.EncodeToString(make([]byte, max))
+
+	var srv *syntheticEWS
+	base := defaultBootstrapHandler(&srv)
+	srv = newSyntheticEWS(t, profile2013SP1, false, func(action, reqVersion, body string) (int, string) {
+		if action == "GetAttachment" {
+			content := exact
+			if strings.Contains(body, `Id="att-over"`) {
+				content = over
+			}
+			return http.StatusOK, srv.envelope(
+				`<m:GetAttachmentResponse><m:ResponseMessages><m:GetAttachmentResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Attachments>` +
+					`<t:FileAttachment><t:AttachmentId Id="att" RootItemId="msg-1"/><t:Name>big.bin</t:Name><t:Content>` + content + `</t:Content></t:FileAttachment>` +
+					`</m:Attachments></m:GetAttachmentResponseMessage></m:ResponseMessages></m:GetAttachmentResponse>`,
+			)
+		}
+		return base(action, reqVersion, body)
+	})
+	prov, _, _, accountID := connectSyntheticProvider(t, srv, appaccount.EwsAuthBasic)
+	folderID, _ := domainshared.NewFolderID("inbox")
+	folder := domainmail.NewFolderReference(accountID, folderID)
+	msgID, _ := domainshared.NewMessageID("msg-1")
+
+	attOver, _ := domainmail.NewAttachmentID("att-over")
+	if _, err := prov.DownloadMessageAttachment(t.Context(), folder, msgID, attOver); !errors.Is(err, appmail.ErrAttachmentTooLarge) {
+		t.Fatalf("25 MiB + 1 byte err = %v, want ErrAttachmentTooLarge", err)
+	}
+	attExact, _ := domainmail.NewAttachmentID("att-exact")
+	got, err := prov.DownloadMessageAttachment(t.Context(), folder, msgID, attExact)
+	if err != nil || len(got) != max {
+		t.Fatalf("exactly 25 MiB = %d bytes, %v; want accepted", len(got), err)
 	}
 }

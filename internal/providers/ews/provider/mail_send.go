@@ -749,6 +749,11 @@ func mapSendResponseError(err error) error {
 	if wire.HasCode(err, "ErrorMessageSizeExceeded") {
 		return fmt.Errorf("%w: %w", appmail.ErrAttachmentTooLarge, fmt.Errorf("%w: %w", appmail.ErrSendRejected, err))
 	}
+	// A response-level timeout or server fault after dispatch leaves the outcome unknown: the
+	// server may still have submitted the message, so it must never clear the pending marker.
+	if wire.HasCode(err, wire.CodeTimeoutExpired, wire.CodeInternalServerError) {
+		return fmt.Errorf("%w: %w", appmail.ErrSendOutcomeUnknown, err)
+	}
 	if wire.HasCode(err, "ErrorInvalidRecipients", "ErrorNonExistentMailbox", wire.CodeItemNotFound, "ErrorInvalidOperation") {
 		return fmt.Errorf("%w: %w", appmail.ErrSendRejected, err)
 	}

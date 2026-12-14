@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -143,7 +144,13 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 			return
 		}
 
-		policy := domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes)
+		// Both the server-provided name and the user-chosen destination name must
+		// pass: renaming report.txt to report.sh at save time must not enable Open.
+		policy := domainmail.OpenPolicyBlocked
+		if domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
+			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
+			policy = domainmail.OpenPolicyConfirm
+		}
 		v.postUI(func() {
 			if gen != v.openAttachGen {
 				return

@@ -19,7 +19,27 @@ var (
 	errAttachmentFilesUnavailable = errors.New("desktop attachment file services unavailable")
 	errAttachmentNotRegularFile   = errors.New("attachment path is not a regular file")
 	errAttachmentUnsafeDest       = errors.New("attachment save destination is a directory, symlink, or special file")
+	errAttachmentOpenBlocked      = errors.New("saved attachment is not eligible for direct open")
 )
+
+// attachmentReadFile is the subset of *os.File that ReadAttachment needs. It is
+// an interface so tests can prove the read stays bounded when a file grows or
+// misreports its size after the initial Stat.
+type attachmentReadFile interface {
+	io.ReadCloser
+	Stat() (os.FileInfo, error)
+}
+
+func openAttachmentReadFile(path string) (attachmentReadFile, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// openPolicySniffBytes is how much of a saved file is re-sniffed before open.
+const openPolicySniffBytes = 512
 
 type attachmentFilesBackend interface {
 	OpenDialog(title string) ([]string, error)
@@ -35,6 +55,10 @@ type attachmentFilesBackend interface {
 // (called in App.WhenReady) and close (called in App.OnWillQuit).
 type desktopAttachmentFiles struct {
 	backend attachmentFilesBackend
+	// openRead and rename are indirections over os.Open/os.Rename so tests can
+	// exercise failure paths that cannot be provoked deterministically on disk.
+	openRead func(path string) (attachmentReadFile, error)
+	rename   func(oldpath, newpath string) error
 
 	mu     sync.Mutex
 	ready  bool
@@ -48,7 +72,11 @@ func newDesktopAttachmentFiles(getWin func() *mygo.Window) *desktopAttachmentFil
 }
 
 func newDesktopAttachmentFilesWith(backend attachmentFilesBackend) *desktopAttachmentFiles {
-	return &desktopAttachmentFiles{backend: backend}
+	return &desktopAttachmentFiles{
+		backend:  backend,
+		openRead: openAttachmentReadFile,
+		rename:   os.Rename,
+	}
 }
 
 func (d *desktopAttachmentFiles) markReady() {
@@ -131,7 +159,7 @@ func (d *desktopAttachmentFiles) ReadAttachment(
 		return domainmail.OutgoingAttachment{}, domainmail.ErrAttachmentTooLarge
 	}
 
-	f, err := os.Open(path)
+	f, err := d.openRead(path)
 	if err != nil {
 		return domainmail.OutgoingAttachment{}, err
 	}
@@ -234,7 +262,7 @@ func (d *desktopAttachmentFiles) WriteAttachmentFile(ctx context.Context, destPa
 	if err := checkSafeSaveDestination(destPath); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, destPath); err != nil {
+	if err := d.rename(tmpPath, destPath); err != nil {
 		return err
 	}
 	committed = true
@@ -271,7 +299,37 @@ func (d *desktopAttachmentFiles) OpenSavedFile(path string) error {
 	if path == "" {
 		return errAttachmentNotRegularFile
 	}
+	if err := verifySavedFileOpenable(path); err != nil {
+		return err
+	}
 	return d.backend.OpenPath(path)
+}
+
+// verifySavedFileOpenable is defense in depth before launching an external
+// application: path must still be a regular, non-symlink file whose basename and
+// leading bytes pass the domain open policy. Errors never carry the path.
+func verifySavedFileOpenable(path string) error {
+	linfo, err := os.Lstat(path)
+	if err != nil || !linfo.Mode().IsRegular() {
+		return errAttachmentNotRegularFile
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return errAttachmentNotRegularFile
+	}
+	defer func() { _ = f.Close() }()
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
+		return errAttachmentNotRegularFile
+	}
+	head, err := io.ReadAll(io.LimitReader(f, openPolicySniffBytes))
+	if err != nil {
+		return errAttachmentNotRegularFile
+	}
+	if domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(path), "", head) != domainmail.OpenPolicyConfirm {
+		return errAttachmentOpenBlocked
+	}
+	return nil
 }
 
 type mygoAttachmentFilesBackend struct {
