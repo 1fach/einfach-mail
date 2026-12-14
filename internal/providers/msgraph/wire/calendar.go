@@ -50,9 +50,9 @@ func (a *API) CalendarDeltaPage(
 	var err error
 	if link, ok := req.ContinueLink.Get(); ok {
 		op = transport.CalendarDeltaContinuation
-		target, err = a.authority.CalendarDeltaOpaqueLink(link.Value())
+		target, err = a.authority.CalendarDeltaContinuationURL(view, link.Value())
 	} else {
-		target, err = a.authority.CalendarViewDeltaURL(view.Range())
+		target, err = a.authority.CalendarViewDeltaURL(view)
 	}
 	if err != nil {
 		return CalendarDeltaResponse{}, err
@@ -65,7 +65,7 @@ func (a *API) CalendarDeltaPage(
 	if resp.IsReset {
 		resetLink := shared.None[calendar.DeltaLink]()
 		if rawLoc, ok := resp.ResetLocation.Get(); ok {
-			validated, err := a.authority.CalendarDeltaResetLink(view.Range(), rawLoc)
+			validated, err := a.authority.CalendarDeltaResetLink(view, rawLoc)
 			if err != nil {
 				return CalendarDeltaResponse{}, err
 			}
@@ -78,7 +78,9 @@ func (a *API) CalendarDeltaPage(
 		}, nil
 	}
 
-	page, err := a.DecodeCalendarDeltaPage(resp.Body)
+	page, err := a.decodeCalendarDeltaPage(resp.Body, func(raw string) (transport.URL, error) {
+		return a.authority.CalendarDeltaContinuationURL(view, raw)
+	})
 	if err != nil {
 		return CalendarDeltaResponse{}, err
 	}
@@ -88,13 +90,21 @@ func (a *API) CalendarDeltaPage(
 	}, nil
 }
 
-// DecodeCalendarDeltaPage decodes a Graph calendarView/delta JSON page and validates links.
+// DecodeCalendarDeltaPage decodes a Graph calendarView/delta JSON page and validates links
+// against the Graph origin. CalendarDeltaPage also pins them to the view's own calendar.
 func (a *API) DecodeCalendarDeltaPage(raw []byte) (calendar.DeltaPage, error) {
+	return a.decodeCalendarDeltaPage(raw, a.authority.CalendarDeltaOpaqueLink)
+}
+
+func (a *API) decodeCalendarDeltaPage(
+	raw []byte,
+	validateLink func(string) (transport.URL, error),
+) (calendar.DeltaPage, error) {
 	var envelope DeltaPageEnvelope[WireCalendarEvent]
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Value == nil {
 		return calendar.DeltaPage{}, transport.ErrInvalidResponse
 	}
-	progress, err := a.calendarDeltaProgress(envelope.NextLink, envelope.DeltaLink)
+	progress, err := calendarDeltaProgress(envelope.NextLink, envelope.DeltaLink, validateLink)
 	if err != nil {
 		return calendar.DeltaPage{}, err
 	}
@@ -109,16 +119,19 @@ func (a *API) DecodeCalendarDeltaPage(raw []byte) (calendar.DeltaPage, error) {
 	return calendar.NewDeltaPage(changes, progress), nil
 }
 
-func (a *API) calendarDeltaProgress(nextLink, deltaLink *string) (calendar.DeltaProgress, error) {
+func calendarDeltaProgress(
+	nextLink, deltaLink *string,
+	validateLink func(string) (transport.URL, error),
+) (calendar.DeltaProgress, error) {
 	if nextLink != nil && deltaLink == nil {
-		validated, err := a.authority.CalendarDeltaOpaqueLink(*nextLink)
+		validated, err := validateLink(*nextLink)
 		if err != nil {
 			return calendar.DeltaProgress{}, err
 		}
 		return calendar.NextDeltaPage(calendar.NewDeltaLink(validated.Raw())), nil
 	}
 	if nextLink == nil && deltaLink != nil {
-		validated, err := a.authority.CalendarDeltaOpaqueLink(*deltaLink)
+		validated, err := validateLink(*deltaLink)
 		if err != nil {
 			return calendar.DeltaProgress{}, err
 		}
