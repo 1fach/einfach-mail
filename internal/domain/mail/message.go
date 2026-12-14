@@ -492,14 +492,16 @@ func (p *MessageMetadataPatch) SetCategories(categories shared.Option[[]Category
 	p.categories = setTo(copyCategories(categories))
 }
 
-// CompleteMessage builds a new message when the patch sets the subject, from,
-// sender, received instant, and read state.
+// CompleteMessage builds a new message when the patch sets the received
+// instant and read state, the only fields a message cannot do without.
 //
-// An unset follow-up status, preview, attachment flag, importance, draft flag,
-// or inference classification becomes None. It reports false when a
-// required field is unchanged.
+// An unset subject, from, sender, follow-up status, preview, attachment flag,
+// importance, draft flag, inference classification, or categories becomes None,
+// because a provider omits those on some messages, such as an unsent draft that
+// has no from or sender. It reports false when a required field is unchanged.
+// ApplyPatch is unaffected: on a cached message an unset field keeps its value.
 func (p MessageMetadataPatch) CompleteMessage(folder FolderReference, id shared.MessageID) (Message, bool) {
-	complete := p.subject.set && p.from.set && p.sender.set && p.receivedAt.set && p.readState.set
+	complete := p.receivedAt.set && p.readState.set
 	if !complete {
 		return Message{}, false
 	}
