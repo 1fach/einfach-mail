@@ -3,6 +3,7 @@ package calendar
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"einfach-mail/internal/domain/shared"
@@ -28,6 +29,7 @@ type SeriesMasterInput struct {
 	Reminder              shared.Option[Reminder]
 	OnlineMeeting         bool
 	OnlineMeetingProvider shared.Option[OnlineMeetingProvider]
+	Attendees             []Attendee
 }
 
 // SeriesMaster is the editable record of a recurring series: the schedule of
@@ -44,16 +46,19 @@ type SeriesMaster struct {
 	reminder              shared.Option[Reminder]
 	onlineMeeting         bool
 	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
+	attendees             []Attendee
 }
 
 // NewSeriesMaster validates the provider values of a series master. The
 // subject is trimmed.
 //
 // It returns ErrInvalidSeriesMaster for a blank or control-containing
-// subject, an unset time, or a zero recurrence.
+// subject, an unset time, a zero recurrence, or attendees that
+// NormalizeAttendees rejects.
 func NewSeriesMaster(input SeriesMasterInput) (SeriesMaster, error) {
 	subject, ok := normalizedEventSubject(input.Subject)
-	if !ok || input.Time == (OccurrenceTime{}) || input.Recurrence.IsZero() {
+	attendees, attendeesErr := NormalizeAttendees(input.Attendees)
+	if !ok || attendeesErr != nil || input.Time == (OccurrenceTime{}) || input.Recurrence.IsZero() {
 		return SeriesMaster{}, ErrInvalidSeriesMaster
 	}
 	return SeriesMaster{
@@ -67,6 +72,7 @@ func NewSeriesMaster(input SeriesMasterInput) (SeriesMaster, error) {
 		reminder:              input.Reminder,
 		onlineMeeting:         input.OnlineMeeting,
 		onlineMeetingProvider: input.OnlineMeetingProvider,
+		attendees:             attendees,
 	}, nil
 }
 
@@ -101,6 +107,9 @@ func (m SeriesMaster) IsOnlineMeeting() bool { return m.onlineMeeting }
 func (m SeriesMaster) OnlineMeetingProvider() shared.Option[OnlineMeetingProvider] {
 	return m.onlineMeetingProvider
 }
+
+// Attendees returns a copy of the invited attendees.
+func (m SeriesMaster) Attendees() []Attendee { return slices.Clone(m.attendees) }
 
 func (SeriesMaster) String() string { return "SeriesMaster(" + shared.Redacted + ")" }
 
@@ -159,6 +168,10 @@ type SeriesMasterUpdateDraft struct {
 	recurrence           Recurrence
 	reminder             ReminderSetting
 	onlineMeeting        OnlineMeetingSetting
+	// attendeesSpecified separates "leave the attendees alone" from "invite
+	// exactly these attendees", which may be none.
+	attendeesSpecified bool
+	attendees          []Attendee
 }
 
 // NewTimedSeriesMasterUpdateDraft creates a timed schedule draft.
@@ -267,6 +280,26 @@ func (d SeriesMasterUpdateDraft) WithOnlineMeeting(onlineMeeting OnlineMeetingSe
 	return d
 }
 
+// WithAttendees returns a copy of the draft that asks for exactly these
+// attendees. Without it an update leaves the attendees unchanged.
+//
+// It returns ErrTooManyAttendees or ErrInvalidAttendee for a list that
+// NormalizeAttendees rejects.
+func (d SeriesMasterUpdateDraft) WithAttendees(attendees []Attendee) (SeriesMasterUpdateDraft, error) {
+	normalized, err := NormalizeAttendees(attendees)
+	if err != nil {
+		return SeriesMasterUpdateDraft{}, err
+	}
+	d.attendeesSpecified, d.attendees = true, normalized
+	return d, nil
+}
+
+// AttendeesSpecified reports whether the draft asks for a set of attendees.
+func (d SeriesMasterUpdateDraft) AttendeesSpecified() bool { return d.attendeesSpecified }
+
+// Attendees returns a copy of the requested attendees.
+func (d SeriesMasterUpdateDraft) Attendees() []Attendee { return slices.Clone(d.attendees) }
+
 // matches reports whether master holds the draft's values. sameRecurrence
 // decides whether the recurrences agree: exact for change detection, and
 // zone-tolerant for confirming a provider's reply.
@@ -281,7 +314,8 @@ func (d SeriesMasterUpdateDraft) matchesExceptOnlineMeeting(
 	return master.subject == d.subject &&
 		master.time.Equal(d.time) &&
 		sameRecurrence(master.recurrence, d.recurrence) &&
-		d.reminder.Matches(master.reminder)
+		d.reminder.Matches(master.reminder) &&
+		(!d.attendeesSpecified || AttendeesMatch(d.attendees, master.attendees))
 }
 
 func (SeriesMasterUpdateDraft) String() string {
@@ -315,6 +349,12 @@ func (u SeriesMasterUpdate) Source() VersionedSeriesMaster { return u.source }
 
 // Draft returns the requested series values.
 func (u SeriesMasterUpdate) Draft() SeriesMasterUpdateDraft { return u.draft }
+
+// ChangesAttendees reports whether the update invites a different set of
+// attendees than the captured series has, which sends invitations or updates.
+func (u SeriesMasterUpdate) ChangesAttendees() bool {
+	return u.draft.attendeesSpecified && !AttendeesEqualTarget(u.source.master.attendees, u.draft.attendees)
+}
 
 // ChangesSchedule reports whether the update changes the first occurrence's
 // time or the recurrence, which makes the cached occurrences stale.

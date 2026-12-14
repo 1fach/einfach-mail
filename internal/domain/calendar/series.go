@@ -22,6 +22,7 @@ type SeriesTemplate struct {
 	reminder              shared.Option[Reminder]
 	onlineMeeting         bool
 	onlineMeetingProvider shared.Option[OnlineMeetingProvider]
+	meetingFields
 }
 
 // Subject returns the optional series subject.
@@ -77,6 +78,7 @@ func (t SeriesTemplate) Instance(
 		reminder:              t.reminder,
 		onlineMeeting:         t.onlineMeeting,
 		onlineMeetingProvider: t.onlineMeetingProvider,
+		meetingFields:         t.meetingFields,
 	}, nil
 }
 
@@ -95,6 +97,7 @@ type SeriesTemplatePatch struct {
 	originalStartTimeZone optionalValue[string]
 	originalEndTimeZone   optionalValue[string]
 	details               eventDetailsPatch
+	meetingPatch
 }
 
 // SetSubject sets or clears the series subject.
@@ -152,6 +155,7 @@ func (p SeriesTemplatePatch) ApplyTo(template *SeriesTemplate) {
 	p.originalStartTimeZone.applyTo(&template.originalStartTimeZone)
 	p.originalEndTimeZone.applyTo(&template.originalEndTimeZone)
 	p.details.applyTo(&template.reminder, &template.onlineMeeting, &template.onlineMeetingProvider)
+	p.meetingPatch.applyTo(&template.meetingFields)
 }
 
 // NewTemplate creates a template from a patch returned for a new series.
@@ -172,19 +176,21 @@ func (p SeriesTemplatePatch) NewTemplate() (SeriesTemplate, error) {
 		allDay:                allDay,
 		originalStartTimeZone: p.originalStartTimeZone.value,
 		originalEndTimeZone:   p.originalEndTimeZone.value,
+		meetingFields:         p.meetingPatch.newFields(),
 	}, nil
 }
 
 func (p SeriesTemplatePatch) String() string {
 	return fmt.Sprintf(
 		"SeriesTemplatePatch{subject: %v, location: %v, is_all_day: %v, original_start_time_zone: %v, "+
-			"original_end_time_zone: %v, %v}",
+			"original_end_time_zone: %v, %v, %s}",
 		p.subject,
 		p.location,
 		p.allDay,
 		p.originalStartTimeZone,
 		p.originalEndTimeZone,
 		p.details,
+		p.meetingPatch.describe(),
 	)
 }
 

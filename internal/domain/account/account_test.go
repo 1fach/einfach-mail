@@ -301,6 +301,7 @@ func TestEventReminderOnlineMeetingAndRecurringWritesAreTheirOwnCalendarCapabili
 		account.CalendarActionWriteEventReminders,
 		account.CalendarActionWriteOnlineMeetings,
 		account.CalendarActionWriteRecurringEvents,
+		account.CalendarActionWriteMeetingInvites,
 	} {
 		if !account.FullCalendarCapabilities().Supports(action) {
 			t.Errorf("full calendar capabilities lack %v", action)
@@ -328,13 +329,16 @@ func TestEventReminderOnlineMeetingAndRecurringWritesAreTheirOwnCalendarCapabili
 	if got := account.CalendarActionWriteRecurringEvents.String(); got != "WriteRecurringEvents" {
 		t.Errorf("name = %q", got)
 	}
+	if got := account.CalendarActionWriteMeetingInvites.String(); got != "WriteMeetingInvites" {
+		t.Errorf("name = %q", got)
+	}
 	want := "CalendarCapabilities[ViewEvents CreateEvent UpdateEvent DeleteEvent WriteAllDayEvents " +
-		"WriteEventReminders WriteOnlineMeetings WriteRecurringEvents]"
+		"WriteEventReminders WriteOnlineMeetings WriteRecurringEvents WriteMeetingInvites]"
 	if got := account.FullCalendarCapabilities().String(); got != want {
 		t.Errorf("String() = %q, want %q", got, want)
 	}
-	if account.NewCalendarCapabilities(account.CalendarActionWriteRecurringEvents + 1).Supports(
-		account.CalendarActionWriteRecurringEvents + 1) {
+	if account.NewCalendarCapabilities(account.CalendarActionWriteMeetingInvites + 1).Supports(
+		account.CalendarActionWriteMeetingInvites + 1) {
 		t.Error("an action outside the defined set must be ignored")
 	}
 }

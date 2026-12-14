@@ -208,6 +208,11 @@ const (
 	// deletes a recurring series or one of its occurrences. It adds to, and
 	// never replaces, the create, update, and delete actions.
 	CalendarActionWriteRecurringEvents
+	// CalendarActionWriteMeetingInvites adds attendees to events, which sends
+	// invitations and updates to other people, and reads and answers meeting
+	// invitations. It adds to, and never replaces, the create, update, and
+	// delete actions.
+	CalendarActionWriteMeetingInvites
 )
 
 func (a CalendarAction) String() string {
@@ -228,20 +233,22 @@ func (a CalendarAction) String() string {
 		return "WriteOnlineMeetings"
 	case CalendarActionWriteRecurringEvents:
 		return "WriteRecurringEvents"
+	case CalendarActionWriteMeetingInvites:
+		return "WriteMeetingInvites"
 	default:
 		return fmt.Sprintf("CalendarAction(%d)", int(a))
 	}
 }
 
 func (a CalendarAction) valid() bool {
-	return a >= CalendarActionViewEvents && a <= CalendarActionWriteRecurringEvents
+	return a >= CalendarActionViewEvents && a <= CalendarActionWriteMeetingInvites
 }
 
 func (a CalendarAction) isWrite() bool {
 	return a == CalendarActionCreateEvent || a == CalendarActionUpdateEvent ||
 		a == CalendarActionDeleteEvent || a == CalendarActionWriteAllDayEvents ||
 		a == CalendarActionWriteEventReminders || a == CalendarActionWriteOnlineMeetings ||
-		a == CalendarActionWriteRecurringEvents
+		a == CalendarActionWriteRecurringEvents || a == CalendarActionWriteMeetingInvites
 }
 
 // CalendarCapabilities is the set of calendar operations an account's provider supports.
@@ -284,11 +291,13 @@ func FullCalendarCapabilities() CalendarCapabilities {
 		CalendarActionWriteEventReminders,
 		CalendarActionWriteOnlineMeetings,
 		CalendarActionWriteRecurringEvents,
+		CalendarActionWriteMeetingInvites,
 	)
 }
 
 // TimedCalendarCapabilities returns every calendar action except writing
-// all-day events, reminders, online meetings, and recurring events, for providers that only
+// all-day events, reminders, online meetings, recurring events, and meeting
+// invites, for providers that only
 // write timed events.
 func TimedCalendarCapabilities() CalendarCapabilities {
 	return NewCalendarCapabilities(
@@ -311,7 +320,7 @@ func (c CalendarCapabilities) IsReadOnly() bool {
 
 func (c CalendarCapabilities) String() string {
 	var supported []CalendarAction
-	for action := CalendarActionViewEvents; action <= CalendarActionWriteRecurringEvents; action++ {
+	for action := CalendarActionViewEvents; action <= CalendarActionWriteMeetingInvites; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

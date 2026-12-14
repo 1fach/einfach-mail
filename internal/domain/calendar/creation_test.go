@@ -2,6 +2,7 @@ package calendar_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func TestEventDraftKeepsSourceLocalValuesAndResolvedUTCRangeSeparate(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored != creation || restored.IsLegacyPending() {
+	if !reflect.DeepEqual(restored, creation) || restored.IsLegacyPending() {
 		t.Error("restored creation differs from the original")
 	}
 	if restored.Draft().Subject() != "Planning" || restored.Draft().LocalStart() != localStart {
@@ -243,7 +244,7 @@ func TestPendingEventCreationKeepsItsOutcome(t *testing.T) {
 	}
 	unresolved := calendar.UnresolvedEventCreation(creation)
 	rejected := calendar.RejectedEventCreation(creation)
-	if unresolved.IsRejected() || !rejected.IsRejected() || unresolved.Creation() != creation {
+	if unresolved.IsRejected() || !rejected.IsRejected() || !reflect.DeepEqual(unresolved.Creation(), creation) {
 		t.Error("pending creation lost its outcome or operation")
 	}
 	for _, value := range []any{unresolved, rejected, creation, creation.Draft()} {
