@@ -249,6 +249,12 @@ func (p *Provider) mapWireMessageToDelta(
 	} else {
 		patch.SetHasAttachments(domainshared.None[bool]())
 	}
+	// An absent or invalid IsDraft is unknown, and unknown is never a draft.
+	if isDraft, known := it.IsDraft.Get(); known {
+		patch.SetIsDraft(domainshared.Some(isDraft))
+	} else {
+		patch.SetIsDraft(domainshared.None[bool]())
+	}
 	// Exchange data is untrusted: an absent or unlisted importance is unknown.
 	if importance, ok := domainmail.ParseImportance(strings.TrimSpace(it.Importance)); ok {
 		patch.SetImportance(domainshared.Some(importance))

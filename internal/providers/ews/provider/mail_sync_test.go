@@ -148,6 +148,16 @@ func TestMailSync_TwoStepDraftsReportsMeetingsAndEXResolution(t *testing.T) {
 			if flag, ok := draftMsg.Metadata().FollowUpFlagStatus().Get(); !ok || flag != domainmail.FollowUpFlagged {
 				t.Fatalf("draft flag = %v, %v", flag, ok)
 			}
+			if isDraft, known := draftMsg.Metadata().IsDraft().Get(); !known || !isDraft {
+				t.Fatalf("draft IsDraft = %v, %v, want known true", isDraft, known)
+			}
+			if inboxPatch, ok := changes[0].Upsert(); ok {
+				if inbox, complete := inboxPatch.CompleteMessage(inboxRef, changes[0].ID()); complete {
+					if isDraft, known := inbox.Metadata().IsDraft().Get(); known && isDraft {
+						t.Fatal("a message that never reported IsDraft was read as a draft")
+					}
+				}
+			}
 
 			// Verify NDR with RoutingType=SYSTEM was NOT dropped.
 			ndrPatch, _ := changes[4].Upsert()
