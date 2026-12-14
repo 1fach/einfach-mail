@@ -291,10 +291,13 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	h.view.composer.to = "bob@example.test"
 	h.view.composer.subject = "With File"
 	h.view.composer.body = "See attached"
-	files.readErr = domainmail.ErrEmptyAttachment
+	files.readErr = errors.New("permission denied")
 
 	h.view.submitComposer()
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && !h.view.composer.inFlight && h.view.composer.status == composerInvalidDraft }, "local read failure settled")
+	if h.view.composer.validationErr != "An attached file could not be read. Nothing was sent. Remove or re-attach the file and try again." {
+		t.Fatalf("validationErr = %q, want local read failure message", h.view.composer.validationErr)
+	}
 	if countCalls(h, "SendMail") != 0 {
 		t.Fatalf("SendMail called %d times after local read error, want 0", countCalls(h, "SendMail"))
 	}
