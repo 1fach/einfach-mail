@@ -879,6 +879,40 @@ func TestSendSavedDraftOutcomes(t *testing.T) {
 			t.Fatalf("SendSavedDraft() = %+v, %v", outcome, err)
 		}
 	})
+	t.Run("an accepted send preserves an existing Drafts write-sync marker", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftFixture(t)
+		draft := f.saved(t, f.content(t, "ada@example.test", "s", "b"))
+		f.cacheDraftRow(draft.MessageID(), domainshared.Some(true), f.drafts)
+		if err := f.cache.RequireFolderWriteSync(ctx, f.drafts); err != nil {
+			t.Fatal(err)
+		}
+		outcome, err := f.workflow.SendSavedDraft(ctx, draft, draftTime)
+		if err != nil || outcome.Kind != appmail.SendAccepted {
+			t.Fatalf("SendSavedDraft() = %+v, %v", outcome, err)
+		}
+		required, reqErr := f.cache.FolderWriteSyncRequired(ctx, f.drafts)
+		if reqErr != nil || !required || !f.cache.WriteMarker(f.drafts) {
+			t.Fatalf("FolderWriteSyncRequired() = %v, %v (WriteMarker=%v), want true preserved", required, reqErr, f.cache.WriteMarker(f.drafts))
+		}
+		if _, _, found := f.cache.Entry(f.drafts, draft.MessageID()); !found {
+			t.Error("post-send cleanup removed the cached row while Drafts still required a reconciling sync")
+		}
+	})
+	t.Run("an accepted send skips row cleanup when checking the Drafts marker fails", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftFixture(t)
+		draft := f.saved(t, f.content(t, "ada@example.test", "s", "b"))
+		f.cacheDraftRow(draft.MessageID(), domainshared.Some(true), f.drafts)
+		f.cache.Fail("FolderWriteSyncRequired", errors.New("cache failed"))
+		outcome, err := f.workflow.SendSavedDraft(ctx, draft, draftTime)
+		if err != nil || outcome.Kind != appmail.SendAccepted {
+			t.Fatalf("SendSavedDraft() = %+v, %v", outcome, err)
+		}
+		if _, _, found := f.cache.Entry(f.drafts, draft.MessageID()); !found {
+			t.Error("post-send cleanup removed the cached row without confirming the Drafts marker state")
+		}
+	})
 }
 
 func TestLoadServerDraft(t *testing.T) {
@@ -959,6 +993,75 @@ func TestLoadServerDraft(t *testing.T) {
 			}
 			if name != "the server refuses an HTML draft" && name != "the server answers for another draft" && f.count("LoadServerDraft") != 0 {
 				t.Error("a refused load reached the provider")
+			}
+		})
+	}
+}
+
+func TestReloadServerDraft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	id := applicationtest.MessageID("session-draft-1")
+
+	t.Run("reloads an uncached draft directly from the server", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftFixture(t)
+		want := applicationtest.ServerDraft(f.account, id, "v3", f.content(t, "ada@example.test", "Updated", "From server"))
+		f.provider.LoadDraftFn = func(got domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+			if got != id {
+				t.Errorf("provider asked for %v, want %v", got, id)
+			}
+			return want, nil
+		}
+		draft, err := f.workflow.ReloadServerDraft(ctx, id)
+		if err != nil || !draft.Content().Equal(want.Content()) || draft.Version().Value() != "v3" {
+			t.Fatalf("ReloadServerDraft() = %v, %v, want %v", draft, err, want)
+		}
+		if f.count("LoadServerDraft") != 1 {
+			t.Fatalf("LoadServerDraft calls = %d, want 1", f.count("LoadServerDraft"))
+		}
+	})
+
+	for name, tc := range map[string]struct {
+		want      error
+		wantCalls int
+		do        func(f *draftFixture) error
+	}{
+		"capability missing": {appshared.ErrUnsupportedOperation, 0, func(f *draftFixture) error {
+			f.provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSend)
+			_, err := f.workflow.ReloadServerDraft(ctx, id)
+			return err
+		}},
+		"provider returns another message": {appshared.ErrInvalidResponse, 1, func(f *draftFixture) error {
+			f.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("other"), "v1", f.content(t, "", "", "")), nil
+			}
+			_, err := f.workflow.ReloadServerDraft(ctx, id)
+			return err
+		}},
+		"provider returns another account": {appshared.ErrInvalidResponse, 1, func(f *draftFixture) error {
+			f.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+				return applicationtest.ServerDraft(applicationtest.AccountID("other"), id, "v1", f.content(t, "", "", "")), nil
+			}
+			_, err := f.workflow.ReloadServerDraft(ctx, id)
+			return err
+		}},
+		"draft deleted on server": {appmail.ErrDraftChanged, 1, func(f *draftFixture) error {
+			f.provider.LoadDraftFn = func(domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+				return domainmail.VersionedServerDraft{}, appmail.ErrDraftChanged
+			}
+			_, err := f.workflow.ReloadServerDraft(ctx, id)
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDraftFixture(t)
+			if err := tc.do(f); !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if got := f.count("LoadServerDraft"); got != tc.wantCalls {
+				t.Fatalf("LoadServerDraft calls = %d, want %d", got, tc.wantCalls)
 			}
 		})
 	}

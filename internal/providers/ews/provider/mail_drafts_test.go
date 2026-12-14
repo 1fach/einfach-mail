@@ -618,3 +618,259 @@ func TestRecoverServerDraftCreation(t *testing.T) {
 		})
 	}
 }
+
+func TestEWSDraftWritesClassifyPostDispatchUncertainThrottleAndConflictErrors(t *testing.T) {
+	t.Parallel()
+
+	type opCase struct {
+		name     string
+		action   string
+		unknown  error
+		rejected error
+		run      func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error
+	}
+	ops := []opCase{
+		{
+			name:     "CreateServerDraft",
+			action:   "CreateItem",
+			unknown:  appmail.ErrDraftSaveOutcomeUnknown,
+			rejected: appmail.ErrDraftSaveRejected,
+			run: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}))
+				return err
+			},
+		},
+		{
+			name:     "UpdateServerDraft",
+			action:   "UpdateItem",
+			unknown:  appmail.ErrDraftSaveOutcomeUnknown,
+			rejected: appmail.ErrDraftSaveRejected,
+			run: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				update, err := domainmail.NewDraftUpdate(heldDraft(t, accountID, "ck-1"), draftContent(t, "New subject", "Synthetic body", []string{"bob@example.test"}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = prov.UpdateServerDraft(t.Context(), accountID, update)
+				return err
+			},
+		},
+		{
+			name:     "DiscardServerDraft",
+			action:   "DeleteItem",
+			unknown:  appmail.ErrDraftDiscardOutcomeUnknown,
+			rejected: appmail.ErrDraftDiscardRejected,
+			run: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				version, err := domainmail.NewDraftVersion("ck-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				id, err := domainshared.NewMessageID("draft-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return prov.DiscardServerDraft(t.Context(), accountID, id, version)
+			},
+		},
+		{
+			name:     "SendSavedDraft",
+			action:   "SendItem",
+			unknown:  appmail.ErrSendOutcomeUnknown,
+			rejected: appshared.ErrInvalidResponse,
+			run: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				return prov.SendSavedDraft(t.Context(), accountID, heldDraft(t, accountID, "ck-1"))
+			},
+		},
+	}
+
+	type errCase struct {
+		name      string
+		respond   func(s *syntheticEWS, action string) (int, string)
+		check     func(t *testing.T, op opCase, err error)
+	}
+	checkUnknown := func(t *testing.T, op opCase, err error) {
+		t.Helper()
+		if !errors.Is(err, op.unknown) {
+			t.Fatalf("%s error = %v, want %v", op.name, err, op.unknown)
+		}
+		var rateLimited *appshared.RateLimitedError
+		if errors.As(err, &rateLimited) {
+			t.Fatalf("%s uncertain error must not map to RateLimitedError: %v", op.name, err)
+		}
+	}
+	checkRateLimited := func(t *testing.T, op opCase, err error) {
+		t.Helper()
+		var rateLimited *appshared.RateLimitedError
+		if !errors.As(err, &rateLimited) {
+			t.Fatalf("%s error = %v, want *appshared.RateLimitedError", op.name, err)
+		}
+		if errors.Is(err, op.unknown) {
+			t.Fatalf("%s throttling error must not map to %v: %v", op.name, op.unknown, err)
+		}
+	}
+	errCases := []errCase{
+		{
+			name:    "HTTP 503",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusServiceUnavailable, "unavailable" },
+			check:   checkUnknown,
+		},
+		{
+			name:    "SOAP ErrorTimeoutExpired",
+			respond: func(s *syntheticEWS, _ string) (int, string) { return http.StatusInternalServerError, s.soapFault(wire.CodeTimeoutExpired) },
+			check:   checkUnknown,
+		},
+		{
+			name:    "SOAP ErrorInternalServerError",
+			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeInternalServerError)) },
+			check:   checkUnknown,
+		},
+		{
+			name:    "HTTP 408",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusRequestTimeout, "timeout" },
+			check:   checkUnknown,
+		},
+		{
+			name:    "HTTP 409",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusConflict, "conflict" },
+			check:   checkUnknown,
+		},
+		{
+			name:    "HTTP 302 redirect",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusFound, "" },
+			check:   checkUnknown,
+		},
+		{
+			name:    "HTTP 429 stays RateLimitedError",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusTooManyRequests, "busy" },
+			check:   checkRateLimited,
+		},
+		{
+			name:    "SOAP ErrorServerBusy stays RateLimitedError",
+			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeServerBusy)) },
+			check:   checkRateLimited,
+		},
+		{
+			name:    "SOAP ErrorExceededConnectionCount stays RateLimitedError",
+			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, wire.CodeExceededConnectionCount)) },
+			check:   checkRateLimited,
+		},
+		{
+			name:    "SOAP ErrorInvalidChangeKey is conflict",
+			respond: func(s *syntheticEWS, action string) (int, string) { return http.StatusOK, s.envelope(errorMessage(action, "ErrorInvalidChangeKey")) },
+			check: func(t *testing.T, op opCase, err error) {
+				t.Helper()
+				if !errors.Is(err, appmail.ErrDraftChanged) {
+					t.Fatalf("%s error = %v, want ErrDraftChanged", op.name, err)
+				}
+			},
+		},
+		{
+			name:    "HTTP 400 definite rejection",
+			respond: func(*syntheticEWS, string) (int, string) { return http.StatusBadRequest, "bad request" },
+			check: func(t *testing.T, op opCase, err error) {
+				t.Helper()
+				if !errors.Is(err, op.rejected) {
+					t.Fatalf("%s error = %v, want %v", op.name, err, op.rejected)
+				}
+			},
+		},
+	}
+
+	for _, op := range ops {
+		for _, ec := range errCases {
+			t.Run(op.name+"/"+ec.name, func(t *testing.T) {
+				t.Parallel()
+				var srv *syntheticEWS
+				scripts := map[string]func(string) (int, string){
+					"GetItem": func(string) (int, string) {
+						return http.StatusOK, srv.envelope(itemMessage("GetItem", draftItemXML(nil)))
+					},
+					op.action: func(string) (int, string) {
+						return ec.respond(srv, op.action)
+					},
+				}
+				prov, accountID, server, s := newDraftProvider(t, scripts)
+				srv = s
+				err := op.run(t, prov, accountID)
+				ec.check(t, op, err)
+				if got := server.count(op.action); got != 1 {
+					t.Fatalf("%s sent %d %s requests, want 1: draft writes are never retried", op.name, got, op.action)
+				}
+			})
+		}
+	}
+}
+
+func TestEWSDraftWritesPreDispatchNetworkFailureMapsToServiceUnavailable(t *testing.T) {
+	t.Parallel()
+
+	for name, run := range map[string]struct {
+		fn       func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error
+		rejected error
+		unknown  error
+	}{
+		"CreateServerDraft": {
+			fn: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				_, err := prov.CreateServerDraft(t.Context(), accountID, domainmail.NewDraftOperationID(), draftContent(t, "s", "b", []string{"bob@example.test"}))
+				return err
+			},
+			rejected: appmail.ErrDraftSaveRejected,
+			unknown:  appmail.ErrDraftSaveOutcomeUnknown,
+		},
+		"UpdateServerDraft": {
+			fn: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				update, err := domainmail.NewDraftUpdate(heldDraft(t, accountID, "ck-1"), draftContent(t, "New subject", "Synthetic body", []string{"bob@example.test"}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = prov.UpdateServerDraft(t.Context(), accountID, update)
+				return err
+			},
+			rejected: appmail.ErrDraftSaveRejected,
+			unknown:  appmail.ErrDraftSaveOutcomeUnknown,
+		},
+		"DiscardServerDraft": {
+			fn: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				version, err := domainmail.NewDraftVersion("ck-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				id, err := domainshared.NewMessageID("draft-1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return prov.DiscardServerDraft(t.Context(), accountID, id, version)
+			},
+			rejected: appmail.ErrDraftDiscardRejected,
+			unknown:  appmail.ErrDraftDiscardOutcomeUnknown,
+		},
+		"SendSavedDraft": {
+			fn: func(t *testing.T, prov *provider.Provider, accountID domainshared.AccountID) error {
+				return prov.SendSavedDraft(t.Context(), accountID, heldDraft(t, accountID, "ck-1"))
+			},
+			rejected: appmail.ErrSendRejected,
+			unknown:  appmail.ErrSendOutcomeUnknown,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			prov, accountID, _, srv := newDraftProvider(t, map[string]func(string) (int, string){})
+			// Close the listener and drain any idle keep-alive socket from ConnectAccount
+			// with a read probe so the subsequent write fails cleanly at TCP dial before
+			// transmitting any bytes.
+			srv.tlsSrv.Close()
+			probeID, _ := domainshared.NewMessageID("probe-draft")
+			_, _ = prov.LoadServerDraft(t.Context(), accountID, probeID)
+
+			err := run.fn(t, prov, accountID)
+			if !errors.Is(err, appshared.ErrServiceUnavailable) {
+				t.Fatalf("%s error = %v, want ErrServiceUnavailable", name, err)
+			}
+			if errors.Is(err, run.rejected) {
+				t.Fatalf("%s pre-dispatch network failure must not wrap %v: %v", name, run.rejected, err)
+			}
+			if errors.Is(err, run.unknown) {
+				t.Fatalf("%s pre-dispatch network failure must not wrap %v: %v", name, run.unknown, err)
+			}
+		})
+	}
+}

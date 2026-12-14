@@ -71,3 +71,25 @@ func TestClient_DraftUpdateNeedsAnEntityTagBeforeAnyRequest(t *testing.T) {
 		t.Fatalf("a draft update without a valid entity tag sent %d requests", hits.Load())
 	}
 }
+
+func TestClient_DeleteServerDraftNeedsAnEntityTagBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	_, authority, client := newTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	draftURL, err := authority.ServerDraftURL("draft-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, etag := range []string{"", "no quotes", "W/\"a\"\r\nX: y"} {
+		err = client.DeleteServerDraft(context.Background(), draftURL, syntheticAccessToken(t), etag)
+		if !errors.Is(err, transport.ErrInvalidResponse) {
+			t.Fatalf("etag %q: error = %v, want ErrInvalidResponse", etag, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("DeleteServerDraft without a valid entity tag sent %d requests", hits.Load())
+	}
+}

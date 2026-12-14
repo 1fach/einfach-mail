@@ -354,9 +354,12 @@ func NewView(opts Options) *View {
 }
 
 // CanNavigateAway reports whether leaving the Mail view is safe right now.
-// It returns false while any message/folder mutation or composer operation is in flight.
+// It returns false while any message/folder mutation, draft read/recovery, or composer operation is in flight.
 func (v *View) CanNavigateAway() bool {
 	if v.messageUpdateActive {
+		return false
+	}
+	if v.draftBusy {
 		return false
 	}
 	if v.composer != nil && v.composer.inFlight {
