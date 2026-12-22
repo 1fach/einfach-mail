@@ -110,6 +110,7 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionPermanentDelete,
 		domainaccount.MailActionSaveDraft,
 		domainaccount.MailActionSendAttachments,
+		domainaccount.MailActionSendHTML,
 	}
 	if OperationSupportFor(v).EmptyFolder {
 		actions = append(actions, domainaccount.MailActionEmptyDeletedItems)

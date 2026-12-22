@@ -422,13 +422,13 @@ func confirmedDraft(
 }
 
 func draftMIME(session *accountSession, content domainmail.DraftContent) []byte {
-	return buildPlainTextMIME(mimeComposeParams{
+	return buildComposeMIME(mimeComposeParams{
 		From:    session.settings.MailboxAddress(),
 		To:      recipientAddresses(content.To()),
 		Cc:      recipientAddresses(content.Cc()),
 		Subject: content.Subject(),
 		Body:    content.Body().Value(),
-	})
+	}, nil)
 }
 
 func mailboxesOf(list []domainmail.Recipient) []wire.Mailbox {

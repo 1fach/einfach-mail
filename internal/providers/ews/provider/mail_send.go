@@ -27,7 +27,10 @@ type mimeComposeParams struct {
 	Subject    string
 	InReplyTo  string
 	References string
-	Body       string
+	// Body is the plain text, or the plain-text companion of HTMLBody.
+	Body string
+	// HTMLBody is a sanitized HTML fragment. Empty means a plain-text message.
+	HTMLBody string
 }
 
 // MimeMessageDraft is an explicit RFC 5322 plain-text submission supporting
@@ -62,13 +65,13 @@ func (p *Provider) SendMimeMessage(
 			bcc = append(bcc, wire.Mailbox{EmailAddress: trimmed, RoutingType: "SMTP"})
 		}
 	}
-	rawMIME := buildPlainTextMIME(mimeComposeParams{
+	rawMIME := buildComposeMIME(mimeComposeParams{
 		From:    session.settings.MailboxAddress(),
 		To:      draft.To,
 		Cc:      draft.Cc,
 		Subject: draft.Subject,
 		Body:    draft.Body,
-	})
+	}, nil)
 	op := wire.CreateMimeMessage{
 		Disposition: wire.SendOnly,
 		MIME:        rawMIME,
@@ -103,20 +106,19 @@ func (p *Provider) SendMail(
 		return err
 	}
 	params := mimeComposeParams{
-		From:    session.settings.MailboxAddress(),
-		To:      []string{draft.Recipient().Value()},
-		Subject: draft.Subject().Value(),
-		Body:    draft.Body(),
+		From:     session.settings.MailboxAddress(),
+		To:       []string{draft.Recipient().Value()},
+		Subject:  draft.Subject().Value(),
+		Body:     draft.OutgoingBody().PlainText(),
+		HTMLBody: draft.OutgoingBody().HTML(),
 	}
-	var rawMIME []byte
-	if attachments := draft.Attachments(); len(attachments) > 0 {
+	attachments := draft.Attachments()
+	if len(attachments) > 0 {
 		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
 			return appmail.ErrSendRejected
 		}
-		rawMIME = buildMultipartMixedMIME(params, attachments)
-	} else {
-		rawMIME = buildPlainTextMIME(params)
 	}
+	rawMIME := buildComposeMIME(params, attachments)
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SendAndSaveCopy,
 		SavedFolder: wire.Distinguished("sentitems"),
@@ -149,14 +151,15 @@ func (p *Provider) ReplyToMessage(
 	if len(toAddrs) == 0 {
 		return appmail.ErrSendRejected
 	}
-	rawMIME := buildPlainTextMIME(mimeComposeParams{
+	rawMIME := buildComposeMIME(mimeComposeParams{
 		From:       session.settings.MailboxAddress(),
 		To:         toAddrs,
 		Subject:    ensureSubjectPrefix(src.Subject, "Re: "),
 		InReplyTo:  src.InternetMessageID,
 		References: buildReferencesHeader(src.References, src.InternetMessageID),
-		Body:       draft.Body(),
-	})
+		Body:       draft.OutgoingBody().PlainText(),
+		HTMLBody:   draft.OutgoingBody().HTML(),
+	}, nil)
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SendAndSaveCopy,
 		SavedFolder: wire.Distinguished("sentitems"),
@@ -273,15 +276,16 @@ func (p *Provider) CreateReplyAllDraft(
 	if err != nil {
 		return domainshared.MessageID{}, mapSendPreflightError(err)
 	}
-	rawMIME := buildPlainTextMIME(mimeComposeParams{
+	rawMIME := buildComposeMIME(mimeComposeParams{
 		From:       session.settings.MailboxAddress(),
 		To:         recipientAddresses(draft.Recipients().To()),
 		Cc:         recipientAddresses(draft.Recipients().Cc()),
 		Subject:    ensureSubjectPrefix(src.Subject, "Re: "),
 		InReplyTo:  src.InternetMessageID,
 		References: buildReferencesHeader(src.References, src.InternetMessageID),
-		Body:       draft.Body().Value(),
-	})
+		Body:       draft.OutgoingBody().PlainText(),
+		HTMLBody:   draft.OutgoingBody().HTML(),
+	}, nil)
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
 		SavedFolder: wire.Distinguished("drafts"),
@@ -322,12 +326,13 @@ func (p *Provider) CreateForwardDraft(
 		return domainshared.MessageID{}, mapSendPreflightError(err)
 	}
 	toAddrs := recipientAddresses(submission.Recipients().List())
-	rawMIME := buildPlainTextMIME(mimeComposeParams{
-		From:    session.settings.MailboxAddress(),
-		To:      toAddrs,
-		Subject: ensureSubjectPrefix(src.Subject, "Fwd: "),
-		Body:    submission.Body().Value(),
-	})
+	rawMIME := buildComposeMIME(mimeComposeParams{
+		From:     session.settings.MailboxAddress(),
+		To:       toAddrs,
+		Subject:  ensureSubjectPrefix(src.Subject, "Fwd: "),
+		Body:     submission.OutgoingBody().PlainText(),
+		HTMLBody: submission.OutgoingBody().HTML(),
+	}, nil)
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
 		SavedFolder: wire.Distinguished("drafts"),
@@ -519,42 +524,50 @@ func (p *Provider) formatRecipientList(ctx context.Context, session *accountSess
 	return strings.Join(parts, ", ")
 }
 
-func buildPlainTextMIME(params mimeComposeParams) []byte {
+// buildComposeMIME builds the RFC 5322 message CreateItem submits as MimeContent.
+//
+// A plain-text message is one text/plain part, or multipart/mixed with the
+// text and each attachment. An HTML message (params.HTMLBody is not empty)
+// carries both bodies as multipart/alternative, plain text first, and nests
+// that inside multipart/mixed when there are attachments. Every text part is
+// UTF-8 in base64.
+func buildComposeMIME(params mimeComposeParams, attachments []domainmail.OutgoingAttachment) []byte {
 	var b bytes.Buffer
-	writeHeader := func(name, value string) {
-		clean := sanitizeHeaderValue(value)
-		if clean == "" {
-			return
+	writeComposeHeaders(&b, params)
+	isHTML := params.HTMLBody != ""
+	switch {
+	case len(attachments) == 0 && !isHTML:
+		writeTextPartHeaders(&b, "text/plain")
+		writeBase64Lines(&b, []byte(params.Body))
+	case len(attachments) == 0:
+		boundary := newMIMEBoundary("einfachmail-alt-")
+		b.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"\r\n\r\n")
+		writeAlternativeParts(&b, boundary, params)
+	default:
+		prefix := "einfachmail-"
+		if isHTML {
+			prefix = "einfachmail-mix-"
 		}
-		b.WriteString(name)
-		b.WriteString(": ")
-		b.WriteString(clean)
-		b.WriteString("\r\n")
+		boundary := newMIMEBoundary(prefix)
+		b.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n")
+		b.WriteString("--" + boundary + "\r\n")
+		if isHTML {
+			inner := newMIMEBoundary("einfachmail-alt-")
+			b.WriteString("Content-Type: multipart/alternative; boundary=\"" + inner + "\"\r\n\r\n")
+			writeAlternativeParts(&b, inner, params)
+		} else {
+			writeTextPartHeaders(&b, "text/plain")
+			writeBase64Lines(&b, []byte(params.Body))
+		}
+		for _, att := range attachments {
+			writeAttachmentPart(&b, boundary, att)
+		}
+		b.WriteString("--" + boundary + "--\r\n")
 	}
-
-	writeHeader("From", params.From)
-	if len(params.To) > 0 {
-		writeHeader("To", strings.Join(params.To, ", "))
-	}
-	if len(params.Cc) > 0 {
-		writeHeader("Cc", strings.Join(params.Cc, ", "))
-	}
-	writeHeader("Subject", encodeSubjectHeader(params.Subject))
-	writeHeader("Date", time.Now().UTC().Format(time.RFC1123Z))
-	writeHeader("Message-ID", fmt.Sprintf("<%s@%s>", domainshared.NewRandomUUID().String(), domainFromAddress(params.From)))
-	writeHeader("In-Reply-To", params.InReplyTo)
-	writeHeader("References", params.References)
-	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	b.WriteString("Content-Transfer-Encoding: base64\r\n")
-	b.WriteString("\r\n")
-
-	writeBase64Lines(&b, []byte(params.Body))
 	return b.Bytes()
 }
 
-func buildMultipartMixedMIME(params mimeComposeParams, attachments []domainmail.OutgoingAttachment) []byte {
-	var b bytes.Buffer
+func writeComposeHeaders(b *bytes.Buffer, params mimeComposeParams) {
 	writeHeader := func(name, value string) {
 		clean := sanitizeHeaderValue(value)
 		if clean == "" {
@@ -565,9 +578,6 @@ func buildMultipartMixedMIME(params mimeComposeParams, attachments []domainmail.
 		b.WriteString(clean)
 		b.WriteString("\r\n")
 	}
-
-	boundary := "einfachmail-" + strings.ReplaceAll(domainshared.NewRandomUUID().String(), "-", "")
-
 	writeHeader("From", params.From)
 	if len(params.To) > 0 {
 		writeHeader("To", strings.Join(params.To, ", "))
@@ -581,34 +591,49 @@ func buildMultipartMixedMIME(params mimeComposeParams, attachments []domainmail.
 	writeHeader("In-Reply-To", params.InReplyTo)
 	writeHeader("References", params.References)
 	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n")
-	b.WriteString("\r\n")
+}
 
-	// Part 1: plain-text body
-	b.WriteString("--" + boundary + "\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
+func newMIMEBoundary(prefix string) string {
+	return prefix + strings.ReplaceAll(domainshared.NewRandomUUID().String(), "-", "")
+}
+
+// writeTextPartHeaders ends a header block with a UTF-8 base64 text part.
+func writeTextPartHeaders(b *bytes.Buffer, mediaType string) {
+	b.WriteString("Content-Type: " + mediaType + "; charset=utf-8\r\n")
 	b.WriteString("Content-Transfer-Encoding: base64\r\n")
 	b.WriteString("\r\n")
-	writeBase64Lines(&b, []byte(params.Body))
+}
 
-	// Attachment parts
-	for _, att := range attachments {
-		cleanName := domainmail.SanitizeAttachmentName(att.Name())
-		cleanCT := domainmail.SanitizeAttachmentContentType(att.ContentType())
-		disposition := mime.FormatMediaType("attachment", map[string]string{"filename": cleanName})
-		if disposition == "" {
-			disposition = `attachment; filename="attachment"`
-		}
-		b.WriteString("--" + boundary + "\r\n")
-		b.WriteString("Content-Type: " + cleanCT + "\r\n")
-		b.WriteString("Content-Disposition: " + sanitizeHeaderValue(disposition) + "\r\n")
-		b.WriteString("Content-Transfer-Encoding: base64\r\n")
-		b.WriteString("\r\n")
-		writeBase64Lines(&b, att.Bytes())
-	}
-
+// writeAlternativeParts writes the text/plain part, then the text/html part,
+// then the closing delimiter: the plain part first, so a client that renders
+// the last part it understands shows the HTML.
+func writeAlternativeParts(b *bytes.Buffer, boundary string, params mimeComposeParams) {
+	b.WriteString("--" + boundary + "\r\n")
+	writeTextPartHeaders(b, "text/plain")
+	writeBase64Lines(b, []byte(params.Body))
+	b.WriteString("--" + boundary + "\r\n")
+	writeTextPartHeaders(b, "text/html")
+	writeBase64Lines(b, []byte(htmlDocument(params.HTMLBody)))
 	b.WriteString("--" + boundary + "--\r\n")
-	return b.Bytes()
+}
+
+func htmlDocument(fragment string) string {
+	return `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>` + fragment + `</body></html>`
+}
+
+func writeAttachmentPart(b *bytes.Buffer, boundary string, att domainmail.OutgoingAttachment) {
+	cleanName := domainmail.SanitizeAttachmentName(att.Name())
+	cleanCT := domainmail.SanitizeAttachmentContentType(att.ContentType())
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": cleanName})
+	if disposition == "" {
+		disposition = `attachment; filename="attachment"`
+	}
+	b.WriteString("--" + boundary + "\r\n")
+	b.WriteString("Content-Type: " + cleanCT + "\r\n")
+	b.WriteString("Content-Disposition: " + sanitizeHeaderValue(disposition) + "\r\n")
+	b.WriteString("Content-Transfer-Encoding: base64\r\n")
+	b.WriteString("\r\n")
+	writeBase64Lines(b, att.Bytes())
 }
 
 func writeBase64Lines(b *bytes.Buffer, raw []byte) {
