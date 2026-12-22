@@ -15,6 +15,17 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
+// accessNamed finds a control by its accessible name whatever its role: an
+// enabled Options button is a menu button, a disabled one a plain button.
+func accessNamed(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
+	for _, info := range tt.AccessAll() {
+		if info.Name == name {
+			return info, true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
 // openFolderMenu opens the Options menu of the folder row and returns its items.
 func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	t.Helper()
@@ -70,7 +81,11 @@ func TestFolderOptionsMenuOffersOnlyWhatTheFolderAndAccountAllow(t *testing.T) {
 			h.waitSynced(t, tt)
 
 			if tc.want == nil {
-				if _, ok := tt.AccessByRole(ui.RoleButton, "Options for "+tc.folder); ok {
+				waitMailUntil(t, tt, func() bool {
+					_, ok := accessNamed(tt, "Options for Inbox")
+					return ok
+				}, "the folder list with its options")
+				if _, ok := accessNamed(tt, "Options for "+tc.folder); ok {
 					t.Fatalf("%s offers an Options menu, want none", tc.folder)
 				}
 				return
@@ -144,7 +159,7 @@ func TestDeleteFolderConfirmedSendsOneRequestAndSelectionFallsBackToTheInbox(t *
 	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.inboxRef {
 		t.Fatalf("selected folder = %v, want the Inbox after the selected folder was deleted", h.view.selectedFolder)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Options for Alpha"); ok {
+	if _, ok := accessNamed(tt, "Options for Alpha"); ok {
 		t.Fatal("the deleted folder is still listed")
 	}
 }
@@ -163,7 +178,7 @@ func TestDeleteFolderUncertainOutcomeBlocksUntilSyncAndIsNeverRetried(t *testing
 	if h.view.writeRecovery != recoveryFolderDeleteOutcomeUnknown {
 		t.Fatalf("writeRecovery = %v, want the delete outcome unknown", h.view.writeRecovery)
 	}
-	if info, ok := tt.AccessByRole(ui.RoleButton, "Options for Alpha"); !ok || !info.Disabled {
+	if info, ok := accessNamed(tt, "Options for Alpha"); !ok || !info.Disabled {
 		t.Fatal("folder commands must stay disabled until a sync reconciles the delete")
 	}
 	if got := h.provider.Count("DeleteFolder"); got != 1 {
