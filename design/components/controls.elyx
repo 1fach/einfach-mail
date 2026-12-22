@@ -8,37 +8,52 @@ import "internal/ui/icons/assets/file-text.svg" as fileGlyph
 import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/assets/icons/check.svg" as checkGlyph
 
+// Search field. The hint names the real binding (Ctrl+F; Cmd+F on macOS).
 export searchPill = frame {
   meta: {code: "internal/ui/mail/search.go"},
   left: 0px,
   top: 0px,
   width: 360px,
-  height: 36px,
-  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+  height: 32px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
   fill: palette.colors.surface-input,
-  border: palette.colors.hairline-strong,
-  shadow: {
-    drop-shadow: {
-      color: palette.colors.shadow-ambient,
-      offset: point(0px, 1px),
-      blur-radius: 2px
-    }
-  },
+  border: palette.colors.control-border,
   corner-radius: metrics.lengths.radius-pill,
-  padding: [0px, 14px],
-  children: [searchIcon, placeholder],
+  padding: [0px, 6px, 0px, 12px],
+  children: [searchLead, shortcutHint],
 
-  searchIcon = asset {
-    width: metrics.lengths.icon-s,
-    height: metrics.lengths.icon-s,
-    fill: palette.colors.text-subtle,
-    contents: searchGlyph
+  searchLead = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    children: [searchIcon, placeholder],
+
+    searchIcon = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.text-subtle,
+      contents: searchGlyph
+    }
+
+    placeholder = text {
+      fill: palette.colors.text-subtle,
+      contents: "Search mail",
+      font-size: 13
+    }
   }
 
-  placeholder = text {
-    fill: palette.colors.text-subtle,
-    contents: "Search mail",
-    font-size: typo.typeScale.body
+  shortcutHint = frame {
+    height: 20px,
+    layout: {stack: {align-items: .center}},
+    fill: palette.colors.active,
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 8px],
+    children: shortcutLabel,
+
+    shortcutLabel = text {
+      fill: palette.colors.text-subtle,
+      contents: "Ctrl+F",
+      font-size: 11,
+      font-style: "Medium"
+    }
   }
 }
 
@@ -406,63 +421,116 @@ export tealAvatar = frame : avatar {
   }
 }
 
-@variants(teamToggle, deadlinesToggle)
+// Calendar visibility checkbox with its color swatch. A shown calendar's box
+// is filled; a hidden one keeps only its colored rim. Secondary calendars are
+// read-only here and say so.
+@variants(teamToggle, deadlinesToggle, hiddenCalendarToggle)
 export calendarToggle = frame {
   meta: {code: "internal/ui/calendar/calendars.go"},
   left: 0px,
   top: 520px,
+  width: 224px,
   height: metrics.lengths.control-height-s,
-  layout: {stack: {align-items: .center, item-gap: 10px}},
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
   corner-radius: metrics.lengths.radius-xs,
   padding: [0px, metrics.lengths.space-2],
-  children: [box, toggleLabel],
+  children: [toggleLead, readOnlyTag],
 
-  box = frame {
-    width: 16px,
-    height: 16px,
-    layout: {stack: {justify-content: .center, align-items: .center}},
-    fill: palette.colors.calendar-primary,
-    corner-radius: 4px,
-    children: tick,
+  toggleLead = frame {
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    children: [box, toggleLabel],
 
-    tick = asset {
-      width: 12px,
-      height: 12px,
-      fill: palette.colors.surface-card,
-      contents: checkGlyph
+    box = frame {
+      width: 16px,
+      height: 16px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: palette.colors.calendar-primary,
+      border: {color: palette.colors.calendar-primary, width: 2px},
+      corner-radius: 4px,
+      children: tick,
+
+      tick = asset {
+        width: 12px,
+        height: 12px,
+        fill: palette.colors.surface-card,
+        contents: checkGlyph
+      }
+    }
+
+    toggleLabel = text {
+      fill: palette.colors.text-primary,
+      contents: "Calendar",
+      font-size: typo.typeScale.body
     }
   }
 
-  toggleLabel = text {
-    fill: palette.colors.text-primary,
-    contents: "Primary",
-    font-size: typo.typeScale.body
+  readOnlyTag = text {
+    display: .none,
+    fill: palette.colors.text-subtle,
+    contents: "Read-only",
+    font-size: 11,
+    font-style: "Medium"
   }
 }
 
 export teamToggle = frame : calendarToggle {
-  left: 140px,
+  left: 260px,
   top: 520px,
 
-  box {
-    fill[0].color: palette.colors.calendar-team
+  toggleLead {
+    box {
+      border[0].color: palette.colors.calendar-team,
+      fill[0].color: palette.colors.calendar-team
+    }
+
+    toggleLabel {
+      contents: "Team"
+    }
   }
 
-  toggleLabel {
-    contents: "Team"
+  readOnlyTag {
+    display: .visible
   }
 }
 
 export deadlinesToggle = frame : calendarToggle {
-  left: 260px,
+  left: 520px,
   top: 520px,
 
-  box {
-    fill[0].color: palette.colors.calendar-deadlines
+  toggleLead {
+    box {
+      border[0].color: palette.colors.calendar-deadlines,
+      fill[0].color: palette.colors.calendar-deadlines
+    }
+
+    toggleLabel {
+      contents: "Deadlines"
+    }
   }
 
-  toggleLabel {
-    contents: "Deadlines"
+  readOnlyTag {
+    display: .visible
+  }
+}
+
+export hiddenCalendarToggle = frame : calendarToggle {
+  left: 780px,
+  top: 520px,
+
+  toggleLead {
+    box {
+      border[0].color: palette.colors.calendar-personal,
+      fill[0].color: palette.colors.surface-card
+    }
+
+    toggleLabel {
+      fill[0].color: palette.colors.text-muted,
+      contents: "Holidays"
+    }
+  }
+
+  readOnlyTag {
+    display: .visible
   }
 }
 
@@ -486,7 +554,7 @@ export formField = frame {
     height: 36px,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
     fill: palette.colors.surface-input,
-    border: palette.colors.hairline-strong,
+    border: palette.colors.control-border,
     corner-radius: metrics.lengths.radius-s,
     corner-smoothing: 0.6,
     padding: [0px, metrics.lengths.space-3],

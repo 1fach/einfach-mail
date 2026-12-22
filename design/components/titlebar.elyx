@@ -1,0 +1,164 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "resources/icon.png" as appIcon
+import "design/assets/icons/window-minimize.svg" as minimizeGlyph
+import "design/assets/icons/window-maximize.svg" as maximizeGlyph
+import "design/assets/icons/window-restore.svg" as restoreGlyph
+import "design/assets/icons/window-close.svg" as closeGlyph
+import "design/assets/icons/sidebar-collapse.svg" as collapseGlyph
+
+// Caption button: a 46×44 monochrome hit target flush with the window's top
+// edge, drawn the same on Linux, macOS and Windows. Hover is a neutral wash;
+// Close alone turns red with a white glyph.
+@variants(captionButtonHover, captionCloseHover)
+export captionButton = frame {
+  meta: {code: "internal/ui/components/shell.go#Shell"},
+  left: 0px,
+  top: 0px,
+  width: metrics.lengths.caption-button-width,
+  height: metrics.lengths.titlebar-height,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: {color: palette.colors.active, opacity: 0},
+  children: captionGlyph,
+
+  captionGlyph = asset {
+    width: 11px,
+    height: 11px,
+    fill: palette.colors.text-primary,
+    contents: minimizeGlyph
+  }
+}
+
+export captionButtonHover = frame : captionButton {
+  left: 200px,
+  top: 0px,
+  fill[0].opacity: 1,
+
+  captionGlyph {
+    contents: maximizeGlyph
+  }
+}
+
+export captionCloseHover = frame : captionButton {
+  doc: "Hover and press: Minimize and Maximize take a neutral wash; Close alone fills red with a white glyph, the same on every platform.",
+  left: 600px,
+  top: 0px,
+  fill[0].color: palette.colors.caption-close,
+  fill[0].opacity: 1,
+
+  captionGlyph {
+    fill[0].color: palette.colors.on-caption-close,
+    contents: closeGlyph
+  }
+}
+
+// Minimize, Maximize (Restore while maximized) and Close, top right.
+export captionControls = frame {
+  left: 0px,
+  top: 80px,
+  layout: {stack: {}},
+  children: [minimizeButton, maximizeButton, closeButton],
+
+  minimizeButton = frame : captionButton {}
+
+  maximizeButton = frame : captionButton {
+    captionGlyph {
+      contents: maximizeGlyph
+    }
+  }
+
+  closeButton = frame : captionButton {
+    captionGlyph {
+      contents: closeGlyph
+    }
+  }
+}
+
+// The restored-window glyph Maximize swaps to while the window is maximized.
+export restoreButton = frame : captionButton {
+  left: 600px,
+  top: 80px,
+
+  captionGlyph {
+    contents: restoreGlyph
+  }
+}
+
+// Integrated title bar: replaces the OS frame. Left, the app mark over the
+// rail and the sidebar toggle with the destination title; centre, a
+// contextual slot (search where the destination has one); right, the caption
+// controls. Empty bar space drags the window; double-click maximizes.
+export titleBar = frame {
+  meta: {code: "internal/ui/components/shell.go#Shell"},
+  left: 0px,
+  top: 200px,
+  width: metrics.lengths.window-width,
+  height: metrics.lengths.titlebar-height,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  fill: palette.colors.glass-titlebar,
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  children: [leading, center, trailing],
+
+  leading = frame {
+    width: 400px,
+    height: 100%,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-1}},
+    children: [appMark, sidebarToggle, contextTitle],
+
+    appMark = frame {
+      width: 72px,
+      height: 100%,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: appMarkImage,
+
+      appMarkImage = asset {
+        width: 20px,
+        height: 20px,
+        contents: appIcon
+      }
+    }
+
+    sidebarToggle = frame : buttons.iconButton {
+      width: metrics.lengths.control-height,
+      height: metrics.lengths.control-height,
+
+      glyph {
+        fill[0].color: palette.colors.text-muted,
+        width: 18px,
+        height: 18px,
+        contents: collapseGlyph
+      }
+    }
+
+    contextTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "Mail",
+      font-size: typo.typeScale.body,
+      font-style: "SemiBold"
+    }
+  }
+
+  center = frame {
+    width: 640px,
+    height: 100%,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: search,
+
+    search = frame : controls.searchPill {
+      width: 440px,
+      height: 30px
+    }
+  }
+
+  trailing = frame {
+    width: 400px,
+    height: 100%,
+    layout: {stack: {justify-content: .end}},
+    children: windowControls,
+
+    windowControls = frame : captionControls {}
+  }
+}
