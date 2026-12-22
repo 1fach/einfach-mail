@@ -1,0 +1,349 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/arrow-bend-up-left.svg" as replyGlyph
+import "internal/ui/icons/assets/arrow-bend-double-up-left.svg" as replyAllGlyph
+import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
+import "internal/ui/icons/assets/archive.svg" as archiveGlyph
+import "internal/ui/icons/assets/flag.svg" as flagGlyph
+import "internal/ui/icons/assets/shield.svg" as shieldGlyph
+
+// Glass command bar above an opaque reading card. The card stays opaque so
+// long messages read without the backdrop bleeding through.
+export readingPane = frame {
+  meta: {code: "internal/ui/mail/reader.go"},
+  left: 0px,
+  top: 0px,
+  width: 744px,
+  height: 884px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+  children: [commandBar, readingCard],
+
+  commandBar = frame {
+    meta: {code: "internal/ui/components/command_bar.go#CommandBar"},
+    width: 100%,
+    height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    fill: palette.colors.glass-toolbar,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    shadow: {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 4px),
+        blur-radius: 16px
+      }
+    },
+    filter: {type: .background-blur, radius: 30px, saturation: 1.5},
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 6px],
+    children: [primaryCommands, secondaryCommands],
+
+    primaryCommands = frame {
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      children: [reply, replyAll, forward, commandDivider, archive],
+
+      reply = frame : buttons.glassButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          contents: replyGlyph
+        }
+
+        label {
+          contents: "Reply"
+        }
+      }
+
+      replyAll = frame : buttons.glassButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          contents: replyAllGlyph
+        }
+
+        label {
+          contents: "Reply all"
+        }
+      }
+
+      forward = frame : buttons.glassButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          contents: forwardGlyph
+        }
+
+        label {
+          contents: "Forward"
+        }
+      }
+
+      commandDivider = frame {
+        width: 1px,
+        height: 20px,
+        fill: palette.colors.hairline-strong
+      }
+
+      archive = frame : buttons.glassButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          contents: archiveGlyph
+        }
+
+        label {
+          contents: "Archive"
+        }
+      }
+    }
+
+    secondaryCommands = frame {
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      children: [flagCommand, more],
+
+      flagCommand = frame : buttons.iconButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          width: 18px,
+          height: 18px,
+          contents: flagGlyph
+        }
+      }
+
+      more = frame : buttons.iconButton {
+        corner-radius: metrics.lengths.radius-pill
+      }
+    }
+  }
+
+  readingCard = frame {
+    width: 100%,
+    height: 832px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-5}},
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    shadow: [
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-ambient,
+          offset: point(0px, 1px),
+          blur-radius: 3px
+        }
+      },
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-key,
+          offset: point(0px, 12px),
+          blur-radius: 32px,
+          spread: -8px
+        }
+      }
+    ],
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    padding: [28px, 40px],
+    children: [messageHeader, headerRule, htmlNotice, attachment, messageBody],
+
+    messageHeader = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+      children: [subjectRow, senderRow],
+
+      subjectRow = frame {
+        width: 100%,
+        layout: {
+          stack: {align-items: .center, item-gap: metrics.lengths.space-3}
+        },
+        children: [subjectLine, planningChip],
+
+        subjectLine = text {
+          fill: palette.colors.text-primary,
+          contents: "Q4 planning review",
+          font-size: typo.typeScale.title,
+          font-style: "SemiBold",
+          letter-spacing: -1%
+        }
+
+        planningChip = frame : controls.categoryChip {}
+      }
+
+      senderRow = frame {
+        width: 100%,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [senderIdentity, receivedAt],
+
+        senderIdentity = frame {
+          layout: {
+            stack: {align-items: .center, item-gap: metrics.lengths.space-3}
+          },
+          children: [senderAvatar, senderText],
+
+          senderAvatar = frame : controls.avatar {
+            width: metrics.lengths.avatar-l,
+            height: metrics.lengths.avatar-l
+          }
+
+          senderText = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [senderLine, recipientsLine],
+
+            senderLine = text {
+              fill: palette.colors.text-primary,
+              subrange: {
+                range: [13, 37],
+                font-size: 13,
+                font-style: "Regular",
+                fill: palette.colors.text-subtle
+              },
+              contents: "Marcus Chen  marcus.chen@example.test",
+              font-size: typo.typeScale.body,
+              font-style: "SemiBold"
+            }
+
+            recipientsLine = text {
+              fill: palette.colors.text-subtle,
+              contents: "To Ada Lin, Elena Rostova",
+              font-size: 13
+            }
+          }
+        }
+
+        receivedAt = text {
+          fill: palette.colors.text-subtle,
+          contents: "Today, 9:42 AM",
+          font-size: 13
+        }
+      }
+    }
+
+    headerRule = frame {
+      width: 100%,
+      height: 1px,
+      fill: palette.colors.hairline
+    }
+
+    htmlNotice = frame : controls.infoBar {
+      width: 100%,
+
+      lead {
+        toneIcon {
+          contents: shieldGlyph
+        }
+
+        message {
+          contents: "Remote images and styles were removed. Showing safe HTML."
+        }
+      }
+    }
+
+    attachment = frame : controls.attachmentChip {}
+
+    messageBody = frame {
+      meta: {code: "internal/ui/mail/html_renderer.go"},
+      width: 600px,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      children: [greeting, intro, highlights, closing, signature],
+
+      greeting = text {
+        fill: palette.colors.text-primary,
+        contents: "Hi Ada,",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      intro = text {
+        width: 100%,
+        fill: palette.colors.text-primary,
+        contents: "The draft Q4 plan is attached. The budget section moved the most since our last review, so a second pass there would help before Friday.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      highlights = frame {
+        width: 100%,
+        layout: {stack: {direction: .column, item-gap: 6px}},
+        padding-left: metrics.lengths.space-1,
+        children: [pointOne, pointTwo, pointThree],
+
+        pointOne = frame {
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [pointOneDot, pointOneText],
+
+          pointOneDot = frame {
+            width: 5px,
+            height: 5px,
+            fill: palette.colors.text-subtle,
+            corner-radius: 3px
+          }
+
+          pointOneText = text {
+            fill: palette.colors.text-primary,
+            contents: "Headcount stays flat through December",
+            font-size: typo.typeScale.body-large,
+            line-height: typo.typeScale.line-reading
+          }
+        }
+
+        pointTwo = frame {
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [pointTwoDot, pointTwoText],
+
+          pointTwoDot = frame {
+            width: 5px,
+            height: 5px,
+            fill: palette.colors.text-subtle,
+            corner-radius: 3px
+          }
+
+          pointTwoText = text {
+            fill: palette.colors.text-primary,
+            contents: "Tooling spend shifts to the platform team",
+            font-size: typo.typeScale.body-large,
+            line-height: typo.typeScale.line-reading
+          }
+        }
+
+        pointThree = frame {
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [pointThreeDot, pointThreeText],
+
+          pointThreeDot = frame {
+            width: 5px,
+            height: 5px,
+            fill: palette.colors.text-subtle,
+            corner-radius: 3px
+          }
+
+          pointThreeText = text {
+            fill: palette.colors.text-primary,
+            contents: "Launch review lands in the second week of November",
+            font-size: typo.typeScale.body-large,
+            line-height: typo.typeScale.line-reading
+          }
+        }
+      }
+
+      closing = text {
+        width: 100%,
+        fill: palette.colors.text-primary,
+        contents: "Comments in the file are fine, or we can walk through it at Thursday's sync.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      signature = text {
+        fill: palette.colors.text-muted,
+        contents: "Thanks,\nMarcus",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+  }
+}

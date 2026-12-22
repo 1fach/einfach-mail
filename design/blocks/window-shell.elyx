@@ -1,0 +1,61 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+
+// The 1440×900 app window: a calm neutral backdrop the glass panes blur,
+// with panes laid out left to right. No OS titlebar is drawn, so the look
+// is identical on Linux, macOS and Windows.
+export windowShell = frame {
+  meta: {code: "internal/ui/components/shell.go#Shell"},
+  left: 0px,
+  top: 0px,
+  width: metrics.lengths.window-width,
+  height: metrics.lengths.window-height,
+  layout: {stack: {item-gap: metrics.lengths.window-inset}},
+  fill: [
+    {
+      linear-gradient: {
+        angle: 160deg,
+        stops: [
+          stop(0%, palette.colors.backdrop-top),
+          stop(55%, palette.colors.backdrop-mid),
+          stop(100%, palette.colors.backdrop-bottom)
+        ]
+      }
+    },
+    {
+      radial-gradient: {
+        at: point(12%, 4%),
+        angle: 0deg,
+        radius: [70%, 90%],
+        stops: [
+          stop(0%, palette.colors.backdrop-glow),
+          stop(100%, opacity(palette.colors.backdrop-glow, 0%))
+        ]
+      }
+    },
+    {
+      radial-gradient: {
+        at: point(4%, 96%),
+        angle: 0deg,
+        radius: [40%, 60%],
+        stops: [
+          stop(0%, palette.colors.accent-soft),
+          stop(100%, opacity(palette.colors.accent-soft, 0%))
+        ]
+      }
+    },
+    {
+      radial-gradient: {
+        at: point(92%, 100%),
+        angle: 0deg,
+        radius: [60%, 80%],
+        stops: [
+          stop(0%, palette.colors.accent-soft),
+          stop(100%, opacity(palette.colors.accent-soft, 0%))
+        ]
+      }
+    }
+  ],
+  overflow: .clip,
+  padding: metrics.lengths.window-inset
+}

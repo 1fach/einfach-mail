@@ -1,0 +1,413 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "internal/ui/icons/assets/paperclip.svg" as attachGlyph
+import "internal/ui/icons/assets/paper-plane-tilt.svg" as sendGlyph
+import "design/assets/icons/text-b.svg" as boldGlyph
+import "design/assets/icons/text-italic.svg" as italicGlyph
+import "design/assets/icons/text-underline.svg" as underlineGlyph
+import "design/assets/icons/text-strikethrough.svg" as strikeGlyph
+import "design/assets/icons/code.svg" as codeGlyph
+import "design/assets/icons/list-bullets.svg" as bulletsGlyph
+import "design/assets/icons/list-numbers.svg" as numbersGlyph
+import "design/assets/icons/quotes.svg" as quoteGlyph
+import "design/assets/icons/link.svg" as linkGlyph
+
+// Frosted floating composer. Rich text is on, with Bold and Link active for
+// the current selection.
+export composerModal = frame {
+  meta: {code: "internal/ui/mail/composer.go"},
+  left: 0px,
+  top: 0px,
+  width: 720px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 24px),
+        blur-radius: 64px,
+        spread: -8px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 48px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-l,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [
+    composerHeader,
+    recipientsField,
+    subjectField,
+    formatRow,
+    editor,
+    attachments,
+    composerFooter
+  ],
+
+  composerHeader = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [14px, metrics.lengths.space-3, 10px, metrics.lengths.space-6],
+    children: [composerTitle, closeButton],
+
+    composerTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "New message",
+      font-size: typo.typeScale.subtitle,
+      font-style: "SemiBold"
+    }
+
+    closeButton = frame : buttons.iconButton {
+      glyph {
+        width: 18px,
+        height: 18px,
+        contents: closeGlyph
+      }
+    }
+  }
+
+  recipientsField = frame {
+    width: 100%,
+    height: 48px,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-6],
+    children: [toLabel, marcusRecipient, elenaRecipient],
+
+    toLabel = text {
+      width: 64px,
+      fill: palette.colors.text-subtle,
+      contents: "To",
+      font-size: typo.typeScale.body
+    }
+
+    marcusRecipient = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-pill,
+      padding: [0px, 10px, 0px, 3px],
+      children: [marcusAvatar, marcusName],
+
+      marcusAvatar = frame : controls.avatar {
+        width: 22px,
+        height: 22px,
+
+        initials {
+          font-size: 10
+        }
+      }
+
+      marcusName = text {
+        fill: palette.colors.text-primary,
+        contents: "Marcus Chen",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+
+    elenaRecipient = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-pill,
+      padding: [0px, 10px, 0px, 3px],
+      children: [elenaAvatar, elenaName],
+
+      elenaAvatar = frame : controls.violetAvatar {
+        width: 22px,
+        height: 22px,
+
+        initials {
+          font-size: 10
+        }
+      }
+
+      elenaName = text {
+        fill: palette.colors.text-primary,
+        contents: "Elena Rostova",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+  }
+
+  subjectField = frame {
+    width: 100%,
+    height: 48px,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    border: {color: palette.colors.hairline, sides: [.top, .bottom]},
+    padding: [0px, metrics.lengths.space-6],
+    children: [subjectLabel, subjectValue],
+
+    subjectLabel = text {
+      width: 64px,
+      fill: palette.colors.text-subtle,
+      contents: "Subject",
+      font-size: typo.typeScale.body
+    }
+
+    subjectValue = text {
+      fill: palette.colors.text-primary,
+      contents: "Q4 plan follow-up",
+      font-size: typo.typeScale.body,
+      font-style: "Medium"
+    }
+  }
+
+  formatRow = frame {
+    meta: {code: "internal/ui/mail/composer_richtext.go"},
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+    padding: [10px, metrics.lengths.space-6],
+    children: [formatSwitch, formatDivider, formattingBar],
+
+    formatSwitch = frame : controls.segmentedControl {
+      @with-variant(controls.selectedSegment)
+      secondSegment {
+        segmentLabel {
+          contents: "Rich text"
+        }
+      }
+
+      @with-variant(controls.segment)
+      firstSegment {
+        segmentLabel {
+          contents: "Plain text"
+        }
+      }
+    }
+
+    formatDivider = frame {
+      width: 1px,
+      height: 20px,
+      fill: palette.colors.hairline-strong
+    }
+
+    formattingBar = frame {
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      children: [
+        boldButton,
+        italicButton,
+        underlineButton,
+        strikeButton,
+        codeButton,
+        bulletsButton,
+        numbersButton,
+        quoteButton,
+        linkButton
+      ],
+
+      boldButton = frame : buttons.iconButton {
+        fill[0].color: palette.colors.selected,
+        fill[0].opacity: 1,
+
+        glyph {
+          fill[0].color: palette.colors.accent,
+          width: 16px,
+          height: 16px,
+          contents: boldGlyph
+        }
+      }
+
+      italicButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: italicGlyph
+        }
+      }
+
+      underlineButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: underlineGlyph
+        }
+      }
+
+      strikeButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: strikeGlyph
+        }
+      }
+
+      codeButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: codeGlyph
+        }
+      }
+
+      bulletsButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: bulletsGlyph
+        }
+      }
+
+      numbersButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: numbersGlyph
+        }
+      }
+
+      quoteButton = frame : buttons.iconButton {
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: quoteGlyph
+        }
+      }
+
+      linkButton = frame : buttons.iconButton {
+        fill[0].color: palette.colors.selected,
+        fill[0].opacity: 1,
+
+        glyph {
+          fill[0].color: palette.colors.accent,
+          width: 16px,
+          height: 16px,
+          contents: linkGlyph
+        }
+      }
+    }
+  }
+
+  editor = frame {
+    width: 100%,
+    height: 236px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
+    fill: palette.colors.surface-card,
+    border: {color: palette.colors.hairline, sides: [.top, .bottom]},
+    padding: [metrics.lengths.space-5, metrics.lengths.space-6],
+    children: [editorGreeting, editorParagraph, editorSignoff],
+
+    editorGreeting = text {
+      fill: palette.colors.text-primary,
+      contents: "Hi Marcus,",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+
+    editorParagraph = text {
+      width: 100%,
+      fill: palette.colors.text-primary,
+      subrange: [
+        {range: [75, 89], underline: .single, fill: palette.colors.accent-text},
+        {range: [103, 112], font-style: "SemiBold"}
+      ],
+      contents: "Thanks for the draft. I left comments on the budget section and linked the planning notes for context. Headcount looks right to me.",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+
+    editorSignoff = text {
+      fill: palette.colors.text-primary,
+      contents: "Ada",
+      font-size: typo.typeScale.body-large,
+      line-height: typo.typeScale.line-reading
+    }
+  }
+
+  attachments = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    padding: [metrics.lengths.space-3, metrics.lengths.space-6],
+    children: attachedPlan,
+
+    attachedPlan = frame : controls.removableAttachment {}
+  }
+
+  composerFooter = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [
+      metrics.lengths.space-3,
+      metrics.lengths.space-4,
+      metrics.lengths.space-3,
+      metrics.lengths.space-5
+    ],
+    children: [footerLead, footerActions],
+
+    footerLead = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [attachButton, draftStatus],
+
+      attachButton = frame : buttons.iconButton {
+        glyph {
+          width: 18px,
+          height: 18px,
+          contents: attachGlyph
+        }
+      }
+
+      draftStatus = text {
+        fill: palette.colors.text-subtle,
+        contents: "Draft saved 9:58 AM",
+        font-size: typo.typeScale.caption
+      }
+    }
+
+    footerActions = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [cancelButton, saveDraftButton, sendButton],
+
+      cancelButton = frame : buttons.glassButton {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Cancel"
+        }
+      }
+
+      saveDraftButton = frame : buttons.button {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Save draft"
+        }
+      }
+
+      sendButton = frame : buttons.primaryButton {
+        padding-top: 0px,
+        padding-left: metrics.lengths.space-4,
+        padding-bottom: 0px,
+        padding-right: metrics.lengths.space-4,
+
+        glyph {
+          contents: sendGlyph
+        }
+
+        label {
+          contents: "Send"
+        }
+      }
+    }
+  }
+}

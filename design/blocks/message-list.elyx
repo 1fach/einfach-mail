@@ -1,0 +1,330 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "design/components/message-row.elyx" as rows
+import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
+import "internal/ui/icons/assets/check-circle.svg" as syncedGlyph
+
+// Folder header, search, the Focused / Other split and date-grouped rows.
+export messageListPane = frame {
+  meta: {code: "internal/ui/mail/list.go"},
+  left: 0px,
+  top: 0px,
+  width: metrics.lengths.list-width,
+  height: 884px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
+  fill: palette.colors.surface-list,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+  ],
+  shadow: {
+    drop-shadow: {
+      color: palette.colors.shadow-ambient,
+      offset: point(0px, 8px),
+      blur-radius: 24px
+    }
+  },
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [
+    metrics.lengths.space-5,
+    metrics.lengths.space-2,
+    metrics.lengths.space-2
+  ],
+  children: [
+    listHeader,
+    searchRow,
+    filterRow,
+    todayHeading,
+    marcusRow,
+    elenaRow,
+    samiraRow,
+    yesterdayHeading,
+    offsiteRow,
+    vendorRow,
+    hiringRow
+  ],
+
+  listHeader = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [0px, metrics.lengths.space-2],
+    children: [titleBlock, syncButton],
+
+    titleBlock = frame {
+      layout: {stack: {direction: .column, item-gap: 2px}},
+      children: [folderTitle, syncStatus],
+
+      folderTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "Inbox",
+        font-size: typo.typeScale.heading,
+        font-style: "SemiBold"
+      }
+
+      syncStatus = frame {
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [syncedIcon, syncedLabel],
+
+        syncedIcon = asset {
+          width: 13px,
+          height: 13px,
+          fill: palette.colors.success,
+          contents: syncedGlyph
+        }
+
+        syncedLabel = text {
+          fill: palette.colors.text-subtle,
+          contents: "Up to date",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    syncButton = frame : buttons.button {
+      height: 30px,
+
+      glyph {
+        contents: syncGlyph
+      }
+
+      label {
+        contents: "Sync",
+        font-size: 13
+      }
+    }
+  }
+
+  searchRow = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [0px, metrics.lengths.space-1],
+    children: search,
+
+    search = frame : controls.searchPill {
+      width: 376px
+    }
+  }
+
+  filterRow = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    padding: [
+      0px,
+      metrics.lengths.space-3,
+      metrics.lengths.space-1,
+      metrics.lengths.space-1
+    ],
+    children: [focusSwitch, unreadSummary],
+
+    focusSwitch = frame : controls.segmentedControl {}
+
+    unreadSummary = text {
+      fill: palette.colors.text-subtle,
+      contents: "12 unread",
+      font-size: typo.typeScale.caption,
+      font-style: "Medium"
+    }
+  }
+
+  todayHeading = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [metrics.lengths.space-1, metrics.lengths.space-4, 0px],
+    children: todayLabel,
+
+    todayLabel = text {
+      fill: palette.colors.text-subtle,
+      contents: "Today",
+      font-size: typo.typeScale.caption,
+      font-style: "SemiBold"
+    }
+  }
+
+  marcusRow = frame : rows.selectedMessageRow {
+    body {
+      previewLine {
+        subject {
+          contents: "Q4 planning review"
+        }
+
+        snippet {
+          contents: "Draft plan attached for a…"
+        }
+      }
+
+      topLine {
+        trailing {
+          attachmentMark {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  elenaRow = frame : rows.unreadMessageRow {
+    body {
+      previewLine {
+        snippet {
+          contents: "Thursday suits the team…"
+        }
+
+        subject {
+          contents: "Design sync moved"
+        }
+      }
+
+      topLine {
+        trailing {
+          time {
+            contents: "8:15 AM"
+          }
+        }
+
+        senderName {
+          contents: "Elena Rostova"
+        }
+      }
+    }
+
+    @with-variant(controls.violetAvatar)
+    sender {}
+  }
+
+  samiraRow = frame : rows.unreadMessageRow {
+    body {
+      previewLine {
+        snippet {
+          contents: "Finance signed off…"
+        }
+
+        subject {
+          contents: "Invoice 2041 approved"
+        }
+      }
+
+      topLine {
+        trailing {
+          time {
+            contents: "7:30 AM"
+          }
+
+          flagMark {
+            display: .visible
+          }
+        }
+
+        senderName {
+          contents: "Samira Patel"
+        }
+      }
+    }
+
+    @with-variant(controls.amberAvatar)
+    sender {}
+  }
+
+  yesterdayHeading = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [metrics.lengths.space-2, metrics.lengths.space-4, 0px],
+    children: yesterdayLabel,
+
+    yesterdayLabel = text {
+      fill: palette.colors.text-subtle,
+      contents: "Yesterday",
+      font-size: typo.typeScale.caption,
+      font-style: "SemiBold"
+    }
+  }
+
+  offsiteRow = frame : rows.messageRow {
+    body {
+      previewLine {
+        snippet {
+          contents: "Three sessions, lunch at…"
+        }
+
+        subject {
+          contents: "Offsite agenda"
+        }
+      }
+
+      topLine {
+        trailing {
+          time {
+            contents: "4:12 PM"
+          }
+        }
+
+        senderName {
+          contents: "Elena Rostova"
+        }
+      }
+    }
+
+    @with-variant(controls.violetAvatar)
+    sender {}
+  }
+
+  vendorRow = frame : rows.messageRow {
+    body {
+      previewLine {
+        snippet {
+          contents: "Two options remain after…"
+        }
+
+        subject {
+          contents: "Vendor shortlist"
+        }
+      }
+
+      topLine {
+        trailing {
+          time {
+            contents: "1:05 PM"
+          }
+
+          attachmentMark {
+            display: .visible
+          }
+        }
+
+        senderName {
+          contents: "Samira Patel"
+        }
+      }
+    }
+
+    @with-variant(controls.amberAvatar)
+    sender {}
+  }
+
+  hiringRow = frame : rows.messageRow {
+    body {
+      topLine {
+        trailing {
+          time {
+            contents: "10:20 AM"
+          }
+        }
+      }
+
+      previewLine {
+        subject {
+          contents: "Re: Hiring loop"
+        }
+
+        snippet {
+          contents: "Notes are in the shared…"
+        }
+      }
+    }
+  }
+}
