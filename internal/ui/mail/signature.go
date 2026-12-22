@@ -4,6 +4,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 )
 
 // loadSignature reads the account's signature off the UI thread. A composer
@@ -36,7 +37,25 @@ func (v *View) settleSignature(cs *composerState) {
 	if !v.signatureLoaded {
 		return
 	}
-	if cs.body != "" || cs.bound || cs.status != composerEditing || v.pendingSend != nil {
+	if cs.bound || cs.status != composerEditing || v.pendingSend != nil {
+		return
+	}
+	if cs.richMode {
+		// The signature arrived after the user chose Rich text: it goes into
+		// an empty document only, above which the caret stays.
+		if cs.richDoc.Text().Len() != 0 {
+			return
+		}
+		initial := v.signature.InitialBody()
+		if initial == "" {
+			return
+		}
+		cs.body, cs.signedBody = initial, initial
+		cs.richDoc.SetText(richtext.NewText(initial))
+		cs.richDoc.SetSelection(0, 0)
+		return
+	}
+	if cs.body != "" {
 		return
 	}
 	cs.body = v.signature.InitialBody()
