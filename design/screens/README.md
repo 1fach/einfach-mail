@@ -11,7 +11,9 @@ a screen of its own.
   slot), `composeWindow` (the composer popped out into a 960×760 window),
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
-  a click, with a long URL's row hovered and no status pill).
+  a click, with a long URL's row hovered and no status pill) and
+  `readerWindow` (the open message popped out into a 960×760 window by the
+  reading pane's Pop out).
 - `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
   invitation open in the details panel, and `calendarWorkspaceCollapsed`.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
@@ -34,7 +36,8 @@ a screen of its own.
   reading pane, with Reply, Reply all and Forward disabled).
 - `overview.elyx`: the four destinations linked from the app rail (the
   Settings dialog's × leads back to Mail), the inline
-  composer linked to the popped-out window by Pop out and Dock back, and the
+  composer linked to the popped-out window by Pop out and Dock back, the
+  reading pane linked to the popped-out reader by Pop out, and the
   two message link states.
 
 Two rules hold on every screen. Well-known actions are icon-only, with the
