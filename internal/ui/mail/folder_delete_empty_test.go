@@ -399,6 +399,75 @@ func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing
 	chooseFolderMenuItem(t, tt, "Alpha", emptyFolderMenuLabel)
 }
 
+// emptyFolderChoosable reports whether Empty folder… can be chosen for the
+// folder now, and dismisses whatever the attempt opened. A disabled item is
+// listed by the menu but cannot be chosen.
+func emptyFolderChoosable(t *testing.T, tt *ui.Tester, folder string) bool {
+	t.Helper()
+	openFolderMenu(t, tt, folder)
+	err := tt.ChooseMenuItem(emptyFolderMenuLabel)
+	tt.Key(0, ui.KeyEscape)
+	if err == nil {
+		waitMailUntil(t, tt, func() bool { return !tt.HasText(emptyFolderTitle) }, "the dialog dismissed")
+	}
+	return err == nil
+}
+
+// An empty that moved nothing leaves no marker on either folder, so the user
+// can try again at once. One that moved messages keeps Deleted Items marked
+// and waits for a sync.
+func TestEmptyFolderIsOfferedAgainOnlyWhenTheEmptyLeftNothingToSync(t *testing.T) {
+	counts := func(t *testing.T, deleted, failed, uncertain, notTried int) appmail.EmptyFolderCounts {
+		t.Helper()
+		c, err := appmail.NewEmptyFolderCounts(deleted, failed, uncertain, notTried)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	tests := []struct {
+		name        string
+		report      func(t *testing.T) appmail.EmptyFolderReport
+		wantText    string
+		wantOffered bool
+	}{
+		{"folder already empty", func(*testing.T) appmail.EmptyFolderReport { return appmail.NothingToEmptyReport() },
+			"The folder is empty.", true},
+		{"server refused every message", func(t *testing.T) appmail.EmptyFolderReport {
+			return appmail.EmptyItemsReport(counts(t, 0, 3, 0, 0))
+		}, "Nothing moved. The server refused the request. Try again later.", true},
+		{"messages moved", func(*testing.T) appmail.EmptyFolderReport { return appmail.FolderEmptiedReport() },
+			"Folder emptied.", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMailTestHarness(t, allMailCapabilities())
+			h.provider.EmptyToDeletedFn = func() (appmail.EmptyFolderReport, error) { return tc.report(t), nil }
+			tt := ui.NewTester(h.renderShell, 1280, 800)
+			defer h.view.Close()
+			h.waitSynced(t, tt)
+			chooseFolderMenuItem(t, tt, "Projects", emptyFolderMenuLabel)
+			clickDialogButton(t, tt, emptyFolderConfirmLabel)
+			waitMailUntil(t, tt, func() bool { return tt.HasText(tc.wantText) }, "the result notice")
+
+			offered := emptyFolderChoosable(t, tt, "Alpha")
+			if offered != tc.wantOffered {
+				t.Fatalf("Empty folder offered right after the result = %t, want %t", offered, tc.wantOffered)
+			}
+			if tc.wantOffered {
+				return
+			}
+			if err := tt.Click("Sync"); err != nil {
+				t.Fatal(err)
+			}
+			waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.emptyFolderNoticeVisible() }, "the sync")
+			if !emptyFolderChoosable(t, tt, "Alpha") {
+				t.Fatal("Empty folder is not offered again after the sync")
+			}
+		})
+	}
+}
+
 func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) {
 	for name, tc := range map[string]struct {
 		marked   func(h *mailTestHarness) []domainmail.FolderReference

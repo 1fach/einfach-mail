@@ -42,7 +42,7 @@ func (v *View) buildFolderDeleteDialog(c *ui.Context) {
 
 func (v *View) submitFolderDelete() {
 	folder := v.folderDelete.folder
-	if v.workflow == nil || !v.accountWriteAllowed(domainaccount.MailActionDeleteFolder) {
+	if v.workflow == nil || v.messageUpdateActive || !v.accountWriteAllowed(domainaccount.MailActionDeleteFolder) {
 		return
 	}
 	v.messageUpdateActive = true
@@ -64,9 +64,10 @@ func (v *View) submitFolderDelete() {
 	}()
 }
 
-// finishFolderDelete shows the outcome. A confirmed delete reloads the cache
-// so a selected folder that is gone, or lies below the deleted one, gives way
-// to the Inbox instead of staying on screen.
+// finishFolderDelete shows the outcome. A confirmed delete reloads the cache,
+// and a selected folder that the cache no longer holds gives way to the Inbox
+// instead of staying on screen. A folder below the deleted one stays selected
+// when the synced cache still lists it, now under Deleted Items.
 func (v *View) finishFolderDelete(outcome appmail.FolderMutationOutcome, snapshot mailSnapshot, snapErr, err error) {
 	v.messageUpdateActive = false
 	if err != nil {

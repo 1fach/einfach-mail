@@ -348,6 +348,43 @@ func TestProvider_EmptyFolderToDeletedItemsRefusesAFolderOverTheLimit(t *testing
 	}
 }
 
+func TestProvider_EmptyFolderToDeletedItemsListingAuthFailureDropsTheToken(t *testing.T) {
+	t.Parallel()
+	var tokenCalls, listings, batches atomic.Int32
+	_, p := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/organizations/oauth2/v2.0/token":
+			n := tokenCalls.Add(1)
+			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"tok-` + string(rune('0'+n)) + `","refresh_token":"rt-1"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me":
+			_, _ = w.Write([]byte(`{"id":"account-empty","displayName":"Empty User"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/mailFolders/folder-1/messages":
+			listings.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.0/$batch":
+			batches.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}), testProviderOpts{browser: completeCallbackBrowser("code-empty", nil)})
+	accountID := connectTestAccount(t, p).Profile.ID()
+	tokensAfterConnect := tokenCalls.Load()
+
+	for run := 1; run <= 2; run++ {
+		if _, err := p.EmptyFolderToDeletedItems(context.Background(), folderRef(t, accountID, "folder-1"), folderRef(t, accountID, "deleteditems")); err == nil {
+			t.Fatalf("run %d: a rejected listing must fail the empty", run)
+		}
+	}
+	if got := tokenCalls.Load() - tokensAfterConnect; got != 1 {
+		t.Fatalf("token requests after connect = %d, want 1 (the second run needs a new token because the first was rejected)", got)
+	}
+	if listings.Load() != 2 || batches.Load() != 0 {
+		t.Fatalf("listings = %d, batches = %d, want 2 and 0: nothing may be moved or retried", listings.Load(), batches.Load())
+	}
+}
+
 func TestProvider_EmptyFolderToDeletedItemsBatchAuthFailureDropsTheToken(t *testing.T) {
 	t.Parallel()
 	var tokenCalls, batches atomic.Int32

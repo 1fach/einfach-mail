@@ -945,6 +945,8 @@ func TestEmptyFolderReportsCacheFailuresAfterConfirmation(t *testing.T) {
 		wantDestSync bool
 		wantSource   bool
 		wantDest     bool
+		// wantCleared is true only when the rows were dropped and a marker failed.
+		wantCleared bool
 	}{
 		{
 			name:       "rows cannot be dropped after a full empty",
@@ -962,7 +964,7 @@ func TestEmptyFolderReportsCacheFailuresAfterConfirmation(t *testing.T) {
 			name:         "Deleted Items marker cannot be cleared for an already empty folder",
 			report:       func(*testing.T) appmail.EmptyFolderReport { return appmail.NothingToEmptyReport() },
 			fail:         func(f *mailFixture) { f.cache.FailFolder("ClearFolderWriteSyncRequirement", f.deleted, cacheErr) },
-			wantDestSync: true, wantDest: true,
+			wantDestSync: true, wantDest: true, wantCleared: true,
 		},
 		{
 			name:       "source marker cannot be cleared when nothing moved",
@@ -990,8 +992,8 @@ func TestEmptyFolderReportsCacheFailuresAfterConfirmation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a confirmed empty returned %v; the server result is not an error", err)
 			}
-			if !errors.Is(outcome.CacheErr, cacheErr) {
-				t.Fatalf("outcome = %+v, want the cache failure", outcome)
+			if !errors.Is(outcome.CacheErr, cacheErr) || outcome.CacheCleared != tc.wantCleared {
+				t.Fatalf("outcome = %+v, want the cache failure and cleared = %t", outcome, tc.wantCleared)
 			}
 			if outcome.SyncRequired != tc.wantSync || outcome.DestinationSyncRequired != tc.wantDestSync {
 				t.Fatalf("outcome = %+v, want sync %t, destination sync %t", outcome, tc.wantSync, tc.wantDestSync)

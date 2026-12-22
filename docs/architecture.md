@@ -599,7 +599,7 @@ The action is `MailWorkflow.EmptyDeletedItems` (capability `MailActionEmptyDelet
 
 **Decision (issue #500).** The user can create, rename, move, delete and empty mail folders on both providers. Create, rename and move shipped first for EWS; this change enables them on Graph v1.0 and adds delete and empty on both. All five operations are provider-neutral `MailWorkflow` methods behind capabilities, so a provider that lacks one hides it.
 
-**Scope sources.** The receipt-safety constraint on Empty comes from the #500 comment of 2026-11-16 (an unread message that requests a read receipt must not be touched until a host run shows no receipt is sent). The earlier non-destructive-first sequencing (Create, Rename, Move before Delete and Empty) was an owner decision of 2026-11-20.
+**Scope sources.** The receipt-safety constraint comes from the #500 comment of 2026-11-16 (an unread message that requests a read receipt must not be touched until a host run shows no receipt is sent). It applies to Graph `EmptyFolder` only, where the client lists and moves the messages itself. EWS `EmptyFolder` is one server-side call (see `docs/ews-design.md`), and neither provider's `DeleteFolder` checks receipts because it moves the folder whole. The earlier non-destructive-first sequencing (Create, Rename, Move before Delete and Empty) was an owner decision of 2026-11-20.
 
 ### Operations
 
