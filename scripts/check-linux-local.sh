@@ -8,6 +8,7 @@ echo "=== 1. Shell syntax checks ==="
 bash -n scripts/check-linux-local.sh
 bash -n .agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh
 bash -n .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
+bash -n .agents/skills/formal-verify-write-safety/scripts/check-everystate.sh
 
 echo "=== 2. Pure-Go build and vet ==="
 CGO_ENABLED=0 go build ./...
@@ -112,6 +113,10 @@ print("Import boundaries OK")
 
 echo "=== 5. Formal cache-lifecycle sync check ==="
 .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --check-sync
+
+echo "=== 5b. Formal write-safety sync check and everystate models ==="
+.agents/skills/formal-verify-write-safety/scripts/check-everystate.sh --check-sync
+.agents/skills/formal-verify-write-safety/scripts/check-everystate.sh --model all
 
 echo "=== 6. Pure-Go tests (-count=1) ==="
 CGO_ENABLED=0 go test -count=1 ./...
