@@ -1,0 +1,120 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/blocks/window-shell.elyx" as shell
+import "design/components/feedback.elyx" as feedback
+import "design/screens/mail.elyx" as mail
+
+export feedbackCatalog = frame {
+  doc: "Every feedback state: Tier 1 status pills, Tier 2 persistent banners, Tier 3 in-place loading.",
+  left: 0px,
+  top: 0px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-10}},
+  fill: palette.colors.backdrop-mid,
+  border: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.window-radius,
+  corner-smoothing: 0.6,
+  padding: 48px,
+  children: [pillRow, bannerColumn, loadingCard],
+
+  pillRow = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-6}},
+    children: [loadingPill, successPill, successActionPill, errorPill],
+
+    loadingPill = frame : feedback.statusPill {
+      doc: "Loading: no ×; stays until the work finishes, then turns into its result."
+    }
+
+    successPill = frame : feedback.successPill {
+      doc: "Success: dismisses itself after a few seconds; × closes it sooner. Never an Undo."
+    }
+
+    successActionPill = frame : feedback.successActionPill {
+      doc: "Success with one real follow-up: Show in folder opens the file manager at the saved file."
+    }
+
+    errorPill = frame : feedback.errorPill {
+      doc: "Definite error, non-blocking: stays until ×. Only safe reads may offer a retry; a failed write is never retried."
+    }
+  }
+
+  bannerColumn = frame {
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+    children: [recoveryBanner, authBanner],
+
+    recoveryBanner = frame : feedback.recoveryBanner {
+      doc: "Write-safety recovery: an uncertain send. Never auto-dismissed and never dismissible; it stays until the user confirms after checking Sent Items or the server confirms the outcome. The app never resends."
+    }
+
+    authBanner = frame : feedback.authBanner {
+      doc: "Sign-in or permission trouble: stays while sync is blocked; Review permissions… reopens sign-in in the system browser."
+    }
+  }
+
+  loadingCard = frame {
+    width: 720px,
+    layout: {stack: {justify-content: .center}},
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: loading,
+
+    loading = frame : feedback.inlineLoading {
+      doc: "In place, where the content will appear: a reading card or picker still loading. The header Sync glyph spins meanwhile; no pill."
+    }
+  }
+}
+
+export mailFeedbackToast = frame : mail.mailWorkspace {
+  doc: "Mail after a folder move: the success pill floats bottom-center.",
+  left: 0px,
+  top: 1100px,
+  overrides: [insert(toastLayer, after = shell.windowShell.body)],
+
+  toastLayer = frame {
+    doc: "24 px above the window's bottom edge, centered on the window, clear of the reading pane's bottom-left link pill. One pill at a time; a newer one replaces it.",
+    left: 0px,
+    top: 836px,
+    width: 100%,
+    height: 40px,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .center}},
+    children: toast,
+
+    toast = frame : feedback.successPill {}
+  }
+}
+
+export mailFeedbackRecovery = frame : mail.mailWorkspace {
+  doc: "Mail with an uncertain send: the recovery banner is pinned at the top of the reading pane and send actions are disabled.",
+  left: 1840px,
+  top: 1100px,
+
+  body {
+    readingPane {
+      commandBar {
+        primaryCommands {
+          respondGroup {
+            doc: "Reply, Reply all and Forward are disabled until the uncertain send is resolved.",
+            opacity: 0.4
+          }
+        }
+      }
+
+      readingCard {
+        overrides: [insert(recoveryBanner, after = .nil)]
+      }
+    }
+  }
+
+  recoveryBanner = frame : feedback.recoveryBanner {
+    doc: "Persistent: no ×, no timeout. Check Sent Items opens Sent Items; the banner clears only once the user confirms or the server reconciles the send.",
+    width: 100%,
+
+    lead {
+      message {
+        width: 470px
+      }
+    }
+  }
+}

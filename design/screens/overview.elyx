@@ -31,6 +31,16 @@ mailScreen = frame : mail.mailWorkspace {
     }
 
     readingPane {
+      commandBar {
+        secondaryCommands {
+          windowAction {
+            connections[0].target: readerWindowScreen,
+            connections[0].label: "Pop out",
+            connections[0].route: [{x: -922px}, {y: 125px}, {x: 1257px}]
+          }
+        }
+      }
+
       readingCard {
         htmlNotice {
           actions {
@@ -82,13 +92,15 @@ settingsScreen = frame : settings.settingsAccounts {
   left: 5520px,
   top: 0px,
 
-  body {
-    rail {
-      destinations {
-        mailItem {
-          connections[0].target: mailScreen,
-          connections[0].label: "Mail",
-          connections[0].route: [{y: 1040px}]
+  overlay {
+    dialog {
+      pane {
+        paneHeader {
+          closeButton {
+            connections[0].target: mailScreen,
+            connections[0].label: "Close",
+            connections[0].route: [{y: -463px}, {x: -2957px}]
+          }
         }
       }
     }
@@ -136,4 +148,9 @@ linkHoverScreen = frame : mail.mailLinkHover {
 linksOpenScreen = frame : mail.mailLinksOpen {
   left: 1840px,
   top: 2900px
+}
+
+readerWindowScreen = frame : mail.readerWindow {
+  left: 3400px,
+  top: 1300px
 }

@@ -10,6 +10,7 @@
   action, `question`, and `grid-four` for the calendar Grid view
 - composer formatting: bold, italic, underline, strikethrough, code, bulleted
   and numbered lists, quote and link, plus `check` for calendar checkboxes
+- feedback: `spinner`, the open arc for loading pills and in-place loading
 
 They use a 256 viewBox with black strokes, so an Elyx `fill` tints them like
 the Phosphor glyphs. The caption glyphs use a 20 unit stroke, so they draw

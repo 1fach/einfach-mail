@@ -293,3 +293,47 @@ export mailLinksOpen = frame : mailWorkspace {
     exportLink {}
   }
 }
+
+export readerWindow = frame : shell.windowShell {
+  doc: "The open message popped out into its own window by the reading pane's Pop out.",
+  meta: {code: "internal/ui/mail/reader.go"},
+  left: 0px,
+  top: 3900px,
+  width: 960px,
+  height: 760px,
+
+  titleBar {
+    doc: "Caption controls only: the subject already names the window.",
+    width: 100%,
+
+    leading {
+      contextTitle {
+        display: .none
+      }
+    }
+  }
+
+  body {
+    height: 716px,
+    overrides: [insert(reader, after = shell.windowShell.body.rail)],
+
+    rail {
+      display: .none
+    }
+  }
+
+  reader = frame : readers.readingPane {
+    width: 960px,
+    height: 716px,
+
+    commandBar {
+      doc: "The same command bar without Pop out. The caption Close closes this window; the main window keeps the list and its selection.",
+
+      secondaryCommands {
+        windowAction {
+          display: .none
+        }
+      }
+    }
+  }
+}

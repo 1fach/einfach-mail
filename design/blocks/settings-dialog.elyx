@@ -1,0 +1,584 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/user.svg" as accountsGlyph
+import "internal/ui/icons/assets/sun.svg" as appearanceGlyph
+import "internal/ui/icons/assets/bell.svg" as notificationsGlyph
+import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+
+// The Preferences dialog: a section sidebar on the left (each glyph in its
+// section hue, the chosen row a soft accent pill) and the chosen section's
+// pane on the right. It opens at a fixed 840×640 for every section, like a native
+// settings window. Screens pick the selected row and insert their section into
+// `pane.content`.
+export settingsDialog = frame {
+  meta: {code: "internal/ui/settings/view.go"},
+  left: 0px,
+  top: 80px,
+  width: 840px,
+  height: 640px,
+  layout: {stack: {align-items: .stretch}},
+  fill: palette.colors.glass-modal,
+  border: palette.colors.hairline-strong,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  corner-radius: metrics.lengths.radius-l,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [sidebar, pane],
+
+  sidebar = frame {
+    width: 200px,
+    layout: {stack: {direction: .column}},
+    fill: palette.colors.glass-sidebar,
+    border: {color: palette.colors.hairline, sides: .right},
+    padding: [0px, metrics.lengths.space-2, metrics.lengths.space-3],
+    children: [sidebarHeader, sections],
+
+    sidebarHeader = frame {
+      width: 100%,
+      height: metrics.lengths.pane-header-height,
+      layout: {stack: {align-items: .center}},
+      padding-left: metrics.lengths.space-3,
+      children: sidebarTitle,
+
+      sidebarTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "Settings",
+        font-size: typo.typeScale.body-large,
+        font-style: "SemiBold"
+      }
+    }
+
+    sections = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 2px}},
+      children: [
+        accountsItem,
+        appearanceItem,
+        notificationsItem,
+        experimentalItem
+      ],
+
+      accountsItem = frame : nav.selectedNavItem {
+        width: 100%,
+
+        lead {
+          glyph {
+            fill[0].color: palette.colors.folder-inbox,
+            contents: accountsGlyph
+          }
+
+          navLabel {
+            contents: "Accounts"
+          }
+        }
+      }
+
+      appearanceItem = frame : nav.navItem {
+        width: 100%,
+
+        lead {
+          glyph {
+            fill[0].color: palette.colors.folder-junk,
+            contents: appearanceGlyph
+          }
+
+          navLabel {
+            contents: "Appearance"
+          }
+        }
+      }
+
+      notificationsItem = frame : nav.navItem {
+        width: 100%,
+
+        lead {
+          glyph {
+            fill[0].color: palette.colors.folder-deleted,
+            contents: notificationsGlyph
+          }
+
+          navLabel {
+            contents: "Notifications"
+          }
+        }
+      }
+
+      experimentalItem = frame : nav.navItem {
+        width: 100%,
+
+        lead {
+          glyph {
+            fill[0].color: palette.colors.folder-archive,
+            contents: experimentalGlyph
+          }
+
+          navLabel {
+            contents: "Experimental"
+          }
+        }
+      }
+    }
+  }
+
+  pane = frame {
+    width: 640px,
+    layout: {stack: {direction: .column}},
+    children: [paneHeader, content],
+
+    paneHeader = frame {
+      width: 100%,
+      height: metrics.lengths.pane-header-height,
+      layout: {stack: {justify-content: .end, align-items: .center}},
+      padding-right: metrics.lengths.space-3,
+      children: closeButton,
+
+      closeButton = frame {
+        width: 28px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: palette.colors.hover,
+        corner-radius: metrics.lengths.radius-pill,
+        children: closeIcon,
+
+        closeIcon = asset {
+          width: metrics.lengths.icon-s,
+          height: metrics.lengths.icon-s,
+          fill: palette.colors.text-muted,
+          contents: closeGlyph
+        }
+      }
+    }
+
+    content = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+      padding: [0px, metrics.lengths.space-6, metrics.lengths.space-6]
+    }
+  }
+}
+
+// Grouped inset container for preference rows: a glass well with a 12 px
+// radius. Rows sit inside, split by `rowDivider`.
+export insetGroup = frame {
+  meta: {code: "internal/ui/components/settings_card.go#SettingsCard"},
+  left: 0px,
+  top: 720px,
+  width: 592px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-pill,
+  border: palette.colors.glass-pill-rim,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip
+}
+
+// One preference: label on the left, the native control right-aligned.
+export preferenceRow = frame {
+  left: 0px,
+  top: 800px,
+  width: 592px,
+  min-height: 52px,
+  layout: {
+    stack: {
+      justify-content: .space-between,
+      align-items: .center,
+      item-gap: metrics.lengths.space-3
+    }
+  },
+  padding: [10px, metrics.lengths.space-4],
+  children: [rowLead, rowControl],
+
+  rowLead = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+    children: rowLabel,
+
+    rowLabel = text {
+      fill: palette.colors.text-primary,
+      contents: "Preference",
+      font-size: typo.typeScale.body,
+      font-style: "Medium"
+    }
+  }
+
+  rowControl = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}}
+  }
+}
+
+export rowDivider = frame {
+  left: 0px,
+  top: 880px,
+  width: 592px,
+  height: 1px,
+  fill: palette.colors.hairline
+}
+
+// 32 px tinted tile that leads a preference row, tinted with the section hue.
+export iconTile = frame {
+  left: 680px,
+  top: 720px,
+  width: metrics.lengths.avatar-m,
+  height: metrics.lengths.avatar-m,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.accent-soft,
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  children: tileGlyph,
+
+  tileGlyph = asset {
+    width: 18px,
+    height: 18px,
+    fill: palette.colors.folder-inbox,
+    contents: accountsGlyph
+  }
+}
+
+// Pill switch for an on/off preference.
+@variants(onSwitch)
+export toggleSwitch = frame {
+  left: 760px,
+  top: 720px,
+  width: 40px,
+  height: 24px,
+  layout: {stack: {align-items: .center}},
+  fill: palette.colors.active,
+  border: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: 2px,
+  children: knob,
+
+  knob = frame {
+    width: 20px,
+    height: 20px,
+    fill: palette.colors.control-border,
+    shadow: {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 1px),
+        blur-radius: 2px
+      }
+    },
+    corner-radius: metrics.lengths.radius-pill
+  }
+}
+
+export onSwitch = frame : toggleSwitch {
+  left: 880px,
+  top: 720px,
+  border[0].color: palette.colors.accent,
+  fill[0].color: palette.colors.accent,
+  layout.stack.align-items: .center,
+  layout.stack.direction: .row,
+  layout.stack.justify-content: .end,
+
+  knob {
+    fill[0].color: palette.colors.on-accent
+  }
+}
+
+// Radio mark for one choice in a single-choice list.
+@variants(selectedRadio)
+export radioMark = frame {
+  left: 1000px,
+  top: 720px,
+  width: 18px,
+  height: 18px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.surface-input,
+  border: {color: palette.colors.control-border, width: 1.5px},
+  corner-radius: metrics.lengths.radius-pill,
+  children: radioDot,
+
+  radioDot = frame {
+    width: 6px,
+    height: 6px,
+    fill: {color: palette.colors.on-accent, opacity: 0},
+    corner-radius: metrics.lengths.radius-pill
+  }
+}
+
+export selectedRadio = frame : radioMark {
+  left: 1120px,
+  top: 720px,
+  border[0].color: palette.colors.accent,
+  fill[0].color: palette.colors.accent,
+
+  radioDot {
+    fill[0].opacity: 1
+  }
+}
+
+// The modal layer: a scrim over the whole window with the dialog centered.
+// Screens insert it over `shell.windowShell.body`.
+export settingsOverlay = frame {
+  meta: {code: "internal/ui/settings/view.go"},
+  left: 1560px,
+  top: 0px,
+  width: metrics.lengths.window-width,
+  height: metrics.lengths.window-height,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.scrim,
+  children: dialog,
+
+  dialog = frame : settingsDialog {}
+}
+
+// Miniature of the main window for a theme choice. The colors are the fixed
+// light (or, in the variant, dark) values of `tokens/colors*.elyx`, not
+// tokens, because a preview must look the same in either appearance.
+@variants(darkThemeThumbnail)
+export themeThumbnail = frame {
+  left: 0px,
+  top: 960px,
+  width: 184px,
+  height: 116px,
+  layout: {stack: {}},
+  fill: #eceef1,
+  padding: [13px, 0px, 0px, 16px],
+  children: [railMark, miniSidebar, miniList, miniPane],
+
+  railMark = frame {
+    left: 5px,
+    top: 18px,
+    width: 8px,
+    height: 8px,
+    ignore-stack: .true,
+    fill: #1f6be0,
+    corner-radius: 2px
+  }
+
+  miniSidebar = frame {
+    width: 40px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    fill: #f5f6f8,
+    padding: [8px, 6px],
+    children: [selectedFolder, folderLine, secondFolderLine],
+
+    selectedFolder = frame {
+      width: 100%,
+      height: 6px,
+      fill: #1f6be040,
+      corner-radius: 2px
+    }
+
+    folderLine = frame {
+      width: 80%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+
+    secondFolderLine = frame {
+      width: 64%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+  }
+
+  miniList = frame {
+    width: 52px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    fill: #fbfbfc,
+    border: {color: #14182014, sides: [.left, .right]},
+    padding: [8px, 6px],
+    children: [selectedMessage, messageLine, secondMessageLine],
+
+    selectedMessage = frame {
+      width: 100%,
+      height: 14px,
+      fill: #1f6be01f,
+      corner-radius: 3px
+    }
+
+    messageLine = frame {
+      width: 100%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+
+    secondMessageLine = frame {
+      width: 76%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+  }
+
+  miniPane = frame {
+    width: 76px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    fill: .white,
+    padding: [10px, 8px],
+    children: [subjectLine, bodyLine, secondBodyLine, thirdBodyLine],
+
+    subjectLine = frame {
+      width: 70%,
+      height: 6px,
+      fill: #c4c8cf,
+      corner-radius: 2px
+    }
+
+    bodyLine = frame {
+      width: 100%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+
+    secondBodyLine = frame {
+      width: 100%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+
+    thirdBodyLine = frame {
+      width: 56%,
+      height: 4px,
+      fill: #dcdfe4,
+      corner-radius: 2px
+    }
+  }
+}
+
+export darkThemeThumbnail = frame : themeThumbnail {
+  left: 260px,
+  top: 960px,
+  fill[0].color: #111214,
+
+  miniSidebar {
+    fill[0].color: #18191c,
+
+    selectedFolder {
+      fill[0].color: #1f6be066
+    }
+
+    folderLine {
+      fill[0].color: #2e3137
+    }
+
+    secondFolderLine {
+      fill[0].color: #2e3137
+    }
+  }
+
+  miniList {
+    border[0].color: #ffffff12,
+    fill[0].color: #1a1b1e,
+
+    selectedMessage {
+      fill[0].color: #1f6be040
+    }
+
+    messageLine {
+      fill[0].color: #2e3137
+    }
+
+    secondMessageLine {
+      fill[0].color: #2e3137
+    }
+  }
+
+  miniPane {
+    fill[0].color: #1f2125,
+
+    subjectLine {
+      fill[0].color: #464a52
+    }
+
+    bodyLine {
+      fill[0].color: #2e3137
+    }
+
+    secondBodyLine {
+      fill[0].color: #2e3137
+    }
+
+    thirdBodyLine {
+      fill[0].color: #2e3137
+    }
+  }
+}
+
+// One theme choice: a window miniature over its name. The chosen card gets a
+// 2 px accent ring.
+@variants(selectedThemeCard)
+export themeCard = frame {
+  meta: {code: "internal/ui/settings/view.go"},
+  left: 520px,
+  top: 960px,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: metrics.lengths.space-2
+    }
+  },
+  children: [preview, cardLabel],
+
+  preview = frame {
+    width: 184px,
+    height: 116px,
+    border: palette.colors.hairline-strong,
+    corner-radius: 10px,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: thumbnail,
+
+    thumbnail = frame : themeThumbnail {
+      left: 0px,
+      top: 0px
+    }
+  }
+
+  cardLabel = text {
+    fill: palette.colors.text-muted,
+    contents: "Light",
+    font-size: 13,
+    font-style: "Medium"
+  }
+}
+
+export selectedThemeCard = frame : themeCard {
+  left: 780px,
+  top: 960px,
+
+  cardLabel {
+    fill[0].color: palette.colors.text-primary,
+    font-style: "SemiBold"
+  }
+
+  preview {
+    shadow[0].drop-shadow.color: palette.colors.accent-soft,
+    border[0].color: palette.colors.accent,
+    shadow[0].drop-shadow.offset: [0px, 0px],
+    shadow[0].drop-shadow.blur-radius: 0px,
+    shadow[0].drop-shadow.spread: 5px,
+    border[0].width: 2px,
+    border[0].position: .outside
+  }
+}

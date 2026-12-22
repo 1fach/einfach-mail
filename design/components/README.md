@@ -28,3 +28,9 @@ Where the app already has a Go counterpart, `meta.code` links to it.
 - `link-preview.elyx`: `linkStatus`, the hovered link's destination;
   `linkRow` with hovered and mailto variants; `linksMenu`, and
   `cappedLinksMenu` for a message with more than 100 links.
+- `feedback.elyx`: the three feedback tiers. `statusPill` (loading) with
+  `successPill`, `successActionPill` and `errorPill`: a frosted capsule that
+  floats bottom-center. `recoveryBanner` (warning) and `authBanner` (danger):
+  persistent one-line banners on the reading pane's info bar with one
+  resolving action and no ×. `inlineLoading`: a quiet spinner and label in
+  place of content that is still loading.
