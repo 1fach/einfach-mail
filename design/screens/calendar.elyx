@@ -1,0 +1,2235 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/blocks/window-shell.elyx" as shell
+import "design/blocks/sidebar.elyx" as sidebars
+import "design/components/button.elyx" as buttons
+import "internal/ui/icons/assets/plus.svg" as plusGlyph
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/calendar-blank.svg" as whenGlyph
+import "design/components/event-chip.elyx" as events
+import "internal/ui/icons/assets/caret-left.svg" as prevGlyph
+import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
+import "internal/ui/icons/assets/user.svg" as organizerGlyph
+
+export calendarWorkspace = frame : shell.windowShell {
+  doc: "Calendar work week with Tuesday's Design sync open in the details panel.",
+  meta: {code: "internal/ui/calendar/view.go"},
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(sidebar, after = .nil),
+    insert(calendarMain, after = sidebar),
+    insert(detailsPanel, after = calendarMain)
+  ],
+
+  sidebar = frame : sidebars.glassSidebar {
+    destinationBar {
+      @with-variant(nav.selectedDestinationTab)
+      calendarTab {}
+
+      @with-variant(nav.destinationTab)
+      mailTab {}
+    }
+
+    sidebarTop {
+      sidebarBody {
+        overrides: [
+          insert(miniMonth, after = .nil),
+          insert(calendarList, after = miniMonth)
+        ]
+      }
+
+      primaryAction {
+        glyph {
+          contents: plusGlyph
+        }
+
+        label {
+          contents: "New event"
+        }
+      }
+    }
+  }
+
+  miniMonth = frame {
+    meta: {code: "internal/ui/calendar/minimonth.go"},
+    width: 240px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [monthHeader, weekdays, week1, week2, week3, week4, week5],
+
+    monthHeader = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [0px, 0px, metrics.lengths.space-1, metrics.lengths.space-2],
+      children: [monthLabel, monthNav],
+
+      monthLabel = text {
+        fill: palette.colors.text-primary,
+        contents: "January 2027",
+        font-size: typo.typeScale.body,
+        font-style: "SemiBold"
+      }
+
+      monthNav = frame {
+        layout: {stack: {align-items: .center}},
+        children: [monthPrev, monthNext],
+
+        monthPrev = frame : buttons.iconButton {
+          width: 28px,
+          height: 28px,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: prevGlyph
+          }
+        }
+
+        monthNext = frame : buttons.iconButton {
+          width: 28px,
+          height: 28px,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: nextGlyph
+          }
+        }
+      }
+    }
+
+    weekdays = frame {
+      width: 100%,
+      height: 24px,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      children: [
+        weekday1,
+        weekday2,
+        weekday3,
+        weekday4,
+        weekday5,
+        weekday6,
+        weekday7
+      ],
+
+      weekday1 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Mo",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday2 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Tu",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday3 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "We",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday4 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Th",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday5 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Fr",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday6 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Sa",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+
+      weekday7 = text {
+        width: 32px,
+        fill: palette.colors.text-subtle,
+        contents: "Su",
+        font-size: 11,
+        font-style: "Medium",
+        align: .center
+      }
+    }
+
+    week1 = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      corner-radius: 14px,
+      children: [dec28, dec29, dec30, dec31, jan01, jan02, jan03],
+
+      dec28 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: dec28Label,
+
+        dec28Label = text {
+          fill: palette.colors.text-disabled,
+          contents: "28",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      dec29 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: dec29Label,
+
+        dec29Label = text {
+          fill: palette.colors.text-disabled,
+          contents: "29",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      dec30 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: dec30Label,
+
+        dec30Label = text {
+          fill: palette.colors.text-disabled,
+          contents: "30",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      dec31 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: dec31Label,
+
+        dec31Label = text {
+          fill: palette.colors.text-disabled,
+          contents: "31",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan01 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan01Label,
+
+        jan01Label = text {
+          fill: palette.colors.text-primary,
+          contents: "1",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan02 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan02Label,
+
+        jan02Label = text {
+          fill: palette.colors.text-primary,
+          contents: "2",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan03 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan03Label,
+
+        jan03Label = text {
+          fill: palette.colors.text-primary,
+          contents: "3",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+
+    week2 = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      corner-radius: 14px,
+      children: [jan04, jan05, jan06, jan07, jan08, jan09, jan10],
+
+      jan04 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan04Label,
+
+        jan04Label = text {
+          fill: palette.colors.text-primary,
+          contents: "4",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan05 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan05Label,
+
+        jan05Label = text {
+          fill: palette.colors.text-primary,
+          contents: "5",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan06 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan06Label,
+
+        jan06Label = text {
+          fill: palette.colors.text-primary,
+          contents: "6",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan07 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan07Label,
+
+        jan07Label = text {
+          fill: palette.colors.text-primary,
+          contents: "7",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan08 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan08Label,
+
+        jan08Label = text {
+          fill: palette.colors.text-primary,
+          contents: "8",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan09 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan09Label,
+
+        jan09Label = text {
+          fill: palette.colors.text-primary,
+          contents: "9",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan10 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan10Label,
+
+        jan10Label = text {
+          fill: palette.colors.text-primary,
+          contents: "10",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+
+    week3 = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      fill: palette.colors.selected,
+      corner-radius: 14px,
+      children: [jan11, jan12, jan13, jan14, jan15, jan16, jan17],
+
+      jan11 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan11Label,
+
+        jan11Label = text {
+          fill: palette.colors.text-primary,
+          contents: "11",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan12 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: palette.colors.accent,
+        corner-radius: 14px,
+        children: jan12Label,
+
+        jan12Label = text {
+          fill: palette.colors.on-accent,
+          contents: "12",
+          font-size: typo.typeScale.caption,
+          font-style: "SemiBold"
+        }
+      }
+
+      jan13 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan13Label,
+
+        jan13Label = text {
+          fill: palette.colors.text-primary,
+          contents: "13",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan14 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan14Label,
+
+        jan14Label = text {
+          fill: palette.colors.text-primary,
+          contents: "14",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan15 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan15Label,
+
+        jan15Label = text {
+          fill: palette.colors.text-primary,
+          contents: "15",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan16 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan16Label,
+
+        jan16Label = text {
+          fill: palette.colors.text-primary,
+          contents: "16",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan17 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan17Label,
+
+        jan17Label = text {
+          fill: palette.colors.text-primary,
+          contents: "17",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+
+    week4 = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      corner-radius: 14px,
+      children: [jan18, jan19, jan20, jan21, jan22, jan23, jan24],
+
+      jan18 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan18Label,
+
+        jan18Label = text {
+          fill: palette.colors.text-primary,
+          contents: "18",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan19 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan19Label,
+
+        jan19Label = text {
+          fill: palette.colors.text-primary,
+          contents: "19",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan20 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan20Label,
+
+        jan20Label = text {
+          fill: palette.colors.text-primary,
+          contents: "20",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan21 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan21Label,
+
+        jan21Label = text {
+          fill: palette.colors.text-primary,
+          contents: "21",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan22 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan22Label,
+
+        jan22Label = text {
+          fill: palette.colors.text-primary,
+          contents: "22",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan23 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan23Label,
+
+        jan23Label = text {
+          fill: palette.colors.text-primary,
+          contents: "23",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan24 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan24Label,
+
+        jan24Label = text {
+          fill: palette.colors.text-primary,
+          contents: "24",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+
+    week5 = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 2px}},
+      corner-radius: 14px,
+      children: [jan25, jan26, jan27, jan28, jan29, jan30, jan31],
+
+      jan25 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan25Label,
+
+        jan25Label = text {
+          fill: palette.colors.text-primary,
+          contents: "25",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan26 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan26Label,
+
+        jan26Label = text {
+          fill: palette.colors.text-primary,
+          contents: "26",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan27 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan27Label,
+
+        jan27Label = text {
+          fill: palette.colors.text-primary,
+          contents: "27",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan28 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan28Label,
+
+        jan28Label = text {
+          fill: palette.colors.text-primary,
+          contents: "28",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan29 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan29Label,
+
+        jan29Label = text {
+          fill: palette.colors.text-primary,
+          contents: "29",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan30 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan30Label,
+
+        jan30Label = text {
+          fill: palette.colors.text-primary,
+          contents: "30",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jan31 = frame {
+        width: 32px,
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: 14px,
+        children: jan31Label,
+
+        jan31Label = text {
+          fill: palette.colors.text-primary,
+          contents: "31",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+  }
+
+  calendarList = frame {
+    meta: {code: "internal/ui/calendar/calendars.go"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    padding-top: metrics.lengths.space-5,
+    children: [
+      calendarsHeading,
+      primaryCalendar,
+      teamCalendar,
+      deadlinesCalendar
+    ],
+
+    calendarsHeading = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [metrics.lengths.space-1, metrics.lengths.space-2],
+      children: calendarsHeadingLabel,
+
+      calendarsHeadingLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "My calendars",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    primaryCalendar = frame : controls.calendarToggle {}
+
+    teamCalendar = frame : controls.teamToggle {}
+
+    deadlinesCalendar = frame : controls.deadlinesToggle {}
+  }
+
+  calendarMain = frame {
+    width: 840px,
+    height: 884px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+    children: [calendarToolbar, weekCard],
+
+    calendarToolbar = frame {
+      meta: {code: "internal/ui/calendar/period.go"},
+      width: 100%,
+      height: 44px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      fill: palette.colors.glass-toolbar,
+      border: [
+        palette.colors.glass-rim,
+        {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+      ],
+      shadow: {
+        drop-shadow: {
+          color: palette.colors.shadow-ambient,
+          offset: point(0px, 4px),
+          blur-radius: 16px
+        }
+      },
+      filter: {type: .background-blur, radius: 30px, saturation: 1.5},
+      corner-radius: metrics.lengths.radius-pill,
+      padding: [0px, 6px],
+      children: [rangeControls, viewControls],
+
+      rangeControls = frame {
+        layout: {stack: {align-items: .center, item-gap: 2px}},
+        children: [todayButton, prevButton, nextButton, rangeTitle],
+
+        todayButton = frame : buttons.button {
+          height: 30px,
+          corner-radius: metrics.lengths.radius-pill,
+          overrides: [remove(buttons.button.glyph)],
+
+          label {
+            contents: "Today",
+            font-size: 13
+          }
+        }
+
+        prevButton = frame : buttons.iconButton {
+          corner-radius: metrics.lengths.radius-pill,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: prevGlyph
+          }
+        }
+
+        nextButton = frame : buttons.iconButton {
+          corner-radius: metrics.lengths.radius-pill,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: nextGlyph
+          }
+        }
+
+        rangeTitle = text {
+          fill: palette.colors.text-primary,
+          contents: "January 11 – 15, 2027",
+          font-size: typo.typeScale.body-large,
+          font-style: "SemiBold"
+        }
+      }
+
+      viewControls = frame {
+        layout: {
+          stack: {align-items: .center, item-gap: metrics.lengths.space-2}
+        },
+        children: [periodSwitch, layoutSwitch],
+
+        periodSwitch = frame : controls.segmentedControl {
+          overrides: [
+            insert(weekSegment, after = controls.segmentedControl.secondSegment),
+            insert(monthSegment, after = weekSegment)
+          ],
+
+          @with-variant(controls.selectedSegment)
+          secondSegment {
+            segmentLabel {
+              contents: "Work week"
+            }
+          }
+
+          @with-variant(controls.segment)
+          firstSegment {
+            segmentLabel {
+              contents: "Day"
+            }
+          }
+
+          weekSegment = frame : controls.segment {
+            segmentLabel {
+              contents: "Week"
+            }
+          }
+
+          monthSegment = frame : controls.segment {
+            segmentLabel {
+              contents: "Month"
+            }
+          }
+        }
+
+        layoutSwitch = frame : controls.segmentedControl {
+          firstSegment {
+            segmentLabel {
+              contents: "Grid"
+            }
+          }
+
+          secondSegment {
+            segmentLabel {
+              contents: "Agenda"
+            }
+          }
+        }
+      }
+    }
+
+    weekCard = frame {
+      width: 100%,
+      height: 832px,
+      layout: {stack: {direction: .column}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      shadow: [
+        {
+          drop-shadow: {
+            color: palette.colors.shadow-ambient,
+            offset: point(0px, 1px),
+            blur-radius: 3px
+          }
+        },
+        {
+          drop-shadow: {
+            color: palette.colors.shadow-key,
+            offset: point(0px, 12px),
+            blur-radius: 32px,
+            spread: -8px
+          }
+        }
+      ],
+      corner-radius: metrics.lengths.radius-m,
+      corner-smoothing: 0.6,
+      overflow: .clip,
+      children: [dayHeader, allDayRow, timeGrid],
+
+      dayHeader = frame {
+        width: 100%,
+        height: 68px,
+        layout: {stack: {align-items: .center}},
+        border: {color: palette.colors.hairline, sides: .bottom},
+        children: [headerGutter, headMon, headTue, headWed, headThu, headFri],
+
+        headerGutter = frame {
+          width: 60px,
+          height: 1px
+        }
+
+        headMon = frame {
+          width: 156px,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          children: [headMonWeekday, headMonDate],
+
+          headMonWeekday = text {
+            fill: palette.colors.text-subtle,
+            contents: "Mon",
+            font-size: typo.typeScale.caption,
+            font-style: "SemiBold"
+          }
+
+          headMonDate = frame {
+            width: 32px,
+            height: 32px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: headMonNumber,
+
+            headMonNumber = text {
+              fill: palette.colors.text-primary,
+              contents: "11",
+              font-size: typo.typeScale.subtitle,
+              font-style: "Medium"
+            }
+          }
+        }
+
+        headTue = frame {
+          width: 156px,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          children: [headTueWeekday, headTueDate],
+
+          headTueWeekday = text {
+            fill: palette.colors.accent-text,
+            contents: "Tue",
+            font-size: typo.typeScale.caption,
+            font-style: "SemiBold"
+          }
+
+          headTueDate = frame {
+            width: 32px,
+            height: 32px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: palette.colors.accent,
+            corner-radius: 16px,
+            children: headTueNumber,
+
+            headTueNumber = text {
+              fill: palette.colors.on-accent,
+              contents: "12",
+              font-size: typo.typeScale.subtitle,
+              font-style: "SemiBold"
+            }
+          }
+        }
+
+        headWed = frame {
+          width: 156px,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          children: [headWedWeekday, headWedDate],
+
+          headWedWeekday = text {
+            fill: palette.colors.text-subtle,
+            contents: "Wed",
+            font-size: typo.typeScale.caption,
+            font-style: "SemiBold"
+          }
+
+          headWedDate = frame {
+            width: 32px,
+            height: 32px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: headWedNumber,
+
+            headWedNumber = text {
+              fill: palette.colors.text-primary,
+              contents: "13",
+              font-size: typo.typeScale.subtitle,
+              font-style: "Medium"
+            }
+          }
+        }
+
+        headThu = frame {
+          width: 156px,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          children: [headThuWeekday, headThuDate],
+
+          headThuWeekday = text {
+            fill: palette.colors.text-subtle,
+            contents: "Thu",
+            font-size: typo.typeScale.caption,
+            font-style: "SemiBold"
+          }
+
+          headThuDate = frame {
+            width: 32px,
+            height: 32px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: headThuNumber,
+
+            headThuNumber = text {
+              fill: palette.colors.text-primary,
+              contents: "14",
+              font-size: typo.typeScale.subtitle,
+              font-style: "Medium"
+            }
+          }
+        }
+
+        headFri = frame {
+          width: 156px,
+          layout: {
+            stack: {direction: .column, align-items: .center, item-gap: 2px}
+          },
+          children: [headFriWeekday, headFriDate],
+
+          headFriWeekday = text {
+            fill: palette.colors.text-subtle,
+            contents: "Fri",
+            font-size: typo.typeScale.caption,
+            font-style: "SemiBold"
+          }
+
+          headFriDate = frame {
+            width: 32px,
+            height: 32px,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            children: headFriNumber,
+
+            headFriNumber = text {
+              fill: palette.colors.text-primary,
+              contents: "15",
+              font-size: typo.typeScale.subtitle,
+              font-style: "Medium"
+            }
+          }
+        }
+      }
+
+      allDayRow = frame {
+        width: 100%,
+        height: 36px,
+        layout: {stack: {align-items: .center}},
+        border: {color: palette.colors.hairline, sides: .bottom},
+        children: [
+          allDayLabelCell,
+          allDayMon,
+          allDayTue,
+          allDayWed,
+          allDayThu,
+          allDayFri
+        ],
+
+        allDayLabelCell = frame {
+          width: 60px,
+          layout: {stack: {justify-content: .end}},
+          padding-right: metrics.lengths.space-2,
+          children: allDayLabel,
+
+          allDayLabel = text {
+            fill: palette.colors.text-subtle,
+            contents: "All day",
+            font-size: 11
+          }
+        }
+
+        allDayMon = frame {
+          width: 156px,
+          height: 100%,
+          layout: {stack: {align-items: .center}},
+          border: {color: palette.colors.hairline, sides: .left},
+          padding: [0px, 4px]
+        }
+
+        allDayTue = frame {
+          width: 156px,
+          height: 100%,
+          layout: {stack: {align-items: .center}},
+          border: {color: palette.colors.hairline, sides: .left},
+          padding: [0px, 4px]
+        }
+
+        allDayWed = frame {
+          width: 156px,
+          height: 100%,
+          layout: {stack: {align-items: .center}},
+          border: {color: palette.colors.hairline, sides: .left},
+          padding: [0px, 4px]
+        }
+
+        allDayThu = frame {
+          width: 156px,
+          height: 100%,
+          layout: {stack: {align-items: .center}},
+          border: {color: palette.colors.hairline, sides: .left},
+          padding: [0px, 4px]
+        }
+
+        allDayFri = frame {
+          width: 156px,
+          height: 100%,
+          layout: {stack: {align-items: .center}},
+          border: {color: palette.colors.hairline, sides: .left},
+          padding: [0px, 4px],
+          children: dueChip,
+
+          dueChip = frame {
+            width: 100%,
+            height: 24px,
+            layout: {stack: {align-items: .center}},
+            fill: palette.colors.calendar-deadlines-soft,
+            corner-radius: metrics.lengths.radius-xs,
+            padding: [0px, metrics.lengths.space-2],
+            children: dueLabel,
+
+            dueLabel = text {
+              fill: palette.colors.calendar-ink,
+              contents: "Q4 plan due",
+              font-size: typo.typeScale.caption,
+              font-style: "SemiBold"
+            }
+          }
+        }
+      }
+
+      timeGrid = frame {
+        meta: {code: "internal/ui/calendar/grid.go"},
+        width: 100%,
+        height: 744px,
+        children: [hourLines, dayColumns, nowLine],
+
+        hourLines = frame {
+          left: 0px,
+          top: 4px,
+          width: 100%,
+          layout: {stack: {direction: .column}},
+          children: [
+            hour08,
+            hour09,
+            hour10,
+            hour11,
+            hour12,
+            hour13,
+            hour14,
+            hour15,
+            hour16,
+            hour17,
+            hour18
+          ],
+
+          hour08 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour08Label, hour08Rule],
+
+            hour08Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour08Text,
+
+              hour08Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "8 AM",
+                font-size: 11
+              }
+            }
+
+            hour08Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour08Line,
+
+              hour08Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour09 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour09Label, hour09Rule],
+
+            hour09Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour09Text,
+
+              hour09Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "9 AM",
+                font-size: 11
+              }
+            }
+
+            hour09Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour09Line,
+
+              hour09Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour10 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour10Label, hour10Rule],
+
+            hour10Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour10Text,
+
+              hour10Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "10 AM",
+                font-size: 11
+              }
+            }
+
+            hour10Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour10Line,
+
+              hour10Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour11 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour11Label, hour11Rule],
+
+            hour11Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour11Text,
+
+              hour11Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "11 AM",
+                font-size: 11
+              }
+            }
+
+            hour11Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour11Line,
+
+              hour11Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour12 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour12Label, hour12Rule],
+
+            hour12Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour12Text,
+
+              hour12Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "12 PM",
+                font-size: 11
+              }
+            }
+
+            hour12Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour12Line,
+
+              hour12Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour13 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour13Label, hour13Rule],
+
+            hour13Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour13Text,
+
+              hour13Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "1 PM",
+                font-size: 11
+              }
+            }
+
+            hour13Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour13Line,
+
+              hour13Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour14 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour14Label, hour14Rule],
+
+            hour14Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour14Text,
+
+              hour14Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "2 PM",
+                font-size: 11
+              }
+            }
+
+            hour14Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour14Line,
+
+              hour14Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour15 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour15Label, hour15Rule],
+
+            hour15Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour15Text,
+
+              hour15Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "3 PM",
+                font-size: 11
+              }
+            }
+
+            hour15Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour15Line,
+
+              hour15Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour16 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour16Label, hour16Rule],
+
+            hour16Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour16Text,
+
+              hour16Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "4 PM",
+                font-size: 11
+              }
+            }
+
+            hour16Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour16Line,
+
+              hour16Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour17 = frame {
+            width: 100%,
+            height: 72px,
+            layout: {stack: {}},
+            children: [hour17Label, hour17Rule],
+
+            hour17Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour17Text,
+
+              hour17Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "5 PM",
+                font-size: 11
+              }
+            }
+
+            hour17Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour17Line,
+
+              hour17Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+
+          hour18 = frame {
+            width: 100%,
+            height: 16px,
+            layout: {stack: {}},
+            children: [hour18Label, hour18Rule],
+
+            hour18Label = frame {
+              width: 60px,
+              height: 16px,
+              layout: {stack: {justify-content: .end, align-items: .center}},
+              padding-right: metrics.lengths.space-2,
+              children: hour18Text,
+
+              hour18Text = text {
+                fill: palette.colors.text-subtle,
+                contents: "6 PM",
+                font-size: 11
+              }
+            }
+
+            hour18Rule = frame {
+              width: 780px,
+              height: 16px,
+              layout: {stack: {align-items: .center}},
+              children: hour18Line,
+
+              hour18Line = frame {
+                width: 100%,
+                height: 1px,
+                fill: palette.colors.hairline
+              }
+            }
+          }
+        }
+
+        dayColumns = frame {
+          left: 60px,
+          top: 0px,
+          layout: {stack: {}},
+          children: [colMon, colTue, colWed, colThu, colFri],
+
+          colMon = frame {
+            width: 156px,
+            height: 744px,
+            border: {color: palette.colors.hairline, sides: .left},
+            children: [colMonEvent1, colMonEvent2, colMonEvent3],
+
+            colMonEvent1 = frame : events.teamEvent {
+              left: 4px,
+              top: 85px,
+              width: 148px,
+              height: 33px,
+              padding-top: 0px,
+              padding-left: metrics.lengths.space-3,
+              padding-bottom: 0px,
+              padding-right: metrics.lengths.space-2,
+              layout.stack.align-items: .center,
+              layout.stack.direction: .row,
+              layout.stack.item-gap: 6px,
+
+              eventTitle {
+                contents: "Standup"
+              }
+
+              eventTime {
+                contents: "9:00"
+              }
+            }
+
+            colMonEvent2 = frame : events.eventChip {
+              left: 4px,
+              top: 157px,
+              width: 148px,
+              height: 105px,
+
+              eventTitle {
+                contents: "Q4 plan review"
+              }
+
+              eventTime {
+                contents: "10:00 – 11:30"
+              }
+            }
+
+            colMonEvent3 = frame : events.eventChip {
+              left: 4px,
+              top: 445px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Vendor call"
+              }
+
+              eventTime {
+                contents: "2:00 – 3:00 PM"
+              }
+            }
+          }
+
+          colTue = frame {
+            width: 156px,
+            height: 744px,
+            fill: opacity(palette.colors.accent, 3%),
+            border: {color: palette.colors.hairline, sides: .left},
+            children: [colTueEvent1, colTueEvent2, colTueEvent3, colTueEvent4],
+
+            colTueEvent1 = frame : events.teamEvent {
+              left: 4px,
+              top: 85px,
+              width: 148px,
+              height: 33px,
+              padding-top: 0px,
+              padding-left: metrics.lengths.space-3,
+              padding-bottom: 0px,
+              padding-right: metrics.lengths.space-2,
+              layout.stack.align-items: .center,
+              layout.stack.direction: .row,
+              layout.stack.item-gap: 6px,
+
+              eventTitle {
+                contents: "Standup"
+              }
+
+              eventTime {
+                contents: "9:00"
+              }
+            }
+
+            colTueEvent2 = frame : events.selectedEvent {
+              left: 4px,
+              top: 229px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Design sync"
+              }
+
+              eventTime {
+                contents: "11:00 – 12:00"
+              }
+            }
+
+            colTueEvent3 = frame : events.eventChip {
+              left: 4px,
+              top: 373px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Lunch and learn"
+              }
+
+              eventTime {
+                contents: "1:00 – 2:00 PM"
+              }
+            }
+
+            colTueEvent4 = frame : events.eventChip {
+              left: 4px,
+              top: 589px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Hiring loop"
+              }
+
+              eventTime {
+                contents: "4:00 – 5:00 PM"
+              }
+            }
+          }
+
+          colWed = frame {
+            width: 156px,
+            height: 744px,
+            border: {color: palette.colors.hairline, sides: .left},
+            children: [colWedEvent1, colWedEvent2, colWedEvent3],
+
+            colWedEvent1 = frame : events.teamEvent {
+              left: 4px,
+              top: 85px,
+              width: 148px,
+              height: 33px,
+              padding-top: 0px,
+              padding-left: metrics.lengths.space-3,
+              padding-bottom: 0px,
+              padding-right: metrics.lengths.space-2,
+              layout.stack.align-items: .center,
+              layout.stack.direction: .row,
+              layout.stack.item-gap: 6px,
+
+              eventTitle {
+                contents: "Standup"
+              }
+
+              eventTime {
+                contents: "9:00"
+              }
+            }
+
+            colWedEvent2 = frame : events.teamEvent {
+              left: 4px,
+              top: 193px,
+              width: 148px,
+              height: 105px,
+
+              eventTitle {
+                contents: "Offsite planning"
+              }
+
+              eventTime {
+                contents: "10:30 – 12:00"
+              }
+            }
+
+            colWedEvent3 = frame : events.eventChip {
+              left: 4px,
+              top: 517px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "1:1 Samira Patel"
+              }
+
+              eventTime {
+                contents: "3:00 – 4:00 PM"
+              }
+            }
+          }
+
+          colThu = frame {
+            width: 156px,
+            height: 744px,
+            border: {color: palette.colors.hairline, sides: .left},
+            children: [colThuEvent1, colThuEvent2],
+
+            colThuEvent1 = frame : events.teamEvent {
+              left: 4px,
+              top: 85px,
+              width: 148px,
+              height: 33px,
+              padding-top: 0px,
+              padding-left: metrics.lengths.space-3,
+              padding-bottom: 0px,
+              padding-right: metrics.lengths.space-2,
+              layout.stack.align-items: .center,
+              layout.stack.direction: .row,
+              layout.stack.item-gap: 6px,
+
+              eventTitle {
+                contents: "Standup"
+              }
+
+              eventTime {
+                contents: "9:00"
+              }
+            }
+
+            colThuEvent2 = frame : events.eventChip {
+              left: 4px,
+              top: 373px,
+              width: 148px,
+              height: 141px,
+
+              eventTitle {
+                contents: "Budget workshop"
+              }
+
+              eventTime {
+                contents: "1:00 – 3:00 PM"
+              }
+            }
+          }
+
+          colFri = frame {
+            width: 156px,
+            height: 744px,
+            border: {color: palette.colors.hairline, sides: .left},
+            children: [colFriEvent1, colFriEvent2, colFriEvent3],
+
+            colFriEvent1 = frame : events.teamEvent {
+              left: 4px,
+              top: 85px,
+              width: 148px,
+              height: 33px,
+              padding-top: 0px,
+              padding-left: metrics.lengths.space-3,
+              padding-bottom: 0px,
+              padding-right: metrics.lengths.space-2,
+              layout.stack.align-items: .center,
+              layout.stack.direction: .row,
+              layout.stack.item-gap: 6px,
+
+              eventTitle {
+                contents: "Standup"
+              }
+
+              eventTime {
+                contents: "9:00"
+              }
+            }
+
+            colFriEvent2 = frame : events.deadlineEvent {
+              left: 4px,
+              top: 229px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Invoice cutoff"
+              }
+
+              eventTime {
+                contents: "11:00 – 12:00"
+              }
+            }
+
+            colFriEvent3 = frame : events.teamEvent {
+              left: 4px,
+              top: 517px,
+              width: 148px,
+              height: 69px,
+
+              eventTitle {
+                contents: "Retro"
+              }
+
+              eventTime {
+                contents: "3:00 – 4:00 PM"
+              }
+            }
+          }
+        }
+
+        nowLine = frame {
+          doc: "Current time, 10:40 AM, drawn across today only.",
+          left: 212px,
+          top: 199px,
+          width: 160px,
+          height: 8px,
+          layout: {stack: {align-items: .center}},
+          children: [nowDot, nowRule],
+
+          nowDot = frame {
+            width: 8px,
+            height: 8px,
+            fill: palette.colors.accent,
+            corner-radius: 4px
+          }
+
+          nowRule = frame {
+            width: 152px,
+            height: 2px,
+            fill: palette.colors.accent
+          }
+        }
+      }
+    }
+  }
+
+  detailsPanel = frame {
+    meta: {code: "internal/ui/calendar/meeting_details.go"},
+    width: metrics.lengths.details-width,
+    height: 884px,
+    layout: {stack: {direction: .column, justify-content: .space-between}},
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    shadow: {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 8px),
+        blur-radius: 24px
+      }
+    },
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: metrics.lengths.space-5,
+    children: [detailsTop, rsvpBar],
+
+    detailsTop = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+      children: [
+        detailsHeader,
+        eventName,
+        whenRow,
+        organizerRow,
+        detailsRule,
+        attendeesHeading,
+        attendeeList,
+        detailsRuleTwo,
+        eventNotes
+      ],
+
+      detailsHeader = frame {
+        width: 100%,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        children: [eventCalendar, closeDetails],
+
+        eventCalendar = frame : controls.teamChip {}
+
+        closeDetails = frame : buttons.iconButton {
+          width: 28px,
+          height: 28px,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: closeGlyph
+          }
+        }
+      }
+
+      eventName = text {
+        fill: palette.colors.text-primary,
+        contents: "Design sync",
+        font-size: typo.typeScale.heading,
+        font-style: "SemiBold"
+      }
+
+      whenRow = frame {
+        layout: {stack: {item-gap: metrics.lengths.space-3}},
+        children: [whenIcon, whenText],
+
+        whenIcon = asset {
+          width: 18px,
+          height: 18px,
+          fill: palette.colors.text-muted,
+          contents: whenGlyph
+        }
+
+        whenText = frame {
+          layout: {stack: {direction: .column, item-gap: 2px}},
+          children: [whenDate, whenTime],
+
+          whenDate = text {
+            fill: palette.colors.text-primary,
+            contents: "Tuesday, January 12",
+            font-size: typo.typeScale.body,
+            font-style: "Medium"
+          }
+
+          whenTime = text {
+            fill: palette.colors.text-subtle,
+            contents: "11:00 AM – 12:00 PM",
+            font-size: 13
+          }
+        }
+      }
+
+      organizerRow = frame {
+        layout: {stack: {item-gap: metrics.lengths.space-3}},
+        children: [organizerIcon, organizerText],
+
+        organizerIcon = asset {
+          width: 18px,
+          height: 18px,
+          fill: palette.colors.text-muted,
+          contents: organizerGlyph
+        }
+
+        organizerText = frame {
+          layout: {stack: {direction: .column, item-gap: 2px}},
+          children: [organizerName, organizerRole],
+
+          organizerName = text {
+            fill: palette.colors.text-primary,
+            contents: "Elena Rostova",
+            font-size: typo.typeScale.body,
+            font-style: "Medium"
+          }
+
+          organizerRole = text {
+            fill: palette.colors.text-subtle,
+            contents: "elena.rostova@example.test",
+            font-size: 13
+          }
+        }
+      }
+
+      detailsRule = frame {
+        width: 100%,
+        height: 1px,
+        fill: palette.colors.hairline
+      }
+
+      attendeesHeading = text {
+        fill: palette.colors.text-subtle,
+        contents: "4 attendees",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+
+      attendeeList = frame {
+        width: 100%,
+        layout: {stack: {direction: .column, item-gap: 10px}},
+        children: [elenaAttendee, adaAttendee, marcusAttendee, samiraAttendee],
+
+        elenaAttendee = frame {
+          width: 100%,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [elenaAvatar, elenaText],
+
+          elenaAvatar = frame : controls.violetAvatar {
+            width: metrics.lengths.avatar-s,
+            height: metrics.lengths.avatar-s,
+
+            initials {
+              contents: "ER",
+              font-size: 11
+            }
+          }
+
+          elenaText = frame {
+            layout: {stack: {direction: .column, item-gap: 1px}},
+            children: [elenaName, elenaStatus],
+
+            elenaName = text {
+              fill: palette.colors.text-primary,
+              contents: "Elena Rostova",
+              font-size: 13,
+              font-style: "Medium"
+            }
+
+            elenaStatus = text {
+              fill: palette.colors.text-subtle,
+              contents: "Organizer",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+
+        adaAttendee = frame {
+          width: 100%,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [adaAvatar, adaText],
+
+          adaAvatar = frame : controls.tealAvatar {
+            width: metrics.lengths.avatar-s,
+            height: metrics.lengths.avatar-s,
+
+            initials {
+              contents: "AL",
+              font-size: 11
+            }
+          }
+
+          adaText = frame {
+            layout: {stack: {direction: .column, item-gap: 1px}},
+            children: [adaName, adaStatus],
+
+            adaName = text {
+              fill: palette.colors.text-primary,
+              contents: "Ada Lin",
+              font-size: 13,
+              font-style: "Medium"
+            }
+
+            adaStatus = text {
+              fill: palette.colors.text-subtle,
+              contents: "Accepted",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+
+        marcusAttendee = frame {
+          width: 100%,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [marcusAvatar, marcusText],
+
+          marcusAvatar = frame : controls.avatar {
+            width: metrics.lengths.avatar-s,
+            height: metrics.lengths.avatar-s,
+
+            initials {
+              contents: "MC",
+              font-size: 11
+            }
+          }
+
+          marcusText = frame {
+            layout: {stack: {direction: .column, item-gap: 1px}},
+            children: [marcusName, marcusStatus],
+
+            marcusName = text {
+              fill: palette.colors.text-primary,
+              contents: "Marcus Chen",
+              font-size: 13,
+              font-style: "Medium"
+            }
+
+            marcusStatus = text {
+              fill: palette.colors.text-subtle,
+              contents: "Accepted",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+
+        samiraAttendee = frame {
+          width: 100%,
+          layout: {stack: {align-items: .center, item-gap: 10px}},
+          children: [samiraAvatar, samiraText],
+
+          samiraAvatar = frame : controls.amberAvatar {
+            width: metrics.lengths.avatar-s,
+            height: metrics.lengths.avatar-s,
+
+            initials {
+              contents: "SP",
+              font-size: 11
+            }
+          }
+
+          samiraText = frame {
+            layout: {stack: {direction: .column, item-gap: 1px}},
+            children: [samiraName, samiraStatus],
+
+            samiraName = text {
+              fill: palette.colors.text-primary,
+              contents: "Samira Patel",
+              font-size: 13,
+              font-style: "Medium"
+            }
+
+            samiraStatus = text {
+              fill: palette.colors.text-subtle,
+              contents: "Tentative",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+      }
+
+      detailsRuleTwo = frame {
+        width: 100%,
+        height: 1px,
+        fill: palette.colors.hairline
+      }
+
+      eventNotes = text {
+        width: 100%,
+        fill: palette.colors.text-muted,
+        contents: "Moved from Monday so the new wireframes are ready. Agenda is in the shared notes.",
+        font-size: 13,
+        line-height: typo.typeScale.line-body
+      }
+    }
+
+    rsvpBar = frame {
+      meta: {code: "internal/ui/calendar/responder.go"},
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [acceptButton, tentativeButton, declineButton],
+
+      acceptButton = frame : buttons.primaryButton {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Accept",
+          font-size: 13
+        }
+      }
+
+      tentativeButton = frame : buttons.button {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Tentative",
+          font-size: 13
+        }
+      }
+
+      declineButton = frame : buttons.button {
+        overrides: [remove(buttons.button.glyph)],
+
+        label {
+          contents: "Decline",
+          font-size: 13
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,542 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/blocks/window-shell.elyx" as shell
+import "design/blocks/sidebar.elyx" as sidebars
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/info.svg" as infoGlyph
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/envelope-simple.svg" as microsoftGlyph
+import "internal/ui/icons/assets/note-pencil.svg" as signaturesGlyph
+import "internal/ui/icons/assets/user.svg" as accountsGlyph
+import "internal/ui/icons/assets/sun.svg" as appearanceGlyph
+import "internal/ui/icons/assets/bell.svg" as notificationsGlyph
+import "internal/ui/icons/assets/shield.svg" as privacyGlyph
+import "internal/ui/icons/assets/hard-drives.svg" as storageGlyph
+import "internal/ui/icons/assets/caret-right.svg" as disclosureGlyph
+
+export settingsAccounts = frame : shell.windowShell {
+  doc: "Settings › Accounts while adding an Exchange Server account (#705 form).",
+  meta: {code: "internal/ui/settings/view.go"},
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(sidebar, after = .nil),
+    insert(settingsPage, after = sidebar)
+  ],
+
+  sidebar = frame : sidebars.glassSidebar {
+    destinationBar {
+      @with-variant(nav.selectedDestinationTab)
+      settingsTab {}
+
+      @with-variant(nav.destinationTab)
+      mailTab {}
+    }
+
+    sidebarTop {
+      overrides: [remove(sidebars.glassSidebar.sidebarTop.primaryAction)],
+
+      sidebarBody {
+        overrides: [insert(settingsNav, after = .nil)]
+      }
+    }
+  }
+
+  settingsNav = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    padding-top: metrics.lengths.space-1,
+    children: [
+      accountsItem,
+      appearanceItem,
+      notificationsItem,
+      signaturesItem,
+      privacyItem,
+      storageItem
+    ],
+
+    accountsItem = frame : nav.selectedNavItem {
+      lead {
+        glyph {
+          contents: accountsGlyph
+        }
+
+        navLabel {
+          contents: "Accounts"
+        }
+      }
+
+      count {
+        contents: ""
+      }
+    }
+
+    appearanceItem = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: appearanceGlyph
+        }
+
+        navLabel {
+          contents: "Appearance"
+        }
+      }
+    }
+
+    notificationsItem = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: notificationsGlyph
+        }
+
+        navLabel {
+          contents: "Notifications"
+        }
+      }
+    }
+
+    signaturesItem = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: signaturesGlyph
+        }
+
+        navLabel {
+          contents: "Signatures"
+        }
+      }
+    }
+
+    privacyItem = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: privacyGlyph
+        }
+
+        navLabel {
+          contents: "Privacy"
+        }
+      }
+    }
+
+    storageItem = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: storageGlyph
+        }
+
+        navLabel {
+          contents: "Storage"
+        }
+      }
+    }
+  }
+
+  settingsPage = frame {
+    meta: {code: "internal/ui/account/view.go"},
+    width: 1152px,
+    height: 884px,
+    layout: {stack: {direction: .column, align-items: .center}},
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    shadow: {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 8px),
+        blur-radius: 24px
+      }
+    },
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    padding-top: metrics.lengths.space-10,
+    children: settingsColumn,
+
+    settingsColumn = frame {
+      width: 680px,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-5}},
+      children: [pageHeading, microsoftCard, exchangeCard],
+
+      pageHeading = frame {
+        width: 100%,
+        layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
+        children: [pageTitle, pageSubtitle],
+
+        pageTitle = text {
+          fill: palette.colors.text-primary,
+          contents: "Accounts",
+          font-size: typo.typeScale.title,
+          font-style: "SemiBold"
+        }
+
+        pageSubtitle = text {
+          fill: palette.colors.text-subtle,
+          contents: "Einfach Mail keeps one account active at a time.",
+          font-size: typo.typeScale.body
+        }
+      }
+
+      microsoftCard = frame {
+        meta: {code: "internal/ui/components/settings_card.go#SettingsCard"},
+        width: 100%,
+        layout: {stack: {justify-content: .space-between, align-items: .center}},
+        fill: palette.colors.surface-card,
+        border: palette.colors.hairline,
+        shadow: {
+          drop-shadow: {
+            color: palette.colors.shadow-ambient,
+            offset: point(0px, 1px),
+            blur-radius: 3px
+          }
+        },
+        corner-radius: metrics.lengths.radius-m,
+        corner-smoothing: 0.6,
+        padding: metrics.lengths.space-5,
+        children: [microsoftLead, microsoftConnect],
+
+        microsoftLead = frame {
+          layout: {stack: {align-items: .center, item-gap: 14px}},
+          children: [microsoftTile, microsoftText],
+
+          microsoftTile = frame {
+            width: metrics.lengths.avatar-l,
+            height: metrics.lengths.avatar-l,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: palette.colors.accent-soft,
+            corner-radius: 10px,
+            corner-smoothing: 0.6,
+            children: microsoftIcon,
+
+            microsoftIcon = asset {
+              width: metrics.lengths.icon-m,
+              height: metrics.lengths.icon-m,
+              fill: palette.colors.accent,
+              contents: microsoftGlyph
+            }
+          }
+
+          microsoftText = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [microsoftTitle, microsoftDescription],
+
+            microsoftTitle = text {
+              fill: palette.colors.text-primary,
+              contents: "Microsoft 365",
+              font-size: typo.typeScale.body-large,
+              font-style: "SemiBold"
+            }
+
+            microsoftDescription = text {
+              fill: palette.colors.text-subtle,
+              contents: "Work, school or Outlook.com. Sign-in opens your system browser.",
+              font-size: 13
+            }
+          }
+        }
+
+        microsoftConnect = frame : buttons.button {
+          overrides: [remove(buttons.button.glyph)],
+
+          label {
+            contents: "Sign in"
+          }
+        }
+      }
+
+      exchangeCard = frame {
+        doc: "Selected card in the simplified #705 layout: one optional mail server, with the EWS endpoint override under Advanced.",
+        meta: {code: "internal/ui/account/view.go"},
+        width: 100%,
+        layout: {stack: {direction: .column}},
+        fill: palette.colors.surface-card,
+        border: [
+          {color: palette.colors.accent, opacity: 0.35},
+          {color: palette.colors.accent-soft, width: 3px, position: .outside}
+        ],
+        shadow: [
+          {
+            drop-shadow: {
+              color: palette.colors.shadow-ambient,
+              offset: point(0px, 1px),
+              blur-radius: 3px
+            }
+          },
+          {
+            drop-shadow: {
+              color: palette.colors.shadow-key,
+              offset: point(0px, 12px),
+              blur-radius: 32px,
+              spread: -10px
+            }
+          }
+        ],
+        corner-radius: metrics.lengths.radius-m,
+        corner-smoothing: 0.6,
+        overflow: .clip,
+        children: [exchangeHeader, exchangeForm, exchangeFooter],
+
+        exchangeHeader = frame {
+          width: 100%,
+          layout: {stack: {align-items: .center, item-gap: 14px}},
+          padding: [
+            metrics.lengths.space-5,
+            metrics.lengths.space-5,
+            metrics.lengths.space-4
+          ],
+          children: [exchangeTile, exchangeText],
+
+          exchangeTile = frame {
+            width: metrics.lengths.avatar-l,
+            height: metrics.lengths.avatar-l,
+            layout: {stack: {justify-content: .center, align-items: .center}},
+            fill: palette.colors.accent-soft,
+            corner-radius: 10px,
+            corner-smoothing: 0.6,
+            children: exchangeIcon,
+
+            exchangeIcon = asset {
+              width: metrics.lengths.icon-m,
+              height: metrics.lengths.icon-m,
+              fill: palette.colors.accent,
+              contents: storageGlyph
+            }
+          }
+
+          exchangeText = frame {
+            layout: {stack: {direction: .column, item-gap: 2px}},
+            children: [exchangeTitle, exchangeDescription],
+
+            exchangeTitle = text {
+              fill: palette.colors.text-primary,
+              contents: "Exchange Server",
+              font-size: typo.typeScale.body-large,
+              font-style: "SemiBold"
+            }
+
+            exchangeDescription = text {
+              fill: palette.colors.text-subtle,
+              contents: "On-premises Exchange over EWS. Autodiscover finds your server.",
+              font-size: 13
+            }
+          }
+        }
+
+        exchangeForm = frame {
+          width: 100%,
+          layout: {
+            stack: {direction: .column, item-gap: metrics.lengths.space-4}
+          },
+          padding: [
+            metrics.lengths.space-1,
+            metrics.lengths.space-5,
+            metrics.lengths.space-5,
+            74px
+          ],
+          children: [
+            mailboxField,
+            credentialsRow,
+            passwordField,
+            serverField,
+            advancedDisclosure
+          ],
+
+          mailboxField = frame : controls.formField {
+            width: 100%
+          }
+
+          credentialsRow = frame {
+            width: 100%,
+            layout: {stack: {item-gap: metrics.lengths.space-3}},
+            children: [authField, usernameField],
+
+            authField = frame {
+              layout: {stack: {direction: .column, item-gap: 6px}},
+              children: [authLabel, authSwitch],
+
+              authLabel = text {
+                fill: palette.colors.text-muted,
+                contents: "Auth scheme",
+                font-size: 13,
+                font-style: "Medium"
+              }
+
+              authSwitch = frame : controls.segmentedControl {
+                padding-top: 4px,
+                padding-left: 4px,
+                padding-bottom: 4px,
+                padding-right: 4px,
+                overrides: [
+                  insert(
+                    bearerSegment,
+                    after = controls.segmentedControl.secondSegment
+                  )
+                ],
+
+                firstSegment {
+                  segmentLabel {
+                    contents: "NTLM"
+                  }
+                }
+
+                secondSegment {
+                  segmentLabel {
+                    contents: "Basic"
+                  }
+                }
+
+                bearerSegment = frame : controls.segment {
+                  segmentLabel {
+                    contents: "Bearer"
+                  }
+                }
+              }
+            }
+
+            usernameField = frame : controls.formField {
+              width: 374px,
+
+              fieldLabel {
+                contents: "Username"
+              }
+
+              input {
+                value {
+                  contents: "ada.lin"
+                }
+              }
+            }
+          }
+
+          passwordField = frame : controls.formField {
+            width: 100%,
+
+            fieldLabel {
+              contents: "Password"
+            }
+
+            input {
+              value {
+                contents: "••••••••••••",
+                letter-spacing: 8%
+              }
+            }
+          }
+
+          serverField = frame : controls.formField {
+            width: 100%,
+            overrides: [insert(serverCaption, after = controls.formField.input)],
+
+            input {
+              shadow[0].drop-shadow.color: palette.colors.accent-soft,
+              border[0].color: palette.colors.accent,
+              shadow[0].drop-shadow.offset: [0px, 0px],
+              shadow[0].drop-shadow.blur-radius: 0px,
+              shadow[0].drop-shadow.spread: 3px,
+              border[0].width: 1.5px,
+
+              value {
+                contents: "mail.example.test"
+              }
+            }
+
+            fieldLabel {
+              subrange[0].range: [12, 22],
+              subrange[0].fill[0].color: palette.colors.text-subtle,
+              subrange[0].font-style: "Regular",
+              contents: "Mail server (optional)"
+            }
+
+            serverCaption = frame {
+              layout: {stack: {align-items: .center, item-gap: 6px}},
+              children: [serverCaptionIcon, serverCaptionText],
+
+              serverCaptionIcon = asset {
+                width: 13px,
+                height: 13px,
+                fill: palette.colors.info,
+                contents: infoGlyph
+              }
+
+              serverCaptionText = text {
+                fill: palette.colors.text-muted,
+                contents: "Autodiscover will contact mail.example.test first.",
+                font-size: typo.typeScale.caption
+              }
+            }
+          }
+
+          advancedDisclosure = frame {
+            doc: "Collapsed. Expands to the EWS endpoint override and Discover endpoint.",
+            width: 100%,
+            height: 36px,
+            layout: {
+              stack: {align-items: .center, item-gap: metrics.lengths.space-2}
+            },
+            border: {color: palette.colors.hairline, sides: .top},
+            padding-top: metrics.lengths.space-2,
+            children: [advancedCaret, advancedLabel, advancedHint],
+
+            advancedCaret = asset {
+              width: 14px,
+              height: 14px,
+              fill: palette.colors.text-muted,
+              contents: disclosureGlyph
+            }
+
+            advancedLabel = text {
+              fill: palette.colors.text-primary,
+              contents: "Advanced",
+              font-size: typo.typeScale.body,
+              font-style: "Medium"
+            }
+
+            advancedHint = text {
+              fill: palette.colors.text-subtle,
+              contents: "EWS endpoint override",
+              font-size: typo.typeScale.caption
+            }
+          }
+        }
+
+        exchangeFooter = frame {
+          width: 100%,
+          layout: {
+            stack: {
+              justify-content: .end,
+              align-items: .center,
+              item-gap: metrics.lengths.space-2
+            }
+          },
+          fill: palette.colors.surface-sunken,
+          border: {color: palette.colors.hairline, sides: .top},
+          padding: [metrics.lengths.space-3, metrics.lengths.space-5],
+          children: [cancelButton, connectButton],
+
+          cancelButton = frame : buttons.button {
+            overrides: [remove(buttons.button.glyph)],
+
+            label {
+              contents: "Cancel"
+            }
+          }
+
+          connectButton = frame : buttons.primaryButton {
+            padding-left: metrics.lengths.space-5,
+            padding-right: metrics.lengths.space-5,
+            overrides: [remove(buttons.button.glyph)],
+
+            label {
+              contents: "Connect"
+            }
+          }
+        }
+      }
+    }
+  }
+}
