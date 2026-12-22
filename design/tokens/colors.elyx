@@ -20,6 +20,7 @@ export colors = tokens {
   surface-list: #ffffffa6,
   surface-card: .white,
   surface-elevated: .white,
+  segment-thumb: .white,
   surface-sunken: #f3f5f8,
   surface-input: #ffffffe6,
   scrim: #1b243338,

@@ -110,9 +110,9 @@ export messageListPane = frame {
       metrics.lengths.space-3,
       metrics.lengths.space-1
     ],
-    children: focusSwitch,
+    children: focusTabs,
 
-    focusSwitch = frame : controls.segmentedControl {}
+    focusTabs = frame : controls.tabStrip {}
   }
 
   todayHeading = frame {

@@ -7,8 +7,10 @@ Where the app already has a Go counterpart, `meta.code` links to it.
   `captionControls`, `restoreButton`, and `titleBar`.
 - `button.elyx`: `button` (secondary), `primaryButton`, `glassButton`
   (toolbar), `iconButton`.
-- `controls.elyx`: `searchPill` with its shortcut hint, `segment` /
-  `selectedSegment` and `segmentedControl`, `infoBar` /
+- `controls.elyx`: `searchPill` with its shortcut hint, the pill
+  `segmentedControl` (`segment` / `selectedSegment`, plus `iconSegment` /
+  `selectedIconSegment` for icon-only toggles), underline `tab` /
+  `selectedTab` and `tabStrip` for list filters, `infoBar` /
   `warningInfoBar`, category chips, `countBadge`, attachment chips,
   avatars, calendar visibility toggles, `formField`.
 - `nav-item.elyx`: sidebar row (`navItem`, `selectedNavItem`) and the

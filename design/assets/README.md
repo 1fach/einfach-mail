@@ -6,7 +6,8 @@
 - window chrome: `window-minimize`, `window-maximize`, `window-restore`,
   `window-close`, `sidebar-collapse`, `sidebar-expand`
 - navigation and menus: `address-book`, `download`, `open-external`,
-  `dock-in`, `folder-minus`, `question`
+  `dock-in`, `folder-minus`, `question`, and `grid-four` for the calendar
+  Grid view
 - composer formatting: bold, italic, underline, strikethrough, code, bulleted
   and numbered lists, quote and link, plus `check` for calendar checkboxes
 

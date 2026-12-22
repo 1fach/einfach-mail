@@ -21,6 +21,7 @@ export darkColors = tokens : base.colors {
   surface-list: #17191ecc,
   surface-card: #1d2026,
   surface-elevated: #23262d,
+  segment-thumb: #3b3f48,
   surface-sunken: #121316,
   surface-input: #121316cc,
   scrim: #0000008c,

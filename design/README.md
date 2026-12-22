@@ -10,8 +10,8 @@ changed and why, and the context menu specification.
 
 The project root is the repository root (`elyx.json`), so imports are bare
 paths such as `design/tokens/colors.elyx`. Icons come from the app's own
-Phosphor set in `internal/ui/icons/assets`, and the app mark from
-`resources/icon.png`.
+Phosphor set in `internal/ui/icons/assets`, with Phosphor-style additions
+in `design/assets/icons`.
 
 | Folder | Holds |
 | --- | --- |

@@ -15,6 +15,7 @@ import "internal/ui/icons/assets/caret-left.svg" as prevGlyph
 import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
 import "internal/ui/icons/assets/user.svg" as organizerGlyph
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
+import "internal/ui/icons/assets/list.svg" as agendaGlyph
 
 // The week grid and mini month are data: an event's top is
 // 13 + (start hour - 8) x 64 px and its height is duration x 64 - 3 px. Day
@@ -914,15 +915,19 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         layoutSwitch = frame : controls.segmentedControl {
-          firstSegment {
-            segmentLabel {
-              contents: "Grid"
-            }
-          }
+          doc: "Grid or Agenda layout. Icon-only, so each segment carries a tooltip and an accessible name.",
+          overrides: [
+            insert(gridView, after = .nil),
+            insert(agendaView, after = gridView),
+            remove(controls.segmentedControl.secondSegment),
+            remove(controls.segmentedControl.firstSegment)
+          ],
 
-          secondSegment {
-            segmentLabel {
-              contents: "Agenda"
+          gridView = frame : controls.selectedIconSegment {}
+
+          agendaView = frame : controls.iconSegment {
+            segmentGlyph {
+              contents: agendaGlyph
             }
           }
         }

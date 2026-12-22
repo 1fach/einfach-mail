@@ -147,6 +147,8 @@ export composeWindow = frame : shell.windowShell {
       contextTitle {
         contents: "Q4 plan follow-up"
       }
+
+      padding-left: 20px
     }
 
     trailing {
