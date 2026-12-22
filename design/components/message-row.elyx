@@ -5,9 +5,10 @@ import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/paperclip.svg" as clipGlyph
 import "internal/ui/icons/assets/flag.svg" as flagGlyph
 
-// Three scannable lines: sender and time, subject, then a one-line preview.
-// Unread rows add a dot and weight; the selected row is a frosted accent
-// highlight.
+// Three scannable lines: sender and time, subject, then a one-line preview,
+// plus an optional fourth line of tinted category chips and attachment
+// pills. Unread rows add a dot and weight; the selected row is a soft
+// accent highlight.
 @variants(unreadMessageRow, selectedMessageRow)
 export messageRow = frame {
   meta: {code: "internal/ui/mail/list.go"},
@@ -45,7 +46,7 @@ export messageRow = frame {
   body = frame {
     width: 304px,
     layout: {stack: {direction: .column, item-gap: 2px}},
-    children: [topLine, subject, snippet],
+    children: [topLine, subject, snippet, tags],
 
     topLine = frame {
       width: 100%,
@@ -97,6 +98,19 @@ export messageRow = frame {
       fill: palette.colors.text-subtle,
       contents: "Snippet",
       font-size: 13
+    }
+
+    tags = frame {
+      display: .none,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      padding-top: 4px,
+      children: [categoryTag, attachmentTag],
+
+      categoryTag = frame : controls.categoryChip {
+        height: 20px
+      }
+
+      attachmentTag = frame : controls.attachmentPill {}
     }
   }
 }

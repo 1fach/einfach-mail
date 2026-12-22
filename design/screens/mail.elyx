@@ -24,7 +24,7 @@ export mailWorkspace = frame : shell.windowShell {
     rail {
       destinations {
         mailItem {
-          doc: "Inbox unread count; hidden at zero.",
+          doc: "Unread dot: the Inbox has unread mail. The number stays on the Inbox row; no dot at zero.",
 
           railBadge {
             display: .visible
@@ -34,17 +34,19 @@ export mailWorkspace = frame : shell.windowShell {
     }
   }
 
-  titleBar {
-    leading {
+  sidebar = frame : sidebars.mailSidebar {}
+
+  messageList = frame : lists.messageListPane {
+    listHeader {
       sidebarToggle {
-        doc: "Hides or shows the folder sidebar."
+        doc: "Hides or shows the folder sidebar (tooltip: Hide sidebar)."
+      }
+
+      syncButton {
+        doc: "Sync, icon-only with tooltip and accessible name; the glyph spins while a sync runs. No sync status line."
       }
     }
   }
-
-  sidebar = frame : sidebars.mailSidebar {}
-
-  messageList = frame : lists.messageListPane {}
 
   readingPane = frame : readers.readingPane {}
 }
@@ -54,13 +56,38 @@ export mailWorkspaceCollapsed = frame : mailWorkspace {
   left: 1840px,
   top: 0px,
 
+  titleBar {
+    leading {
+      contextTitle {
+        doc: "With the sidebar hidden, the title is the only place the folder name shows.",
+        contents: "Mail · Inbox"
+      }
+    }
+  }
+
   body {
     readingPane {
-      width: 960px
+      width: 992px
     }
 
     sidebar {
       display: .none
+    }
+
+    messageList {
+      listHeader {
+        sidebarToggle {
+          glyph {
+            contents: expandGlyph
+          }
+
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
     }
 
     rail {
@@ -68,22 +95,6 @@ export mailWorkspaceCollapsed = frame : mailWorkspace {
         mailItem {
           doc: .nil
         }
-      }
-    }
-  }
-
-  titleBar {
-    leading {
-      sidebarToggle {
-        glyph {
-          contents: expandGlyph
-        }
-
-        doc: .nil
-      }
-
-      contextTitle {
-        contents: "Mail · Inbox"
       }
     }
   }
@@ -102,6 +113,18 @@ export mailComposerInline = frame : mailWorkspace {
       display: .none
     }
 
+    messageList {
+      listHeader {
+        sidebarToggle {
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
+    }
+
     rail {
       destinations {
         mailItem {
@@ -111,25 +134,17 @@ export mailComposerInline = frame : mailWorkspace {
     }
   }
 
-  titleBar {
-    leading {
-      sidebarToggle {
-        doc: .nil
-      }
-    }
-  }
-
   composer = frame : composers.composerPane {
     composerHeader {
       windowAction {
-        doc: "Moves this draft into its own window; nothing is sent or saved."
+        doc: "Pop out, icon-only with tooltip: moves this draft into its own window; nothing is sent or saved."
       }
     }
   }
 }
 
 export composeWindow = frame : shell.windowShell {
-  doc: "The same composer popped out into its own window, with the shared title bar.",
+  doc: "The same composer popped out into its own window. The title bar keeps only the caption controls; the composer header names the window, so the title is not repeated.",
   meta: {code: "internal/ui/mail/composer.go"},
   left: 1840px,
   top: 1300px,
@@ -140,25 +155,9 @@ export composeWindow = frame : shell.windowShell {
     width: 100%,
 
     leading {
-      width: 360px,
-
-      sidebarToggle {
+      contextTitle {
         display: .none
       }
-
-      contextTitle {
-        contents: "Q4 plan follow-up"
-      }
-
-      padding-left: 20px
-    }
-
-    trailing {
-      width: 360px
-    }
-
-    center {
-      display: .none
     }
   }
 
@@ -172,19 +171,17 @@ export composeWindow = frame : shell.windowShell {
   }
 
   composer = frame : composers.composerPane {
-    width: 944px,
-    height: 708px,
+    width: 960px,
+    height: 716px,
 
     composerHeader {
       windowAction {
-        doc: "Returns the draft to the reading pane of the main window.",
+        doc: "Dock back, icon-only with tooltip: returns the draft to the main window's reading pane.",
 
-        glyph {
-          contents: dockGlyph
-        }
-
-        label {
-          contents: "Dock back"
+        firstAction {
+          glyph {
+            contents: dockGlyph
+          }
         }
       }
     }
@@ -209,6 +206,18 @@ export mailLinkHover = frame : mailWorkspace {
       }
     }
 
+    messageList {
+      listHeader {
+        sidebarToggle {
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
+    }
+
     readingPane {
       readingCard {
         overrides: [
@@ -219,31 +228,23 @@ export mailLinkHover = frame : mailWorkspace {
         ],
 
         linkStatus {
-          left: 12px,
-          bottom: 12px,
+          left: 16px,
+          bottom: 16px,
           ignore-stack: .true
         }
       }
     }
   }
 
-  titleBar {
-    leading {
-      sidebarToggle {
-        doc: .nil
-      }
-    }
-  }
-
   linkStatus = frame : links.linkStatus {
-    doc: "Hover or keyboard focus shows the destination at the card's bottom-left, like a browser. The host is never shortened; a long path is cut in the middle. Click opens it in the system browser.",
-    left: 12px,
-    bottom: 12px
+    doc: "Only hover or keyboard focus on a body link shows this pill, never while the Links popover is open. It sits at the pane's bottom-left, like a browser. The host is never shortened; a long path is cut in the middle. Click opens it in the system browser.",
+    left: 16px,
+    bottom: 16px
   }
 }
 
-export mailLinksMenu = frame : mailWorkspace {
-  doc: "Links pressed: every link in the message, without hunting through the text.",
+export mailLinksOpen = frame : mailWorkspace {
+  doc: "Links clicked: every link in the message in one frosted popover, the long report link hovered. No status pill here; the row already shows the destination.",
   left: 1840px,
   top: 2600px,
   overrides: [insert(menu, after = shell.windowShell.body)],
@@ -251,13 +252,6 @@ export mailLinksMenu = frame : mailWorkspace {
   body {
     readingPane {
       readingCard {
-        overrides: [
-          insert(
-            menuStatus,
-            after = readers.readingPane.readingCard.messageBody
-          )
-        ],
-
         htmlNotice {
           actions {
             secondaryAction {
@@ -267,25 +261,35 @@ export mailLinksMenu = frame : mailWorkspace {
         }
       }
     }
+
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
+
+    messageList {
+      listHeader {
+        sidebarToggle {
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
+    }
   }
 
   menu = frame : links.linksMenu {
-    doc: "Each distinct https or mailto link, in body order: host above, path below. Up to 100; choosing one opens it in the system browser.",
+    doc: "Each distinct https or mailto link, in body order: host above, path below, cut in the middle. Up to 100; choosing one opens it in the system browser.",
     left: 1032px,
-    top: 300px,
+    top: 280px,
     ignore-stack: .true,
 
     @with-variant(links.hoveredLinkRow)
-    agendaLink {}
-  }
-
-  menuStatus = frame : links.linkStatus {
-    left: 12px,
-    bottom: 12px,
-
-    statusUrl {
-      subrange[0].range: [8, 29],
-      contents: "https://intranet.example.test/calendar/events/2027-01-14/thursday-sync/agenda"
-    }
+    exportLink {}
   }
 }

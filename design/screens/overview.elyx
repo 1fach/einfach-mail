@@ -35,7 +35,7 @@ mailScreen = frame : mail.mailWorkspace {
         htmlNotice {
           actions {
             secondaryAction {
-              connections[0].target: linksMenuScreen,
+              connections[0].target: linksOpenScreen,
               connections[0].label: "Links",
               connections[0].route: [{y: -705px}, {x: 973px}, {y: 895px}]
             }
@@ -133,7 +133,7 @@ linkHoverScreen = frame : mail.mailLinkHover {
   top: 2900px
 }
 
-linksMenuScreen = frame : mail.mailLinksMenu {
+linksOpenScreen = frame : mail.mailLinksOpen {
   left: 1840px,
   top: 2900px
 }

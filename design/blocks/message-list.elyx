@@ -4,38 +4,23 @@ import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
 import "design/components/message-row.elyx" as rows
+import "design/components/titlebar.elyx" as chrome
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
 
-// Folder header with Sync, the Focused / Other split and date-grouped
-// three-line rows. Search lives in the title bar, so the list starts higher.
+// One header strip packs the sidebar toggle, search and Sync, so no row of
+// the pane is spent on a folder title the sidebar already shows. Below it,
+// Focused / Other and date-grouped rows with inline chips and attachments.
 export messageListPane = frame {
   meta: {code: "internal/ui/mail/list.go"},
   left: 0px,
   top: 0px,
   width: metrics.lengths.list-width,
-  height: 848px,
+  height: 856px,
   layout: {stack: {direction: .column, item-gap: 2px}},
   fill: palette.colors.surface-list,
-  border: [
-    palette.colors.glass-rim,
-    {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-  ],
-  shadow: {
-    drop-shadow: {
-      color: palette.colors.shadow-ambient,
-      offset: point(0px, 8px),
-      blur-radius: 24px
-    }
-  },
-  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-  corner-radius: metrics.lengths.radius-m,
-  corner-smoothing: 0.6,
+  border: {color: palette.colors.hairline, sides: .right},
   overflow: .clip,
-  padding: [
-    metrics.lengths.space-4,
-    metrics.lengths.space-2,
-    metrics.lengths.space-2
-  ],
+  padding: [0px, metrics.lengths.space-2, metrics.lengths.space-2],
   children: [
     listHeader,
     filterRow,
@@ -53,27 +38,28 @@ export messageListPane = frame {
 
   listHeader = frame {
     width: 100%,
-    layout: {stack: {justify-content: .space-between, align-items: .center}},
-    padding: [0px, metrics.lengths.space-2, 0px, metrics.lengths.space-3],
-    children: [folderTitle, syncButton],
+    height: metrics.lengths.pane-header-height,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-1}},
+    children: [sidebarToggle, search, syncButton],
 
-    folderTitle = text {
-      fill: palette.colors.text-primary,
-      contents: "Inbox",
-      font-size: typo.typeScale.heading,
-      font-style: "SemiBold"
+    sidebarToggle = frame : chrome.sidebarToggleButton {
+      width: 36px,
+      height: 36px
     }
 
-    syncButton = frame : buttons.button {
-      height: 30px,
+    search = frame : controls.searchPill {
+      width: 296px,
+      height: 36px
+    }
+
+    syncButton = frame : buttons.iconButton {
+      width: 36px,
+      height: 36px,
 
       glyph {
+        width: 18px,
+        height: 18px,
         contents: syncGlyph
-      }
-
-      label {
-        contents: "Sync",
-        font-size: 13
       }
     }
   }
@@ -81,11 +67,8 @@ export messageListPane = frame {
   filterRow = frame {
     width: 100%,
     layout: {stack: {align-items: .center}},
-    padding: [
-      metrics.lengths.space-3,
-      metrics.lengths.space-3,
-      metrics.lengths.space-1
-    ],
+    border: {color: palette.colors.hairline, sides: .bottom},
+    padding: [0px, metrics.lengths.space-3],
     children: focusTabs,
 
     focusTabs = frame : controls.tabStrip {}
@@ -120,10 +103,6 @@ export messageListPane = frame {
           time {
             contents: "9:42 AM"
           }
-
-          attachmentMark {
-            display: .visible
-          }
         }
       }
 
@@ -133,6 +112,10 @@ export messageListPane = frame {
 
       snippet {
         contents: "Draft plan attached for a second pass bef…"
+      }
+
+      tags {
+        display: .visible
       }
     }
   }
@@ -166,6 +149,18 @@ export messageListPane = frame {
 
   samiraRow = frame : rows.unreadMessageRow {
     body {
+      tags {
+        overrides: [remove(rows.messageRow.body.tags.attachmentTag)],
+        display: .visible,
+
+        @with-variant(controls.teamChip)
+        categoryTag {
+          chipLabel {
+            contents: "Reports"
+          }
+        }
+      }
+
       snippet {
         contents: "Finance signed off this morning; paymen…"
       }
@@ -242,6 +237,22 @@ export messageListPane = frame {
 
   vendorRow = frame : rows.messageRow {
     body {
+      tags {
+        overrides: [remove(rows.messageRow.body.tags.categoryTag)],
+
+        attachmentTag {
+          pillIcon {
+            fill[0].color: palette.colors.success
+          }
+
+          pillName {
+            contents: "Shortlist.xlsx"
+          }
+        }
+
+        display: .visible
+      }
+
       snippet {
         contents: "Two options remain after the second rou…"
       }
@@ -254,10 +265,6 @@ export messageListPane = frame {
         trailing {
           time {
             contents: "1:05 PM"
-          }
-
-          attachmentMark {
-            display: .visible
           }
         }
 

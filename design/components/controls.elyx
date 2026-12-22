@@ -474,6 +474,35 @@ export removableAttachment = frame : attachmentChip {
   }
 }
 
+// Compact attachment pill for a message row: file glyph and name only, so a
+// row shows what is attached without opening the message.
+export attachmentPill = frame {
+  meta: {code: "internal/ui/mail/list.go"},
+  left: 420px,
+  top: 360px,
+  height: 20px,
+  layout: {stack: {align-items: .center, item-gap: 4px}},
+  fill: palette.colors.surface-sunken,
+  border: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 8px, 0px, 6px],
+  children: [pillIcon, pillName],
+
+  pillIcon = asset {
+    width: 12px,
+    height: 12px,
+    fill: palette.colors.danger,
+    contents: fileGlyph
+  }
+
+  pillName = text {
+    fill: palette.colors.text-muted,
+    contents: "Q4-plan.pdf",
+    font-size: 11,
+    font-style: "Medium"
+  }
+}
+
 @variants(violetAvatar, amberAvatar, tealAvatar)
 export avatar = frame {
   left: 0px,
@@ -657,11 +686,11 @@ export formField = frame {
 
   input = frame {
     width: 100%,
-    height: 36px,
+    height: 38px,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
     fill: palette.colors.surface-input,
     border: palette.colors.control-border,
-    corner-radius: metrics.lengths.radius-s,
+    corner-radius: 10px,
     corner-smoothing: 0.6,
     padding: [0px, metrics.lengths.space-3],
     children: value,

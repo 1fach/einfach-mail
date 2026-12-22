@@ -5,47 +5,48 @@ import "design/components/context-menu.elyx" as menus
 import "design/assets/icons/link.svg" as linkGlyph
 import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
 
-// Destination preview, like a browser's status line: it floats at the
-// reading card's bottom-left while a link is hovered or focused. The host
-// stays whole and emphasized; a long path is shortened in the middle so the
-// last segment stays readable.
+// Destination preview, like a browser's status line: a frosted pill that
+// floats at the reading pane's bottom-left while a link is hovered or
+// focused. The scheme and path are quiet; the real host stays whole and
+// bold, so a look-alike link cannot hide where it goes. A long path is cut
+// in the middle so its last segment stays readable.
 export linkStatus = frame {
   meta: {code: "internal/ui/mail/body.go"},
   left: 0px,
   top: 0px,
-  height: 28px,
-  max-width: 560px,
-  layout: {stack: {align-items: .center, item-gap: 6px}},
+  height: 30px,
+  max-width: 600px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
   fill: palette.colors.glass-menu,
   border: [
     palette.colors.glass-rim,
-    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
   ],
   shadow: {
     drop-shadow: {
-      color: palette.colors.shadow-ambient,
-      offset: point(0px, 2px),
-      blur-radius: 8px
+      color: palette.colors.shadow-key,
+      offset: point(0px, 6px),
+      blur-radius: 18px,
+      spread: -4px
     }
   },
   filter: {type: .background-blur, radius: 30px, saturation: 1.6},
-  corner-radius: metrics.lengths.radius-s,
-  corner-smoothing: 0.6,
-  padding: [0px, 10px],
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 14px, 0px, 10px],
   children: [statusGlyph, statusUrl],
 
   statusGlyph = asset {
     width: 14px,
     height: 14px,
-    fill: palette.colors.text-muted,
+    fill: palette.colors.text-subtle,
     contents: linkGlyph
   }
 
   statusUrl = text {
-    fill: palette.colors.text-muted,
+    fill: palette.colors.text-subtle,
     subrange: {
       range: [8, 25],
-      font-style: "Medium",
+      font-style: "SemiBold",
       fill: palette.colors.text-primary
     },
     contents: "https://docs.example.test/teams/finance/planning/…/budget-review-notes?view=comments",
@@ -84,7 +85,7 @@ export linkRow = frame {
       fill: palette.colors.text-primary,
       contents: "docs.example.test",
       font-size: 13,
-      font-style: "Medium"
+      font-style: "SemiBold"
     }
 
     rowPath = text {
@@ -134,7 +135,8 @@ export linksMenu = frame : menus.menuPanel {
   overrides: [
     insert(docsLink, after = .nil),
     insert(agendaLink, after = docsLink),
-    insert(financeLink, after = agendaLink)
+    insert(exportLink, after = agendaLink),
+    insert(financeLink, after = exportLink)
   ],
 
   docsLink = frame : linkRow {}
@@ -147,6 +149,18 @@ export linksMenu = frame : menus.menuPanel {
 
       rowPath {
         contents: "/calendar/events/2027-01-14/thursday-sync/agenda"
+      }
+    }
+  }
+
+  exportLink = frame : linkRow {
+    rowText {
+      rowHost {
+        contents: "reports.example.test"
+      }
+
+      rowPath {
+        contents: "/finance/2027/q1/…/export?format=pdf&locale=en-US"
       }
     }
   }

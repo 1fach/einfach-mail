@@ -3,6 +3,7 @@ import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/shield-warning.svg" as junkGlyph
 import "internal/ui/icons/assets/arrow-bend-up-left.svg" as replyGlyph
 import "internal/ui/icons/assets/arrow-bend-double-up-left.svg" as replyAllGlyph
 import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
@@ -10,156 +11,122 @@ import "internal/ui/icons/assets/archive.svg" as archiveGlyph
 import "internal/ui/icons/assets/flag.svg" as flagGlyph
 import "internal/ui/icons/assets/shield.svg" as shieldGlyph
 import "internal/ui/icons/assets/trash.svg" as deleteGlyph
+import "internal/ui/icons/assets/envelope-simple.svg" as unreadGlyph
+import "design/assets/icons/folder-move.svg" as moveGlyph
 
-// Glass command bar above an opaque reading card. The card stays opaque so
-// long messages read without the backdrop bleeding through.
+// Header strip of frosted pill groups over the reading surface: reply
+// actions, triage, removal, then More. Every action is icon-only with its
+// label as tooltip and accessible name. The pane is flush with the list; the
+// reading surface stays opaque so long messages read cleanly.
 export readingPane = frame {
   meta: {code: "internal/ui/mail/reader.go"},
   left: 0px,
   top: 0px,
-  width: 704px,
-  height: 848px,
-  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+  width: 744px,
+  height: 856px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.surface-card,
   children: [commandBar, readingCard],
 
   commandBar = frame {
+    doc: "Icon-only groups; each label is the tooltip and accessible name: Reply, Reply all, Forward | Archive, Flag, Mark unread | Junk, Delete, Move to folder | More actions.",
     meta: {code: "internal/ui/components/command_bar.go#CommandBar"},
     width: 100%,
-    height: 44px,
+    height: metrics.lengths.pane-header-height,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
-    fill: palette.colors.glass-toolbar,
-    border: [
-      palette.colors.glass-rim,
-      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-    ],
-    shadow: {
-      drop-shadow: {
-        color: palette.colors.shadow-ambient,
-        offset: point(0px, 4px),
-        blur-radius: 16px
-      }
-    },
-    filter: {type: .background-blur, radius: 30px, saturation: 1.5},
-    corner-radius: metrics.lengths.radius-pill,
-    padding: [0px, 6px],
+    padding: [0px, metrics.lengths.space-4],
     children: [primaryCommands, secondaryCommands],
 
     primaryCommands = frame {
-      layout: {stack: {align-items: .center, item-gap: 2px}},
-      children: [reply, replyAll, forward, commandDivider, archive],
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [respondGroup, triageGroup],
 
-      reply = frame : buttons.glassButton {
-        corner-radius: metrics.lengths.radius-pill,
-
-        glyph {
-          contents: replyGlyph
+      respondGroup = frame : buttons.pillGroup {
+        firstAction {
+          glyph {
+            contents: replyGlyph
+          }
         }
 
-        label {
-          contents: "Reply"
-        }
-      }
-
-      replyAll = frame : buttons.glassButton {
-        corner-radius: metrics.lengths.radius-pill,
-
-        glyph {
-          contents: replyAllGlyph
+        secondAction {
+          glyph {
+            contents: replyAllGlyph
+          }
         }
 
-        label {
-          contents: "Reply all"
+        thirdAction {
+          glyph {
+            contents: forwardGlyph
+          }
         }
       }
 
-      forward = frame : buttons.glassButton {
-        corner-radius: metrics.lengths.radius-pill,
-
-        glyph {
-          contents: forwardGlyph
+      triageGroup = frame : buttons.pillGroup {
+        firstAction {
+          glyph {
+            contents: archiveGlyph
+          }
         }
 
-        label {
-          contents: "Forward"
-        }
-      }
-
-      commandDivider = frame {
-        width: 1px,
-        height: 20px,
-        fill: palette.colors.hairline-strong
-      }
-
-      archive = frame : buttons.glassButton {
-        corner-radius: metrics.lengths.radius-pill,
-
-        glyph {
-          contents: archiveGlyph
+        secondAction {
+          glyph {
+            contents: flagGlyph
+          }
         }
 
-        label {
-          contents: "Archive"
+        thirdAction {
+          glyph {
+            contents: unreadGlyph
+          }
         }
       }
     }
 
     secondaryCommands = frame {
-      layout: {stack: {align-items: .center, item-gap: 2px}},
-      children: [flagCommand, deleteCommand, more],
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [removeGroup, moreGroup],
 
-      flagCommand = frame : buttons.iconButton {
-        corner-radius: metrics.lengths.radius-pill,
+      removeGroup = frame : buttons.pillGroup {
+        firstAction {
+          glyph {
+            contents: junkGlyph
+          }
+        }
 
-        glyph {
-          width: 18px,
-          height: 18px,
-          contents: flagGlyph
+        secondAction {
+          glyph {
+            contents: deleteGlyph
+          }
+        }
+
+        thirdAction {
+          glyph {
+            contents: moveGlyph
+          }
         }
       }
 
-      deleteCommand = frame : buttons.iconButton {
-        corner-radius: metrics.lengths.radius-pill,
+      moreGroup = frame : buttons.pillGroup {
+        overrides: [
+          remove(buttons.pillGroup.thirdAction),
+          remove(buttons.pillGroup.secondAction),
+          remove(buttons.pillGroup.firstDivider),
+          remove(buttons.pillGroup.secondDivider)
+        ],
 
-        glyph {
-          width: 18px,
-          height: 18px,
-          contents: deleteGlyph
+        firstAction {
+          width: 28px
         }
-      }
-
-      more = frame : buttons.iconButton {
-        corner-radius: metrics.lengths.radius-pill
       }
     }
   }
 
   readingCard = frame {
     width: 100%,
-    height: 796px,
+    height: 804px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-5}},
-    fill: palette.colors.surface-card,
-    border: palette.colors.hairline,
-    shadow: [
-      {
-        drop-shadow: {
-          color: palette.colors.shadow-ambient,
-          offset: point(0px, 1px),
-          blur-radius: 3px
-        }
-      },
-      {
-        drop-shadow: {
-          color: palette.colors.shadow-key,
-          offset: point(0px, 12px),
-          blur-radius: 32px,
-          spread: -8px
-        }
-      }
-    ],
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
     overflow: .clip,
-    padding: [28px, 40px],
+    padding: [metrics.lengths.space-4, 40px, 28px],
     children: [messageHeader, headerRule, htmlNotice, attachment, messageBody],
 
     messageHeader = frame {
@@ -356,12 +323,17 @@ export readingPane = frame {
             fill: palette.colors.accent-text
           },
           {
-            range: [120, 140],
+            range: [97, 110],
+            underline: .single,
+            fill: palette.colors.accent-text
+          },
+          {
+            range: [153, 173],
             underline: .single,
             fill: palette.colors.accent-text
           }
         ],
-        contents: "Comments in the planning doc are fine, or we can walk through the agenda at Thursday's sync. Budget questions can go to finance@example.test.",
+        contents: "Comments in the planning doc are fine, or we can walk through the agenda at Thursday's sync. The budget export has the full numbers; questions can go to finance@example.test.",
         font-size: typo.typeScale.body-large,
         line-height: typo.typeScale.line-reading
       }

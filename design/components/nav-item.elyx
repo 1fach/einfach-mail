@@ -4,9 +4,9 @@ import "design/tokens/typography.elyx" as typo
 import "internal/ui/icons/assets/tray.svg" as trayGlyph
 import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
 
-// Secondary sidebar row: folder, calendar section or settings page. The
-// count is quiet at rest; the selected row adds an accent pill and a short
-// vertical indicator.
+// Secondary sidebar row: folder, calendar section or settings page. Each
+// built-in folder tints its glyph with its own hue; the count is quiet at
+// rest; the selected row is a soft accent pill.
 @variants(selectedNavItem)
 export navItem = frame {
   meta: {code: "internal/ui/components/nav_item.go#NavItem"},
@@ -16,22 +16,10 @@ export navItem = frame {
   height: metrics.lengths.nav-item-height,
   layout: {stack: {justify-content: .space-between, align-items: .center}},
   fill: {color: palette.colors.selected, opacity: 0},
-  border: {color: palette.colors.glass-rim, opacity: 0},
   corner-radius: metrics.lengths.radius-s,
   corner-smoothing: 0.6,
   padding: [0px, 10px, 0px, metrics.lengths.space-3],
-  children: [indicator, lead, count],
-
-  indicator = frame {
-    left: 0px,
-    top: 9px,
-    width: 3px,
-    height: 16px,
-    display: .none,
-    ignore-stack: .true,
-    fill: palette.colors.accent,
-    corner-radius: 2px
-  }
+  children: [lead, count],
 
   lead = frame {
     layout: {stack: {align-items: .center, item-gap: 10px}},
@@ -62,7 +50,6 @@ export navItem = frame {
 export selectedNavItem = frame : navItem {
   left: 260px,
   top: 0px,
-  border[0].opacity: 0.6,
   fill[0].opacity: 1,
 
   count {
@@ -79,16 +66,12 @@ export selectedNavItem = frame : navItem {
       font-style: "SemiBold"
     }
   }
-
-  indicator {
-    display: .visible
-  }
 }
 
 // App rail destination: an icon-only 40 px tile whose accessible name and
-// tooltip carry the label. The selected tile is an accent pill with an
-// indicator on the rail's left edge. The badge is the Inbox unread count,
-// hidden at zero.
+// tooltip carry the label. The selected tile is a solid accent rounded
+// square with a white glyph. The badge is a quiet dot that says the Inbox
+// has unread mail; the number itself stays on the Inbox row.
 @variants(selectedRailItem)
 export railItem = frame {
   meta: {code: "internal/ui/components/nav_item.go#NavItem"},
@@ -98,21 +81,9 @@ export railItem = frame {
   height: metrics.lengths.rail-item,
   layout: {stack: {justify-content: .center, align-items: .center}},
   fill: {color: palette.colors.selected, opacity: 0},
-  border: {color: palette.colors.glass-rim, opacity: 0},
   corner-radius: 10px,
   corner-smoothing: 0.6,
-  children: [railIndicator, railGlyph, railBadge],
-
-  railIndicator = frame {
-    left: -8px,
-    top: 12px,
-    width: 3px,
-    height: 16px,
-    display: .none,
-    ignore-stack: .true,
-    fill: palette.colors.accent,
-    corner-radius: 2px
-  }
+  children: [railGlyph, railBadge],
 
   railGlyph = asset {
     width: metrics.lengths.icon-m,
@@ -122,43 +93,30 @@ export railItem = frame {
   }
 
   railBadge = frame {
-    left: 22px,
-    top: 3px,
-    height: 16px,
-    min-width: 16px,
+    left: 26px,
+    top: 7px,
+    width: 8px,
+    height: 8px,
     display: .none,
     ignore-stack: .true,
-    layout: {stack: {justify-content: .center, align-items: .center}},
     fill: palette.colors.accent,
-    border: {
-      color: palette.colors.surface-card,
-      width: 1.5px,
-      position: .outside
-    },
-    corner-radius: metrics.lengths.radius-pill,
-    padding: [0px, 4px],
-    children: railBadgeLabel,
-
-    railBadgeLabel = text {
-      fill: palette.colors.on-accent,
-      contents: "12",
-      font-size: 10,
-      font-style: "SemiBold"
-    }
+    border: {color: palette.colors.glass-rail, width: 2px, position: .outside},
+    corner-radius: metrics.lengths.radius-pill
   }
 }
 
 export selectedRailItem = frame : railItem {
   left: 80px,
   top: 80px,
-  border[0].opacity: 0.6,
+  fill[0].color: palette.colors.accent,
   fill[0].opacity: 1,
 
   railGlyph {
-    fill[0].color: palette.colors.accent
+    fill[0].color: palette.colors.on-accent
   }
 
-  railIndicator {
-    display: .visible
+  railBadge {
+    border[0].color: palette.colors.accent,
+    fill[0].color: palette.colors.on-accent
   }
 }

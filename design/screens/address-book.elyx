@@ -2,12 +2,12 @@ import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/blocks/window-shell.elyx" as shell
+import "design/components/titlebar.elyx" as chrome
 import "design/components/button.elyx" as buttons
-import "design/components/controls.elyx" as controls
-import "internal/ui/icons/assets/info.svg" as infoGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
 import "design/assets/icons/address-book.svg" as addressBookGlyph
+import "design/components/controls.elyx" as controls
 import "design/blocks/sidebar.elyx" as sidebars
 import "internal/ui/icons/assets/note-pencil.svg" as composeGlyph
 import "internal/ui/icons/assets/copy.svg" as copyGlyph
@@ -39,27 +39,7 @@ export addressBookWorkspace = frame : shell.windowShell {
   }
 
   titleBar {
-    center {
-      search {
-        doc: "Filters the cached contacts by name or address, on this device.",
-
-        shortcutHint {
-          display: .none
-        }
-
-        searchLead {
-          placeholder {
-            contents: "Search contacts"
-          }
-        }
-      }
-    }
-
     leading {
-      sidebarToggle {
-        doc: "Hides or shows the contact summary and A–Z index."
-      }
-
       contextTitle {
         contents: "Address Book"
       }
@@ -572,29 +552,12 @@ export addressBookWorkspace = frame : shell.windowShell {
 
   contactList = frame {
     width: metrics.lengths.list-width,
-    height: 848px,
+    height: 856px,
     layout: {stack: {direction: .column, item-gap: 1px}},
     fill: palette.colors.surface-list,
-    border: [
-      palette.colors.glass-rim,
-      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-    ],
-    shadow: {
-      drop-shadow: {
-        color: palette.colors.shadow-ambient,
-        offset: point(0px, 8px),
-        blur-radius: 24px
-      }
-    },
-    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
+    border: {color: palette.colors.hairline, sides: .right},
     overflow: .clip,
-    padding: [
-      metrics.lengths.space-4,
-      metrics.lengths.space-2,
-      metrics.lengths.space-2
-    ],
+    padding: [0px, metrics.lengths.space-2, metrics.lengths.space-2],
     children: [
       listHeader,
       groupB,
@@ -617,15 +580,30 @@ export addressBookWorkspace = frame : shell.windowShell {
 
     listHeader = frame {
       width: 100%,
-      layout: {stack: {direction: .column, item-gap: 2px}},
-      padding: [0px, metrics.lengths.space-3, metrics.lengths.space-2],
-      children: listTitle,
+      height: metrics.lengths.pane-header-height,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-1}},
+      children: [sidebarToggle, search],
 
-      listTitle = text {
-        fill: palette.colors.text-primary,
-        contents: "All contacts",
-        font-size: typo.typeScale.heading,
-        font-style: "SemiBold"
+      sidebarToggle = frame : chrome.sidebarToggleButton {
+        doc: "Hides or shows the contact summary and A–Z index.",
+        width: 36px,
+        height: 36px
+      }
+
+      search = frame : controls.searchPill {
+        doc: "Filters the cached contacts by name or address, on this device.",
+        width: 336px,
+        height: 36px,
+
+        shortcutHint {
+          display: .none
+        }
+
+        searchLead {
+          placeholder {
+            contents: "Search contacts"
+          }
+        }
       }
     }
 
@@ -1108,34 +1086,14 @@ export addressBookWorkspace = frame : shell.windowShell {
   }
 
   contactDetail = frame {
-    doc: "Cached fields only: display name and up to 16 addresses in provider order, at most 2,000 contacts, synced read-only through MailActionReadContacts. No create, edit or delete.",
-    width: 704px,
-    height: 848px,
+    doc: "Cached fields only: display name and up to 16 addresses in provider order, at most 2,000 contacts, synced read-only from the Microsoft 365 account through MailActionReadContacts. No create, edit or delete, and no on-screen note saying so.",
+    width: 744px,
+    height: 856px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-6}},
     fill: palette.colors.surface-card,
-    border: palette.colors.hairline,
-    shadow: [
-      {
-        drop-shadow: {
-          color: palette.colors.shadow-ambient,
-          offset: point(0px, 1px),
-          blur-radius: 3px
-        }
-      },
-      {
-        drop-shadow: {
-          color: palette.colors.shadow-key,
-          offset: point(0px, 12px),
-          blur-radius: 32px,
-          spread: -8px
-        }
-      }
-    ],
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
     overflow: .clip,
     padding: 40px,
-    children: [identity, detailActions, addressesSection, readOnlyNote],
+    children: [identity, detailActions, addressesSection],
 
     identity = frame {
       width: 100%,
@@ -1154,7 +1112,7 @@ export addressBookWorkspace = frame : shell.windowShell {
 
       identityText = frame {
         layout: {stack: {direction: .column, item-gap: 4px}},
-        children: [identityName, identityCaption],
+        children: identityName,
 
         identityName = text {
           fill: palette.colors.text-primary,
@@ -1162,12 +1120,6 @@ export addressBookWorkspace = frame : shell.windowShell {
           font-size: typo.typeScale.title,
           font-style: "SemiBold",
           letter-spacing: -1%
-        }
-
-        identityCaption = text {
-          fill: palette.colors.text-subtle,
-          contents: "3 email addresses",
-          font-size: 13
         }
       }
     }
@@ -1258,16 +1210,14 @@ export addressBookWorkspace = frame : shell.windowShell {
             }
           }
 
-          address1Copy = frame : buttons.glassButton {
-            height: metrics.lengths.control-height-s,
+          address1Copy = frame : buttons.iconButton {
+            doc: "Copy address, icon-only with tooltip and accessible name.",
+            height: metrics.lengths.control-height,
 
             glyph {
+              width: 18px,
+              height: 18px,
               contents: copyGlyph
-            }
-
-            label {
-              contents: "Copy address",
-              font-size: 13
             }
           }
         }
@@ -1302,16 +1252,13 @@ export addressBookWorkspace = frame : shell.windowShell {
             }
           }
 
-          address2Copy = frame : buttons.glassButton {
-            height: metrics.lengths.control-height-s,
+          address2Copy = frame : buttons.iconButton {
+            height: metrics.lengths.control-height,
 
             glyph {
+              width: 18px,
+              height: 18px,
               contents: copyGlyph
-            }
-
-            label {
-              contents: "Copy address",
-              font-size: 13
             }
           }
         }
@@ -1346,38 +1293,16 @@ export addressBookWorkspace = frame : shell.windowShell {
             }
           }
 
-          address3Copy = frame : buttons.glassButton {
-            height: metrics.lengths.control-height-s,
+          address3Copy = frame : buttons.iconButton {
+            height: metrics.lengths.control-height,
 
             glyph {
+              width: 18px,
+              height: 18px,
               contents: copyGlyph
-            }
-
-            label {
-              contents: "Copy address",
-              font-size: 13
             }
           }
         }
-      }
-    }
-
-    readOnlyNote = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
-      children: [readOnlyIcon, readOnlyText],
-
-      readOnlyIcon = asset {
-        width: 14px,
-        height: 14px,
-        fill: palette.colors.text-subtle,
-        contents: infoGlyph
-      }
-
-      readOnlyText = text {
-        fill: palette.colors.text-subtle,
-        contents: "Contacts are read-only here. They sync from your Microsoft 365 account.",
-        font-size: typo.typeScale.caption
       }
     }
   }
@@ -1387,21 +1312,6 @@ export addressBookUnsupported = frame : addressBookWorkspace {
   doc: "Exchange Server account: the provider has no MailActionReadContacts, so there are no contacts to show.",
   left: 0px,
   top: 1300px,
-
-  titleBar {
-    center {
-      search {
-        doc: .nil,
-        opacity: 0.5
-      }
-    }
-
-    leading {
-      sidebarToggle {
-        doc: .nil
-      }
-    }
-  }
 
   body {
     overrides: [
@@ -1437,7 +1347,7 @@ export addressBookUnsupported = frame : addressBookWorkspace {
 
           allContacts {
             count {
-              contents: "0"
+              display: .none
             }
           }
         }
@@ -1462,8 +1372,8 @@ export addressBookUnsupported = frame : addressBookWorkspace {
   }
 
   unsupportedPane = frame {
-    width: 1104px,
-    height: 848px,
+    width: 1136px,
+    height: 856px,
     layout: {
       stack: {
         direction: .column,
@@ -1472,14 +1382,7 @@ export addressBookUnsupported = frame : addressBookWorkspace {
         item-gap: metrics.lengths.space-3
       }
     },
-    fill: palette.colors.surface-list,
-    border: [
-      palette.colors.glass-rim,
-      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-    ],
-    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
+    fill: palette.colors.surface-card,
     children: [unsupportedTile, unsupportedTitle, unsupportedBody],
 
     unsupportedTile = frame {

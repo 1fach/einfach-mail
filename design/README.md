@@ -1,12 +1,14 @@
 # Einfach Mail design
 
-Elyx sources for the Einfach Mail desktop look: a calm neutral backdrop,
-frosted glass chrome, navigation and toolbars, and opaque cards for reading
-and writing. The app draws its own title bar with Minimize, Maximize and
-Close, so the window looks the same on Linux, macOS and Windows.
+Elyx sources for the Einfach Mail desktop look (Hybrid): edge-to-edge
+neutral charcoal or crisp light panes split by hairlines, a leftmost icon
+rail, color-coded folder icons, and translucent glass pills grouping the
+icon-only toolbar actions. The app draws its own title bar with Minimize,
+Maximize and Close, so the window looks the same on Linux, macOS and Windows.
 
 [CRITIQUE.md](CRITIQUE.md) records what Phase 1 got wrong, what Phase 1.5
-changed and why, and the context menu specification.
+changed, what the Hybrid restyle changed and why, and the context menu
+specification.
 
 The project root is the repository root (`elyx.json`), so imports are bare
 paths such as `design/tokens/colors.elyx`. Icons come from the app's own

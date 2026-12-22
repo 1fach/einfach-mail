@@ -84,6 +84,7 @@ folderMenu = frame {
     sentRow = frame : nav.navItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-sent,
           contents: sentGlyph
         }
 
@@ -96,6 +97,7 @@ folderMenu = frame {
     deletedRow = frame : nav.navItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-deleted,
           contents: trashGlyph
         }
 

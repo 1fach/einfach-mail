@@ -2,11 +2,11 @@ import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/blocks/window-shell.elyx" as shell
+import "design/components/titlebar.elyx" as chrome
 import "design/components/button.elyx" as buttons
-import "design/components/controls.elyx" as controls
-import "internal/ui/icons/assets/info.svg" as infoGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/envelope-simple.svg" as microsoftGlyph
+import "design/components/controls.elyx" as controls
 import "design/blocks/sidebar.elyx" as sidebars
 import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
 import "internal/ui/icons/assets/user.svg" as accountsGlyph
@@ -42,17 +42,9 @@ export settingsAccounts = frame : shell.windowShell {
 
   titleBar {
     leading {
-      sidebarToggle {
-        doc: "Hides or shows the settings sections."
-      }
-
       contextTitle {
         contents: "Settings"
       }
-    }
-
-    center {
-      display: .none
     }
   }
 
@@ -77,7 +69,7 @@ export settingsAccounts = frame : shell.windowShell {
         }
 
         accountAddress {
-          contents: "Add one to start syncing"
+          display: .none
         }
       }
     }
@@ -115,6 +107,7 @@ export settingsAccounts = frame : shell.windowShell {
     accountsItem = frame : nav.selectedNavItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-inbox,
           contents: accountsGlyph
         }
 
@@ -131,6 +124,7 @@ export settingsAccounts = frame : shell.windowShell {
     appearanceItem = frame : nav.navItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-junk,
           contents: appearanceGlyph
         }
 
@@ -143,6 +137,7 @@ export settingsAccounts = frame : shell.windowShell {
     notificationsItem = frame : nav.navItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-deleted,
           contents: notificationsGlyph
         }
 
@@ -155,6 +150,7 @@ export settingsAccounts = frame : shell.windowShell {
     experimentalItem = frame : nav.navItem {
       lead {
         glyph {
+          fill[0].color: palette.colors.folder-archive,
           contents: experimentalGlyph
         }
 
@@ -167,37 +163,40 @@ export settingsAccounts = frame : shell.windowShell {
 
   settingsPage = frame {
     meta: {code: "internal/ui/account/view.go"},
-    width: 1104px,
-    height: 848px,
-    layout: {stack: {direction: .column, align-items: .center}},
-    fill: palette.colors.surface-list,
-    border: [
-      palette.colors.glass-rim,
-      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-    ],
-    shadow: {
-      drop-shadow: {
-        color: palette.colors.shadow-ambient,
-        offset: point(0px, 8px),
-        blur-radius: 24px
-      }
-    },
-    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
+    width: 1136px,
+    height: 856px,
+    layout: {stack: {direction: .column}},
+    fill: palette.colors.surface-card,
     overflow: .clip,
-    padding-top: metrics.lengths.space-10,
-    children: settingsColumn,
+    padding-bottom: metrics.lengths.space-10,
+    children: [pageHeader, settingsColumn],
+
+    pageHeader = frame {
+      width: 100%,
+      height: metrics.lengths.pane-header-height,
+      layout: {stack: {align-items: .center}},
+      padding-left: metrics.lengths.space-2,
+      children: sidebarToggle,
+
+      sidebarToggle = frame : chrome.sidebarToggleButton {
+        doc: "Hides or shows the settings sections.",
+        width: 36px,
+        height: 36px
+      }
+    }
 
     settingsColumn = frame {
       width: 680px,
-      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-5}},
+      layout: {stack: {direction: .column}},
+      padding: [metrics.lengths.space-3, 0px, 0px, metrics.lengths.space-10],
       children: [pageHeading, microsoftCard, exchangeCard],
 
       pageHeading = frame {
+        doc: "One account is active at a time. That rule lives here, not as an on-screen subtitle.",
         width: 100%,
         layout: {stack: {direction: .column, item-gap: metrics.lengths.space-1}},
-        children: [pageTitle, pageSubtitle],
+        padding-bottom: metrics.lengths.space-4,
+        children: pageTitle,
 
         pageTitle = text {
           fill: palette.colors.text-primary,
@@ -205,30 +204,14 @@ export settingsAccounts = frame : shell.windowShell {
           font-size: typo.typeScale.title,
           font-style: "SemiBold"
         }
-
-        pageSubtitle = text {
-          fill: palette.colors.text-subtle,
-          contents: "Einfach Mail keeps one account active at a time.",
-          font-size: typo.typeScale.body
-        }
       }
 
       microsoftCard = frame {
         meta: {code: "internal/ui/components/settings_card.go#SettingsCard"},
         width: 100%,
         layout: {stack: {justify-content: .space-between, align-items: .center}},
-        fill: palette.colors.surface-card,
-        border: palette.colors.hairline,
-        shadow: {
-          drop-shadow: {
-            color: palette.colors.shadow-ambient,
-            offset: point(0px, 1px),
-            blur-radius: 3px
-          }
-        },
-        corner-radius: metrics.lengths.radius-m,
-        corner-smoothing: 0.6,
-        padding: metrics.lengths.space-5,
+        border: {color: palette.colors.hairline, sides: [.top, .bottom]},
+        padding: [metrics.lengths.space-4, 0px],
         children: [microsoftLead, microsoftConnect],
 
         microsoftLead = frame {
@@ -265,13 +248,17 @@ export settingsAccounts = frame : shell.windowShell {
 
             microsoftDescription = text {
               fill: palette.colors.text-subtle,
-              contents: "Work, school or Outlook.com. Sign-in opens your system browser.",
+              contents: "Work, school or Outlook.com",
               font-size: 13
             }
           }
         }
 
         microsoftConnect = frame : buttons.button {
+          doc: "Sign-in opens the system browser.",
+          corner-radius: metrics.lengths.radius-pill,
+          padding-left: metrics.lengths.space-4,
+          padding-right: metrics.lengths.space-4,
           overrides: [remove(buttons.button.glyph)],
 
           label {
@@ -281,52 +268,24 @@ export settingsAccounts = frame : shell.windowShell {
       }
 
       exchangeCard = frame {
-        doc: "Selected card in the simplified #705 layout: one optional mail server, with the EWS endpoint override under Advanced.",
+        doc: "Expanded section in the simplified #705 layout, flat on the pane like every other surface: on-premises Exchange over EWS. Autodiscover finds the server; one optional mail server, with the EWS endpoint override under Advanced.",
         meta: {code: "internal/ui/account/view.go"},
         width: 100%,
         layout: {stack: {direction: .column}},
-        fill: palette.colors.surface-card,
-        border: [
-          {color: palette.colors.accent, opacity: 0.35},
-          {color: palette.colors.accent-soft, width: 3px, position: .outside}
-        ],
-        shadow: [
-          {
-            drop-shadow: {
-              color: palette.colors.shadow-ambient,
-              offset: point(0px, 1px),
-              blur-radius: 3px
-            }
-          },
-          {
-            drop-shadow: {
-              color: palette.colors.shadow-key,
-              offset: point(0px, 12px),
-              blur-radius: 32px,
-              spread: -10px
-            }
-          }
-        ],
-        corner-radius: metrics.lengths.radius-m,
-        corner-smoothing: 0.6,
-        overflow: .clip,
+        border: {color: palette.colors.hairline, sides: .bottom},
         children: [exchangeHeader, exchangeForm, exchangeFooter],
 
         exchangeHeader = frame {
           width: 100%,
           layout: {stack: {align-items: .center, item-gap: 14px}},
-          padding: [
-            metrics.lengths.space-5,
-            metrics.lengths.space-5,
-            metrics.lengths.space-4
-          ],
+          padding: [metrics.lengths.space-4, 0px, metrics.lengths.space-3],
           children: [exchangeTile, exchangeText],
 
           exchangeTile = frame {
             width: metrics.lengths.avatar-l,
             height: metrics.lengths.avatar-l,
             layout: {stack: {justify-content: .center, align-items: .center}},
-            fill: palette.colors.accent-soft,
+            fill: palette.colors.calendar-team-soft,
             corner-radius: 10px,
             corner-smoothing: 0.6,
             children: exchangeIcon,
@@ -334,26 +293,20 @@ export settingsAccounts = frame : shell.windowShell {
             exchangeIcon = asset {
               width: metrics.lengths.icon-m,
               height: metrics.lengths.icon-m,
-              fill: palette.colors.accent,
+              fill: palette.colors.folder-archive,
               contents: storageGlyph
             }
           }
 
           exchangeText = frame {
             layout: {stack: {direction: .column, item-gap: 2px}},
-            children: [exchangeTitle, exchangeDescription],
+            children: exchangeTitle,
 
             exchangeTitle = text {
               fill: palette.colors.text-primary,
               contents: "Exchange Server",
               font-size: typo.typeScale.body-large,
               font-style: "SemiBold"
-            }
-
-            exchangeDescription = text {
-              fill: palette.colors.text-subtle,
-              contents: "On-premises Exchange over EWS. Autodiscover finds your server.",
-              font-size: 13
             }
           }
         }
@@ -363,12 +316,7 @@ export settingsAccounts = frame : shell.windowShell {
           layout: {
             stack: {direction: .column, item-gap: metrics.lengths.space-4}
           },
-          padding: [
-            metrics.lengths.space-1,
-            metrics.lengths.space-5,
-            metrics.lengths.space-5,
-            74px
-          ],
+          padding: [metrics.lengths.space-1, 0px, metrics.lengths.space-3, 54px],
           children: [
             mailboxField,
             credentialsRow,
@@ -460,8 +408,8 @@ export settingsAccounts = frame : shell.windowShell {
           }
 
           serverField = frame : controls.formField {
+            doc: "Autodiscover contacts this server first; leave it empty to let Autodiscover find the server from the mailbox address.",
             width: 100%,
-            overrides: [insert(serverCaption, after = controls.formField.input)],
 
             input {
               shadow[0].drop-shadow.color: palette.colors.accent-soft,
@@ -482,24 +430,6 @@ export settingsAccounts = frame : shell.windowShell {
               subrange[0].font-style: "Regular",
               contents: "Mail server (optional)"
             }
-
-            serverCaption = frame {
-              layout: {stack: {align-items: .center, item-gap: 6px}},
-              children: [serverCaptionIcon, serverCaptionText],
-
-              serverCaptionIcon = asset {
-                width: 13px,
-                height: 13px,
-                fill: palette.colors.info,
-                contents: infoGlyph
-              }
-
-              serverCaptionText = text {
-                fill: palette.colors.text-muted,
-                contents: "Autodiscover will contact mail.example.test first.",
-                font-size: typo.typeScale.caption
-              }
-            }
           }
 
           advancedDisclosure = frame {
@@ -511,7 +441,7 @@ export settingsAccounts = frame : shell.windowShell {
             },
             border: {color: palette.colors.hairline, sides: .top},
             padding-top: metrics.lengths.space-2,
-            children: [advancedCaret, advancedLabel, advancedHint],
+            children: [advancedCaret, advancedLabel],
 
             advancedCaret = asset {
               width: 14px,
@@ -526,12 +456,6 @@ export settingsAccounts = frame : shell.windowShell {
               font-size: typo.typeScale.body,
               font-style: "Medium"
             }
-
-            advancedHint = text {
-              fill: palette.colors.text-subtle,
-              contents: "EWS endpoint override",
-              font-size: typo.typeScale.caption
-            }
           }
         }
 
@@ -544,9 +468,7 @@ export settingsAccounts = frame : shell.windowShell {
               item-gap: metrics.lengths.space-2
             }
           },
-          fill: palette.colors.surface-sunken,
-          border: {color: palette.colors.hairline, sides: .top},
-          padding: [metrics.lengths.space-3, metrics.lengths.space-5],
+          padding: [metrics.lengths.space-1, 0px, metrics.lengths.space-5, 54px],
           children: [cancelButton, connectButton],
 
           cancelButton = frame : buttons.button {
