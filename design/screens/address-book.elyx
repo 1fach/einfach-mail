@@ -11,7 +11,6 @@ import "design/assets/icons/address-book.svg" as addressBookGlyph
 import "design/blocks/sidebar.elyx" as sidebars
 import "internal/ui/icons/assets/note-pencil.svg" as composeGlyph
 import "internal/ui/icons/assets/copy.svg" as copyGlyph
-import "internal/ui/icons/assets/check-circle.svg" as syncedGlyph
 
 // Address Book: the account's cached contacts, read-only. A contact is only
 // a display name, which may be empty, and 1 to 16 mail addresses.
@@ -79,7 +78,6 @@ export addressBookWorkspace = frame : shell.windowShell {
     width: 100%,
     layout: {stack: {direction: .column, item-gap: 2px}},
     children: [
-      syncState,
       allContacts,
       summaryDivider,
       indexHeading,
@@ -88,26 +86,6 @@ export addressBookWorkspace = frame : shell.windowShell {
       indexRow3,
       indexRow4
     ],
-
-    syncState = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: 6px}},
-      padding: [0px, metrics.lengths.space-1, metrics.lengths.space-2],
-      children: [syncStateIcon, syncStateLabel],
-
-      syncStateIcon = asset {
-        width: 13px,
-        height: 13px,
-        fill: palette.colors.success,
-        contents: syncedGlyph
-      }
-
-      syncStateLabel = text {
-        fill: palette.colors.text-subtle,
-        contents: "Up to date · read-only",
-        font-size: typo.typeScale.caption
-      }
-    }
 
     allContacts = frame : nav.selectedNavItem {
       lead {
@@ -1439,17 +1417,6 @@ export addressBookUnsupported = frame : addressBookWorkspace {
     sidebar {
       sidebarBody {
         contactSummary {
-          syncState {
-            syncStateIcon {
-              fill[0].color: palette.colors.text-subtle,
-              contents: infoGlyph
-            }
-
-            syncStateLabel {
-              contents: "Contacts aren't available"
-            }
-          }
-
           summaryDivider {
             display: .none
           }
