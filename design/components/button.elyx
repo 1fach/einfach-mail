@@ -1,0 +1,103 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "internal/ui/icons/assets/plus.svg" as plusIcon
+import "internal/ui/icons/assets/dots-three.svg" as moreIcon
+
+// Neutral base: a hairline-bordered control. Variants change only paint.
+@variants(primaryButton, glassButton, iconButton)
+export button = frame {
+  meta: {code: "internal/ui/components/pane.go#PaneAction"},
+  left: 0px,
+  top: 0px,
+  height: metrics.lengths.control-height,
+  layout: {
+    stack: {justify-content: .center, align-items: .center, item-gap: 6px}
+  },
+  fill: palette.colors.surface-card,
+  border: palette.colors.hairline-strong,
+  shadow: {
+    drop-shadow: {
+      color: palette.colors.shadow-ambient,
+      offset: point(0px, 1px),
+      blur-radius: 2px
+    }
+  },
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  padding: [0px, metrics.lengths.space-3],
+  children: [glyph, label],
+
+  glyph = asset {
+    width: metrics.lengths.icon-s,
+    height: metrics.lengths.icon-s,
+    fill: palette.colors.text-muted,
+    contents: plusIcon
+  }
+
+  label = text {
+    fill: palette.colors.text-primary,
+    contents: "Button",
+    font-size: typo.typeScale.body,
+    font-style: "Medium"
+  }
+}
+
+export primaryButton = frame : button {
+  left: 140px,
+  top: 0px,
+  border[0].color: palette.colors.glass-rim,
+  border[0].opacity: 0.35,
+  fill[0].color: palette.colors.accent,
+  shadow[1].drop-shadow.blur-radius: 12px,
+  shadow[1].drop-shadow.color: palette.colors.accent-soft,
+  shadow[1].drop-shadow.offset: [0px, 4px],
+
+  label {
+    fill[0].color: palette.colors.on-accent,
+    font-style: "SemiBold"
+  }
+
+  glyph {
+    fill[0].color: palette.colors.on-accent
+  }
+}
+
+// Toolbar button: no chrome at rest; the glass toolbar supplies the surface.
+export glassButton = frame : button {
+  left: 280px,
+  top: 0px,
+  padding-left: 10px,
+  padding-right: 10px,
+  border[0].color: palette.colors.hairline,
+  border[0].opacity: 0,
+  fill[0].opacity: 0,
+  shadow[0]: .nil,
+
+  glyph {
+    fill[0].color: palette.colors.text-primary
+  }
+
+  label {
+    font-style: "Regular"
+  }
+}
+
+export iconButton = frame : button {
+  left: 420px,
+  top: 0px,
+  width: metrics.lengths.control-height,
+  padding-left: 0px,
+  padding-right: 0px,
+  border[0].color: palette.colors.hairline,
+  border[0].opacity: 0,
+  fill[0].opacity: 0,
+  overrides: [remove(button.label)],
+  shadow[0]: .nil,
+
+  glyph {
+    width: metrics.lengths.icon-m,
+    height: metrics.lengths.icon-m,
+    contents: moreIcon
+  }
+}

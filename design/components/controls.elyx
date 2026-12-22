@@ -1,0 +1,501 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "internal/ui/icons/assets/magnifying-glass.svg" as searchGlyph
+import "internal/ui/icons/assets/info.svg" as infoGlyph
+import "internal/ui/icons/assets/shield-warning.svg" as warningGlyph
+import "internal/ui/icons/assets/file-text.svg" as fileGlyph
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "design/assets/icons/check.svg" as checkGlyph
+
+export searchPill = frame {
+  meta: {code: "internal/ui/mail/search.go"},
+  left: 0px,
+  top: 0px,
+  width: 360px,
+  height: 36px,
+  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+  fill: palette.colors.surface-input,
+  border: palette.colors.hairline-strong,
+  shadow: {
+    drop-shadow: {
+      color: palette.colors.shadow-ambient,
+      offset: point(0px, 1px),
+      blur-radius: 2px
+    }
+  },
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 14px],
+  children: [searchIcon, placeholder],
+
+  searchIcon = asset {
+    width: metrics.lengths.icon-s,
+    height: metrics.lengths.icon-s,
+    fill: palette.colors.text-subtle,
+    contents: searchGlyph
+  }
+
+  placeholder = text {
+    fill: palette.colors.text-subtle,
+    contents: "Search mail",
+    font-size: typo.typeScale.body
+  }
+}
+
+@variants(selectedSegment)
+export segment = frame {
+  left: 0px,
+  top: 80px,
+  height: metrics.lengths.control-height-s,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  corner-radius: metrics.lengths.radius-xs,
+  corner-smoothing: 0.6,
+  padding: [0px, metrics.lengths.space-3],
+  children: segmentLabel,
+
+  segmentLabel = text {
+    fill: palette.colors.text-muted,
+    contents: "Segment",
+    font-size: 13,
+    font-style: "Medium"
+  }
+}
+
+export selectedSegment = frame : segment {
+  left: 120px,
+  top: 80px,
+  border[0].color: palette.colors.hairline,
+  fill[0].color: palette.colors.surface-card,
+  shadow[0].drop-shadow.blur-radius: 2px,
+  shadow[0].drop-shadow.color: palette.colors.shadow-ambient,
+  shadow[0].drop-shadow.offset: [0px, 1px],
+  shadow[1].drop-shadow.blur-radius: 6px,
+  shadow[1].drop-shadow.color: palette.colors.shadow-ambient,
+  shadow[1].drop-shadow.offset: [0px, 2px],
+
+  segmentLabel {
+    fill[0].color: palette.colors.text-primary,
+    font-style: "SemiBold"
+  }
+}
+
+// Two segments by default; instances insert more `segment` instances.
+export segmentedControl = frame {
+  left: 260px,
+  top: 80px,
+  layout: {stack: {align-items: .center, item-gap: 2px}},
+  fill: palette.colors.active,
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  padding: 2px,
+  children: [firstSegment, secondSegment],
+
+  firstSegment = frame : selectedSegment {
+    segmentLabel {
+      contents: "Focused"
+    }
+  }
+
+  secondSegment = frame : segment {
+    segmentLabel {
+      contents: "Other"
+    }
+  }
+}
+
+@variants(warningInfoBar)
+export infoBar = frame {
+  meta: {code: "internal/ui/components/info_bar.go#InfoBar"},
+  left: 0px,
+  top: 160px,
+  width: 560px,
+  layout: {
+    stack: {
+      justify-content: .space-between,
+      align-items: .center,
+      item-gap: metrics.lengths.space-3
+    }
+  },
+  fill: palette.colors.glass-banner,
+  border: palette.colors.glass-rim,
+  filter: {type: .background-blur, radius: 20px},
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: [
+    metrics.lengths.space-2,
+    metrics.lengths.space-2,
+    metrics.lengths.space-2,
+    metrics.lengths.space-3
+  ],
+  children: [lead, actions],
+
+  lead = frame {
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    children: [toneIcon, message],
+
+    toneIcon = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.info,
+      contents: infoGlyph
+    }
+
+    message = text {
+      fill: palette.colors.text-primary,
+      contents: "Remote images and styles are blocked.",
+      font-size: 13
+    }
+  }
+
+  actions = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-1}},
+    children: [primaryAction, secondaryAction],
+
+    primaryAction = frame {
+      height: metrics.lengths.control-height-s,
+      layout: {stack: {align-items: .center}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-xs,
+      padding: [0px, 10px],
+      children: primaryActionLabel,
+
+      primaryActionLabel = text {
+        fill: palette.colors.accent-text,
+        contents: "Load HTML",
+        font-size: 13,
+        font-style: "SemiBold"
+      }
+    }
+
+    secondaryAction = frame {
+      height: metrics.lengths.control-height-s,
+      layout: {stack: {align-items: .center}},
+      corner-radius: metrics.lengths.radius-xs,
+      padding: [0px, 10px],
+      children: secondaryActionLabel,
+
+      secondaryActionLabel = text {
+        fill: palette.colors.accent-text,
+        contents: "Links",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+  }
+}
+
+export warningInfoBar = frame : infoBar {
+  left: 0px,
+  top: 240px,
+  border[0].color: palette.colors.hairline,
+  fill[0].color: palette.colors.warning-soft,
+
+  lead {
+    toneIcon {
+      fill[0].color: palette.colors.warning,
+      contents: warningGlyph
+    }
+  }
+}
+
+@variants(teamChip, deadlineChip)
+export categoryChip = frame {
+  meta: {code: "internal/ui/components/category_chip.go#CategoryChip"},
+  left: 0px,
+  top: 300px,
+  height: 22px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  fill: palette.colors.calendar-primary-soft,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, metrics.lengths.space-2],
+  children: [dot, chipLabel],
+
+  dot = frame {
+    width: 6px,
+    height: 6px,
+    fill: palette.colors.calendar-primary,
+    corner-radius: 3px
+  }
+
+  chipLabel = text {
+    fill: palette.colors.text-primary,
+    contents: "Planning",
+    font-size: typo.typeScale.caption,
+    font-style: "Medium"
+  }
+}
+
+export teamChip = frame : categoryChip {
+  left: 120px,
+  top: 300px,
+  fill[0].color: palette.colors.calendar-team-soft,
+
+  dot {
+    fill[0].color: palette.colors.calendar-team
+  }
+
+  chipLabel {
+    contents: "Team"
+  }
+}
+
+export deadlineChip = frame : categoryChip {
+  left: 220px,
+  top: 300px,
+  fill[0].color: palette.colors.calendar-deadlines-soft,
+
+  dot {
+    fill[0].color: palette.colors.calendar-deadlines
+  }
+
+  chipLabel {
+    contents: "Deadline"
+  }
+}
+
+@variants(quietCount)
+export countBadge = frame {
+  left: 360px,
+  top: 300px,
+  height: 20px,
+  min-width: 20px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.accent,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 6px],
+  children: countLabel,
+
+  countLabel = text {
+    fill: palette.colors.on-accent,
+    contents: "12",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+}
+
+export quietCount = frame : countBadge {
+  left: 480px,
+  top: 300px,
+  fill[0].opacity: 0,
+
+  countLabel {
+    fill[0].color: palette.colors.text-subtle,
+    font-style: "Medium"
+  }
+}
+
+@variants(removableAttachment)
+export attachmentChip = frame {
+  meta: {code: "internal/ui/mail/attachments.go"},
+  left: 0px,
+  top: 360px,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  fill: palette.colors.surface-sunken,
+  border: palette.colors.hairline,
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: [
+    metrics.lengths.space-2,
+    metrics.lengths.space-3,
+    metrics.lengths.space-2,
+    metrics.lengths.space-2
+  ],
+  children: [fileTile, fileText],
+
+  fileTile = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.danger-soft,
+    corner-radius: metrics.lengths.radius-xs,
+    children: fileIcon,
+
+    fileIcon = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.danger,
+      contents: fileGlyph
+    }
+  }
+
+  fileText = frame {
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    children: [fileName, fileMeta],
+
+    fileName = text {
+      fill: palette.colors.text-primary,
+      contents: "Q4-plan.pdf",
+      font-size: 13,
+      font-style: "Medium"
+    }
+
+    fileMeta = text {
+      fill: palette.colors.text-subtle,
+      contents: "PDF · 248 KB",
+      font-size: typo.typeScale.caption
+    }
+  }
+}
+
+export removableAttachment = frame : attachmentChip {
+  left: 220px,
+  top: 360px,
+  padding-right: metrics.lengths.space-2,
+  overrides: [insert(removeIcon, after = attachmentChip.fileText)],
+
+  removeIcon = asset {
+    width: metrics.lengths.icon-xs,
+    height: metrics.lengths.icon-xs,
+    fill: palette.colors.text-subtle,
+    contents: closeGlyph
+  }
+}
+
+@variants(violetAvatar, amberAvatar, tealAvatar)
+export avatar = frame {
+  left: 0px,
+  top: 440px,
+  width: metrics.lengths.avatar-m,
+  height: metrics.lengths.avatar-m,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.avatar-blue,
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-pill,
+  children: initials,
+
+  initials = text {
+    fill: palette.colors.avatar-blue-ink,
+    contents: "MC",
+    font-size: 13,
+    font-style: "SemiBold"
+  }
+}
+
+export violetAvatar = frame : avatar {
+  left: 140px,
+  top: 440px,
+  fill[0].color: palette.colors.avatar-violet,
+
+  initials {
+    fill[0].color: palette.colors.avatar-violet-ink,
+    contents: "ER"
+  }
+}
+
+export amberAvatar = frame : avatar {
+  left: 280px,
+  top: 440px,
+  fill[0].color: palette.colors.avatar-amber,
+
+  initials {
+    fill[0].color: palette.colors.avatar-amber-ink,
+    contents: "SP"
+  }
+}
+
+export tealAvatar = frame : avatar {
+  left: 420px,
+  top: 440px,
+  fill[0].color: palette.colors.avatar-teal,
+
+  initials {
+    fill[0].color: palette.colors.avatar-teal-ink,
+    contents: "AL"
+  }
+}
+
+@variants(teamToggle, deadlinesToggle)
+export calendarToggle = frame {
+  meta: {code: "internal/ui/calendar/calendars.go"},
+  left: 0px,
+  top: 520px,
+  height: metrics.lengths.control-height-s,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  corner-radius: metrics.lengths.radius-xs,
+  padding: [0px, metrics.lengths.space-2],
+  children: [box, toggleLabel],
+
+  box = frame {
+    width: 16px,
+    height: 16px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.calendar-primary,
+    corner-radius: 4px,
+    children: tick,
+
+    tick = asset {
+      width: 12px,
+      height: 12px,
+      fill: palette.colors.surface-card,
+      contents: checkGlyph
+    }
+  }
+
+  toggleLabel = text {
+    fill: palette.colors.text-primary,
+    contents: "Primary",
+    font-size: typo.typeScale.body
+  }
+}
+
+export teamToggle = frame : calendarToggle {
+  left: 140px,
+  top: 520px,
+
+  box {
+    fill[0].color: palette.colors.calendar-team
+  }
+
+  toggleLabel {
+    contents: "Team"
+  }
+}
+
+export deadlinesToggle = frame : calendarToggle {
+  left: 260px,
+  top: 520px,
+
+  box {
+    fill[0].color: palette.colors.calendar-deadlines
+  }
+
+  toggleLabel {
+    contents: "Deadlines"
+  }
+}
+
+export formField = frame {
+  meta: {code: "internal/ui/account/view.go"},
+  left: 0px,
+  top: 580px,
+  width: 360px,
+  layout: {stack: {direction: .column, item-gap: 6px}},
+  children: [fieldLabel, input],
+
+  fieldLabel = text {
+    fill: palette.colors.text-muted,
+    contents: "Mailbox address",
+    font-size: 13,
+    font-style: "Medium"
+  }
+
+  input = frame {
+    width: 100%,
+    height: 36px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    fill: palette.colors.surface-input,
+    border: palette.colors.hairline-strong,
+    corner-radius: metrics.lengths.radius-s,
+    corner-smoothing: 0.6,
+    padding: [0px, metrics.lengths.space-3],
+    children: value,
+
+    value = text {
+      fill: palette.colors.text-primary,
+      contents: "ada.lin@example.test",
+      font-size: typo.typeScale.body
+    }
+  }
+}

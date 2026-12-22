@@ -1,0 +1,135 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "internal/ui/icons/assets/tray.svg" as trayGlyph
+import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
+
+// Folder row. The count is quiet at rest; the selected row adds a frosted
+// accent pill and a WinUI-style vertical indicator.
+@variants(selectedNavItem)
+export navItem = frame {
+  meta: {code: "internal/ui/components/nav_item.go#NavItem"},
+  left: 0px,
+  top: 0px,
+  width: 240px,
+  height: metrics.lengths.nav-item-height,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  padding: [0px, 10px, 0px, metrics.lengths.space-3],
+  children: [indicator, lead, count],
+
+  indicator = frame {
+    left: 0px,
+    top: 10px,
+    width: 3px,
+    height: 16px,
+    display: .none,
+    ignore-stack: .true,
+    fill: palette.colors.accent,
+    corner-radius: 2px
+  }
+
+  lead = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+    children: [glyph, navLabel],
+
+    glyph = asset {
+      width: 18px,
+      height: 18px,
+      fill: palette.colors.text-muted,
+      contents: trayGlyph
+    }
+
+    navLabel = text {
+      fill: palette.colors.text-primary,
+      contents: "Inbox",
+      font-size: typo.typeScale.body
+    }
+  }
+
+  count = text {
+    fill: palette.colors.text-subtle,
+    contents: "",
+    font-size: typo.typeScale.caption,
+    font-style: "Medium"
+  }
+}
+
+export selectedNavItem = frame : navItem {
+  left: 280px,
+  top: 0px,
+  border[0].color: palette.colors.glass-rim,
+  border[0].opacity: 0.6,
+  fill[0].color: palette.colors.selected,
+
+  count {
+    fill[0].color: palette.colors.accent-text,
+    font-style: "SemiBold"
+  }
+
+  lead {
+    glyph {
+      fill[0].color: palette.colors.accent
+    }
+
+    navLabel {
+      font-style: "SemiBold"
+    }
+  }
+
+  indicator {
+    display: .visible
+  }
+}
+
+// Bottom destination tab: icon over caption, sized for three across.
+@variants(selectedDestinationTab)
+export destinationTab = frame {
+  meta: {code: "internal/ui/components/nav_item.go#NavItem"},
+  left: 0px,
+  top: 80px,
+  width: 72px,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: metrics.lengths.space-1
+    }
+  },
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: [metrics.lengths.space-2, 0px, 6px],
+  children: [tabGlyph, tabLabel],
+
+  tabGlyph = asset {
+    width: metrics.lengths.icon-m,
+    height: metrics.lengths.icon-m,
+    fill: palette.colors.text-muted,
+    contents: mailGlyph
+  }
+
+  tabLabel = text {
+    fill: palette.colors.text-muted,
+    contents: "Mail",
+    font-size: typo.typeScale.caption,
+    font-style: "Medium"
+  }
+}
+
+export selectedDestinationTab = frame : destinationTab {
+  left: 120px,
+  top: 80px,
+  border[0].color: palette.colors.glass-rim,
+  border[0].opacity: 0.6,
+  fill[0].color: palette.colors.selected,
+
+  tabLabel {
+    fill[0].color: palette.colors.accent-text,
+    font-style: "SemiBold"
+  }
+
+  tabGlyph {
+    fill[0].color: palette.colors.accent
+  }
+}
