@@ -2,12 +2,12 @@ import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/blocks/window-shell.elyx" as shell
-import "design/blocks/sidebar.elyx" as sidebars
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/info.svg" as infoGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/envelope-simple.svg" as microsoftGlyph
+import "design/blocks/sidebar.elyx" as sidebars
 import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
 import "internal/ui/icons/assets/user.svg" as accountsGlyph
 import "internal/ui/icons/assets/sun.svg" as appearanceGlyph
@@ -20,43 +20,64 @@ export settingsAccounts = frame : shell.windowShell {
   meta: {code: "internal/ui/settings/view.go"},
   left: 0px,
   top: 0px,
-  overrides: [
-    insert(sidebar, after = .nil),
-    insert(settingsPage, after = sidebar)
-  ],
 
-  sidebar = frame : sidebars.glassSidebar {
-    destinationBar {
-      @with-variant(nav.selectedDestinationTab)
-      settingsTab {}
+  body {
+    overrides: [
+      insert(sidebar, after = shell.windowShell.body.rail),
+      insert(settingsPage, after = sidebar)
+    ],
 
-      @with-variant(nav.destinationTab)
-      mailTab {}
+    rail {
+      @with-variant(nav.selectedRailItem)
+      settingsItem {}
+
+      destinations {
+        @with-variant(nav.railItem)
+        mailItem {
+          doc: "No unread badge while no account is connected."
+        }
+      }
     }
+  }
 
-    sidebarTop {
-      overrides: [remove(sidebars.glassSidebar.sidebarTop.primaryAction)],
-
-      sidebarBody {
-        overrides: [insert(settingsNav, after = .nil)]
+  titleBar {
+    leading {
+      sidebarToggle {
+        doc: "Hides or shows the settings sections."
       }
 
-      accountBadge {
-        overrides: [
-          insert(noAccountIcon, after = .nil),
-          remove(sidebars.glassSidebar.sidebarTop.accountBadge.accountAvatar)
-        ],
+      contextTitle {
+        contents: "Settings"
+      }
+    }
 
-        accountText {
-          accountName {
-            fill[0].color: palette.colors.text-muted,
-            contents: "No account connected",
-            font-style: "Medium"
-          }
+    center {
+      display: .none
+    }
+  }
 
-          accountAddress {
-            contents: "Add one to start syncing"
-          }
+  sidebar = frame : sidebars.glassSidebar {
+    overrides: [remove(sidebars.glassSidebar.primaryAction)],
+
+    sidebarBody {
+      overrides: [insert(settingsNav, after = .nil)]
+    }
+
+    accountBadge {
+      overrides: [
+        insert(noAccountIcon, after = .nil),
+        remove(sidebars.glassSidebar.accountBadge.accountAvatar)
+      ],
+
+      accountText {
+        accountName {
+          fill[0].color: palette.colors.text-muted,
+          contents: "No account connected",
+          font-style: "Medium"
+        }
+
+        accountAddress {
+          contents: "Add one to start syncing"
         }
       }
     }
@@ -146,8 +167,8 @@ export settingsAccounts = frame : shell.windowShell {
 
   settingsPage = frame {
     meta: {code: "internal/ui/account/view.go"},
-    width: 1152px,
-    height: 884px,
+    width: 1104px,
+    height: 848px,
     layout: {stack: {direction: .column, align-items: .center}},
     fill: palette.colors.surface-list,
     border: [

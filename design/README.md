@@ -1,20 +1,24 @@
 # Einfach Mail design
 
 Elyx sources for the Einfach Mail desktop look: a calm neutral backdrop,
-frosted glass navigation and toolbars, and opaque cards for reading. The
-design is the same on Linux, macOS and Windows; it draws no OS titlebar or
-window buttons.
+frosted glass chrome, navigation and toolbars, and opaque cards for reading
+and writing. The app draws its own title bar with Minimize, Maximize and
+Close, so the window looks the same on Linux, macOS and Windows.
+
+[CRITIQUE.md](CRITIQUE.md) records what Phase 1 got wrong, what Phase 1.5
+changed and why, and the context menu specification.
 
 The project root is the repository root (`elyx.json`), so imports are bare
 paths such as `design/tokens/colors.elyx`. Icons come from the app's own
-Phosphor set in `internal/ui/icons/assets`.
+Phosphor set in `internal/ui/icons/assets`, and the app mark from
+`resources/icon.png`.
 
 | Folder | Holds |
 | --- | --- |
 | [`tokens/`](tokens/README.md) | Colors (light and dark), lengths, type scale |
-| [`components/`](components/README.md) | Buttons, controls, nav items, message rows, event chips |
-| [`blocks/`](blocks/README.md) | Window shell, sidebar, message list, reading pane, composer |
-| [`screens/`](screens/README.md) | Mail, Calendar, Settings and the flow overview |
+| [`components/`](components/README.md) | Title bar, buttons, controls, nav and rail items, message rows, event chips, context menu |
+| [`blocks/`](blocks/README.md) | Window shell with the app rail, sidebar, message list, reading pane, composer |
+| [`screens/`](screens/README.md) | Mail, Calendar, Address Book, Settings, context menus and the flow overview |
 | [`assets/`](assets/README.md) | Icons the Phosphor set in the app does not ship |
 
 ## Working with it
@@ -29,5 +33,6 @@ Write renders outside the repository. All names, addresses and hosts are
 synthetic (`@example.test`, `mail.example.test`).
 
 Layout uses stacks throughout. Elyx asserts on stacks mixed with grids, so
-the calendar week is a stack of hour rows under a stack of day columns, with
-events placed freeform inside each day.
+the calendar week is freeform hour marks under a stack of day columns that
+are 20% wide each, with events stretched between 4 px insets. That is what
+lets the grid reflow when the sidebar collapses.
