@@ -13,6 +13,7 @@ import "internal/ui/icons/assets/shield.svg" as shieldGlyph
 import "internal/ui/icons/assets/trash.svg" as deleteGlyph
 import "internal/ui/icons/assets/envelope-simple.svg" as unreadGlyph
 import "design/assets/icons/folder-move.svg" as moveGlyph
+import "design/assets/icons/open-external.svg" as popOutGlyph
 
 // Header strip of frosted pill groups over the reading surface: reply
 // actions, triage, removal, then More. Every action is icon-only with its
@@ -29,7 +30,7 @@ export readingPane = frame {
   children: [commandBar, readingCard],
 
   commandBar = frame {
-    doc: "Icon-only groups; each label is the tooltip and accessible name: Reply, Reply all, Forward | Archive, Flag, Mark unread | Junk, Delete, Move to folder | More actions.",
+    doc: "Icon-only groups; each label is the tooltip and accessible name: Reply, Reply all, Forward | Archive, Flag, Mark unread | Junk, Delete, Move to folder | Pop out | More actions.",
     meta: {code: "internal/ui/components/command_bar.go#CommandBar"},
     width: 100%,
     height: metrics.lengths.pane-header-height,
@@ -84,7 +85,7 @@ export readingPane = frame {
 
     secondaryCommands = frame {
       layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
-      children: [removeGroup, moreGroup],
+      children: [removeGroup, windowAction, moreGroup],
 
       removeGroup = frame : buttons.pillGroup {
         firstAction {
@@ -102,6 +103,25 @@ export readingPane = frame {
         thirdAction {
           glyph {
             contents: moveGlyph
+          }
+        }
+      }
+
+      windowAction = frame : buttons.pillGroup {
+        overrides: [
+          remove(buttons.pillGroup.thirdAction),
+          remove(buttons.pillGroup.secondAction),
+          remove(buttons.pillGroup.firstDivider),
+          remove(buttons.pillGroup.secondDivider)
+        ],
+
+        firstAction {
+          width: 28px,
+
+          glyph {
+            width: 16px,
+            height: 16px,
+            contents: popOutGlyph
           }
         }
       }

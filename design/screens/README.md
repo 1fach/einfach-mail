@@ -3,26 +3,41 @@
 App screens are 1440×900, in the Hybrid style: edge-to-edge neutral panes
 split by hairlines, the app rail on the far left, a slim title bar with only
 the window title and caption controls, and a 52 px header strip at the top of
-each first content pane.
+each first content pane. Settings is a modal dialog over the workspace, not
+a screen of its own.
 
 - `mail.elyx`: `mailWorkspace`, `mailWorkspaceCollapsed` (sidebar hidden,
   wider reading pane), `mailComposerInline` (composer in the reading pane's
   slot), `composeWindow` (the composer popped out into a 960×760 window),
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
-  a click, with a long URL's row hovered and no status pill).
+  a click, with a long URL's row hovered and no status pill) and
+  `readerWindow` (the open message popped out into a 960×760 window by the
+  reading pane's Pop out).
 - `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
   invitation open in the details panel, and `calendarWorkspaceCollapsed`.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
   contacts, and `addressBookUnsupported` for an account without contact
   reads.
-- `settings-accounts.elyx`: `settingsAccounts`, adding an Exchange Server
-  account with the simplified #705 form, laid flat on the pane with no boxed
-  cards.
+- `settings-accounts.elyx`: the Settings dialog over the dimmed Mail
+  workspace on Accounts: `settingsAccounts` (no account connected, adding an
+  Exchange Server account with the #705 form) and `settingsAccountsConnected`
+  (signed in, with Sign out).
+- `settings-preferences.elyx`: the same dialog on its other sections:
+  `settingsAppearance` (System, Light and Dark window previews),
+  `settingsNotifications` (Private, Sender and subject, Off) and
+  `settingsExperimental` (the translucent navigation pane switch).
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from.
-- `overview.elyx`: the four destinations linked from the app rail, the inline
-  composer linked to the popped-out window by Pop out and Dock back, and the
+- `feedback-states.elyx`: `feedbackCatalog` (every status pill, both
+  persistent banners and the in-place loader), `mailFeedbackToast` (a
+  Folder moved pill bottom-center over Mail) and `mailFeedbackRecovery`
+  (an uncertain send: the amber recovery banner pinned at the top of the
+  reading pane, with Reply, Reply all and Forward disabled).
+- `overview.elyx`: the four destinations linked from the app rail (the
+  Settings dialog's × leads back to Mail), the inline
+  composer linked to the popped-out window by Pop out and Dock back, the
+  reading pane linked to the popped-out reader by Pop out, and the
   two message link states.
 
 Two rules hold on every screen. Well-known actions are icon-only, with the
