@@ -208,7 +208,7 @@ func TestHTMLForwardSendsTheSanitizedComposedBody(t *testing.T) {
 	f.provider.ForwardSourceFn = func() (domainmail.ForwardSourceText, error) {
 		return domainmail.NewForwardSourceText(
 			domainmail.ForwardHeaders{}.WithFrom("sender@example.test"),
-			domainmail.NewPlainTextBody("<script>alert(1)</script> source"),
+			domainmail.NewPlainTextBody("<script>alert(1)</script> source\uFFFC"),
 		), nil
 	}
 	if _, err := f.workflow.ForwardMessage(context.Background(), forwardDraftFor(f).WithOutgoingBody(rawHTMLBody(t)), syncStart); err != nil {
@@ -227,6 +227,9 @@ func TestHTMLForwardSendsTheSanitizedComposedBody(t *testing.T) {
 	}
 	if !strings.Contains(bodies[0].PlainText(), "alert(1)</script> source") {
 		t.Fatalf("plain companion = %q", bodies[0].PlainText())
+	}
+	if strings.Contains(bodies[0].PlainText(), "\uFFFC") {
+		t.Fatalf("composed plain companion kept an object replacement character: %q", bodies[0].PlainText())
 	}
 }
 
