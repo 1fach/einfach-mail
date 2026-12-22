@@ -128,7 +128,7 @@ func (v *View) startEwsAutodiscovery() {
 	mailbox := strings.TrimSpace(f.MailboxAddress)
 	username := strings.TrimSpace(f.Username)
 	if err := appaccount.ValidateExchangeEwsConnectIdentity(mailbox, username, f.Password, f.AuthScheme); err != nil {
-		v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
+		v.failEwsConnect(err)
 		return
 	}
 	seed, seedOrigin, err := appaccount.NormalizeExchangeEwsDiscoverySeed(f.MailServer)
@@ -138,11 +138,11 @@ func (v *View) startEwsAutodiscovery() {
 		return
 	}
 	at := strings.LastIndex(mailbox, "@")
-	domain := strings.ToLower(mailbox[at+1:])
-	if at < 0 || domain == "" {
-		v.status = Status{Kind: StatusFailed, Error: appaccount.ErrInvalidConnectionDetails, SavedCredentialState: CredentialAbsent}
+	if at < 0 || at == len(mailbox)-1 {
+		v.failEwsConnect(appaccount.ErrInvalidConnectionDetails)
 		return
 	}
+	domain := strings.ToLower(mailbox[at+1:])
 	f.approvedOrigins = map[string]bool{domain: true, "autodiscover." + domain: true}
 	if seedOrigin != "" {
 		f.approvedOrigins[seedOrigin] = true
@@ -168,13 +168,20 @@ func (v *View) startEwsAutodiscovery() {
 func (v *View) connectWithEndpoint(endpoint string) {
 	f := v.ewsForm
 	settings, err := appaccount.NewExchangeEwsAccountSettings(endpoint, f.MailboxAddress, f.Username, f.AuthScheme)
-	if err == nil {
-		var input appaccount.ExchangeEwsConnectionInput
-		if input, err = appaccount.NewExchangeEwsConnectionInput(settings, f.Password); err == nil {
-			v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
-			return
-		}
+	if err != nil {
+		v.failEwsConnect(err)
+		return
 	}
+	input, err := appaccount.NewExchangeEwsConnectionInput(settings, f.Password)
+	if err != nil {
+		v.failEwsConnect(err)
+		return
+	}
+	v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
+}
+
+// failEwsConnect reports input that was refused before any network call.
+func (v *View) failEwsConnect(err error) {
 	v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
 }
 
