@@ -38,6 +38,16 @@ context menus.
 - **Context menus** (`components/context-menu.elyx`,
   `screens/context-menus.elyx`): a frosted panel with icon, label and
   shortcut slots, plus hover, disabled and destructive rows.
+- **Message links** (`components/link-preview.elyx`, `mailLinkHover`,
+  `mailLinksMenu`): body links are underlined in the accent ink. Hovering or
+  focusing one shows its destination at the reading card's bottom-left, like
+  a browser's status line. The host stays whole and emphasized so a lookalike
+  domain stands out, and a long path is cut in the middle so its last segment
+  stays readable. `Links` opens a menu with each distinct destination in body
+  order, host above path. It keeps the app's rules (`body.go`,
+  `email_html.go`): only `https` links with a host and `mailto` addresses, at
+  most 100, then a disabled "Additional links omitted.", and choosing one opens
+  the system browser.
 
 ## Context menu specification
 
@@ -70,3 +80,6 @@ Phase 2 should implement it that way.
   `internal/ui/components`.
 - The Address Book and the composer pop-out window are new UI; they need
   application support before they ship.
+- The link preview is new, and the Links menu rows replace today's
+  `Link N — host` labels with host and path; both change
+  `internal/ui/mail/body.go`.

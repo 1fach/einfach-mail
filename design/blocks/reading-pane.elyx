@@ -344,7 +344,24 @@ export readingPane = frame {
       closing = text {
         width: 100%,
         fill: palette.colors.text-primary,
-        contents: "Comments in the file are fine, or we can walk through it at Thursday's sync.",
+        subrange: [
+          {
+            range: [16, 28],
+            underline: .single,
+            fill: palette.colors.accent-text
+          },
+          {
+            range: [66, 72],
+            underline: .single,
+            fill: palette.colors.accent-text
+          },
+          {
+            range: [120, 140],
+            underline: .single,
+            fill: palette.colors.accent-text
+          }
+        ],
+        contents: "Comments in the planning doc are fine, or we can walk through the agenda at Thursday's sync. Budget questions can go to finance@example.test.",
         font-size: typo.typeScale.body-large,
         line-height: typo.typeScale.line-reading
       }

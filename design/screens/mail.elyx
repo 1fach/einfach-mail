@@ -1,8 +1,10 @@
+import "design/tokens/colors.elyx" as palette
 import "design/blocks/window-shell.elyx" as shell
 import "design/blocks/sidebar.elyx" as sidebars
 import "design/blocks/message-list.elyx" as lists
 import "design/blocks/reading-pane.elyx" as readers
 import "design/blocks/composer.elyx" as composers
+import "design/components/link-preview.elyx" as links
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "design/assets/icons/dock-in.svg" as dockGlyph
 
@@ -189,6 +191,101 @@ export composeWindow = frame : shell.windowShell {
 
     editor {
       height: 296px
+    }
+  }
+}
+
+export mailLinkHover = frame : mailWorkspace {
+  doc: "Pointer on the planning doc link in a text-only message.",
+  left: 0px,
+  top: 2600px,
+
+  body {
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
+
+    readingPane {
+      readingCard {
+        overrides: [
+          insert(
+            linkStatus,
+            after = readers.readingPane.readingCard.messageBody
+          )
+        ],
+
+        linkStatus {
+          left: 12px,
+          bottom: 12px,
+          ignore-stack: .true
+        }
+      }
+    }
+  }
+
+  titleBar {
+    leading {
+      sidebarToggle {
+        doc: .nil
+      }
+    }
+  }
+
+  linkStatus = frame : links.linkStatus {
+    doc: "Hover or keyboard focus shows the destination at the card's bottom-left, like a browser. The host is never shortened; a long path is cut in the middle. Click opens it in the system browser.",
+    left: 12px,
+    bottom: 12px
+  }
+}
+
+export mailLinksMenu = frame : mailWorkspace {
+  doc: "Links pressed: every link in the message, without hunting through the text.",
+  left: 1840px,
+  top: 2600px,
+  overrides: [insert(menu, after = shell.windowShell.body)],
+
+  body {
+    readingPane {
+      readingCard {
+        overrides: [
+          insert(
+            menuStatus,
+            after = readers.readingPane.readingCard.messageBody
+          )
+        ],
+
+        htmlNotice {
+          actions {
+            secondaryAction {
+              fill[0].color: palette.colors.selected
+            }
+          }
+        }
+      }
+    }
+  }
+
+  menu = frame : links.linksMenu {
+    doc: "Each distinct https or mailto link, in body order: host above, path below. Up to 100; choosing one opens it in the system browser.",
+    left: 1032px,
+    top: 300px,
+    ignore-stack: .true,
+
+    @with-variant(links.hoveredLinkRow)
+    agendaLink {}
+  }
+
+  menuStatus = frame : links.linkStatus {
+    left: 12px,
+    bottom: 12px,
+
+    statusUrl {
+      subrange[0].range: [8, 29],
+      contents: "https://intranet.example.test/calendar/events/2027-01-14/thursday-sync/agenda"
     }
   }
 }

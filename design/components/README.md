@@ -21,3 +21,6 @@ Where the app already has a Go counterpart, `meta.code` links to it.
 - `event-chip.elyx`: timed calendar event with per-calendar color variants.
 - `context-menu.elyx`: `menuItem` with hovered, disabled and destructive
   variants, `menuSeparator`, the frosted `menuPanel`, and `menuAnatomy`.
+- `link-preview.elyx`: `linkStatus`, the hovered link's destination;
+  `linkRow` with hovered and mailto variants; `linksMenu`, and
+  `cappedLinksMenu` for a message with more than 100 links.
