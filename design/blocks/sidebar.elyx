@@ -6,24 +6,22 @@ import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/shield-warning.svg" as junkGlyph
 import "internal/ui/icons/assets/file-text.svg" as draftsGlyph
 import "design/components/nav-item.elyx" as nav
-import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
 import "internal/ui/icons/assets/note-pencil.svg" as composeGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sentGlyph
 import "internal/ui/icons/assets/archive.svg" as archiveGlyph
 import "internal/ui/icons/assets/trash.svg" as trashGlyph
 import "internal/ui/icons/assets/folder.svg" as folderGlyph
-import "internal/ui/icons/assets/calendar-blank.svg" as calendarGlyph
-import "internal/ui/icons/assets/gear.svg" as settingsGlyph
 
-// Frosted navigation column shared by Mail, Calendar and Settings. Each
-// screen fills `sidebarBody` and picks its destination tab.
+// Collapsible secondary sidebar shared by Mail, Calendar, Address Book and
+// Settings: the active account, the destination's primary action and its
+// own navigation in `sidebarBody`. The title bar toggle hides it.
 export glassSidebar = frame {
   meta: {code: "internal/ui/components/shell.go#Shell"},
   left: 0px,
   top: 0px,
   width: metrics.lengths.sidebar-width,
-  height: 884px,
-  layout: {stack: {direction: .column, justify-content: .space-between}},
+  height: 848px,
+  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
   fill: palette.colors.glass-sidebar,
   border: [
     palette.colors.glass-rim,
@@ -39,106 +37,59 @@ export glassSidebar = frame {
   filter: {type: .background-blur, radius: 40px, saturation: 1.6},
   corner-radius: metrics.lengths.radius-m,
   corner-smoothing: 0.6,
-  padding: metrics.lengths.space-3,
-  children: [sidebarTop, destinationBar],
+  padding: [metrics.lengths.space-4, metrics.lengths.space-3],
+  children: [accountBadge, primaryAction, sidebarBody],
 
-  sidebarTop = frame {
+  accountBadge = frame {
     width: 100%,
-    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
-    children: [accountBadge, primaryAction, sidebarBody],
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    padding: [0px, metrics.lengths.space-1],
+    children: [accountAvatar, accountText],
 
-    accountBadge = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: 10px}},
-      padding: [metrics.lengths.space-1, metrics.lengths.space-1, 0px],
-      children: [accountAvatar, accountText],
+    accountAvatar = frame : controls.tealAvatar {
+      width: metrics.lengths.avatar-s,
+      height: metrics.lengths.avatar-s,
 
-      accountAvatar = frame : controls.tealAvatar {
-        width: metrics.lengths.avatar-s,
-        height: metrics.lengths.avatar-s,
-
-        initials {
-          font-size: typo.typeScale.caption
-        }
-      }
-
-      accountText = frame {
-        layout: {stack: {direction: .column, item-gap: 1px}},
-        children: [accountName, accountAddress],
-
-        accountName = text {
-          fill: palette.colors.text-primary,
-          contents: "Ada Lin",
-          font-size: typo.typeScale.body,
-          font-style: "SemiBold"
-        }
-
-        accountAddress = text {
-          fill: palette.colors.text-subtle,
-          contents: "ada.lin@example.test",
-          font-size: typo.typeScale.caption
-        }
+      initials {
+        font-size: 11
       }
     }
 
-    primaryAction = frame : buttons.primaryButton {
-      width: 100%,
-      height: 36px,
+    accountText = frame {
+      layout: {stack: {direction: .column, item-gap: 1px}},
+      children: [accountName, accountAddress],
 
-      glyph {
-        contents: composeGlyph
+      accountName = text {
+        fill: palette.colors.text-primary,
+        contents: "Ada Lin",
+        font-size: 13,
+        font-style: "SemiBold"
       }
 
-      label {
-        contents: "New mail"
+      accountAddress = text {
+        fill: palette.colors.text-subtle,
+        contents: "ada.lin@example.test",
+        font-size: typo.typeScale.caption
       }
-    }
-
-    sidebarBody = frame {
-      width: 100%,
-      layout: {stack: {direction: .column, item-gap: 2px}}
     }
   }
 
-  destinationBar = frame {
+  primaryAction = frame : buttons.primaryButton {
     width: 100%,
-    layout: {stack: {justify-content: .space-between, align-items: .center}},
-    fill: palette.colors.hover,
-    border: palette.colors.hairline,
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
-    padding: metrics.lengths.space-1,
-    children: [mailTab, calendarTab, settingsTab],
+    height: metrics.lengths.control-height,
 
-    mailTab = frame : nav.selectedDestinationTab {
-      tabGlyph {
-        contents: mailGlyph
-      }
-
-      tabLabel {
-        contents: "Mail"
-      }
+    glyph {
+      contents: composeGlyph
     }
 
-    calendarTab = frame : nav.destinationTab {
-      tabGlyph {
-        contents: calendarGlyph
-      }
-
-      tabLabel {
-        contents: "Calendar"
-      }
+    label {
+      contents: "New mail"
     }
+  }
 
-    settingsTab = frame : nav.destinationTab {
-      tabGlyph {
-        contents: settingsGlyph
-      }
-
-      tabLabel {
-        contents: "Settings"
-      }
-    }
+  sidebarBody = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 1px}}
   }
 }
 
@@ -147,7 +98,7 @@ export mailFolders = frame {
   meta: {code: "internal/ui/mail/navigation.go"},
   left: 360px,
   top: 0px,
-  width: 240px,
+  width: 224px,
   layout: {stack: {direction: .column, item-gap: 2px}},
   children: [
     inbox,
@@ -158,7 +109,8 @@ export mailFolders = frame {
     deleted,
     folderDivider,
     foldersHeading,
-    projects
+    projects,
+    receipts
   ],
 
   inbox = frame : nav.selectedNavItem {
@@ -279,16 +231,26 @@ export mailFolders = frame {
       contents: "4"
     }
   }
+
+  receipts = frame : nav.navItem {
+    lead {
+      glyph {
+        contents: folderGlyph
+      }
+
+      navLabel {
+        contents: "Receipts"
+      }
+    }
+  }
 }
 
 export mailSidebar = frame : glassSidebar {
   left: 720px,
   top: 0px,
 
-  sidebarTop {
-    sidebarBody {
-      overrides: [insert(folders, after = .nil)]
-    }
+  sidebarBody {
+    overrides: [insert(folders, after = .nil)]
   }
 
   folders = frame : mailFolders {}

@@ -1,8 +1,15 @@
 # Assets
 
-`icons/` holds the stroke icons the composer's formatting bar and the
-calendar checkboxes need: bold, italic, underline, strikethrough, code,
-bulleted and numbered lists, quote, link, and check. The app's
-Phosphor set in `internal/ui/icons/assets` has none of them. They use a
-256 viewBox with black strokes, so an Elyx `fill` tints them like the Phosphor
-glyphs.
+`icons/` holds the icons the app's Phosphor set in
+`internal/ui/icons/assets` does not ship:
+
+- window chrome: `window-minimize`, `window-maximize`, `window-restore`,
+  `window-close`, `sidebar-collapse`, `sidebar-expand`
+- navigation and menus: `address-book`, `download`, `open-external`,
+  `dock-in`, `folder-minus`, `question`
+- composer formatting: bold, italic, underline, strikethrough, code, bulleted
+  and numbered lists, quote and link, plus `check` for calendar checkboxes
+
+They use a 256 viewBox with black strokes, so an Elyx `fill` tints them like
+the Phosphor glyphs. The caption glyphs use a 20 unit stroke, so they draw
+crisp at 11 px.

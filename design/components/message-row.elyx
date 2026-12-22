@@ -5,28 +5,26 @@ import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/paperclip.svg" as clipGlyph
 import "internal/ui/icons/assets/flag.svg" as flagGlyph
 
-// Two calm lines: sender and time, then subject and snippet. Unread rows add
-// a dot and weight; the selected row is a frosted accent highlight.
+// Three scannable lines: sender and time, subject, then a one-line preview.
+// Unread rows add a dot and weight; the selected row is a frosted accent
+// highlight.
 @variants(unreadMessageRow, selectedMessageRow)
 export messageRow = frame {
   meta: {code: "internal/ui/mail/list.go"},
   left: 0px,
   top: 0px,
-  width: 384px,
-  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+  width: 376px,
+  layout: {stack: {item-gap: metrics.lengths.space-3}},
+  fill: {color: palette.colors.selected, opacity: 0},
+  border: {color: palette.colors.accent, opacity: 0},
   corner-radius: 10px,
   corner-smoothing: 0.6,
-  padding: [
-    metrics.lengths.space-3,
-    metrics.lengths.space-3,
-    metrics.lengths.space-3,
-    metrics.lengths.space-4
-  ],
+  padding: [10px, metrics.lengths.space-3, 10px, metrics.lengths.space-4],
   children: [unreadDot, sender, body],
 
   unreadDot = frame {
     left: 5px,
-    top: 29px,
+    top: 22px,
     width: 7px,
     height: 7px,
     display: .none,
@@ -35,12 +33,19 @@ export messageRow = frame {
     corner-radius: 4px
   }
 
-  sender = frame : controls.avatar {}
+  sender = frame : controls.avatar {
+    width: metrics.lengths.avatar-m,
+    height: metrics.lengths.avatar-m,
+
+    initials {
+      font-size: typo.typeScale.caption
+    }
+  }
 
   body = frame {
-    width: 308px,
-    layout: {stack: {direction: .column, item-gap: 3px}},
-    children: [topLine, previewLine],
+    width: 304px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [topLine, subject, snippet],
 
     topLine = frame {
       width: 100%,
@@ -82,31 +87,23 @@ export messageRow = frame {
       }
     }
 
-    previewLine = frame {
-      width: 100%,
-      height: 18px,
-      layout: {stack: {align-items: .center, item-gap: 6px}},
-      overflow: .clip,
-      children: [subject, snippet],
+    subject = text {
+      fill: palette.colors.text-primary,
+      contents: "Subject",
+      font-size: 13
+    }
 
-      subject = text {
-        fill: palette.colors.text-primary,
-        contents: "Subject",
-        font-size: 13
-      }
-
-      snippet = text {
-        fill: palette.colors.text-subtle,
-        contents: "Snippet",
-        font-size: 13
-      }
+    snippet = text {
+      fill: palette.colors.text-subtle,
+      contents: "Snippet",
+      font-size: 13
     }
   }
 }
 
 export unreadMessageRow = frame : messageRow {
   left: 0px,
-  top: 100px,
+  top: 120px,
 
   body {
     topLine {
@@ -122,10 +119,8 @@ export unreadMessageRow = frame : messageRow {
       }
     }
 
-    previewLine {
-      subject {
-        font-style: "SemiBold"
-      }
+    subject {
+      font-style: "SemiBold"
     }
   }
 
@@ -136,10 +131,9 @@ export unreadMessageRow = frame : messageRow {
 
 export selectedMessageRow = frame : messageRow {
   left: 0px,
-  top: 200px,
-  border[0].color: palette.colors.accent,
+  top: 240px,
   border[0].opacity: 0.22,
-  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
   shadow[0].drop-shadow.blur-radius: 3px,
   shadow[0].drop-shadow.color: palette.colors.shadow-ambient,
   shadow[0].drop-shadow.offset: [0px, 1px]

@@ -1,0 +1,1557 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/blocks/window-shell.elyx" as shell
+import "design/components/button.elyx" as buttons
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/info.svg" as infoGlyph
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
+import "design/assets/icons/address-book.svg" as addressBookGlyph
+import "design/blocks/sidebar.elyx" as sidebars
+import "internal/ui/icons/assets/note-pencil.svg" as composeGlyph
+import "internal/ui/icons/assets/copy.svg" as copyGlyph
+import "internal/ui/icons/assets/check-circle.svg" as syncedGlyph
+
+// Address Book: the account's cached contacts, read-only. A contact is only
+// a display name, which may be empty, and 1 to 16 mail addresses.
+export addressBookWorkspace = frame : shell.windowShell {
+  doc: "Address Book with a contact that has three addresses selected.",
+  meta: {code: "internal/domain/mail/contact.go"},
+  left: 0px,
+  top: 0px,
+
+  body {
+    overrides: [
+      insert(sidebar, after = shell.windowShell.body.rail),
+      insert(contactList, after = sidebar),
+      insert(contactDetail, after = contactList)
+    ],
+
+    rail {
+      destinations {
+        @with-variant(nav.selectedRailItem)
+        addressBookItem {}
+
+        @with-variant(nav.railItem)
+        mailItem {}
+      }
+    }
+  }
+
+  titleBar {
+    center {
+      search {
+        doc: "Filters the cached contacts by name or address, on this device.",
+
+        shortcutHint {
+          display: .none
+        }
+
+        searchLead {
+          placeholder {
+            contents: "Search contacts"
+          }
+        }
+      }
+    }
+
+    leading {
+      sidebarToggle {
+        doc: "Hides or shows the contact summary and A–Z index."
+      }
+
+      contextTitle {
+        contents: "Address Book"
+      }
+    }
+  }
+
+  sidebar = frame : sidebars.glassSidebar {
+    overrides: [remove(sidebars.glassSidebar.primaryAction)],
+
+    sidebarBody {
+      overrides: [insert(contactSummary, after = .nil)]
+    }
+  }
+
+  contactSummary = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [
+      syncState,
+      allContacts,
+      summaryDivider,
+      indexHeading,
+      indexRow1,
+      indexRow2,
+      indexRow3,
+      indexRow4
+    ],
+
+    syncState = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      padding: [0px, metrics.lengths.space-1, metrics.lengths.space-2],
+      children: [syncStateIcon, syncStateLabel],
+
+      syncStateIcon = asset {
+        width: 13px,
+        height: 13px,
+        fill: palette.colors.success,
+        contents: syncedGlyph
+      }
+
+      syncStateLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "Up to date · read-only",
+        font-size: typo.typeScale.caption
+      }
+    }
+
+    allContacts = frame : nav.selectedNavItem {
+      lead {
+        glyph {
+          contents: addressBookGlyph
+        }
+
+        navLabel {
+          contents: "All contacts"
+        }
+      }
+
+      count {
+        contents: "214"
+      }
+    }
+
+    summaryDivider = frame {
+      width: 100%,
+      height: 17px,
+      layout: {stack: {align-items: .center}},
+      padding: [0px, metrics.lengths.space-3],
+      children: summaryRule,
+
+      summaryRule = frame {
+        width: 100%,
+        height: 1px,
+        fill: palette.colors.hairline
+      }
+    }
+
+    indexHeading = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-1,
+        metrics.lengths.space-3,
+        metrics.lengths.space-2
+      ],
+      children: indexHeadingLabel,
+
+      indexHeadingLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "Jump to",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    indexRow1 = frame {
+      width: 100%,
+      layout: {stack: {item-gap: 4px}},
+      padding-bottom: 4px,
+      children: [jumpA, jumpB, jumpC, jumpD, jumpE, jumpF, jumpG],
+
+      jumpA = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpALabel,
+
+        jumpALabel = text {
+          fill: palette.colors.text-primary,
+          contents: "A",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpB = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpBLabel,
+
+        jumpBLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "B",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpC = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpCLabel,
+
+        jumpCLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "C",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpD = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpDLabel,
+
+        jumpDLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "D",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpE = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: palette.colors.selected,
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpELabel,
+
+        jumpELabel = text {
+          fill: palette.colors.accent-text,
+          contents: "E",
+          font-size: typo.typeScale.caption,
+          font-style: "SemiBold"
+        }
+      }
+
+      jumpF = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpFLabel,
+
+        jumpFLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "F",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpG = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpGLabel,
+
+        jumpGLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "G",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+    }
+
+    indexRow2 = frame {
+      width: 100%,
+      layout: {stack: {item-gap: 4px}},
+      padding-bottom: 4px,
+      children: [jumpH, jumpI, jumpJ, jumpK, jumpL, jumpM, jumpN],
+
+      jumpH = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpHLabel,
+
+        jumpHLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "H",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpI = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpILabel,
+
+        jumpILabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "I",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpJ = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpJLabel,
+
+        jumpJLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "J",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpK = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpKLabel,
+
+        jumpKLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "K",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpL = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpLLabel,
+
+        jumpLLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "L",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpM = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpMLabel,
+
+        jumpMLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "M",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpN = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpNLabel,
+
+        jumpNLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "N",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+    }
+
+    indexRow3 = frame {
+      width: 100%,
+      layout: {stack: {item-gap: 4px}},
+      padding-bottom: 4px,
+      children: [jumpO, jumpP, jumpQ, jumpR, jumpS, jumpT, jumpU],
+
+      jumpO = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpOLabel,
+
+        jumpOLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "O",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpP = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpPLabel,
+
+        jumpPLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "P",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpQ = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpQLabel,
+
+        jumpQLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "Q",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpR = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpRLabel,
+
+        jumpRLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "R",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpS = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpSLabel,
+
+        jumpSLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "S",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpT = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpTLabel,
+
+        jumpTLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "T",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpU = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpULabel,
+
+        jumpULabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "U",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+
+    indexRow4 = frame {
+      width: 100%,
+      layout: {stack: {item-gap: 4px}},
+      padding-bottom: 4px,
+      children: [jumpV, jumpW, jumpX, jumpY, jumpZ, jumpOther],
+
+      jumpV = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpVLabel,
+
+        jumpVLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "V",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpW = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpWLabel,
+
+        jumpWLabel = text {
+          fill: palette.colors.text-primary,
+          contents: "W",
+          font-size: typo.typeScale.caption,
+          font-style: "Medium"
+        }
+      }
+
+      jumpX = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpXLabel,
+
+        jumpXLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "X",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpY = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpYLabel,
+
+        jumpYLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "Y",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpZ = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpZLabel,
+
+        jumpZLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "Z",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+
+      jumpOther = frame {
+        width: 28px,
+        height: 26px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-xs,
+        children: jumpOtherLabel,
+
+        jumpOtherLabel = text {
+          fill: palette.colors.text-disabled,
+          contents: "#",
+          font-size: typo.typeScale.caption,
+          font-style: "Regular"
+        }
+      }
+    }
+  }
+
+  contactList = frame {
+    width: metrics.lengths.list-width,
+    height: 848px,
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    shadow: {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 8px),
+        blur-radius: 24px
+      }
+    },
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    padding: [
+      metrics.lengths.space-4,
+      metrics.lengths.space-2,
+      metrics.lengths.space-2
+    ],
+    children: [
+      listHeader,
+      groupB,
+      billingRow,
+      groupE,
+      elenaRow,
+      groupF,
+      facilitiesRow,
+      groupJ,
+      jonasRow,
+      groupL,
+      lenaRow,
+      groupM,
+      marcusRow,
+      groupO,
+      omarRow,
+      groupS,
+      samiraRow
+    ],
+
+    listHeader = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 2px}},
+      padding: [0px, metrics.lengths.space-3, metrics.lengths.space-2],
+      children: [listTitle, listCaption],
+
+      listTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "All contacts",
+        font-size: typo.typeScale.heading,
+        font-style: "SemiBold"
+      }
+
+      listCaption = text {
+        fill: palette.colors.text-subtle,
+        contents: "214 contacts, sorted by name",
+        font-size: typo.typeScale.caption
+      }
+    }
+
+    groupB = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupBLabel,
+
+      groupBLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "B",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    billingRow = frame {
+      doc: "No display name: the first address stands in, and its first letter is the monogram.",
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [billingAvatar, billingText],
+
+      billingAvatar = frame : controls.avatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "B",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      billingText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [billingName, billingAddress],
+
+        billingName = text {
+          fill: palette.colors.text-primary,
+          contents: "billing@example.test",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        billingAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "No display name",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    groupE = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupELabel,
+
+      groupELabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "E",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    elenaRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: palette.colors.selected,
+      border: {color: palette.colors.accent, opacity: 0.22},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [elenaAvatar, elenaText, elenaMore],
+
+      elenaAvatar = frame : controls.violetAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "ER",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      elenaText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [elenaName, elenaAddress],
+
+        elenaName = text {
+          fill: palette.colors.text-primary,
+          contents: "Elena Rostova",
+          font-size: typo.typeScale.body,
+          font-style: "SemiBold"
+        }
+
+        elenaAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "elena.rostova@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      elenaMore = frame : controls.quietCount {
+        countLabel {
+          contents: "+2"
+        }
+      }
+    }
+
+    groupF = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupFLabel,
+
+      groupFLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "F",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    facilitiesRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [facilitiesAvatar, facilitiesText],
+
+      facilitiesAvatar = frame : controls.tealAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "FA",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      facilitiesText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [facilitiesName, facilitiesAddress],
+
+        facilitiesName = text {
+          fill: palette.colors.text-primary,
+          contents: "Facilities",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        facilitiesAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "facilities@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    groupJ = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupJLabel,
+
+      groupJLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "J",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    jonasRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [jonasAvatar, jonasText],
+
+      jonasAvatar = frame : controls.avatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "JW",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      jonasText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [jonasName, jonasAddress],
+
+        jonasName = text {
+          fill: palette.colors.text-primary,
+          contents: "Jonas Weber",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        jonasAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "jonas.weber@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    groupL = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupLLabel,
+
+      groupLLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "L",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    lenaRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [lenaAvatar, lenaText, lenaMore],
+
+      lenaAvatar = frame : controls.amberAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "LF",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      lenaText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [lenaName, lenaAddress],
+
+        lenaName = text {
+          fill: palette.colors.text-primary,
+          contents: "Lena Fischer",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        lenaAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "lena.fischer@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      lenaMore = frame : controls.quietCount {
+        countLabel {
+          contents: "+1"
+        }
+      }
+    }
+
+    groupM = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupMLabel,
+
+      groupMLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "M",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    marcusRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [marcusAvatar, marcusText],
+
+      marcusAvatar = frame : controls.avatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "MC",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      marcusText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [marcusName, marcusAddress],
+
+        marcusName = text {
+          fill: palette.colors.text-primary,
+          contents: "Marcus Chen",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        marcusAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "marcus.chen@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    groupO = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupOLabel,
+
+      groupOLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "O",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    omarRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [omarAvatar, omarText],
+
+      omarAvatar = frame : controls.tealAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "OH",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      omarText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [omarName, omarAddress],
+
+        omarName = text {
+          fill: palette.colors.text-primary,
+          contents: "Omar Haddad",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        omarAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "omar.haddad@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+
+    groupS = frame {
+      width: 100%,
+      layout: {stack: {}},
+      padding: [
+        metrics.lengths.space-3,
+        metrics.lengths.space-3,
+        metrics.lengths.space-1
+      ],
+      children: groupSLabel,
+
+      groupSLabel = text {
+        fill: palette.colors.text-subtle,
+        contents: "S",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+    }
+
+    samiraRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: {color: palette.colors.hover, opacity: 0},
+      border: {color: palette.colors.accent, opacity: 0},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [samiraAvatar, samiraText],
+
+      samiraAvatar = frame : controls.amberAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          contents: "SP",
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      samiraText = frame {
+        width: 260px,
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [samiraName, samiraAddress],
+
+        samiraName = text {
+          fill: palette.colors.text-primary,
+          contents: "Samira Patel",
+          font-size: typo.typeScale.body,
+          font-style: "Medium"
+        }
+
+        samiraAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "samira.patel@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+  }
+
+  contactDetail = frame {
+    doc: "Cached fields only: display name and up to 16 addresses in provider order, at most 2,000 contacts, synced read-only through MailActionReadContacts. No create, edit or delete.",
+    width: 704px,
+    height: 848px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-6}},
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    shadow: [
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-ambient,
+          offset: point(0px, 1px),
+          blur-radius: 3px
+        }
+      },
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-key,
+          offset: point(0px, 12px),
+          blur-radius: 32px,
+          spread: -8px
+        }
+      }
+    ],
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    padding: 40px,
+    children: [identity, detailActions, addressesSection, readOnlyNote],
+
+    identity = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-5}},
+      children: [identityAvatar, identityText],
+
+      identityAvatar = frame : controls.violetAvatar {
+        width: metrics.lengths.avatar-xl,
+        height: metrics.lengths.avatar-xl,
+
+        initials {
+          contents: "ER",
+          font-size: 22
+        }
+      }
+
+      identityText = frame {
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [identityName, identityCaption],
+
+        identityName = text {
+          fill: palette.colors.text-primary,
+          contents: "Elena Rostova",
+          font-size: typo.typeScale.title,
+          font-style: "SemiBold",
+          letter-spacing: -1%
+        }
+
+        identityCaption = text {
+          fill: palette.colors.text-subtle,
+          contents: "3 email addresses",
+          font-size: 13
+        }
+      }
+    }
+
+    detailActions = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: newMailButton,
+
+      newMailButton = frame : buttons.primaryButton {
+        doc: "Opens the composer addressed to the primary address.",
+        padding-left: metrics.lengths.space-4,
+        padding-right: metrics.lengths.space-4,
+
+        glyph {
+          contents: composeGlyph
+        }
+
+        label {
+          contents: "New mail"
+        }
+      }
+    }
+
+    addressesSection = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+      children: [addressesHeading, addressCard],
+
+      addressesHeading = text {
+        fill: palette.colors.text-subtle,
+        contents: "Email addresses",
+        font-size: typo.typeScale.caption,
+        font-style: "SemiBold"
+      }
+
+      addressCard = frame {
+        width: 100%,
+        layout: {stack: {direction: .column}},
+        fill: palette.colors.surface-sunken,
+        border: palette.colors.hairline,
+        corner-radius: metrics.lengths.radius-m,
+        corner-smoothing: 0.6,
+        overflow: .clip,
+        children: [address1, address2, address3],
+
+        address1 = frame {
+          width: 100%,
+          height: 52px,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          padding: [0px, metrics.lengths.space-3, 0px, metrics.lengths.space-4],
+          children: [address1Lead, address1Copy],
+
+          address1Lead = frame {
+            layout: {
+              stack: {align-items: .center, item-gap: metrics.lengths.space-3}
+            },
+            children: [address1Icon, address1Text, address1Tag],
+
+            address1Icon = asset {
+              width: 18px,
+              height: 18px,
+              fill: palette.colors.text-muted,
+              contents: mailGlyph
+            }
+
+            address1Text = text {
+              fill: palette.colors.text-primary,
+              contents: "elena.rostova@example.test",
+              font-size: typo.typeScale.body
+            }
+
+            address1Tag = frame {
+              height: 20px,
+              layout: {stack: {align-items: .center}},
+              fill: palette.colors.accent-soft,
+              corner-radius: metrics.lengths.radius-pill,
+              padding: [0px, 8px],
+              children: address1TagLabel,
+
+              address1TagLabel = text {
+                fill: palette.colors.accent-text,
+                contents: "Primary",
+                font-size: 11,
+                font-style: "SemiBold"
+              }
+            }
+          }
+
+          address1Copy = frame : buttons.glassButton {
+            height: metrics.lengths.control-height-s,
+
+            glyph {
+              contents: copyGlyph
+            }
+
+            label {
+              contents: "Copy address",
+              font-size: 13
+            }
+          }
+        }
+
+        address2 = frame {
+          width: 100%,
+          height: 52px,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          border: {color: palette.colors.hairline, sides: .top},
+          padding: [0px, metrics.lengths.space-3, 0px, metrics.lengths.space-4],
+          children: [address2Lead, address2Copy],
+
+          address2Lead = frame {
+            layout: {
+              stack: {align-items: .center, item-gap: metrics.lengths.space-3}
+            },
+            children: [address2Icon, address2Text],
+
+            address2Icon = asset {
+              width: 18px,
+              height: 18px,
+              fill: palette.colors.text-muted,
+              contents: mailGlyph
+            }
+
+            address2Text = text {
+              fill: palette.colors.text-primary,
+              contents: "e.rostova@example.test",
+              font-size: typo.typeScale.body
+            }
+          }
+
+          address2Copy = frame : buttons.glassButton {
+            height: metrics.lengths.control-height-s,
+
+            glyph {
+              contents: copyGlyph
+            }
+
+            label {
+              contents: "Copy address",
+              font-size: 13
+            }
+          }
+        }
+
+        address3 = frame {
+          width: 100%,
+          height: 52px,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          border: {color: palette.colors.hairline, sides: .top},
+          padding: [0px, metrics.lengths.space-3, 0px, metrics.lengths.space-4],
+          children: [address3Lead, address3Copy],
+
+          address3Lead = frame {
+            layout: {
+              stack: {align-items: .center, item-gap: metrics.lengths.space-3}
+            },
+            children: [address3Icon, address3Text],
+
+            address3Icon = asset {
+              width: 18px,
+              height: 18px,
+              fill: palette.colors.text-muted,
+              contents: mailGlyph
+            }
+
+            address3Text = text {
+              fill: palette.colors.text-primary,
+              contents: "elena@studio.example.test",
+              font-size: typo.typeScale.body
+            }
+          }
+
+          address3Copy = frame : buttons.glassButton {
+            height: metrics.lengths.control-height-s,
+
+            glyph {
+              contents: copyGlyph
+            }
+
+            label {
+              contents: "Copy address",
+              font-size: 13
+            }
+          }
+        }
+      }
+    }
+
+    readOnlyNote = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [readOnlyIcon, readOnlyText],
+
+      readOnlyIcon = asset {
+        width: 14px,
+        height: 14px,
+        fill: palette.colors.text-subtle,
+        contents: infoGlyph
+      }
+
+      readOnlyText = text {
+        fill: palette.colors.text-subtle,
+        contents: "Contacts are read-only here. They sync from your Microsoft 365 account.",
+        font-size: typo.typeScale.caption
+      }
+    }
+  }
+}
+
+export addressBookUnsupported = frame : addressBookWorkspace {
+  doc: "Exchange Server account: the provider has no MailActionReadContacts, so there are no contacts to show.",
+  left: 0px,
+  top: 1300px,
+
+  titleBar {
+    center {
+      search {
+        doc: .nil,
+        opacity: 0.5
+      }
+    }
+
+    leading {
+      sidebarToggle {
+        doc: .nil
+      }
+    }
+  }
+
+  body {
+    overrides: [
+      insert(unsupportedPane, after = addressBookWorkspace.contactDetail)
+    ],
+
+    sidebar {
+      sidebarBody {
+        contactSummary {
+          syncState {
+            syncStateIcon {
+              fill[0].color: palette.colors.text-subtle,
+              contents: infoGlyph
+            }
+
+            syncStateLabel {
+              contents: "Contacts aren't available"
+            }
+          }
+
+          summaryDivider {
+            display: .none
+          }
+
+          indexHeading {
+            display: .none
+          }
+
+          indexRow1 {
+            display: .none
+          }
+
+          indexRow2 {
+            display: .none
+          }
+
+          indexRow3 {
+            display: .none
+          }
+
+          indexRow4 {
+            display: .none
+          }
+
+          allContacts {
+            count {
+              contents: "0"
+            }
+          }
+        }
+      }
+
+      accountBadge {
+        accountText {
+          accountAddress {
+            contents: "ada.lin@corp.example.test"
+          }
+        }
+      }
+    }
+
+    contactList {
+      display: .none
+    }
+
+    contactDetail {
+      display: .none
+    }
+  }
+
+  unsupportedPane = frame {
+    width: 1104px,
+    height: 848px,
+    layout: {
+      stack: {
+        direction: .column,
+        justify-content: .center,
+        align-items: .center,
+        item-gap: metrics.lengths.space-3
+      }
+    },
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: [unsupportedTile, unsupportedTitle, unsupportedBody],
+
+    unsupportedTile = frame {
+      width: 56px,
+      height: 56px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: palette.colors.active,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-l,
+      children: unsupportedIcon,
+
+      unsupportedIcon = asset {
+        width: 28px,
+        height: 28px,
+        fill: palette.colors.text-subtle,
+        contents: addressBookGlyph
+      }
+    }
+
+    unsupportedTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "Contacts aren't available for this account",
+      font-size: typo.typeScale.subtitle,
+      font-style: "SemiBold"
+    }
+
+    unsupportedBody = text {
+      width: 420px,
+      fill: palette.colors.text-subtle,
+      contents: "Einfach Mail can't read contacts from Exchange Server accounts. Mail and Calendar work as usual.",
+      font-size: typo.typeScale.body,
+      line-height: typo.typeScale.line-body,
+      align: .center
+    }
+  }
+}

@@ -4,16 +4,19 @@ import "design/tokens/typography.elyx" as typo
 import "internal/ui/icons/assets/tray.svg" as trayGlyph
 import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
 
-// Folder row. The count is quiet at rest; the selected row adds a frosted
-// accent pill and a WinUI-style vertical indicator.
+// Secondary sidebar row: folder, calendar section or settings page. The
+// count is quiet at rest; the selected row adds an accent pill and a short
+// vertical indicator.
 @variants(selectedNavItem)
 export navItem = frame {
   meta: {code: "internal/ui/components/nav_item.go#NavItem"},
   left: 0px,
   top: 0px,
-  width: 240px,
+  width: 224px,
   height: metrics.lengths.nav-item-height,
   layout: {stack: {justify-content: .space-between, align-items: .center}},
+  fill: {color: palette.colors.selected, opacity: 0},
+  border: {color: palette.colors.glass-rim, opacity: 0},
   corner-radius: metrics.lengths.radius-s,
   corner-smoothing: 0.6,
   padding: [0px, 10px, 0px, metrics.lengths.space-3],
@@ -21,7 +24,7 @@ export navItem = frame {
 
   indicator = frame {
     left: 0px,
-    top: 10px,
+    top: 9px,
     width: 3px,
     height: 16px,
     display: .none,
@@ -31,7 +34,7 @@ export navItem = frame {
   }
 
   lead = frame {
-    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+    layout: {stack: {align-items: .center, item-gap: 10px}},
     children: [glyph, navLabel],
 
     glyph = asset {
@@ -57,11 +60,10 @@ export navItem = frame {
 }
 
 export selectedNavItem = frame : navItem {
-  left: 280px,
+  left: 260px,
   top: 0px,
-  border[0].color: palette.colors.glass-rim,
   border[0].opacity: 0.6,
-  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
 
   count {
     fill[0].color: palette.colors.accent-text,
@@ -83,53 +85,80 @@ export selectedNavItem = frame : navItem {
   }
 }
 
-// Bottom destination tab: icon over caption, sized for three across.
-@variants(selectedDestinationTab)
-export destinationTab = frame {
+// App rail destination: an icon-only 40 px tile whose accessible name and
+// tooltip carry the label. The selected tile is an accent pill with an
+// indicator on the rail's left edge. The badge is the Inbox unread count,
+// hidden at zero.
+@variants(selectedRailItem)
+export railItem = frame {
   meta: {code: "internal/ui/components/nav_item.go#NavItem"},
   left: 0px,
   top: 80px,
-  width: 72px,
-  layout: {
-    stack: {
-      direction: .column,
-      align-items: .center,
-      item-gap: metrics.lengths.space-1
-    }
-  },
+  width: metrics.lengths.rail-item,
+  height: metrics.lengths.rail-item,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: {color: palette.colors.selected, opacity: 0},
+  border: {color: palette.colors.glass-rim, opacity: 0},
   corner-radius: 10px,
   corner-smoothing: 0.6,
-  padding: [metrics.lengths.space-2, 0px, 6px],
-  children: [tabGlyph, tabLabel],
+  children: [railIndicator, railGlyph, railBadge],
 
-  tabGlyph = asset {
+  railIndicator = frame {
+    left: -8px,
+    top: 12px,
+    width: 3px,
+    height: 16px,
+    display: .none,
+    ignore-stack: .true,
+    fill: palette.colors.accent,
+    corner-radius: 2px
+  }
+
+  railGlyph = asset {
     width: metrics.lengths.icon-m,
     height: metrics.lengths.icon-m,
     fill: palette.colors.text-muted,
     contents: mailGlyph
   }
 
-  tabLabel = text {
-    fill: palette.colors.text-muted,
-    contents: "Mail",
-    font-size: typo.typeScale.caption,
-    font-style: "Medium"
+  railBadge = frame {
+    left: 22px,
+    top: 3px,
+    height: 16px,
+    min-width: 16px,
+    display: .none,
+    ignore-stack: .true,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.accent,
+    border: {
+      color: palette.colors.surface-card,
+      width: 1.5px,
+      position: .outside
+    },
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 4px],
+    children: railBadgeLabel,
+
+    railBadgeLabel = text {
+      fill: palette.colors.on-accent,
+      contents: "12",
+      font-size: 10,
+      font-style: "SemiBold"
+    }
   }
 }
 
-export selectedDestinationTab = frame : destinationTab {
-  left: 120px,
+export selectedRailItem = frame : railItem {
+  left: 80px,
   top: 80px,
-  border[0].color: palette.colors.glass-rim,
   border[0].opacity: 0.6,
-  fill[0].color: palette.colors.selected,
+  fill[0].opacity: 1,
 
-  tabLabel {
-    fill[0].color: palette.colors.accent-text,
-    font-style: "SemiBold"
+  railGlyph {
+    fill[0].color: palette.colors.accent
   }
 
-  tabGlyph {
-    fill[0].color: palette.colors.accent
+  railIndicator {
+    display: .visible
   }
 }

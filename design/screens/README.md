@@ -1,15 +1,21 @@
 # Screens
 
-All screens are 1440×900.
+App screens are 1440×900.
 
-- `mail.elyx`: `mailWorkspace`, and `mailComposerOpen` with the composer over
-  the dimmed workspace.
-- `calendar.elyx`: `calendarWorkspace`, a work week with the details panel.
+- `mail.elyx`: `mailWorkspace`, `mailWorkspaceCollapsed` (sidebar hidden,
+  wider reading pane), `mailComposerInline` (composer in the reading pane's
+  slot) and `composeWindow` (the composer popped out into a 960×760 window).
+- `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
+  invitation open in the details panel, and `calendarWorkspaceCollapsed`.
+- `address-book.elyx`: `addressBookWorkspace` with read-only cached
+  contacts, and `addressBookUnsupported` for an account without contact
+  reads.
 - `settings-accounts.elyx`: `settingsAccounts`, adding an Exchange Server
   account with the simplified #705 form.
-- `overview.elyx`: the three workspaces side by side, linked by connections
-  from the destination tabs.
+- `context-menus.elyx`: every right-click menu over the surface it opens
+  from.
+- `overview.elyx`: the four destinations linked from the app rail, and the
+  inline composer linked to the popped-out window by Pop out and Dock back.
 
-The week grid and mini month in `calendar.elyx` were generated from a list of
-events and dates, so edit them as data: an event's `top` is
-`13 + (start hour − 8) × 72` px and its height is `duration × 72 − 3` px.
+`calendar.elyx` is data: an event's `top` is
+`13 + (start hour − 8) × 64` px and its height is `duration × 64 − 3` px.

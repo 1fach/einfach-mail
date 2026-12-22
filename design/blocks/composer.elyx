@@ -3,7 +3,7 @@ import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
-import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "design/assets/icons/open-external.svg" as popOutGlyph
 import "internal/ui/icons/assets/paperclip.svg" as attachGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sendGlyph
 import "design/assets/icons/text-b.svg" as boldGlyph
@@ -16,43 +16,43 @@ import "design/assets/icons/list-numbers.svg" as numbersGlyph
 import "design/assets/icons/quotes.svg" as quoteGlyph
 import "design/assets/icons/link.svg" as linkGlyph
 
-// Frosted floating composer. Rich text is on, with Bold and Link active for
-// the current selection.
-export composerModal = frame {
+// Composer card. Inline it takes the reading pane's slot; popped out it fills
+// its own window. Rich text is on, with Bold and Link active for the current
+// selection.
+export composerPane = frame {
   meta: {code: "internal/ui/mail/composer.go"},
   left: 0px,
   top: 0px,
-  width: 720px,
+  width: 704px,
+  height: 848px,
   layout: {stack: {direction: .column}},
-  fill: palette.colors.glass-modal,
-  border: [
-    palette.colors.glass-rim,
-    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
-  ],
+  fill: palette.colors.surface-card,
+  border: palette.colors.hairline,
   shadow: [
     {
       drop-shadow: {
         color: palette.colors.shadow-ambient,
-        offset: point(0px, 2px),
-        blur-radius: 6px
+        offset: point(0px, 1px),
+        blur-radius: 3px
       }
     },
     {
       drop-shadow: {
         color: palette.colors.shadow-key,
-        offset: point(0px, 24px),
-        blur-radius: 64px,
+        offset: point(0px, 12px),
+        blur-radius: 32px,
         spread: -8px
       }
     }
   ],
-  filter: {type: .background-blur, radius: 48px, saturation: 1.6},
-  corner-radius: metrics.lengths.radius-l,
+  corner-radius: metrics.lengths.radius-m,
   corner-smoothing: 0.6,
   overflow: .clip,
   children: [
     composerHeader,
+    fromField,
     recipientsField,
+    ccField,
     subjectField,
     formatRow,
     editor,
@@ -64,7 +64,7 @@ export composerModal = frame {
     width: 100%,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
     padding: [14px, metrics.lengths.space-3, 10px, metrics.lengths.space-6],
-    children: [composerTitle, closeButton],
+    children: [composerTitle, windowAction],
 
     composerTitle = text {
       fill: palette.colors.text-primary,
@@ -73,18 +73,44 @@ export composerModal = frame {
       font-style: "SemiBold"
     }
 
-    closeButton = frame : buttons.iconButton {
+    windowAction = frame : buttons.glassButton {
       glyph {
-        width: 18px,
-        height: 18px,
-        contents: closeGlyph
+        contents: popOutGlyph
       }
+
+      label {
+        contents: "Pop out",
+        font-size: 13
+      }
+    }
+  }
+
+  fromField = frame {
+    width: 100%,
+    height: 44px,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-6],
+    children: [fromLabel, fromValue],
+
+    fromLabel = text {
+      width: 64px,
+      fill: palette.colors.text-subtle,
+      contents: "From",
+      font-size: typo.typeScale.body
+    }
+
+    fromValue = text {
+      fill: palette.colors.text-primary,
+      subrange: {range: [8, 30], fill: palette.colors.text-subtle},
+      contents: "Ada Lin  ada.lin@example.test",
+      font-size: typo.typeScale.body
     }
   }
 
   recipientsField = frame {
     width: 100%,
-    height: 48px,
+    height: 44px,
     layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
     border: {color: palette.colors.hairline, sides: .top},
     padding: [0px, metrics.lengths.space-6],
@@ -150,9 +176,51 @@ export composerModal = frame {
     }
   }
 
+  ccField = frame {
+    width: 100%,
+    height: 44px,
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-6],
+    children: [ccLabel, samiraRecipient],
+
+    ccLabel = text {
+      width: 64px,
+      fill: palette.colors.text-subtle,
+      contents: "Cc",
+      font-size: typo.typeScale.body
+    }
+
+    samiraRecipient = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-pill,
+      padding: [0px, 10px, 0px, 3px],
+      children: [samiraAvatar, samiraName],
+
+      samiraAvatar = frame : controls.amberAvatar {
+        width: 22px,
+        height: 22px,
+
+        initials {
+          font-size: 10
+        }
+      }
+
+      samiraName = text {
+        fill: palette.colors.text-primary,
+        contents: "Samira Patel",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+  }
+
   subjectField = frame {
     width: 100%,
-    height: 48px,
+    height: 44px,
     layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
     border: {color: palette.colors.hairline, sides: [.top, .bottom]},
     padding: [0px, metrics.lengths.space-6],
@@ -300,7 +368,7 @@ export composerModal = frame {
 
   editor = frame {
     width: 100%,
-    height: 236px,
+    height: 436px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
     fill: palette.colors.surface-card,
     border: {color: palette.colors.hairline, sides: [.top, .bottom]},
@@ -376,13 +444,13 @@ export composerModal = frame {
 
     footerActions = frame {
       layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
-      children: [cancelButton, saveDraftButton, sendButton],
+      children: [discardButton, saveDraftButton, sendButton],
 
-      cancelButton = frame : buttons.glassButton {
+      discardButton = frame : buttons.glassButton {
         overrides: [remove(buttons.button.glyph)],
 
         label {
-          contents: "Cancel"
+          contents: "Discard"
         }
       }
 

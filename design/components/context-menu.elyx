@@ -1,0 +1,210 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "internal/ui/icons/assets/arrow-bend-up-left.svg" as replyGlyph
+import "internal/ui/icons/assets/note-pencil.svg" as renameGlyph
+import "internal/ui/icons/assets/magnifying-glass.svg" as searchGlyph
+import "internal/ui/icons/assets/trash.svg" as trashGlyph
+
+// One menu command: icon, label and an optional shortcut hint. The hint shows
+// only for a command with a real key binding.
+@variants(hoveredMenuItem, disabledMenuItem, destructiveMenuItem)
+export menuItem = frame {
+  meta: {code: "internal/ui/mail/navigation.go"},
+  left: 0px,
+  top: 0px,
+  width: 238px,
+  height: metrics.lengths.menu-row-height,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  fill: {color: palette.colors.selected, opacity: 0},
+  corner-radius: metrics.lengths.radius-xs,
+  corner-smoothing: 0.6,
+  padding: [0px, 10px, 0px, 8px],
+  children: [itemLead, itemShortcut],
+
+  itemLead = frame {
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    children: [itemIcon, itemLabel],
+
+    itemIcon = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.text-muted,
+      contents: replyGlyph
+    }
+
+    itemLabel = text {
+      fill: palette.colors.text-primary,
+      contents: "Reply",
+      font-size: 13
+    }
+  }
+
+  itemShortcut = text {
+    display: .none,
+    fill: palette.colors.text-subtle,
+    contents: "Ctrl+F",
+    font-size: typo.typeScale.caption
+  }
+}
+
+// Pointer or keyboard focus: an accent wash, the same in both appearances.
+export hoveredMenuItem = frame : menuItem {
+  left: 280px,
+  top: 0px,
+  fill[0].opacity: 1,
+
+  itemLead {
+    itemIcon {
+      fill[0].color: palette.colors.accent
+    }
+  }
+}
+
+export disabledMenuItem = frame : menuItem {
+  left: 560px,
+  top: 0px,
+
+  itemLead {
+    itemIcon {
+      fill[0].color: palette.colors.text-disabled
+    }
+
+    itemLabel {
+      fill[0].color: palette.colors.text-disabled
+    }
+  }
+}
+
+// Destructive command: danger ink, always last in its menu and always behind
+// a confirmation dialog.
+export destructiveMenuItem = frame : menuItem {
+  left: 840px,
+  top: 0px,
+
+  itemLead {
+    itemIcon {
+      fill[0].color: palette.colors.danger,
+      contents: trashGlyph
+    }
+
+    itemLabel {
+      fill[0].color: palette.colors.danger,
+      contents: "Delete"
+    }
+  }
+}
+
+export menuSeparator = frame {
+  left: 0px,
+  top: 60px,
+  width: 238px,
+  height: 9px,
+  layout: {stack: {align-items: .center}},
+  padding: [0px, metrics.lengths.space-2],
+  children: separatorRule,
+
+  separatorRule = frame {
+    width: 100%,
+    height: 1px,
+    fill: palette.colors.hairline-strong
+  }
+}
+
+// Frosted popover panel. Instances insert their own items.
+export menuPanel = frame {
+  meta: {code: "internal/ui/mail/navigation.go"},
+  left: 0px,
+  top: 120px,
+  width: metrics.lengths.menu-width,
+  layout: {stack: {direction: .column, item-gap: 1px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.8, position: .outside}
+  ],
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 16px),
+        blur-radius: 40px,
+        spread: -4px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 40px, saturation: 1.8},
+  corner-radius: 10px,
+  corner-smoothing: 0.6,
+  padding: 5px
+}
+
+// Every row state in one panel.
+menuAnatomy = frame : menuPanel {
+  doc: "Row states: rest, hover or focus, disabled, a real shortcut hint, separator, destructive.",
+  left: 0px,
+  top: 200px,
+  overrides: [
+    insert(restRow, after = .nil),
+    insert(hoverRow, after = restRow),
+    insert(disabledRow, after = hoverRow),
+    insert(shortcutRow, after = disabledRow),
+    insert(anatomySeparator, after = shortcutRow),
+    insert(dangerRow, after = anatomySeparator)
+  ],
+
+  restRow = frame : menuItem {}
+
+  hoverRow = frame : hoveredMenuItem {
+    itemLead {
+      itemIcon {
+        contents: renameGlyph
+      }
+
+      itemLabel {
+        contents: "Rename…"
+      }
+    }
+  }
+
+  disabledRow = frame : disabledMenuItem {
+    itemLead {
+      itemLabel {
+        contents: "Reply all"
+      }
+    }
+  }
+
+  shortcutRow = frame : menuItem {
+    itemLead {
+      itemIcon {
+        contents: searchGlyph
+      }
+
+      itemLabel {
+        contents: "Search mail"
+      }
+    }
+
+    itemShortcut {
+      display: .visible
+    }
+  }
+
+  anatomySeparator = frame : menuSeparator {}
+
+  dangerRow = frame : destructiveMenuItem {
+    itemLead {
+      itemLabel {
+        contents: "Delete folder…"
+      }
+    }
+  }
+}

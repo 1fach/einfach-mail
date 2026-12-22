@@ -1,5 +1,6 @@
 import "design/screens/mail.elyx" as mail
 import "design/screens/calendar.elyx" as calendar
+import "design/screens/address-book.elyx" as addressBook
 import "design/screens/settings-accounts.elyx" as settings
 
 file {
@@ -10,48 +11,104 @@ mailScreen = frame : mail.mailWorkspace {
   left: 0px,
   top: 0px,
 
-  sidebar {
-    destinationBar {
-      settingsTab {
-        connections[0].target: settingsScreen,
-        connections[0].label: "Settings",
-        connections[0].route: [{y: 540px}]
+  body {
+    rail {
+      destinations {
+        calendarItem {
+          connections[0].target: calendarScreen,
+          connections[0].label: "Calendar",
+          connections[0].route: [{y: -80px}]
+        }
       }
+    }
 
-      calendarTab {
-        connections[0].target: calendarScreen,
-        connections[0].label: "Calendar",
-        connections[0].route: [{y: 540px}]
+    sidebar {
+      primaryAction {
+        connections[0].target: composerScreen,
+        connections[0].label: "New mail",
+        connections[0].route: [{y: 1100px}]
       }
     }
   }
 }
 
 calendarScreen = frame : calendar.calendarWorkspace {
-  left: 1920px,
+  left: 1840px,
   top: 0px,
 
-  sidebar {
-    destinationBar {
-      mailTab {
-        connections[0].target: mailScreen,
-        connections[0].label: "Mail",
-        connections[0].route: [{y: 540px}]
+  body {
+    rail {
+      destinations {
+        addressBookItem {
+          connections[0].target: addressBookScreen,
+          connections[0].label: "Address Book",
+          connections[0].route: [{y: -80px}]
+        }
+      }
+    }
+  }
+}
+
+addressBookScreen = frame : addressBook.addressBookWorkspace {
+  left: 3680px,
+  top: 0px,
+
+  body {
+    rail {
+      settingsItem {
+        connections[0].target: settingsScreen,
+        connections[0].label: "Settings",
+        connections[0].route: [{y: -80px}]
       }
     }
   }
 }
 
 settingsScreen = frame : settings.settingsAccounts {
-  left: 3840px,
+  left: 5520px,
   top: 0px,
 
-  sidebar {
-    destinationBar {
-      calendarTab {
-        connections[0].target: calendarScreen,
-        connections[0].label: "Calendar",
-        connections[0].route: [{y: 540px}]
+  body {
+    rail {
+      destinations {
+        mailItem {
+          connections[0].target: mailScreen,
+          connections[0].label: "Mail",
+          connections[0].route: [{y: 1040px}]
+        }
+      }
+    }
+  }
+}
+
+composerScreen = frame : mail.mailComposerInline {
+  left: 0px,
+  top: 1300px,
+
+  body {
+    composer {
+      composerHeader {
+        windowAction {
+          connections[0].target: composeWindowScreen,
+          connections[0].label: "Pop out"
+        }
+      }
+    }
+  }
+}
+
+composeWindowScreen = frame : mail.composeWindow {
+  left: 1840px,
+  top: 1300px,
+
+  body {
+    composer {
+      composerHeader {
+        windowAction {
+          connections[0].target: composerScreen,
+          connections[0].label: "Dock back",
+          connections[0].route: [{y: 820px}]
+        }
       }
     }
   }
