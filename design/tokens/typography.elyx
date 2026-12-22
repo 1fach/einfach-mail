@@ -1,0 +1,14 @@
+// Type ramp for Adwaita Sans. Sizes match internal/ui/theme/tokens.go
+// (caption 12, body 14, subtitle 20, title 24); weight, not size, separates
+// body from strong body.
+export typeScale = tokens {
+  caption: 12,
+  body: 14,
+  body-large: 15,
+  subtitle: 17,
+  heading: 20,
+  title: 24,
+  line-tight: 1.2,
+  line-body: 1.45,
+  line-reading: 1.6
+}

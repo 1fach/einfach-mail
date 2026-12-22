@@ -1,0 +1,56 @@
+import "design/tokens/colors.elyx" as palette
+import "design/blocks/window-shell.elyx" as shell
+import "design/blocks/sidebar.elyx" as sidebars
+import "design/blocks/message-list.elyx" as lists
+import "design/blocks/reading-pane.elyx" as readers
+import "design/blocks/composer-modal.elyx" as composers
+
+export mailWorkspace = frame : shell.windowShell {
+  doc: "Mail with Inbox selected and a message open in its text-only default.",
+  meta: {code: "internal/ui/mail/reader.go"},
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(sidebar, after = .nil),
+    insert(messageList, after = sidebar),
+    insert(readingPane, after = messageList)
+  ],
+
+  sidebar = frame : sidebars.mailSidebar {}
+
+  messageList = frame : lists.messageListPane {}
+
+  readingPane = frame : readers.readingPane {}
+}
+
+export mailComposerOpen = frame {
+  doc: "New message composer floating over the dimmed workspace.",
+  meta: {code: "internal/ui/mail/composer.go"},
+  left: 1840px,
+  top: 0px,
+  width: 1440px,
+  height: 900px,
+  overflow: .clip,
+  children: [workspace, scrim, composer],
+
+  workspace = frame : mailWorkspace {
+    doc: .nil,
+    left: 0px,
+    top: 0px
+  }
+
+  scrim = frame {
+    doc: "Dims and softly blurs the workspace behind the composer.",
+    left: 0px,
+    top: 0px,
+    width: 1440px,
+    height: 900px,
+    fill: palette.colors.scrim,
+    filter: {type: .background-blur, radius: 6px}
+  }
+
+  composer = frame : composers.composerModal {
+    left: 360px,
+    top: 104px
+  }
+}

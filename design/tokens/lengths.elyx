@@ -1,0 +1,33 @@
+// 4 px spacing grid, corner radii, pane widths and icon sizes. Mirrors
+// internal/ui/theme/tokens.go where the app already defines a value.
+export lengths = tokens {
+  space-0: 2,
+  space-1: 4,
+  space-2: 8,
+  space-3: 12,
+  space-4: 16,
+  space-5: 20,
+  space-6: 24,
+  space-8: 32,
+  space-10: 40,
+  radius-xs: 6,
+  radius-s: 8,
+  radius-m: 12,
+  radius-l: 16,
+  radius-pill: 999,
+  window-width: 1440,
+  window-height: 900,
+  window-inset: 8,
+  sidebar-width: 264,
+  list-width: 400,
+  details-width: 304,
+  control-height: 32,
+  control-height-s: 28,
+  nav-item-height: 36,
+  icon-xs: 14,
+  icon-s: 16,
+  icon-m: 20,
+  avatar-s: 28,
+  avatar-m: 36,
+  avatar-l: 40
+}

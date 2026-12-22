@@ -1,0 +1,82 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+
+// Timed event in the week grid: a tinted glass chip with a calendar-colored
+// edge. Placed freeform inside a day column; height follows duration.
+@variants(teamEvent, deadlineEvent, selectedEvent)
+export eventChip = frame {
+  meta: {code: "internal/ui/calendar/timeline.go"},
+  left: 0px,
+  top: 0px,
+  width: 148px,
+  height: 64px,
+  layout: {stack: {direction: .column, item-gap: 2px}},
+  fill: palette.colors.calendar-primary-soft,
+  border: {color: palette.colors.glass-rim, opacity: 0.5},
+  filter: {type: .background-blur, radius: 12px},
+  corner-radius: metrics.lengths.radius-s,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  padding: [6px, metrics.lengths.space-2, 6px, metrics.lengths.space-3],
+  children: [edge, eventTitle, eventTime],
+
+  edge = frame {
+    left: 0px,
+    top: 0px,
+    width: 3px,
+    height: 100%,
+    ignore-stack: .true,
+    fill: palette.colors.calendar-primary
+  }
+
+  eventTitle = text {
+    fill: palette.colors.calendar-ink,
+    contents: "Event",
+    font-size: 13,
+    font-style: "SemiBold"
+  }
+
+  eventTime = text {
+    fill: palette.colors.text-muted,
+    contents: "9:00 – 10:00",
+    font-size: typo.typeScale.caption
+  }
+}
+
+export teamEvent = frame : eventChip {
+  left: 180px,
+  top: 0px,
+  fill[0].color: palette.colors.calendar-team-soft,
+
+  edge {
+    fill[0].color: palette.colors.calendar-team
+  }
+}
+
+export deadlineEvent = frame : eventChip {
+  left: 360px,
+  top: 0px,
+  fill[0].color: palette.colors.calendar-deadlines-soft,
+
+  edge {
+    fill[0].color: palette.colors.calendar-deadlines
+  }
+}
+
+// The event open in the details panel.
+export selectedEvent = frame : eventChip {
+  left: 540px,
+  top: 0px,
+  border[0].color: palette.colors.calendar-team,
+  border[0].opacity: 1,
+  border[0].width: 1.5px,
+  fill[0].color: palette.colors.calendar-team-soft,
+  shadow[0].drop-shadow.blur-radius: 12px,
+  shadow[0].drop-shadow.color: palette.colors.shadow-key,
+  shadow[0].drop-shadow.offset: [0px, 4px],
+
+  edge {
+    fill[0].color: palette.colors.calendar-team
+  }
+}

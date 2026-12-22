@@ -1,0 +1,58 @@
+import "design/screens/mail.elyx" as mail
+import "design/screens/calendar.elyx" as calendar
+import "design/screens/settings-accounts.elyx" as settings
+
+file {
+  draw-connections: .true
+}
+
+mailScreen = frame : mail.mailWorkspace {
+  left: 0px,
+  top: 0px,
+
+  sidebar {
+    destinationBar {
+      settingsTab {
+        connections[0].target: settingsScreen,
+        connections[0].label: "Settings",
+        connections[0].route: [{y: 540px}]
+      }
+
+      calendarTab {
+        connections[0].target: calendarScreen,
+        connections[0].label: "Calendar",
+        connections[0].route: [{y: 540px}]
+      }
+    }
+  }
+}
+
+calendarScreen = frame : calendar.calendarWorkspace {
+  left: 1920px,
+  top: 0px,
+
+  sidebar {
+    destinationBar {
+      mailTab {
+        connections[0].target: mailScreen,
+        connections[0].label: "Mail",
+        connections[0].route: [{y: 540px}]
+      }
+    }
+  }
+}
+
+settingsScreen = frame : settings.settingsAccounts {
+  left: 3840px,
+  top: 0px,
+
+  sidebar {
+    destinationBar {
+      calendarTab {
+        connections[0].target: calendarScreen,
+        connections[0].label: "Calendar",
+        connections[0].route: [{y: 540px}]
+      }
+    }
+  }
+}
