@@ -40,7 +40,8 @@ export eventChip = frame {
   eventTime = text {
     fill: palette.colors.text-muted,
     contents: "9:00 – 10:00",
-    font-size: typo.typeScale.caption
+    font-size: typo.typeScale.caption,
+    font-style: "Medium"
   }
 }
 
@@ -64,19 +65,14 @@ export deadlineEvent = frame : eventChip {
   }
 }
 
-// The event open in the details panel.
+// The event open in the details panel: a solid rim in its calendar's color.
 export selectedEvent = frame : eventChip {
   left: 540px,
   top: 0px,
-  border[0].color: palette.colors.calendar-team,
+  border[0].color: palette.colors.calendar-primary,
   border[0].opacity: 1,
   border[0].width: 1.5px,
-  fill[0].color: palette.colors.calendar-team-soft,
   shadow[0].drop-shadow.blur-radius: 12px,
   shadow[0].drop-shadow.color: palette.colors.shadow-key,
-  shadow[0].drop-shadow.offset: [0px, 4px],
-
-  edge {
-    fill[0].color: palette.colors.calendar-team
-  }
+  shadow[0].drop-shadow.offset: [0px, 4px]
 }

@@ -2,62 +2,88 @@ import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/blocks/window-shell.elyx" as shell
-import "design/blocks/sidebar.elyx" as sidebars
 import "design/components/button.elyx" as buttons
 import "internal/ui/icons/assets/plus.svg" as plusGlyph
 import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/calendar-blank.svg" as whenGlyph
+import "design/blocks/sidebar.elyx" as sidebars
 import "design/components/event-chip.elyx" as events
+import "design/assets/icons/sidebar-expand.svg" as expandGlyph
 import "internal/ui/icons/assets/caret-left.svg" as prevGlyph
 import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
 import "internal/ui/icons/assets/user.svg" as organizerGlyph
+import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
 
+// The week grid and mini month are data: an event's top is
+// 13 + (start hour - 8) x 64 px and its height is duration x 64 - 3 px. Day
+// columns are 20% wide and events stretch between 4 px insets, so the grid
+// reflows when the sidebar collapses.
 export calendarWorkspace = frame : shell.windowShell {
-  doc: "Calendar work week with Tuesday's Design sync open in the details panel.",
+  doc: "Calendar work week with Tuesday's Design sync invitation open in the details panel.",
   meta: {code: "internal/ui/calendar/view.go"},
   left: 0px,
   top: 0px,
-  overrides: [
-    insert(sidebar, after = .nil),
-    insert(calendarMain, after = sidebar),
-    insert(detailsPanel, after = calendarMain)
-  ],
 
-  sidebar = frame : sidebars.glassSidebar {
-    destinationBar {
-      @with-variant(nav.selectedDestinationTab)
-      calendarTab {}
+  body {
+    overrides: [
+      insert(sidebar, after = shell.windowShell.body.rail),
+      insert(calendarMain, after = sidebar),
+      insert(detailsPanel, after = calendarMain)
+    ],
 
-      @with-variant(nav.destinationTab)
-      mailTab {}
+    rail {
+      destinations {
+        @with-variant(nav.selectedRailItem)
+        calendarItem {}
+
+        @with-variant(nav.railItem)
+        mailItem {}
+      }
     }
+  }
 
-    sidebarTop {
-      sidebarBody {
-        overrides: [
-          insert(miniMonth, after = .nil),
-          insert(calendarList, after = miniMonth)
-        ]
+  titleBar {
+    leading {
+      sidebarToggle {
+        doc: "Hides or shows the mini month and calendar list."
       }
 
-      primaryAction {
-        glyph {
-          contents: plusGlyph
-        }
+      contextTitle {
+        contents: "Calendar"
+      }
+    }
 
-        label {
-          contents: "New event"
-        }
+    center {
+      display: .none
+    }
+  }
+
+  sidebar = frame : sidebars.glassSidebar {
+    sidebarBody {
+      overrides: [
+        insert(miniMonth, after = .nil),
+        insert(calendarList, after = miniMonth)
+      ]
+    }
+
+    primaryAction {
+      glyph {
+        contents: plusGlyph
+      }
+
+      label {
+        contents: "New event"
       }
     }
   }
 
   miniMonth = frame {
     meta: {code: "internal/ui/calendar/minimonth.go"},
-    width: 240px,
+    width: 100%,
     layout: {stack: {direction: .column, item-gap: 2px}},
+    padding-top: metrics.lengths.space-1,
     children: [monthHeader, weekdays, week1, week2, week3, week4, week5],
 
     monthHeader = frame {
@@ -69,7 +95,7 @@ export calendarWorkspace = frame : shell.windowShell {
       monthLabel = text {
         fill: palette.colors.text-primary,
         contents: "January 2027",
-        font-size: typo.typeScale.body,
+        font-size: 13,
         font-style: "SemiBold"
       }
 
@@ -103,7 +129,7 @@ export calendarWorkspace = frame : shell.windowShell {
 
     weekdays = frame {
       width: 100%,
-      height: 24px,
+      height: 22px,
       layout: {stack: {align-items: .center, item-gap: 2px}},
       children: [
         weekday1,
@@ -116,7 +142,7 @@ export calendarWorkspace = frame : shell.windowShell {
       ],
 
       weekday1 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Mo",
         font-size: 11,
@@ -125,7 +151,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday2 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Tu",
         font-size: 11,
@@ -134,7 +160,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday3 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "We",
         font-size: 11,
@@ -143,7 +169,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday4 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Th",
         font-size: 11,
@@ -152,7 +178,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday5 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Fr",
         font-size: 11,
@@ -161,7 +187,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday6 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Sa",
         font-size: 11,
@@ -170,7 +196,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       weekday7 = text {
-        width: 32px,
+        width: 30px,
         fill: palette.colors.text-subtle,
         contents: "Su",
         font-size: 11,
@@ -186,7 +212,7 @@ export calendarWorkspace = frame : shell.windowShell {
       children: [dec28, dec29, dec30, dec31, jan01, jan02, jan03],
 
       dec28 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -201,7 +227,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       dec29 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -216,7 +242,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       dec30 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -231,7 +257,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       dec31 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -246,7 +272,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan01 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -261,7 +287,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan02 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -276,7 +302,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan03 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -298,7 +324,7 @@ export calendarWorkspace = frame : shell.windowShell {
       children: [jan04, jan05, jan06, jan07, jan08, jan09, jan10],
 
       jan04 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -313,7 +339,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan05 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -328,7 +354,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan06 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -343,7 +369,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan07 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -358,7 +384,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan08 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -373,7 +399,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan09 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -388,7 +414,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan10 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -411,7 +437,7 @@ export calendarWorkspace = frame : shell.windowShell {
       children: [jan11, jan12, jan13, jan14, jan15, jan16, jan17],
 
       jan11 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -426,7 +452,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan12 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         fill: palette.colors.accent,
@@ -442,7 +468,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan13 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -457,7 +483,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan14 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -472,7 +498,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan15 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -487,7 +513,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan16 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -502,7 +528,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan17 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -524,7 +550,7 @@ export calendarWorkspace = frame : shell.windowShell {
       children: [jan18, jan19, jan20, jan21, jan22, jan23, jan24],
 
       jan18 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -539,7 +565,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan19 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -554,7 +580,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan20 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -569,7 +595,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan21 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -584,7 +610,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan22 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -599,7 +625,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan23 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -614,7 +640,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan24 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -636,7 +662,7 @@ export calendarWorkspace = frame : shell.windowShell {
       children: [jan25, jan26, jan27, jan28, jan29, jan30, jan31],
 
       jan25 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -651,7 +677,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan26 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -666,7 +692,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan27 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -681,7 +707,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan28 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -696,7 +722,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan29 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -711,7 +737,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan30 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -726,7 +752,7 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       jan31 = frame {
-        width: 32px,
+        width: 30px,
         height: 28px,
         layout: {stack: {justify-content: .center, align-items: .center}},
         corner-radius: 14px,
@@ -743,15 +769,17 @@ export calendarWorkspace = frame : shell.windowShell {
   }
 
   calendarList = frame {
+    doc: "Swatch checkboxes show or hide each calendar. Only the primary calendar is editable; the others are read-only here.",
     meta: {code: "internal/ui/calendar/calendars.go"},
     width: 100%,
     layout: {stack: {direction: .column, item-gap: 2px}},
-    padding-top: metrics.lengths.space-5,
+    padding-top: metrics.lengths.space-4,
     children: [
       calendarsHeading,
       primaryCalendar,
       teamCalendar,
-      deadlinesCalendar
+      deadlinesCalendar,
+      holidaysCalendar
     ],
 
     calendarsHeading = frame {
@@ -762,7 +790,7 @@ export calendarWorkspace = frame : shell.windowShell {
 
       calendarsHeadingLabel = text {
         fill: palette.colors.text-subtle,
-        contents: "My calendars",
+        contents: "Calendars",
         font-size: typo.typeScale.caption,
         font-style: "SemiBold"
       }
@@ -773,11 +801,13 @@ export calendarWorkspace = frame : shell.windowShell {
     teamCalendar = frame : controls.teamToggle {}
 
     deadlinesCalendar = frame : controls.deadlinesToggle {}
+
+    holidaysCalendar = frame : controls.hiddenCalendarToggle {}
   }
 
   calendarMain = frame {
-    width: 840px,
-    height: 884px,
+    width: 800px,
+    height: 848px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
     children: [calendarToolbar, weekCard],
 
@@ -847,10 +877,8 @@ export calendarWorkspace = frame : shell.windowShell {
       }
 
       viewControls = frame {
-        layout: {
-          stack: {align-items: .center, item-gap: metrics.lengths.space-2}
-        },
-        children: [periodSwitch, layoutSwitch],
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        children: [periodSwitch, layoutSwitch, syncCalendars],
 
         periodSwitch = frame : controls.segmentedControl {
           overrides: [
@@ -898,12 +926,22 @@ export calendarWorkspace = frame : shell.windowShell {
             }
           }
         }
+
+        syncCalendars = frame : buttons.iconButton {
+          corner-radius: metrics.lengths.radius-pill,
+
+          glyph {
+            width: 18px,
+            height: 18px,
+            contents: syncGlyph
+          }
+        }
       }
     }
 
     weekCard = frame {
       width: 100%,
-      height: 832px,
+      height: 796px,
       layout: {stack: {direction: .column}},
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
@@ -931,158 +969,153 @@ export calendarWorkspace = frame : shell.windowShell {
 
       dayHeader = frame {
         width: 100%,
-        height: 68px,
+        height: 48px,
         layout: {stack: {align-items: .center}},
         border: {color: palette.colors.hairline, sides: .bottom},
-        children: [headerGutter, headMon, headTue, headWed, headThu, headFri],
-
-        headerGutter = frame {
-          width: 60px,
-          height: 1px
-        }
+        padding-left: 60px,
+        children: [headMon, headTue, headWed, headThu, headFri],
 
         headMon = frame {
-          width: 156px,
-          layout: {
-            stack: {direction: .column, align-items: .center, item-gap: 2px}
-          },
+          width: 20%,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding-left: metrics.lengths.space-3,
           children: [headMonWeekday, headMonDate],
 
           headMonWeekday = text {
             fill: palette.colors.text-subtle,
             contents: "Mon",
-            font-size: typo.typeScale.caption,
-            font-style: "SemiBold"
+            font-size: 13,
+            font-style: "Medium"
           }
 
           headMonDate = frame {
-            width: 32px,
-            height: 32px,
+            width: 28px,
+            height: 28px,
             layout: {stack: {justify-content: .center, align-items: .center}},
+            corner-radius: 14px,
             children: headMonNumber,
 
             headMonNumber = text {
               fill: palette.colors.text-primary,
               contents: "11",
-              font-size: typo.typeScale.subtitle,
+              font-size: typo.typeScale.body-large,
               font-style: "Medium"
             }
           }
         }
 
         headTue = frame {
-          width: 156px,
-          layout: {
-            stack: {direction: .column, align-items: .center, item-gap: 2px}
-          },
+          width: 20%,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding-left: metrics.lengths.space-3,
           children: [headTueWeekday, headTueDate],
 
           headTueWeekday = text {
             fill: palette.colors.accent-text,
             contents: "Tue",
-            font-size: typo.typeScale.caption,
+            font-size: 13,
             font-style: "SemiBold"
           }
 
           headTueDate = frame {
-            width: 32px,
-            height: 32px,
+            width: 28px,
+            height: 28px,
             layout: {stack: {justify-content: .center, align-items: .center}},
             fill: palette.colors.accent,
-            corner-radius: 16px,
+            corner-radius: 14px,
             children: headTueNumber,
 
             headTueNumber = text {
               fill: palette.colors.on-accent,
               contents: "12",
-              font-size: typo.typeScale.subtitle,
+              font-size: typo.typeScale.body-large,
               font-style: "SemiBold"
             }
           }
         }
 
         headWed = frame {
-          width: 156px,
-          layout: {
-            stack: {direction: .column, align-items: .center, item-gap: 2px}
-          },
+          width: 20%,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding-left: metrics.lengths.space-3,
           children: [headWedWeekday, headWedDate],
 
           headWedWeekday = text {
             fill: palette.colors.text-subtle,
             contents: "Wed",
-            font-size: typo.typeScale.caption,
-            font-style: "SemiBold"
+            font-size: 13,
+            font-style: "Medium"
           }
 
           headWedDate = frame {
-            width: 32px,
-            height: 32px,
+            width: 28px,
+            height: 28px,
             layout: {stack: {justify-content: .center, align-items: .center}},
+            corner-radius: 14px,
             children: headWedNumber,
 
             headWedNumber = text {
               fill: palette.colors.text-primary,
               contents: "13",
-              font-size: typo.typeScale.subtitle,
+              font-size: typo.typeScale.body-large,
               font-style: "Medium"
             }
           }
         }
 
         headThu = frame {
-          width: 156px,
-          layout: {
-            stack: {direction: .column, align-items: .center, item-gap: 2px}
-          },
+          width: 20%,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding-left: metrics.lengths.space-3,
           children: [headThuWeekday, headThuDate],
 
           headThuWeekday = text {
             fill: palette.colors.text-subtle,
             contents: "Thu",
-            font-size: typo.typeScale.caption,
-            font-style: "SemiBold"
+            font-size: 13,
+            font-style: "Medium"
           }
 
           headThuDate = frame {
-            width: 32px,
-            height: 32px,
+            width: 28px,
+            height: 28px,
             layout: {stack: {justify-content: .center, align-items: .center}},
+            corner-radius: 14px,
             children: headThuNumber,
 
             headThuNumber = text {
               fill: palette.colors.text-primary,
               contents: "14",
-              font-size: typo.typeScale.subtitle,
+              font-size: typo.typeScale.body-large,
               font-style: "Medium"
             }
           }
         }
 
         headFri = frame {
-          width: 156px,
-          layout: {
-            stack: {direction: .column, align-items: .center, item-gap: 2px}
-          },
+          width: 20%,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding-left: metrics.lengths.space-3,
           children: [headFriWeekday, headFriDate],
 
           headFriWeekday = text {
             fill: palette.colors.text-subtle,
             contents: "Fri",
-            font-size: typo.typeScale.caption,
-            font-style: "SemiBold"
+            font-size: 13,
+            font-style: "Medium"
           }
 
           headFriDate = frame {
-            width: 32px,
-            height: 32px,
+            width: 28px,
+            height: 28px,
             layout: {stack: {justify-content: .center, align-items: .center}},
+            corner-radius: 14px,
             children: headFriNumber,
 
             headFriNumber = text {
               fill: palette.colors.text-primary,
               contents: "15",
-              font-size: typo.typeScale.subtitle,
+              font-size: typo.typeScale.body-large,
               font-style: "Medium"
             }
           }
@@ -1091,11 +1124,12 @@ export calendarWorkspace = frame : shell.windowShell {
 
       allDayRow = frame {
         width: 100%,
-        height: 36px,
+        height: 32px,
         layout: {stack: {align-items: .center}},
         border: {color: palette.colors.hairline, sides: .bottom},
+        padding-left: 60px,
         children: [
-          allDayLabelCell,
+          allDayLabel,
           allDayMon,
           allDayTue,
           allDayWed,
@@ -1103,21 +1137,17 @@ export calendarWorkspace = frame : shell.windowShell {
           allDayFri
         ],
 
-        allDayLabelCell = frame {
-          width: 60px,
-          layout: {stack: {justify-content: .end}},
-          padding-right: metrics.lengths.space-2,
-          children: allDayLabel,
-
-          allDayLabel = text {
-            fill: palette.colors.text-subtle,
-            contents: "All day",
-            font-size: 11
-          }
+        allDayLabel = text {
+          left: 8px,
+          top: 9px,
+          ignore-stack: .true,
+          fill: palette.colors.text-subtle,
+          contents: "All day",
+          font-size: 11
         }
 
         allDayMon = frame {
-          width: 156px,
+          width: 20%,
           height: 100%,
           layout: {stack: {align-items: .center}},
           border: {color: palette.colors.hairline, sides: .left},
@@ -1125,7 +1155,7 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         allDayTue = frame {
-          width: 156px,
+          width: 20%,
           height: 100%,
           layout: {stack: {align-items: .center}},
           border: {color: palette.colors.hairline, sides: .left},
@@ -1133,7 +1163,7 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         allDayWed = frame {
-          width: 156px,
+          width: 20%,
           height: 100%,
           layout: {stack: {align-items: .center}},
           border: {color: palette.colors.hairline, sides: .left},
@@ -1141,7 +1171,7 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         allDayThu = frame {
-          width: 156px,
+          width: 20%,
           height: 100%,
           layout: {stack: {align-items: .center}},
           border: {color: palette.colors.hairline, sides: .left},
@@ -1149,27 +1179,25 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         allDayFri = frame {
-          width: 156px,
+          width: 20%,
           height: 100%,
           layout: {stack: {align-items: .center}},
           border: {color: palette.colors.hairline, sides: .left},
           padding: [0px, 4px],
           children: dueChip,
 
-          dueChip = frame {
+          dueChip = frame : events.deadlineEvent {
             width: 100%,
             height: 24px,
-            layout: {stack: {align-items: .center}},
-            fill: palette.colors.calendar-deadlines-soft,
-            corner-radius: metrics.lengths.radius-xs,
-            padding: [0px, metrics.lengths.space-2],
-            children: dueLabel,
+            padding-top: 0px,
+            padding-bottom: 0px,
+            layout.stack.align-items: .center,
+            layout.stack.direction: .row,
+            overrides: [remove(events.eventChip.eventTime)],
 
-            dueLabel = text {
-              fill: palette.colors.calendar-ink,
+            eventTitle {
               contents: "Q4 plan due",
-              font-size: typo.typeScale.caption,
-              font-style: "SemiBold"
+              font-size: typo.typeScale.caption
             }
           }
         }
@@ -1178,14 +1206,14 @@ export calendarWorkspace = frame : shell.windowShell {
       timeGrid = frame {
         meta: {code: "internal/ui/calendar/grid.go"},
         width: 100%,
-        height: 744px,
-        children: [hourLines, dayColumns, nowLine],
+        height: 716px,
+        children: [hourMarks, dayColumns],
 
-        hourLines = frame {
+        hourMarks = frame {
           left: 0px,
-          top: 4px,
-          width: 100%,
-          layout: {stack: {direction: .column}},
+          top: 0px,
+          right: 0px,
+          height: 100%,
           children: [
             hour08,
             hour09,
@@ -1201,376 +1229,288 @@ export calendarWorkspace = frame : shell.windowShell {
           ],
 
           hour08 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour08Label, hour08Rule],
+            left: 0px,
+            top: 4px,
+            right: 0px,
+            height: 16px,
+            children: [hour08Label, hour08Line],
 
-            hour08Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour08Text,
-
-              hour08Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "8 AM",
-                font-size: 11
-              }
+            hour08Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "8 AM",
+              font-size: 11,
+              align: .right
             }
 
-            hour08Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour08Line,
-
-              hour08Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour08Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour09 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour09Label, hour09Rule],
+            left: 0px,
+            top: 68px,
+            right: 0px,
+            height: 16px,
+            children: [hour09Label, hour09Line],
 
-            hour09Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour09Text,
-
-              hour09Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "9 AM",
-                font-size: 11
-              }
+            hour09Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "9 AM",
+              font-size: 11,
+              align: .right
             }
 
-            hour09Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour09Line,
-
-              hour09Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour09Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour10 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour10Label, hour10Rule],
+            left: 0px,
+            top: 132px,
+            right: 0px,
+            height: 16px,
+            children: [hour10Label, hour10Line],
 
-            hour10Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour10Text,
-
-              hour10Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "10 AM",
-                font-size: 11
-              }
+            hour10Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "10 AM",
+              font-size: 11,
+              align: .right
             }
 
-            hour10Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour10Line,
-
-              hour10Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour10Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour11 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour11Label, hour11Rule],
+            left: 0px,
+            top: 196px,
+            right: 0px,
+            height: 16px,
+            children: [hour11Label, hour11Line],
 
-            hour11Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour11Text,
-
-              hour11Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "11 AM",
-                font-size: 11
-              }
+            hour11Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "11 AM",
+              font-size: 11,
+              align: .right
             }
 
-            hour11Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour11Line,
-
-              hour11Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour11Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour12 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour12Label, hour12Rule],
+            left: 0px,
+            top: 260px,
+            right: 0px,
+            height: 16px,
+            children: [hour12Label, hour12Line],
 
-            hour12Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour12Text,
-
-              hour12Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "12 PM",
-                font-size: 11
-              }
+            hour12Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "12 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour12Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour12Line,
-
-              hour12Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour12Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour13 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour13Label, hour13Rule],
+            left: 0px,
+            top: 324px,
+            right: 0px,
+            height: 16px,
+            children: [hour13Label, hour13Line],
 
-            hour13Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour13Text,
-
-              hour13Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "1 PM",
-                font-size: 11
-              }
+            hour13Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "1 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour13Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour13Line,
-
-              hour13Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour13Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour14 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour14Label, hour14Rule],
+            left: 0px,
+            top: 388px,
+            right: 0px,
+            height: 16px,
+            children: [hour14Label, hour14Line],
 
-            hour14Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour14Text,
-
-              hour14Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "2 PM",
-                font-size: 11
-              }
+            hour14Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "2 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour14Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour14Line,
-
-              hour14Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour14Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour15 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour15Label, hour15Rule],
+            left: 0px,
+            top: 452px,
+            right: 0px,
+            height: 16px,
+            children: [hour15Label, hour15Line],
 
-            hour15Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour15Text,
-
-              hour15Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "3 PM",
-                font-size: 11
-              }
+            hour15Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "3 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour15Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour15Line,
-
-              hour15Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour15Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour16 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour16Label, hour16Rule],
+            left: 0px,
+            top: 516px,
+            right: 0px,
+            height: 16px,
+            children: [hour16Label, hour16Line],
 
-            hour16Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour16Text,
-
-              hour16Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "4 PM",
-                font-size: 11
-              }
+            hour16Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "4 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour16Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour16Line,
-
-              hour16Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour16Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour17 = frame {
-            width: 100%,
-            height: 72px,
-            layout: {stack: {}},
-            children: [hour17Label, hour17Rule],
+            left: 0px,
+            top: 580px,
+            right: 0px,
+            height: 16px,
+            children: [hour17Label, hour17Line],
 
-            hour17Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour17Text,
-
-              hour17Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "5 PM",
-                font-size: 11
-              }
+            hour17Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "5 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour17Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour17Line,
-
-              hour17Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour17Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
 
           hour18 = frame {
-            width: 100%,
+            left: 0px,
+            top: 644px,
+            right: 0px,
             height: 16px,
-            layout: {stack: {}},
-            children: [hour18Label, hour18Rule],
+            children: [hour18Label, hour18Line],
 
-            hour18Label = frame {
-              width: 60px,
-              height: 16px,
-              layout: {stack: {justify-content: .end, align-items: .center}},
-              padding-right: metrics.lengths.space-2,
-              children: hour18Text,
-
-              hour18Text = text {
-                fill: palette.colors.text-subtle,
-                contents: "6 PM",
-                font-size: 11
-              }
+            hour18Label = text {
+              left: 0px,
+              top: 1px,
+              width: 52px,
+              fill: palette.colors.text-subtle,
+              contents: "6 PM",
+              font-size: 11,
+              align: .right
             }
 
-            hour18Rule = frame {
-              width: 780px,
-              height: 16px,
-              layout: {stack: {align-items: .center}},
-              children: hour18Line,
-
-              hour18Line = frame {
-                width: 100%,
-                height: 1px,
-                fill: palette.colors.hairline
-              }
+            hour18Line = frame {
+              left: 60px,
+              top: 8px,
+              right: 0px,
+              height: 1px,
+              fill: palette.colors.hairline
             }
           }
         }
@@ -1578,24 +1518,25 @@ export calendarWorkspace = frame : shell.windowShell {
         dayColumns = frame {
           left: 60px,
           top: 0px,
+          right: 0px,
+          height: 100%,
           layout: {stack: {}},
           children: [colMon, colTue, colWed, colThu, colFri],
 
           colMon = frame {
-            width: 156px,
-            height: 744px,
+            width: 20%,
+            height: 100%,
             border: {color: palette.colors.hairline, sides: .left},
             children: [colMonEvent1, colMonEvent2, colMonEvent3],
 
             colMonEvent1 = frame : events.teamEvent {
               left: 4px,
-              top: 85px,
-              width: 148px,
-              height: 33px,
+              top: 77px,
+              right: 4px,
+              width: .nil,
+              height: 29px,
               padding-top: 0px,
-              padding-left: metrics.lengths.space-3,
               padding-bottom: 0px,
-              padding-right: metrics.lengths.space-2,
               layout.stack.align-items: .center,
               layout.stack.direction: .row,
               layout.stack.item-gap: 6px,
@@ -1611,9 +1552,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colMonEvent2 = frame : events.eventChip {
               left: 4px,
-              top: 157px,
-              width: 148px,
-              height: 105px,
+              top: 141px,
+              right: 4px,
+              width: .nil,
+              height: 93px,
 
               eventTitle {
                 contents: "Q4 plan review"
@@ -1626,9 +1568,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colMonEvent3 = frame : events.eventChip {
               left: 4px,
-              top: 445px,
-              width: 148px,
-              height: 69px,
+              top: 397px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Vendor call"
@@ -1641,21 +1584,26 @@ export calendarWorkspace = frame : shell.windowShell {
           }
 
           colTue = frame {
-            width: 156px,
-            height: 744px,
-            fill: opacity(palette.colors.accent, 3%),
+            width: 20%,
+            height: 100%,
+            fill: opacity(palette.colors.accent, 4%),
             border: {color: palette.colors.hairline, sides: .left},
-            children: [colTueEvent1, colTueEvent2, colTueEvent3, colTueEvent4],
+            children: [
+              colTueEvent1,
+              colTueEvent2,
+              colTueEvent3,
+              colTueEvent4,
+              nowLine
+            ],
 
             colTueEvent1 = frame : events.teamEvent {
               left: 4px,
-              top: 85px,
-              width: 148px,
-              height: 33px,
+              top: 77px,
+              right: 4px,
+              width: .nil,
+              height: 29px,
               padding-top: 0px,
-              padding-left: metrics.lengths.space-3,
               padding-bottom: 0px,
-              padding-right: metrics.lengths.space-2,
               layout.stack.align-items: .center,
               layout.stack.direction: .row,
               layout.stack.item-gap: 6px,
@@ -1671,9 +1619,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colTueEvent2 = frame : events.selectedEvent {
               left: 4px,
-              top: 229px,
-              width: 148px,
-              height: 69px,
+              top: 205px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Design sync"
@@ -1686,9 +1635,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colTueEvent3 = frame : events.eventChip {
               left: 4px,
-              top: 373px,
-              width: 148px,
-              height: 69px,
+              top: 333px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Lunch and learn"
@@ -1701,9 +1651,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colTueEvent4 = frame : events.eventChip {
               left: 4px,
-              top: 589px,
-              width: 148px,
-              height: 69px,
+              top: 525px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Hiring loop"
@@ -1713,23 +1664,48 @@ export calendarWorkspace = frame : shell.windowShell {
                 contents: "4:00 – 5:00 PM"
               }
             }
+
+            nowLine = frame {
+              doc: "Current time, 10:40 AM, drawn across today only.",
+              left: 0px,
+              top: 179px,
+              right: 0px,
+              height: 8px,
+              children: [nowRule, nowDot],
+
+              nowRule = frame {
+                left: 0px,
+                top: 3px,
+                right: 0px,
+                height: 2px,
+                fill: palette.colors.accent
+              }
+
+              nowDot = frame {
+                left: -4px,
+                top: 0px,
+                width: 8px,
+                height: 8px,
+                fill: palette.colors.accent,
+                corner-radius: 4px
+              }
+            }
           }
 
           colWed = frame {
-            width: 156px,
-            height: 744px,
+            width: 20%,
+            height: 100%,
             border: {color: palette.colors.hairline, sides: .left},
             children: [colWedEvent1, colWedEvent2, colWedEvent3],
 
             colWedEvent1 = frame : events.teamEvent {
               left: 4px,
-              top: 85px,
-              width: 148px,
-              height: 33px,
+              top: 77px,
+              right: 4px,
+              width: .nil,
+              height: 29px,
               padding-top: 0px,
-              padding-left: metrics.lengths.space-3,
               padding-bottom: 0px,
-              padding-right: metrics.lengths.space-2,
               layout.stack.align-items: .center,
               layout.stack.direction: .row,
               layout.stack.item-gap: 6px,
@@ -1745,9 +1721,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colWedEvent2 = frame : events.teamEvent {
               left: 4px,
-              top: 193px,
-              width: 148px,
-              height: 105px,
+              top: 173px,
+              right: 4px,
+              width: .nil,
+              height: 93px,
 
               eventTitle {
                 contents: "Offsite planning"
@@ -1760,9 +1737,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colWedEvent3 = frame : events.eventChip {
               left: 4px,
-              top: 517px,
-              width: 148px,
-              height: 69px,
+              top: 461px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "1:1 Samira Patel"
@@ -1775,20 +1753,19 @@ export calendarWorkspace = frame : shell.windowShell {
           }
 
           colThu = frame {
-            width: 156px,
-            height: 744px,
+            width: 20%,
+            height: 100%,
             border: {color: palette.colors.hairline, sides: .left},
             children: [colThuEvent1, colThuEvent2],
 
             colThuEvent1 = frame : events.teamEvent {
               left: 4px,
-              top: 85px,
-              width: 148px,
-              height: 33px,
+              top: 77px,
+              right: 4px,
+              width: .nil,
+              height: 29px,
               padding-top: 0px,
-              padding-left: metrics.lengths.space-3,
               padding-bottom: 0px,
-              padding-right: metrics.lengths.space-2,
               layout.stack.align-items: .center,
               layout.stack.direction: .row,
               layout.stack.item-gap: 6px,
@@ -1804,9 +1781,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colThuEvent2 = frame : events.eventChip {
               left: 4px,
-              top: 373px,
-              width: 148px,
-              height: 141px,
+              top: 333px,
+              right: 4px,
+              width: .nil,
+              height: 125px,
 
               eventTitle {
                 contents: "Budget workshop"
@@ -1819,20 +1797,19 @@ export calendarWorkspace = frame : shell.windowShell {
           }
 
           colFri = frame {
-            width: 156px,
-            height: 744px,
+            width: 20%,
+            height: 100%,
             border: {color: palette.colors.hairline, sides: .left},
             children: [colFriEvent1, colFriEvent2, colFriEvent3],
 
             colFriEvent1 = frame : events.teamEvent {
               left: 4px,
-              top: 85px,
-              width: 148px,
-              height: 33px,
+              top: 77px,
+              right: 4px,
+              width: .nil,
+              height: 29px,
               padding-top: 0px,
-              padding-left: metrics.lengths.space-3,
               padding-bottom: 0px,
-              padding-right: metrics.lengths.space-2,
               layout.stack.align-items: .center,
               layout.stack.direction: .row,
               layout.stack.item-gap: 6px,
@@ -1848,9 +1825,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colFriEvent2 = frame : events.deadlineEvent {
               left: 4px,
-              top: 229px,
-              width: 148px,
-              height: 69px,
+              top: 205px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Invoice cutoff"
@@ -1863,9 +1841,10 @@ export calendarWorkspace = frame : shell.windowShell {
 
             colFriEvent3 = frame : events.teamEvent {
               left: 4px,
-              top: 517px,
-              width: 148px,
-              height: 69px,
+              top: 461px,
+              right: 4px,
+              width: .nil,
+              height: 61px,
 
               eventTitle {
                 contents: "Retro"
@@ -1877,29 +1856,6 @@ export calendarWorkspace = frame : shell.windowShell {
             }
           }
         }
-
-        nowLine = frame {
-          doc: "Current time, 10:40 AM, drawn across today only.",
-          left: 212px,
-          top: 199px,
-          width: 160px,
-          height: 8px,
-          layout: {stack: {align-items: .center}},
-          children: [nowDot, nowRule],
-
-          nowDot = frame {
-            width: 8px,
-            height: 8px,
-            fill: palette.colors.accent,
-            corner-radius: 4px
-          }
-
-          nowRule = frame {
-            width: 152px,
-            height: 2px,
-            fill: palette.colors.accent
-          }
-        }
       }
     }
   }
@@ -1907,7 +1863,7 @@ export calendarWorkspace = frame : shell.windowShell {
   detailsPanel = frame {
     meta: {code: "internal/ui/calendar/meeting_details.go"},
     width: metrics.lengths.details-width,
-    height: 884px,
+    height: 848px,
     layout: {stack: {direction: .column, justify-content: .space-between}},
     fill: palette.colors.surface-list,
     border: [
@@ -1947,7 +1903,11 @@ export calendarWorkspace = frame : shell.windowShell {
         layout: {stack: {justify-content: .space-between, align-items: .center}},
         children: [eventCalendar, closeDetails],
 
-        eventCalendar = frame : controls.teamChip {}
+        eventCalendar = frame : controls.categoryChip {
+          chipLabel {
+            contents: "Calendar"
+          }
+        }
 
         closeDetails = frame : buttons.iconButton {
           width: 28px,
@@ -2015,7 +1975,7 @@ export calendarWorkspace = frame : shell.windowShell {
 
           organizerName = text {
             fill: palette.colors.text-primary,
-            contents: "Elena Rostova",
+            contents: "Invitation from Elena Rostova",
             font-size: typo.typeScale.body,
             font-style: "Medium"
           }
@@ -2108,7 +2068,7 @@ export calendarWorkspace = frame : shell.windowShell {
 
             adaStatus = text {
               fill: palette.colors.text-subtle,
-              contents: "Accepted",
+              contents: "Not answered yet",
               font-size: typo.typeScale.caption
             }
           }
@@ -2199,6 +2159,7 @@ export calendarWorkspace = frame : shell.windowShell {
     }
 
     rsvpBar = frame {
+      doc: "An invitation on the primary calendar is answered, not edited. Events on secondary calendars show only \"Events on secondary calendars are read-only here.\"",
       meta: {code: "internal/ui/calendar/responder.go"},
       width: 100%,
       layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
@@ -2229,6 +2190,52 @@ export calendarWorkspace = frame : shell.windowShell {
           contents: "Decline",
           font-size: 13
         }
+      }
+    }
+  }
+}
+
+export calendarWorkspaceCollapsed = frame : calendarWorkspace {
+  doc: "Sidebar collapsed: the week grid reflows into the reclaimed width.",
+  left: 1840px,
+  top: 0px,
+
+  body {
+    calendarMain {
+      width: 1056px,
+
+      weekCard {
+        timeGrid {
+          dayColumns {
+            colTue {
+              nowLine {
+                doc: .nil
+              }
+            }
+          }
+        }
+      }
+    }
+
+    sidebar {
+      display: .none
+    }
+
+    detailsPanel {
+      rsvpBar {
+        doc: .nil
+      }
+    }
+  }
+
+  titleBar {
+    leading {
+      sidebarToggle {
+        glyph {
+          contents: expandGlyph
+        }
+
+        doc: .nil
       }
     }
   }
