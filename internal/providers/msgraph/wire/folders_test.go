@@ -183,3 +183,67 @@ func TestAPI_FolderCreateRenameMove(t *testing.T) {
 		t.Fatalf("MoveFolder = (%+v, %v)", moved, err)
 	}
 }
+
+func TestAPI_MoveFolderConfirmsDestinationAndMapsAuthFailures(t *testing.T) {
+	t.Parallel()
+
+	accID, _ := shared.NewAccountID("acc-1")
+	folderID, _ := shared.NewFolderID("folder-1")
+	destID, _ := shared.NewFolderID("dest-1")
+	folder := mail.NewFolderReference(accID, folderID)
+	destination := mail.NewFolderReference(accID, destID)
+
+	tests := []struct {
+		name           string
+		status         int
+		body           string
+		wantFolder     bool
+		wantErr        error
+		wantInvalidate bool
+	}{
+		{"200 OK confirms", http.StatusOK, `{"id":"folder-1","parentFolderId":"dest-1"}`, true, nil, false},
+		{"201 Created confirms", http.StatusCreated, `{"id":"folder-1","parentFolderId":"dest-1"}`, true, nil, false},
+		{"missing parentFolderId", http.StatusCreated, `{"id":"folder-1"}`, false, transport.ErrFolderWriteOutcomeUnknown, false},
+		{"missing id", http.StatusCreated, `{"parentFolderId":"dest-1"}`, false, transport.ErrFolderWriteOutcomeUnknown, false},
+		{"mismatched parentFolderId", http.StatusCreated, `{"id":"folder-1","parentFolderId":"elsewhere"}`, false, transport.ErrFolderWriteOutcomeUnknown, false},
+		{"empty id", http.StatusCreated, `{"id":"","parentFolderId":"dest-1"}`, false, transport.ErrFolderWriteOutcomeUnknown, false},
+		{"malformed JSON", http.StatusCreated, `{`, false, transport.ErrFolderWriteOutcomeUnknown, false},
+		{"401 invalidates the token", http.StatusUnauthorized, ``, false, transport.ErrFolderWriteOutcomeUnknown, true},
+		{"403 invalidates the token", http.StatusForbidden, ``, false, transport.ErrFolderWriteOutcomeUnknown, true},
+		{"204 is unknown", http.StatusNoContent, ``, false, transport.ErrFolderWriteOutcomeUnknown, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			_, api := newWireTLSFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1.0/me/mailFolders/folder-1/move" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				var body map[string]string
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if body["destinationId"] != "dest-1" {
+					t.Errorf("destinationId = %q, want dest-1", body["destinationId"])
+				}
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+
+			moved, err := api.MoveFolder(context.Background(), accID, wire.FolderMoveRequest{
+				Folder:      folder,
+				Destination: destination,
+			}, syntheticToken(t))
+			if err != nil {
+				t.Fatalf("MoveFolder err = %v, want the outcome in the result", err)
+			}
+			if test.wantErr == nil {
+				if moved.Err != nil || moved.Folder.FolderID().Value() != "folder-1" || moved.InvalidateAccessToken {
+					t.Fatalf("MoveFolder = %+v, want a confirmed folder-1", moved)
+				}
+				return
+			}
+			if !errors.Is(moved.Err, test.wantErr) || moved.InvalidateAccessToken != test.wantInvalidate {
+				t.Fatalf("MoveFolder = %+v, want %v invalidate=%v", moved, test.wantErr, test.wantInvalidate)
+			}
+		})
+	}
+}

@@ -236,15 +236,6 @@ func (a Authority) FolderMoveURL(folderID string) (URL, error) {
 	return a.buildURL(p, "")
 }
 
-// FolderDeleteURL returns DELETE /v1.0/me/mailFolders/{id}.
-func (a Authority) FolderDeleteURL(folderID string) (URL, error) {
-	p, err := folderItemRelPath(folderID)
-	if err != nil {
-		return URL{}, err
-	}
-	return a.buildURL(p, "")
-}
-
 // WellKnownFolderURL returns GET /v1.0/me/mailFolders/{alias}?$select=...
 func (a Authority) WellKnownFolderURL(kind mail.FolderKind) (URL, error) {
 	alias, err := wellKnownFolderAlias(kind)

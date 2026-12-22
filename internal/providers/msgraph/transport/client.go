@@ -602,28 +602,6 @@ func (c *Client) DeleteCalendarEvent(
 	return classifyCalendarEventDelete(resp, c.now())
 }
 
-// DeleteFolder executes a single DELETE of a mail folder with zero automatic
-// retry. Only a 204 is success. A request that may have been applied returns
-// ErrFolderWriteOutcomeUnknown.
-func (c *Client) DeleteFolder(
-	ctx context.Context,
-	target URL,
-	token *auth.AccessToken,
-) error {
-	spec := requestSpec{
-		method:       http.MethodDelete,
-		target:       target,
-		uncertainErr: ErrFolderWriteOutcomeUnknown,
-	}
-	resp, err := c.doOnce(ctx, spec, token)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	return classifyFolderDelete(resp, c.now())
-}
-
 // DeleteServerDraft executes a single DELETE of a draft under a validated If-Match ETag
 // with zero automatic retry. Only a 204 is success.
 func (c *Client) DeleteServerDraft(
@@ -901,10 +879,7 @@ func classifyPostJSONResponse(
 	case PostFolderCreateRoot, PostFolderCreateChild:
 		return classifyFolderCreate(op, resp, maxBytes)
 	case PostFolderMove:
-		if resp.StatusCode == http.StatusTooManyRequests {
-			return nil, ErrFolderWriteOutcomeUnknown
-		}
-		return classifyFolderWrite(resp, maxBytes)
+		return classifyFolderMove(resp, maxBytes)
 	case PostCalendarEventCreate:
 		return classifyCalendarEventCreate(resp, maxBytes)
 	case PostReplyAllDraftCreate, PostForwardDraftCreate:

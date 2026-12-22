@@ -369,21 +369,6 @@ func (a *API) MoveFolder(
 	return FolderWriteResult{Folder: ref, Err: parseErr}, nil
 }
 
-// DeleteFolder moves a mail folder, with its messages and subfolders, to
-// Deleted Items via DELETE. Graph confirms it with 204 and no body; the caller
-// has already refused any folder that is not recoverable by this call.
-func (a *API) DeleteFolder(
-	ctx context.Context,
-	folder mail.FolderReference,
-	token *auth.AccessToken,
-) error {
-	target, err := a.authority.FolderDeleteURL(folder.FolderID().Value())
-	if err != nil {
-		return err
-	}
-	return a.transport.DeleteFolder(ctx, target, token)
-}
-
 func classifyFolderWriteAuthError(err error) FolderWriteResult {
 	if errors.Is(err, transport.ErrAccessTokenRejected) || errors.Is(err, transport.ErrAccessDenied) {
 		return FolderWriteResult{

@@ -401,6 +401,26 @@ func classifyFolderWrite(resp *http.Response, maxBytes int64) ([]byte, error) {
 	}
 }
 
+// classifyFolderMove accepts 200 OK and 201 Created: Microsoft Learn documents
+// 200, but Outlook.com answers a successful folder move with 201. Every other
+// status may follow a move that happened, so it is outcome-unknown.
+func classifyFolderMove(resp *http.Response, maxBytes int64) ([]byte, error) {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, ErrAccessTokenRejected
+	case http.StatusForbidden:
+		return nil, ErrAccessDenied
+	case http.StatusOK, http.StatusCreated:
+		body, err := readLimitedBody(resp, maxBytes)
+		if err != nil {
+			return nil, ErrFolderWriteOutcomeUnknown
+		}
+		return body, nil
+	default:
+		return nil, ErrFolderWriteOutcomeUnknown
+	}
+}
+
 func classifyMessageUpdate(resp *http.Response, maxBytes int64, now time.Time) ([]byte, error) {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
@@ -518,31 +538,6 @@ func classifyMessagePermanentDelete(resp *http.Response, now time.Time) error {
 		return ErrTransport
 	default:
 		return ErrMessagePermanentDeleteOutcomeUnknown
-	}
-}
-
-// classifyFolderDelete accepts only the documented 204. A 404 is a definite
-// refusal: this request deleted nothing. Any other client error except 408 is
-// a definite refusal too. A 408, 409, a server error, a redirect, or an
-// unexpected 2xx may follow a delete that happened.
-func classifyFolderDelete(resp *http.Response, now time.Time) error {
-	switch {
-	case resp.StatusCode == http.StatusNoContent:
-		return nil
-	case resp.StatusCode == http.StatusUnauthorized:
-		return ErrAccessTokenRejected
-	case resp.StatusCode == http.StatusForbidden:
-		return ErrAccessDenied
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return RateLimitErrorFromHeaders(resp.Header, now)
-	case resp.StatusCode == http.StatusNotFound:
-		return ErrFolderNotFound
-	case resp.StatusCode == http.StatusConflict:
-		return ErrFolderWriteOutcomeUnknown
-	case isClientErrorStatus(resp.StatusCode) && resp.StatusCode != http.StatusRequestTimeout:
-		return ErrTransport
-	default:
-		return ErrFolderWriteOutcomeUnknown
 	}
 }
 
