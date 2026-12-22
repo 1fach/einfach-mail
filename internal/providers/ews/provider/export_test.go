@@ -28,13 +28,14 @@ func BuildMultipartMixedMIMEForTest(from, subject, inReplyTo, body string, attac
 
 // BuildHTMLComposeMIMEForTest exposes the HTML MIME builder so tests can parse
 // the multipart structure without a synthetic server.
-func BuildHTMLComposeMIMEForTest(from, subject, plain, htmlFragment string, attachments []domainmail.OutgoingAttachment) []byte {
+func BuildHTMLComposeMIMEForTest(from, subject, plain, htmlFragment string, isHTML bool, attachments []domainmail.OutgoingAttachment) []byte {
 	return buildComposeMIME(mimeComposeParams{
 		From:     from,
 		To:       []string{"bob@example.test"},
 		Subject:  subject,
 		Body:     plain,
 		HTMLBody: htmlFragment,
+		IsHTML:   isHTML,
 	}, attachments)
 }
 

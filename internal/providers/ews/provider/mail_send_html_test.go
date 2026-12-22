@@ -79,7 +79,7 @@ func firstOf(header map[string][]string, name string) string {
 
 func TestBuildComposeMIME_HTMLAlternative(t *testing.T) {
 	t.Parallel()
-	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Rich text", richFragment, nil)
+	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Rich text", richFragment, true, nil)
 	structure, leaves := parseMIME(t, raw)
 	if len(structure) != 1 || structure[0] != "multipart/alternative" {
 		t.Fatalf("structure = %v, want one multipart/alternative", structure)
@@ -99,11 +99,27 @@ func TestBuildComposeMIME_HTMLAlternative(t *testing.T) {
 	}
 }
 
+func TestBuildComposeMIME_EmptyHTMLBodyStaysAlternative(t *testing.T) {
+	t.Parallel()
+	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "", "", true, nil)
+	structure, leaves := parseMIME(t, raw)
+	if len(structure) != 1 || structure[0] != "multipart/alternative" {
+		t.Fatalf("structure = %v, want one multipart/alternative", structure)
+	}
+	if len(leaves) != 2 || leaves[0].mediaType != "text/plain" || leaves[1].mediaType != "text/html" {
+		t.Fatalf("leaves = %+v, want text/plain then text/html", leaves)
+	}
+	wantHTML := `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body></body></html>`
+	if leaves[1].content != wantHTML {
+		t.Errorf("html part = %q, want %q", leaves[1].content, wantHTML)
+	}
+}
+
 func TestBuildComposeMIME_HTMLWithAttachmentsNestsAlternative(t *testing.T) {
 	t.Parallel()
 	first, _ := domainmail.NewOutgoingAttachment("a.txt", "text/plain", []byte("alpha"))
 	second, _ := domainmail.NewOutgoingAttachment("b.bin", "application/octet-stream", []byte{0, 1, 2})
-	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Rich text", richFragment, []domainmail.OutgoingAttachment{first, second})
+	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Rich text", richFragment, true, []domainmail.OutgoingAttachment{first, second})
 	structure, leaves := parseMIME(t, raw)
 	if len(structure) != 2 || structure[0] != "multipart/mixed" || structure[1] != "multipart/alternative" {
 		t.Fatalf("structure = %v, want multipart/mixed containing multipart/alternative", structure)
@@ -129,7 +145,7 @@ func TestBuildComposeMIME_HTMLWithAttachmentsNestsAlternative(t *testing.T) {
 
 func TestBuildComposeMIME_PlainTextPathsStayPlain(t *testing.T) {
 	t.Parallel()
-	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Plain <b>text</b>", "", nil)
+	raw := provider.BuildHTMLComposeMIMEForTest("me@example.test", "Hello", "Plain <b>text</b>", "", false, nil)
 	structure, leaves := parseMIME(t, raw)
 	if len(structure) != 0 || len(leaves) != 1 || leaves[0].mediaType != "text/plain" || leaves[0].content != "Plain <b>text</b>" {
 		t.Fatalf("plain message = %v %+v", structure, leaves)

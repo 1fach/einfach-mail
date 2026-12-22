@@ -138,6 +138,27 @@ func TestSanitizeOutgoingHTMLBounds(t *testing.T) {
 	}
 }
 
+func TestSanitizeOutgoingHTMLBoundsRawInputBeforeSanitizing(t *testing.T) {
+	t.Parallel()
+	// The markup sanitizes to nothing, so only the raw-input bound can refuse it.
+	raw := "<script>" + strings.Repeat("a", domainmail.MaxOutgoingHTMLBytes) + "</script>"
+	if _, err := appmail.SanitizeOutgoingHTML(raw, "x"); !errors.Is(err, domainmail.ErrOutgoingBodyTooLarge) {
+		t.Fatalf("oversized raw html that sanitizes to nothing err = %v", err)
+	}
+}
+
+func TestSanitizeOutgoingHTMLLinkKeepsOnlyHref(t *testing.T) {
+	t.Parallel()
+	body, err := appmail.SanitizeOutgoingHTML(`<a href="https://example.test" style="color:red">link</a>`, "link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `<a href="https://example.test">link</a>`
+	if body.HTML() != want {
+		t.Fatalf("html = %q, want %q", body.HTML(), want)
+	}
+}
+
 func TestSanitizeOutgoingHTMLPlainTextCompanion(t *testing.T) {
 	t.Parallel()
 	body, err := appmail.SanitizeOutgoingHTML("<p>Hello</p>", "A\uFFFCB")

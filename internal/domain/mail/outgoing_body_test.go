@@ -43,6 +43,20 @@ func TestHTMLOutgoingBodyCarriesBothParts(t *testing.T) {
 	}
 }
 
+func TestEmptyHTMLOutgoingBodyStaysHTML(t *testing.T) {
+	t.Parallel()
+	body, err := mail.NewHTMLOutgoingBody("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !body.IsHTML() || body.BodyFormat() != mail.BodyFormatHTML || body.HTML() != "" || body.PlainText() != "" {
+		t.Fatalf("empty html body = format %v, html %q, plain %q", body.BodyFormat(), body.HTML(), body.PlainText())
+	}
+	if plain := mail.NewPlainOutgoingBody(""); plain.IsHTML() || plain.BodyFormat() != mail.BodyFormatText {
+		t.Fatalf("empty plain body is html: format %v", plain.BodyFormat())
+	}
+}
+
 func TestHTMLOutgoingBodyBounds(t *testing.T) {
 	t.Parallel()
 	atLimit := strings.Repeat("a", mail.MaxOutgoingHTMLBytes)

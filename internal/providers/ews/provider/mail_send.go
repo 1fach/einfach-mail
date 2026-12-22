@@ -29,8 +29,10 @@ type mimeComposeParams struct {
 	References string
 	// Body is the plain text, or the plain-text companion of HTMLBody.
 	Body string
-	// HTMLBody is a sanitized HTML fragment. Empty means a plain-text message.
+	// HTMLBody is a sanitized HTML fragment, empty when IsHTML is false.
 	HTMLBody string
+	// IsHTML marks an HTML message, even when its sanitized fragment is empty.
+	IsHTML bool
 }
 
 // MimeMessageDraft is an explicit RFC 5322 plain-text submission supporting
@@ -111,6 +113,7 @@ func (p *Provider) SendMail(
 		Subject:  draft.Subject().Value(),
 		Body:     draft.OutgoingBody().PlainText(),
 		HTMLBody: draft.OutgoingBody().HTML(),
+		IsHTML:   draft.OutgoingBody().IsHTML(),
 	}
 	attachments := draft.Attachments()
 	if len(attachments) > 0 {
@@ -159,6 +162,7 @@ func (p *Provider) ReplyToMessage(
 		References: buildReferencesHeader(src.References, src.InternetMessageID),
 		Body:       draft.OutgoingBody().PlainText(),
 		HTMLBody:   draft.OutgoingBody().HTML(),
+		IsHTML:     draft.OutgoingBody().IsHTML(),
 	}, nil)
 	_, err = dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SendAndSaveCopy,
@@ -285,6 +289,7 @@ func (p *Provider) CreateReplyAllDraft(
 		References: buildReferencesHeader(src.References, src.InternetMessageID),
 		Body:       draft.OutgoingBody().PlainText(),
 		HTMLBody:   draft.OutgoingBody().HTML(),
+		IsHTML:     draft.OutgoingBody().IsHTML(),
 	}, nil)
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
@@ -332,6 +337,7 @@ func (p *Provider) CreateForwardDraft(
 		Subject:  ensureSubjectPrefix(src.Subject, "Fwd: "),
 		Body:     submission.OutgoingBody().PlainText(),
 		HTMLBody: submission.OutgoingBody().HTML(),
+		IsHTML:   submission.OutgoingBody().IsHTML(),
 	}, nil)
 	return dispatchCreateMime(ctx, session, wire.CreateMimeMessage{
 		Disposition: wire.SaveOnly,
@@ -527,14 +533,14 @@ func (p *Provider) formatRecipientList(ctx context.Context, session *accountSess
 // buildComposeMIME builds the RFC 5322 message CreateItem submits as MimeContent.
 //
 // A plain-text message is one text/plain part, or multipart/mixed with the
-// text and each attachment. An HTML message (params.HTMLBody is not empty)
+// text and each attachment. An HTML message (params.IsHTML)
 // carries both bodies as multipart/alternative, plain text first, and nests
 // that inside multipart/mixed when there are attachments. Every text part is
 // UTF-8 in base64.
 func buildComposeMIME(params mimeComposeParams, attachments []domainmail.OutgoingAttachment) []byte {
 	var b bytes.Buffer
 	writeComposeHeaders(&b, params)
-	isHTML := params.HTMLBody != ""
+	isHTML := params.IsHTML
 	switch {
 	case len(attachments) == 0 && !isHTML:
 		writeTextPartHeaders(&b, "text/plain")

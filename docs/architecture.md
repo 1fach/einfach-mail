@@ -817,7 +817,7 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 ## Rich Text (HTML) Compose
 
-**Decision (issue #506).** The composer can send a formatted (HTML) body on Microsoft Graph v1.0 and Exchange EWS. This amends the earlier plain-text-only compose decision (ADR 0017; the Server Drafts, Account Signature and Mail Attachments sections below still describe plain-text sends). **Plain text stays the default and its behavior is unchanged.** The user opts in per message with a "Plain text / Rich text" switcher. **Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) HTML compose and send behavior is unverified.** Every claim below rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
+**Decision (issue #506).** The composer can send a formatted (HTML) body on Microsoft Graph v1.0 and Exchange EWS. This amends the plain-text-only compose policy (ADR 0017, issue #506; the Server Drafts, Account Signature and Mail Attachments sections above still describe plain-text sends). **Plain text stays the default and its behavior is unchanged.** The user opts in per message with a "Plain text / Rich text" switcher. **Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) HTML compose and send behavior is unverified.** Every claim below rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
 
 ### Domain and capability
 
