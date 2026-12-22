@@ -1,0 +1,1164 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/context-menu.elyx" as menu
+import "internal/ui/icons/assets/arrow-bend-up-left.svg" as replyGlyph
+import "internal/ui/icons/assets/note-pencil.svg" as renameGlyph
+import "internal/ui/icons/assets/trash.svg" as trashGlyph
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/tray.svg" as trayGlyph
+import "internal/ui/icons/assets/envelope-simple.svg" as unreadGlyph
+import "design/components/message-row.elyx" as rows
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/info.svg" as detailsGlyph
+import "internal/ui/icons/assets/shield-warning.svg" as junkGlyph
+import "internal/ui/icons/assets/flag.svg" as flagGlyph
+import "design/components/event-chip.elyx" as events
+import "internal/ui/icons/assets/arrow-right.svg" as moveGlyph
+import "design/assets/icons/folder-minus.svg" as emptyGlyph
+import "internal/ui/icons/assets/arrow-bend-double-up-left.svg" as replyAllGlyph
+import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
+import "internal/ui/icons/assets/tag.svg" as tagGlyph
+import "internal/ui/icons/assets/archive.svg" as archiveGlyph
+import "internal/ui/icons/assets/folder.svg" as folderGlyph
+import "internal/ui/icons/assets/copy.svg" as copyGlyph
+import "design/assets/icons/download.svg" as saveGlyph
+import "design/assets/icons/open-external.svg" as openGlyph
+import "internal/ui/icons/assets/check-circle.svg" as acceptGlyph
+import "design/assets/icons/question.svg" as tentativeGlyph
+import "internal/ui/icons/assets/x-circle.svg" as declineGlyph
+import "internal/ui/icons/assets/plus.svg" as plusGlyph
+import "internal/ui/icons/assets/calendar-blank.svg" as calendarGlyph
+import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
+import "internal/ui/icons/assets/paper-plane-tilt.svg" as sentGlyph
+
+// Right-click menus for every key surface, each over the surface it opens
+// from. Items the app cannot offer for that target are left out, not shown
+// disabled. No item has a key binding today, so no shortcut hints show.
+folderMenu = frame {
+  doc: "Ordinary folder (Projects): rename, move, empty or delete, each destructive step confirmed.",
+  left: 0px,
+  top: 0px,
+  width: 980px,
+  height: 480px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [
+    folderList,
+    projectsMenu,
+    wellKnownCaption,
+    wellKnownMenu,
+    deletedCaption,
+    deletedMenu,
+    nestedCaption,
+    nestedMenu
+  ],
+
+  folderList = frame {
+    left: 16px,
+    top: 16px,
+    width: 248px,
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    fill: palette.colors.glass-sidebar,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: metrics.lengths.space-3,
+    children: [sentRow, deletedRow, projectsRow],
+
+    sentRow = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: sentGlyph
+        }
+
+        navLabel {
+          contents: "Sent Items"
+        }
+      }
+    }
+
+    deletedRow = frame : nav.navItem {
+      lead {
+        glyph {
+          contents: trashGlyph
+        }
+
+        navLabel {
+          contents: "Deleted Items"
+        }
+      }
+    }
+
+    projectsRow = frame : nav.selectedNavItem {
+      lead {
+        glyph {
+          contents: folderGlyph
+        }
+
+        navLabel {
+          contents: "Projects"
+        }
+      }
+
+      count {
+        contents: "4"
+      }
+    }
+  }
+
+  projectsMenu = frame : menu.menuPanel {
+    doc: "Delete folder… moves the folder and its subfolders to Deleted Items after confirmation.",
+    left: 200px,
+    top: 120px,
+    overrides: [
+      insert(renameItem, after = .nil),
+      insert(moveItem, after = renameItem),
+      insert(folderSeparator, after = moveItem),
+      insert(emptyItem, after = folderSeparator),
+      insert(deleteItem, after = emptyItem)
+    ],
+
+    renameItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: renameGlyph
+        }
+
+        itemLabel {
+          contents: "Rename…"
+        }
+      }
+    }
+
+    moveItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: moveGlyph
+        }
+
+        itemLabel {
+          contents: "Move…"
+        }
+      }
+    }
+
+    folderSeparator = frame : menu.menuSeparator {}
+
+    emptyItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: emptyGlyph
+        }
+
+        itemLabel {
+          contents: "Empty folder…"
+        }
+      }
+    }
+
+    deleteItem = frame : menu.destructiveMenuItem {
+      itemLead {
+        itemIcon {
+          contents: trashGlyph
+        }
+
+        itemLabel {
+          contents: "Delete folder…"
+        }
+      }
+    }
+  }
+
+  wellKnownCaption = text {
+    left: 560px,
+    top: 40px,
+    fill: palette.colors.text-subtle,
+    contents: "Sent Items, any well-known folder but Deleted Items",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  wellKnownMenu = frame : menu.menuPanel {
+    doc: "Well-known folders cannot be renamed, moved or deleted.",
+    left: 560px,
+    top: 64px,
+    overrides: [insert(wellKnownEmpty, after = .nil)],
+
+    wellKnownEmpty = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: emptyGlyph
+        }
+
+        itemLabel {
+          contents: "Empty folder…"
+        }
+      }
+    }
+  }
+
+  deletedCaption = text {
+    left: 560px,
+    top: 176px,
+    fill: palette.colors.text-subtle,
+    contents: "Deleted Items",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  deletedMenu = frame : menu.menuPanel {
+    doc: "Permanent; confirmed by the Empty Deleted Items permanently? dialog.",
+    left: 560px,
+    top: 200px,
+    overrides: [insert(emptyDeleted, after = .nil)],
+
+    emptyDeleted = frame : menu.destructiveMenuItem {
+      itemLead {
+        itemIcon {
+          contents: trashGlyph
+        }
+
+        itemLabel {
+          contents: "Empty Deleted Items…"
+        }
+      }
+    }
+  }
+
+  nestedCaption = text {
+    left: 560px,
+    top: 312px,
+    fill: palette.colors.text-subtle,
+    contents: "A folder inside Deleted Items",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  nestedMenu = frame : menu.menuPanel {
+    doc: "Folders already in Deleted Items have no Delete folder… here.",
+    left: 560px,
+    top: 336px,
+    overrides: [
+      insert(nestedRename, after = .nil),
+      insert(nestedMove, after = nestedRename),
+      insert(nestedSeparator, after = nestedMove),
+      insert(nestedEmpty, after = nestedSeparator)
+    ],
+
+    nestedRename = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: renameGlyph
+        }
+
+        itemLabel {
+          contents: "Rename…"
+        }
+      }
+    }
+
+    nestedMove = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: moveGlyph
+        }
+
+        itemLabel {
+          contents: "Move…"
+        }
+      }
+    }
+
+    nestedSeparator = frame : menu.menuSeparator {}
+
+    nestedEmpty = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: emptyGlyph
+        }
+
+        itemLabel {
+          contents: "Empty folder…"
+        }
+      }
+    }
+  }
+}
+
+messageMenu = frame {
+  doc: "Message row: reply, triage, file and delete in one menu, opened on a read Focused message.",
+  left: 1600px,
+  top: 0px,
+  width: 740px,
+  height: 560px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [messageCard, messageRowMenu],
+
+  messageCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 392px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: metrics.lengths.space-2,
+    children: [rowOne, rowTwo, rowThree],
+
+    rowOne = frame : rows.selectedMessageRow {
+      body {
+        subject {
+          contents: "Q4 planning review"
+        }
+
+        snippet {
+          contents: "Draft plan attached for a second pass bef…"
+        }
+      }
+    }
+
+    rowTwo = frame : rows.messageRow {
+      body {
+        snippet {
+          contents: "Three sessions, lunch at noon, and a sho…"
+        }
+
+        subject {
+          contents: "Offsite agenda"
+        }
+
+        topLine {
+          trailing {
+            time {
+              contents: "4:12 PM"
+            }
+          }
+
+          senderName {
+            contents: "Elena Rostova"
+          }
+        }
+      }
+
+      @with-variant(controls.violetAvatar)
+      sender {}
+    }
+
+    rowThree = frame : rows.messageRow {
+      body {
+        snippet {
+          contents: "Two options remain after the second rou…"
+        }
+
+        subject {
+          contents: "Vendor shortlist"
+        }
+
+        topLine {
+          trailing {
+            time {
+              contents: "1:05 PM"
+            }
+          }
+
+          senderName {
+            contents: "Samira Patel"
+          }
+        }
+      }
+
+      @with-variant(controls.amberAvatar)
+      sender {}
+    }
+  }
+
+  messageRowMenu = frame : menu.menuPanel {
+    doc: "Labels follow state: Mark as read on unread mail, Complete flag on flagged mail, Move to Focused in Other.",
+    left: 300px,
+    top: 60px,
+    overrides: [
+      insert(replyItem, after = .nil),
+      insert(replyAllItem, after = replyItem),
+      insert(forwardItem, after = replyAllItem),
+      insert(replySeparator, after = forwardItem),
+      insert(unreadItem, after = replySeparator),
+      insert(flagItem, after = unreadItem),
+      insert(categoriesItem, after = flagItem),
+      insert(focusItem, after = categoriesItem),
+      insert(triageSeparator, after = focusItem),
+      insert(archiveItem, after = triageSeparator),
+      insert(moveToItem, after = archiveItem),
+      insert(copyToItem, after = moveToItem),
+      insert(junkItem, after = copyToItem),
+      insert(fileSeparator, after = junkItem),
+      insert(deleteMessageItem, after = fileSeparator)
+    ],
+
+    replyItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: replyGlyph
+        }
+
+        itemLabel {
+          contents: "Reply"
+        }
+      }
+    }
+
+    replyAllItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: replyAllGlyph
+        }
+
+        itemLabel {
+          contents: "Reply all"
+        }
+      }
+    }
+
+    forwardItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: forwardGlyph
+        }
+
+        itemLabel {
+          contents: "Forward"
+        }
+      }
+    }
+
+    replySeparator = frame : menu.menuSeparator {}
+
+    unreadItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: unreadGlyph
+        }
+
+        itemLabel {
+          contents: "Mark as unread"
+        }
+      }
+    }
+
+    flagItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: flagGlyph
+        }
+
+        itemLabel {
+          contents: "Flag"
+        }
+      }
+    }
+
+    categoriesItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: tagGlyph
+        }
+
+        itemLabel {
+          contents: "Categories…"
+        }
+      }
+    }
+
+    focusItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: trayGlyph
+        }
+
+        itemLabel {
+          contents: "Move to Other"
+        }
+      }
+    }
+
+    triageSeparator = frame : menu.menuSeparator {}
+
+    archiveItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: archiveGlyph
+        }
+
+        itemLabel {
+          contents: "Archive"
+        }
+      }
+    }
+
+    moveToItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: folderGlyph
+        }
+
+        itemLabel {
+          contents: "Move to…"
+        }
+      }
+    }
+
+    copyToItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: copyGlyph
+        }
+
+        itemLabel {
+          contents: "Copy to…"
+        }
+      }
+    }
+
+    junkItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: junkGlyph
+        }
+
+        itemLabel {
+          contents: "Mark as junk"
+        }
+      }
+    }
+
+    fileSeparator = frame : menu.menuSeparator {}
+
+    deleteMessageItem = frame : menu.destructiveMenuItem {
+      itemLead {
+        itemIcon {
+          contents: trashGlyph
+        }
+
+        itemLabel {
+          contents: "Delete"
+        }
+      }
+    }
+  }
+}
+
+attachmentMenu = frame {
+  doc: "Attachment chip in the reading pane, after the file was saved once.",
+  left: 0px,
+  top: 900px,
+  width: 760px,
+  height: 320px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [attachmentCard, attachmentChipMenu],
+
+  attachmentCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 520px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: [24px, 28px],
+    children: [attachmentLead, attachmentChip],
+
+    attachmentLead = text {
+      fill: palette.colors.text-primary,
+      contents: "The draft Q4 plan is attached.",
+      font-size: typo.typeScale.body-large
+    }
+
+    attachmentChip = frame : controls.attachmentChip {
+      border[0].color: palette.colors.accent,
+      fill[0].color: palette.colors.selected
+    }
+  }
+
+  attachmentChipMenu = frame : menu.menuPanel {
+    doc: "Open… shows only when the open policy allows it for the file's name and saved extension, and asks to confirm first; blocked types offer Save as… and Show in folder alone.",
+    left: 180px,
+    top: 150px,
+    overrides: [
+      insert(saveAsItem, after = .nil),
+      insert(openItem, after = saveAsItem),
+      insert(showItem, after = openItem)
+    ],
+
+    saveAsItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: saveGlyph
+        }
+
+        itemLabel {
+          contents: "Save as…"
+        }
+      }
+    }
+
+    openItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: openGlyph
+        }
+
+        itemLabel {
+          contents: "Open…"
+        }
+      }
+    }
+
+    showItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: folderGlyph
+        }
+
+        itemLabel {
+          contents: "Show in folder"
+        }
+      }
+    }
+  }
+}
+
+eventMenu = frame {
+  doc: "Calendar events: your own primary event, a primary invitation, and a secondary-calendar event.",
+  left: 1600px,
+  top: 900px,
+  width: 860px,
+  height: 380px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [
+    eventCard,
+    ownCaption,
+    ownEventMenu,
+    inviteCaption,
+    inviteMenu,
+    secondaryCaption,
+    secondaryMenu
+  ],
+
+  eventCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 200px,
+    height: 300px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: [reviewEvent, syncEvent, retroEvent],
+
+    reviewEvent = frame : events.selectedEvent {
+      left: 8px,
+      top: 12px,
+      right: 8px,
+      width: .nil,
+      height: 93px,
+
+      eventTitle {
+        contents: "Q4 plan review"
+      }
+
+      eventTime {
+        contents: "10:00 – 11:30"
+      }
+    }
+
+    syncEvent = frame : events.eventChip {
+      left: 8px,
+      top: 116px,
+      right: 8px,
+      width: .nil,
+      height: 61px,
+
+      eventTitle {
+        contents: "Design sync"
+      }
+
+      eventTime {
+        contents: "11:00 – 12:00"
+      }
+    }
+
+    retroEvent = frame : events.teamEvent {
+      left: 8px,
+      top: 188px,
+      right: 8px,
+      width: .nil,
+      height: 61px,
+
+      eventTitle {
+        contents: "Retro"
+      }
+
+      eventTime {
+        contents: "3:00 – 4:00 PM"
+      }
+    }
+  }
+
+  ownCaption = text {
+    left: 240px,
+    top: 40px,
+    fill: palette.colors.text-subtle,
+    contents: "Your event, primary calendar",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  ownEventMenu = frame : menu.menuPanel {
+    doc: "Edit and delete need the account's write capability; a repeating event first asks: this occurrence or the series.",
+    left: 240px,
+    top: 64px,
+    overrides: [
+      insert(openDetailsItem, after = .nil),
+      insert(editEventItem, after = openDetailsItem),
+      insert(ownSeparator, after = editEventItem),
+      insert(deleteEventItem, after = ownSeparator)
+    ],
+
+    openDetailsItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: detailsGlyph
+        }
+
+        itemLabel {
+          contents: "Open details"
+        }
+      }
+    }
+
+    editEventItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: renameGlyph
+        }
+
+        itemLabel {
+          contents: "Edit event…"
+        }
+      }
+    }
+
+    ownSeparator = frame : menu.menuSeparator {}
+
+    deleteEventItem = frame : menu.destructiveMenuItem {
+      itemLead {
+        itemIcon {
+          contents: trashGlyph
+        }
+
+        itemLabel {
+          contents: "Delete event…"
+        }
+      }
+    }
+  }
+
+  inviteCaption = text {
+    left: 508px,
+    top: 40px,
+    fill: palette.colors.text-subtle,
+    contents: "Invitation, primary calendar",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  inviteMenu = frame : menu.menuPanel {
+    doc: "An invitation is answered, not edited or deleted; the response is sent once.",
+    left: 508px,
+    top: 64px,
+    overrides: [
+      insert(inviteDetailsItem, after = .nil),
+      insert(inviteSeparator, after = inviteDetailsItem),
+      insert(acceptItem, after = inviteSeparator),
+      insert(tentativeItem, after = acceptItem),
+      insert(declineItem, after = tentativeItem)
+    ],
+
+    inviteDetailsItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: detailsGlyph
+        }
+
+        itemLabel {
+          contents: "Open details"
+        }
+      }
+    }
+
+    inviteSeparator = frame : menu.menuSeparator {}
+
+    acceptItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: acceptGlyph
+        }
+
+        itemLabel {
+          contents: "Accept"
+        }
+      }
+    }
+
+    tentativeItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: tentativeGlyph
+        }
+
+        itemLabel {
+          contents: "Tentative"
+        }
+      }
+    }
+
+    declineItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: declineGlyph
+        }
+
+        itemLabel {
+          contents: "Decline"
+        }
+      }
+    }
+  }
+
+  secondaryCaption = text {
+    left: 240px,
+    top: 260px,
+    fill: palette.colors.text-subtle,
+    contents: "Secondary calendar (Team)",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  secondaryMenu = frame : menu.menuPanel {
+    doc: "Secondary calendars are read-only here: no Edit event…, Delete event… or responses.",
+    left: 240px,
+    top: 284px,
+    overrides: [insert(secondaryDetailsItem, after = .nil)],
+
+    secondaryDetailsItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: detailsGlyph
+        }
+
+        itemLabel {
+          contents: "Open details"
+        }
+      }
+    }
+  }
+}
+
+timeSlotMenu = frame {
+  doc: "Empty time slot in the week grid, Thursday at 10:00 AM.",
+  left: 0px,
+  top: 1600px,
+  width: 620px,
+  height: 300px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [slotCard, slotMenu],
+
+  slotCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 260px,
+    height: 200px,
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    overflow: .clip,
+    children: [slotRuleOne, slotRuleTwo, slotRuleThree, slotTarget],
+
+    slotRuleOne = frame {
+      left: 0px,
+      top: 36px,
+      right: 0px,
+      height: 1px,
+      fill: palette.colors.hairline
+    }
+
+    slotRuleTwo = frame {
+      left: 0px,
+      top: 100px,
+      right: 0px,
+      height: 1px,
+      fill: palette.colors.hairline
+    }
+
+    slotRuleThree = frame {
+      left: 0px,
+      top: 164px,
+      right: 0px,
+      height: 1px,
+      fill: palette.colors.hairline
+    }
+
+    slotTarget = frame {
+      left: 8px,
+      top: 102px,
+      right: 8px,
+      height: 60px,
+      fill: palette.colors.accent-soft,
+      border: {color: palette.colors.accent, dash: [4px, 3px]},
+      corner-radius: metrics.lengths.radius-s
+    }
+  }
+
+  slotMenu = frame : menu.menuPanel {
+    doc: "New event… starts at the clicked slot on the primary calendar.",
+    left: 200px,
+    top: 130px,
+    overrides: [
+      insert(newEventItem, after = .nil),
+      insert(newAllDayItem, after = newEventItem),
+      insert(slotSeparator, after = newAllDayItem),
+      insert(todayItem, after = slotSeparator),
+      insert(syncCalendarsItem, after = todayItem)
+    ],
+
+    newEventItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: plusGlyph
+        }
+
+        itemLabel {
+          contents: "New event…"
+        }
+      }
+    }
+
+    newAllDayItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: calendarGlyph
+        }
+
+        itemLabel {
+          contents: "New all-day event…"
+        }
+      }
+    }
+
+    slotSeparator = frame : menu.menuSeparator {}
+
+    todayItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: calendarGlyph
+        }
+
+        itemLabel {
+          contents: "Go to Today"
+        }
+      }
+    }
+
+    syncCalendarsItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: syncGlyph
+        }
+
+        itemLabel {
+          contents: "Sync calendars"
+        }
+      }
+    }
+  }
+}
+
+contactMenu = frame {
+  doc: "Address Book contact row. Contacts are read-only, so there is no Edit or Delete.",
+  left: 1600px,
+  top: 1600px,
+  width: 620px,
+  height: 220px,
+  fill: {
+    linear-gradient: {
+      angle: 160deg,
+      stops: [
+        stop(0%, palette.colors.backdrop-top),
+        stop(100%, palette.colors.backdrop-bottom)
+      ]
+    }
+  },
+  border: palette.colors.hairline,
+  corner-radius: metrics.lengths.radius-m,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: [contactCard, contactRowMenu],
+
+  contactCard = frame {
+    left: 16px,
+    top: 16px,
+    width: 392px,
+    layout: {stack: {direction: .column}},
+    fill: palette.colors.surface-list,
+    border: [
+      palette.colors.glass-rim,
+      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
+    ],
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: metrics.lengths.space-2,
+    children: contactRow,
+
+    contactRow = frame {
+      width: 100%,
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
+      fill: palette.colors.selected,
+      border: {color: palette.colors.accent, opacity: 0.22},
+      corner-radius: 10px,
+      corner-smoothing: 0.6,
+      padding: [8px, metrics.lengths.space-3],
+      children: [contactAvatar, contactText],
+
+      contactAvatar = frame : controls.violetAvatar {
+        width: metrics.lengths.avatar-m,
+        height: metrics.lengths.avatar-m,
+
+        initials {
+          font-size: typo.typeScale.caption
+        }
+      }
+
+      contactText = frame {
+        layout: {stack: {direction: .column, item-gap: 1px}},
+        children: [contactName, contactAddress],
+
+        contactName = text {
+          fill: palette.colors.text-primary,
+          contents: "Elena Rostova",
+          font-size: typo.typeScale.body,
+          font-style: "SemiBold"
+        }
+
+        contactAddress = text {
+          fill: palette.colors.text-subtle,
+          contents: "elena.rostova@example.test",
+          font-size: typo.typeScale.caption
+        }
+      }
+    }
+  }
+
+  contactRowMenu = frame : menu.menuPanel {
+    doc: "Both act on the primary address; the detail pane copies any one address.",
+    left: 240px,
+    top: 84px,
+    overrides: [
+      insert(newMailItem, after = .nil),
+      insert(copyAddressItem, after = newMailItem)
+    ],
+
+    newMailItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: renameGlyph
+        }
+
+        itemLabel {
+          contents: "New mail"
+        }
+      }
+    }
+
+    copyAddressItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: copyGlyph
+        }
+
+        itemLabel {
+          contents: "Copy email address"
+        }
+      }
+    }
+  }
+}
