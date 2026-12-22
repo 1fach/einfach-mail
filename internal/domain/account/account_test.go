@@ -150,10 +150,49 @@ func TestFullMailAccessIncludesMarkFolderReadButNotUnimplementedActions(t *testi
 		account.MailActionCreateFolder,
 		account.MailActionRenameFolder,
 		account.MailActionMoveFolder,
+		account.MailActionDeleteFolder,
+		account.MailActionEmptyFolder,
 	} {
 		if capabilities.Supports(action) {
 			t.Errorf("full access enables unimplemented %v", action)
 		}
+	}
+}
+
+func TestFolderDeleteAndEmptyAreDistinctWriteCapabilities(t *testing.T) {
+	t.Parallel()
+	actions := []struct {
+		action account.MailAction
+		name   string
+	}{
+		{account.MailActionDeleteFolder, "DeleteFolder"},
+		{account.MailActionEmptyFolder, "EmptyFolder"},
+	}
+	for _, tc := range actions {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			capabilities := account.NewMailCapabilities(tc.action)
+			if !capabilities.Supports(tc.action) || capabilities.IsReadOnly() {
+				t.Errorf("%v is not a supported write action", tc.action)
+			}
+			if capabilities.Supports(account.MailActionEmptyDeletedItems) {
+				t.Errorf("%v enabled EmptyDeletedItems", tc.action)
+			}
+			if got := tc.action.String(); got != tc.name {
+				t.Errorf("String() = %q, want %q", got, tc.name)
+			}
+			if got, want := capabilities.String(), "MailCapabilities["+tc.name+"]"; got != want {
+				t.Errorf("capabilities String() = %q, want %q", got, want)
+			}
+		})
+	}
+	only := account.NewMailCapabilities(account.MailActionDeleteFolder)
+	if only.Supports(account.MailActionEmptyFolder) {
+		t.Error("DeleteFolder enabled EmptyFolder")
+	}
+	if account.MailActionEmptyFolder+1 != account.MailAction(27) ||
+		account.NewMailCapabilities(account.MailActionEmptyFolder+1).Supports(account.MailActionEmptyFolder+1) {
+		t.Error("an action past EmptyFolder is recorded")
 	}
 }
 

@@ -81,6 +81,15 @@ const (
 	// It is a write, so it makes an account writable. Sending HTML also needs
 	// the action that sends the message kind.
 	MailActionSendHTML
+	// MailActionDeleteFolder deletes a mail folder, with its messages and
+	// subfolders, by moving it to Deleted Items. It is a write, so it makes an
+	// account writable, and it is separate from MailActionEmptyDeletedItems.
+	MailActionDeleteFolder
+	// MailActionEmptyFolder moves the direct messages of a folder to Deleted
+	// Items and leaves its subfolders. It is a write, so it makes an account
+	// writable, and it is separate from MailActionEmptyDeletedItems, which
+	// deletes the messages of Deleted Items for good.
+	MailActionEmptyFolder
 )
 
 var mailActionNames = map[MailAction]string{
@@ -109,6 +118,8 @@ var mailActionNames = map[MailAction]string{
 	MailActionSaveDraft:                  "SaveDraft",
 	MailActionSendAttachments:            "SendAttachments",
 	MailActionSendHTML:                   "SendHTML",
+	MailActionDeleteFolder:               "DeleteFolder",
+	MailActionEmptyFolder:                "EmptyFolder",
 }
 
 func (a MailAction) String() string {
@@ -119,7 +130,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSendHTML
+	return a >= MailActionSetReadState && a <= MailActionEmptyFolder
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -153,8 +164,8 @@ func NewMailCapabilities(actions ...MailAction) MailCapabilities {
 
 // FullMailCapabilities returns the mail actions the app currently implements.
 //
-// Reply-all, forward, and folder create, rename, and move stay disabled until
-// a provider declares them.
+// Reply-all, forward, and folder create, rename, move, delete, and empty stay
+// disabled until a provider declares them.
 func FullMailCapabilities() MailCapabilities {
 	return NewMailCapabilities(
 		MailActionSetReadState,
@@ -191,7 +202,7 @@ func (c MailCapabilities) IsReadOnly() bool {
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSendHTML; action++ {
+	for action := MailActionSetReadState; action <= MailActionEmptyFolder; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}
