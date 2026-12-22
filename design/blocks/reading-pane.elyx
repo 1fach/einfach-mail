@@ -367,3 +367,37 @@ export readingPane = frame {
     }
   }
 }
+
+// The reading pane with nothing to show here, laid out like the app's empty
+// reader: a quiet glyph over one line, centered. Screens swap the line, e.g.
+// while the message or a draft is popped out into its own window.
+export readingPlaceholder = frame {
+  meta: {code: "internal/ui/mail/reader.go"},
+  left: 900px,
+  top: 0px,
+  width: 744px,
+  height: 856px,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .center,
+      align-items: .center,
+      item-gap: metrics.lengths.space-3
+    }
+  },
+  fill: palette.colors.surface-card,
+  children: [placeholderGlyph, placeholderLabel],
+
+  placeholderGlyph = asset {
+    width: 32px,
+    height: 32px,
+    fill: palette.colors.text-disabled,
+    contents: popOutGlyph
+  }
+
+  placeholderLabel = text {
+    fill: palette.colors.text-subtle,
+    contents: "Open in its own window",
+    font-size: typo.typeScale.body
+  }
+}
