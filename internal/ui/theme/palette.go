@@ -117,8 +117,9 @@ type Palette struct {
 	PrimaryHover   ui.Color
 	PrimaryPressed ui.Color
 	OnPrimary      ui.Color
-	// Ring is the keyboard focus ring. It differs from Primary so the ring
-	// keeps its contrast against primary-colored controls.
+	// Ring is the keyboard focus ring. It keeps at least 3:1 contrast against
+	// the surfaces it is drawn over, which is what an offset ring needs; it is
+	// not tuned against primary-colored controls.
 	Ring ui.Color
 
 	// CaptionClose is the fill of the window's close button while it is

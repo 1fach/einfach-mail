@@ -63,12 +63,12 @@ const (
 // Typography sizes in device-independent pixels at the usual text size. Body
 // is the base size of the interface; weight, not size, separates body from
 // strong body. A view reads them through [Caption], [Body], [BodyLarge],
-// [Heading], [Subtitle] and [Title], which follow the desktop's text size.
+// [Subhead], [Subtitle] and [Title], which follow the desktop's text size.
 const (
 	fontCaption   float32 = 12
 	fontBody      float32 = 14
 	fontBodyLarge float32 = 15
-	fontHeading   float32 = 17
+	fontSubhead   float32 = 17
 	fontSubtitle  float32 = 20
 	fontTitle     float32 = 24
 )
