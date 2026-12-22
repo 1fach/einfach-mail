@@ -61,10 +61,12 @@ func TestGlassMenusAreFrostedRoundedPanelsWithRowsOfTheMenuHeight(t *testing.T) 
 				t.Errorf("panel is %v wide, want at least %v", panel.W, a.scaled(theme.MenuWidth))
 			}
 			assertColor(t, "frosted fill", pixelAt(tt, panel.X+panel.W-3, panel.Y+panel.H/2), p.Glass.Menu.Over(p.Content))
-			// A 12 px radius rounds the top corner away from the fill. In light mode the
-			// fill and the surface are both near white, so only dark can tell.
-			if a.dark && near(pixelAt(tt, panel.X+1, panel.Y+1), p.Glass.Menu.Over(p.Content)) {
-				t.Error("the panel's corner is square")
+			// The rim hairline follows the corner. Under a 12 px radius it crosses the
+			// second row of pixels at x=7; under 8 px that pixel is plain fill. In
+			// light mode the rim, fill and surface are all near white, so only dark can
+			// tell.
+			if a.dark && near(pixelAt(tt, panel.X+7, panel.Y+1), p.Glass.Menu.Over(p.Content)) {
+				t.Error("the panel's corner is not rounded by 12 px")
 			}
 			item := mustRole(t, tt, ui.RoleMenuItem, "Archive").Bounds
 			if item.H < a.scaled(theme.MenuRowHeight)-1 {
