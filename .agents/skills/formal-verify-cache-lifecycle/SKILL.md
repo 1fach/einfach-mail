@@ -73,6 +73,12 @@ TLC stops at the first violation, so while the known `NoRemovalOfReplacedDatabas
 
 Delete `CacheLifecycle.without-known-finding.cfg` once the Go code fixes the finding and the default config passes.
 
+The `formal-verify-write-safety` skill cross-checks this model with the pinned `everystate` `v0.4.13` checker, and `scripts/check-linux-local.sh` runs it on every gate. `everystate` finds the same `30657` distinct states for `CacheLifecycle.without-known-finding.cfg`, and it reproduces the `NoRemovalOfReplacedDatabase` violation in 16 steps (exit status `12`) with `CacheLifecycle.cfg`:
+
+```sh
+.agents/skills/formal-verify-write-safety/scripts/check-everystate.sh --model cache
+```
+
 Requirements (auto-checked by the script):
 - Java 11+ (`Temurin 25` at `/usr/lib/jvm/java-25-temurin-jdk/bin/java` or `JAVA` / `PATH`).
 - Pinned `tla2tools.jar` `v1.7.4` (`SHA-256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`), automatically downloaded to `${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal/tla2tools-1.7.4.jar` on first run if `TLA2TOOLS` is unset.
