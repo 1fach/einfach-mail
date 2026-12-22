@@ -815,6 +815,35 @@ Every domain, application, wire, and transport type holding attachment names, ID
 - Attachments on replies, reply-all, forwards, and saved drafts are out of scope for `#496`. Saving a draft is disabled while files are attached in the new-message composer, preserving `#495`'s fail-closed `hasAttachments` server-draft edit guard.
 - **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) attachment listing, download, upload session, and multipart MIME send behavior has **not** been verified against live services and must not be claimed as live-verified.
 
+## Rich Text (HTML) Compose
+
+**Decision (issue #506).** The composer can send a formatted (HTML) body on Microsoft Graph v1.0 and Exchange EWS. This amends the earlier plain-text-only compose decision (ADR 0017; the Server Drafts, Account Signature and Mail Attachments sections below still describe plain-text sends). **Plain text stays the default and its behavior is unchanged.** The user opts in per message with a "Plain text / Rich text" switcher. **Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) HTML compose and send behavior is unverified.** Every claim below rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
+
+### Domain and capability
+
+- `domain/mail.OutgoingBody` is an immutable value holding a format (plain or HTML), the plain companion and the HTML. The zero value is empty plain text. `NewHTMLOutgoingBody` bounds the HTML and the companion to `MaxOutgoingHTMLBytes` (2 MiB) and requires valid UTF-8. It redacts itself in `String`, `GoString` and `Format`. Because `fmt.Formatter` owns `Format`, the format accessor is `BodyFormat()`.
+- `Draft`, `ReplyDraft`, `ReplyAllDraft`, `ForwardDraft` and `ForwardSubmission` carry an `OutgoingBody`. `Body()` and `Note()` still return the plain companion, so every plain-text path is untouched.
+- `MailActionSendHTML` (bit 24) is a write action. Graph advertises it, EWS advertises it on `>= Exchange2007_SP1`, and read-only and older accounts do not.
+
+### Sanitization and gating
+
+- `appmail.SanitizeOutgoingHTML` applies a `bluemonday` allowlist: `a b blockquote br code del div em h1-h6 hr i li ol p pre s strong u ul`, and `href` only on `a`. Links must be `https` or `mailto` (the same check as `AllowedExternalMessageURL`). Scripts, styles, images, remote loads, frames and every attribute but `href` are removed. The composer sanitizes, and the workflow sanitizes again.
+- `prepareOutgoingBody` runs in `SendMessage`, `ReplyToMessage`, `ReplyAllToMessage` and `ForwardMessage` **before** the reservation and before a `PendingSend` marker is staged. A missing `SendHTML` capability or an oversize body is a stateless refusal. A forward re-sanitizes the composed body after it reads the source and before it stages the marker.
+- The router requires `SendHTML` for an HTML body on send, reply, reply-all and forward.
+- No retry is added. The `PendingSend` marker, reservation and `ErrSendOutcomeUnknown` rules are unchanged, and `formal/MailWriteSafety.tla` needs no new transition.
+
+### Providers
+
+- **Graph v1.0 only.** `body.contentType` is `HTML` or `Text` on `POST /me/sendMail`, the temporary draft `POST /me/messages` that carries attachments, `/reply`, `/createReplyAll` and `/createForward`. Nothing calls `/beta/`.
+- **EWS.** `CreateItem` `MimeContent` is `multipart/alternative` (plain part first, HTML part second, UTF-8 base64). With attachments the alternative part nests in `multipart/mixed`. A plain body keeps the earlier single-part or mixed MIME.
+
+### Drafts, UI and scope
+
+- Server drafts (#495) stay plain text and fail closed. Save draft is disabled in Rich mode, a draft-bound composer has no switcher and stays Plain, and the Drafts guard on non-empty HTML bodies is unchanged.
+- The Rich editor is MyGo `ui/richtext` with a toolbar (bold, italic, underline, strike, code, bullet and numbered lists, quote, link). Switching Rich to Plain with formatting asks for confirmation. A disclaimer says images and other remote content are not sent. The account signature fills an empty rich body once.
+- Out of scope: images and inline attachments, tables, fonts and colors, HTML drafts, and an HTML signature. There is no schema change and no `internal/persistence` edit.
+- **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) HTML compose and send behavior, and how recipient clients render the result, has **not** been verified and must not be claimed as live-verified.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`. `internal/app` is the composition root and may import `domain`, `application`, `persistence`, `providers`, and `ui`; root `main.go` may import only `internal/app`; no other layer may import `internal/app` or the root package.
