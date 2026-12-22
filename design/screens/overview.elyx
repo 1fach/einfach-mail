@@ -36,7 +36,7 @@ mailScreen = frame : mail.mailWorkspace {
           windowAction {
             connections[0].target: readerWindowScreen,
             connections[0].label: "Pop out",
-            connections[0].route: [{x: -922px}, {y: 125px}, {x: 1257px}]
+            connections[0].route: [{x: -922px}, {y: 125px}, {x: 1878px}]
           }
         }
       }
@@ -152,5 +152,19 @@ linksOpenScreen = frame : mail.mailLinksOpen {
 
 readerWindowScreen = frame : mail.readerWindow {
   left: 3400px,
-  top: 1300px
+  top: 1300px,
+
+  body {
+    reader {
+      commandBar {
+        secondaryCommands {
+          windowAction {
+            connections[0].target: mailScreen,
+            connections[0].label: "Dock back",
+            connections[0].route: [{y: 150px}, {x: -1202px}]
+          }
+        }
+      }
+    }
+  }
 }
