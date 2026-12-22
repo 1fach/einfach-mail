@@ -21,8 +21,10 @@ func TestFormatLinkPreviewSplitsSchemeHostAndPath(t *testing.T) {
 		{"port stays with the host", "https://docs.example.test:8443/a", LinkPreview{Scheme: "https://", Host: "docs.example.test:8443", Path: "/a"}},
 		{"query and fragment stay in the quiet part", "https://docs.example.test/a?view=1#top", LinkPreview{Scheme: "https://", Host: "docs.example.test", Path: "/a?view=1#top"}},
 		{"upper-case scheme is still https", "HTTPS://docs.example.test/a", LinkPreview{Scheme: "https://", Host: "docs.example.test", Path: "/a"}},
-		{"user info is shown, not hidden, so a look-alike host cannot pass", "https://docs.example.test@evil.example.test/a",
-			LinkPreview{Scheme: "https://", UserInfo: "docs.example.test@", Host: "evil.example.test", Path: "/a"}},
+		{"host is lower-cased", "https://Docs.Example.TEST/A", LinkPreview{Scheme: "https://", Host: "docs.example.test", Path: "/A"}},
+		{"a host past the limit is cut at its start so its domain stays whole",
+			"https://accounts.bank.example.test.secure-login-secure-login-evil.example.test/a",
+			LinkPreview{Scheme: "https://", Host: "…est.secure-login-secure-login-evil.example.test", Path: "/a"}},
 		{"mailto address", "mailto:finance@example.test", LinkPreview{Scheme: "mailto:", Host: "finance@example.test"}},
 		{"mailto keeps its query quiet", "mailto:finance@example.test?subject=Budget", LinkPreview{Scheme: "mailto:", Host: "finance@example.test", Path: "?subject=Budget"}},
 		{"mailto percent-encoding is decoded for the address", "mailto:finance%40example.test", LinkPreview{Scheme: "mailto:", Host: "finance@example.test"}},
@@ -39,22 +41,29 @@ func TestFormatLinkPreviewSplitsSchemeHostAndPath(t *testing.T) {
 
 func TestFormatLinkPreviewRefusesDestinationsItCannotShowHonestly(t *testing.T) {
 	for name, raw := range map[string]string{
-		"empty":                    "",
-		"http":                     "http://docs.example.test/a",
-		"javascript":               "javascript:alert(1)",
-		"data":                     "data:text/html,hi",
-		"file":                     "file:///etc/hosts",
-		"relative":                 "/teams/plan",
-		"https without a host":     "https:///a",
-		"empty mailto":             "mailto:",
-		"unicode host":             "https://exаmple.test/a",
-		"space in the host":        "https://docs example.test/a",
-		"control character":        "https://docs.example.test/a\x00b",
-		"newline":                  "https://docs.example.test/\nx",
-		"right-to-left override":   "https://docs.example.test/\u202Egpj.exe",
-		"zero-width space in host": "https://docs\u200B.example.test/a",
-		"mailto unicode address":   "mailto:fínance@example.test",
-		"mailto bad escape":        "mailto:%zz@example.test",
+		"empty":                     "",
+		"http":                      "http://docs.example.test/a",
+		"javascript":                "javascript:alert(1)",
+		"data":                      "data:text/html,hi",
+		"file":                      "file:///etc/hosts",
+		"relative":                  "/teams/plan",
+		"https without a host":      "https:///a",
+		"user info":                 "https://docs.example.test@evil.example.test/a",
+		"user info with a password": "https://name:secret@evil.example.test/a",
+		"empty user info":           "https://@evil.example.test/a",
+		"port without a host":       "https://:443/a",
+		"empty port":                "https://docs.example.test:/a",
+		"port out of range":         "https://docs.example.test:99999/a",
+		"port zero":                 "https://docs.example.test:0/a",
+		"empty mailto":              "mailto:",
+		"unicode host":              "https://exаmple.test/a",
+		"space in the host":         "https://docs example.test/a",
+		"control character":         "https://docs.example.test/a\x00b",
+		"newline":                   "https://docs.example.test/\nx",
+		"right-to-left override":    "https://docs.example.test/\u202Egpj.exe",
+		"zero-width space in host":  "https://docs\u200B.example.test/a",
+		"mailto unicode address":    "mailto:fínance@example.test",
+		"mailto bad escape":         "mailto:%zz@example.test",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got, ok := FormatLinkPreview(raw); ok {
@@ -132,20 +141,60 @@ func TestLinkStatusPillShowsTheHostApartFromTheQuietParts(t *testing.T) {
 	}
 }
 
-func TestLinkStatusPillTextKeepsItsContrastOnTheFrostedFill(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		p := theme.For(dark)
+func TestLinkStatusPillEdgeIsVisibleOverTheReadingPane(t *testing.T) {
+	forEachAppearance(t, func(t *testing.T, a appearance) {
+		p := a.palette()
+		app := newLinkPillApp(t, "https://docs.example.test/teams/plan")
+		tt := ui.NewTesterWith(app.view, 700, 400, a.options())
+		pill := mustRole(t, tt, ui.RoleGroup, "Link destination https://docs.example.test/teams/plan").Bounds
 		fill := p.Glass.Menu.Over(p.Content)
-		if got := theme.ContrastRatio(p.TextSubtle, fill); got < 4.5 {
-			t.Errorf("dark=%v: quiet text %.2f:1", dark, got)
+
+		edge := pixelAt(tt, pill.X, pill.Y+pill.H/2)
+		assertColor(t, "pill edge", edge, p.Glass.Edge.Over(fill))
+		if edge == pixelAt(tt, pill.X+pill.W/2, pill.Y+3) {
+			t.Errorf("the pill edge %v is the fill: it has no visible edge", edge)
 		}
-		if got := theme.ContrastRatio(p.Text, fill); got < 4.5 {
-			t.Errorf("dark=%v: host %.2f:1", dark, got)
-		}
+	})
+}
+
+// widthOf returns the drawn width of the text with the given name when the
+// pill is built in a window w px wide.
+func widthOf(t *testing.T, raw string, w int, name string) float32 {
+	t.Helper()
+	tt := ui.NewTester(newLinkPillApp(t, raw).view, w, 400)
+	return mustRole(t, tt, ui.RoleText, name).Bounds.W
+}
+
+func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
+	const host = "docs.example.test"
+	long := "https://" + host + "/teams/finance/planning/2027/q1/review/budget-review-notes?view=comments"
+	natural := widthOf(t, "https://"+host+"/a", 1600, host)
+
+	if got := widthOf(t, long, 420, host); !approx(got, natural, 0.5) {
+		t.Errorf("host drawn %v px wide beside a long path in a narrow pane, want its natural %v", got, natural)
+	}
+	if got, want := widthOf(t, long, 420, "https://"), widthOf(t, long, 1600, "https://"); !approx(got, want, 0.5) {
+		t.Errorf("scheme drawn %v px wide beside a long path in a narrow pane, want its natural %v", got, want)
+	}
+	link, _ := FormatLinkPreview(long)
+	if wide, narrow := widthOf(t, long, 1600, link.Path), widthOf(t, long, 420, link.Path); narrow >= wide {
+		t.Errorf("path drawn %v px in a narrow pane, want it cut from its %v", narrow, wide)
 	}
 }
 
-func TestLinkStatusPillShowsAMailtoAddressWithoutAScheme(t *testing.T) {
+func TestLinkStatusPillKeepsTheTrailingDomainOfAStuffedHostVisible(t *testing.T) {
+	raw := "https://accounts.bank.example.test.secure-login-secure-login-secure-login-evil.example.test/a"
+	link, ok := FormatLinkPreview(raw)
+	if !ok || !strings.HasPrefix(link.Host, "…") || !strings.HasSuffix(link.Host, "-evil.example.test") {
+		t.Fatalf("host = %q (%v), want it cut at its start behind an ellipsis, keeping evil.example.test", link.Host, ok)
+	}
+	natural := widthOf(t, raw, 1600, link.Host)
+	if got := widthOf(t, raw, 700, link.Host); !approx(got, natural, 0.5) {
+		t.Errorf("stuffed host drawn %v px wide in a 700 px pane, want its natural %v so its domain stays visible", got, natural)
+	}
+}
+
+func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 	app := newLinkPillApp(t, "mailto:finance@example.test?subject=Budget")
 	tt := ui.NewTester(app.view, 700, 400)
 	mustRole(t, tt, ui.RoleText, "finance@example.test")

@@ -2,6 +2,7 @@ package components
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -16,6 +17,10 @@ const (
 	// linkPreviewMaxPath is the most characters of a path, query and fragment
 	// the preview shows before it cuts the middle out.
 	linkPreviewMaxPath = 48
+	// linkPreviewMaxHost is the most characters of a host or address the
+	// preview shows. A longer one is cut at its start, so the registrable
+	// domain at its end stays whole.
+	linkPreviewMaxHost = 48
 	linkPillHeight     = 30
 	linkPillMaxWidth   = 600
 	linkPillGlyphSize  = 14
@@ -24,15 +29,14 @@ const (
 
 // LinkPreview is a link's destination split for display, as a browser's status
 // line shows it. The host is the part a reader must be able to trust, so it is
-// shown whole and strong; the rest is quiet and may be shortened.
+// shown strong and its end is never cut; the rest is quiet and may be
+// shortened.
 type LinkPreview struct {
 	// Scheme is "https://" or "mailto:".
 	Scheme string
-	// UserInfo is the "name@" a URL carries before its host, which a
-	// look-alike link uses to hide the real host. It is empty for most URLs.
-	UserInfo string
-	// Host is the real host and port of an https link, or the address of a
-	// mailto link. It is never shortened.
+	// Host is the lower-case host and port of an https link, or the address
+	// of a mailto link. Past linkPreviewMaxHost characters it is cut at its
+	// start, behind an ellipsis, so its end stays whole.
 	Host string
 	// Path is the path, query and fragment, cut in the middle past
 	// linkPreviewMaxPath characters so its last segment stays readable.
@@ -41,14 +45,17 @@ type LinkPreview struct {
 
 // String returns the preview as one line, as it reads.
 func (l LinkPreview) String() string {
-	return l.Scheme + l.UserInfo + l.Host + l.Path
+	return l.Scheme + l.Host + l.Path
 }
 
 // FormatLinkPreview splits a link for display. It reports false for anything
 // but an https or a mailto destination, and for a link whose host or address
 // holds a character that could disguise it: a control character, a space, an
 // invisible or bidirectional formatting character, or a non-ASCII host, which
-// would need to show as punycode to be told apart from a look-alike.
+// would need to show as punycode to be told apart from a look-alike. It also
+// refuses an https link with user info, an empty host or a bad port, as the
+// app's own link policy does, so the preview never shows a destination the
+// app will not open.
 func FormatLinkPreview(raw string) (LinkPreview, bool) {
 	if raw == "" || !isPlainLink(raw) {
 		return LinkPreview{}, false
@@ -68,7 +75,7 @@ func FormatLinkPreview(raw string) (LinkPreview, bool) {
 }
 
 func formatHTTPS(u *url.URL) (LinkPreview, bool) {
-	if u.Host == "" || !isASCII(u.Host) {
+	if u.User != nil || !validHTTPSHost(u) {
 		return LinkPreview{}, false
 	}
 	rest := u.EscapedPath()
@@ -78,11 +85,24 @@ func formatHTTPS(u *url.URL) (LinkPreview, bool) {
 	if u.Fragment != "" {
 		rest += "#" + u.EscapedFragment()
 	}
-	link := LinkPreview{Scheme: "https://", Host: u.Host, Path: truncateMiddle(rest, linkPreviewMaxPath)}
-	if u.User != nil {
-		link.UserInfo = u.User.String() + "@"
+	return LinkPreview{
+		Scheme: "https://",
+		Host:   truncateStart(strings.ToLower(u.Host), linkPreviewMaxHost),
+		Path:   truncateMiddle(rest, linkPreviewMaxPath),
+	}, true
+}
+
+// validHTTPSHost reports whether u names a host the preview can show: a
+// non-empty ASCII host, with no port or a port from 1 to 65535.
+func validHTTPSHost(u *url.URL) bool {
+	if u.Hostname() == "" || !isASCII(u.Host) || strings.HasSuffix(u.Host, ":") {
+		return false
 	}
-	return link, true
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		return err == nil && n >= 1 && n <= 65535
+	}
+	return true
 }
 
 func formatMailto(raw string) (LinkPreview, bool) {
@@ -92,7 +112,7 @@ func formatMailto(raw string) (LinkPreview, bool) {
 	if err != nil || address == "" || !isASCII(address) || !isPlainLink(address) {
 		return LinkPreview{}, false
 	}
-	link := LinkPreview{Scheme: "mailto:", Host: address}
+	link := LinkPreview{Scheme: "mailto:", Host: truncateStart(address, linkPreviewMaxHost)}
 	if hasQuery {
 		link.Path = truncateMiddle("?"+query, linkPreviewMaxPath)
 	}
@@ -132,6 +152,16 @@ func truncateMiddle(s string, limit int) string {
 	return string(runes[:head]) + "…" + string(runes[len(runes)-(keep-head):])
 }
 
+// truncateStart cuts the start of s to an ellipsis when it is longer than limit
+// characters, keeping the end, where a host's registrable domain sits.
+func truncateStart(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return "…" + string(runes[len(runes)-(limit-1):])
+}
+
 // LinkStatusPill builds the frosted pill that shows where a link goes, at the
 // bottom left of the pane it is built in: a glyph, the quiet scheme, the host
 // in strong text and the quiet path. Build it as the last child of a pane while
@@ -142,9 +172,9 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 	if link.Scheme == "mailto:" {
 		glyph = icons.Envelope
 	}
-	quiet := func(s string) {
+	quiet := func(s string, shrink float32) {
 		if s != "" {
-			ui.Text(c, s).SingleLine().FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
+			ui.Text(c, s).SingleLine().Shrink(shrink).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
 		}
 	}
 	return ui.Row(c.Key(id)).
@@ -152,13 +182,13 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 		Left(linkPillInset).
 		Bottom(linkPillInset).
 		Height(theme.Scaled(c, linkPillHeight)).
-		MaxWidth(linkPillMaxWidth).
+		MaxWidth(theme.Scaled(c, linkPillMaxWidth)).
 		AlignItems(ui.Center).
 		Gap(theme.SpaceS).
 		PaddingStart(theme.SpaceS+theme.SpaceXXS).
 		PaddingEnd(14).
 		Background(p.Glass.Menu).
-		Border(1, p.Glass.Rim).
+		Border(1, p.Glass.Edge).
 		Radius(theme.RadiusPill).
 		Shadow(0, 6, 18, -4, p.ShadowKey).
 		Role(ui.RoleGroup).
@@ -166,9 +196,12 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 		Children(func() {
 			ui.Icon(c, glyph).FontSize(theme.Scaled(c, linkPillGlyphSize)).TextColor(p.TextSubtle)
 			ui.Row(c.Key("url")).MinWidth(0).Children(func() {
-				quiet(link.Scheme + link.UserInfo)
-				ui.Text(c, link.Host).SingleLine().FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
-				quiet(link.Path)
+				// The host and its scheme keep their width and only the path
+				// yields, so a long link can never push the real host out of
+				// view.
+				quiet(link.Scheme, 0)
+				ui.Text(c, link.Host).SingleLine().Shrink(0).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
+				quiet(link.Path, 1)
 			})
 		})
 }
