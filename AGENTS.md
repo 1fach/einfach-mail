@@ -69,8 +69,8 @@ Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as ap
 - `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
 - `clean-code-guard` — review every non-trivial change before finishing/reporting.
 - `verify-einfach-mail` — build, launch in isolation, drive the native Linux MyGo desktop app via AT-SPI, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
-- `formal-verify-cache-lifecycle` — TLA+/TLC model check and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
-- `formal-verify-write-safety` — pinned `everystate` TLA+ models and `--check-sync` guard for mail/calendar write safety (reservations, sync readiness, durable recovery markers, no automatic retry, crash/restart) and the account lifecycle (single active account, sign-in cancellation, challenge-first Autodiscover origin approval); also re-runs the cache-lifecycle model (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
+- `formal-verify-cache-lifecycle` — TLA+/TLC model check (`formal/CacheLifecycle.*`, `scripts/check-cache-lifecycle.sh`) and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
+- `formal-verify-write-safety` — pinned `everystate` TLA+ models (`formal/*.tla`, `scripts/check-everystate.sh`) and `--check-sync` guard for mail/calendar write safety (reservations, sync readiness, durable recovery markers, no automatic retry, crash/restart) and the account lifecycle (single active account, sign-in cancellation, challenge-first Autodiscover origin approval); also re-runs the cache-lifecycle model (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 
 ## Verification commands
 

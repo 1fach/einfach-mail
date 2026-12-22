@@ -2,15 +2,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-REPO_ROOT="$(cd "$SKILL_DIR/../../.." && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
 SYNC_COMMIT="d9aae652f"
 EVERYSTATE_VERSION="0.4.13"
 RELEASE_URL="https://github.com/mattzcarey/everystate/releases/download/v${EVERYSTATE_VERSION}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal/everystate-${EVERYSTATE_VERSION}"
-CACHE_SPEC_DIR="$REPO_ROOT/.agents/skills/formal-verify-cache-lifecycle/spec"
-WRITE_SPEC_DIR="$SKILL_DIR/spec"
+SPEC_DIR="$REPO_ROOT/formal"
 
 COVERED_PATHS=(
   "internal/application/shared/reservations.go"
@@ -22,6 +20,9 @@ COVERED_PATHS=(
   "internal/application/mail/sync.go"
   "internal/application/mail/actions.go"
   "internal/application/mail/workflow.go"
+  "internal/application/mail/permanent_delete.go"
+  "internal/application/mail/categories.go"
+  "internal/application/mail/classification.go"
   "internal/persistence/mail/pending_send.go"
   "internal/persistence/mail/pending_draft.go"
   "internal/persistence/mail/sync.go"
@@ -29,6 +30,8 @@ COVERED_PATHS=(
   "internal/application/calendar/workflow.go"
   "internal/persistence/calendar/writes.go"
   "internal/persistence/calendar/sync.go"
+  "internal/ui/calendar/actions.go"
+  "internal/ui/calendar/composer.go"
   "internal/application/account/cancellation.go"
   "internal/application/account/session.go"
   "internal/application/account/workflow.go"
@@ -43,10 +46,10 @@ COVERED_PATHS=(
 # formal-verify-cache-lifecycle for that finding.
 select_model() {
   case "$1" in
-    cache) MODEL_SPEC="$CACHE_SPEC_DIR/CacheLifecycle.tla" MODEL_CONFIG="$CACHE_SPEC_DIR/CacheLifecycle.without-known-finding.cfg" ;;
-    mail) MODEL_SPEC="$WRITE_SPEC_DIR/MailWriteSafety.tla" MODEL_CONFIG="$WRITE_SPEC_DIR/MailWriteSafety.cfg" ;;
-    calendar) MODEL_SPEC="$WRITE_SPEC_DIR/CalendarWriteSafety.tla" MODEL_CONFIG="$WRITE_SPEC_DIR/CalendarWriteSafety.cfg" ;;
-    account) MODEL_SPEC="$WRITE_SPEC_DIR/AccountLifecycle.tla" MODEL_CONFIG="$WRITE_SPEC_DIR/AccountLifecycle.cfg" ;;
+    cache) MODEL_SPEC="$SPEC_DIR/CacheLifecycle.tla" MODEL_CONFIG="$SPEC_DIR/CacheLifecycle.without-known-finding.cfg" ;;
+    mail) MODEL_SPEC="$SPEC_DIR/MailWriteSafety.tla" MODEL_CONFIG="$SPEC_DIR/MailWriteSafety.cfg" ;;
+    calendar) MODEL_SPEC="$SPEC_DIR/CalendarWriteSafety.tla" MODEL_CONFIG="$SPEC_DIR/CalendarWriteSafety.cfg" ;;
+    account) MODEL_SPEC="$SPEC_DIR/AccountLifecycle.tla" MODEL_CONFIG="$SPEC_DIR/AccountLifecycle.cfg" ;;
     *) die "unknown model: $1 (want all, cache, mail, calendar, or account)" ;;
   esac
 }
@@ -76,6 +79,7 @@ usage() {
 
 # select_asset sets ASSET and ASSET_SHA256 for this machine.
 select_asset() {
+  [[ "$(uname -s)" == "Linux" ]] || die "no pinned everystate build for $(uname -s)/$(uname -m); set EVERYSTATE_BIN"
   case "$(uname -m)" in
     x86_64)
       ASSET="everystate-linux-x64.tar.gz"
@@ -93,9 +97,10 @@ sha256_of() {
   sha256sum "$1" | awk '{print $1}'
 }
 
-# ensure_everystate sets EVERYSTATE to a verified everystate binary. The
-# tarball is checked against the pinned SHA-256 on every run, and the binary
-# against the digest recorded when it was extracted from that tarball.
+# ensure_everystate sets EVERYSTATE to a verified everystate binary. Only the
+# release tarball is cached, and its SHA-256 is checked against the pinned
+# constant on every run. The binary is extracted from that verified tarball into
+# the per-run scratch directory, so no cached binary can be swapped.
 ensure_everystate() {
   if [[ -n "${EVERYSTATE_BIN:-}" ]]; then
     [[ -x "$EVERYSTATE_BIN" ]] || die "EVERYSTATE_BIN is not executable: $EVERYSTATE_BIN"
@@ -103,10 +108,8 @@ ensure_everystate() {
     return
   fi
   select_asset
-  local asset="$ASSET" expected="$ASSET_SHA256" tarball binary digest_file
+  local asset="$ASSET" expected="$ASSET_SHA256" tarball
   tarball="$CACHE_DIR/$asset"
-  binary="$CACHE_DIR/everystate"
-  digest_file="$CACHE_DIR/everystate.sha256"
   mkdir -p "$CACHE_DIR"
 
   if [[ ! -f "$tarball" ]]; then
@@ -121,24 +124,14 @@ ensure_everystate() {
       die "SHA-256 mismatch for downloaded $asset (expected $expected)"
     fi
     mv -f "$tmp_tarball" "$tarball"
-    rm -f "$binary" "$digest_file"
   fi
   [[ "$(sha256_of "$tarball")" == "$expected" ]] || die "SHA-256 mismatch for $tarball (expected $expected)"
 
-  if [[ ! -x "$binary" || ! -f "$digest_file" ]]; then
-    local extract_dir
-    extract_dir="$(mktemp -d "$CACHE_DIR/extract.XXXXXX")"
-    if ! tar -xzf "$tarball" --no-same-owner -C "$extract_dir" everystate; then
-      rm -rf "$extract_dir"
-      die "failed to extract everystate from $tarball"
-    fi
-    chmod 0755 "$extract_dir/everystate"
-    sha256_of "$extract_dir/everystate" >"$digest_file"
-    mv -f "$extract_dir/everystate" "$binary"
-    rm -rf "$extract_dir"
-  fi
-  [[ "$(sha256_of "$binary")" == "$(cat "$digest_file")" ]] || die "everystate binary changed since extraction: $binary"
-  EVERYSTATE="$binary"
+  mkdir -p "$TMP_DIR/bin"
+  tar -xzf "$tarball" --no-same-owner -C "$TMP_DIR/bin" everystate || die "failed to extract everystate from $tarball"
+  [[ -f "$TMP_DIR/bin/everystate" && ! -L "$TMP_DIR/bin/everystate" ]] || die "extracted everystate is not a regular file"
+  chmod 0755 "$TMP_DIR/bin/everystate"
+  EVERYSTATE="$TMP_DIR/bin/everystate"
 }
 
 cmd_check_sync() {
@@ -203,10 +196,10 @@ CHECK_SYNC=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --model) MODEL="${2:-}"; shift 2 ;;
-    --spec) SPEC="${2:-}"; shift 2 ;;
-    --config) CONFIG="${2:-}"; shift 2 ;;
-    --workers) WORKERS="${2:-}"; shift 2 ;;
+    --model) [[ $# -ge 2 ]] || die "$1 requires a value"; MODEL="$2"; shift 2 ;;
+    --spec) [[ $# -ge 2 ]] || die "$1 requires a value"; SPEC="$2"; shift 2 ;;
+    --config) [[ $# -ge 2 ]] || die "$1 requires a value"; CONFIG="$2"; shift 2 ;;
+    --workers) [[ $# -ge 2 ]] || die "$1 requires a value"; WORKERS="$2"; shift 2 ;;
     --check-sync) CHECK_SYNC=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -224,12 +217,12 @@ if [[ -n "$MODEL" && "$MODEL" != "all" ]]; then
   select_model "$MODEL"
 fi
 
+TMP_DIR="$(mktemp -d "/tmp/einfach-mail-everystate.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
 ensure_everystate
 echo "everystate: $EVERYSTATE ($("$EVERYSTATE" --version 2>/dev/null | head -n 1))"
 echo ""
-
-TMP_DIR="$(mktemp -d "/tmp/einfach-mail-everystate.XXXXXX")"
-trap 'rm -rf "$TMP_DIR"' EXIT
 
 if [[ -n "$SPEC" ]]; then
   run_check "$(basename "$SPEC" .tla)" "$SPEC" "${CONFIG:-${SPEC%.tla}.cfg}"

@@ -23,10 +23,10 @@ Use this skill whenever a change touches account cache opening, closing, locking
 Check whether any covered Go file changed since the sync commit before trusting an unchanged spec:
 
 ```sh
-.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --check-sync
+scripts/check-cache-lifecycle.sh --check-sync
 ```
 
-Advance `SYNC_COMMIT` in [scripts/check-cache-lifecycle.sh](scripts/check-cache-lifecycle.sh) and in this file **only** after verifying that [spec/CacheLifecycle.tla](spec/CacheLifecycle.tla) accurately models the updated Go code.
+Advance `SYNC_COMMIT` in [scripts/check-cache-lifecycle.sh](../../../scripts/check-cache-lifecycle.sh) and in this file **only** after verifying that [formal/CacheLifecycle.tla](../../../formal/CacheLifecycle.tla) accurately models the updated Go code.
 
 ## Properties Verified
 
@@ -61,14 +61,14 @@ Do **not** weaken `NoRemovalOfReplacedDatabase` to make TLC green while this beh
 Run the model checker from the repository root:
 
 ```sh
-.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
+scripts/check-cache-lifecycle.sh
 ```
 
 TLC stops at the first violation, so while the known `NoRemovalOfReplacedDatabase` finding is open, the default run halts there and never explores the other invariants. Confirm every other invariant over the full state space with the config that omits only that one invariant (expect TLC status `0` and the baseline distinct-state count):
 
 ```sh
-.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh \
-  --config .agents/skills/formal-verify-cache-lifecycle/spec/CacheLifecycle.without-known-finding.cfg
+scripts/check-cache-lifecycle.sh \
+  --config formal/CacheLifecycle.without-known-finding.cfg
 ```
 
 Delete `CacheLifecycle.without-known-finding.cfg` once the Go code fixes the finding and the default config passes.
@@ -76,7 +76,7 @@ Delete `CacheLifecycle.without-known-finding.cfg` once the Go code fixes the fin
 The `formal-verify-write-safety` skill cross-checks this model with the pinned `everystate` `v0.4.13` checker, and `scripts/check-linux-local.sh` runs it on every gate. `everystate` finds the same `30657` distinct states for `CacheLifecycle.without-known-finding.cfg`, and it reproduces the `NoRemovalOfReplacedDatabase` violation in 16 steps (exit status `12`) with `CacheLifecycle.cfg`:
 
 ```sh
-.agents/skills/formal-verify-write-safety/scripts/check-everystate.sh --model cache
+scripts/check-everystate.sh --model cache
 ```
 
 Requirements (auto-checked by the script):
@@ -86,17 +86,17 @@ Requirements (auto-checked by the script):
 Check whether covered Go files drifted from the sync commit:
 
 ```sh
-.agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh --check-sync
+scripts/check-cache-lifecycle.sh --check-sync
 ```
 
 ## Reading Results
 
-Read every TLC result with the pstack `/statechart` skill against [spec/CacheLifecycle.tla](spec/CacheLifecycle.tla), [spec/CacheLifecycle.cfg](spec/CacheLifecycle.cfg), and the plain-English view module [spec/CacheLifecycle.view.mjs](spec/CacheLifecycle.view.mjs). `/statechart` turns each counterexample into its shortest operator-readable sequence and draws a Mermaid state chart of transitions and breaking states.
+Read every TLC result with the pstack `/statechart` skill against [formal/CacheLifecycle.tla](../../../formal/CacheLifecycle.tla), [formal/CacheLifecycle.cfg](../../../formal/CacheLifecycle.cfg), and the plain-English view module [formal/CacheLifecycle.view.mjs](../../../formal/CacheLifecycle.view.mjs). `/statechart` turns each counterexample into its shortest operator-readable sequence and draws a Mermaid state chart of transitions and breaking states.
 
 ## Distinguishing a Real Bug from a Modeling Error & Updating the Model
 
-1. **Inspect `--check-sync`:** If covered Go files changed since `6f0ebbc46f4`, compare the Go diff against [spec/CacheLifecycle.tla](spec/CacheLifecycle.tla) first.
+1. **Inspect `--check-sync`:** If covered Go files changed since `6f0ebbc46f4`, compare the Go diff against [formal/CacheLifecycle.tla](../../../formal/CacheLifecycle.tla) first.
 2. **Replay every new violation in Go:** Translate TLC's numbered shortest trace step by step into a synthetic Go test in `internal/persistence/store` (run with `go test -v -race`) before claiming a bug or editing the spec:
    - If the Go code reproduces the counterexample, **report the real bug** with the Go trace; never weaken an invariant or hide the transition in TLA+.
    - If Go forbids that transition (for example, a newly added mutex or reordered lock check prevents the modeled step), fix the diverging TLA+ action so it matches Go faithfully.
-3. **Move `SYNC_COMMIT` forward** in both [scripts/check-cache-lifecycle.sh](scripts/check-cache-lifecycle.sh) and this `SKILL.md` only after confirming the TLA+ model matches the committed Go code and rerunning the checker + `/statechart`.
+3. **Move `SYNC_COMMIT` forward** in both [scripts/check-cache-lifecycle.sh](../../../scripts/check-cache-lifecycle.sh) and this `SKILL.md` only after confirming the TLA+ model matches the committed Go code and rerunning the checker + `/statechart`.

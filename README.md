@@ -69,10 +69,11 @@ Exchange Server accounts can be configured from the **Accounts** view using HTTP
 
   See [.agents/skills/verify-einfach-mail/SKILL.md](.agents/skills/verify-einfach-mail/SKILL.md) for isolated live AT-SPI capture and teardown workflows.
 
-- **TLA+ cache lifecycle formal check:**
+- **TLA+ formal models:** the specs live in `formal/`.
 
   ```sh
-  .agents/skills/formal-verify-cache-lifecycle/scripts/check-cache-lifecycle.sh
+  scripts/check-cache-lifecycle.sh        # cache lifecycle, TLC
+  scripts/check-everystate.sh --model all # cache, mail, calendar, account models
   ```
 
 - **Linux desktop package build:**

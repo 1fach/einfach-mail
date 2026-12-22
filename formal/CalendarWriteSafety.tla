@@ -6,12 +6,17 @@
 \*   - internal/application/calendar/workflow.go  (refreshView, SyncWriteRequiredViews,
 \*       reserveWrite, writeReadiness, reserveMarkedWrite, finishFailedWrite,
 \*       CreateEvent, RecoverEventCreation, finishCreation, clearRejectedCreation,
-\*       DiscardRejectedEventCreation, UpdateEvent/DeleteEvent/UpdateSeriesMaster/DeleteSeriesMaster)
+\*       DiscardRejectedEventCreation, UpdateEvent/DeleteEvent/UpdateSeriesMaster/DeleteSeriesMaster,
+\*       RespondToInvitation: a successful response keeps the markers, which is the
+\*       UNCHANGED disjunct of WriteFinish ok)
 \*   - internal/persistence/calendar/writes.go    (MarkCalendarWriteSyncRequired,
 \*       AccountHasActiveReplacement, AccountHasCalendarWriteSyncRequired,
 \*       CalendarWriteSyncRequiredViews, ClearCalendarWriteSyncRequired,
 \*       StageEventCreation, MarkEventCreationRejected, DiscardEventCreation,
-\*       CommitEventCreation, CommitRecurringEventCreation, CommitEventUpdate, CommitEventDeletion)
+\*       CommitEventCreation, CommitRecurringEventCreation, CommitEventUpdate, CommitEventDeletion,
+\*       CommitSeriesMasterUpdate, CommitSeriesMasterDeletion)
+\*   - internal/ui/calendar/actions.go, composer.go (the UI-only guard that offers
+\*       DiscardRejectedEventCreation only for a rejected creation; see DiscardReserve)
 \*   - internal/persistence/calendar/sync.go      (BeginCalendarFullResync,
 \*       CommitCalendarDeltaPage, ReplaceCalendarSnapshot clear write_sync_required
 \*       and replacement_active on completion)
