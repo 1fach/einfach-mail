@@ -152,6 +152,8 @@ const (
 	recoveryFolderRenameOutcomeUnknown
 	recoveryFolderMoveNeedsSync
 	recoveryFolderMoveOutcomeUnknown
+	recoveryFolderDeleteNeedsSync
+	recoveryFolderDeleteOutcomeUnknown
 )
 
 type writeFeedbackKind int
@@ -215,6 +217,24 @@ type folderRenameDialogState struct {
 	status     folderMutationKind
 	errMessage string
 	session    uint64
+}
+
+// folderDeleteDialogState is the confirmation for deleting one folder. The
+// request itself shows no dialog: its outcome appears in the folder feedback
+// or the write recovery notice.
+type folderDeleteDialogState struct {
+	open   bool
+	folder domainmail.FolderReference
+	name   string
+}
+
+// emptyFolderState holds the confirmation for emptying one folder to Deleted
+// Items and the notice about the last empty.
+type emptyFolderState struct {
+	confirmOpen bool
+	folder      domainmail.FolderReference
+	name        string
+	notice      emptyDeletedNotice
 }
 
 type folderMoveDialogState struct {
@@ -306,6 +326,8 @@ type View struct {
 	folderCreate           folderCreateDialogState
 	folderRename           folderRenameDialogState
 	folderMove             folderMoveDialogState
+	folderDelete           folderDeleteDialogState
+	emptyFolder            emptyFolderState
 	folderFeedbackMsg      string
 	folderFeedbackAlert    bool
 	folderFeedbackPerm     bool

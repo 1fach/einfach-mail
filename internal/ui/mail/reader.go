@@ -139,7 +139,7 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 	if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
 		hasBanner = true
 	}
-	if v.emptyDeletedNoticeVisible() || v.categoriesNoticeVisible() {
+	if v.emptyDeletedNoticeVisible() || v.emptyFolderNoticeVisible() || v.categoriesNoticeVisible() {
 		hasBanner = true
 	}
 	if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
@@ -187,6 +187,7 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 			components.InfoBar(c, spec)
 		}
 		v.buildEmptyDeletedNotice(c)
+		v.buildEmptyFolderNotice(c)
 		v.buildCategoriesNotice(c)
 		if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
 			tone := theme.ToneSuccess
