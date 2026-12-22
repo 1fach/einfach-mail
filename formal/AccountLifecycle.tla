@@ -12,6 +12,9 @@
 \*   - internal/providers/ews/autodiscover/discover.go (Discover, race, chain, approve, post)
 \*   - internal/providers/ews/autodiscover/redirect.go (maxRedirects, redirectTarget)
 \*   - internal/providers/ews/autodiscover/seed.go     (originKey trust keys)
+\*   - internal/application/account/discovery_seed.go  (NormalizeExchangeEwsDiscoverySeed, the single
+\*       seed normalizer behind seed.go, and ExchangeEwsOriginKey, the exact-origin key the form uses
+\*       to gate a discovered <EwsUrl>; they add no transition, see `Trusted`)
 
 EXTENDS Naturals, FiniteSets, TLC
 

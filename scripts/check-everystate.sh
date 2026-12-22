@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
-SYNC_COMMIT="a245190b1"
+SYNC_COMMIT="54cd9be27"
 EVERYSTATE_VERSION="0.4.13"
 RELEASE_URL="https://github.com/mattzcarey/everystate/releases/download/v${EVERYSTATE_VERSION}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal/everystate-${EVERYSTATE_VERSION}"
@@ -39,6 +39,7 @@ COVERED_PATHS=(
   "internal/providers/ews/autodiscover/discover.go"
   "internal/providers/ews/autodiscover/redirect.go"
   "internal/providers/ews/autodiscover/seed.go"
+  "internal/application/account/discovery_seed.go"
 )
 
 # select_model sets MODEL_SPEC and MODEL_CONFIG for a named model. The cache
