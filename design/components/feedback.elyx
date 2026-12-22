@@ -1,0 +1,249 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/shield-warning.svg" as authGlyph
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "design/assets/icons/spinner.svg" as spinnerGlyph
+import "internal/ui/icons/assets/check-circle.svg" as successGlyph
+import "internal/ui/icons/assets/x-circle.svg" as errorGlyph
+import "internal/ui/icons/assets/warning.svg" as recoveryGlyph
+
+// Tier 1: a floating frosted status pill, centered near the bottom of the
+// window. The base is the loading state: spinner and a short verb, no close
+// button. Variants add a result glyph, an optional real action and ×.
+@variants(successPill, successActionPill, errorPill)
+export statusPill = frame {
+  left: 0px,
+  top: 0px,
+  height: 40px,
+  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+  fill: palette.colors.glass-menu,
+  border: palette.colors.glass-pill-rim,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 8px),
+        blur-radius: 24px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 6px
+      }
+    },
+    {
+      inner-shadow: {
+        color: palette.colors.glass-rim,
+        offset: point(0px, 1px),
+        blur-radius: 0px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, metrics.lengths.space-4, 0px, 14px],
+  children: [statusGlyph, statusLabel, statusAction, dismissButton],
+
+  statusGlyph = asset {
+    width: metrics.lengths.icon-s,
+    height: metrics.lengths.icon-s,
+    fill: palette.colors.text-muted,
+    contents: spinnerGlyph
+  }
+
+  statusLabel = text {
+    fill: palette.colors.text-primary,
+    contents: "Downloading attachment…",
+    font-size: 13,
+    font-style: "Medium"
+  }
+
+  statusAction = frame {
+    height: 26px,
+    display: .none,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.active,
+    corner-radius: metrics.lengths.radius-pill,
+    padding: [0px, 10px],
+    children: actionLabel,
+
+    actionLabel = text {
+      fill: palette.colors.accent-text,
+      contents: "Show in folder",
+      font-size: 13,
+      font-style: "SemiBold"
+    }
+  }
+
+  dismissButton = frame {
+    width: 26px,
+    height: 26px,
+    display: .none,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.hover,
+    corner-radius: metrics.lengths.radius-pill,
+    children: dismissIcon,
+
+    dismissIcon = asset {
+      width: metrics.lengths.icon-xs,
+      height: metrics.lengths.icon-xs,
+      fill: palette.colors.text-muted,
+      contents: closeGlyph
+    }
+  }
+}
+
+export successPill = frame : statusPill {
+  left: 280px,
+  top: 0px,
+  padding-right: 7px,
+
+  statusGlyph {
+    fill[0].color: palette.colors.success,
+    contents: successGlyph
+  }
+
+  statusLabel {
+    contents: "Folder moved"
+  }
+
+  dismissButton {
+    display: .visible
+  }
+}
+
+export successActionPill = frame : statusPill {
+  left: 520px,
+  top: 0px,
+  padding-right: 7px,
+
+  statusGlyph {
+    fill[0].color: palette.colors.success,
+    contents: successGlyph
+  }
+
+  statusLabel {
+    contents: "Saved to Downloads"
+  }
+
+  statusAction {
+    display: .visible
+  }
+
+  dismissButton {
+    display: .visible
+  }
+}
+
+export errorPill = frame : statusPill {
+  left: 860px,
+  top: 0px,
+  padding-right: 7px,
+
+  statusGlyph {
+    fill[0].color: palette.colors.danger,
+    contents: errorGlyph
+  }
+
+  statusLabel {
+    contents: "Couldn't save setting"
+  }
+
+  dismissButton {
+    display: .visible
+  }
+}
+
+// Tier 2: a slim persistent banner pinned at the top of the affected pane,
+// built on the reading pane's info bar. Warning amber for an uncertain write;
+// the variant is danger red for sign-in or permission trouble. One line, one
+// resolving action, no ×.
+@variants(authBanner)
+export recoveryBanner = frame : controls.warningInfoBar {
+  left: 0px,
+  top: 120px,
+  width: 720px,
+  border[0].color: palette.colors.warning,
+  border[0].opacity: 0.4,
+
+  actions {
+    overrides: [remove(controls.infoBar.actions.secondaryAction)],
+
+    primaryAction {
+      primaryActionLabel {
+        contents: "Check Sent Items"
+      }
+    }
+  }
+
+  lead {
+    toneIcon {
+      contents: recoveryGlyph
+    }
+
+    message {
+      contents: "The message may or may not have been sent. Check Sent Items before trying again."
+    }
+  }
+}
+
+export authBanner = frame : recoveryBanner {
+  left: 0px,
+  top: 200px,
+  border[0].color: palette.colors.danger,
+  fill[0].color: palette.colors.danger-soft,
+
+  lead {
+    toneIcon {
+      fill[0].color: palette.colors.danger,
+      contents: authGlyph
+    }
+
+    message {
+      contents: "Microsoft 365 needs you to approve mail access again."
+    }
+  }
+
+  actions {
+    primaryAction {
+      primaryActionLabel {
+        contents: "Review permissions…"
+      }
+    }
+  }
+}
+
+// Tier 3: a quiet in-place loader for a reading card or picker that is
+// still filling, alongside the spinning Sync glyph in the header.
+export inlineLoading = frame {
+  left: 0px,
+  top: 280px,
+  width: 360px,
+  height: 160px,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .center,
+      align-items: .center,
+      item-gap: 10px
+    }
+  },
+  children: [loadingGlyph, loadingLabel],
+
+  loadingGlyph = asset {
+    width: metrics.lengths.icon-m,
+    height: metrics.lengths.icon-m,
+    fill: palette.colors.text-subtle,
+    contents: spinnerGlyph
+  }
+
+  loadingLabel = text {
+    fill: palette.colors.text-subtle,
+    contents: "Loading message…",
+    font-size: typo.typeScale.body
+  }
+}
