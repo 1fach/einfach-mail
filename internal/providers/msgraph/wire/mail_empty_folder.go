@@ -23,7 +23,8 @@ const EmptyFolderMaxMessages = 5000
 // messages. It is returned before any request that deletes.
 var ErrEmptyFolderTooLarge = errors.New("folder holds more messages than one empty run takes")
 
-// EmptyFolderCounts is the exact item breakdown of an EmptyFolder run.
+// EmptyFolderCounts is the exact item breakdown of an EmptyFolder run. For
+// EmptyFolderToDeletedItems, Deleted counts the messages moved.
 type EmptyFolderCounts struct {
 	Total        int
 	Deleted      int
@@ -92,6 +93,91 @@ func (a *API) EmptyFolder(
 	return progress.toEmptyFolderResult(), nil
 }
 
+var moveToDeletedItemsBatch = batchOperation{
+	post:              transport.PostMessageMoveBatch,
+	unknown:           transport.ErrMessageMoveBatchOutcomeUnknown,
+	unknownInvalidate: transport.ErrMessageMoveBatchOutcomeUnknownInvalidateAccessToken,
+	classify:          classifyMoveMessageSubresponse,
+}
+
+// EmptyFolderToDeletedItems moves the direct messages of folder to deletedItems
+// so the user can recover them. Graph v1.0 has no move-all call, so it lists
+// the folder's messages on the server, refuses the run before any write when a
+// message could send a read receipt or the folder is over EmptyFolderMaxMessages,
+// builds every $batch of at most 20 move sub-requests, and only then sends the
+// first. Each batch is sent once; the run stops after the first batch that did
+// not confirm every sub-request, and no sub-request is ever resent. Subfolders
+// are untouched.
+func (a *API) EmptyFolderToDeletedItems(
+	ctx context.Context,
+	folder, deletedItems mail.FolderReference,
+	token *auth.AccessToken,
+) (EmptyFolderResult, error) {
+	target, err := a.authority.FolderEmptyMessageListURL(folder.FolderID().Value())
+	if err != nil {
+		return EmptyFolderResult{}, err
+	}
+	ids, err := a.collectMessageIDs(ctx, target, transport.ReadFolderEmptyMessages, token, requireNoReadReceiptRisk)
+	if err != nil {
+		return EmptyFolderResult{}, err
+	}
+	if len(ids) == 0 {
+		return EmptyFolderResult{}, nil
+	}
+	batchURL, err := a.authority.BatchURL()
+	if err != nil {
+		return EmptyFolderResult{}, err
+	}
+	destination, err := messageDestinationBody(deletedItems.FolderID().Value())
+	if err != nil {
+		return EmptyFolderResult{}, err
+	}
+	batches, err := buildBatches(ids, func(chunk []shared.MessageID) ([]byte, []string, error) {
+		return buildMoveBatchBody(a.authority, destination, chunk)
+	})
+	if err != nil {
+		return EmptyFolderResult{}, err
+	}
+
+	progress := folderReadProgress{total: len(ids)}
+	for _, batch := range batches {
+		keepGoing, err := a.dispatchBatch(ctx, batchDispatchInput{
+			op:       moveToDeletedItemsBatch,
+			batch:    batch,
+			batchURL: batchURL,
+			token:    token,
+			progress: &progress,
+		})
+		if err != nil {
+			return EmptyFolderResult{}, err
+		}
+		if !keepGoing {
+			break
+		}
+	}
+	return progress.toEmptyFolderResult(), nil
+}
+
+// requireNoReadReceiptRisk refuses a message that could send a read receipt.
+// Microsoft documents no guarantee that a move leaves the receipt unsent, so
+// the check is conservative: a read message is safe whatever it requested, and
+// an unread one is safe only when isReadReceiptRequested is explicitly false.
+// A missing or null isRead is unknown, so it refuses too.
+func requireNoReadReceiptRisk(m wireListedMessage) error {
+	read, known := m.IsRead.Get()
+	if !known {
+		return transport.ErrReadReceiptRisk
+	}
+	if read {
+		return nil
+	}
+	requested, known := m.IsReadReceiptRequested.Get()
+	if !known || requested {
+		return transport.ErrReadReceiptRisk
+	}
+	return nil
+}
+
 func (p *folderReadProgress) toEmptyFolderResult() EmptyFolderResult {
 	return EmptyFolderResult{
 		Counts: EmptyFolderCounts{
@@ -105,8 +191,12 @@ func (p *folderReadProgress) toEmptyFolderResult() EmptyFolderResult {
 	}
 }
 
-type wireMessageID struct {
-	ID *string `json:"id"`
+// wireListedMessage is one entry of a folder message listing. The permanent
+// delete listing selects only the id, so its receipt fields stay missing.
+type wireListedMessage struct {
+	ID                     *string     `json:"id"`
+	IsRead                 Field[bool] `json:"isRead"`
+	IsReadReceiptRequested Field[bool] `json:"isReadReceiptRequested"`
 }
 
 // collectFolderMessageIDs lists every message id of folder on the server, not
@@ -122,10 +212,22 @@ func (a *API) collectFolderMessageIDs(
 	if err != nil {
 		return nil, err
 	}
-	traversal := newPageTraversal(a, transport.ReadFolderMessageIDs, token)
+	return a.collectMessageIDs(ctx, target, transport.ReadFolderMessageIDs, token, nil)
+}
+
+// collectMessageIDs lists the messages at target and returns their ids. admit,
+// when set, vets each listed message before it counts toward the limit.
+func (a *API) collectMessageIDs(
+	ctx context.Context,
+	target transport.URL,
+	operation transport.ReadOperation,
+	token *auth.AccessToken,
+	admit func(wireListedMessage) error,
+) ([]shared.MessageID, error) {
+	traversal := newPageTraversal(a, operation, token)
 	seen := make(map[string]struct{})
 	var ids []shared.MessageID
-	_, err = collectPages(ctx, traversal, target, func(m wireMessageID) (struct{}, error) {
+	_, err := collectPages(ctx, traversal, target, func(m wireListedMessage) (struct{}, error) {
 		if m.ID == nil {
 			return struct{}{}, transport.ErrInvalidRecord
 		}
@@ -138,6 +240,11 @@ func (a *API) collectFolderMessageIDs(
 		}
 		if len(ids) >= EmptyFolderMaxMessages {
 			return struct{}{}, ErrEmptyFolderTooLarge
+		}
+		if admit != nil {
+			if err := admit(m); err != nil {
+				return struct{}{}, err
+			}
 		}
 		seen[id.Value()] = struct{}{}
 		ids = append(ids, id)
@@ -191,6 +298,64 @@ func buildPermanentDeleteBatchBody(authority transport.Authority, ids []shared.M
 		return nil, nil, transport.ErrInvalidRecord
 	}
 	return payload, reqIDs, nil
+}
+
+// buildMoveBatchBody builds one $batch of message move POSTs, each carrying the
+// same destinationId body and the Content-Type header JSON batching requires.
+func buildMoveBatchBody(
+	authority transport.Authority,
+	destination []byte,
+	ids []shared.MessageID,
+) ([]byte, []string, error) {
+	type subHeaders struct {
+		ContentType string `json:"Content-Type"`
+	}
+	type subReq struct {
+		ID      string          `json:"id"`
+		Method  string          `json:"method"`
+		URL     string          `json:"url"`
+		Headers subHeaders      `json:"headers"`
+		Body    json.RawMessage `json:"body"`
+	}
+	reqs := make([]subReq, 0, len(ids))
+	reqIDs := make([]string, 0, len(ids))
+	for i, id := range ids {
+		relURL, err := authority.MessageMoveBatchPath(id.Value())
+		if err != nil {
+			return nil, nil, err
+		}
+		rid := strconv.Itoa(i + 1)
+		reqIDs = append(reqIDs, rid)
+		reqs = append(reqs, subReq{
+			ID:      rid,
+			Method:  http.MethodPost,
+			URL:     relURL,
+			Headers: subHeaders{ContentType: "application/json"},
+			Body:    destination,
+		})
+	}
+	payload, err := json.Marshal(struct {
+		Requests []subReq `json:"requests"`
+	}{Requests: reqs})
+	if err != nil {
+		return nil, nil, transport.ErrInvalidRecord
+	}
+	return payload, reqIDs, nil
+}
+
+// classifyMoveMessageSubresponse accepts only the documented 201 Created as a
+// move. Any other 4xx except 408 is a definite refusal, and a 429 inside a
+// batch was throttled before it ran, so it is definite too. Everything else,
+// including an unexpected 2xx or a redirect, may follow a move that happened.
+func classifyMoveMessageSubresponse(status int, _ json.RawMessage) FolderReadItemOutcome {
+	switch {
+	case status == http.StatusCreated:
+		return FolderReadItemConfirmed
+	case status >= 400 && status <= 499 && status != http.StatusRequestTimeout:
+		return FolderReadItemFailed
+	default:
+		return FolderReadItemUncertain
+	}
 }
 
 // errorItemNotFound is the code Outlook mail returns, in the sub-response's

@@ -236,6 +236,15 @@ func (a Authority) FolderMoveURL(folderID string) (URL, error) {
 	return a.buildURL(p, "")
 }
 
+// FolderDeleteURL returns DELETE /v1.0/me/mailFolders/{id}.
+func (a Authority) FolderDeleteURL(folderID string) (URL, error) {
+	p, err := folderItemRelPath(folderID)
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "")
+}
+
 // WellKnownFolderURL returns GET /v1.0/me/mailFolders/{alias}?$select=...
 func (a Authority) WellKnownFolderURL(kind mail.FolderKind) (URL, error) {
 	alias, err := wellKnownFolderAlias(kind)
@@ -312,6 +321,18 @@ func (a Authority) FolderMessageIDsURL(folderID string) (URL, error) {
 	return a.buildURL(p, "$select=id&$top=100")
 }
 
+// FolderEmptyMessageListURL returns
+// GET /v1.0/me/mailFolders/{id}/messages?$select=id,isRead,isReadReceiptRequested&$top=100.
+// It reads no message content and sends no $filter or $orderby; the empty
+// preflight needs both receipt fields of every direct message.
+func (a Authority) FolderEmptyMessageListURL(folderID string) (URL, error) {
+	p, err := folderSubRelPath(folderID, "messages")
+	if err != nil {
+		return URL{}, err
+	}
+	return a.buildURL(p, "$select=id,isRead,isReadReceiptRequested&$top=100")
+}
+
 // FolderSearchMessagesURL returns
 // GET /v1.0/me/mailFolders/{id}/messages?$search="<phrase>"&$select=...&$top=50.
 //
@@ -363,6 +384,16 @@ func (a Authority) MessagePermanentDeleteBatchPath(messageID string) (string, er
 		return "", err
 	}
 	return p + "/permanentDelete", nil
+}
+
+// MessageMoveBatchPath returns the relative batch subrequest URL
+// "/me/messages/{escaped-id}/move".
+func (a Authority) MessageMoveBatchPath(messageID string) (string, error) {
+	p, err := a.MessageBatchUpdatePath(messageID)
+	if err != nil {
+		return "", err
+	}
+	return p + "/move", nil
 }
 
 // InferenceClassificationOverridesURL returns POST /v1.0/me/inferenceClassification/overrides.

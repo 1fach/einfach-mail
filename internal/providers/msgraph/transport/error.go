@@ -37,12 +37,13 @@ var (
 	// ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken reports an uncertain batch outcome
 	// on 401/403 where the caller must also invalidate the cached access token.
 	ErrFolderReadBatchOutcomeUnknownInvalidateAccessToken = errors.New("folder read batch outcome unknown; invalidate access token")
-	// ErrFolderWriteOutcomeUnknown reports an uncertain folder create, rename, or move outcome.
+	// ErrFolderWriteOutcomeUnknown reports an uncertain folder create, rename, move, or delete outcome.
 	ErrFolderWriteOutcomeUnknown = errors.New("folder write outcome unknown")
 	// ErrFolderCreateOutcomeUnknownInvalidateAccessToken reports an uncertain folder creation
 	// on 401/403 where the caller must also invalidate the cached access token.
 	ErrFolderCreateOutcomeUnknownInvalidateAccessToken = errors.New("folder create outcome unknown; invalidate access token")
-	// ErrReadReceiptRisk reports an unread message that requested (or may request) a read receipt.
+	// ErrReadReceiptRisk reports a message that requested, or may request, a read receipt
+	// that a mark-read or an empty-folder move could send.
 	ErrReadReceiptRisk = errors.New("message may trigger read receipt")
 
 	// ErrSendRejected reports an explicit client-side rejection of a send or draft-create request.
@@ -57,6 +58,12 @@ var (
 	ErrMessageMoveOutcomeUnknown = errors.New("message move outcome unknown")
 	// ErrMessageCopyOutcomeUnknown reports an uncertain message copy outcome.
 	ErrMessageCopyOutcomeUnknown = errors.New("message copy outcome unknown")
+	// ErrMessageMoveBatchOutcomeUnknown reports a message move $batch whose
+	// sub-requests may have run.
+	ErrMessageMoveBatchOutcomeUnknown = errors.New("message move batch outcome unknown")
+	// ErrMessageMoveBatchOutcomeUnknownInvalidateAccessToken is the same
+	// outcome after a rejected token, which the caller must drop.
+	ErrMessageMoveBatchOutcomeUnknownInvalidateAccessToken = errors.New("message move batch outcome unknown; invalidate access token")
 	// ErrMessagePermanentDeleteBatchOutcomeUnknown reports a permanentDelete $batch whose
 	// sub-requests may have run.
 	ErrMessagePermanentDeleteBatchOutcomeUnknown = errors.New("message permanent delete batch outcome unknown")

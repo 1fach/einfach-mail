@@ -59,6 +59,9 @@ const (
 	ReadDraftByOperationID
 	// ReadMessageAttachments lists attachment metadata for one message.
 	ReadMessageAttachments
+	// ReadFolderEmptyMessages lists the id and read-receipt fields of a folder's
+	// direct messages for the empty-folder preflight.
+	ReadFolderEmptyMessages
 	// ReadCalendars lists the mailbox's calendars. Calendar containers need no
 	// ImmutableId header, so it sends none.
 	ReadCalendars
@@ -91,6 +94,8 @@ const (
 	PostFolderReadBatch
 	// PostMessagePermanentDeleteBatch sends a $batch of permanentDelete sub-requests.
 	PostMessagePermanentDeleteBatch
+	// PostMessageMoveBatch sends a $batch of message move sub-requests.
+	PostMessageMoveBatch
 	PostFolderCreateRoot
 	PostFolderCreateChild
 	PostFolderMove
@@ -597,6 +602,28 @@ func (c *Client) DeleteCalendarEvent(
 	return classifyCalendarEventDelete(resp, c.now())
 }
 
+// DeleteFolder executes a single DELETE of a mail folder with zero automatic
+// retry. Only a 204 is success. A request that may have been applied returns
+// ErrFolderWriteOutcomeUnknown.
+func (c *Client) DeleteFolder(
+	ctx context.Context,
+	target URL,
+	token *auth.AccessToken,
+) error {
+	spec := requestSpec{
+		method:       http.MethodDelete,
+		target:       target,
+		uncertainErr: ErrFolderWriteOutcomeUnknown,
+	}
+	resp, err := c.doOnce(ctx, spec, token)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	return classifyFolderDelete(resp, c.now())
+}
+
 // DeleteServerDraft executes a single DELETE of a draft under a validated If-Match ETag
 // with zero automatic retry. Only a 204 is success.
 func (c *Client) DeleteServerDraft(
@@ -869,6 +896,8 @@ func classifyPostJSONResponse(
 		return classifyFolderReadBatch(resp, maxBytes)
 	case PostMessagePermanentDeleteBatch:
 		return classifyBatch(resp, maxBytes, ErrMessagePermanentDeleteBatchOutcomeUnknown, ErrMessagePermanentDeleteBatchOutcomeUnknownInvalidateAccessToken)
+	case PostMessageMoveBatch:
+		return classifyBatch(resp, maxBytes, ErrMessageMoveBatchOutcomeUnknown, ErrMessageMoveBatchOutcomeUnknownInvalidateAccessToken)
 	case PostFolderCreateRoot, PostFolderCreateChild:
 		return classifyFolderCreate(op, resp, maxBytes)
 	case PostFolderMove:
@@ -970,6 +999,8 @@ func postUncertainError(op PostJSONOperation) error {
 		return ErrFolderReadBatchOutcomeUnknown
 	case PostMessagePermanentDeleteBatch:
 		return ErrMessagePermanentDeleteBatchOutcomeUnknown
+	case PostMessageMoveBatch:
+		return ErrMessageMoveBatchOutcomeUnknown
 	case PostFolderCreateRoot, PostFolderCreateChild, PostFolderMove:
 		return ErrFolderWriteOutcomeUnknown
 	case PostCalendarEventCreate:

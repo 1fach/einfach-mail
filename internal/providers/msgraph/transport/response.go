@@ -521,6 +521,31 @@ func classifyMessagePermanentDelete(resp *http.Response, now time.Time) error {
 	}
 }
 
+// classifyFolderDelete accepts only the documented 204. A 404 is a definite
+// refusal: this request deleted nothing. Any other client error except 408 is
+// a definite refusal too. A 408, 409, a server error, a redirect, or an
+// unexpected 2xx may follow a delete that happened.
+func classifyFolderDelete(resp *http.Response, now time.Time) error {
+	switch {
+	case resp.StatusCode == http.StatusNoContent:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrAccessTokenRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrAccessDenied
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return RateLimitErrorFromHeaders(resp.Header, now)
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrFolderNotFound
+	case resp.StatusCode == http.StatusConflict:
+		return ErrFolderWriteOutcomeUnknown
+	case isClientErrorStatus(resp.StatusCode) && resp.StatusCode != http.StatusRequestTimeout:
+		return ErrTransport
+	default:
+		return ErrFolderWriteOutcomeUnknown
+	}
+}
+
 func classifyCalendarEventDelete(resp *http.Response, now time.Time) error {
 	switch {
 	case resp.StatusCode == http.StatusNoContent:
