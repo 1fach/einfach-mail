@@ -756,7 +756,17 @@ func TestClickingALinkWhileComposingOpensNothing(t *testing.T) {
 	if !ok {
 		t.Fatal("the caret is not in view")
 	}
-	x, y := (start.X+end.X)/2, start.Y+start.H/2
+	// The caret rectangles are relative to the editor, which sits in the composer.
+	editor, ok := tt.AccessByRole(ui.RoleTextField, "Rich text message")
+	if !ok {
+		t.Fatal("the rich text editor is not shown")
+	}
+	x := editor.Bounds.X + (start.X+end.X)/2
+	y := editor.Bounds.Y + start.Y + start.H/2
+	tt.Move(x, y)
+	if tt.Cursor() != ui.CursorPointer {
+		t.Fatalf("the pointer over the link is %v, want the link pointer; the click would miss", tt.Cursor())
+	}
 	tt.ClickAt(x, y)
 	tt.Frame()
 	if cs.richDoc.Text().AttributesAt(0).Link != link {
