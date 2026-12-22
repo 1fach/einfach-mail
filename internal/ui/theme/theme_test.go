@@ -269,11 +269,49 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 			t.Errorf("space scale not increasing at %v", s)
 		}
 	}
+	if !(RadiusXS < RadiusS && RadiusS < RadiusM && RadiusM < RadiusL && RadiusL < RadiusPill) {
+		t.Error("radii are not ordered xs < s < m < l < pill")
+	}
 	if !(RadiusControl < RadiusCard && RadiusCard < RadiusPill) {
 		t.Error("radii are not ordered control < card < pill")
 	}
-	if !(fontCaption < fontBody && fontBody < fontSubtitle && fontSubtitle < fontTitle) {
+	if !(fontCaption < fontBody && fontBody < fontBodyLarge && fontBodyLarge < fontHeading &&
+		fontHeading < fontSubtitle && fontSubtitle < fontTitle) {
 		t.Error("type sizes are not ordered")
+	}
+}
+
+func TestRadiiAndLayoutMetricsMatchTheLengthTokens(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		got, want float32
+	}{
+		{"RadiusXS", RadiusXS, 6},
+		{"RadiusS", RadiusS, 8},
+		{"RadiusM", RadiusM, 12},
+		{"RadiusL", RadiusL, 16},
+		{"RadiusControl", RadiusControl, 8},
+		{"RadiusCard", RadiusCard, 12},
+		{"RadiusPill", RadiusPill, 999},
+		{"TitleBarHeight", TitleBarHeight, 44},
+		{"CaptionButtonWidth", CaptionButtonWidth, 46},
+		{"PaneHeaderHeight", PaneHeaderHeight, 52},
+		{"AppRailWidth", AppRailWidth, 56},
+		{"AppRailItemSize", AppRailItemSize, 40},
+		{"SidebarWidth", SidebarWidth, 248},
+		{"MenuWidth", MenuWidth, 248},
+		{"MenuRowHeight", MenuRowHeight, 30},
+		{"ControlHeight", ControlHeight, 32},
+		{"ControlHeightSmall", ControlHeightSmall, 28},
+		{"NavItemHeight", NavItemHeight, 34},
+		{"AvatarSmall", AvatarSmall, 28},
+		{"AvatarMedium", AvatarMedium, 32},
+		{"AvatarLarge", AvatarLarge, 40},
+		{"AvatarXL", AvatarXL, 64},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, tc.got, tc.want)
+		}
 	}
 }
 
@@ -311,10 +349,11 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 func TestTypeTokensFollowTheTextSize(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
-			var caption, body, subtitle, title, length float32
+			var caption, body, bodyLarge, heading, subtitle, title, length float32
 			view := func(c *ui.Context) {
 				Install(c, false)
 				caption, body, subtitle, title = Caption(c), Body(c), Subtitle(c), Title(c)
+				bodyLarge, heading = BodyLarge(c), Heading(c)
 				length = Scaled(c, 48)
 			}
 			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
@@ -324,6 +363,8 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 			}{
 				{"caption", caption, 12 * scale},
 				{"body", body, 14 * scale},
+				{"body large", bodyLarge, 15 * scale},
+				{"heading", heading, 17 * scale},
 				{"subtitle", subtitle, 20 * scale},
 				{"title", title, 24 * scale},
 				{"a 48px length", length, 48 * scale},
