@@ -14,6 +14,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/providers/msgraph/provider"
 )
 
 func folderRef(t *testing.T, accountID shared.AccountID, id string) domainmail.FolderReference {
@@ -84,99 +85,301 @@ func TestProvider_MoveFolderConnectionDropIsUnknownAndNeverReplayed(t *testing.T
 	}
 }
 
-func TestProvider_DeleteFolderMapsEveryAnswerAndSendsOnce(t *testing.T) {
+func TestProvider_MoveFolderConfirmsOn200And201(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name    string
-		respond func(w http.ResponseWriter)
-		want    error
-	}{
-		{"confirmed", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }, nil},
-		{"missing folder", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }, appmail.ErrFolderNotFound},
-		{"denied", func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden) }, appshared.ErrAccessDenied},
-		{"rate limited", func(w http.ResponseWriter) {
-			w.Header().Set("Retry-After", "0")
-			w.WriteHeader(http.StatusTooManyRequests)
-		}, &appshared.RateLimitedError{}},
-		{"refused", func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadRequest) }, appshared.ErrServiceUnavailable},
-		{"request timeout", func(w http.ResponseWriter) { w.WriteHeader(http.StatusRequestTimeout) }, appmail.ErrFolderWriteOutcomeUnknown},
-		{"conflict", func(w http.ResponseWriter) { w.WriteHeader(http.StatusConflict) }, appmail.ErrFolderWriteOutcomeUnknown},
-		{"server error", func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) }, appmail.ErrFolderWriteOutcomeUnknown},
-		{"unexpected success", func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) }, appmail.ErrFolderWriteOutcomeUnknown},
-		{"redirect", func(w http.ResponseWriter) { w.WriteHeader(http.StatusFound) }, appmail.ErrFolderWriteOutcomeUnknown},
-		{"dropped connection", dropConnection, appmail.ErrFolderWriteOutcomeUnknown},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusCreated} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
 			t.Parallel()
-			var deletes atomic.Int32
+			var posts atomic.Int32
 			p, accountID := connectWithMux(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodDelete && r.URL.Path == "/v1.0/me/mailFolders/folder-1" {
-					deletes.Add(1)
-					test.respond(w)
+				if r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/mailFolders/folder-1/move" {
+					posts.Add(1)
+					w.WriteHeader(status)
+					_, _ = w.Write([]byte(`{"id":"folder-1","parentFolderId":"dest-1"}`))
 					return
 				}
 				w.WriteHeader(http.StatusNotFound)
 			}, nil)
-			err := p.DeleteFolder(context.Background(), accountID, folderRef(t, accountID, "folder-1"))
-			switch want := test.want.(type) {
-			case nil:
-				if err != nil {
-					t.Fatalf("DeleteFolder() = %v, want nil", err)
-				}
-			case *appshared.RateLimitedError:
-				var limited *appshared.RateLimitedError
-				if !errors.As(err, &limited) {
-					t.Fatalf("DeleteFolder() = %v, want a rate limit", err)
-				}
-			default:
-				if !errors.Is(err, want) {
-					t.Fatalf("DeleteFolder() = %v, want %v", err, want)
-				}
+
+			moved, err := p.MoveFolder(context.Background(), accountID, appmail.FolderMoveRequest{
+				Folder:      folderRef(t, accountID, "folder-1"),
+				Destination: folderRef(t, accountID, "dest-1"),
+			})
+			if err != nil || moved.FolderID().Value() != "folder-1" {
+				t.Fatalf("MoveFolder() = %v, %v, want folder-1 confirmed", moved, err)
 			}
-			if got := deletes.Load(); got != 1 {
-				t.Fatalf("DELETE sent %d times, want exactly 1", got)
+			if got := posts.Load(); got != 1 {
+				t.Fatalf("POST sent %d times, want exactly 1", got)
 			}
 		})
 	}
 }
 
-func TestProvider_DeleteFolderRejectedTokenInvalidatesAndNextCallRefreshes(t *testing.T) {
-	t.Parallel()
-	var tokenCalls, deletes atomic.Int32
+// deleteFolderFixture serves Deleted Items resolution and POST /move for
+// folder-1, counting every request so a test can prove what was sent.
+type deleteFolderFixture struct {
+	p         *provider.Provider
+	accountID shared.AccountID
+	tokens    atomic.Int32
+	lookups   atomic.Int32
+	moves     atomic.Int32
+	deletes   atomic.Int32
+}
+
+// lookup and move receive the 1-based count of requests of their kind.
+func newDeleteFolderFixture(
+	t *testing.T,
+	lookup func(w http.ResponseWriter, n int32),
+	move func(w http.ResponseWriter, n int32),
+) *deleteFolderFixture {
+	t.Helper()
+	f := &deleteFolderFixture{}
 	_, p := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/organizations/oauth2/v2.0/token":
-			n := tokenCalls.Add(1)
-			_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600,"access_token":"tok-` + string(rune('0'+n)) + `","refresh_token":"rt-1"}`))
+			n := f.tokens.Add(1)
+			_, _ = fmt.Fprintf(w, `{"token_type":"Bearer","expires_in":3600,"access_token":"tok-%d","refresh_token":"rt-1"}`, n)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me":
 			_, _ = w.Write([]byte(`{"id":"account-del","displayName":"Delete User"}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/v1.0/me/mailFolders/folder-1":
-			if deletes.Add(1) == 1 {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/me/mailFolders/deleteditems":
+			lookup(w, f.lookups.Add(1))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1.0/me/mailFolders/folder-1/move":
+			var body map[string]string
+			if err := decodeJSON(r, &body); err != nil || body["destinationId"] != "deleted-1" || len(body) != 1 {
+				t.Errorf("move body = %v, %v, want only destinationId=deleted-1", body, err)
 			}
+			move(w, f.moves.Add(1))
+		case r.Method == http.MethodDelete:
+			f.deletes.Add(1)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}), testProviderOpts{browser: completeCallbackBrowser("code-del", nil)})
-	accountID := connectTestAccount(t, p).Profile.ID()
-	folder := folderRef(t, accountID, "folder-1")
+	f.p = p
+	f.accountID = connectTestAccount(t, p).Profile.ID()
+	return f
+}
 
-	if err := p.DeleteFolder(context.Background(), accountID, folder); !errors.Is(err, appshared.ErrSignInRequired) {
+func (f *deleteFolderFixture) deleteFolder(t *testing.T, id string) error {
+	t.Helper()
+	return f.p.DeleteFolder(context.Background(), f.accountID, folderRef(t, f.accountID, id))
+}
+
+func deletedItemsFound(w http.ResponseWriter, _ int32) {
+	_, _ = w.Write([]byte(`{"id":"deleted-1","displayName":"Deleted Items","isHidden":false}`))
+}
+
+func lookupStatus(status int) func(http.ResponseWriter, int32) {
+	return func(w http.ResponseWriter, _ int32) { w.WriteHeader(status) }
+}
+
+func moveStatus(status int) func(http.ResponseWriter, int32) {
+	return func(w http.ResponseWriter, _ int32) { w.WriteHeader(status) }
+}
+
+func moveConfirmed(status int) func(http.ResponseWriter, int32) {
+	return func(w http.ResponseWriter, _ int32) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"id":"folder-1","parentFolderId":"deleted-1"}`))
+	}
+}
+
+func (f *deleteFolderFixture) requireCounts(t *testing.T, lookups, moves int32) {
+	t.Helper()
+	if got := f.lookups.Load(); got != lookups {
+		t.Fatalf("Deleted Items lookups = %d, want %d", got, lookups)
+	}
+	if got := f.moves.Load(); got != moves {
+		t.Fatalf("POST /move sent %d times, want %d", got, moves)
+	}
+	if got := f.deletes.Load(); got != 0 {
+		t.Fatalf("DELETE sent %d times, want never", got)
+	}
+}
+
+func TestProvider_DeleteFolderMovesToDeletedItemsOnce(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusOK, http.StatusCreated} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			f := newDeleteFolderFixture(t, deletedItemsFound, moveConfirmed(status))
+			if err := f.deleteFolder(t, "folder-1"); err != nil {
+				t.Fatalf("DeleteFolder() = %v, want nil", err)
+			}
+			f.requireCounts(t, 1, 1)
+		})
+	}
+}
+
+func TestProvider_DeleteFolderMoveAnswersAreUnknownAndSentOnce(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		respond func(w http.ResponseWriter, n int32)
+	}{
+		{"bad request", moveStatus(http.StatusBadRequest)},
+		{"missing folder", moveStatus(http.StatusNotFound)},
+		{"request timeout", moveStatus(http.StatusRequestTimeout)},
+		{"conflict", moveStatus(http.StatusConflict)},
+		{"rate limited", func(w http.ResponseWriter, _ int32) {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}},
+		{"server error", moveStatus(http.StatusInternalServerError)},
+		{"service unavailable", moveStatus(http.StatusServiceUnavailable)},
+		{"accepted", moveStatus(http.StatusAccepted)},
+		{"no content", moveStatus(http.StatusNoContent)},
+		{"redirect", moveStatus(http.StatusFound)},
+		{"mismatched parent", func(w http.ResponseWriter, _ int32) {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"folder-1","parentFolderId":"elsewhere"}`))
+		}},
+		{"missing parent", func(w http.ResponseWriter, _ int32) {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"folder-1"}`))
+		}},
+		{"malformed JSON", func(w http.ResponseWriter, _ int32) {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{`))
+		}},
+		{"dropped connection", func(w http.ResponseWriter, _ int32) { dropConnection(w) }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := newDeleteFolderFixture(t, deletedItemsFound, test.respond)
+			if err := f.deleteFolder(t, "folder-1"); !errors.Is(err, appmail.ErrFolderWriteOutcomeUnknown) {
+				t.Fatalf("DeleteFolder() = %v, want ErrFolderWriteOutcomeUnknown", err)
+			}
+			f.requireCounts(t, 1, 1)
+		})
+	}
+}
+
+func TestProvider_DeleteFolderRefusesWithoutSendingAMove(t *testing.T) {
+	t.Parallel()
+	neverMoved := moveStatus(http.StatusInternalServerError)
+	t.Run("Deleted Items is unavailable", func(t *testing.T) {
+		t.Parallel()
+		f := newDeleteFolderFixture(t, lookupStatus(http.StatusNotFound), neverMoved)
+		err := f.deleteFolder(t, "folder-1")
+		var wellKnown *appmail.WellKnownFolderError
+		if !errors.As(err, &wellKnown) || wellKnown.Kind != domainmail.FolderKindDeletedItems || !errors.Is(err, appmail.ErrWellKnownFolderUnavailable) {
+			t.Fatalf("DeleteFolder() = %v, want a Deleted Items unavailable error", err)
+		}
+		f.requireCounts(t, 1, 0)
+	})
+	t.Run("Deleted Items itself", func(t *testing.T) {
+		t.Parallel()
+		f := newDeleteFolderFixture(t, deletedItemsFound, neverMoved)
+		if err := f.deleteFolder(t, "deleted-1"); !errors.Is(err, appmail.ErrWellKnownFolder) {
+			t.Fatalf("DeleteFolder(Deleted Items) = %v, want ErrWellKnownFolder", err)
+		}
+		f.requireCounts(t, 1, 0)
+	})
+	t.Run("Deleted Items lookup is denied", func(t *testing.T) {
+		t.Parallel()
+		f := newDeleteFolderFixture(t, lookupStatus(http.StatusForbidden), neverMoved)
+		if err := f.deleteFolder(t, "folder-1"); !errors.Is(err, appshared.ErrAccessDenied) {
+			t.Fatalf("DeleteFolder() = %v, want ErrAccessDenied", err)
+		}
+		f.requireCounts(t, 1, 0)
+	})
+}
+
+func TestProvider_DeleteFolderRejectedLookupTokenInvalidatesAndNextCallRefreshes(t *testing.T) {
+	t.Parallel()
+	f := newDeleteFolderFixture(t, func(w http.ResponseWriter, n int32) {
+		if n == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		deletedItemsFound(w, n)
+	}, moveConfirmed(http.StatusCreated))
+
+	if err := f.deleteFolder(t, "folder-1"); !errors.Is(err, appshared.ErrSignInRequired) {
 		t.Fatalf("DeleteFolder() with a rejected token = %v, want ErrSignInRequired", err)
 	}
-	if err := p.DeleteFolder(context.Background(), accountID, folder); err != nil {
+	f.requireCounts(t, 1, 0)
+	if err := f.deleteFolder(t, "folder-1"); err != nil {
 		t.Fatalf("DeleteFolder() after the refresh = %v", err)
 	}
-	if tokenCalls.Load() != 2 {
-		t.Fatalf("token requests = %d, want 2 (the rejected token was dropped)", tokenCalls.Load())
+	f.requireCounts(t, 2, 1)
+	if got := f.tokens.Load(); got != 2 {
+		t.Fatalf("token requests = %d, want 2 (the rejected token was dropped)", got)
 	}
-	if deletes.Load() != 2 {
-		t.Fatalf("DELETE sent %d times, want one per call", deletes.Load())
+}
+
+func TestProvider_DeleteFolderMoveAuthFailureIsUnknownDropsTheTokenAndNextCallRefreshes(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			f := newDeleteFolderFixture(t, deletedItemsFound, func(w http.ResponseWriter, n int32) {
+				if n == 1 {
+					w.WriteHeader(status)
+					return
+				}
+				moveConfirmed(http.StatusCreated)(w, n)
+			})
+
+			if err := f.deleteFolder(t, "folder-1"); !errors.Is(err, appmail.ErrFolderWriteOutcomeUnknown) {
+				t.Fatalf("DeleteFolder() = %v, want ErrFolderWriteOutcomeUnknown", err)
+			}
+			f.requireCounts(t, 1, 1)
+			if err := f.deleteFolder(t, "folder-1"); err != nil {
+				t.Fatalf("DeleteFolder() after the refresh = %v", err)
+			}
+			f.requireCounts(t, 2, 2)
+			if got := f.tokens.Load(); got != 2 {
+				t.Fatalf("token requests = %d, want 2 (the rejected token was dropped)", got)
+			}
+		})
 	}
+}
+
+func TestProvider_DeleteFolderWithoutASessionIsAnAccountMismatchAndSendsNothing(t *testing.T) {
+	t.Parallel()
+	var requests atomic.Int32
+	p, _ := connectWithMux(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}, nil)
+	stranger, err := shared.NewAccountID("never-connected")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.DeleteFolder(context.Background(), stranger, folderRef(t, stranger, "folder-1")); !errors.Is(err, appshared.ErrAccountMismatch) {
+		t.Fatalf("DeleteFolder() without a session = %v, want ErrAccountMismatch", err)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("a refused delete reached the server %d times", got)
+	}
+}
+
+func TestProvider_DeleteFolderAfterCloseIsUnavailableAndSendsNothing(t *testing.T) {
+	t.Parallel()
+	f := newDeleteFolderFixture(t, deletedItemsFound, moveConfirmed(http.StatusCreated))
+	if err := f.p.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if err := f.deleteFolder(t, "folder-1"); !errors.Is(err, appshared.ErrServiceUnavailable) {
+		t.Fatalf("DeleteFolder() after Close = %v, want ErrServiceUnavailable", err)
+	}
+	f.requireCounts(t, 0, 0)
+}
+
+func TestProvider_DeleteFolderWithAnUnusableReferenceSendsNoMove(t *testing.T) {
+	t.Parallel()
+	f := newDeleteFolderFixture(t, deletedItemsFound, moveStatus(http.StatusInternalServerError))
+	unusable := domainmail.NewFolderReference(f.accountID, shared.FolderID{})
+	if err := f.p.DeleteFolder(context.Background(), f.accountID, unusable); !errors.Is(err, appshared.ErrInvalidResponse) {
+		t.Fatalf("DeleteFolder(unusable) = %v, want ErrInvalidResponse", err)
+	}
+	f.requireCounts(t, 1, 0)
 }
 
 func TestProvider_FolderManagementRefusesAnotherAccountBeforeAnyRequest(t *testing.T) {

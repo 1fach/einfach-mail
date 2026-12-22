@@ -607,11 +607,13 @@ The action is `MailWorkflow.EmptyDeletedItems` (capability `MailActionEmptyDelet
 | --- | --- | --- |
 | Create | `POST /v1.0/me/mailFolders` or `/{id}/childFolders` | `CreateFolder` (`>= Exchange2007_SP1`) |
 | Rename | `PATCH /v1.0/me/mailFolders/{id}` | `UpdateFolder` (`>= Exchange2007_SP1`) |
-| Move | `POST /v1.0/me/mailFolders/{id}/move` | `MoveFolder` (`>= Exchange2007_SP1`) |
-| Delete | `DELETE /v1.0/me/mailFolders/{id}`, `204 No Content` | `DeleteFolder DeleteType="MoveToDeletedItems"` (`>= Exchange2007_SP1`) |
+| Move | `POST /v1.0/me/mailFolders/{id}/move`, `200 OK` or `201 Created` (Outlook.com returns `201 Created`) | `MoveFolder` (`>= Exchange2007_SP1`) |
+| Delete | `GET /v1.0/me/mailFolders/deleteditems` to resolve Deleted Items, then `POST /v1.0/me/mailFolders/{id}/move` with `{"destinationId": <Deleted Items id>}`, `200 OK` or `201 Created` | `DeleteFolder DeleteType="MoveToDeletedItems"` (`>= Exchange2007_SP1`) |
 | Empty | Enumerate direct messages, then `$batch` of `POST /me/messages/{id}/move` to Deleted Items, at most 20 per batch | `EmptyFolder DeleteType="MoveToDeletedItems" DeleteSubFolders="false"` (`>= Exchange2010`) |
 
-Graph uses `/v1.0/` only, never `/beta/`. Graph `DELETE /mailFolders/{id}` puts the folder and everything below it in Deleted Items; it is recoverable. Delete and Empty are recoverable on both providers by design: neither uses `HardDelete`, so the only irreversible mail actions stay the two in [Permanent Delete](#permanent-delete).
+Graph uses `/v1.0/` only, never `/beta/`. Graph Delete moves the folder, with everything below it, into Deleted Items, so it is recoverable. Delete and Empty are recoverable on both providers by design: neither uses `HardDelete`, so the only irreversible mail actions stay the two in [Permanent Delete](#permanent-delete).
+
+**Why Graph Delete does not use `DELETE /mailFolders/{id}`.** Microsoft Learn says `DELETE` moves a folder to Deleted Items, but live Outlook.com testing on 2026-12-22 showed otherwise. `DELETE` returned `204 No Content`, and the next `mailFolders/delta` round sent `@removed` for the folder, so it left the visible mailbox tree instead of landing in Deleted Items. `POST /mailFolders/{id}/move` to the Deleted Items folder kept the folder visible and recoverable under Deleted Items, which matches EWS `DeleteType="MoveToDeletedItems"`. The same testing showed that Outlook.com answers a successful `POST /move` with `201 Created`, not the documented `200 OK`, so the transport accepts both. Any other status, a body that does not name the Deleted Items folder as the new parent, or a lost connection is an uncertain outcome, never retried.
 
 ### Capabilities
 
@@ -630,7 +632,7 @@ Inbox, Drafts, Sent Items, Deleted Items, Junk Email and Archive cannot be renam
 - a folder inside Deleted Items (`ErrDeleteFolderInDeletedItems`), because a folder already in the trash would be deleted for good rather than moved there, and Delete must always be a recoverable move to Deleted Items on both providers;
 - a subtree that contains a well-known folder, a `FolderEntrySearch` or a `FolderEntryUnsupported` entry (`ErrWellKnownFolder` / `ErrUnsupportedFolderType`), because a search folder or non-mail folder below the target would be taken along unseen.
 
-One provider request, never retried. A confirmed delete is followed by an account sync; an uncertain one blocks mail writes until a sync succeeds (`FolderOutcomeUnknownNeedsSync`). The UI confirms with `Cancel` focused and says the folder, its messages and its subfolders move to Deleted Items.
+The Graph provider first resolves Deleted Items (`GET /v1.0/me/mailFolders/deleteditems`; a missing folder is `WellKnownFolderError`, and the target being Deleted Items itself is `ErrWellKnownFolder`, both before any write), then sends one move request, never retried. The EWS provider sends one `DeleteFolder` request, never retried. A confirmed delete is followed by an account sync; an uncertain one blocks mail writes until a sync succeeds (`FolderOutcomeUnknownNeedsSync`). The UI confirms with `Cancel` focused and says the folder, its messages and its subfolders move to Deleted Items.
 
 ### Empty
 
@@ -659,7 +661,7 @@ While a Rename or Move request is in flight the footer button reads `Close` and 
 
 ### Not verified live
 
-No Microsoft 365 tenant ran any of the Graph folder operations (Create, Rename, Move, Delete, Empty), and no Exchange Server ran EWS Delete or Empty. EWS Create, Rename and Move were verified live on Exchange Server SE (2026-12-04, build 15.2.2562.57). Until a live run, the Graph root-parent sentinel, the root versus child `parentFolderId` shape, the receipt behavior of a Graph message move, and the EWS Delete and Empty responses are inferred from Microsoft documentation and synthetic fixtures, not observed. Live checks must record only dates, builds, result classes and field presence, never folder or item IDs, addresses, content or tokens.
+No Microsoft 365 tenant ran any of the Graph folder operations (Create, Rename, Move, Delete, Empty). EWS Create, Rename and Move were verified live on Exchange Server SE (2026-12-04, build 15.2.2562.57), and EWS Delete and Empty passed live verification on 2026-12-22. Outlook.com Graph Move and Delete were probed live on 2026-12-22, which found the `201 Created` Move answer and the `DELETE` behavior above; the fix for both awaits post-fix live Outlook.com re-verification. Until a live run, the Graph root-parent sentinel, the root versus child `parentFolderId` shape and the receipt behavior of a Graph message move are inferred from Microsoft documentation and synthetic fixtures, not observed. Live checks must record only dates, builds, result classes and field presence, never folder or item IDs, addresses, content or tokens.
 
 ## New-Mail Desktop Notifications
 

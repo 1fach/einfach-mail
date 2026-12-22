@@ -122,8 +122,11 @@ func (p *Provider) MoveFolder(
 	})
 }
 
-// DeleteFolder moves a mail folder, with its messages and subfolders, to
-// Deleted Items. It is sent once and never retried.
+// DeleteFolder moves a mail folder, with its messages and subfolders, into
+// Deleted Items so it stays recoverable. It resolves Deleted Items, then sends
+// one POST /move to it; Graph DELETE /mailFolders/{id} is not used because
+// Outlook.com removes the folder from the mailbox tree instead of moving it.
+// The move is sent once and never retried.
 func (p *Provider) DeleteFolder(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -132,10 +135,38 @@ func (p *Provider) DeleteFolder(
 	if folder.AccountID() != accountID {
 		return appshared.ErrAccountMismatch
 	}
-	_, err := runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
-		return struct{}{}, p.api.DeleteFolder(opCtx, folder, token)
+	_, err := runtime.Run(ctx, p.coordinator, func(opCtx context.Context) (struct{}, error) {
+		token, err := p.ensureAccessToken(opCtx, accountID)
+		if err != nil {
+			return struct{}{}, mapMailAccessTokenError(err)
+		}
+		deletedItemsOpt, err := p.api.WellKnownFolder(opCtx, accountID, domainmail.FolderKindDeletedItems, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return struct{}{}, mapMailGraphError(err)
+		}
+		deletedItems, found := deletedItemsOpt.Get()
+		if !found {
+			return struct{}{}, &appmail.WellKnownFolderError{
+				Kind: domainmail.FolderKindDeletedItems,
+				Err:  appmail.ErrWellKnownFolderUnavailable,
+			}
+		}
+		if deletedItems.FolderID() == folder.FolderID() {
+			return struct{}{}, appmail.ErrWellKnownFolder
+		}
+		writeRes, err := p.api.MoveFolder(opCtx, accountID, wire.FolderMoveRequest{
+			Folder:      folder,
+			Destination: deletedItems,
+		}, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return struct{}{}, mapMailGraphError(err)
+		}
+		_, err = p.finishFolderWriteResult(accountID, token, writeRes)
+		return struct{}{}, err
 	})
-	return err
+	return mapRuntimeError(err)
 }
 
 // MessageDeltaPage loads one page of folder message changes or a validated 410 reset.
