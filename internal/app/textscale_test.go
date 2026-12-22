@@ -47,6 +47,9 @@ type textScreen struct {
 	// pageReady is the text that shows once the screen under a layer has
 	// loaded, when it is not the destination's usual text.
 	pageReady string
+	// loaded is the text that shows once the destination has loaded, when it is
+	// not the destination's usual text.
+	loaded string
 	// footer is a button under the layer's scrolling form. The form's edge
 	// cuts a text just above it, and scrolling shows the text whole.
 	footer string
@@ -85,7 +88,9 @@ var textScreens = []textScreen{
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		ready: "Einfach Mail Preview"},
 	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
-		ready: "Discover endpoint"},
+		ready: "Mail server (optional)"},
+	{name: "account-setup-advanced", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
+		clicks: []string{"Advanced"}, ready: "EWS endpoint (optional)", loaded: "Mail server (optional)"},
 	{name: "appearance", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		clicks: []string{"Appearance"}, ready: "Dark"},
 	{name: "experimental", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
@@ -179,7 +184,7 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		// screen is still loading, not that the control is in the drawer.
 		// Only the first click needs it: a later click follows one that already
 		// changed what the destination shows.
-		if loaded := destinationLoaded[s.dest]; i == 0 {
+		if loaded := cmp.Or(s.loaded, destinationLoaded[s.dest]); i == 0 {
 			waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
 		}
 		// The compact layout keeps the navigation actions in the drawer.

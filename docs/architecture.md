@@ -844,6 +844,34 @@ Every domain, application, wire, and transport type holding attachment names, ID
 - Out of scope: images and inline attachments, tables, fonts and colors, HTML drafts, and an HTML signature. There is no schema change and no `internal/persistence` edit.
 - **Not verified live:** Live Microsoft 365 (Graph) and real or sanitized Exchange Server (EWS) HTML compose and send behavior, and how recipient clients render the result, has **not** been verified and must not be claimed as live-verified.
 
+## Exchange Server Setup: Mail Server Field and Automatic Discovery
+
+**Decision (issue #705).** The Exchange Server sign-in form asks for the mailbox, auth scheme, username and password, plus one optional **Mail server** field. `Connect` runs POX Autodiscover automatically and connects to the endpoint it finds. The manual `EWS endpoint (optional)` override moves into a collapsed **Advanced** disclosure.
+
+### Options considered
+
+| Option | Shape | Outcome |
+| --- | --- | --- |
+| A | One optional `Mail server` field, discovery on `Connect`, manual override under a collapsed `Advanced`. | **Chosen.** Most users know a hostname or the webmail address, never an EWS path. Autodiscover remains the only source of the endpoint, and manual entry stays available. |
+| B | One combined field that accepts either a server or homepage, or a full `/EWS/Exchange.asmx` URL. | Rejected. One input would mean two meanings, and the app would have to guess which. A pasted homepage could be mistaken for an endpoint. |
+| C | Keep the two fields and a `Discover endpoint` button, with clearer copy. | Rejected. It still exposes the EWS endpoint as the primary concept and needs an extra click before every first connect. |
+
+### Rules
+
+- `appaccount.NormalizeExchangeEwsDiscoverySeed` is the single normalizer. The form preview, the pre-flight check and the provider's `NormalizeSeedURL` all call it, so they cannot drift.
+- A bare hostname such as `mail.example.com` is read as `https://mail.example.com`. A full `https://` URL is accepted as is. `http://`, userinfo (this also rejects a pasted email address), fragments, whitespace, backslashes, single-label names such as `foo`, and ports outside `1..=65535` fail closed with `ErrInvalidDiscoverySeed` before any network call. An explicit `:443` is dropped and other ports are kept.
+- **Never guess `/EWS/Exchange.asmx`.** The endpoint comes only from the POX `<EwsUrl>` / `<ASUrl>` or from explicit entry under `Advanced`, whatever the user typed in `Mail server`.
+- Discovery starts on `Connect`. The identity (mailbox, username, password) and the `Mail server` value are validated first, with no network call on failure. A non-blank `Advanced` endpoint skips Autodiscover and connects directly.
+- Before discovery the form shows which host it will contact first.
+- Discovery keeps its challenge-first credential rule and its confirmation for redirects to other origins. The form also tracks the origins it already trusts: the mailbox domain, `autodiscover.<domain>`, the `Mail server` origin, and any destination the user approved. If the discovered `<EwsUrl>` is on another origin, the form asks for confirmation (`Confirm Exchange Server endpoint`) and never connects on its own.
+- `Advanced` opens by itself when Autodiscover fails or needs credentials it was not given. An invalid `Mail server` value does not open it, because the manual endpoint would not fix it.
+- Editing the mailbox, `Mail server` or manual endpoint clears the shown last-discovered endpoint.
+
+### Scope boundaries & unverified disclaimer
+
+- No change to the stored settings, the EWS transport or authentication, or the write-safety contracts. Only the form, the state machine, the shared normalizer and the identity check change.
+- **Not verified live:** Exchange Server sign-in with the simplified setup has **not** been tested against a real Exchange host and must not be claimed as live-verified. The behavior rests on Microsoft documentation, read-only reference inspection and synthetic fixtures.
+
 ## Security & Reliability Contracts
 
 1. **Dependency direction:** Enforced by `internal/` package layout and verified automatically in `scripts/check-linux-local.sh`. `internal/app` is the composition root and may import `domain`, `application`, `persistence`, `providers`, and `ui`; root `main.go` may import only `internal/app`; no other layer may import `internal/app` or the root package.

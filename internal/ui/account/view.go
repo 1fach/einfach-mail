@@ -3,6 +3,7 @@ package account
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -64,6 +65,7 @@ func (v *View) buildBody(c *ui.Context) {
 	v.buildAccountDetails(c)
 	v.buildPrimaryArea(c)
 	v.buildDiscoveryConfirmationModal(c)
+	v.buildEndpointConfirmationModal(c)
 }
 
 func (v *View) buildStatusBanner(c *ui.Context) {
@@ -347,7 +349,7 @@ func (v *View) buildExchangeEwsCard(c *ui.Context) {
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:          "exchange-ews-provider",
 		Title:       "Exchange Server",
-		Description: "Connect to an on-premises Exchange Server with EWS. Enter an HTTPS endpoint or discover one from your mailbox.",
+		Description: "Connect to an on-premises Exchange Server with EWS. Enter your mailbox and, optionally, your mail server; the EWS endpoint is discovered for you.",
 		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
 		Trailing: func() {
 			ui.Button(c.Key("connect-exchange-ews"), "Connect Exchange Server…").
@@ -363,19 +365,21 @@ func (v *View) buildEwsFormCard(c *ui.Context, f *EwsFormState) {
 		v.status.Kind == StatusConnecting ||
 		v.status.Kind == StatusCancellingConnect ||
 		f.DiscoveryStatus.isBusy() ||
-		f.DiscoveryStatus == DiscoveryConfirmation
+		f.DiscoveryStatus.isConfirming()
 
 	components.SettingsCard(c, components.SettingsCardSpec{
 		ID:          "exchange-ews-form",
 		Title:       "Exchange Server",
-		Description: "Enter your server's HTTPS EWS address or discover it from your mailbox. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before sending them to another host.",
+		Description: "Enter your mailbox details and, if you know it, your mail server hostname, such as mail.example.com. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before contacting or connecting to another host.",
 		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
 		Rows: []func(){
 			func() {
 				ui.Form(c.Key("ews-form"), func() {
 					v.buildEwsIdentityFields(c, f, inputsDisabled)
-					v.buildEwsEndpointFields(c, f, inputsDisabled)
-					v.buildEwsFormActions(c, inputsDisabled)
+					v.buildEwsMailServerField(c, f, inputsDisabled)
+					v.buildEwsAdvanced(c, f, inputsDisabled)
+					v.buildEwsDiscoveryFeedback(c, f)
+					v.buildEwsFormActions(c, f, inputsDisabled)
 				})
 			},
 		},
@@ -413,46 +417,54 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 	})
 }
 
-func (v *View) buildEwsEndpointFields(c *ui.Context, f *EwsFormState, disabled bool) {
-	ui.Field(c, "Exchange homepage (optional)", func() {
-		ui.TextInput(c.Key("ews-discovery-seed"), &f.DiscoverySeed).
-			Placeholder("https://mail.example.com").
-			Label("Exchange homepage (optional)").
-			Disabled(disabled)
+func (v *View) buildEwsMailServerField(c *ui.Context, f *EwsFormState, disabled bool) {
+	ui.Field(c, "Mail server (optional)", func() {
+		ui.TextInput(c.Key("ews-mail-server"), &f.MailServer).
+			Placeholder("mail.example.com").
+			Label("Mail server (optional)").
+			Disabled(disabled).
+			OnChange(f.discoveryInputEdited)
 	})
-	if hint := discoverySeedHint(f.DiscoverySeed); hint != "" {
-		ui.Text(c.Key("ews-discovery-seed-hint"), hint).
+	if hint := mailServerHint(f.MailServer); hint != "" {
+		ui.Text(c.Key("ews-mail-server-hint"), hint).
 			FontSize(theme.Caption(c)).
 			TextColor(theme.Of(c).TextMuted)
 	}
-	ui.Field(c, "EWS endpoint", func() {
-		ui.TextInput(c.Key("ews-endpoint"), &f.Endpoint).
-			Placeholder("https://mail.example/EWS/Exchange.asmx").
-			Label("EWS endpoint").
-			Disabled(disabled)
-	})
-	ui.Column(c).Gap(theme.SpaceS).Children(func() {
-		ui.Row(c).Gap(theme.SpaceS).Children(func() {
-			label := "Discover endpoint"
-			if f.DiscoveryStatus.isBusy() {
-				label = "Discovering…"
+}
+
+func (v *View) buildEwsAdvanced(c *ui.Context, f *EwsFormState, disabled bool) {
+	ui.Collapsible(c.Key("ews-advanced"), "Advanced", &f.AdvancedOpen, func() {
+		ui.Column(c).Gap(theme.SpaceS).Children(func() {
+			if f.DiscoveredEndpoint != "" {
+				ui.Text(c.Key("ews-discovered-endpoint"), "Last discovered EWS endpoint: "+f.DiscoveredEndpoint).
+					FontSize(theme.Caption(c)).
+					TextColor(theme.Of(c).TextMuted)
 			}
-			ui.Button(c.Key("discover-ews-endpoint"), label).
-				Bind(&v.discoverFocus).
-				Disabled(disabled || !f.DiscoveryStatus.allowsStart()).
-				OnClick(v.StartEwsDiscovery)
+			ui.Field(c, "EWS endpoint (optional)", func() {
+				ui.TextInput(c.Key("ews-endpoint"), &f.ManualEndpoint).
+					Placeholder("https://mail.example.com/EWS/Exchange.asmx").
+					Label("EWS endpoint (optional)").
+					Disabled(disabled).
+					OnChange(f.discoveryInputEdited)
+			})
+			ui.Text(c.Key("ews-endpoint-help"), "Leave this blank for automatic discovery. Enter a full HTTPS EWS URL only when Autodiscover is unavailable.").
+				FontSize(theme.Caption(c)).
+				TextColor(theme.Of(c).TextMuted)
 		})
-		v.buildEwsDiscoveryFeedback(c, f)
 	})
 }
 
-func (v *View) buildEwsFormActions(c *ui.Context, disabled bool) {
+func (v *View) buildEwsFormActions(c *ui.Context, f *EwsFormState, disabled bool) {
+	label := "Connect"
+	if v.status.Kind == StatusConnecting || f.DiscoveryStatus == DiscoverySearching {
+		label = "Connecting…"
+	}
 	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
 		ui.Button(c.Key("cancel-ews-form"), "Cancel").
 			Bind(&v.ewsCancelFocus).
 			Disabled(v.status.Kind == StatusCancellingConnect).
 			OnClick(v.CancelEwsForm)
-		ui.PrimaryButton(c.Key("submit-ews-connection"), "Connect").
+		ui.PrimaryButton(c.Key("submit-ews-connection"), label).
 			Bind(&v.ewsSubmitFocus).
 			Disabled(disabled).
 			OnClick(v.ConnectEws)
@@ -473,16 +485,10 @@ func (v *View) buildEwsDiscoveryFeedback(c *ui.Context, f *EwsFormState) {
 			Tone:    theme.ToneInfo,
 			Message: "Cancelling discovery…",
 		})
-	case DiscoveryFound:
-		components.InfoBar(c, components.InfoBarSpec{
-			ID:      "ews-discovery-status",
-			Tone:    theme.ToneSuccess,
-			Message: "Endpoint found. Review it before connecting.",
-		})
 	case DiscoveryFailed:
 		msg := f.DiscoveryError
 		if msg == "" {
-			msg = "Autodiscover could not find an endpoint. Enter the HTTPS EWS address manually."
+			msg = OperationErrorMessage(appaccount.ErrAutodiscoverFailed)
 		}
 		components.InfoBar(c, components.InfoBarSpec{
 			ID:      "ews-discovery-status",
@@ -525,6 +531,37 @@ func (v *View) buildDiscoveryConfirmationModal(c *ui.Context) {
 	})
 	if modal.Dismissed() {
 		v.CancelEwsDiscovery()
+	}
+}
+
+func (v *View) buildEndpointConfirmationModal(c *ui.Context) {
+	f := v.ewsForm
+	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint || f.PendingEndpoint == "" {
+		return
+	}
+	open := true
+	modal := ui.Modal(c.Key("ews-endpoint-confirm-modal"), &open, func() {
+		ui.Text(c, "Confirm Exchange Server endpoint").
+			FontSize(theme.Subtitle(c)).
+			Bold().
+			Role(ui.RoleHeading).
+			Level(2)
+		mailbox := strings.TrimSpace(f.MailboxAddress)
+		prompt := fmt.Sprintf("Allow Einfach Mail to connect to %s with %s and your sign-in credentials?", f.PendingEndpoint, mailbox)
+		if f.AuthScheme == appaccount.EwsAuthBearer {
+			prompt = fmt.Sprintf("Allow Einfach Mail to connect to %s for %s?", f.PendingEndpoint, mailbox)
+		}
+		ui.Text(c, prompt)
+		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+			ui.Button(c.Key("cancel-ews-endpoint-confirm"), "Cancel").
+				AutoFocus().
+				OnClick(v.CancelEwsEndpointConfirmation)
+			ui.PrimaryButton(c.Key("confirm-ews-endpoint"), "Connect").
+				OnClick(v.ApproveEwsEndpointConfirmation)
+		})
+	})
+	if modal.Dismissed() {
+		v.CancelEwsEndpointConfirmation()
 	}
 }
 

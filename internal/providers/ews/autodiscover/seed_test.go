@@ -23,6 +23,9 @@ func TestNormalizeSeedURL(t *testing.T) {
 		{"host lowercased and trimmed", "  https://Mail.EXAMPLE.test/OWA  ", "https://mail.example.test/autodiscover/autodiscover.xml"},
 		{"homepage query cleared", "https://mail.example.test/owa/?realm=x", "https://mail.example.test/autodiscover/autodiscover.xml"},
 		{"explicit pox path keeps case and query", "https://mail.example.test/Autodiscover/Autodiscover.xml?tenant=x", "https://mail.example.test/Autodiscover/Autodiscover.xml?tenant=x"},
+		{"bare host", "mail.example.test", "https://mail.example.test/autodiscover/autodiscover.xml"},
+		{"bare host explicit 443", "Mail.Example.test:443", "https://mail.example.test/autodiscover/autodiscover.xml"},
+		{"bare host keeps port", "mail.example.test:8443/owa", "https://mail.example.test:8443/autodiscover/autodiscover.xml"},
 		{"explicit pox path under prefix", "https://mail.example.test/legacy/autodiscover/autodiscover.xml", "https://mail.example.test/legacy/autodiscover/autodiscover.xml"},
 	}
 	for _, tc := range tests {
@@ -46,8 +49,8 @@ func TestNormalizeSeedURLRejects(t *testing.T) {
 	t.Parallel()
 	tests := []struct{ name, raw string }{
 		{"http", "http://mail.example.test"},
-		{"schemeless", "mail.example.test"},
-		{"schemeless with port", "mail.example.test:443"},
+		{"schemeless single label", "mail"},
+		{"schemeless bad port", "mail.example.test:0"},
 		{"other scheme", "ftp://mail.example.test"},
 		{"userinfo", "https://user:secret@mail.example.test"},
 		{"user only", "https://user@mail.example.test"},

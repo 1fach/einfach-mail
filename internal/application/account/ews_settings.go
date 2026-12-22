@@ -13,6 +13,9 @@ import (
 // maxEwsEndpointBytes bounds a configured EWS endpoint URL.
 const maxEwsEndpointBytes = 2048
 
+// maxEwsPasswordBytes bounds an EWS password. The provider enforces the same bound.
+const maxEwsPasswordBytes = 4096
+
 // EwsAuthScheme is the HTTP authentication an Exchange EWS account uses.
 type EwsAuthScheme int
 
@@ -80,14 +83,46 @@ func NewExchangeEwsAccountSettings(
 		username:       strings.TrimSpace(username),
 		authScheme:     authScheme,
 	}
-	if !authScheme.Valid() ||
-		!validEwsEndpoint(settings.endpoint) ||
-		settings.mailboxAddress == "" || strings.ContainsFunc(settings.mailboxAddress, unicode.IsSpace) ||
-		strings.ContainsFunc(settings.username, unicode.IsControl) ||
-		(settings.username == "" && authScheme != EwsAuthBearer) {
+	if !validEwsEndpoint(settings.endpoint) ||
+		!validEwsIdentity(settings.mailboxAddress, settings.username, authScheme) {
 		return ExchangeEwsAccountSettings{}, ErrInvalidConnectionDetails
 	}
 	return settings, nil
+}
+
+// ValidateExchangeEwsConnectIdentity applies, without any network call, the
+// identity rules a connection enforces: a valid scheme, a mailbox address
+// without spaces, a username without control characters (empty only for
+// bearer authentication), and, for every other scheme, a password of
+// 1..=4096 bytes. It returns ErrInvalidConnectionDetails otherwise.
+func ValidateExchangeEwsConnectIdentity(
+	mailboxAddress string,
+	username string,
+	password string,
+	authScheme EwsAuthScheme,
+) error {
+	if !validEwsIdentity(strings.TrimSpace(mailboxAddress), strings.TrimSpace(username), authScheme) ||
+		!validEwsPassword(password, authScheme) {
+		return ErrInvalidConnectionDetails
+	}
+	return nil
+}
+
+// validEwsIdentity checks an already trimmed mailbox address and username.
+func validEwsIdentity(mailboxAddress, username string, authScheme EwsAuthScheme) bool {
+	return authScheme.Valid() &&
+		mailboxAddress != "" && !strings.ContainsFunc(mailboxAddress, unicode.IsSpace) &&
+		!strings.ContainsFunc(username, unicode.IsControl) &&
+		(username != "" || authScheme == EwsAuthBearer)
+}
+
+// validEwsPassword reports whether password suits authScheme: bearer
+// authentication takes none, every other scheme needs one of bounded size.
+func validEwsPassword(password string, authScheme EwsAuthScheme) bool {
+	if authScheme == EwsAuthBearer {
+		return true
+	}
+	return password != "" && len(password) <= maxEwsPasswordBytes
 }
 
 func validEwsEndpoint(endpoint string) bool {

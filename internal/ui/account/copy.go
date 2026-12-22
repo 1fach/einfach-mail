@@ -50,11 +50,11 @@ func OperationErrorMessage(err error) string {
 	case errors.Is(err, appaccount.ErrInvalidConnectionDetails):
 		return "The Exchange endpoint or sign-in details are invalid. Check them and try again."
 	case errors.Is(err, appaccount.ErrInvalidDiscoverySeed):
-		return "Enter a valid HTTPS Exchange homepage or Autodiscover URL, or leave it blank."
+		return "Enter a valid mail server hostname or HTTPS URL, or leave it blank."
 	case errors.Is(err, appaccount.ErrAutodiscoverAuthRequired):
-		return "This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually."
+		return "This server requires your username and password for Autodiscover. Check them above and try again, or enter the HTTPS EWS endpoint under Advanced."
 	case errors.Is(err, appaccount.ErrAutodiscoverFailed):
-		return "Autodiscover could not find an EWS endpoint. Enter the HTTPS address manually."
+		return "Autodiscover could not find an EWS endpoint. Expand Advanced to enter the HTTPS EWS endpoint manually."
 	case errors.Is(err, appaccount.ErrAccessTokenRejected):
 		return "The server rejected the saved sign-in. Connect your account again."
 	case errors.Is(err, appaccount.ErrSignInExpired):
@@ -211,14 +211,14 @@ func providerLabel(kind appaccount.ProviderKind) string {
 	}
 }
 
-// discoverySeedHint previews where discovery will go first for the entered
-// Exchange homepage, or says what the field accepts. It is empty for a blank field.
-func discoverySeedHint(seed string) string {
-	if strings.TrimSpace(seed) == "" {
+// mailServerHint previews where discovery will go first for the entered mail
+// server, or says what the field accepts. It is empty for a blank field.
+func mailServerHint(raw string) string {
+	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
-	if host, ok := appaccount.ExchangeEwsDiscoverySeedHost(seed); ok {
+	if host, ok := appaccount.ExchangeEwsDiscoverySeedHost(raw); ok {
 		return "Autodiscover will contact " + host + " first."
 	}
-	return "Enter an HTTPS URL such as https://mail.example.com."
+	return "Enter a mail server hostname such as mail.example.com, or an HTTPS URL."
 }
