@@ -1,0 +1,29 @@
+{
+  "name": "Einfach Mail",
+  "files": {
+    "include": [
+      "design",
+      "internal/ui/icons/assets",
+      "resources"
+    ]
+  },
+  "assets": {
+    "include": [
+      "design/assets",
+      "internal/ui/icons/assets",
+      "resources"
+    ]
+  },
+  "defaults": {
+    "text": {
+      "font": {
+        "family": "Adwaita Sans",
+        "style": "Regular"
+      },
+      "fontSize": 14
+    }
+  },
+  "color": {
+    "encoding": "hex"
+  }
+}
