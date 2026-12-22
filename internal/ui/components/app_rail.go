@@ -95,8 +95,13 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 		Size(size, size).
 		Shrink(0).
 		Radius(appRailItemRadius).
-		Padding(0).
-		Disabled(item.Unavailable != "")
+		Padding(0)
+	if item.Unavailable != "" {
+		// An unavailable item stays in the Tab order and keeps its tooltip as
+		// its description, so a keyboard or screen reader user can reach it
+		// and hear why it cannot be used. It takes no action.
+		btn.AccessDisabled(true).Description(item.Unavailable)
+	}
 	if item.Focus != nil {
 		btn.Bind(item.Focus)
 	}
@@ -111,6 +116,8 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 
 	glyph := p.TextMuted
 	switch {
+	case item.Unavailable != "":
+		glyph = p.TextDisabled
 	case item.Selected:
 		btn.Background(p.Primary)
 		glyph = p.OnPrimary
@@ -121,10 +128,7 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 		btn.Background(p.ListHover)
 		glyph = p.Text
 	}
-	if item.Unavailable != "" {
-		glyph = p.TextDisabled
-	}
-	if item.OnClick != nil {
+	if item.OnClick != nil && item.Unavailable == "" {
 		btn.OnClick(item.OnClick)
 	}
 	btn.Children(func() {

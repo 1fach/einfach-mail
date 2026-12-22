@@ -142,6 +142,36 @@ func TestSuccessToastGoesByItself(t *testing.T) {
 	}
 }
 
+func TestSuccessToastWithAnActionStaysLongEnoughToReachIt(t *testing.T) {
+	app := &feedbackApp{}
+	tt := ui.NewTester(app.view, 800, 400)
+	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Saved to Downloads", ActionLabel: "Show in folder", OnAction: app.action()})
+	tt.Advance(statusToastActionTime - 2*time.Second)
+	if !tt.HasText("Saved to Downloads") {
+		t.Fatal("the toast with an action left before the 8 s an action toast gets")
+	}
+	tt.Advance(3 * time.Second)
+	if tt.HasText("Saved to Downloads") {
+		t.Error("the toast with an action did not go by itself")
+	}
+}
+
+func TestToastOfAnUnknownTypeShowsNoSpinner(t *testing.T) {
+	app := &feedbackApp{}
+	tt := ui.NewTester(app.view, 800, 400)
+	app.pending = append(app.pending, func(c *ui.Context) {
+		c.AddToast(ui.Toast{ID: statusToastID, Title: "Plain note", Type: "note"})
+	})
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	if !tt.HasText("Plain note") {
+		t.Fatal("the toast is not shown")
+	}
+	if _, ok := tt.Access("In progress"); ok {
+		t.Error("a toast that is not a loading one draws the spinner")
+	}
+}
+
 func TestErrorToastStaysWithARetryAndAClose(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
