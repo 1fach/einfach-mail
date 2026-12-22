@@ -155,13 +155,9 @@ func parseBareSeed(raw string) (*url.URL, error) {
 // needs a dot, so scheme-like text such as http:80 or foo is not mistaken for a host.
 func checkBareHost(authority string) error {
 	host, port, hasPort := strings.Cut(authority, ":")
-	if hasPort {
-		if strings.Contains(port, ":") {
-			return invalidSeed("unbracketed IPv6 or extra colon")
-		}
-		if _, valid := optionalPort(port); !valid || port == "" {
-			return invalidSeed("invalid port")
-		}
+	if _, valid := optionalPort(port); hasPort && (!valid || port == "") {
+		// This also rejects an unbracketed IPv6 literal, whose "port" holds colons.
+		return invalidSeed("invalid port")
 	}
 	if !strings.Contains(host, ".") || !validDNSName(host) {
 		return invalidSeed("invalid host")

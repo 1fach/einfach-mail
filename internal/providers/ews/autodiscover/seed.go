@@ -3,7 +3,6 @@ package autodiscover
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"strings"
 
@@ -41,8 +40,11 @@ func NormalizeSeedURL(raw string) (*url.URL, error) {
 // port unless it is the https default. It matches [appaccount.ExchangeEwsOriginKey].
 func originKey(u *url.URL) string {
 	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
 	if port := u.Port(); port != "" && port != "443" {
-		return net.JoinHostPort(host, port)
+		return host + ":" + port
 	}
 	return host
 }
