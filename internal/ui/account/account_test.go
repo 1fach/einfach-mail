@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -332,18 +333,22 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 	}
 }
 
-func TestExchangeEwsAutodiscoverApprovalAndManualFallback(t *testing.T) {
+func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 	confirmation := appaccount.NewExchangeEwsDiscoveryConfirmation(
 		42,
 		"ada@example.test",
 		"https://autodiscover.partner.example.test/autodiscover/autodiscover.xml",
 	)
-	provider := &fakeProvider{
-		discoveryResults: []appaccount.ExchangeEwsDiscoveryResult{
+	queue := func(provider *fakeProvider) {
+		provider.mu.Lock()
+		defer provider.mu.Unlock()
+		provider.discoveryResults = []appaccount.ExchangeEwsDiscoveryResult{
 			{Kind: appaccount.DiscoveryConfirmationRequired, Confirmation: confirmation},
 			{Kind: appaccount.DiscoveryEndpoint, Endpoint: "https://mail.partner.example.test/EWS/Exchange.asmx"},
-		},
+		}
 	}
+	provider := &fakeProvider{}
+	queue(provider)
 	view := NewView(Options{
 		Services: Services{
 			Workflow:               appaccount.NewAccountWorkflow(provider),
@@ -368,20 +373,28 @@ func TestExchangeEwsAutodiscoverApprovalAndManualFallback(t *testing.T) {
 		t.Fatalf("password field must be RoleTextField with Password=true: %+v, ok=%v", pwInfo, ok)
 	}
 
-	// Empty mailbox address blocks discovery with validation notice.
-	if err := tt.Click("Discover endpoint"); err != nil {
-		t.Fatalf("click discover with empty mailbox: %v", err)
+	// An empty mailbox is refused before any Autodiscover call.
+	if err := tt.Click("Connect"); err != nil {
+		t.Fatalf("click connect with empty mailbox: %v", err)
 	}
-	if !tt.HasText("Enter your mailbox address before starting Autodiscover.") {
-		t.Fatalf("expected empty mailbox validation, texts=%q", tt.Texts())
+	if view.Status().Kind != StatusFailed || !errors.Is(view.Status().Error, appaccount.ErrInvalidConnectionDetails) {
+		t.Fatalf("empty mailbox status = %+v, want invalid details", view.Status())
+	}
+	if n := len(provider.discoveryCalls); n != 0 {
+		t.Fatalf("empty mailbox started %d discovery calls", n)
 	}
 
-	if err := tt.Click("Mailbox address"); err != nil {
-		t.Fatalf("focus mailbox: %v", err)
+	typeInto(t, tt, "Mailbox address", "ada@example.test")
+	if err := tt.Click("Basic"); err != nil {
+		t.Fatalf("select Basic auth scheme: %v", err)
 	}
-	tt.Type("ada@example.test")
+	// The username defaults to the mailbox address, so it needs no typing.
+	if view.ewsForm.Username != "ada@example.test" {
+		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
+	}
+	typeInto(t, tt, "Password", "synthetic-secret")
 
-	if err := tt.Click("Discover endpoint"); err != nil {
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("start discovery: %v", err)
 	}
 	waitUntil(t, tt, func() bool {
@@ -397,49 +410,29 @@ func TestExchangeEwsAutodiscoverApprovalAndManualFallback(t *testing.T) {
 		_, hasDialog := tt.AccessByRole(ui.RoleDialog, "")
 		return !hasDialog
 	}, "modal closed after cancel")
+	queue(provider)
 
-	// Re-queue confirmation + endpoint and approve this time.
-	provider.mu.Lock()
-	provider.discoveryResults = []appaccount.ExchangeEwsDiscoveryResult{
-		{Kind: appaccount.DiscoveryConfirmationRequired, Confirmation: confirmation},
-		{Kind: appaccount.DiscoveryEndpoint, Endpoint: "https://mail.partner.example.test/EWS/Exchange.asmx"},
-	}
-	provider.mu.Unlock()
-
-	if err := tt.Click("Discover endpoint"); err != nil {
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("re-start discovery: %v", err)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText("Approve") }, "approve button")
 	if err := tt.Click("Approve"); err != nil {
 		t.Fatalf("approve autodiscover destination: %v", err)
 	}
+
+	// The discovered host is not the mailbox domain or an approved destination,
+	// so the form asks before connecting.
 	waitUntil(t, tt, func() bool {
-		return tt.HasText("Endpoint found. Review it before connecting.")
-	}, "endpoint populated")
-
-	// Select Bearer auth scheme (allows empty password/username) OR override endpoint manually and connect with Basic.
-	if err := tt.Click("Basic"); err != nil {
-		t.Fatalf("select Basic auth scheme: %v", err)
+		return tt.HasText("Confirm Exchange Server endpoint") &&
+			tt.HasText("Allow Einfach Mail to connect to https://mail.partner.example.test/EWS/Exchange.asmx with ada@example.test and your sign-in credentials?")
+	}, "endpoint confirmation modal")
+	if provider.connectCount.Load() != 0 {
+		t.Fatal("an unapproved discovered endpoint must not be connected to automatically")
 	}
-	// The username defaults to the mailbox address, so it needs no typing.
-	if view.ewsForm.Username != "ada@example.test" {
-		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
-	}
-	if err := tt.Click("Password"); err != nil {
-		t.Fatalf("focus password: %v", err)
-	}
-	tt.Type("synthetic-secret")
-
-	// Manual HTTPS fallback override: replace endpoint explicitly.
-	view.ewsForm.Endpoint = "https://manual.example.test/EWS/Exchange.asmx"
-	tt.Frame()
-
 	if err := tt.Click("Connect"); err != nil {
-		t.Fatalf("submit EWS form: %v", err)
+		t.Fatalf("approve discovered endpoint: %v", err)
 	}
-	waitUntil(t, tt, func() bool {
-		return view.Status().Kind == StatusConnected
-	}, "EWS connected")
+	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "EWS connected")
 
 	provider.mu.Lock()
 	req := provider.lastConnectRequest
@@ -454,8 +447,8 @@ func TestExchangeEwsAutodiscoverApprovalAndManualFallback(t *testing.T) {
 	if ewsIn.Settings().AuthScheme() != appaccount.EwsAuthBasic {
 		t.Fatalf("auth scheme = %v, want Basic", ewsIn.Settings().AuthScheme())
 	}
-	if ewsIn.Settings().Endpoint() != "https://manual.example.test/EWS/Exchange.asmx" {
-		t.Fatalf("endpoint = %q, want manual fallback endpoint", ewsIn.Settings().Endpoint())
+	if ewsIn.Settings().Endpoint() != "https://mail.partner.example.test/EWS/Exchange.asmx" {
+		t.Fatalf("endpoint = %q, want the discovered endpoint", ewsIn.Settings().Endpoint())
 	}
 	if strings.Contains(fmtRedactedCheck(ewsIn), "synthetic-secret") {
 		t.Fatal("ExchangeEwsConnectionInput Format leaked password")
@@ -509,10 +502,11 @@ func TestEwsBearerAllowsEmptyPasswordAndCancelWipesPassword(t *testing.T) {
 		t.Fatalf("focus mailbox: %v", err)
 	}
 	tt.Type("ada@example.test")
-	if err := tt.Click("EWS endpoint"); err != nil {
-		t.Fatalf("focus endpoint: %v", err)
+	if err := tt.Click("Advanced"); err != nil {
+		t.Fatalf("expand Advanced: %v", err)
 	}
-	tt.Type("https://ews.example.test/EWS/Exchange.asmx")
+	settleAdvanced(tt)
+	typeInto(t, tt, "EWS endpoint (optional)", "https://ews.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("submit Bearer EWS: %v", err)
 	}
@@ -665,10 +659,7 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 	if err := tt.Click("Connect Exchange Server…"); err != nil {
 		t.Fatalf("open EWS form: %v", err)
 	}
-	if err := tt.Click("Mailbox address"); err != nil {
-		t.Fatalf("focus mailbox: %v", err)
-	}
-	tt.Type("alice@rwth-test.invalid")
+	typeInto(t, tt, "Mailbox address", "alice@rwth-test.invalid")
 	if err := tt.Click("Basic"); err != nil {
 		t.Fatalf("select Basic auth scheme: %v", err)
 	}
@@ -677,12 +668,9 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 	}
 	// A server that wants DOMAIN\user replaces the default and keeps it.
 	typeInto(t, tt, "Username", `RWTH\alice`)
-	if err := tt.Click("Password"); err != nil {
-		t.Fatalf("focus password: %v", err)
-	}
-	tt.Type("synthetic-secret")
+	typeInto(t, tt, "Password", "synthetic-secret")
 
-	if err := tt.Click("Discover endpoint"); err != nil {
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("start discovery with credentials: %v", err)
 	}
 	waitUntil(t, tt, func() bool {
@@ -701,30 +689,33 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 		t.Fatalf("discovery creds = (%+v, %t), want Basic RWTH\\alice", creds, hasCreds)
 	}
 
+	// Approving the destination also approves the endpoint it serves, so the
+	// form connects without a second prompt.
 	if err := tt.Click("Approve"); err != nil {
 		t.Fatalf("approve autodiscover destination: %v", err)
 	}
-	waitUntil(t, tt, func() bool {
-		return view.ewsForm != nil && view.ewsForm.Endpoint == "https://mail.rwth-test.invalid/EWS/Exchange.asmx"
-	}, "discovered endpoint populated")
-
-	// When discovery is started without credentials and returns ErrAutodiscoverAuthRequired,
-	// clear guidance asks the user for username and password.
-	view.ewsForm.Username = ""
-	view.ewsForm.Password = ""
-	view.ewsForm.Endpoint = ""
-	view.ewsForm.DiscoveryStatus = DiscoveryIdle
+	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "connected to the approved destination")
 	provider.mu.Lock()
-	provider.discoveryErr = appaccount.ErrAutodiscoverAuthRequired
+	req := provider.lastConnectRequest
 	provider.mu.Unlock()
-	tt.Frame()
+	if in, ok := req.ExchangeEws(); !ok || in.Settings().Endpoint() != "https://mail.rwth-test.invalid/EWS/Exchange.asmx" {
+		t.Fatalf("connect request = %+v, want the discovered endpoint", req)
+	}
+}
 
-	if err := tt.Click("Discover endpoint"); err != nil {
+func TestExchangeEwsAutodiscoverAuthRequiredOpensAdvancedWithGuidance(t *testing.T) {
+	provider := &fakeProvider{discoveryErr: appaccount.ErrAutodiscoverAuthRequired}
+	view, tt := openEwsForm(t, provider)
+	fillBearerIdentity(t, tt)
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("start discovery without credentials: %v", err)
 	}
 	waitUntil(t, tt, func() bool {
-		return tt.HasText("This server requires your username and password for Autodiscover. Enter them above and try again, or enter the HTTPS address manually.")
+		return tt.HasText("This server requires your username and password for Autodiscover. Check them above and try again, or enter the HTTPS EWS endpoint under Advanced.")
 	}, "auth-required guidance message")
+	if !view.ewsForm.AdvancedOpen {
+		t.Fatal("an authentication-required failure must open Advanced")
+	}
 }
 
 func TestPendingCalendarCreationSignOutCopyIsProviderNeutral(t *testing.T) {

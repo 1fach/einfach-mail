@@ -3,6 +3,7 @@ package account
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -11,8 +12,8 @@ import (
 
 const (
 	seedPreviewPrefix = "Autodiscover will contact "
-	seedInvalidHint   = "Enter an HTTPS URL such as https://mail.example.com."
-	seedInvalidNotice = "Enter a valid HTTPS Exchange homepage or Autodiscover URL, or leave it blank."
+	seedInvalidHint   = "Enter a mail server hostname such as mail.example.com, or an HTTPS URL."
+	seedInvalidNotice = "Enter a valid mail server hostname or HTTPS URL, or leave it blank."
 )
 
 func openEwsForm(t *testing.T, provider *fakeProvider) (*View, *ui.Tester) {
@@ -77,35 +78,41 @@ func TestEwsClearedUsernameIsNotRefilled(t *testing.T) {
 	}
 }
 
-func TestEwsDiscoverySeedPreviewNamesTheHostBeforeDiscovery(t *testing.T) {
+func TestEwsMailServerPreviewNamesTheHostBeforeDiscovery(t *testing.T) {
 	provider := &fakeProvider{}
 	_, tt := openEwsForm(t, provider)
-	if !tt.HasText("Exchange homepage (optional)") {
-		t.Fatalf("missing homepage field, texts=%q", tt.Texts())
+	if !tt.HasText("Mail server (optional)") {
+		t.Fatalf("missing mail server field, texts=%q", tt.Texts())
 	}
 	if hasSeedText(tt) {
-		t.Fatalf("a blank homepage must show no hint, texts=%q", tt.Texts())
+		t.Fatalf("a blank mail server must show no hint, texts=%q", tt.Texts())
 	}
 
-	typeInto(t, tt, "Exchange homepage (optional)", "  https://Mail.Example.test:8443/owa  ")
+	typeInto(t, tt, "Mail server (optional)", "  https://Mail.Example.test:8443/owa  ")
 	tt.Frame()
 	if !tt.HasText(seedPreviewPrefix + "mail.example.test:8443 first.") {
 		t.Fatalf("missing host preview, texts=%q", tt.Texts())
 	}
 
-	typeInto(t, tt, "Exchange homepage (optional)", "http://mail.example.test")
+	typeInto(t, tt, "Mail server (optional)", "Mail.Example.test")
 	tt.Frame()
-	if !tt.HasText(seedInvalidHint) || tt.HasText(seedPreviewPrefix+"mail.example.test first.") {
-		t.Fatalf("missing invalid-URL hint, texts=%q", tt.Texts())
+	if !tt.HasText(seedPreviewPrefix + "mail.example.test first.") {
+		t.Fatalf("a bare hostname must preview its host, texts=%q", tt.Texts())
 	}
 
-	typeInto(t, tt, "Exchange homepage (optional)", "")
+	typeInto(t, tt, "Mail server (optional)", "http://mail.example.test")
+	tt.Frame()
+	if !tt.HasText(seedInvalidHint) || tt.HasText(seedPreviewPrefix+"mail.example.test first.") {
+		t.Fatalf("missing invalid-server hint, texts=%q", tt.Texts())
+	}
+
+	typeInto(t, tt, "Mail server (optional)", "")
 	tt.Frame()
 	if hasSeedText(tt) {
-		t.Fatalf("a cleared homepage must show no hint, texts=%q", tt.Texts())
+		t.Fatalf("a cleared mail server must show no hint, texts=%q", tt.Texts())
 	}
 	if n := len(provider.discoveryCalls); n != 0 {
-		t.Fatalf("typing a homepage started %d discovery calls", n)
+		t.Fatalf("typing a mail server started %d discovery calls", n)
 	}
 }
 
@@ -118,15 +125,31 @@ func hasSeedText(tt *ui.Tester) bool {
 	return false
 }
 
-func TestEwsDiscoveryForwardsTheTrimmedSeedURL(t *testing.T) {
+// settleAdvanced finishes the Advanced disclosure animation so its fields have an area.
+func settleAdvanced(tt *ui.Tester) {
+	tt.Advance(time.Second)
+	tt.Frame()
+}
+
+// fillBearerIdentity completes the identity of a form that connects with a
+// bearer token, which needs no password.
+func fillBearerIdentity(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	typeInto(t, tt, "Mailbox address", "ada@example.test")
+	if err := tt.Click("Bearer"); err != nil {
+		t.Fatalf("select Bearer: %v", err)
+	}
+}
+
+func TestEwsDiscoveryForwardsTheNormalizedMailServer(t *testing.T) {
 	provider := &fakeProvider{}
 	_, tt := openEwsForm(t, provider)
-	typeInto(t, tt, "Mailbox address", "ada@example.test")
-	typeInto(t, tt, "Exchange homepage (optional)", "  https://mail.example.test/owa/  ")
-	if err := tt.Click("Discover endpoint"); err != nil {
+	fillBearerIdentity(t, tt)
+	typeInto(t, tt, "Mail server (optional)", "  Mail.Example.test  ")
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, func() bool { return tt.HasText("Endpoint found. Review it before connecting.") }, "endpoint found")
+	waitUntil(t, tt, func() bool { return tt.HasText("Confirm Exchange Server endpoint") }, "endpoint confirmation")
 
 	provider.mu.Lock()
 	defer provider.mu.Unlock()
@@ -134,19 +157,19 @@ func TestEwsDiscoveryForwardsTheTrimmedSeedURL(t *testing.T) {
 		t.Fatalf("discovery calls = %d", len(provider.discoveryCalls))
 	}
 	call := provider.discoveryCalls[0]
-	if call.Action() != appaccount.DiscoveryStart || call.MailboxAddress() != "ada@example.test" || call.SeedURL() != "https://mail.example.test/owa/" {
+	if call.Action() != appaccount.DiscoveryStart || call.MailboxAddress() != "ada@example.test" || call.SeedURL() != "https://mail.example.test" {
 		t.Fatalf("discovery call = action %v mailbox %q seed %q", call.Action(), call.MailboxAddress(), call.SeedURL())
 	}
 }
 
-func TestEwsDiscoveryWithoutSeedSendsNoSeedURL(t *testing.T) {
+func TestEwsDiscoveryWithoutMailServerSendsNoSeedURL(t *testing.T) {
 	provider := &fakeProvider{}
 	_, tt := openEwsForm(t, provider)
-	typeInto(t, tt, "Mailbox address", "ada@example.test")
-	if err := tt.Click("Discover endpoint"); err != nil {
+	fillBearerIdentity(t, tt)
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, func() bool { return tt.HasText("Endpoint found. Review it before connecting.") }, "endpoint found")
+	waitUntil(t, tt, func() bool { return tt.HasText("Confirm Exchange Server endpoint") }, "endpoint confirmation")
 	provider.mu.Lock()
 	defer provider.mu.Unlock()
 	if got := provider.discoveryCalls[0].SeedURL(); got != "" {
@@ -154,32 +177,33 @@ func TestEwsDiscoveryWithoutSeedSendsNoSeedURL(t *testing.T) {
 	}
 }
 
-func TestEwsInvalidSeedShowsNoticeAndKeepsManualEntry(t *testing.T) {
-	provider := &fakeProvider{discoveryErr: appaccount.ErrInvalidDiscoverySeed}
+func TestEwsInvalidMailServerShowsNoticeWithoutDiscovery(t *testing.T) {
+	provider := &fakeProvider{}
 	view, tt := openEwsForm(t, provider)
-	typeInto(t, tt, "Mailbox address", "ada@example.test")
-	typeInto(t, tt, "Exchange homepage (optional)", "http://mail.example.test")
-	if err := tt.Click("Discover endpoint"); err != nil {
+	fillBearerIdentity(t, tt)
+	typeInto(t, tt, "Mail server (optional)", "http://mail.example.test")
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, func() bool { return tt.HasText(seedInvalidNotice) }, "invalid seed notice")
-
-	typeInto(t, tt, "EWS endpoint", "https://manual.example.test/EWS/Exchange.asmx")
-	if view.ewsForm.Endpoint != "https://manual.example.test/EWS/Exchange.asmx" {
-		t.Fatalf("Endpoint = %q, want manual entry after a failed discovery", view.ewsForm.Endpoint)
+	waitUntil(t, tt, func() bool { return tt.HasText(seedInvalidNotice) }, "invalid mail server notice")
+	if n := len(provider.discoveryCalls); n != 0 {
+		t.Fatalf("an invalid mail server started %d discovery calls", n)
+	}
+	if view.ewsForm.AdvancedOpen {
+		t.Fatal("an invalid mail server is not fixed by a manual endpoint, so Advanced must stay closed")
 	}
 }
 
-func TestEwsSeededDiscoveryConfirmsRedirectAndLeavesEndpointEditable(t *testing.T) {
+func TestEwsSeededDiscoveryConfirmsRedirectAndConnectsToTheApprovedHost(t *testing.T) {
 	confirmation := appaccount.NewExchangeEwsDiscoveryConfirmation(7, "ada@example.test", "https://other.example.test")
 	provider := &fakeProvider{discoveryResults: []appaccount.ExchangeEwsDiscoveryResult{
 		{Kind: appaccount.DiscoveryConfirmationRequired, Confirmation: confirmation},
 		{Kind: appaccount.DiscoveryEndpoint, Endpoint: "https://other.example.test/EWS/Exchange.asmx"},
 	}}
 	view, tt := openEwsForm(t, provider)
-	typeInto(t, tt, "Mailbox address", "ada@example.test")
-	typeInto(t, tt, "Exchange homepage (optional)", "https://mail.example.test")
-	if err := tt.Click("Discover endpoint"); err != nil {
+	fillBearerIdentity(t, tt)
+	typeInto(t, tt, "Mail server (optional)", "https://mail.example.test")
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, func() bool {
@@ -189,20 +213,17 @@ func TestEwsSeededDiscoveryConfirmsRedirectAndLeavesEndpointEditable(t *testing.
 	if err := tt.Click("Approve"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, tt, func() bool { return tt.HasText("Endpoint found. Review it before connecting.") }, "endpoint found")
-	if view.ewsForm.Endpoint != "https://other.example.test/EWS/Exchange.asmx" {
-		t.Fatalf("Endpoint = %q", view.ewsForm.Endpoint)
-	}
+	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "connected")
 
-	typeInto(t, tt, "EWS endpoint", "https://edited.example.test/EWS/Exchange.asmx")
-	if view.ewsForm.Endpoint != "https://edited.example.test/EWS/Exchange.asmx" {
-		t.Fatalf("a discovered endpoint must stay editable, got %q", view.ewsForm.Endpoint)
-	}
 	provider.mu.Lock()
 	defer provider.mu.Unlock()
 	if len(provider.discoveryCalls) != 2 || provider.discoveryCalls[0].SeedURL() != "https://mail.example.test" ||
 		provider.discoveryCalls[1].Action() != appaccount.DiscoveryContinue {
 		t.Fatalf("discovery calls = %d", len(provider.discoveryCalls))
+	}
+	in, ok := provider.lastConnectRequest.ExchangeEws()
+	if !ok || in.Settings().Endpoint() != "https://other.example.test/EWS/Exchange.asmx" {
+		t.Fatalf("connect request = %+v, want the discovered endpoint on the approved host", provider.lastConnectRequest)
 	}
 }
 
@@ -210,14 +231,18 @@ func TestEwsManualEndpointConnectsWithPrefilledUsernameAfterFailedDiscovery(t *t
 	provider := &fakeProvider{discoveryErr: appaccount.ErrAutodiscoverFailed}
 	view, tt := openEwsForm(t, provider)
 	typeInto(t, tt, "Mailbox address", "ada@example.test")
-	typeInto(t, tt, "Exchange homepage (optional)", "https://mail.example.test")
-	if err := tt.Click("Discover endpoint"); err != nil {
+	typeInto(t, tt, "Mail server (optional)", "https://mail.example.test")
+	typeInto(t, tt, "Password", "synthetic-secret")
+	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, func() bool { return view.ewsForm.DiscoveryStatus == DiscoveryFailed }, "discovery failure")
+	if !view.ewsForm.AdvancedOpen {
+		t.Fatal("a failed Autodiscover must open Advanced")
+	}
 
-	typeInto(t, tt, "EWS endpoint", "https://manual.example.test/EWS/Exchange.asmx")
-	typeInto(t, tt, "Password", "synthetic-secret")
+	settleAdvanced(tt)
+	typeInto(t, tt, "EWS endpoint (optional)", "https://manual.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
@@ -225,10 +250,14 @@ func TestEwsManualEndpointConnectsWithPrefilledUsernameAfterFailedDiscovery(t *t
 
 	provider.mu.Lock()
 	req := provider.lastConnectRequest
+	calls := len(provider.discoveryCalls)
 	provider.mu.Unlock()
 	input, ok := req.ExchangeEws()
 	if !ok || input.Settings().Endpoint() != "https://manual.example.test/EWS/Exchange.asmx" ||
 		input.Settings().Username() != "ada@example.test" {
 		t.Fatalf("connect settings = endpoint %q username %q", input.Settings().Endpoint(), input.Settings().Username())
+	}
+	if calls != 1 {
+		t.Fatalf("discovery calls = %d, want only the failed first attempt", calls)
 	}
 }

@@ -87,6 +87,9 @@ func (v *View) CancelEwsForm() {
 func (v *View) wipeAndCloseEwsForm() {
 	if v.ewsForm != nil {
 		v.ewsForm.Password = ""
+		v.ewsForm.PendingEndpoint = ""
+		v.ewsForm.DiscoveredEndpoint = ""
+		v.ewsForm.approvedOrigins = nil
 		v.ewsForm.secretSession++
 		v.ewsForm = nil
 	}
@@ -101,63 +104,78 @@ func (v *View) cancelDiscoveryInFlight() {
 	v.busy = false
 }
 
-// ConnectEws validates the EWS form inputs and begins connecting.
+// ConnectEws connects with the manual endpoint under Advanced when one is
+// entered, and otherwise discovers the EWS endpoint from the mailbox and the
+// optional mail server before connecting.
 func (v *View) ConnectEws() {
-	if v.ewsForm == nil || v.busy || !v.allowsConnect() {
+	f := v.ewsForm
+	if f == nil || v.busy || !v.allowsConnect() || f.DiscoveryStatus.isBusy() || f.DiscoveryStatus.isConfirming() {
 		return
 	}
-	settings, err := appaccount.NewExchangeEwsAccountSettings(
-		v.ewsForm.Endpoint,
-		v.ewsForm.MailboxAddress,
-		v.ewsForm.Username,
-		v.ewsForm.AuthScheme,
-	)
-	if err != nil {
-		v.status = Status{
-			Kind:                 StatusFailed,
-			Error:                err,
-			SavedCredentialState: CredentialAbsent,
-		}
+	f.DiscoveryStatus = DiscoveryIdle
+	f.DiscoveryError = ""
+	if strings.TrimSpace(f.ManualEndpoint) != "" {
+		v.connectWithEndpoint(f.ManualEndpoint)
 		return
 	}
-	input, err := appaccount.NewExchangeEwsConnectionInput(settings, v.ewsForm.Password)
-	if err != nil {
-		v.status = Status{
-			Kind:                 StatusFailed,
-			Error:                err,
-			SavedCredentialState: CredentialAbsent,
-		}
-		return
-	}
-	v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
+	v.startEwsAutodiscovery()
 }
 
-// StartEwsDiscovery initiates an Autodiscover lookup for the entered mailbox,
-// forwarding challenge-gated credentials when username and password are present.
-func (v *View) StartEwsDiscovery() {
-	if v.ewsForm == nil || v.busy || !v.ewsForm.DiscoveryStatus.allowsStart() {
+// startEwsAutodiscovery validates the identity and the mail server without any
+// network call, then starts Autodiscover forwarding challenge-gated credentials.
+func (v *View) startEwsAutodiscovery() {
+	f := v.ewsForm
+	mailbox := strings.TrimSpace(f.MailboxAddress)
+	username := strings.TrimSpace(f.Username)
+	if err := appaccount.ValidateExchangeEwsConnectIdentity(mailbox, username, f.Password, f.AuthScheme); err != nil {
+		v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
 		return
 	}
-	mailbox := strings.TrimSpace(v.ewsForm.MailboxAddress)
-	if mailbox == "" {
-		v.ewsForm.DiscoveryStatus = DiscoveryFailed
-		v.ewsForm.DiscoveryError = "Enter your mailbox address before starting Autodiscover."
+	seed, seedOrigin, err := appaccount.NormalizeExchangeEwsDiscoverySeed(f.MailServer)
+	if err != nil {
+		f.DiscoveryStatus = DiscoveryFailed
+		f.DiscoveryError = OperationErrorMessage(err)
 		return
 	}
-	v.ewsForm.DiscoveryError = ""
-	seed := strings.TrimSpace(v.ewsForm.DiscoverySeed)
-	username := strings.TrimSpace(v.ewsForm.Username)
-	if username != "" && v.ewsForm.Password != "" && v.ewsForm.AuthScheme != appaccount.EwsAuthBearer {
-		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(username, v.ewsForm.Password, v.ewsForm.AuthScheme)
+	at := strings.LastIndex(mailbox, "@")
+	domain := strings.ToLower(mailbox[at+1:])
+	if at < 0 || domain == "" {
+		v.status = Status{Kind: StatusFailed, Error: appaccount.ErrInvalidConnectionDetails, SavedCredentialState: CredentialAbsent}
+		return
+	}
+	f.approvedOrigins = map[string]bool{domain: true, "autodiscover." + domain: true}
+	if seedOrigin != "" {
+		f.approvedOrigins[seedOrigin] = true
+	}
+	seedURL := ""
+	if seed != nil {
+		seedURL = seed.String()
+	}
+	if username != "" && f.Password != "" && f.AuthScheme != appaccount.EwsAuthBearer {
+		creds, err := appaccount.NewExchangeEwsDiscoveryCredentials(username, f.Password, f.AuthScheme)
 		if err != nil {
-			v.ewsForm.DiscoveryStatus = DiscoveryFailed
-			v.ewsForm.DiscoveryError = OperationErrorMessage(err)
+			f.DiscoveryStatus = DiscoveryFailed
+			f.DiscoveryError = OperationErrorMessage(err)
 			return
 		}
-		v.runEwsDiscovery(appaccount.StartEwsDiscoveryWithCredentials(mailbox, creds).WithSeedURL(seed))
+		v.runEwsDiscovery(appaccount.StartEwsDiscoveryWithCredentials(mailbox, creds).WithSeedURL(seedURL))
 		return
 	}
-	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox).WithSeedURL(seed))
+	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox).WithSeedURL(seedURL))
+}
+
+// connectWithEndpoint validates endpoint and the form identity, then connects.
+func (v *View) connectWithEndpoint(endpoint string) {
+	f := v.ewsForm
+	settings, err := appaccount.NewExchangeEwsAccountSettings(endpoint, f.MailboxAddress, f.Username, f.AuthScheme)
+	if err == nil {
+		var input appaccount.ExchangeEwsConnectionInput
+		if input, err = appaccount.NewExchangeEwsConnectionInput(settings, f.Password); err == nil {
+			v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
+			return
+		}
+	}
+	v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
 }
 
 // ApproveEwsDiscovery continues Autodiscover after the user approves the pending destination URL.
@@ -167,7 +185,31 @@ func (v *View) ApproveEwsDiscovery() {
 	}
 	conf := *v.ewsForm.Confirmation
 	v.ewsForm.Confirmation = nil
+	v.ewsForm.approveOrigin(conf.Destination())
 	v.runEwsDiscovery(appaccount.ContinueEwsDiscovery(conf))
+}
+
+// ApproveEwsEndpointConfirmation connects to the discovered endpoint the user approved.
+func (v *View) ApproveEwsEndpointConfirmation() {
+	f := v.ewsForm
+	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint || f.PendingEndpoint == "" {
+		return
+	}
+	endpoint := f.PendingEndpoint
+	f.PendingEndpoint = ""
+	f.approveOrigin(endpoint)
+	f.DiscoveryStatus = DiscoveryIdle
+	v.connectWithEndpoint(endpoint)
+}
+
+// CancelEwsEndpointConfirmation declines the discovered endpoint without connecting.
+func (v *View) CancelEwsEndpointConfirmation() {
+	f := v.ewsForm
+	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint {
+		return
+	}
+	f.PendingEndpoint = ""
+	f.DiscoveryStatus = DiscoveryIdle
 }
 
 // CancelEwsDiscovery cancels the pending Autodiscover confirmation without contacting its host.
@@ -226,30 +268,40 @@ func (v *View) runEwsDiscovery(req appaccount.ExchangeEwsDiscoveryRequest) {
 }
 
 func (v *View) applyDiscoveryResult(res appaccount.ExchangeEwsDiscoveryResult, err error) {
-	if v.ewsForm == nil {
+	f := v.ewsForm
+	if f == nil {
 		return
 	}
 	if err != nil {
-		v.ewsForm.DiscoveryStatus = DiscoveryFailed
-		v.ewsForm.DiscoveryError = OperationErrorMessage(err)
+		f.failDiscovery(err)
 		return
 	}
 	switch res.Kind {
 	case appaccount.DiscoveryEndpoint:
-		v.ewsForm.Endpoint = res.Endpoint
-		v.ewsForm.DiscoveryStatus = DiscoveryFound
-		v.ewsForm.DiscoveryError = ""
+		f.DiscoveredEndpoint = res.Endpoint
+		origin, ok := appaccount.ExchangeEwsOriginKey(res.Endpoint)
+		switch {
+		case !ok:
+			f.failDiscovery(appaccount.ErrAutodiscoverFailed)
+		case f.approvedOrigins[origin]:
+			f.DiscoveryStatus = DiscoveryIdle
+			f.DiscoveryError = ""
+			v.connectWithEndpoint(res.Endpoint)
+		default:
+			f.PendingEndpoint = res.Endpoint
+			f.DiscoveryStatus = DiscoveryConfirmEndpoint
+			f.DiscoveryError = ""
+		}
 	case appaccount.DiscoveryConfirmationRequired:
 		conf := res.Confirmation
-		v.ewsForm.Confirmation = &conf
-		v.ewsForm.DiscoveryStatus = DiscoveryConfirmation
-		v.ewsForm.DiscoveryError = ""
+		f.Confirmation = &conf
+		f.DiscoveryStatus = DiscoveryConfirmation
+		f.DiscoveryError = ""
 	case appaccount.DiscoveryCancelled:
-		v.ewsForm.DiscoveryStatus = DiscoveryIdle
-		v.ewsForm.DiscoveryError = ""
+		f.DiscoveryStatus = DiscoveryIdle
+		f.DiscoveryError = ""
 	default:
-		v.ewsForm.DiscoveryStatus = DiscoveryFailed
-		v.ewsForm.DiscoveryError = OperationErrorMessage(appaccount.ErrAutodiscoverFailed)
+		f.failDiscovery(appaccount.ErrAutodiscoverFailed)
 	}
 }
 

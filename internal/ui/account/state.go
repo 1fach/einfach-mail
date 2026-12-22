@@ -107,25 +107,37 @@ const (
 	DiscoveryIdle DiscoveryStatus = iota
 	DiscoverySearching
 	DiscoveryConfirmation
+	DiscoveryConfirmEndpoint
 	DiscoveryCancelling
-	DiscoveryFound
 	DiscoveryFailed
 )
-
-func (d DiscoveryStatus) allowsStart() bool {
-	return d == DiscoveryIdle || d == DiscoveryFailed || d == DiscoveryFound
-}
 
 func (d DiscoveryStatus) isBusy() bool {
 	return d == DiscoverySearching || d == DiscoveryCancelling
 }
 
+// isConfirming reports whether discovery waits for the user to approve a
+// destination or a discovered endpoint.
+func (d DiscoveryStatus) isConfirming() bool {
+	return d == DiscoveryConfirmation || d == DiscoveryConfirmEndpoint
+}
+
 // EwsFormState holds the user's editable Exchange Server connection inputs.
 type EwsFormState struct {
-	Endpoint string
-	// DiscoverySeed is an optional Exchange homepage or Autodiscover URL that
-	// discovery contacts before the mailbox domain.
-	DiscoverySeed   string
+	// MailServer is the optional hostname or HTTPS URL that discovery contacts
+	// before the mailbox domain.
+	MailServer string
+	// ManualEndpoint is the optional EWS endpoint under Advanced. A non-blank
+	// value skips Autodiscover.
+	ManualEndpoint string
+	// AdvancedOpen expands the Advanced disclosure; a failed Autodiscover opens it.
+	AdvancedOpen bool
+	// DiscoveredEndpoint is the last endpoint Autodiscover found, shown read-only
+	// until the mailbox, mail server or manual endpoint changes.
+	DiscoveredEndpoint string
+	// PendingEndpoint is a discovered endpoint on an unapproved origin that
+	// waits for the user's confirmation in DiscoveryConfirmEndpoint.
+	PendingEndpoint string
 	MailboxAddress  string
 	Username        string
 	Password        string
@@ -134,6 +146,10 @@ type EwsFormState struct {
 	DiscoveryError  string
 	Confirmation    *appaccount.ExchangeEwsDiscoveryConfirmation
 	secretSession   uint64
+	// approvedOrigins holds the exact-origin keys discovery may connect to
+	// without asking: the mailbox domain, its autodiscover host, the mail
+	// server, and every destination the user approved.
+	approvedOrigins map[string]bool
 	// usernameSynced keeps Username equal to MailboxAddress until the user
 	// edits Username, so a custom UPN or DOMAIN\user is never overwritten.
 	usernameSynced bool
@@ -147,12 +163,40 @@ func newEwsFormState(session uint64) *EwsFormState {
 	}
 }
 
-// mailboxEdited keeps Username following MailboxAddress until Username is edited.
+// mailboxEdited keeps Username following MailboxAddress until Username is
+// edited, and drops the stale discovered endpoint.
 func (f *EwsFormState) mailboxEdited() {
+	f.DiscoveredEndpoint = ""
 	if f.usernameSynced {
 		f.Username = f.MailboxAddress
 	}
 }
+
+// approveOrigin trusts the origin of rawURL for the rest of this connection attempt.
+func (f *EwsFormState) approveOrigin(rawURL string) {
+	origin, ok := appaccount.ExchangeEwsOriginKey(rawURL)
+	if !ok {
+		return
+	}
+	if f.approvedOrigins == nil {
+		f.approvedOrigins = map[string]bool{}
+	}
+	f.approvedOrigins[origin] = true
+}
+
+// failDiscovery records a discovery failure. When Autodiscover found nothing or
+// needs credentials it opens Advanced, where the endpoint can be entered by hand.
+func (f *EwsFormState) failDiscovery(err error) {
+	f.DiscoveryStatus = DiscoveryFailed
+	f.DiscoveryError = OperationErrorMessage(err)
+	if errors.Is(err, appaccount.ErrAutodiscoverFailed) || errors.Is(err, appaccount.ErrAutodiscoverAuthRequired) {
+		f.AdvancedOpen = true
+	}
+}
+
+// discoveryInputEdited drops the discovered endpoint that the edited mail
+// server or manual endpoint no longer describes.
+func (f *EwsFormState) discoveryInputEdited() { f.DiscoveredEndpoint = "" }
 
 // usernameEdited stops Username from following MailboxAddress.
 func (f *EwsFormState) usernameEdited() { f.usernameSynced = false }
@@ -207,7 +251,6 @@ type View struct {
 	connectEwsFocus    ui.Handle
 	signOutFocus       ui.Handle
 	retryFocus         ui.Handle
-	discoverFocus      ui.Handle
 	ewsSubmitFocus     ui.Handle
 	ewsCancelFocus     ui.Handle
 	approveFocus       ui.Handle
