@@ -238,7 +238,7 @@ export readingPane = frame {
         }
 
         message {
-          contents: "Remote images and styles were removed. Showing safe HTML."
+          contents: "Showing text only. HTML, scripts, and remote images are blocked."
         }
       }
     }

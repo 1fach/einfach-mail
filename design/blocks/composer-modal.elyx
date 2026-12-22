@@ -369,7 +369,7 @@ export composerModal = frame {
 
       draftStatus = text {
         fill: palette.colors.text-subtle,
-        contents: "Draft saved 9:58 AM",
+        contents: "Drafts save in Plain text without attachments.",
         font-size: typo.typeScale.caption
       }
     }
@@ -387,9 +387,15 @@ export composerModal = frame {
       }
 
       saveDraftButton = frame : buttons.button {
+        doc: "Disabled: Save draft needs Plain text mode and no attachments.",
+        opacity: 0.6,
+        border[0].color: palette.colors.hairline,
+        fill[0].color: palette.colors.active,
         overrides: [remove(buttons.button.glyph)],
+        shadow[0]: .nil,
 
         label {
+          fill[0].color: palette.colors.text-disabled,
           contents: "Save draft"
         }
       }

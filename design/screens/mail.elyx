@@ -6,7 +6,7 @@ import "design/blocks/reading-pane.elyx" as readers
 import "design/blocks/composer-modal.elyx" as composers
 
 export mailWorkspace = frame : shell.windowShell {
-  doc: "Mail with Inbox selected and a sanitized HTML message open.",
+  doc: "Mail with Inbox selected and a message open in its text-only default.",
   meta: {code: "internal/ui/mail/reader.go"},
   left: 0px,
   top: 0px,

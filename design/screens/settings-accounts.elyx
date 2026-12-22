@@ -8,11 +8,10 @@ import "design/components/controls.elyx" as controls
 import "internal/ui/icons/assets/info.svg" as infoGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/envelope-simple.svg" as microsoftGlyph
-import "internal/ui/icons/assets/note-pencil.svg" as signaturesGlyph
+import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
 import "internal/ui/icons/assets/user.svg" as accountsGlyph
 import "internal/ui/icons/assets/sun.svg" as appearanceGlyph
 import "internal/ui/icons/assets/bell.svg" as notificationsGlyph
-import "internal/ui/icons/assets/shield.svg" as privacyGlyph
 import "internal/ui/icons/assets/hard-drives.svg" as storageGlyph
 import "internal/ui/icons/assets/caret-right.svg" as disclosureGlyph
 
@@ -41,6 +40,43 @@ export settingsAccounts = frame : shell.windowShell {
       sidebarBody {
         overrides: [insert(settingsNav, after = .nil)]
       }
+
+      accountBadge {
+        overrides: [
+          insert(noAccountIcon, after = .nil),
+          remove(sidebars.glassSidebar.sidebarTop.accountBadge.accountAvatar)
+        ],
+
+        accountText {
+          accountName {
+            fill[0].color: palette.colors.text-muted,
+            contents: "No account connected",
+            font-style: "Medium"
+          }
+
+          accountAddress {
+            contents: "Add one to start syncing"
+          }
+        }
+      }
+    }
+  }
+
+  noAccountIcon = frame {
+    doc: "One active account at a time; none is connected while these cards are shown.",
+    width: metrics.lengths.avatar-s,
+    height: metrics.lengths.avatar-s,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.active,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-pill,
+    children: noAccountGlyph,
+
+    noAccountGlyph = asset {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s,
+      fill: palette.colors.text-subtle,
+      contents: accountsGlyph
     }
   }
 
@@ -52,9 +88,7 @@ export settingsAccounts = frame : shell.windowShell {
       accountsItem,
       appearanceItem,
       notificationsItem,
-      signaturesItem,
-      privacyItem,
-      storageItem
+      experimentalItem
     ],
 
     accountsItem = frame : nav.selectedNavItem {
@@ -97,38 +131,14 @@ export settingsAccounts = frame : shell.windowShell {
       }
     }
 
-    signaturesItem = frame : nav.navItem {
+    experimentalItem = frame : nav.navItem {
       lead {
         glyph {
-          contents: signaturesGlyph
+          contents: experimentalGlyph
         }
 
         navLabel {
-          contents: "Signatures"
-        }
-      }
-    }
-
-    privacyItem = frame : nav.navItem {
-      lead {
-        glyph {
-          contents: privacyGlyph
-        }
-
-        navLabel {
-          contents: "Privacy"
-        }
-      }
-    }
-
-    storageItem = frame : nav.navItem {
-      lead {
-        glyph {
-          contents: storageGlyph
-        }
-
-        navLabel {
-          contents: "Storage"
+          contents: "Experimental"
         }
       }
     }
@@ -472,7 +482,7 @@ export settingsAccounts = frame : shell.windowShell {
           }
 
           advancedDisclosure = frame {
-            doc: "Collapsed. Expands to the EWS endpoint override and Discover endpoint.",
+            doc: "Collapsed. Expands only to the manual EWS endpoint (optional) override and the read-only last discovered endpoint.",
             width: 100%,
             height: 36px,
             layout: {
