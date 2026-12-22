@@ -29,6 +29,20 @@ mailScreen = frame : mail.mailWorkspace {
         connections[0].route: [{y: 1100px}]
       }
     }
+
+    readingPane {
+      readingCard {
+        htmlNotice {
+          actions {
+            secondaryAction {
+              connections[0].target: linksOpenScreen,
+              connections[0].label: "Links",
+              connections[0].route: [{y: -705px}, {x: 973px}, {y: 895px}]
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -112,4 +126,14 @@ composeWindowScreen = frame : mail.composeWindow {
       }
     }
   }
+}
+
+linkHoverScreen = frame : mail.mailLinkHover {
+  left: 0px,
+  top: 2900px
+}
+
+linksOpenScreen = frame : mail.mailLinksOpen {
+  left: 1840px,
+  top: 2900px
 }

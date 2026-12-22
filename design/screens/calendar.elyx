@@ -2,12 +2,13 @@ import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/blocks/window-shell.elyx" as shell
+import "design/components/titlebar.elyx" as chrome
 import "design/components/button.elyx" as buttons
 import "internal/ui/icons/assets/plus.svg" as plusGlyph
-import "design/components/controls.elyx" as controls
-import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/components/nav-item.elyx" as nav
 import "internal/ui/icons/assets/calendar-blank.svg" as whenGlyph
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/blocks/sidebar.elyx" as sidebars
 import "design/components/event-chip.elyx" as events
 import "design/assets/icons/sidebar-expand.svg" as expandGlyph
@@ -15,6 +16,7 @@ import "internal/ui/icons/assets/caret-left.svg" as prevGlyph
 import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
 import "internal/ui/icons/assets/user.svg" as organizerGlyph
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
+import "internal/ui/icons/assets/list.svg" as agendaGlyph
 
 // The week grid and mini month are data: an event's top is
 // 13 + (start hour - 8) x 64 px and its height is duration x 64 - 3 px. Day
@@ -46,17 +48,9 @@ export calendarWorkspace = frame : shell.windowShell {
 
   titleBar {
     leading {
-      sidebarToggle {
-        doc: "Hides or shows the mini month and calendar list."
-      }
-
       contextTitle {
         contents: "Calendar"
       }
-    }
-
-    center {
-      display: .none
     }
   }
 
@@ -806,36 +800,32 @@ export calendarWorkspace = frame : shell.windowShell {
   }
 
   calendarMain = frame {
-    width: 800px,
-    height: 848px,
-    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+    width: 840px,
+    height: 856px,
+    layout: {stack: {direction: .column}},
+    fill: palette.colors.surface-card,
+    border: {color: palette.colors.hairline, sides: .right},
     children: [calendarToolbar, weekCard],
 
     calendarToolbar = frame {
       meta: {code: "internal/ui/calendar/period.go"},
       width: 100%,
-      height: 44px,
+      height: metrics.lengths.pane-header-height,
       layout: {stack: {justify-content: .space-between, align-items: .center}},
-      fill: palette.colors.glass-toolbar,
-      border: [
-        palette.colors.glass-rim,
-        {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-      ],
-      shadow: {
-        drop-shadow: {
-          color: palette.colors.shadow-ambient,
-          offset: point(0px, 4px),
-          blur-radius: 16px
-        }
-      },
-      filter: {type: .background-blur, radius: 30px, saturation: 1.5},
-      corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 6px],
+      padding: [0px, metrics.lengths.space-4, 0px, metrics.lengths.space-2],
       children: [rangeControls, viewControls],
 
       rangeControls = frame {
-        layout: {stack: {align-items: .center, item-gap: 2px}},
-        children: [todayButton, prevButton, nextButton, rangeTitle],
+        layout: {
+          stack: {align-items: .center, item-gap: metrics.lengths.space-2}
+        },
+        children: [sidebarToggle, todayButton, stepGroup, rangeTitle],
+
+        sidebarToggle = frame : chrome.sidebarToggleButton {
+          doc: "Hides or shows the mini month and calendar list.",
+          width: 36px,
+          height: 36px
+        }
 
         todayButton = frame : buttons.button {
           height: 30px,
@@ -848,23 +838,31 @@ export calendarWorkspace = frame : shell.windowShell {
           }
         }
 
-        prevButton = frame : buttons.iconButton {
-          corner-radius: metrics.lengths.radius-pill,
+        stepGroup = frame : buttons.pillGroup {
+          doc: "Previous and next period, icon-only with tooltips.",
+          overrides: [
+            remove(buttons.pillGroup.secondDivider),
+            remove(buttons.pillGroup.thirdAction)
+          ],
 
-          glyph {
-            width: 16px,
-            height: 16px,
-            contents: prevGlyph
+          secondAction {
+            width: 30px,
+
+            glyph {
+              width: 16px,
+              height: 16px,
+              contents: nextGlyph
+            }
           }
-        }
 
-        nextButton = frame : buttons.iconButton {
-          corner-radius: metrics.lengths.radius-pill,
+          firstAction {
+            width: 30px,
 
-          glyph {
-            width: 16px,
-            height: 16px,
-            contents: nextGlyph
+            glyph {
+              width: 16px,
+              height: 16px,
+              contents: prevGlyph
+            }
           }
         }
 
@@ -914,21 +912,27 @@ export calendarWorkspace = frame : shell.windowShell {
         }
 
         layoutSwitch = frame : controls.segmentedControl {
-          firstSegment {
-            segmentLabel {
-              contents: "Grid"
-            }
-          }
+          doc: "Grid or Agenda layout. Icon-only, so each segment carries a tooltip and an accessible name.",
+          overrides: [
+            insert(gridView, after = .nil),
+            insert(agendaView, after = gridView),
+            remove(controls.segmentedControl.secondSegment),
+            remove(controls.segmentedControl.firstSegment)
+          ],
 
-          secondSegment {
-            segmentLabel {
-              contents: "Agenda"
+          gridView = frame : controls.selectedIconSegment {}
+
+          agendaView = frame : controls.iconSegment {
+            segmentGlyph {
+              contents: agendaGlyph
             }
           }
         }
 
         syncCalendars = frame : buttons.iconButton {
-          corner-radius: metrics.lengths.radius-pill,
+          doc: "Sync, icon-only with tooltip and accessible name.",
+          width: 36px,
+          height: 36px,
 
           glyph {
             width: 18px,
@@ -941,29 +945,9 @@ export calendarWorkspace = frame : shell.windowShell {
 
     weekCard = frame {
       width: 100%,
-      height: 796px,
+      height: 804px,
       layout: {stack: {direction: .column}},
-      fill: palette.colors.surface-card,
-      border: palette.colors.hairline,
-      shadow: [
-        {
-          drop-shadow: {
-            color: palette.colors.shadow-ambient,
-            offset: point(0px, 1px),
-            blur-radius: 3px
-          }
-        },
-        {
-          drop-shadow: {
-            color: palette.colors.shadow-key,
-            offset: point(0px, 12px),
-            blur-radius: 32px,
-            spread: -8px
-          }
-        }
-      ],
-      corner-radius: metrics.lengths.radius-m,
-      corner-smoothing: 0.6,
+      border: {color: palette.colors.hairline, sides: .top},
       overflow: .clip,
       children: [dayHeader, allDayRow, timeGrid],
 
@@ -1206,7 +1190,7 @@ export calendarWorkspace = frame : shell.windowShell {
       timeGrid = frame {
         meta: {code: "internal/ui/calendar/grid.go"},
         width: 100%,
-        height: 716px,
+        height: 724px,
         children: [hourMarks, dayColumns],
 
         hourMarks = frame {
@@ -1863,23 +1847,9 @@ export calendarWorkspace = frame : shell.windowShell {
   detailsPanel = frame {
     meta: {code: "internal/ui/calendar/meeting_details.go"},
     width: metrics.lengths.details-width,
-    height: 848px,
+    height: 856px,
     layout: {stack: {direction: .column, justify-content: .space-between}},
     fill: palette.colors.surface-list,
-    border: [
-      palette.colors.glass-rim,
-      {color: palette.colors.glass-edge, opacity: 0.4, position: .outside}
-    ],
-    shadow: {
-      drop-shadow: {
-        color: palette.colors.shadow-ambient,
-        offset: point(0px, 8px),
-        blur-radius: 24px
-      }
-    },
-    filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-    corner-radius: metrics.lengths.radius-m,
-    corner-smoothing: 0.6,
     padding: metrics.lengths.space-5,
     children: [detailsTop, rsvpBar],
 
@@ -1892,7 +1862,6 @@ export calendarWorkspace = frame : shell.windowShell {
         whenRow,
         organizerRow,
         detailsRule,
-        attendeesHeading,
         attendeeList,
         detailsRuleTwo,
         eventNotes
@@ -1992,13 +1961,6 @@ export calendarWorkspace = frame : shell.windowShell {
         width: 100%,
         height: 1px,
         fill: palette.colors.hairline
-      }
-
-      attendeesHeading = text {
-        fill: palette.colors.text-subtle,
-        contents: "4 attendees",
-        font-size: typo.typeScale.caption,
-        font-style: "SemiBold"
       }
 
       attendeeList = frame {
@@ -2202,7 +2164,33 @@ export calendarWorkspaceCollapsed = frame : calendarWorkspace {
 
   body {
     calendarMain {
-      width: 1056px,
+      width: 1088px,
+
+      calendarToolbar {
+        rangeControls {
+          sidebarToggle {
+            glyph {
+              contents: expandGlyph
+            }
+
+            doc: .nil
+          }
+
+          stepGroup {
+            doc: .nil
+          }
+        }
+
+        viewControls {
+          layoutSwitch {
+            doc: .nil
+          }
+
+          syncCalendars {
+            doc: .nil
+          }
+        }
+      }
 
       weekCard {
         timeGrid {
@@ -2223,18 +2211,6 @@ export calendarWorkspaceCollapsed = frame : calendarWorkspace {
 
     detailsPanel {
       rsvpBar {
-        doc: .nil
-      }
-    }
-  }
-
-  titleBar {
-    leading {
-      sidebarToggle {
-        glyph {
-          contents: expandGlyph
-        }
-
         doc: .nil
       }
     }

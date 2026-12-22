@@ -7,6 +7,7 @@ import "internal/ui/icons/assets/shield-warning.svg" as warningGlyph
 import "internal/ui/icons/assets/file-text.svg" as fileGlyph
 import "internal/ui/icons/assets/x.svg" as closeGlyph
 import "design/assets/icons/check.svg" as checkGlyph
+import "design/assets/icons/grid-four.svg" as gridGlyph
 
 // Search field. The hint names the real binding (Ctrl+F; Cmd+F on macOS).
 export searchPill = frame {
@@ -57,14 +58,17 @@ export searchPill = frame {
   }
 }
 
+// Mode switch: a pill track with a raised pill on the chosen segment. Used
+// where the choice changes how the same content is shown (calendar period,
+// composer format, Exchange authentication).
 @variants(selectedSegment)
 export segment = frame {
   left: 0px,
   top: 80px,
   height: metrics.lengths.control-height-s,
   layout: {stack: {justify-content: .center, align-items: .center}},
-  corner-radius: metrics.lengths.radius-xs,
-  corner-smoothing: 0.6,
+  fill: {color: palette.colors.segment-thumb, opacity: 0},
+  corner-radius: metrics.lengths.radius-pill,
   padding: [0px, metrics.lengths.space-3],
   children: segmentLabel,
 
@@ -79,12 +83,11 @@ export segment = frame {
 export selectedSegment = frame : segment {
   left: 120px,
   top: 80px,
-  border[0].color: palette.colors.hairline,
-  fill[0].color: palette.colors.surface-card,
+  fill[0].opacity: 1,
   shadow[0].drop-shadow.blur-radius: 2px,
-  shadow[0].drop-shadow.color: palette.colors.shadow-ambient,
+  shadow[0].drop-shadow.color: palette.colors.shadow-key,
   shadow[0].drop-shadow.offset: [0px, 1px],
-  shadow[1].drop-shadow.blur-radius: 6px,
+  shadow[1].drop-shadow.blur-radius: 8px,
   shadow[1].drop-shadow.color: palette.colors.shadow-ambient,
   shadow[1].drop-shadow.offset: [0px, 2px],
 
@@ -98,22 +101,125 @@ export selectedSegment = frame : segment {
 export segmentedControl = frame {
   left: 260px,
   top: 80px,
+  height: metrics.lengths.control-height,
   layout: {stack: {align-items: .center, item-gap: 2px}},
   fill: palette.colors.active,
-  border: palette.colors.hairline,
-  corner-radius: metrics.lengths.radius-s,
-  corner-smoothing: 0.6,
+  corner-radius: metrics.lengths.radius-pill,
   padding: 2px,
   children: [firstSegment, secondSegment],
 
   firstSegment = frame : selectedSegment {
     segmentLabel {
-      contents: "Focused"
+      contents: "Plain text"
     }
   }
 
   secondSegment = frame : segment {
     segmentLabel {
+      contents: "Rich text"
+    }
+  }
+}
+
+// Icon-only segment for a two-way view toggle. The glyph carries the meaning,
+// so each segment has a tooltip and an accessible name.
+@variants(selectedIconSegment)
+export iconSegment = frame {
+  left: 480px,
+  top: 80px,
+  width: 36px,
+  height: metrics.lengths.control-height-s,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: {color: palette.colors.segment-thumb, opacity: 0},
+  corner-radius: metrics.lengths.radius-pill,
+  children: segmentGlyph,
+
+  segmentGlyph = asset {
+    width: metrics.lengths.icon-s,
+    height: metrics.lengths.icon-s,
+    fill: palette.colors.text-muted,
+    contents: gridGlyph
+  }
+}
+
+export selectedIconSegment = frame : iconSegment {
+  left: 600px,
+  top: 80px,
+  fill[0].opacity: 1,
+  shadow[0].drop-shadow.blur-radius: 2px,
+  shadow[0].drop-shadow.color: palette.colors.shadow-key,
+  shadow[0].drop-shadow.offset: [0px, 1px],
+  shadow[1].drop-shadow.blur-radius: 8px,
+  shadow[1].drop-shadow.color: palette.colors.shadow-ambient,
+  shadow[1].drop-shadow.offset: [0px, 2px],
+
+  segmentGlyph {
+    fill[0].color: palette.colors.text-primary
+  }
+}
+
+// List filter tab: text on the pane surface with an accent underline on the
+// chosen tab. Used where the choice filters which items a list shows
+// (Focused / Other), not how they are drawn.
+@variants(selectedTab)
+export tab = frame {
+  left: 780px,
+  top: 80px,
+  height: metrics.lengths.control-height,
+  layout: {
+    stack: {
+      direction: .column,
+      justify-content: .space-between,
+      align-items: .center
+    }
+  },
+  padding: [6px, 2px, 0px],
+  children: [tabLabel, tabIndicator],
+
+  tabLabel = text {
+    fill: palette.colors.text-muted,
+    contents: "Tab",
+    font-size: typo.typeScale.body,
+    font-style: "Medium"
+  }
+
+  tabIndicator = frame {
+    width: 100%,
+    height: 3px,
+    fill: {color: palette.colors.accent, opacity: 0},
+    corner-radius: metrics.lengths.radius-pill
+  }
+}
+
+export selectedTab = frame : tab {
+  left: 860px,
+  top: 80px,
+
+  tabLabel {
+    fill[0].color: palette.colors.text-primary,
+    font-style: "SemiBold"
+  }
+
+  tabIndicator {
+    fill[0].opacity: 1
+  }
+}
+
+// Focused / Other above the message list.
+export tabStrip = frame {
+  left: 980px,
+  top: 80px,
+  layout: {stack: {align-items: .end, item-gap: metrics.lengths.space-5}},
+  children: [focusedTab, otherTab],
+
+  focusedTab = frame : selectedTab {
+    tabLabel {
+      contents: "Focused"
+    }
+  }
+
+  otherTab = frame : tab {
+    tabLabel {
       contents: "Other"
     }
   }
@@ -368,6 +474,35 @@ export removableAttachment = frame : attachmentChip {
   }
 }
 
+// Compact attachment pill for a message row: file glyph and name only, so a
+// row shows what is attached without opening the message.
+export attachmentPill = frame {
+  meta: {code: "internal/ui/mail/list.go"},
+  left: 420px,
+  top: 360px,
+  height: 20px,
+  layout: {stack: {align-items: .center, item-gap: 4px}},
+  fill: palette.colors.surface-sunken,
+  border: palette.colors.hairline-strong,
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 8px, 0px, 6px],
+  children: [pillIcon, pillName],
+
+  pillIcon = asset {
+    width: 12px,
+    height: 12px,
+    fill: palette.colors.danger,
+    contents: fileGlyph
+  }
+
+  pillName = text {
+    fill: palette.colors.text-muted,
+    contents: "Q4-plan.pdf",
+    font-size: 11,
+    font-style: "Medium"
+  }
+}
+
 @variants(violetAvatar, amberAvatar, tealAvatar)
 export avatar = frame {
   left: 0px,
@@ -551,11 +686,11 @@ export formField = frame {
 
   input = frame {
     width: 100%,
-    height: 36px,
+    height: 38px,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
     fill: palette.colors.surface-input,
     border: palette.colors.control-border,
-    corner-radius: metrics.lengths.radius-s,
+    corner-radius: 10px,
     corner-smoothing: 0.6,
     padding: [0px, metrics.lengths.space-3],
     children: value,

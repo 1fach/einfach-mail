@@ -16,37 +16,17 @@ import "design/assets/icons/list-numbers.svg" as numbersGlyph
 import "design/assets/icons/quotes.svg" as quoteGlyph
 import "design/assets/icons/link.svg" as linkGlyph
 
-// Composer card. Inline it takes the reading pane's slot; popped out it fills
+// Composer surface. Inline it takes the reading pane's slot; popped out it fills
 // its own window. Rich text is on, with Bold and Link active for the current
 // selection.
 export composerPane = frame {
   meta: {code: "internal/ui/mail/composer.go"},
   left: 0px,
   top: 0px,
-  width: 704px,
-  height: 848px,
+  width: 744px,
+  height: 856px,
   layout: {stack: {direction: .column}},
   fill: palette.colors.surface-card,
-  border: palette.colors.hairline,
-  shadow: [
-    {
-      drop-shadow: {
-        color: palette.colors.shadow-ambient,
-        offset: point(0px, 1px),
-        blur-radius: 3px
-      }
-    },
-    {
-      drop-shadow: {
-        color: palette.colors.shadow-key,
-        offset: point(0px, 12px),
-        blur-radius: 32px,
-        spread: -8px
-      }
-    }
-  ],
-  corner-radius: metrics.lengths.radius-m,
-  corner-smoothing: 0.6,
   overflow: .clip,
   children: [
     composerHeader,
@@ -62,8 +42,9 @@ export composerPane = frame {
 
   composerHeader = frame {
     width: 100%,
+    height: metrics.lengths.pane-header-height,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
-    padding: [14px, metrics.lengths.space-3, 10px, metrics.lengths.space-6],
+    padding: [0px, metrics.lengths.space-4, 0px, metrics.lengths.space-6],
     children: [composerTitle, windowAction],
 
     composerTitle = text {
@@ -73,14 +54,22 @@ export composerPane = frame {
       font-style: "SemiBold"
     }
 
-    windowAction = frame : buttons.glassButton {
-      glyph {
-        contents: popOutGlyph
-      }
+    windowAction = frame : buttons.pillGroup {
+      overrides: [
+        remove(buttons.pillGroup.thirdAction),
+        remove(buttons.pillGroup.secondAction),
+        remove(buttons.pillGroup.firstDivider),
+        remove(buttons.pillGroup.secondDivider)
+      ],
 
-      label {
-        contents: "Pop out",
-        font-size: 13
+      firstAction {
+        width: 28px,
+
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: popOutGlyph
+        }
       }
     }
   }
@@ -246,32 +235,31 @@ export composerPane = frame {
     width: 100%,
     layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-3}},
     padding: [10px, metrics.lengths.space-6],
-    children: [formatSwitch, formatDivider, formattingBar],
+    children: [formatSwitch, formattingBar],
 
     formatSwitch = frame : controls.segmentedControl {
       @with-variant(controls.selectedSegment)
-      secondSegment {
-        segmentLabel {
-          contents: "Rich text"
-        }
-      }
+      secondSegment {}
 
       @with-variant(controls.segment)
-      firstSegment {
-        segmentLabel {
-          contents: "Plain text"
-        }
-      }
-    }
-
-    formatDivider = frame {
-      width: 1px,
-      height: 20px,
-      fill: palette.colors.hairline-strong
+      firstSegment {}
     }
 
     formattingBar = frame {
+      height: 34px,
       layout: {stack: {align-items: .center, item-gap: 2px}},
+      fill: palette.colors.glass-pill,
+      border: palette.colors.glass-pill-rim,
+      shadow: {
+        drop-shadow: {
+          color: palette.colors.shadow-ambient,
+          offset: point(0px, 2px),
+          blur-radius: 8px
+        }
+      },
+      filter: {type: .background-blur, radius: 24px, saturation: 1.6},
+      corner-radius: metrics.lengths.radius-pill,
+      padding: [0px, 3px],
       children: [
         boldButton,
         italicButton,

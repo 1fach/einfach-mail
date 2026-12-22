@@ -1,9 +1,6 @@
 import "design/tokens/colors.elyx" as palette
 import "design/tokens/lengths.elyx" as metrics
-import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
-import "design/components/controls.elyx" as controls
-import "resources/icon.png" as appIcon
 import "design/assets/icons/window-minimize.svg" as minimizeGlyph
 import "design/assets/icons/window-maximize.svg" as maximizeGlyph
 import "design/assets/icons/window-restore.svg" as restoreGlyph
@@ -87,10 +84,28 @@ export restoreButton = frame : captionButton {
   }
 }
 
-// Integrated title bar: replaces the OS frame. Left, the app mark over the
-// rail and the sidebar toggle with the destination title; centre, a
-// contextual slot (search where the destination has one); right, the caption
-// controls. Empty bar space drags the window; double-click maximizes.
+// Sidebar toggle: icon-only, it sits at the start of the first content
+// pane's header strip (message list, contact list, calendar toolbar,
+// settings page). Its accessible name and tooltip are "Hide sidebar" or
+// "Show sidebar".
+export sidebarToggleButton = frame : buttons.iconButton {
+  left: 760px,
+  top: 86px,
+  width: metrics.lengths.control-height,
+  height: metrics.lengths.control-height,
+
+  glyph {
+    fill[0].color: palette.colors.text-muted,
+    width: metrics.lengths.icon-m,
+    height: metrics.lengths.icon-m,
+    contents: collapseGlyph
+  }
+}
+
+// Integrated title bar: replaces the OS frame with a slim strip in the same
+// charcoal as the app rail, so the two read as one frame around the panes.
+// Left, the window title; right, the caption controls. Empty bar space drags
+// the window; double-click maximizes.
 export titleBar = frame {
   meta: {code: "internal/ui/components/shell.go#Shell"},
   left: 0px,
@@ -99,62 +114,24 @@ export titleBar = frame {
   height: metrics.lengths.titlebar-height,
   layout: {stack: {justify-content: .space-between, align-items: .center}},
   fill: palette.colors.glass-titlebar,
-  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
-  children: [leading, center, trailing],
+  border: {color: palette.colors.hairline, sides: .bottom},
+  children: [leading, trailing],
 
   leading = frame {
-    width: 400px,
     height: 100%,
-    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-1}},
-    children: [appMark, sidebarToggle, contextTitle],
-
-    appMark = frame {
-      width: 72px,
-      height: 100%,
-      layout: {stack: {justify-content: .center, align-items: .center}},
-      children: appMarkImage,
-
-      appMarkImage = asset {
-        width: 20px,
-        height: 20px,
-        contents: appIcon
-      }
-    }
-
-    sidebarToggle = frame : buttons.iconButton {
-      width: metrics.lengths.control-height,
-      height: metrics.lengths.control-height,
-
-      glyph {
-        fill[0].color: palette.colors.text-muted,
-        width: 18px,
-        height: 18px,
-        contents: collapseGlyph
-      }
-    }
+    layout: {stack: {align-items: .center}},
+    padding-left: 20px,
+    children: contextTitle,
 
     contextTitle = text {
       fill: palette.colors.text-primary,
       contents: "Mail",
-      font-size: typo.typeScale.body,
+      font-size: 13,
       font-style: "SemiBold"
     }
   }
 
-  center = frame {
-    width: 640px,
-    height: 100%,
-    layout: {stack: {justify-content: .center, align-items: .center}},
-    children: search,
-
-    search = frame : controls.searchPill {
-      width: 440px,
-      height: 30px
-    }
-  }
-
   trailing = frame {
-    width: 400px,
     height: 100%,
     layout: {stack: {justify-content: .end}},
     children: windowControls,

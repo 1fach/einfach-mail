@@ -101,3 +101,88 @@ export iconButton = frame : button {
     contents: moreIcon
   }
 }
+
+// Translucent frosted capsule that groups related icon-only actions, split
+// by hairlines, with soft depth. Instances swap the glyphs and remove the
+// buttons and dividers they do not need. Every button keeps its label as
+// tooltip and accessible name.
+export pillGroup = frame {
+  meta: {code: "internal/ui/components/command_bar.go#CommandBar"},
+  left: 560px,
+  top: 0px,
+  height: 34px,
+  layout: {stack: {align-items: .center, item-gap: 1px}},
+  fill: palette.colors.glass-pill,
+  border: palette.colors.glass-pill-rim,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    },
+    {
+      inner-shadow: {
+        color: palette.colors.glass-rim,
+        offset: point(0px, 1px),
+        blur-radius: 0px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 24px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 3px],
+  children: [
+    firstAction,
+    firstDivider,
+    secondAction,
+    secondDivider,
+    thirdAction
+  ],
+
+  firstAction = frame : iconButton {
+    width: 36px,
+    height: 28px,
+    corner-radius: metrics.lengths.radius-pill,
+
+    glyph {
+      width: 18px,
+      height: 18px
+    }
+  }
+
+  firstDivider = frame {
+    width: 1px,
+    height: 16px,
+    fill: palette.colors.hairline-strong
+  }
+
+  secondAction = frame : iconButton {
+    width: 36px,
+    height: 28px,
+    corner-radius: metrics.lengths.radius-pill,
+
+    glyph {
+      width: 18px,
+      height: 18px
+    }
+  }
+
+  secondDivider = frame {
+    width: 1px,
+    height: 16px,
+    fill: palette.colors.hairline-strong
+  }
+
+  thirdAction = frame : iconButton {
+    width: 36px,
+    height: 28px,
+    corner-radius: metrics.lengths.radius-pill,
+
+    glyph {
+      width: 18px,
+      height: 18px
+    }
+  }
+}

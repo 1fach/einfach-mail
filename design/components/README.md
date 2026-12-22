@@ -4,18 +4,27 @@ Reusable parts. Each base registers its variants with `@variants(...)`.
 Where the app already has a Go counterpart, `meta.code` links to it.
 
 - `titlebar.elyx`: `captionButton` with hover and Close hover variants,
-  `captionControls`, `restoreButton`, and `titleBar`.
+  `captionControls`, `restoreButton`, `sidebarToggleButton` (placed in each
+  first pane header strip), and `titleBar` (window title and caption controls
+  only).
 - `button.elyx`: `button` (secondary), `primaryButton`, `glassButton`
-  (toolbar), `iconButton`.
-- `controls.elyx`: `searchPill` with its shortcut hint, `segment` /
-  `selectedSegment` and `segmentedControl`, `infoBar` /
+  (toolbar), `iconButton`, and `pillGroup`, the translucent glass capsule of
+  up to three icon buttons split by hairlines.
+- `controls.elyx`: `searchPill` with its shortcut hint, the pill
+  `segmentedControl` (`segment` / `selectedSegment`, plus `iconSegment` /
+  `selectedIconSegment` for icon-only toggles), underline `tab` /
+  `selectedTab` and `tabStrip` for list filters, `infoBar` /
   `warningInfoBar`, category chips, `countBadge`, attachment chips,
-  avatars, calendar visibility toggles, `formField`.
+  avatars, calendar visibility toggles, `formField`, and `attachmentPill`,
+  the compact file pill in message rows.
 - `nav-item.elyx`: sidebar row (`navItem`, `selectedNavItem`) and the
-  icon-only app rail item (`railItem`, `selectedRailItem`) with its unread
-  badge.
-- `message-row.elyx`: three-line message row with unread and selected
-  variants.
+  icon-only app rail item (`railItem`, `selectedRailItem`, a solid accent
+  square) with its unread dot.
+- `message-row.elyx`: three-line message row with an optional fourth line
+  of category chips and attachment pills, and unread and selected variants.
 - `event-chip.elyx`: timed calendar event with per-calendar color variants.
 - `context-menu.elyx`: `menuItem` with hovered, disabled and destructive
   variants, `menuSeparator`, the frosted `menuPanel`, and `menuAnatomy`.
+- `link-preview.elyx`: `linkStatus`, the hovered link's destination;
+  `linkRow` with hovered and mailto variants; `linksMenu`, and
+  `cappedLinksMenu` for a message with more than 100 links.

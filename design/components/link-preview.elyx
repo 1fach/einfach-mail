@@ -1,0 +1,197 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/context-menu.elyx" as menus
+import "design/assets/icons/link.svg" as linkGlyph
+import "internal/ui/icons/assets/envelope-simple.svg" as mailGlyph
+
+// Destination preview, like a browser's status line: a frosted pill that
+// floats at the reading pane's bottom-left while a link is hovered or
+// focused. The scheme and path are quiet; the real host stays whole and
+// bold, so a look-alike link cannot hide where it goes. A long path is cut
+// in the middle so its last segment stays readable.
+export linkStatus = frame {
+  meta: {code: "internal/ui/mail/body.go"},
+  left: 0px,
+  top: 0px,
+  height: 30px,
+  max-width: 600px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
+  fill: palette.colors.glass-menu,
+  border: [
+    palette.colors.glass-rim,
+    {color: palette.colors.glass-edge, opacity: 0.6, position: .outside}
+  ],
+  shadow: {
+    drop-shadow: {
+      color: palette.colors.shadow-key,
+      offset: point(0px, 6px),
+      blur-radius: 18px,
+      spread: -4px
+    }
+  },
+  filter: {type: .background-blur, radius: 30px, saturation: 1.6},
+  corner-radius: metrics.lengths.radius-pill,
+  padding: [0px, 14px, 0px, 10px],
+  children: [statusGlyph, statusUrl],
+
+  statusGlyph = asset {
+    width: 14px,
+    height: 14px,
+    fill: palette.colors.text-subtle,
+    contents: linkGlyph
+  }
+
+  statusUrl = text {
+    fill: palette.colors.text-subtle,
+    subrange: {
+      range: [8, 25],
+      font-style: "SemiBold",
+      fill: palette.colors.text-primary
+    },
+    contents: "https://docs.example.test/teams/finance/planning/…/budget-review-notes?view=comments",
+    font-size: typo.typeScale.caption
+  }
+}
+
+// One destination in the Links menu: the host on top, the path below,
+// shortened in the middle.
+@variants(hoveredLinkRow, mailtoLinkRow)
+export linkRow = frame {
+  meta: {code: "internal/ui/mail/body.go#buildMessageLinksButton"},
+  left: 0px,
+  top: 80px,
+  width: 350px,
+  height: 44px,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  fill: {color: palette.colors.selected, opacity: 0},
+  corner-radius: metrics.lengths.radius-xs,
+  corner-smoothing: 0.6,
+  padding: [0px, 10px, 0px, 8px],
+  children: [rowGlyph, rowText],
+
+  rowGlyph = asset {
+    width: metrics.lengths.icon-s,
+    height: metrics.lengths.icon-s,
+    fill: palette.colors.text-muted,
+    contents: linkGlyph
+  }
+
+  rowText = frame {
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    children: [rowHost, rowPath],
+
+    rowHost = text {
+      fill: palette.colors.text-primary,
+      contents: "docs.example.test",
+      font-size: 13,
+      font-style: "SemiBold"
+    }
+
+    rowPath = text {
+      fill: palette.colors.text-subtle,
+      contents: "/teams/…/budget-review-notes?view=comments",
+      font-size: typo.typeScale.caption
+    }
+  }
+}
+
+export hoveredLinkRow = frame : linkRow {
+  left: 400px,
+  top: 80px,
+  fill[0].opacity: 1,
+
+  rowGlyph {
+    fill[0].color: palette.colors.accent
+  }
+}
+
+export mailtoLinkRow = frame : linkRow {
+  left: 800px,
+  top: 80px,
+
+  rowGlyph {
+    contents: mailGlyph
+  }
+
+  rowText {
+    rowHost {
+      contents: "finance@example.test"
+    }
+
+    rowPath {
+      contents: "Email address"
+    }
+  }
+}
+
+// The Links menu for this message: each distinct https or mailto
+// destination in body order.
+export linksMenu = frame : menus.menuPanel {
+  meta: {code: "internal/ui/mail/body.go#buildMessageLinksButton"},
+  left: 0px,
+  top: 200px,
+  width: 360px,
+  overrides: [
+    insert(docsLink, after = .nil),
+    insert(agendaLink, after = docsLink),
+    insert(exportLink, after = agendaLink),
+    insert(financeLink, after = exportLink)
+  ],
+
+  docsLink = frame : linkRow {}
+
+  agendaLink = frame : linkRow {
+    rowText {
+      rowHost {
+        contents: "intranet.example.test"
+      }
+
+      rowPath {
+        contents: "/calendar/events/2027-01-14/thursday-sync/agenda"
+      }
+    }
+  }
+
+  exportLink = frame : linkRow {
+    rowText {
+      rowHost {
+        contents: "reports.example.test"
+      }
+
+      rowPath {
+        contents: "/finance/2027/q1/…/export?format=pdf&locale=en-US"
+      }
+    }
+  }
+
+  financeLink = frame : mailtoLinkRow {}
+}
+
+// A message with more than 100 distinct links: the panel scrolls after eight
+// rows and ends with the disabled notice.
+cappedLinksMenu = frame : linksMenu {
+  doc: "More than 100 distinct links: the list stops at 100, scrolls after eight rows, and ends with a disabled \"Additional links omitted.\"",
+  left: 760px,
+  top: 200px,
+  overrides: [
+    insert(cappedSeparator, after = linksMenu.financeLink),
+    insert(omittedNotice, after = cappedSeparator)
+  ],
+
+  cappedSeparator = frame : menus.menuSeparator {
+    width: 100%
+  }
+
+  omittedNotice = frame : menus.disabledMenuItem {
+    width: 100%,
+
+    itemLead {
+      overrides: [remove(menus.menuItem.itemLead.itemIcon)],
+
+      itemLabel {
+        contents: "Additional links omitted."
+      }
+    }
+  }
+}

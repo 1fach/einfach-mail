@@ -1,4 +1,4 @@
-# Phase 1 critique and the Phase 1.5 redesign (#709)
+# Phase 1 critique, the Phase 1.5 redesign and the Hybrid restyle (#709)
 
 Phase 1 set a calm look: frosted panes on a neutral backdrop, one opaque card
 for reading. It still drew no window chrome of its own, buried navigation at
@@ -7,21 +7,80 @@ Phase 1.5 keeps the palette and the glass-over-backdrop idea. It changes the
 chrome, the navigation and the density, and it adds the Address Book and the
 context menus.
 
+## Hybrid restyle
+
+Phase 1.5 still read as floating WinUI cards: cool slate-blue glass panes
+held 8 px apart on a gradient, text buttons in every toolbar, and status
+captions repeating what the screen already showed. The Hybrid restyle takes
+its structure from the second reference (edge-to-edge graphite, a leftmost
+icon rail, colorful folder icons, icon-first chrome) and its depth from the
+first (translucent glass pill groups). Where it supersedes a Phase 1.5 row
+below, this table wins.
+
+| Area | Hybrid |
+| --- | --- |
+| Palette | Pure neutral surfaces in `tokens/colors*.elyx`. Dark steps from the chrome (`#111214`) through the sidebar (`#18191c`), list (`#1a1b1e`) and reading pane (`#1f2125`) to raised pills (`#272a2f`); light runs from `#eceef1` chrome through the `#f5f6f8` sidebar to white. One accent, `#1f6be0`, carries white text at 4.9:1 or better in both appearances; `accent-text` is the link and count ink. Text stays AA; control outlines, icons and focus reach 3:1. |
+| Layout | Panes sit edge to edge, split by 1 px hairlines, with no gutters inside the window. The title bar and the rail share the darkest surface, so they frame the panes as one L. |
+| Title bar | Only the window title and Minimize / Maximize / Close, the same on Linux, macOS and Windows. Search and the sidebar toggle moved into the panes. There is no browser-style tab bar. |
+| Header strips | Every first content pane starts with a 52 px strip: `[sidebar toggle] [Search mail] [Sync]` over the message list, `[toggle] [Search contacts]` over the contact list, `[toggle] Today [‹ ›] range … [Grid / Agenda] [Sync]` in Calendar, and the toggle alone in Settings. There is no folder title row: the selected sidebar row names the folder, and the title bar says `Mail · Inbox` only while the sidebar is hidden. |
+| Rail | The selected destination is a solid accent rounded square with a white glyph. Mail's badge is a quiet dot; the unread number lives only on the Inbox row. |
+| Folder hues | Inbox blue, Drafts magenta, Sent Items sky, Archive indigo, Junk Email amber, Deleted Items coral, custom folders neutral (`folder-*` tokens, 3:1 or better on the sidebar in both appearances). Settings sections reuse them: Accounts blue, Appearance amber, Notifications coral, Experimental indigo. |
+| Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]` and `[More]`; Calendar groups previous / next; the composer's formatting bar and Pop out / Dock back use the same capsule. Popovers, menus and the link preview keep frosted glass. |
+| Message rows | Unread dot, 32 px avatar, then an optional fourth line of tinted category chips (`Planning`, `Reports`) and compact attachment pills (`Q4-plan.pdf`). A row with a pill drops the paperclip mark, which would say the same thing. |
+| Settings | No boxed WinUI cards. The Accounts page sits flat on the pane surface like the reading pane: a title, then the Microsoft 365 row and the expanded Exchange Server section split by hairlines, each led by a tinted icon tile. Fields are 38 px with a 10 px radius; Cancel and Connect close the section without a footer band. |
+
+### Icon-first rule
+
+Well-known actions are icons, each with its label as tooltip and accessible
+name, recorded in the layer's `doc:`: Reply, Reply all, Forward, Archive,
+Flag, Mark unread, Junk, Delete, Move, More, Sync, the sidebar toggle, Pop out
+and Dock back, Copy address, Grid / Agenda, and previous / next. Text stays
+only on commitments and on safety or state controls whose meaning an icon
+cannot carry: `New mail`, `New event`, `Send`, `Discard`, `Save draft`,
+`Accept`, `Tentative`, `Decline`, `Load HTML`, `Links`, `Connect`, `Sign in`,
+`Cancel` and `Today`.
+
+### No duplicate or boilerplate text
+
+Each fact appears once per screen. Constraints the user cannot act on go in
+`doc:` callouts outside the window, not in the app. Removed: the list folder
+title, the `All contacts` list title, the `Sync` label, `3 email addresses`,
+`4 attendees`, `Contacts are read-only here. They sync from your Microsoft 365
+account.`, `Einfach Mail keeps one account active at a time.`, `Add one to
+start syncing`, `Autodiscover will contact mail.example.test first.`, the
+Microsoft 365 and Exchange sentences about the system browser and
+Autodiscover, `On-premises Exchange`, the `EWS endpoint override` hint, the
+rail's unread number, the `0` beside `All contacts` when contacts are
+unsupported, and the pop-out window's title (the composer header already says
+`New message`).
+
+### Message links
+
+`Links` opens a frosted popover under the button with each distinct
+destination in body order: the host in semibold above the path, which is cut
+in the middle (`mailLinksOpen`). The sample message now has four links, one of
+them a very long report URL. The bottom-left status pill appears only while a
+body link is hovered or keyboard-focused (`mailLinkHover`), never while the
+popover is open, because the hovered row already shows the destination. The
+brief asked for the pill in the open state too; the owner dropped it there so
+the same URL never shows twice.
+
 ## Findings and what changed
 
 | Area | Phase 1 | Phase 1.5 |
 | --- | --- | --- |
-| Title bar | None: the OS frame differed on Linux, macOS and Windows, and the top 8 px inset was dead space. | One integrated 44 px translucent bar (`components/titlebar.elyx`): app mark over the rail, sidebar toggle, destination title, a contextual centre slot, and monochrome Minimize / Maximize / Close at the top right. Close alone turns red on hover. Every platform draws the same bar. |
+| Title bar | None: the OS frame differed on Linux, macOS and Windows, and the top 8 px inset was dead space. | One integrated 44 px translucent bar (`components/titlebar.elyx`): the sidebar toggle centred over the rail column, the destination title on the sidebar's content edge, a contextual centre slot, and monochrome Minimize / Maximize / Close at the top right. Close alone turns red on hover. Every platform draws the same bar. |
 | Navigation | Mail / Calendar / Settings tabs sat at the bottom of the folder sidebar, about 800 px from the content they switch, and took up the sidebar's own height. | A 56 px glass app rail on the far left (`blocks/window-shell.elyx`): Mail, Calendar and Address Book at the top, Settings anchored at the bottom. The active item has an accent pill and an edge indicator. Mail carries the Inbox unread badge, which is hidden when no account is connected. |
 | Space | The sidebar was always on, so the reading pane and the week grid could not grow. | The secondary sidebar collapses from the title bar toggle. Collapsed, mail gives the 256 px to the reading pane and the calendar grid reflows: columns are 20% wide and events stretch between insets. |
 | Search | A pill inside the message list took a row above the first message. | Search moved to the title bar centre with the real `Ctrl+F` hint (Cmd+F on macOS; the app's only key binding). The list starts a row higher. |
 | Triage density | Two lines per message: subject and snippet shared one line, so previews cut off after about 25 characters. | Three lines (sender and time, subject, preview) at about the same row height, with 32 px avatars. The list adds an "Earlier this week" group. |
-| Hierarchy | Folder title, sync state and unread count were spread over three places. | One header: `Inbox`, then `Up to date · 12 unread`, with Sync beside it. |
+| Hierarchy | Folder title, sync state and unread count were spread over three places. | Each fact appears once per screen. The unread count sits on the sidebar row and the rail badge, so the list header is just `Inbox` with Sync beside it, and the Address Book list header is just `All contacts`. |
 | Calendar legibility | 68 px stacked day headers, 72 px hours, and a clipped grid (8 AM to 6 PM did not fit). | Inline `Mon 11` headers (48 px), 64 px hours and a 32 px all-day row, so 8 AM to 6 PM fits. A sync button joins the toolbar. |
 | Calendar truth | The open event sat on the secondary Team calendar yet offered Accept / Tentative / Decline. The app answers invitations only on the primary calendar (`responder.go`). | The open event is a primary-calendar invitation. The calendar list shows a visibility checkbox per calendar, marks secondary calendars `Read-only`, and includes one hidden calendar. |
 | Composer | A modal over a dimmed, blurred workspace hid the mail being answered. | The composer opens inline in the reading pane's slot (`mailComposerInline`). `Pop out` moves it into its own window with the same title bar (`composeWindow`), and `Dock back` returns it. It adds `From` and `Cc`, and `Discard` replaces Cancel. |
 | Glass depth | Every pane used the same rim and shadow, and the window had no edge. | Three layers: the window (12 px radius, hairline edge), the glass rail, sidebar, list and toolbars, then opaque cards for reading, composing and contact details. Menus float above all of them with a stronger two-part shadow. |
 | Contrast | Inputs and the search field had 15% hairline borders, about 1.3:1. | A new `control-border` token: `#7d8592` in light (3.7:1 on white) and `#737a87` in dark (3.8 to 4.3:1 on graphite). Focus stays on the accent at 5.7:1 or higher. Text pairs are unchanged and stay AA. |
+| Switches | One square-cornered segmented control served every choice, including Focused / Other, and its white thumb almost vanished in dark mode. | Choices that change how content is drawn (calendar period, Plain / Rich text, the Exchange auth scheme) use a pill track with a raised pill thumb on a new `segment-thumb` token, lighter than the track in both themes. Focused / Other filters the list, so it is a pair of underline tabs. The calendar's Grid / Agenda toggle is icon-only, with a tooltip and accessible name per segment. |
 | Typography | The type ramp was sound. | Unchanged: Adwaita Sans with weight, not size, for emphasis. Display names use 24 px, panes 20 px and captions 12 px. |
 
 ## New surfaces
@@ -31,12 +90,22 @@ context menus.
   empty, and 1 to 16 addresses in provider order, at most 2,000 contacts,
   read through `MailActionReadContacts`. It has a sidebar summary with an A–Z
   jump index, a searchable list in which a nameless contact falls back to its
-  address, and a detail pane with `New mail` and per-address
-  `Copy address`. There is no create, edit or delete. `addressBookUnsupported`
+  address, and a detail pane with `New mail` and an icon-only
+  Copy address per address. There is no create, edit or delete. `addressBookUnsupported`
   shows an Exchange Server account, which has no contact read capability.
 - **Context menus** (`components/context-menu.elyx`,
   `screens/context-menus.elyx`): a frosted panel with icon, label and
   shortcut slots, plus hover, disabled and destructive rows.
+- **Message links** (`components/link-preview.elyx`, `mailLinkHover`,
+  `mailLinksOpen`): body links are underlined in the accent ink. Hovering or
+  focusing one shows its destination at the reading card's bottom-left, like
+  a browser's status line. The host stays whole and emphasized so a lookalike
+  domain stands out, and a long path is cut in the middle so its last segment
+  stays readable. `Links` opens a menu with each distinct destination in body
+  order, host above path. It keeps the app's rules (`body.go`,
+  `email_html.go`): only `https` links with a host and `mailto` addresses, at
+  most 100, then a disabled "Additional links omitted.", and choosing one opens
+  the system browser.
 
 ## Context menu specification
 
@@ -69,3 +138,6 @@ Phase 2 should implement it that way.
   `internal/ui/components`.
 - The Address Book and the composer pop-out window are new UI; they need
   application support before they ship.
+- The link preview is new, and the Links menu rows replace today's
+  `Link N — host` labels with host and path; both change
+  `internal/ui/mail/body.go`.

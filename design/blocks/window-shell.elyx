@@ -6,14 +6,15 @@ import "internal/ui/icons/assets/calendar-blank.svg" as calendarGlyph
 import "design/assets/icons/address-book.svg" as addressBookGlyph
 import "internal/ui/icons/assets/gear.svg" as settingsGlyph
 
-// Leftmost glass app rail: Mail, Calendar and Address Book at the top,
-// Settings anchored at the bottom. Screens pick the selected item.
+// Leftmost app rail, flush with the window edge and the title bar: Mail,
+// Calendar and Address Book at the top, Settings anchored at the bottom.
+// Screens pick the selected item.
 export appRail = frame {
   meta: {code: "internal/ui/components/shell.go#Shell"},
   left: 0px,
   top: 0px,
   width: metrics.lengths.rail-width,
-  height: 848px,
+  height: 856px,
   layout: {
     stack: {
       direction: .column,
@@ -22,20 +23,7 @@ export appRail = frame {
     }
   },
   fill: palette.colors.glass-rail,
-  border: [
-    palette.colors.glass-rim,
-    {color: palette.colors.glass-edge, opacity: 0.5, position: .outside}
-  ],
-  shadow: {
-    drop-shadow: {
-      color: palette.colors.shadow-ambient,
-      offset: point(0px, 8px),
-      blur-radius: 24px
-    }
-  },
-  filter: {type: .background-blur, radius: 40px, saturation: 1.6},
-  corner-radius: metrics.lengths.radius-m,
-  corner-smoothing: 0.6,
+  border: {color: palette.colors.hairline, sides: .right},
   padding: [metrics.lengths.space-2, 0px],
   children: [destinations, settingsItem],
 
@@ -66,8 +54,9 @@ export appRail = frame {
 }
 
 // The frameless 1440×900 window: the integrated title bar over a row of the
-// app rail and the screen's panes, on a calm backdrop the glass blurs. The
-// same chrome is drawn on Linux, macOS and Windows.
+// app rail and the screen's panes. Panes sit edge to edge, split by 1 px
+// hairlines, with no outer gutters. The same chrome is drawn on Linux, macOS
+// and Windows.
 export windowShell = frame {
   meta: {code: "internal/ui/components/shell.go#Shell"},
   left: 200px,
@@ -75,51 +64,7 @@ export windowShell = frame {
   width: metrics.lengths.window-width,
   height: metrics.lengths.window-height,
   layout: {stack: {direction: .column}},
-  fill: [
-    {
-      linear-gradient: {
-        angle: 160deg,
-        stops: [
-          stop(0%, palette.colors.backdrop-top),
-          stop(55%, palette.colors.backdrop-mid),
-          stop(100%, palette.colors.backdrop-bottom)
-        ]
-      }
-    },
-    {
-      radial-gradient: {
-        at: point(12%, 4%),
-        angle: 0deg,
-        radius: [70%, 90%],
-        stops: [
-          stop(0%, palette.colors.backdrop-glow),
-          stop(100%, opacity(palette.colors.backdrop-glow, 0%))
-        ]
-      }
-    },
-    {
-      radial-gradient: {
-        at: point(4%, 96%),
-        angle: 0deg,
-        radius: [40%, 60%],
-        stops: [
-          stop(0%, palette.colors.accent-soft),
-          stop(100%, opacity(palette.colors.accent-soft, 0%))
-        ]
-      }
-    },
-    {
-      radial-gradient: {
-        at: point(92%, 100%),
-        angle: 0deg,
-        radius: [60%, 80%],
-        stops: [
-          stop(0%, palette.colors.accent-soft),
-          stop(100%, opacity(palette.colors.accent-soft, 0%))
-        ]
-      }
-    }
-  ],
+  fill: palette.colors.backdrop-mid,
   border: palette.colors.hairline-strong,
   corner-radius: metrics.lengths.window-radius,
   corner-smoothing: 0.6,
@@ -131,8 +76,7 @@ export windowShell = frame {
   body = frame {
     width: 100%,
     height: 856px,
-    layout: {stack: {item-gap: metrics.lengths.window-inset}},
-    padding: [0px, metrics.lengths.window-inset, metrics.lengths.window-inset],
+    layout: {stack: {}},
     children: rail,
 
     rail = frame : appRail {}

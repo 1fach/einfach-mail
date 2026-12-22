@@ -1,21 +1,34 @@
 # Screens
 
-App screens are 1440×900.
+App screens are 1440×900, in the Hybrid style: edge-to-edge neutral panes
+split by hairlines, the app rail on the far left, a slim title bar with only
+the window title and caption controls, and a 52 px header strip at the top of
+each first content pane.
 
 - `mail.elyx`: `mailWorkspace`, `mailWorkspaceCollapsed` (sidebar hidden,
   wider reading pane), `mailComposerInline` (composer in the reading pane's
-  slot) and `composeWindow` (the composer popped out into a 960×760 window).
+  slot), `composeWindow` (the composer popped out into a 960×760 window),
+  `mailLinkHover` (a body link's destination previewed in a frosted pill at
+  the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
+  a click, with a long URL's row hovered and no status pill).
 - `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
   invitation open in the details panel, and `calendarWorkspaceCollapsed`.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
   contacts, and `addressBookUnsupported` for an account without contact
   reads.
 - `settings-accounts.elyx`: `settingsAccounts`, adding an Exchange Server
-  account with the simplified #705 form.
+  account with the simplified #705 form, laid flat on the pane with no boxed
+  cards.
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from.
-- `overview.elyx`: the four destinations linked from the app rail, and the
-  inline composer linked to the popped-out window by Pop out and Dock back.
+- `overview.elyx`: the four destinations linked from the app rail, the inline
+  composer linked to the popped-out window by Pop out and Dock back, and the
+  two message link states.
+
+Two rules hold on every screen. Well-known actions are icon-only, with the
+label as tooltip and accessible name recorded in `doc:`. Each fact appears
+once, and constraints the user cannot act on live in `doc:` callouts outside
+the window, never as status text inside it. `../CRITIQUE.md` lists both.
 
 `calendar.elyx` is data: an event's `top` is
 `13 + (start hour − 8) × 64` px and its height is `duration × 64 − 3` px.
