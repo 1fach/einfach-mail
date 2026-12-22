@@ -5,9 +5,8 @@ import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
 import "design/components/message-row.elyx" as rows
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
-import "internal/ui/icons/assets/check-circle.svg" as syncedGlyph
 
-// Folder header with sync state, the Focused / Other split and date-grouped
+// Folder header with Sync, the Focused / Other split and date-grouped
 // three-line rows. Search lives in the title bar, so the list starts higher.
 export messageListPane = frame {
   meta: {code: "internal/ui/mail/list.go"},
@@ -56,36 +55,13 @@ export messageListPane = frame {
     width: 100%,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
     padding: [0px, metrics.lengths.space-2, 0px, metrics.lengths.space-3],
-    children: [titleBlock, syncButton],
+    children: [folderTitle, syncButton],
 
-    titleBlock = frame {
-      layout: {stack: {direction: .column, item-gap: 2px}},
-      children: [folderTitle, syncStatus],
-
-      folderTitle = text {
-        fill: palette.colors.text-primary,
-        contents: "Inbox",
-        font-size: typo.typeScale.heading,
-        font-style: "SemiBold"
-      }
-
-      syncStatus = frame {
-        layout: {stack: {align-items: .center, item-gap: 6px}},
-        children: [syncedIcon, syncedLabel],
-
-        syncedIcon = asset {
-          width: 13px,
-          height: 13px,
-          fill: palette.colors.success,
-          contents: syncedGlyph
-        }
-
-        syncedLabel = text {
-          fill: palette.colors.text-subtle,
-          contents: "Up to date · 12 unread",
-          font-size: typo.typeScale.caption
-        }
-      }
+    folderTitle = text {
+      fill: palette.colors.text-primary,
+      contents: "Inbox",
+      font-size: typo.typeScale.heading,
+      font-style: "SemiBold"
     }
 
     syncButton = frame : buttons.button {

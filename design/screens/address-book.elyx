@@ -619,19 +619,13 @@ export addressBookWorkspace = frame : shell.windowShell {
       width: 100%,
       layout: {stack: {direction: .column, item-gap: 2px}},
       padding: [0px, metrics.lengths.space-3, metrics.lengths.space-2],
-      children: [listTitle, listCaption],
+      children: listTitle,
 
       listTitle = text {
         fill: palette.colors.text-primary,
         contents: "All contacts",
         font-size: typo.typeScale.heading,
         font-style: "SemiBold"
-      }
-
-      listCaption = text {
-        fill: palette.colors.text-subtle,
-        contents: "214 contacts, sorted by name",
-        font-size: typo.typeScale.caption
       }
     }
 
