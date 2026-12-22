@@ -1,0 +1,166 @@
+package mail_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	appmail "einfach-mail/internal/application/mail"
+	domainmail "einfach-mail/internal/domain/mail"
+)
+
+func TestSanitizeOutgoingHTMLKeepsAllowlistedFormatting(t *testing.T) {
+	t.Parallel()
+	const markup = `<h1>Title</h1><p><b>bold</b> <strong>strong</strong> <i>i</i> <em>em</em> <u>u</u> <s>s</s> <del>d</del> ` +
+		`<code>code</code><br></p><blockquote>quote</blockquote><ul><li>one</li></ul><ol><li>two</li></ol>` +
+		`<pre>pre</pre><hr><div>div</div><h6>six</h6>`
+	body, err := appmail.SanitizeOutgoingHTML(markup, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !body.IsHTML() || body.PlainText() != "plain" {
+		t.Fatalf("body = html %v, plain %q", body.IsHTML(), body.PlainText())
+	}
+	for _, tag := range []string{
+		"<h1>", "<b>", "<strong>", "<i>", "<em>", "<u>", "<s>", "<del>", "<code>", "<br>", "<blockquote>",
+		"<ul>", "<ol>", "<li>", "<pre>", "<hr>", "<div>", "<h6>", "<p>",
+	} {
+		if !strings.Contains(body.HTML(), tag) {
+			t.Errorf("sanitized html lost %s: %q", tag, body.HTML())
+		}
+	}
+}
+
+func TestSanitizeOutgoingHTMLStripsActiveAndRemoteContent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, in string
+		absent   []string
+		kept     string
+	}{
+		{"script with its content", `<p>a</p><script>alert(1)</script>`, []string{"script", "alert"}, "<p>a</p>"},
+		{"style element with its content", `<style>p{color:red}</style><p>a</p>`, []string{"style", "color"}, "<p>a</p>"},
+		{"style attribute", `<p style="color:red">a</p>`, []string{"style", "color"}, "<p>a</p>"},
+		{"image", `<p>a<img src="https://example.test/x.png"></p>`, []string{"img", "x.png"}, "<p>a</p>"},
+		{"iframe with its content", `<iframe src="https://example.test">inside</iframe><p>a</p>`, []string{"iframe", "inside"}, "<p>a</p>"},
+		{"svg with its content", `<svg><circle r="1"/></svg><p>a</p>`, []string{"svg", "circle"}, "<p>a</p>"},
+		{"object and embed", `<object data="x">o</object><embed src="x"><p>a</p>`, []string{"object", "embed"}, "<p>a</p>"},
+		{"form and input", `<form action="https://example.test"><input name="n"></form><p>a</p>`, []string{"form", "input"}, "<p>a</p>"},
+		{"meta and link and base", `<meta http-equiv="refresh" content="0"><link rel="stylesheet" href="x"><base href="https://example.test"><p>a</p>`, []string{"meta", "link", "base"}, "<p>a</p>"},
+		{"video and audio", `<video src="x">v</video><audio src="x">au</audio><p>a</p>`, []string{"video", "audio"}, "<p>a</p>"},
+		{"span", `<p><span class="x">a</span></p>`, []string{"span", "class"}, "<p>a</p>"},
+		{"event handler", `<p onclick="alert(1)">a</p>`, []string{"onclick", "alert"}, "<p>a</p>"},
+		{"class and id", `<p class="c" id="i">a</p>`, []string{"class", "id="}, "<p>a</p>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			body, err := appmail.SanitizeOutgoingHTML(tt.in, "a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, absent := range tt.absent {
+				if strings.Contains(body.HTML(), absent) {
+					t.Errorf("sanitized html still contains %q: %q", absent, body.HTML())
+				}
+			}
+			if !strings.Contains(body.HTML(), tt.kept) {
+				t.Errorf("sanitized html = %q, want it to keep %q", body.HTML(), tt.kept)
+			}
+		})
+	}
+}
+
+func TestSanitizeOutgoingHTMLLinkPolicy(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, href string
+		kept       bool
+	}{
+		{"https", "https://example.test/path?q=1", true},
+		{"mailto with address", "mailto:alice@example.test", true},
+		{"http", "http://example.test", false},
+		{"javascript", "javascript:alert(1)", false},
+		{"data", "data:text/html,x", false},
+		{"userinfo", "https://user:pass@example.test", false},
+		{"hostless https", "https:///path", false},
+		{"empty mailto", "mailto:", false},
+		{"relative", "/path", false},
+		{"protocol relative", "//example.test", false},
+		{"ftp", "ftp://example.test", false},
+		{"file", "file:///etc/passwd", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			body, err := appmail.SanitizeOutgoingHTML(`<p><a href="`+tt.href+`">link</a></p>`, "link")
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasHref := strings.Contains(body.HTML(), "href=")
+			if hasHref != tt.kept {
+				t.Fatalf("href kept = %v, want %v: %q", hasHref, tt.kept, body.HTML())
+			}
+			if !strings.Contains(body.HTML(), "link") {
+				t.Fatalf("link text was lost: %q", body.HTML())
+			}
+		})
+	}
+}
+
+func TestSanitizeOutgoingHTMLBounds(t *testing.T) {
+	t.Parallel()
+	over := strings.Repeat("a", domainmail.MaxOutgoingHTMLBytes+1)
+	if _, err := appmail.SanitizeOutgoingHTML(over, "x"); !errors.Is(err, domainmail.ErrOutgoingBodyTooLarge) {
+		t.Fatalf("oversized raw html err = %v", err)
+	}
+	if _, err := appmail.SanitizeOutgoingHTML("<p>x</p>", over); !errors.Is(err, domainmail.ErrOutgoingBodyTooLarge) {
+		t.Fatalf("oversized plain text err = %v", err)
+	}
+	atLimit := strings.Repeat("a", domainmail.MaxOutgoingHTMLBytes)
+	if _, err := appmail.SanitizeOutgoingHTML(atLimit, atLimit); err != nil {
+		t.Fatalf("a body at the limit err = %v", err)
+	}
+	// An escaped character grows when sanitized: 400k "&" fit raw and overflow as "&amp;".
+	growing := strings.Repeat("&", 500_000)
+	if len(growing) > domainmail.MaxOutgoingHTMLBytes {
+		t.Fatal("test input must fit the raw bound")
+	}
+	if _, err := appmail.SanitizeOutgoingHTML(growing, "x"); !errors.Is(err, domainmail.ErrOutgoingBodyTooLarge) {
+		t.Fatalf("html that grows past the bound when sanitized err = %v", err)
+	}
+}
+
+func TestSanitizeOutgoingHTMLPlainTextCompanion(t *testing.T) {
+	t.Parallel()
+	body, err := appmail.SanitizeOutgoingHTML("<p>Hello</p>", "A\uFFFCB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.PlainText() != "AB" {
+		t.Fatalf("plain = %q, want the object replacement character stripped", body.PlainText())
+	}
+
+	fallback, err := appmail.SanitizeOutgoingHTML("<p>Hello <b>world</b></p><p>Bye</p>", " \uFFFC \n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.PlainText() != "Hello world\n\nBye" {
+		t.Fatalf("fallback plain = %q", fallback.PlainText())
+	}
+
+	empty, err := appmail.SanitizeOutgoingHTML("", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.HTML() != "" || empty.PlainText() != "  " {
+		t.Fatalf("an empty body derived text from nothing: html %q plain %q", empty.HTML(), empty.PlainText())
+	}
+}
+
+func TestSanitizeOutgoingHTMLRejectsInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	if _, err := appmail.SanitizeOutgoingHTML("<p>x</p>", "\xff"); !errors.Is(err, domainmail.ErrInvalidOutgoingBody) {
+		t.Fatalf("err = %v, want ErrInvalidOutgoingBody", err)
+	}
+}
