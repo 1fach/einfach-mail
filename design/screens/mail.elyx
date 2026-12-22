@@ -2,6 +2,7 @@ import "design/tokens/colors.elyx" as palette
 import "design/blocks/window-shell.elyx" as shell
 import "design/blocks/sidebar.elyx" as sidebars
 import "design/blocks/message-list.elyx" as lists
+import "design/components/message-row.elyx" as rows
 import "design/blocks/reading-pane.elyx" as readers
 import "design/blocks/composer.elyx" as composers
 import "design/components/link-preview.elyx" as links
@@ -327,13 +328,82 @@ export readerWindow = frame : shell.windowShell {
     height: 716px,
 
     commandBar {
-      doc: "The same command bar without Pop out. The caption Close closes this window; the main window keeps the list and its selection.",
-
       secondaryCommands {
         windowAction {
-          display: .none
+          doc: "Dock back, icon-only with tooltip: closes this window and shows the message in the main window's reading pane again. The caption Close just closes the window.",
+
+          firstAction {
+            glyph {
+              contents: dockGlyph
+            }
+          }
         }
       }
+    }
+  }
+}
+
+export mailReaderPoppedOut = frame : mailWorkspace {
+  doc: "The main window while the open message is popped out: its row stays selected and the reading pane shows where it went.",
+  left: 0px,
+  top: 5100px,
+
+  body {
+    overrides: [insert(placeholder, after = mailWorkspace.readingPane)],
+
+    readingPane {
+      display: .none
+    }
+
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
+
+    messageList {
+      listHeader {
+        sidebarToggle {
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  placeholder = frame : readers.readingPlaceholder {
+    doc: "Laid out like the empty reader (Select a message to read it). Dock back in the popped-out window brings the message back here; choosing another message shows it here while the window stays open."
+  }
+}
+
+export mailComposerPoppedOut = frame : mailWorkspace {
+  doc: "The main window while a draft is popped out: the composer's slot shows where the draft went.",
+  left: 1840px,
+  top: 5100px,
+
+  body {
+    overrides: [insert(placeholder, after = mailWorkspace.readingPane)],
+
+    readingPane {
+      display: .none
+    }
+
+    messageList {
+      @with-variant(rows.messageRow)
+      marcusRow {}
+    }
+  }
+
+  placeholder = frame : readers.readingPlaceholder {
+    doc: "Dock back in the compose window returns the draft to this slot; choosing a message reads it here while the draft stays in its window.",
+
+    placeholderLabel {
+      contents: "Draft open in its own window"
     }
   }
 }
