@@ -22,12 +22,36 @@ below, this table wins.
 | Palette | Pure neutral surfaces in `tokens/colors*.elyx`. Dark steps from the chrome (`#111214`) through the sidebar (`#18191c`), list (`#1a1b1e`) and reading pane (`#1f2125`) to raised pills (`#272a2f`); light runs from `#eceef1` chrome through the `#f5f6f8` sidebar to white. One accent, `#1f6be0`, carries white text at 4.9:1 or better in both appearances; `accent-text` is the link and count ink. Text stays AA; control outlines, icons and focus reach 3:1. |
 | Layout | Panes sit edge to edge, split by 1 px hairlines, with no gutters inside the window. The title bar and the rail share the darkest surface, so they frame the panes as one L. |
 | Title bar | Only the window title and Minimize / Maximize / Close, the same on Linux, macOS and Windows. Search and the sidebar toggle moved into the panes. There is no browser-style tab bar. |
-| Header strips | Every first content pane starts with a 52 px strip: `[sidebar toggle] [Search mail] [Sync]` over the message list, `[toggle] [Search contacts]` over the contact list, `[toggle] Today [‹ ›] range … [Grid / Agenda] [Sync]` in Calendar, and the toggle alone in Settings. There is no folder title row: the selected sidebar row names the folder, and the title bar says `Mail · Inbox` only while the sidebar is hidden. |
+| Header strips | Every first content pane starts with a 52 px strip: `[sidebar toggle] [Search mail] [Sync]` over the message list, `[toggle] [Search contacts]` over the contact list, `[toggle] Today [‹ ›] range … [Grid / Agenda] [Sync]` in Calendar. Settings is a dialog, not a pane, so it has no strip. There is no folder title row: the selected sidebar row names the folder, and the title bar says `Mail · Inbox` only while the sidebar is hidden. |
 | Rail | The selected destination is a solid accent rounded square with a white glyph. Mail's badge is a quiet dot; the unread number lives only on the Inbox row. |
 | Folder hues | Inbox blue, Drafts magenta, Sent Items sky, Archive indigo, Junk Email amber, Deleted Items coral, custom folders neutral (`folder-*` tokens, 3:1 or better on the sidebar in both appearances). Settings sections reuse them: Accounts blue, Appearance amber, Notifications coral, Experimental indigo. |
 | Glass pills | `components/button.elyx#pillGroup` is a translucent, blurred capsule of icon buttons split by hairlines, with a soft drop shadow and a 1 px inner highlight. The reading pane groups `[Reply, Reply all, Forward]`, `[Archive, Flag, Mark unread]`, `[Junk, Delete, Move]` and `[More]`; Calendar groups previous / next; the composer's formatting bar and Pop out / Dock back use the same capsule. Popovers, menus and the link preview keep frosted glass. |
 | Message rows | Unread dot, 32 px avatar, then an optional fourth line of tinted category chips (`Planning`, `Reports`) and compact attachment pills (`Q4-plan.pdf`). A row with a pill drops the paperclip mark, which would say the same thing. |
-| Settings | No boxed WinUI cards. The Accounts page sits flat on the pane surface like the reading pane: a title, then the Microsoft 365 row and the expanded Exchange Server section split by hairlines, each led by a tinted icon tile. Fields are 38 px with a 10 px radius; Cancel and Connect close the section without a footer band. |
+| Settings | A modal dialog over the dimmed workspace, not a destination page. It opens centered at a fixed 840×640 on every section, moves by its header strip and resizes from its edges. A 200 px section sidebar (Accounts blue, Appearance amber, Notifications coral, Experimental indigo) sits beside the section pane; × at the top right, Esc, or a click on the scrim closes it. Preferences sit in 12 px glass inset groups with 1 px row dividers and right-aligned native controls. See Settings dialog below. |
+
+### Settings dialog
+
+The Hybrid restyle drew Settings as a full-window page: a settings sidebar
+beside a pane that held one form. Appearance, Notifications and Experimental
+each hold one real setting today, so most of that page was empty, and
+opening Settings swapped the whole workspace out. The dialog keeps the
+workspace in view behind a scrim and opens over the window, as native
+settings windows do, and the rail's Settings button stays highlighted
+underneath. The section sidebar stays inside the dialog: four sections read
+faster as a list than as tabs, and the 640 px pane still gives Accounts the
+full width for the #705 Exchange Server form. The size is fixed for every
+section, so the dialog does not jump when a section changes; the user can
+move and resize it.
+
+The pane shows only settings the app has: Accounts (Microsoft 365 sign-in,
+the Exchange Server form, or the signed-in account with Sign out),
+Appearance (System, Light or Dark, drawn as window previews), New mail
+notifications (Private, Sender and subject, Off) and the experimental
+translucent navigation pane switch. The Exchange form puts Auth scheme on
+its own row, Basic first and selected as the default (the app still defaults
+to NTLM). Rules the user cannot act on, such as one active account at a time,
+the lock-screen privacy of Private, and the X11 compositor caveat, live in
+`doc:` callouts.
 
 ### Icon-first rule
 

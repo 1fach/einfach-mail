@@ -3,7 +3,8 @@
 App screens are 1440×900, in the Hybrid style: edge-to-edge neutral panes
 split by hairlines, the app rail on the far left, a slim title bar with only
 the window title and caption controls, and a 52 px header strip at the top of
-each first content pane.
+each first content pane. Settings is a modal dialog over the workspace, not
+a screen of its own.
 
 - `mail.elyx`: `mailWorkspace`, `mailWorkspaceCollapsed` (sidebar hidden,
   wider reading pane), `mailComposerInline` (composer in the reading pane's
@@ -16,12 +17,18 @@ each first content pane.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
   contacts, and `addressBookUnsupported` for an account without contact
   reads.
-- `settings-accounts.elyx`: `settingsAccounts`, adding an Exchange Server
-  account with the simplified #705 form, laid flat on the pane with no boxed
-  cards.
+- `settings-accounts.elyx`: the Settings dialog over the dimmed Mail
+  workspace on Accounts: `settingsAccounts` (no account connected, adding an
+  Exchange Server account with the #705 form) and `settingsAccountsConnected`
+  (signed in, with Sign out).
+- `settings-preferences.elyx`: the same dialog on its other sections:
+  `settingsAppearance` (System, Light and Dark window previews),
+  `settingsNotifications` (Private, Sender and subject, Off) and
+  `settingsExperimental` (the translucent navigation pane switch).
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from.
-- `overview.elyx`: the four destinations linked from the app rail, the inline
+- `overview.elyx`: the four destinations linked from the app rail (the
+  Settings dialog's × leads back to Mail), the inline
   composer linked to the popped-out window by Pop out and Dock back, and the
   two message link states.
 
