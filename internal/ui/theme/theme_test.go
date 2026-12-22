@@ -275,8 +275,8 @@ func TestScalesAreOrderedAndOnTheGrid(t *testing.T) {
 	if !(RadiusControl < RadiusCard && RadiusCard < RadiusPill) {
 		t.Error("radii are not ordered control < card < pill")
 	}
-	if !(fontCaption < fontBody && fontBody < fontBodyLarge && fontBodyLarge < fontHeading &&
-		fontHeading < fontSubtitle && fontSubtitle < fontTitle) {
+	if !(fontCaption < fontBody && fontBody < fontBodyLarge && fontBodyLarge < fontSubhead &&
+		fontSubhead < fontSubtitle && fontSubtitle < fontTitle) {
 		t.Error("type sizes are not ordered")
 	}
 }
@@ -349,11 +349,11 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 func TestTypeTokensFollowTheTextSize(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
-			var caption, body, bodyLarge, heading, subtitle, title, length float32
+			var caption, body, bodyLarge, subhead, subtitle, title, length float32
 			view := func(c *ui.Context) {
 				Install(c, false)
 				caption, body, subtitle, title = Caption(c), Body(c), Subtitle(c), Title(c)
-				bodyLarge, heading = BodyLarge(c), Heading(c)
+				bodyLarge, subhead = BodyLarge(c), Subhead(c)
 				length = Scaled(c, 48)
 			}
 			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
@@ -364,7 +364,7 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 				{"caption", caption, 12 * scale},
 				{"body", body, 14 * scale},
 				{"body large", bodyLarge, 15 * scale},
-				{"heading", heading, 17 * scale},
+				{"subhead", subhead, 17 * scale},
 				{"subtitle", subtitle, 20 * scale},
 				{"title", title, 24 * scale},
 				{"a 48px length", length, 48 * scale},
