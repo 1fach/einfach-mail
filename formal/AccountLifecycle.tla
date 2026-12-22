@@ -5,7 +5,8 @@
 \*   - internal/application/account/workflow.go     (AccountWorkflow begin/end/setActive,
 \*       ConnectAccount, RestoreAccount, SignOut, DiscoverExchangeEwsEndpoint)
 \*   - internal/application/account/cancellation.go (OperationCancellation phases)
-\*   - internal/application/account/session.go      (AccountSessionFactory: one session per active account)
+\*   - internal/application/account/session.go      (AccountSessionFactory, AccountSession; `sessions` is the
+\*       provider's live session, p.active in providers/ews/provider/account.go)
 \*   - internal/providers/ews/provider/account.go   (Provider.ConnectAccount calls
 \*       BeginCredentialCommit before commitAccountSecrets; challengeFirstPoster.Do)
 \*   - internal/providers/ews/autodiscover/discover.go (Discover, race, chain, approve, post)
@@ -262,6 +263,14 @@ SignOutClear(u) ==
 \* DiscoverExchangeEwsEndpoint -> autodiscover.Discover (discover.go).
 
 \* begin(true), then Discover starts every candidate of the race at once.
+\* Simplification: the model keeps AccountWorkflow.busy held for the whole
+\* discovery. In Go, DiscoverExchangeEwsEndpoint(Start) releases busy when it
+\* returns DiscoveryConfirmationRequired from awaitDiscoveryStep
+\* (provider/account.go), and the paused discovery waits for the user in the
+\* background. One discovery at a time comes from Provider.p.discovery with
+\* setPendingDiscovery and clearPendingDiscovery, which stop the old run before
+\* a new one starts. Holding busy is safe here because Connect, Restore, and
+\* SignOut touch sessions and a discovery does not.
 DiscoverBegin(u) ==
     /\ upc[u] = "idle"
     /\ Begin(TRUE)

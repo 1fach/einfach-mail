@@ -2,15 +2,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-REPO_ROOT="$(cd "$SKILL_DIR/../../.." && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 
 SYNC_COMMIT="6f0ebbc46f4"
 TLA2TOOLS_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
 TLA2TOOLS_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 
-DEFAULT_SPEC="$SKILL_DIR/spec/CacheLifecycle.tla"
-DEFAULT_CONFIG="$SKILL_DIR/spec/CacheLifecycle.cfg"
+DEFAULT_SPEC="$REPO_ROOT/formal/CacheLifecycle.tla"
+DEFAULT_CONFIG="$REPO_ROOT/formal/CacheLifecycle.cfg"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/einfach-mail-formal"
 DEFAULT_JAR="$CACHE_DIR/tla2tools-1.7.4.jar"
 
