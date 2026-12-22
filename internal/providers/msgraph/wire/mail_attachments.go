@@ -209,10 +209,7 @@ func encodeAttachmentTempDraftRequest(draft mail.Draft) ([]byte, error) {
 	}
 	payload, err := json.Marshal(tempDraftMsg{
 		Subject: draft.Subject().Value(),
-		Body: wireSendBody{
-			ContentType: "Text",
-			Content:     draft.Body(),
-		},
+		Body:    wireSendBodyFor(draft.OutgoingBody()),
 		ToRecipients: []wireSendRecipient{
 			{EmailAddress: wireSendAddress{Address: draft.Recipient().Value()}},
 		},
