@@ -1126,6 +1126,7 @@ type MailProvider struct {
 	DownloadAttachmentFn func(folder domainmail.FolderReference, messageID domainshared.MessageID, attachmentID domainmail.AttachmentID) ([]byte, error)
 
 	sentBodies      []string
+	sentOutgoing    []domainmail.OutgoingBody
 	sentFroms       []domainshared.Option[domainmail.Recipient]
 	sentAttachments [][]domainmail.OutgoingAttachment
 	senderOverrides []domainmail.SenderClassificationOverride
@@ -1176,10 +1177,19 @@ func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
 	return out
 }
 
-func (p *MailProvider) recordSend(body string, from domainshared.Option[domainmail.Recipient]) {
+// SentOutgoingBodies returns the outgoing body of each send, reply, reply-all
+// draft and forward draft the provider received, in order.
+func (p *MailProvider) SentOutgoingBodies() []domainmail.OutgoingBody {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.sentBodies = append(p.sentBodies, body)
+	return slices.Clone(p.sentOutgoing)
+}
+
+func (p *MailProvider) recordSend(body domainmail.OutgoingBody, from domainshared.Option[domainmail.Recipient]) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sentBodies = append(p.sentBodies, body.PlainText())
+	p.sentOutgoing = append(p.sentOutgoing, body)
 	p.sentFroms = append(p.sentFroms, from)
 }
 
@@ -1205,6 +1215,7 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionReadContacts,
 		domainaccount.MailActionSaveDraft,
 		domainaccount.MailActionSendAttachments,
+		domainaccount.MailActionSendHTML,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1555,7 +1566,7 @@ func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) 
 
 // SendMail implements appmail.MailProvider.
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
-	p.recordSend(draft.Body(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From())
 	p.mu.Lock()
 	p.sentAttachments = append(p.sentAttachments, draft.Attachments())
 	p.mu.Unlock()
@@ -1599,7 +1610,7 @@ func (p *MailProvider) DownloadMessageAttachment(
 
 // ReplyToMessage implements appmail.MailProvider.
 func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
-	p.recordSend(draft.Body(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From())
 	return p.send("ReplyToMessage")
 }
 
@@ -1659,7 +1670,7 @@ func (p *MailProvider) CreateReplyAllDraft(
 	_ domainshared.AccountID,
 	draft domainmail.ReplyAllDraft,
 ) (domainshared.MessageID, error) {
-	p.recordSend(draft.Body().Value(), draft.From())
+	p.recordSend(draft.OutgoingBody(), draft.From())
 	return p.createDraft("CreateReplyAllDraft")
 }
 
@@ -1669,7 +1680,7 @@ func (p *MailProvider) CreateForwardDraft(
 	_ domainshared.AccountID,
 	submission domainmail.ForwardSubmission,
 ) (domainshared.MessageID, error) {
-	p.recordSend(submission.Body().Value(), submission.From())
+	p.recordSend(submission.OutgoingBody(), submission.From())
 	return p.createDraft("CreateForwardDraft")
 }
 

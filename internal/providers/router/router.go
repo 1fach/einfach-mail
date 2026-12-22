@@ -679,8 +679,8 @@ func (r *AccountProviderRouter) VerifiedSenders(
 }
 
 // SendMail enforces MailActionSend (plus MailActionSendAttachments when the
-// draft carries attachments and MailActionSendFromAlias when it names a From
-// address) before dispatching.
+// draft carries attachments, MailActionSendHTML when its body is HTML, and
+// MailActionSendFromAlias when it names a From address) before dispatching.
 func (r *AccountProviderRouter) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -695,10 +695,14 @@ func (r *AccountProviderRouter) SendMail(
 			return err
 		}
 	}
+	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
+		return err
+	}
 	return backend.SendMail(ctx, accountID, draft)
 }
 
-// ReplyToMessage enforces MailActionReply before dispatching.
+// ReplyToMessage enforces MailActionReply, and MailActionSendHTML for an HTML
+// body, before dispatching.
 func (r *AccountProviderRouter) ReplyToMessage(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -709,6 +713,9 @@ func (r *AccountProviderRouter) ReplyToMessage(
 	}
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionReply, draft.From())
 	if err != nil {
+		return err
+	}
+	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
 		return err
 	}
 	return backend.ReplyToMessage(ctx, accountID, draft)
@@ -765,7 +772,8 @@ func (r *AccountProviderRouter) SetReplyAllDraftRecipients(
 	return backend.SetReplyAllDraftRecipients(ctx, accountID, draftID, recipients)
 }
 
-// CreateReplyAllDraft enforces MailActionReplyAll before dispatching.
+// CreateReplyAllDraft enforces MailActionReplyAll, and MailActionSendHTML for
+// an HTML body, before dispatching.
 func (r *AccountProviderRouter) CreateReplyAllDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -778,10 +786,14 @@ func (r *AccountProviderRouter) CreateReplyAllDraft(
 	if err != nil {
 		return domainshared.MessageID{}, err
 	}
+	if err := r.requireOutgoingBody(ctx, accountID, draft.OutgoingBody()); err != nil {
+		return domainshared.MessageID{}, err
+	}
 	return backend.CreateReplyAllDraft(ctx, accountID, draft)
 }
 
-// CreateForwardDraft enforces MailActionForward before dispatching.
+// CreateForwardDraft enforces MailActionForward, and MailActionSendHTML for an
+// HTML body, before dispatching.
 func (r *AccountProviderRouter) CreateForwardDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -792,6 +804,9 @@ func (r *AccountProviderRouter) CreateForwardDraft(
 	}
 	backend, err := r.requireSendActions(ctx, accountID, domainaccount.MailActionForward, submission.From())
 	if err != nil {
+		return domainshared.MessageID{}, err
+	}
+	if err := r.requireOutgoingBody(ctx, accountID, submission.OutgoingBody()); err != nil {
 		return domainshared.MessageID{}, err
 	}
 	return backend.CreateForwardDraft(ctx, accountID, submission)
@@ -1221,6 +1236,20 @@ func (r *AccountProviderRouter) requireSendActions(
 		return backend, err
 	}
 	return r.requireMailAction(ctx, accountID, domainaccount.MailActionSendFromAlias)
+}
+
+// requireOutgoingBody requires MailActionSendHTML for an HTML body. A plain-text
+// body needs no capability.
+func (r *AccountProviderRouter) requireOutgoingBody(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	body domainmail.OutgoingBody,
+) error {
+	if !body.IsHTML() {
+		return nil
+	}
+	_, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionSendHTML)
+	return err
 }
 
 func (r *AccountProviderRouter) requireAnyMailAction(

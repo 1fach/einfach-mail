@@ -27,7 +27,7 @@ func TestSaveDraftIsAWriteCapability(t *testing.T) {
 	if got := only.String(); got != "MailCapabilities[SaveDraft]" {
 		t.Fatalf("String() = %q, want the draft action listed", got)
 	}
-	if account.NewMailCapabilities(account.MailActionSendAttachments + 1).Supports(account.MailActionSendAttachments + 1) {
-		t.Fatal("an action past SendAttachments is valid")
+	if account.NewMailCapabilities(account.MailActionSendHTML + 1).Supports(account.MailActionSendHTML + 1) {
+		t.Fatal("an action past SendHTML is valid")
 	}
 }

@@ -145,11 +145,13 @@ func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) {
 // bindDraft ties the composer to a draft on the server. From now on a save
 // updates that draft and a send sends it.
 func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
+	cs.leaveRichMode()
 	cs.draft = draft
 	cs.bound = true
 }
 
 func (cs *composerState) fillFromDraft(content domainmail.DraftContent) {
+	cs.leaveRichMode()
 	cs.to = joinRecipients(content.To())
 	cs.cc = joinRecipients(content.Cc())
 	cs.bcc = joinRecipients(content.Bcc())
@@ -227,11 +229,12 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	return parseRecipientList(raw)
 }
 
-// canSaveDraft is true when Save draft can run. Another save of a draft that
-// may exist is held until its creation marker is resolved.
+// canSaveDraft is true when Save draft can run. A server draft is plain text,
+// so it is held back in Rich text mode. Another save of a draft that may exist
+// is held until its creation marker is resolved.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
-	if cs == nil || cs.mode != composerNewMessage || len(cs.attachments) > 0 || !v.draftWritesSupported() || !v.canComposerSend() {
+	if cs == nil || cs.mode != composerNewMessage || cs.richMode || len(cs.attachments) > 0 || !v.draftWritesSupported() || !v.canComposerSend() {
 		return false
 	}
 	return cs.bound || v.pendingDraft == nil

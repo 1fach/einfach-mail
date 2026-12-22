@@ -76,6 +76,11 @@ const (
 	// a write, so it makes an account writable. Sending with attachments also
 	// needs MailActionSend.
 	MailActionSendAttachments
+	// MailActionSendHTML sends a sanitized rich text (HTML) body in place of the
+	// default plain text, for a new message, a reply, a reply-all and a forward.
+	// It is a write, so it makes an account writable. Sending HTML also needs
+	// the action that sends the message kind.
+	MailActionSendHTML
 )
 
 var mailActionNames = map[MailAction]string{
@@ -103,6 +108,7 @@ var mailActionNames = map[MailAction]string{
 	MailActionReadContacts:               "ReadContacts",
 	MailActionSaveDraft:                  "SaveDraft",
 	MailActionSendAttachments:            "SendAttachments",
+	MailActionSendHTML:                   "SendHTML",
 }
 
 func (a MailAction) String() string {
@@ -113,7 +119,7 @@ func (a MailAction) String() string {
 }
 
 func (a MailAction) valid() bool {
-	return a >= MailActionSetReadState && a <= MailActionSendAttachments
+	return a >= MailActionSetReadState && a <= MailActionSendHTML
 }
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
@@ -168,6 +174,7 @@ func FullMailCapabilities() MailCapabilities {
 		MailActionReadContacts,
 		MailActionSaveDraft,
 		MailActionSendAttachments,
+		MailActionSendHTML,
 	)
 }
 
@@ -184,7 +191,7 @@ func (c MailCapabilities) IsReadOnly() bool {
 
 func (c MailCapabilities) String() string {
 	var supported []MailAction
-	for action := MailActionSetReadState; action <= MailActionSendAttachments; action++ {
+	for action := MailActionSetReadState; action <= MailActionSendHTML; action++ {
 		if c.Supports(action) {
 			supported = append(supported, action)
 		}

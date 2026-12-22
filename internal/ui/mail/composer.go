@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
@@ -125,6 +126,19 @@ type composerState struct {
 	attachments   []SelectedLocalFile
 	attachPicking bool
 	attachErr     string
+
+	// richMode composes in the rich text editor, whose document is richDoc.
+	// body is the plain-text field's text and is not kept up to date while
+	// richMode is set. formatChoice is the format switcher's selection.
+	// confirmPlain is the Switch to plain text confirmation. linkOpen shows the
+	// link row, which edits linkURL and shows linkErr.
+	richMode     bool
+	richDoc      *richtext.Document
+	formatChoice int
+	confirmPlain bool
+	linkOpen     bool
+	linkURL      string
+	linkErr      string
 
 	// caretToStart asks the body field to put its caret before the inserted
 	// signature on the next build, so the user types above it.
@@ -395,6 +409,7 @@ func (v *View) buildComposerModal(c *ui.Context) {
 		v.closeComposer()
 	}
 	v.buildDiscardDraftDialog(c)
+	v.buildPlainTextSwitchDialog(c)
 }
 
 func (v *View) buildPendingSendRecoveryBanner(
@@ -532,19 +547,7 @@ func (v *View) buildComposerFormFields(c *ui.Context, cs *composerState) {
 			buildForwardAttachmentNotice(c, cs)
 		}
 
-		bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
-		ui.Field(c, bodyLabel, func() {
-			ta := ui.TextArea(c.Key(fmt.Sprintf("mail-body-input-%d", sess)), &cs.body).
-				Bind(&cs.bodyFocus).
-				Placeholder(bodyPlaceholder).
-				Label(bodyAriaLabel).
-				Height(180).
-				Disabled(disabled)
-			if cs.mode == composerReply || cs.mode == composerReplyAll {
-				ta.AutoFocus()
-			}
-			cs.keepCaretAboveSignature(c, ta)
-		})
+		v.buildComposerBody(c, cs, disabled)
 	})
 }
 
@@ -649,6 +652,13 @@ func composerBodyLabels(mode composerMode) (string, string, string) {
 }
 
 func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme.Palette) {
+	if cs.richMode {
+		ui.Text(c, richDisclaimer(cs.mode)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		if cs.mode == composerNewMessage && v.draftWritesSupported() {
+			ui.Text(c, "Save draft is available in Plain text mode.").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		}
+		return
+	}
 	var text string
 	switch cs.mode {
 	case composerReply:
@@ -664,6 +674,21 @@ func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme
 		}
 	}
 	ui.Text(c, text).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+}
+
+// richDisclaimer says what a rich text message contains and what the app keeps.
+func richDisclaimer(mode composerMode) string {
+	const policy = " Rich text is sent as sanitized HTML with no images or other remote content, and links must use https or mailto. The app saves no message body in its local send status."
+	switch mode {
+	case composerReply:
+		return "Your reply uses rich text." + policy
+	case composerReplyAll:
+		return "Your reply to all uses rich text." + policy
+	case composerForward:
+		return "Your note uses rich text; the forwarded message is added as plain text." + policy
+	default:
+		return "Your message uses rich text." + policy
+	}
 }
 
 func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ theme.Palette) {
@@ -880,6 +905,10 @@ type validatedSubmission struct {
 }
 
 func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
+	body, errMsg := cs.outgoingBody()
+	if errMsg != "" {
+		return validatedSubmission{}, errMsg
+	}
 	switch cs.mode {
 	case composerNewMessage:
 		rec, err := domainmail.ParseRecipient(cs.to)
@@ -907,18 +936,19 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 		}
 		return validatedSubmission{
 			mode:  composerNewMessage,
-			draft: withChosenSender(cs, domainmail.NewDraft(rec, subj, cs.body), domainmail.Draft.WithFrom),
+			draft: withChosenSender(cs, domainmail.NewDraft(rec, subj, body.PlainText()).WithOutgoingBody(body), domainmail.Draft.WithFrom),
 		}, ""
 	case composerReply:
 		return validatedSubmission{
 			mode:       composerReply,
-			replyDraft: withChosenSender(cs, domainmail.NewReplyDraft(cs.source, cs.body), domainmail.ReplyDraft.WithFrom),
+			replyDraft: withChosenSender(cs, domainmail.NewReplyDraft(cs.source, body.PlainText()).WithOutgoingBody(body), domainmail.ReplyDraft.WithFrom),
 		}, ""
 	case composerReplyAll:
 		if cs.recipients != recipientsReady {
 			return validatedSubmission{}, "Reply all recipients are not ready."
 		}
-		replyAll := domainmail.NewReplyAllDraft(cs.source, cs.replyAllRecipients, domainmail.NewPlainTextBody(cs.body))
+		replyAll := domainmail.NewReplyAllDraft(cs.source, cs.replyAllRecipients, domainmail.NewPlainTextBody(body.PlainText())).
+			WithOutgoingBody(body)
 		return validatedSubmission{
 			mode:     composerReplyAll,
 			replyAll: withChosenSender(cs, replyAll, domainmail.ReplyAllDraft.WithFrom),
@@ -932,7 +962,8 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 		if err != nil {
 			return validatedSubmission{}, "Enter one or more valid email addresses."
 		}
-		forward := domainmail.NewForwardDraft(cs.source, recipients, domainmail.NewPlainTextBody(cs.body))
+		forward := domainmail.NewForwardDraft(cs.source, recipients, domainmail.NewPlainTextBody(body.PlainText())).
+			WithOutgoingBody(body)
 		return validatedSubmission{
 			mode:    composerForward,
 			forward: withChosenSender(cs, forward, domainmail.ForwardDraft.WithFrom),

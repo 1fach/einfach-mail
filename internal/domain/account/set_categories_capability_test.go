@@ -28,7 +28,7 @@ func TestSetCategoriesIsItsOwnWriteAction(t *testing.T) {
 	if !account.FullMailCapabilities().Supports(account.MailActionSetCategories) {
 		t.Fatal("FullMailCapabilities omits setting categories")
 	}
-	if account.NewMailCapabilities(account.MailActionSendAttachments + 1).Supports(account.MailActionSendAttachments + 1) {
+	if account.NewMailCapabilities(account.MailActionSendHTML + 1).Supports(account.MailActionSendHTML + 1) {
 		t.Fatal("an action past the defined set must stay unsupported")
 	}
 }

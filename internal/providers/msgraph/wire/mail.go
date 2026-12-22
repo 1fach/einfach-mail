@@ -378,7 +378,7 @@ func (a *API) SetMessageJunkStatus(
 	return a.MoveMessage(ctx, req.MessageID, req.Destination, token)
 }
 
-// SendMail submits a single plain-text POST /me/sendMail request when draft has no
+// SendMail submits a single POST /me/sendMail request when draft has no
 // attachments, or creates a temporary draft, uploads attachments, and dispatches
 // POST /me/messages/{draftId}/send once when attachments are present.
 func (a *API) SendMail(ctx context.Context, draft mail.Draft, token *auth.AccessToken) error {
@@ -396,20 +396,20 @@ func (a *API) SendMail(ctx context.Context, draft mail.Draft, token *auth.Access
 	return a.transport.PostMail(ctx, target, token, payload)
 }
 
-// ReplyToMessage submits a single plain-text POST /me/messages/{id}/reply request.
+// ReplyToMessage submits a single POST /me/messages/{id}/reply request.
 func (a *API) ReplyToMessage(ctx context.Context, draft mail.ReplyDraft, token *auth.AccessToken) error {
 	target, err := a.authority.MessageReplyURL(draft.Source().MessageID().Value())
 	if err != nil {
 		return err
 	}
-	payload, err := encodeReplyTextBody(draft.Body(), draft.From())
+	payload, err := encodeReplyBody(draft.OutgoingBody(), draft.From())
 	if err != nil {
 		return err
 	}
 	return a.transport.PostMail(ctx, target, token, payload)
 }
 
-// CreateReplyAllDraft creates a plain-text reply-all draft via POST /createReplyAll.
+// CreateReplyAllDraft creates a reply-all draft via POST /createReplyAll.
 func (a *API) CreateReplyAllDraft(
 	ctx context.Context,
 	draft mail.ReplyAllDraft,
@@ -419,7 +419,7 @@ func (a *API) CreateReplyAllDraft(
 	if err != nil {
 		return shared.MessageID{}, err
 	}
-	payload, err := encodeReplyTextBody(draft.Body().Value(), draft.From())
+	payload, err := encodeReplyBody(draft.OutgoingBody(), draft.From())
 	if err != nil {
 		return shared.MessageID{}, err
 	}
@@ -504,7 +504,7 @@ func (a *API) ReadForwardSourceText(
 	return DecodeForwardSourceText(resp.Body, source.MessageID())
 }
 
-// CreateForwardDraft creates a plain-text forward draft via POST /createForward.
+// CreateForwardDraft creates a forward draft via POST /createForward.
 func (a *API) CreateForwardDraft(
 	ctx context.Context,
 	submission mail.ForwardSubmission,
@@ -1351,6 +1351,15 @@ type wireSendBody struct {
 	Content     string `json:"content"`
 }
 
+// wireSendBodyFor encodes an outgoing body as Graph's "HTML" content type for
+// a sanitized HTML body and "Text" for plain text.
+func wireSendBodyFor(body mail.OutgoingBody) wireSendBody {
+	if body.IsHTML() {
+		return wireSendBody{ContentType: "HTML", Content: body.HTML()}
+	}
+	return wireSendBody{ContentType: "Text", Content: body.PlainText()}
+}
+
 type wireSendAddress struct {
 	Address string `json:"address"`
 }
@@ -1369,7 +1378,7 @@ func wireOptionalFrom(from shared.Option[mail.Recipient]) *wireSendRecipient {
 	return &wireSendRecipient{EmailAddress: wireSendAddress{Address: sender.Value()}}
 }
 
-// EncodeSendMailRequest encodes a plain-text /me/sendMail payload saving to Sent Items.
+// EncodeSendMailRequest encodes a /me/sendMail payload saving to Sent Items.
 func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	type sendMsg struct {
 		Subject      string              `json:"subject"`
@@ -1383,10 +1392,7 @@ func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	}{
 		Message: sendMsg{
 			Subject: draft.Subject().Value(),
-			Body: wireSendBody{
-				ContentType: "Text",
-				Content:     draft.Body(),
-			},
+			Body:    wireSendBodyFor(draft.OutgoingBody()),
 			ToRecipients: []wireSendRecipient{
 				{EmailAddress: wireSendAddress{Address: draft.Recipient().Value()}},
 			},
@@ -1400,7 +1406,7 @@ func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	return payload, nil
 }
 
-func encodeReplyTextBody(body string, from shared.Option[mail.Recipient]) ([]byte, error) {
+func encodeReplyBody(body mail.OutgoingBody, from shared.Option[mail.Recipient]) ([]byte, error) {
 	type replyMsg struct {
 		Body wireSendBody       `json:"body"`
 		From *wireSendRecipient `json:"from,omitempty"`
@@ -1409,10 +1415,7 @@ func encodeReplyTextBody(body string, from shared.Option[mail.Recipient]) ([]byt
 		Message replyMsg `json:"message"`
 	}{
 		Message: replyMsg{
-			Body: wireSendBody{
-				ContentType: "Text",
-				Content:     body,
-			},
+			Body: wireSendBodyFor(body),
 			From: wireOptionalFrom(from),
 		},
 	})
@@ -1422,7 +1425,7 @@ func encodeReplyTextBody(body string, from shared.Option[mail.Recipient]) ([]byt
 	return payload, nil
 }
 
-// EncodeForwardDraftRequest encodes a /createForward payload with complete plain-text body and recipients.
+// EncodeForwardDraftRequest encodes a /createForward payload with the complete composed body and recipients.
 func EncodeForwardDraftRequest(submission mail.ForwardSubmission) ([]byte, error) {
 	recipients := submission.Recipients().List()
 	wireRecips := make([]wireSendRecipient, 0, len(recipients))
@@ -1440,10 +1443,7 @@ func EncodeForwardDraftRequest(submission mail.ForwardSubmission) ([]byte, error
 		Message forwardMsg `json:"message"`
 	}{
 		Message: forwardMsg{
-			Body: wireSendBody{
-				ContentType: "Text",
-				Content:     submission.Body().Value(),
-			},
+			Body:         wireSendBodyFor(submission.OutgoingBody()),
 			ToRecipients: wireRecips,
 			From:         wireOptionalFrom(submission.From()),
 		},

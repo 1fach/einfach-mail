@@ -50,7 +50,8 @@ func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingS
 	return pending, found, nil
 }
 
-// SendMessage sends a new plain-text message, optionally with outgoing attachments.
+// SendMessage sends a new message, optionally with outgoing attachments. The
+// body is plain text unless the draft carries an HTML body.
 //
 // A body-free marker is committed before the single provider request and
 // kept until the provider's answer is known.
@@ -63,6 +64,11 @@ func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, 
 			return SendOutcome{}, err
 		}
 	}
+	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	draft = draft.WithOutgoingBody(body)
 	reservation, err := w.reserveSend(ctx, domainaccount.MailActionSend, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
@@ -84,6 +90,11 @@ func (w *MailWorkflow) ReplyToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
+	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	draft = draft.WithOutgoingBody(body)
 	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReply, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
@@ -124,6 +135,11 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
+	body, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	draft = draft.WithOutgoingBody(body)
 	reservation, err := w.reserveSend(ctx, domainaccount.MailActionReplyAll, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
@@ -144,7 +160,9 @@ func (w *MailWorkflow) ReplyAllToMessage(
 }
 
 // ForwardMessage forwards a cached message with a verified plain-text
-// source snapshot read before any marker is staged.
+// source snapshot read before any marker is staged. An HTML note is
+// sanitized before the reservation, and the composed HTML forward is
+// sanitized and bounded again before any marker is staged.
 func (w *MailWorkflow) ForwardMessage(
 	ctx context.Context,
 	draft domainmail.ForwardDraft,
@@ -153,6 +171,11 @@ func (w *MailWorkflow) ForwardMessage(
 	if draft.Source().AccountID() != w.accountID {
 		return SendOutcome{}, appshared.ErrAccountMismatch
 	}
+	note, err := w.prepareOutgoingBody(ctx, draft.OutgoingBody())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	draft = draft.WithOutgoingBody(note)
 	reservation, err := w.reserveSend(ctx, domainaccount.MailActionForward, draft.From())
 	if err != nil {
 		return SendOutcome{}, err
@@ -166,11 +189,17 @@ func (w *MailWorkflow) ForwardMessage(
 	if err != nil {
 		return SendOutcome{}, fmt.Errorf("read forward source: %w", err)
 	}
+	composed := draft.Compose(sourceText)
+	composedBody, err := w.prepareOutgoingBody(ctx, composed.OutgoingBody())
+	if err != nil {
+		return SendOutcome{}, err
+	}
+	composed = composed.WithOutgoingBody(composedBody)
 	pending := draft.PendingSend(newSendAttempt(createdAt), subject)
 	if err := w.stageSendMarker(ctx, pending); err != nil {
 		return SendOutcome{}, err
 	}
-	draftID, err := w.provider.CreateForwardDraft(ctx, w.accountID, draft.Compose(sourceText))
+	draftID, err := w.provider.CreateForwardDraft(ctx, w.accountID, composed)
 	return w.finishDraftCreation(ctx, pending, draftID, err, nil)
 }
 
@@ -194,6 +223,20 @@ func (w *MailWorkflow) ResolvePendingSend(ctx context.Context, operationID domai
 		return fmt.Errorf("clear pending send: %w", err)
 	}
 	return nil
+}
+
+// prepareOutgoingBody returns the body to send. A plain-text body passes
+// through and needs no capability. An HTML body needs MailActionSendHTML and is
+// sanitized again here, so no caller reaches a provider with unsanitized markup.
+// It runs before any reservation or marker, so a refusal leaves no trace.
+func (w *MailWorkflow) prepareOutgoingBody(ctx context.Context, body domainmail.OutgoingBody) (domainmail.OutgoingBody, error) {
+	if !body.IsHTML() {
+		return body, nil
+	}
+	if err := w.ensureMailAction(ctx, domainaccount.MailActionSendHTML); err != nil {
+		return domainmail.OutgoingBody{}, err
+	}
+	return SanitizeOutgoingHTML(body.HTML(), body.PlainText())
 }
 
 // reserveSend checks the send capability and the chosen sender, reserves the

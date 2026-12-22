@@ -490,3 +490,156 @@ func TestMailErrorMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftsDefaultToPlainOutgoingBody(t *testing.T) {
+	t.Parallel()
+	source := replySource(t, "account", "folder", "message")
+	subject, err := mail.ParseSubject("Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyAll := mail.NewReplyAllDraft(source, replyAllTo(t, "a@example.test"), mail.NewPlainTextBody("reply all"))
+	forward := mail.NewForwardDraft(source, recipients(t, "a@example.test"), mail.NewPlainTextBody("note"))
+	want := map[string]mail.OutgoingBody{
+		"draft":     mail.NewDraft(recipient(t, "a@example.test"), subject, "new").OutgoingBody(),
+		"reply":     mail.NewReplyDraft(source, "reply").OutgoingBody(),
+		"reply-all": replyAll.OutgoingBody(),
+		"forward":   forward.OutgoingBody(),
+	}
+	for name, body := range want {
+		if body.IsHTML() || body.HTML() != "" {
+			t.Errorf("%s defaults to HTML", name)
+		}
+	}
+	if got := want["draft"].PlainText(); got != "new" {
+		t.Errorf("draft plain = %q", got)
+	}
+	if got := want["reply-all"].PlainText(); got != "reply all" {
+		t.Errorf("reply-all plain = %q", got)
+	}
+}
+
+func TestWithOutgoingBodyReplacesTheBodyOnEveryDraft(t *testing.T) {
+	t.Parallel()
+	source := replySource(t, "account", "folder", "message")
+	subject, err := mail.ParseSubject("Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := mail.NewHTMLOutgoingBody("<p>rich</p>", "rich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := mail.NewDraft(recipient(t, "a@example.test"), subject, "plain")
+	reply := mail.NewReplyDraft(source, "plain")
+	replyAll := mail.NewReplyAllDraft(source, replyAllTo(t, "a@example.test"), mail.NewPlainTextBody("plain"))
+	forward := mail.NewForwardDraft(source, recipients(t, "a@example.test"), mail.NewPlainTextBody("plain"))
+
+	for name, got := range map[string]mail.OutgoingBody{
+		"draft":     draft.WithOutgoingBody(body).OutgoingBody(),
+		"reply":     reply.WithOutgoingBody(body).OutgoingBody(),
+		"reply-all": replyAll.WithOutgoingBody(body).OutgoingBody(),
+		"forward":   forward.WithOutgoingBody(body).OutgoingBody(),
+	} {
+		if !got.IsHTML() || got.HTML() != "<p>rich</p>" || got.PlainText() != "rich" {
+			t.Errorf("%s did not take the HTML body", name)
+		}
+	}
+	if got := draft.WithOutgoingBody(body).Body(); got != "rich" {
+		t.Errorf("draft Body() = %q, want the plain companion", got)
+	}
+	if got := reply.WithOutgoingBody(body).Body(); got != "rich" {
+		t.Errorf("reply Body() = %q, want the plain companion", got)
+	}
+	if got := replyAll.WithOutgoingBody(body).Body().Value(); got != "rich" {
+		t.Errorf("reply-all Body() = %q, want the plain companion", got)
+	}
+	if got := forward.WithOutgoingBody(body).Note().Value(); got != "rich" {
+		t.Errorf("forward Note() = %q, want the plain companion", got)
+	}
+	if draft.OutgoingBody().IsHTML() || reply.OutgoingBody().IsHTML() {
+		t.Error("WithOutgoingBody changed the receiver")
+	}
+	redacttest.AssertHides(t, draft.WithOutgoingBody(body), "rich")
+}
+
+func TestForwardComposeHTMLEscapesSourceText(t *testing.T) {
+	t.Parallel()
+	note, err := mail.NewHTMLOutgoingBody("<p>See below</p>", "See below")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := mail.NewForwardDraft(
+		replySource(t, "account", "folder", "message"),
+		recipients(t, "a@example.test"),
+		mail.NewPlainTextBody(""),
+	).WithOutgoingBody(note)
+	headers := mail.ForwardHeaders{}.
+		WithFrom("<img src=x onerror=alert(1)> & Co <a@example.test>").
+		WithSubject("<script>x</script>")
+	submission := draft.Compose(mail.NewForwardSourceText(headers, mail.NewPlainTextBody("<script>alert(1)</script> & <b>raw</b>")))
+	body := submission.OutgoingBody()
+
+	wantHTML := "<p>See below</p><hr><p><b>---------- Forwarded message ----------</b>" +
+		"<br>From: &lt;img src=x onerror=alert(1)&gt; &amp; Co &lt;a@example.test&gt;" +
+		"<br>Subject: &lt;script&gt;x&lt;/script&gt;" +
+		"</p><pre>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;raw&lt;/b&gt;</pre>"
+	if !body.IsHTML() || body.HTML() != wantHTML {
+		t.Fatalf("composed html = %q, want %q", body.HTML(), wantHTML)
+	}
+	for _, injected := range []string{"<script>", "<img", "<b>raw"} {
+		if strings.Contains(body.HTML(), injected) {
+			t.Errorf("composed html contains injected markup %q", injected)
+		}
+	}
+	wantPlain := "See below\n\n---------- Forwarded message ----------\n" +
+		"From: <img src=x onerror=alert(1)> & Co <a@example.test>\n" +
+		"Subject: <script>x</script>\n\n" +
+		"<script>alert(1)</script> & <b>raw</b>"
+	if body.PlainText() != wantPlain || submission.Body().Value() != wantPlain {
+		t.Fatalf("composed plain = %q, want %q", body.PlainText(), wantPlain)
+	}
+}
+
+func TestForwardComposeHTMLOmitsEmptyHeaders(t *testing.T) {
+	t.Parallel()
+	note, err := mail.NewHTMLOutgoingBody("<p>n</p>", "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := mail.NewForwardDraft(replySource(t, "a", "f", "m"), recipients(t, "a@example.test"), mail.NewPlainTextBody("")).WithOutgoingBody(note)
+	got := draft.Compose(mail.NewForwardSourceText(mail.ForwardHeaders{}, mail.NewPlainTextBody("b"))).OutgoingBody().HTML()
+	want := "<p>n</p><hr><p><b>---------- Forwarded message ----------</b></p><pre>b</pre>"
+	if got != want {
+		t.Fatalf("html = %q, want %q", got, want)
+	}
+}
+
+func TestForwardComposePlainNoteStaysPlain(t *testing.T) {
+	t.Parallel()
+	draft := mail.NewForwardDraft(replySource(t, "a", "f", "m"), recipients(t, "a@example.test"), mail.NewPlainTextBody("note"))
+	submission := draft.Compose(mail.NewForwardSourceText(mail.ForwardHeaders{}, mail.NewPlainTextBody("<b>b</b>")))
+	if submission.OutgoingBody().IsHTML() || submission.OutgoingBody().HTML() != "" {
+		t.Fatal("a plain note composed an HTML forward")
+	}
+	if got := submission.OutgoingBody().PlainText(); got != "note\n\n---------- Forwarded message ----------\n\n<b>b</b>" {
+		t.Fatalf("plain = %q", got)
+	}
+}
+
+func TestForwardSubmissionWithOutgoingBody(t *testing.T) {
+	t.Parallel()
+	draft := mail.NewForwardDraft(replySource(t, "a", "f", "m"), recipients(t, "a@example.test"), mail.NewPlainTextBody("note"))
+	submission := draft.Compose(mail.NewForwardSourceText(mail.ForwardHeaders{}, mail.NewPlainTextBody("b")))
+	body, err := mail.NewHTMLOutgoingBody("<p>x</p>", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced := submission.WithOutgoingBody(body)
+	if !replaced.OutgoingBody().IsHTML() || replaced.Body().Value() != "x" {
+		t.Fatal("WithOutgoingBody did not replace the composed body")
+	}
+	if submission.OutgoingBody().IsHTML() {
+		t.Fatal("WithOutgoingBody changed the receiver")
+	}
+}
