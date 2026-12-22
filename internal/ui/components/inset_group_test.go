@@ -12,6 +12,7 @@ import (
 type insetApp struct {
 	elevated  bool
 	longTitle bool
+	hideFirst bool
 	toggles   int
 }
 
@@ -22,17 +23,26 @@ func (a *insetApp) view(c *ui.Context) {
 		title = strings.Repeat("Show a desktop notification for every message ", 3)
 	}
 	ui.Column(c).Fill().Background(p.Window).Padding(theme.SpaceXL).Children(func() {
-		InsetGroup(c, InsetGroupSpec{ID: "group", Label: "Notifications", Elevated: a.elevated, Rows: []func(){
-			func() {
+		rows := []InsetRow{
+			{ID: "notify", Build: func() {
 				PreferenceRow(c, PreferenceRowSpec{
 					ID: "notify", Title: title, Description: "Alerts use your desktop settings",
 					Leading:  func() { ui.Box(c.Key("swatch")).Size(20, 20) },
 					Trailing: func() { ui.Button(c.Key("toggle"), "Toggle").OnClick(func() { a.toggles++ }) },
 				})
-			},
-			func() { PreferenceRow(c, PreferenceRowSpec{ID: "sound", Title: "Play a sound"}) },
-			func() { PreferenceRow(c, PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) },
-		}})
+			}},
+			{ID: "sound", Build: func() {
+				PreferenceRow(c, PreferenceRowSpec{
+					ID: "sound", Title: "Play a sound",
+					Trailing: func() { ui.Button(c.Key("pick"), "Pick sound") },
+				})
+			}},
+			{ID: "badge", Build: func() { PreferenceRow(c, PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) }},
+		}
+		if a.hideFirst {
+			rows = rows[1:]
+		}
+		InsetGroup(c, InsetGroupSpec{ID: "group", Label: "Notifications", Elevated: a.elevated, Rows: rows})
 	})
 }
 
@@ -74,6 +84,22 @@ func TestInsetGroupSplitsRowsWithHairlinesButNotAtTheEnds(t *testing.T) {
 		}
 		assertColor(t, "no hairline before the first row", pixelAt(tt, x, g.Y+1), p.Card)
 	})
+}
+
+func TestInsetGroupKeepsTheFocusOfARowWhenARowBeforeItGoesAway(t *testing.T) {
+	app := &insetApp{}
+	tt := ui.NewTester(app.view, 600, 400)
+	if err := tt.Click("Pick sound"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.Focused("Pick sound") {
+		t.Fatal("a click should focus the control")
+	}
+	app.hideFirst = true
+	tt.Frame()
+	if !tt.Focused("Pick sound") {
+		t.Error("removing the first row moved the focus off the control of the row after it")
+	}
 }
 
 func TestPreferenceRowPlacesLeadingTextAndTrailingControl(t *testing.T) {

@@ -19,9 +19,19 @@ type InsetGroupSpec struct {
 	// Elevated draws the group on the Elevated surface instead of the Card
 	// one, for a group that sits on a card or a dialog.
 	Elevated bool
-	// Rows build the rows, usually with [PreferenceRow]. A 1 px divider sits
-	// between two rows, never before the first or after the last.
-	Rows []func()
+	// Rows are the rows, in order. A 1 px divider sits between two rows,
+	// never before the first or after the last.
+	Rows []InsetRow
+}
+
+// InsetRow is one row of an [InsetGroup].
+type InsetRow struct {
+	// ID is unique among the group's rows and keys the row, so a row added or
+	// removed before it does not move its focus or state. A row without an
+	// ID is keyed by its position.
+	ID string
+	// Build builds the row, usually with [PreferenceRow].
+	Build func()
 }
 
 // InsetGroup builds a 12 px rounded card that holds preference rows. It is a
@@ -41,10 +51,14 @@ func InsetGroup(c *ui.Context, s InsetGroupSpec) ui.Element {
 		Label(s.Label).
 		Children(func() {
 			for i, row := range s.Rows {
-				ui.Column(c.Key(i)).
+				var key any = row.ID
+				if row.ID == "" {
+					key = i
+				}
+				ui.Column(c.Key(key)).
 					BorderWidth(boolToWidth(i > 0), 0, 0, 0).
 					BorderColor(p.Divider).
-					Children(row)
+					Children(row.Build)
 			}
 		})
 }

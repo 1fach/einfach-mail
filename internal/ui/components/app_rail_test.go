@@ -187,7 +187,7 @@ func TestAppRailUnreadDotTakesNoClicks(t *testing.T) {
 	}
 }
 
-func TestAppRailItemsHaveTooltipsAndAnUnavailableOneIsDisabled(t *testing.T) {
+func TestAppRailItemsHaveTooltipsAndAnUnavailableOneStaysReachableWithItsReason(t *testing.T) {
 	app := &railApp{reason: "Address Book is not available for this account"}
 	tt := ui.NewTester(app.view, 600, 400)
 	for _, name := range []string{"Mail", "Calendar", "Settings"} {
@@ -197,11 +197,12 @@ func TestAppRailItemsHaveTooltipsAndAnUnavailableOneIsDisabled(t *testing.T) {
 		}
 	}
 	book := mustRole(t, tt, ui.RoleButton, "Address Book")
-	if !book.Disabled || book.Description != app.reason {
-		t.Errorf("unavailable item: disabled %v tooltip %q, want disabled with the reason", book.Disabled, book.Description)
+	if !book.Disabled || !book.Focusable || book.Description != app.reason {
+		t.Errorf("unavailable item: disabled %v focusable %v description %q, want it announced unavailable, focusable, with the reason",
+			book.Disabled, book.Focusable, book.Description)
 	}
 	if err := tt.Click("Address Book"); err != nil {
-		t.Logf("click on a disabled item: %v", err)
+		t.Logf("click on an unavailable item: %v", err)
 	}
 	if len(app.clicks) != 0 {
 		t.Errorf("an unavailable item ran its action: %v", app.clicks)
@@ -223,18 +224,28 @@ func TestAppRailClickSelectsAndKeyboardWalksTheItemsInOrder(t *testing.T) {
 
 	app.reason = "off"
 	tt.Frame()
-	// Tab skips the disabled Address Book and reaches Settings.
+	// Tab stops on the unavailable Address Book, which Enter leaves inert,
+	// then reaches Settings.
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Address Book") {
+		t.Fatalf("Tab from Calendar should reach the unavailable item")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if app.selected != "calendar" || len(app.clicks) != 1 {
+		t.Errorf("Enter on the unavailable item changed the selection to %q or ran %v", app.selected, app.clicks)
+	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Settings") {
-		t.Fatalf("Tab from Calendar should skip the disabled item and reach Settings")
+		t.Fatalf("Tab from the unavailable item should reach Settings")
 	}
 	tt.Key(0, ui.KeyEnter)
 	if app.selected != "settings" {
 		t.Errorf("Enter did not activate Settings: selected %q", app.selected)
 	}
 	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Key(ui.Shift, ui.KeyTab)
 	if !tt.Focused("Calendar") {
-		t.Error("Shift+Tab should come back to Calendar")
+		t.Error("Shift+Tab twice should come back to Calendar through the unavailable item")
 	}
 }
 

@@ -48,7 +48,9 @@ func TitleBar(c *ui.Context, s TitleBarSpec) ui.Element {
 		BorderWidth(0, 0, 1, 0).
 		BorderColor(p.Divider).
 		Role(ui.RoleBanner).
-		Label(s.Title).
+		// The label differs from the title it holds, so a screen reader does
+		// not read the title twice.
+		Label("Window title bar").
 		DragWindow().
 		Children(func() {
 			ui.Text(c, s.Title).

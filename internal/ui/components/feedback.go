@@ -22,6 +22,9 @@ const (
 	// long a result stays before it goes by itself.
 	statusToastHeight      float32 = 40
 	statusToastSuccessTime         = 5 * time.Second
+	// statusToastActionTime is how long a result with an action stays: the
+	// time MyGo gives an action toast, so the user can reach the button.
+	statusToastActionTime = 8 * time.Second
 	// statusToastGlyphSize is the size of the leading glyph, and
 	// statusToastChipHeight the height of the action and close buttons.
 	statusToastGlyphSize  float32 = 16
@@ -87,6 +90,9 @@ func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
 	}
 	if spec.Kind != StatusLoading && spec.ActionLabel != "" && spec.OnAction != nil {
 		toast.Action, toast.OnAction = spec.ActionLabel, spec.OnAction
+		if spec.Kind == StatusSuccess {
+			toast.Timeout = statusToastActionTime
+		}
 	}
 	c.AddToast(toast)
 }
@@ -163,15 +169,19 @@ func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
 }
 
 // statusGlyph draws the leading glyph of a toast: a spinner while loading, and
-// the tone's icon for a result.
+// the tone's icon for a result. A toast of any other type, such as a plain
+// c.Toast, gets the neutral info glyph, not a spinner that claims work is
+// going on.
 func statusGlyph(c *ui.Context, p theme.Palette, kind string) {
 	size := theme.Scaled(c, statusToastGlyphSize)
 	switch kind {
+	case StatusLoading.String():
+		ui.Spinner(c).FontSize(size).TextColor(p.TextMuted).Label("In progress")
 	case StatusSuccess.String():
 		ui.Icon(c, icons.CheckCircle).FontSize(size).TextColor(p.Success.Base)
 	case StatusError.String():
 		ui.Icon(c, icons.XCircle).FontSize(size).TextColor(p.Danger.Base)
 	default:
-		ui.Spinner(c).FontSize(size).TextColor(p.TextMuted).Label("In progress")
+		ui.Icon(c, icons.Info).FontSize(size).TextColor(p.TextMuted)
 	}
 }

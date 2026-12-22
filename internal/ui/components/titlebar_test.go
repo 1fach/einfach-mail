@@ -1,6 +1,8 @@
 package components
 
 import (
+	"image/color"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -41,7 +43,7 @@ func TestTitleBarIsAChromeStripWithCaptionButtonsAtTheTopRight(t *testing.T) {
 		app := newTitleBarApp(false)
 		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
 
-		bar := mustRole(t, tt, ui.RoleBanner, "Mail").Bounds
+		bar := mustRole(t, tt, ui.RoleBanner, "Window title bar").Bounds
 		if !approx(bar.H, a.scaled(theme.TitleBarHeight), 1) {
 			t.Errorf("bar height = %v, want %v", bar.H, a.scaled(theme.TitleBarHeight))
 		}
@@ -130,6 +132,41 @@ func TestTitleBarMaximizeButtonBecomesRestoreWhileMaximized(t *testing.T) {
 	if _, ok := tt.Access("Maximize"); !ok {
 		t.Error("Maximize did not come back")
 	}
+}
+
+// glyphPixels returns the pixels of a rectangle of the last frame, left to
+// right and top to bottom.
+func glyphPixels(tt *ui.Tester, r ui.Rect) []color.RGBA {
+	img := tt.Image()
+	var out []color.RGBA
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			out = append(out, img.RGBAAt(x, y))
+		}
+	}
+	return out
+}
+
+func TestTitleBarMaximizeButtonDrawsTheRestoreGlyphWhileMaximized(t *testing.T) {
+	forEachAppearance(t, func(t *testing.T, a appearance) {
+		app := newTitleBarApp(false)
+		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
+		button := mustRole(t, tt, ui.RoleButton, "Maximize").Bounds
+		maximize := glyphPixels(tt, button)
+
+		app.spec.Maximized = true
+		tt.Frame()
+		restore := glyphPixels(tt, mustRole(t, tt, ui.RoleButton, "Restore").Bounds)
+		if slices.Equal(maximize, restore) {
+			t.Error("a maximized window draws the same glyph as a restored one, want the Restore glyph")
+		}
+
+		app.spec.Maximized = false
+		tt.Frame()
+		if !slices.Equal(maximize, glyphPixels(tt, button)) {
+			t.Error("restoring the window did not bring the Maximize glyph back")
+		}
+	})
 }
 
 func TestTitleBarCloseAloneTurnsRedOnHover(t *testing.T) {
