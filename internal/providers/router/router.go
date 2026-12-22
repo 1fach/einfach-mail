@@ -386,6 +386,22 @@ func (r *AccountProviderRouter) MoveFolder(
 	return backend.MoveFolder(ctx, accountID, request)
 }
 
+// DeleteFolder enforces MailActionDeleteFolder before dispatching.
+func (r *AccountProviderRouter) DeleteFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	folder domainmail.FolderReference,
+) error {
+	if folder.AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, accountID, domainaccount.MailActionDeleteFolder)
+	if err != nil {
+		return err
+	}
+	return backend.DeleteFolder(ctx, accountID, folder)
+}
+
 // MessageDeltaPage delegates to the active provider.
 func (r *AccountProviderRouter) MessageDeltaPage(
 	ctx context.Context,
@@ -607,6 +623,22 @@ func (r *AccountProviderRouter) EmptyFolder(
 		return appmail.EmptyFolderReport{}, err
 	}
 	return backend.EmptyFolder(ctx, folder)
+}
+
+// EmptyFolderToDeletedItems enforces MailActionEmptyFolder before dispatching.
+func (r *AccountProviderRouter) EmptyFolderToDeletedItems(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	deletedItems domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	if folder.AccountID() != deletedItems.AccountID() {
+		return appmail.EmptyFolderReport{}, appshared.ErrAccountMismatch
+	}
+	backend, err := r.requireMailAction(ctx, folder.AccountID(), domainaccount.MailActionEmptyFolder)
+	if err != nil {
+		return appmail.EmptyFolderReport{}, err
+	}
+	return backend.EmptyFolderToDeletedItems(ctx, folder, deletedItems)
 }
 
 // CopyMessage enforces MailActionCopy before dispatching.
@@ -1352,18 +1384,4 @@ func (r *AccountProviderRouter) clearActive() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.active = domainshared.None[activeBinding]()
-}
-
-// DeleteFolder implements [appmail.MailProvider]. It is not wired yet.
-func (p *AccountProviderRouter) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
-	return appshared.ErrUnsupportedOperation
-}
-
-// EmptyFolderToDeletedItems implements [appmail.MailProvider]. It is not wired yet.
-func (p *AccountProviderRouter) EmptyFolderToDeletedItems(
-	context.Context,
-	domainmail.FolderReference,
-	domainmail.FolderReference,
-) (appmail.EmptyFolderReport, error) {
-	return appmail.EmptyFolderReport{}, appshared.ErrUnsupportedOperation
 }

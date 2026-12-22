@@ -112,8 +112,11 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 		domainaccount.MailActionSendAttachments,
 		domainaccount.MailActionSendHTML,
 	}
+	if v >= wire.Exchange2007SP1 {
+		actions = append(actions, domainaccount.MailActionDeleteFolder)
+	}
 	if OperationSupportFor(v).EmptyFolder {
-		actions = append(actions, domainaccount.MailActionEmptyDeletedItems)
+		actions = append(actions, domainaccount.MailActionEmptyDeletedItems, domainaccount.MailActionEmptyFolder)
 	}
 	if OperationSupportFor(v).QueryStringSearch {
 		actions = append(actions, domainaccount.MailActionSearchServer)
@@ -236,6 +239,14 @@ func (s *accountSession) rememberFolder(f wire.Folder) {
 	if f.FolderID.ChangeKey != "" {
 		s.folderChangeKeys[f.FolderID.ID] = f.FolderID.ChangeKey
 	}
+}
+
+// forgetFolder drops what the session remembers of a deleted folder.
+func (s *accountSession) forgetFolder(id string) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	delete(s.folderChangeKeys, id)
+	delete(s.folders, id)
 }
 
 func (s *accountSession) folderChangeKey(id string) string {
