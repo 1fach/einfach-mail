@@ -1686,3 +1686,17 @@ func previewEventsOfCalendar(view domaincalendar.ViewReference, seededAt time.Ti
 		return !event.Time().Overlaps(view.Range())
 	})
 }
+
+// DeleteFolder implements [appmail.MailProvider]. The preview account cannot change folders.
+func (p *previewProvider) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
+	return appshared.ErrUnsupportedOperation
+}
+
+// EmptyFolderToDeletedItems implements [appmail.MailProvider]. The preview account cannot change folders.
+func (p *previewProvider) EmptyFolderToDeletedItems(
+	context.Context,
+	domainmail.FolderReference,
+	domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	return appmail.EmptyFolderReport{}, appshared.ErrUnsupportedOperation
+}

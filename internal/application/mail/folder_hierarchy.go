@@ -136,6 +136,14 @@ func (s FolderHierarchySnapshot) entry(reference domainmail.FolderReference) (Fo
 	return s.entries[index], true
 }
 
+func (s FolderHierarchySnapshot) entryByID(id domainshared.FolderID) (FolderHierarchyEntry, bool) {
+	index, found := s.byID[id]
+	if !found {
+		return FolderHierarchyEntry{}, false
+	}
+	return s.entries[index], true
+}
+
 // isDescendant reports whether candidate lies below ancestor.
 func (s FolderHierarchySnapshot) isDescendant(ancestor, candidate domainmail.FolderReference) bool {
 	entry, found := s.entry(candidate)

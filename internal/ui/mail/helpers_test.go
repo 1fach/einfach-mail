@@ -168,6 +168,7 @@ func allMailCapabilities() domainaccount.Capabilities {
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {
 		actions = append(actions, a)
 	}
+	actions = append(actions, domainaccount.MailActionDeleteFolder, domainaccount.MailActionEmptyFolder)
 	return domainaccount.NewCapabilities(
 		domainaccount.NewMailCapabilities(actions...),
 		domainaccount.ViewOnlyCalendarCapabilities(),

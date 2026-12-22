@@ -254,8 +254,7 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 		unavailable = "Wait for the current mail update to finish."
 	}
 
-	canRename := v.mailCaps().Supports(domainaccount.MailActionRenameFolder)
-	canMove := v.mailCaps().Supports(domainaccount.MailActionMoveFolder)
+	actions := v.folderMenuActions(folder)
 
 	row := ui.Row(c.Key("folder-row-" + idStr)).AlignItems(ui.Center).Gap(theme.SpaceXXS)
 	if node.depth > 0 {
@@ -275,22 +274,89 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 		})
 		item.Grow(1).MinWidth(0)
 
-		if canRename || canMove {
-			v.buildFolderOptionsButton(c, folder, canRename, canMove)
+		if actions.any() {
+			v.buildFolderOptionsButton(c, folder, actions)
 		}
 	})
 }
 
-func (v *View) buildFolderOptionsButton(
-	c *ui.Context,
-	folder domainmail.Folder,
-	canRename, canMove bool,
-) {
+// folderMenuActions is what a folder's Options menu offers. The account's
+// capabilities and the folder's role decide it: built-in folders keep their
+// names and places and cannot be deleted, a folder inside Deleted Items is
+// already deleted, and Deleted Items is emptied by its own command.
+type folderMenuActions struct {
+	rename, move, empty, delete bool
+}
+
+func (a folderMenuActions) any() bool { return a.rename || a.move || a.empty || a.delete }
+
+func (v *View) folderMenuActions(folder domainmail.Folder) folderMenuActions {
+	caps := v.mailCaps()
+	kind, wellKnown := folder.Kind().Get()
+	return folderMenuActions{
+		rename: !wellKnown && caps.Supports(domainaccount.MailActionRenameFolder),
+		move:   !wellKnown && caps.Supports(domainaccount.MailActionMoveFolder),
+		empty:  kind != domainmail.FolderKindDeletedItems && caps.Supports(domainaccount.MailActionEmptyFolder),
+		delete: !wellKnown && !v.folderInsideDeletedItems(folder) && caps.Supports(domainaccount.MailActionDeleteFolder),
+	}
+}
+
+// folderInsideDeletedItems reports whether an ancestor of folder is Deleted
+// Items. The walk is bounded so a cycle in a damaged cache cannot loop.
+func (v *View) folderInsideDeletedItems(folder domainmail.Folder) bool {
+	current := folder
+	for range len(v.folders) {
+		parent, ok := current.Parent().Get()
+		if !ok {
+			return false
+		}
+		next, found := v.folderByReference(parent)
+		if !found {
+			return false
+		}
+		if kind, ok := next.Kind().Get(); ok && kind == domainmail.FolderKindDeletedItems {
+			return true
+		}
+		current = next
+	}
+	return false
+}
+
+func (v *View) folderByReference(ref domainmail.FolderReference) (domainmail.Folder, bool) {
+	for _, f := range v.folders {
+		if f.Reference() == ref {
+			return f, true
+		}
+	}
+	return domainmail.Folder{}, false
+}
+
+// emptyFolderAllowed reports whether a folder may be emptied now. Deleted Items
+// takes the moved messages and keeps its write marker until a sync lists them,
+// so another empty waits for that sync, as does an empty on the folder the
+// list shows while it holds an unreconciled write. An empty that moved nothing
+// leaves no marker behind, so it does not block a retry.
+func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
+	if !v.accountWriteAllowed(domainaccount.MailActionEmptyFolder) {
+		return false
+	}
+	if v.emptyFolder.notice.kind == writeConfirmedNeedsSync {
+		return false
+	}
+	if v.selectedFolder == nil || !v.folderWriteSyncReq {
+		return true
+	}
+	return *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems()
+}
+
+func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder, actions folderMenuActions) {
 	ref := folder.Reference()
 	idStr := ref.FolderID().Value()
-	renameAllowed := canRename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder)
-	moveAllowed := canMove && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder)
-	disabled := v.messageUpdateInProgress() || (!renameAllowed && !moveAllowed)
+	renameAllowed := actions.rename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder)
+	moveAllowed := actions.move && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder)
+	emptyAllowed := actions.empty && v.emptyFolderAllowed(ref)
+	deleteAllowed := actions.delete && v.accountWriteAllowed(domainaccount.MailActionDeleteFolder)
+	disabled := v.messageUpdateInProgress() || (!renameAllowed && !moveAllowed && !emptyAllowed && !deleteAllowed)
 
 	btn := ui.Button(c.Key("mail-folder-options-"+idStr), "").
 		Label("Options for " + folder.DisplayName()).
@@ -300,20 +366,26 @@ func (v *View) buildFolderOptionsButton(
 		Children(func() {
 			ui.Icon(c, icons.More).FontSize(theme.Body(c))
 		})
-	if !disabled {
-		btn.PopoverMenuButton(func(m *ui.Menu) {
-			if canRename {
-				if m.Item("Rename…").Disabled(!renameAllowed).Chosen() {
-					v.openFolderRenameDialog(folder)
-				}
-			}
-			if canMove {
-				if m.Item("Move…").Disabled(!moveAllowed).Chosen() {
-					v.openFolderMoveDialog(folder)
-				}
-			}
-		})
+	if disabled {
+		return
 	}
+	btn.PopoverMenuButton(func(m *ui.Menu) {
+		if actions.rename && m.Item("Rename…").Disabled(!renameAllowed).Chosen() {
+			v.openFolderRenameDialog(folder)
+		}
+		if actions.move && m.Item("Move…").Disabled(!moveAllowed).Chosen() {
+			v.openFolderMoveDialog(folder)
+		}
+		if (actions.rename || actions.move) && (actions.empty || actions.delete) {
+			m.Separator()
+		}
+		if actions.empty && m.Item(emptyFolderMenuLabel).Disabled(!emptyAllowed).Chosen() {
+			v.openEmptyFolderDialog(folder)
+		}
+		if actions.delete && m.Item(folderDeleteMenuLabel).Disabled(!deleteAllowed).Chosen() {
+			v.openFolderDeleteDialog(folder)
+		}
+	})
 }
 
 func (v *View) openFolderCreateDialog() {
@@ -595,6 +667,18 @@ func (v *View) buildFolderDialogs(c *ui.Context) {
 	v.buildFolderCreateModal(c)
 	v.buildFolderRenameModal(c)
 	v.buildFolderMoveModal(c)
+	v.buildFolderDeleteDialog(c)
+	v.buildEmptyFolderDialog(c)
+}
+
+// closeLabel names the button that leaves a folder dialog. While a request is
+// in flight it cannot cancel it, so it says Close and the outcome appears in
+// the folder feedback or the recovery notice when the request settles.
+func closeLabel(pending bool) string {
+	if pending {
+		return "Close"
+	}
+	return "Cancel"
 }
 
 func (v *View) buildFolderCreateModal(c *ui.Context) {
@@ -663,7 +747,7 @@ func (v *View) buildFolderRenameModal(c *ui.Context) {
 	}
 	pending := v.folderRename.status == folderMutPending
 
-	modal := ui.Modal(c.Key("mail-folder-rename-modal"), &v.folderRename.open, func() {
+	ui.Modal(c.Key("mail-folder-rename-modal"), &v.folderRename.open, func() {
 		ui.Text(c, "Rename folder").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		ui.Form(c.Key("mail-folder-rename-form"), func() {
 			ui.Field(c, "Folder name", func() {
@@ -679,8 +763,7 @@ func (v *View) buildFolderRenameModal(c *ui.Context) {
 		v.buildFolderDialogStatus(c, "mail-folder-rename-feedback", v.folderRename.status, v.folderRename.errMessage,
 			"Renaming folder… Closing this dialog will not cancel the request.")
 		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-folder-rename-cancel"), "Cancel").
-				Disabled(pending).
+			ui.Button(c.Key("mail-folder-rename-cancel"), closeLabel(pending)).
 				OnClick(func() { v.folderRename.open = false })
 			submitLabel := "Rename"
 			if pending {
@@ -691,9 +774,6 @@ func (v *View) buildFolderRenameModal(c *ui.Context) {
 				OnClick(v.submitFolderRename)
 		})
 	})
-	if modal.Dismissed() && pending {
-		v.folderRename.open = true
-	}
 }
 
 func (v *View) buildFolderMoveModal(c *ui.Context) {
@@ -702,7 +782,7 @@ func (v *View) buildFolderMoveModal(c *ui.Context) {
 	}
 	pending := v.folderMove.status == folderMutPending
 
-	modal := ui.Modal(c.Key("mail-folder-move-modal"), &v.folderMove.open, func() {
+	ui.Modal(c.Key("mail-folder-move-modal"), &v.folderMove.open, func() {
 		ui.Text(c, "Move folder").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
 		switch v.folderMove.status {
 		case folderMutLoading:
@@ -759,8 +839,7 @@ func (v *View) buildFolderMoveModal(c *ui.Context) {
 			v.buildFolderDialogStatus(c, "mail-folder-move-feedback", v.folderMove.status, v.folderMove.errMessage, "")
 		}
 		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-folder-move-cancel"), "Cancel").
-				Disabled(pending).
+			ui.Button(c.Key("mail-folder-move-cancel"), closeLabel(pending)).
 				OnClick(func() { v.folderMove.open = false })
 			submitLabel := "Move"
 			if pending {
@@ -774,9 +853,6 @@ func (v *View) buildFolderMoveModal(c *ui.Context) {
 				OnClick(v.submitFolderMove)
 		})
 	})
-	if modal.Dismissed() && pending {
-		v.folderMove.open = true
-	}
 }
 
 func (v *View) buildFolderDialogStatus(

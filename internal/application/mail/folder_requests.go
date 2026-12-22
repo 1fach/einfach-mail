@@ -41,7 +41,18 @@ func (r FolderMoveRequest) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "FolderMoveRequest(<redacted>)")
 }
 
-// FolderMutationKind is the result of a folder create, rename, or move.
+// FolderDeleteRequest deletes one folder, with its messages and subfolders,
+// by moving it to Deleted Items.
+type FolderDeleteRequest struct {
+	Folder domainmail.FolderReference
+}
+
+// Format prints the redacted form for every verb.
+func (r FolderDeleteRequest) Format(state fmt.State, _ rune) {
+	domainshared.WriteFormatted(state, "FolderDeleteRequest(<redacted>)")
+}
+
+// FolderMutationKind is the result of a folder create, rename, move, or delete.
 type FolderMutationKind int
 
 const (
@@ -55,7 +66,7 @@ const (
 	FolderOutcomeUnknownNeedsSync
 )
 
-// FolderMutationOutcome is the result of a folder create, rename, or move.
+// FolderMutationOutcome is the result of a folder create, rename, move, or delete.
 type FolderMutationOutcome struct {
 	kind      FolderMutationKind
 	reference domainmail.FolderReference

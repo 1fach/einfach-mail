@@ -28,7 +28,7 @@ func TestSetInferenceClassificationIsItsOwnWriteAction(t *testing.T) {
 	if !account.FullMailCapabilities().Supports(account.MailActionSetInferenceClassification) {
 		t.Fatal("FullMailCapabilities omits reclassifying messages")
 	}
-	if account.NewMailCapabilities(account.MailActionSendHTML + 1).Supports(account.MailActionSendHTML + 1) {
+	if account.NewMailCapabilities(account.MailActionEmptyFolder + 1).Supports(account.MailActionEmptyFolder + 1) {
 		t.Fatal("an action past the defined set must stay unsupported")
 	}
 }

@@ -23,6 +23,7 @@ const (
 	folderCreateUnknownMsg     = "The folder change may have been applied. Sync mail before trying again."
 	folderRenameUnknownMsg     = "The folder name may have changed. Sync mail before trying again."
 	folderMoveUnknownMsg       = "The folder may have moved. Sync mail before trying again."
+	folderDeleteUnknownMsg     = "The folder may have been deleted. Sync mail before trying again."
 	copyNoDestinationReason    = "Copy is unavailable because no other visible folder is available."
 	// highImportanceLabel names the importance indicator in the reader header
 	// and in a message row's accessible description.
@@ -97,7 +98,11 @@ func mailErrorMessage(err error) string {
 	case errors.Is(err, appmail.ErrFolderKindsUnresolved):
 		return "Mailbox folder roles could not be verified safely. Sync mail and try again."
 	case errors.Is(err, appmail.ErrWellKnownFolder):
-		return "Built-in mailbox folders cannot be renamed or moved."
+		return "Built-in mailbox folders cannot be renamed, moved, or deleted."
+	case errors.Is(err, appmail.ErrDeleteFolderInDeletedItems):
+		return "Folders inside Deleted Items cannot be deleted here."
+	case errors.Is(err, appmail.ErrEmptyFolderScope):
+		return "Deleted Items must be emptied with Empty Deleted Items."
 	case errors.Is(err, appmail.ErrInvalidFolderDestination):
 		return "A folder cannot be moved into itself or one of its subfolders."
 	case errors.Is(err, appmail.ErrAccountSyncRequired):
@@ -245,7 +250,7 @@ func writeRecoveryMessage(reason writeRecoveryReason) string {
 		return "The message move was confirmed, but the local cache needs synchronization."
 	case recoveryCopyCacheNeedsSync:
 		return "The copy was confirmed, but the local cache needs synchronization."
-	case recoveryFolderCreateNeedsSync, recoveryFolderRenameNeedsSync, recoveryFolderMoveNeedsSync:
+	case recoveryFolderCreateNeedsSync, recoveryFolderRenameNeedsSync, recoveryFolderMoveNeedsSync, recoveryFolderDeleteNeedsSync:
 		return folderChangeRefreshMsg
 	case recoveryFolderCreateOutcomeUnknown:
 		return folderCreateUnknownMsg
@@ -253,6 +258,8 @@ func writeRecoveryMessage(reason writeRecoveryReason) string {
 		return folderRenameUnknownMsg
 	case recoveryFolderMoveOutcomeUnknown:
 		return folderMoveUnknownMsg
+	case recoveryFolderDeleteOutcomeUnknown:
+		return folderDeleteUnknownMsg
 	default:
 		return ""
 	}

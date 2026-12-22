@@ -42,6 +42,8 @@ type emptyDeletedNotice struct {
 	// syncGen is the latest sync generation when the outcome arrived. Only a
 	// later complete sync can decide an unsettled empty and retire its notice.
 	syncGen uint64
+	// canReview offers the permission review after an access denial.
+	canReview bool
 }
 
 // emptyDeletedAvailable reports whether the command exists: the account can

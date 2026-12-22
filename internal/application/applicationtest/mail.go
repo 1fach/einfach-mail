@@ -40,6 +40,7 @@ type MailCache struct {
 	cutoff          domainshared.Option[time.Time]
 	unresolvedKinds bool
 	failures        map[string]error
+	folderFailures  map[folderFailure]error
 }
 
 // NewMailCache returns an empty cache owned by account.
@@ -51,6 +52,7 @@ func NewMailCache(account domainshared.AccountID) *MailCache {
 		writeMarkers:    make(map[domainmail.FolderReference]bool),
 		unresolvedKinds: true,
 		failures:        make(map[string]error),
+		folderFailures:  make(map[folderFailure]error),
 	}
 }
 
@@ -63,6 +65,30 @@ func (c *MailCache) Fail(method string, err error) {
 		return
 	}
 	c.failures[method] = err
+}
+
+type folderFailure struct {
+	method string
+	folder domainmail.FolderReference
+}
+
+// FailFolder makes method return err for folder only, until cleared with a nil
+// err. It applies to the write marker and cached message removal methods.
+func (c *MailCache) FailFolder(method string, folder domainmail.FolderReference, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		delete(c.folderFailures, folderFailure{method, folder})
+		return
+	}
+	c.folderFailures[folderFailure{method, folder}] = err
+}
+
+func (c *MailCache) beginFolder(method string, folder domainmail.FolderReference) error {
+	if err := c.begin(method, folder.AccountID()); err != nil {
+		return err
+	}
+	return c.folderFailures[folderFailure{method, folder}]
 }
 
 // SeedFolders stores folders as if a sync had replaced them.
@@ -765,7 +791,7 @@ func (c *MailCache) FolderWriteSyncRequired(_ context.Context, folder domainmail
 func (c *MailCache) RequireFolderWriteSync(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("RequireFolderWriteSync", folder.AccountID()); err != nil {
+	if err := c.beginFolder("RequireFolderWriteSync", folder); err != nil {
 		return err
 	}
 	if !c.hasFolderLocked(folder) {
@@ -779,7 +805,7 @@ func (c *MailCache) RequireFolderWriteSync(_ context.Context, folder domainmail.
 func (c *MailCache) ClearFolderWriteSyncRequirement(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("ClearFolderWriteSyncRequirement", folder.AccountID()); err != nil {
+	if err := c.beginFolder("ClearFolderWriteSyncRequirement", folder); err != nil {
 		return err
 	}
 	delete(c.writeMarkers, folder)
@@ -810,7 +836,7 @@ func (c *MailCache) RemoveCachedMessage(
 func (c *MailCache) RemoveCachedFolderMessages(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.begin("RemoveCachedFolderMessages", folder.AccountID()); err != nil {
+	if err := c.beginFolder("RemoveCachedFolderMessages", folder); err != nil {
 		return err
 	}
 	delete(c.messages, folder)
@@ -1075,12 +1101,16 @@ type MailProvider struct {
 	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
 	PermanentDeleteFn func() error
 	// EmptyFolderFn scripts EmptyFolder. Without it the whole folder is emptied.
-	EmptyFolderFn   func() (appmail.EmptyFolderReport, error)
-	FolderWriteFn   func(account domainshared.AccountID) (domainmail.FolderReference, error)
-	SendFn          func() error
-	CreateDraftFn   func() (domainshared.MessageID, error)
-	SendDraftFn     func() error
-	ForwardSourceFn func() (domainmail.ForwardSourceText, error)
+	EmptyFolderFn func() (appmail.EmptyFolderReport, error)
+	// DeleteFolderFn scripts DeleteFolder. Without it the delete is confirmed.
+	DeleteFolderFn func() error
+	// EmptyToDeletedFn scripts EmptyFolderToDeletedItems. Without it the whole folder is emptied.
+	EmptyToDeletedFn func() (appmail.EmptyFolderReport, error)
+	FolderWriteFn    func(account domainshared.AccountID) (domainmail.FolderReference, error)
+	SendFn           func() error
+	CreateDraftFn    func() (domainshared.MessageID, error)
+	SendDraftFn      func() error
+	ForwardSourceFn  func() (domainmail.ForwardSourceText, error)
 	// ReplyContextFn scripts ReadReplyContext. By default the source came from
 	// sender@example.test, nobody else is addressed, and a forward drops nothing.
 	ReplyContextFn func() (domainmail.ReplyContext, error)
@@ -1216,6 +1246,8 @@ func NewMailProvider() *MailProvider {
 		domainaccount.MailActionSaveDraft,
 		domainaccount.MailActionSendAttachments,
 		domainaccount.MailActionSendHTML,
+		domainaccount.MailActionDeleteFolder,
+		domainaccount.MailActionEmptyFolder,
 	)
 	return &MailProvider{
 		Capabilities: domainaccount.NewMailCapabilities(actions...),
@@ -1316,6 +1348,15 @@ func (p *MailProvider) MoveFolder(
 		return request.Folder, nil
 	}
 	return p.folderWrite("MoveFolder", account)
+}
+
+// DeleteFolder implements appmail.MailProvider.
+func (p *MailProvider) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
+	p.write("DeleteFolder")
+	if p.DeleteFolderFn != nil {
+		return p.DeleteFolderFn()
+	}
+	return nil
 }
 
 func (p *MailProvider) folderWrite(method string, account domainshared.AccountID) (domainmail.FolderReference, error) {
@@ -1516,6 +1557,19 @@ func (p *MailProvider) EmptyFolder(context.Context, domainmail.FolderReference) 
 	p.write("EmptyFolder")
 	if p.EmptyFolderFn != nil {
 		return p.EmptyFolderFn()
+	}
+	return appmail.FolderEmptiedReport(), nil
+}
+
+// EmptyFolderToDeletedItems implements appmail.MailProvider.
+func (p *MailProvider) EmptyFolderToDeletedItems(
+	context.Context,
+	domainmail.FolderReference,
+	domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	p.write("EmptyFolderToDeletedItems")
+	if p.EmptyToDeletedFn != nil {
+		return p.EmptyToDeletedFn()
 	}
 	return appmail.FolderEmptiedReport(), nil
 }

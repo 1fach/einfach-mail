@@ -562,6 +562,48 @@ func (p *Provider) EmptyFolder(
 	return appmail.FolderEmptiedReport(), nil
 }
 
+// EmptyFolderToDeletedItems moves the direct messages of folder to Deleted
+// Items with EmptyFolder DeleteType MoveToDeletedItems, leaving its subfolders
+// alone, so the user can recover them. It is one request on Exchange 2010 and
+// later; an older server fails before any request is built. The request is
+// sent once. Per docs/ews-design.md section 5 it makes no read-receipt check
+// and scans nothing first.
+func (p *Provider) EmptyFolderToDeletedItems(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	deletedItems domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	session, err := p.requireSession(folder.AccountID())
+	if err != nil {
+		return appmail.EmptyFolderReport{}, err
+	}
+	if deletedItems.AccountID() != folder.AccountID() {
+		return appmail.EmptyFolderReport{}, appshared.ErrAccountMismatch
+	}
+	resp, err := ews.Call[wire.SimpleResponse](ctx, session.ews, wire.EmptyFolder{
+		Type:             wire.DeleteMoveToDeletedItems,
+		DeleteSubFolders: false,
+		Folders:          wire.FolderIDs{wire.FolderID{ID: folder.FolderID().Value()}},
+	})
+	if err != nil {
+		if isUncertainEWSWriteError(err) {
+			return appmail.EmptyFolderReport{}, fmt.Errorf("%w: %w", appmail.ErrEmptyFolderOutcomeUnknown, err)
+		}
+		return appmail.EmptyFolderReport{}, mapCommonError(err)
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return appmail.EmptyFolderReport{}, appmail.ErrEmptyFolderOutcomeUnknown
+	}
+	if msgErr := msg.Err(); msgErr != nil {
+		if wire.HasCode(msgErr, wire.CodeTimeoutExpired, wire.CodeInternalServerError) {
+			return appmail.EmptyFolderReport{}, fmt.Errorf("%w: %w", appmail.ErrEmptyFolderOutcomeUnknown, msgErr)
+		}
+		return appmail.EmptyFolderReport{}, mapMessageUpdateResponseError(msgErr)
+	}
+	return appmail.FolderEmptiedReport(), nil
+}
+
 // PermanentDeleteMessage deletes a message with DeleteItem HardDelete, which
 // no client can recover. ErrorItemNotFound is a definite failure and not a
 // confirmation: another client may have moved the message, and reporting a

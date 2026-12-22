@@ -7,8 +7,12 @@
 \*   - internal/application/mail/send.go            (reserveSend, stageSendMarker, finish*)
 \*   - internal/application/mail/drafts.go          (SaveNewDraft, RecoverPendingDraftCreation,
 \*                                                   SendSavedDraft, prepareDraftWrite)
-\*   - internal/application/mail/empty_folder.go    (EmptyDeletedItems, settleEmptyFolder)
-\*   - internal/application/mail/folders.go         (prepareFolderWrite, finishFolderWrite)
+\*   - internal/application/mail/empty_folder.go    (EmptyDeletedItems, settleEmptyFolder,
+\*                                                   EmptyFolder, stageEmptyFolder,
+\*                                                   settleEmptyFolderToDeletedItems)
+\*   - internal/application/mail/folders.go         (prepareFolderWrite, finishFolderWrite;
+\*                                                   CreateFolder, RenameFolder, MoveFolder,
+\*                                                   DeleteFolder)
 \*   - internal/application/mail/sync.go            (SynchronizeAccount, synchronizeReserved)
 \*   - internal/persistence/mail/pending_send.go    (mail_pending_send)
 \*   - internal/persistence/mail/pending_draft.go   (mail_pending_draft_creation)
@@ -31,6 +35,9 @@ Folders == {Drafts, DeletedItems}
 SyncOrder == <<Drafts, DeletedItems>>
 None == "none"
 Outcomes == {"ok", "rejected", "unknown"}
+\* EmptyFolder also learns that nothing moved ("noop": EmptyFolderNothing or a
+\* report that changed nothing), which leaves the server as it was.
+EdOutcomes == Outcomes \cup {"noop"}
 \* "ok" and "unknown" may have changed the server; "rejected" did not.
 MayHaveChanged(o) == o \in {"ok", "unknown"}
 
@@ -41,7 +48,7 @@ VARIABLES
     pc,             \* [Procs -> phase]
     opFolder,       \* [Procs -> Folders \cup {None}]
     opKind,         \* [Procs -> {"none", "single", "saved", "draft"}]
-    opOut,          \* [Procs -> Outcomes \cup {None}] provider answer
+    opOut,          \* [Procs -> EdOutcomes \cup {None}] provider answer
     afterFolderWrite, \* [Procs -> BOOLEAN] SynchronizeAccount called by finishFolderWrite
     syncIdx,        \* [Procs -> 0..Len(SyncOrder)+1]
 
@@ -78,8 +85,10 @@ Phases == {
     "idle",
     \* folder write: EmptyDeletedItems, UpdateServerDraft, DiscardServerDraft, message writes
     "fw_reserved", "fw_ready", "fw_writable", "fw_marked", "fw_dispatched",
-    \* folder hierarchy write: CreateFolder, RenameFolder, MoveFolder
+    \* folder hierarchy write: CreateFolder, RenameFolder, MoveFolder, DeleteFolder
     "hw_reserved", "hw_ready", "hw_dispatched", "hw_sync_pending",
+    \* EmptyFolder: the folder's messages move to Deleted Items, two folders at once
+    "ed_reserved", "ed_checked", "ed_src_marked", "ed_marked", "ed_dispatched",
     \* SynchronizeAccount
     "s_reserved", "s_tree", "s_folders", "s_done",
     \* send-like writes: SendMessage/ReplyToMessage, SendSavedDraft, ReplyAllToMessage/ForwardMessage
@@ -97,7 +106,7 @@ TypeOK ==
     /\ pc \in [Procs -> Phases]
     /\ opFolder \in [Procs -> Folders \cup {None}]
     /\ opKind \in [Procs -> {"none", "single", "saved", "draft"}]
-    /\ opOut \in [Procs -> Outcomes \cup {None}]
+    /\ opOut \in [Procs -> EdOutcomes \cup {None}]
     /\ afterFolderWrite \in [Procs -> BOOLEAN]
     /\ syncIdx \in [Procs -> 0..(Len(SyncOrder) + 1)]
     /\ resAccount \in Procs \cup {None}
@@ -234,7 +243,98 @@ FolderWriteFinish(p) ==
                    draftInDoubt, restarts>>
 
 -----------------------------------------------------------------------------
-\* Folder hierarchy writes (folders.go CreateFolder, RenameFolder, MoveFolder).
+\* Dual-folder EmptyFolder (empty_folder.go EmptyFolder, stageEmptyFolder,
+\* settleEmptyFolderToDeletedItems). The model empties Drafts into DeletedItems:
+\* ReserveFolders takes both atomically, both get a durable marker before the
+\* single dispatch, and Deleted Items keeps its marker after messages moved into
+\* it until a sync lists them. Emptying Deleted Items itself is refused
+\* (ErrEmptyFolderScope) and changes no state, so it is not modelled.
+
+\* ReserveFolders(Drafts, DeletedItems): refuses while either folder or the
+\* account is reserved; takes both or neither.
+EmptyToDeletedReserve(p) ==
+    /\ pc[p] = "idle"
+    /\ resAccount = None
+    /\ resFolder[Drafts] = None
+    /\ resFolder[DeletedItems] = None
+    /\ resFolder' = [f \in Folders |-> p]
+    /\ Goto(p, "ed_reserved")
+    /\ opFolder' = [opFolder EXCEPT ![p] = Drafts]
+    /\ UNCHANGED <<opKind, opOut, afterFolderWrite, syncIdx, resAccount, mailSyncReady,
+                   durableVars, ghostVars, restarts>>
+
+\* stageEmptyFolder: the sync-ready check, the repeated hierarchy checks, and
+\* ensureFoldersWritable for both folders, all under the reservation.
+EmptyToDeletedCheck(p) ==
+    /\ pc[p] = "ed_reserved"
+    /\ IF mailSyncReady /\ ~folderMarker[Drafts] /\ ~folderMarker[DeletedItems]
+       THEN \/ /\ Goto(p, "ed_checked")
+               /\ UNCHANGED <<localVars, resAccount, resFolder>>
+            \/ ReleaseAndIdle(p)   \* the fresh hierarchy or the Deleted Items role refused
+       ELSE ReleaseAndIdle(p)
+    /\ UNCHANGED <<mailSyncReady, durableVars, ghostVars, restarts>>
+
+\* RequireFolderWriteSync(folder): the first marker; a cache failure refuses.
+EmptyToDeletedMarkSource(p) ==
+    /\ pc[p] = "ed_checked"
+    /\ \/ /\ folderMarker' = [folderMarker EXCEPT ![Drafts] = TRUE]
+          /\ Goto(p, "ed_src_marked")
+          /\ UNCHANGED <<localVars, resAccount, resFolder>>
+       \/ /\ ReleaseAndIdle(p)
+          /\ UNCHANGED folderMarker
+    /\ UNCHANGED <<mailSyncReady, pendingSend, pendingDraft, ghostVars, restarts>>
+
+\* RequireFolderWriteSync(deletedItems): the second marker. When it fails the
+\* first is cleared (clearFolderMarkerAfter, which may itself fail) and nothing
+\* is sent.
+EmptyToDeletedMarkDestination(p) ==
+    /\ pc[p] = "ed_src_marked"
+    /\ \/ /\ folderMarker' = [folderMarker EXCEPT ![DeletedItems] = TRUE]
+          /\ Goto(p, "ed_marked")
+          /\ UNCHANGED <<localVars, resAccount, resFolder>>
+       \/ /\ \/ folderMarker' = [folderMarker EXCEPT ![Drafts] = FALSE]
+             \/ UNCHANGED folderMarker
+          /\ ReleaseAndIdle(p)
+    /\ UNCHANGED <<mailSyncReady, pendingSend, pendingDraft, ghostVars, restarts>>
+
+\* The single EmptyFolderToDeletedItems request. Never retried. Both folders may
+\* differ from the cache afterwards: the source lost messages and Deleted Items
+\* gained them.
+EmptyToDeletedDispatch(p) ==
+    /\ pc[p] = "ed_marked"
+    /\ \E o \in EdOutcomes :
+          /\ opOut' = [opOut EXCEPT ![p] = o]
+          /\ folderStale' = IF MayHaveChanged(o) THEN [f \in Folders |-> TRUE] ELSE folderStale
+    /\ Goto(p, "ed_dispatched")
+    /\ UNCHANGED <<opFolder, opKind, afterFolderWrite, syncIdx, resAccount, resFolder,
+                   mailSyncReady, durableVars, hierarchyStale, sendInDoubt, draftInDoubt, restarts>>
+
+\* settleEmptyFolderToDeletedItems and the definite-failure path:
+\*  - ok (every message moved): the source's rows and marker go together
+\*    (RemoveCachedFolderMessages) or the drop fails and both stay. Deleted
+\*    Items keeps its marker and its stale flag until a sync lists the messages.
+\*  - noop / rejected: nothing moved; each marker clear may fail.
+\*  - unknown (and a partial report): both markers stay.
+EmptyToDeletedFinish(p) ==
+    /\ pc[p] = "ed_dispatched"
+    /\ CASE opOut[p] = "ok" ->
+              \/ /\ folderMarker' = [folderMarker EXCEPT ![Drafts] = FALSE]
+                 /\ folderStale' = [folderStale EXCEPT ![Drafts] = FALSE]
+              \/ UNCHANGED <<folderMarker, folderStale>>
+         [] opOut[p] \in {"noop", "rejected"} ->
+              /\ \E clearSource, clearDestination \in BOOLEAN :
+                    folderMarker' = [folderMarker EXCEPT ![Drafts] = @ /\ ~clearSource,
+                                                          ![DeletedItems] = @ /\ ~clearDestination]
+              /\ UNCHANGED folderStale
+         [] OTHER -> UNCHANGED <<folderMarker, folderStale>>
+    /\ ReleaseAndIdle(p)
+    /\ UNCHANGED <<mailSyncReady, pendingSend, pendingDraft, hierarchyStale, sendInDoubt,
+                   draftInDoubt, restarts>>
+
+-----------------------------------------------------------------------------
+\* Folder hierarchy writes (folders.go CreateFolder, RenameFolder, MoveFolder,
+\* DeleteFolder). DeleteFolder moves the folder to Deleted Items and goes through
+\* the same prepareFolderWrite / finishFolderWrite path as the others.
 \* The checkFolderWrite pre-check before the reservation changes no state.
 
 HierarchyWriteReserve(p) ==
@@ -620,6 +720,12 @@ Next ==
         \/ FolderWriteRequireMarker(p)
         \/ FolderWriteDispatch(p)
         \/ FolderWriteFinish(p)
+        \/ EmptyToDeletedReserve(p)
+        \/ EmptyToDeletedCheck(p)
+        \/ EmptyToDeletedMarkSource(p)
+        \/ EmptyToDeletedMarkDestination(p)
+        \/ EmptyToDeletedDispatch(p)
+        \/ EmptyToDeletedFinish(p)
         \/ HierarchyWriteReserve(p)
         \/ HierarchyWriteCheck(p)
         \/ HierarchyWriteDispatch(p)
@@ -663,14 +769,19 @@ AccountPhases == {"hw_reserved", "hw_ready", "hw_dispatched",
                   "sd_ready", "sd_prepared", "sd_send_staged", "sd_send_dispatched",
                   "rs_reserved", "dc_reserved", "dc_checked", "dc_staged", "dc_dispatched",
                   "rd_reserved"}
+EmptyToDeletedPhases == {"ed_reserved", "ed_checked", "ed_src_marked", "ed_marked", "ed_dispatched"}
 FolderPhases == {"fw_reserved", "fw_ready", "fw_writable", "fw_marked", "fw_dispatched"}
+                \cup EmptyToDeletedPhases
 
 \* An account reservation never overlaps another account reservation or any
-\* folder reservation, and two writes never hold the same folder.
+\* folder reservation, and two writes never hold the same folder. An EmptyFolder
+\* holds both folders for its whole run, so no other folder write overlaps it.
 ReservationMutualExclusion ==
     \A p, q \in Procs :
         /\ (p /= q /\ pc[p] \in AccountPhases) => pc[q] \notin AccountPhases \cup FolderPhases
         /\ (p /= q /\ pc[p] \in FolderPhases /\ pc[q] \in FolderPhases) => opFolder[p] /= opFolder[q]
+        /\ (p /= q /\ pc[p] \in EmptyToDeletedPhases) => pc[q] \notin FolderPhases
+        /\ pc[p] \in EmptyToDeletedPhases => (resFolder[Drafts] = p /\ resFolder[DeletedItems] = p)
 
 \* A folder write is dispatched only while the account synced since the last
 \* uncertain write and the folder has no unreconciled earlier write.
@@ -680,6 +791,14 @@ NoFolderWriteOnUnreconciledFolder ==
             /\ ~folderStale[opFolder[p]]
             /\ ~hierarchyStale
             /\ folderMarker[opFolder[p]]
+
+\* EmptyFolder is dispatched only with both folders reconciled and both markers
+\* committed.
+NoEmptyToDeletedOnUnreconciledFolders ==
+    \A p \in Procs :
+        pc[p] = "ed_marked" =>
+            /\ \A f \in Folders : ~folderStale[f] /\ folderMarker[f]
+            /\ ~hierarchyStale
 
 \* A folder whose server state may differ from the cache stays blocked, by its
 \* durable marker or by an unready account sync, across crash and restart.

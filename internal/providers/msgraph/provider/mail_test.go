@@ -217,22 +217,23 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 	destRef := domainmail.NewFolderReference(accountID, destID)
 	msgID, _ := shared.NewMessageID("msg-1")
 
-	// RenameFolder & MoveFolder stay unsupported without hitting HTTP.
+	// All five folder actions are advertised.
 	mailCaps, err := p.MailCapabilities(context.Background(), accountID)
-	if err != nil || !mailCaps.Supports(domainaccount.MailActionSend) || !mailCaps.Supports(domainaccount.MailActionMarkFolderRead) ||
-		mailCaps.Supports(domainaccount.MailActionRenameFolder) {
+	if err != nil || !mailCaps.Supports(domainaccount.MailActionSend) || !mailCaps.Supports(domainaccount.MailActionMarkFolderRead) {
 		t.Fatalf("unexpected MailCapabilities: %v, err=%v", mailCaps, err)
 	}
+	for _, action := range []domainaccount.MailAction{
+		domainaccount.MailActionCreateFolder,
+		domainaccount.MailActionRenameFolder,
+		domainaccount.MailActionMoveFolder,
+		domainaccount.MailActionDeleteFolder,
+		domainaccount.MailActionEmptyFolder,
+	} {
+		if !mailCaps.Supports(action) {
+			t.Fatalf("MailCapabilities lacks %v: %v", action, mailCaps)
+		}
+	}
 	folderName, _ := domainmail.NewFolderDisplayName("Projects")
-	if _, err := p.RenameFolder(context.Background(), accountID, appmail.FolderRenameRequest{Folder: srcRef, DisplayName: folderName}, srcRef); !errors.Is(err, appshared.ErrUnsupportedOperation) {
-		t.Fatalf("RenameFolder err = %v, want ErrUnsupportedOperation", err)
-	}
-	if _, err := p.MoveFolder(context.Background(), accountID, appmail.FolderMoveRequest{Folder: srcRef, Destination: destRef}); !errors.Is(err, appshared.ErrUnsupportedOperation) {
-		t.Fatalf("MoveFolder err = %v, want ErrUnsupportedOperation", err)
-	}
-	if writeHits.Load() != 0 {
-		t.Fatalf("unsupported folder writes hit server %d times", writeHits.Load())
-	}
 
 	// CreateFolder succeeds.
 	createdRef, err := p.CreateFolder(context.Background(), accountID, appmail.FolderCreateRequest{DisplayName: folderName})

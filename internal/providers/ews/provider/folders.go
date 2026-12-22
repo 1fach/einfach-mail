@@ -12,7 +12,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/providers/ews"
-	"einfach-mail/internal/providers/ews/transport"
 	"einfach-mail/internal/providers/ews/wire"
 )
 
@@ -211,7 +210,8 @@ func (p *Provider) RenameFolder(
 	}
 
 	updated, err := p.tryUpdateFolderName(ctx, session, folderID, changeKey, request.DisplayName.Value())
-	if err != nil && isStaleFolderKeyError(err) {
+	var stale *staleFolderKeyError
+	if errors.As(err, &stale) {
 		// Stale ChangeKey rejected pre-execution: refresh once and retry.
 		refreshed, refreshErr := session.fetchSingleFolder(ctx, folderID)
 		if refreshErr != nil {
@@ -221,6 +221,9 @@ func (p *Provider) RenameFolder(
 			return domainmail.FolderReference{}, appmail.ErrFolderHierarchyChanged
 		}
 		updated, err = p.tryUpdateFolderName(ctx, session, folderID, refreshed.FolderID.ChangeKey, request.DisplayName.Value())
+	}
+	if errors.As(err, &stale) {
+		return domainmail.FolderReference{}, mapFolderResponseError(stale.cause)
 	}
 	if err != nil {
 		return domainmail.FolderReference{}, err
@@ -253,7 +256,10 @@ func (p *Provider) tryUpdateFolderName(
 		return wire.Folder{}, appmail.ErrFolderWriteOutcomeUnknown
 	}
 	if msgErr := msg.Err(); msgErr != nil {
-		return wire.Folder{}, msgErr
+		if isStaleFolderKeyError(msgErr) {
+			return wire.Folder{}, &staleFolderKeyError{cause: msgErr}
+		}
+		return wire.Folder{}, mapFolderResponseError(msgErr)
 	}
 	updated, err := msg.Folders.Single()
 	if err != nil || updated.FolderID.ID == "" {
@@ -299,6 +305,39 @@ func (p *Provider) MoveFolder(
 		return domainmail.FolderReference{}, appmail.ErrFolderWriteOutcomeUnknown
 	}
 	return domainmail.NewFolderReference(accountID, fid), nil
+}
+
+// DeleteFolder implements [appmail.MailProvider]. It moves the folder, with its
+// messages and subfolders, to Deleted Items with DeleteType MoveToDeletedItems,
+// so the user can recover it. The request is sent once and never replayed.
+func (p *Provider) DeleteFolder(
+	ctx context.Context,
+	accountID domainshared.AccountID,
+	folder domainmail.FolderReference,
+) error {
+	session, err := p.requireSession(accountID)
+	if err != nil {
+		return err
+	}
+	if folder.AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	resp, err := ews.Call[wire.SimpleResponse](ctx, session.ews, wire.DeleteFolder{
+		Type:    wire.DeleteMoveToDeletedItems,
+		Folders: wire.FolderIDs{wire.FolderID{ID: folder.FolderID().Value()}},
+	})
+	if err != nil {
+		return mapFolderWriteError(err)
+	}
+	msg, err := resp.Messages.Single()
+	if err != nil {
+		return appmail.ErrFolderWriteOutcomeUnknown
+	}
+	if msgErr := msg.Err(); msgErr != nil {
+		return mapFolderResponseError(msgErr)
+	}
+	session.forgetFolder(folder.FolderID().Value())
+	return nil
 }
 
 // WellKnownFolder implements [appmail.MailProvider].
@@ -689,14 +728,23 @@ func folderParentMatches(wf wire.Folder, expectedParentID string) bool {
 	return wf.ParentFolderID.ID == expectedParentID
 }
 
+// staleFolderKeyError is a ChangeKey Exchange rejected before it ran the
+// update, so RenameFolder may refresh the key and send once more.
+type staleFolderKeyError struct{ cause error }
+
+func (e *staleFolderKeyError) Error() string { return e.cause.Error() }
+
+func (e *staleFolderKeyError) Unwrap() error { return e.cause }
+
 func isStaleFolderKeyError(err error) bool {
 	return wire.HasCode(err, "ErrorIrresolvableConflict", "ErrorStaleObject", "ErrorInvalidChangeKey")
 }
 
+// mapFolderWriteError maps a transport or SOAP failure of a folder write.
+// Anything that may follow a request the server received is an unknown
+// outcome; a version refusal, which happens before any bytes exist, is not.
 func mapFolderWriteError(err error) error {
-	if errors.Is(err, transport.ErrOutcomeUnknown) ||
-		errors.Is(err, context.Canceled) ||
-		errors.Is(err, context.DeadlineExceeded) {
+	if isUncertainEWSWriteError(err) {
 		return fmt.Errorf("%w: %w", appmail.ErrFolderWriteOutcomeUnknown, err)
 	}
 	if wire.HasCode(err, wire.CodeFolderNotFound) {
@@ -705,7 +753,13 @@ func mapFolderWriteError(err error) error {
 	return mapCommonError(err)
 }
 
+// mapFolderResponseError maps the error of a folder write's response message.
+// A timeout or internal server error may follow an applied write, so it is an
+// unknown outcome like a lost connection.
 func mapFolderResponseError(err error) error {
+	if wire.HasCode(err, wire.CodeTimeoutExpired, wire.CodeInternalServerError) || isUncertainEWSWriteError(err) {
+		return fmt.Errorf("%w: %w", appmail.ErrFolderWriteOutcomeUnknown, err)
+	}
 	if wire.HasCode(err, wire.CodeFolderNotFound) {
 		return fmt.Errorf("%w: %w", appmail.ErrFolderNotFound, err)
 	}

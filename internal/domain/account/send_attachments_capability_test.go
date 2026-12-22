@@ -27,7 +27,7 @@ func TestSendAttachmentsIsAWriteCapability(t *testing.T) {
 	if got := only.String(); got != "MailCapabilities[SendAttachments]" {
 		t.Fatalf("String() = %q, want MailCapabilities[SendAttachments]", got)
 	}
-	if account.NewMailCapabilities(account.MailActionSendHTML + 1).Supports(account.MailActionSendHTML + 1) {
-		t.Fatal("an action past SendHTML must stay unsupported")
+	if account.NewMailCapabilities(account.MailActionEmptyFolder + 1).Supports(account.MailActionEmptyFolder + 1) {
+		t.Fatal("an action past the defined set must stay unsupported")
 	}
 }

@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"errors"
-	"slices"
 
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
@@ -97,9 +96,6 @@ func (p *Provider) RenameFolder(
 	if request.Folder.AccountID() != accountID || expectedParent.AccountID() != accountID {
 		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
 	}
-	if !slices.Contains(wire.GraphMailActions(), domainaccount.MailActionRenameFolder) {
-		return domainmail.FolderReference{}, appshared.ErrUnsupportedOperation
-	}
 	return p.runFolderWriteOp(ctx, accountID, func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error) {
 		return p.api.RenameFolder(opCtx, accountID, wire.FolderRenameRequest{
 			Folder:         request.Folder,
@@ -118,15 +114,28 @@ func (p *Provider) MoveFolder(
 	if request.Folder.AccountID() != accountID || request.Destination.AccountID() != accountID {
 		return domainmail.FolderReference{}, appshared.ErrAccountMismatch
 	}
-	if !slices.Contains(wire.GraphMailActions(), domainaccount.MailActionMoveFolder) {
-		return domainmail.FolderReference{}, appshared.ErrUnsupportedOperation
-	}
 	return p.runFolderWriteOp(ctx, accountID, func(opCtx context.Context, token *auth.AccessToken) (wire.FolderWriteResult, error) {
 		return p.api.MoveFolder(opCtx, accountID, wire.FolderMoveRequest{
 			Folder:      request.Folder,
 			Destination: request.Destination,
 		}, token)
 	})
+}
+
+// DeleteFolder moves a mail folder, with its messages and subfolders, to
+// Deleted Items. It is sent once and never retried.
+func (p *Provider) DeleteFolder(
+	ctx context.Context,
+	accountID shared.AccountID,
+	folder domainmail.FolderReference,
+) error {
+	if folder.AccountID() != accountID {
+		return appshared.ErrAccountMismatch
+	}
+	_, err := runMailOp(ctx, p, accountID, func(opCtx context.Context, token *auth.AccessToken) (struct{}, error) {
+		return struct{}{}, p.api.DeleteFolder(opCtx, folder, token)
+	})
+	return err
 }
 
 // MessageDeltaPage loads one page of folder message changes or a validated 410 reset.
@@ -353,17 +362,51 @@ func (p *Provider) EmptyFolder(
 		if result.InvalidateAccessToken {
 			p.session.InvalidateAccessTokenIfCurrent(accountID, token)
 		}
-		c := result.Counts
-		if c.Total == 0 {
-			return appmail.NothingToEmptyReport(), nil
-		}
-		counts, err := appmail.NewEmptyFolderCounts(c.Deleted, c.Failed, c.Uncertain, c.NotAttempted)
-		if err != nil || counts.Total() != c.Total {
-			return appmail.EmptyFolderReport{}, appshared.ErrInvalidResponse
-		}
-		return appmail.EmptyItemsReport(counts), nil
+		return emptyFolderReport(result.Counts)
 	})
 	return res, mapRuntimeError(err)
+}
+
+// EmptyFolderToDeletedItems moves the direct messages of folder to deletedItems
+// through batched move requests, none of which is retried.
+func (p *Provider) EmptyFolderToDeletedItems(
+	ctx context.Context,
+	folder domainmail.FolderReference,
+	deletedItems domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	accountID := folder.AccountID()
+	if deletedItems.AccountID() != accountID {
+		return appmail.EmptyFolderReport{}, appshared.ErrAccountMismatch
+	}
+	res, err := runtime.Run(ctx, p.coordinator, func(opCtx context.Context) (appmail.EmptyFolderReport, error) {
+		token, err := p.ensureAccessToken(opCtx, accountID)
+		if err != nil {
+			return appmail.EmptyFolderReport{}, mapMailAccessTokenError(err)
+		}
+		result, err := p.api.EmptyFolderToDeletedItems(opCtx, folder, deletedItems, token)
+		if err != nil {
+			p.invalidateOnRejectedToken(accountID, token, err)
+			return appmail.EmptyFolderReport{}, mapMailGraphError(err)
+		}
+		if result.InvalidateAccessToken {
+			p.session.InvalidateAccessTokenIfCurrent(accountID, token)
+		}
+		return emptyFolderReport(result.Counts)
+	})
+	return res, mapRuntimeError(err)
+}
+
+// emptyFolderReport converts the counts of one empty-folder run into the
+// provider-neutral report.
+func emptyFolderReport(c wire.EmptyFolderCounts) (appmail.EmptyFolderReport, error) {
+	if c.Total == 0 {
+		return appmail.NothingToEmptyReport(), nil
+	}
+	counts, err := appmail.NewEmptyFolderCounts(c.Deleted, c.Failed, c.Uncertain, c.NotAttempted)
+	if err != nil || counts.Total() != c.Total {
+		return appmail.EmptyFolderReport{}, appshared.ErrInvalidResponse
+	}
+	return appmail.EmptyItemsReport(counts), nil
 }
 
 // CopyMessage copies messageID into destination without retrying.

@@ -199,6 +199,7 @@ func (v *View) finishSync(
 		v.writeRecovery = recoveryNone
 		v.reconcilePermanentDelete()
 		v.retireEmptyDeletedNotice(gen)
+		v.retireEmptyFolderNotice(gen)
 		v.moveFeedback = messageWriteStatus{}
 		v.wellKnownFeedback = messageWriteStatus{}
 		v.junkFeedback = messageWriteStatus{}

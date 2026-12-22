@@ -530,6 +530,15 @@ type MailProvider interface {
 		accountID domainshared.AccountID,
 		request FolderMoveRequest,
 	) (domainmail.FolderReference, error)
+	// DeleteFolder moves one folder, with its messages and subfolders, to
+	// Deleted Items. It returns nil only when the provider confirmed it. A
+	// request that may have reached the server fails with
+	// ErrFolderWriteOutcomeUnknown. It is never retried.
+	DeleteFolder(
+		ctx context.Context,
+		accountID domainshared.AccountID,
+		folder domainmail.FolderReference,
+	) error
 	// MessageDeltaPage loads one page of folder changes, or a reset when the
 	// cursor expired. continuation is None for the initial query; resumed
 	// links are validated before the user's credential is attached.
@@ -649,6 +658,18 @@ type MailProvider interface {
 	// reached the server fails with ErrEmptyFolderOutcomeUnknown. It is never
 	// retried.
 	EmptyFolder(ctx context.Context, folder domainmail.FolderReference) (EmptyFolderReport, error)
+	// EmptyFolderToDeletedItems moves the direct messages of folder to
+	// deletedItems and leaves its subfolders, so the user can recover them. A
+	// provider that refuses a folder it cannot take in one run fails with
+	// *EmptyFolderTooLargeError, and one that cannot make the read-receipt
+	// behavior safe fails with ErrReadReceiptRisk, both before any write. A
+	// request that may have reached the server fails with
+	// ErrEmptyFolderOutcomeUnknown. It is never retried.
+	EmptyFolderToDeletedItems(
+		ctx context.Context,
+		folder domainmail.FolderReference,
+		deletedItems domainmail.FolderReference,
+	) (EmptyFolderReport, error)
 	// CopyMessage copies one message and returns the confirmed, different
 	// destination ID, or ErrCopyOutcomeUnknown.
 	CopyMessage(
