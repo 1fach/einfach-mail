@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"html"
 	"slices"
 	"strings"
 	"unicode"
@@ -37,18 +38,19 @@ func (ReplySource) String() string { return "ReplySource(" + shared.Redacted + "
 // Format prints the redacted form for every verb.
 func (s ReplySource) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, s.String()) }
 
-// Draft is an in-memory plain-text message ready for explicit submission.
+// Draft is an in-memory message ready for explicit submission. Its body is plain
+// text unless the draft is given an HTML body.
 type Draft struct {
 	recipient   Recipient
 	subject     Subject
-	body        string
+	body        OutgoingBody
 	from        shared.Option[Recipient]
 	attachments []OutgoingAttachment
 }
 
 // NewDraft creates a message draft with a validated recipient and subject.
 func NewDraft(recipient Recipient, subject Subject, body string) Draft {
-	return Draft{recipient: recipient, subject: subject, body: body}
+	return Draft{recipient: recipient, subject: subject, body: NewPlainOutgoingBody(body)}
 }
 
 // Recipient returns the recipient address.
@@ -57,8 +59,18 @@ func (d Draft) Recipient() Recipient { return d.recipient }
 // Subject returns the subject.
 func (d Draft) Subject() Subject { return d.subject }
 
-// Body returns the plain-text message body.
-func (d Draft) Body() string { return d.body }
+// Body returns the plain-text message body, or the plain-text companion of an
+// HTML body.
+func (d Draft) Body() string { return d.body.plain }
+
+// WithOutgoingBody returns a copy that sends body in place of its plain text.
+func (d Draft) WithOutgoingBody(body OutgoingBody) Draft {
+	d.body = body
+	return d
+}
+
+// OutgoingBody returns the body the provider sends.
+func (d Draft) OutgoingBody() OutgoingBody { return d.body }
 
 // WithFrom returns a copy that is sent from one of the account's own
 // addresses instead of its primary address. The application checks the address
@@ -119,20 +131,30 @@ func (d Draft) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, d.
 // ReplyDraft is an in-memory plain-text reply to a cached message.
 type ReplyDraft struct {
 	source ReplySource
-	body   string
+	body   OutgoingBody
 	from   shared.Option[Recipient]
 }
 
 // NewReplyDraft creates a reply draft with its source message and plain-text body.
 func NewReplyDraft(source ReplySource, body string) ReplyDraft {
-	return ReplyDraft{source: source, body: body}
+	return ReplyDraft{source: source, body: NewPlainOutgoingBody(body)}
 }
 
 // Source returns the source whose reply recipients the provider uses.
 func (d ReplyDraft) Source() ReplySource { return d.source }
 
-// Body returns the plain-text reply body.
-func (d ReplyDraft) Body() string { return d.body }
+// Body returns the plain-text reply body, or the plain-text companion of an
+// HTML body.
+func (d ReplyDraft) Body() string { return d.body.plain }
+
+// WithOutgoingBody returns a copy that sends body in place of its plain text.
+func (d ReplyDraft) WithOutgoingBody(body OutgoingBody) ReplyDraft {
+	d.body = body
+	return d
+}
+
+// OutgoingBody returns the body the provider sends.
+func (d ReplyDraft) OutgoingBody() OutgoingBody { return d.body }
 
 // WithFrom returns a copy that is sent from one of the account's own
 // addresses instead of its primary address. The application checks the address
@@ -161,14 +183,14 @@ func (d ReplyDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(stat
 type ReplyAllDraft struct {
 	source     ReplySource
 	recipients ReplyAllRecipients
-	body       PlainTextBody
+	body       OutgoingBody
 	from       shared.Option[Recipient]
 }
 
 // NewReplyAllDraft creates a reply-all draft with its source message, the
 // recipients the user was shown, and a plain-text body.
 func NewReplyAllDraft(source ReplySource, recipients ReplyAllRecipients, body PlainTextBody) ReplyAllDraft {
-	return ReplyAllDraft{source: source, recipients: recipients, body: body}
+	return ReplyAllDraft{source: source, recipients: recipients, body: NewPlainOutgoingBody(body.text)}
 }
 
 // Source returns the source message being replied to.
@@ -177,8 +199,18 @@ func (d ReplyAllDraft) Source() ReplySource { return d.source }
 // Recipients returns the exact recipient set the draft is sent to.
 func (d ReplyAllDraft) Recipients() ReplyAllRecipients { return d.recipients }
 
-// Body returns the plain-text reply body.
-func (d ReplyAllDraft) Body() PlainTextBody { return d.body }
+// Body returns the plain-text reply body, or the plain-text companion of an
+// HTML body.
+func (d ReplyAllDraft) Body() PlainTextBody { return NewPlainTextBody(d.body.plain) }
+
+// WithOutgoingBody returns a copy that sends body in place of its plain text.
+func (d ReplyAllDraft) WithOutgoingBody(body OutgoingBody) ReplyAllDraft {
+	d.body = body
+	return d
+}
+
+// OutgoingBody returns the body the provider sends.
+func (d ReplyAllDraft) OutgoingBody() OutgoingBody { return d.body }
 
 // WithFrom returns a copy that is sent from one of the account's own
 // addresses instead of its primary address. The application checks the address
@@ -207,14 +239,14 @@ func (d ReplyAllDraft) Format(state fmt.State, _ rune) { shared.WriteFormatted(s
 type ForwardDraft struct {
 	source     ReplySource
 	recipients Recipients
-	note       PlainTextBody
+	note       OutgoingBody
 	from       shared.Option[Recipient]
 }
 
 // NewForwardDraft creates a forward draft with a cached source, validated
 // recipients, and a plain-text note.
 func NewForwardDraft(source ReplySource, recipients Recipients, note PlainTextBody) ForwardDraft {
-	return ForwardDraft{source: source, recipients: recipients, note: note}
+	return ForwardDraft{source: source, recipients: recipients, note: NewPlainOutgoingBody(note.text)}
 }
 
 // Source returns the source message to forward.
@@ -223,8 +255,18 @@ func (d ForwardDraft) Source() ReplySource { return d.source }
 // Recipients returns the non-empty validated recipient list.
 func (d ForwardDraft) Recipients() Recipients { return d.recipients }
 
-// Note returns the user's plain-text note.
-func (d ForwardDraft) Note() PlainTextBody { return d.note }
+// Note returns the user's plain-text note, or the plain-text companion of an
+// HTML note.
+func (d ForwardDraft) Note() PlainTextBody { return NewPlainTextBody(d.note.plain) }
+
+// WithOutgoingBody returns a copy whose note is body.
+func (d ForwardDraft) WithOutgoingBody(body OutgoingBody) ForwardDraft {
+	d.note = body
+	return d
+}
+
+// OutgoingBody returns the user's note, which Compose prepends to the source.
+func (d ForwardDraft) OutgoingBody() OutgoingBody { return d.note }
 
 // WithFrom returns a copy that is sent from one of the account's own
 // addresses instead of its primary address. The application checks the address
@@ -244,17 +286,35 @@ func (d ForwardDraft) PendingSend(attempt SendAttempt, sourceSubject shared.Opti
 
 // Compose joins the user's note and a verified source snapshot into the
 // transient forward request.
+//
+// An HTML note composes both parts of the body: the plain-text companion, and
+// an HTML fragment that appends the source as escaped text, so source text can
+// never inject markup. The application sanitizes and bounds the result.
 func (d ForwardDraft) Compose(sourceText ForwardSourceText) ForwardSubmission {
-	var body strings.Builder
-	body.WriteString(d.note.text)
-	body.WriteString(forwardedMessageSeparator)
-	sourceText.headers.appendTo(&body)
-	body.WriteByte('\n')
-	body.WriteString(sourceText.body.text)
+	var plain strings.Builder
+	plain.WriteString(d.note.plain)
+	plain.WriteString(forwardedMessageSeparator)
+	sourceText.headers.appendTo(&plain)
+	plain.WriteByte('\n')
+	plain.WriteString(sourceText.body.text)
+	composed := NewPlainOutgoingBody(plain.String())
+	if d.note.IsHTML() {
+		var markup strings.Builder
+		markup.WriteString(d.note.html)
+		markup.WriteString("<hr><p><b>---------- Forwarded message ----------</b>")
+		for _, line := range sourceText.headers.lines() {
+			markup.WriteString("<br>")
+			markup.WriteString(html.EscapeString(line))
+		}
+		markup.WriteString("</p><pre>")
+		markup.WriteString(html.EscapeString(sourceText.body.text))
+		markup.WriteString("</pre>")
+		composed = OutgoingBody{format: BodyFormatHTML, plain: plain.String(), html: markup.String()}
+	}
 	return ForwardSubmission{
 		source:     d.source,
 		recipients: d.recipients,
-		body:       NewPlainTextBody(body.String()),
+		body:       composed,
 		from:       d.from,
 	}
 }
@@ -306,7 +366,9 @@ func (h ForwardHeaders) WithSubject(value string) ForwardHeaders {
 	return h
 }
 
-func (h ForwardHeaders) appendTo(body *strings.Builder) {
+// lines returns each non-empty header as "Name: value".
+func (h ForwardHeaders) lines() []string {
+	var lines []string
 	for _, header := range [...]struct{ name, value string }{
 		{"From", h.from},
 		{"Date", h.date},
@@ -315,8 +377,15 @@ func (h ForwardHeaders) appendTo(body *strings.Builder) {
 		{"Subject", h.subject},
 	} {
 		if header.value != "" {
-			body.WriteString(header.name + ": " + header.value + "\n")
+			lines = append(lines, header.name+": "+header.value)
 		}
+	}
+	return lines
+}
+
+func (h ForwardHeaders) appendTo(body *strings.Builder) {
+	for _, line := range h.lines() {
+		body.WriteString(line + "\n")
 	}
 }
 
@@ -363,7 +432,7 @@ func (t ForwardSourceText) Format(state fmt.State, _ rune) { shared.WriteFormatt
 type ForwardSubmission struct {
 	source     ReplySource
 	recipients Recipients
-	body       PlainTextBody
+	body       OutgoingBody
 	from       shared.Option[Recipient]
 }
 
@@ -373,8 +442,19 @@ func (s ForwardSubmission) Source() ReplySource { return s.source }
 // Recipients returns the validated forward recipients.
 func (s ForwardSubmission) Recipients() Recipients { return s.recipients }
 
-// Body returns the fully composed plain-text body.
-func (s ForwardSubmission) Body() PlainTextBody { return s.body }
+// Body returns the fully composed plain-text body, or the plain-text companion
+// of an HTML body.
+func (s ForwardSubmission) Body() PlainTextBody { return NewPlainTextBody(s.body.plain) }
+
+// WithOutgoingBody returns a copy that sends body, as when the application
+// replaces a composed HTML body with its sanitized form.
+func (s ForwardSubmission) WithOutgoingBody(body OutgoingBody) ForwardSubmission {
+	s.body = body
+	return s
+}
+
+// OutgoingBody returns the composed body the provider sends.
+func (s ForwardSubmission) OutgoingBody() OutgoingBody { return s.body }
 
 // From returns the chosen sender, or none for the account's primary address.
 func (s ForwardSubmission) From() shared.Option[Recipient] { return s.from }
