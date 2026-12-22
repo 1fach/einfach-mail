@@ -1,0 +1,260 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/blocks/settings-dialog.elyx" as dialogs
+import "design/components/nav-item.elyx" as nav
+import "internal/ui/icons/assets/flask.svg" as experimentalGlyph
+import "design/screens/settings-accounts.elyx" as accounts
+
+export settingsAppearance = frame : accounts.settingsAccounts {
+  doc: "Settings › Appearance with System chosen.",
+  meta: {code: "internal/ui/settings/appearance.go"},
+  left: 0px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(themeChoices, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+
+      sidebar {
+        sections {
+          @with-variant(nav.selectedNavItem)
+          appearanceItem {}
+
+          @with-variant(nav.navItem)
+          accountsItem {}
+        }
+      }
+    }
+  }
+
+  themeChoices = frame {
+    doc: "System follows the desktop's light or dark preference and switches with it; Light and Dark pin the app. The choice applies at once.",
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    padding-top: metrics.lengths.space-1,
+    children: [systemCard, lightCard, darkCard],
+
+    systemCard = frame : dialogs.selectedThemeCard {
+      preview {
+        overrides: [
+          insert(darkHalf, after = dialogs.themeCard.preview.thumbnail)
+        ]
+      }
+
+      cardLabel {
+        contents: "System"
+      }
+    }
+
+    darkHalf = frame {
+      left: 92px,
+      top: 0px,
+      width: 92px,
+      height: 116px,
+      overflow: .clip,
+      children: darkHalfThumbnail,
+
+      darkHalfThumbnail = frame : dialogs.darkThemeThumbnail {
+        left: -92px,
+        top: 0px
+      }
+    }
+
+    lightCard = frame : dialogs.themeCard {}
+
+    darkCard = frame : dialogs.themeCard {
+      cardLabel {
+        contents: "Dark"
+      }
+
+      preview {
+        @with-variant(dialogs.darkThemeThumbnail)
+        thumbnail {
+          left: 0px
+        }
+      }
+    }
+  }
+}
+
+export settingsNotifications = frame : accounts.settingsAccounts {
+  doc: "Settings › Notifications with the default Private choice.",
+  left: 1840px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(notificationChoices, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+
+      sidebar {
+        sections {
+          @with-variant(nav.selectedNavItem)
+          notificationsItem {}
+
+          @with-variant(nav.navItem)
+          accountsItem {}
+        }
+      }
+    }
+  }
+
+  notificationChoices = frame {
+    doc: "Message bodies are never shown. Private only says new mail arrived, so the lock screen never shows a sender or subject. Where desktop notifications are unavailable, an info bar under the list says so.",
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
+    children: [notificationsHeading, notificationsGroup],
+
+    notificationsHeading = text {
+      fill: palette.colors.text-muted,
+      contents: "New mail notifications",
+      font-size: 13,
+      font-style: "SemiBold"
+    }
+
+    notificationsGroup = frame : dialogs.insetGroup {
+      width: 100%,
+      overrides: [
+        insert(privateRow, after = .nil),
+        insert(firstDivider, after = privateRow),
+        insert(senderRow, after = firstDivider),
+        insert(secondDivider, after = senderRow),
+        insert(offRow, after = secondDivider)
+      ],
+
+      privateRow = frame : dialogs.preferenceRow {
+        width: 100%,
+        min-height: 44px,
+        overrides: [remove(dialogs.preferenceRow.rowControl)],
+
+        rowLead {
+          overrides: [insert(privateRadio, after = .nil)],
+
+          rowLabel {
+            contents: "Private"
+          }
+        }
+      }
+
+      privateRadio = frame : dialogs.selectedRadio {}
+
+      firstDivider = frame : dialogs.rowDivider {
+        width: 100%
+      }
+
+      senderRow = frame : dialogs.preferenceRow {
+        width: 100%,
+        min-height: 44px,
+        overrides: [remove(dialogs.preferenceRow.rowControl)],
+
+        rowLead {
+          overrides: [insert(senderRadio, after = .nil)],
+
+          rowLabel {
+            contents: "Sender and subject"
+          }
+        }
+      }
+
+      senderRadio = frame : dialogs.radioMark {}
+
+      secondDivider = frame : dialogs.rowDivider {
+        width: 100%
+      }
+
+      offRow = frame : dialogs.preferenceRow {
+        width: 100%,
+        min-height: 44px,
+        overrides: [remove(dialogs.preferenceRow.rowControl)],
+
+        rowLead {
+          overrides: [insert(offRadio, after = .nil)],
+
+          rowLabel {
+            contents: "Off"
+          }
+        }
+      }
+
+      offRadio = frame : dialogs.radioMark {}
+    }
+  }
+}
+
+export settingsExperimental = frame : accounts.settingsAccounts {
+  doc: "Settings › Experimental with the translucent navigation pane off (the default).",
+  left: 3680px,
+  top: 0px,
+
+  overlay {
+    dialog {
+      pane {
+        content {
+          overrides: [
+            insert(translucencyGroup, after = .nil),
+            remove(accounts.settingsAccounts.exchangeGroup),
+            remove(accounts.settingsAccounts.microsoftGroup)
+          ]
+        }
+      }
+
+      sidebar {
+        sections {
+          @with-variant(nav.selectedNavItem)
+          experimentalItem {}
+
+          @with-variant(nav.navItem)
+          accountsItem {}
+        }
+      }
+    }
+  }
+
+  translucencyGroup = frame : dialogs.insetGroup {
+    doc: "Experimental. Lets the desktop show through the navigation pane and rail; Mail, the reader and Calendar stay opaque. On X11 without a compositor the pane may look dark.",
+    width: 100%,
+    overrides: [insert(translucencyRow, after = .nil)],
+
+    translucencyRow = frame : dialogs.preferenceRow {
+      width: 100%,
+
+      rowLead {
+        overrides: [insert(translucencyTile, after = .nil)],
+
+        rowLabel {
+          contents: "Translucent navigation pane"
+        }
+      }
+
+      rowControl {
+        overrides: [insert(translucencySwitch, after = .nil)]
+      }
+    }
+
+    translucencyTile = frame : dialogs.iconTile {
+      fill[0].color: palette.colors.calendar-team-soft,
+
+      tileGlyph {
+        fill[0].color: palette.colors.folder-archive,
+        contents: experimentalGlyph
+      }
+    }
+
+    translucencySwitch = frame : dialogs.toggleSwitch {}
+  }
+}

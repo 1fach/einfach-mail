@@ -82,13 +82,15 @@ settingsScreen = frame : settings.settingsAccounts {
   left: 5520px,
   top: 0px,
 
-  body {
-    rail {
-      destinations {
-        mailItem {
-          connections[0].target: mailScreen,
-          connections[0].label: "Mail",
-          connections[0].route: [{y: 1040px}]
+  overlay {
+    dialog {
+      pane {
+        paneHeader {
+          closeButton {
+            connections[0].target: mailScreen,
+            connections[0].label: "Close",
+            connections[0].route: [{y: -463px}, {x: -2957px}]
+          }
         }
       }
     }
