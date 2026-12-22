@@ -7,14 +7,15 @@ import "design/components/message-row.elyx" as rows
 import "internal/ui/icons/assets/arrows-clockwise.svg" as syncGlyph
 import "internal/ui/icons/assets/check-circle.svg" as syncedGlyph
 
-// Folder header, search, the Focused / Other split and date-grouped rows.
+// Folder header with sync state, the Focused / Other split and date-grouped
+// three-line rows. Search lives in the title bar, so the list starts higher.
 export messageListPane = frame {
   meta: {code: "internal/ui/mail/list.go"},
   left: 0px,
   top: 0px,
   width: metrics.lengths.list-width,
-  height: 884px,
-  layout: {stack: {direction: .column, item-gap: metrics.lengths.space-3}},
+  height: 848px,
+  layout: {stack: {direction: .column, item-gap: 2px}},
   fill: palette.colors.surface-list,
   border: [
     palette.colors.glass-rim,
@@ -32,13 +33,12 @@ export messageListPane = frame {
   corner-smoothing: 0.6,
   overflow: .clip,
   padding: [
-    metrics.lengths.space-5,
+    metrics.lengths.space-4,
     metrics.lengths.space-2,
     metrics.lengths.space-2
   ],
   children: [
     listHeader,
-    searchRow,
     filterRow,
     todayHeading,
     marcusRow,
@@ -47,13 +47,15 @@ export messageListPane = frame {
     yesterdayHeading,
     offsiteRow,
     vendorRow,
-    hiringRow
+    hiringRow,
+    earlierHeading,
+    facilitiesRow
   ],
 
   listHeader = frame {
     width: 100%,
     layout: {stack: {justify-content: .space-between, align-items: .center}},
-    padding: [0px, metrics.lengths.space-2],
+    padding: [0px, metrics.lengths.space-2, 0px, metrics.lengths.space-3],
     children: [titleBlock, syncButton],
 
     titleBlock = frame {
@@ -80,7 +82,7 @@ export messageListPane = frame {
 
         syncedLabel = text {
           fill: palette.colors.text-subtle,
-          contents: "Up to date",
+          contents: "Up to date · 12 unread",
           font-size: typo.typeScale.caption
         }
       }
@@ -100,45 +102,30 @@ export messageListPane = frame {
     }
   }
 
-  searchRow = frame {
-    width: 100%,
-    layout: {stack: {}},
-    padding: [0px, metrics.lengths.space-1],
-    children: search,
-
-    search = frame : controls.searchPill {
-      width: 376px
-    }
-  }
-
   filterRow = frame {
     width: 100%,
-    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    layout: {stack: {align-items: .center}},
     padding: [
-      0px,
       metrics.lengths.space-3,
-      metrics.lengths.space-1,
+      metrics.lengths.space-3,
       metrics.lengths.space-1
     ],
-    children: [focusSwitch, unreadSummary],
+    children: focusSwitch,
 
     focusSwitch = frame : controls.segmentedControl {}
-
-    unreadSummary = text {
-      fill: palette.colors.text-subtle,
-      contents: "12 unread",
-      font-size: typo.typeScale.caption,
-      font-style: "Medium"
-    }
   }
 
   todayHeading = frame {
     width: 100%,
     layout: {stack: {}},
-    padding: [metrics.lengths.space-1, metrics.lengths.space-4, 0px],
-    children: todayLabel,
+    padding: [
+      metrics.lengths.space-3,
+      metrics.lengths.space-4,
+      metrics.lengths.space-1
+    ],
+    children: todayHeadingLabel,
 
-    todayLabel = text {
+    todayHeadingLabel = text {
       fill: palette.colors.text-subtle,
       contents: "Today",
       font-size: typo.typeScale.caption,
@@ -148,36 +135,40 @@ export messageListPane = frame {
 
   marcusRow = frame : rows.selectedMessageRow {
     body {
-      previewLine {
-        subject {
-          contents: "Q4 planning review"
-        }
-
-        snippet {
-          contents: "Draft plan attached for a…"
-        }
-      }
-
       topLine {
+        senderName {
+          contents: "Marcus Chen"
+        }
+
         trailing {
+          time {
+            contents: "9:42 AM"
+          }
+
           attachmentMark {
             display: .visible
           }
         }
+      }
+
+      subject {
+        contents: "Q4 planning review"
+      }
+
+      snippet {
+        contents: "Draft plan attached for a second pass bef…"
       }
     }
   }
 
   elenaRow = frame : rows.unreadMessageRow {
     body {
-      previewLine {
-        snippet {
-          contents: "Thursday suits the team…"
-        }
+      snippet {
+        contents: "Thursday suits the team better, so I mov…"
+      }
 
-        subject {
-          contents: "Design sync moved"
-        }
+      subject {
+        contents: "Design sync moved to Thursday"
       }
 
       topLine {
@@ -199,14 +190,12 @@ export messageListPane = frame {
 
   samiraRow = frame : rows.unreadMessageRow {
     body {
-      previewLine {
-        snippet {
-          contents: "Finance signed off…"
-        }
+      snippet {
+        contents: "Finance signed off this morning; paymen…"
+      }
 
-        subject {
-          contents: "Invoice 2041 approved"
-        }
+      subject {
+        contents: "Invoice 2041 approved"
       }
 
       topLine {
@@ -233,10 +222,14 @@ export messageListPane = frame {
   yesterdayHeading = frame {
     width: 100%,
     layout: {stack: {}},
-    padding: [metrics.lengths.space-2, metrics.lengths.space-4, 0px],
-    children: yesterdayLabel,
+    padding: [
+      metrics.lengths.space-3,
+      metrics.lengths.space-4,
+      metrics.lengths.space-1
+    ],
+    children: yesterdayHeadingLabel,
 
-    yesterdayLabel = text {
+    yesterdayHeadingLabel = text {
       fill: palette.colors.text-subtle,
       contents: "Yesterday",
       font-size: typo.typeScale.caption,
@@ -246,14 +239,12 @@ export messageListPane = frame {
 
   offsiteRow = frame : rows.messageRow {
     body {
-      previewLine {
-        snippet {
-          contents: "Three sessions, lunch at…"
-        }
+      snippet {
+        contents: "Three sessions, lunch at noon, and a sho…"
+      }
 
-        subject {
-          contents: "Offsite agenda"
-        }
+      subject {
+        contents: "Offsite agenda"
       }
 
       topLine {
@@ -275,14 +266,12 @@ export messageListPane = frame {
 
   vendorRow = frame : rows.messageRow {
     body {
-      previewLine {
-        snippet {
-          contents: "Two options remain after…"
-        }
+      snippet {
+        contents: "Two options remain after the second rou…"
+      }
 
-        subject {
-          contents: "Vendor shortlist"
-        }
+      subject {
+        contents: "Vendor shortlist"
       }
 
       topLine {
@@ -309,6 +298,10 @@ export messageListPane = frame {
   hiringRow = frame : rows.messageRow {
     body {
       topLine {
+        senderName {
+          contents: "Marcus Chen"
+        }
+
         trailing {
           time {
             contents: "10:20 AM"
@@ -316,14 +309,61 @@ export messageListPane = frame {
         }
       }
 
-      previewLine {
-        subject {
-          contents: "Re: Hiring loop"
+      subject {
+        contents: "Re: Hiring loop"
+      }
+
+      snippet {
+        contents: "Notes are in the shared folder; I added…"
+      }
+    }
+  }
+
+  earlierHeading = frame {
+    width: 100%,
+    layout: {stack: {}},
+    padding: [
+      metrics.lengths.space-3,
+      metrics.lengths.space-4,
+      metrics.lengths.space-1
+    ],
+    children: earlierHeadingLabel,
+
+    earlierHeadingLabel = text {
+      fill: palette.colors.text-subtle,
+      contents: "Earlier this week",
+      font-size: typo.typeScale.caption,
+      font-style: "SemiBold"
+    }
+  }
+
+  facilitiesRow = frame : rows.messageRow {
+    body {
+      snippet {
+        contents: "Badges expire at the end of the month, s…"
+      }
+
+      subject {
+        contents: "Badge renewal"
+      }
+
+      topLine {
+        trailing {
+          time {
+            contents: "Mon"
+          }
         }
 
-        snippet {
-          contents: "Notes are in the shared…"
+        senderName {
+          contents: "Facilities"
         }
+      }
+    }
+
+    @with-variant(controls.tealAvatar)
+    sender {
+      initials {
+        contents: "FA"
       }
     }
   }

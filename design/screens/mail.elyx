@@ -1,20 +1,44 @@
-import "design/tokens/colors.elyx" as palette
 import "design/blocks/window-shell.elyx" as shell
 import "design/blocks/sidebar.elyx" as sidebars
 import "design/blocks/message-list.elyx" as lists
 import "design/blocks/reading-pane.elyx" as readers
-import "design/blocks/composer-modal.elyx" as composers
+import "design/blocks/composer.elyx" as composers
+import "design/assets/icons/sidebar-expand.svg" as expandGlyph
+import "design/assets/icons/dock-in.svg" as dockGlyph
 
 export mailWorkspace = frame : shell.windowShell {
   doc: "Mail with Inbox selected and a message open in its text-only default.",
   meta: {code: "internal/ui/mail/reader.go"},
   left: 0px,
   top: 0px,
-  overrides: [
-    insert(sidebar, after = .nil),
-    insert(messageList, after = sidebar),
-    insert(readingPane, after = messageList)
-  ],
+
+  body {
+    overrides: [
+      insert(sidebar, after = shell.windowShell.body.rail),
+      insert(messageList, after = sidebar),
+      insert(readingPane, after = messageList)
+    ],
+
+    rail {
+      destinations {
+        mailItem {
+          doc: "Inbox unread count; hidden at zero.",
+
+          railBadge {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  titleBar {
+    leading {
+      sidebarToggle {
+        doc: "Hides or shows the folder sidebar."
+      }
+    }
+  }
 
   sidebar = frame : sidebars.mailSidebar {}
 
@@ -23,34 +47,146 @@ export mailWorkspace = frame : shell.windowShell {
   readingPane = frame : readers.readingPane {}
 }
 
-export mailComposerOpen = frame {
-  doc: "New message composer floating over the dimmed workspace.",
-  meta: {code: "internal/ui/mail/composer.go"},
+export mailWorkspaceCollapsed = frame : mailWorkspace {
+  doc: "Folder sidebar collapsed: the reading pane takes the reclaimed width.",
   left: 1840px,
   top: 0px,
-  width: 1440px,
-  height: 900px,
-  overflow: .clip,
-  children: [workspace, scrim, composer],
 
-  workspace = frame : mailWorkspace {
-    doc: .nil,
-    left: 0px,
-    top: 0px
+  body {
+    readingPane {
+      width: 960px
+    }
+
+    sidebar {
+      display: .none
+    }
+
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
   }
 
-  scrim = frame {
-    doc: "Dims and softly blurs the workspace behind the composer.",
-    left: 0px,
-    top: 0px,
-    width: 1440px,
-    height: 900px,
-    fill: palette.colors.scrim,
-    filter: {type: .background-blur, radius: 6px}
+  titleBar {
+    leading {
+      sidebarToggle {
+        glyph {
+          contents: expandGlyph
+        }
+
+        doc: .nil
+      }
+
+      contextTitle {
+        contents: "Mail · Inbox"
+      }
+    }
+  }
+}
+
+export mailComposerInline = frame : mailWorkspace {
+  doc: "New message composed inline in the reading pane's slot; the folders and list stay in reach.",
+  meta: {code: "internal/ui/mail/composer.go"},
+  left: 0px,
+  top: 1300px,
+
+  body {
+    overrides: [insert(composer, after = mailWorkspace.readingPane)],
+
+    readingPane {
+      display: .none
+    }
+
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
   }
 
-  composer = frame : composers.composerModal {
-    left: 360px,
-    top: 104px
+  titleBar {
+    leading {
+      sidebarToggle {
+        doc: .nil
+      }
+    }
+  }
+
+  composer = frame : composers.composerPane {
+    composerHeader {
+      windowAction {
+        doc: "Moves this draft into its own window; nothing is sent or saved."
+      }
+    }
+  }
+}
+
+export composeWindow = frame : shell.windowShell {
+  doc: "The same composer popped out into its own window, with the shared title bar.",
+  meta: {code: "internal/ui/mail/composer.go"},
+  left: 1840px,
+  top: 1300px,
+  width: 960px,
+  height: 760px,
+
+  titleBar {
+    width: 100%,
+
+    leading {
+      width: 360px,
+
+      sidebarToggle {
+        display: .none
+      }
+
+      contextTitle {
+        contents: "Q4 plan follow-up"
+      }
+    }
+
+    trailing {
+      width: 360px
+    }
+
+    center {
+      display: .none
+    }
+  }
+
+  body {
+    height: 716px,
+    overrides: [insert(composer, after = shell.windowShell.body.rail)],
+
+    rail {
+      display: .none
+    }
+  }
+
+  composer = frame : composers.composerPane {
+    width: 944px,
+    height: 708px,
+
+    composerHeader {
+      windowAction {
+        doc: "Returns the draft to the reading pane of the main window.",
+
+        glyph {
+          contents: dockGlyph
+        }
+
+        label {
+          contents: "Dock back"
+        }
+      }
+    }
+
+    editor {
+      height: 296px
+    }
   }
 }

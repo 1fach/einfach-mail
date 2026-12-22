@@ -9,6 +9,7 @@ import "internal/ui/icons/assets/arrow-bend-up-right.svg" as forwardGlyph
 import "internal/ui/icons/assets/archive.svg" as archiveGlyph
 import "internal/ui/icons/assets/flag.svg" as flagGlyph
 import "internal/ui/icons/assets/shield.svg" as shieldGlyph
+import "internal/ui/icons/assets/trash.svg" as deleteGlyph
 
 // Glass command bar above an opaque reading card. The card stays opaque so
 // long messages read without the backdrop bleeding through.
@@ -16,8 +17,8 @@ export readingPane = frame {
   meta: {code: "internal/ui/mail/reader.go"},
   left: 0px,
   top: 0px,
-  width: 744px,
-  height: 884px,
+  width: 704px,
+  height: 848px,
   layout: {stack: {direction: .column, item-gap: metrics.lengths.space-2}},
   children: [commandBar, readingCard],
 
@@ -104,7 +105,7 @@ export readingPane = frame {
 
     secondaryCommands = frame {
       layout: {stack: {align-items: .center, item-gap: 2px}},
-      children: [flagCommand, more],
+      children: [flagCommand, deleteCommand, more],
 
       flagCommand = frame : buttons.iconButton {
         corner-radius: metrics.lengths.radius-pill,
@@ -116,6 +117,16 @@ export readingPane = frame {
         }
       }
 
+      deleteCommand = frame : buttons.iconButton {
+        corner-radius: metrics.lengths.radius-pill,
+
+        glyph {
+          width: 18px,
+          height: 18px,
+          contents: deleteGlyph
+        }
+      }
+
       more = frame : buttons.iconButton {
         corner-radius: metrics.lengths.radius-pill
       }
@@ -124,7 +135,7 @@ export readingPane = frame {
 
   readingCard = frame {
     width: 100%,
-    height: 832px,
+    height: 796px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-5}},
     fill: palette.colors.surface-card,
     border: palette.colors.hairline,
