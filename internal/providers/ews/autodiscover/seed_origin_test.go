@@ -19,6 +19,9 @@ func TestOriginKeyMatchesTheApplicationOriginKey(t *testing.T) {
 		"https://mail.example.test:8443/EWS/Exchange.asmx",
 		"https://[2001:db8::1]/EWS/Exchange.asmx",
 		"https://[2001:DB8::1]:8443/EWS/Exchange.asmx",
+		"https://mail.example.test:0443/EWS/Exchange.asmx",
+		"https://mail.example.test:08443/EWS/Exchange.asmx",
+		"https://[2001:db8::1]:0443/EWS/Exchange.asmx",
 	} {
 		u, err := url.Parse(raw)
 		if err != nil {

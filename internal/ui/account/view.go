@@ -456,7 +456,7 @@ func (v *View) buildEwsAdvanced(c *ui.Context, f *EwsFormState, disabled bool) {
 
 func (v *View) buildEwsFormActions(c *ui.Context, f *EwsFormState, disabled bool) {
 	label := "Connect"
-	if v.status.Kind == StatusConnecting || f.DiscoveryStatus.isBusy() {
+	if v.status.Kind == StatusConnecting || f.DiscoveryStatus == DiscoverySearching {
 		label = "Connecting…"
 	}
 	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
@@ -554,9 +554,9 @@ func (v *View) buildEndpointConfirmationModal(c *ui.Context) {
 		ui.Text(c, prompt)
 		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
 			ui.Button(c.Key("cancel-ews-endpoint-confirm"), "Cancel").
+				AutoFocus().
 				OnClick(v.CancelEwsEndpointConfirmation)
 			ui.PrimaryButton(c.Key("confirm-ews-endpoint"), "Connect").
-				AutoFocus().
 				OnClick(v.ApproveEwsEndpointConfirmation)
 		})
 	})

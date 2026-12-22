@@ -410,6 +410,9 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 		_, hasDialog := tt.AccessByRole(ui.RoleDialog, "")
 		return !hasDialog
 	}, "modal closed after cancel")
+	waitUntil(t, tt, func() bool {
+		return view.ewsForm.DiscoveryStatus == DiscoveryIdle && tt.HasText("Connect")
+	}, "discovery cancelled")
 	queue(provider)
 
 	if err := tt.Click("Connect"); err != nil {
