@@ -1,9 +1,16 @@
 // Package icons holds the icons of the interface as embedded SVG files, parsed
 // once at start-up and shared by every view as a [ui.SVG].
 //
-// The files under assets are the regular weight of @phosphor-icons/core 2.1.1,
-// copied unchanged from the npm tarball whose SHA-256 is
-// 313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd. Phosphor
+// The files under assets are the regular weight of Phosphor Icons, copied
+// unchanged. The first set came from the @phosphor-icons/core 2.1.1 npm
+// tarball whose SHA-256 is
+// 313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd. The icons
+// the Hybrid redesign added (window chrome, sidebar, pop-out, address book,
+// composer formatting and the rest of that set) came from the "SVGs Flat/regular"
+// folder of https://phosphoricons.com/assets/phosphor-icons.zip, whose SHA-256
+// is d4dabb1e4c5aeb67ed67d9dc3f47d8b9e7c57cff37d9c35da75a1fc17eaa11ea. The
+// flat files of the two sources are byte-identical for every icon both ship.
+// Phosphor has no folder-move glyph, so FolderMove is "folders.svg". Phosphor
 // Icons is MIT licensed; assets/LICENSE is its license text. Only the icons the
 // interface uses are vendored.
 //
