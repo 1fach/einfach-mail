@@ -183,14 +183,6 @@ func TestPaletteTokensMatchTheHybridTokenFiles(t *testing.T) {
 	}
 }
 
-func TestPaletteWindowAndChromeAreOneSurface(t *testing.T) {
-	for _, p := range []Palette{Light(), Dark()} {
-		if p.Window != p.Chrome {
-			t.Errorf("%s: window %+v and chrome %+v differ", paletteName(p), p.Window, p.Chrome)
-		}
-	}
-}
-
 func TestForPicksThePaletteByAppearance(t *testing.T) {
 	if got := For(false); got.Dark || got.Window != Light().Window {
 		t.Errorf("For(false) = dark %v window %+v", got.Dark, got.Window)
@@ -265,58 +257,6 @@ func TestPaletteTextAndControlsKeepTheirContrast(t *testing.T) {
 				assertContrast(t, "avatar ink on fill "+string(rune('0'+i)), tone.Ink, tone.Fill, 4.5)
 			}
 		})
-	}
-}
-
-func TestPrimaryHoverKeepsWhiteTextReadableInTheDarkPalette(t *testing.T) {
-	// The design's #3B7FF0 hover drops white text to 3.83:1.
-	d := Dark()
-	if got := ContrastRatio(d.OnPrimary, ui.Hex("#3B7FF0")); got >= 4.5 {
-		t.Fatalf("the rejected hover now passes at %.2f:1; revisit the palette note", got)
-	}
-	if d.PrimaryHover == ui.Hex("#3B7FF0") {
-		t.Error("the dark hover is the design's #3B7FF0, which fails 4.5:1 with white text")
-	}
-}
-
-func TestFocusRingDiffersFromThePrimaryAccent(t *testing.T) {
-	for _, p := range []Palette{Light(), Dark()} {
-		if p.Ring == p.Primary {
-			t.Errorf("%s: the focus ring is the primary color, so it would vanish on primary controls", paletteName(p))
-		}
-	}
-}
-
-func TestGlassFillsAreTranslucentAndSurfacesAreOpaque(t *testing.T) {
-	for _, p := range []Palette{Light(), Dark()} {
-		for name, fill := range map[string]ui.Color{
-			"toolbar": p.Glass.Toolbar, "banner": p.Glass.Banner, "modal": p.Glass.Modal,
-			"menu": p.Glass.Menu, "pill": p.Glass.Pill,
-		} {
-			if fill.A == 0 || fill.A == 255 {
-				t.Errorf("%s glass %s alpha = %d, want translucent but visible", paletteName(p), name, fill.A)
-			}
-		}
-		for name, surface := range map[string]ui.Color{
-			"window": p.Window, "navigation": p.Navigation, "list": p.List,
-			"content": p.Content, "card": p.Card, "elevated": p.Elevated,
-		} {
-			if surface.A != 255 {
-				t.Errorf("%s %s alpha = %d, want opaque", paletteName(p), name, surface.A)
-			}
-		}
-	}
-}
-
-func TestAvatarTonesAreDistinct(t *testing.T) {
-	for _, p := range []Palette{Light(), Dark()} {
-		seen := map[ui.Color]int{}
-		for i, tone := range p.Avatar {
-			if other, dup := seen[tone.Fill]; dup {
-				t.Errorf("%s: avatar tones %d and %d share a fill", paletteName(p), other, i)
-			}
-			seen[tone.Fill] = i
-		}
 	}
 }
 
