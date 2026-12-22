@@ -35,8 +35,8 @@ func TestCalendarColorsFallBackToTheAccentOutsideTheTokens(t *testing.T) {
 	for name, p := range categoryPalettes() {
 		t.Run(name, func(t *testing.T) {
 			none := p.CalendarColors(-1)
-			if none.Dot != p.Primary || none.SelectedFill != p.Primary || none.SelectedText != p.OnPrimary ||
-				none.Fill != p.ListActive || none.Border != p.ControlBorder || none.Accent != p.Primary || none.Text != p.Text {
+			if none.Dot != p.CalendarPrimary || none.SelectedFill != p.Primary || none.SelectedText != p.OnPrimary ||
+				none.Fill != p.ListActive || none.Border != p.ControlBorder || none.Accent != p.CalendarPrimary || none.Text != p.Text {
 				t.Fatalf("neutral token = %+v, want the palette accent", none)
 			}
 			for _, token := range []int{-1000, -2, CalendarColorCount, CalendarColorCount + 1, 1 << 30} {
@@ -71,5 +71,20 @@ func TestCalendarColorsAreDistinctPerToken(t *testing.T) {
 func TestCalendarColorCountMatchesTheDomainTokens(t *testing.T) {
 	if CalendarColorCount != 9 {
 		t.Fatalf("CalendarColorCount = %d, want 9", CalendarColorCount)
+	}
+}
+
+// TestNeutralCalendarColorsStayVisibleOverTheSelectedRow guards the dark mode
+// case: the primary accent falls under 3:1 over the selected row tint, so the
+// neutral dot and stripe use the calendar accent.
+func TestNeutralCalendarColorsStayVisibleOverTheSelectedRow(t *testing.T) {
+	for name, p := range categoryPalettes() {
+		t.Run(name, func(t *testing.T) {
+			none := p.CalendarColors(-1)
+			selectedRow := p.ListActive.Over(p.Content)
+			assertContrast(t, "neutral dot over the selected row", none.Dot, selectedRow, 3)
+			assertContrast(t, "neutral accent over the selected row", none.Accent, selectedRow, 3)
+			assertContrast(t, "neutral selected fill on content", none.SelectedFill, p.Content, 3)
+		})
 	}
 }

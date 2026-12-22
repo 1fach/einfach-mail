@@ -33,17 +33,18 @@ var calendarHues = [CalendarColorCount]calendarHue{
 
 // CalendarColors returns the event colors for a calendar color token. A token
 // outside 0 through CalendarColorCount-1, which includes -1 for an automatic
-// color, gets the palette's own accent.
+// color, gets the palette's own accent. The neutral dot and stripe use
+// CalendarPrimary, which stays 3:1 over the selected row tint in dark mode.
 func (p Palette) CalendarColors(token int) CalendarColors {
 	if token < 0 || token >= CalendarColorCount {
 		return CalendarColors{
 			Fill:         p.ListActive,
 			SelectedFill: p.Primary,
 			Border:       p.ControlBorder,
-			Accent:       p.Primary,
+			Accent:       p.CalendarPrimary,
 			Text:         p.Text,
 			SelectedText: p.OnPrimary,
-			Dot:          p.Primary,
+			Dot:          p.CalendarPrimary,
 		}
 	}
 	family := calendarHues[token]

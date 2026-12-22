@@ -110,7 +110,7 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 		// The hairline lies on the first row's top edge, between title and row.
 		found := false
 		for y := title.Y + title.H; y < first.Y; y++ {
-			if near(pixelAt(tt, card.Bounds.X+card.Bounds.W/2, y), p.Divider) {
+			if near(pixelAt(tt, card.Bounds.X+card.Bounds.W/2, y), p.Divider.Over(p.Card)) {
 				found = true
 			}
 		}
