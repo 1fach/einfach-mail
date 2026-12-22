@@ -356,3 +356,89 @@ func TestFolderWriteRefusalsAreExplained(t *testing.T) {
 		t.Errorf("delete recovery message = %q", got)
 	}
 }
+
+// Deleted Items keeps its marker after an empty moved messages into it, so a
+// second empty waits for the sync that lists them.
+func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	tt := ui.NewTester(h.renderShell, 1280, 800)
+	defer h.view.Close()
+	h.waitSynced(t, tt)
+	chooseFolderMenuItem(t, tt, "Projects", emptyFolderMenuLabel)
+	clickDialogButton(t, tt, emptyFolderConfirmLabel)
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Sync mail to see them in Deleted Items.") }, "the result notice")
+	if n := h.view.emptyFolder.notice; n.kind != writeConfirmedNeedsSync || !n.alert {
+		t.Fatalf("notice = %+v, want a confirmed result that needs a sync", n)
+	}
+
+	openFolderMenu(t, tt, "Alpha")
+	if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
+		t.Fatal("a second empty was offered while Deleted Items awaits a sync")
+	}
+	tt.Key(0, ui.KeyEscape)
+
+	if err := tt.Click("Sync"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.emptyFolderNoticeVisible() }, "the sync")
+	chooseFolderMenuItem(t, tt, "Alpha", emptyFolderMenuLabel)
+}
+
+func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) {
+	for name, tc := range map[string]struct {
+		marked   func(h *mailTestHarness) []domainmail.FolderReference
+		selected string
+	}{
+		"the folder itself": {func(h *mailTestHarness) []domainmail.FolderReference {
+			return []domainmail.FolderReference{h.nestedRef}
+		}, "Alpha"},
+		"Deleted Items": {func(h *mailTestHarness) []domainmail.FolderReference {
+			return []domainmail.FolderReference{h.deletedRef}
+		}, "Deleted Items"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newMailTestHarness(t, allMailCapabilities())
+			tt := ui.NewTester(h.renderShell, 1280, 800)
+			defer h.view.Close()
+			h.waitSynced(t, tt)
+			for _, ref := range tc.marked(h) {
+				if err := h.cache.RequireFolderWriteSync(t.Context(), ref); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tt.Click(tc.selected); err != nil {
+				t.Fatal(err)
+			}
+			waitMailUntil(t, tt, func() bool { return h.view.folderWriteSyncReq }, "the marker on the selected folder")
+
+			openFolderMenu(t, tt, "Alpha")
+			if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
+				t.Fatal("Empty folder was offered with an unreconciled write on screen")
+			}
+		})
+	}
+}
+
+// A sync that was already running when an empty settled cannot decide it, so
+// only a later generation retires the notice.
+func TestEmptyFolderNoticeIsRetiredOnlyByALaterSyncGeneration(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	defer h.view.Close()
+	h.view.syncGen = 4
+	h.view.emptyFolder.notice = emptyDeletedNotice{kind: writeConfirmedNeedsSync, syncGen: 4}
+
+	h.view.retireEmptyFolderNotice(4)
+	if h.view.emptyFolder.notice.kind == writeIdle {
+		t.Fatal("a sync of the same generation retired the notice")
+	}
+	h.view.emptyFolder.notice.kind = writeFailed
+	h.view.retireEmptyFolderNotice(5)
+	if h.view.emptyFolder.notice.kind == writeIdle {
+		t.Fatal("a failure notice must stay until the user acts again")
+	}
+	h.view.emptyFolder.notice.kind = writeConfirmedNeedsSync
+	h.view.retireEmptyFolderNotice(5)
+	if h.view.emptyFolder.notice.kind != writeIdle {
+		t.Fatal("a later sync did not retire the notice")
+	}
+}

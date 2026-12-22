@@ -331,14 +331,21 @@ func (v *View) folderByReference(ref domainmail.FolderReference) (domainmail.Fol
 	return domainmail.Folder{}, false
 }
 
-// emptyFolderAllowed reports whether a folder may be emptied now. A folder the
-// list shows with an unreconciled write, and Deleted Items when it is, wait
-// for a sync.
+// emptyFolderAllowed reports whether a folder may be emptied now. Deleted Items
+// takes the moved messages and keeps its write marker until a sync lists them,
+// so another empty waits for that sync, as does an empty on a folder, or into
+// a Deleted Items, the list shows with an unreconciled write.
 func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
 	if !v.accountWriteAllowed(domainaccount.MailActionEmptyFolder) {
 		return false
 	}
-	return !v.folderWriteSyncReq || (v.selectedFolder != nil && *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems())
+	if n := v.emptyFolder.notice.kind; n == writeConfirmed || n == writeConfirmedNeedsSync {
+		return false
+	}
+	if v.selectedFolder == nil || !v.folderWriteSyncReq {
+		return true
+	}
+	return *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems()
 }
 
 func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder, actions folderMenuActions) {
