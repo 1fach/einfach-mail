@@ -87,7 +87,7 @@ func NewExchangeEwsConnectionInput(
 	settings ExchangeEwsAccountSettings,
 	password string,
 ) (ExchangeEwsConnectionInput, error) {
-	if password == "" && settings.AuthScheme() != EwsAuthBearer {
+	if !validEwsPassword(password, settings.AuthScheme()) {
 		return ExchangeEwsConnectionInput{}, ErrInvalidConnectionDetails
 	}
 	return ExchangeEwsConnectionInput{settings: settings, password: password}, nil

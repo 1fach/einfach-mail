@@ -75,7 +75,7 @@ func TestAutodiscoverSeed_ChallengeFirstNTLMNeedsNoConfirmation(t *testing.T) {
 func TestAutodiscoverSeed_InvalidSeedMapsToApplicationError(t *testing.T) {
 	t.Parallel()
 	prov := startChallengeDiscoveryProvider(t, httptest.NewTLSServer(http.NotFoundHandler()).Certificate(), nil)
-	for _, seed := range []string{"http://mail.seed-test.invalid", "mail.seed-test.invalid", "https://user:secret@mail.seed-test.invalid", "https://mail.seed-test.invalid/#x"} {
+	for _, seed := range []string{"http://mail.seed-test.invalid", "mail.seed-test.invalid:0", "mail", "https://user:secret@mail.seed-test.invalid", "https://mail.seed-test.invalid/#x"} {
 		request := appaccount.StartEwsDiscovery("alice@seed-test.invalid").WithSeedURL(seed)
 		_, err := prov.DiscoverExchangeEwsEndpoint(t.Context(), request)
 		if !errors.Is(err, appaccount.ErrInvalidDiscoverySeed) || errors.Is(err, appaccount.ErrAutodiscoverFailed) {
