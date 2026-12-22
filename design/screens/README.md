@@ -27,6 +27,11 @@ a screen of its own.
   `settingsExperimental` (the translucent navigation pane switch).
 - `context-menus.elyx`: every right-click menu over the surface it opens
   from.
+- `feedback-states.elyx`: `feedbackCatalog` (every status pill, both
+  persistent banners and the in-place loader), `mailFeedbackToast` (a
+  Folder moved pill bottom-center over Mail) and `mailFeedbackRecovery`
+  (an uncertain send: the amber recovery banner pinned at the top of the
+  reading pane, with Reply, Reply all and Forward disabled).
 - `overview.elyx`: the four destinations linked from the app rail (the
   Settings dialog's × leads back to Mail), the inline
   composer linked to the popped-out window by Pop out and Dock back, and the

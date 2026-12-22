@@ -53,6 +53,29 @@ to NTLM). Rules the user cannot act on, such as one active account at a time,
 the lock-screen privacy of Private, and the X11 compositor caveat, live in
 `doc:` callouts.
 
+### Feedback tiers
+
+Feedback comes in three tiers, chosen by how long the state lasts and
+whether the user must act (`components/feedback.elyx`):
+
+1. **Status pill.** A frosted glass capsule centered 24 px above the
+   window's bottom edge, clear of the reading pane's bottom-left link pill.
+   Loading shows a spinner and a short verb with no ×. Success shows a check,
+   a short result, at most one real follow-up such as `Show in folder`
+   (never a fake Undo) and ×, and dismisses itself after a few seconds. A
+   definite error shows a red glyph, a short message and ×; only safe reads
+   may offer a retry, never writes. One pill at a time.
+2. **Persistent banner.** A slim tinted bar pinned at the top of the affected
+   pane, built on the reading pane's info bar: amber for an uncertain write,
+   red for sign-in or permission trouble. One line where it fits, one
+   resolving action (`Check Sent Items`, `Review permissions…`), no ×, no
+   timeout. It stays while writes are blocked or auth needs attention, and the
+   blocked actions show disabled. This is the write-safety rule: an uncertain
+   send is never retried, and the banner clears only once the user confirms or
+   the server reconciles it.
+3. **In-place loading.** A quiet spinner and `Loading message…` where the
+   content will appear, alongside the spinning Sync glyph; no pill.
+
 ### Icon-first rule
 
 Well-known actions are icons, each with its label as tooltip and accessible
