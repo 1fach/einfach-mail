@@ -595,6 +595,72 @@ The action is `MailWorkflow.EmptyDeletedItems` (capability `MailActionEmptyDelet
 - **EWS.** One `EmptyFolder DeleteType="HardDelete" DeleteSubFolders="false"` on Exchange 2010 and later. The response must hold exactly one folder message; anything else, or a lost connection after the request was sent, is uncertain. `ErrorFolderNotFound` and `ErrorAccessDenied` are definite. EWS reports no per-message counts, so the notice says only that Deleted Items was emptied.
 - **Not verified live.** No Microsoft 365 tenant or recorded Exchange server was used, and Empty is not run against a real mailbox without the owner's consent.
 
+## Folder Management
+
+**Decision (issue #500).** The user can create, rename, move, delete and empty mail folders on both providers. Create, rename and move shipped first for EWS; this change enables them on Graph v1.0 and adds delete and empty on both. All five operations are provider-neutral `MailWorkflow` methods behind capabilities, so a provider that lacks one hides it.
+
+**Scope sources.** The receipt-safety constraint on Empty comes from the #500 comment of 2026-11-16 (an unread message that requests a read receipt must not be touched until a host run shows no receipt is sent). The earlier non-destructive-first sequencing (Create, Rename, Move before Delete and Empty) was an owner decision of 2026-11-20.
+
+### Operations
+
+| | Graph v1.0 | EWS |
+| --- | --- | --- |
+| Create | `POST /v1.0/me/mailFolders` or `/{id}/childFolders` | `CreateFolder` (`>= Exchange2007_SP1`) |
+| Rename | `PATCH /v1.0/me/mailFolders/{id}` | `UpdateFolder` (`>= Exchange2007_SP1`) |
+| Move | `POST /v1.0/me/mailFolders/{id}/move` | `MoveFolder` (`>= Exchange2007_SP1`) |
+| Delete | `DELETE /v1.0/me/mailFolders/{id}`, `204 No Content` | `DeleteFolder DeleteType="MoveToDeletedItems"` (`>= Exchange2007_SP1`) |
+| Empty | Enumerate direct messages, then `$batch` of `POST /me/messages/{id}/move` to Deleted Items, at most 20 per batch | `EmptyFolder DeleteType="MoveToDeletedItems" DeleteSubFolders="false"` (`>= Exchange2010`) |
+
+Graph uses `/v1.0/` only, never `/beta/`. Graph `DELETE /mailFolders/{id}` puts the folder and everything below it in Deleted Items; it is recoverable. Delete and Empty are recoverable on both providers by design: neither uses `HardDelete`, so the only irreversible mail actions stay the two in [Permanent Delete](#permanent-delete).
+
+### Capabilities
+
+`MailActionDeleteFolder` and `MailActionEmptyFolder` are new, separate from each other and from `MailActionEmptyDeletedItems` (which permanently empties Deleted Items). Like `CreateFolder`, `RenameFolder` and `MoveFolder`, they are provider-declared and not part of `FullMailCapabilities`. `GraphMailActions()` now advertises all five folder actions. EWS advertises `DeleteFolder` from `Exchange2007_SP1` and `EmptyFolder` from `Exchange2010` (the same gate as `MailActionEmptyDeletedItems`; see [ews-design.md](ews-design.md) §4). The router and the workflow both check the capability before reserving or writing anything.
+
+### Well-known folder protection
+
+Inbox, Drafts, Sent Items, Deleted Items, Junk Email and Archive cannot be renamed, moved or deleted. The workflow resolves every folder role (`FolderKinds`) and fails closed with `ErrFolderKindsUnresolved` when any role is unresolved or the provider cannot resolve them. The UI hides the Rename, Move and Delete menu items for a folder with a cached role.
+
+### Delete
+
+`MailWorkflow.DeleteFolder` validates a fresh provider hierarchy before the account reservation and again under it. It refuses:
+
+- a hidden, missing, search or unsupported target;
+- any well-known folder (`ErrWellKnownFolder`);
+- a folder inside Deleted Items (`ErrDeleteFolderInDeletedItems`), because a folder already in the trash would be deleted for good rather than moved there, and Delete must always be a recoverable move to Deleted Items on both providers;
+- a subtree that contains a well-known folder, a `FolderEntrySearch` or a `FolderEntryUnsupported` entry (`ErrWellKnownFolder` / `ErrUnsupportedFolderType`), because a search folder or non-mail folder below the target would be taken along unseen.
+
+One provider request, never retried. A confirmed delete is followed by an account sync; an uncertain one blocks mail writes until a sync succeeds (`FolderOutcomeUnknownNeedsSync`). The UI confirms with `Cancel` focused and says the folder, its messages and its subfolders move to Deleted Items.
+
+### Empty
+
+`MailWorkflow.EmptyFolder` moves the **direct messages** of one folder to Deleted Items. Subfolders and their messages are untouched. It is allowed on ordinary folders and on well-known folders other than Deleted Items, with explicit confirmation (the UI shows Empty folder… for Inbox, Junk, Archive, Drafts and Sent). It is refused on Deleted Items (`ErrEmptyFolderScope`; use Empty Deleted Items), on search and unsupported folders and on hidden folders. Deleted Items must resolve; if it does not, Empty is refused (`WellKnownFolderError`).
+
+- **Graph v1.0.** The provider lists direct messages (`$select=id,isRead,isReadReceiptRequested&$top=100`) and runs a conservative read-receipt check before building or sending anything: a missing or null `isRead`, or an unread message whose `isReadReceiptRequested` is missing, null or true, returns `ErrReadReceiptRisk` and writes nothing. A read message that requests a receipt is allowed. A listing over `EmptyFolderMaxMessages = 5000` returns `EmptyFolderTooLargeError` before any move. All `$batch` bodies (at most 20 `POST /me/messages/{id}/move` sub-requests, `201 Created` confirms) are built before the first dispatch, sent one after another, and the run stops at the first batch with an unconfirmed item. Zero retries. Graph has no "move all" call, so this is the only route.
+- **EWS (`>= Exchange2010`).** One `EmptyFolder DeleteType="MoveToDeletedItems" DeleteSubFolders="false"`. Per [ews-design.md](ews-design.md) §5 there is no read-receipt refusal and no `FindItem` scan. A response that does not hold exactly one folder message, or a lost connection after dispatch, is uncertain.
+
+### Write safety: dual-folder reservation and markers
+
+Empty writes into two folders, the source and Deleted Items, so it reserves both atomically (`ReserveFolders(folder, deletedItems)`) and commits a durable write marker on each (`RequireFolderWriteSync`) **before** dispatch. If the second marker cannot be committed, the first is cleared and nothing is sent. A marker already on either folder refuses the run.
+
+| Result | Source marker and cache | Deleted Items marker |
+| --- | --- | --- |
+| Uncertain (timeout, drop, 5xx, malformed) | kept | kept |
+| Definite failure (`ErrReadReceiptRisk`, too large, access denied, not found) | cleared | cleared |
+| Nothing to empty, or nothing moved | cleared (cache dropped when the folder was empty) | cleared |
+| Everything moved | cached rows and marker removed | **kept until sync** |
+| Partial | kept, cache untouched | kept |
+
+Deleted Items keeps its marker after a full empty because its cache does not yet list the moved messages; the next complete delta round of Deleted Items clears it. The outcome reports `DestinationSyncRequired` so the UI says "Sync to see the messages in Deleted Items". Formal model: `formal/MailWriteSafety.tla` (`EmptyToDeleted*` transitions).
+
+### Pending Rename and Move dialogs
+
+While a Rename or Move request is in flight the footer button reads `Close` and stays enabled, and Escape dismisses the dialog. Closing does not cancel the dispatched write. The result, definite failure or unknown outcome is shown in the folder feedback and the recovery banner after the dialog is gone, so a failure is never left inside a closed dialog.
+
+### Not verified live
+
+No Microsoft 365 tenant ran any of the Graph folder operations (Create, Rename, Move, Delete, Empty), and no Exchange Server ran EWS Delete or Empty. EWS Create, Rename and Move were verified live on Exchange Server SE (2026-12-04, build 15.2.2562.57). Until a live run, the Graph root-parent sentinel, the root versus child `parentFolderId` shape, the receipt behavior of a Graph message move, and the EWS Delete and Empty responses are inferred from Microsoft documentation and synthetic fixtures, not observed. Live checks must record only dates, builds, result classes and field presence, never folder or item IDs, addresses, content or tokens.
+
 ## New-Mail Desktop Notifications
 
 **Decision (issue #508).** A sync that adds unread mail to the Inbox shows one desktop notification. There is no push subscription, so notifications follow the syncs the app already runs (opening Mail and the Sync button). Both providers use the same path: the delta sync already reports every added message.
