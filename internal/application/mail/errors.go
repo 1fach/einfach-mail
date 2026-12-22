@@ -24,8 +24,9 @@ var (
 	// ErrPermanentDeleteOutcomeUnknown reports a permanent delete that may have
 	// happened. The message stays cached until the next sync decides.
 	ErrPermanentDeleteOutcomeUnknown = errors.New("the permanent delete outcome is unknown")
-	// ErrEmptyFolderOutcomeUnknown reports an empty of Deleted Items that may have
-	// run. The messages stay cached until the next sync decides.
+	// ErrEmptyFolderOutcomeUnknown reports an empty of Deleted Items, or of
+	// another folder into Deleted Items, that may have run. The messages stay
+	// cached until the next sync decides.
 	ErrEmptyFolderOutcomeUnknown = errors.New("the empty Deleted Items outcome is unknown")
 	// ErrEmptyFolderTooLarge reports a folder the provider refused to empty
 	// because it holds more messages than one run takes. Nothing was deleted.
@@ -37,8 +38,9 @@ var (
 	// ErrCopyOutcomeUnknown reports a copy that may have happened without exact confirmation.
 	ErrCopyOutcomeUnknown = errors.New("the message copy outcome is unknown")
 	// ErrReadReceiptRisk reports that a provider refused, before any write,
-	// a folder-wide mark-read whose read-receipt behavior it cannot make safe.
-	// Providers must not return it for message moves, deletes, or junk changes.
+	// a folder-wide mark-read, or a Graph empty of a folder into Deleted Items,
+	// whose read-receipt behavior it cannot make safe. Providers must not
+	// return it for single message moves, deletes, or junk changes.
 	ErrReadReceiptRisk = errors.New("this change could send a read receipt")
 	// ErrMessageChanged reports a message that changed or left the folder after
 	// the application last read it.
@@ -121,8 +123,12 @@ var (
 	// ErrSenderNotReclassifiable reports a message with no sender address a
 	// classification rule can name.
 	ErrSenderNotReclassifiable = errors.New("this message has no valid sender email address to reclassify")
-	// ErrEmptyFolderScope reports an empty of a folder other than Deleted Items.
+	// ErrEmptyFolderScope reports an empty outside its scope: EmptyDeletedItems
+	// of a folder other than Deleted Items, or EmptyFolder of Deleted Items.
 	ErrEmptyFolderScope = errors.New("only Deleted Items can be emptied")
+	// ErrDeleteFolderInDeletedItems reports a folder already inside Deleted
+	// Items. Deleting it would not be a recoverable move to Deleted Items.
+	ErrDeleteFolderInDeletedItems = errors.New("folders inside Deleted Items cannot be deleted here")
 	// ErrAlreadyInWellKnownFolder reports a message already in the requested
 	// folder. It is returned inside a *WellKnownFolderError.
 	ErrAlreadyInWellKnownFolder = errors.New("the message is already in the requested folder")

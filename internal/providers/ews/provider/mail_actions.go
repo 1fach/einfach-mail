@@ -664,3 +664,17 @@ func mapMessageUpdateResponseError(err error) error {
 	}
 	return mapCommonError(err)
 }
+
+// DeleteFolder implements [appmail.MailProvider]. It is not wired yet.
+func (p *Provider) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
+	return appshared.ErrUnsupportedOperation
+}
+
+// EmptyFolderToDeletedItems implements [appmail.MailProvider]. It is not wired yet.
+func (p *Provider) EmptyFolderToDeletedItems(
+	context.Context,
+	domainmail.FolderReference,
+	domainmail.FolderReference,
+) (appmail.EmptyFolderReport, error) {
+	return appmail.EmptyFolderReport{}, appshared.ErrUnsupportedOperation
+}

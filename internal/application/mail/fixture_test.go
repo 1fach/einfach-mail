@@ -79,7 +79,9 @@ func (f *mailFixture) kinds() domainmail.FolderKindResolution {
 	for kind, folder := range f.provider.WellKnown {
 		resolution.Assign(kind, folder.FolderID())
 	}
-	resolution.ConfirmAbsent(domainmail.FolderKindSentItems)
+	if _, hasSent := f.provider.WellKnown[domainmail.FolderKindSentItems]; !hasSent {
+		resolution.ConfirmAbsent(domainmail.FolderKindSentItems)
+	}
 	if _, hasDrafts := f.provider.WellKnown[domainmail.FolderKindDrafts]; !hasDrafts {
 		resolution.ConfirmAbsent(domainmail.FolderKindDrafts)
 	}
@@ -128,7 +130,8 @@ func (f *mailFixture) writes() int {
 		case "SetMessageReadState", "SetMessageFollowUpFlagStatus", "MarkFolderRead", "MoveMessage",
 			"CopyMessage", "SetJunkStatus", "CreateFolder", "RenameFolder", "MoveFolder", "SendMail",
 			"ReplyToMessage", "CreateReplyAllDraft", "CreateForwardDraft", "SendDraft", "PermanentDeleteMessage",
-			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride", "SetMessageCategories":
+			"SetMessageInferenceClassification", "SetSenderInferenceClassificationOverride", "SetMessageCategories",
+			"DeleteFolder", "EmptyFolderToDeletedItems", "EmptyFolder":
 			count++
 		}
 	}

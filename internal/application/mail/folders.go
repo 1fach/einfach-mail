@@ -9,6 +9,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 )
 
 // ListFolderMoveDestinations returns the cached folders that source can move
@@ -135,6 +136,63 @@ func (w *MailWorkflow) MoveFolder(ctx context.Context, request FolderMoveRequest
 	return w.finishFolderWrite(ctx, reservation, reference, err)
 }
 
+// DeleteFolder moves a visible ordinary folder, with its messages and
+// subfolders, to Deleted Items.
+//
+// It refuses a well-known folder, a folder already inside Deleted Items, and a
+// subtree that holds a well-known, search, or unsupported folder, so the
+// delete is always a recoverable move on every provider. The same checks run
+// before and under the account reservation.
+func (w *MailWorkflow) DeleteFolder(ctx context.Context, request FolderDeleteRequest) (FolderMutationOutcome, error) {
+	if err := w.ensureFolderAccount(request.Folder); err != nil {
+		return FolderMutationOutcome{}, err
+	}
+	preflight := func(snapshot FolderHierarchySnapshot) error {
+		return w.ensureFolderDeletable(ctx, snapshot, request.Folder)
+	}
+	reservation, _, err := w.prepareFolderWrite(ctx, domainaccount.MailActionDeleteFolder, preflight)
+	if err != nil {
+		return FolderMutationOutcome{}, err
+	}
+	err = w.provider.DeleteFolder(ctx, w.accountID, request.Folder)
+	return w.finishFolderWrite(ctx, reservation, request.Folder, err)
+}
+
+func (w *MailWorkflow) ensureFolderDeletable(
+	ctx context.Context,
+	snapshot FolderHierarchySnapshot,
+	folder domainmail.FolderReference,
+) error {
+	if _, err := requireVisibleOrdinary(snapshot, folder); err != nil {
+		return err
+	}
+	resolution, err := w.resolveAllFolderKinds(ctx)
+	if err != nil {
+		return err
+	}
+	if isWellKnownFolder(&resolution, folder.FolderID()) {
+		return ErrWellKnownFolder
+	}
+	if deletedItemsID, assigned := resolution.Status(domainmail.FolderKindDeletedItems).Assigned(); assigned {
+		if deletedItems, found := snapshot.entryByID(deletedItemsID); found &&
+			snapshot.isDescendant(deletedItems.reference, folder) {
+			return ErrDeleteFolderInDeletedItems
+		}
+	}
+	for _, entry := range snapshot.entries {
+		if !snapshot.isDescendant(folder, entry.reference) {
+			continue
+		}
+		if isWellKnownFolder(&resolution, entry.reference.FolderID()) {
+			return ErrWellKnownFolder
+		}
+		if entry.kind != FolderEntryOrdinaryMail {
+			return ErrUnsupportedFolderType
+		}
+	}
+	return nil
+}
+
 // prepareFolderWrite validates a folder change against a fresh hierarchy,
 // reserves the account, and validates it again against a second hierarchy
 // read under the reservation, which it returns.
@@ -201,22 +259,40 @@ func (w *MailWorkflow) freshHierarchy(ctx context.Context) (FolderHierarchySnaps
 // ensureNotWellKnown refuses a folder the mailbox gives a role. A provider
 // that cannot resolve every role refuses every folder.
 func (w *MailWorkflow) ensureNotWellKnown(ctx context.Context, folder domainmail.FolderReference) error {
-	resolution, err := w.provider.FolderKinds(ctx, w.accountID)
-	if errors.Is(err, appshared.ErrUnsupportedOperation) {
-		return ErrFolderKindsUnresolved
-	}
+	resolution, err := w.resolveAllFolderKinds(ctx)
 	if err != nil {
-		return fmt.Errorf("resolve folder kinds: %w", err)
+		return err
 	}
-	if resolution.HasUnresolved() {
-		return ErrFolderKindsUnresolved
-	}
-	for _, folderID := range resolution.Assignments() {
-		if folderID == folder.FolderID() {
-			return ErrWellKnownFolder
-		}
+	if isWellKnownFolder(&resolution, folder.FolderID()) {
+		return ErrWellKnownFolder
 	}
 	return nil
+}
+
+// resolveAllFolderKinds returns the provider's folder roles, or
+// ErrFolderKindsUnresolved when it cannot resolve every one of them. A caller
+// that acts on a folder's role must fail closed on that error.
+func (w *MailWorkflow) resolveAllFolderKinds(ctx context.Context) (domainmail.FolderKindResolution, error) {
+	resolution, err := w.provider.FolderKinds(ctx, w.accountID)
+	if errors.Is(err, appshared.ErrUnsupportedOperation) {
+		return domainmail.FolderKindResolution{}, ErrFolderKindsUnresolved
+	}
+	if err != nil {
+		return domainmail.FolderKindResolution{}, fmt.Errorf("resolve folder kinds: %w", err)
+	}
+	if resolution.HasUnresolved() {
+		return domainmail.FolderKindResolution{}, ErrFolderKindsUnresolved
+	}
+	return resolution, nil
+}
+
+func isWellKnownFolder(resolution *domainmail.FolderKindResolution, folderID domainshared.FolderID) bool {
+	for _, assigned := range resolution.Assignments() {
+		if assigned == folderID {
+			return true
+		}
+	}
+	return false
 }
 
 // finishFolderWrite interprets one folder write. A confirmed change releases
