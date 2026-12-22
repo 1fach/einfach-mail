@@ -14,7 +14,8 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   attachment pills.
 - `reading-pane.elyx`: a header strip of glass pill groups over the opaque
   reading surface; its Pop out pill opens the message in its own
-  window.
+  window. `readingPlaceholder` is the pane with nothing to show, laid out
+  like the app's empty reader.
 - `composer.elyx`: `composerPane`, the rich-text composer used inline in the
   reading pane's slot and in the popped-out compose window.
 - `settings-dialog.elyx`: `settingsOverlay`, the scrim with the centered
