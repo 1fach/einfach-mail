@@ -1,16 +1,70 @@
 package components
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
+	"einfach-mail/internal/ui/theme"
 )
 
 // testIcon is an icon for widgets that take one.
 var testIcon = icons.Envelope
+
+// appearance is one way the window can look: light or dark at a text scale.
+type appearance struct {
+	dark  bool
+	scale float32
+}
+
+func (a appearance) options() ui.TesterOptions {
+	return ui.TesterOptions{Dark: a.dark, Preferences: ui.Preferences{TextScale: a.scale}}
+}
+
+func (a appearance) palette() theme.Palette { return theme.For(a.dark) }
+
+// scaled is a length at the usual text size, at this appearance's text scale.
+func (a appearance) scaled(px float32) float32 { return px * a.scale }
+
+// forEachAppearance runs fn as a subtest for light and dark at 1x, 1.25x and
+// 1.5x text size.
+func forEachAppearance(t *testing.T, fn func(t *testing.T, a appearance)) {
+	t.Helper()
+	for _, dark := range []bool{false, true} {
+		for _, scale := range []float32{1, 1.25, 1.5} {
+			mode := "light"
+			if dark {
+				mode = "dark"
+			}
+			t.Run(fmt.Sprintf("%s/%vx", mode, scale), func(t *testing.T) { fn(t, appearance{dark: dark, scale: scale}) })
+		}
+	}
+}
+
+// approx reports whether got is within tolerance of want.
+func approx(got, want, tolerance float32) bool {
+	d := got - want
+	return d >= -tolerance && d <= tolerance
+}
+
+// lighterPixels counts the pixels inside r that are clearly lighter than bg, as
+// the strokes of a white glyph are on a dark fill. Thin strokes are
+// anti-aliased, so this does not ask for pure white.
+func lighterPixels(tt *ui.Tester, r ui.Rect, bg ui.Color) int {
+	img := tt.Image()
+	n := 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if got := img.RGBAAt(x, y); int(got.G) > int(bg.G)+40 {
+				n++
+			}
+		}
+	}
+	return n
+}
 
 // near reports whether a rendered pixel is within a rounding step of a color.
 func near(got color.RGBA, want ui.Color) bool {
