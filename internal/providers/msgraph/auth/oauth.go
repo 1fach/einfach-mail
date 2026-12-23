@@ -29,12 +29,10 @@ const (
 	callbackSuccessHTML    = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Einfach Mail</title></head><body><p>Sign-in response received. You may close this window and return to Einfach Mail.</p></body></html>"
 )
 
-// BrowserLauncher opens the system browser to the Microsoft Entra authorization URL.
 type BrowserLauncher interface {
 	Open(authorizationURL *url.URL) error
 }
 
-// AuthorizeRequest holds inputs for an interactive OAuth 2.0 Authorization Code + PKCE flow.
 type AuthorizeRequest struct {
 	ClientID        shared.UUID
 	CallbackPort    config.CallbackPort
@@ -46,7 +44,6 @@ type AuthorizeRequest struct {
 	Now             func() time.Time
 }
 
-// RefreshRequest holds inputs for an OAuth 2.0 refresh-token exchange.
 type RefreshRequest struct {
 	ClientID     shared.UUID
 	Endpoints    config.Endpoints
@@ -69,7 +66,6 @@ type callbackOutcome struct {
 	err  error
 }
 
-// Authorize executes the Entra Authorization Code + PKCE (S256) flow over 127.0.0.1 loopback.
 func Authorize(ctx context.Context, req AuthorizeRequest) (TokenResponse, error) {
 	if err := validateAuthorizeInputs(req); err != nil {
 		return TokenResponse{}, err
@@ -131,16 +127,17 @@ func Authorize(ctx context.Context, req AuthorizeRequest) (TokenResponse, error)
 	})
 }
 
-// Refresh exchanges a saved refresh token for a fresh access token (and optional rotated refresh token).
+// Refresh exchanges a saved refresh token for a new access token and possibly a
+// rotated refresh token.
 //
 // A refresh token granted before Contacts.Read, or before MailboxSettings.Read,
 // cannot be exchanged for them, and the token endpoint answers invalid_grant.
 // When the caller asked for the current scopes, Refresh then retries with each
 // of config.FallbackScopeSets in order (without Contacts.Read, then without
-// MailboxSettings.Read as well) so that sign-in keeps working; recipient
-// suggestions and mail categories stay unavailable until the user reviews
-// permissions. A retry is made only after the previous request failed
-// definitively, never after any other failure, and the last result is final.
+// MailboxSettings.Read as well), so sign-in keeps working. Recipient suggestions
+// and mail categories stay unavailable until the user reviews permissions. It
+// retries only after a definitive invalid_grant, never after another failure,
+// and the last result is final.
 func Refresh(ctx context.Context, req RefreshRequest) (TokenResponse, error) {
 	scope := req.Scope
 	if scope == 0 {
