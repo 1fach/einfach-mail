@@ -1,6 +1,5 @@
-// Package ews runs EWS SOAP operations for one account endpoint: it
-// negotiates the schema version, applies the shared throttling policy, and
-// classifies failures whose outcome on the server is unknown.
+// Package ews runs EWS SOAP operations for one account endpoint. It negotiates
+// the schema version, applies throttling, and flags unknown write outcomes.
 package ews
 
 import (
@@ -16,15 +15,14 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
-// Retry policy for throttled reads.
 const (
 	maxReadAttempts  = 3
 	readRetryBudget  = 30 * time.Second
 	unadvisedBackoff = 2 * time.Second
 )
 
-// preDispatchFaults are SOAP faults raised before Exchange processes any item,
-// so a write that failed with one of them was not executed.
+// preDispatchFaults are raised before Exchange processes any item, so a write
+// that failed with one of them was not executed.
 var preDispatchFaults = []string{wire.CodeInvalidServerVersion, wire.CodeSchemaValidation}
 
 // StatusError reports an HTTP status that carries no SOAP response.
@@ -36,11 +34,10 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("ews endpoint returned HTTP %d", e.StatusCode)
 }
 
-// Session sends operations through one transport client and caches the
-// negotiated server version. It is safe for concurrent use.
+// Session caches the negotiated server version. It is safe for concurrent use.
 type Session struct {
 	client *transport.Client
-	// backoff is the first unadvised throttling pause; doubled per attempt.
+	// backoff is the first unadvised throttling pause. It doubles per attempt.
 	backoff time.Duration
 
 	mu      sync.Mutex
@@ -49,7 +46,6 @@ type Session struct {
 	learned bool
 }
 
-// NewSession starts a session at [wire.BaselineVersion].
 func NewSession(client *transport.Client) *Session {
 	return &Session{
 		client:  client,
@@ -59,7 +55,6 @@ func NewSession(client *transport.Client) *Session {
 	}
 }
 
-// Version returns the version requests are currently sent with.
 func (s *Session) Version() wire.Version {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,11 +63,11 @@ func (s *Session) Version() wire.Version {
 
 // Call runs op and decodes its response into T.
 //
-// Reads are retried while throttled (at most 3 attempts within 30s); writes
-// are never retried. A throttled response returns a [*transport.ThrottledError];
-// for a write it still returns the decoded per-item results, because items
-// whose messages succeeded were executed. Failures after a write was
-// transmitted match [transport.ErrOutcomeUnknown].
+// Throttled reads are retried (at most 3 attempts within 30s). Writes are never
+// retried. A throttled response returns a [*transport.ThrottledError], and for
+// a write also the decoded per-item results, because items whose messages
+// succeeded were executed. A failure after a write was transmitted matches
+// [transport.ErrOutcomeUnknown].
 func Call[T any](ctx context.Context, s *Session, op wire.Operation) (T, error) {
 	out, _, err := CallWithSize[T](ctx, s, op)
 	return out, err
@@ -109,8 +104,8 @@ func CallWithSize[T any](ctx context.Context, s *Session, op wire.Operation) (T,
 	}
 }
 
-// EnsureVersion probes the endpoint once if no response has reported a
-// ServerVersionInfo yet, returning the negotiated schema version.
+// EnsureVersion returns the negotiated schema version, probing the endpoint
+// once if no response has reported a ServerVersionInfo yet.
 func (s *Session) EnsureVersion(ctx context.Context) (wire.Version, error) {
 	s.mu.Lock()
 	learned := s.learned
@@ -126,8 +121,8 @@ func (s *Session) EnsureVersion(ctx context.Context) (wire.Version, error) {
 	return s.Version(), nil
 }
 
-// send runs one attempt. Write failures after which the server may have
-// executed op match [transport.ErrOutcomeUnknown].
+// send runs one attempt. A failed write that the server may have executed
+// matches [transport.ErrOutcomeUnknown].
 func send[T any](ctx context.Context, s *Session, op wire.Operation, v wire.Version) (T, int, error) {
 	out, n, err := roundTrip[T](ctx, s, op, v)
 	if err != nil && !op.ReadOnly() && mayHaveExecuted(err) {
@@ -170,7 +165,7 @@ func roundTrip[T any](ctx context.Context, s *Session, op wire.Operation, v wire
 
 // mayHaveExecuted reports failures that leave a transmitted write's effect
 // unknown: 5xx statuses, unreadable responses, and faults other than the
-// pre-dispatch ones. Transport errors are already classified by transport.
+// pre-dispatch ones. transport already classifies its own errors.
 func mayHaveExecuted(err error) bool {
 	var status *StatusError
 	if errors.As(err, &status) {
@@ -183,8 +178,6 @@ func mayHaveExecuted(err error) bool {
 	return errors.Is(err, wire.ErrMalformedResponse)
 }
 
-// learnVersionFor probes the server version once when op needs more than
-// the baseline and no response has reported a version yet.
 func (s *Session) learnVersionFor(ctx context.Context, op wire.Operation) error {
 	s.mu.Lock()
 	known := s.learned || op.MinVersion() <= s.version
@@ -199,7 +192,6 @@ func (s *Session) learnVersionFor(ctx context.Context, op wire.Operation) error 
 	return nil
 }
 
-// observe adopts a server-reported version, bounded by the ceiling.
 func (s *Session) observe(v wire.Version) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -207,8 +199,7 @@ func (s *Session) observe(v wire.Version) {
 	s.learned = true
 }
 
-// stepDown lowers the ceiling below the rejected version. It reports
-// whether a lower version is left to try.
+// stepDown reports whether a version below the rejected one is left to try.
 func (s *Session) stepDown(rejected wire.Version) bool {
 	lower := rejected.Lower()
 	if lower == rejected {
@@ -221,8 +212,8 @@ func (s *Session) stepDown(rejected wire.Version) bool {
 	return true
 }
 
-// jitteredBackoff doubles the base pause per attempt and keeps 50–100% of it
-// so concurrent clients do not retry in lockstep.
+// jitteredBackoff keeps 50-100% of the doubled pause so concurrent clients do
+// not retry in lockstep.
 func (s *Session) jitteredBackoff(attempt int) time.Duration {
 	d := s.backoff << attempt
 	return d/2 + rand.N(d/2+1)

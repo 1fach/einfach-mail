@@ -34,7 +34,6 @@ var calendarOperationMarkerURI = wire.ExtendedFieldURI{
 	PropertyType:  "String",
 }
 
-// CalendarCapabilities implements [appcalendar.CalendarProvider].
 func (p *Provider) CalendarCapabilities(_ context.Context) (domainaccount.CalendarCapabilities, error) {
 	session, err := p.requireAnySession()
 	if err != nil {
@@ -43,7 +42,6 @@ func (p *Provider) CalendarCapabilities(_ context.Context) (domainaccount.Calend
 	return CapabilitiesForVersion(session.ews.Version()).Calendar(), nil
 }
 
-// CalendarSyncStrategy implements [appcalendar.CalendarProvider].
 func (p *Provider) CalendarSyncStrategy(_ context.Context) (appcalendar.SyncStrategy, error) {
 	if _, err := p.requireAnySession(); err != nil {
 		return 0, err
@@ -51,8 +49,8 @@ func (p *Provider) CalendarSyncStrategy(_ context.Context) (appcalendar.SyncStra
 	return appcalendar.SyncBySnapshot, nil
 }
 
-// CalendarOnlineMeetingSupport implements [appcalendar.CalendarProvider]. EWS
-// writes no online meetings, so the account never offers one.
+// CalendarOnlineMeetingSupport never offers an online meeting because EWS writes
+// none.
 func (p *Provider) CalendarOnlineMeetingSupport(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -77,8 +75,6 @@ func (p *Provider) CalendarDeltaPage(
 	return appcalendar.DeltaResponse{}, appshared.ErrUnsupportedOperation
 }
 
-// calendarFolderFor names the folder a view reads: the well-known calendar for
-// the primary view, the stored folder id for a secondary one.
 func calendarFolderFor(view domaincalendar.ViewReference) wire.BaseFolderID {
 	if id, secondary := view.CalendarID().Get(); secondary {
 		return wire.FolderID{ID: id.Value()}
@@ -93,10 +89,10 @@ const (
 )
 
 // ListCalendars implements [appcalendar.CalendarProvider]. The primary
-// calendar is the well-known calendar folder; the others are the visible
+// calendar is the well-known calendar folder. The others are the visible
 // calendar folders of the mailbox hierarchy, except those under Deleted Items
 // or Junk Email. A folder is editable only when its effective rights allow
-// creating, changing, and deleting items; a missing answer means read-only.
+// creating, changing, and deleting items. A missing answer means read-only.
 func (p *Provider) ListCalendars(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -474,7 +470,6 @@ func mapCalendarViewItem(
 	return occ, true, nil
 }
 
-// CreateEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -529,7 +524,6 @@ func (p *Provider) CreateEvent(
 	return loadConfirmedCreatedEvent(ctx, session, creation, created.ItemID.ID)
 }
 
-// RecoverEventCreation implements [appcalendar.CalendarProvider].
 func (p *Provider) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -614,7 +608,6 @@ func loadConfirmedCreatedEvent(
 	return buildTimedOccurrence(creation.View(), eventID, snap)
 }
 
-// LoadVersionedEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
@@ -647,7 +640,6 @@ func (p *Provider) LoadVersionedEvent(
 	return domaincalendar.NewVersionedEvent(occ, version), nil
 }
 
-// UpdateEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) UpdateEvent(
 	ctx context.Context,
 	update domaincalendar.EventUpdate,
@@ -714,7 +706,6 @@ func (p *Provider) UpdateEvent(
 	return occ, nil
 }
 
-// DeleteEvent implements [appcalendar.CalendarProvider].
 func (p *Provider) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	occ := event.Occurrence()
 	if !occ.Reference().IsPrimaryCalendar() || occ.IsRecurring() || occ.HasAttendees() {
@@ -982,7 +973,8 @@ func mapCalendarDeleteResponseError(err error) error {
 	return fmt.Errorf("%w: %w", appcalendar.ErrEventDeletionRejected, err)
 }
 
-// CreateRecurringEvent is unsupported: EWS accounts do not write recurring series.
+// CreateRecurringEvent and the series methods below are unsupported: EWS
+// accounts do not write recurring series.
 func (p *Provider) CreateRecurringEvent(
 	context.Context,
 	domaincalendar.EventCreation,
@@ -990,7 +982,6 @@ func (p *Provider) CreateRecurringEvent(
 	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
 }
 
-// RecoverRecurringEventCreation is unsupported: EWS accounts do not write recurring series.
 func (p *Provider) RecoverRecurringEventCreation(
 	context.Context,
 	domaincalendar.EventCreation,
@@ -998,7 +989,6 @@ func (p *Provider) RecoverRecurringEventCreation(
 	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
 }
 
-// LoadVersionedSeriesMaster is unsupported: EWS accounts do not write recurring series.
 func (p *Provider) LoadVersionedSeriesMaster(
 	context.Context,
 	domaincalendar.ViewReference,
@@ -1007,7 +997,6 @@ func (p *Provider) LoadVersionedSeriesMaster(
 	return domaincalendar.VersionedSeriesMaster{}, appshared.ErrUnsupportedOperation
 }
 
-// UpdateSeriesMaster is unsupported: EWS accounts do not write recurring series.
 func (p *Provider) UpdateSeriesMaster(
 	context.Context,
 	domaincalendar.SeriesMasterUpdate,
@@ -1015,13 +1004,12 @@ func (p *Provider) UpdateSeriesMaster(
 	return domaincalendar.SeriesMaster{}, appshared.ErrUnsupportedOperation
 }
 
-// DeleteSeriesMaster is unsupported: EWS accounts do not write recurring series.
 func (p *Provider) DeleteSeriesMaster(context.Context, domaincalendar.VersionedSeriesMaster) error {
 	return appshared.ErrUnsupportedOperation
 }
 
-// LoadVersionedInvitation is unsupported: EWS meetings are excluded (ADR 0065),
-// so no request is made.
+// LoadVersionedInvitation and RespondToInvitation make no request: EWS meetings
+// are excluded (ADR 0065).
 func (p *Provider) LoadVersionedInvitation(
 	context.Context,
 	domaincalendar.ViewReference,
@@ -1031,8 +1019,6 @@ func (p *Provider) LoadVersionedInvitation(
 	return domaincalendar.VersionedInvitation{}, appshared.ErrUnsupportedOperation
 }
 
-// RespondToInvitation is unsupported: EWS meetings are excluded (ADR 0065), so
-// no request is made.
 func (p *Provider) RespondToInvitation(context.Context, domaincalendar.MeetingResponseRequest) error {
 	return appshared.ErrUnsupportedOperation
 }

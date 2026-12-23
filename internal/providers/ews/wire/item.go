@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// MAPI properties used by mail sync and writes.
 var (
 	FlagStatusProperty           = TaggedProperty(0x1090, "Integer")
 	FlagCompleteTimeProperty     = TaggedProperty(0x1091, "SystemTime")
@@ -30,12 +29,11 @@ const (
 	MessageFlagRNPending = 0x0100
 )
 
-// MaxGetItemBatch bounds item IDs per GetItem request.
 const MaxGetItemBatch = 50
 
 // Item is a decoded item element: Message, MeetingRequest, MeetingResponse,
 // MeetingCancellation, MeetingMessage, PostItem, CalendarItem, Contact, or
-// Item. Absent booleans decode as false; absent bodies as nil.
+// Item. Absent booleans decode as false. Absent bodies decode as nil.
 type Item struct {
 	XMLName            xml.Name
 	MimeContent        *MimeContent       `xml:"MimeContent"`
@@ -61,17 +59,14 @@ type Item struct {
 	ContactFields
 }
 
-// OptionalBool is an xs:boolean element that may be absent or invalid.
-//
-// Exchange data is untrusted, so only the xs:boolean forms "true", "false",
-// "1" and "0" (whitespace trimmed) are known. Anything else decodes as unknown
-// without failing the response, and unknown is never true.
+// OptionalBool is an xs:boolean element. Exchange data is untrusted, so only
+// "true", "false", "1" and "0" (whitespace trimmed) are known. Anything else
+// decodes as unknown without failing the response, and unknown is never true.
 type OptionalBool struct {
 	value bool
 	known bool
 }
 
-// UnmarshalXML implements [xml.Unmarshaler].
 func (b *OptionalBool) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	var text string
 	if err := d.DecodeElement(&text, &start); err != nil {
@@ -88,10 +83,8 @@ func (b *OptionalBool) UnmarshalXML(d *xml.Decoder, start xml.StartElement) erro
 	return nil
 }
 
-// Get returns the value and whether the server sent a valid one.
 func (b OptionalBool) Get() (value, known bool) { return b.value, b.known }
 
-// MessageFields are MessageType properties.
 type MessageFields struct {
 	Sender            *Recipient `xml:"Sender"`
 	ToRecipients      []Mailbox  `xml:"ToRecipients>Mailbox"`
@@ -115,7 +108,6 @@ type MimeContent struct {
 	Content      string `xml:",chardata"`
 }
 
-// Decode returns the raw MIME bytes.
 func (m MimeContent) Decode() ([]byte, error) {
 	return decodeBase64("mime content", m.Content)
 }
@@ -129,7 +121,7 @@ func decodeBase64(what, content string) ([]byte, error) {
 	return raw, nil
 }
 
-// Body is an item body; an empty <t:Body/> decodes with empty Content.
+// Body is an item body. An empty <t:Body/> decodes with empty Content.
 type Body struct {
 	Type        string `xml:"BodyType,attr"`
 	IsTruncated bool   `xml:"IsTruncated,attr,omitempty"`
@@ -141,10 +133,8 @@ type Flag struct {
 	FlagStatus string `xml:"FlagStatus"`
 }
 
-// Kind is the item element name, e.g. "Message" or "CalendarItem".
 func (it Item) Kind() string { return it.XMLName.Local }
 
-// BodyText returns the body content, "" when absent or empty.
 func (it Item) BodyText() string {
 	if it.Body == nil {
 		return ""
@@ -152,8 +142,8 @@ func (it Item) BodyText() string {
 	return it.Body.Content
 }
 
-// ReceivedAt falls back DateTimeReceived -> DateTimeSent -> DateTimeCreated
-// -> LastModifiedTime (element or PidTagLastModificationTime) so drafts sync.
+// ReceivedAt falls back DateTimeReceived -> DateTimeSent -> DateTimeCreated ->
+// LastModifiedTime (element or PidTagLastModificationTime) so drafts sync.
 func (it Item) ReceivedAt() (time.Time, bool) {
 	for _, candidate := range []*DateTime{it.DateTimeReceived, it.DateTimeSent, it.DateTimeCreated, it.LastModifiedTime} {
 		if candidate != nil && !candidate.IsZero() {
@@ -182,7 +172,6 @@ func IsMailClass(itemClass string) bool {
 	return false
 }
 
-// MessageFlags returns PidTagMessageFlags when present.
 func (it Item) MessageFlags() (int, bool) {
 	return it.intProperty(MessageFlagsProperty)
 }
@@ -237,7 +226,6 @@ func (m Mailbox) SMTPAddress() (string, bool) {
 	return address, true
 }
 
-// StripSMTPPrefix removes a case-insensitive "SMTP:" proxy prefix.
 func StripSMTPPrefix(address string) string {
 	address = strings.TrimSpace(address)
 	if len(address) > 5 && strings.EqualFold(address[:5], "smtp:") {
@@ -258,7 +246,6 @@ type ItemResponse struct {
 	Messages List[ItemMessage] `xml:"ResponseMessages"`
 }
 
-// ChunkItemIDs splits ids into batches of at most size (1..MaxGetItemBatch).
 func ChunkItemIDs(ids ItemIDs, size int) []ItemIDs {
 	size = min(max(size, 1), MaxGetItemBatch)
 	chunks := make([]ItemIDs, 0, (len(ids)+size-1)/size)
@@ -289,7 +276,7 @@ func (SyncFolderItems) Action() string      { return "SyncFolderItems" }
 func (SyncFolderItems) MinVersion() Version { return Exchange2007SP1 }
 func (SyncFolderItems) ReadOnly() bool      { return true }
 
-// Body implements [Operation]. SyncScope is a 2010+ element.
+// Body sends SyncScope only to Exchange 2010+.
 func (op SyncFolderItems) Body(v Version) (any, error) {
 	if op.Folder == nil {
 		return nil, errors.New("SyncFolderItems: missing folder")
@@ -313,7 +300,6 @@ func (op SyncFolderItems) Body(v Version) (any, error) {
 	return body, nil
 }
 
-// SyncFolderItemsResponse decodes the SyncFolderItems response.
 type SyncFolderItemsResponse struct {
 	Messages List[SyncFolderItemsMessage] `xml:"ResponseMessages"`
 }
@@ -335,10 +321,8 @@ type ItemSyncChange struct {
 	Items   []Item  `xml:",any"`
 }
 
-// Kind returns the change kind.
 func (c ItemSyncChange) Kind() ChangeKind { return ChangeKind(c.XMLName.Local) }
 
-// ID returns the affected item ID for every change kind.
 func (c ItemSyncChange) ID() (ItemID, bool) {
 	if c.ItemID != nil {
 		return *c.ItemID, true
@@ -349,7 +333,6 @@ func (c ItemSyncChange) ID() (ItemID, bool) {
 	return ItemID{}, false
 }
 
-// GetItem fetches items with an explicit shape.
 type GetItem struct {
 	IDs   ItemIDs
 	Shape ItemShape
@@ -365,7 +348,6 @@ func (GetItem) Action() string      { return "GetItem" }
 func (GetItem) MinVersion() Version { return Exchange2007SP1 }
 func (GetItem) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetItem) Body(Version) (any, error) {
 	if len(op.IDs) == 0 || len(op.IDs) > MaxGetItemBatch {
 		return nil, fmt.Errorf("GetItem: %d ids outside 1..%d", len(op.IDs), MaxGetItemBatch)
@@ -405,7 +387,6 @@ func (GetMessageMetadata) Action() string      { return "GetItem" }
 func (GetMessageMetadata) MinVersion() Version { return Exchange2007SP1 }
 func (GetMessageMetadata) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetMessageMetadata) Body(v Version) (any, error) {
 	paths := append(Paths{}, messageMetadataPaths...)
 	if v >= Exchange2013 {
@@ -414,7 +395,6 @@ func (op GetMessageMetadata) Body(v Version) (any, error) {
 	return GetItem{IDs: op.IDs, Shape: ItemShape{BaseShape: ShapeIDOnly, AdditionalProperties: paths}}.Body(v)
 }
 
-// GetMimeContent fetches full RFC 5322 content (IdOnly + IncludeMimeContent).
 type GetMimeContent struct {
 	IDs ItemIDs
 }
@@ -423,7 +403,6 @@ func (GetMimeContent) Action() string      { return "GetItem" }
 func (GetMimeContent) MinVersion() Version { return Exchange2007SP1 }
 func (GetMimeContent) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetMimeContent) Body(v Version) (any, error) {
 	return GetItem{IDs: op.IDs, Shape: ItemShape{BaseShape: ShapeIDOnly, IncludeMimeContent: true}}.Body(v)
 }
@@ -437,7 +416,6 @@ func (GetItemBody) Action() string      { return "GetItem" }
 func (GetItemBody) MinVersion() Version { return Exchange2007SP1 }
 func (GetItemBody) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetItemBody) Body(v Version) (any, error) {
 	return GetItem{IDs: op.IDs, Shape: ItemShape{
 		BaseShape:            ShapeIDOnly,

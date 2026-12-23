@@ -99,7 +99,6 @@ func TestEncodeCreateCalendarEventRequest_TimedEventsDoNotCarryIsAllDay(t *testi
 	}
 }
 
-// versionedFixtureEvent returns the editable event the update tests start from.
 func versionedFixtureEvent(t *testing.T, view calendar.ViewReference, allDay bool, start, end time.Time) calendar.VersionedEvent {
 	t.Helper()
 	var timePatch calendar.OccurrenceTimePatch
@@ -203,7 +202,7 @@ func TestEncodeCalendarEventUpdateRequest_AllDayShapes(t *testing.T) {
 // dates the user picked and the test requires them back unchanged.
 var allDayRoundTripCases = []struct {
 	name       string
-	start, end [3]int // year, month, day; end is the exclusive next day
+	start, end [3]int // year, month, day. The end is the exclusive next day
 }{
 	{"europe spring clock change", [3]int{2030, 3, 31}, [3]int{2030, 4, 1}},
 	{"europe autumn clock change", [3]int{2030, 10, 27}, [3]int{2030, 10, 28}},

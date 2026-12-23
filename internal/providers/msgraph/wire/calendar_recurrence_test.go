@@ -679,8 +679,6 @@ func weeklyBerlinRecurrenceFrom(t *testing.T, date calendar.Date) calendar.Recur
 	return mustRecurrence(t, pattern, span)
 }
 
-// berlinSeriesReply is a Graph series master whose first occurrence starts at
-// start and ends at end in zone, for the series that starts on rangeStart.
 func berlinSeriesReply(transactionID, start, end, zone, rangeStart string) string {
 	reply := `{"id":"series-1","type":"seriesMaster","subject":"Synthetic standup","isAllDay":false,` +
 		`"isReminderOn":false,"isOnlineMeeting":false,"isOrganizer":true,"attendees":[],"changeKey":"ck-1",` +
@@ -935,7 +933,7 @@ func TestLoadedSeriesMasterFailsClosedOnAWallClockInsideADaylightSavingGap(t *te
 
 // A wall clock Graph reports inside the spring-forward gap does not exist. Go
 // would resolve it to an instant, so the check must refuse it even when that
-// instant is the one the draft sent; the neighbouring valid wall clock confirms.
+// instant is the one the draft sent. The neighbouring valid wall clock confirms.
 func TestToCreatedSeriesMaster_RefusesAWallClockInsideADaylightSavingGap(t *testing.T) {
 	t.Parallel()
 	berlin, err := time.LoadLocation(berlinZone)

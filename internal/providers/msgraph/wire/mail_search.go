@@ -10,7 +10,6 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// MessageSearchPage is one validated page of a folder message search.
 type MessageSearchPage struct {
 	Hits []mail.Message
 	// Next is the validated @odata.nextLink, or None on the last page.

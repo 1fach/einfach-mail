@@ -21,15 +21,13 @@ const (
 	pkceEntropyBytes = 32
 )
 
-// AccessToken holds a short-lived OAuth 2.0 bearer access token.
-// All fmt formatting verbs print "<redacted>" so the raw secret never leaks into logs or errors.
+// AccessToken is a short-lived bearer token. Every fmt verb prints "<redacted>".
 type AccessToken struct {
 	value      string
 	obtainedAt time.Time
 	expiresIn  time.Duration
 }
 
-// NewAccessToken validates raw and binds it to its acquisition timestamp and lifetime.
 func NewAccessToken(raw string, obtainedAt time.Time, expiresIn time.Duration) (*AccessToken, error) {
 	if !isValidHeaderToken(raw) {
 		return nil, ErrInvalidToken
@@ -49,7 +47,6 @@ func NewAccessToken(raw string, obtainedAt time.Time, expiresIn time.Duration) (
 	}, nil
 }
 
-// AuthorizationHeader returns the HTTP Authorization header value ("Bearer <token>").
 func (t *AccessToken) AuthorizationHeader() (string, error) {
 	if t == nil || !isValidHeaderToken(t.value) {
 		return "", ErrInvalidToken
@@ -57,7 +54,7 @@ func (t *AccessToken) AuthorizationHeader() (string, error) {
 	return "Bearer " + t.value, nil
 }
 
-// ExpiresAt returns the UTC instant when this access token expires.
+// ExpiresAt returns the expiry time in UTC.
 func (t *AccessToken) ExpiresAt() time.Time {
 	if t == nil {
 		return time.Time{}
@@ -65,7 +62,6 @@ func (t *AccessToken) ExpiresAt() time.Time {
 	return t.obtainedAt.Add(t.expiresIn)
 }
 
-// IsExpired reports whether the token is expired or within margin of expiry at now.
 func (t *AccessToken) IsExpired(now time.Time, margin time.Duration) bool {
 	if t == nil || t.value == "" {
 		return true
@@ -73,28 +69,24 @@ func (t *AccessToken) IsExpired(now time.Time, margin time.Duration) bool {
 	return !now.UTC().Add(margin).Before(t.ExpiresAt())
 }
 
-// Format prints "<redacted>" for every fmt verb (%v, %+v, %#v, %s, %q, %x, ...).
 func (t AccessToken) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, shared.Redacted)
 }
 
-// String prevents accidental token disclosure.
 func (AccessToken) String() string {
 	return shared.Redacted
 }
 
-// GoString prevents accidental token disclosure via %#v.
 func (AccessToken) GoString() string {
 	return shared.Redacted
 }
 
-// RefreshToken holds a long-lived OAuth 2.0 refresh token kept inside the Graph auth boundary.
-// All fmt formatting verbs print "<redacted>".
+// RefreshToken is a long-lived token kept inside the Graph auth boundary. Every
+// fmt verb prints "<redacted>".
 type RefreshToken struct {
 	value string
 }
 
-// NewRefreshToken validates a non-empty control-free refresh token.
 func NewRefreshToken(raw string) (RefreshToken, error) {
 	if !isValidSecretValue(raw) {
 		return RefreshToken{}, ErrInvalidToken
@@ -102,22 +94,19 @@ func NewRefreshToken(raw string) (RefreshToken, error) {
 	return RefreshToken{value: raw}, nil
 }
 
-// Equal compares two refresh tokens in constant time.
+// Equal compares in constant time.
 func (t RefreshToken) Equal(other RefreshToken) bool {
 	return subtle.ConstantTimeCompare([]byte(t.value), []byte(other.value)) == 1
 }
 
-// Format prints "<redacted>" for every fmt verb.
 func (t RefreshToken) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, shared.Redacted)
 }
 
-// String prevents accidental refresh-token disclosure.
 func (RefreshToken) String() string {
 	return shared.Redacted
 }
 
-// GoString prevents accidental refresh-token disclosure via %#v.
 func (RefreshToken) GoString() string {
 	return shared.Redacted
 }
@@ -131,17 +120,14 @@ type TokenResponse struct {
 	TokenType    string
 }
 
-// Format prints a redacted summary for every fmt verb.
 func (r TokenResponse) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, "TokenResponse(<redacted>)")
 }
 
-// String prevents accidental disclosure of token-response secrets.
 func (TokenResponse) String() string {
 	return "TokenResponse(<redacted>)"
 }
 
-// GoString prevents accidental disclosure via %#v.
 func (TokenResponse) GoString() string {
 	return "TokenResponse(<redacted>)"
 }
@@ -153,7 +139,6 @@ type PKCEChallenge struct {
 	challenge string
 }
 
-// NewPKCEChallenge generates a cryptographically random 32-byte PKCE verifier and S256 challenge.
 func NewPKCEChallenge() (PKCEChallenge, error) {
 	verifier, err := randomURLToken(pkceEntropyBytes)
 	if err != nil {
@@ -165,17 +150,14 @@ func NewPKCEChallenge() (PKCEChallenge, error) {
 	}, nil
 }
 
-// Challenge returns the base64url-encoded SHA-256 code challenge sent to /authorize.
 func (p PKCEChallenge) Challenge() string {
 	return p.challenge
 }
 
-// Method returns the RFC 7636 code challenge method ("S256").
 func (PKCEChallenge) Method() string {
 	return "S256"
 }
 
-// Verify checks whether candidateVerifier produces this challenge using constant-time comparison.
 func (p PKCEChallenge) Verify(candidateVerifier string) bool {
 	if candidateVerifier == "" || p.challenge == "" {
 		return false
@@ -184,17 +166,14 @@ func (p PKCEChallenge) Verify(candidateVerifier string) bool {
 	return subtle.ConstantTimeCompare([]byte(derived), []byte(p.challenge)) == 1
 }
 
-// Format prints "<redacted>" so the PKCE code verifier never leaks into logs.
 func (p PKCEChallenge) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, "PKCEChallenge(<redacted>)")
 }
 
-// String prevents accidental verifier disclosure.
 func (PKCEChallenge) String() string {
 	return "PKCEChallenge(<redacted>)"
 }
 
-// GoString prevents accidental verifier disclosure via %#v.
 func (PKCEChallenge) GoString() string {
 	return "PKCEChallenge(<redacted>)"
 }

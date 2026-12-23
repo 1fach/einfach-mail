@@ -1,8 +1,7 @@
-// Package auth holds the pluggable EWS authentication schemes: NTLMv2 with
-// Extended Protection for Authentication, TLS-only Basic, OAuth2 Bearer, and
-// the connection-oriented handshake contract a Kerberos/SPNEGO scheme plugs
-// into. It also parses RFC 7235 challenges, Exchange credential diagnostics,
-// and stores per-account secrets.
+// Package auth holds the EWS authentication schemes: NTLMv2 with Extended
+// Protection, TLS-only Basic, OAuth2 Bearer, and the handshake contract a
+// Kerberos/SPNEGO scheme plugs into. It also parses RFC 7235 challenges and
+// Exchange credential diagnostics, and stores per-account secrets.
 package auth
 
 import (
@@ -13,10 +12,8 @@ import (
 	"strings"
 )
 
-// Scheme is an HTTP authentication scheme name in canonical spelling.
 type Scheme string
 
-// Schemes understood by this package, strongest first in [Strength] order.
 const (
 	SchemeBearer    Scheme = "Bearer"
 	SchemeNegotiate Scheme = "Negotiate"
@@ -24,7 +21,6 @@ const (
 	SchemeBasic     Scheme = "Basic"
 )
 
-// Strength ranks a scheme; higher is stronger. Unknown schemes rank zero.
 func (s Scheme) Strength() int {
 	switch s {
 	case SchemeBearer:
@@ -52,10 +48,9 @@ type Authenticator interface {
 	Scheme() Scheme
 }
 
-// HeaderAuthenticator authorizes each request independently (Basic, Bearer).
+// HeaderAuthenticator authorizes each request independently.
 type HeaderAuthenticator interface {
 	Authenticator
-	// Authorize sets the Authorization header on req.
 	Authorize(ctx context.Context, req *http.Request) error
 	// Renew reacts to a 401 response. It returns true when credentials changed
 	// and one retry is worthwhile, false when retrying cannot help, or a typed
@@ -64,18 +59,17 @@ type HeaderAuthenticator interface {
 }
 
 // ConnectionAuthenticator authenticates one pinned TLS connection with a
-// multi-leg handshake (NTLM, Negotiate/SPNEGO).
+// multi-leg handshake.
 type ConnectionAuthenticator interface {
 	Authenticator
 	NewHandshake(target Target) (Handshake, error)
 }
 
-// Target identifies the server side of one connection-oriented handshake.
 type Target struct {
-	// SPN is the service principal name, for example "HTTP/mail.example.com".
+	// SPN is for example "HTTP/mail.example.com".
 	SPN string
-	// TLS is the state of the exact connection the handshake runs on. It
-	// supplies the RFC 5929 tls-server-end-point channel binding.
+	// TLS is the state of the exact connection the handshake runs on. It supplies
+	// the RFC 5929 tls-server-end-point channel binding.
 	TLS *tls.ConnectionState
 }
 
@@ -83,11 +77,9 @@ type Target struct {
 type Handshake interface {
 	// Initial returns the first client token (NTLM NEGOTIATE_MESSAGE).
 	Initial() ([]byte, error)
-	// Respond consumes a server token and returns the next client token.
 	Respond(serverToken []byte) ([]byte, error)
 }
 
-// ErrInsecureTransport reports an attempt to send credentials without TLS.
 var ErrInsecureTransport = errors.New("credentials require an https connection")
 
 // ServicePrincipalName returns "HTTP/<lowercase-host>" for an https URL host,

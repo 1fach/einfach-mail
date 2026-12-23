@@ -98,7 +98,7 @@ func TestProvider_SecondaryCalendarWritesFailClosedBeforeAnyRequest(t *testing.T
 	invitation := applicationtest.Invitation(view, applicationtest.Must(shared.NewEventID("inv-1")), false)
 	response := applicationtest.Must(domaincalendar.NewMeetingResponseRequest(
 		invitation, domaincalendar.MeetingResponseDecline, true, domaincalendar.ResponseComment{}))
-	baseline := requests.Load() // sign-in may precede; secondary writes must add none.
+	baseline := requests.Load() // Sign-in may precede. Secondary writes must add none.
 
 	for _, tc := range []struct {
 		name string

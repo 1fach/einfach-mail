@@ -22,7 +22,6 @@ type WirePatternedRecurrence struct {
 	Range   *WireRecurrenceRange   `json:"range"`
 }
 
-// WireRecurrencePattern models Graph's recurrencePattern object.
 type WireRecurrencePattern struct {
 	Type           string   `json:"type"`
 	Interval       int      `json:"interval"`
@@ -33,7 +32,6 @@ type WireRecurrencePattern struct {
 	Index          string   `json:"index"`
 }
 
-// WireRecurrenceRange models Graph's recurrenceRange object.
 type WireRecurrenceRange struct {
 	Type                string `json:"type"`
 	StartDate           string `json:"startDate"`

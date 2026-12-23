@@ -15,22 +15,18 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// CalendarDeltaRequest requests either an initial fixed-range view delta or continuation from link.
 type CalendarDeltaRequest struct {
 	ContinueLink shared.Option[calendar.DeltaLink]
 }
 
-// InitialCalendarDeltaRequest starts a fresh fixed-range calendar view delta query.
 func InitialCalendarDeltaRequest() CalendarDeltaRequest {
 	return CalendarDeltaRequest{ContinueLink: shared.None[calendar.DeltaLink]()}
 }
 
-// ContinueCalendarDeltaRequest resumes a calendar view delta query from an opaque link.
 func ContinueCalendarDeltaRequest(link calendar.DeltaLink) CalendarDeltaRequest {
 	return CalendarDeltaRequest{ContinueLink: shared.Some(link)}
 }
 
-// CalendarDeltaResponse is either a validated delta page or a reset signal.
 type CalendarDeltaResponse struct {
 	Page          calendar.DeltaPage
 	ResponseBytes int
@@ -38,7 +34,6 @@ type CalendarDeltaResponse struct {
 	ResetLink     shared.Option[calendar.DeltaLink]
 }
 
-// CalendarDeltaPage fetches and decodes one calendarView/delta page or reset signal.
 func (a *API) CalendarDeltaPage(
 	ctx context.Context,
 	view calendar.ViewReference,
@@ -90,8 +85,8 @@ func (a *API) CalendarDeltaPage(
 	}, nil
 }
 
-// DecodeCalendarDeltaPage decodes a Graph calendarView/delta JSON page and validates links
-// against the Graph origin. CalendarDeltaPage also pins them to the view's own calendar.
+// DecodeCalendarDeltaPage validates links against the Graph origin only.
+// CalendarDeltaPage also pins them to the view's own calendar.
 func (a *API) DecodeCalendarDeltaPage(raw []byte) (calendar.DeltaPage, error) {
 	return a.decodeCalendarDeltaPage(raw, a.authority.CalendarDeltaOpaqueLink)
 }
@@ -140,7 +135,7 @@ func calendarDeltaProgress(
 	return calendar.DeltaProgress{}, transport.ErrInvalidResponse
 }
 
-// CreateCalendarEvent creates a one-off timed event on the primary calendar with transactionId.
+// CreateCalendarEvent creates a one-off timed event on the primary calendar.
 func (a *API) CreateCalendarEvent(
 	ctx context.Context,
 	creation calendar.EventCreation,
@@ -173,7 +168,6 @@ func (a *API) CreateCalendarEvent(
 	return occ, nil
 }
 
-// LoadVersionedCalendarEvent fetches an event's editable shape and provider changeKey.
 func (a *API) LoadVersionedCalendarEvent(
 	ctx context.Context,
 	event calendar.Occurrence,
@@ -347,18 +341,16 @@ func (a *API) currentVersionedEvent(
 	return current, nil
 }
 
-// WireLocation models Graph's location object.
 type WireLocation struct {
 	DisplayName *string `json:"displayName"`
 }
 
-// WireDateTimeTimeZone models Graph's dateTimeTimeZone object.
 type WireDateTimeTimeZone struct {
 	DateTime *string `json:"dateTime"`
 	TimeZone *string `json:"timeZone"`
 }
 
-// WireCalendarEvent models a Graph event / calendarView delta record.
+// WireCalendarEvent is a Graph event and also a calendarView delta record.
 type WireCalendarEvent struct {
 	ID                    *string                     `json:"id"`
 	TransactionID         *string                     `json:"transactionId"`
@@ -389,7 +381,6 @@ type WireCalendarEvent struct {
 	Removed                    *Removed                       `json:"@removed"`
 }
 
-// ToDeltaChange maps a sparse Graph calendar event into a domain calendar.DeltaChange.
 func (ev WireCalendarEvent) ToDeltaChange() (calendar.DeltaChange, error) {
 	id, err := ev.eventID()
 	if err != nil {
@@ -430,7 +421,6 @@ func (ev WireCalendarEvent) eventID() (shared.EventID, error) {
 	return id, nil
 }
 
-// occurrencePatch maps every occurrence field the record carries.
 func (ev WireCalendarEvent) occurrencePatch() (calendar.OccurrencePatch, error) {
 	var patch calendar.OccurrencePatch
 	applyCalendarContentFields(ev.Subject, ev.Location, &patch)
@@ -463,7 +453,6 @@ const (
 	graphEventTypeException      = "exception"
 )
 
-// seriesMasterID returns the series master a record of a series names.
 func (ev WireCalendarEvent) seriesMasterID() (shared.EventID, error) {
 	if ev.SeriesMasterID == nil {
 		return shared.EventID{}, transport.ErrInvalidRecord
@@ -556,7 +545,7 @@ func (ev WireCalendarEvent) ToOccurrence(view calendar.ViewReference) (calendar.
 	return occ, nil
 }
 
-// ToCreatedOccurrence verifies transactionId and maps a newly created one-off Graph event.
+// ToCreatedOccurrence verifies the transactionId of a new one-off event.
 func (ev WireCalendarEvent) ToCreatedOccurrence(creation calendar.EventCreation) (calendar.Occurrence, error) {
 	expectedTxID := creation.ID().UUID().String()
 	if ev.TransactionID == nil || *ev.TransactionID != expectedTxID || ev.isSeriesRecord() {
@@ -573,7 +562,6 @@ func (ev WireCalendarEvent) isSeriesRecord() bool {
 	return false
 }
 
-// ToVersionedEvent validates editable write-shape constraints and extracts changeKey.
 func (ev WireCalendarEvent) ToVersionedEvent(view calendar.ViewReference) (calendar.VersionedEvent, error) {
 	if !ev.hasSupportedWriteShape() {
 		return calendar.VersionedEvent{}, transport.ErrCalendarEventNotEditable
@@ -620,13 +608,11 @@ func isValidEditableSubject(subject string) bool {
 	return true
 }
 
-// calendarContentSetter is a sparse update that carries a subject and location.
 type calendarContentSetter interface {
 	SetSubject(shared.Option[string])
 	SetLocation(shared.Option[string])
 }
 
-// calendarDetailSetter is a sparse update that carries a reminder and an online meeting.
 type calendarDetailSetter interface {
 	SetReminder(shared.Option[calendar.Reminder])
 	SetReminderMinutesIfOn(calendar.Reminder)
@@ -634,7 +620,6 @@ type calendarDetailSetter interface {
 	SetOnlineMeetingProvider(shared.Option[calendar.OnlineMeetingProvider])
 }
 
-// calendarZoneSetter is a sparse update that carries original time zones.
 type calendarZoneSetter interface {
 	SetOriginalStartTimeZone(shared.Option[string])
 	SetOriginalEndTimeZone(shared.Option[string])
@@ -848,7 +833,6 @@ type wireEventDetails struct {
 
 func (d wireEventDetails) isEmpty() bool { return d == wireEventDetails{} }
 
-// currentDetails is the reminder and online meeting an existing event has.
 type currentDetails struct {
 	reminder      shared.Option[calendar.Reminder]
 	onlineMeeting bool
@@ -889,7 +873,6 @@ func eventDetails(
 	return details
 }
 
-// EncodeCreateCalendarEventRequest encodes a POST /me/calendar/events payload with transactionId.
 func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, error) {
 	if creation.Draft().IsRecurring() {
 		return nil, transport.ErrInvalidRecord
@@ -931,7 +914,7 @@ func EncodeCreateCalendarEventRequest(creation calendar.EventCreation) ([]byte, 
 //
 // A reminder or online meeting is sent only when it differs from the source
 // event. isAllDay is sent only when the update turns a timed event all-day or an
-// all-day event timed; moving the dates of an all-day event sends start and end.
+// all-day event timed. Moving the dates of an all-day event sends start and end.
 func EncodeCalendarEventUpdateRequest(update calendar.EventUpdate) ([]byte, error) {
 	source := update.Source().Occurrence()
 	draft := update.Draft()

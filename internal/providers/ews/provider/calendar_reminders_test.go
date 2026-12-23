@@ -12,9 +12,8 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// TestEwsRefusesRemindersAndOnlineMeetingsBeforeAnyRequest proves that a draft
-// asking for a reminder or an online meeting never reaches the server, so EWS
-// cannot save a different event than the one the user asked for.
+// A draft asking for a reminder or an online meeting must never reach the server,
+// so EWS cannot save a different event than the user asked for.
 func TestEwsRefusesRemindersAndOnlineMeetingsBeforeAnyRequest(t *testing.T) {
 	t.Parallel()
 

@@ -1,8 +1,7 @@
-// Package transport sends EWS and Autodiscover HTTP requests to one https
-// origin for one account. Connection-oriented schemes (NTLM, Negotiate) run
-// on connection-pinned HTTP/1.1 lanes; stateless schemes (Bearer, Basic) and
-// anonymous requests share an HTTP/2-capable pool. Every request honours the
-// account's shared throttling [Gate].
+// Package transport sends EWS and Autodiscover requests to one https origin for
+// one account. Connection-oriented schemes (NTLM, Negotiate) use pinned
+// HTTP/1.1 lanes. Other requests share an HTTP/2-capable pool. Every request
+// honours the account's throttling [Gate].
 package transport
 
 import (
@@ -24,7 +23,6 @@ import (
 	"einfach-mail/internal/providers/ews/auth"
 )
 
-// Defaults and bounds for [Config].
 const (
 	DefaultMaxConnsPerHost       = 4
 	MaxConnsPerHostLimit         = 6
@@ -36,31 +34,27 @@ const (
 	tlsHandshakeTimeout = 10 * time.Second
 )
 
-// Errors reported by [Client.Do].
 var (
 	// ErrOutcomeUnknown marks failures after the request body was fully
 	// transmitted: the server may have executed the operation.
 	ErrOutcomeUnknown = errors.New("ews request outcome unknown")
-	// ErrResponseTooLarge reports a (decompressed) body above the configured cap.
+	// ErrResponseTooLarge reports a decompressed body above the cap.
 	ErrResponseTooLarge = errors.New("ews response exceeds size limit")
-	// ErrCrossOrigin reports a request URL outside the client's origin.
-	ErrCrossOrigin = errors.New("ews request leaves the configured origin")
+	ErrCrossOrigin      = errors.New("ews request leaves the configured origin")
 )
 
-// Config configures one [Client].
 type Config struct {
-	// Endpoint is the default request URL; its origin bounds every request.
+	// Endpoint is the default request URL. Its origin bounds every request.
 	Endpoint *url.URL
 	// Authenticator is nil for anonymous requests.
 	Authenticator auth.Authenticator
 	// Jar keeps exchangecookie / X-BackEndCookie affinity per account. A new
 	// in-memory jar is created when nil.
 	Jar http.CookieJar
-	// Gate is the account-scoped throttling gate; a new gate when nil.
+	// Gate is the account-scoped throttling gate. A nil Gate gets a new one.
 	Gate *Gate
 	// UserAgent defaults to [DefaultUserAgent].
-	UserAgent string
-	// AnchorMailbox is sent as X-AnchorMailbox when set.
+	UserAgent     string
 	AnchorMailbox string
 	// MaxConnsPerHost bounds concurrency (1..6, default 4).
 	MaxConnsPerHost int
@@ -68,12 +62,11 @@ type Config struct {
 	MaxResponseBytes int64
 	// ResponseHeaderTimeout defaults to 35s.
 	ResponseHeaderTimeout time.Duration
-	// TLSConfig supplies roots or other client settings; MinVersion is raised
+	// TLSConfig supplies roots or other client settings. MinVersion is raised
 	// to TLS 1.2.
 	TLSConfig *tls.Config
 }
 
-// Request is one HTTP exchange.
 type Request struct {
 	// URL defaults to Config.Endpoint and must share its origin.
 	URL *url.URL
@@ -81,9 +74,8 @@ type Request struct {
 	Method string
 	// ContentType defaults to "text/xml; charset=utf-8".
 	ContentType string
-	// SOAPAction is sent as the SOAPAction header when set.
-	SOAPAction string
-	Body       []byte
+	SOAPAction  string
+	Body        []byte
 	// PreferServerAffinity sends X-PreferServerAffinity for streaming
 	// notification connections.
 	PreferServerAffinity bool
@@ -100,7 +92,6 @@ type Response struct {
 	Body       []byte
 }
 
-// Client sends requests to one origin.
 type Client struct {
 	cfg       Config
 	scheme    auth.Scheme
@@ -109,7 +100,6 @@ type Client struct {
 	allLanes  []*lane
 }
 
-// New validates cfg and builds a Client.
 func New(cfg Config) (*Client, error) {
 	if err := normalize(&cfg); err != nil {
 		return nil, err
@@ -201,10 +191,8 @@ func newStatelessClient(cfg Config) *http.Client {
 
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-// Gate returns the account-scoped throttling gate.
 func (c *Client) Gate() *Gate { return c.cfg.Gate }
 
-// Close releases idle connections.
 func (c *Client) Close() {
 	if c.stateless != nil {
 		c.stateless.CloseIdleConnections()
@@ -215,7 +203,7 @@ func (c *Client) Close() {
 }
 
 // Do sends req after the shared gate opens. HTTP 429/503 become
-// [*ThrottledError]; a final 401 becomes the typed auth diagnostic error.
+// [*ThrottledError]. A final 401 becomes the typed auth diagnostic error.
 // Other statuses are returned to the caller.
 func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
 	target, err := c.resolve(req.URL)
@@ -327,8 +315,8 @@ func (c *Client) newHTTPRequest(ctx context.Context, req Request, body []byte) (
 	return httpReq, nil
 }
 
-// send performs one exchange and reads the bounded body. It returns the
-// connection that carried the request when the transport exposes it.
+// send also returns the connection that carried the request, when the transport
+// exposes it.
 func (c *Client) send(client *http.Client, req *http.Request) (*Response, *pinnedConn, error) {
 	var wrote atomic.Bool
 	var used atomic.Pointer[pinnedConn]

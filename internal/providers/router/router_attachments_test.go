@@ -60,7 +60,6 @@ func TestRouterReadOnlyAccountAllowsAttachmentListAndDownload(t *testing.T) {
 		t.Fatalf("DownloadMessageAttachment = %q, %v", raw, err)
 	}
 
-	// Wrong account rejected before dispatch.
 	if _, err := r.ListMessageAttachments(ctx, otherFolder, msgID); !errors.Is(err, appshared.ErrAccountMismatch) {
 		t.Fatalf("ListMessageAttachments wrong account = %v, want ErrAccountMismatch", err)
 	}

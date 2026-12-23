@@ -21,7 +21,6 @@ import (
 
 const richFragment = "<p><b>Rich</b> text</p>"
 
-// mimePart is one decoded leaf of a parsed message.
 type mimePart struct {
 	mediaType, disposition, content string
 }
@@ -175,7 +174,6 @@ func TestCapabilitiesForVersion_SendHTMLNeedsExchange2007SP1(t *testing.T) {
 	}
 }
 
-// captureMIME answers the EWS calls of a send and records each CreateItem's MIME.
 func captureMIME(t *testing.T) (*syntheticEWS, func() [][]byte) {
 	t.Helper()
 	var mu sync.Mutex

@@ -24,7 +24,7 @@ type CredentialIdentity struct {
 	expectedAccountID shared.Option[shared.AccountID]
 }
 
-// VerifiedIdentity binds a refresh token to a Graph-verified account ID.
+// VerifiedIdentity requires an account ID that Graph /me has confirmed.
 func VerifiedIdentity(accountID shared.AccountID) CredentialIdentity {
 	return CredentialIdentity{
 		verified:  true,
@@ -32,8 +32,9 @@ func VerifiedIdentity(accountID shared.AccountID) CredentialIdentity {
 	}
 }
 
-// UnverifiedIdentity marks a refresh token whose account ID has not yet been confirmed by Graph /me.
-// A prior expected account ID is retained so restore can reject mismatched profiles across restarts.
+// UnverifiedIdentity marks a token whose account ID Graph /me has not confirmed.
+// The expected ID is retained so restore can reject a mismatched profile across
+// restarts.
 func UnverifiedIdentity(expected shared.Option[shared.AccountID]) CredentialIdentity {
 	return CredentialIdentity{
 		verified:          false,
@@ -41,12 +42,10 @@ func UnverifiedIdentity(expected shared.Option[shared.AccountID]) CredentialIden
 	}
 }
 
-// IsVerified reports whether Graph /me confirmed the account ID for this credential.
 func (c CredentialIdentity) IsVerified() bool {
 	return c.verified && c.accountID.IsSome()
 }
 
-// VerifiedAccountID returns the bound account ID only when Graph verified it.
 func (c CredentialIdentity) VerifiedAccountID() (shared.AccountID, bool) {
 	if !c.verified {
 		return shared.AccountID{}, false
@@ -54,7 +53,6 @@ func (c CredentialIdentity) VerifiedAccountID() (shared.AccountID, bool) {
 	return c.accountID.Get()
 }
 
-// ExpectedAccountID returns the verified account ID or the pending expected account ID, if known.
 func (c CredentialIdentity) ExpectedAccountID() (shared.AccountID, bool) {
 	if c.verified {
 		return c.accountID.Get()
@@ -62,7 +60,6 @@ func (c CredentialIdentity) ExpectedAccountID() (shared.AccountID, bool) {
 	return c.expectedAccountID.Get()
 }
 
-// Equal reports whether c and other represent the same verification state and account ID.
 func (c CredentialIdentity) Equal(other CredentialIdentity) bool {
 	if c.verified != other.verified {
 		return false
@@ -77,7 +74,6 @@ func (c CredentialIdentity) Equal(other CredentialIdentity) bool {
 	return aOK == bOK && a.Value() == b.Value()
 }
 
-// Format prints a redacted representation without revealing any account identifier.
 func (c CredentialIdentity) Format(state fmt.State, _ rune) {
 	if c.verified {
 		shared.WriteFormatted(state, "CredentialIdentity(verified:<redacted>)")
@@ -90,23 +86,19 @@ func (c CredentialIdentity) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, "CredentialIdentity(unverified)")
 }
 
-// String returns the redacted string form.
 func (c CredentialIdentity) String() string {
 	return fmt.Sprintf("%v", c)
 }
 
-// GoString prevents account ID disclosure via %#v.
 func (c CredentialIdentity) GoString() string {
 	return c.String()
 }
 
-// SavedRefreshToken pairs a stored refresh token with its account identity verification state.
 type SavedRefreshToken struct {
 	identity CredentialIdentity
 	token    RefreshToken
 }
 
-// NewSavedRefreshToken constructs a saved credential record.
 func NewSavedRefreshToken(identity CredentialIdentity, token RefreshToken) SavedRefreshToken {
 	return SavedRefreshToken{
 		identity: identity,
@@ -114,49 +106,43 @@ func NewSavedRefreshToken(identity CredentialIdentity, token RefreshToken) Saved
 	}
 }
 
-// AccountID returns the account ID only after Graph /me has verified it.
+// AccountID returns the ID only after Graph /me has verified it.
 func (s SavedRefreshToken) AccountID() (shared.AccountID, bool) {
 	return s.identity.VerifiedAccountID()
 }
 
-// ExpectedAccountID returns the account ID that a restored Graph profile must match, if known.
+// ExpectedAccountID returns the ID a restored Graph profile must match, if known.
 func (s SavedRefreshToken) ExpectedAccountID() (shared.AccountID, bool) {
 	return s.identity.ExpectedAccountID()
 }
 
-// Identity returns the credential's verification state.
 func (s SavedRefreshToken) Identity() CredentialIdentity {
 	return s.identity
 }
 
-// Token returns the saved refresh token.
 func (s SavedRefreshToken) Token() RefreshToken {
 	return s.token
 }
 
-// Format prints a redacted representation so neither the token nor account ID leaks.
 func (s SavedRefreshToken) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, "SavedRefreshToken(<redacted>)")
 }
 
-// String prevents credential disclosure.
 func (SavedRefreshToken) String() string {
 	return "SavedRefreshToken(<redacted>)"
 }
 
-// GoString prevents credential disclosure via %#v.
 func (SavedRefreshToken) GoString() string {
 	return "SavedRefreshToken(<redacted>)"
 }
 
-// CredentialStore persists versioned Microsoft 365 refresh credentials in crypto.SecretStore.
 type CredentialStore struct {
 	secrets crypto.SecretStore
 	key     string
 }
 
-// NewCredentialStore constructs a CredentialStore using secrets under key.
-// An empty key defaults to config.DefaultCredentialAccountKey.
+// NewCredentialStore stores under key. An empty key means
+// config.DefaultCredentialAccountKey.
 func NewCredentialStore(secrets crypto.SecretStore, key string) (*CredentialStore, error) {
 	if secrets == nil {
 		return nil, ErrCredentialStoreUnavailable
@@ -170,7 +156,7 @@ func NewCredentialStore(secrets crypto.SecretStore, key string) (*CredentialStor
 	}, nil
 }
 
-// Load reads and validates the stored refresh credential, returning (zero, false, nil) when absent.
+// Load returns (zero, false, nil) when no credential is stored.
 func (s *CredentialStore) Load() (SavedRefreshToken, bool, error) {
 	raw, err := s.secrets.Get(s.key)
 	if errors.Is(err, crypto.ErrSecretNotFound) {
@@ -188,7 +174,6 @@ func (s *CredentialStore) Load() (SavedRefreshToken, bool, error) {
 	return saved, true, nil
 }
 
-// Save encodes and persists identity and token as a version 2 credential record.
 func (s *CredentialStore) Save(identity CredentialIdentity, token RefreshToken) error {
 	encoded, err := EncodeCredential(identity, token)
 	if err != nil {
@@ -202,7 +187,7 @@ func (s *CredentialStore) Save(identity CredentialIdentity, token RefreshToken) 
 	return nil
 }
 
-// Delete removes the stored refresh credential, treating absence as success.
+// Delete treats an absent credential as success.
 func (s *CredentialStore) Delete() error {
 	if err := s.secrets.Delete(s.key); err != nil && !errors.Is(err, crypto.ErrSecretNotFound) {
 		return fmt.Errorf("delete graph credential: %w", ErrCredentialStoreUnavailable)
@@ -228,7 +213,6 @@ type decodedVersionedCredential struct {
 	RefreshToken      *encodedRefreshToken `json:"refresh_token"`
 }
 
-// EncodeCredential serializes identity and token in the version 2 JSON schema.
 func EncodeCredential(identity CredentialIdentity, token RefreshToken) ([]byte, error) {
 	if !isValidSecretValue(token.value) {
 		return nil, ErrCredentialStoreUnavailable
@@ -258,10 +242,6 @@ func EncodeCredential(identity CredentialIdentity, token RefreshToken) ([]byte, 
 
 // DecodeCredential parses legacy token-only, version 1, and version 2 credential payloads.
 func DecodeCredential(raw []byte) (SavedRefreshToken, error) {
-	// Boundary cases: malformed JSON, trailing JSON tokens, legacy {"token":...},
-	// v1 with account_id (unverified), v1 with expected_account_id (rejected),
-	// v2 verified, v2 pending, v2 with both IDs (rejected), version != 1|2,
-	// empty account_id/expected_account_id, empty token, mixed legacy+versioned keys.
 	keys, err := decodeObjectKeys(raw)
 	if err != nil {
 		return SavedRefreshToken{}, ErrCredentialStoreUnavailable

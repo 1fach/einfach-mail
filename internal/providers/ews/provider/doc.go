@@ -1,6 +1,5 @@
-// Package provider implements the Exchange Web Services (EWS) application
-// ports over ews, auth, autodiscover, transport, and wire packages in
-// accordance with docs/ews-design.md.
+// Package provider implements the Exchange Web Services (EWS) application ports
+// as described in docs/ews-design.md.
 package provider
 
 import (

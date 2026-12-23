@@ -1,6 +1,6 @@
-// Package ntlmtest is an independent NTLMv2 + Extended Protection acceptor
-// for tests. It re-derives every value from MS-NLMP instead of reusing the
-// client code, so a passing verification proves the client's wire bytes.
+// Package ntlmtest is an NTLMv2 and Extended Protection acceptor for tests. It
+// re-derives every value from MS-NLMP instead of reusing client code, so a
+// passing verification proves the client's wire bytes.
 package ntlmtest
 
 import (
@@ -20,7 +20,6 @@ import (
 	"golang.org/x/crypto/md4" //nolint:staticcheck // MS-NLMP NTOWF.
 )
 
-// AV_PAIR identifiers checked by [Server.Verify].
 const (
 	AvTimestamp       = 0x0007
 	AvFlags           = 0x0006
@@ -32,7 +31,6 @@ const (
 	micOffset         = 72
 )
 
-// Server issues CHALLENGE_MESSAGEs and verifies AUTHENTICATE_MESSAGEs.
 type Server struct {
 	User     string
 	Domain   string
@@ -41,7 +39,7 @@ type Server struct {
 	SPN string
 	// EndPoint is the expected RFC 5929 application data.
 	EndPoint []byte
-	// ServerChallenge is the 8-byte challenge; zero bytes when unset.
+	// ServerChallenge is the 8-byte challenge. It is zero bytes when unset.
 	ServerChallenge [8]byte
 }
 
@@ -60,8 +58,6 @@ func EndPointSHA256(cert *x509.Certificate) []byte {
 	return append([]byte("tls-server-end-point:"), sum[:]...)
 }
 
-// Challenge builds a CHALLENGE_MESSAGE carrying MsvAvNbDomainName,
-// MsvAvNbComputerName, and MsvAvTimestamp.
 func (s *Server) Challenge() []byte {
 	ts := make([]byte, 8)
 	binary.LittleEndian.PutUint64(ts, uint64(time.Now().UnixNano()/100+116444736000000000))

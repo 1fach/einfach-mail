@@ -29,10 +29,9 @@ type ewsSearchCursor struct {
 	Offset   int    `json:"offset"`
 }
 
-// SearchMessages implements [appmail.MailProvider]. It runs one FindItem with an
-// Advanced Query Syntax QueryString over the folder, which returns ids and the
-// next offset, then reads the hits' metadata with the same chunked GetItem and
-// the same mapper sync uses. The ids are the ids sync stores, and nothing is
+// SearchMessages runs one FindItem with an Advanced Query Syntax QueryString
+// over the folder, then reads the hits' metadata with the chunked GetItem and
+// mapper that sync uses. The ids are the ids sync stores, and nothing is
 // remembered or stored.
 //
 // A server older than Exchange 2013 refuses the request before it is sent, as

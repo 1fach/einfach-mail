@@ -9,14 +9,12 @@ import (
 	"strings"
 )
 
-// Redirect and address limits.
 const (
 	maxRedirectURLBytes  = 2 << 10
 	maxRedirects         = 5
 	maxEmailAddressBytes = 320
 )
 
-// Redirect errors.
 var (
 	ErrInvalidRedirect  = errors.New("autodiscover redirect target rejected")
 	ErrTooManyRedirects = errors.New("autodiscover redirect chain too long")
@@ -25,7 +23,6 @@ var (
 	errMissingRedirect  = errors.New("autodiscover probe did not redirect")
 )
 
-// isRedirectStatus reports the HTTP redirects autodiscover follows.
 func isRedirectStatus(code int) bool {
 	switch code {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:

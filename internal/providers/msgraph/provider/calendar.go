@@ -15,17 +15,14 @@ import (
 	"einfach-mail/internal/providers/msgraph/wire"
 )
 
-// CalendarCapabilities returns full calendar capabilities for Microsoft Graph.
 func (p *Provider) CalendarCapabilities(context.Context) (domainaccount.CalendarCapabilities, error) {
 	return domainaccount.FullCalendarCapabilities(), nil
 }
 
-// CalendarSyncStrategy returns SyncByDelta for Microsoft Graph.
 func (p *Provider) CalendarSyncStrategy(context.Context) (appcalendar.SyncStrategy, error) {
 	return appcalendar.SyncByDelta, nil
 }
 
-// ListCalendars discovers the mailbox's calendars with a safe, bounded read.
 func (p *Provider) ListCalendars(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -45,7 +42,6 @@ func requirePrimaryCalendar(view domaincalendar.ViewReference) error {
 	return nil
 }
 
-// CalendarDeltaPage loads one calendarView/delta page or reset signal.
 func (p *Provider) CalendarDeltaPage(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -67,8 +63,8 @@ func (p *Provider) CalendarDeltaPage(
 	})
 }
 
-// CalendarOnlineMeetingSupport reads whether the primary calendar lets the
-// signed-in user add an online meeting, and with which provider by default.
+// CalendarOnlineMeetingSupport reads the primary calendar's online meeting
+// support and default provider.
 func (p *Provider) CalendarOnlineMeetingSupport(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -78,7 +74,7 @@ func (p *Provider) CalendarOnlineMeetingSupport(
 	})
 }
 
-// CalendarViewSnapshot is unsupported by Microsoft Graph (which uses SyncByDelta).
+// CalendarViewSnapshot is unsupported because Graph uses SyncByDelta.
 func (p *Provider) CalendarViewSnapshot(
 	context.Context,
 	domaincalendar.ViewReference,
@@ -86,7 +82,7 @@ func (p *Provider) CalendarViewSnapshot(
 	return appcalendar.SnapshotResponse{}, appshared.ErrUnsupportedOperation
 }
 
-// CreateEvent creates a one-off timed event with transactionId without retrying.
+// CreateEvent sends a transactionId and does not retry.
 func (p *Provider) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -109,7 +105,6 @@ func (p *Provider) RecoverEventCreation(
 	return p.CreateEvent(ctx, creation)
 }
 
-// LoadVersionedEvent loads an event's editable fields and provider changeKey.
 func (p *Provider) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
@@ -176,7 +171,6 @@ func (p *Provider) RecoverRecurringEventCreation(
 	return p.CreateRecurringEvent(ctx, creation)
 }
 
-// LoadVersionedSeriesMaster loads a series master's editable fields and provider changeKey.
 func (p *Provider) LoadVersionedSeriesMaster(
 	ctx context.Context,
 	view domaincalendar.ViewReference,

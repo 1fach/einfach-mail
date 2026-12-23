@@ -34,7 +34,6 @@ type CalendarFields struct {
 	EndTimeZoneID        string       `xml:"EndTimeZoneId"`
 }
 
-// Attendee is a meeting attendee.
 type Attendee struct {
 	Mailbox      Mailbox `xml:"Mailbox"`
 	ResponseType string  `xml:"ResponseType"`
@@ -59,13 +58,12 @@ func (it Item) EventLocation() *time.Location {
 	return ResolveLocation(startID, it.StartTimeZoneID, endID, it.EndTimeZoneID)
 }
 
-// SearchExpression is a Restriction search expression.
 type SearchExpression interface {
 	choice
 	isSearchExpression()
 }
 
-// Comparison compares a property with a constant, e.g. Op "IsGreaterThanOrEqualTo".
+// Op is an element name such as "IsGreaterThanOrEqualTo".
 type Comparison struct {
 	Op    string
 	Path  Path
@@ -75,7 +73,6 @@ type Comparison struct {
 func (c Comparison) elementName() string { return c.Op }
 func (Comparison) isSearchExpression()   {}
 
-// MarshalXML implements xml.Marshaler.
 func (c Comparison) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
@@ -95,24 +92,20 @@ func (c Comparison) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(start.End())
 }
 
-// And requires every expression.
 type And []SearchExpression
 
 func (And) elementName() string { return "And" }
 func (And) isSearchExpression() {}
 
-// MarshalXML implements xml.Marshaler.
 func (a And) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, a)
 }
 
-// Or requires any expression.
 type Or []SearchExpression
 
 func (Or) elementName() string { return "Or" }
 func (Or) isSearchExpression() {}
 
-// MarshalXML implements xml.Marshaler.
 func (o Or) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, o)
 }
@@ -137,7 +130,6 @@ type calendarViewElement struct {
 	End        DateTime `xml:"EndDate,attr"`
 }
 
-// IndexedPageItemView pages through items from the beginning.
 type IndexedPageItemView struct {
 	MaxEntries int
 	Offset     int
@@ -149,7 +141,6 @@ type indexedPageElement struct {
 	BasePoint  string `xml:"BasePoint,attr"`
 }
 
-// FieldOrder sorts the items of a view by one property.
 type FieldOrder struct {
 	Path       FieldURI
 	Descending bool
@@ -164,14 +155,13 @@ type fieldOrderElement struct {
 	Path  FieldURI `xml:"http://schemas.microsoft.com/exchange/services/2006/types FieldURI"`
 }
 
-// FindItem searches folders with exactly one of CalendarView or IndexedPage.
-// A Restriction is only allowed with IndexedPage.
+// FindItem searches folders with exactly one of CalendarView or IndexedPage. A
+// Restriction is allowed only with IndexedPage.
 //
 // QueryString is an Advanced Query Syntax search of the content index. Its
 // schema type is a plain string in Exchange 2010 and QueryStringType from
-// Exchange 2013, so a query string needs Exchange2013. Microsoft documents that
-// it excludes the use of restrictions, and it is a search of an indexed page,
-// never of a calendar view.
+// Exchange 2013, so it needs Exchange2013. Microsoft documents that it excludes
+// restrictions and searches an indexed page, never a calendar view.
 // https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/querystring-querystringtype
 type FindItem struct {
 	Folders      FolderIDs
@@ -197,8 +187,6 @@ type findItemBody struct {
 
 func (FindItem) Action() string { return "FindItem" }
 
-// MinVersion is Exchange2013 when a query string is set and Exchange2007SP1
-// otherwise.
 func (op FindItem) MinVersion() Version {
 	if op.QueryString != "" {
 		return Exchange2013
@@ -208,7 +196,6 @@ func (op FindItem) MinVersion() Version {
 
 func (FindItem) ReadOnly() bool { return true }
 
-// Body implements [Operation].
 func (op FindItem) Body(Version) (any, error) {
 	if len(op.Folders) == 0 || (op.CalendarView == nil) == (op.IndexedPage == nil) {
 		return nil, errors.New("FindItem: folders and exactly one view are required")
@@ -245,18 +232,15 @@ func (op FindItem) Body(Version) (any, error) {
 	return body, nil
 }
 
-// FindItemResponse decodes FindItem.
 type FindItemResponse struct {
 	Messages List[FindItemMessage] `xml:"ResponseMessages"`
 }
 
-// FindItemMessage is one FindItemResponseMessage.
 type FindItemMessage struct {
 	ResponseMessage
 	RootFolder FindItemRoot `xml:"RootFolder"`
 }
 
-// FindItemRoot is a page of found items.
 type FindItemRoot struct {
 	IndexedPagingOffset     int        `xml:"IndexedPagingOffset,attr"`
 	TotalItemsInView        int        `xml:"TotalItemsInView,attr"`
@@ -264,17 +248,14 @@ type FindItemRoot struct {
 	Items                   List[Item] `xml:"Items"`
 }
 
-// Complete reports whether the page includes the last item; an absent
+// Complete reports whether the page includes the last item. An absent
 // attribute counts as complete.
 func (r FindItemRoot) Complete() bool {
 	return r.IncludesLastItemInRange == nil || *r.IncludesLastItemInRange
 }
 
-// CalendarWindowFetch fetches one CalendarView window.
 type CalendarWindowFetch func(ctx context.Context, start, end time.Time) (FindItemRoot, error)
 
-// ErrCalendarWindowTooDense reports a window that stays incomplete at the
-// smallest allowed span.
 var ErrCalendarWindowTooDense = errors.New("calendar view window too dense to split further")
 
 // CollectCalendarView fetches [start, end], halving any window whose page is
@@ -315,7 +296,6 @@ func CollectCalendarView(ctx context.Context, fetch CalendarWindowFetch, start, 
 	return items, nil
 }
 
-// CalendarEvent is the content of a created calendar item.
 type CalendarEvent struct {
 	Subject            string
 	Body               *Body
@@ -344,7 +324,7 @@ type calendarItemElement struct {
 
 // CreateCalendarItem creates an appointment without sending invitations.
 type CreateCalendarItem struct {
-	// Folder is the target calendar; nil uses the default calendar.
+	// Folder is the target calendar. Nil uses the default calendar.
 	Folder BaseFolderID
 	Event  CalendarEvent
 }
@@ -362,10 +342,9 @@ func (CreateCalendarItem) Action() string      { return "CreateItem" }
 func (CreateCalendarItem) MinVersion() Version { return Exchange2007SP1 }
 func (CreateCalendarItem) ReadOnly() bool      { return false }
 
-// TimeZoneID implements [TimeZoned].
 func (op CreateCalendarItem) TimeZoneID() string { return op.Event.TimeZone }
 
-// Body implements [Operation]. Time zone elements are 2010+.
+// Body sends time zone elements only to Exchange 2010+.
 func (op CreateCalendarItem) Body(v Version) (any, error) {
 	ev := op.Event
 	if !ev.End.After(ev.Start) {
@@ -393,7 +372,7 @@ func (op CreateCalendarItem) Body(v Version) (any, error) {
 	return body, nil
 }
 
-// CalendarPatch lists the fields to change; nil fields stay untouched. An
+// CalendarPatch lists the fields to change. Nil fields stay untouched. An
 // empty Subject or Location clears it.
 type CalendarPatch struct {
 	Subject  *string

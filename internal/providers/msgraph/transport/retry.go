@@ -11,20 +11,16 @@ import (
 )
 
 const (
-	// MaxThrottleRetries is the maximum automatic retry count for safe idempotent Graph reads.
-	MaxThrottleRetries uint32 = 2
-	// MaxAutomaticRetryDelay caps any single automatic Retry-After sleep duration.
-	MaxAutomaticRetryDelay = 60 * time.Second
+	// MaxThrottleRetries bounds automatic retries, which only idempotent reads get.
+	MaxThrottleRetries     uint32 = 2
+	MaxAutomaticRetryDelay        = 60 * time.Second
 )
 
-// RetryAfter represents a parsed HTTP Retry-After header value.
 type RetryAfter struct {
 	Delay           time.Duration
 	Unrepresentable bool
 }
 
-// ParseRetryAfter parses an HTTP Retry-After header (delta-seconds or HTTP-date).
-// Returns (value, true) when syntactically recognized, or (zero, false) when unparseable.
 func ParseRetryAfter(raw string, now time.Time) (RetryAfter, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -48,7 +44,6 @@ func ParseRetryAfter(raw string, now time.Time) (RetryAfter, bool) {
 	return RetryAfter{Delay: delay}, true
 }
 
-// FallbackDelay returns exponential backoff (2^attempt seconds, capped at 60s) when Retry-After is absent.
 func FallbackDelay(attempt uint32) time.Duration {
 	if attempt >= 6 {
 		return MaxAutomaticRetryDelay
@@ -60,7 +55,6 @@ func FallbackDelay(attempt uint32) time.Duration {
 	return secs
 }
 
-// RetryAfterHint extracts an optional Retry-After delay from response headers without fallback.
 func RetryAfterHint(headers http.Header, now time.Time) shared.Option[time.Duration] {
 	raw := headers.Get("Retry-After")
 	if raw == "" {
@@ -73,7 +67,6 @@ func RetryAfterHint(headers http.Header, now time.Time) shared.Option[time.Durat
 	return shared.Some(parsed.Delay)
 }
 
-// RateLimitErrorFromHeaders builds a RateLimitError using Retry-After or attempt-0 fallback.
 func RateLimitErrorFromHeaders(headers http.Header, now time.Time) error {
 	ra := resolveRetryAfter(headers, now, 0)
 	if ra.Unrepresentable {
@@ -82,7 +75,7 @@ func RateLimitErrorFromHeaders(headers http.Header, now time.Time) error {
 	return NewRateLimitError(shared.Some(ra.Delay))
 }
 
-// DecideThrottleRetry determines whether a safe read throttled with HTTP 429 should be retried.
+// DecideThrottleRetry is for safe reads only.
 func DecideThrottleRetry(headers http.Header, now time.Time, attempt uint32) (time.Duration, bool, error) {
 	ra := resolveRetryAfter(headers, now, attempt)
 	if ra.Unrepresentable {

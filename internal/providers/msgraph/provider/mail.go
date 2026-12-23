@@ -15,7 +15,6 @@ import (
 	"einfach-mail/internal/providers/runtime"
 )
 
-// MailCapabilities returns the mail actions supported by the Microsoft Graph provider.
 func (p *Provider) MailCapabilities(
 	context.Context,
 	shared.AccountID,
@@ -23,7 +22,6 @@ func (p *Provider) MailCapabilities(
 	return domainaccount.NewMailCapabilities(wire.GraphMailActions()...), nil
 }
 
-// ListFolders lists visible mail folders for accountID.
 func (p *Provider) ListFolders(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -33,8 +31,8 @@ func (p *Provider) ListFolders(
 	})
 }
 
-// FolderDelta reads one complete folder hierarchy delta round for accountID.
-// A saved cursor Graph no longer accepts returns appshared.ErrDeltaCursorRejected.
+// FolderDelta returns appshared.ErrDeltaCursorRejected for a saved cursor Graph
+// no longer accepts.
 func (p *Provider) FolderDelta(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -45,7 +43,6 @@ func (p *Provider) FolderDelta(
 	})
 }
 
-// FolderUnreadCount reads one folder's current unread count.
 func (p *Provider) FolderUnreadCount(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -55,7 +52,6 @@ func (p *Provider) FolderUnreadCount(
 	})
 }
 
-// FreshFolderHierarchy reads and validates the complete folder hierarchy for accountID.
 func (p *Provider) FreshFolderHierarchy(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -69,7 +65,7 @@ func (p *Provider) FreshFolderHierarchy(
 	})
 }
 
-// CreateFolder creates a root or child mail folder and confirms its identity.
+// CreateFolder confirms the new folder's identity.
 func (p *Provider) CreateFolder(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -86,7 +82,6 @@ func (p *Provider) CreateFolder(
 	})
 }
 
-// RenameFolder renames a mail folder when MailActionRenameFolder is supported.
 func (p *Provider) RenameFolder(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -105,7 +100,6 @@ func (p *Provider) RenameFolder(
 	})
 }
 
-// MoveFolder moves a mail folder when MailActionMoveFolder is supported.
 func (p *Provider) MoveFolder(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -124,7 +118,7 @@ func (p *Provider) MoveFolder(
 
 // DeleteFolder moves a mail folder, with its messages and subfolders, into
 // Deleted Items so it stays recoverable. It resolves Deleted Items, then sends
-// one POST /move to it; Graph DELETE /mailFolders/{id} is not used because
+// one POST /move to it. Graph DELETE /mailFolders/{id} is not used because
 // Outlook.com removes the folder from the mailbox tree instead of moving it.
 // The move is sent once and never retried.
 func (p *Provider) DeleteFolder(
@@ -169,7 +163,7 @@ func (p *Provider) DeleteFolder(
 	return mapRuntimeError(err)
 }
 
-// MessageDeltaPage loads one page of folder message changes or a validated 410 reset.
+// MessageDeltaPage returns a reset for a validated 410.
 func (p *Provider) MessageDeltaPage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -238,7 +232,6 @@ func (p *Provider) FetchMessageBody(
 	})
 }
 
-// ListMessageAttachments lists attachment metadata for messageID on demand.
 func (p *Provider) ListMessageAttachments(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -249,7 +242,6 @@ func (p *Provider) ListMessageAttachments(
 	})
 }
 
-// DownloadMessageAttachment downloads raw bytes for one file attachment on demand.
 func (p *Provider) DownloadMessageAttachment(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -427,8 +419,6 @@ func (p *Provider) EmptyFolderToDeletedItems(
 	return res, mapRuntimeError(err)
 }
 
-// emptyFolderReport converts the counts of one empty-folder run into the
-// provider-neutral report.
 func emptyFolderReport(c wire.EmptyFolderCounts) (appmail.EmptyFolderReport, error) {
 	if c.Total == 0 {
 		return appmail.NothingToEmptyReport(), nil
@@ -455,7 +445,6 @@ func (p *Provider) CopyMessage(
 	})
 }
 
-// SetJunkStatus moves messageID to the resolved Junk Email or Inbox destination folder.
 func (p *Provider) SetJunkStatus(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -473,7 +462,6 @@ func (p *Provider) SetJunkStatus(
 	})
 }
 
-// WellKnownFolder resolves one well-known folder alias for accountID.
 func (p *Provider) WellKnownFolder(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -497,7 +485,6 @@ func (p *Provider) WellKnownFolder(
 	return res.ref, res.found, nil
 }
 
-// FolderKinds resolves the mailbox's well-known folder assignments.
 func (p *Provider) FolderKinds(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -548,7 +535,6 @@ func (p *Provider) ReadForwardSourceText(
 	})
 }
 
-// ReadReplyContext fetches the source's addressing headers.
 func (p *Provider) ReadReplyContext(
 	ctx context.Context,
 	accountID shared.AccountID,

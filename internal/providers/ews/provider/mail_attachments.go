@@ -15,9 +15,8 @@ import (
 
 const codeInvalidAttachmentID = "ErrorInvalidAttachmentId"
 
-// ListMessageAttachments implements [appmail.MailProvider]. It reads item:Attachments
-// via GetItem (ShapeIDOnly), skips IsContactPhoto entries, bounds the list at
-// MaxListedAttachments, and sanitizes attachment names and content types.
+// ListMessageAttachments skips contact photos, caps the list at
+// MaxListedAttachments, and sanitizes the untrusted names and content types.
 func (p *Provider) ListMessageAttachments(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -78,9 +77,9 @@ func (p *Provider) ListMessageAttachments(
 	return out, nil
 }
 
-// DownloadMessageAttachment implements [appmail.MailProvider]. It calls GetAttachment,
-// verifies FileAttachment kind and optional RootItemID ownership, and enforces
-// MaxAttachmentDownloadBytes both before and after base64 decoding.
+// DownloadMessageAttachment accepts only a FileAttachment, checks its owning
+// message when RootItemID is present, and enforces MaxAttachmentDownloadBytes
+// both before and after base64 decoding.
 func (p *Provider) DownloadMessageAttachment(
 	ctx context.Context,
 	folder domainmail.FolderReference,

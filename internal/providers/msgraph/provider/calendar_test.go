@@ -169,7 +169,7 @@ func TestProvider_CalendarDeltaCRUDRecoveryAndZeroRetry(t *testing.T) {
 		t.Fatalf("DeleteEvent: %v", err)
 	}
 
-	// Zero-retry verification on 429 for calendar writes.
+	// Calendar writes are not retried on 429.
 	forceRateLimit.Store(true)
 	for _, tc := range []struct {
 		name string
@@ -248,7 +248,7 @@ func TestProvider_Calendar401InvalidationVs403(t *testing.T) {
 		t.Fatalf("expected 1 refresh after 401, got tokenCalls=%d", tokenCalls.Load())
 	}
 
-	// A 400 on a continuation is a rejected saved cursor; on the initial request it is not.
+	// A 400 on a continuation is a rejected saved cursor. On the initial request it is not.
 	page, _, _ := resp.Page()
 	deltaStatus.Store(http.StatusBadRequest)
 	if _, err := p.CalendarDeltaPage(context.Background(), view, shared.Some(page.Progress().Link())); !errors.Is(err, appshared.ErrDeltaCursorRejected) {

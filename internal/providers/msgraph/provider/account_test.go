@@ -205,7 +205,6 @@ func TestProvider_ConnectPKCEProfileStorageAndSignOut(t *testing.T) {
 		t.Fatal("expected WritePermissionReview enabled")
 	}
 
-	// Verify saved credential is verified v2 and ListFolders uses active token.
 	savedID, found, err := p.SavedCredentialAccountID(context.Background())
 	if err != nil || !found || savedID.Value() != "account-123" {
 		t.Fatalf("SavedCredentialAccountID = (%v, %t, %v), want account-123", savedID, found, err)
@@ -215,12 +214,11 @@ func TestProvider_ConnectPKCEProfileStorageAndSignOut(t *testing.T) {
 		t.Fatalf("ListFolders = (%v, %v), hits=%d", folders, err, folderHits.Load())
 	}
 
-	// Second connect while active is refused.
 	if _, err := p.ConnectAccount(context.Background(), appaccount.Microsoft365ConnectionRequest(), nil); !errors.Is(err, appaccount.ErrAccountAlreadyConnected) {
 		t.Fatalf("second ConnectAccount err = %v, want ErrAccountAlreadyConnected", err)
 	}
 
-	// Failed SecretStore delete keeps active session intact for retry.
+	// A failed SecretStore delete keeps the session for a retry.
 	secrets.SetDeleteError(errors.New("keyring busy"))
 	if err := p.SignOut(context.Background()); !errors.Is(err, appshared.ErrCredentialStoreUnavailable) {
 		t.Fatalf("SignOut on delete error = %v, want ErrCredentialStoreUnavailable", err)
@@ -229,7 +227,6 @@ func TestProvider_ConnectPKCEProfileStorageAndSignOut(t *testing.T) {
 		t.Fatalf("session lost after failed SignOut delete: %v", err)
 	}
 
-	// Retry SignOut succeeds and clears credential + session.
 	secrets.SetDeleteError(nil)
 	if err := p.SignOut(context.Background()); err != nil {
 		t.Fatalf("SignOut retry err = %v", err)
@@ -392,7 +389,6 @@ func TestProvider_ConnectValidationAndCancellation(t *testing.T) {
 		}))
 		defer redirectTarget.Close()
 
-		// Forged callback state.
 		_, pState := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			tokenHits.Add(1)
 			w.WriteHeader(http.StatusOK)
@@ -411,7 +407,6 @@ func TestProvider_ConnectValidationAndCancellation(t *testing.T) {
 			t.Fatalf("forged state err = %v, want ErrSignInFailed", err)
 		}
 
-		// Denied consent.
 		_, pDenied := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			tokenHits.Add(1)
 			w.WriteHeader(http.StatusOK)
@@ -430,7 +425,7 @@ func TestProvider_ConnectValidationAndCancellation(t *testing.T) {
 			t.Fatalf("access_denied err = %v, want ErrAccessDenied", err)
 		}
 
-		// Token endpoint redirect never followed.
+		// A token endpoint redirect is never followed.
 		_, pRedir := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, redirectTarget.URL+"/steal", http.StatusFound)
 		}), testProviderOpts{
@@ -480,7 +475,6 @@ func TestProvider_RestoreADR0041AndReauthorize(t *testing.T) {
 			t.Fatalf("RestoreAccount mismatch err = %v, want ErrAccountMismatch", err)
 		}
 
-		// Simulate fresh process with same SecretStore.
 		tokenURL, _ := url.Parse(srv.URL + "/organizations/oauth2/v2.0/token")
 		authURL, _ := url.Parse(srv.URL + "/organizations/oauth2/v2.0/authorize")
 		meURL, _ := url.Parse(srv.URL + "/v1.0/me")
@@ -502,7 +496,6 @@ func TestProvider_RestoreADR0041AndReauthorize(t *testing.T) {
 			t.Fatalf("SignOut on pending credential err = %v, want ErrSavedAccountIdentityUnavailable", err)
 		}
 
-		// Now /me confirms expectedID and restore succeeds.
 		meUser.Store("account-expected")
 		restored, found, err := p2.RestoreAccount(context.Background())
 		if err != nil || !found || restored.Profile.ID() != expectedID {
@@ -594,7 +587,6 @@ func TestProvider_RestoreADR0041AndReauthorize(t *testing.T) {
 
 		acc := connectTestAccount(t, p)
 
-		// Reauthorize returning another account fails with ErrAccountMismatch and keeps refresh-1.
 		meAccount.Store("account-intruder")
 		if _, err := p.ReauthorizeAccount(context.Background(), acc.Profile.ID(), appaccount.PermissionSendMail, nil); !errors.Is(err, appshared.ErrAccountMismatch) {
 			t.Fatalf("ReauthorizeAccount mismatch err = %v, want ErrAccountMismatch", err)
@@ -606,7 +598,6 @@ func TestProvider_RestoreADR0041AndReauthorize(t *testing.T) {
 			t.Fatal("mismatched reauthorization overwrote saved refresh token")
 		}
 
-		// Reauthorize for same account succeeds with Mail.Send scope and rotates refresh token.
 		meAccount.Store("account-primary")
 		reauthed, err := p.ReauthorizeAccount(context.Background(), acc.Profile.ID(), appaccount.PermissionSendMail, nil)
 		if err != nil || reauthed.Profile.ID() != acc.Profile.ID() {

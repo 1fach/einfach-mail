@@ -25,7 +25,6 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
-// RestoreAccount implements [appaccount.AccountProvider].
 func (p *Provider) RestoreAccount(ctx context.Context) (appaccount.ConnectedAccount, bool, error) {
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
@@ -87,7 +86,6 @@ func (p *Provider) loadPasswordForRestore(accountID domainshared.AccountID, sche
 	return nil, false, fmt.Errorf("%w: %w", appshared.ErrCredentialStoreUnavailable, err)
 }
 
-// SavedCredentialAccountID implements [appaccount.AccountProvider].
 func (p *Provider) SavedCredentialAccountID(ctx context.Context) (domainshared.AccountID, bool, error) {
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
@@ -126,7 +124,6 @@ func (p *Provider) SavedCredentialAccountID(ctx context.Context) (domainshared.A
 	return savedID, true, nil
 }
 
-// ConnectAccount implements [appaccount.AccountProvider].
 func (p *Provider) ConnectAccount(
 	ctx context.Context,
 	request appaccount.ConnectionRequest,
@@ -204,8 +201,8 @@ func (p *Provider) commitAccountSecrets(
 	return nil
 }
 
-// ReauthorizeAccount implements [appaccount.AccountProvider]. EWS does not use
-// delegated OAuth permission review.
+// ReauthorizeAccount fails because EWS does not use delegated OAuth permission
+// review.
 func (p *Provider) ReauthorizeAccount(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -215,7 +212,6 @@ func (p *Provider) ReauthorizeAccount(
 	return appaccount.ConnectedAccount{}, appshared.ErrUnsupportedOperation
 }
 
-// SignOut implements [appaccount.AccountProvider].
 func (p *Provider) SignOut(ctx context.Context) error {
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
@@ -312,7 +308,7 @@ func (p *Provider) openVerifiedSession(
 		return nil, err
 	}
 	session := newAccountSession(profile, settings, client, soap)
-	// Warm folder hierarchy during connect/restore so initial folders & ChangeKeys are validated.
+	// Warm the folder hierarchy so initial folders and ChangeKeys are validated.
 	if _, err := session.syncFolderHierarchy(verifyCtx); err != nil {
 		client.Close()
 		return nil, mapCancel(err)
@@ -514,8 +510,6 @@ func mapRestoreError(err error) error {
 	return mapCommonError(err)
 }
 
-// --- Autodiscover pause/resume bridge over autodiscover.Discover ---
-
 const discoveryHeaderTimeout = 15 * time.Second
 
 var nextDiscoveryChallenge atomic.Uint64
@@ -542,10 +536,9 @@ func (d *pendingDiscovery) stop() {
 	<-d.done
 }
 
-// DiscoverExchangeEwsEndpoint implements [appaccount.AccountProvider]. It runs
-// POX Autodiscover (sending challenge-gated credentials only when provided and
-// an HTTPS endpoint answers HTTP 401) and pauses before contacting any origin
-// outside the mailbox domain that requires user confirmation.
+// DiscoverExchangeEwsEndpoint runs POX Autodiscover. It sends credentials only
+// when provided and an HTTPS endpoint answers HTTP 401, and it pauses before
+// contacting any origin outside the mailbox domain that needs confirmation.
 func (p *Provider) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request appaccount.ExchangeEwsDiscoveryRequest,

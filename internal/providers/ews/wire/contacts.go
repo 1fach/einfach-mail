@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// ContactFields are ContactItemType properties.
 type ContactFields struct {
 	DisplayName       string            `xml:"DisplayName"`
 	GivenName         string            `xml:"GivenName"`
@@ -26,7 +25,6 @@ type DictionaryEntry struct {
 	Value string `xml:",chardata"`
 }
 
-// PhysicalAddress is a contacts:PhysicalAddress entry.
 type PhysicalAddress struct {
 	Key             string `xml:"Key,attr"`
 	Street          string `xml:"Street"`
@@ -54,7 +52,7 @@ func (ResolveNames) Action() string      { return "ResolveNames" }
 func (ResolveNames) MinVersion() Version { return Exchange2007SP1 }
 func (ResolveNames) ReadOnly() bool      { return true }
 
-// Body implements [Operation]. ContactDataShape is a 2010 SP2+ attribute.
+// Body sends ContactDataShape only to Exchange 2010 SP2+.
 func (op ResolveNames) Body(v Version) (any, error) {
 	if strings.TrimSpace(op.Entry) == "" {
 		return nil, errors.New("ResolveNames: empty entry")
@@ -66,25 +64,22 @@ func (op ResolveNames) Body(v Version) (any, error) {
 	return body, nil
 }
 
-// ResolveNamesResponse decodes ResolveNames.
 type ResolveNamesResponse struct {
 	Messages List[ResolveNamesMessage] `xml:"ResponseMessages"`
 }
 
-// ResolveNamesMessage carries the resolution set.
 type ResolveNamesMessage struct {
 	ResponseMessage
 	Resolutions []Resolution `xml:"ResolutionSet>Resolution"`
 }
 
-// Resolution is one resolved mailbox with optional directory contact data.
 type Resolution struct {
 	Mailbox Mailbox `xml:"Mailbox"`
 	Contact *Item   `xml:"Contact"`
 }
 
 // Results returns the resolutions. Multiple matches arrive as a Warning and
-// are results; no match is an empty result, not an error.
+// are results. No match is an empty result, not an error.
 func (m ResolveNamesMessage) Results() ([]Resolution, error) {
 	if m.Class == ClassError && m.Code == CodeNameResolutionNoResults {
 		return []Resolution{}, nil
@@ -112,7 +107,6 @@ func (r Resolution) SMTPAddress() (string, bool) {
 	return "", false
 }
 
-// ExpandDL lists the members of a distribution list.
 type ExpandDL struct {
 	EmailAddress string
 }
@@ -128,7 +122,6 @@ func (ExpandDL) Action() string      { return "ExpandDL" }
 func (ExpandDL) MinVersion() Version { return Exchange2007SP1 }
 func (ExpandDL) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op ExpandDL) Body(Version) (any, error) {
 	if strings.TrimSpace(op.EmailAddress) == "" {
 		return nil, errors.New("ExpandDL: empty address")
@@ -138,12 +131,10 @@ func (op ExpandDL) Body(Version) (any, error) {
 	return body, nil
 }
 
-// ExpandDLResponse decodes ExpandDL.
 type ExpandDLResponse struct {
 	Messages List[ExpandDLMessage] `xml:"ResponseMessages"`
 }
 
-// ExpandDLMessage lists DLExpansion/Mailbox members.
 type ExpandDLMessage struct {
 	ResponseMessage
 	Members []Mailbox `xml:"DLExpansion>Mailbox"`
@@ -166,7 +157,6 @@ func (GetUserPhoto) Action() string      { return "GetUserPhoto" }
 func (GetUserPhoto) MinVersion() Version { return Exchange2013 }
 func (GetUserPhoto) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetUserPhoto) Body(Version) (any, error) {
 	if strings.TrimSpace(op.Email) == "" {
 		return nil, errors.New("GetUserPhoto: empty email")
@@ -185,7 +175,6 @@ type GetUserPhotoResponse struct {
 	PictureData string `xml:"PictureData"`
 }
 
-// Picture returns the decoded photo bytes.
 func (r GetUserPhotoResponse) Picture() ([]byte, error) {
 	if err := r.Err(); err != nil {
 		return nil, err

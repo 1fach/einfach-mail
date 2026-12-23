@@ -52,7 +52,7 @@ func channelBindingHash(applicationData []byte) []byte {
 
 // endPointHash picks the RFC 5929 hash: the certificate signature's digest,
 // upgrading MD5 and SHA-1 to SHA-256. Ed25519 binds with SHA-512 (its internal
-// digest); Ed448 and other digest-less algorithms bind with SHA-256.
+// digest). Ed448 and other digest-less algorithms bind with SHA-256.
 func endPointHash(leaf *x509.Certificate) (hash.Hash, error) {
 	switch leaf.SignatureAlgorithm {
 	case x509.MD5WithRSA, x509.SHA1WithRSA, x509.DSAWithSHA1, x509.ECDSAWithSHA1,

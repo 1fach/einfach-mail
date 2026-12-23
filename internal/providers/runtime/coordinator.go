@@ -10,8 +10,6 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 )
 
-// ErrClosed reports that the runtime coordinator has been closed and no longer
-// accepts new operations.
 var ErrClosed = errors.New("provider runtime is closed")
 
 // Coordinator tracks active provider operations, propagates cancellation
@@ -26,7 +24,6 @@ type Coordinator struct {
 	rootCancel context.CancelCauseFunc
 }
 
-// NewCoordinator constructs a ready-to-use provider runtime coordinator.
 func NewCoordinator() *Coordinator {
 	c := &Coordinator{}
 	c.mu.Lock()
@@ -56,14 +53,12 @@ func (c *Coordinator) Cancel() {
 	prevCancel(context.Canceled)
 }
 
-// Close marks the coordinator closed, cancels all active operations, and waits
-// until every active operation has exited.
+// Close cancels active operations and blocks until they have exited.
 func (c *Coordinator) Close() error {
 	return c.Shutdown(context.Background())
 }
 
-// Shutdown marks the coordinator closed, cancels all active operations, and
-// waits until active operations drain or ctx expires.
+// Shutdown is Close bounded by ctx.
 func (c *Coordinator) Shutdown(ctx context.Context) error {
 	c.mu.Lock()
 	c.ensureRootLocked()
@@ -75,7 +70,6 @@ func (c *Coordinator) Shutdown(ctx context.Context) error {
 	return c.Wait(ctx)
 }
 
-// Wait blocks until all currently active operations complete or ctx is done.
 func (c *Coordinator) Wait(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -97,14 +91,12 @@ func (c *Coordinator) Wait(ctx context.Context) error {
 	}
 }
 
-// ActiveCount returns the number of currently running operations.
 func (c *Coordinator) ActiveCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.active
 }
 
-// IsClosed reports whether Close or Shutdown has been called.
 func (c *Coordinator) IsClosed() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

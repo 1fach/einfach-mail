@@ -24,7 +24,6 @@ const (
 	draftOpTag     = "String {4c2a2922-972e-54f9-bf4a-21e6b6d66d82} Name EinfachMailDraftOperationId"
 )
 
-// recordedRequest is one request the fake Graph saw.
 type recordedRequest struct {
 	method, path, rawQuery string
 	header                 http.Header
@@ -72,7 +71,6 @@ func respond(status int, body string) func(http.ResponseWriter, *http.Request) {
 	}
 }
 
-// draftJSON renders a Graph message the way a draft read answers.
 func draftJSON(overrides map[string]any) string {
 	message := map[string]any{
 		"@odata.etag":    draftETag,

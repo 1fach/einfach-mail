@@ -15,7 +15,6 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// discoveryFolder is one calendar folder of the synthetic hierarchy.
 type discoveryFolder struct {
 	id, parent, name string
 }
@@ -23,7 +22,7 @@ type discoveryFolder struct {
 // discoveryServer serves a hierarchy of calendar folders plus the standard
 // Deleted Items and Junk Email folders. The rights request is answered by
 // rights, which receives the requested folder ids and returns the response
-// messages; the primary calendar's request is answered by primary.
+// messages. The primary calendar's request is answered by primary.
 type discoveryServer struct {
 	folders []discoveryFolder
 	primary func() string

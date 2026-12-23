@@ -24,7 +24,6 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
-// DefaultUserAgent identifies Einfach Mail on EWS and Autodiscover requests.
 const DefaultUserAgent = "EinfachMail/1.0"
 
 // Config configures a [Provider]. Settings and Secrets are required.
@@ -34,18 +33,16 @@ type Config struct {
 	UserAgent string
 	TLSConfig *tls.Config
 
-	// Optional pluggable authenticators for Bearer / Negotiate schemes.
+	// Optional authenticators for the Bearer and Negotiate schemes.
 	NewBearerSource func(ctx context.Context, settings appaccount.ExchangeEwsAccountSettings, password []byte) (ewsauth.TokenSource, error)
 	NewNegotiate    func(username string, password []byte) (ewsauth.ConnectionAuthenticator, error)
 
-	// Optional Autodiscover overrides (primarily for synthetic tests).
+	// Optional Autodiscover overrides, mainly for tests.
 	DiscoveryResolver autodiscover.Resolver
 	DiscoveryHTTP     *http.Client
 	DiscoveryPoster   func(endpoint *url.URL) (autodiscover.Poster, error)
 }
 
-// OperationSupport describes which EWS protocol capabilities are active for a
-// negotiated Exchange schema version.
 type OperationSupport struct {
 	Version                    wire.Version
 	NativeMarkAsJunk           bool
@@ -60,7 +57,6 @@ type OperationSupport struct {
 	QueryStringSearch          bool
 }
 
-// OperationSupportFor returns the protocol capability flags for version v.
 func OperationSupportFor(v wire.Version) OperationSupport {
 	return OperationSupport{
 		Version:                    v,
@@ -77,17 +73,17 @@ func OperationSupportFor(v wire.Version) OperationSupport {
 	}
 }
 
-// CapabilitiesForVersion computes per-operation mail and calendar capabilities
-// for a negotiated Exchange server version per docs/ews-design.md §4.
+// CapabilitiesForVersion gates capabilities on the server version
+// (docs/ews-design.md §4).
 //
 // Exchange 2007 SP1+ supports folder CRUD, read-state, MAPI 0x1090 follow-up
-// flags, move/copy/delete, MIME send/reply/forward, calendar view and
-// standalone writes, plus MarkAsJunk (native on 2013+, MoveItem fallback below)
-// and MarkFolderRead (MarkAllItemsAsRead on 2013+, batched fallback below).
-// Permanent delete is DeleteItem HardDelete, which Exchange 2007 SP1 supports.
-// Emptying Deleted Items is EmptyFolder, which Microsoft lists under Exchange 2010,
-// so Exchange 2007 SP1 hides it instead of emulating it with FindItem and DeleteItem.
-// Server search (FindItem with QueryString) needs Exchange 2013 and later.
+// flags, move/copy/delete, MIME send/reply/forward, calendar view, standalone
+// writes, permanent delete (DeleteItem HardDelete), MarkAsJunk (native on 2013+,
+// MoveItem fallback below), and MarkFolderRead (MarkAllItemsAsRead on 2013+,
+// batched fallback below). Microsoft lists EmptyFolder under Exchange 2010, so
+// 2007 SP1 hides emptying Deleted Items instead of emulating it with FindItem
+// and DeleteItem. Server search (FindItem with QueryString) needs Exchange 2013
+// or later.
 func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 	if v < wire.Exchange2007SP1 {
 		return domainaccount.ReadOnlyMailCapabilities()
@@ -125,9 +121,8 @@ func CapabilitiesForVersion(v wire.Version) domainaccount.Capabilities {
 	return domainaccount.NewCapabilities(mail, domainaccount.TimedCalendarCapabilities())
 }
 
-// Provider implements [appaccount.AccountProvider] and [appaccount.SessionProvider]
-// over the EWS transport and wire packages, plus typed Contacts/GAL lookup methods.
-// It is safe for concurrent use.
+// Provider implements [appaccount.AccountProvider] and
+// [appaccount.SessionProvider] over EWS. It is safe for concurrent use.
 type Provider struct {
 	cfg   Config
 	creds ewsauth.CredentialStore
@@ -139,7 +134,6 @@ type Provider struct {
 	discovery *pendingDiscovery
 }
 
-// NewProvider validates cfg and returns an EWS provider.
 func NewProvider(cfg Config) (*Provider, error) {
 	if cfg.Settings == nil {
 		return nil, appaccount.ErrEwsSettingsUnavailable
@@ -241,7 +235,6 @@ func (s *accountSession) rememberFolder(f wire.Folder) {
 	}
 }
 
-// forgetFolder drops what the session remembers of a deleted folder.
 func (s *accountSession) forgetFolder(id string) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()

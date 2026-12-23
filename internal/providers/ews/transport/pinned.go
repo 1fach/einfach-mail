@@ -46,7 +46,7 @@ type lane struct {
 	mu      sync.Mutex
 	pending *pinnedConn
 
-	// authConn is the connection the handshake authenticated; owner-only.
+	// authConn is the connection the handshake authenticated. Only the lane's owner uses it.
 	authConn *pinnedConn
 }
 
@@ -121,7 +121,6 @@ func (l *lane) authenticated() bool {
 	return l.authConn != nil && !l.authConn.closed.Load()
 }
 
-// forget resets connection-scoped authentication and closes the idle socket.
 func (l *lane) forget() {
 	l.authConn = nil
 	l.transport.CloseIdleConnections()
@@ -194,8 +193,6 @@ func (c *Client) sendAuthenticated(ctx context.Context, l *lane, req Request) (*
 	return resp, nil
 }
 
-// honourPersistentAuth resets connection-scoped authentication when the
-// server announces `Persistent-Auth: false`.
 func (l *lane) honourPersistentAuth(resp *Response) {
 	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("Persistent-Auth")), "false") {
 		l.forget()

@@ -36,8 +36,6 @@ func dropConnection(w http.ResponseWriter) {
 	_ = conn.Close()
 }
 
-// Reviewer follow-up on PR #605: Rename needs its own synthetic connection-drop
-// test. The write is sent once, reported unknown, and never replayed.
 func TestProvider_RenameFolderConnectionDropIsUnknownAndNeverReplayed(t *testing.T) {
 	t.Parallel()
 	var patches atomic.Int32
@@ -61,8 +59,6 @@ func TestProvider_RenameFolderConnectionDropIsUnknownAndNeverReplayed(t *testing
 	}
 }
 
-// Reviewer follow-up on PR #612: Move needs a synthetic connection-close
-// regression test asserting FolderWriteOutcomeUnknown and exactly one POST.
 func TestProvider_MoveFolderConnectionDropIsUnknownAndNeverReplayed(t *testing.T) {
 	t.Parallel()
 	var posts atomic.Int32

@@ -29,10 +29,8 @@ func TestFolders_IncrementalHierarchyResetAndIsolatedArchiveProbe(t *testing.T) 
 			mu.Unlock()
 			switch call {
 			case 1:
-				// Initial warm-up during ConnectAccount.
 				return base(action, reqVersion, body)
 			case 2:
-				// Incremental page adding an empty-FolderClass folder, hidden folder, and CalendarFolder.
 				return http.StatusOK, srv.envelope(
 					`<m:SyncFolderHierarchyResponse><m:ResponseMessages>` +
 						`<m:SyncFolderHierarchyResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>` +
@@ -62,7 +60,7 @@ func TestFolders_IncrementalHierarchyResetAndIsolatedArchiveProbe(t *testing.T) 
 			}
 		}
 		if action == "GetFolder" && strings.Contains(body, `Id="archive"`) {
-			// Exchange 2010 returns ErrorSchemaValidation on isolated "archive" probe; Batch 1 must survive.
+			// Exchange 2010 returns ErrorSchemaValidation on isolated "archive" probe. Batch 1 must survive.
 			return http.StatusOK, srv.envelope(
 				`<m:GetFolderResponse><m:ResponseMessages>` +
 					`<m:GetFolderResponseMessage ResponseClass="Error"><m:ResponseCode>ErrorSchemaValidation</m:ResponseCode></m:GetFolderResponseMessage>` +
@@ -86,7 +84,6 @@ func TestFolders_IncrementalHierarchyResetAndIsolatedArchiveProbe(t *testing.T) 
 		t.Fatalf("unexpected visible mail folders: %+v", names)
 	}
 
-	// FolderKinds: Batch 1 resolves 5 core folders; Batch 2 confirms Archive absent without breaking Batch 1.
 	kinds, err := prov.FolderKinds(t.Context(), accountID)
 	if err != nil {
 		t.Fatalf("FolderKinds err = %v", err)
@@ -101,7 +98,6 @@ func TestFolders_IncrementalHierarchyResetAndIsolatedArchiveProbe(t *testing.T) 
 		t.Fatalf("Inbox = %q, %v", id.Value(), ok)
 	}
 
-	// FreshFolderHierarchy triggers ErrorInvalidSyncStateData -> reset -> succeeds cleanly.
 	snap, err := prov.FreshFolderHierarchy(t.Context(), accountID)
 	if err != nil {
 		t.Fatalf("FreshFolderHierarchy after reset err = %v", err)

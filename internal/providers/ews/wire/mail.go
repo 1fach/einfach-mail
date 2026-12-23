@@ -10,17 +10,14 @@ import (
 	"time"
 )
 
-// FlagStatus is a message follow-up state.
 type FlagStatus int
 
-// Follow-up states.
 const (
 	NotFlagged FlagStatus = iota + 1
 	Flagged
 	FlagComplete
 )
 
-// ItemUpdate is a SetItemField, AppendToItemField, or DeleteItemField.
 type ItemUpdate interface {
 	choice
 	isItemUpdate()
@@ -36,7 +33,6 @@ type SetItemField struct {
 func (SetItemField) elementName() string { return "SetItemField" }
 func (SetItemField) isItemUpdate()       {}
 
-// MarshalXML implements xml.Marshaler.
 func (s SetItemField) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
@@ -50,7 +46,6 @@ func (s SetItemField) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(start.End())
 }
 
-// DeleteItemField clears Path.
 type DeleteItemField struct {
 	Path Path
 }
@@ -58,18 +53,15 @@ type DeleteItemField struct {
 func (DeleteItemField) elementName() string { return "DeleteItemField" }
 func (DeleteItemField) isItemUpdate()       {}
 
-// MarshalXML implements xml.Marshaler.
 func (d DeleteItemField) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, []Path{d.Path})
 }
 
-// ItemChange is one <t:ItemChange> of an UpdateItem request.
 type ItemChange struct {
 	ID      BaseItemID
 	Updates []ItemUpdate
 }
 
-// MarshalXML implements xml.Marshaler.
 func (c ItemChange) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
@@ -83,7 +75,6 @@ func (c ItemChange) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(start.End())
 }
 
-// UpdateItem applies item changes.
 type UpdateItem struct {
 	Changes []ItemChange
 	// ConflictResolution is AlwaysOverwrite, AutoResolve, or NeverOverwrite.
@@ -110,7 +101,6 @@ type updateItemBody struct {
 
 func (UpdateItem) Action() string { return "UpdateItem" }
 
-// MinVersion implements [Operation].
 func (op UpdateItem) MinVersion() Version {
 	if op.SuppressReadReceipts {
 		return Exchange2013SP1
@@ -120,10 +110,8 @@ func (op UpdateItem) MinVersion() Version {
 
 func (UpdateItem) ReadOnly() bool { return false }
 
-// TimeZoneID implements [TimeZoned] for calendar updates.
 func (op UpdateItem) TimeZoneID() string { return op.timeZoneID }
 
-// Body implements [Operation].
 func (op UpdateItem) Body(Version) (any, error) {
 	if len(op.Changes) == 0 || op.ConflictResolution == "" {
 		return nil, errors.New("UpdateItem: changes and conflict resolution are required")
@@ -155,7 +143,7 @@ type messageProperty struct {
 
 // MarkRead builds a batched read-state UpdateItem (SaveOnly,
 // AlwaysOverwrite). Marking read at Exchange 2013 SP1+ suppresses read
-// receipts; older servers need [SuppressReadReceipts] first for items whose
+// receipts. Older servers need [SuppressReadReceipts] first for items whose
 // [Item.ReadReceiptPending] is true.
 func MarkRead(ids []BaseItemID, read bool, v Version) UpdateItem {
 	changes := make([]ItemChange, 0, len(ids))
@@ -241,7 +229,6 @@ func (SuppressReadReceipts) Action() string      { return "CreateItem" }
 func (SuppressReadReceipts) MinVersion() Version { return Exchange2007SP1 }
 func (SuppressReadReceipts) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op SuppressReadReceipts) Body(Version) (any, error) {
 	if len(op.IDs) == 0 {
 		return nil, errors.New("SuppressReadReceipts: no items")
@@ -253,7 +240,7 @@ func (op SuppressReadReceipts) Body(Version) (any, error) {
 	return body, nil
 }
 
-// MoveItem moves items; new IDs are requested on Exchange 2010 SP1+. On
+// MoveItem moves items. New IDs are requested on Exchange 2010 SP1+. On
 // older servers the response omits them and the destination must be synced.
 type MoveItem struct {
 	Destination BaseFolderID
@@ -289,7 +276,6 @@ func (MoveItem) Action() string      { return "MoveItem" }
 func (MoveItem) MinVersion() Version { return Exchange2007SP1 }
 func (MoveItem) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op MoveItem) Body(v Version) (any, error) {
 	return transferBody("MoveItem", op.Destination, op.IDs, v)
 }
@@ -298,7 +284,6 @@ func (CopyItem) Action() string      { return "CopyItem" }
 func (CopyItem) MinVersion() Version { return Exchange2007SP1 }
 func (CopyItem) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op CopyItem) Body(v Version) (any, error) {
 	return transferBody("CopyItem", op.Destination, op.IDs, v)
 }
@@ -323,7 +308,6 @@ func (DeleteItem) Action() string      { return "DeleteItem" }
 func (DeleteItem) MinVersion() Version { return Exchange2007SP1 }
 func (DeleteItem) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op DeleteItem) Body(v Version) (any, error) {
 	if op.Type == "" || len(op.IDs) == 0 {
 		return nil, errors.New("DeleteItem: delete type and items are required")
@@ -347,7 +331,7 @@ func DeleteOutcome(m ResponseMessage) error {
 }
 
 // MarkAsJunk marks or unmarks items as junk, optionally moving them
-// (Exchange 2013+; older servers fall back to [MoveItem]).
+// (Exchange 2013+, with a [MoveItem] fallback on older servers).
 type MarkAsJunk struct {
 	IsJunk bool
 	Move   bool
@@ -365,7 +349,6 @@ func (MarkAsJunk) Action() string      { return "MarkAsJunk" }
 func (MarkAsJunk) MinVersion() Version { return Exchange2013 }
 func (MarkAsJunk) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op MarkAsJunk) Body(Version) (any, error) {
 	if len(op.IDs) == 0 {
 		return nil, errors.New("MarkAsJunk: no items")
@@ -373,12 +356,11 @@ func (op MarkAsJunk) Body(Version) (any, error) {
 	return markAsJunkBody{IsJunk: op.IsJunk, Move: op.Move, ItemIDs: op.IDs}, nil
 }
 
-// MarkAsJunkResponse decodes MarkAsJunk; MovedItemID is optional.
+// MarkAsJunkResponse decodes MarkAsJunk. MovedItemID is optional.
 type MarkAsJunkResponse struct {
 	Messages List[MarkAsJunkMessage] `xml:"ResponseMessages"`
 }
 
-// MarkAsJunkMessage is one MarkAsJunkResponseMessage.
 type MarkAsJunkMessage struct {
 	ResponseMessage
 	MovedItemID *ItemID `xml:"MovedItemId"`
@@ -402,7 +384,6 @@ func (MarkAllItemsAsRead) Action() string      { return "MarkAllItemsAsRead" }
 func (MarkAllItemsAsRead) MinVersion() Version { return Exchange2013 }
 func (MarkAllItemsAsRead) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op MarkAllItemsAsRead) Body(Version) (any, error) {
 	if len(op.Folders) == 0 {
 		return nil, errors.New("MarkAllItemsAsRead: no folders")
@@ -410,10 +391,8 @@ func (op MarkAllItemsAsRead) Body(Version) (any, error) {
 	return markAllItemsAsReadBody{ReadFlag: op.Read, SuppressReadReceipts: true, FolderIDs: op.Folders}, nil
 }
 
-// MessageDisposition selects whether CreateItem saves, sends, or both.
 type MessageDisposition string
 
-// Message dispositions.
 const (
 	SaveOnly        MessageDisposition = "SaveOnly"
 	SendOnly        MessageDisposition = "SendOnly"
@@ -425,7 +404,7 @@ const (
 type CreateMimeMessage struct {
 	Disposition MessageDisposition
 	// SavedFolder is required for SaveOnly/SendAndSaveCopy and forbidden for
-	// SendOnly; it is sent without ChangeKey.
+	// SendOnly. It is sent without ChangeKey.
 	SavedFolder BaseFolderID
 	MIME        []byte
 	Bcc         []Mailbox
@@ -452,7 +431,6 @@ func (CreateMimeMessage) Action() string      { return "CreateItem" }
 func (CreateMimeMessage) MinVersion() Version { return Exchange2007SP1 }
 func (CreateMimeMessage) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op CreateMimeMessage) Body(Version) (any, error) {
 	if len(op.MIME) == 0 {
 		return nil, errors.New("CreateItem: empty mime content")
@@ -531,7 +509,6 @@ func (SendItem) Action() string      { return "SendItem" }
 func (SendItem) MinVersion() Version { return Exchange2007SP1 }
 func (SendItem) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op SendItem) Body(Version) (any, error) {
 	if len(op.IDs) == 0 {
 		return nil, errors.New("SendItem: no items")

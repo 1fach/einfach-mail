@@ -10,15 +10,11 @@ import (
 	"einfach-mail/internal/domain/account"
 )
 
-// FieldState distinguishes an omitted JSON property, an explicit JSON null, and a present value.
 type FieldState uint8
 
 const (
-	// FieldMissing means the JSON key was absent from the payload.
 	FieldMissing FieldState = iota
-	// FieldNull means the JSON key was present with an explicit null value.
 	FieldNull
-	// FieldValue means the JSON key was present with a decoded non-null value.
 	FieldValue
 )
 
@@ -28,7 +24,6 @@ type Field[T any] struct {
 	Value T
 }
 
-// UnmarshalJSON implements json.Unmarshaler to separate explicit JSON null from omitted keys.
 func (f *Field[T]) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if bytes.Equal(trimmed, []byte("null")) {
@@ -46,17 +41,14 @@ func (f *Field[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// IsMissing reports whether the field was omitted from the JSON object.
 func (f Field[T]) IsMissing() bool {
 	return f.State == FieldMissing
 }
 
-// IsNull reports whether the field was explicitly set to JSON null.
 func (f Field[T]) IsNull() bool {
 	return f.State == FieldNull
 }
 
-// Get returns the decoded value and true when the field was present and non-null.
 func (f Field[T]) Get() (T, bool) {
 	if f.State != FieldValue {
 		var zero T
@@ -70,7 +62,6 @@ type Removed struct {
 	Reason *string `json:"reason"`
 }
 
-// UnmarshalJSON requires @removed (when non-null) to be a JSON object.
 func (r *Removed) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -85,7 +76,6 @@ func (r *Removed) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// GraphMailActions returns the exact MailAction set advertised for Microsoft Graph accounts.
 func GraphMailActions() []account.MailAction {
 	return []account.MailAction{
 		account.MailActionSetReadState,
@@ -117,7 +107,6 @@ func GraphMailActions() []account.MailAction {
 	}
 }
 
-// GraphAccountCapabilities returns the capability set for a connected Microsoft Graph profile.
 func GraphAccountCapabilities() account.Capabilities {
 	return account.NewCapabilities(
 		account.NewMailCapabilities(GraphMailActions()...),

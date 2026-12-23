@@ -12,13 +12,11 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// API executes validated Microsoft Graph v1.0 wire calls and maps responses into domain types.
 type API struct {
 	authority transport.Authority
 	transport *transport.Client
 }
 
-// NewAPI constructs a Graph wire API client bound to authority and client.
 func NewAPI(authority transport.Authority, client *transport.Client) *API {
 	return &API{
 		authority: authority,
@@ -26,12 +24,10 @@ func NewAPI(authority transport.Authority, client *transport.Client) *API {
 	}
 }
 
-// Authority returns the configured Graph authority.
 func (a *API) Authority() transport.Authority {
 	return a.authority
 }
 
-// LoadProfile fetches GET /me and maps it into a provider-independent account.Profile.
 func (a *API) LoadProfile(
 	ctx context.Context,
 	endpoint *url.URL,
@@ -48,7 +44,6 @@ func (a *API) LoadProfile(
 	return DecodeUserProfile(body)
 }
 
-// WireUserProfile is the Graph /me JSON response payload.
 type WireUserProfile struct {
 	ID                *string  `json:"id"`
 	DisplayName       *string  `json:"displayName"`
@@ -57,7 +52,6 @@ type WireUserProfile struct {
 	ProxyAddresses    []string `json:"proxyAddresses"`
 }
 
-// DecodeUserProfile decodes a Graph /me JSON payload into an account.Profile.
 func DecodeUserProfile(raw []byte) (account.Profile, error) {
 	var wire WireUserProfile
 	if err := json.Unmarshal(raw, &wire); err != nil {

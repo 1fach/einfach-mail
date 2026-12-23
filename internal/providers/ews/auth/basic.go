@@ -7,16 +7,15 @@ import (
 	"net/http"
 )
 
-// Basic authenticates with RFC 7617 Basic credentials. It refuses to send them
-// over anything but https.
+// Basic sends RFC 7617 Basic credentials, over https only.
 type Basic struct {
 	header string
 }
 
 var _ HeaderAuthenticator = (*Basic)(nil)
 
-// NewBasic builds a Basic authenticator. The caller may zero password after
-// the call.
+// NewBasic builds a Basic authenticator. The caller may zero password after the
+// call.
 func NewBasic(username string, password []byte) (*Basic, error) {
 	if username == "" {
 		return nil, errors.New("basic auth: empty username")
@@ -30,10 +29,8 @@ func NewBasic(username string, password []byte) (*Basic, error) {
 	return &Basic{header: header}, nil
 }
 
-// Scheme implements [Authenticator].
 func (*Basic) Scheme() Scheme { return SchemeBasic }
 
-// Authorize implements [HeaderAuthenticator].
 func (b *Basic) Authorize(_ context.Context, req *http.Request) error {
 	if req.URL.Scheme != "https" {
 		return ErrInsecureTransport
@@ -42,8 +39,7 @@ func (b *Basic) Authorize(_ context.Context, req *http.Request) error {
 	return nil
 }
 
-// Renew implements [HeaderAuthenticator]. Basic credentials never change, so a
-// 401 is final and reported through the response diagnostics.
+// Renew reports a 401 as final because Basic credentials never change.
 func (*Basic) Renew(_ context.Context, resp *http.Response) (bool, error) {
 	return false, ParseDiagnostics(resp.Header).Err()
 }

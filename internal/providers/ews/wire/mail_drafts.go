@@ -35,7 +35,6 @@ func (GetDraftForEdit) Action() string      { return "GetItem" }
 func (GetDraftForEdit) MinVersion() Version { return Exchange2007SP1 }
 func (GetDraftForEdit) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetDraftForEdit) Body(v Version) (any, error) {
 	return GetItem{IDs: op.IDs, Shape: ItemShape{
 		BaseShape:            ShapeIDOnly,
@@ -51,14 +50,12 @@ type FindDraftByOperation struct {
 	OperationID string
 }
 
-// MaxDraftLookup is the page size of FindDraftByOperation.
 const MaxDraftLookup = 2
 
 func (FindDraftByOperation) Action() string      { return "FindItem" }
 func (FindDraftByOperation) MinVersion() Version { return Exchange2007SP1 }
 func (FindDraftByOperation) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op FindDraftByOperation) Body(v Version) (any, error) {
 	if op.Folder == nil || op.OperationID == "" {
 		return nil, errors.New("FindItem: a folder and an operation ID are required")

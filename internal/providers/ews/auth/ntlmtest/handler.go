@@ -21,48 +21,43 @@ type connState struct {
 	epoch         int64
 }
 
-// Handler emulates IIS connection-scoped NTLM in front of next. Install
+// Handler emulates IIS connection-scoped NTLM in front of Next. Install
 // [Handler.ConnContext] as the server's http.Server.ConnContext.
 type Handler struct {
 	Server *Server
 	Next   http.Handler
-	// NonPersistent makes the handler send `Persistent-Auth: false` and forget
-	// the connection's authentication after each authenticated request.
+	// NonPersistent sends "Persistent-Auth: false" and forgets the connection's
+	// authentication after each authenticated request.
 	NonPersistent bool
-	// FoldChallenges sends every challenge on one comma-folded
-	// WWW-Authenticate line (`Negotiate, NTLM <token>, Basic realm="mail"`).
+	// FoldChallenges sends every challenge on one comma-folded WWW-Authenticate
+	// line.
 	FoldChallenges bool
 
 	// Handshakes counts successful AUTHENTICATE verifications.
 	Handshakes atomic.Int64
 	// Rejected401 counts 401 responses that carried a non-empty request body.
 	Rejected401 atomic.Int64
-	// BodyBytes counts request body bytes received across all requests.
-	BodyBytes atomic.Int64
-	// LastAuth is the most recent verified AUTHENTICATE_MESSAGE.
-	epoch    atomic.Int64
-	lastMu   sync.Mutex
-	lastAuth Authenticate
-	lastErr  error
+	BodyBytes   atomic.Int64
+	epoch       atomic.Int64
+	lastMu      sync.Mutex
+	lastAuth    Authenticate
+	lastErr     error
 }
 
-// ConnContext attaches per-connection NTLM state.
 func (h *Handler) ConnContext(ctx context.Context, _ net.Conn) context.Context {
 	return context.WithValue(ctx, connKey{}, &connState{})
 }
 
-// Revoke drops the authentication of every open connection while keeping the
-// sockets alive, as IIS does when its connection-auth cache is cleared.
+// Revoke drops every open connection's authentication but keeps the sockets
+// alive, as IIS does when its connection-auth cache is cleared.
 func (h *Handler) Revoke() { h.epoch.Add(1) }
 
-// LastAuth returns the most recent verified message and verification error.
 func (h *Handler) LastAuth() (Authenticate, error) {
 	h.lastMu.Lock()
 	defer h.lastMu.Unlock()
 	return h.lastAuth, h.lastErr
 }
 
-// ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	h.BodyBytes.Add(int64(len(body)))

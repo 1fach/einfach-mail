@@ -14,7 +14,6 @@ type choice interface {
 
 func typesName(local string) xml.Name { return xml.Name{Space: NSTypes, Local: local} }
 
-// encodeChoices writes start, each choice as a <t:...> child, and the end tag.
 func encodeChoices[C choice](e *xml.Encoder, start xml.StartElement, items []C) error {
 	if err := e.EncodeToken(start); err != nil {
 		return err
@@ -34,7 +33,6 @@ type Path interface {
 	isPath()
 }
 
-// FieldURI identifies a schema property, e.g. "item:Subject".
 type FieldURI struct {
 	FieldURI string `xml:"FieldURI,attr"`
 }
@@ -65,7 +63,6 @@ type ExtendedFieldURI struct {
 func (ExtendedFieldURI) elementName() string { return "ExtendedFieldURI" }
 func (ExtendedFieldURI) isPath()             {}
 
-// TaggedProperty returns an ExtendedFieldURI for a MAPI property tag.
 func TaggedProperty(tag uint16, propertyType string) ExtendedFieldURI {
 	return ExtendedFieldURI{PropertyTag: "0x" + strconv.FormatUint(uint64(tag), 16), PropertyType: propertyType}
 }
@@ -91,21 +88,17 @@ func parseTag(tag string) int64 {
 	return v
 }
 
-// Paths marshals an <t:AdditionalProperties> list.
 type Paths []Path
 
-// MarshalXML implements xml.Marshaler.
 func (p Paths) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, p)
 }
 
-// BaseFolderID is [FolderID] or [DistinguishedFolderID].
 type BaseFolderID interface {
 	choice
 	isFolderID()
 }
 
-// FolderID is an opaque folder identifier with optional ChangeKey.
 type FolderID struct {
 	ID        string `xml:"Id,attr"`
 	ChangeKey string `xml:"ChangeKey,attr,omitempty"`
@@ -114,8 +107,6 @@ type FolderID struct {
 func (FolderID) elementName() string { return "FolderId" }
 func (FolderID) isFolderID()         {}
 
-// DistinguishedFolderID names a well-known folder, optionally in another
-// mailbox.
 type DistinguishedFolderID struct {
 	ID        string   `xml:"Id,attr"`
 	ChangeKey string   `xml:"ChangeKey,attr,omitempty"`
@@ -125,13 +116,10 @@ type DistinguishedFolderID struct {
 func (DistinguishedFolderID) elementName() string { return "DistinguishedFolderId" }
 func (DistinguishedFolderID) isFolderID()         {}
 
-// Distinguished returns a DistinguishedFolderID for id, e.g. "inbox".
 func Distinguished(id string) DistinguishedFolderID { return DistinguishedFolderID{ID: id} }
 
-// FolderIDs marshals a list of BaseFolderId choices.
 type FolderIDs []BaseFolderID
 
-// MarshalXML implements xml.Marshaler.
 func (ids FolderIDs) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, ids)
 }
@@ -142,12 +130,11 @@ type TargetFolder struct {
 	ID BaseFolderID
 }
 
-// MarshalXML implements xml.Marshaler.
 func (t TargetFolder) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, []BaseFolderID{t.ID})
 }
 
-// withoutChangeKey drops a FolderId ChangeKey; destination folders must not
+// withoutChangeKey drops a FolderId ChangeKey. Destination folders must not
 // carry one (MoveFolder/MoveItem/CopyItem/CreateItem SavedItemFolderId).
 func withoutChangeKey(id BaseFolderID) BaseFolderID {
 	switch v := id.(type) {
@@ -162,13 +149,11 @@ func withoutChangeKey(id BaseFolderID) BaseFolderID {
 	}
 }
 
-// BaseItemID is [ItemID], [OccurrenceItemID], or [RecurringMasterItemID].
 type BaseItemID interface {
 	choice
 	isItemID()
 }
 
-// ItemID is an opaque item identifier with optional ChangeKey.
 type ItemID struct {
 	ID        string `xml:"Id,attr"`
 	ChangeKey string `xml:"ChangeKey,attr,omitempty"`
@@ -177,7 +162,6 @@ type ItemID struct {
 func (ItemID) elementName() string { return "ItemId" }
 func (ItemID) isItemID()           {}
 
-// OccurrenceItemID addresses one occurrence of a recurring series.
 type OccurrenceItemID struct {
 	RecurringMasterID string `xml:"RecurringMasterId,attr"`
 	ChangeKey         string `xml:"ChangeKey,attr,omitempty"`
@@ -187,7 +171,6 @@ type OccurrenceItemID struct {
 func (OccurrenceItemID) elementName() string { return "OccurrenceItemId" }
 func (OccurrenceItemID) isItemID()           {}
 
-// RecurringMasterItemID addresses the series master of an occurrence.
 type RecurringMasterItemID struct {
 	OccurrenceID string `xml:"OccurrenceId,attr"`
 	ChangeKey    string `xml:"ChangeKey,attr,omitempty"`
@@ -196,15 +179,12 @@ type RecurringMasterItemID struct {
 func (RecurringMasterItemID) elementName() string { return "RecurringMasterItemId" }
 func (RecurringMasterItemID) isItemID()           {}
 
-// ItemIDs marshals a list of BaseItemId choices.
 type ItemIDs []BaseItemID
 
-// MarshalXML implements xml.Marshaler.
 func (ids ItemIDs) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return encodeChoices(e, start, ids)
 }
 
-// Mailbox is an EmailAddressType.
 type Mailbox struct {
 	Name         string  `xml:"Name,omitempty"`
 	EmailAddress string  `xml:"EmailAddress,omitempty"`
@@ -213,16 +193,13 @@ type Mailbox struct {
 	ItemID       *ItemID `xml:"ItemId,omitempty"`
 }
 
-// ExtendedProperty is a MAPI property value.
 type ExtendedProperty struct {
 	FieldURI ExtendedFieldURI `xml:"ExtendedFieldURI"`
 	Value    string           `xml:"Value,omitempty"`
 }
 
-// ExtendedProperties is a decoded property list.
 type ExtendedProperties []ExtendedProperty
 
-// Lookup returns the value of the property matching uri.
 func (props ExtendedProperties) Lookup(uri ExtendedFieldURI) (string, bool) {
 	for _, p := range props {
 		if p.FieldURI.Matches(uri) {
@@ -232,17 +209,14 @@ func (props ExtendedProperties) Lookup(uri ExtendedFieldURI) (string, bool) {
 	return "", false
 }
 
-// Shape is a FolderShape or ItemShape base shape.
 type Shape string
 
-// Base shapes.
 const (
 	ShapeIDOnly        Shape = "IdOnly"
 	ShapeDefault       Shape = "Default"
 	ShapeAllProperties Shape = "AllProperties"
 )
 
-// FolderShape is <m:FolderShape>.
 type FolderShape struct {
 	BaseShape            Shape `xml:"http://schemas.microsoft.com/exchange/services/2006/types BaseShape"`
 	AdditionalProperties Paths `xml:"http://schemas.microsoft.com/exchange/services/2006/types AdditionalProperties,omitempty"`

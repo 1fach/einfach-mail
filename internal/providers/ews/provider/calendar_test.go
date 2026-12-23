@@ -118,9 +118,6 @@ func TestCalendarViewSnapshot_WindowSplittingTimeZonesAndProfiles(t *testing.T) 
 							`</t:Items></m:RootFolder></m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse>`,
 					)
 				}
-				// Leaf windows return complete ranges with overlapping duplicates,
-				// stray Message/RecurringMaster entries, Windows/UTC TZ fallback, and
-				// omitted IsOnlineMeeting/IsAllDayEvent/IsMeeting/IsRecurring flags.
 				if strings.Contains(body, `StartDate="2026-05-04`) && call <= 4 {
 					return http.StatusOK, srv.envelope(
 						`<m:FindItemResponse><m:ResponseMessages>` +
@@ -199,7 +196,6 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 	var createdBody string
 	baseHandler := defaultBootstrapHandler(&srv)
 
-	// Initial event exists for LoadVersionedEvent -> UpdateEvent -> DeleteEvent
 	itemChangeKey := "ck-cal-1"
 	itemSubject := "Sync Review"
 	itemStart := "2026-05-07T14:00:00Z"
@@ -237,8 +233,8 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 			)
 		case "GetItem":
 			if strings.Contains(body, `Id="ev-created"`) {
-				// Intentionally omit IsOnlineMeeting / IsRecurring / IsAllDayEvent / IsMeeting
-				// so test proves absent flags default safely to false.
+				// Absent IsOnlineMeeting, IsRecurring, IsAllDayEvent and IsMeeting flags must
+				// default to false.
 				opID := extractXMLText(createdBody, "Value")
 				return http.StatusOK, srv.envelope(
 					`<m:GetItemResponse><m:ResponseMessages>` +
@@ -298,7 +294,7 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 	prov, _, _, accountID := connectSyntheticProvider(t, srv, appaccount.EwsAuthBasic)
 	view := mustTestViewRef(t, accountID)
 
-	// 1. CreateEvent attaches marker before Start/End and UTC whole-second timestamps.
+	// The marker goes before Start/End, and timestamps are UTC whole seconds.
 	creation := mustTimedCreation(
 		t,
 		view,
@@ -323,7 +319,6 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("ExtendedProperty must precede Start inside CalendarItem: %s", createdBody)
 	}
 
-	// 2. CheckEventCreationStatus & RecoverEventCreation (found vs proved rejected).
 	recovered, err := prov.RecoverEventCreation(t.Context(), creation)
 	if err != nil || recovered.ID().Value() != "ev-created" {
 		t.Fatalf("RecoverEventCreation = (%+v, %v)", recovered, err)
@@ -333,7 +328,6 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("expected ErrEventCreationRejected, got %v", err)
 	}
 
-	// 3. Meeting event cannot be edited; standalone event loads cleanly.
 	var meetingTP domaincalendar.OccurrenceTimePatch
 	meetingTP.SetStart(time.Date(2026, time.May, 7, 10, 0, 0, 0, time.UTC))
 	meetingTP.SetEnd(time.Date(2026, time.May, 7, 11, 0, 0, 0, time.UTC))
@@ -371,7 +365,6 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("Version = %q", versioned.Version().Value())
 	}
 
-	// 4. UpdateEvent -> DeleteEvent (stale fails with ErrEventChanged, fresh 500 -> ErrDeleteOutcomeUnknown without retry).
 	updDraft, err := domaincalendar.NewTimedEventUpdateDraft(
 		"Updated Sync",
 		time.Date(2026, time.May, 8, 16, 0, 0, 0, time.UTC),
@@ -392,7 +385,7 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("updated Subject = %q", subj)
 	}
 
-	// Using old versioned event fails preflight with ErrEventChanged before DeleteItem is sent.
+	// A stale versioned event fails preflight before DeleteItem is sent.
 	reqsBefore := len(srv.recorded())
 	if err := prov.DeleteEvent(t.Context(), versioned); !errors.Is(err, appcalendar.ErrEventChanged) {
 		t.Fatalf("stale DeleteEvent err = %v", err)
@@ -403,7 +396,7 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		}
 	}
 
-	// Reload fresh version and verify 500 returns ErrDeleteOutcomeUnknown with no auto-retry.
+	// A 500 leaves the delete outcome unknown and is not retried.
 	freshVersioned, err := prov.LoadVersionedEvent(t.Context(), updatedOcc)
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +415,6 @@ func TestCalendar_CreateRecoverEditUpdateAndDeleteLifecycle(t *testing.T) {
 		t.Fatalf("DeleteItem retry count = %d, want exact 1 dispatch", deleteCalls)
 	}
 
-	// Retry manually after recovery -> succeeds.
 	if err := prov.DeleteEvent(t.Context(), freshVersioned); err != nil {
 		t.Fatalf("DeleteEvent retry: %v", err)
 	}

@@ -86,14 +86,12 @@ func TestContacts_ResolveNamesExpandDLAndUserPhoto(t *testing.T) {
 
 	prov, _, _, accountID := connectSyntheticProvider(t, srv, appaccount.EwsAuthNTLM)
 
-	// Blank query returns empty without a network call.
 	reqsBefore := len(srv.recorded())
 	blank, err := prov.ResolveNames(t.Context(), accountID, "   ")
 	if err != nil || len(blank) != 0 || len(srv.recorded()) != reqsBefore {
 		t.Fatalf("blank ResolveNames = (%v, %v), reqs delta = %d", blank, err, len(srv.recorded())-reqsBefore)
 	}
 
-	// Single EX->SMTP match + DirectoryContact metadata + redaction check.
 	resolved, err := prov.ResolveNames(t.Context(), accountID, "carol")
 	if err != nil || len(resolved) != 1 {
 		t.Fatalf("ResolveNames = (%v, %v)", resolved, err)
@@ -104,7 +102,6 @@ func TestContacts_ResolveNamesExpandDLAndUserPhoto(t *testing.T) {
 	redacttest.AssertHides(t, resolved[0], "Carol", "carol@example.test", "/O=ORG/CN=CAROL", "Acme", "Engineer", "+1-555-0100")
 	redacttest.AssertHides(t, *resolved[0].Contact, "Carol", "Acme", "Engineer", "+1-555-0100")
 
-	// Multiple results (ResponseClass=Warning) & no results.
 	multi, err := prov.ResolveNames(t.Context(), accountID, "ambiguous")
 	if err != nil || len(multi) != 2 || multi[1].EmailAddress != "bob2@example.test" {
 		t.Fatalf("ResolveNames ambiguous = (%+v, %v)", multi, err)
@@ -114,7 +111,6 @@ func TestContacts_ResolveNamesExpandDLAndUserPhoto(t *testing.T) {
 		t.Fatalf("ResolveNames missing = (%+v, %v)", none, err)
 	}
 
-	// ExpandDL + redaction check.
 	members, err := prov.ExpandDL(t.Context(), accountID, "team@example.test")
 	if err != nil || len(members) != 2 || members[1].MailboxType != "PublicDL" {
 		t.Fatalf("ExpandDL = (%+v, %v)", members, err)
@@ -125,7 +121,6 @@ func TestContacts_ResolveNamesExpandDLAndUserPhoto(t *testing.T) {
 		t.Fatalf("ExpandDL empty = (%+v, %v)", emptyDL, err)
 	}
 
-	// GetUserPhoto: success and ErrorPhotoHasNotBeenSet -> ErrUserPhotoNotFound.
 	pic, err := prov.GetUserPhoto(t.Context(), accountID, "carol@example.test", "HR96x96")
 	if err != nil || !pic.HasChanged || string(pic.Data) != string(photoBytes) {
 		t.Fatalf("GetUserPhoto = (%+v, %v)", pic, err)
@@ -134,7 +129,6 @@ func TestContacts_ResolveNamesExpandDLAndUserPhoto(t *testing.T) {
 		t.Fatalf("GetUserPhoto nophoto err = %v", err)
 	}
 
-	// GetUserPhoto is version-gated to Exchange 2013+; 2010 refuses cleanly before dispatch.
 	var srv2010 *syntheticEWS
 	base2010 := defaultBootstrapHandler(&srv2010)
 	srv2010 = newSyntheticEWS(t, profile2010RTM, false, base2010)

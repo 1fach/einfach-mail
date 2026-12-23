@@ -12,8 +12,8 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// CreateRecurringCalendarEvent creates a recurring series on the primary
-// calendar with transactionId and returns the series master Graph created.
+// CreateRecurringCalendarEvent creates a series on the primary calendar and
+// returns the series master Graph created.
 func (a *API) CreateRecurringCalendarEvent(
 	ctx context.Context,
 	creation calendar.EventCreation,
@@ -46,7 +46,6 @@ func (a *API) CreateRecurringCalendarEvent(
 	return master, nil
 }
 
-// LoadVersionedSeriesMaster fetches a series master's editable shape and provider changeKey.
 func (a *API) LoadVersionedSeriesMaster(
 	ctx context.Context,
 	view calendar.ViewReference,
@@ -162,7 +161,7 @@ func (a *API) currentSeriesMaster(
 	return current, nil
 }
 
-// ToCreatedSeriesMaster verifies transactionId and maps a newly created Graph series master.
+// ToCreatedSeriesMaster verifies the transactionId of a new series master.
 func (ev WireCalendarEvent) ToCreatedSeriesMaster(creation calendar.EventCreation) (calendar.SeriesMaster, error) {
 	if ev.TransactionID == nil || *ev.TransactionID != creation.ID().UUID().String() {
 		return calendar.SeriesMaster{}, transport.ErrInvalidRecord
@@ -170,7 +169,6 @@ func (ev WireCalendarEvent) ToCreatedSeriesMaster(creation calendar.EventCreatio
 	return ev.toSeriesMaster(creation.View(), creation.Draft().TimeZone().Value())
 }
 
-// ToVersionedSeriesMaster validates editable write-shape constraints and extracts changeKey.
 func (ev WireCalendarEvent) ToVersionedSeriesMaster(view calendar.ViewReference) (calendar.VersionedSeriesMaster, error) {
 	if !ev.hasSupportedSeriesMasterShape() || ev.ChangeKey == nil {
 		return calendar.VersionedSeriesMaster{}, transport.ErrCalendarEventNotEditable
@@ -253,7 +251,6 @@ func fieldOption(field Field[string]) shared.Option[string] {
 	return shared.None[string]()
 }
 
-// seriesMasterDetails collects the reminder and online meeting of a series master.
 type seriesMasterDetails struct {
 	reminder      shared.Option[calendar.Reminder]
 	onlineMeeting bool
@@ -264,8 +261,8 @@ func (d *seriesMasterDetails) SetReminder(reminder shared.Option[calendar.Remind
 	d.reminder = reminder
 }
 
-// SetReminderMinutesIfOn ignores a lead time that arrives without isReminderOn;
-// a series master is only read with isReminderOn present.
+// SetReminderMinutesIfOn ignores a lead time that arrives without isReminderOn.
+// A series master is only read with isReminderOn present.
 func (d *seriesMasterDetails) SetReminderMinutesIfOn(calendar.Reminder) {}
 
 func (d *seriesMasterDetails) SetOnlineMeeting(on bool) { d.onlineMeeting = on }
@@ -275,7 +272,7 @@ func (d *seriesMasterDetails) SetOnlineMeetingProvider(provider shared.Option[ca
 }
 
 // seriesMasterTime reads a series master's first occurrence. A timed range is
-// UTC or the wall clock of zone, the IANA zone a write sent it in; an all-day
+// UTC or the wall clock of zone, the IANA zone a write sent it in. An all-day
 // range is UTC midnights.
 func seriesMasterTime(
 	startField, endField Field[WireDateTimeTimeZone],
@@ -402,8 +399,6 @@ func EncodeCreateRecurringCalendarEventRequest(creation calendar.EventCreation) 
 	return payload, nil
 }
 
-// encodeSeriesRange writes the first occurrence of a series. A timed range is
-// the local wall clock in zone; an all-day range is UTC midnights.
 func encodeSeriesRange(
 	occurrenceTime calendar.OccurrenceTime,
 	localStart, localEnd calendar.LocalDateTime,

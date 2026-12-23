@@ -10,10 +10,10 @@ import (
 	"einfach-mail/internal/providers/msgraph/config"
 )
 
-// ProfileVerifier calls Graph /me using accessToken and returns the confirmed AccountID.
+// ProfileVerifier returns the account ID that Graph /me confirms for
+// accessToken.
 type ProfileVerifier func(ctx context.Context, accessToken *AccessToken) (shared.AccountID, error)
 
-// RestoreResult holds the confirmed account ID and active access token produced by Restore.
 type RestoreResult struct {
 	AccountID   shared.AccountID
 	AccessToken *AccessToken
@@ -37,7 +37,6 @@ type TokenSession struct {
 	active  *activeSession
 }
 
-// NewTokenSession creates a TokenSession backed by credentials.
 func NewTokenSession(credentials *CredentialStore) (*TokenSession, error) {
 	if credentials == nil {
 		return nil, ErrCredentialStoreUnavailable
@@ -48,7 +47,7 @@ func NewTokenSession(credentials *CredentialStore) (*TokenSession, error) {
 	}, nil
 }
 
-// WithClock overrides the clock used for access-token expiration checks (intended for tests).
+// WithClock overrides the expiry clock, for tests.
 func (s *TokenSession) WithClock(now func() time.Time) *TokenSession {
 	if now != nil {
 		s.now = now
@@ -56,7 +55,6 @@ func (s *TokenSession) WithClock(now func() time.Time) *TokenSession {
 	return s
 }
 
-// ActiveAccountID returns the currently active account ID if a session is connected.
 func (s *TokenSession) ActiveAccountID() (shared.AccountID, bool) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
@@ -67,7 +65,6 @@ func (s *TokenSession) ActiveAccountID() (shared.AccountID, bool) {
 	return s.active.accountID, true
 }
 
-// RestoreRequest holds the parameters required to restore a saved Microsoft 365 session.
 type RestoreRequest struct {
 	ClientID   shared.UUID
 	Endpoints  config.Endpoints
@@ -75,7 +72,6 @@ type RestoreRequest struct {
 	Verify     ProfileVerifier
 }
 
-// EnsureTokenRequest holds the parameters required to return or refresh an active access token.
 type EnsureTokenRequest struct {
 	AccountID  shared.AccountID
 	ClientID   shared.UUID
@@ -248,8 +244,8 @@ func (s *TokenSession) SavedVerifiedAccountID() (shared.AccountID, bool, error) 
 	return verifiedID, true, nil
 }
 
-// CanReplaceSavedCredential checks whether a new sign-in may replace the saved credential.
-// An unverified saved credential blocks replacement sign-in until verified.
+// CanReplaceSavedCredential blocks a replacement sign-in while the saved
+// credential is unverified.
 func (s *TokenSession) CanReplaceSavedCredential(candidate shared.Option[shared.AccountID]) error {
 	saved, exists, err := s.credentials.Load()
 	if err != nil || !exists {
@@ -292,7 +288,7 @@ func (s *TokenSession) CommitNewConnection(
 	return nil
 }
 
-// CommitReauthorization updates the active session and saved credential after same-account re-consent.
+// CommitReauthorization applies a re-consent of the same account.
 func (s *TokenSession) CommitReauthorization(
 	expectedAccountID shared.AccountID,
 	actualAccountID shared.AccountID,

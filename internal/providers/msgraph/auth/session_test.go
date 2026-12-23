@@ -45,14 +45,12 @@ func TestTokenSession_ADR0041RotationPendingAndMismatchBlocking(t *testing.T) {
 
 	secrets := crypto.NewFakeSecretStore()
 	credStore, _ := auth.NewCredentialStore(secrets, "")
-	// Seed a previously verified credential for account-expected.
 	if err := credStore.Save(auth.VerifiedIdentity(expectedAccount), initialRT); err != nil {
 		t.Fatalf("seed credential: %v", err)
 	}
 
 	session1, _ := auth.NewTokenSession(credStore)
 
-	// Step 1: Restore rotates refresh token, persists pending identity BEFORE /me, then /me returns wrong account.
 	var savedBeforeMe auth.SavedRefreshToken
 	_, _, err := session1.Restore(context.Background(), auth.RestoreRequest{
 		ClientID:   clientID,
@@ -83,7 +81,7 @@ func TestTokenSession_ADR0041RotationPendingAndMismatchBlocking(t *testing.T) {
 		t.Fatalf("pending credential did not save rotated refresh token before /me")
 	}
 
-	// Step 2: Simulate process restart with a fresh TokenSession backed by the same CredentialStore.
+	// A fresh TokenSession on the same store simulates a process restart.
 	session2, _ := auth.NewTokenSession(credStore)
 
 	// Unverified saved ID must NOT be exposed to callers.
@@ -99,7 +97,6 @@ func TestTokenSession_ADR0041RotationPendingAndMismatchBlocking(t *testing.T) {
 		t.Fatalf("SignOut on pending credential err = %v, want ErrSavedAccountIdentityUnavailable", err)
 	}
 
-	// Step 3: Subsequent restore uses the rotated refresh-v2 token and succeeds when /me confirms expectedAccount.
 	res, ok, err := session2.Restore(context.Background(), auth.RestoreRequest{
 		ClientID:   clientID,
 		Endpoints:  endpoints,
@@ -150,7 +147,6 @@ func TestTokenSession_Separate401Vs403Invalidation(t *testing.T) {
 		t.Fatalf("CommitNewConnection: %v", err)
 	}
 
-	// HTTP 403 (AccessDenied) MUST NOT invalidate the cached access token.
 	if invalidated := session.HandleGraphAuthStatus(accountID, tok1, http.StatusForbidden); invalidated {
 		t.Fatalf("HTTP 403 must not invalidate cached access token")
 	}
@@ -168,7 +164,6 @@ func TestTokenSession_Separate401Vs403Invalidation(t *testing.T) {
 		t.Fatalf("expected zero refreshes after 403, got %d", refreshCount.Load())
 	}
 
-	// HTTP 401 (AccessTokenRejected) MUST invalidate the current access token so next call refreshes.
 	if invalidated := session.HandleGraphAuthStatus(accountID, tok1, http.StatusUnauthorized); !invalidated {
 		t.Fatalf("HTTP 401 must invalidate current access token")
 	}

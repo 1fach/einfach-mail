@@ -10,17 +10,16 @@ import (
 	"time"
 )
 
-// MaxAdvisedBackoff caps any server-advised wait; servers may advertise
+// MaxAdvisedBackoff caps any server-advised wait. Servers may advertise
 // arbitrarily large BackOffMilliseconds or Retry-After values.
 const MaxAdvisedBackoff = 5 * time.Minute
 
-// ErrThrottled is matched by every [*ThrottledError].
 var ErrThrottled = errors.New("ews server throttled the request")
 
-// ThrottledError reports that the server refused work because it is busy.
-// The request was not executed.
+// ThrottledError reports that a busy server refused the request, which was not
+// executed.
 type ThrottledError struct {
-	// RetryAfter is the capped server-advised wait; zero when not advised.
+	// RetryAfter is the capped server-advised wait. It is zero when not advised.
 	RetryAfter time.Duration
 	// Code names the signal, e.g. "HTTP 429" or "ErrorServerBusy".
 	Code string
@@ -28,7 +27,6 @@ type ThrottledError struct {
 
 func (e *ThrottledError) Error() string { return ErrThrottled.Error() + ": " + e.Code }
 
-// Is matches [ErrThrottled].
 func (e *ThrottledError) Is(target error) bool { return target == ErrThrottled }
 
 // Gate is an account-scoped cooperative backoff shared by every request of
@@ -39,11 +37,8 @@ type Gate struct {
 	until time.Time
 }
 
-// NewGate returns an open gate.
 func NewGate() *Gate { return &Gate{} }
 
-// Defer extends the shared pause to at least d from now, capped at
-// [MaxAdvisedBackoff].
 func (g *Gate) Defer(d time.Duration) {
 	d = min(max(d, 0), MaxAdvisedBackoff)
 	deadline := time.Now().Add(d)
@@ -54,7 +49,6 @@ func (g *Gate) Defer(d time.Duration) {
 	}
 }
 
-// Wait blocks until the gate is open or ctx ends.
 func (g *Gate) Wait(ctx context.Context) error {
 	for {
 		g.mu.Lock()

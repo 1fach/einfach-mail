@@ -16,7 +16,6 @@ import (
 	"einfach-mail/internal/domain/shared"
 )
 
-// graphDeleteRequest is what the synthetic server saw for permanentDelete.
 type graphDeleteRequest struct {
 	method, path, auth, contentType string
 	body                            string

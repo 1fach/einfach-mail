@@ -8,13 +8,11 @@ import (
 	"strings"
 )
 
-// Typed authentication failures surfaced from 401 responses.
 var (
 	// ErrAuthFailed reports rejected credentials without a more specific cause.
 	ErrAuthFailed = errors.New("authentication failed")
 	// ErrGrantRevoked reports a revoked or expired OAuth2 grant (invalid_grant).
-	ErrGrantRevoked = errors.New("oauth grant revoked")
-	// ErrPasswordExpired is matched by [*PasswordExpiredError].
+	ErrGrantRevoked    = errors.New("oauth grant revoked")
 	ErrPasswordExpired = errors.New("password expired")
 )
 
@@ -26,15 +24,13 @@ type PasswordExpiredError struct {
 
 func (e *PasswordExpiredError) Error() string { return ErrPasswordExpired.Error() }
 
-// Is matches [ErrPasswordExpired].
 func (e *PasswordExpiredError) Is(target error) bool { return target == ErrPasswordExpired }
 
-// Diagnostics holds the Exchange credential headers of one response.
 type Diagnostics struct {
 	PasswordExpired bool
 	// ServiceURL is X-MS-Credential-Service-Url when it is a valid https URL.
 	ServiceURL string
-	// ExpiresInDays is X-MS-Credentials-Expire; HasExpiry reports its presence.
+	// ExpiresInDays is X-MS-Credentials-Expire. HasExpiry reports its presence.
 	ExpiresInDays int
 	HasExpiry     bool
 	// Code, Reason, and Category come from X-MS-DIAGNOSTICS
@@ -44,7 +40,6 @@ type Diagnostics struct {
 	Category string
 }
 
-// ParseDiagnostics reads the Exchange credential diagnostic headers.
 func ParseDiagnostics(h http.Header) Diagnostics {
 	d := Diagnostics{
 		PasswordExpired: strings.EqualFold(strings.TrimSpace(h.Get("X-MS-Credential-Service-CredExpired")), "true"),
@@ -62,7 +57,6 @@ func ParseDiagnostics(h http.Header) Diagnostics {
 	return d
 }
 
-// Err maps diagnostics to the typed error for a 401 response.
 func (d Diagnostics) Err() error {
 	switch {
 	case d.PasswordExpired:

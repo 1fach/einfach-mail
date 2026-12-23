@@ -99,7 +99,6 @@ func runDraftOp[T any](
 	return runTokenOp(ctx, p, accountID, mapMailAccessTokenError, mapDraftGraphError, op)
 }
 
-// mapDraftGraphError maps the draft outcomes and leaves every other error to the mail mapping.
 func mapDraftGraphError(err error) error {
 	var rateLimit *transport.RateLimitError
 	if errors.As(err, &rateLimit) {
@@ -127,8 +126,6 @@ func mapDraftGraphError(err error) error {
 	}
 }
 
-// mapSavedDraftSendError maps the preflight refusals of a saved-draft send and leaves every
-// other error to the send mapping.
 func mapSavedDraftSendError(err error) error {
 	switch {
 	case errors.Is(err, transport.ErrDraftChanged):

@@ -52,14 +52,12 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		t.Fatalf("expected valid authorization URL, got %v", err)
 	}
 
-	// Duplicate parameter must fail.
 	dupURL := *validBase
 	dupURL.RawQuery += "&response_type=token"
 	if err := auth.ValidateAuthorizationRequest(&dupURL, expectedBase); !errors.Is(err, auth.ErrSignInFailed) {
 		t.Fatalf("duplicate parameter should fail, got %v", err)
 	}
 
-	// OIDC scope / nonce must fail.
 	oidcURL, _ := url.Parse(
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
@@ -71,7 +69,6 @@ func TestValidateAuthorizationRequest(t *testing.T) {
 		t.Fatalf("OIDC/nonce URL should fail, got %v", err)
 	}
 
-	// Narrower read-only scope URL must be rejected against the full-scope expectation.
 	readOnlyURL, _ := url.Parse(
 		"https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?" +
 			"client_id=00000000-0000-0000-0000-000000000001&response_type=code&" +
@@ -259,7 +256,6 @@ func TestAuthorize_AccessDeniedAndStateMismatchAndCancellationReleasePort(t *tes
 	t.Run("context cancellation releases fixed loopback port immediately", func(t *testing.T) {
 		t.Parallel()
 
-		// Reserve and immediately release a free port so we know a free port number.
 		probe, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
 			t.Fatalf("probe listen: %v", err)

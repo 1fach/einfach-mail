@@ -40,7 +40,7 @@ func TestWireMessageChange_SparseNullVsOmittedDistinction(t *testing.T) {
 			WithPreview(shared.Some(preview)),
 	)
 
-	// Explicit null clears subject & flag & bodyPreview; omitted from/sender/receivedDateTime stay intact!
+	// Explicit null clears subject, flag and bodyPreview. Omitted fields stay intact.
 	var wireChange wire.WireMessageChange
 	if err := json.Unmarshal([]byte(`{
 		"id": "msg-1",
@@ -113,7 +113,6 @@ func TestWireMessageChange_SparseNullVsOmittedDistinction(t *testing.T) {
 		}
 	}
 
-	// Genuinely malformed values MUST fail with ErrInvalidRecord.
 	for _, bad := range []string{
 		`{"id":"msg-1","receivedDateTime":"not-a-timestamp"}`,
 		`{"id":"msg-1","flag":{"flagStatus":"unknownStatus"}}`,
@@ -127,7 +126,6 @@ func TestWireMessageChange_SparseNullVsOmittedDistinction(t *testing.T) {
 		}
 	}
 
-	// @removed record maps to Removed change.
 	var removedWire wire.WireMessageChange
 	if err := json.Unmarshal([]byte(`{"id":"msg-1","@removed":{"reason":"deleted"}}`), &removedWire); err != nil {
 		t.Fatalf("Unmarshal removed: %v", err)
@@ -274,7 +272,6 @@ func TestAPI_MessageDeltaResetAndForwardSourceAndMarkFolderRead(t *testing.T) {
 			t.Fatalf("MessageDeltaPage 410 = (%+v, %v), want reset", res, err)
 		}
 
-		// Spoofed 410 Location rejected.
 		spoofReq := wire.ContinueMessageDeltaRequest(mail.NewDeltaLink(res.ResetLink.Value()[:len(res.ResetLink.Value())-len("$deltatoken=&$select="+transport.MessageSelect)] + "spoof=1"))
 		if _, err := api.MessageDeltaPage(context.Background(), folderRef, spoofReq, tok); !errors.Is(err, transport.ErrUnsafeLink) {
 			t.Fatalf("spoofed 410 Location err = %v, want ErrUnsafeLink", err)

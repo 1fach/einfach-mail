@@ -19,7 +19,6 @@ type graphRequest struct {
 	body         map[string]any
 }
 
-// recordGraphWrites answers the Graph write endpoints of a send and records each request.
 func recordGraphWrites(t *testing.T) (func(http.ResponseWriter, *http.Request), func() []graphRequest) {
 	t.Helper()
 	var mu sync.Mutex
