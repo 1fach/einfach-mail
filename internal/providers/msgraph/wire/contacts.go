@@ -11,7 +11,7 @@ import (
 
 // MaxContactPages bounds the pages read for the contacts. A page holds up to
 // 100 contacts and a contact with no usable mail address is dropped, so this is
-// room for mail.MaxContacts usable contacts among many that are not; a longer
+// room for mail.MaxContacts usable contacts among many that are not. A longer
 // chain is a misbehaving server.
 const MaxContactPages = 50
 

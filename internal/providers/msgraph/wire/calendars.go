@@ -34,16 +34,14 @@ type WireCalendar struct {
 
 func (WireCalendar) String() string { return "WireCalendar(" + shared.Redacted + ")" }
 
-// GoString prints the redacted form for %#v.
 func (w WireCalendar) GoString() string { return w.String() }
 
-// Format prints the redacted form for every verb.
 func (w WireCalendar) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, w.String()) }
 
 // ListCalendars reads GET /v1.0/me/calendars.
 //
 // An entry with no usable id or name, and a repeated id, is skipped. The
-// calendar with isDefaultCalendar true is the primary one; a second default
+// calendar with isDefaultCalendar true is the primary one. A second default
 // fails the read with transport.ErrInvalidResponse. The color is the explicit
 // preset when it is not auto, otherwise the nearest token of a strict
 // #RRGGBB hexColor, otherwise auto. canEdit is true only for the JSON literal
@@ -166,8 +164,6 @@ func (w WireCalendar) toDomain(accountID shared.AccountID) (calendar.Calendar, b
 	return cal, true
 }
 
-// mapColor turns the untrusted color fields into a token. An explicit preset
-// other than auto wins, then a strict #RRGGBB hexColor, then auto.
 func (w WireCalendar) mapColor() calendar.CalendarColor {
 	var preset string
 	if json.Unmarshal(w.Color, &preset) == nil {
@@ -184,6 +180,4 @@ func (w WireCalendar) mapColor() calendar.CalendarColor {
 	return calendar.CalendarColorAuto
 }
 
-// isJSONTrue is true only for the JSON literal true: a string, a number, null,
-// or an absent field is false.
 func isJSONTrue(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("true")) }

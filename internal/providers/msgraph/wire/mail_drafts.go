@@ -11,7 +11,6 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// wireDraftProperty is one single-value extended property of a message.
 type wireDraftProperty struct {
 	ID    string `json:"id"`
 	Value string `json:"value"`
@@ -34,14 +33,11 @@ type wireServerDraft struct {
 	SingleValueExtendedProperties []wireDraftProperty `json:"singleValueExtendedProperties"`
 }
 
-// decodedDraft is a draft read from the server with what a write needs to be
-// conditional on it.
 type decodedDraft struct {
 	draft mail.VersionedServerDraft
 	// etag is the entity tag the draft had when it was read. It is empty when Graph
 	// sent none.
-	etag string
-	// operationTag is the operation ID the draft is tagged with, when one was echoed.
+	etag         string
 	operationTag shared.Option[string]
 }
 

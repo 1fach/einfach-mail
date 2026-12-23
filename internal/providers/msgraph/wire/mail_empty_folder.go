@@ -33,7 +33,6 @@ type EmptyFolderCounts struct {
 	NotAttempted int
 }
 
-// EmptyFolderResult carries the counts and whether the caller must drop the access token.
 type EmptyFolderResult struct {
 	Counts                EmptyFolderCounts
 	InvalidateAccessToken bool
@@ -49,7 +48,7 @@ var permanentDeleteBatch = batchOperation{
 // EmptyFolder permanently deletes every message of folder. Graph v1.0 has no
 // empty-folder call, so it lists the folder's ids on the server, builds every
 // $batch of at most 20 permanentDelete sub-requests, and only then sends the
-// first. Each batch is sent once; the run stops after the first batch that did
+// first. Each batch is sent once. The run stops after the first batch that did
 // not confirm every sub-request, and no sub-request is ever resent.
 func (a *API) EmptyFolder(
 	ctx context.Context,
@@ -105,7 +104,7 @@ var moveToDeletedItemsBatch = batchOperation{
 // the folder's messages on the server, refuses the run before any write when a
 // message could send a read receipt or the folder is over EmptyFolderMaxMessages,
 // builds every $batch of at most 20 move sub-requests, and only then sends the
-// first. Each batch is sent once; the run stops after the first batch that did
+// first. Each batch is sent once. The run stops after the first batch that did
 // not confirm every sub-request, and no sub-request is ever resent. Subfolders
 // are untouched.
 func (a *API) EmptyFolderToDeletedItems(
@@ -369,7 +368,7 @@ const errorItemNotFound = "ErrorItemNotFound"
 
 // classifyPermanentDeleteSubresponse accepts only the documented 204 as a
 // deletion. A 404 is "already gone" only when its error body names the item as
-// not found; any other 404, such as an unrouted URL, deleted nothing and is a
+// not found. Any other 404, such as an unrouted URL, deleted nothing and is a
 // definite failure. Any other 4xx except 408 is a definite refusal, and a 429
 // inside a batch was throttled before it ran, so it is definite too. Everything
 // else, including an unexpected 2xx, may follow a delete that happened.
@@ -389,8 +388,6 @@ func classifyPermanentDeleteSubresponse(status int, body json.RawMessage) Folder
 	}
 }
 
-// subresponseErrorCode returns the Graph error code of a sub-response body, or
-// "" when the body holds none.
 func subresponseErrorCode(body json.RawMessage) string {
 	var parsed struct {
 		Error struct {

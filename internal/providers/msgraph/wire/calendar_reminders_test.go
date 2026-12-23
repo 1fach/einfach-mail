@@ -28,7 +28,6 @@ func newReminder(t *testing.T, minutes int) calendar.Reminder {
 	return reminder
 }
 
-// occurrenceFromJSON decodes a complete synthetic Graph event.
 func occurrenceFromJSON(t *testing.T, fields string) calendar.Occurrence {
 	t.Helper()
 	var event wire.WireCalendarEvent

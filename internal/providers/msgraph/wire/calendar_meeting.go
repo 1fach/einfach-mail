@@ -12,20 +12,16 @@ import (
 	"einfach-mail/internal/providers/msgraph/transport"
 )
 
-// WireResponseStatus models Graph's responseStatus object.
 type WireResponseStatus struct {
 	Response *string `json:"response"`
 }
 
-// wireAttendee models one entry of Graph's attendees list.
 type wireAttendee struct {
 	Type         *string             `json:"type"`
 	Status       *WireResponseStatus `json:"status"`
 	EmailAddress *WireEmailAddress   `json:"emailAddress"`
 }
 
-// calendarMeetingSetter is a sparse update that carries the organizer,
-// attendees and responses of a meeting.
 type calendarMeetingSetter interface {
 	SetIsOrganizer(shared.Option[bool])
 	SetOrganizer(shared.Option[calendar.Participant])
@@ -172,7 +168,6 @@ func decodeAttendees(raws []json.RawMessage, strict bool) ([]calendar.Attendee, 
 	return attendees, nil
 }
 
-// lenientAttendees returns the attendees of a record, none when it carries none.
 func (ev WireCalendarEvent) lenientAttendees() []calendar.Attendee {
 	if ev.Attendees.State != FieldValue {
 		return nil
@@ -215,7 +210,7 @@ type wireAttendeeAddress struct {
 }
 
 // encodeAttendees encodes a list for a write. A nil result leaves attendees
-// out of the payload; an empty, non-nil result writes [] and clears them.
+// out of the payload. An empty, non-nil result writes [] and clears them.
 func encodeAttendees(attendees []calendar.Attendee) *[]wireAttendeeOut {
 	out := make([]wireAttendeeOut, 0, len(attendees))
 	for _, attendee := range attendees {
@@ -228,7 +223,7 @@ func encodeAttendees(attendees []calendar.Attendee) *[]wireAttendeeOut {
 	return &out
 }
 
-// encodeNewAttendees encodes the attendees of a creation: none are left out.
+// encodeNewAttendees leaves an empty list out of a creation.
 func encodeNewAttendees(attendees []calendar.Attendee) *[]wireAttendeeOut {
 	if len(attendees) == 0 {
 		return nil
@@ -297,9 +292,6 @@ func (ev WireCalendarEvent) ToVersionedInvitation(
 	return invitation, nil
 }
 
-// isRespondableType reports whether the record is the series master of a
-// recurring invitation when seriesMaster is set, and otherwise a single event,
-// an occurrence or an exception.
 func (ev WireCalendarEvent) isRespondableType(seriesMaster bool) bool {
 	switch derefString(ev.EventType) {
 	case graphEventTypeSeriesMaster:
@@ -311,8 +303,6 @@ func (ev WireCalendarEvent) isRespondableType(seriesMaster bool) bool {
 	}
 }
 
-// invitationSchedule returns the subject and time the user is shown when
-// answering.
 func (ev WireCalendarEvent) invitationSchedule(
 	view calendar.ViewReference,
 	seriesMaster bool,
@@ -331,7 +321,6 @@ func (ev WireCalendarEvent) invitationSchedule(
 	return occurrence.Subject(), occurrence.Time(), nil
 }
 
-// LoadVersionedInvitation fetches an invitation and its provider changeKey.
 func (a *API) LoadVersionedInvitation(
 	ctx context.Context,
 	view calendar.ViewReference,
@@ -358,7 +347,7 @@ func (a *API) LoadVersionedInvitation(
 //
 // The recheck returns ErrCalendarEventChanged when the changeKey moved and
 // ErrCalendarEventNotRespondable when the event is no longer an invitation the
-// user can answer; neither sends anything. The answer itself is never retried.
+// user can answer. Neither sends anything. The answer itself is never retried.
 func (a *API) RespondToInvitation(
 	ctx context.Context,
 	request calendar.MeetingResponseRequest,

@@ -24,7 +24,6 @@ var folderKindPrecedence = []mail.FolderKind{
 	mail.FolderKindArchive,
 }
 
-// FolderHierarchyEntryKind classifies a Graph mailFolder entry in a fresh hierarchy snapshot.
 type FolderHierarchyEntryKind int
 
 const (
@@ -33,7 +32,6 @@ const (
 	FolderHierarchyUnsupported
 )
 
-// FolderHierarchyEntry represents one folder in a fresh Graph folder hierarchy snapshot.
 type FolderHierarchyEntry struct {
 	Reference mail.FolderReference
 	Parent    shared.Option[mail.FolderReference]
@@ -41,40 +39,34 @@ type FolderHierarchyEntry struct {
 	Kind      FolderHierarchyEntryKind
 }
 
-// FolderHierarchySnapshot holds the complete mailbox root sentinel and folder hierarchy entries.
 type FolderHierarchySnapshot struct {
 	AccountID   shared.AccountID
 	MailboxRoot mail.FolderReference
 	Entries     []FolderHierarchyEntry
 }
 
-// FolderCreateRequest specifies a root or child mail folder creation request.
 type FolderCreateRequest struct {
 	Parent      shared.Option[mail.FolderReference]
 	DisplayName mail.FolderDisplayName
 }
 
-// FolderRenameRequest specifies a mail folder rename request and expected parent.
 type FolderRenameRequest struct {
 	Folder         mail.FolderReference
 	DisplayName    mail.FolderDisplayName
 	ExpectedParent mail.FolderReference
 }
 
-// FolderMoveRequest specifies a mail folder move request.
 type FolderMoveRequest struct {
 	Folder      mail.FolderReference
 	Destination mail.FolderReference
 }
 
-// FolderWriteResult carries a folder write outcome plus whether the caller must invalidate the access token.
 type FolderWriteResult struct {
 	Folder                mail.FolderReference
 	Err                   error
 	InvalidateAccessToken bool
 }
 
-// ListFolders traverses visible root and descendant mail folders using BFS and pagination budgets.
 func (a *API) ListFolders(
 	ctx context.Context,
 	accountID shared.AccountID,
@@ -151,7 +143,6 @@ func (a *API) WellKnownFolder(
 	return shared.Some(folder.Reference()), nil
 }
 
-// ResolveFolderKinds resolves all well-known folder kinds in precedence order.
 func (a *API) ResolveFolderKinds(
 	ctx context.Context,
 	token *auth.AccessToken,
@@ -459,7 +450,6 @@ func parseFolderMoveResponse(
 	return mail.NewFolderReference(accountID, folderID), nil
 }
 
-// WireFolder represents one Graph mailFolder JSON item.
 type WireFolder struct {
 	ID              *string         `json:"id"`
 	DisplayName     *string         `json:"displayName"`

@@ -20,22 +20,18 @@ const (
 	forwardTextPreferenceAppliedID = `outlook.body-content-type="text"`
 )
 
-// MessageDeltaRequest requests either an initial folder delta sync or continuation from link.
 type MessageDeltaRequest struct {
 	ContinueLink shared.Option[mail.DeltaLink]
 }
 
-// InitialMessageDeltaRequest starts a fresh folder message delta query.
 func InitialMessageDeltaRequest() MessageDeltaRequest {
 	return MessageDeltaRequest{ContinueLink: shared.None[mail.DeltaLink]()}
 }
 
-// ContinueMessageDeltaRequest resumes a folder message delta query from an opaque link.
 func ContinueMessageDeltaRequest(link mail.DeltaLink) MessageDeltaRequest {
 	return MessageDeltaRequest{ContinueLink: shared.Some(link)}
 }
 
-// MessageDeltaResponse is either a validated delta page or a validated 410 Gone reset link.
 type MessageDeltaResponse struct {
 	Page          mail.DeltaPage
 	ResponseBytes int
@@ -43,7 +39,6 @@ type MessageDeltaResponse struct {
 	ResetLink     mail.DeltaLink
 }
 
-// MarkFolderReadCounts reports the exact item breakdown of a mark-folder-read batch execution.
 type MarkFolderReadCounts struct {
 	Total        int
 	Confirmed    int
@@ -52,14 +47,12 @@ type MarkFolderReadCounts struct {
 	NotAttempted int
 }
 
-// MarkFolderReadResult carries the report and whether the caller must invalidate the access token.
 type MarkFolderReadResult struct {
 	NoUnread              bool
 	Counts                MarkFolderReadCounts
 	InvalidateAccessToken bool
 }
 
-// MessageDeltaPage fetches and decodes one page (or validated 410 reset) for folder.
 func (a *API) MessageDeltaPage(
 	ctx context.Context,
 	folder mail.FolderReference,
@@ -106,7 +99,6 @@ func (a *API) MessageDeltaPage(
 	}, nil
 }
 
-// DecodeMessageDeltaPage decodes a Graph message delta JSON page and validates its next/delta link.
 func (a *API) DecodeMessageDeltaPage(raw []byte) (mail.DeltaPage, error) {
 	var envelope DeltaPageEnvelope[WireMessageChange]
 	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Value == nil {
@@ -145,7 +137,6 @@ func (a *API) messageDeltaProgress(nextLink, deltaLink *string) (mail.DeltaProgr
 	return mail.DeltaProgress{}, transport.ErrInvalidResponse
 }
 
-// FetchMessageBody fetches GET /me/messages/{id}?$select=body with ImmutableId.
 func (a *API) FetchMessageBody(
 	ctx context.Context,
 	messageID shared.MessageID,
@@ -162,7 +153,6 @@ func (a *API) FetchMessageBody(
 	return DecodeMessageBody(body)
 }
 
-// DecodeMessageBody decodes Graph's {"body":{"contentType":"...","content":"..."}} payload.
 func DecodeMessageBody(raw []byte) (mail.MessageBody, error) {
 	var wire struct {
 		Body *wireBodyContent `json:"body"`
@@ -359,14 +349,12 @@ func (a *API) PermanentDeleteMessage(
 	return err
 }
 
-// JunkStatusRequest specifies the message, requested junk classification, and destination folder.
 type JunkStatusRequest struct {
 	MessageID   shared.MessageID
 	Status      mail.JunkStatus
 	Destination mail.FolderReference
 }
 
-// SetMessageJunkStatus moves a message to the resolved Junk Email or Inbox destination folder.
 func (a *API) SetMessageJunkStatus(
 	ctx context.Context,
 	req JunkStatusRequest,
@@ -409,7 +397,6 @@ func (a *API) ReplyToMessage(ctx context.Context, draft mail.ReplyDraft, token *
 	return a.transport.PostMail(ctx, target, token, payload)
 }
 
-// CreateReplyAllDraft creates a reply-all draft via POST /createReplyAll.
 func (a *API) CreateReplyAllDraft(
 	ctx context.Context,
 	draft mail.ReplyAllDraft,
@@ -504,7 +491,6 @@ func (a *API) ReadForwardSourceText(
 	return DecodeForwardSourceText(resp.Body, source.MessageID())
 }
 
-// CreateForwardDraft creates a forward draft via POST /createForward.
 func (a *API) CreateForwardDraft(
 	ctx context.Context,
 	submission mail.ForwardSubmission,
@@ -529,7 +515,6 @@ func (a *API) CreateForwardDraft(
 	return confirmCreatedDraft(body)
 }
 
-// SendDraft dispatches a previously created draft via POST /me/messages/{id}/send.
 func (a *API) SendDraft(
 	ctx context.Context,
 	draftID shared.MessageID,
@@ -668,8 +653,6 @@ type folderReadBatch struct {
 	reqIDs []string
 }
 
-// batchOperation names one kind of $batch: how the transport sends it, which
-// errors mean its outcome is unknown, and how one sub-response reads.
 type batchOperation struct {
 	post              transport.PostJSONOperation
 	unknown           error
@@ -817,7 +800,6 @@ func buildFolderReadBatchBody(authority transport.Authority, ids []shared.Messag
 	return payload, reqIDs, nil
 }
 
-// ParseFolderReadBatchOutcomes validates and classifies every subresponse in a $batch response.
 func ParseFolderReadBatchOutcomes(raw []byte, requestIDs []string) ([]FolderReadItemOutcome, error) {
 	responses, err := parseBatchResponses(raw, requestIDs)
 	if err != nil {
@@ -895,18 +877,15 @@ type wireUnreadMessage struct {
 	IsReadReceiptRequested Field[bool] `json:"isReadReceiptRequested"`
 }
 
-// WireEmailAddress models Graph's emailAddress object.
 type WireEmailAddress struct {
 	Address *string `json:"address"`
 	Name    *string `json:"name"`
 }
 
-// WireRecipient models Graph's recipient object.
 type WireRecipient struct {
 	EmailAddress *WireEmailAddress `json:"emailAddress"`
 }
 
-// ToMailbox maps a Graph recipient to a validated domain mail.Mailbox.
 func (r WireRecipient) ToMailbox() (mail.Mailbox, error) {
 	if r.EmailAddress == nil || r.EmailAddress.Address == nil {
 		return mail.Mailbox{}, transport.ErrInvalidRecord
@@ -922,12 +901,10 @@ func (r WireRecipient) ToMailbox() (mail.Mailbox, error) {
 	return mb, nil
 }
 
-// WireFollowUpFlag models Graph's followupFlag object.
 type WireFollowUpFlag struct {
 	FlagStatus *string `json:"flagStatus"`
 }
 
-// WireMessageChange models a sparse Graph message delta record.
 type WireMessageChange struct {
 	ID               *string                 `json:"id"`
 	Subject          Field[string]           `json:"subject"`
@@ -937,22 +914,14 @@ type WireMessageChange struct {
 	IsRead           Field[bool]             `json:"isRead"`
 	Flag             Field[WireFollowUpFlag] `json:"flag"`
 	BodyPreview      Field[string]           `json:"bodyPreview"`
-	// HasAttachments stays raw so a value that is not a JSON boolean can
-	// become "unknown" instead of failing the whole page.
-	HasAttachments Field[json.RawMessage] `json:"hasAttachments"`
-	// Importance stays raw for the same reason: a value that is not a known
-	// importance name becomes "unknown" instead of failing the page.
-	Importance Field[json.RawMessage] `json:"importance"`
-	// InferenceClassification stays raw for the same reason: a value that is
-	// neither focused nor other becomes "unknown" instead of failing the page.
+	// HasAttachments and the other Field[json.RawMessage] fields below stay raw so an
+	// unexpected value becomes "unknown" instead of failing the whole page.
+	HasAttachments          Field[json.RawMessage] `json:"hasAttachments"`
+	Importance              Field[json.RawMessage] `json:"importance"`
 	InferenceClassification Field[json.RawMessage] `json:"inferenceClassification"`
-	// Categories stays raw so a list that is not an array of valid names
-	// becomes "unknown" instead of failing the page.
-	Categories Field[json.RawMessage] `json:"categories"`
-	// IsDraft stays raw so a value that is not a JSON boolean becomes "unknown"
-	// instead of failing the page, and is never read as a draft.
-	IsDraft Field[json.RawMessage] `json:"isDraft"`
-	Removed *Removed               `json:"@removed"`
+	Categories              Field[json.RawMessage] `json:"categories"`
+	IsDraft                 Field[json.RawMessage] `json:"isDraft"`
+	Removed                 *Removed               `json:"@removed"`
 }
 
 // ToDomain maps a sparse Graph message delta record into a domain mail.DeltaChange,
@@ -1020,7 +989,7 @@ func applyNullableMailFields(c WireMessageChange, patch *mail.MessageMetadataPat
 
 // applyRequiredMailFields applies receivedDateTime and isRead when present and non-null.
 // Explicit JSON nulls leave the sparse patch fields unset because Graph delta responses
-// can emit "isRead": null or "receivedDateTime": null on incomplete/non-mail records;
+// can emit "isRead": null or "receivedDateTime": null on incomplete/non-mail records.
 // CompleteMessage skips uncached incomplete records instead of aborting folder sync.
 func applyRequiredMailFields(c WireMessageChange, patch *mail.MessageMetadataPatch) error {
 	if c.ReceivedDateTime.State == FieldValue {
@@ -1072,7 +1041,7 @@ func applyPreviewField(preview Field[string], patch *mail.MessageMetadataPatch) 
 }
 
 // applyHasAttachmentsField leaves the flag unchanged when Graph omits it. Only
-// the JSON literals true and false are known; null or any other value makes
+// the JSON literals true and false are known. Null or any other value makes
 // the flag unknown and never true.
 func applyHasAttachmentsField(hasAttachments Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
 	if hasAttachments.State == FieldMissing {
@@ -1089,7 +1058,7 @@ func applyHasAttachmentsField(hasAttachments Field[json.RawMessage], patch *mail
 }
 
 // applyIsDraftField leaves the flag unchanged when Graph omits it. Only the JSON
-// literals true and false are known; null or any other value makes the flag
+// literals true and false are known. Null or any other value makes the flag
 // unknown and never true.
 func applyIsDraftField(isDraft Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
 	if isDraft.State == FieldMissing {
@@ -1106,7 +1075,7 @@ func applyIsDraftField(isDraft Field[json.RawMessage], patch *mail.MessageMetada
 }
 
 // applyImportanceField leaves the importance unchanged when Graph omits it.
-// Only a JSON string that names a level is known; null or any other value makes
+// Only a JSON string that names a level is known. Null or any other value makes
 // the importance unknown and never high.
 func applyImportanceField(importance Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
 	if importance.State == FieldMissing {
@@ -1123,7 +1092,7 @@ func applyImportanceField(importance Field[json.RawMessage], patch *mail.Message
 }
 
 // applyInferenceClassificationField leaves the classification unchanged when
-// Graph omits it. Only a JSON string that is focused or other is known; null or
+// Graph omits it. Only a JSON string that is focused or other is known. Null or
 // any other value makes it unknown and never focused.
 func applyInferenceClassificationField(classification Field[json.RawMessage], patch *mail.MessageMetadataPatch) {
 	if classification.State == FieldMissing {
@@ -1152,7 +1121,6 @@ func parseFollowUpFlagStatus(raw string) (mail.FollowUpFlagStatus, error) {
 	}
 }
 
-// ReadStatePatchBody encodes the PATCH body for updating message read state.
 func ReadStatePatchBody(state mail.ReadState) ([]byte, error) {
 	switch state {
 	case mail.ReadStateRead:
@@ -1164,7 +1132,6 @@ func ReadStatePatchBody(state mail.ReadState) ([]byte, error) {
 	}
 }
 
-// ConfirmReadStateResponse verifies Graph's PATCH response echoes requested read state.
 func ConfirmReadStateResponse(raw []byte, requested mail.ReadState) (mail.ReadState, error) {
 	var resp struct {
 		IsRead *bool `json:"isRead"`
@@ -1182,8 +1149,6 @@ func ConfirmReadStateResponse(raw []byte, requested mail.ReadState) (mail.ReadSt
 	return confirmed, nil
 }
 
-// InferenceClassificationPatchBody encodes the PATCH body for moving a message
-// to Focused or Other.
 func InferenceClassificationPatchBody(classification mail.InferenceClassification) ([]byte, error) {
 	switch classification {
 	case mail.InferenceClassificationFocused:
@@ -1195,8 +1160,6 @@ func InferenceClassificationPatchBody(classification mail.InferenceClassificatio
 	}
 }
 
-// ConfirmInferenceClassificationResponse verifies Graph's PATCH response echoes
-// the requested classification.
 func ConfirmInferenceClassificationResponse(
 	raw []byte,
 	requested mail.InferenceClassification,
@@ -1267,7 +1230,6 @@ func ConfirmSenderClassificationOverrideResponse(
 	return confirmed, nil
 }
 
-// FollowUpFlagPatchBody encodes the PATCH body for updating message follow-up flag status.
 func FollowUpFlagPatchBody(status mail.FollowUpFlagStatus) ([]byte, error) {
 	switch status {
 	case mail.FollowUpNotFlagged:
@@ -1281,7 +1243,6 @@ func FollowUpFlagPatchBody(status mail.FollowUpFlagStatus) ([]byte, error) {
 	}
 }
 
-// ConfirmFollowUpFlagResponse verifies Graph's PATCH response echoes requested flag status.
 func ConfirmFollowUpFlagResponse(raw []byte, requested mail.FollowUpFlagStatus) (mail.FollowUpFlagStatus, error) {
 	var resp struct {
 		Flag *WireFollowUpFlag `json:"flag"`
@@ -1378,7 +1339,6 @@ func wireOptionalFrom(from shared.Option[mail.Recipient]) *wireSendRecipient {
 	return &wireSendRecipient{EmailAddress: wireSendAddress{Address: sender.Value()}}
 }
 
-// EncodeSendMailRequest encodes a /me/sendMail payload saving to Sent Items.
 func EncodeSendMailRequest(draft mail.Draft) ([]byte, error) {
 	type sendMsg struct {
 		Subject      string              `json:"subject"`
@@ -1425,7 +1385,6 @@ func encodeReplyBody(body mail.OutgoingBody, from shared.Option[mail.Recipient])
 	return payload, nil
 }
 
-// EncodeForwardDraftRequest encodes a /createForward payload with the complete composed body and recipients.
 func EncodeForwardDraftRequest(submission mail.ForwardSubmission) ([]byte, error) {
 	recipients := submission.Recipients().List()
 	wireRecips := make([]wireSendRecipient, 0, len(recipients))
@@ -1473,7 +1432,6 @@ type wireBodyContent struct {
 	Content     *string `json:"content"`
 }
 
-// DecodeForwardSourceText decodes a Graph forward source response and checks exact ID and text body.
 func DecodeForwardSourceText(raw []byte, expectedID shared.MessageID) (mail.ForwardSourceText, error) {
 	var src struct {
 		ID           *string          `json:"id"`

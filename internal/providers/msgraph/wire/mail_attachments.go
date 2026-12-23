@@ -78,10 +78,8 @@ type wireAttachmentListPage struct {
 	NextLink *string          `json:"@odata.nextLink"`
 }
 
-// ListMessageAttachments fetches all attachment metadata pages for messageID via
-// GET /v1.0/me/messages/{id}/attachments?$select=id,name,contentType,size,isInline.
-// Pagination is cycle-checked and bounded by 20 pages, 8 MiB cumulative body bytes,
-// and mail.MaxListedAttachments.
+// ListMessageAttachments checks pagination for cycles and bounds it to 20 pages,
+// 8 MiB of cumulative body and mail.MaxListedAttachments.
 func (a *API) ListMessageAttachments(
 	ctx context.Context,
 	messageID shared.MessageID,
@@ -141,8 +139,6 @@ func (a *API) ListMessageAttachments(
 	}
 }
 
-// DownloadMessageAttachment downloads raw bytes for attachmentID on messageID via
-// GET /v1.0/me/messages/{id}/attachments/{attId}/$value, capped at MaxAttachmentDownloadBytes.
 func (a *API) DownloadMessageAttachment(
 	ctx context.Context,
 	messageID shared.MessageID,
@@ -222,11 +218,11 @@ func encodeAttachmentTempDraftRequest(draft mail.Draft) ([]byte, error) {
 }
 
 // sendMailWithAttachments creates a temporary draft, uploads each attachment
-// (small < 3 MB via POST /attachments; >= 3 MB via createUploadSession + 320 KiB-aligned
+// (small < 3 MB via POST /attachments, >= 3 MB via createUploadSession + 320 KiB-aligned
 // sequential PUT chunks without Authorization), and dispatches POST /send once with zero retry.
 // Any failure before SendDraft cleans up the upload session and temp draft on a best-effort
 // basis and returns a pre-send error (never ErrSendOutcomeUnknown). A definite SendDraft
-// rejection also deletes the temp draft; an uncertain one never does.
+// rejection also deletes the temp draft. An uncertain one never does.
 func (a *API) sendMailWithAttachments(
 	ctx context.Context,
 	draft mail.Draft,

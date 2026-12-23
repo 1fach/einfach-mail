@@ -49,7 +49,7 @@ func TestWireCalendarEvent_SparseNullVsOmittedAndRemoved(t *testing.T) {
 		t.Fatalf("ToOccurrence: %v", err)
 	}
 
-	// Sparse patch: explicit null clears location & originalEndTimeZone; omitted subject/start/end stay intact.
+	// Explicit null clears a field. An omitted field stays intact.
 	var sparse wire.WireCalendarEvent
 	if err := json.Unmarshal([]byte(`{
 		"id": "evt-1",
@@ -155,7 +155,7 @@ func TestAPI_CalendarDeltaAndCRUDAndVersionDrift(t *testing.T) {
 		t.Fatalf("initial CalendarDeltaPage = (%+v, %v)", deltaRes, err)
 	}
 
-	// Continuation hits syncStateNotFound -> typed Reset with no reset link.
+	// A syncStateNotFound continuation is a reset with no reset link.
 	resetRes, err := api.CalendarDeltaPage(
 		context.Background(),
 		view,
@@ -166,7 +166,6 @@ func TestAPI_CalendarDeltaAndCRUDAndVersionDrift(t *testing.T) {
 		t.Fatalf("continuation syncStateNotFound = (%+v, %v)", resetRes, err)
 	}
 
-	// Create + LoadVersioned + Update + Delete.
 	created, err := api.CreateCalendarEvent(context.Background(), creation, tok)
 	if err != nil || created.ID().Value() != "evt-1" {
 		t.Fatalf("CreateCalendarEvent = (%v, %v)", created, err)
@@ -190,7 +189,6 @@ func TestAPI_CalendarDeltaAndCRUDAndVersionDrift(t *testing.T) {
 		t.Fatalf("DeleteCalendarEvent: %v", err)
 	}
 
-	// ChangeKey drift must abort update/delete with ErrCalendarEventChanged.
 	currentChangeKey = "ck-drifted"
 	if err := api.DeleteCalendarEvent(context.Background(), versioned, tok); !errors.Is(err, transport.ErrCalendarEventChanged) {
 		t.Fatalf("drifted DeleteCalendarEvent err = %v, want ErrCalendarEventChanged", err)
@@ -271,7 +269,6 @@ func TestAPI_CalendarDeltaRecurringSeriesShapes(t *testing.T) {
 		}
 	}
 
-	// Exceptions and single instances keep their own full fields.
 	for _, change := range changes[3:] {
 		patch, isUpsert := change.Upsert()
 		if !isUpsert {

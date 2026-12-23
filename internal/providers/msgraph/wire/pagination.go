@@ -9,26 +9,21 @@ import (
 )
 
 const (
-	// MaxPaginationPages caps pages traversed in a single Graph paged collection read.
-	MaxPaginationPages = 1000
-	// MaxPaginationResponseBytes caps cumulative bytes across one paged collection read (64 MiB).
+	MaxPaginationPages         = 1000
 	MaxPaginationResponseBytes = int(transport.MaxMailPaginationBytes)
 )
 
-// PageEnvelope represents a standard Graph paged collection response.
 type PageEnvelope[T any] struct {
 	Value    []T     `json:"value"`
 	NextLink *string `json:"@odata.nextLink"`
 }
 
-// DeltaPageEnvelope represents a Graph delta page response with nextLink or deltaLink.
 type DeltaPageEnvelope[T any] struct {
 	Value     []T     `json:"value"`
 	NextLink  *string `json:"@odata.nextLink"`
 	DeltaLink *string `json:"@odata.deltaLink"`
 }
 
-// PaginationBudget bounds total pages and cumulative response bytes during pagination.
 type PaginationBudget struct {
 	pages         int
 	responseBytes int
@@ -36,7 +31,6 @@ type PaginationBudget struct {
 	maxBytes      int
 }
 
-// NewPaginationBudget returns a budget with production defaults (1000 pages, 64 MiB).
 func NewPaginationBudget() PaginationBudget {
 	return PaginationBudget{
 		maxPages: MaxPaginationPages,
@@ -44,7 +38,6 @@ func NewPaginationBudget() PaginationBudget {
 	}
 }
 
-// BeginPage accounts for one page fetch or returns transport.ErrPaginationLimitExceeded.
 func (b *PaginationBudget) BeginPage() error {
 	limit := b.maxPages
 	if limit <= 0 {
@@ -57,7 +50,6 @@ func (b *PaginationBudget) BeginPage() error {
 	return nil
 }
 
-// AddResponseBytes accounts for n response bytes or returns transport.ErrPaginationLimitExceeded.
 func (b *PaginationBudget) AddResponseBytes(n int) error {
 	limit := b.maxBytes
 	if limit <= 0 {

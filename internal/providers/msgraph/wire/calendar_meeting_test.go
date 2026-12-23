@@ -27,7 +27,6 @@ func attendeeJSON(address, kind, response string) string {
 		kind, response, kind, address)
 }
 
-// meetingEvent returns a complete singleInstance record with the given extra properties.
 func meetingEvent(extra string) string {
 	return `{"id":"evt-1","type":"singleInstance","subject":"Synthetic review",` + meetingTimes +
 		`"isOnlineMeeting":false,"changeKey":"ck-1"` + extra + `}`

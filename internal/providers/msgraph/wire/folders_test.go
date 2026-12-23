@@ -85,7 +85,7 @@ func TestAPI_FreshFolderHierarchyAndWellKnownKinds(t *testing.T) {
 		case "/v1.0/me/mailFolders/inbox":
 			_, _ = w.Write([]byte(`{"id":"f-inbox"}`))
 		case "/v1.0/me/mailFolders/archive":
-			// Same folder as Inbox; Inbox precedence must win so Archive becomes absent.
+			// Same folder as Inbox. Inbox precedence must win so Archive becomes absent.
 			_, _ = w.Write([]byte(`{"id":"f-inbox"}`))
 		case "/v1.0/me/mailFolders/drafts":
 			w.WriteHeader(http.StatusNotFound)

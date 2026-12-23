@@ -72,7 +72,6 @@ func TestAPI_LoadProfile(t *testing.T) {
 func TestDecodeUserProfile_OptionalMailAndValidation(t *testing.T) {
 	t.Parallel()
 
-	// Missing mail is allowed when UPN is present.
 	profile, err := wire.DecodeUserProfile([]byte(`{"id":"acc-2","displayName":null,"mail":null,"userPrincipalName":"upn@example.test"}`))
 	if err != nil {
 		t.Fatalf("DecodeUserProfile without mail: %v", err)
@@ -81,11 +80,9 @@ func TestDecodeUserProfile_OptionalMailAndValidation(t *testing.T) {
 		t.Fatalf("unexpected fallback label/mailbox")
 	}
 
-	// Missing all identity labels rejected.
 	if _, err := wire.DecodeUserProfile([]byte(`{"id":"acc-3"}`)); !errors.Is(err, transport.ErrInvalidRecord) {
 		t.Fatalf("missing labels err = %v, want ErrInvalidRecord", err)
 	}
-	// Missing id rejected.
 	if _, err := wire.DecodeUserProfile([]byte(`{"displayName":"No ID"}`)); !errors.Is(err, transport.ErrInvalidRecord) {
 		t.Fatalf("missing id err = %v, want ErrInvalidRecord", err)
 	}
