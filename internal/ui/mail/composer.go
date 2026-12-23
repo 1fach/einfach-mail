@@ -136,6 +136,7 @@ type composerState struct {
 	// link row, which edits linkURL and shows linkErr.
 	richMode     bool
 	richDoc      *richtext.Document
+	richScroll   *ui.ScrollState
 	formatChoice *ui.Signal[int]
 	confirmPlain bool
 	linkOpen     bool

@@ -36,6 +36,7 @@ func (cs *composerState) enterRichMode() {
 	body := cs.body.Peek()
 	text := richtext.NewText(body)
 	cs.richDoc = richtext.NewDocument(text)
+	cs.richScroll = ui.NewScrollState()
 	if cs.signedBody != "" && body == cs.signedBody {
 		cs.richDoc.SetSelection(0, 0)
 	} else {
@@ -204,7 +205,8 @@ func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled
 		v.buildRichToolbar(cs, doc, disabled)
 		v.buildRichLinkRow(cs, doc, disabled)
 		// An editor is read-only for good, so it is built anew as that changes; the
-		// document keeps the text, the selection and the undo steps.
+		// document keeps the text, the selection and the undo steps, and
+		// richScroll where the editor is scrolled to.
 		switchOn(v, disabled, func(readOnly bool) {
 			richtext.Editor(doc, richtext.EditorOptions{
 				Label:         label,
@@ -214,6 +216,7 @@ func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled
 				// A click on a link while composing must not launch a browser.
 				OnLink: func(string) {},
 			}).
+				TrackScroll(cs.richScroll).
 				Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)).
 				Style(s.Height(200))
 		})
