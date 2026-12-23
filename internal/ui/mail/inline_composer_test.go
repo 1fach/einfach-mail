@@ -64,7 +64,7 @@ func TestInlineComposerHasNoPopOutWithoutAHost(t *testing.T) {
 	if roleOf(h.tt, ui.RoleButton, "Pop out") {
 		t.Fatal("Pop out shows without a window host")
 	}
-	h.view.popOutComposer()
+	h.view.commit(h.view.popOutComposer)
 	if h.view.composerWindow != nil || len(h.host.windows) != 0 {
 		t.Fatal("the composer popped out without a window host")
 	}
@@ -77,9 +77,9 @@ func TestInlineComposerFillsTheCompactPaneWithTheSidebarToggle(t *testing.T) {
 		built++
 		ui.Button("Sidebar").Key("test-sidebar-toggle").Label("Sidebar toggle")
 	}
-	h.tt.SetSize(640, 720)
+	h.tt.Resize(640, 720)
 	h.tt.Frame()
-	h.view.openNewComposer()
+	h.view.commit(h.view.openNewComposer)
 	h.tt.Frame()
 	if !h.view.inlineComposerOpen() || !h.tt.HasText("New message") {
 		t.Fatalf("the composer did not open in the compact pane; texts=%q", h.tt.Texts())
@@ -137,7 +137,7 @@ func TestFormattingPillKeepsTheEditorSelectionAndFocus(t *testing.T) {
 	if !ok {
 		t.Fatal("the rich editor is missing")
 	}
-	h.tt.ClickAt(editor.Bounds.X+editor.Bounds.W/2, editor.Bounds.Y+editor.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: editor.Bounds.X + editor.Bounds.W/2, Y: editor.Bounds.Y + editor.Bounds.H/2})
 	h.tt.Frame()
 	cs.richDoc.SetSelection(0, 5)
 	h.tt.Frame()
@@ -171,7 +171,9 @@ func TestFooterNoteExplainsWhyDraftsDoNotSave(t *testing.T) {
 	if h.tt.HasText(plainDraftNote) {
 		t.Fatal("the draft note stayed after returning to Plain text")
 	}
-	cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
+	h.view.commit(func() {
+		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
+	})
 	h.tt.Frame()
 	if !h.tt.HasText(plainDraftNote) {
 		t.Fatal("an attachment did not bring the draft note")
@@ -188,7 +190,7 @@ func TestFooterDiscardLabelsFollowTheDraftBinding(t *testing.T) {
 		t.Error("an unbound composer shows the bound draft's buttons")
 	}
 
-	cs.bindDraft(newOpenedDraft(t, h))
+	h.view.commit(func() { cs.bindDraft(newOpenedDraft(t, h)) })
 	h.tt.Frame()
 	if !roleOf(h.tt, ui.RoleButton, "Discard draft") || !roleOf(h.tt, ui.RoleButton, "Close") {
 		t.Fatalf("a bound composer lacks Discard draft and Close; texts=%q", h.tt.Texts())
@@ -205,12 +207,12 @@ func TestFooterDiscardLabelsFollowTheDraftBinding(t *testing.T) {
 func TestClickingAListRowDoesNotReplaceTheInlineComposer(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
-	cs.subject = "Synthetic plan"
-	cs.body = "Synthetic body"
+	cs.subject.Set("Synthetic plan")
+	cs.body.Set("Synthetic body")
 	h.tt.Frame()
 
 	click(t, h.tt, secondRow)
-	if h.view.composer != cs || cs.subject != "Synthetic plan" || cs.body != "Synthetic body" {
+	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.body.Peek() != "Synthetic body" {
 		t.Fatal("clicking a row destroyed or replaced the inline composer")
 	}
 	if !h.tt.HasText("New message") {
@@ -228,7 +230,7 @@ func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
 	h := newPopoutHarness(t)
 	h.read(t, firstRow, "r1")
 	cs := openInline(t, h)
-	cs.subject = "Synthetic plan"
+	cs.subject.Set("Synthetic plan")
 	h.tt.Frame()
 
 	opened := func() string {
@@ -250,19 +252,19 @@ func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
 		}
 	})
 	t.Run("direct open", func(t *testing.T) {
-		h.view.openMessage(h.view.listMessages()[1].ID())
+		h.view.commit(func() { h.view.openMessage(h.view.listMessages()[1].ID()) })
 		h.tt.Frame()
 		if opened() != before || h.view.composer != cs {
 			t.Fatalf("openMessage replaced the reading pane with %q", opened())
 		}
 	})
 	t.Run("row menu", func(t *testing.T) {
-		if err := h.tt.RightClick(secondRow); err == nil && len(h.tt.Menu()) > 0 {
-			t.Errorf("a row menu opened over the inline composer: %q", h.tt.Menu())
-			h.tt.CloseMenu()
+		if err := h.tt.RightClick(secondRow); err == nil && len(shownMenu(h.tt)) > 0 {
+			t.Errorf("a row menu opened over the inline composer: %q", shownMenu(h.tt))
+			closeMenu(h.tt)
 		}
 	})
-	if cs.subject != "Synthetic plan" {
+	if cs.subject.Peek() != "Synthetic plan" {
 		t.Error("the draft changed")
 	}
 }
@@ -270,12 +272,12 @@ func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
 func TestOpeningAnotherComposerKeepsTheDraftBeingWritten(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
-	cs.subject = "Synthetic plan"
-	h.view.openNewComposer()
-	h.view.openReplyComposer()
-	h.view.openReplyAllComposer()
-	h.view.openForwardComposer()
-	if h.view.composer != cs || cs.subject != "Synthetic plan" || cs.mode != composerNewMessage {
+	cs.subject.Set("Synthetic plan")
+	h.view.commit(h.view.openNewComposer)
+	h.view.commit(h.view.openReplyComposer)
+	h.view.commit(h.view.openReplyAllComposer)
+	h.view.commit(h.view.openForwardComposer)
+	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.mode != composerNewMessage {
 		t.Fatal("a second composer replaced the draft being written")
 	}
 }
@@ -283,7 +285,7 @@ func TestOpeningAnotherComposerKeepsTheDraftBeingWritten(t *testing.T) {
 func TestDiscardDraftConfirmationRendersInTheMainWindowWhileInline(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
-	cs.bindDraft(newOpenedDraft(t, h))
+	h.view.commit(func() { cs.bindDraft(newOpenedDraft(t, h)) })
 	h.tt.Frame()
 	click(t, h.tt, "Discard draft")
 	if !cs.confirmDiscard {

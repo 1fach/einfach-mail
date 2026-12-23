@@ -53,14 +53,14 @@ func newSizedClassificationHarness(t *testing.T, caps domainaccount.Capabilities
 	for _, m := range []domainmail.Message{f, u, o} {
 		h.cache.SeedMessage(m, body(m.ID().Value()))
 	}
-	tt := ui.NewTester(h.renderShell, width, height)
+	tt := newTester(t, h.renderShell, float32(width), float32(height))
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return &classificationHarness{mailTestHarness: h, tt: tt}
 }
 
 func (h *classificationHarness) hasRow(label string) bool {
-	_, ok := h.tt.Access(label)
+	_, ok := h.tt.AccessNamed(label)
 	return ok
 }
 
@@ -74,7 +74,7 @@ func (h *classificationHarness) clickTab(t *testing.T, name string) {
 	if !ok {
 		t.Fatalf("tab %q not shown; texts=%q", name, h.tt.Texts())
 	}
-	h.tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	h.tt.Frame()
 }
 
@@ -116,8 +116,8 @@ func requireCommandDisabled(t *testing.T, tt *ui.Tester, label string) {
 		t.Errorf("%q is not in the toolbar and there is no More menu: %v", label, err)
 		return
 	}
-	defer tt.CloseMenu()
-	if err := tt.ChooseMenuItem(label); err == nil || !strings.Contains(err.Error(), "is disabled") {
+	defer closeMenu(tt)
+	if err := chooseMenuItem(tt, label); err == nil || !strings.Contains(err.Error(), "is disabled") {
 		t.Errorf("choosing %q in the More menu = %v, want a disabled item", label, err)
 	}
 }
@@ -159,13 +159,13 @@ func TestInboxTabsShowOnlyWhereTheServerClassifiesInboxMail(t *testing.T) {
 	t.Run("inbox without any classified message", func(t *testing.T) {
 		h := newMailTestHarness(t, fullCaps())
 		h.cache.SeedMessage(makeTestMessage(h.inboxRef, "u1", "Bob", "bob@example.test", "Plain note", "p", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), domainshared.None[domainmail.MessageBody]())
-		tt := ui.NewTester(h.renderShell, 1600, 800)
+		tt := newTester(t, h.renderShell, 1600, 800)
 		defer h.view.Close()
 		h.waitSynced(t, tt)
 		if _, ok := tt.AccessByRole(ui.RoleTab, "Focused"); ok {
 			t.Error("tabs shown while no message carries a classification")
 		}
-		if _, ok := tt.Access(unlabeledRow); !ok {
+		if _, ok := tt.AccessNamed(unlabeledRow); !ok {
 			t.Error("the unclassified message is hidden")
 		}
 	})
@@ -220,7 +220,7 @@ func TestAnEmptyTabOffersTheOtherOne(t *testing.T) {
 	t.Run("Focused is empty", func(t *testing.T) {
 		h := newMailTestHarness(t, fullCaps())
 		h.cache.SeedMessage(classified(makeTestMessage(h.inboxRef, "o1", "Carol", "carol@example.test", "Weekly digest", "p", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), domainmail.InferenceClassificationOther), domainshared.None[domainmail.MessageBody]())
-		tt := ui.NewTester(h.renderShell, 1600, 800)
+		tt := newTester(t, h.renderShell, 1600, 800)
 		defer h.view.Close()
 		h.waitSynced(t, tt)
 		if !tt.HasText("No Focused messages.") {
@@ -229,7 +229,7 @@ func TestAnEmptyTabOffersTheOtherOne(t *testing.T) {
 		if err := tt.Click("Show Other"); err != nil {
 			t.Fatalf("click Show Other: %v", err)
 		}
-		waitMailUntil(t, tt, func() bool { _, ok := tt.Access(otherRow); return ok }, "Other listed")
+		waitMailUntil(t, tt, func() bool { _, ok := tt.AccessNamed(otherRow); return ok }, "Other listed")
 		if info, _ := tt.AccessByRole(ui.RoleTab, "Other"); !info.Selected {
 			t.Error("Other is not selected after Show Other")
 		}
@@ -237,14 +237,14 @@ func TestAnEmptyTabOffersTheOtherOne(t *testing.T) {
 	t.Run("Other is empty", func(t *testing.T) {
 		h := newMailTestHarness(t, fullCaps())
 		h.cache.SeedMessage(classified(makeTestMessage(h.inboxRef, "f1", "Alice", "alice@example.test", "Budget review", "p", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), domainmail.InferenceClassificationFocused), domainshared.None[domainmail.MessageBody]())
-		tt := ui.NewTester(h.renderShell, 1600, 800)
+		tt := newTester(t, h.renderShell, 1600, 800)
 		defer h.view.Close()
 		h.waitSynced(t, tt)
 		info, ok := tt.AccessByRole(ui.RoleTab, "Other")
 		if !ok {
 			t.Fatal("Other tab missing")
 		}
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		tt.Frame()
 		if !tt.HasText("No Other messages.") {
 			t.Fatalf("empty Other tab shows no notice; texts=%q", tt.Texts())
@@ -252,7 +252,7 @@ func TestAnEmptyTabOffersTheOtherOne(t *testing.T) {
 		if err := tt.Click("Show Focused"); err != nil {
 			t.Fatalf("click Show Focused: %v", err)
 		}
-		waitMailUntil(t, tt, func() bool { _, ok := tt.Access(focusedRow); return ok }, "Focused listed")
+		waitMailUntil(t, tt, func() bool { _, ok := tt.AccessNamed(focusedRow); return ok }, "Focused listed")
 	})
 }
 
@@ -395,7 +395,7 @@ func TestAlwaysMoveNeedsASenderAddress(t *testing.T) {
 		WithInferenceClassification(domainshared.Some(domainmail.InferenceClassificationFocused))
 	m := domainmail.NewMessage(h.inboxRef, applicationtest.MessageID("anon"), meta)
 	h.cache.SeedMessage(m, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for anon")))
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	if err := tt.Click("Anonymous note"); err != nil {
@@ -438,7 +438,7 @@ func tabPixels(t *testing.T, h *classificationHarness, name string) *image.RGBA 
 }
 
 func (h *classificationHarness) setReadState(state domainmail.ReadState) {
-	h.view.patchCachedReadState(applicationtest.MessageID("o1"), state)
+	h.view.commit(func() { h.view.patchCachedReadState(applicationtest.MessageID("o1"), state) })
 	h.tt.Frame()
 }
 
@@ -462,13 +462,13 @@ func TestOnlyAnUnselectedOtherTabWithUnreadMailShowsTheUnreadDot(t *testing.T) {
 
 func TestChoosingATabIsRefusedWhileAWriteIsPending(t *testing.T) {
 	h := newClassificationHarness(t, fullCaps())
-	h.view.messageUpdateActive = true
-	h.view.selectInboxTab(inboxTabOther)
+	h.view.commit(func() { h.view.messageUpdateActive = true })
+	h.view.commit(func() { h.view.selectInboxTab(inboxTabOther) })
 	if h.view.inboxTab != inboxTabFocused {
 		t.Error("the tab changed while a message write was in flight")
 	}
-	h.view.messageUpdateActive = false
-	h.view.selectInboxTab(inboxTabOther)
+	h.view.commit(func() { h.view.messageUpdateActive = false })
+	h.view.commit(func() { h.view.selectInboxTab(inboxTabOther) })
 	if h.view.inboxTab != inboxTabOther {
 		t.Error("the tab did not change once the write finished")
 	}
@@ -479,9 +479,9 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 	t.Run("folder needs a sync", func(t *testing.T) {
 		h := newClassificationHarness(t, fullCaps())
 		h.open(t, focusedRow, "message-f1")
-		h.view.folderWriteSyncReq = true
-		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
-		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
+		h.view.commit(func() { h.view.folderWriteSyncReq = true })
+		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false) })
+		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true) })
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a write started while the folder needed a sync")
 		}
@@ -489,8 +489,8 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 	t.Run("message is not cached", func(t *testing.T) {
 		h := newClassificationHarness(t, fullCaps())
 		h.open(t, focusedRow, "message-f1")
-		h.view.messages = nil
-		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
+		h.view.commit(func() { h.view.messages = nil })
+		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false) })
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a write started for a message the cache lacks")
 		}
@@ -502,14 +502,14 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 			WithInferenceClassification(domainshared.Some(domainmail.InferenceClassificationFocused))
 		h.cache.SeedMessage(domainmail.NewMessage(h.inboxRef, applicationtest.MessageID("anon"), meta),
 			domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for anon")))
-		tt := ui.NewTester(h.renderShell, 1600, 800)
+		tt := newTester(t, h.renderShell, 1600, 800)
 		defer h.view.Close()
 		h.waitSynced(t, tt)
 		if err := tt.Click("Anonymous note"); err != nil {
 			t.Fatalf("select the message: %v", err)
 		}
 		waitMailUntil(t, tt, func() bool { return tt.HasText("Body for anon") }, "message opened")
-		h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
+		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true) })
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a rule write started for a message with no sender address")
 		}
@@ -574,7 +574,7 @@ func TestAnUnclassifiedMessageNeverShowsAFocusedBadge(t *testing.T) {
 		h := newMailTestHarness(t, fullCaps())
 		h.cache.SeedMessage(makeTestMessage(h.inboxRef, "u1", "Bob", "bob@example.test", "Plain note", "p", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()),
 			domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for message-u1")))
-		tt := ui.NewTester(h.renderShell, 1600, 800)
+		tt := newTester(t, h.renderShell, 1600, 800)
 		defer h.view.Close()
 		h.waitSynced(t, tt)
 		if err := tt.Click(unlabeledRow); err != nil {

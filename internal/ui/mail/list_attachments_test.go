@@ -34,11 +34,11 @@ func renderMessageRow(t *testing.T, shape func(domainmail.MessageMetadata) domai
 	msg = domainmail.NewMessage(msg.Folder(), msg.ID(), shape(msg.Metadata()))
 	h.cache.SeedMessage(msg, domainshared.None[domainmail.MessageBody]())
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	h.waitSynced(t, tt)
 	t.Cleanup(h.view.Close)
 
-	info, ok := tt.Access(rowLabel)
+	info, ok := tt.AccessNamed(rowLabel)
 	if !ok {
 		t.Fatalf("message row %q not found in %q", rowLabel, tt.Texts())
 	}
@@ -80,6 +80,7 @@ func TestMessageRowShowsPaperclipOnlyForKnownAttachments(t *testing.T) {
 
 func TestMessageRowSummaryPlacesAttachmentsBeforeThePreview(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	h := newMailTestHarness(t, allMailCapabilities())
 	msg := makeTestMessage(h.inboxRef, "report", "Alice", "alice@example.test", "Quarterly report", "Numbers inside",
 		h.now.Add(-time.Hour), domainmail.ReadStateUnread, domainshared.Some(domainmail.FollowUpFlagged))

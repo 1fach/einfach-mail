@@ -28,15 +28,15 @@ func unresolvedDelete(t *testing.T, h *mailTestHarness, tt *ui.Tester) permanent
 // request has superseded.
 func TestPermanentDeleteLateReconciliationAfterARetryShowsNoStaleNotice(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	target := unresolvedDelete(t, h, tt)
 
-	h.view.permanentDelete.unresolved = nil
+	h.view.commit(func() { h.view.permanentDelete.unresolved = nil })
 	staleSeq := h.view.permanentDelete.beginReconciliation()
 	// The user retries before the old cache read comes back.
-	h.view.permanentDelete.beginOperation()
-	h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil)
+	h.view.commit(h.view.permanentDelete.beginOperation)
+	h.view.commit(func() { h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil) })
 
 	if h.view.permanentDelete.kept != nil {
 		t.Fatal("a late cache read from before the retry set a not-deleted notice")
@@ -45,13 +45,13 @@ func TestPermanentDeleteLateReconciliationAfterARetryShowsNoStaleNotice(t *testi
 
 func TestPermanentDeleteCurrentReconciliationStillShowsTheNotice(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	target := unresolvedDelete(t, h, tt)
 
-	h.view.permanentDelete.unresolved = nil
+	h.view.commit(func() { h.view.permanentDelete.unresolved = nil })
 	seq := h.view.permanentDelete.beginReconciliation()
-	h.view.settlePermanentDeleteReconciliation(seq, target, true, nil)
+	h.view.commit(func() { h.view.settlePermanentDeleteReconciliation(seq, target, true, nil) })
 
 	if h.view.permanentDelete.kept == nil {
 		t.Fatal("the latest reconciliation must show that the message was not deleted")
@@ -62,13 +62,15 @@ func TestPermanentDeleteCurrentReconciliationStillShowsTheNotice(t *testing.T) {
 // unresolved so that the next completed sync asks again.
 func TestPermanentDeleteReconciliationCacheErrorShowsNoNoticeAndRetriesOnTheNextSync(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	target := unresolvedDelete(t, h, tt)
 
-	h.view.permanentDelete.unresolved = nil
+	h.view.commit(func() { h.view.permanentDelete.unresolved = nil })
 	seq := h.view.permanentDelete.beginReconciliation()
-	h.view.settlePermanentDeleteReconciliation(seq, target, false, errors.New("synthetic cache failure"))
+	h.view.commit(func() {
+		h.view.settlePermanentDeleteReconciliation(seq, target, false, errors.New("synthetic cache failure"))
+	})
 	if h.view.permanentDelete.kept != nil {
 		t.Fatal("an unreadable cache produced a verdict")
 	}
@@ -84,7 +86,7 @@ func TestPermanentDeleteReconciliationCacheErrorShowsNoNoticeAndRetriesOnTheNext
 
 func TestPermanentDeleteNotDeletedNoticeClearsWhenTheUserOpensThatFolderAgain(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	unresolvedDelete(t, h, tt)
 	if err := tt.Click("Sync mail"); err != nil {
@@ -106,7 +108,7 @@ func TestPermanentDeleteNotDeletedNoticeClearsWhenTheUserOpensThatFolderAgain(t 
 
 func TestPermanentDeleteNotDeletedNoticeClearsWhenAnotherDeleteStarts(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	unresolvedDelete(t, h, tt)
 	if err := tt.Click("Sync mail"); err != nil {
@@ -132,13 +134,13 @@ func TestPermanentDeleteNotDeletedNoticeClearsWhenAnotherDeleteStarts(t *testing
 // the UI, and the read then returns.
 func TestPermanentDeleteRetryFromTheUIDropsAnEarlierReconciliationRead(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	target := unresolvedDelete(t, h, tt)
 
-	h.view.permanentDelete.unresolved = nil
+	h.view.commit(func() { h.view.permanentDelete.unresolved = nil })
 	staleSeq := h.view.permanentDelete.beginReconciliation()
-	h.view.permanentDelete.confirmOpen = false
+	h.view.commit(func() { h.view.permanentDelete.confirmOpen = false })
 	h.provider.PermanentDeleteFn = func() error { return nil }
 	if err := tt.Click("Sync mail"); err != nil {
 		t.Fatal(err)
@@ -152,7 +154,7 @@ func TestPermanentDeleteRetryFromTheUIDropsAnEarlierReconciliationRead(t *testin
 	clickDialogButton(t, tt, permanentDeleteLabel)
 	waitMailUntil(t, tt, func() bool { return h.provider.Count("PermanentDeleteMessage") == 2 }, "the retry")
 
-	h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil)
+	h.view.commit(func() { h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil) })
 	if h.view.permanentDelete.kept != nil {
 		t.Fatal("a read that began before the retry set a notice after it")
 	}

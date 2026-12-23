@@ -49,14 +49,16 @@ func composerOpeners() []composerOpener {
 			if err := tt.Click("New mail"); err != nil {
 				t.Fatalf("open composer: %v", err)
 			}
-			h.view.composer.to, h.view.composer.subject, h.view.composer.body = "bob@example.test", "Hello", "Body"
+			h.view.composer.to.Set("bob@example.test")
+			h.view.composer.subject.Set("Hello")
+			h.view.composer.body.Set("Body")
 			return "Send"
 		}},
 		{"reply", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
 			if err := tt.Click("Reply"); err != nil {
 				t.Fatalf("open Reply composer: %v", err)
 			}
-			h.view.composer.body = "Body"
+			h.view.composer.body.Set("Body")
 			return "Send reply"
 		}},
 		{"reply all", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
@@ -64,14 +66,15 @@ func composerOpeners() []composerOpener {
 				t.Fatalf("open Reply all composer: %v", err)
 			}
 			waitReady(t, h, tt)
-			h.view.composer.body = "Body"
+			h.view.composer.body.Set("Body")
 			return "Send reply all"
 		}},
 		{"forward", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) string {
 			if err := tt.Click("Forward"); err != nil {
 				t.Fatalf("open Forward composer: %v", err)
 			}
-			h.view.composer.to, h.view.composer.body = "bob@example.test", "Body"
+			h.view.composer.to.Set("bob@example.test")
+			h.view.composer.body.Set("Body")
 			return "Send forward"
 		}},
 	}
@@ -97,8 +100,8 @@ func TestFromPickerAppearsOnlyForAnAccountThatCanSendFromAnAlias(t *testing.T) {
 				if got := slices.Contains(tt.Texts(), "From") && tt.HasText(primaryAddress); got != tc.want {
 					t.Errorf("From picker shown = %v, want %v; texts=%q", got, tc.want, tt.Texts())
 				}
-				if tc.want && h.view.composer.fromChoice != primaryAddress {
-					t.Errorf("From defaults to %q, want the primary address", h.view.composer.fromChoice)
+				if tc.want && h.view.composer.fromChoice.Peek() != primaryAddress {
+					t.Errorf("From defaults to %q, want the primary address", h.view.composer.fromChoice.Peek())
 				}
 				if tc.want && !slices.Equal(senderOptions(h.view.composer.verifiedSenders), append([]string{primaryAddress}, tc.aliases...)) {
 					t.Errorf("From offers %q", senderOptions(h.view.composer.verifiedSenders))
@@ -121,7 +124,7 @@ func TestSendingFromTheChosenAliasReachesTheProvider(t *testing.T) {
 			t.Run(opener.name+"/"+tc.name, func(t *testing.T) {
 				h, tt := openSeededMessage(t, aliasCapabilities(), billingAddress, supportAddress)
 				label := opener.open(t, h, tt)
-				h.view.composer.fromChoice = tc.choice
+				h.view.composer.fromChoice.Set(tc.choice)
 				if err := tt.Click(label); err != nil {
 					t.Fatalf("submit: %v", err)
 				}
@@ -166,7 +169,7 @@ func TestRefusedAliasShowsAVisibleErrorWithoutOfferingPermissionReview(t *testin
 					}
 				}
 				label := opener.open(t, h, tt)
-				h.view.composer.fromChoice = billingAddress
+				h.view.composer.fromChoice.Set(billingAddress)
 				if err := tt.Click(label); err != nil {
 					t.Fatalf("submit: %v", err)
 				}

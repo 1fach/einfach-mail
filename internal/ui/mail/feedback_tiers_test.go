@@ -111,7 +111,7 @@ func TestAnAttachmentErrorIsAnErrorToast(t *testing.T) {
 	files.setSavePath("/tmp/report.txt")
 	h.provider.AttachmentBytesByID = map[string][]byte{}
 	delete(h.view.detail.savedAttachments, att.ID().Value())
-	h.view.startSaveAttachment(att)
+	h.view.commit(func() { h.view.startSaveAttachment(att) })
 	waitMailUntil(t, tt, statusToastShownFn(tt), "an error toast after the download failed")
 }
 
@@ -125,9 +125,9 @@ func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *te
 		if !ok {
 			t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 		}
-		tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-		menu := tt.Menu()
-		tt.CloseMenu()
+		tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+		menu := shownMenu(tt)
+		closeMenu(tt)
 		return menu
 	}
 
@@ -148,8 +148,8 @@ func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *te
 	}
 
 	rect, _ := tt.Find("report.txt")
-	tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-	if err := tt.ChooseMenuItem("Show in folder"); err != nil {
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	if err := chooseMenuItem(tt, "Show in folder"); err != nil {
 		t.Fatalf("choose Show in folder: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return files.revealedCount() == 1 }, "the folder to be shown")
@@ -163,8 +163,8 @@ func TestAttachmentRowMenuOpenAsksForConfirmationBeforeAnythingOpens(t *testing.
 	files.setSavePath("/tmp/report.txt")
 	saveAttachmentAndWait(t, h, tt, att)
 	rect, _ := tt.Find("report.txt")
-	tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-	if err := tt.ChooseMenuItem("Open…"); err != nil {
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	if err := chooseMenuItem(tt, "Open…"); err != nil {
 		t.Fatalf("choose Open…: %v", err)
 	}
 	tt.Frame()
@@ -188,7 +188,7 @@ func htmlLinksHarness(t *testing.T, n int) (*mailTestHarness, *ui.Tester) {
 	body.WriteString("</p>")
 	msg := makeTestMessage(h.inboxRef, "html", "Alice", "alice@example.test", "Links", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, body.String())))
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. Links"); err != nil {
@@ -203,8 +203,8 @@ func TestLinksMenuShowsHostAboveThePathAndCapsAtOneHundred(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open the Links menu: %v", err)
 	}
-	menu := tt.Menu()
-	tt.CloseMenu()
+	menu := shownMenu(tt)
+	closeMenu(tt)
 	if len(menu) < 3 {
 		t.Fatalf("Links menu = %q", menu)
 	}
@@ -227,7 +227,7 @@ func TestLinksMenuShowsHostAboveThePathAndCapsAtOneHundred(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	if err := tt.ChooseMenuItem(omitted); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if err := chooseMenuItem(tt, omitted); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("the omitted note is choosable: %v", err)
 	}
 }
@@ -237,7 +237,7 @@ func TestChoosingALinkOpensItOnlyThroughTheLinkPolicy(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open the Links menu: %v", err)
 	}
-	if err := tt.ChooseMenuItem("site002.example.test"); err != nil {
+	if err := chooseMenuItem(tt, "site002.example.test"); err != nil {
 		t.Fatalf("choose: %v", err)
 	}
 	opened := tt.OpenedURLs()
@@ -258,7 +258,7 @@ func hoverText(t *testing.T, tt *ui.Tester, text string) {
 	if !ok {
 		t.Fatalf("%q is not shown; texts=%q", text, tt.Texts())
 	}
-	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
 }
 
@@ -271,7 +271,7 @@ func TestHoveringABodyLinkShowsItsDestinationInThePillAndLeavingHidesIt(t *testi
 	if !linkPillShown(tt, "site001.example.test") {
 		t.Fatalf("hovering the link shows no pill; texts=%q", tt.Texts())
 	}
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.Frame()
 	if linkPillShown(tt, "site001.example.test") {
 		t.Error("the pill stays after the pointer left the link")
@@ -284,7 +284,7 @@ func TestTheLinkPillStaysHiddenWhileAToastIsUp(t *testing.T) {
 	if !linkPillShown(tt, "site001.example.test") {
 		t.Fatal("the pill is not shown before the toast")
 	}
-	h.view.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Copied."})
+	h.view.commit(func() { h.view.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Copied."}) })
 	tt.Frame()
 	if !tt.HasText("Copied.") {
 		t.Fatalf("the toast is not up; texts=%q", tt.Texts())
@@ -308,28 +308,28 @@ func TestTheLinkPillStaysHiddenWhileTheLinksMenuIsOpen(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open the Links menu: %v", err)
 	}
-	if !h.view.linksOpen {
+	if !h.view.linksOpen.Peek() {
 		t.Error("opening the Links menu did not record it as open")
 	}
 	if linkPillShown(tt, "site001.example.test") {
 		t.Error("the link pill shows beside the open Links menu")
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	tt.Frame()
-	if h.view.linksOpen {
+	if h.view.linksOpen.Peek() {
 		t.Error("the Links menu is recorded open after it closed")
 	}
-	h.view.linksOpen = true
-	h.view.hoveredLink = "https://site001.example.test/docs/page001"
+	h.view.linksOpen.Set(true)
+	h.view.commit(func() { h.view.previewedLinks = []string{"https://site001.example.test/docs/page001"} })
 	if !h.view.linkPillSuppressed() {
 		t.Error("an open Links menu does not suppress the pill")
 	}
-	h.view.linksOpen = false
-	h.view.toastShowing = true
+	h.view.linksOpen.Set(false)
+	h.view.commit(func() { h.view.toastShowing = true })
 	if !h.view.linkPillSuppressed() {
 		t.Error("a showing toast does not suppress the pill")
 	}
-	h.view.toastShowing = false
+	h.view.commit(func() { h.view.toastShowing = false })
 	if h.view.linkPillSuppressed() {
 		t.Error("the pill is suppressed with no menu and no toast")
 	}

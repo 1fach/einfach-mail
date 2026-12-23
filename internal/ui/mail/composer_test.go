@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	appaccount "einfach-mail/internal/application/account"
 	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -33,7 +31,7 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 		return nil
 	}
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -64,7 +62,7 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 	if !tt.HasText("Cc recipients are not supported for single-recipient send yet.") {
 		t.Fatalf("expected Cc validation notice; texts=%q", tt.Texts())
 	}
-	h.view.composer.cc = ""
+	h.view.composer.cc.Set("")
 	tt.Frame()
 
 	// Empty Subject validation.
@@ -121,7 +119,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		return appmail.ErrSendOutcomeUnknown
 	}
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -216,7 +214,7 @@ func TestSendDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T) 
 			h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
 			h.provider.SendFn = func() error { return appmail.ErrSendPermissionRequired }
 
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 			if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {

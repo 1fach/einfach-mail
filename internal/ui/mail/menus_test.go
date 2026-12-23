@@ -23,7 +23,7 @@ func openedHarness(t *testing.T, caps domainaccount.Capabilities) (*mailTestHarn
 		msg := makeTestMessage(h.inboxRef, id, "Alice", "alice@example.test", name, "Preview", h.now.Add(-time.Duration(i+1)*time.Hour), domainmail.ReadStateUnread, none)
 		h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for "+id)))
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. First note"); err != nil {
@@ -106,7 +106,7 @@ func TestMessageRowRightClickOpensThatMessageThenOffersTheCommandMenuInOrder(t *
 	}
 	// The menu was opened by the click; the commands appear once the message is
 	// open.
-	menu := tt.Menu()
+	menu := shownMenu(tt)
 	want := []string{
 		"Reply", "Reply all", "Forward", "-",
 		"Mark as read", "Flag", "-",
@@ -116,14 +116,14 @@ func TestMessageRowRightClickOpensThatMessageThenOffersTheCommandMenuInOrder(t *
 	if !slices.Equal(menu, want) {
 		t.Fatalf("row menu = %q, want %q", menu, want)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 }
 
 func TestMessageRowMenuHasNoWritesOnAReadOnlyAccount(t *testing.T) {
 	h := newMailTestHarness(t, domainaccount.ReadOnlyMailCapabilities())
 	msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "First note", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for m1")))
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click(rowFirst); err != nil {
@@ -131,13 +131,13 @@ func TestMessageRowMenuHasNoWritesOnAReadOnlyAccount(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for m1") }, "open")
 	_ = tt.RightClick(rowFirst)
-	for _, label := range tt.Menu() {
+	for _, label := range shownMenu(tt) {
 		switch label {
 		case "Reply", "Reply all", "Forward", "Delete", "Archive", "Flag", "Mark as unread", "Move to…", "Copy to…":
 			t.Errorf("a read-only account's row menu offers %q", label)
 		}
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	if tt.HasText("Reply actions") {
 		t.Error("a read-only account shows the reply capsule")
 	}
@@ -145,7 +145,7 @@ func TestMessageRowMenuHasNoWritesOnAReadOnlyAccount(t *testing.T) {
 
 func TestFolderRowRightClickSelectsTheFolderAndOpensItsMenu(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -153,10 +153,10 @@ func TestFolderRowRightClickSelectsTheFolderAndOpensItsMenu(t *testing.T) {
 		t.Fatalf("right-click the folder: %v", err)
 	}
 	want := []string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel}
-	if got := tt.Menu(); !slices.Equal(got, want) {
+	if got := shownMenu(tt); !slices.Equal(got, want) {
 		t.Fatalf("folder menu = %q, want %q", got, want)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.nestedRef {
 		t.Fatalf("right-click did not select the folder: %v", h.view.selectedFolder)
 	}

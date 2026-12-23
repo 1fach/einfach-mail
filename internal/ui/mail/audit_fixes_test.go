@@ -31,7 +31,7 @@ func TestRowMenuIsDrivenByTheKeyboardAndTheRowKeepsNoFocusAndNoRedraw(t *testing
 	if tt.Focused(rowFirst) {
 		t.Error("the row holds the focus while its menu is open")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("the window keeps asking for frames while the row menu is open")
 	}
 	tt.Key(0, ui.KeyDown)
@@ -48,7 +48,7 @@ func TestRowMenuStaysOpenInACompactWindowAndDoesNotJumpToTheReader(t *testing.T)
 		msg := makeTestMessage(h.inboxRef, id, "Alice", "alice@example.test", name, "Preview", h.now.Add(-time.Duration(i+1)*time.Hour), domainmail.ReadStateUnread, none)
 		h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for "+id)))
 	}
-	tt := ui.NewTester(h.renderShell, 640, 720)
+	tt := newTester(t, h.renderShell, 640, 720)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -61,10 +61,10 @@ func TestRowMenuStaysOpenInACompactWindowAndDoesNotJumpToTheReader(t *testing.T)
 	if h.view.compactPane != compactPaneList {
 		t.Errorf("compactPane = %v, want the list while the menu shows", h.view.compactPane)
 	}
-	if menu := tt.Menu(); !slices.Contains(menu, "Reply") || !slices.Contains(menu, "Delete") {
+	if menu := shownMenu(tt); !slices.Contains(menu, "Reply") || !slices.Contains(menu, "Delete") {
 		t.Errorf("the menu after the message opened = %q, want its commands", menu)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 }
 
 // B3: a classification move whose cache update failed is a needs-sync notice.
@@ -90,7 +90,7 @@ func TestAClassificationMoveWithAFailedCacheUpdateStaysAnInlineBanner(t *testing
 // Nit 1: Options picks its folder, so its items judge the folder on screen.
 func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -100,12 +100,12 @@ func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T)
 	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.sentRef {
 		t.Fatalf("Options did not pick its folder: %v", h.view.selectedFolder)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.folderWriteSyncReq }, "the picked folder to sync")
 	if err := tt.Click("Options for Sent Items"); err != nil {
 		t.Fatalf("reopen Options: %v", err)
 	}
-	if err := tt.ChooseMenuItem(markAllReadLabel); err != nil {
+	if err := chooseMenuItem(tt, markAllReadLabel); err != nil {
 		t.Errorf("Mark all as read on the synced folder in view: %v", err)
 	}
 }
@@ -116,7 +116,7 @@ func TestCompactReaderKeepsTheSidebarToggleBesideBack(t *testing.T) {
 	withSidebarToggle(h)
 	msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "First note", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateUnread, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for m1")))
-	tt := ui.NewTester(h.renderShell, 640, 720)
+	tt := newTester(t, h.renderShell, 640, 720)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if _, ok := accessNamed(tt, testToggleLabel); !ok {
@@ -156,10 +156,10 @@ func TestFolderNoticesThatNeedTheUserStayInlineBanners(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newMailTestHarness(t, tc.caps)
-			tt := ui.NewTester(h.renderShell, 1600, 900)
+			tt := newTester(t, h.renderShell, 1600, 900)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
-			h.view.setFolderBannerFromErr(tc.err)
+			h.view.commit(func() { h.view.setFolderBannerFromErr(tc.err) })
 			tt.Frame()
 			if name == "access denied no review" && h.view.folderFeedbackPerm {
 				t.Fatal("the harness offers a permission review, so it proves nothing about the inline rule")
@@ -220,10 +220,10 @@ func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T)
 			if err := tt.Click("Options for Alpha"); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.ChooseMenuItem("Rename…"); err != nil {
+			if err := chooseMenuItem(tt, "Rename…"); err != nil {
 				t.Fatal(err)
 			}
-			h.view.folderRename.name = "Beta"
+			h.view.commit(func() { h.view.folderRename.name = "Beta" })
 			tt.Frame()
 			if err := tt.Click("Rename"); err != nil {
 				t.Fatal(err)
@@ -240,10 +240,12 @@ func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newMailTestHarness(t, allMailCapabilities())
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
-			h.view.setFolderBannerFromErr(errors.Join(errors.New("rejected"), appshared.ErrSignInRequired))
+			h.view.commit(func() {
+				h.view.setFolderBannerFromErr(errors.Join(errors.New("rejected"), appshared.ErrSignInRequired))
+			})
 			tt.Frame()
 			if !h.view.folderFeedbackPersist {
 				t.Fatal("the earlier folder error is not persistent")
@@ -264,7 +266,7 @@ func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T)
 
 func TestAFolderHierarchyChangeFoundWhileMovingStaysAnInlineBanner(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	// The server's folder list no longer matches the cache the dialog would use.
@@ -289,7 +291,7 @@ func TestADownloadRefusedForSignInStaysAnInlineBannerWhileOtherFailuresToast(t *
 	h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
 		return nil, appshared.ErrSignInRequired
 	}
-	h.view.startSaveAttachment(att)
+	h.view.commit(func() { h.view.startSaveAttachment(att) })
 	const want = "Sign-in is required before downloading attachments."
 	waitMailUntil(t, tt, func() bool { return tt.HasText(want) }, "the sign-in notice")
 	tt.Advance(60 * time.Second)
@@ -304,13 +306,15 @@ func TestADownloadRefusedForSignInStaysAnInlineBannerWhileOtherFailuresToast(t *
 // Nit 4: a row whose message failed to open says so.
 func TestRowMenuOfAMessageThatFailedToOpenSaysSo(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
-	h.view.resetDetail(messageDetailState{kind: detailFailed, messageID: h.view.detail.opened.Message().ID(), err: errors.New("unavailable")})
+	h.view.commit(func() {
+		h.view.resetDetail(messageDetailState{kind: detailFailed, messageID: h.view.detail.opened.Message().ID(), err: errors.New("unavailable")})
+	})
 	tt.Frame()
 	if err := tt.RightClick(rowFirst); err != nil {
 		t.Fatalf("right-click: %v", err)
 	}
-	menu := tt.Menu()
-	tt.CloseMenu()
+	menu := shownMenu(tt)
+	closeMenu(tt)
 	if !slices.Equal(menu, []string{openFailedLabel}) {
 		t.Errorf("menu = %q, want only %q", menu, openFailedLabel)
 	}
@@ -333,9 +337,9 @@ func TestRowMenuOfAnotherRowOffersNoCommandOfTheStaleOpenMessage(t *testing.T) {
 	if !ok {
 		t.Fatalf("the second row is not shown; texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-	menu := tt.Menu()
-	tt.CloseMenu()
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	menu := shownMenu(tt)
+	closeMenu(tt)
 	if !slices.Equal(menu, []string{"Opening…"}) {
 		t.Errorf("menu = %q, want only the disabled waiting item", menu)
 	}
@@ -361,14 +365,14 @@ func emptyDeletedCaps() domainaccount.Capabilities {
 // M03: Deleted Items is emptied by its own item, never by Empty folder.
 func TestDeletedItemsMenuOffersEmptyDeletedItemsAndNotEmptyFolder(t *testing.T) {
 	h := newMailTestHarness(t, emptyDeletedCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.RightClick("Deleted Items"); err != nil {
 		t.Fatalf("right-click: %v", err)
 	}
-	menu := tt.Menu()
-	tt.CloseMenu()
+	menu := shownMenu(tt)
+	closeMenu(tt)
 	if want := []string{markAllReadLabel, "-", emptyDeletedMenuLabel}; !slices.Equal(menu, want) {
 		t.Errorf("Deleted Items menu = %q, want %q", menu, want)
 	}
@@ -385,12 +389,13 @@ func TestDeleteFolderAndEmptyDeletedItemsAreDrawnInTheDangerColor(t *testing.T) 
 		{"Deleted Items", emptyDeletedMenuLabel, emptyDeletedCaps()},
 	} {
 		h := newMailTestHarness(t, tc.caps)
-		tt := ui.NewTester(h.renderShell, 1600, 900)
+		tt := newTester(t, h.renderShell, 1600, 900)
 		t.Cleanup(h.view.Close)
 		h.waitSynced(t, tt)
 		if err := tt.RightClick(tc.folder); err != nil {
 			t.Fatalf("right-click %s: %v", tc.folder, err)
 		}
+		h.waitFolderOpened(t, tt)
 		rect, ok := tt.Find(tc.item)
 		if !ok {
 			t.Fatalf("%q is not in the %s menu; texts=%q", tc.item, tc.folder, tt.Texts())
@@ -401,23 +406,23 @@ func TestDeleteFolderAndEmptyDeletedItemsAreDrawnInTheDangerColor(t *testing.T) 
 		if rect, ok := tt.Find(markAllReadLabel); ok && hasColorIn(tt, rect, p.Danger.Base, 40) {
 			t.Errorf("%q is drawn in the danger color", markAllReadLabel)
 		}
-		tt.CloseMenu()
+		closeMenu(tt)
 	}
 }
 
 // M14: More's Mark all as read waits for a finished sync like the folder menu's.
 func TestMoreMenuMarkAllAsReadIsDisabledUntilTheFolderIsSynced(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
-	h.view.syncStatus = syncFailed
+	h.view.commit(func() { h.view.syncStatus = syncFailed })
 	tt.Frame()
 	if err := tt.Click("More"); err != nil {
 		t.Fatalf("open More: %v", err)
 	}
-	err := tt.ChooseMenuItem(markAllReadLabel)
+	err := chooseMenuItem(tt, markAllReadLabel)
 	if err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("Mark all as read without a finished sync = %v, want a disabled item", err)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 	if h.view.confirmFolderRead {
 		t.Error("the disabled item asked to mark the folder read")
 	}
@@ -428,22 +433,22 @@ func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 	h, tt := htmlLinksHarness(t, 3)
 	plain := makeTestMessage(h.inboxRef, "plain", "Bob", "bob@example.test", "Plain", "Preview", h.now.Add(-2*time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(plain, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Plain body")))
-	h.view.messages = append(h.view.messages, plain)
+	h.view.commit(func() { h.view.messages = append(h.view.messages, plain) })
 	linksID := h.view.detail.opened.Message().ID()
 
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open Links: %v", err)
 	}
-	if !h.view.linksOpen {
+	if !h.view.linksOpen.Peek() {
 		t.Fatal("the open menu is not recorded")
 	}
-	h.view.openMessage(plain.ID())
+	h.view.commit(func() { h.view.openMessage(plain.ID()) })
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Plain body") }, "the plain message")
-	if h.view.linksOpen {
+	if h.view.linksOpen.Peek() {
 		t.Error("linksOpen stayed set on a message with no Links button")
 	}
-	tt.CloseMenu()
-	h.view.openMessage(linksID)
+	closeMenu(tt)
+	h.view.commit(func() { h.view.openMessage(linksID) })
 	waitMailUntil(t, tt, func() bool { return tt.HasText("link 001") }, "the links message again")
 	hoverText(t, tt, "link 001")
 	if !linkPillShown(tt, "site001.example.test") {
@@ -455,7 +460,7 @@ func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 func TestSavedAttachmentToastOffersShowInFolderAndRunsIt(t *testing.T) {
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	files.setSavePath("/tmp/report.txt")
-	h.view.startSaveAttachment(att)
+	h.view.commit(func() { h.view.startSaveAttachment(att) })
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Attachment saved.") }, "the saved toast")
 	var toast ui.AccessInfo
 	found := false
@@ -478,7 +483,7 @@ func TestSavedAttachmentToastOffersShowInFolderAndRunsIt(t *testing.T) {
 	if action == nil {
 		t.Fatalf("the saved toast has no %q action", showInFolderLabel)
 	}
-	tt.ClickAt(action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: action.Bounds.X + action.Bounds.W/2, Y: action.Bounds.Y + action.Bounds.H/2})
 	waitMailUntil(t, tt, func() bool { return files.revealedCount() == 1 }, "the folder to be shown")
 }
 
@@ -496,13 +501,15 @@ func TestOnlyAFullyEmptiedFolderIsAToast(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newMailTestHarness(t, allMailCapabilities())
-			tt := ui.NewTester(h.renderShell, 1600, 900)
+			tt := newTester(t, h.renderShell, 1600, 900)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
 			const msg = "Synthetic empty result."
-			h.view.emptyDeleted.notice = emptyDeletedNotice{
-				kind: writeConfirmed, folder: *h.view.selectedFolder, message: msg, tone: tc.tone, alert: tc.alert,
-			}
+			h.view.commit(func() {
+				h.view.emptyDeleted.notice = emptyDeletedNotice{
+					kind: writeConfirmed, folder: *h.view.selectedFolder, message: msg, tone: tc.tone, alert: tc.alert,
+				}
+			})
 			tt.Frame()
 			if got := statusToastShown(tt); got != tc.toast {
 				t.Errorf("toast shown = %v, want %v", got, tc.toast)

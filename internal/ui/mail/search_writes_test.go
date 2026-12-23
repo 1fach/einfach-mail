@@ -92,7 +92,7 @@ func TestReadStateOfASearchResultUpdatesItsRow(t *testing.T) {
 	clickCommandBarAction(t, h.tt, "Mark as unread")
 	waitMailUntil(t, h.tt, func() bool { return state() == domainmail.ReadStateUnread }, "the shown row to turn unread")
 	rowUnread := func() bool {
-		info, ok := h.tt.Access(rowQuarterly)
+		info, ok := h.tt.AccessNamed(rowQuarterly)
 		return ok && strings.Contains(info.Description, "Unread")
 	}
 	waitMailUntil(t, h.tt, rowUnread, "the row to describe itself as unread")

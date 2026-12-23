@@ -43,6 +43,7 @@ func TestMessageRowShowsAnIconOnlyForHighImportance(t *testing.T) {
 
 func TestMessageRowSummaryPlacesImportanceBeforeFlagAndAttachments(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	h := newMailTestHarness(t, allMailCapabilities())
 	msg := makeTestMessage(h.inboxRef, "report", "Alice", "alice@example.test", "Quarterly report", "Numbers inside",
 		h.now.Add(-time.Hour), domainmail.ReadStateUnread, domainshared.Some(domainmail.FollowUpFlagged))
@@ -90,7 +91,7 @@ func TestReaderHeaderStatesHighImportanceOnlyForHighMessages(t *testing.T) {
 			msg = domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithImportance(tc.level))
 			h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body of the budget mail")))
 
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 			if err := tt.Click("Alice <alice@example.test>. Budget"); err != nil {

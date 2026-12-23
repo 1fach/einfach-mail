@@ -26,7 +26,7 @@ func withSidebarToggle(h *mailTestHarness) {
 func TestListHeaderIsOneStripOfToggleSearchAndSync(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	withSidebarToggle(h)
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -59,7 +59,7 @@ func TestWithoutAToggleCallbackThePaneDoesNotOwnTheSidebarToggle(t *testing.T) {
 
 func TestListHeaderNamesNeitherTheFolderNorTheSyncAge(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Inbox"); err != nil {
@@ -91,7 +91,7 @@ func TestReadOnlyTagShowsOnlyForAReadOnlyAccount(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newMailTestHarness(t, tc.caps)
-			tt := ui.NewTester(h.renderShell, 1600, 900)
+			tt := newTester(t, h.renderShell, 1600, 900)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
 			if got := tt.HasText(readOnlyTag); got != tc.want {
@@ -103,7 +103,7 @@ func TestReadOnlyTagShowsOnlyForAReadOnlyAccount(t *testing.T) {
 
 func TestSyncButtonIsIconOnlyAndSaysSyncingInItsTooltipWhileItRuns(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -119,13 +119,13 @@ func TestSyncButtonIsIconOnlyAndSaysSyncingInItsTooltipWhileItRuns(t *testing.T)
 	}
 
 	state := syncSyncing
-	h.view.syncStatus = state
+	h.view.commit(func() { h.view.syncStatus = state })
 	tt.Frame()
 	info, _ = tt.AccessByRole(ui.RoleButton, syncLabel)
 	if !info.Disabled {
 		t.Error("Sync stays clickable while it runs")
 	}
-	tt.Move(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	tt.Advance(2 * time.Second)
 	if !tt.HasText(syncingTooltip) {
 		t.Errorf("the tooltip does not say %q while syncing; texts=%q", syncingTooltip, tt.Texts())
@@ -136,7 +136,7 @@ func TestInboxUnreadIsPublishedToTheWorkspaceOnlyWhenItChanges(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	var published []bool
 	h.view.opts.SetUnread = func(has bool) { published = append(published, has) }
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -157,7 +157,7 @@ func TestInboxUnreadIsPublishedToTheWorkspaceOnlyWhenItChanges(t *testing.T) {
 		}
 		read = append(read, f)
 	}
-	h.view.folders = read
+	h.view.commit(func() { h.view.folders = read })
 	h.view.publishUnread()
 	if got := published[len(published)-1]; got || len(published) != count+1 {
 		t.Errorf("an Inbox with nothing unread published %v, want one more call with false", published)
@@ -168,7 +168,7 @@ func TestOnlyTheInboxSetsTheWorkspaceUnreadDot(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	var published []bool
 	h.view.opts.SetUnread = func(has bool) { published = append(published, has) }
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -180,7 +180,7 @@ func TestOnlyTheInboxSetsTheWorkspaceUnreadDot(t *testing.T) {
 		}
 		folders = append(folders, f)
 	}
-	h.view.folders = folders
+	h.view.commit(func() { h.view.folders = folders })
 	h.view.publishUnread()
 	if got := published[len(published)-1]; got {
 		t.Errorf("unread mail outside the Inbox lit the unread dot")
@@ -192,7 +192,7 @@ func TestFolderTitleNamesTheSelectedFolderForTheWorkspaceTitleBar(t *testing.T) 
 	if got := h.view.FolderTitle(); got != "" {
 		t.Errorf("FolderTitle before a folder is chosen = %q, want empty", got)
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if got := h.view.FolderTitle(); got != "Inbox" {

@@ -17,12 +17,12 @@ func TestAttachmentMenuSaveIsDisabledWithoutAFileService(t *testing.T) {
 	if !ok {
 		t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-	err := tt.ChooseMenuItem("Save as…")
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	err := chooseMenuItem(tt, "Save as…")
 	if err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("Save as… with no file service = %v, want a disabled item", err)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 }
 
 func TestAnAttachmentTooLargeToDownloadHasNoMenu(t *testing.T) {
@@ -32,11 +32,11 @@ func TestAnAttachmentTooLargeToDownloadHasNoMenu(t *testing.T) {
 	if !ok {
 		t.Fatalf("the attachment row is not shown; texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rect.X+rect.W/2, rect.Y+rect.H/2)
-	if got := tt.Menu(); got != nil {
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	if got := shownMenu(tt); got != nil {
 		t.Errorf("a too-large attachment offers the menu %q", got)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 }
 
 func TestAFlaggedMessageLightsItsCompleteFlagCapsule(t *testing.T) {

@@ -44,13 +44,13 @@ func TestOnlyAnUnreadRowDrawsTheUnreadDot(t *testing.T) {
 	for _, m := range []domainmail.Message{unread, read} {
 		h.cache.SeedMessage(m, domainshared.None[domainmail.MessageBody]())
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
 	p := theme.Light()
 	leading := func(row string) ui.Rect {
-		info, ok := tt.Access(row)
+		info, ok := tt.AccessNamed(row)
 		if !ok {
 			t.Fatalf("row %q is not shown; texts=%q", row, tt.Texts())
 		}
@@ -66,7 +66,7 @@ func TestOnlyAnUnreadRowDrawsTheUnreadDot(t *testing.T) {
 
 func TestFolderRowIconsAreTintedWithTheirHue(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -104,11 +104,11 @@ func cropPixels(img *image.RGBA, r image.Rectangle) []byte {
 func TestSyncGlyphTurnsWhileASyncRunsAndHoldsStillOtherwise(t *testing.T) {
 	for _, running := range []bool{false, true} {
 		h := newMailTestHarness(t, allMailCapabilities())
-		tt := ui.NewTester(h.renderShell, 1600, 900)
+		tt := newTester(t, h.renderShell, 1600, 900)
 		t.Cleanup(h.view.Close)
 		h.waitSynced(t, tt)
 		if running {
-			h.view.syncStatus = syncSyncing
+			h.view.commit(func() { h.view.syncStatus = syncSyncing })
 		}
 		tt.Frame()
 		info, ok := tt.AccessByRole(ui.RoleButton, syncLabel)

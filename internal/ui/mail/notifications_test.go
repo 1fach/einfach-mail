@@ -103,7 +103,7 @@ func notifyHarness(t *testing.T, mode appmail.NotificationDetail) (*mailTestHarn
 	live := &liveMode{mode: mode}
 	h.view.opts.Notifier = notifier
 	h.view.opts.NotificationMode = live.get
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return h, tt, notifier, live
@@ -177,7 +177,7 @@ func TestNotificationNeverCarriesPreviewOrAddress(t *testing.T) {
 
 func TestMissingNotifierAndModeGetterAreSafe(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	h.queueArrival("d2", "fresh", "Grace", "Hello")

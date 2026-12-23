@@ -12,7 +12,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/theme"
 )
 
 // windowRenderer is the web view a fake pop-out window owns. It records that
@@ -41,7 +40,7 @@ func (h *fakePopoutHost) OpenWindow(opts PopoutWindowOptions) (PopoutWindow, HTM
 	if h.err != nil {
 		return nil, nil, h.err
 	}
-	w := &fakePopoutWindow{host: h, opts: opts, renderer: &windowRenderer{fakeHTMLRenderer: &fakeHTMLRenderer{}}}
+	w := &fakePopoutWindow{host: h, opts: opts, maximized: ui.NewSignal(false), renderer: &windowRenderer{fakeHTMLRenderer: &fakeHTMLRenderer{}}}
 	h.windows = append(h.windows, w)
 	return w, w.renderer, nil
 }
@@ -68,18 +67,16 @@ func (h *fakePopoutHost) only() *fakePopoutWindow {
 }
 
 type fakePopoutWindow struct {
-	host        *fakePopoutHost
-	opts        PopoutWindowOptions
-	renderer    *windowRenderer
-	tt          *ui.Tester
-	closed      bool
-	maximized   bool
-	focused     int
-	invalidated int
+	host      *fakePopoutHost
+	opts      PopoutWindowOptions
+	renderer  *windowRenderer
+	tt        *ui.Tester
+	closed    bool
+	maximized *ui.Signal[bool]
+	focused   int
 }
 
-func (w *fakePopoutWindow) Focus()      { w.focused++ }
-func (w *fakePopoutWindow) Invalidate() { w.invalidated++ }
+func (w *fakePopoutWindow) Focus() { w.focused++ }
 
 // Close is the view closing the window itself, which asks no one.
 func (w *fakePopoutWindow) Close() { w.finish() }
@@ -109,8 +106,8 @@ func (w *fakePopoutWindow) userClose() {
 type fakeControls struct{ w *fakePopoutWindow }
 
 func (c fakeControls) Minimize()         {}
-func (c fakeControls) ToggleMaximize()   { c.w.maximized = !c.w.maximized }
-func (c fakeControls) IsMaximized() bool { return c.w.maximized }
+func (c fakeControls) ToggleMaximize()   { c.w.maximized.Set(!c.w.maximized.Peek()) }
+func (c fakeControls) IsMaximized() bool { return c.w.maximized.Get() }
 func (c fakeControls) Close()            { c.w.userClose() }
 
 // tester draws the window, as the desktop host does: the app's theme around the
@@ -118,13 +115,12 @@ func (c fakeControls) Close()            { c.w.userClose() }
 func (w *fakePopoutWindow) tester() *ui.Tester {
 	if w.tt == nil {
 		controls := fakeControls{w}
-		w.tt = ui.NewTester(func() {
-			c := ui.Current()
-			theme.Install(false)
-			c.SetMenuPresentation(ui.PopoverMenus)
+		w.tt = newTester(w.host.t, func() {
+			installTheme()
+			ui.Current().SetMenuPresentation(ui.PopoverMenus)
 			w.opts.Build(controls)
 			components.FeedbackHost()
-		}, w.opts.Width, w.opts.Height)
+		}, float32(w.opts.Width), float32(w.opts.Height))
 	}
 	return w.tt
 }
@@ -158,7 +154,7 @@ func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	renderer := &fakeHTMLRenderer{}
 	h.view.opts.PopoutHost = host
 	h.view.opts.HTMLRenderer = renderer
-	tt := ui.NewTester(h.renderShell, 1280, 900)
+	tt := newTester(t, h.renderShell, 1280, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
@@ -194,18 +190,30 @@ func roleOf(tt *ui.Tester, role ui.AccessRole, name string) bool {
 func fillComposer(t *testing.T, h *popoutHarness) *composerState {
 	t.Helper()
 	cs := h.view.composer
-	cs.to = "bob@example.test"
-	cs.cc = "cc@example.test"
-	cs.bcc = "bcc@example.test"
-	cs.subject = "Synthetic plan"
-	cs.body = "Synthetic body"
-	cs.attachments = []SelectedLocalFile{{Path: "/synthetic/doc.txt", Name: "doc.txt", ContentType: "text/plain", Size: 12}}
+	cs.to.Set("bob@example.test")
+	cs.cc.Set("cc@example.test")
+	cs.bcc.Set("bcc@example.test")
+	cs.subject.Set("Synthetic plan")
+	cs.body.Set("Synthetic body")
+	h.view.commit(func() {
+		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/doc.txt", Name: "doc.txt", ContentType: "text/plain", Size: 12}}
+	})
 	if len(cs.verifiedSenders) > 1 {
-		cs.fromChoice = cs.verifiedSenders[1].Value()
+		cs.fromChoice.Set(cs.verifiedSenders[1].Value())
 	}
-	cs.status = composerInvalidDraft
-	cs.validationErr = "Synthetic validation notice."
+	h.view.commit(func() { cs.status = composerInvalidDraft })
+	h.view.commit(func() { cs.validationErr = "Synthetic validation notice." })
 	return cs
+}
+
+// composerTexts is what the user can type or choose in a composer.
+type composerTexts struct{ to, cc, bcc, subject, body, from string }
+
+func composerTextsOf(cs *composerState) composerTexts {
+	return composerTexts{
+		to: cs.to.Peek(), cc: cs.cc.Peek(), bcc: cs.bcc.Peek(),
+		subject: cs.subject.Peek(), body: cs.body.Peek(), from: cs.fromChoice.Peek(),
+	}
 }
 
 func newOpenedDraft(t *testing.T, h *popoutHarness) domainmail.VersionedServerDraft {

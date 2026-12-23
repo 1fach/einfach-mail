@@ -83,7 +83,7 @@ func newHTMLViewHarness(t *testing.T, renderer *fakeHTMLRenderer, subjects ...st
 			h.now.Add(-time.Duration(i+1)*time.Minute), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 		h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, htmlViewTestBody)))
 	}
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	hv := &htmlViewHarness{mailTestHarness: h, renderer: renderer, tt: tt}
@@ -199,7 +199,7 @@ func TestPlainTextMessageHasNoHTMLToggle(t *testing.T) {
 	msg := makeTestMessage(h.inboxRef, "plain", "Alice", "alice@example.test", "Plain", "Preview",
 		h.now.Add(-time.Minute), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Plain synthetic body")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 

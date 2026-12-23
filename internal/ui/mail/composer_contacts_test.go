@@ -53,7 +53,7 @@ func openContactsHarness(t *testing.T, contacts []domainmail.Contact) (*mailTest
 	t.Helper()
 	h := newMailTestHarness(t, capabilitiesWithContacts())
 	h.provider.Contacts = contacts
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return h, tt
@@ -88,7 +88,7 @@ func TestNewMessageSuggestsContactsAndChoosingFillsTheAddress(t *testing.T) {
 	if err := tt.Click("elena.alt@example.test"); err != nil {
 		t.Fatalf("choose a suggestion: %v", err)
 	}
-	if got := h.view.composer.to; got != "elena.alt@example.test" {
+	if got := h.view.composer.to.Peek(); got != "elena.alt@example.test" {
 		t.Fatalf("To = %q after choosing", got)
 	}
 }
@@ -102,7 +102,7 @@ func TestNewMessageKeepsAnAddressThatIsNoContact(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("someone@other.test")
-	if got := h.view.composer.to; got != "someone@other.test" {
+	if got := h.view.composer.to.Peek(); got != "someone@other.test" {
 		t.Fatalf("To = %q, want the typed address", got)
 	}
 }
@@ -112,7 +112,7 @@ func TestForwardSuggestsForTheRecipientBeingTyped(t *testing.T) {
 	h.provider.Contacts = syntheticContacts(t)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
@@ -122,7 +122,7 @@ func TestForwardSuggestsForTheRecipientBeingTyped(t *testing.T) {
 	if err := tt.Click("Forward"); err != nil {
 		t.Fatalf("open Forward composer: %v", err)
 	}
-	h.view.composer.to = "claire@example.test, "
+	h.view.composer.to.Set("claire@example.test, ")
 	tt.Frame()
 	if err := tt.Click("Forward to"); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestForwardSuggestsForTheRecipientBeingTyped(t *testing.T) {
 	if err := tt.Click("David Example"); err != nil {
 		t.Fatalf("choose a suggestion: %v", err)
 	}
-	if got := h.view.composer.to; got != "claire@example.test, david@example.test" {
+	if got := h.view.composer.to.Peek(); got != "claire@example.test, david@example.test" {
 		t.Fatalf("Forward to = %q, want the earlier recipient kept", got)
 	}
 }
@@ -145,7 +145,7 @@ func TestComposersExplainDeniedContactsWithoutBlockingASend(t *testing.T) {
 	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
 	var sent atomic.Int32
 	h.provider.SendFn = func() error { sent.Add(1); return nil }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -183,7 +183,7 @@ func TestComposersStayQuietWhenContactsAreFine(t *testing.T) {
 				h.cache.SeedContacts(syntheticContacts(t)...)
 			}
 			h.provider.ContactsFn = tc.contacts
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
 			if err := tt.Click("New mail"); err != nil {
@@ -199,7 +199,7 @@ func TestComposersStayQuietWhenContactsAreFine(t *testing.T) {
 func TestComposerWithoutTheContactsCapabilityShowsNoNoticeAndNoSuggestions(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("New mail"); err != nil {
@@ -219,7 +219,7 @@ func TestComposerFieldsTakeTypingAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("first@example.test")
-	if got := h.view.composer.to; got != "first@example.test" {
+	if got := h.view.composer.to.Peek(); got != "first@example.test" {
 		t.Fatalf("New message To = %q, want the address typed without a click", got)
 	}
 }
@@ -228,7 +228,7 @@ func TestForwardFieldTakesTypingAtOnce(t *testing.T) {
 	h := newMailTestHarness(t, capabilitiesWithContacts())
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
@@ -239,7 +239,7 @@ func TestForwardFieldTakesTypingAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("first@example.test")
-	if got := h.view.composer.to; got != "first@example.test" {
+	if got := h.view.composer.to.Peek(); got != "first@example.test" {
 		t.Fatalf("Forward to = %q, want the address typed without a click", got)
 	}
 }
@@ -249,7 +249,7 @@ func TestForwardComposerExplainsDeniedContacts(t *testing.T) {
 	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
@@ -269,7 +269,7 @@ func TestRecipientFieldIsDisabledWhileAMessageIsSending(t *testing.T) {
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	h.provider.SendFn = func() error { <-gate; return nil }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("New mail"); err != nil {
@@ -296,7 +296,7 @@ func TestRecipientFieldIsDisabledWhileAMessageIsSending(t *testing.T) {
 func TestAFailedSyncKeepsTheDeniedContactsNotice(t *testing.T) {
 	h := newMailTestHarness(t, capabilitiesWithContacts())
 	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { return nil, appshared.ErrAccessDenied }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
@@ -319,9 +319,9 @@ func TestCachedContactsSuggestRightAfterTheCacheLoadWhileTheSyncStillRuns(t *tes
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
 	h.provider.ContactsFn = func() ([]domainmail.Contact, error) { <-gate; return nil, nil }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
-	h.view.loadCacheAndSync()
+	h.view.commit(h.view.loadCacheAndSync)
 	waitMailUntil(t, tt, func() bool {
 		return h.view.syncStatus == syncSyncing && h.view.listState == listReady
 	}, "the cached mail to show while the sync runs")

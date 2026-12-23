@@ -43,9 +43,9 @@ func failSync(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 	if err != nil {
 		t.Fatalf("RestoreSyncState: %v", err)
 	}
-	h.view.syncState = &state
-	h.view.syncStatus = syncFailed
-	h.view.syncErr = errors.New("provider unreachable")
+	h.view.commit(func() { h.view.syncState = &state })
+	h.view.commit(func() { h.view.syncStatus = syncFailed })
+	h.view.commit(func() { h.view.syncErr = errors.New("provider unreachable") })
 	tt.Frame()
 }
 
@@ -53,7 +53,7 @@ func TestSyncFailureShowsWarningInfoBarWithSyncAction(t *testing.T) {
 	for _, width := range []int{1280, 640} {
 		t.Run(fmt.Sprintf("%dx800", width), func(t *testing.T) {
 			h := newMailTestHarness(t, allMailCapabilities())
-			tt := ui.NewTester(h.renderShell, width, 800)
+			tt := newTester(t, h.renderShell, float32(width), 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 			failSync(t, h, tt)
@@ -145,7 +145,7 @@ func TestSyncNoticeNamesOnlyActionsTheAccountCanPerform(t *testing.T) {
 				msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "Notice copy", "Preview",
 					h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 				h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body")))
-				tt := ui.NewTester(h.renderShell, 1280, 800)
+				tt := newTester(t, h.renderShell, 1280, 800)
 				defer h.view.Close()
 				h.waitSynced(t, tt)
 				if err := tt.Click("Alice <alice@example.test>. Notice copy"); err != nil {
@@ -156,7 +156,7 @@ func TestSyncNoticeNamesOnlyActionsTheAccountCanPerform(t *testing.T) {
 				if scenario == "sync failed" {
 					failSync(t, h, tt)
 				} else {
-					h.view.folderWriteSyncReq = true
+					h.view.commit(func() { h.view.folderWriteSyncReq = true })
 					tt.Frame()
 				}
 
@@ -185,10 +185,10 @@ func TestSyncNoticeNamesOnlyActionsTheAccountCanPerform(t *testing.T) {
 
 func TestFirstSyncFailureShowsOneNotice(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
-	h.view.writeRecovery = recoveryInitialSyncRequired
+	h.view.commit(func() { h.view.writeRecovery = recoveryInitialSyncRequired })
 	failSync(t, h, tt)
 
 	alerts := alertNames(tt)
@@ -211,7 +211,7 @@ func countButtons(tt *ui.Tester, name string) int {
 func failFolderList(t *testing.T, h *mailTestHarness, tt *ui.Tester, err error) {
 	t.Helper()
 	h.cache.Fail("ListMessages", err)
-	h.view.selectFolder(h.sentRef)
+	h.view.commit(func() { h.view.selectFolder(h.sentRef) })
 	waitMailUntil(t, tt, func() bool { return h.view.listState == listFailed }, "folder list to fail")
 	tt.Frame()
 }
@@ -219,9 +219,9 @@ func failFolderList(t *testing.T, h *mailTestHarness, tt *ui.Tester, err error) 
 func TestInitialCacheLoadFailureReadsOnce(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	h.cache.Fail("ListFolders", errors.New("cache read failed"))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
-	h.view.loadCacheAndSync()
+	h.view.commit(h.view.loadCacheAndSync)
 	waitMailUntil(t, tt, func() bool {
 		return h.view.syncStatus == syncFailed && !h.view.syncTaskActive
 	}, "initial cache load to fail")
@@ -237,7 +237,7 @@ func TestInitialCacheLoadFailureReadsOnce(t *testing.T) {
 
 func TestFolderListFailureAfterSyncFailureReadsOnce(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	failSync(t, h, tt)
@@ -259,7 +259,7 @@ func TestFolderListFailureAfterSyncFailureReadsOnce(t *testing.T) {
 
 func TestDistinctFolderListFailureStaysVisibleAfterSyncFailure(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	failSync(t, h, tt)
@@ -277,7 +277,7 @@ func TestDistinctFolderListFailureStaysVisibleAfterSyncFailure(t *testing.T) {
 
 func TestFolderListFailureWithoutSyncFailureShowsListError(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
