@@ -174,7 +174,7 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 	}
 	quiet := func(s string, shrink float32) {
 		if s != "" {
-			ui.Text(c, s).SingleLine().Shrink(shrink).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
+			ui.Text(c, s).SingleLine().Shrink(shrink).MinWidth(0).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
 		}
 	}
 	return ui.Row(c.Key(id)).
@@ -198,14 +198,17 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 			ui.Row(c.Key("url")).MinWidth(0).Children(func() {
 				// The scheme keeps its width and the path yields first, so a
 				// long link never pushes the real host out of view. The host
-				// takes a ten-thousandth of the path's share of any shortfall, so it
-				// stays whole until the path has nothing left to give. In a
-				// pane too narrow even then, it is cut at its start, never at
-				// its end, so the registrable domain stays visible. Shrink(0)
-				// would stop the cut and let the host run past the pill.
+				// and the path share a row that takes whatever the scheme
+				// leaves. The host never shrinks, so the path gives up all the
+				// room it has before the host loses any. It is capped at the
+				// row's width, though, so a host too wide even with no path
+				// is cut at its start, never at its end, and its registrable
+				// domain stays visible.
 				quiet(link.Scheme, 0)
-				ui.Text(c, link.Host).SingleLine().TruncateStart().Shrink(0.0001).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
-				quiet(link.Path, 1)
+				ui.Row(c.Key("host-and-path")).MinWidth(0).Shrink(1).Children(func() {
+					ui.Text(c, link.Host).SingleLine().TruncateStart().Shrink(0).MaxWidthPercent(100).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
+					quiet(link.Path, 1)
+				})
 			})
 		})
 }
