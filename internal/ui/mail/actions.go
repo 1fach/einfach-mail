@@ -232,10 +232,6 @@ func (v *View) folderReadPending() bool {
 func (v *View) buildReaderStrip(c *ui.Context, p theme.Palette, leading func()) {
 	cmds := v.messageCommands()
 	window := v.readerWindowAction()
-	if v.readingSlotIsPlaceholder() {
-		// The commands would act on a message this pane does not show.
-		cmds, window = nil, nil
-	}
 	cmds = v.bindCommands(cmds)
 	if leading == nil && len(cmds) == 0 && window == nil {
 		return

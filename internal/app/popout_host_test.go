@@ -241,9 +241,9 @@ func TestQuitIgnoresTheViewsVeto(t *testing.T) {
 	_ = controlsOf()
 
 	rig.host.quit()
-	rig.host.closeAll()
+	controlsOf().Close()
 	if rig.renderers[0].closed != 1 || len(rig.host.snapshot()) != 0 {
-		t.Fatalf("closeAll after quit left renderer=%d open=%d", rig.renderers[0].closed, len(rig.host.snapshot()))
+		t.Fatalf("a close while quitting was vetoed: renderer=%d open=%d", rig.renderers[0].closed, len(rig.host.snapshot()))
 	}
 }
 

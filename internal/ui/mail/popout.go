@@ -248,12 +248,6 @@ func (v *View) readerPoppedOut() bool {
 		v.detail.opened.Message().ID() == v.popped.msgID
 }
 
-// readingSlotIsPlaceholder reports whether the reading pane shows a placeholder
-// instead of a message or the composer.
-func (v *View) readingSlotIsPlaceholder() bool {
-	return !v.inlineComposerOpen() && (v.readerPoppedOut() || v.composerPoppedOut())
-}
-
 // readerWindowAction is the strip's window button: Pop out in the reading pane,
 // Dock back in the reader window. It is nil without an opened message, and in
 // the reading pane without a window host.
