@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -79,18 +79,17 @@ const (
 	recipientsFailed
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// composerState is one message being written. The signals hold what its fields
+// edit and are the only copy, so that what the user typed is safe from
+// background results and from the pane moving to another window or size.
 type composerState struct {
+	to, cc, bcc, subject, body *ui.Signal[string]
+
 	open           bool
 	mode           composerMode
 	source         domainmail.ReplySource
 	sourceSubject  string
 	hasSourceSubj  bool
-	to             string
-	cc             string
-	bcc            string
-	subject        string
-	body           string
 	validationErr  string
 	status         composerStatus
 	statusErr      error
@@ -105,7 +104,7 @@ type composerState struct {
 	// the address the From picker holds; the mailbox address, the first entry,
 	// is the default and sends with no chosen sender.
 	verifiedSenders []domainmail.Recipient
-	fromChoice      string
+	fromChoice      *ui.Signal[string]
 
 	// recipients is the reply-all load state; replyAllRecipients is the set the
 	// user is shown and that is sent, valid only when recipients is ready.
@@ -137,22 +136,33 @@ type composerState struct {
 	// link row, which edits linkURL and shows linkErr.
 	richMode     bool
 	richDoc      *richtext.Document
-	formatChoice int
+	formatChoice *ui.Signal[int]
 	confirmPlain bool
 	linkOpen     bool
-	linkURL      string
+	linkURL      *ui.Signal[string]
 	linkErr      string
 
 	// caretToStart asks the body field to put its caret before the inserted
-	// signature on the next build, so the user types above it.
+	// signature, so the user types above it. signedBody is the body as inserted;
+	// once it differs the user has edited it and the field is left alone.
 	caretToStart bool
-	// bodyFocus and bodyWasFocused catch the first Tab into the body field,
-	// which selects all of its text and would let the first key typed replace
-	// the signature. signedBody is the body as inserted; once it differs the
-	// user has edited it and the field is left alone.
-	bodyFocus      ui.Handle
-	bodyWasFocused bool
-	signedBody     string
+	signedBody   string
+}
+
+func newComposerState(mode composerMode, session uint64) *composerState {
+	return &composerState{
+		open:         true,
+		mode:         mode,
+		session:      session,
+		to:           ui.NewSignal(""),
+		cc:           ui.NewSignal(""),
+		bcc:          ui.NewSignal(""),
+		subject:      ui.NewSignal(""),
+		body:         ui.NewSignal(""),
+		fromChoice:   ui.NewSignal(""),
+		formatChoice: ui.NewSignal(formatPlain),
+		linkURL:      ui.NewSignal(""),
+	}
 }
 
 func (v *View) openNewComposer() {
@@ -162,11 +172,7 @@ func (v *View) openNewComposer() {
 	if !v.mailCaps().Supports(domainaccount.MailActionSend) || v.syncStatus.isActive() {
 		return
 	}
-	v.openComposerState(composerState{
-		open:    true,
-		mode:    composerNewMessage,
-		session: v.nextComposerSession(),
-	})
+	v.openComposerState(newComposerState(composerNewMessage, v.nextComposerSession()))
 }
 
 func (v *View) openReplyComposer() {
@@ -187,14 +193,10 @@ func (v *View) openReplyComposer() {
 		return
 	}
 	subj, hasSubj := msg.Metadata().Subject().Get()
-	v.openComposerState(composerState{
-		open:          true,
-		mode:          composerReply,
-		source:        domainmail.NewReplySource(msg.Folder(), msg.ID()),
-		sourceSubject: subj,
-		hasSourceSubj: hasSubj,
-		session:       v.nextComposerSession(),
-	})
+	cs := newComposerState(composerReply, v.nextComposerSession())
+	cs.source = domainmail.NewReplySource(msg.Folder(), msg.ID())
+	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
+	v.openComposerState(cs)
 }
 
 func (v *View) openReplyAllComposer() {
@@ -223,15 +225,11 @@ func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.M
 		return
 	}
 	subj, hasSubj := msg.Metadata().Subject().Get()
-	v.openComposerState(composerState{
-		open:          true,
-		mode:          mode,
-		source:        domainmail.NewReplySource(msg.Folder(), msg.ID()),
-		sourceSubject: subj,
-		hasSourceSubj: hasSubj,
-		session:       v.nextComposerSession(),
-	})
-	v.loadReplyContext(v.composer)
+	cs := newComposerState(mode, v.nextComposerSession())
+	cs.source = domainmail.NewReplySource(msg.Folder(), msg.ID())
+	cs.sourceSubject, cs.hasSourceSubj = subj, hasSubj
+	v.openComposerState(cs)
+	v.loadReplyContext(cs)
 }
 
 // loadReplyContext reads the source's addressing off the UI thread, then
@@ -300,22 +298,22 @@ func (v *View) nextComposerSession() uint64 {
 	return v.composer.session + 1
 }
 
-func (v *View) openComposerState(st composerState) {
-	st.status = composerEditing
+func (v *View) openComposerState(cs *composerState) {
+	cs.status = composerEditing
 	if !v.pendingSendLoaded || v.pendingSendErr != nil {
-		st.status = composerCacheUnavailable
+		cs.status = composerCacheUnavailable
 	}
 	if v.pendingSend != nil {
-		st.certainty = certaintyUnknown
+		cs.certainty = certaintyUnknown
 	}
 	if v.mailCaps().Supports(domainaccount.MailActionSendFromAlias) {
-		st.verifiedSenders = v.account.Profile.VerifiedSenders()
+		cs.verifiedSenders = v.account.Profile.VerifiedSenders()
 	}
-	if len(st.verifiedSenders) > 0 {
-		st.fromChoice = st.verifiedSenders[0].Value()
+	if len(cs.verifiedSenders) > 0 {
+		cs.fromChoice.Set(cs.verifiedSenders[0].Value())
 	}
-	v.composer = &st
-	v.settleSignature(&st)
+	v.composer = cs
+	v.settleSignature(cs)
 }
 
 func (c *composerState) title(hasPending bool) string {
@@ -399,58 +397,60 @@ func (v *View) inlineComposerOpen() bool {
 // scrolling form, and the footer with the draft note and the actions. compact
 // puts the sidebar toggle at the start of the strip, as the reader's strip does.
 func (v *View) buildComposerPane(compact bool) {
-	if v.composer == nil || !v.composer.open {
-		return
+	opened := func() *composerState {
+		if v.composer == nil || !v.composer.open {
+			return nil
+		}
+		return v.composer
 	}
-	cs := v.composer
-	p := theme.Of()
-	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("mail-composer").
-		Role(ui.RoleGroup).
-		Label("Composer").
-		Style(style.Background(p.Card), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).
-		Children(func() {
-			v.buildComposerHeader(cs, p, compact)
-			ui.ScrollView().Key("mail-composer-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-				ui.Column().Style(style.Gap(theme.SpaceM), style.Padding(theme.SpaceL)).Children(func() {
-					if v.pendingSend != nil {
-						v.buildPendingSendRecoveryBanner(*v.pendingSend, cs, p)
-					}
-					v.buildPendingDraftBanner("mail-composer-pending-draft")
-					v.buildComposerFormFields(cs)
-					v.buildComposerStatusBanner(cs, p)
-					v.buildComposerDisclaimer(cs, p)
+	switchOn(v, opened, func(cs *composerState) {
+		if cs == nil {
+			return
+		}
+		ui.Column().Key("mail-composer").
+			Role(ui.RoleGroup).
+			Label("Composer").
+			Style(paneStyle, s.Background(theme.Of().Card)).
+			Children(func() {
+				v.buildComposerHeader(cs, compact)
+				ui.ScrollView().Key("mail-composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Children(func() {
+						v.buildPendingSendRecoveryBanner(cs)
+						v.buildPendingDraftBanner("mail-composer-pending-draft")
+						v.buildComposerFormFields(cs)
+						v.notice(func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) })
+						v.buildComposerDisclaimer(cs)
+					})
 				})
+				v.buildComposerActions(cs)
 			})
-			v.buildComposerActions(cs, p)
-		})
+	})
 }
 
 // buildComposerHeader builds the composer's 52 px strip: its title, and the
 // window action, Pop out in the reading pane and Dock back in its own window.
-func (v *View) buildComposerHeader(cs *composerState, p theme.Palette, compact bool) {
-	popped := v.composerWindow != nil
-	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 	ui.Row().Key("mail-composer-header").
-		Style(style.MinHeight(theme.Scaled(theme.PaneHeaderHeight)), style.NoShrink(true), style.Align(style.Center), style.Gap(theme.SpaceS), style.Padding(0, theme.SpaceL, 0, theme.SpaceL), style.BorderColor(p.Divider), style.BorderWidth(0, 0, 1, 0)).
+		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceL, 0, theme.SpaceL), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if compact && v.opts.BuildSidebarToggle != nil {
 				v.opts.BuildSidebarToggle()
 			}
-			ui.Text(cs.title(v.pendingSend != nil)).
-				Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).
+			ui.Text(live(v, func() string { return cs.title(v.pendingSend != nil) })).
+				Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).
 				Role(ui.RoleHeading).
 				Level(2)
-			switch {
-			case popped:
-				components.GlassPillGroup("composer-window", "Window actions", components.GlassPillAction{
-					ID: "composer-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.dockComposer,
-				})
-			case v.opts.PopoutHost != nil:
-				components.GlassPillGroup("composer-window", "Window actions", components.GlassPillAction{
-					ID: "composer-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.popOutComposer,
-				})
-			}
+			popOut, dockBack := v.act(v.popOutComposer), v.act(v.dockComposer)
+			components.GlassPillGroup("composer-window", "Window actions", live(v, func() []components.GlassPillAction {
+				switch {
+				case v.composerWindow != nil:
+					return []components.GlassPillAction{{ID: "composer-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: dockBack}}
+				case v.opts.PopoutHost != nil:
+					return []components.GlassPillAction{{ID: "composer-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: popOut}}
+				default:
+					return nil
+				}
+			}))
 		})
 }
 
@@ -458,162 +458,157 @@ func (v *View) buildComposerHeader(cs *composerState, p theme.Palette, compact b
 // discard of a server draft and the loss of rich text formatting. They render
 // in whichever window hosts the composer.
 func (v *View) buildComposerDialogs() {
-	if v.composer == nil {
-		return
-	}
 	v.buildDiscardDraftDialog()
 	v.buildPlainTextSwitchDialog()
 }
 
-func (v *View) buildPendingSendRecoveryBanner(
-
-	pending domainmail.PendingSend,
-	cs *composerState,
-	p theme.Palette,
-) {
-	msg, btnLabel := pendingSendCopy(pending, cs.certainty, cs.rejectedErr)
-	target := pending.Target()
-	// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("mail-pending-send").
-		Role(ui.RoleAlert).
-		Label(pendingOperationLabel(target)+". "+msg).
-		Style(style.Padding(theme.SpaceM), style.Gap(theme.SpaceS), style.Background(p.Muted), style.BorderWidth(1), style.BorderColor(p.Warning.Base), style.Radius(theme.RadiusCard)).
-		Children(func() {
-			ui.Text(msg)
-			switch target.Kind() {
-			case domainmail.SendTargetNewMessage:
-				if r, ok := target.Recipient().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("To: "+r.Value()).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-				if s, ok := target.Subject().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Subject: "+s).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-			case domainmail.SendTargetReply:
-				ui.Text("Reply to the source message").Style(style.FontSize(theme.Caption()))
-				if s, ok := target.Subject().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Original subject: "+s).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				} else {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Original message has no subject").Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-			case domainmail.SendTargetReplyAll:
-				ui.Text("Reply all to the source message").Style(style.FontSize(theme.Caption()))
-				if s, ok := target.Subject().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Original subject: "+s).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-			case domainmail.SendTargetForward:
-				ui.Text("Forward the source message").Style(style.FontSize(theme.Caption()))
-				if s, ok := target.Subject().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Original subject: "+s).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-			case domainmail.SendTargetSavedDraft:
-				ui.Text("Send the saved draft").Style(style.FontSize(theme.Caption()))
-				if s, ok := target.Subject().Get(); ok {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Subject: "+s).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-				}
-			}
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("Started: "+pending.CreatedAt().Format(time.RFC3339)).
-				Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-			ui.Row().Children(func() {
-				ui.Button(btnLabel).Key("resolve-pending-mail-send").
-					Disabled(cs.inFlight).
-					OnClick(v.resolvePendingSend)
+// buildPendingSendRecoveryBanner explains an unresolved send and offers the
+// step that clears it, which sends nothing.
+func (v *View) buildPendingSendRecoveryBanner(cs *composerState) {
+	p := theme.Of()
+	// pending outlasts v.pendingSend for the bindings of a banner that is going.
+	var pending domainmail.PendingSend
+	current := func() domainmail.PendingSend {
+		if v.pendingSend != nil {
+			pending = *v.pendingSend
+		}
+		return pending
+	}
+	copyText := func() (msg, button string) {
+		return pendingSendCopy(current(), cs.certainty, cs.rejectedErr)
+	}
+	v.show(func() bool { return v.pendingSend != nil }, func() {
+		ui.Column().Key("mail-pending-send").
+			Role(ui.RoleAlert).
+			Label(live(v, func() string {
+				msg, _ := copyText()
+				return pendingOperationLabel(current().Target()) + ". " + msg
+			})).
+			Style(s.Padding(theme.SpaceM), s.Gap(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Warning.Base), s.Radius(theme.RadiusCard)).
+			Children(func() {
+				ui.Text(live(v, func() string { msg, _ := copyText(); return msg }))
+				lines := ui.NewMemoFunc(live(v, func() []pendingSendLine { return pendingSendLines(current()) }), slices.Equal[[]pendingSendLine])
+				ui.For(lines, func(line pendingSendLine) string { return line.text }, func(line pendingSendLine) {
+					ui.Text(line.text).Style(s.FontSize(theme.Caption), s.When(line.muted, mutedText))
+				})
+				ui.Row().Children(func() {
+					ui.Button(live(v, func() string { _, label := copyText(); return label })).Key("resolve-pending-mail-send").
+						Disabled(live(v, func() bool { return cs.inFlight })).
+						OnClick(v.act(v.resolvePendingSend))
+				})
 			})
-		})
+	})
+}
+
+// pendingSendLine is one line of what is known about an unresolved send.
+type pendingSendLine struct {
+	text  string
+	muted bool
+}
+
+func pendingSendLines(pending domainmail.PendingSend) []pendingSendLine {
+	target := pending.Target()
+	var lines []pendingSendLine
+	note := func(text string) { lines = append(lines, pendingSendLine{text: text}) }
+	detail := func(text string) { lines = append(lines, pendingSendLine{text: text, muted: true}) }
+	subject, hasSubject := target.Subject().Get()
+	switch target.Kind() {
+	case domainmail.SendTargetNewMessage:
+		if r, ok := target.Recipient().Get(); ok {
+			detail("To: " + r.Value())
+		}
+		if hasSubject {
+			detail("Subject: " + subject)
+		}
+	case domainmail.SendTargetReply:
+		note("Reply to the source message")
+		if hasSubject {
+			detail("Original subject: " + subject)
+		} else {
+			detail("Original message has no subject")
+		}
+	case domainmail.SendTargetReplyAll:
+		note("Reply all to the source message")
+		if hasSubject {
+			detail("Original subject: " + subject)
+		}
+	case domainmail.SendTargetForward:
+		note("Forward the source message")
+		if hasSubject {
+			detail("Original subject: " + subject)
+		}
+	case domainmail.SendTargetSavedDraft:
+		note("Send the saved draft")
+		if hasSubject {
+			detail("Subject: " + subject)
+		}
+	}
+	detail("Started: " + pending.CreatedAt().Format(time.RFC3339))
+	return lines
 }
 
 func (v *View) buildComposerFormFields(cs *composerState) {
-	disabled := v.composerFieldsDisabled()
+	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
-	sess := cs.session
+	recipients := func(id, label string, multi bool) {
+		ui.Field(label, func() {
+			components.RecipientInput(components.RecipientInputSpec{
+				ID:          fmt.Sprintf("%s-%d", id, cs.session),
+				Label:       label,
+				Placeholder: "name@example.com",
+				Value:       cs.to,
+				Suggestions: live(v, func() []components.RecipientSuggestion { return v.contactSuggestions }),
+				Multi:       multi,
+				Disabled:    disabled,
+				AutoFocus:   true,
+			})
+		})
+		v.buildContactsNotice()
+	}
+	field := func(id, label, placeholder string, value *ui.Signal[string]) {
+		ui.Field(label, func() {
+			ui.TextInput(value).
+				Placeholder(placeholder).
+				Key(fmt.Sprintf("%s-%d", id, cs.session)).
+				Label(label).
+				Disabled(disabled)
+		})
+	}
 	ui.Form(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(cs.verifiedSenders) > 1 {
 			ui.Field("From", func() {
-				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep cs.fromChoice in a *ui.Signal and pass it
-				ui.Select(&cs.fromChoice, senderOptions(cs.verifiedSenders)).Key(fmt.Sprintf("mail-from-select-%d", sess)).
+				ui.Select(cs.fromChoice, senderOptions(cs.verifiedSenders)).
+					Key(fmt.Sprintf("mail-from-select-%d", cs.session)).
 					Label("From").
 					Disabled(disabled)
 			})
 		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch cs.mode {
 		case composerNewMessage:
-			ui.Field("To", func() {
-				components.RecipientInput(components.RecipientInputSpec{
-					ID:          fmt.Sprintf("mail-recipient-input-%d", sess),
-					Label:       "To",
-					Placeholder: "name@example.com",
-					Value:       &cs.to,
-					Suggestions: v.contactSuggestions,
-					Multi:       draftsEnabled,
-					Disabled:    disabled,
-					AutoFocus:   true,
-				})
-			})
-			v.buildContactsNotice()
-			ui.Field("Cc", func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep cs.cc in a *ui.Signal and pass it
-				ui.TextInput(&cs.cc).
-					Placeholder(ccBccPlaceholder(draftsEnabled)).Key(fmt.Sprintf("mail-cc-input-%d", sess)).
-					Label("Cc").
-					Disabled(disabled)
-			})
-			ui.Field("Bcc", func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep cs.bcc in a *ui.Signal and pass it
-				ui.TextInput(&cs.bcc).
-					Placeholder(ccBccPlaceholder(draftsEnabled)).Key(fmt.Sprintf("mail-bcc-input-%d", sess)).
-					Label("Bcc").
-					Disabled(disabled)
-			})
-			ui.Field("Subject", func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep cs.subject in a *ui.Signal and pass it
-				ui.TextInput(&cs.subject).
-					Placeholder("Subject").Key(fmt.Sprintf("mail-subject-input-%d", sess)).
-					Label("Subject").
-					Disabled(disabled)
-			})
-			v.buildComposerAttachmentsSection(cs, disabled)
+			recipients("mail-recipient-input", "To", draftsEnabled)
+			field("mail-cc-input", "Cc", ccBccPlaceholder(draftsEnabled), cs.cc)
+			field("mail-bcc-input", "Bcc", ccBccPlaceholder(draftsEnabled), cs.bcc)
+			field("mail-subject-input", "Subject", "Subject", cs.subject)
+			v.buildComposerAttachmentsSection(cs)
 		case composerReply:
 			buildComposerSourceContext("mail-reply-context",
 				"The mail service will use the original message's reply recipients, including Reply-To when present.",
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerReplyAll:
-			buildReplyAllRecipients(cs)
+			v.buildReplyAllRecipients(cs)
 			buildComposerSourceContext("mail-reply-all-context",
 				"Reply all goes to exactly the recipients shown above.",
 				cs.sourceSubject, cs.hasSourceSubj)
 		case composerForward:
-			ui.Field("Forward to", func() {
-				components.RecipientInput(components.RecipientInputSpec{
-					ID:          fmt.Sprintf("mail-forward-recipient-input-%d", sess),
-					Label:       "Forward to",
-					Placeholder: "name@example.com",
-					Value:       &cs.to,
-					Suggestions: v.contactSuggestions,
-					Multi:       true,
-					Disabled:    disabled,
-					AutoFocus:   true,
-				})
-			})
-			v.buildContactsNotice()
+			recipients("mail-forward-recipient-input", "Forward to", true)
 			buildComposerSourceContext("mail-forward-context",
 				"Forward the original message.",
 				cs.sourceSubject, cs.hasSourceSubj)
-			buildForwardAttachmentNotice(cs)
+			v.buildForwardAttachmentNotice(cs)
 		}
 
-		v.buildComposerBody(cs, disabled)
+		v.buildComposerBody(cs)
 	}).Key("mail-composer-form")
-
 }
 
 // ccBccPlaceholder says who may use Cc and Bcc: a plain send takes one
@@ -625,42 +620,41 @@ func ccBccPlaceholder(draftsEnabled bool) string {
 	return "Optional (single-recipient To only)"
 }
 
-func buildReplyAllRecipients(cs *composerState) {
-	p := theme.Of()
-	ui.Column().Key("mail-reply-all-recipients").Style(style.Gap(theme.SpaceXXS)).Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch cs.recipients {
-		case recipientsLoading:
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("Loading recipients…").Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-		case recipientsFailed:
-			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("Recipients could not be loaded. Nothing was sent.").Style(style.TextColor(p.Danger.Base))
-		case recipientsEmpty:
-			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("Reply all has no recipients other than this account. Nothing can be sent.").Style(style.TextColor(p.Danger.Base))
-		case recipientsReady:
-			ui.Text("To: " + joinRecipients(cs.replyAllRecipients.To()))
-			if cc := cs.replyAllRecipients.Cc(); len(cc) > 0 {
-				ui.Text("Cc: " + joinRecipients(cc))
+func (v *View) buildReplyAllRecipients(cs *composerState) {
+	danger := s.TextColor(theme.Of().Danger.Base)
+	ui.Column().Key("mail-reply-all-recipients").Style(s.Gap(theme.SpaceXXS)).Children(func() {
+		switchOn(v, func() recipientsPhase { return cs.recipients }, func(phase recipientsPhase) {
+			switch phase {
+			case recipientsLoading:
+				ui.Text("Loading recipients…").Style(mutedCaption)
+			case recipientsFailed:
+				ui.Text("Recipients could not be loaded. Nothing was sent.").Style(danger)
+			case recipientsEmpty:
+				ui.Text("Reply all has no recipients other than this account. Nothing can be sent.").Style(danger)
+			case recipientsReady:
+				ui.Text("To: " + joinRecipients(cs.replyAllRecipients.To()))
+				if cc := cs.replyAllRecipients.Cc(); len(cc) > 0 {
+					ui.Text("Cc: " + joinRecipients(cc))
+				}
 			}
-		}
+		})
 	})
 }
 
-func buildForwardAttachmentNotice(cs *composerState) {
-	p := theme.Of()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case cs.forwardOmitsAttachments:
-		// TODO(mygo 1.0): .TextColor(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("Attachments are not included when forwarding from this account").
-			Style(style.FontSize(theme.Caption()), style.TextColor(p.Warning.Base))
-	case cs.forwardCheckFailed:
-		// TODO(mygo 1.0): .TextColor(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("Could not check the message for attachments. Attachments may not be included.").
-			Style(style.FontSize(theme.Caption()), style.TextColor(p.Warning.Base))
+func (v *View) buildForwardAttachmentNotice(cs *composerState) {
+	notice := func() string {
+		switch {
+		case cs.forwardOmitsAttachments:
+			return "Attachments are not included when forwarding from this account"
+		case cs.forwardCheckFailed:
+			return "Could not check the message for attachments. Attachments may not be included."
+		default:
+			return ""
+		}
 	}
+	v.show(func() bool { return notice() != "" }, func() {
+		ui.Text(live(v, notice)).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Warning.Base))
+	})
 }
 
 func senderOptions(senders []domainmail.Recipient) []string {
@@ -676,7 +670,7 @@ func senderOptions(senders []domainmail.Recipient) []string {
 // From at all.
 func (cs *composerState) chosenSender() domainshared.Option[domainmail.Recipient] {
 	for i, sender := range cs.verifiedSenders {
-		if i > 0 && sender.Value() == cs.fromChoice {
+		if i > 0 && sender.Value() == cs.fromChoice.Peek() {
 			return domainshared.Some(sender)
 		}
 	}
@@ -701,12 +695,10 @@ func joinRecipients(list []domainmail.Recipient) string {
 }
 
 func buildComposerSourceContext(id, description, subject string, hasSubject bool) {
-	p := theme.Of()
-	ui.Column().Key(id).Style(style.Gap(theme.SpaceXXS)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(description).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
+	ui.Column().Key(id).Style(s.Gap(theme.SpaceXXS)).Children(func() {
+		ui.Text(description).Style(mutedCaption)
 		if hasSubject {
-			ui.Text("Original subject: " + subject).Style(style.FontSize(theme.Caption()))
+			ui.Text("Original subject: " + subject).Style(s.FontSize(theme.Caption))
 		}
 	})
 }
@@ -724,29 +716,29 @@ func composerBodyLabels(mode composerMode) (string, string, string) {
 	}
 }
 
-func (v *View) buildComposerDisclaimer(cs *composerState, p theme.Palette) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if cs.richMode {
-		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(richDisclaimer(cs.mode)).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-		return
-	}
-	var text string
-	switch cs.mode {
-	case composerReply:
-		text = "Replies use plain text. The app keeps reply content in memory and saves no body in its local send status."
-	case composerReplyAll:
-		text = "Reply all uses plain text. The app keeps reply content in memory and saves no body in its local send status."
-	case composerForward:
-		text = "Your note uses plain text. The app saves no message body in its local send status."
-	default:
-		text = "Messages use plain text and one recipient. The app saves no message body in its local send status."
-		if v.draftWritesSupported() {
-			text = "Messages use plain text. Save draft keeps the message on the mail server, where it is not encrypted by this app. The app saves no message body in its local send status."
+func (v *View) buildComposerDisclaimer(cs *composerState) {
+	ui.Text(live(v, func() string {
+		if cs.richMode {
+			return richDisclaimer(cs.mode)
 		}
+		return plainDisclaimer(cs.mode, v.draftWritesSupported())
+	})).Style(mutedCaption)
+}
+
+// plainDisclaimer says what a plain-text message contains and what the app keeps.
+func plainDisclaimer(mode composerMode, draftsEnabled bool) string {
+	switch {
+	case mode == composerReply:
+		return "Replies use plain text. The app keeps reply content in memory and saves no body in its local send status."
+	case mode == composerReplyAll:
+		return "Reply all uses plain text. The app keeps reply content in memory and saves no body in its local send status."
+	case mode == composerForward:
+		return "Your note uses plain text. The app saves no message body in its local send status."
+	case draftsEnabled:
+		return "Messages use plain text. Save draft keeps the message on the mail server, where it is not encrypted by this app. The app saves no message body in its local send status."
+	default:
+		return "Messages use plain text and one recipient. The app saves no message body in its local send status."
 	}
-	// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(text).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 }
 
 // richDisclaimer says what a rich text message contains and what the app keeps.
@@ -764,11 +756,10 @@ func richDisclaimer(mode composerMode) string {
 	}
 }
 
-func (v *View) buildComposerStatusBanner(cs *composerState, _ theme.Palette) {
+// composerStatusNotice says what became of the last action, with the step that
+// resolves it, if there is one.
+func (v *View) composerStatusNotice(cs *composerState) (components.InfoBarSpec, bool) {
 	msg, tone, alert, actionKind := v.composerStatusDetails(cs)
-	if msg == "" {
-		return
-	}
 	spec := components.InfoBarSpec{
 		ID:              "mail-composer-status",
 		Tone:            tone,
@@ -796,7 +787,7 @@ func (v *View) buildComposerStatusBanner(cs *composerState, _ theme.Palette) {
 			}
 		}
 	}
-	components.InfoBar(spec)
+	return spec, msg != ""
 }
 
 func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.Tone, alert bool, actionKind string) {
@@ -877,49 +868,43 @@ func (v *View) draftNoteVisible(cs *composerState) bool {
 // buildComposerActions builds the footer: the one-line draft note, then
 // Discard (Discard draft and Close for a draft on the server), Save draft and
 // Send.
-func (v *View) buildComposerActions(cs *composerState, p theme.Palette) {
-	isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
-	hideSubmit := cs.status == composerResolvedUnknown || isDraftPending
-	discarded := cs.status == composerDraftDiscarded
-	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func (v *View) buildComposerActions(cs *composerState) {
+	discarded := func() bool { return cs.status == composerDraftDiscarded }
+	canSubmit := func() bool {
+		isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
+		return cs.status != composerResolvedUnknown && !isDraftPending && !discarded()
+	}
 	ui.Row().Key("mail-composer-footer").
-		Style(style.NoShrink(true), style.Wrap(true), style.Align(style.Center), style.Gap(theme.SpaceS), style.Padding(theme.SpaceS, theme.SpaceL), style.BorderColor(p.Divider), style.BorderWidth(1, 0, 0, 0)).
+		Style(s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceL), s.BorderColor(theme.Of().Divider), s.BorderWidth(1, 0, 0, 0)).
 		Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if v.draftNoteVisible(cs) {
-				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(plainDraftNote).
-					Style(style.Grow(1), style.MinWidth(0), style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-			} else {
-				ui.Box().Key("mail-composer-footer-spacer").Style(style.Grow(1))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if cs.bound {
-				if !discarded {
-					ui.Button("Discard draft").Key("mail-discard-draft-button").
-						Disabled(!v.canDiscardDraft()).
-						OnClick(v.askDiscardDraft)
+			v.show(func() bool { return v.draftNoteVisible(cs) }, func() {
+				ui.Text(plainDraftNote).Style(s.Grow(1), s.MinWidth(0), mutedCaption)
+			}, func() {
+				ui.Box().Key("mail-composer-footer-spacer").Style(s.Grow(1))
+			})
+			v.show(func() bool { return cs.bound && !discarded() }, func() {
+				ui.Button("Discard draft").Key("mail-discard-draft-button").
+					Disabled(live(v, func() bool { return !v.canDiscardDraft() })).
+					OnClick(v.act(v.askDiscardDraft))
+			})
+			ui.Button(live(v, func() string {
+				if cs.bound {
+					return "Close"
 				}
-				ui.Button("Close").Key("mail-compose-cancel").
-					Disabled(cs.inFlight).
-					OnClick(v.closeComposer)
-			} else {
-				ui.Button("Discard").Key("mail-compose-cancel").
-					Disabled(cs.inFlight).
-					OnClick(v.closeComposer)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if v.draftWritesSupported() && cs.mode == composerNewMessage && !hideSubmit && !discarded {
+				return "Discard"
+			})).Key("mail-compose-cancel").
+				Disabled(live(v, func() bool { return cs.inFlight })).
+				OnClick(v.act(v.closeComposer))
+			v.show(func() bool { return v.draftWritesSupported() && cs.mode == composerNewMessage && canSubmit() }, func() {
 				ui.Button("Save draft").Key("mail-save-draft-button").
-					Disabled(!v.canSaveDraft()).
-					OnClick(v.saveDraft)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !hideSubmit && !discarded {
-				ui.PrimaryButton(cs.sendButtonLabel()).Key("mail-send-button").
-					Disabled(!v.canComposerSend()).
-					OnClick(v.submitComposer)
-			}
+					Disabled(live(v, func() bool { return !v.canSaveDraft() })).
+					OnClick(v.act(v.saveDraft))
+			})
+			v.show(canSubmit, func() {
+				ui.PrimaryButton(live(v, cs.sendButtonLabel)).Key("mail-send-button").
+					Disabled(live(v, func() bool { return !v.canComposerSend() })).
+					OnClick(v.act(v.submitComposer))
+			})
 		})
 }
 
@@ -1011,23 +996,23 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 	}
 	switch cs.mode {
 	case composerNewMessage:
-		rec, err := domainmail.ParseRecipient(cs.to)
+		rec, err := domainmail.ParseRecipient(cs.to.Peek())
 		if err != nil {
 			return validatedSubmission{}, "Enter one valid email address."
 		}
-		if strings.TrimSpace(cs.cc) != "" {
-			if _, err := parseRecipientList(cs.cc); err != nil {
+		if strings.TrimSpace(cs.cc.Peek()) != "" {
+			if _, err := parseRecipientList(cs.cc.Peek()); err != nil {
 				return validatedSubmission{}, "Enter valid Cc email addresses or leave Cc empty."
 			}
 			return validatedSubmission{}, "Cc recipients are not supported for single-recipient send yet."
 		}
-		if strings.TrimSpace(cs.bcc) != "" {
-			if _, err := parseRecipientList(cs.bcc); err != nil {
+		if strings.TrimSpace(cs.bcc.Peek()) != "" {
+			if _, err := parseRecipientList(cs.bcc.Peek()); err != nil {
 				return validatedSubmission{}, "Enter valid Bcc email addresses or leave Bcc empty."
 			}
 			return validatedSubmission{}, "Bcc recipients are not supported for single-recipient send yet."
 		}
-		subj, err := domainmail.ParseSubject(cs.subject)
+		subj, err := domainmail.ParseSubject(cs.subject.Peek())
 		if err != nil {
 			if errors.Is(err, domainmail.ErrMultilineSubject) {
 				return validatedSubmission{}, "Keep the subject on one line."
@@ -1054,7 +1039,7 @@ func validateComposerDraft(cs *composerState) (validatedSubmission, string) {
 			replyAll: withChosenSender(cs, replyAll, domainmail.ReplyAllDraft.WithFrom),
 		}, ""
 	case composerForward:
-		list, err := parseRecipientList(cs.to)
+		list, err := parseRecipientList(cs.to.Peek())
 		if err != nil {
 			return validatedSubmission{}, "Enter one or more valid email addresses."
 		}

@@ -44,10 +44,8 @@ func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, sna
 // buildContactsNotice says, without blocking anything, why a composer has no
 // recipient suggestions, when the account was denied its contacts.
 func (v *View) buildContactsNotice() {
-	if !v.contactsAccessDenied || len(v.contactSuggestions) > 0 {
-		return
-	}
-	// TODO(mygo 1.0): .TextColor(theme.Of().TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(contactsDeniedNotice).Key("mail-contacts-notice").
-		Style(s.FontSize(theme.Caption()), s.TextColor(theme.Of().TextMuted))
+	v.show(func() bool { return v.contactsAccessDenied && len(v.contactSuggestions) == 0 }, func() {
+		ui.Text(contactsDeniedNotice).Key("mail-contacts-notice").
+			Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+	})
 }

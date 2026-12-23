@@ -50,37 +50,38 @@ func (v *View) settleSignature(cs *composerState) {
 		if initial == "" {
 			return
 		}
-		cs.body, cs.signedBody = initial, initial
+		cs.body.Set(initial)
+		cs.signedBody = initial
 		cs.richDoc.SetText(richtext.NewText(initial))
 		cs.richDoc.SetSelection(0, 0)
 		return
 	}
-	if cs.body != "" {
+	if cs.body.Peek() != "" {
 		return
 	}
-	cs.body = v.signature.InitialBody()
-	cs.signedBody = cs.body
-	cs.caretToStart = cs.body != ""
+	cs.signedBody = v.signature.InitialBody()
+	cs.body.Set(cs.signedBody)
+	cs.caretToStart = cs.signedBody != ""
 }
 
 // keepCaretAboveSignature keeps the caret above an inserted signature until
 // the user edits the body: it starts there, and the select-all that Tab into
 // the field applies collapses to the start instead of letting the first typed
 // character replace the signature. A click places the caret where it landed.
-func (cs *composerState) keepCaretAboveSignature(body ui.Element) {
-	if cs.signedBody == "" || cs.body != cs.signedBody {
-		return
-	}
-	focused := cs.bodyFocus.Focused()
-	gainedFocus := focused && !cs.bodyWasFocused
-	cs.bodyWasFocused = focused
-	switch {
-	case cs.caretToStart:
-		cs.caretToStart = false
-		body.SetTextSelection(0, 0)
-	case gainedFocus:
-		if start, end := body.TextSelection(); start == 0 && end == utf8.RuneCountInString(cs.body) {
+func (v *View) keepCaretAboveSignature(cs *composerState, body *ui.TextAreaElement) {
+	untouched := func() bool { return cs.signedBody != "" && cs.body.Peek() == cs.signedBody }
+	ui.Watch(live(v, func() bool { return cs.caretToStart }), func(wanted, _ bool) {
+		if wanted && untouched() {
+			cs.caretToStart = false
 			body.SetTextSelection(0, 0)
 		}
-	}
+	})
+	ui.Watch(body.Focused, func(focused, _ bool) {
+		if !focused || !untouched() {
+			return
+		}
+		if start, end := body.TextSelection(); start == 0 && end == utf8.RuneCountInString(cs.signedBody) {
+			body.SetTextSelection(0, 0)
+		}
+	})
 }

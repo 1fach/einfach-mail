@@ -32,17 +32,14 @@ type draftNotice struct {
 
 func (n draftNotice) visible() bool { return n.msg != "" }
 
-func (v *View) buildDraftNotice() {
-	if !v.draftNotice.visible() {
-		return
-	}
-	components.InfoBar(components.InfoBarSpec{
+func (v *View) draftNoticeBar() (components.InfoBarSpec, bool) {
+	return components.InfoBarSpec{
 		ID:              "mail-draft-notice",
 		Tone:            v.draftNotice.tone,
 		Message:         v.draftNotice.msg,
 		Alert:           v.draftNotice.alert,
 		AccessibleLabel: v.draftNotice.msg,
-	})
+	}, v.draftNotice.visible()
 }
 
 // draftWritesSupported reports whether the account can keep drafts on the
@@ -136,11 +133,11 @@ func draftLoadMessage(err error) string {
 
 // openBoundComposer opens a composer on a draft the server holds.
 func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) {
-	st := composerState{open: true, mode: composerNewMessage, session: v.nextComposerSession()}
-	st.bindDraft(draft)
-	st.fillFromDraft(draft.Content())
-	v.openComposerState(st)
-	v.composer.chooseSenderOf(draft.Content())
+	cs := newComposerState(composerNewMessage, v.nextComposerSession())
+	cs.bindDraft(draft)
+	cs.fillFromDraft(draft.Content())
+	v.openComposerState(cs)
+	cs.chooseSenderOf(draft.Content())
 }
 
 // bindDraft ties the composer to a draft on the server. From now on a save
@@ -153,11 +150,11 @@ func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
 
 func (cs *composerState) fillFromDraft(content domainmail.DraftContent) {
 	cs.leaveRichMode()
-	cs.to = joinRecipients(content.To())
-	cs.cc = joinRecipients(content.Cc())
-	cs.bcc = joinRecipients(content.Bcc())
-	cs.subject = content.Subject()
-	cs.body = content.Body().Value()
+	cs.to.Set(joinRecipients(content.To()))
+	cs.cc.Set(joinRecipients(content.Cc()))
+	cs.bcc.Set(joinRecipients(content.Bcc()))
+	cs.subject.Set(content.Subject())
+	cs.body.Set(content.Body().Value())
 }
 
 // chooseSenderOf points the From picker at the sender a loaded draft has,
@@ -169,7 +166,7 @@ func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
 	}
 	for _, sender := range cs.verifiedSenders {
 		if strings.EqualFold(sender.Value(), from.Value()) {
-			cs.fromChoice = sender.Value()
+			cs.fromChoice.Set(sender.Value())
 		}
 	}
 }
@@ -199,19 +196,19 @@ func (cs *composerState) draftFrom() domainshared.Option[domainmail.Recipient] {
 // draftContentFromForm reads the composer's fields as a draft. A draft may
 // lack recipients, a subject and a body, but what is there must be valid.
 func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string) {
-	to, err := parseOptionalRecipients(cs.to)
+	to, err := parseOptionalRecipients(cs.to.Peek())
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid To email addresses or leave To empty."
 	}
-	cc, err := parseOptionalRecipients(cs.cc)
+	cc, err := parseOptionalRecipients(cs.cc.Peek())
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid Cc email addresses or leave Cc empty."
 	}
-	bcc, err := parseOptionalRecipients(cs.bcc)
+	bcc, err := parseOptionalRecipients(cs.bcc.Peek())
 	if err != nil {
 		return domainmail.DraftContent{}, "Enter valid Bcc email addresses or leave Bcc empty."
 	}
-	content, err := domainmail.NewDraftContent(to, cc, bcc, cs.subject, domainmail.NewPlainTextBody(cs.body), cs.draftFrom())
+	content, err := domainmail.NewDraftContent(to, cc, bcc, cs.subject.Peek(), domainmail.NewPlainTextBody(cs.body.Peek()), cs.draftFrom())
 	switch {
 	case errors.Is(err, domainmail.ErrInvalidDraftSubject):
 		return domainmail.DraftContent{}, "Keep the subject on one line."
@@ -391,19 +388,21 @@ func (v *View) askDiscardDraft() {
 // focuses the last button that is not destructive, so Enter and Escape both
 // keep the draft. The title names no subject and no address.
 func (v *View) buildDiscardDraftDialog() {
-	cs := v.composer
-	if cs == nil || !cs.confirmDiscard {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep cs.confirmDiscard in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialogWith(&cs.confirmDiscard, "Discard this draft?",
-		"The draft is deleted from the server. This cannot be undone.",
-		ui.AlertButton{Label: "Keep editing"}, ui.AlertButton{Label: "Discard draft", Destructive: true}) {
-	case 1:
-		v.discardDraft(cs)
-	}
+	v.alert(
+		func() bool { return v.composer != nil && v.composer.confirmDiscard },
+		func() { v.composer.confirmDiscard = false },
+		components.Fixed("Discard this draft?"),
+		components.Fixed("The draft is deleted from the server. This cannot be undone."),
+		ui.AlertButton{Label: "Keep editing"},
+		ui.AlertButton{Label: "Discard draft", Destructive: true, OnClick: v.act(func() {
+			cs := v.composer
+			if cs == nil || !cs.confirmDiscard {
+				return
+			}
+			cs.confirmDiscard = false
+			v.discardDraft(cs)
+		})},
+	)
 }
 
 func (v *View) discardDraft(cs *composerState) {
@@ -490,32 +489,33 @@ func (v *View) applyPendingDraft(pending *domainmail.PendingDraftCreation, err e
 // two exits: check Drafts for the draft, or dismiss the notice after checking
 // by hand. id keys the banner, so the composer and the page can both show it.
 func (v *View) buildPendingDraftBanner(id string) {
-	if v.pendingDraft == nil {
-		return
-	}
+	const msg = "A draft save may have created a draft on the server. Check Drafts before saving it again. The app does not retry it."
 	p := theme.Of()
-	msg := "A draft save may have created a draft on the server. Check Drafts before saving it again. The app does not retry it."
-	busy := v.draftBusy || (v.composer != nil && v.composer.inFlight)
-	// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key(id).
-		Role(ui.RoleAlert).
-		Label(msg).
-		Style(s.Padding(theme.SpaceM), s.Gap(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Warning.Base), s.Radius(theme.RadiusCard)).
-		Children(func() {
-			ui.Text(msg)
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("Started: "+v.pendingDraft.CreatedAt().Format(time.RFC3339)).
-				Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-			ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
-				ui.Button("Check Drafts").Key(id + "-check").
-					Disabled(busy || !v.draftWritesSupported()).
-					OnClick(v.recoverPendingDraft)
-				ui.Button("Dismiss notice").Key(id + "-dismiss").
-					Disabled(busy).
-					OnClick(v.dismissPendingDraft)
+	busy := func() bool { return v.draftBusy || (v.composer != nil && v.composer.inFlight) }
+	started := func() string {
+		if v.pendingDraft == nil {
+			return ""
+		}
+		return "Started: " + v.pendingDraft.CreatedAt().Format(time.RFC3339)
+	}
+	v.show(func() bool { return v.pendingDraft != nil }, func() {
+		ui.Column().Key(id).
+			Role(ui.RoleAlert).
+			Label(msg).
+			Style(s.Padding(theme.SpaceM), s.Gap(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Warning.Base), s.Radius(theme.RadiusCard)).
+			Children(func() {
+				ui.Text(msg)
+				ui.Text(live(v, started)).Style(mutedCaption)
+				ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
+					ui.Button("Check Drafts").Key(id + "-check").
+						Disabled(live(v, func() bool { return busy() || !v.draftWritesSupported() })).
+						OnClick(v.act(v.recoverPendingDraft))
+					ui.Button("Dismiss notice").Key(id + "-dismiss").
+						Disabled(live(v, busy)).
+						OnClick(v.act(v.dismissPendingDraft))
+				})
 			})
-		})
+	})
 }
 
 // recoverPendingDraft looks in Drafts for the draft the uncertain create

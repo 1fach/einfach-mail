@@ -3,7 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
-
+	"fmt"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -61,7 +61,8 @@ type SignatureEditorOptions struct {
 
 // SignatureEditor is the Settings card that edits one account's plain-text
 // signature. The text is edited freely and stored only on an explicit save.
-// Its methods run on the UI thread.
+// Its methods run on the UI thread. rev tells the bindings that a plain field
+// changed; draft is what the field edits.
 type SignatureEditor struct {
 	opts   SignatureEditorOptions
 	ctx    context.Context
@@ -70,7 +71,8 @@ type SignatureEditor struct {
 
 	status signatureStatus
 	saved  domainmail.Signature
-	draft  string
+	draft  *ui.Signal[string]
+	rev    components.Revision
 
 	notice      signatureNotice
 	noticeDraft string
@@ -79,7 +81,7 @@ type SignatureEditor struct {
 // NewSignatureEditor returns an editor and starts reading the saved signature.
 func NewSignatureEditor(opts SignatureEditorOptions) *SignatureEditor {
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &SignatureEditor{opts: opts, ctx: ctx, cancel: cancel}
+	e := &SignatureEditor{opts: opts, ctx: ctx, cancel: cancel, draft: ui.NewSignal("")}
 	workflow := opts.Workflow
 	go func() {
 		signature, err := workflow.LoadSignature(ctx)
@@ -88,7 +90,8 @@ func NewSignatureEditor(opts SignatureEditorOptions) *SignatureEditor {
 				e.status = signatureLoadFailed
 				return
 			}
-			e.saved, e.draft, e.status = signature, signature.Text(), signatureReady
+			e.saved, e.status = signature, signatureReady
+			e.draft.Set(signature.Text())
 		})
 	}()
 	return e
@@ -106,17 +109,29 @@ func (e *SignatureEditor) post(fn func()) {
 			return
 		}
 		fn()
+		e.rev.Bump()
 	})
 }
 
 // loaded reports whether the saved signature finished loading, or failed to.
 func (e *SignatureEditor) loaded() bool { return e.status != signatureLoading }
 
+// live makes read a function for a binding, which follows the editor.
+func (e *SignatureEditor) live(read func() bool) func() bool {
+	return func() bool {
+		e.rev.Follow()
+		return read()
+	}
+}
+
+// changed reports whether the draft is a valid signature other than the saved one.
+func (e *SignatureEditor) changed() bool {
+	parsed, err := domainmail.ParseSignature(e.draft.Get())
+	return err == nil && parsed.Text() != e.saved.Text()
+}
+
 // Build renders the signature card.
 func (e *SignatureEditor) Build() {
-	parsed, parseErr := domainmail.ParseSignature(e.draft)
-	editable := e.status == signatureReady || e.status == signatureSaving
-	dirty := parseErr == nil && parsed.Text() != e.saved.Text()
 	pad := func(build func()) func() {
 		return func() {
 			ui.Column().Key("body").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceS)).Children(build)
@@ -125,80 +140,95 @@ func (e *SignatureEditor) Build() {
 	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "signature",
 		Label: "Email signature",
-		Rows: []components.InsetRow{
+		Rows: components.Fixed([]components.InsetRow{
 			{ID: "header", Build: func() {
 				components.PreferenceRow(components.PreferenceRowSpec{
 					ID:          "row",
 					Title:       "Email signature",
-					Description: signatureHelpText,
+					Description: components.Fixed(signatureHelpText),
 				})
 			}},
-			{ID: "field", Build: pad(func() { e.buildField(editable) })},
-			{ID: "status", Build: pad(func() { e.buildStatus(parsed, parseErr) })},
+			{ID: "field", Build: pad(e.buildField)},
+			{ID: "status", Build: pad(e.buildStatus)},
 			{ID: "save", Build: pad(func() {
 				ui.PrimaryButton("Save signature").Key("signature-save").
-					Disabled(e.status != signatureReady || !dirty).
+					Disabled(e.live(func() bool { return e.status != signatureReady || !e.changed() })).
 					OnClick(e.save)
 			})},
-		},
+		}),
 	})
 }
 
-func (e *SignatureEditor) buildField(editable bool) {
+func (e *SignatureEditor) buildField() {
 	ui.Field("Signature", func() {
-		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep e.draft in a *ui.Signal and pass it
-		ui.TextArea(&e.draft).
+		ui.TextArea(e.draft).
 			Placeholder(signatureFieldPlaceholder).Key("signature-input").
 			Label("Signature").
 			Style(s.Height(signatureFieldHeight)).
-			Disabled(!editable)
+			Disabled(e.live(func() bool { return e.status != signatureReady && e.status != signatureSaving }))
 	})
 }
 
-func (e *SignatureEditor) buildStatus(parsed domainmail.Signature, parseErr error) {
-	p := theme.Of()
-	count := utf8.RuneCountInString(e.draft)
-	if parseErr == nil {
-		count = utf8.RuneCountInString(parsed.Text())
-	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case e.status == signatureLoading:
-		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(signatureLoadingMessage).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-		return
-	case e.status == signatureLoadFailed:
-		e.buildNotice(signatureLoadFailedMessage, theme.ToneError)
-		return
-	}
-	// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Textf(signatureCounterFormat, count, domainmail.MaxSignatureRunes).
-		Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-	switch {
-	case errors.Is(parseErr, domainmail.ErrSignatureTooLong):
-		e.buildNotice(signatureTooLongMessage, theme.ToneError)
-	case parseErr != nil:
-		e.buildNotice(signatureInvalidMessage, theme.ToneError)
-	case e.notice != signatureNoNotice && e.noticeDraft == e.draft:
-		switch e.notice {
-		case signatureSaved:
-			e.buildNotice(signatureSavedMessage, theme.ToneSuccess)
-		case signatureRemoved:
-			e.buildNotice(signatureRemovedMessage, theme.ToneSuccess)
-		case signatureSaveFailed:
-			e.buildNotice(signatureSaveFailedMessage, theme.ToneError)
-		}
-	}
+func (e *SignatureEditor) buildStatus() {
+	ui.Show(e.live(func() bool { return e.status == signatureLoading }), func() {
+		ui.Text(signatureLoadingMessage).Style(mutedCaption)
+	})
+	ui.Show(e.live(func() bool { return e.status == signatureReady || e.status == signatureSaving }), func() {
+		ui.Text(e.counter).Style(mutedCaption)
+	})
+	ui.Show(func() bool { return e.noticeBar().Message != "" }, func() {
+		components.InfoBar(e.noticeBar)
+	})
 }
 
-func (e *SignatureEditor) buildNotice(message string, tone theme.Tone) {
-	components.InfoBar(components.InfoBarSpec{
+// counter says how much of the longest signature the draft takes.
+func (e *SignatureEditor) counter() string {
+	draft := e.draft.Get()
+	if parsed, err := domainmail.ParseSignature(draft); err == nil {
+		draft = parsed.Text()
+	}
+	return fmt.Sprintf(signatureCounterFormat, utf8.RuneCountInString(draft), domainmail.MaxSignatureRunes)
+}
+
+// noticeBar is the bar under the field, which has no message when there is
+// nothing to say.
+func (e *SignatureEditor) noticeBar() components.InfoBarSpec {
+	e.rev.Follow()
+	message, tone := e.noticeText()
+	return components.InfoBarSpec{
 		ID:              signatureNoticeKey,
 		Tone:            tone,
 		Message:         message,
 		Alert:           tone == theme.ToneError,
 		AccessibleLabel: message,
-	})
+	}
+}
+
+func (e *SignatureEditor) noticeText() (string, theme.Tone) {
+	draft := e.draft.Get()
+	_, err := domainmail.ParseSignature(draft)
+	switch {
+	case e.status == signatureLoading:
+		return "", theme.ToneInfo
+	case e.status == signatureLoadFailed:
+		return signatureLoadFailedMessage, theme.ToneError
+	case errors.Is(err, domainmail.ErrSignatureTooLong):
+		return signatureTooLongMessage, theme.ToneError
+	case err != nil:
+		return signatureInvalidMessage, theme.ToneError
+	case e.noticeDraft != draft:
+		return "", theme.ToneInfo
+	}
+	switch e.notice {
+	case signatureSaved:
+		return signatureSavedMessage, theme.ToneSuccess
+	case signatureRemoved:
+		return signatureRemovedMessage, theme.ToneSuccess
+	case signatureSaveFailed:
+		return signatureSaveFailedMessage, theme.ToneError
+	default:
+		return "", theme.ToneInfo
+	}
 }
 
 // save stores the validated draft. An empty draft removes the signature.
@@ -206,13 +236,14 @@ func (e *SignatureEditor) save() {
 	if e.status != signatureReady {
 		return
 	}
-	draft := e.draft
+	draft := e.draft.Peek()
 	signature, err := domainmail.ParseSignature(draft)
 	if err != nil {
 		return
 	}
 	e.status = signatureSaving
 	e.notice = signatureNoNotice
+	e.rev.Bump()
 	workflow, ctx := e.opts.Workflow, e.ctx
 	go func() {
 		saveErr := workflow.SaveSignature(ctx, signature)
@@ -228,9 +259,9 @@ func (e *SignatureEditor) save() {
 			if signature.IsEmpty() {
 				e.notice = signatureRemoved
 			}
-			if e.draft == draft {
-				e.draft = signature.Text()
-				e.noticeDraft = e.draft
+			if e.draft.Peek() == draft {
+				e.noticeDraft = signature.Text()
+				e.draft.Set(e.noticeDraft)
 			}
 		})
 	}()
