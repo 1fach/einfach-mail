@@ -85,13 +85,16 @@ func (v *View) Refresh() {
 	if v.workflow == nil || v.syncStatus.isActive() || v.messageUpdateInProgress() {
 		return
 	}
-	v.syncGen++
-	gen := v.syncGen
-	v.syncTaskActive = true
-	v.syncStatus = syncSyncing
-	v.syncErr = nil
 	workflow := v.workflow
 	ctx := v.rootCtx
+	var gen uint64
+	v.commit(func() {
+		v.syncGen++
+		gen = v.syncGen
+		v.syncTaskActive = true
+		v.syncStatus = syncSyncing
+		v.syncErr = nil
+	})
 
 	go func() {
 		v.runSynchronization(ctx, gen, workflow)
@@ -452,9 +455,12 @@ func (v *View) syncFailureMessage(now time.Time) string {
 	return msg + " Mail needs a successful sync. Sync mail retries it."
 }
 
-// buildSyncFailureNotice shows the failed sync above the panes it affects, with
-// the action that retries it.
-func (v *View) buildSyncFailureNotice(now time.Time) {
+// syncFailureNotice says a sync failed, above the panes it affects, with the
+// action that retries it.
+func (v *View) syncFailureNotice(now time.Time) (components.InfoBarSpec, bool) {
+	if v.syncStatus != syncFailed {
+		return components.InfoBarSpec{}, false
+	}
 	msg := v.syncFailureMessage(now)
 	spec := components.InfoBarSpec{
 		ID:              "mail-sync-failure",
@@ -464,7 +470,7 @@ func (v *View) buildSyncFailureNotice(now time.Time) {
 		AccessibleLabel: msg,
 	}
 	v.addSyncAction(&spec)
-	components.InfoBar(spec)
+	return spec, true
 }
 
 // addSyncAction adds the Sync mail action when a sync can start, as the header

@@ -3,6 +3,8 @@ package mail
 import (
 	"errors"
 
+	"github.com/egoist/mygo/ui"
+
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -17,7 +19,7 @@ import (
 // close button and no timeout: an uncertain write, a first sync, a sign-in or
 // permission problem. Nothing is ever retried for the user.
 
-// notify queues a status toast for the next build. A later one replaces it,
+// notify queues a status toast for the main window. A later one replaces it,
 // because the window shows one at a time.
 func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
@@ -37,18 +39,23 @@ func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
 // showInFolderLabel is the follow-up of a toast that says where something went.
 const showInFolderLabel = "Show in folder"
 
-// flushToast announces the results that finished since the last build and shows
-// the newest status toast. It runs at the start of a build, on the UI thread.
-func (v *View) flushToast() {
-	v.announceFeedback()
-	spec := v.pendingToast
-	if spec == nil {
-		return
-	}
-	v.pendingToast = nil
-	spec.OnClose = func() { v.toastShowing = false }
-	v.toastShowing = true
-	components.ShowStatusToast(*spec)
+// buildToasts shows each queued status toast in the window being built, the main
+// one, whichever window the result came from.
+func (v *View) buildToasts() {
+	queued := live(v, func() *components.StatusToastSpec { return v.pendingToast })
+	ui.Watch(queued, func(spec, _ *components.StatusToastSpec) {
+		if spec == nil {
+			return
+		}
+		shown := *spec
+		shown.OnAction = v.act(spec.OnAction)
+		shown.OnClose = v.act(func() { v.toastShowing = false })
+		v.commit(func() {
+			v.pendingToast = nil
+			v.toastShowing = true
+		})
+		components.ShowStatusToast(shown)
+	})
 }
 
 // announceFeedback turns each finished message result into a toast, once. A
