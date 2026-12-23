@@ -53,6 +53,9 @@ type Options struct {
 	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
 	// app rail can show its quiet dot. Nil does nothing.
 	SetUnread func(has bool)
+	// PopoutHost opens the composer and the open message in windows of their
+	// own. Nil leaves both in the main window, without Pop out.
+	PopoutHost PopoutWindowHost
 }
 
 type compactMailPane int
@@ -264,9 +267,50 @@ type messagePickerDialogState struct {
 	focus       components.FocusGroup[domainshared.FolderID]
 }
 
+// readerSurface is the state of one place that reads a message: the reading
+// pane, or a pop-out reader window. The View points at the surface that is
+// building or acting, so the reader code reads and writes it through the View
+// and a popped-out reader keeps its own message, rendered HTML and link menu.
+type readerSurface struct {
+	detail messageDetailState
+	// openHTMLGen and openAttachGen guard the results of HTML and attachment
+	// work for the message the surface shows. confirmOpenAttach is the
+	// confirmation of opening a saved attachment, and confirmOpenAttachPath
+	// the file it would open.
+	openHTMLGen           uint64
+	openAttachGen         uint64
+	confirmOpenAttach     bool
+	confirmOpenAttachPath string
+	// linksOpen is whether the Links menu shows, and hoveredLink the destination of
+	// the body link under the pointer or the keyboard focus in the build that
+	// is running. Neither is kept across builds. linksButtonBuilt is whether the
+	// build that is running built the Links button.
+	linksOpen        bool
+	linksButtonBuilt bool
+	hoveredLink      string
+}
+
 // View renders the Mail navigation sidebar, responsive list/reader panes,
 // folder management dialogs, and composer, satisfying workspace.FeaturePane.
 type View struct {
+	*readerSurface
+
+	// composerWindow is the window the composer is popped out into, and nil
+	// while it sits in the reading pane. composerPopGen is the open message
+	// generation when it was popped out: the reading pane shows its
+	// placeholder until another message is opened.
+	composerWindow PopoutWindow
+	composerPopGen uint64
+	// popped is the reader window, and surface the surface that is building or
+	// acting for it, nil for the reading pane. dialogSurface is the surface whose
+	// window shows the open message dialogs, nil for the main window.
+	popped        *poppedReaderState
+	surface       *poppedReaderState
+	dialogSurface *poppedReaderState
+	// popoutSeen is the state the pop-out windows last drew, so a change made in
+	// one window redraws the others.
+	popoutSeen popoutSnapshot
+
 	opts           Options
 	account        appaccount.ConnectedAccount
 	workflow       *appmail.MailWorkflow
@@ -302,19 +346,14 @@ type View struct {
 	signature       domainmail.Signature
 	signatureLoaded bool
 
-	listState             messageListState
-	listErr               error
-	listWidth             float32
-	compactPane           compactMailPane
-	folderWriteSyncReq    bool
-	writeRecovery         writeRecoveryReason
-	detail                messageDetailState
-	openMessageGen        uint64
-	openHTMLGen           uint64
-	openAttachGen         uint64
-	confirmOpenAttach     bool
-	confirmOpenAttachPath string
-	messageUpdateActive   bool
+	listState           messageListState
+	listErr             error
+	listWidth           float32
+	compactPane         compactMailPane
+	folderWriteSyncReq  bool
+	writeRecovery       writeRecoveryReason
+	openMessageGen      uint64
+	messageUpdateActive bool
 
 	readStateFeedback      messageWriteStatus
 	flagFeedback           messageWriteStatus
@@ -355,15 +394,8 @@ type View struct {
 	newMailFocus ui.Handle
 	backFocus    ui.Handle
 
-	// linksOpen is whether the Links menu shows, and hoveredLink the destination of
-	// the body link under the pointer or the keyboard focus in the build that
-	// is running. Neither is kept across builds.
-	linksOpen bool
-	// linksButtonBuilt is whether the build that is running built the Links
-	// button. toastShowing is whether a status toast is on screen.
-	linksButtonBuilt bool
-	toastShowing     bool
-	hoveredLink      string
+	// toastShowing is whether a status toast is on screen.
+	toastShowing bool
 
 	// unreadPublished is the Inbox unread state the workspace was last told.
 	unreadPublished *bool
@@ -387,6 +419,7 @@ func NewView(opts Options) *View {
 	}
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	v := &View{
+		readerSurface:      &readerSurface{},
 		opts:               opts,
 		account:            opts.Account,
 		workflow:           opts.Workflow,
@@ -458,7 +491,7 @@ func (v *View) CanNavigateAway() bool {
 	if v.draftBusy {
 		return false
 	}
-	if v.detail.attachSaveActive {
+	if v.detail.attachSaveActive || (v.popped != nil && v.popped.detail.attachSaveActive) {
 		return false
 	}
 	if v.composer != nil && v.composer.inFlight {
@@ -474,6 +507,8 @@ func (v *View) Close() {
 	v.pendingUpdates = nil
 	v.mu.Unlock()
 
+	// No pop-out window, and none of the message it holds, outlives the view.
+	v.closePopouts()
 	v.syncGen++
 	v.openMessageGen++
 	v.openHTMLGen++
@@ -568,6 +603,9 @@ func (v *View) postUI(fn func()) {
 		}
 		fn()
 		v.publishUnread()
+		// A result that finished in the background may change what a pop-out
+		// window shows, and no event of its own reaches that window.
+		v.invalidatePopouts()
 	}
 	if v.opts.PostUI != nil {
 		v.opts.PostUI(wrapped)
