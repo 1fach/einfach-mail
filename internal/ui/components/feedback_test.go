@@ -146,7 +146,7 @@ func TestSuccessToastWithAnActionStaysLongEnoughToReachIt(t *testing.T) {
 	app := &feedbackApp{}
 	tt := ui.NewTester(app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Saved to Downloads", ActionLabel: "Show in folder", OnAction: app.action()})
-	tt.Advance(statusToastActionTime - 2*time.Second)
+	tt.Advance(6 * time.Second)
 	if !tt.HasText("Saved to Downloads") {
 		t.Fatal("the toast with an action left before the 8 s an action toast gets")
 	}

@@ -200,3 +200,64 @@ func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 	mustRole(t, tt, ui.RoleText, "finance@example.test")
 	mustRole(t, tt, ui.RoleGroup, "Link destination mailto:finance@example.test?subject=Budget")
 }
+
+// tailInkMatch returns the share of the dark text pixels in the last tail px of
+// the host drawn in a wide pane that the host drawn in a pane of the given
+// width draws as well, give or take a pixel across. Text at the end of the
+// host matches; any other text there does not.
+func tailInkMatch(t *testing.T, a appearance, raw, host string, pane int, tail float32) float32 {
+	t.Helper()
+	whole := ui.NewTesterWith(newLinkPillApp(t, raw).view, 1800, 400, a.options())
+	narrow := ui.NewTesterWith(newLinkPillApp(t, raw).view, pane, 400, a.options())
+	w, n := mustRole(t, whole, ui.RoleText, host).Bounds, mustRole(t, narrow, ui.RoleText, host).Bounds
+	wi, ni := whole.Image(), narrow.Image()
+	var best float32
+	for shift := -6; shift <= 6; shift++ {
+		ink, hit := 0, 0
+		for dy := 0; dy < int(w.H); dy++ {
+			for dx := 1; dx <= int(tail); dx++ {
+				if wi.RGBAAt(int(w.X+w.W)-dx, int(w.Y)+dy).G >= 128 {
+					continue
+				}
+				ink++
+				if ni.RGBAAt(int(n.X+n.W)-dx+shift, int(n.Y)+dy).G < 128 {
+					hit++
+				}
+			}
+		}
+		best = max(best, float32(hit)/float32(ink))
+	}
+	return best
+}
+
+func TestLinkStatusPillCutsAHostThatCannotFitAtItsStartInANarrowPane(t *testing.T) {
+	raw := "https://accounts.bank.example.test.secure-login-secure-login-secure-login-evil.example.test/teams/finance/planning/2027/q1/review"
+	link, ok := FormatLinkPreview(raw)
+	if !ok {
+		t.Fatal("link refused")
+	}
+	for _, tc := range []struct {
+		scale float32
+		pane  int
+	}{{1, 300}, {1, 360}, {1.5, 300}, {1.5, 420}} {
+		a := appearance{scale: tc.scale}
+		tail := widthOf2(t, a, "https://evil.example.test/a", "evil.example.test")
+		app := newLinkPillApp(t, raw)
+		tt := ui.NewTesterWith(app.view, tc.pane, 400, a.options())
+		pill := mustRole(t, tt, ui.RoleGroup, "Link destination "+link.String()).Bounds
+		host := mustRole(t, tt, ui.RoleText, link.Host).Bounds
+		if host.X+host.W > pill.X+pill.W {
+			t.Errorf("%vx in %d px: host ends at %v, past the pill's end %v", tc.scale, tc.pane, host.X+host.W, pill.X+pill.W)
+		}
+		if got := tailInkMatch(t, a, raw, link.Host, tc.pane, tail); got < 0.97 {
+			t.Errorf("%vx in %d px: only %.0f%% of the host's last %v px match the end of the real host, want its trailing domain drawn whole", tc.scale, tc.pane, got*100, tail)
+		}
+	}
+}
+
+// widthOf2 is like widthOf, at an appearance.
+func widthOf2(t *testing.T, a appearance, raw, name string) float32 {
+	t.Helper()
+	tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, 1800, 400, a.options())
+	return mustRole(t, tt, ui.RoleText, name).Bounds.W
+}
