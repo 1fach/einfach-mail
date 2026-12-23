@@ -149,6 +149,13 @@ func (v *View) actIn(pane *readerPane, change func()) func() {
 	})
 }
 
+// messageDialogOpen reports whether a Move, Copy, Categories or permanent
+// delete dialog is open. They share one dialogPane, so a second one would pull
+// the first into the other window.
+func (v *View) messageDialogOpen() bool {
+	return v.messagePicker.open || v.categoryPicker.open || v.permanentDelete.confirmOpen
+}
+
 // readerFolder is the folder of the pane's own message for a pop-out reader,
 // because the main window may have moved on.
 func (v *View) readerFolder(pane *readerPane) domainmail.FolderReference {

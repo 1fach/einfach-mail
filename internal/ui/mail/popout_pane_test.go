@@ -1,11 +1,14 @@
 package mail
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	applicationtest "einfach-mail/internal/application/applicationtest"
+	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 )
@@ -13,8 +16,9 @@ import (
 // A window's own state stays in its own readerPane. These tests start work in
 // the reader window and look at which pane, and which window, it lands in.
 
-// poppedAttachment is the reader window of message r1, which has one
-// attachment. Saving it waits on gate.
+// poppedAttachment is message r1, which has one attachment, in the main
+// window until pop is called and then in the reader window. Saving it waits on
+// gate.
 type poppedAttachment struct {
 	h     *popoutHarness
 	w     *fakePopoutWindow
@@ -25,7 +29,7 @@ type poppedAttachment struct {
 
 const attachmentRow = "Bob <bob@example.test>. Original Topic"
 
-func newPoppedAttachment(t *testing.T) *poppedAttachment {
+func newOpenAttachment(t *testing.T) *poppedAttachment {
 	t.Helper()
 	var first domainmail.Message
 	h := newPopoutHarnessWith(t, func(h *mailTestHarness) (domainmail.Message, domainmail.MessageBody) {
@@ -44,8 +48,20 @@ func newPoppedAttachment(t *testing.T) *poppedAttachment {
 
 	h.read(t, attachmentRow, "r1")
 	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.attachState == attachLoaded }, "the attachment list")
-	click(t, h.tt, popOutLabel)
-	return &poppedAttachment{h: h, w: h.host.only(), att: att, files: files, gate: gate}
+	return &poppedAttachment{h: h, att: att, files: files, gate: gate}
+}
+
+func (p *poppedAttachment) pop(t *testing.T) {
+	t.Helper()
+	click(t, p.h.tt, popOutLabel)
+	p.w = p.h.host.only()
+}
+
+func newPoppedAttachment(t *testing.T) *poppedAttachment {
+	t.Helper()
+	p := newOpenAttachment(t)
+	p.pop(t)
+	return p
 }
 
 func (p *poppedAttachment) startSave() {
@@ -203,5 +219,182 @@ func TestClosingTheReaderWindowTakesItsDialogWithIt(t *testing.T) {
 	}
 	if h.view.dialogPane != h.view.mainReader {
 		t.Error("the dialogs still belong to a window that closed")
+	}
+}
+
+// messageDialogOpeners are the four ways to open a dialog about the message a
+// pane shows. They share one dialogPane.
+func messageDialogOpeners(h *popoutHarness) map[string]func(pane *readerPane) {
+	return map[string]func(pane *readerPane){
+		"Move…": func(pane *readerPane) { h.view.openMessagePicker(pane, false) },
+		"Copy…": func(pane *readerPane) { h.view.openMessagePicker(pane, true) },
+		"Categories…": func(pane *readerPane) {
+			id, _ := pane.selectedMessageID()
+			h.view.openCategoryPicker(pane, id)
+		},
+		"Delete permanently": func(pane *readerPane) { h.view.askPermanentDelete(pane) },
+	}
+}
+
+func (h *popoutHarness) closeMessageDialogs() {
+	h.view.commit(func() {
+		h.view.messagePicker.open = false
+		h.view.categoryPicker.open = false
+		h.view.permanentDelete.confirmOpen = false
+		h.view.dialogPane = h.view.mainReader
+	})
+}
+
+// twoDeletedMessages pops out d1 and opens d2 in the main window. Both are in
+// Deleted Items.
+func twoDeletedMessages(t *testing.T) *popoutHarness {
+	t.Helper()
+	h := newPopoutHarness(t)
+	for _, id := range []string{"d1", "d2"} {
+		m := categorized(t, makeTestMessage(h.deletedRef, id, "Alice", "alice@example.test", "Synthetic "+id, "Preview", h.now.Add(-time.Hour),
+			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]()), "Urgent")
+		h.cache.SeedMessage(m, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for "+id)))
+	}
+	h.waitSynced(t, h.tt)
+	click(t, h.tt, "Deleted Items")
+	h.read(t, "Alice <alice@example.test>. Synthetic d1", "d1")
+	click(t, h.tt, popOutLabel)
+	h.read(t, "Alice <alice@example.test>. Synthetic d2", "d2")
+	return h
+}
+
+func TestEveryMessageDialogOpensInTheWindowThatAsksWhenNoneIsOpen(t *testing.T) {
+	h := twoDeletedMessages(t)
+	for name, open := range messageDialogOpeners(h) {
+		for paneName, pane := range map[string]*readerPane{"main": h.view.mainReader, "reader": h.view.popped} {
+			h.view.commit(func() { open(pane) })
+			if !h.view.messageDialogOpen() || h.view.dialogPane != pane {
+				t.Errorf("%s from the %s window: open=%v in that window=%v", name, paneName, h.view.messageDialogOpen(), h.view.dialogPane == pane)
+			}
+			h.closeMessageDialogs()
+		}
+	}
+}
+
+func TestADialogOfOneWindowStaysWhenTheOtherWindowAsksForAnother(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		owner, asker func(h *popoutHarness) *readerPane
+		ownerMessage string
+	}{
+		{"reader window then main window", func(h *popoutHarness) *readerPane { return h.view.popped }, func(h *popoutHarness) *readerPane { return h.view.mainReader }, "message-d1"},
+		{"main window then reader window", func(h *popoutHarness) *readerPane { return h.view.mainReader }, func(h *popoutHarness) *readerPane { return h.view.popped }, "message-d2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := twoDeletedMessages(t)
+			owner, asker := tc.owner(h), tc.asker(h)
+			h.view.commit(func() { h.view.askPermanentDelete(owner) })
+			if !h.view.permanentDelete.confirmOpen || h.view.dialogPane != owner {
+				t.Fatal("setup: the confirmation did not open in its own window")
+			}
+			for name, open := range messageDialogOpeners(h) {
+				h.view.commit(func() { open(asker) })
+				if h.view.dialogPane != owner {
+					t.Errorf("%s from the other window took the dialogs away from their window", name)
+				}
+				if got := h.view.permanentDelete.target.messageID.Value(); got != tc.ownerMessage || !h.view.permanentDelete.confirmOpen {
+					t.Errorf("%s from the other window changed the confirmation: target=%q open=%v", name, got, h.view.permanentDelete.confirmOpen)
+				}
+				if h.view.messagePicker.open || h.view.categoryPicker.open {
+					t.Errorf("%s from the other window opened a second dialog", name)
+				}
+			}
+			h.tt.Frame()
+			h.host.only().tester().Frame()
+			inMain := roleOf(h.tt, ui.RoleAlertDialog, "Delete this message permanently?")
+			inReader := roleOf(h.host.only().tester(), ui.RoleAlertDialog, "Delete this message permanently?")
+			if inMain != (owner == h.view.mainReader) || inReader != (owner == h.view.popped) {
+				t.Errorf("confirmation shown in main window=%v reader window=%v, want it only in the owner's window", inMain, inReader)
+			}
+		})
+	}
+}
+
+func TestEverySaveEndReleasesTheNavigationLock(t *testing.T) {
+	signIn := errors.Join(errors.New("rejected"), appshared.ErrSignInRequired)
+	for name, fail := range map[string]func(p *poppedAttachment){
+		"picker error":   func(p *poppedAttachment) { p.files.saveErr = errors.New("picker failed") },
+		"picker cancel":  func(p *poppedAttachment) { p.files.saveChosen = false },
+		"write error":    func(p *poppedAttachment) { p.files.writeErr = errors.New("disk full") },
+		"saved":          func(p *poppedAttachment) {},
+		"download error": func(p *poppedAttachment) { p.h.provider.AttachmentBytesByID = nil },
+		"sign-in error": func(p *poppedAttachment) {
+			p.h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+				return nil, signIn
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPoppedAttachment(t)
+			fail(p)
+			p.startSave()
+			if p.h.view.CanNavigateAway() {
+				t.Fatal("CanNavigateAway() = true while the save runs")
+			}
+			close(p.gate)
+			waitMailUntil(t, p.h.tt, func() bool {
+				return p.h.view.CanNavigateAway() && !p.h.view.popped.detail.attachSaveActive
+			}, "the save to end")
+			// A second decrement would arrive after the first one.
+			for range 20 {
+				p.h.tt.Frame()
+				time.Sleep(2 * time.Millisecond)
+			}
+			if got := p.h.view.attachSavesInFlight; got != 0 {
+				t.Errorf("attachSavesInFlight = %d after the save ended", got)
+			}
+			if !p.h.view.CanNavigateAway() {
+				t.Error("CanNavigateAway() = false after the save ended")
+			}
+		})
+	}
+}
+
+func TestPoppingOutDuringAMainWindowSaveLeavesTheReaderWindowUnlocked(t *testing.T) {
+	p := newOpenAttachment(t)
+	p.h.view.commit(func() { p.h.view.startSaveAttachment(p.h.view.mainReader, p.att) })
+	if !p.h.view.mainReader.detail.attachSaveActive {
+		t.Fatal("setup: the save did not start in the main window")
+	}
+	p.pop(t)
+
+	popped := p.h.view.popped.detail
+	if popped.attachSaveActive || popped.attachSaveID != "" {
+		t.Fatalf("the reader window copied the save lock: active=%v id=%q", popped.attachSaveActive, popped.attachSaveID)
+	}
+	wt := p.w.tester()
+	wt.Frame()
+	if save, ok := wt.AccessByRole(ui.RoleButton, "Save…"); !ok || save.Disabled {
+		t.Errorf("the reader window's Save… = %+v (found %v), want it enabled", save, ok)
+	}
+	close(p.gate)
+	waitMailUntil(t, p.h.tt, func() bool { return p.h.view.CanNavigateAway() }, "the save to end")
+}
+
+func TestDockBackIsNotBlockedWhenTheReadingPaneAlreadyShowsThatMessage(t *testing.T) {
+	h := newPopoutHarness(t)
+	w := poppedReader(t, h)
+	click(t, h.tt, "Sent Items")
+	waitMailUntil(t, h.tt, func() bool {
+		return h.view.selectedFolder != nil && *h.view.selectedFolder == h.sentRef && h.view.listState == listReady
+	}, "Sent Items to load")
+	// A search hit from another folder shows its message in the reading pane
+	// while the list keeps the folder that was selected.
+	h.view.commit(func() {
+		h.view.mainReader.detail = h.view.popped.detail
+		h.view.messageUpdateActive = true
+	})
+
+	if action := h.view.readerWindowAction(h.view.popped); action == nil || action.Disabled {
+		t.Fatalf("Dock back action = %+v, want it enabled when no folder switch is needed", action)
+	}
+	h.view.commit(h.view.dockReader)
+	if !w.closed || h.view.popped != nil {
+		t.Fatal("Dock back stayed blocked although the reading pane already shows the message")
 	}
 }

@@ -242,6 +242,9 @@ func (v *View) categoriesCommands(pane *readerPane, msgID domainshared.MessageID
 // openCategoryPicker also lists the message's categories that the catalog
 // lacks, so none of them is dropped by accident.
 func (v *View) openCategoryPicker(pane *readerPane, msgID domainshared.MessageID) {
+	if v.messageDialogOpen() {
+		return
+	}
 	if v.selectedFolder == nil || v.messageUpdateInProgress() ||
 		!v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetCategories) {
 		return

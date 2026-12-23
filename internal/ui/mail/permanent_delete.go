@@ -86,6 +86,9 @@ func (v *View) permanentDeleteCommands(pane *readerPane, msgID domainshared.Mess
 }
 
 func (v *View) askPermanentDelete(pane *readerPane) {
+	if v.messageDialogOpen() {
+		return
+	}
 	if v.selectedFolder == nil || v.workflow == nil || !v.selectedFolderIsDeletedItems() ||
 		!v.mailWriteAllowed(domainaccount.MailActionPermanentDelete) {
 		return

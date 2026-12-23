@@ -1224,6 +1224,9 @@ func (v *View) startWellKnownMove(pane *readerPane, kind domainmail.FolderKind) 
 }
 
 func (v *View) openMessagePicker(pane *readerPane, isCopy bool) {
+	if v.messageDialogOpen() {
+		return
+	}
 	if v.selectedFolder == nil {
 		return
 	}

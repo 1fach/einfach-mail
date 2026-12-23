@@ -331,7 +331,8 @@ type View struct {
 	messageUpdateActive bool
 	// attachSavesInFlight counts the attachment save goroutines still running.
 	// A reader window that closed or docked back mid-save does not end the
-	// save, so the count is the view's, not a pane's.
+	// save, so the count is the view's, not a pane's. It tracks saves for a
+	// live view, because postUI drops the decrement after Close.
 	attachSavesInFlight int
 
 	readStateFeedback      messageWriteStatus
