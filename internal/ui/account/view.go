@@ -18,8 +18,8 @@ var ewsAuthSchemes = []struct {
 	scheme appaccount.EwsAuthScheme
 	label  string
 }{
-	{appaccount.EwsAuthNTLM, "NTLM"},
 	{appaccount.EwsAuthBasic, "Basic"},
+	{appaccount.EwsAuthNTLM, "NTLM"},
 	{appaccount.EwsAuthBearer, "Bearer"},
 }
 
@@ -122,18 +122,6 @@ func (v *View) buildAccountDetails(c *ui.Context) {
 	label := profile.Label()
 	caps := profile.Capabilities()
 
-	var rows []func()
-	rows = append(rows,
-		func() { ui.Text(c, "Provider: "+providerLabel(acc.ProviderKind)) },
-		func() { ui.Text(c, MailAccessSummary(caps.Mail())) },
-		func() { ui.Text(c, CalendarActionsSummary(caps.Calendar())) },
-		func() {
-			ui.Text(c, "Signing out removes the saved sign-in and encrypted account cache from this device.").
-				FontSize(theme.Caption(c)).
-				TextColor(p.TextMuted)
-		},
-	)
-
 	var trailing func()
 	if signOutText := v.signOutLabel(); signOutText != "" {
 		trailing = func() {
@@ -143,14 +131,34 @@ func (v *View) buildAccountDetails(c *ui.Context) {
 				OnClick(v.RequestSignOut)
 		}
 	}
-
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "connected-account",
-		Title:       label,
-		Description: v.connectedAccountDescription(acc),
-		Leading:     func() { ui.Avatar(c, label, nil) },
-		Trailing:    trailing,
-		Rows:        rows,
+	textRow := func(id, text string) components.InsetRow {
+		return components.InsetRow{ID: id, Build: func() {
+			components.PreferenceRow(c, components.PreferenceRowSpec{ID: "row", Title: text})
+		}}
+	}
+	components.InsetGroup(c, components.InsetGroupSpec{
+		ID:    "connected-account",
+		Label: label,
+		Rows: []components.InsetRow{
+			{ID: "identity", Build: func() {
+				components.PreferenceRow(c, components.PreferenceRowSpec{
+					ID:          "row",
+					Title:       label,
+					Description: v.connectedAccountDescription(acc),
+					Leading:     func() { ui.Avatar(c, label, nil) },
+					Trailing:    trailing,
+				})
+			}},
+			textRow("provider", "Provider: "+providerLabel(acc.ProviderKind)),
+			textRow("mail-access", MailAccessSummary(caps.Mail())),
+			textRow("calendar-access", CalendarActionsSummary(caps.Calendar())),
+			{ID: "sign-out-note", Build: func() {
+				components.PreferenceRow(c, components.PreferenceRowSpec{
+					ID:          "row",
+					Description: "Signing out removes the saved sign-in and encrypted account cache from this device.",
+				})
+			}},
+		},
 	})
 
 	canReview := (v.status.Kind == StatusConnected || v.status.Kind == StatusReauthorizationFailed) &&
@@ -210,43 +218,43 @@ func errorsIsIdentityLock(err error) bool {
 }
 
 func (v *View) buildPermissionReviewCard(c *ui.Context) {
-	if v.pendingPermissionReview == nil {
-		components.SettingsCard(c, components.SettingsCardSpec{
-			ID:      "account-permissions",
+	header := func() {
+		components.PreferenceRow(c, components.PreferenceRowSpec{
+			ID:      "row",
 			Title:   "Permissions",
 			Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
 			Trailing: func() {
+				if v.pendingPermissionReview != nil {
+					return
+				}
 				ui.Button(c.Key("review-app-permissions"), "Review sign-in permissions").
 					Disabled(v.workspaceOpening || v.busy).
 					OnClick(func() { v.PreparePermissionReview(appaccount.PermissionCurrent) })
 			},
 		})
-		return
 	}
-	req := *v.pendingPermissionReview
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:      "account-permissions",
-		Title:   "Permissions",
-		Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
-		Rows: []func(){
-			func() {
-				ui.Column(c.Key("permission-review-disclosure")).
-					Role(ui.RoleAlert).
-					Gap(theme.SpaceM).
-					Children(func() {
-						ui.Text(c, PermissionReviewDisclosure(req))
-						ui.Row(c).Gap(theme.SpaceS).Children(func() {
-							ui.PrimaryButton(c.Key("continue-permission-review"), "Continue to Microsoft").
-								Disabled(v.busy || v.workspaceOpening).
-								OnClick(v.ContinuePermissionReview)
-							ui.Button(c.Key("cancel-permission-review"), "Cancel").
-								Disabled(v.busy).
-								OnClick(v.CancelPermissionReview)
-						})
+	rows := []components.InsetRow{{ID: "header", Build: header}}
+	if v.pendingPermissionReview != nil {
+		req := *v.pendingPermissionReview
+		rows = append(rows, components.InsetRow{ID: "review", Build: func() {
+			ui.Column(c.Key("permission-review-disclosure")).
+				Role(ui.RoleAlert).
+				Gap(theme.SpaceM).
+				Padding(theme.SpaceM, theme.SpaceL).
+				Children(func() {
+					ui.Text(c, PermissionReviewDisclosure(req))
+					ui.Row(c).Gap(theme.SpaceS).Children(func() {
+						ui.PrimaryButton(c.Key("continue-permission-review"), "Continue to Microsoft").
+							Disabled(v.busy || v.workspaceOpening).
+							OnClick(v.ContinuePermissionReview)
+						ui.Button(c.Key("cancel-permission-review"), "Cancel").
+							Disabled(v.busy).
+							OnClick(v.CancelPermissionReview)
 					})
-			},
-		},
-	})
+				})
+		}})
+	}
+	components.InsetGroup(c, components.InsetGroupSpec{ID: "account-permissions", Label: "Permissions", Rows: rows})
 }
 
 func (v *View) buildPrimaryArea(c *ui.Context) {
@@ -315,12 +323,18 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 				OnClick(v.ConnectMicrosoft365)
 		}
 	}
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "microsoft365-provider",
-		Title:       "Microsoft 365",
-		Description: "Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser.",
-		Leading:     func() { ui.Icon(c, icons.Envelope).FontSize(theme.Subtitle(c)) },
-		Trailing:    trailing,
+	components.InsetGroup(c, components.InsetGroupSpec{
+		ID:    "microsoft365-provider",
+		Label: "Microsoft 365",
+		Rows: []components.InsetRow{{ID: "provider", Build: func() {
+			components.PreferenceRow(c, components.PreferenceRowSpec{
+				ID:          "row",
+				Title:       "Microsoft 365",
+				Description: "Connect a Microsoft 365 or personal Microsoft account with Microsoft Graph through the system browser.",
+				Leading:     func() { ui.Icon(c, icons.Envelope).FontSize(theme.Subtitle(c)) },
+				Trailing:    trailing,
+			})
+		}}},
 	})
 	if v.services.Microsoft365SetupIssue != SetupIssueNone {
 		components.InfoBar(c, components.InfoBarSpec{
@@ -330,33 +344,47 @@ func (v *View) buildMicrosoft365Card(c *ui.Context) {
 		})
 		return
 	}
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:      "account-requested-access",
-		Title:   "Requested access",
-		Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
-		Rows: []func(){
-			func() {
-				ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access "+
-					"so reading, sending, deleting, and managing mail and calendar events work right away. "+
-					"MailboxSettings.Read only reads your mail category names and colors. "+
-					"Contacts.Read is used to suggest email addresses while composing messages, and reads only contact names and email addresses.")
-			},
+	components.InsetGroup(c, components.InsetGroupSpec{
+		ID:    "account-requested-access",
+		Label: "Requested access",
+		Rows: []components.InsetRow{
+			{ID: "header", Build: func() {
+				components.PreferenceRow(c, components.PreferenceRowSpec{
+					ID:      "row",
+					Title:   "Requested access",
+					Leading: func() { ui.Icon(c, icons.Shield).FontSize(theme.Subtitle(c)) },
+				})
+			}},
+			{ID: "scopes", Build: func() {
+				ui.Column(c.Key("scopes")).Padding(theme.SpaceM, theme.SpaceL).Children(func() {
+					ui.Text(c, "Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access "+
+						"so reading, sending, deleting, and managing mail and calendar events work right away. "+
+						"MailboxSettings.Read only reads your mail category names and colors. "+
+						"Contacts.Read is used to suggest email addresses while composing messages, and reads only contact names and email addresses.")
+				})
+			}},
 		},
 	})
 }
 
 func (v *View) buildExchangeEwsCard(c *ui.Context) {
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "exchange-ews-provider",
-		Title:       "Exchange Server",
-		Description: "Connect to an on-premises Exchange Server with EWS. Enter your mailbox and, optionally, your mail server; the EWS endpoint is discovered for you.",
-		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
-		Trailing: func() {
-			ui.Button(c.Key("connect-exchange-ews"), "Connect Exchange Server…").
-				Bind(&v.connectEwsFocus).
-				Disabled(v.busy || v.services.Workflow == nil).
-				OnClick(v.OpenEwsForm)
-		},
+	components.InsetGroup(c, components.InsetGroupSpec{
+		ID:    "exchange-ews-provider",
+		Label: "Exchange Server",
+		Rows: []components.InsetRow{{ID: "provider", Build: func() {
+			components.PreferenceRow(c, components.PreferenceRowSpec{
+				ID:          "row",
+				Title:       "Exchange Server",
+				Description: "Connect to an on-premises Exchange Server with EWS. Enter your mailbox and, optionally, your mail server; the EWS endpoint is discovered for you.",
+				Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
+				Trailing: func() {
+					ui.Button(c.Key("connect-exchange-ews"), "Connect Exchange Server…").
+						Bind(&v.connectEwsFocus).
+						Disabled(v.busy || v.services.Workflow == nil).
+						OnClick(v.OpenEwsForm)
+				},
+			})
+		}}},
 	})
 }
 
@@ -367,26 +395,39 @@ func (v *View) buildEwsFormCard(c *ui.Context, f *EwsFormState) {
 		f.DiscoveryStatus.isBusy() ||
 		f.DiscoveryStatus.isConfirming()
 
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "exchange-ews-form",
-		Title:       "Exchange Server",
-		Description: "Enter your mailbox details and, if you know it, your mail server hostname, such as mail.example.com. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before contacting or connecting to another host.",
-		Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
-		Rows: []func(){
-			func() {
-				ui.Form(c.Key("ews-form"), func() {
-					v.buildEwsIdentityFields(c, f, inputsDisabled)
-					v.buildEwsMailServerField(c, f, inputsDisabled)
-					v.buildEwsAdvanced(c, f, inputsDisabled)
-					v.buildEwsDiscoveryFeedback(c, f)
-					v.buildEwsFormActions(c, f, inputsDisabled)
-				})
+	ui.Form(c.Key("ews-form"), func() {
+		components.InsetGroup(c, components.InsetGroupSpec{
+			ID:    "exchange-ews-form",
+			Label: "Exchange Server",
+			Rows: []components.InsetRow{
+				{ID: "header", Build: func() {
+					components.PreferenceRow(c, components.PreferenceRowSpec{
+						ID:          "row",
+						Title:       "Exchange Server",
+						Description: "Enter your mailbox details and, if you know it, your mail server hostname, such as mail.example.com. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before contacting or connecting to another host.",
+						Leading:     func() { ui.Icon(c, icons.Server).FontSize(theme.Subtitle(c)) },
+					})
+				}},
+				{ID: "mailbox", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsMailboxField(c, f, inputsDisabled) }) }},
+				{ID: "auth-scheme", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsAuthScheme(c, f, inputsDisabled) }) }},
+				{ID: "username", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsUsernameField(c, f, inputsDisabled) }) }},
+				{ID: "password", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsPasswordField(c, f, inputsDisabled) }) }},
+				{ID: "mail-server", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsMailServerField(c, f, inputsDisabled) }) }},
+				{ID: "advanced", Build: func() { v.buildEwsFieldRow(c, func() { v.buildEwsAdvanced(c, f, inputsDisabled) }) }},
 			},
-		},
+		})
+		v.buildEwsDiscoveryFeedback(c, f)
+		v.buildEwsFormActions(c, f, inputsDisabled)
 	})
 }
 
-func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled bool) {
+// buildEwsFieldRow pads one field of the Exchange Server form as a row of its
+// inset group.
+func (v *View) buildEwsFieldRow(c *ui.Context, build func()) {
+	ui.Column(c.Key("field")).Padding(theme.SpaceM, theme.SpaceL).Gap(theme.SpaceS).Children(build)
+}
+
+func (v *View) buildEwsMailboxField(c *ui.Context, f *EwsFormState, disabled bool) {
 	ui.Field(c, "Mailbox address", func() {
 		ui.TextInput(c.Key("ews-mailbox"), &f.MailboxAddress).
 			Placeholder("name@example.com").
@@ -394,14 +435,36 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 			Disabled(disabled).
 			OnChange(f.mailboxEdited)
 	})
+}
+
+// buildEwsAuthScheme builds the Auth scheme choice as a pill segmented control
+// on its own row, Basic first.
+func (v *View) buildEwsAuthScheme(c *ui.Context, f *EwsFormState, disabled bool) {
+	chosen := ewsAuthIndex(f.AuthScheme)
+	segments := make([]components.PillSegment, len(ewsAuthSchemes))
+	for i, opt := range ewsAuthSchemes {
+		segments[i] = components.PillSegment{Label: opt.label, Disabled: disabled}
+	}
 	ui.Field(c, "Auth scheme", func() {
-		ui.RadioGroup(c.Key("ews-auth-scheme"), func() {
-			for _, opt := range ewsAuthSchemes {
-				ui.Radio(c.Key(opt.label), &f.AuthScheme, opt.scheme, opt.label).
-					Disabled(disabled)
-			}
-		}).Row().Wrap().Gap(theme.SpaceM).Label("Auth scheme")
+		components.PillSegmented(c, components.PillSegmentedSpec{
+			ID:       "ews-auth-scheme",
+			Label:    "Auth scheme",
+			Selected: &chosen,
+			Segments: segments,
+		}).OnChange(func() { f.AuthScheme = ewsAuthSchemes[chosen].scheme })
 	})
+}
+
+func ewsAuthIndex(scheme appaccount.EwsAuthScheme) int {
+	for i, opt := range ewsAuthSchemes {
+		if opt.scheme == scheme {
+			return i
+		}
+	}
+	return 0
+}
+
+func (v *View) buildEwsUsernameField(c *ui.Context, f *EwsFormState, disabled bool) {
 	ui.Field(c, "Username", func() {
 		ui.TextInput(c.Key("ews-username"), &f.Username).
 			Placeholder("name@example.com or DOMAIN\\username").
@@ -409,6 +472,9 @@ func (v *View) buildEwsIdentityFields(c *ui.Context, f *EwsFormState, disabled b
 			Disabled(disabled).
 			OnChange(f.usernameEdited)
 	})
+}
+
+func (v *View) buildEwsPasswordField(c *ui.Context, f *EwsFormState, disabled bool) {
 	ui.Field(c, "Password", func() {
 		ui.TextInput(c.Key(fmt.Sprintf("ews-password-%d", f.secretSession)), &f.Password).
 			Password().
