@@ -17,6 +17,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -153,6 +154,9 @@ type composerState struct {
 }
 
 func (v *View) openNewComposer() {
+	if v.focusOpenComposer() {
+		return
+	}
 	if !v.mailCaps().Supports(domainaccount.MailActionSend) || v.syncStatus.isActive() {
 		return
 	}
@@ -164,6 +168,9 @@ func (v *View) openNewComposer() {
 }
 
 func (v *View) openReplyComposer() {
+	if v.focusOpenComposer() {
+		return
+	}
 	if !v.mailCaps().Supports(domainaccount.MailActionReply) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
 		return
 	}
@@ -197,6 +204,9 @@ func (v *View) openForwardComposer() {
 }
 
 func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.MailAction) {
+	if v.focusOpenComposer() {
+		return
+	}
 	if !v.mailCaps().Supports(action) || v.syncStatus.isActive() || v.messageUpdateInProgress() {
 		return
 	}
@@ -376,19 +386,33 @@ func (v *View) composerFieldsDisabled() bool {
 	}
 }
 
-func (v *View) buildComposerModal(c *ui.Context) {
+// inlineComposerOpen reports whether the composer sits in the reading pane's
+// slot: it is open and has not been popped out into its own window.
+func (v *View) inlineComposerOpen() bool {
+	return v.composer != nil && v.composer.open && v.composerWindow == nil
+}
+
+// buildComposerPane builds the composer as an opaque card: a header strip that
+// names it and moves it between the reading pane and its own window, the
+// scrolling form, and the footer with the draft note and the actions. compact
+// puts the sidebar toggle at the start of the strip, as the reader's strip does.
+func (v *View) buildComposerPane(c *ui.Context, compact bool) {
 	if v.composer == nil || !v.composer.open {
 		return
 	}
 	cs := v.composer
-	hasPending := v.pendingSend != nil
 	p := theme.Of(c)
-
-	modal := ui.Modal(c.Key("mail-composer-modal"), &cs.open, func() {
-		ui.Column(c.Key("mail-composer")).Width(520).MaxHeight(680).Gap(theme.SpaceM).Children(func() {
-			ui.Text(c, cs.title(hasPending)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+	ui.Column(c.Key("mail-composer")).
+		Role(ui.RoleGroup).
+		Label("Composer").
+		Background(p.Card).
+		Fill().
+		MinWidth(0).
+		MinHeight(0).
+		Children(func() {
+			v.buildComposerHeader(c, cs, p, compact)
 			ui.Scroll(c.Key("mail-composer-scroll")).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Gap(theme.SpaceM).Children(func() {
+				ui.Column(c).Gap(theme.SpaceM).Padding(theme.SpaceL).Children(func() {
 					if v.pendingSend != nil {
 						v.buildPendingSendRecoveryBanner(c, *v.pendingSend, cs, p)
 					}
@@ -398,15 +422,53 @@ func (v *View) buildComposerModal(c *ui.Context) {
 					v.buildComposerDisclaimer(c, cs, p)
 				})
 			})
-			v.buildComposerActions(c, cs)
+			v.buildComposerActions(c, cs, p)
 		})
-	})
-	if modal.Dismissed() {
-		if cs.inFlight {
-			cs.open = true
-			return
-		}
-		v.closeComposer()
+}
+
+// buildComposerHeader builds the composer's 52 px strip: its title, and the
+// window action, Pop out in the reading pane and Dock back in its own window.
+func (v *View) buildComposerHeader(c *ui.Context, cs *composerState, p theme.Palette, compact bool) {
+	popped := v.composerWindow != nil
+	ui.Row(c.Key("mail-composer-header")).
+		MinHeight(theme.Scaled(c, theme.PaneHeaderHeight)).
+		Shrink(0).
+		AlignItems(ui.Center).
+		Gap(theme.SpaceS).
+		PaddingX(theme.SpaceL).
+		BorderWidth(0, 0, 1, 0).
+		BorderColor(p.Divider).
+		Children(func() {
+			if compact && v.opts.BuildSidebarToggle != nil {
+				v.opts.BuildSidebarToggle(c)
+			}
+			ui.Text(c, cs.title(v.pendingSend != nil)).
+				Grow(1).
+				MinWidth(0).
+				SingleLine().
+				FontSize(theme.Subtitle(c)).
+				Bold().
+				Role(ui.RoleHeading).
+				Level(2)
+			switch {
+			case popped:
+				components.GlassPillGroup(c, "composer-window", "Window actions", components.GlassPillAction{
+					ID: "composer-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.dockComposer,
+				})
+			case v.opts.PopoutHost != nil:
+				components.GlassPillGroup(c, "composer-window", "Window actions", components.GlassPillAction{
+					ID: "composer-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.popOutComposer,
+				})
+			}
+		})
+}
+
+// buildComposerDialogs builds the confirmations of the composer's window: the
+// discard of a server draft and the loss of rich text formatting. They render
+// in whichever window hosts the composer.
+func (v *View) buildComposerDialogs(c *ui.Context) {
+	if v.composer == nil {
+		return
 	}
 	v.buildDiscardDraftDialog(c)
 	v.buildPlainTextSwitchDialog(c)
@@ -654,9 +716,6 @@ func composerBodyLabels(mode composerMode) (string, string, string) {
 func (v *View) buildComposerDisclaimer(c *ui.Context, cs *composerState, p theme.Palette) {
 	if cs.richMode {
 		ui.Text(c, richDisclaimer(cs.mode)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-		if cs.mode == composerNewMessage && v.draftWritesSupported() {
-			ui.Text(c, "Save draft is available in Plain text mode.").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-		}
 		return
 	}
 	var text string
@@ -708,8 +767,7 @@ func (v *View) buildComposerStatusBanner(c *ui.Context, cs *composerState, _ the
 		if v.canReviewMailWritePermission() {
 			spec.ActionLabel = "Review Microsoft send permission…"
 			spec.OnAction = func() {
-				cs.open = false
-				v.composer = nil
+				v.dropComposer()
 				v.requestSendPermission()
 			}
 		}
@@ -793,34 +851,65 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 }
 
-func (v *View) buildComposerActions(c *ui.Context, cs *composerState) {
+// plainDraftNote says why Save draft is off in Rich text or with attachments.
+const plainDraftNote = "Drafts save in Plain text without attachments."
+
+// draftNoteVisible reports whether the footer explains that a draft cannot be
+// saved: the account keeps drafts, and Rich text or an attachment rules it out.
+func (v *View) draftNoteVisible(cs *composerState) bool {
+	return v.draftWritesSupported() && cs.mode == composerNewMessage && (cs.richMode || len(cs.attachments) > 0)
+}
+
+// buildComposerActions builds the footer: the one-line draft note, then
+// Discard (Discard draft and Close for a draft on the server), Save draft and
+// Send.
+func (v *View) buildComposerActions(c *ui.Context, cs *composerState, p theme.Palette) {
 	isDraftPending := v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind())
 	hideSubmit := cs.status == composerResolvedUnknown || isDraftPending
 	discarded := cs.status == composerDraftDiscarded
-	cancelLabel := "Cancel"
-	if cs.bound {
-		cancelLabel = "Close"
-	}
-	ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Wrap().Children(func() {
-		if cs.bound && !discarded {
-			ui.Button(c.Key("mail-discard-draft-button"), "Discard draft").
-				Disabled(!v.canDiscardDraft()).
-				OnClick(v.askDiscardDraft)
-		}
-		ui.Button(c.Key("mail-compose-cancel"), cancelLabel).
-			Disabled(cs.inFlight).
-			OnClick(v.closeComposer)
-		if v.draftWritesSupported() && cs.mode == composerNewMessage && !hideSubmit && !discarded {
-			ui.Button(c.Key("mail-save-draft-button"), "Save draft").
-				Disabled(!v.canSaveDraft()).
-				OnClick(v.saveDraft)
-		}
-		if !hideSubmit && !discarded {
-			ui.PrimaryButton(c.Key("mail-send-button"), cs.sendButtonLabel()).
-				Disabled(!v.canComposerSend()).
-				OnClick(v.submitComposer)
-		}
-	})
+	ui.Row(c.Key("mail-composer-footer")).
+		Shrink(0).
+		Wrap().
+		AlignItems(ui.Center).
+		Gap(theme.SpaceS).
+		Padding(theme.SpaceS, theme.SpaceL).
+		BorderWidth(1, 0, 0, 0).
+		BorderColor(p.Divider).
+		Children(func() {
+			if v.draftNoteVisible(cs) {
+				ui.Text(c, plainDraftNote).
+					Grow(1).
+					MinWidth(0).
+					FontSize(theme.Caption(c)).
+					TextColor(p.TextMuted)
+			} else {
+				ui.Box(c.Key("mail-composer-footer-spacer")).Grow(1)
+			}
+			if cs.bound {
+				if !discarded {
+					ui.Button(c.Key("mail-discard-draft-button"), "Discard draft").
+						Disabled(!v.canDiscardDraft()).
+						OnClick(v.askDiscardDraft)
+				}
+				ui.Button(c.Key("mail-compose-cancel"), "Close").
+					Disabled(cs.inFlight).
+					OnClick(v.closeComposer)
+			} else {
+				ui.Button(c.Key("mail-compose-cancel"), "Discard").
+					Disabled(cs.inFlight).
+					OnClick(v.closeComposer)
+			}
+			if v.draftWritesSupported() && cs.mode == composerNewMessage && !hideSubmit && !discarded {
+				ui.Button(c.Key("mail-save-draft-button"), "Save draft").
+					Disabled(!v.canSaveDraft()).
+					OnClick(v.saveDraft)
+			}
+			if !hideSubmit && !discarded {
+				ui.PrimaryButton(c.Key("mail-send-button"), cs.sendButtonLabel()).
+					Disabled(!v.canComposerSend()).
+					OnClick(v.submitComposer)
+			}
+		})
 }
 
 func (v *View) submitComposer() {

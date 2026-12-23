@@ -251,6 +251,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	if v.selectedFolder != nil && *v.selectedFolder == folder {
 		return
 	}
+	v.dockRestore = nil
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.inboxTab = inboxTabFocused
@@ -277,6 +278,8 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 			if v.selectedFolder == nil || *v.selectedFolder != folder {
 				return
 			}
+			restore := v.dockRestore
+			v.dockRestore = nil
 			if err != nil {
 				v.listState = listFailed
 				v.listErr = err
@@ -287,7 +290,11 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 			v.folderWriteSyncReq = snap.folderWriteSyncReq
 			v.listState = listReady
 			v.listErr = nil
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			next := messageDetailState{kind: detailEmpty}
+			if restore != nil {
+				next = *restore
+			}
+			v.resetDetail(next)
 		})
 	}()
 }

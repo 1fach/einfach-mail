@@ -100,7 +100,7 @@ func TestComposerInsertsSignatureOnceInEveryMode(t *testing.T) {
 			}
 
 			// Closing and opening again starts a fresh composer with one signature.
-			if err := tt.Click("Cancel"); err != nil {
+			if err := tt.Click("Discard"); err != nil {
 				t.Fatalf("close composer: %v", err)
 			}
 			if h.view.composer != nil {

@@ -1,0 +1,351 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/ui/components"
+	uimail "einfach-mail/internal/ui/mail"
+	"einfach-mail/internal/ui/theme"
+)
+
+// fakeNative stands in for a MyGo window, which needs a desktop to exist.
+type fakeNative struct {
+	focused, invalidated, minimized, toggled int
+	closes                                   int
+	maximized                                bool
+	vibrancy                                 mygo.Vibrancy
+	onClose                                  func(e *mygo.CloseEvent)
+	onClosed                                 func()
+}
+
+func (n *fakeNative) Focus()                      { n.focused++ }
+func (n *fakeNative) Invalidate()                 { n.invalidated++ }
+func (n *fakeNative) Minimize()                   { n.minimized++ }
+func (n *fakeNative) ToggleMaximize()             { n.toggled++; n.maximized = !n.maximized }
+func (n *fakeNative) IsMaximized() bool           { return n.maximized }
+func (n *fakeNative) SetVibrancy(v mygo.Vibrancy) { n.vibrancy = v }
+
+func (n *fakeNative) OnClose(fn func(e *mygo.CloseEvent)) func() {
+	n.onClose = fn
+	return func() {}
+}
+
+func (n *fakeNative) OnClosed(fn func()) func() {
+	n.onClosed = fn
+	return func() {}
+}
+
+// Close is the native close: the close listener may veto it, as the toolkit's
+// window does, and a close that goes through ends in OnClosed.
+func (n *fakeNative) Close() {
+	n.closes++
+	ev := &mygo.CloseEvent{}
+	if n.onClose != nil {
+		n.onClose(ev)
+	}
+	if ev.DefaultPrevented() {
+		return
+	}
+	if n.onClosed != nil {
+		n.onClosed()
+	}
+}
+
+type fakeRenderer struct {
+	uimail.HTMLRenderer
+	closed int
+}
+
+func (r *fakeRenderer) Close() { r.closed++ }
+
+type popoutRig struct {
+	host        *desktopPopoutHost
+	natives     []*fakeNative
+	renderers   []*fakeRenderer
+	options     []mygo.WindowOptions
+	translucent bool
+}
+
+func newPopoutRig() *popoutRig {
+	r := &popoutRig{}
+	r.host = newDesktopPopoutHost(func() *mygo.Window { return nil }, nil, func() bool { return r.translucent })
+	r.host.open = func(opts mygo.WindowOptions) popoutNative {
+		n := &fakeNative{}
+		r.natives = append(r.natives, n)
+		r.options = append(r.options, opts)
+		return n
+	}
+	r.host.newRenderer = func(func() *mygo.Window) popoutRenderer {
+		rd := &fakeRenderer{}
+		r.renderers = append(r.renderers, rd)
+		return rd
+	}
+	return r
+}
+
+func (r *popoutRig) openWindow(t *testing.T, opts uimail.PopoutWindowOptions) (uimail.PopoutWindow, uimail.HTMLRenderer) {
+	t.Helper()
+	win, renderer, err := r.host.OpenWindow(opts)
+	if err != nil {
+		t.Fatalf("OpenWindow: %v", err)
+	}
+	return win, renderer
+}
+
+func popoutOptions() uimail.PopoutWindowOptions {
+	return uimail.PopoutWindowOptions{
+		Title: "Synthetic", Width: 960, Height: 760, MinWidth: 560, MinHeight: 480,
+		Build: func(*ui.Context, uimail.PopoutWindowControls) {},
+	}
+}
+
+func TestPopoutWindowOptionsMatchTheMainWindowChrome(t *testing.T) {
+	rig := newPopoutRig()
+	rig.translucent = true
+	rig.openWindow(t, popoutOptions())
+	got := rig.options[0]
+	if got.Title != "Synthetic" || got.Width != 960 || got.Height != 760 || got.MinWidth != 560 || got.MinHeight != 480 {
+		t.Errorf("window geometry = %q %dx%d min %dx%d", got.Title, got.Width, got.Height, got.MinWidth, got.MinHeight)
+	}
+	if got.TitleBarStyle != mygo.TitleBarHidden || !got.HideWindowButtons || got.TitleBarHeight != int(theme.TitleBarHeight) {
+		t.Errorf("title bar = %q hide=%v height=%d, want hidden with the app's height", got.TitleBarStyle, got.HideWindowButtons, got.TitleBarHeight)
+	}
+	if got.Vibrancy != vibrancyFor(true) {
+		t.Errorf("vibrancy = %q, want the translucent navigation material", got.Vibrancy)
+	}
+	if got.Content == nil {
+		t.Error("the window has no content")
+	}
+	plain := newPopoutRig()
+	plain.openWindow(t, popoutOptions())
+	if plain.options[0].Vibrancy != vibrancyFor(false) {
+		t.Errorf("opaque vibrancy = %q", plain.options[0].Vibrancy)
+	}
+}
+
+func TestEveryPopoutWindowHasItsOwnRenderer(t *testing.T) {
+	rig := newPopoutRig()
+	_, a := rig.openWindow(t, popoutOptions())
+	_, b := rig.openWindow(t, popoutOptions())
+	if a == nil || b == nil || a == b {
+		t.Fatal("two windows share a renderer or have none")
+	}
+	if len(rig.renderers) != 2 {
+		t.Fatalf("%d renderers were made, want 2", len(rig.renderers))
+	}
+}
+
+func TestPopoutCaptionCloseAsksTheViewAndHonoursTheVeto(t *testing.T) {
+	rig := newPopoutRig()
+	allow := false
+	asked := 0
+	opts := popoutOptions()
+	opts.OnCloseRequest = func() bool { asked++; return allow }
+	closed := 0
+	opts.OnClosed = func() { closed++ }
+	controlsOf := captureControls(t, rig, &opts)
+	rig.openWindow(t, opts)
+
+	controlsOf().Close()
+	if asked != 1 || closed != 0 || rig.renderers[0].closed != 0 || len(rig.host.snapshot()) != 1 {
+		t.Fatalf("a vetoed close ended the window: asked=%d closed=%d renderer=%d open=%d", asked, closed, rig.renderers[0].closed, len(rig.host.snapshot()))
+	}
+	allow = true
+	controlsOf().Close()
+	if asked != 2 || closed != 1 || rig.renderers[0].closed != 1 || len(rig.host.snapshot()) != 0 {
+		t.Fatalf("an allowed close left asked=%d closed=%d renderer=%d open=%d", asked, closed, rig.renderers[0].closed, len(rig.host.snapshot()))
+	}
+}
+
+// captureControls builds the window's content once, so a test can use the
+// caption controls the host hands the view.
+func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOptions) func() uimail.PopoutWindowControls {
+	t.Helper()
+	var controls uimail.PopoutWindowControls
+	opts.Build = func(_ *ui.Context, c uimail.PopoutWindowControls) { controls = c }
+	return func() uimail.PopoutWindowControls {
+		if controls == nil {
+			tt := ui.NewTester(rig.contentOf(t, len(rig.natives)-1), 400, 300)
+			tt.Frame()
+		}
+		if controls == nil {
+			t.Fatal("the window content never built")
+		}
+		return controls
+	}
+}
+
+// contentOf is the build function of the nth window.
+func (r *popoutRig) contentOf(t *testing.T, n int) func(c *ui.Context) {
+	t.Helper()
+	if n < 0 || n >= len(r.host.snapshot())+len(r.natives) {
+		t.Fatalf("no window %d", n)
+	}
+	for _, p := range r.host.snapshot() {
+		if p.win == popoutNative(r.natives[n]) {
+			return p.build
+		}
+	}
+	t.Fatalf("window %d is not open", n)
+	return nil
+}
+
+func TestPopoutProgrammaticCloseSkipsTheVetoAndDestroysTheRenderer(t *testing.T) {
+	rig := newPopoutRig()
+	opts := popoutOptions()
+	asked, closed := 0, 0
+	opts.OnCloseRequest = func() bool { asked++; return false }
+	opts.OnClosed = func() { closed++ }
+	win, _ := rig.openWindow(t, opts)
+	win.Close()
+	if asked != 0 {
+		t.Errorf("the view was asked about a close it started itself %d times", asked)
+	}
+	if closed != 1 || rig.renderers[0].closed != 1 || len(rig.host.snapshot()) != 0 {
+		t.Errorf("close left closed=%d renderer=%d open=%d", closed, rig.renderers[0].closed, len(rig.host.snapshot()))
+	}
+}
+
+func TestPopoutHandleFocusesAndInvalidatesTheNativeWindow(t *testing.T) {
+	rig := newPopoutRig()
+	win, _ := rig.openWindow(t, popoutOptions())
+	win.Focus()
+	win.Invalidate()
+	if n := rig.natives[0]; n.focused != 1 || n.invalidated != 1 {
+		t.Errorf("focused=%d invalidated=%d, want 1 and 1", n.focused, n.invalidated)
+	}
+}
+
+func TestPopoutCaptionControlsDriveTheNativeWindow(t *testing.T) {
+	rig := newPopoutRig()
+	opts := popoutOptions()
+	controlsOf := captureControls(t, rig, &opts)
+	rig.openWindow(t, opts)
+	c := controlsOf()
+	c.Minimize()
+	c.ToggleMaximize()
+	if n := rig.natives[0]; n.minimized != 1 || n.toggled != 1 || !c.IsMaximized() {
+		t.Errorf("minimized=%d toggled=%d maximized=%v", n.minimized, n.toggled, c.IsMaximized())
+	}
+}
+
+func TestQuitIgnoresTheViewsVeto(t *testing.T) {
+	rig := newPopoutRig()
+	opts := popoutOptions()
+	opts.OnCloseRequest = func() bool { return false }
+	opts.OnClosed = func() {}
+	controlsOf := captureControls(t, rig, &opts)
+	rig.openWindow(t, opts)
+	_ = controlsOf()
+
+	rig.host.quit()
+	controlsOf().Close()
+	if rig.renderers[0].closed != 1 || len(rig.host.snapshot()) != 0 {
+		t.Fatalf("a close while quitting was vetoed: renderer=%d open=%d", rig.renderers[0].closed, len(rig.host.snapshot()))
+	}
+}
+
+func TestCloseAllClosesEveryWindowAndItsRenderer(t *testing.T) {
+	rig := newPopoutRig()
+	vetoed := popoutOptions()
+	vetoed.OnCloseRequest = func() bool { return false }
+	rig.openWindow(t, vetoed)
+	rig.openWindow(t, popoutOptions())
+	rig.host.closeAll()
+	if len(rig.host.snapshot()) != 0 {
+		t.Fatalf("%d windows survived closeAll", len(rig.host.snapshot()))
+	}
+	for i, r := range rig.renderers {
+		if r.closed != 1 {
+			t.Errorf("renderer %d closed %d times, want once", i, r.closed)
+		}
+	}
+}
+
+func TestSetVibrancyReachesEveryOpenPopout(t *testing.T) {
+	rig := newPopoutRig()
+	rig.openWindow(t, popoutOptions())
+	rig.openWindow(t, popoutOptions())
+	rig.host.setVibrancy(true)
+	for i, n := range rig.natives {
+		if n.vibrancy != vibrancyFor(true) {
+			t.Errorf("window %d vibrancy = %q after enabling translucency", i, n.vibrancy)
+		}
+	}
+	rig.host.setVibrancy(false)
+	for i, n := range rig.natives {
+		if n.vibrancy != vibrancyFor(false) {
+			t.Errorf("window %d vibrancy = %q after disabling translucency", i, n.vibrancy)
+		}
+	}
+}
+
+func TestClosingTheMainWindowClosesEveryPopoutWithoutAskingTheView(t *testing.T) {
+	rig := newPopoutRig()
+	main := &fakeNative{}
+	rig.host.closeWithMain(main)
+	closed := 0
+	for range 2 {
+		opts := popoutOptions()
+		opts.OnCloseRequest = func() bool { return false }
+		opts.OnClosed = func() { closed++ }
+		rig.openWindow(t, opts)
+	}
+
+	main.onClosed()
+	if len(rig.host.snapshot()) != 0 || closed != 2 {
+		t.Fatalf("closing the main window left %d windows open, %d views told", len(rig.host.snapshot()), closed)
+	}
+	for i, r := range rig.renderers {
+		if r.closed != 1 {
+			t.Errorf("renderer %d closed %d times, want once", i, r.closed)
+		}
+	}
+	if !rig.host.isQuitting() {
+		t.Error("the host does not know the app is going away, so a pop-out would look for the closed main window")
+	}
+	if main.focused != 0 {
+		t.Error("a pop-out looked for the closed main window to focus")
+	}
+}
+
+func TestPopoutWindowShowsStatusToasts(t *testing.T) {
+	rig := newPopoutRig()
+	opts := popoutOptions()
+	shown := false
+	opts.Build = func(c *ui.Context, _ uimail.PopoutWindowControls) {
+		if !shown {
+			shown = true
+			components.ShowStatusToast(c, components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic toast."})
+		}
+	}
+	rig.openWindow(t, opts)
+	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss"); !ok || !tt.HasText("Synthetic toast.") {
+		t.Errorf("the window has no toast host; texts=%q", tt.Texts())
+	}
+}
+
+func TestPopoutBuildAppliesTheAppearanceAndMenusAroundTheContent(t *testing.T) {
+	rig := newPopoutRig()
+	applied, built := 0, 0
+	rig.host.appearance = func(*ui.Context) { applied++ }
+	opts := popoutOptions()
+	opts.Build = func(c *ui.Context, _ uimail.PopoutWindowControls) {
+		built++
+		if c.MenuPresentation() != ui.PopoverMenus {
+			t.Error("the window content builds without in-window menus")
+		}
+	}
+	rig.openWindow(t, opts)
+	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
+	tt.Frame()
+	if applied == 0 || built == 0 {
+		t.Errorf("appearance applied %d times, content built %d times", applied, built)
+	}
+}

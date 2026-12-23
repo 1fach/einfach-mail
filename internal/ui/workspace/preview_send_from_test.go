@@ -32,9 +32,12 @@ func TestPreviewMailComposerOffersTheFromPicker(t *testing.T) {
 	if !slices.Contains(tt.Texts(), "From") || !tt.HasText("preview@example.test") {
 		t.Fatalf("preview composer has no From picker defaulting to the primary address; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("preview@example.test"); err != nil {
-		t.Fatalf("open the From picker: %v", err)
+	// The sidebar names the account by the same address, so click the picker itself.
+	picker, ok := tt.AccessByRole(ui.RolePopUpButton, "From")
+	if !ok {
+		t.Fatal("the From picker is not a pop-up button")
 	}
+	tt.ClickAt(picker.Bounds.X+picker.Bounds.W/2, picker.Bounds.Y+picker.Bounds.H/2)
 	for _, alias := range []string{"billing@example.test", "support@example.test"} {
 		if !slices.Contains(tt.Texts(), alias) {
 			t.Errorf("From picker does not offer the preview alias %q; texts=%q", alias, tt.Texts())

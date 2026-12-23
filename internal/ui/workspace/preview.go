@@ -15,6 +15,7 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	uimail "einfach-mail/internal/ui/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 )
 
@@ -40,6 +41,8 @@ type PreviewOptions struct {
 	CalendarViewFactory CalendarViewFactory
 	OnVibrancyChange    func(enabled bool)
 	PostUI              func(func())
+	// PopoutHost opens the Mail pane's pop-out windows. Nil leaves Pop out out.
+	PopoutHost uimail.PopoutWindowHost
 	// WindowControls run the title bar's caption buttons.
 	WindowControls WindowControls
 	// Now is the instant the synthetic mail is seeded relative to. The zero
@@ -89,6 +92,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 		PostUI:              opts.PostUI,
 		SkipInitialRestore:  true,
 		WindowControls:      opts.WindowControls,
+		PopoutHost:          opts.PopoutHost,
 	})
 	if restores {
 		w.accountView.SetConnectedAccountForPreview(account)

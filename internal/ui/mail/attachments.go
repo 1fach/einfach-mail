@@ -34,6 +34,7 @@ type savedAttachmentInfo struct {
 // loadOpenedMessageAttachments fetches attachment metadata on demand when the opened
 // message has HasAttachments() == Some(true). Results are guarded by openAttachGen.
 func (v *View) loadOpenedMessageAttachments() {
+	post := v.surfacePoster()
 	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -41,7 +42,7 @@ func (v *View) loadOpenedMessageAttachments() {
 	if !known || !hasAtt {
 		return
 	}
-	folder := *v.selectedFolder
+	folder := v.readerFolder()
 	msgID := v.detail.opened.Message().ID()
 	v.openAttachGen++
 	gen := v.openAttachGen
@@ -53,7 +54,7 @@ func (v *View) loadOpenedMessageAttachments() {
 	ctx := v.rootCtx
 	go func() {
 		list, err := workflow.ListMessageAttachments(ctx, folder, msgID)
-		v.postUI(func() {
+		post(func() {
 			if gen != v.openAttachGen || v.detail.kind != detailOpened || v.detail.opened.Message().ID() != msgID {
 				return
 			}
@@ -69,6 +70,7 @@ func (v *View) loadOpenedMessageAttachments() {
 }
 
 func (v *View) startSaveAttachment(att domainmail.Attachment) {
+	post := v.surfacePoster()
 	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
 		v.opts.AttachmentFiles == nil || v.detail.attachSaveActive {
 		return
@@ -76,7 +78,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 	if att.Kind() != domainmail.AttachmentKindFile || att.IsTooLargeToDownload() {
 		return
 	}
-	folder := *v.selectedFolder
+	folder := v.readerFolder()
 	msgID := v.detail.opened.Message().ID()
 	gen := v.openAttachGen
 	files := v.opts.AttachmentFiles
@@ -91,7 +93,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 		// Pick destination first before downloading untrusted bytes.
 		destPath, chosen, pickErr := files.ChooseSavePath(ctx, att.Name())
 		if pickErr != nil {
-			v.postUI(func() {
+			post(func() {
 				if gen != v.openAttachGen {
 					return
 				}
@@ -102,7 +104,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 			return
 		}
 		if !chosen || destPath == "" {
-			v.postUI(func() {
+			post(func() {
 				if gen != v.openAttachGen {
 					return
 				}
@@ -114,7 +116,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 
 		data, dlErr := workflow.DownloadMessageAttachment(ctx, folder, msgID, att)
 		if dlErr != nil {
-			v.postUI(func() {
+			post(func() {
 				if gen != v.openAttachGen {
 					return
 				}
@@ -132,7 +134,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 
 		rawBytes := data.Bytes()
 		if writeErr := files.WriteAttachmentFile(ctx, destPath, rawBytes); writeErr != nil {
-			v.postUI(func() {
+			post(func() {
 				if gen != v.openAttachGen {
 					return
 				}
@@ -150,7 +152,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
 			policy = domainmail.OpenPolicyConfirm
 		}
-		v.postUI(func() {
+		post(func() {
 			if gen != v.openAttachGen {
 				return
 			}
@@ -193,6 +195,7 @@ func (v *View) askOpenSavedAttachment(saved savedAttachmentInfo) {
 }
 
 func (v *View) confirmOpenSavedAttachment() {
+	post := v.surfacePoster()
 	path := v.confirmOpenAttachPath
 	v.confirmOpenAttachPath = ""
 	if path == "" || v.opts.AttachmentFiles == nil {
@@ -203,7 +206,7 @@ func (v *View) confirmOpenSavedAttachment() {
 	go func() {
 		err := files.OpenSavedFile(path)
 		if err != nil {
-			v.postUI(func() {
+			post(func() {
 				if gen != v.openAttachGen {
 					return
 				}
@@ -327,16 +330,16 @@ func (v *View) buildAttachmentRow(c *ui.Context, idx int, att domainmail.Attachm
 				attCopy := att
 				ui.Button(c.Key(keyPrefix+"-save"), saveLabel).
 					Disabled(v.opts.AttachmentFiles == nil || v.detail.attachSaveActive).
-					OnClick(func() { v.startSaveAttachment(attCopy) })
+					OnClick(v.bind(func() { v.startSaveAttachment(attCopy) }))
 				if isSaved {
 					savedCopy := saved
 					ui.Button(c.Key(keyPrefix+"-reveal"), "Show in folder").
 						Disabled(v.opts.AttachmentFiles == nil).
-						OnClick(func() { v.showSavedAttachmentInFolder(savedCopy.path) })
+						OnClick(v.bind(func() { v.showSavedAttachmentInFolder(savedCopy.path) }))
 					if savedCopy.policy == domainmail.OpenPolicyConfirm {
 						ui.Button(c.Key(keyPrefix+"-open"), "Open…").
 							Disabled(v.opts.AttachmentFiles == nil).
-							OnClick(func() { v.askOpenSavedAttachment(savedCopy) })
+							OnClick(v.bind(func() { v.askOpenSavedAttachment(savedCopy) }))
 					}
 				}
 			}
