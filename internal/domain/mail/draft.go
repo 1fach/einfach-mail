@@ -355,7 +355,7 @@ func (ForwardSourceText) String() string { return "ForwardSourceText(" + shared.
 
 func (t ForwardSourceText) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, t.String()) }
 
-// ForwardSubmission is the transient plain-text forward request passed from
+// ForwardSubmission is the transient forward request passed from
 // the application to a provider. Only ForwardDraft.Compose creates one.
 type ForwardSubmission struct {
 	source     ReplySource

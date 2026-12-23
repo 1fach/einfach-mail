@@ -134,8 +134,8 @@ func NewMailCapabilities(actions ...MailAction) MailCapabilities {
 
 // FullMailCapabilities returns the mail actions the app implements.
 //
-// Reply-all, forward, and folder create, rename, move, delete, and empty stay
-// disabled until a provider declares them.
+// Reply-all, forward, server search, and folder create, rename, move, delete,
+// and empty stay disabled until a provider declares them.
 func FullMailCapabilities() MailCapabilities {
 	return NewMailCapabilities(
 		MailActionSetReadState,

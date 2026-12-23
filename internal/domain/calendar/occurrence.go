@@ -439,6 +439,7 @@ type OccurrenceTimePatch struct {
 	allDay     shared.Option[bool]
 }
 
+// SetStart needs a start with the UTC offset, as SetEnd does for the end.
 func (p *OccurrenceTimePatch) SetStart(start time.Time) { p.start = shared.Some(start) }
 
 func (p *OccurrenceTimePatch) SetEnd(end time.Time) { p.end = shared.Some(end) }
