@@ -57,7 +57,7 @@ func TestAnUncachedResultOpensItsServerBody(t *testing.T) {
 	if h.tt.HasText(oldNotice) {
 		t.Errorf("the row still says %q", oldNotice)
 	}
-	info, _ := h.tt.Access(rowServerOnly)
+	info, _ := h.tt.AccessNamed(rowServerOnly)
 	if strings.Contains(info.Description, oldNotice) || !strings.HasSuffix(info.Description, notOnDeviceLabel) {
 		t.Errorf("uncached row describes itself as %q, want it to end with %q and carry no old notice", info.Description, notOnDeviceLabel)
 	}
@@ -94,7 +94,9 @@ func TestAnUncachedResultOpensFromTheKeyboardToo(t *testing.T) {
 	if target < 1 {
 		t.Fatalf("the uncached hit is at %d in %d rows", target, len(rows))
 	}
-	h.view.navigateMessageList(components.ListNext, target-1)
+	h.view.commit(func() { h.view.openMessage(rows[target-1].ID()) })
+	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the row above to open")
+	h.view.commit(func() { h.view.navigateMessageList(components.ListNext) })
 	h.tt.Frame()
 	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
 		"keyboard navigation to open the uncached result")
@@ -132,9 +134,9 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 		}
 	}
 	// The handlers refuse too, whatever reaches them.
-	h.view.openReplyComposer()
-	h.view.openReplyAllComposer()
-	h.view.openForwardComposer()
+	h.view.commit(h.view.openReplyComposer)
+	h.view.commit(h.view.openReplyAllComposer)
+	h.view.commit(h.view.openForwardComposer)
 	if h.view.composer != nil && h.view.composer.open {
 		t.Error("an uncached result opened a composer")
 	}
@@ -142,7 +144,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 
 func clickIfPresent(tt *ui.Tester, label string) {
 	if info, ok := readerButton(tt, label); ok {
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		tt.Frame()
 	}
 }
@@ -277,7 +279,7 @@ func TestPagingStopsAtTwoHundredResultsAndSaysSo(t *testing.T) {
 		}
 		// The row is far down a 200-row list, outside the window, so the
 		// click it stands for is made on the handler it is wired to.
-		h.view.searchMore()
+		h.view.commit(h.view.searchMore)
 		h.tt.Frame()
 	}
 	if got := len(h.view.search.hits); got != appmail.MaxSearchHits {
@@ -335,7 +337,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 	}
 	disabled := map[string]bool{}
 	for _, label := range writes {
-		err := h.tt.ChooseMenuItem(label)
+		err := chooseMenuItem(h.tt, label)
 		switch {
 		case err == nil:
 			t.Errorf("the overflow item %q was chosen on an uncached result", label)

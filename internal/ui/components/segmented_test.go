@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -16,8 +17,7 @@ type segmentedApp struct {
 	changes     int
 }
 
-func (a *segmentedApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *segmentedApp) view() {
 	segments := []PillSegment{{Label: "Plain text"}, {Label: "Rich text"}, {Label: "Markdown", Disabled: a.disableLast}}
 	if a.iconOnly {
 		segments = []PillSegment{
@@ -26,12 +26,12 @@ func (a *segmentedApp) view(c *ui.Context) {
 			{Label: "Agenda", Icon: icons.Calendar, Disabled: a.disableLast},
 		}
 	}
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		track := PillSegmented(c, PillSegmentedSpec{ID: "mode", Label: "Format", Selected: &a.selected, Segments: segments})
-		if track.Changed() {
-			a.changes++
-		}
-		ui.Button(c.Key("after"), "After")
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		selected := ui.NewSignal(a.selected)
+		ui.Watch(selected.Get, func(i, _ int) { a.selected = i })
+		PillSegmented(PillSegmentedSpec{ID: "mode", Label: "Format", Selected: selected, Segments: Fixed(segments)}).
+			OnChange(func() { a.changes++ })
+		ui.Button("After").Key("after")
 	})
 }
 
@@ -42,7 +42,7 @@ func radio(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 
 func TestPillSegmentedIsARadioGroupOfRadioButtons(t *testing.T) {
 	app := &segmentedApp{selected: 1}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	mustRole(t, tt, ui.RoleRadioGroup, "Format")
 	for i, name := range []string{"Plain text", "Rich text", "Markdown"} {
 		info := radio(t, tt, name)
@@ -55,7 +55,7 @@ func TestPillSegmentedIsARadioGroupOfRadioButtons(t *testing.T) {
 func TestPillSegmentedTrackAndSegmentsKeepTheirMetrics(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &segmentedApp{}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		track := mustRole(t, tt, ui.RoleRadioGroup, "Format").Bounds
 		if !approx(track.H, a.scaled(theme.ControlHeight), 1) {
 			t.Errorf("track height = %v, want %v", track.H, a.scaled(theme.ControlHeight))
@@ -73,7 +73,7 @@ func TestPillSegmentedRaisedThumbSitsUnderTheChosenSegment(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &segmentedApp{selected: 0}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		first, second := radio(t, tt, "Plain text").Bounds, radio(t, tt, "Rich text").Bounds
 		track := mustRole(t, tt, ui.RoleRadioGroup, "Format").Bounds
 
@@ -108,11 +108,11 @@ func TestPillSegmentedSegmentTextKeepsItsContrast(t *testing.T) {
 
 func TestPillSegmentedClickWritesTheChoiceAndReportsIt(t *testing.T) {
 	app := &segmentedApp{}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	if err := tt.Click("Rich text"); err != nil {
 		t.Fatal(err)
 	}
-	if app.selected != 1 || app.changes == 0 {
+	if app.selected != 1 || app.changes != 1 {
 		t.Errorf("selected %d after a click on Rich text, changes %d", app.selected, app.changes)
 	}
 	if !radio(t, tt, "Rich text").Checked || radio(t, tt, "Plain text").Checked {
@@ -122,7 +122,7 @@ func TestPillSegmentedClickWritesTheChoiceAndReportsIt(t *testing.T) {
 
 func TestPillSegmentedIsOneTabStopAndArrowsMoveTheChoice(t *testing.T) {
 	app := &segmentedApp{selected: 1}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Rich text") {
 		t.Fatal("Tab should land on the chosen segment")
@@ -144,7 +144,7 @@ func TestPillSegmentedIsOneTabStopAndArrowsMoveTheChoice(t *testing.T) {
 
 func TestPillSegmentedDisabledSegmentCannotBeChosen(t *testing.T) {
 	app := &segmentedApp{disableLast: true}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	if !radio(t, tt, "Markdown").Disabled {
 		t.Fatal("the segment is not disabled for assistive technology")
 	}
@@ -167,7 +167,7 @@ func TestPillSegmentedDisabledSegmentCannotBeChosen(t *testing.T) {
 func TestPillSegmentedIconOnlySegmentsHaveNamesAndTooltips(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &segmentedApp{iconOnly: true}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		list := radio(t, tt, "List view")
 		if list.Description != "List view" {
 			t.Errorf("tooltip defaults to the label, got %q", list.Description)
@@ -188,11 +188,10 @@ func TestPillSegmentedIconOnlySegmentsHaveNamesAndTooltips(t *testing.T) {
 }
 
 func TestPillSegmentedWithoutASelectionBindingStillBuilds(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		PillSegmented(c, PillSegmentedSpec{ID: "mode", Label: "Format", Segments: []PillSegment{{Label: "One"}, {Label: "Two"}}})
+	view := func() {
+		PillSegmented(PillSegmentedSpec{ID: "mode", Label: "Format", Segments: Fixed([]PillSegment{{Label: "One"}, {Label: "Two"}})})
 	}
-	tt := ui.NewTester(view, 300, 100)
+	tt := newTester(t, view, 300, 100)
 	if !radio(t, tt, "One").Checked {
 		t.Error("the first segment should read as chosen without a binding")
 	}

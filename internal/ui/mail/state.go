@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -49,7 +50,13 @@ type Options struct {
 	AttachmentFiles AttachmentFiles
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// message list's header strip hosts it. Nil leaves the strip without one.
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
+	// CloseDrawer closes the drawer that may hold the navigation, before an
+	// action there opens something that takes the focus. Nil does nothing.
+	CloseDrawer func()
+	// Covered reports whether a dialog or drawer of the host covers the view in
+	// its main window. Nil means never.
+	Covered func() bool
 	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
 	// app rail can show its quiet dot. Nil does nothing.
 	SetUnread func(has bool)
@@ -212,21 +219,23 @@ const (
 )
 
 type folderCreateDialogState struct {
-	open        bool
-	name        string
+	open bool
+	name string
+	// input is what the name field edits. It follows name.
+	input       *ui.Signal[string]
 	parentIndex int
 	status      folderMutationKind
 	errMessage  string
-	session     uint64
 }
 
 type folderRenameDialogState struct {
-	open       bool
-	folder     domainmail.FolderReference
-	name       string
+	open   bool
+	folder domainmail.FolderReference
+	name   string
+	// input is what the name field edits. It follows name.
+	input      *ui.Signal[string]
 	status     folderMutationKind
 	errMessage string
-	session    uint64
 }
 
 // folderDeleteDialogState is the confirmation for deleting one folder. The
@@ -281,19 +290,26 @@ type readerSurface struct {
 	openAttachGen         uint64
 	confirmOpenAttach     bool
 	confirmOpenAttachPath string
-	// linksOpen is whether the Links menu shows, and hoveredLink the destination of
-	// the body link under the pointer or the keyboard focus in the build that
-	// is running. Neither is kept across builds. linksButtonBuilt is whether the
-	// build that is running built the Links button.
-	linksOpen        bool
-	linksButtonBuilt bool
-	hoveredLink      string
+	// linksOpen is whether the Links menu shows. previewedLinks are the
+	// destinations of the body links under the pointer and with the keyboard
+	// focus, the last one reached last. Both end with the body they belong to.
+	linksOpen      *ui.Signal[bool]
+	previewedLinks []string
 }
+
+func newReaderSurface() readerSurface { return readerSurface{linksOpen: ui.NewSignal(false)} }
 
 // View renders the Mail navigation sidebar, responsive list/reader panes,
 // folder management dialogs, and composer, satisfying workspace.FeaturePane.
 type View struct {
 	*readerSurface
+	// mainSurface is the surface of the reading pane.
+	mainSurface *readerSurface
+
+	// rev tells the bindings of every window that the state changed, and
+	// committing how many commits are on the stack. See commit.
+	rev        components.Revision
+	committing int
 
 	// composerWindow is the window the composer is popped out into, and nil
 	// while it sits in the reading pane. composerPopGen is the open message
@@ -307,9 +323,6 @@ type View struct {
 	popped        *poppedReaderState
 	surface       *poppedReaderState
 	dialogSurface *poppedReaderState
-	// popoutSeen is the state the pop-out windows last drew, so a change made in
-	// one window redraws the others.
-	popoutSeen popoutSnapshot
 	// dockRestore is the message a reader window docks back to once the folder
 	// it belongs to has loaded, when the main window had moved to another.
 	dockRestore *messageDetailState
@@ -351,7 +364,7 @@ type View struct {
 
 	listState           messageListState
 	listErr             error
-	listWidth           float32
+	listWidth           *ui.Signal[float32]
 	compactPane         compactMailPane
 	folderWriteSyncReq  bool
 	writeRecovery       writeRecoveryReason
@@ -363,23 +376,25 @@ type View struct {
 	classificationFeedback messageWriteStatus
 	categoryFeedback       messageWriteStatus
 	inboxTab               inboxTab
-	junkFeedback           messageWriteStatus
-	moveFeedback           messageWriteStatus
-	copyFeedback           messageWriteStatus
-	wellKnownFeedback      messageWriteStatus
-	permanentFeedback      messageWriteStatus
-	permanentDelete        permanentDeleteState
-	emptyDeleted           emptyDeletedState
-	folderRead             folderReadState
-	confirmFolderRead      bool
-	folderCreate           folderCreateDialogState
-	folderRename           folderRenameDialogState
-	folderMove             folderMoveDialogState
-	folderDelete           folderDeleteDialogState
-	emptyFolder            emptyFolderState
-	folderFeedbackMsg      string
-	folderFeedbackAlert    bool
-	folderFeedbackPerm     bool
+	// inboxTabIndex is what the Inbox tabs edit. It follows inboxTab.
+	inboxTabIndex       *ui.Signal[int]
+	junkFeedback        messageWriteStatus
+	moveFeedback        messageWriteStatus
+	copyFeedback        messageWriteStatus
+	wellKnownFeedback   messageWriteStatus
+	permanentFeedback   messageWriteStatus
+	permanentDelete     permanentDeleteState
+	emptyDeleted        emptyDeletedState
+	folderRead          folderReadState
+	confirmFolderRead   bool
+	folderCreate        folderCreateDialogState
+	folderRename        folderRenameDialogState
+	folderMove          folderMoveDialogState
+	folderDelete        folderDeleteDialogState
+	emptyFolder         emptyFolderState
+	folderFeedbackMsg   string
+	folderFeedbackAlert bool
+	folderFeedbackPerm  bool
 	// folderFeedbackPersist keeps the folder notice inline: a sign-in problem, a
 	// denied change or a folder list that needs a sync before the next write.
 	folderFeedbackPersist bool
@@ -393,23 +408,30 @@ type View struct {
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
 	messageFocus components.FocusGroup[domainshared.MessageID]
-	listFocus    ui.Handle
-	newMailFocus ui.Handle
-	backFocus    ui.Handle
+	listFocus    components.FocusTarget
+	newMailFocus components.FocusTarget
+	backFocus    components.FocusTarget
+	// messageFocusWanted is the message whose row was last asked to take the
+	// focus. The list builds that row even out of view.
+	messageFocusWanted domainshared.MessageID
+	// messageFocusAsked counts the requests, so that asking for the same row
+	// again scrolls back to it.
+	messageFocusAsked uint64
 
 	// toastShowing is whether a status toast is on screen.
 	toastShowing bool
 
 	// unreadPublished is the Inbox unread state the workspace was last told.
 	unreadPublished *bool
-	// pendingToast is the status toast the next build shows.
+	// pendingToast is the status toast the main window shows next.
 	pendingToast *components.StatusToastSpec
 
-	mu             sync.Mutex
-	closed         bool
-	servicesReady  bool
-	uiServices     ui.Services
-	pendingUpdates []func()
+	mu     sync.Mutex
+	closed bool
+	// results are the background results that wait to run on the main thread, and
+	// windows where the view shows now.
+	results []func()
+	windows []*attachedWindow
 }
 
 // NewView constructs a Mail view for opts and starts initial cache load + sync
@@ -421,8 +443,10 @@ func NewView(opts Options) *View {
 		clock = *opts.Clock
 	}
 	rootCtx, rootCancel := context.WithCancel(context.Background())
+	mainSurface := newReaderSurface()
 	v := &View{
-		readerSurface:      &readerSurface{},
+		readerSurface:      &mainSurface,
+		mainSurface:        &mainSurface,
 		opts:               opts,
 		account:            opts.Account,
 		workflow:           opts.Workflow,
@@ -430,13 +454,17 @@ func NewView(opts Options) *View {
 		hasCustomClock:     hasCustomClock,
 		rootCtx:            rootCtx,
 		rootCancel:         rootCancel,
-		listWidth:          messageListDefaultWidth,
+		listWidth:          ui.NewSignal(messageListDefaultWidth),
 		compactPane:        compactPaneList,
 		listState:          listLoading,
 		syncStatus:         syncLoadingCache,
 		writeRecovery:      recoveryInitialSyncRequired,
 		folderWriteSyncReq: true,
+		inboxTabIndex:      ui.NewSignal(int(inboxTabFocused)),
 	}
+	v.search.input = ui.NewSignal("")
+	v.folderCreate.input = ui.NewSignal("")
+	v.folderRename.input = ui.NewSignal("")
 	if opts.Workflow != nil {
 		v.loadSignature()
 	}
@@ -507,19 +535,21 @@ func (v *View) CanNavigateAway() bool {
 func (v *View) Close() {
 	v.mu.Lock()
 	v.closed = true
-	v.pendingUpdates = nil
+	v.results = nil
 	v.mu.Unlock()
 
-	// No pop-out window, and none of the message it holds, outlives the view.
-	v.closePopouts()
-	v.syncGen++
-	v.openMessageGen++
-	v.openHTMLGen++
-	v.openAttachGen++
-	v.confirmOpenAttach = false
-	v.confirmOpenAttachPath = ""
-	v.clearHTMLRenderer()
-	v.search.reset()
+	v.commit(func() {
+		// No pop-out window, and none of the message it holds, outlives the view.
+		v.closePopouts()
+		v.syncGen++
+		v.openMessageGen++
+		v.openHTMLGen++
+		v.openAttachGen++
+		v.confirmOpenAttach = false
+		v.confirmOpenAttachPath = ""
+		v.clearHTMLRenderer()
+		v.search.reset()
+	})
 	v.rootCancel()
 }
 
@@ -531,12 +561,34 @@ func (v *View) resetDetail(next messageDetailState) {
 	v.confirmOpenAttach = false
 	v.confirmOpenAttachPath = ""
 	v.clearHTMLRenderer()
+	v.forgetLinks()
 	v.detail = next
 }
 
+// forgetLinks closes the Links menu and drops the link preview, for a body that
+// goes away.
+func (v *View) forgetLinks() {
+	v.previewedLinks = nil
+	v.linksOpen.Set(false)
+}
+
+// previewedLink is the destination the reading pane names, or "".
+func (v *View) previewedLink() string {
+	if len(v.previewedLinks) == 0 {
+		return ""
+	}
+	return v.previewedLinks[len(v.previewedLinks)-1]
+}
+
+func (v *View) stopPreviewing(href string) {
+	if i := slices.Index(v.previewedLinks, href); i >= 0 {
+		v.previewedLinks = slices.Delete(v.previewedLinks, i, i+1)
+	}
+}
+
 func (v *View) clearHTMLRenderer() {
-	if v.opts.HTMLRenderer != nil {
-		v.opts.HTMLRenderer.Clear()
+	if renderer := v.htmlRenderer(); renderer != nil {
+		renderer.Clear()
 	}
 }
 
@@ -567,65 +619,13 @@ func (v *View) isClosed() bool {
 	return v.closed
 }
 
-func (v *View) frameClock(c *ui.Context) components.LocalClock {
+// viewClock is the clock of the view being built, to read in bindings. It
+// follows the change of day.
+func (v *View) viewClock() func() components.LocalClock {
 	if v.hasCustomClock {
-		return v.clock
+		return components.Fixed(v.clock)
 	}
-	clock := components.ClockOf(c, time.Local)
-	c.After(clock.UntilNextDay())
-	return clock
-}
-
-func (v *View) captureServices(c *ui.Context) {
-	svc := c.Services()
-	v.mu.Lock()
-	v.uiServices = svc
-	v.servicesReady = true
-	v.mu.Unlock()
-}
-
-func (v *View) flushUpdates() {
-	v.mu.Lock()
-	if len(v.pendingUpdates) == 0 {
-		v.mu.Unlock()
-		return
-	}
-	updates := v.pendingUpdates
-	v.pendingUpdates = nil
-	v.mu.Unlock()
-
-	for _, fn := range updates {
-		fn()
-	}
-}
-
-func (v *View) postUI(fn func()) {
-	wrapped := func() {
-		if v.isClosed() {
-			return
-		}
-		fn()
-		v.publishUnread()
-		// A result that finished in the background may change what a pop-out
-		// window shows, and no event of its own reaches that window.
-		v.invalidatePopouts()
-	}
-	if v.opts.PostUI != nil {
-		v.opts.PostUI(wrapped)
-		return
-	}
-	v.mu.Lock()
-	if v.closed {
-		v.mu.Unlock()
-		return
-	}
-	v.pendingUpdates = append(v.pendingUpdates, wrapped)
-	ready := v.servicesReady
-	svc := v.uiServices
-	v.mu.Unlock()
-	if ready {
-		svc.Invalidate()
-	}
+	return components.ClockOf(time.Local)
 }
 
 func (v *View) mailCaps() domainaccount.MailCapabilities {

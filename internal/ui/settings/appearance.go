@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -54,17 +55,17 @@ func (p ThemePreference) IsDark(systemDark bool) bool {
 	}
 }
 
-// Apply installs the Fluent theme matching p and translucent onto c, returning
-// the active palette. Call it at the top of the root view on every build pass.
-func (p ThemePreference) Apply(c *ui.Context, translucent bool) theme.Palette {
+// Appearance returns the theme appearance p asks for. An undefined preference
+// follows the system.
+func (p ThemePreference) Appearance() theme.Appearance {
 	switch p {
 	case ThemeLight:
-		c.SetTheme(theme.Light().UITheme())
+		return theme.AppearanceLight
 	case ThemeDark:
-		c.SetTheme(theme.Dark().UITheme())
-	case ThemeSystem:
+		return theme.AppearanceDark
+	default:
+		return theme.AppearanceSystem
 	}
-	return theme.Install(c, translucent)
 }
 
 // NotificationPreference selects what a new-mail desktop notification shows.
@@ -255,12 +256,21 @@ func (s Section) Description() string {
 }
 
 // State holds the active appearance settings, persistence store, open section,
-// and any load/save failure notice.
+// and any load/save failure notice. Every window of the application shares one
+// State.
+//
+// Change the state on the main thread only. [State.Settings],
+// [State.NotificationPreference] and [State.NotificationsSupported] are safe to
+// call from any goroutine; the other readers are tracked, so a binding that
+// calls one follows the state, and belong to the main thread.
 type State struct {
 	store            SettingsStore
 	notice           NoticeKind
-	section          Section
+	section          ui.Signal[Section]
 	onVibrancyChange func(enabled bool)
+	// revision tells bindings that the settings, the notice or the
+	// notification support changed.
+	revision components.Revision
 
 	// mu guards settings and notificationsUnavailable, which background
 	// goroutines read while the UI thread changes them.
@@ -300,8 +310,20 @@ func (s *State) Settings() AppearanceSettings {
 	return s.settings
 }
 
+// tracked returns the settings and has the binding calling it follow them.
+func (s *State) tracked() AppearanceSettings {
+	s.revision.Follow()
+	return s.Settings()
+}
+
+// Appearance returns the chosen theme appearance, tracked.
+func (s *State) Appearance() theme.Appearance { return s.tracked().Theme.Appearance() }
+
+// TranslucentNav reports whether translucent navigation is on, tracked.
+func (s *State) TranslucentNav() bool { return s.tracked().TranslucentNav }
+
 // NotificationPreference returns the active new-mail notification preference.
-// Unlike the rest of State it is safe to call from any goroutine.
+// It is safe to call from any goroutine.
 func (s *State) NotificationPreference() NotificationPreference {
 	return s.Settings().Notifications
 }
@@ -319,18 +341,22 @@ func (s *State) NotificationsSupported() bool {
 // notifications. The preference stays editable either way.
 func (s *State) SetNotificationsSupported(supported bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.notificationsUnavailable = !supported
+	s.mu.Unlock()
+	s.revision.Bump()
 }
 
-// Notice returns the current load or save notice.
-func (s *State) Notice() NoticeKind { return s.notice }
+// Notice returns the current load or save notice, tracked.
+func (s *State) Notice() NoticeKind {
+	s.revision.Follow()
+	return s.notice
+}
 
-// Section returns the currently selected Settings section.
-func (s *State) Section() Section { return s.section }
+// Section returns the currently selected Settings section, tracked.
+func (s *State) Section() Section { return s.section.Get() }
 
 // SetSection switches the active Settings section.
-func (s *State) SetSection(section Section) { s.section = section }
+func (s *State) SetSection(section Section) { s.section.Set(section) }
 
 // Change applies next for the current session and attempts to persist it.
 // If saving fails, next stays active for the session and Notice is set to
@@ -350,11 +376,11 @@ func (s *State) Change(next AppearanceSettings) bool {
 	if prevTranslucent != next.TranslucentNav && s.onVibrancyChange != nil {
 		s.onVibrancyChange(next.TranslucentNav)
 	}
+	s.notice = NoticeNone
 	if s.store == nil || s.store.Save(next) != nil {
 		s.notice = NoticeSaveFailed
-		return true
 	}
-	s.notice = NoticeNone
+	s.revision.Bump()
 	return true
 }
 
@@ -381,8 +407,7 @@ func (s *State) ChangeNotifications(pref NotificationPreference) bool {
 	return s.Change(next)
 }
 
-// Apply installs the active theme and translucency settings onto c.
-func (s *State) Apply(c *ui.Context) theme.Palette {
-	settings := s.Settings()
-	return settings.Theme.Apply(c, settings.TranslucentNav)
-}
+// Install gives the window being made the theme and translucency of the
+// settings, and has it follow them. Call it once, at the top of the root view
+// of each window.
+func (s *State) Install() { theme.Install(s.Appearance, s.TranslucentNav) }

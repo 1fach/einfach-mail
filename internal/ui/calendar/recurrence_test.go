@@ -89,12 +89,13 @@ func TestNewRepeatingEventSendsTheRecurrenceTheControlsDescribeAndSyncsTheWeek(t
 		t.Fatal("the Repeat picker is missing")
 	}
 
-	form := &h.cal.composer.repeat
-	form.choice, form.interval = repeatWeekly, 2
-	form.days[time.Wednesday] = true
-	form.ends, form.count = endsAfter, 6
-	h.cal.composer.subject = "Synthetic standup"
-	h.tt.Frame()
+	h.change(func() {
+		form := &h.cal.composer.repeat
+		form.choice, form.interval = repeatWeekly, 2
+		form.days[time.Wednesday] = true
+		form.ends, form.count = endsAfter, 6
+		h.cal.composer.subject = "Synthetic standup"
+	})
 	h.waitFor("summary", func() bool { return h.tt.HasText("Every 2 weeks on Mon, Wed, 6 times.") })
 	for _, key := range []string{"Mon", "Wed"} {
 		if info := h.mustHave(ui.RoleCheckBox, key); !info.Checked {

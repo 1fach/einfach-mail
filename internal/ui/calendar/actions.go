@@ -39,15 +39,17 @@ func (v *View) newEventDay() components.Date {
 
 // OpenCreateComposer opens a new event, or the account's saved creation.
 func (v *View) OpenCreateComposer() {
-	if !v.canCreate() {
-		return
-	}
-	pending, hasPending := v.pendingCreation.Get()
-	_, title := creationAction(pending, hasPending)
-	v.openComposer(newCreateComposer(v.period, v.newEventDay(), pending, hasPending, title))
-	if !hasPending {
-		v.checkOnlineMeetingSupport()
-	}
+	v.commit(func() {
+		if !v.canCreate() {
+			return
+		}
+		pending, hasPending := v.pendingCreation.Get()
+		_, title := creationAction(pending, hasPending)
+		v.openComposer(newCreateComposer(v.period, v.newEventDay(), pending, hasPending, title))
+		if !hasPending {
+			v.checkOnlineMeetingSupport()
+		}
+	})
 }
 
 // canOpenEvent reports whether the selected event action is available for
@@ -69,38 +71,42 @@ func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 // or deleting it. An event of a repeating series first asks whether to change
 // only that occurrence or the whole series.
 func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
-	if !v.canOpenEvent(event) {
-		return
-	}
-	title := "Calendar event details"
-	if v.supports(domainaccount.CalendarActionUpdateEvent) {
-		title = "Edit calendar event"
-	}
-	c := newEditComposer(title)
-	if event.IsRecurring() {
-		c.phase, c.source = phaseChooseScope, event
+	v.commit(func() {
+		if !v.canOpenEvent(event) {
+			return
+		}
+		title := "Calendar event details"
+		if v.supports(domainaccount.CalendarActionUpdateEvent) {
+			title = "Edit calendar event"
+		}
+		c := newEditComposer(title)
+		if event.IsRecurring() {
+			c.phase, c.source = phaseChooseScope, event
+			v.openComposer(c)
+			return
+		}
 		v.openComposer(c)
-		return
-	}
-	v.openComposer(c)
-	v.loadOccurrence(event)
+		v.loadOccurrence(event)
+	})
 }
 
 // chooseScope continues a repeating event's dialog with the part of the
 // series the person chose to change.
 func (v *View) chooseScope(scope composerScope) {
-	c := v.composer
-	if c == nil || c.phase != phaseChooseScope {
-		return
-	}
-	c.scope, c.phase, c.err = scope, phaseLoading, nil
-	if scope == scopeSeries {
-		c.title = "Edit repeating event"
-		v.loadSeries(c)
-		return
-	}
-	c.title = "Edit this occurrence"
-	v.loadOccurrence(c.source)
+	v.commit(func() {
+		c := v.composer
+		if c == nil || c.phase != phaseChooseScope {
+			return
+		}
+		c.scope, c.phase, c.err = scope, phaseLoading, nil
+		if scope == scopeSeries {
+			c.title = "Edit repeating event"
+			v.loadSeries(c)
+			return
+		}
+		c.title = "Edit this occurrence"
+		v.loadOccurrence(c.source)
+	})
 }
 
 // loadOccurrence loads event's provider version into the open dialog.
@@ -181,30 +187,34 @@ func (v *View) composerFor(id uint64) *composer {
 
 // CloseComposer closes the dialog unless a write is in flight.
 func (v *View) CloseComposer() {
-	if v.composer == nil || v.composer.writeInFlight() {
-		return
-	}
-	v.composer = nil
+	v.commit(func() {
+		if v.composer == nil || v.composer.writeInFlight() {
+			return
+		}
+		v.composer = nil
+	})
 }
 
 // SubmitComposer runs the dialog's primary action.
 func (v *View) SubmitComposer() {
-	c := v.composer
-	if c == nil || !c.canSubmit(v.capabilities()) {
-		return
-	}
-	switch {
-	case c.phase == phaseRejectedPending || c.phase == phaseRejectedCleanupFailed:
-		v.discardRejectedCreation(c)
-	case c.isPending():
-		v.checkPendingCreation(c)
-	case c.edit && c.scope == scopeSeries:
-		v.submitSeriesUpdate(c)
-	case c.edit:
-		v.submitUpdate(c)
-	default:
-		v.submitCreation(c)
-	}
+	v.commit(func() {
+		c := v.composer
+		if c == nil || !c.canSubmit(v.capabilities()) {
+			return
+		}
+		switch {
+		case c.phase == phaseRejectedPending || c.phase == phaseRejectedCleanupFailed:
+			v.discardRejectedCreation(c)
+		case c.isPending():
+			v.checkPendingCreation(c)
+		case c.edit && c.scope == scopeSeries:
+			v.submitSeriesUpdate(c)
+		case c.edit:
+			v.submitUpdate(c)
+		default:
+			v.submitCreation(c)
+		}
+	})
 }
 
 func (v *View) submitCreation(c *composer) {
@@ -432,51 +442,57 @@ func (v *View) ownAddresses() []domainmail.Recipient { return v.account.Profile.
 
 // ConfirmInvites sends the invitations or updates the person confirmed, once.
 func (v *View) ConfirmInvites() {
-	c := v.composer
-	if c == nil {
-		return
-	}
-	// The alert closed itself, clearing confirmInvites, as it returned the choice.
-	c.confirmInvites, c.invitesConfirmed = false, true
-	v.SubmitComposer()
+	v.commit(func() {
+		c := v.composer
+		if c == nil {
+			return
+		}
+		// The alert closed itself, clearing confirmInvites, as it returned the choice.
+		c.confirmInvites, c.invitesConfirmed = false, true
+		v.SubmitComposer()
+	})
 }
 
 // RequestDelete asks to confirm deleting the loaded event.
 func (v *View) RequestDelete() {
-	if c := v.composer; c != nil && c.canDelete(v.capabilities()) {
-		c.confirmDelete = true
-	}
+	v.commit(func() {
+		if c := v.composer; c != nil && c.canDelete(v.capabilities()) {
+			c.confirmDelete = true
+		}
+	})
 }
 
 // ConfirmDelete deletes the loaded event once.
 func (v *View) ConfirmDelete() {
-	c := v.composer
-	if c == nil {
-		return
-	}
-	c.confirmDelete = false
-	if !c.canDelete(v.capabilities()) {
-		return
-	}
-	c.phase, c.err = phaseDeleting, nil
-	id, workflow, event, master := v.composerID, v.workflow, c.versioned, c.master
-	series := c.scope == scopeSeries
-	v.spawn(func(ctx context.Context) func() {
-		var (
-			outcome appcalendar.DeletionOutcome
-			err     error
-		)
-		if series {
-			outcome, err = workflow.DeleteSeriesMaster(ctx, master)
-		} else {
-			outcome, err = workflow.DeleteEvent(ctx, event)
+	v.commit(func() {
+		c := v.composer
+		if c == nil {
+			return
 		}
-		return func() {
-			if c := v.composerFor(id); c != nil {
-				c.applyDeletion(outcome, err)
+		c.confirmDelete = false
+		if !c.canDelete(v.capabilities()) {
+			return
+		}
+		c.phase, c.err = phaseDeleting, nil
+		id, workflow, event, master := v.composerID, v.workflow, c.versioned, c.master
+		series := c.scope == scopeSeries
+		v.spawn(func(ctx context.Context) func() {
+			var (
+				outcome appcalendar.DeletionOutcome
+				err     error
+			)
+			if series {
+				outcome, err = workflow.DeleteSeriesMaster(ctx, master)
+			} else {
+				outcome, err = workflow.DeleteEvent(ctx, event)
 			}
-			v.afterEventWrite(deletionNeedsSync(outcome, err))
-		}
+			return func() {
+				if c := v.composerFor(id); c != nil {
+					c.applyDeletion(outcome, err)
+				}
+				v.afterEventWrite(deletionNeedsSync(outcome, err))
+			}
+		})
 	})
 }
 
@@ -532,31 +548,46 @@ func (v *View) selectedEvent(agenda periodAgenda) (displayEvent, bool) {
 	return agenda.events[index], true
 }
 
+// drawnOf returns the name of the control that draws the event under key.
+func (v *View) drawnOf(key agendaKey) drawnKey {
+	agenda := v.periodAgenda()
+	if index := agenda.positionOf(key); index != components.NoSelection {
+		return agenda.events[index].drawn()
+	}
+	return drawnKey{agendaKey: key}
+}
+
 // selectEvent selects the event shown under key and moves focus to it.
 func (v *View) selectEvent(key agendaKey) {
-	v.selected = domainshared.Some(key)
-	v.anchor = key.date
-	v.eventFocus.Focus(key)
+	v.commit(func() {
+		v.selected = domainshared.Some(key)
+		v.anchor = key.date
+		v.eventFocus.Focus(v.drawnOf(key))
+	})
 }
 
 // navigateEvents moves the selection through the period's flat order.
 func (v *View) navigateEvents(move components.ListNavigation) {
-	agenda := v.periodAgenda()
-	current := components.NoSelection
-	if key, ok := v.selected.Get(); ok {
-		current = agenda.positionOf(key)
-	}
-	target, ok := move.Target(current, len(agenda.events))
-	if !ok {
-		return
-	}
-	v.selectEvent(agenda.events[target].key)
+	v.commit(func() {
+		agenda := v.periodAgenda()
+		current := components.NoSelection
+		if key, ok := v.selected.Get(); ok {
+			current = agenda.positionOf(key)
+		}
+		target, ok := move.Target(current, len(agenda.events))
+		if !ok {
+			return
+		}
+		v.selectEvent(agenda.events[target].key)
+	})
 }
 
 // openSelectedEvent opens the dialog for the selected event.
 func (v *View) openSelectedEvent() {
-	selected, ok := v.selectedEvent(v.periodAgenda())
-	if ok {
-		v.OpenEventComposer(selected.event)
-	}
+	v.commit(func() {
+		selected, ok := v.selectedEvent(v.periodAgenda())
+		if ok {
+			v.OpenEventComposer(selected.event)
+		}
+	})
 }

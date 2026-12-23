@@ -3,17 +3,17 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
 )
 
 func TestCategoryChipShowsItsLabel(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Row(c).Padding(theme.SpaceL).Children(func() {
-			CategoryChip(c, CategoryChipSpec{Label: "Urgent", Colors: theme.Light().CategoryColors(0)})
-			CategoryChip(c, CategoryChipSpec{Label: "Plain", Colors: theme.Light().CategoryColors(-1)})
+	tt := newTester(t, func() {
+		ui.Row().Style(s.Padding(theme.SpaceL)).Children(func() {
+			CategoryChip(CategoryChipSpec{Label: "Urgent", Colors: theme.Light().CategoryColors(0)})
+			CategoryChip(CategoryChipSpec{Label: "Plain", Colors: theme.Light().CategoryColors(-1)})
 		})
 	}, 400, 120)
 	for _, label := range []string{"Urgent", "Plain"} {

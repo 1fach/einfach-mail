@@ -14,7 +14,7 @@ import (
 
 // headerControls names the controls of the header strip, left to right.
 var headerControls = []struct {
-	role ui.Role
+	role ui.AccessRole
 	name string
 }{
 	{ui.RoleButton, "Hide sidebar"},
@@ -128,7 +128,7 @@ func countTexts(texts []string, want string) int {
 	return n
 }
 
-func (h *harness) countRoles(role ui.Role, name string) int {
+func (h *harness) countRoles(role ui.AccessRole, name string) int {
 	n := 0
 	for _, info := range h.tt.AccessAll() {
 		if info.Role == role && info.Name == name && !info.Offscreen {
@@ -209,7 +209,7 @@ func TestGridAndAgendaAreAnIconOnlyToggle(t *testing.T) {
 	if !h.mustHave(ui.RoleToggleButton, "Agenda").Checked || h.mustHave(ui.RoleToggleButton, "Grid").Checked {
 		t.Error("the toggle did not follow the layout")
 	}
-	h.mustHave(ui.RoleListBox, "Events this week")
+	h.mustHaveSelectable(ui.RoleList, "Events this week")
 	h.click("Grid")
 	if h.cal.Layout() != LayoutGrid {
 		t.Fatalf("layout = %v after Grid", h.cal.Layout())
@@ -224,7 +224,7 @@ func TestSyncButtonTurnsAndIsDisabledWhileLoading(t *testing.T) {
 	if sync.Disabled || sync.Description != "Sync" {
 		t.Fatalf("idle sync = disabled %v, tooltip %q", sync.Disabled, sync.Description)
 	}
-	h.cal.status = statusSyncing
+	h.change(func() { h.cal.status = statusSyncing })
 	h.tt.Frame()
 	syncing := h.mustHave(ui.RoleButton, "Sync")
 	if !syncing.Disabled || syncing.Description != "Syncing…" {
@@ -235,7 +235,7 @@ func TestSyncButtonTurnsAndIsDisabledWhileLoading(t *testing.T) {
 	if slices.Equal(first, h.pixelsOf(sync.Bounds)) {
 		t.Error("the Sync glyph does not turn while the calendar syncs")
 	}
-	h.cal.status = statusUpToDate
+	h.change(func() { h.cal.status = statusUpToDate })
 }
 
 // pixelsOf reads the pixels of r, to see whether a glyph moved.

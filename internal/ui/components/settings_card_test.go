@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -15,26 +16,29 @@ type cardApp struct {
 	leading      bool
 }
 
-func (a *cardApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Padding(theme.SpaceL).Children(func() {
+func (a *cardApp) view() {
+	ui.Column().Style(s.Padding(theme.SpaceL)).Children(func() {
 		spec := SettingsCardSpec{
 			ID:          "motion",
 			Title:       "Reduce motion",
-			Description: a.description,
-			Trailing:    func() { ui.Switch(c.Key("switch"), &a.reduceMotion).Label("Reduce motion switch") },
-			Rows:        a.body,
+			Description: Fixed(a.description),
+			Trailing: func() {
+				on := ui.NewSignal(a.reduceMotion)
+				ui.Watch(on.Get, func(now, _ bool) { a.reduceMotion = now })
+				ui.Switch(on, "").Key("switch").Label("Reduce motion switch")
+			},
+			Rows: a.body,
 		}
 		if a.leading {
-			spec.Leading = func() { ui.Icon(c, testIcon).FontSize(theme.Subtitle(c)) }
+			spec.Leading = func() { ui.Icon(testIcon).Style(s.FontSize(theme.Subtitle)) }
 		}
-		SettingsCard(c, spec)
+		SettingsCard(spec)
 	})
 }
 
 func TestSettingsCardGroupsItsTitleDescriptionAndControl(t *testing.T) {
 	app := &cardApp{description: "Turns off animation", leading: true}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	card, ok := tt.AccessByRole(ui.RoleGroup, "Reduce motion")
 	if !ok {
 		t.Fatalf("no group named by the card title; texts %q", tt.Texts())
@@ -63,7 +67,7 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 	app := &cardApp{description: "Turns off animation"}
 	tests := []struct {
 		name      string
-		width     int
+		width     float32
 		wantBelow bool
 	}{
 		{name: "wide", width: 800, wantBelow: false},
@@ -71,15 +75,15 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(app.view, tc.width, 400)
+			tt := newTester(t, app.view, tc.width, 400)
 			title := mustRole(t, tt, ui.RoleText, "Reduce motion").Bounds
 			toggle := mustAccess(t, tt, "Reduce motion switch").Bounds
 			below := toggle.Y >= title.Y+title.H
 			if below != tc.wantBelow {
 				t.Errorf("control %v relative to title %v: below = %v, want %v", toggle, title, below, tc.wantBelow)
 			}
-			if toggle.X+toggle.W > float32(tc.width) {
-				t.Errorf("the control overflows a %d px window: %v", tc.width, toggle)
+			if toggle.X+toggle.W > tc.width {
+				t.Errorf("the control overflows a %v px window: %v", tc.width, toggle)
 			}
 		})
 	}
@@ -88,14 +92,13 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
-		view := func(c *ui.Context) {
-			theme.Install(c, false)
-			SettingsCard(c, SettingsCardSpec{ID: "card", Title: "Account", Rows: []func(){
-				func() { ui.Text(c, "First row") },
-				func() { ui.Text(c, "Second row") },
+		view := func() {
+			SettingsCard(SettingsCardSpec{ID: "card", Title: "Account", Rows: []func(){
+				func() { ui.Text("First row") },
+				func() { ui.Text("Second row") },
 			}})
 		}
-		tt := ui.NewTesterWith(view, 600, 400, ui.TesterOptions{Dark: dark})
+		tt := newTester(t, view, 600, 400, ui.TesterOptions{Dark: dark})
 		first, ok1 := tt.Find("First row")
 		second, ok2 := tt.Find("Second row")
 		title := mustRole(t, tt, ui.RoleText, "Account").Bounds
@@ -121,11 +124,10 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 }
 
 func TestSettingsCardWithoutRowsIsJustAHeader(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		SettingsCard(c, SettingsCardSpec{ID: "card", Title: "Server"})
+	view := func() {
+		SettingsCard(SettingsCardSpec{ID: "card", Title: "Server"})
 	}
-	tt := ui.NewTester(view, 600, 400)
+	tt := newTester(t, view, 600, 400)
 	card, ok := tt.AccessByRole(ui.RoleGroup, "Server")
 	if !ok || card.Bounds.H > 80 {
 		t.Errorf("card %+v found %v, want a single header row", card.Bounds, ok)

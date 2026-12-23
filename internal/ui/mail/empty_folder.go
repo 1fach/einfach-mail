@@ -40,15 +40,17 @@ func emptyFolderText(name string) string {
 
 // buildEmptyFolderDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the messages.
-func (v *View) buildEmptyFolderDialog(c *ui.Context) {
-	if !v.emptyFolder.confirmOpen {
-		return
-	}
-	switch ui.AlertDialogWith(c, &v.emptyFolder.confirmOpen, emptyFolderTitle, emptyFolderText(v.emptyFolder.name),
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true}) {
-	case 1:
-		v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
-	}
+func (v *View) buildEmptyFolderDialog() {
+	v.alert(
+		func() bool { return v.emptyFolder.confirmOpen },
+		func() { v.emptyFolder.confirmOpen = false },
+		components.Fixed(emptyFolderTitle), func() string { return emptyFolderText(v.emptyFolder.name) },
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true, OnClick: v.act(func() {
+			v.emptyFolder.confirmOpen = false
+			v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
+		})},
+	)
 }
 
 func (v *View) startEmptyFolder(folder domainmail.FolderReference, name string) {
@@ -150,10 +152,7 @@ func (v *View) emptyFolderNoticeVisible() bool {
 	return v.emptyFolder.notice.kind != writeIdle && !v.emptyFolder.notice.announced
 }
 
-func (v *View) buildEmptyFolderNotice(c *ui.Context) {
-	if !v.emptyFolderNoticeVisible() {
-		return
-	}
+func (v *View) emptyFolderFeedback() (components.InfoBarSpec, bool) {
 	n := v.emptyFolder.notice
 	spec := components.InfoBarSpec{
 		ID:              "mail-empty-folder-feedback",
@@ -166,7 +165,7 @@ func (v *View) buildEmptyFolderNotice(c *ui.Context) {
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
-	components.InfoBar(c, spec)
+	return spec, v.emptyFolderNoticeVisible()
 }
 
 // retireEmptyFolderNotice runs after a sync that completed every folder

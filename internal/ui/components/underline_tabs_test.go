@@ -3,12 +3,14 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
 )
 
 type tabsApp struct {
+	revision
 	selected     int
 	unreadOther  bool
 	described    string
@@ -16,19 +18,20 @@ type tabsApp struct {
 	changes      int
 }
 
-func (a *tabsApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	tabs := []UnderlineTab{
-		{Label: "Focused"},
-		{Label: "Other", HasUnread: a.unreadOther, Description: a.described},
-		{Label: "Archived", Disabled: a.disableThird},
-	}
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		list := UnderlineTabs(c, UnderlineTabsSpec{ID: "filter", Label: "Message filter", Selected: &a.selected, Tabs: tabs})
-		if list.Changed() {
-			a.changes++
+func (a *tabsApp) view() {
+	tabs := following(&a.revision, func() []UnderlineTab {
+		return []UnderlineTab{
+			{Label: "Focused"},
+			{Label: "Other", HasUnread: a.unreadOther, Description: a.described},
+			{Label: "Archived", Disabled: a.disableThird},
 		}
-		ui.Button(c.Key("after"), "After")
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		selected := ui.NewSignal(a.selected)
+		ui.Watch(selected.Get, func(i, _ int) { a.selected = i })
+		UnderlineTabs(UnderlineTabsSpec{ID: "filter", Label: "Message filter", Selected: selected, Tabs: tabs}).
+			OnChange(func() { a.changes++ })
+		ui.Button("After").Key("after")
 	})
 }
 
@@ -39,7 +42,7 @@ func tab(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 
 func TestUnderlineTabsIsATabListOfTabsWithTheChosenOneSelected(t *testing.T) {
 	app := &tabsApp{selected: 1}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	mustRole(t, tt, ui.RoleTabList, "Message filter")
 	for i, name := range []string{"Focused", "Other", "Archived"} {
 		if got := tab(t, tt, name).Selected; got != (i == 1) {
@@ -52,7 +55,7 @@ func TestUnderlineTabsDrawTheAccentBarUnderTheChosenTabOnly(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &tabsApp{selected: 0}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		focused, other := tab(t, tt, "Focused").Bounds, tab(t, tt, "Other").Bounds
 		if !approx(focused.H, a.scaled(theme.ControlHeight), 1) {
 			t.Errorf("tab height = %v, want %v", focused.H, a.scaled(theme.ControlHeight))
@@ -85,11 +88,11 @@ func TestUnderlineTabsDrawTheAccentBarUnderTheChosenTabOnly(t *testing.T) {
 
 func TestUnderlineTabsClickKeyboardAndReporting(t *testing.T) {
 	app := &tabsApp{}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	if err := tt.Click("Other"); err != nil {
 		t.Fatal(err)
 	}
-	if app.selected != 1 || app.changes == 0 {
+	if app.selected != 1 || app.changes != 1 {
 		t.Fatalf("selected %d changes %d after a click", app.selected, app.changes)
 	}
 	tt.Key(0, ui.KeyRight)
@@ -112,7 +115,7 @@ func TestUnderlineTabsClickKeyboardAndReporting(t *testing.T) {
 
 func TestUnderlineTabsDisabledTabIsSkipped(t *testing.T) {
 	app := &tabsApp{disableThird: true}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	if !tab(t, tt, "Archived").Disabled {
 		t.Fatal("the tab is not disabled for assistive technology")
 	}
@@ -131,7 +134,7 @@ func TestUnderlineTabsUnreadDotIsQuietAndDescribed(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &tabsApp{unreadOther: true}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		other := tab(t, tt, "Other")
 		if other.Description != "Has unread items" {
 			t.Errorf("a tab with a dot and no description reads %q", other.Description)
@@ -148,12 +151,12 @@ func TestUnderlineTabsUnreadDotIsQuietAndDescribed(t *testing.T) {
 		}
 
 		app.described = "3 unread"
-		tt.Frame()
+		app.commit(tt)
 		if got := tab(t, tt, "Other").Description; got != "3 unread" {
 			t.Errorf("description = %q, want the caller's", got)
 		}
 		app.unreadOther = false
-		tt.Frame()
+		app.commit(tt)
 		if n := dotColumnPixels(tt, tab(t, tt, "Other").Bounds, p.Primary); n != 0 {
 			t.Errorf("the dot stayed after the unread flag went away: %d pixels", n)
 		}
@@ -162,7 +165,7 @@ func TestUnderlineTabsUnreadDotIsQuietAndDescribed(t *testing.T) {
 
 // dotColumnPixels counts accent pixels in the part of a tab above its bar,
 // where only the label and the unread dot are drawn.
-func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent ui.Color) int {
+func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent s.Color) int {
 	img := tt.Image()
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H-underlineBarHeight-1); y++ {
@@ -176,11 +179,10 @@ func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent ui.Color) int {
 }
 
 func TestUnderlineTabsWithoutASelectionBindingStillBuild(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		UnderlineTabs(c, UnderlineTabsSpec{ID: "filter", Label: "Filter", Tabs: []UnderlineTab{{Label: "One"}, {Label: "Two"}}})
+	view := func() {
+		UnderlineTabs(UnderlineTabsSpec{ID: "filter", Label: "Filter", Tabs: Fixed([]UnderlineTab{{Label: "One"}, {Label: "Two"}})})
 	}
-	tt := ui.NewTester(view, 300, 100)
+	tt := newTester(t, view, 300, 100)
 	if !tab(t, tt, "One").Selected {
 		t.Error("the first tab should read as chosen without a binding")
 	}

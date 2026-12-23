@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -26,7 +28,9 @@ const (
 
 // GlassPillAction is one icon button of a [GlassPillGroup].
 type GlassPillAction struct {
-	// ID is unique among the group's actions and keys the button.
+	// ID is unique among the group's actions and keys the button. The
+	// Shortcut, Toggle, Focus and KeepFocus of an ID, and whether it has a
+	// Menu, never change.
 	ID string
 	// Label is the button's accessible name, and its tooltip unless Tooltip
 	// is set.
@@ -44,8 +48,8 @@ type GlassPillAction struct {
 	// Toggle makes the action a toggle button, so assistive technology hears
 	// whether it is on: Active is its state.
 	Toggle bool
-	// Focus is an optional handle owned by the caller.
-	Focus *ui.Handle
+	// Focus is an optional target owned by the caller.
+	Focus *FocusTarget
 	// OnClick runs when the button is activated.
 	OnClick func()
 	// KeepFocus leaves the keyboard focus, and a text field's selection, where
@@ -60,97 +64,114 @@ type GlassPillAction struct {
 	Menu func(m *ui.Menu)
 }
 
+func (a GlassPillAction) id() string { return a.ID }
+
+func (a GlassPillAction) tooltip() string {
+	if a.Tooltip == "" {
+		return tooltipText(a.Label, a.Shortcut)
+	}
+	return tooltipText(a.Tooltip, a.Shortcut)
+}
+
 // GlassPillGroup builds a frosted capsule of icon buttons split by hairlines,
 // with a soft shadow and a 1 px inner highlight. The capsule is a toolbar named
-// label, so assistive technology reads its buttons as a group.
+// label, so assistive technology reads its buttons as a group. It is hidden
+// while it has no actions.
 //
 // The fill is the palette's translucent Glass.Pill over whatever is behind it.
 // MyGo's own glass material paints a fixed lightened surface that ignores the
 // palette, so it could not keep the design's colors or its contrast.
-func GlassPillGroup(c *ui.Context, id, label string, actions ...GlassPillAction) ui.Element {
-	p := theme.Of(c)
-	return ui.Toolbar(c.Key(id), func() {
-		for i, a := range actions {
-			if i > 0 {
-				ui.Box(c.Key("divider-"+a.ID)).
-					Size(1, theme.Scaled(c, glassDividerHeight)).
-					Shrink(0).
-					Background(p.HairlineStrong)
-			}
-			GlassIconButton(c, a)
-		}
+func GlassPillGroup(id, label string, actions func() []GlassPillAction) ui.Element {
+	p := theme.Of()
+	first := firstID(actions, GlassPillAction.id)
+	return ui.Toolbar(func() {
+		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
+			id := ui.Untrack(action).ID
+			ui.Show(func() bool { return first.Get() != id }, glassDivider)
+			GlassIconButton(action)
+		})
 	}).
+		Key(id).
 		Label(label).
-		Height(theme.Scaled(c, glassPillHeight)).
-		AlignItems(ui.Center).
-		Gap(1).
-		PaddingX(glassPillPadding).
-		Background(p.Glass.Pill).
-		Border(1, p.Glass.PillRim).
-		Radius(theme.RadiusPill).
-		Shadow(0, 2, 8, 0, p.ShadowAmbient).
-		InsetShadow(0, 1, 0, 0, p.Glass.Rim)
+		Hidden(func() bool { return len(get(actions)) == 0 }).
+		Style(
+			s.Height(theme.Length(glassPillHeight)), s.Align(s.Center),
+			s.Gap(1), s.Padding(0, glassPillPadding), s.Radius(theme.RadiusPill),
+			s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
+			s.Shadow(
+				s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
+			),
+		)
+}
+
+func glassDivider() {
+	ui.Box().Style(
+		s.Width(1), s.Height(theme.Length(glassDividerHeight)), s.NoShrink(true),
+		s.Background(theme.Of().HairlineStrong),
+	)
 }
 
 // GlassIconButton builds one icon button of a glass capsule: a pill-shaped
 // target with a glyph, a tooltip and an accessible name. An active action keeps
 // a wash behind its glyph, and a disabled one dims it.
-func GlassIconButton(c *ui.Context, a GlassPillAction) ui.Element {
-	p := theme.Of(c)
-	btn := ui.ButtonBase(c.Key(a.ID)).
-		Label(a.Label).
-		Size(theme.Scaled(c, glassButtonWidth), theme.Scaled(c, glassButtonHeight)).
-		Shrink(0).
-		Padding(0).
-		Radius(theme.RadiusPill).
-		Disabled(a.Disabled)
-	if a.Focus != nil {
-		btn.Bind(a.Focus)
+func GlassIconButton(action func() GlassPillAction) ui.Element {
+	p := theme.Of()
+	fixed := ui.Untrack(action)
+	active := func() bool { return action().Active }
+	click := func() {
+		if fn := action().OnClick; fn != nil {
+			fn()
+		}
 	}
-	if a.KeepFocus {
+	btn := ui.ButtonBase().Key(fixed.ID).
+		Label(func() string { return action().Label }).
+		Tooltip(func() string { return action().tooltip() }).
+		Disabled(func() bool { return action().Disabled }).
+		OnClick(click).
+		Style(
+			s.Width(theme.Length(glassButtonWidth)), s.Height(theme.Length(glassButtonHeight)),
+			s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+			s.TextColor(p.TextMuted),
+			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+			s.When(active, activeGlass(p)),
+			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
+			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
+		).
+		Children(func() { glassGlyph(action) })
+	if fixed.KeepFocus {
 		btn.KeepFocus()
 	}
-	tooltip := a.Tooltip
-	if tooltip == "" {
-		tooltip = a.Label
+	if fixed.Toggle {
+		btn.Role(ui.RoleToggleButton).Checked(active)
 	}
-	if text := a.Shortcut.Text(); text != "" {
-		tooltip += " (" + text + ")"
-	}
-	btn.Tooltip(tooltip)
-	if a.Toggle {
-		btn.Role(ui.RoleToggleButton).Checked(a.Active)
-	}
-	a.Shortcut.Describe(btn)
-
-	glyph := p.TextMuted
-	switch {
-	case a.Disabled:
-		glyph = p.TextDisabled
-	case btn.Pressed():
-		btn.Background(p.Active)
-		glyph = p.Text
-	case a.Active:
-		btn.Background(p.ListActive)
-		glyph = p.TextAccent
-	case btn.Hovered():
-		btn.Background(p.ListHover)
-		glyph = p.Text
-	}
-	if a.OnClick != nil {
-		btn.OnClick(a.OnClick)
-		if !a.Disabled {
-			a.Shortcut.OnWindow(c, a.OnClick)
-		}
-	}
-	btn.Children(func() {
-		icon := ui.Icon(c, a.Icon).FontSize(theme.Scaled(c, glassGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
-		if a.Spin {
-			icon.Rotate(icon.Loop("spin", glassSpinPeriod, ui.Linear) * 360)
-		}
-	})
-	if a.Menu != nil && !a.Disabled {
-		btn.PopoverMenuButton(a.Menu, GlassMenuButtonOptions(c))
+	fixed.Focus.Bind(btn)
+	fixed.Shortcut.Describe(btn)
+	fixed.Shortcut.whileEnabled(func() bool { return !action().Disabled && action().OnClick != nil }, click)
+	if fixed.Menu != nil {
+		btn.PopoverMenuButton(GlassMenu(func(m *ui.Menu) {
+			if fill := action().Menu; fill != nil {
+				fill(m)
+			}
+		}))
 	}
 	return btn
+}
+
+func activeGlass(p theme.Palette) s.Attr {
+	wash := s.Of(s.Background(p.ListActive), s.TextColor(p.TextAccent))
+	return s.Of(wash, s.Hover(wash))
+}
+
+// glassGlyph draws the action's icon, turning it while the action spins.
+func glassGlyph(action func() GlassPillAction) {
+	icon := func(more ...s.Attr) {
+		ui.Icon(func() *ui.SVG { return action().Icon }).
+			Style(s.FontSize(theme.Length(glassGlyphSize)), s.Margin(0, s.AutoMargin)).
+			Style(more...)
+	}
+	ui.Show(func() bool { return action().Spin }, func() {
+		turn := ui.Loop(glassSpinPeriod, ui.Linear)
+		icon(s.Rotate(func() float32 { return turn.Get() * 360 }))
+	}, func() { icon() })
 }

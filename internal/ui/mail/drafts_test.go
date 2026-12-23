@@ -66,7 +66,7 @@ func seedDraftMessage(h *mailTestHarness, idName, subject string, isDraft domain
 
 func startDraftTester(t *testing.T, h *mailTestHarness) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(h.renderShell, 1280, 900)
+	tt := newTester(t, h.renderShell, 1280, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return tt
@@ -110,8 +110,8 @@ func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
 	openNewComposerWith(t, tt, "bob@example.test", "Plan", "First body")
 
 	// Save draft keeps Cc and several recipients that a plain send refuses.
-	h.view.composer.to = "bob@example.test, cy@example.test"
-	h.view.composer.cc = "dee@example.test"
+	h.view.composer.to.Set("bob@example.test, cy@example.test")
+	h.view.composer.cc.Set("dee@example.test")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save draft: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
 	}
 
 	// A later edit updates the draft the server issued, not a new one.
-	h.view.composer.subject = "Plan v2"
+	h.view.composer.subject.Set("Plan v2")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save edit: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestSaveDraftAllowsAnEmptyDraftButSendNeedsRecipientAndSubject(t *testing.T
 		t.Fatalf("send of a recipient-less draft must be refused; texts=%q", tt.Texts())
 	}
 
-	h.view.composer.to = "bob@example.test"
+	h.view.composer.to.Set("bob@example.test")
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("send without subject: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestUncertainDraftCreateIsRecoveredWithoutDuplicates(t *testing.T) {
 		t.Fatal("a found draft must clear the marker")
 	}
 
-	h.view.composer.subject = "Plan v2"
+	h.view.composer.subject.Set("Plan v2")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save after recovery: %v", err)
 	}
@@ -334,7 +334,7 @@ func TestEditDraftLoadsFromServerAndRefusesNonEditable(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
 	cs := h.view.composer
-	if !cs.bound || cs.to != "bob@example.test" || cs.subject != "Plan" || cs.body != "Server body" {
+	if !cs.bound || cs.to.Peek() != "bob@example.test" || cs.subject.Peek() != "Plan" || cs.body.Peek() != "Server body" {
 		t.Fatal("composer must hold the server draft's content")
 	}
 	if err := tt.Click("Close"); err != nil {
@@ -381,7 +381,7 @@ func TestDraftConflictOffersReload(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
 
-	h.view.composer.body = "Mine edited"
+	h.view.composer.body.Set("Mine edited")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -395,10 +395,10 @@ func TestDraftConflictOffersReload(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer.status == composerDraftReloaded }, "reloaded")
-	if h.view.composer.body != "Theirs" || h.view.composer.draft.Version().Value() != "v3" {
+	if h.view.composer.body.Peek() != "Theirs" || h.view.composer.draft.Version().Value() != "v3" {
 		t.Fatal("reload must take the server's content and version")
 	}
-	h.view.composer.body = "Merged"
+	h.view.composer.body.Set("Merged")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save after reload: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestSendSavedDraftSavesEditsFirstAndStopsOnFailure(t *testing.T) {
 	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveRejected
 	}
-	h.view.composer.body = "Edited"
+	h.view.composer.body.Set("Edited")
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestPlainSendKeepsSingleRecipientRulesWhenDraftsAreSupported(t *testing.T) 
 	h := newMailTestHarness(t, draftCapabilities())
 	tt := startDraftTester(t, h)
 	openNewComposerWith(t, tt, "bob@example.test", "Plan", "Body")
-	h.view.composer.cc = "dee@example.test"
+	h.view.composer.cc.Set("dee@example.test")
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -619,11 +619,13 @@ func TestDraftErrorMessagesNameNoPrivateValues(t *testing.T) {
 func TestDraftComposerActionsStayReachableAtLargeText(t *testing.T) {
 	for _, scale := range []float32{1.5, 2} {
 		h := newMailTestHarness(t, draftCapabilities())
-		tt := ui.NewTesterWith(h.renderShell, 800, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+		tt := newTester(t, h.renderShell, 800, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 		h.waitSynced(t, tt)
-		h.view.openNewComposer()
+		h.view.commit(h.view.openNewComposer)
 		tt.Frame()
-		h.view.composer.to, h.view.composer.subject, h.view.composer.body = "bob@example.test", "Plan", "Body"
+		h.view.composer.to.Set("bob@example.test")
+		h.view.composer.subject.Set("Plan")
+		h.view.composer.body.Set("Body")
 		tt.Frame()
 		if err := tt.Click("Save draft"); err != nil {
 			t.Fatalf("scale %v: save draft: %v", scale, err)
@@ -662,12 +664,12 @@ func TestUnresolvedCreationHoldsNewSavesButNotEditsOfASavedDraft(t *testing.T) {
 	tt := startDraftTester(t, h)
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "marker loaded")
 
-	h.view.openNewComposer()
+	h.view.commit(h.view.openNewComposer)
 	tt.Frame()
 	if h.view.canSaveDraft() {
 		t.Fatal("a new draft must not be created while an earlier creation is unresolved")
 	}
-	h.view.closeComposer()
+	h.view.commit(h.view.closeComposer)
 	tt.Frame()
 
 	openDraftFromDrafts(t, h, tt, "Plan")
@@ -732,7 +734,7 @@ func TestLoadedDraftKeepsItsEmptyBodyWhenASignatureExists(t *testing.T) {
 		t.Fatalf("edit draft: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil }, "composer opened")
-	if h.view.composer.body != "" {
+	if h.view.composer.body.Peek() != "" {
 		t.Fatal("a signature must not be added to a draft loaded from the server")
 	}
 }
@@ -754,7 +756,7 @@ func TestSessionCreatedDraftCanReloadOnConflictWithoutPriorSync(t *testing.T) {
 	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftChanged
 	}
-	h.view.composer.body = "Mine edited"
+	h.view.composer.body.Set("Mine edited")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save conflict: %v", err)
 	}
@@ -771,8 +773,8 @@ func TestSessionCreatedDraftCanReloadOnConflictWithoutPriorSync(t *testing.T) {
 		t.Fatalf("reload draft: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer.status == composerDraftReloaded }, "draft reloaded")
-	if h.view.composer.body != "Server updated" || h.view.composer.draft.Version().Value() != "v3" {
-		t.Fatalf("composer = (%q, %q), want reloaded content and version v3", h.view.composer.body, h.view.composer.draft.Version().Value())
+	if h.view.composer.body.Peek() != "Server updated" || h.view.composer.draft.Version().Value() != "v3" {
+		t.Fatalf("composer = (%q, %q), want reloaded content and version v3", h.view.composer.body.Peek(), h.view.composer.draft.Version().Value())
 	}
 }
 

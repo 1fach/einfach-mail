@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -17,7 +19,7 @@ type settingsHarness struct {
 	vibrancy []bool
 	closes   int
 	// blocked keeps the dialog from closing.
-	blocked bool
+	blocked ui.Signal[bool]
 	// titleBar draws a window title bar above the dialog, which then starts
 	// below it. noDialog leaves the dialog out, to read the bar's layout.
 	titleBar, noDialog bool
@@ -33,35 +35,72 @@ func newSettingsHarness(store SettingsStore) *settingsHarness {
 	return h
 }
 
-// build is a shell of a sidebar and a content pane under the Settings dialog.
-func (h *settingsHarness) build(c *ui.Context) {
-	h.view.State().Apply(c)
-	spec := components.ShellSpec{
-		TranslucentNav: h.view.State().Settings().TranslucentNav,
-		Navigation:     func(components.NavigationMode) { ui.Text(c, "Workspace sidebar") },
-		Content:        func(components.NavigationMode) { ui.Text(c, "Workspace content") },
+// newTester shows view in a Tester, and fails the test if the view read a
+// signal outside a binding, made an effect with nothing to follow or wrote a
+// signal from a binding.
+func newTester(t *testing.T, view func(), width, height float32, options ...ui.TesterOptions) *ui.Tester {
+	t.Helper()
+	var chosen ui.TesterOptions
+	if len(options) > 0 {
+		chosen = options[0]
 	}
-	var inset float32
-	if h.titleBar {
-		inset = theme.Scaled(c, theme.TitleBarHeight)
-		spec.TitleBar = func(components.NavigationMode) {
-			components.TitleBar(c, components.TitleBarSpec{
-				ID:         "test-title-bar",
-				Title:      "Einfach Mail",
-				OnMinimize: func() { h.titleClicks = append(h.titleClicks, "minimize") },
-				OnMaximize: func() { h.titleClicks = append(h.titleClicks, "maximize") },
-				OnClose:    func() { h.titleClicks = append(h.titleClicks, "close") },
-			})
+	tt := ui.NewTesterWith(view, width, height, chosen)
+	t.Cleanup(func() {
+		for what, found := range map[string][]string{
+			"untracked reads":        tt.Untracked(),
+			"effects without inputs": tt.StaticEffects(),
+			"writes in bindings":     tt.OwnedWrites(),
+		} {
+			if len(found) > 0 {
+				t.Errorf("%s: %v", what, found)
+			}
 		}
+	})
+	return tt
+}
+
+// build is a shell of a sidebar and a content pane under the Settings dialog.
+func (h *settingsHarness) build() {
+	h.view.State().Install()
+	spec := components.ShellSpec{
+		TranslucentNav: h.view.State().TranslucentNav,
+		Navigation:     func() { ui.Text("Workspace sidebar") },
+		Content:        func(func() components.NavigationMode) { ui.Text("Workspace content") },
 	}
-	components.Shell(c, spec)
+	var inset func() float32
+	if h.titleBar {
+		inset = theme.Length(theme.TitleBarHeight)
+		spec.TitleBar = func(func() components.NavigationMode) { h.buildTitleBar() }
+	}
+	components.Shell(spec)
 	if h.noDialog {
 		return
 	}
-	h.view.BuildDialog(c, DialogSpec{
-		CanClose: !h.blocked,
+	h.view.BuildDialog(DialogSpec{
+		CanClose: func() bool { return !h.blocked.Get() },
 		OnClose:  func() { h.closes++ },
 		TopInset: inset,
+		TitleBar: h.dialogTitleBar(),
+	})
+}
+
+func (h *settingsHarness) dialogTitleBar() func() {
+	if !h.titleBar {
+		return nil
+	}
+	return h.buildTitleBar
+}
+
+func (h *settingsHarness) buildTitleBar() {
+	clicked := func(name string) func() {
+		return func() { h.titleClicks = append(h.titleClicks, name) }
+	}
+	components.TitleBar(components.TitleBarSpec{
+		ID:         "test-title-bar",
+		Title:      components.Fixed("Einfach Mail"),
+		OnMinimize: clicked("minimize"),
+		OnMaximize: clicked("maximize"),
+		OnClose:    clicked("close"),
 	})
 }
 
@@ -71,6 +110,7 @@ const cardPixelX, cardPixelY = 1040, 700
 
 func TestAppearanceStateDefaultsAndLoadFallback(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	s := NewState(NewMemoryStore(AppearanceSettings{}))
 	if got := s.Settings(); got != (AppearanceSettings{Theme: ThemeSystem, TranslucentNav: false}) {
@@ -101,6 +141,7 @@ func TestAppearanceStateDefaultsAndLoadFallback(t *testing.T) {
 
 func TestAppearanceStateChangeAndSaveFailureRetention(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	store := NewMemoryStore(AppearanceSettings{})
 	state := NewState(store)
@@ -143,7 +184,7 @@ func TestAppearanceStateChangeAndSaveFailureRetention(t *testing.T) {
 func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	store := NewMemoryStore(AppearanceSettings{})
 	h := newSettingsHarness(store)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatalf("click Dark: %v", err)
@@ -178,10 +219,68 @@ func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	}
 }
 
+func TestEveryWindowFollowsTheDialogsThemeAndTranslucency(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	main := newTester(t, h.build, 1280, 800)
+	popout := newTester(t, h.view.State().Install, 400, 300)
+	popout.SetVibrancy(true)
+	popout.Frame()
+
+	if err := main.Click("Dark"); err != nil {
+		t.Fatalf("click Dark: %v", err)
+	}
+	popout.Frame()
+	if got := popout.Image().RGBAAt(200, 150); !sameRGB(got, theme.Dark().Content) || got.A != 255 {
+		t.Fatalf("pop-out pixel after choosing Dark = %+v, want opaque %+v", got, theme.Dark().Content)
+	}
+
+	if err := main.Click("Experimental"); err != nil {
+		t.Fatalf("open Experimental section: %v", err)
+	}
+	if err := main.Click("Translucent navigation pane"); err != nil {
+		t.Fatalf("turn translucency on: %v", err)
+	}
+	popout.Frame()
+	if alpha := popout.Image().RGBAAt(200, 150).A; alpha == 255 {
+		t.Fatal("pop-out stayed opaque after translucent navigation was turned on")
+	}
+}
+
+func TestAppearanceCardsFollowChangesMadeOutsideTheDialog(t *testing.T) {
+	store := NewMemoryStore(AppearanceSettings{})
+	h := newSettingsHarness(store)
+	tt := newTester(t, h.build, 1280, 800)
+
+	h.view.State().ChangeTheme(ThemeDark)
+	tt.Frame()
+	if dark, _ := tt.AccessByRole(ui.RoleRadio, "Dark"); !dark.Checked {
+		t.Fatal("Dark card is not checked after the state changed to Dark")
+	}
+	if store.Saves() != 1 {
+		t.Fatalf("saves = %d, want only the change itself", store.Saves())
+	}
+}
+
+func TestShowingPreferencesAfterALoadFailureSavesNothing(t *testing.T) {
+	store := NewMemoryStore(AppearanceSettings{Theme: ThemeDark})
+	store.SetLoadError(errors.New("unreadable"))
+	h := newSettingsHarness(store)
+	tt := newTester(t, h.build, 1280, 800)
+
+	for _, section := range []string{"Notifications", "Experimental", "Appearance"} {
+		if err := tt.Click(section); err != nil {
+			t.Fatalf("open %s: %v", section, err)
+		}
+	}
+	if store.Saves() != 0 {
+		t.Fatalf("saves = %d, want the unreadable settings left alone", store.Saves())
+	}
+}
+
 func TestTranslucentNavToggleIsOffByDefaultAndAppliesLive(t *testing.T) {
 	store := NewMemoryStore(AppearanceSettings{})
 	h := newSettingsHarness(store)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 	tt.SetVibrancy(true)
 	tt.Frame()
 
@@ -199,7 +298,7 @@ func TestTranslucentNavToggleIsOffByDefaultAndAppliesLive(t *testing.T) {
 		t.Fatalf("nav pixel alpha when off = %d, want 255", alpha)
 	}
 
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	sw, _ = tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
 	if !sw.Checked {
 		t.Fatal("translucent navigation switch did not turn on")
@@ -241,7 +340,7 @@ func TestSaveFailureBannerContrastAndRetentionInLightAndDark(t *testing.T) {
 			store := NewMemoryStore(AppearanceSettings{Theme: ThemeSystem})
 			store.SetSaveError(errors.New("read-only filesystem"))
 			h := newSettingsHarness(store)
-			tt := ui.NewTesterWith(h.build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
+			tt := newTester(t, h.build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
 
 			if err := tt.Click(tc.pick); err != nil {
 				t.Fatalf("click %s: %v", tc.pick, err)
@@ -257,7 +356,8 @@ func TestSaveFailureBannerContrastAndRetentionInLightAndDark(t *testing.T) {
 			colors := p.StatusColors(theme.ToneError)
 			fill := colors.Background.Over(p.Content)
 
-			borderPx := tt.Image().RGBAAt(int(alert.Bounds.X+alert.Bounds.W/2), int(alert.Bounds.Y))
+			// The border is painted on the nearest whole pixel row.
+			borderPx := tt.Image().RGBAAt(int(alert.Bounds.X+alert.Bounds.W/2), int(math.Round(float64(alert.Bounds.Y))))
 			if !sameRGB(borderPx, colors.Border) {
 				t.Errorf("alert border pixel = %+v, want destructive border %+v", borderPx, colors.Border)
 			}
@@ -274,10 +374,10 @@ func TestSaveFailureBannerContrastAndRetentionInLightAndDark(t *testing.T) {
 func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 	store := NewMemoryStore(AppearanceSettings{})
 	h := newSettingsHarness(store)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 
 	// Switch to compact width and switch to Experimental via compact tab bar.
-	tt.SetSize(640, 720)
+	tt.Resize(640, 720)
 	if err := tt.Click("Experimental"); err != nil {
 		t.Fatalf("click compact Experimental tab: %v", err)
 	}
@@ -293,7 +393,12 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 	if err := tt.Click("Appearance"); err != nil {
 		t.Fatalf("click compact Appearance tab: %v", err)
 	}
-	tt.SetSize(1280, 800)
+	tt.Resize(1280, 800)
+	list, ok := tt.AccessByRole(ui.RoleGroup, "Settings sections")
+	heading, _ := tt.AccessByRole(ui.RoleHeading, "Appearance")
+	if !ok || list.Bounds.X+list.Bounds.W > heading.Bounds.X {
+		t.Fatalf("section list %+v (ok=%t) must come back left of the pane %+v", list.Bounds, ok, heading.Bounds)
+	}
 
 	// Tab to the radio group and change selection with Right arrow.
 	reached := false
@@ -315,14 +420,14 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 
 func newAccountsHarness(store SettingsStore) *settingsHarness {
 	h := newSettingsHarness(store)
-	clicks := 0
+	clicks := new(ui.Signal[int])
 	h.view.SetAccountsSection(AccountsSection{
-		BuildBody: func(c *ui.Context) {
-			ui.Text(c, "Embedded accounts body")
-			if ui.Button(c.Key("accounts-test-action"), "Count click").Clicked() {
-				clicks++
-			}
-			ui.Text(c, fmt.Sprintf("Accounts clicks %d", clicks))
+		BuildBody: func() {
+			ui.Text("Embedded accounts body")
+			ui.Button("Count click").Key("accounts-test-action").OnClick(func() {
+				clicks.Update(func(n int) int { return n + 1 })
+			})
+			ui.Textf("Accounts clicks %d", clicks)
 		},
 	})
 	return h
@@ -331,7 +436,7 @@ func newAccountsHarness(store SettingsStore) *settingsHarness {
 func TestAccountsSectionIsHiddenUntilMounted(t *testing.T) {
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 	h.view.State().SetSection(SectionAccounts)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Accounts"); ok {
 		t.Fatal("Accounts section must not be listed before SetAccountsSection")
@@ -344,7 +449,7 @@ func TestAccountsSectionIsHiddenUntilMounted(t *testing.T) {
 func TestAccountsSectionEmbedsTheHostBody(t *testing.T) {
 	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
 	h.view.State().SetSection(SectionAccounts)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 
 	var order []string
 	for _, node := range tt.AccessAll() {
@@ -377,7 +482,7 @@ func TestAccountsSectionEmbedsTheHostBody(t *testing.T) {
 func TestAccountsSectionKeepsAppearanceNoticeOutOfAccountsPage(t *testing.T) {
 	h := newAccountsHarness(nil)
 	h.view.State().SetSection(SectionAccounts)
-	tt := ui.NewTester(h.build, 1280, 800)
+	tt := newTester(t, h.build, 1280, 800)
 	if tt.HasText(NoticeLoadFailed.Message()) {
 		t.Fatalf("load-failed notice leaked into Accounts; texts %q", tt.Texts())
 	}
@@ -392,7 +497,7 @@ func TestAccountsSectionKeepsAppearanceNoticeOutOfAccountsPage(t *testing.T) {
 func TestNarrowDialogSwitchesAcrossAllSectionsWithTheSectionStrip(t *testing.T) {
 	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
 	h.view.State().SetSection(SectionAccounts)
-	tt := ui.NewTester(h.build, 640, 720)
+	tt := newTester(t, h.build, 640, 720)
 
 	for _, tc := range []struct {
 		tab  string
@@ -422,7 +527,7 @@ func TestNarrowDialogSwitchesAcrossAllSectionsWithTheSectionStrip(t *testing.T) 
 	}
 }
 
-func sameRGB(got color.RGBA, want ui.Color) bool {
+func sameRGB(got color.RGBA, want style.Color) bool {
 	return absDiff(got.R, want.R) <= 2 && absDiff(got.G, want.G) <= 2 && absDiff(got.B, want.B) <= 2
 }
 

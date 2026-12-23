@@ -19,7 +19,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
-	"einfach-mail/internal/ui/theme"
 )
 
 // now is Wednesday of the synthetic fixture week, which starts 2030-01-07.
@@ -43,6 +42,9 @@ type harness struct {
 	permissions []appaccount.PermissionRequest
 	// toggles counts the presses of the sidebar toggle the view builds in its header.
 	toggles int
+	// windowTime, set by a setup, leaves the view on the window's time rather
+	// than the fixture's pinned clock.
+	windowTime bool
 }
 
 // newHarness builds a Graph-shaped account, which can review permissions.
@@ -90,34 +92,37 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 	}
 	workflow := appcalendar.NewCalendarWorkflow(id, h.provider, h.cache,
 		appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
-	clock := components.ClockAt(time.UTC, now)
+	pinned := components.ClockAt(time.UTC, now)
+	clock := &pinned
+	if h.windowTime {
+		clock = nil
+	}
 	h.cal = NewView(Options{
 		Account:           h.account,
 		Workflow:          workflow,
 		RequestPermission: func(r appaccount.PermissionRequest) { h.permissions = append(h.permissions, r) },
-		Clock:             &clock,
-		BuildSidebarToggle: func(c *ui.Context) {
-			components.GlassIconButton(c, components.GlassPillAction{
+		Clock:             clock,
+		BuildSidebarToggle: func() {
+			components.GlassIconButton(components.Fixed(components.GlassPillAction{
 				ID: "sidebar-toggle", Label: "Hide sidebar", Icon: icons.SidebarCollapse, OnClick: func() { h.toggles++ },
-			})
+			}))
 		},
 	})
 	// The tester renders a frame as it starts, before it can be given a
 	// region, so the view is not built until the region is set.
-	regionSet := false
-	h.tt = ui.NewTesterWith(func(c *ui.Context) {
-		if !regionSet {
-			return
-		}
-		theme.Install(c, false)
-		components.Shell(c, components.ShellSpec{
-			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
-			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
+	regionSet := ui.NewSignal(false)
+	h.tt = newTester(t, func() {
+		installTheme()
+		ui.Show(regionSet, func() {
+			components.Shell(components.ShellSpec{
+				Navigation: h.cal.BuildNavigation,
+				Content:    h.cal.BuildContent,
+			})
+			components.FeedbackHost()
 		})
-		components.FeedbackHost(c)
-	}, width, height, opts)
+	}, float32(width), float32(height), opts)
 	h.tt.SetRegion(region)
-	regionSet = true
+	regionSet.Set(true)
 	h.tt.Frame()
 	t.Cleanup(func() {
 		h.cal.Close()
@@ -184,11 +189,11 @@ func (h *harness) click(name string) {
 func (h *harness) clickButton(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleButton, name).Bounds
-	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	h.tt.Frame()
 }
 
-func (h *harness) mustHave(role ui.Role, name string) ui.AccessInfo {
+func (h *harness) mustHave(role ui.AccessRole, name string) ui.AccessInfo {
 	h.t.Helper()
 	info, ok := h.tt.AccessByRole(role, name)
 	if !ok {
@@ -219,8 +224,8 @@ func TestLoadsSyncsAndShowsTheWeekInGridAndAgenda(t *testing.T) {
 	if h.cal.Layout() != LayoutAgenda {
 		t.Fatalf("layout = %v", h.cal.Layout())
 	}
-	h.mustHave(ui.RoleListBox, "Events this week")
-	h.mustHave(ui.RoleOption, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
+	h.mustHaveSelectable(ui.RoleList, "Events this week")
+	h.mustHaveSelectable(ui.RoleListItem, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
 	if !h.tt.HasText("No events") {
 		t.Fatal("empty days should say so")
 	}
@@ -313,6 +318,7 @@ func TestCreateEventSendsOnceAndShowsTheResult(t *testing.T) {
 	if h.cal.composer == nil {
 		t.Fatal("Escape closed the dialog during a write")
 	}
+	h.mustHave(ui.RoleDialog, "")
 	close(gate)
 	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
 	if !h.cal.CanNavigateAway() || h.provider.Count("CreateEvent") != 1 {
@@ -667,9 +673,9 @@ func TestPostUIOptionRunsUpdates(t *testing.T) {
 	})
 	defer v.Close()
 	// The first build reads the region and starts the load.
-	ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
-		v.BuildContent(c, components.NavExpanded)
+	newTester(t, func() {
+		installTheme()
+		v.BuildContent(expanded)
 	}, 1400, 900)
 	deadline := time.Now().Add(2 * time.Second)
 	for v.status != statusUpToDate && time.Now().Before(deadline) {

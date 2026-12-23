@@ -210,6 +210,8 @@ func newMailViewFactory(
 			AttachmentFiles:   attachmentFiles,
 
 			BuildSidebarToggle: args.BuildSidebarToggle,
+			CloseDrawer:        args.CloseDrawer,
+			Covered:            args.Covered,
 			SetUnread:          args.SetUnread,
 			PopoutHost:         args.PopoutHost,
 		})
@@ -247,6 +249,7 @@ func newCalendarViewFactory(clock *components.LocalClock) workspace.CalendarView
 			Clock:             clock,
 
 			BuildSidebarToggle: args.BuildSidebarToggle,
+			CloseDrawer:        args.CloseDrawer,
 		})
 	}
 }

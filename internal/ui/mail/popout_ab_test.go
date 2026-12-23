@@ -194,21 +194,34 @@ func TestDockBackAfterTheMainWindowChangedFolderReturnsToTheMessagesFolder(t *te
 
 func TestAFolderSwitchOrSyncGateRedrawsTheReaderWindow(t *testing.T) {
 	h := newPopoutHarness(t)
-	_ = poppedReader(t, h)
-	before := h.view.popoutState()
-	h.view.folderWriteSyncReq = !h.view.folderWriteSyncReq
-	if h.view.popoutState() == before {
-		t.Error("a change of the folder sync gate does not redraw the pop-outs")
+	w := poppedReader(t, h)
+	wt := w.tester()
+	archiveEnabled := func() bool {
+		t.Helper()
+		wt.Frame()
+		info, ok := wt.AccessByRole(ui.RoleButton, "Archive")
+		return ok && !info.Disabled
 	}
-	h.view.folderWriteSyncReq = !h.view.folderWriteSyncReq
+	if !archiveEnabled() {
+		t.Fatalf("Archive is not enabled in the reader window; buttons=%v", buttonNames(wt))
+	}
+	h.view.commit(func() { h.view.folderWriteSyncReq = true })
+	if archiveEnabled() {
+		t.Error("a change of the folder sync gate does not reach the reader window")
+	}
+	h.view.commit(func() { h.view.folderWriteSyncReq = false })
 	other := h.sentRef
-	h.view.selectedFolder = &other
-	if h.view.popoutState() == before {
-		t.Error("a change of the selected folder does not redraw the pop-outs")
+	h.view.commit(func() { h.view.selectedFolder = &other })
+	if archiveEnabled() {
+		t.Error("a change of the selected folder does not reach the reader window")
 	}
-	h.view.selectedFolder = nil
-	if h.view.popoutState() == before {
-		t.Error("clearing the selected folder does not redraw the pop-outs")
+	h.view.commit(func() { h.view.selectedFolder = &h.inboxRef })
+	if !archiveEnabled() {
+		t.Error("the reader window stayed disabled in the message's own folder")
+	}
+	h.view.commit(func() { h.view.selectedFolder = nil })
+	if archiveEnabled() {
+		t.Error("clearing the selected folder does not reach the reader window")
 	}
 }
 

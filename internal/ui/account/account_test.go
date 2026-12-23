@@ -15,8 +15,6 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainshared "einfach-mail/internal/domain/shared"
-	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/theme"
 )
 
 type fakeProvider struct {
@@ -254,14 +252,6 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
-func renderAccount(v *View) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.Install(c, false)
-		w, _ := c.Size()
-		v.Build(c, components.NavigationModeFor(w))
-	}
-}
-
 func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 	provider := &fakeProvider{
 		connectGate:    make(chan struct{}),
@@ -275,7 +265,7 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 		},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 800)
+	tt := newTester(t, renderAccount(view), 1000, 800)
 
 	if err := tt.Click("Connect Microsoft 365 account"); err != nil {
 		t.Fatalf("click connect M365: %v", err)
@@ -357,7 +347,7 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 		},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 
 	// M365 button is disabled/hidden with setup warning, while EWS remains available.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Connect Microsoft 365 account"); ok {
@@ -476,7 +466,7 @@ func TestEwsBearerAllowsEmptyPasswordAndCancelWipesPassword(t *testing.T) {
 		},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 
 	if err := tt.Click("Connect Exchange Server…"); err != nil {
 		t.Fatalf("open EWS form: %v", err)
@@ -537,7 +527,7 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 			},
 		},
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 
 	waitUntil(t, tt, func() bool {
 		return view.Status().Kind == StatusFailed && tt.HasText("Retry account restore")
@@ -620,19 +610,19 @@ func TestAccountViewResponsiveAndDarkTheme(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		dark  bool
-		width int
+		width float32
 	}{
 		{name: "wide-light", dark: false, width: 1280},
 		{name: "compact-dark", dark: true, width: 640},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTesterWith(renderAccount(view), tc.width, 800, ui.TesterOptions{Dark: tc.dark})
+			tt := newTester(t, renderAccount(view), tc.width, 800, ui.TesterOptions{Dark: tc.dark})
 			btn, ok := tt.AccessByRole(ui.RoleButton, "Connect Microsoft 365 account")
 			if !ok {
 				t.Fatalf("missing connect button; texts=%q", tt.Texts())
 			}
-			if btn.Bounds.X+btn.Bounds.W > float32(tc.width) {
-				t.Fatalf("connect button overflows %dpx width: %+v", tc.width, btn.Bounds)
+			if btn.Bounds.X+btn.Bounds.W > tc.width {
+				t.Fatalf("connect button overflows %vpx width: %+v", tc.width, btn.Bounds)
 			}
 		})
 	}
@@ -657,7 +647,7 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 		},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 
 	if err := tt.Click("Connect Exchange Server…"); err != nil {
 		t.Fatalf("open EWS form: %v", err)
@@ -759,7 +749,7 @@ func TestPermissionReviewRequestsGatedOnAccountCapability(t *testing.T) {
 						SessionFactory: &fakeRemover{},
 					},
 				})
-				tt := ui.NewTester(renderAccount(view), 1000, 800)
+				tt := newTester(t, renderAccount(view), 1000, 800)
 				waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
 
 				view.PreparePermissionReview(k.request)

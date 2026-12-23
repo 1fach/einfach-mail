@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -15,37 +16,36 @@ type paneApp struct {
 	refreshes, composes    int
 }
 
-func (a *paneApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Children(func() {
-		PaneHeader(c, PaneHeaderSpec{
+func (a *paneApp) view() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		PaneHeader(PaneHeaderSpec{
 			ID:        "header",
-			Title:     "Inbox",
-			Tag:       a.tag,
-			TagStatus: a.tagStatus,
-			Status:    a.status,
+			Title:     Fixed("Inbox"),
+			Tag:       Fixed(a.tag),
+			TagStatus: Fixed(a.tagStatus),
+			Status:    Fixed(a.status),
 			Actions: func() {
-				if ui.Button(c.Key("refresh"), "Refresh").Clicked() {
+				ui.Button("Refresh").Key("refresh").OnClick(func() {
 					a.refreshes++
-				}
+				})
 			},
 		})
-		PaneAction(c, PaneActionSpec{
+		PaneAction(PaneActionSpec{
 			ID:       "compose",
-			Label:    "New mail",
+			Label:    Fixed("New mail"),
 			Icon:     testIcon,
 			IconOnly: a.iconOnly,
-			Disabled: a.disabled,
+			Disabled: Fixed(a.disabled),
 			OnClick:  func() { a.composes++ },
 		})
-		GroupHeader(c, "today", "Today")
-		ui.Text(c, "Row")
+		GroupHeader("today", Fixed("Today"))
+		ui.Text("Row")
 	})
 }
 
 func TestPaneHeaderReadsTitleTagStatusAndActions(t *testing.T) {
 	app := &paneApp{tag: "Read-only", tagStatus: "Folder is read-only", status: "Updated 5 min ago"}
-	tt := ui.NewTester(app.view, 1000, 400)
+	tt := newTester(t, app.view, 1000, 400)
 
 	title, ok := tt.AccessByRole(ui.RoleHeading, "Inbox")
 	if !ok || title.Level != 2 {
@@ -78,7 +78,7 @@ func TestPaneHeaderReadsTitleTagStatusAndActions(t *testing.T) {
 
 func TestPaneHeaderOptionalPartsAreAbsentWhenEmpty(t *testing.T) {
 	app := &paneApp{}
-	tt := ui.NewTester(app.view, 1000, 400)
+	tt := newTester(t, app.view, 1000, 400)
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleStatus {
 			t.Errorf("unexpected status %+v in a header with no tag or status", info)
@@ -91,7 +91,7 @@ func TestPaneHeaderOptionalPartsAreAbsentWhenEmpty(t *testing.T) {
 
 func TestPaneHeaderTruncatesALongStatusInsteadOfPushingActionsOut(t *testing.T) {
 	app := &paneApp{tag: "Read-only", status: strings.Repeat("A very long status caption. ", 20)}
-	tt := ui.NewTester(app.view, 640, 400)
+	tt := newTester(t, app.view, 640, 400)
 	refresh := mustAccess(t, tt, "Refresh").Bounds
 	if refresh.X+refresh.W > 640 {
 		t.Errorf("the action was pushed out of a 640 px window: %v", refresh)
@@ -106,7 +106,7 @@ func TestPaneHeaderIsOneRowHighAndSeparatedByAHairline(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
 		app := &paneApp{}
-		tt := ui.NewTesterWith(app.view, 1000, 400, ui.TesterOptions{Dark: dark})
+		tt := newTester(t, app.view, 1000, 400, ui.TesterOptions{Dark: dark})
 		// The hairline is the header's bottom border.
 		assertColor(t, "hairline", pixelAt(tt, 500, paneHeaderHeight-1), p.Divider.Over(p.Content))
 		assertColor(t, "pane surface", pixelAt(tt, 500, paneHeaderHeight-10), p.Content)
@@ -125,7 +125,7 @@ func TestPaneActionLabeledAndIconOnly(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := &paneApp{iconOnly: tc.iconOnly}
-			tt := ui.NewTester(app.view, 300, 400)
+			tt := newTester(t, app.view, 300, 400)
 			info := mustAccess(t, tt, "New mail")
 			if info.Role != ui.RoleButton {
 				t.Errorf("role = %v", info.Role)
@@ -148,7 +148,7 @@ func TestPaneActionLabeledAndIconOnly(t *testing.T) {
 
 func TestPaneActionDisabledTakesNoInput(t *testing.T) {
 	app := &paneApp{disabled: true}
-	tt := ui.NewTester(app.view, 300, 400)
+	tt := newTester(t, app.view, 300, 400)
 	if !mustAccess(t, tt, "New mail").Disabled {
 		t.Error("the action should be disabled")
 	}
@@ -162,7 +162,7 @@ func TestGroupHeaderLabelsRowsWithoutBecomingAHeading(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
 		app := &paneApp{}
-		tt := ui.NewTesterWith(app.view, 600, 400, ui.TesterOptions{Dark: dark})
+		tt := newTester(t, app.view, 600, 400, ui.TesterOptions{Dark: dark})
 		band, ok := tt.Find("Today")
 		if !ok {
 			t.Fatalf("band missing, texts %q", tt.Texts())

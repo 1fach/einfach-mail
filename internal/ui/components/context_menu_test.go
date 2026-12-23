@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -14,24 +15,23 @@ type menuApp struct {
 }
 
 func (a *menuApp) build(m *ui.Menu) {
-	if m.Item("Archive").Chosen() {
+	m.Item("Archive").OnClick(func() {
 		a.chosen = append(a.chosen, "archive")
-	}
-	if m.Item("Delete").Danger().Chosen() {
+	})
+	m.Item("Delete").Danger().OnClick(func() {
 		a.chosen = append(a.chosen, "delete")
-	}
+	})
 	m.Item("Move").Disabled(true)
 }
 
-func (a *menuApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Gap(theme.SpaceL).Children(func() {
-		row := ui.Row(c.Key("row")).Label("Message row").Padding(theme.SpaceM)
-		row.PopoverMenu(a.build, GlassMenuOptions(c))
-		row.Children(func() { ui.Text(c, "Quarterly planning") })
-		more := ui.ButtonBase(c.Key("more")).Label("More").Padding(theme.SpaceS)
-		more.PopoverMenuButton(a.build, GlassMenuButtonOptions(c))
-		more.Children(func() { ui.Text(c, "More") })
+func (a *menuApp) view() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceL)).Children(func() {
+		row := ui.Row().Key("row").Label("Message row").Style(s.Padding(theme.SpaceM))
+		row.PopoverMenu(GlassMenu(a.build))
+		row.Children(func() { ui.Text("Quarterly planning") })
+		more := ui.ButtonBase().Key("more").Label("More").Style(s.Padding(theme.SpaceS))
+		more.PopoverMenuButton(GlassMenu(a.build))
+		more.Children(func() { ui.Text("More") })
 	})
 }
 
@@ -54,7 +54,7 @@ func TestGlassMenusAreFrostedRoundedPanelsWithRowsOfTheMenuHeight(t *testing.T) 
 		forEachAppearance(t, func(t *testing.T, a appearance) {
 			p := a.palette()
 			app := &menuApp{}
-			tt := ui.NewTesterWith(app.view, 700, 500, a.options())
+			tt := newTester(t, app.view, 700, 500, a.options())
 			panel := openMenu(t, tt, viaButton).Bounds
 
 			if panel.W < a.scaled(theme.MenuWidth)-1 {
@@ -80,12 +80,12 @@ func TestGlassMenuChoosesItemsByPointerAndKeyboardAndSkipsDisabledOnes(t *testin
 	for _, viaButton := range []bool{false, true} {
 		t.Run(fmt.Sprintf("button=%v", viaButton), func(t *testing.T) {
 			app := &menuApp{}
-			tt := ui.NewTester(app.view, 700, 500)
+			tt := newTester(t, app.view, 700, 500)
 			openMenu(t, tt, viaButton)
 			if !mustRole(t, tt, ui.RoleMenuItem, "Move").Disabled {
 				t.Error("Move is not disabled for assistive technology")
 			}
-			if err := tt.ChooseMenuItem("Archive"); err != nil {
+			if err := tt.Click("Archive"); err != nil {
 				t.Fatal(err)
 			}
 			openMenu(t, tt, viaButton)

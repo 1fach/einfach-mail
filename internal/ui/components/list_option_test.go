@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -43,6 +44,7 @@ func TestListNavigationTarget(t *testing.T) {
 
 // listApp is a listbox whose selection, focus and items live here.
 type listApp struct {
+	revision
 	items     []string
 	selected  int
 	activated []string
@@ -58,43 +60,50 @@ func newListApp() *listApp {
 func (a *listApp) navigate(move ListNavigation) {
 	if target, ok := move.Target(a.selected, len(a.items)); ok {
 		a.selected = target
+		a.bump()
 		a.focus.Focus(a.items[target])
 	}
 }
 
-func (a *listApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Width(300).Padding(theme.SpaceS).Gap(theme.SpaceS).Children(func() {
-		ui.Button(c.Key("before"), "Before")
-		ListBox(c, ListBoxSpec{ID: "list", Label: "Messages", OnNavigate: a.navigate}, func() {
-			for i, item := range a.items {
-				ListOption(c, ListOptionSpec{
+func (a *listApp) view() {
+	ui.Column().Style(s.Width(320), s.Padding(theme.SpaceS), s.Gap(theme.SpaceS)).Children(func() {
+		ui.Button("Before").Key("before")
+		ListBox(ListBoxSpec{ID: "list", Label: "Messages", OnNavigate: a.navigate}, func() {
+			items := following(&a.revision, func() []string { return a.items })
+			ui.For(items, func(item string) string { return item }, func(item string) {
+				index := func() int { return slices.Index(items(), item) }
+				selected := following(&a.revision, func() int { return a.selected })
+				ListOption(ListOptionSpec{
 					ID:       item,
-					Index:    i,
-					Count:    len(a.items),
-					Selected: i == a.selected,
-					TabStop:  i == a.selected || (a.selected == NoSelection && i == 0),
+					Index:    index,
+					Count:    func() int { return len(items()) },
+					Selected: func() bool { return index() == selected() },
+					TabStop:  func() bool { return index() == max(selected(), 0) },
 					Fill:     a.fill,
-					Focus:    a.focus.Handle(item),
+					Focus:    a.focus.Target(item),
 					OnActivate: func() {
 						a.activated = append(a.activated, item)
-						a.selected = i
+						a.selected = index()
+						a.bump()
 					},
-				}, func() { ui.Text(c, item) })
-			}
+				}, func() { ui.Text(item) })
+			})
 		})
-		ui.Button(c.Key("after"), "After")
+		ui.Button("After").Key("after")
 	})
 }
 
 func TestListBoxExposesOptionsWithPlaceAndSelection(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
-	if _, ok := tt.AccessByRole(ui.RoleListBox, "Messages"); !ok {
-		t.Fatalf("no listbox named Messages; texts %q", tt.Texts())
+	tt := newTester(t, app.view, 400, 400)
+	if box, ok := tt.AccessByRole(ui.RoleList, "Messages"); !ok || !box.Selectable {
+		t.Fatalf("no selectable list named Messages; texts %q", tt.Texts())
 	}
 	for i, name := range app.items {
-		opt := mustRole(t, tt, ui.RoleOption, name)
+		opt := mustRole(t, tt, ui.RoleListItem, name)
+		if !opt.Selectable {
+			t.Errorf("%s is not an option that can be chosen", name)
+		}
 		if opt.PosInSet != i+1 || opt.SetSize != len(app.items) {
 			t.Errorf("%s is option %d of %d, want %d of %d", name, opt.PosInSet, opt.SetSize, i+1, len(app.items))
 		}
@@ -106,7 +115,7 @@ func TestListBoxExposesOptionsWithPlaceAndSelection(t *testing.T) {
 
 func TestListBoxArrowKeysMoveSelectionAndFocus(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	app.focus.Focus("Beta")
 	tt.Frame()
 	if !tt.Focused("Beta") {
@@ -129,12 +138,12 @@ func TestListBoxArrowKeysMoveSelectionAndFocus(t *testing.T) {
 		if !tt.Focused(step.wantFocused) {
 			t.Fatalf("after %v focus is not on %s", step.key, step.wantFocused)
 		}
-		if !mustRole(t, tt, ui.RoleOption, step.wantFocused).Selected {
+		if !mustRole(t, tt, ui.RoleListItem, step.wantFocused).Selected {
 			t.Errorf("after %v %s is not selected", step.key, step.wantFocused)
 		}
 	}
 	for _, other := range []string{"Alpha", "Beta", "Gamma"} {
-		if mustRole(t, tt, ui.RoleOption, other).Selected {
+		if mustRole(t, tt, ui.RoleListItem, other).Selected {
 			t.Errorf("%s stayed selected", other)
 		}
 	}
@@ -142,7 +151,7 @@ func TestListBoxArrowKeysMoveSelectionAndFocus(t *testing.T) {
 
 func TestListBoxIsOneTabStop(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	if err := tt.Click("Before"); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +172,7 @@ func TestListBoxIsOneTabStop(t *testing.T) {
 func TestListBoxWithNoSelectionEntersAtTheFirstOption(t *testing.T) {
 	app := newListApp()
 	app.selected = NoSelection
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	_ = tt.Click("Before")
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Alpha") {
@@ -177,7 +186,7 @@ func TestListBoxWithNoSelectionEntersAtTheFirstOption(t *testing.T) {
 
 func TestListOptionActivatesByClickEnterAndSpace(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	if err := tt.Click("Gamma"); err != nil {
 		t.Fatal(err)
 	}
@@ -194,16 +203,16 @@ func TestListOptionActivatesByClickEnterAndSpace(t *testing.T) {
 
 func TestListOptionStateFollowsTheItemWhenTheOrderChanges(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	app.focus.Focus("Gamma")
 	tt.Frame()
 	app.items = []string{"Gamma", "Alpha", "Beta", "Delta"}
 	app.selected = 0
-	tt.Frame()
+	app.commit(tt)
 	if !tt.Focused("Gamma") {
 		t.Error("focus must stay with the item keyed Gamma after it moved to the top")
 	}
-	if got := mustRole(t, tt, ui.RoleOption, "Gamma"); got.PosInSet != 1 || !got.Selected {
+	if got := mustRole(t, tt, ui.RoleListItem, "Gamma"); got.PosInSet != 1 || !got.Selected {
 		t.Errorf("Gamma = pos %d selected %v", got.PosInSet, got.Selected)
 	}
 }
@@ -217,16 +226,16 @@ func TestListOptionFills(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			app := newListApp()
-			tt := ui.NewTesterWith(app.view, 400, 400, ui.TesterOptions{Dark: dark})
+			tt := newTester(t, app.view, 400, 400, ui.TesterOptions{Dark: dark})
 			sample := func(option string) (x, y float32) {
-				b := mustRole(t, tt, ui.RoleOption, option).Bounds
+				b := mustRole(t, tt, ui.RoleListItem, option).Bounds
 				return b.X + b.W - 8, b.Y + b.H/2
 			}
 			x, y := sample("Beta")
 			assertColor(t, "selected fill", pixelAt(tt, x, y), p.ListActive.Over(p.Content))
 			x, y = sample("Alpha")
 			assertColor(t, "resting fill", pixelAt(tt, x, y), p.Content)
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 		})
 	}
@@ -234,25 +243,25 @@ func TestListOptionFills(t *testing.T) {
 
 func TestListOptionCustomFillReplacesTheUnselectedFills(t *testing.T) {
 	app := newListApp()
-	rest, hover := ui.RGB(10, 120, 40), ui.RGB(20, 160, 60)
+	rest, hover := s.RGB(10, 120, 40), s.RGB(20, 160, 60)
 	app.fill = &OptionFill{Rest: rest, Hover: hover}
-	tt := ui.NewTester(app.view, 400, 400)
-	b := mustRole(t, tt, ui.RoleOption, "Alpha").Bounds
+	tt := newTester(t, app.view, 400, 400)
+	b := mustRole(t, tt, ui.RoleListItem, "Alpha").Bounds
 	x, y := b.X+b.W-8, b.Y+b.H/2
 	assertColor(t, "custom rest fill", pixelAt(tt, x, y), rest)
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	assertColor(t, "custom hover fill", pixelAt(tt, x, y), hover)
 	// The selected option still uses the list's own active fill.
-	sb := mustRole(t, tt, ui.RoleOption, "Beta").Bounds
+	sb := mustRole(t, tt, ui.RoleListItem, "Beta").Bounds
 	assertColor(t, "selected fill", pixelAt(tt, sb.X+sb.W-8, sb.Y+sb.H/2), theme.Light().ListActive.Over(theme.Light().Content))
 }
 
 func TestListOptionFocusRingStaysInsideTheRow(t *testing.T) {
 	app := newListApp()
-	tt := ui.NewTester(app.view, 400, 400)
+	tt := newTester(t, app.view, 400, 400)
 	_ = tt.Click("Before")
 	tt.Key(0, ui.KeyTab)
-	b := mustRole(t, tt, ui.RoleOption, "Beta").Bounds
+	b := mustRole(t, tt, ui.RoleListItem, "Beta").Bounds
 	// The ring is drawn on the keyboard-focused row's inner edge, not outside
 	// it, where a clipping list would cut it off.
 	inside := pixelAt(tt, b.X+b.W/2, b.Y+1)

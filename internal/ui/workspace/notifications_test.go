@@ -4,8 +4,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 )
@@ -17,7 +15,7 @@ func TestMailPaneReadsTheLiveNotificationSetting(t *testing.T) {
 		got = args
 		return &testFeaturePane{name: "mail", args: args}
 	}
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return got.NotificationMode != nil }, "Mail pane open")
 
@@ -41,8 +39,9 @@ func TestSignOutRestoreAndCloseClearNotifications(t *testing.T) {
 	w, _, _, _ := newConnectedTestWorkspace(t, false)
 	var cleared atomic.Int32
 	w.clearNotifications = func() { cleared.Add(1) }
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
+	waitLaunchSession(t, tt)
 	if err := tt.Click("Sign out"); err != nil {
 		t.Fatalf("click Sign out: %v", err)
 	}

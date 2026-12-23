@@ -71,7 +71,7 @@ func TestPermanentDeleteIsOfferedOnlyInDeletedItemsWithTheCapability(t *testing.
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newMailTestHarness(t, tc.caps)
-			tt := ui.NewTester(h.renderShell, 1600, 800)
+			tt := newTester(t, h.renderShell, 1600, 800)
 			defer h.view.Close()
 			ref := map[string]domainmail.FolderReference{"Deleted Items": h.deletedRef, "Inbox": h.inboxRef, "Archive": h.archiveRef}[tc.folder]
 			h.seedAndOpen(t, tt, ref, tc.folder, "m1")
@@ -80,10 +80,10 @@ func TestPermanentDeleteIsOfferedOnlyInDeletedItemsWithTheCapability(t *testing.
 			if !offered {
 				// A narrow window moves commands into the overflow menu.
 				if err := tt.Click("More"); err == nil {
-					for _, item := range tt.Menu() {
+					for _, item := range shownMenu(tt) {
 						offered = offered || item == permanentDeleteLabel
 					}
-					tt.CloseMenu()
+					closeMenu(tt)
 				}
 			}
 			if offered != tc.wantOffered {
@@ -102,7 +102,7 @@ func openConfirmation(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 
 func TestPermanentDeleteAsksForConfirmationAndDefaultsToCancel(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 
@@ -125,7 +125,7 @@ func TestPermanentDeleteAsksForConfirmationAndDefaultsToCancel(t *testing.T) {
 
 func TestPermanentDeleteEscapeCancels(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 
@@ -138,7 +138,7 @@ func TestPermanentDeleteEscapeCancels(t *testing.T) {
 
 func TestPermanentDeleteConfirmedSendsOneRequestAndRemovesTheRow(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 
@@ -153,7 +153,7 @@ func TestPermanentDeleteConfirmedSendsOneRequestAndRemovesTheRow(t *testing.T) {
 func TestPermanentDeleteUncertainOutcomeKeepsTheMessageAndSaysSo(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 
@@ -171,7 +171,7 @@ func TestPermanentDeleteUncertainOutcomeKeepsTheMessageAndSaysSo(t *testing.T) {
 func TestPermanentDeleteDefiniteFailureShowsAnErrorAndKeepsTheMessage(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return errors.New("synthetic failure") }
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 
@@ -199,7 +199,7 @@ func clickDialogButton(t *testing.T, tt *ui.Tester, label string) {
 	if best == nil {
 		t.Fatalf("no %q button", label)
 	}
-	tt.ClickAt(best.Bounds.X+best.Bounds.W/2, best.Bounds.Y+best.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: best.Bounds.X + best.Bounds.W/2, Y: best.Bounds.Y + best.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -208,7 +208,7 @@ func clickDialogButton(t *testing.T, tt *ui.Tester, label string) {
 func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 	clickDialogButton(t, tt, permanentDeleteLabel)
@@ -232,7 +232,7 @@ func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testi
 func TestPermanentDeleteNoticeShowsAfterTheUserLeftDeletedItems(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 	clickDialogButton(t, tt, permanentDeleteLabel)
@@ -254,7 +254,7 @@ func TestPermanentDeleteNoticeShowsAfterTheUserLeftDeletedItems(t *testing.T) {
 func TestPermanentDeleteSyncThatRemovedTheMessageShowsNoNotice(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openConfirmation(t, h, tt)
 	clickDialogButton(t, tt, permanentDeleteLabel)
@@ -277,7 +277,7 @@ func TestPermanentDeleteSyncThatRemovedTheMessageShowsNoNotice(t *testing.T) {
 
 func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.seedAndOpen(t, tt, h.deletedRef, "Deleted Items", "m1")
 	id := applicationtest.MessageID("m1")
@@ -296,17 +296,17 @@ func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *t
 	if !disabledNotOnDevice([]components.Command{command()})[0].Disabled {
 		t.Fatal("a message the cache lacks must be disabled")
 	}
-	h.view.folderWriteSyncReq = true
+	h.view.commit(func() { h.view.folderWriteSyncReq = true })
 	if !command().Disabled {
 		t.Fatal("a folder that needs a sync must disable the command")
 	}
-	h.view.folderWriteSyncReq = false
+	h.view.commit(func() { h.view.folderWriteSyncReq = false })
 
-	h.view.selectedFolder = &h.inboxRef
+	h.view.commit(func() { h.view.selectedFolder = &h.inboxRef })
 	if got := h.view.permanentDeleteCommands(id); got != nil {
 		t.Fatal("the command must not exist outside Deleted Items")
 	}
-	h.view.selectedFolder = &h.deletedRef
+	h.view.commit(func() { h.view.selectedFolder = &h.deletedRef })
 
 	// The capability case needs its own account: see
 	// TestPermanentDeleteIsOfferedOnlyInDeletedItemsWithTheCapability.

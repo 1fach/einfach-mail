@@ -4,45 +4,52 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
 )
 
 type insetApp struct {
+	revision
 	elevated  bool
 	longTitle bool
 	hideFirst bool
 	toggles   int
 }
 
-func (a *insetApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
+func (a *insetApp) view() {
+	p := theme.Of()
 	title := "Show notifications"
 	if a.longTitle {
 		title = strings.Repeat("Show a desktop notification for every message ", 3)
 	}
-	ui.Column(c).Fill().Background(p.Window).Padding(theme.SpaceXL).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Window), s.Padding(theme.SpaceXL)).Children(func() {
 		rows := []InsetRow{
 			{ID: "notify", Build: func() {
-				PreferenceRow(c, PreferenceRowSpec{
-					ID: "notify", Title: title, Description: "Alerts use your desktop settings",
-					Leading:  func() { ui.Box(c.Key("swatch")).Size(20, 20) },
-					Trailing: func() { ui.Button(c.Key("toggle"), "Toggle").OnClick(func() { a.toggles++ }) },
+				PreferenceRow(PreferenceRowSpec{
+					ID: "notify", Title: title, Description: Fixed("Alerts use your desktop settings"),
+					Leading:  func() { ui.Box().Key("swatch").Style(s.Width(20), s.Height(20)) },
+					Trailing: func() { ui.Button("Toggle").Key("toggle").OnClick(func() { a.toggles++ }) },
 				})
 			}},
 			{ID: "sound", Build: func() {
-				PreferenceRow(c, PreferenceRowSpec{
+				PreferenceRow(PreferenceRowSpec{
 					ID: "sound", Title: "Play a sound",
-					Trailing: func() { ui.Button(c.Key("pick"), "Pick sound") },
+					Trailing: func() { ui.Button("Pick sound").Key("pick") },
 				})
 			}},
-			{ID: "badge", Build: func() { PreferenceRow(c, PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) }},
+			{ID: "badge", Build: func() { PreferenceRow(PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) }},
 		}
-		if a.hideFirst {
-			rows = rows[1:]
-		}
-		InsetGroup(c, InsetGroupSpec{ID: "group", Label: "Notifications", Elevated: a.elevated, Rows: rows})
+		InsetGroup(InsetGroupSpec{
+			ID: "group", Label: "Notifications", Elevated: a.elevated,
+			Rows: following(&a.revision, func() []InsetRow {
+				if a.hideFirst {
+					return rows[1:]
+				}
+				return rows
+			}),
+		})
 	})
 }
 
@@ -55,7 +62,7 @@ func TestInsetGroupDrawsRoundedCardWithHairlineBorderOnTheRightSurface(t *testin
 				surface = p.Elevated
 			}
 			app := &insetApp{elevated: elevated}
-			tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+			tt := newTester(t, app.view, 600, 400, a.options())
 			g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
 
 			assertColor(t, "card surface", pixelAt(tt, g.X+g.W/2, g.Y+g.H-6), surface)
@@ -70,7 +77,7 @@ func TestInsetGroupSplitsRowsWithHairlinesButNotAtTheEnds(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &insetApp{}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 		g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
 		x := g.X + g.W/2
 		rowLines := 0
@@ -88,7 +95,7 @@ func TestInsetGroupSplitsRowsWithHairlinesButNotAtTheEnds(t *testing.T) {
 
 func TestInsetGroupKeepsTheFocusOfARowWhenARowBeforeItGoesAway(t *testing.T) {
 	app := &insetApp{}
-	tt := ui.NewTester(app.view, 600, 400)
+	tt := newTester(t, app.view, 600, 400)
 	if err := tt.Click("Pick sound"); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +103,7 @@ func TestInsetGroupKeepsTheFocusOfARowWhenARowBeforeItGoesAway(t *testing.T) {
 		t.Fatal("a click should focus the control")
 	}
 	app.hideFirst = true
-	tt.Frame()
+	app.commit(tt)
 	if !tt.Focused("Pick sound") {
 		t.Error("removing the first row moved the focus off the control of the row after it")
 	}
@@ -105,7 +112,7 @@ func TestInsetGroupKeepsTheFocusOfARowWhenARowBeforeItGoesAway(t *testing.T) {
 func TestPreferenceRowPlacesLeadingTextAndTrailingControl(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &insetApp{}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 		g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
 		title, _ := tt.Find("Show notifications")
 		desc, _ := tt.Find("Alerts use your desktop settings")
@@ -130,7 +137,7 @@ func TestPreferenceRowPlacesLeadingTextAndTrailingControl(t *testing.T) {
 func TestPreferenceRowWrapsALongTitleInsteadOfPushingTheControlOut(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &insetApp{longTitle: true}
-		tt := ui.NewTesterWith(app.view, 600, 600, a.options())
+		tt := newTester(t, app.view, 600, 600, a.options())
 		g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
 		toggle := mustRole(t, tt, ui.RoleButton, "Toggle").Bounds
 		if toggle.X+toggle.W > g.X+g.W {

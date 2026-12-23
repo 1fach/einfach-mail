@@ -7,7 +7,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
-	"einfach-mail/internal/ui/theme"
 )
 
 // The composer and the open message can each move into a window of their own.
@@ -31,84 +30,6 @@ type poppedReaderState struct {
 	closed   bool
 }
 
-// popoutSnapshot is the part of the view's state that more than one window
-// shows. A window that sees it change redraws the others.
-type popoutSnapshot struct {
-	updating, draftBusy, composerOpen, composerInFlight bool
-	composerStatus                                      composerStatus
-	recovery                                            writeRecoveryReason
-	pendingSend, pendingDraft                           bool
-	sync                                                syncStatusKind
-	detail                                              messageDetailKind
-	popped                                              bool
-	// The reader window's commands follow the folder the main window shows and
-	// whether it still needs a sync before it takes a write.
-	folder        domainmail.FolderReference
-	hasFolder     bool
-	folderSyncReq bool
-}
-
-func (v *View) popoutState() popoutSnapshot {
-	s := popoutSnapshot{
-		updating:     v.messageUpdateActive,
-		draftBusy:    v.draftBusy,
-		recovery:     v.writeRecovery,
-		pendingSend:  v.pendingSend != nil,
-		pendingDraft: v.pendingDraft != nil,
-		sync:         v.syncStatus,
-		popped:       v.popped != nil,
-
-		folderSyncReq: v.folderWriteSyncReq,
-	}
-	if v.selectedFolder != nil {
-		s.folder, s.hasFolder = *v.selectedFolder, true
-	}
-	if v.composer != nil {
-		s.composerOpen = true
-		s.composerInFlight = v.composer.inFlight
-		s.composerStatus = v.composer.status
-	}
-	return s
-}
-
-// refreshPopouts redraws the other windows when this build saw the shared state
-// change. It runs at the end of a window's build, and settles once every window
-// has drawn the same state, so it cannot redraw without end.
-func (v *View) refreshPopouts(fromPopout bool) {
-	if v.dialogSurface != nil && !v.dialogsOpen() {
-		v.dialogSurface = nil
-	}
-	seen := v.popoutState()
-	if seen == v.popoutSeen {
-		return
-	}
-	v.popoutSeen = seen
-	v.invalidatePopouts()
-	if fromPopout {
-		v.invalidateMain()
-	}
-}
-
-// invalidatePopouts asks every open pop-out window to redraw.
-func (v *View) invalidatePopouts() {
-	if v.composerWindow != nil {
-		v.composerWindow.Invalidate()
-	}
-	if v.popped != nil && v.popped.window != nil {
-		v.popped.window.Invalidate()
-	}
-}
-
-// invalidateMain asks the main window to redraw.
-func (v *View) invalidateMain() {
-	v.mu.Lock()
-	ready, svc := v.servicesReady, v.uiServices
-	v.mu.Unlock()
-	if ready {
-		svc.Invalidate()
-	}
-}
-
 // closePopouts force-closes every pop-out window, so none of them, and none of
 // the message a reader window shows, outlives the view.
 func (v *View) closePopouts() {
@@ -126,7 +47,7 @@ func (v *View) dialogsOpen() bool {
 func popoutTitleBar(id string, controls PopoutWindowControls) components.TitleBarSpec {
 	return components.TitleBarSpec{
 		ID:         id,
-		Maximized:  controls.IsMaximized(),
+		Maximized:  controls.IsMaximized,
 		OnMinimize: controls.Minimize,
 		OnMaximize: controls.ToggleMaximize,
 		OnRestore:  controls.ToggleMaximize,
@@ -175,8 +96,12 @@ func (v *View) popOutComposer() {
 	var win PopoutWindow
 	opts := popoutWindowOptions(cs.title(v.pendingSend != nil))
 	opts.Build = v.buildComposerWindow
-	opts.OnCloseRequest = v.requestComposerWindowClose
-	opts.OnClosed = func() { v.composerWindowClosed(win) }
+	opts.OnCloseRequest = func() bool {
+		allowed := false
+		v.commit(func() { allowed = v.requestComposerWindowClose() })
+		return allowed
+	}
+	opts.OnClosed = func() { v.commit(func() { v.composerWindowClosed(win) }) }
 	win, _, err := host.OpenWindow(opts)
 	if err != nil {
 		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
@@ -190,7 +115,6 @@ func (v *View) popOutComposer() {
 // pane, with its recipients, subject, body, attachments and draft untouched.
 func (v *View) dockComposer() {
 	v.closeComposerWindow()
-	v.invalidateMain()
 }
 
 // closeComposerWindow closes the composer's window without asking.
@@ -232,21 +156,24 @@ func (v *View) composerWindowClosed(win PopoutWindow) {
 	if v.composerWindow == win {
 		v.composerWindow = nil
 	}
-	v.invalidateMain()
 }
 
-// buildComposerWindow is the content of the composer window: the caption-only
-// title bar over the composer, and the composer's dialogs.
-func (v *View) buildComposerWindow(c *ui.Context, controls PopoutWindowControls) {
-	if v.isClosed() || v.composerWindow == nil {
+// buildComposerWindow builds the content of the composer window: the
+// caption-only title bar over the composer, and the composer's dialogs. The
+// composer shows in one window at a time, so it waits until the view has let go
+// of the inline one.
+func (v *View) buildComposerWindow(controls PopoutWindowControls) {
+	if v.isClosed() {
 		return
 	}
-	ui.Column(c.Key("mail-composer-window")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		components.TitleBar(c, popoutTitleBar("composer-title-bar", controls))
-		v.buildComposerPane(c, false)
+	v.attach()
+	ui.Column().Key("mail-composer-window").Style(paneStyle).Children(func() {
+		components.TitleBar(popoutTitleBar("composer-title-bar", controls))
+		v.show(func() bool { return v.composerWindow != nil }, func() {
+			v.buildComposerPane(false)
+		})
 	})
-	v.buildComposerDialogs(c)
-	v.refreshPopouts(true)
+	v.show(func() bool { return v.composerWindow != nil }, v.buildComposerDialogs)
 }
 
 // --- Reader window ----------------------------------------------------------
@@ -266,12 +193,12 @@ func (v *View) readerWindowAction() *components.GlassPillAction {
 		return nil
 	}
 	if v.surface != nil {
-		return &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.dockReader}
+		return &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.onMain(v.dockReader)}
 	}
 	if v.opts.PopoutHost == nil {
 		return nil
 	}
-	return &components.GlassPillAction{ID: "reader-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.popOutReader}
+	return &components.GlassPillAction{ID: "reader-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.act(v.popOutReader)}
 }
 
 // popOutReader moves the open message into a window of its own. Only one
@@ -282,7 +209,7 @@ func (v *View) popOutReader() {
 		return
 	}
 	msg := v.detail.opened.Message()
-	pr := &poppedReaderState{msgID: msg.ID()}
+	pr := &poppedReaderState{readerSurface: newReaderSurface(), msgID: msg.ID()}
 	// The window starts on the text view: its web view is its own and empty.
 	pr.detail = v.detail
 	pr.detail.htmlState = htmlViewText
@@ -296,8 +223,8 @@ func (v *View) popOutReader() {
 		title = "(No subject)"
 	}
 	opts := popoutWindowOptions(title)
-	opts.Build = func(c *ui.Context, controls PopoutWindowControls) { v.buildReaderWindow(c, controls, pr) }
-	opts.OnClosed = func() { v.readerWindowClosed(pr) }
+	opts.Build = func(controls PopoutWindowControls) { v.buildReaderWindow(controls, pr) }
+	opts.OnClosed = func() { v.commit(func() { v.detachPoppedReader(pr) }) }
 	win, renderer, err := host.OpenWindow(opts)
 	if err != nil {
 		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
@@ -334,7 +261,6 @@ func (v *View) dockReader() {
 		}
 	}
 	v.compactPane = compactPaneReader
-	v.invalidateMain()
 }
 
 // poppedReaderMatches reports whether the reader window shows message id.
@@ -355,12 +281,8 @@ func (v *View) closePoppedReader() {
 	}
 }
 
-// readerWindowClosed runs once the reader window is gone, however it closed.
-func (v *View) readerWindowClosed(pr *poppedReaderState) {
-	v.detachPoppedReader(pr)
-	v.invalidateMain()
-}
-
+// detachPoppedReader forgets the reader window, which is closing or gone, with
+// the dialogs it showed.
 func (v *View) detachPoppedReader(pr *poppedReaderState) {
 	pr.closed = true
 	if v.popped == pr {
@@ -374,77 +296,80 @@ func (v *View) detachPoppedReader(pr *poppedReaderState) {
 	}
 }
 
-// buildReaderWindow is the content of the reader window: the caption-only title
-// bar over the message, with the dialogs its actions open. It builds on the
-// window's own surface.
-func (v *View) buildReaderWindow(c *ui.Context, controls PopoutWindowControls, pr *poppedReaderState) {
+// buildReaderWindow builds the content of the reader window: the caption-only
+// title bar over the message, with the dialogs its actions open. It builds on
+// the window's own surface.
+func (v *View) buildReaderWindow(controls PopoutWindowControls, pr *poppedReaderState) {
 	if v.isClosed() || pr.closed {
 		return
 	}
-	p := theme.Of(c)
-	clock := v.frameClock(c)
-	v.runOn(pr, func() {
-		ui.Column(c.Key("mail-reader-window")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-			components.TitleBar(c, popoutTitleBar("reader-title-bar", controls))
-			v.buildMessageReaderPane(c, clock, false, p)
+	v.attach()
+	clock := v.viewClock()
+	v.at(pr, func() {
+		ui.Column().Key("mail-reader-window").Style(paneStyle).Children(func() {
+			components.TitleBar(popoutTitleBar("reader-title-bar", controls))
+			v.show(func() bool { return !pr.closed }, func() { v.buildMessageReaderPane(clock, false) })
 		})
-		if v.dialogSurface == pr {
-			v.buildMessagePickerModal(c)
-			v.buildCategoryPickerModal(c)
-			v.buildPermanentDeleteDialog(c)
-		}
-		v.buildOpenAttachmentConfirmDialog(c)
+		v.buildMessagePickerModal()
+		v.buildCategoryPickerModal()
+		v.buildPermanentDeleteDialog()
+		v.buildOpenAttachmentConfirmDialog()
 	})
-	v.refreshPopouts(true)
 }
 
 // --- Surfaces ---------------------------------------------------------------
 
-// runOn runs fn with the view pointed at the pop-out reader's surface, so the
-// reader code acts on that window's message, HTML and link menu. A nil or
-// closed reader runs nothing, and fn runs in place when it is already there.
-func (v *View) runOn(pr *poppedReaderState, fn func()) {
-	if pr == nil || v.surface == pr {
+// at runs fn with the view pointed at pr's surface, or for nil at the reading
+// pane's, so that the reader code reads the message, HTML and link menu of the
+// window fn belongs to.
+func (v *View) at(pr *poppedReaderState, fn func()) {
+	if v.surface == pr {
 		fn()
 		return
 	}
-	if pr.closed || v.surface != nil {
-		return
+	surface, state := v.surface, v.readerSurface
+	defer func() { v.surface, v.readerSurface = surface, state }()
+	v.surface, v.readerSurface = pr, v.mainSurface
+	if pr != nil {
+		v.readerSurface = &pr.readerSurface
 	}
-	main, mainRenderer := v.readerSurface, v.opts.HTMLRenderer
-	v.readerSurface, v.opts.HTMLRenderer, v.surface = &pr.readerSurface, pr.renderer, pr
-	dialogsBefore := v.dialogsOpen()
-	defer func() {
-		if !dialogsBefore && v.dialogsOpen() && v.dialogSurface == nil && !pr.closed {
-			// A dialog this window's action opened shows in this window.
-			v.dialogSurface = pr
-		}
-		v.readerSurface, v.opts.HTMLRenderer, v.surface = main, mainRenderer, nil
-	}()
 	fn()
 }
 
-// bind makes fn run on the surface that is building now, for a handler that
-// fires after the build.
-func (v *View) bind(fn func()) func() {
-	pr := v.surface
-	if pr == nil {
-		return fn
+// runOn runs fn, an action, on pr's surface as at does. A closed reader runs
+// nothing, and a dialog the action opens shows in that reader's window.
+func (v *View) runOn(pr *poppedReaderState, fn func()) {
+	if pr == nil || v.surface == pr {
+		v.at(pr, fn)
+		return
 	}
-	return func() { v.runOn(pr, fn) }
+	if pr.closed {
+		return
+	}
+	dialogsBefore := v.dialogsOpen()
+	v.at(pr, fn)
+	if !dialogsBefore && v.dialogsOpen() && v.dialogSurface == nil && !pr.closed {
+		v.dialogSurface = pr
+	}
 }
 
-// bindCommands binds the commands' actions to the surface that is building now.
-func (v *View) bindCommands(cmds []components.Command) []components.Command {
-	if v.surface == nil || len(cmds) == 0 {
-		return cmds
+// onMain makes change a handler that acts on the reading pane, whichever window
+// its control is in.
+func (v *View) onMain(change func()) func() {
+	return func() { v.commit(func() { v.at(nil, change) }) }
+}
+
+// showsDialogs reports whether the window that is building or acting is the one
+// the open message dialogs show in.
+func (v *View) showsDialogs() bool { return v.dialogSurface == v.surface }
+
+// htmlRenderer renders the HTML of the surface that is building or acting. A
+// pop-out reader has a web view of its own.
+func (v *View) htmlRenderer() HTMLRenderer {
+	if v.surface != nil {
+		return v.surface.renderer
 	}
-	bound := make([]components.Command, len(cmds))
-	for i, cmd := range cmds {
-		cmd.OnClick = v.bind(cmd.OnClick)
-		bound[i] = cmd
-	}
-	return bound
+	return v.opts.HTMLRenderer
 }
 
 // surfacePoster returns the function that posts background results for the

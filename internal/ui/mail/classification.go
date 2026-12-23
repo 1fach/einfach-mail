@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -138,10 +139,20 @@ func pluralMessages(n int) string {
 	return fmt.Sprintf("%d messages", n)
 }
 
-func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
-	if !v.showingInboxTabs() {
-		return
-	}
+func (v *View) buildInboxTabs() {
+	v.show(v.showingInboxTabs, func() {
+		ui.Row().Key("mail-inbox-tabs").Style(s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.NoShrink(true)).Children(func() {
+			components.UnderlineTabs(components.UnderlineTabsSpec{
+				ID:       "mail-inbox-view",
+				Label:    "Inbox view",
+				Selected: v.inboxTabIndex,
+				Tabs:     live(v, v.inboxTabSpecs),
+			}).OnChange(v.act(func() { v.selectInboxTab(inboxTab(v.inboxTabIndex.Peek())) }))
+		})
+	})
+}
+
+func (v *View) inboxTabSpecs() []components.UnderlineTab {
 	tabs := []inboxTab{inboxTabFocused, inboxTabOther}
 	specs := make([]components.UnderlineTab, 0, len(tabs))
 	for _, tab := range tabs {
@@ -154,28 +165,17 @@ func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
 			Description: fmt.Sprintf("%s, %d unread", pluralMessages(len(messages)), unread),
 		})
 	}
-	selected := int(v.inboxTab)
-	ui.Row(c.Key("mail-inbox-tabs")).PaddingX(theme.SpaceM).Shrink(0).Children(func() {
-		tabList := components.UnderlineTabs(c, components.UnderlineTabsSpec{
-			ID:       "mail-inbox-view",
-			Label:    "Inbox view",
-			Selected: &selected,
-			Tabs:     specs,
-		})
-		if tabList.Changed() {
-			v.selectInboxTab(tabs[selected])
-		}
-	})
+	return specs
 }
 
 // buildEmptyInboxTab says an Inbox tab is empty and offers the other one,
 // which always holds the mail, since the tabs show only when mail is classified.
-func (v *View) buildEmptyInboxTab(c *ui.Context, p theme.Palette) {
-	other := v.inboxTab.opposite()
-	ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Gap(theme.SpaceS).Children(func() {
-		ui.Text(c, fmt.Sprintf("No %s messages.", v.inboxTab.label())).TextColor(p.TextMuted)
-		ui.Button(c.Key("mail-show-"+other.label()), "Show "+other.label()).
-			OnClick(func() { v.selectInboxTab(other) })
+func (v *View) buildEmptyInboxTab(tab inboxTab) {
+	other := tab.opposite()
+	ui.Column().Key("mail-list-empty").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Children(func() {
+		ui.Text("No " + tab.label() + " messages.").Style(s.TextColor(theme.Of().TextMuted))
+		ui.Button("Show " + other.label()).Key("mail-show-" + other.label()).
+			OnClick(v.act(func() { v.selectInboxTab(other) }))
 	})
 }
 
@@ -203,12 +203,15 @@ func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.I
 }
 
 // buildInferenceClassificationBadge names the Inbox view of the opened message.
-func (v *View) buildInferenceClassificationBadge(c *ui.Context, p theme.Palette, id domainshared.MessageID) {
-	classification, known := v.cachedInferenceClassification(id)
-	if !known || !v.showsClassificationFor(id) {
-		return
-	}
-	ui.Badge(c, "In "+classification.String()).Background(p.Muted).TextColor(p.Text)
+func (v *View) buildInferenceClassificationBadge(id domainshared.MessageID) {
+	p := theme.Of()
+	v.show(func() bool {
+		_, known := v.cachedInferenceClassification(id)
+		return known && v.showsClassificationFor(id)
+	}, func() {
+		ui.Badge(live(v, func() string { return "In " + v.inferenceClassificationOf(id).String() })).
+			Style(s.Background(p.Muted), s.TextColor(p.Text))
+	})
 }
 
 func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
@@ -434,23 +437,24 @@ func classificationFailureMessage(name string, err error) string {
 
 // buildClassificationCompleted replaces the reader once the opened message
 // left the tab the user is on.
-func (v *View) buildClassificationCompleted(c *ui.Context, p theme.Palette) {
-	ui.Column(c.Key("message-classification-completed")).Fill().Center().Gap(theme.SpaceM).Padding(theme.SpaceL).Role(ui.RoleStatus).Children(func() {
-		text := ui.Text(c, v.detail.completionText)
-		if v.detail.completionAlert {
-			text.TextColor(p.Warning.Base)
+func (v *View) buildClassificationCompleted() {
+	done := v.detail
+	ui.Column().Key("message-classification-completed").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Role(ui.RoleStatus).Children(func() {
+		text := ui.Text(done.completionText)
+		if done.completionAlert {
+			text.Style(s.TextColor(theme.Of().Warning.Base))
 		}
-		label := v.detail.destinationLabel
-		ui.Button(c.Key("show-moved-inbox-tab"), "Show "+label).OnClick(func() {
+		label := done.destinationLabel
+		ui.Button("Show " + label).Key("show-moved-inbox-tab").OnClick(v.act(func() {
 			if label == inboxTabOther.label() {
 				v.selectInboxTab(inboxTabOther)
 			} else {
 				v.selectInboxTab(inboxTabFocused)
 			}
 			v.resetDetail(messageDetailState{kind: detailEmpty})
-		})
-		if v.detail.completionPerm && v.canReviewMailWritePermission() {
-			ui.Button(c.Key("review-classification-permission"), "Review mail permissions…").OnClick(v.requestMailWritePermission)
+		}))
+		if done.completionPerm && v.canReviewMailWritePermission() {
+			ui.Button("Review mail permissions…").Key("review-classification-permission").OnClick(v.act(v.requestMailWritePermission))
 		}
 	})
 }

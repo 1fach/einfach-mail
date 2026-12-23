@@ -27,7 +27,7 @@ func windowDimensions(cfg previewConfig) (width, height int, stateKey string) {
 
 // windowControls wires the title bar's caption buttons to the main window,
 // which exists only once the desktop is ready.
-func windowControls(getWin func() *mygo.Window) workspace.WindowControls {
+func windowControls(getWin func() *mygo.Window, maximized *maximizeState) workspace.WindowControls {
 	return workspace.WindowControls{
 		Minimize: func() {
 			if win := getWin(); win != nil {
@@ -39,10 +39,7 @@ func windowControls(getWin func() *mygo.Window) workspace.WindowControls {
 				win.ToggleMaximize()
 			}
 		},
-		IsMaximized: func() bool {
-			win := getWin()
-			return win != nil && win.IsMaximized()
-		},
+		IsMaximized: maximized.Get,
 		Close: func() {
 			if win := getWin(); win != nil {
 				win.Close()
@@ -67,14 +64,6 @@ func mainWindowOptions(width, height int, stateKey string, translucent bool, con
 		TitleBarHeight:    int(theme.TitleBarHeight),
 		Content:           content,
 	}
-}
-
-// redrawOnMaximize redraws win when it is maximized, restored or unminimized,
-// so the title bar's Maximize and Restore glyph follows the window.
-func redrawOnMaximize(win *mygo.Window) {
-	win.OnMaximize(win.Invalidate)
-	win.OnUnmaximize(win.Invalidate)
-	win.OnRestore(win.Invalidate)
 }
 
 // openMail brings win forward and shows Mail, for a click on a notification.
@@ -110,6 +99,7 @@ func Run() error {
 		defer winMu.Unlock()
 		return mainWin
 	}
+	maximized := newMaximizeState()
 	var (
 		ws              *workspace.Workspace
 		cleanup         func()
@@ -120,7 +110,7 @@ func Run() error {
 	// appearance, text size and translucent navigation setting.
 	popouts := newDesktopPopoutHost(
 		getWin,
-		func(c *ui.Context) { ws.Settings().State().Apply(c) },
+		func() { ws.Settings().State().Install() },
 		func() bool { return ws.Settings().State().Settings().TranslucentNav },
 	)
 	onVibrancyChange := func(enabled bool) {
@@ -133,7 +123,7 @@ func Run() error {
 	htmlRenderer := newDesktopHTMLRenderer(getWin)
 
 	if previewCfg.Enabled {
-		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin), popouts)
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin, maximized), popouts)
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
 		attachmentFiles = newDesktopAttachmentFiles(getWin)
@@ -143,7 +133,7 @@ func Run() error {
 			HTMLRenderer:     htmlRenderer,
 			Notifier:         notifier,
 			AttachmentFiles:  attachmentFiles,
-			WindowControls:   windowControls(getWin),
+			WindowControls:   windowControls(getWin, maximized),
 			PopoutHost:       popouts,
 		})
 		if err != nil {
@@ -186,7 +176,7 @@ func Run() error {
 			attachmentFiles.markReady()
 		}
 		win := mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
-		redrawOnMaximize(win)
+		maximized.follow(win)
 		popouts.closeWithMain(win)
 		winMu.Lock()
 		mainWin = win

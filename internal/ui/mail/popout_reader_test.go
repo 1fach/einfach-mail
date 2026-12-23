@@ -34,7 +34,7 @@ func TestReaderStripOffersPopOutOnlyForAnOpenedMessageWithAHost(t *testing.T) {
 	if !ok || pop.Bounds.X <= more.Bounds.X {
 		t.Errorf("Pop out at %v is not after the Move command at %v", pop.Bounds, more.Bounds)
 	}
-	h.view.opts.PopoutHost = nil
+	h.view.commit(func() { h.view.opts.PopoutHost = nil })
 	h.tt.Frame()
 	if roleOf(h.tt, ui.RoleButton, "Pop out") {
 		t.Error("Pop out shows without a window host")
@@ -225,12 +225,12 @@ func TestMainAndPoppedReadersKeepTheirOwnLinkMenus(t *testing.T) {
 	w := poppedReader(t, h)
 	_ = w
 	if &h.view.popped.linksOpen == &h.view.readerSurface.linksOpen ||
-		&h.view.popped.hoveredLink == &h.view.readerSurface.hoveredLink ||
+		&h.view.popped.previewedLinks == &h.view.readerSurface.previewedLinks ||
 		&h.view.popped.confirmOpenAttach == &h.view.readerSurface.confirmOpenAttach {
 		t.Fatal("the reading pane shares the popped reader's link and attachment state")
 	}
-	h.view.popped.linksOpen = true
-	if h.view.linksOpen {
+	h.view.popped.linksOpen.Set(true)
+	if h.view.linksOpen.Peek() {
 		t.Fatal("opening the reader window's link menu opened the reading pane's")
 	}
 }
@@ -283,7 +283,7 @@ func TestMovingTheMessageFromTheReaderWindowClosesIt(t *testing.T) {
 	}
 	for _, info := range wt.AccessAll() {
 		if info.Name == "Archive" && info.Role != ui.RoleButton && !info.Offscreen && info.Bounds.W > 0 {
-			wt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			wt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			break
 		}
 	}
@@ -357,11 +357,11 @@ func TestCanNavigateAwayIsFalseWhileTheReaderWindowSavesAnAttachment(t *testing.
 	if !h.view.CanNavigateAway() {
 		t.Fatal("CanNavigateAway() = false with nothing in flight")
 	}
-	h.view.popped.detail.attachSaveActive = true
+	h.view.commit(func() { h.view.popped.detail.attachSaveActive = true })
 	if h.view.CanNavigateAway() {
 		t.Error("CanNavigateAway() = true while the reader window saves an attachment")
 	}
-	h.view.popped.detail.attachSaveActive = false
+	h.view.commit(func() { h.view.popped.detail.attachSaveActive = false })
 }
 
 func TestViewCloseDestroysEveryPopoutWindowAndRenderer(t *testing.T) {

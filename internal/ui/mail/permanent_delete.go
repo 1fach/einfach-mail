@@ -104,15 +104,17 @@ func (v *View) askPermanentDelete() {
 
 // buildPermanentDeleteDialog asks for confirmation. MyGo focuses the last
 // button that is not destructive, so Enter and Escape both keep the message.
-func (v *View) buildPermanentDeleteDialog(c *ui.Context) {
-	if !v.permanentDelete.confirmOpen {
-		return
-	}
-	switch ui.AlertDialogWith(c, &v.permanentDelete.confirmOpen, "Delete this message permanently?", permanentDeleteWarning,
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: permanentDeleteLabel, Destructive: true}) {
-	case 1:
-		v.startPermanentDelete(v.permanentDelete.target)
-	}
+func (v *View) buildPermanentDeleteDialog() {
+	v.alert(
+		func() bool { return v.permanentDelete.confirmOpen && v.showsDialogs() },
+		func() { v.permanentDelete.confirmOpen = false },
+		components.Fixed("Delete this message permanently?"), components.Fixed(permanentDeleteWarning),
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: permanentDeleteLabel, Destructive: true, OnClick: v.act(func() {
+			v.permanentDelete.confirmOpen = false
+			v.startPermanentDelete(v.permanentDelete.target)
+		})},
+	)
 }
 
 func (v *View) startPermanentDelete(target permanentDeleteTarget) {
@@ -201,16 +203,13 @@ func (v *View) settlePermanentDeleteReconciliation(seq uint64, target permanentD
 	}
 }
 
-func (v *View) buildPermanentDeleteNotice(c *ui.Context) {
-	if v.permanentDelete.kept == nil {
-		return
-	}
-	components.InfoBar(c, components.InfoBarSpec{
+func (v *View) permanentDeleteNotice() (components.InfoBarSpec, bool) {
+	return components.InfoBarSpec{
 		ID:              "mail-permanent-delete-kept",
 		Tone:            theme.ToneWarning,
 		Message:         permanentDeleteKept,
 		AccessibleLabel: permanentDeleteKept,
-	})
+	}, v.permanentDelete.kept != nil
 }
 
 func permanentDeleteFailureMessage(err error) string {

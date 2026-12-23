@@ -122,13 +122,13 @@ func TestACheckboxChangeWhileLoadingIsRevertedAndNotStored(t *testing.T) {
 	h := newMultiCalendarHarness(t, nil)
 	h.waitSynced()
 	id := mustCalendarID(t, teamCalendarID)
-	h.cal.status = statusSyncing
-	*h.cal.calendarVisible[id] = false // The check box toggled its flag before it called back.
+	h.change(func() { h.cal.status = statusSyncing })
+	h.cal.calendarBox(id).Set(false) // The check box toggled before it called back.
 	h.cal.SetCalendarVisible(id, false)
-	if !*h.cal.calendarVisible[id] {
+	if !h.cal.calendarBox(id).Peek() {
 		t.Fatal("the flag of a change dropped while loading was not restored")
 	}
-	h.cal.status = statusUpToDate
+	h.change(func() { h.cal.status = statusUpToDate })
 	calendars, err := h.cache.ListCalendars(h.cal.ctx, h.view.AccountID())
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +146,7 @@ func TestCheckboxesAreDisabledWhileLoading(t *testing.T) {
 	if h.mustHave(ui.RoleCheckBox, "Show Team Releases").Disabled {
 		t.Fatal("a check box is disabled although nothing loads")
 	}
-	h.cal.status = statusSyncing
-	h.tt.Frame()
+	h.change(func() { h.cal.status = statusSyncing })
 	if !h.mustHave(ui.RoleCheckBox, "Show Team Releases").Disabled {
 		t.Fatal("a check box is enabled while the view loads")
 	}
@@ -226,13 +225,11 @@ func TestTheSyncWarningNeedsAWarningAndAFinishedLoad(t *testing.T) {
 	if h.tt.HasText(calendarsNotRefreshedMessage) {
 		t.Fatal("a notice without a failure")
 	}
-	h.cal.calendarWarn = true
-	h.tt.Frame()
+	h.change(func() { h.cal.calendarWarn = true })
 	if !h.tt.HasText(calendarsNotRefreshedMessage) {
 		t.Fatal("a failure without a notice")
 	}
-	h.cal.status = statusSyncing
-	h.tt.Frame()
+	h.change(func() { h.cal.status = statusSyncing })
 	if h.tt.HasText(calendarsNotRefreshedMessage) {
 		t.Fatal("a notice while the view loads")
 	}
@@ -307,10 +304,16 @@ func TestEventTextUsesTheCalendarsTextColors(t *testing.T) {
 		if event.key.eventID.Value() != "event-release" {
 			continue
 		}
-		if got := h.cal.eventTextColor(event, false, p); got != colors.Text {
+		selected := false
+		look := eventLook{
+			selected: func() bool { return selected },
+			colors:   func() theme.CalendarColors { return h.cal.colorsOf(event, p) },
+		}
+		if got := look.textColor(); got != colors.Text {
 			t.Errorf("unselected text = %v, want %v", got, colors.Text)
 		}
-		if got := h.cal.eventTextColor(event, true, p); got != colors.SelectedText {
+		selected = true
+		if got := look.textColor(); got != colors.SelectedText {
 			t.Errorf("selected text = %v, want %v", got, colors.SelectedText)
 		}
 		return

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -54,9 +55,15 @@ func (d Destination) navID() string {
 
 // FeaturePane is a pluggable destination view mounted inside the Workspace
 // content area (such as the Mail and Calendar views).
+// Each builder runs once each time its part shows, and follows the pane's state
+// in bindings.
 type FeaturePane interface {
-	BuildContent(c *ui.Context, mode components.NavigationMode)
-	BuildNavigation(c *ui.Context, mode components.NavigationMode)
+	BuildContent(mode func() components.NavigationMode)
+	BuildNavigation()
+	// Follow makes the binding that calls it run again at each change of the
+	// pane, so the workspace can read CanNavigateAway and the optional
+	// interfaces in its own bindings.
+	Follow()
 	CanNavigateAway() bool
 	Close()
 }
@@ -67,19 +74,29 @@ type FeatureViewArgs struct {
 	Account           appaccount.ConnectedAccount
 	Session           *appaccount.AccountSession
 	RequestPermission func(appaccount.PermissionRequest)
-	PostUI            func(func())
+	// PostUI runs a function on the main thread, outside any view body, and
+	// drops it once the workspace is closed.
+	PostUI func(func())
 	// NotificationMode returns how much a new-mail notification may show,
 	// following the Settings choice live.
 	NotificationMode func() appmail.NotificationDetail
 	// SidebarCollapsed reports whether the pane's sidebar is hidden, because
-	// the user collapsed it or the window is too narrow to show it.
+	// the user collapsed it or the window is too narrow to show it. A binding
+	// that calls it follows it.
 	SidebarCollapsed func() bool
 	// ToggleSidebar hides or shows the sidebar: it collapses it in a wide
 	// window and opens the drawer in a narrow one.
 	ToggleSidebar func()
+	// CloseDrawer closes the drawer of a narrow window and leaves the focus
+	// to the caller. An action of the pane's navigation calls it before it
+	// opens something that takes the focus.
+	CloseDrawer func()
+	// Covered reports whether the Settings dialog or the drawer covers the
+	// pane, which then must not take the focus.
+	Covered func() bool
 	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
 	// header strip hosts it (see [SidebarToggleOwner]).
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
 	// PopoutHost opens the composer and the open message in windows of their
 	// own. Nil leaves Pop out out.
 	PopoutHost uimail.PopoutWindowHost
@@ -103,7 +120,8 @@ type SidebarToggleOwner interface {
 
 // WindowControls are the window actions the title bar's caption buttons run.
 // The app wires them to its window, so the workspace never touches the window
-// itself. A nil action does nothing.
+// itself. A nil action does nothing. The title bar follows IsMaximized, so it
+// reads a signal that changes with the window.
 type WindowControls struct {
 	Minimize       func()
 	ToggleMaximize func()
@@ -136,8 +154,10 @@ type Options struct {
 	// OnClearNotifications removes the desktop notifications already shown,
 	// when the account signs out or reconnects and when the app quits.
 	OnClearNotifications func()
-	PostUI               func(func())
-	SkipInitialRestore   bool
+	// PostUI runs a function on the main thread, outside any view body. Nil
+	// posts to the window that shows the workspace.
+	PostUI             func(func())
+	SkipInitialRestore bool
 	// PopoutHost opens the Mail pane's pop-out windows. Nil leaves Pop out out.
 	PopoutHost uimail.PopoutWindowHost
 	// WindowControls run the title bar's Minimize, Maximize and Close.
@@ -149,34 +169,35 @@ type placeholderPane struct {
 	account appaccount.ConnectedAccount
 }
 
-func (p *placeholderPane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
-	ui.Column(c.Key("placeholder-nav")).Grow(1).Padding(theme.SpaceM).Children(func() {
-		ui.Text(c, p.kind.String()).Bold()
+func (p *placeholderPane) BuildNavigation() {
+	ui.Column().Key("placeholder-nav").Style(s.Grow(1), s.Padding(theme.SpaceM)).Children(func() {
+		ui.Text(p.kind.String()).Style(s.FontWeight(s.Bold))
 	})
 }
 
-func (p *placeholderPane) BuildContent(c *ui.Context, _ components.NavigationMode) {
+func (p *placeholderPane) BuildContent(_ func() components.NavigationMode) {
 	summary := uiaccount.MailAccessSummary(p.account.Profile.Capabilities().Mail())
 	note := "Mail view is not configured."
 	if p.kind == DestinationCalendar {
 		summary = uiaccount.CalendarActionsSummary(p.account.Profile.Capabilities().Calendar())
 		note = "Calendar view is not configured."
 	}
-	components.Page(c, components.PageSpec{
+	components.Page(components.PageSpec{
 		ID:          "placeholder-" + p.kind.navID(),
 		Title:       p.kind.String(),
-		Description: "Connected as " + p.account.Profile.Label(),
+		Description: components.Fixed("Connected as " + p.account.Profile.Label()),
 	}, func() {
-		components.SettingsCard(c, components.SettingsCardSpec{
+		components.SettingsCard(components.SettingsCardSpec{
 			ID:          p.kind.navID() + "-summary",
 			Title:       p.kind.String(),
-			Description: note,
+			Description: components.Fixed(note),
 			Rows: []func(){
-				func() { ui.Text(c, summary) },
+				func() { ui.Text(summary) },
 			},
 		})
 	})
 }
 
+func (p *placeholderPane) Follow()               {}
 func (p *placeholderPane) CanNavigateAway() bool { return true }
 func (p *placeholderPane) Close()                {}

@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -51,9 +53,10 @@ func NavigationModeFor(windowWidth float32) NavigationMode {
 	return NavRail
 }
 
-// Width returns the width the rail and the sidebar take from the window.
-func (m NavigationMode) Width(c *ui.Context) float32 {
-	rail := theme.Scaled(c, RailWidth)
+// Width returns the width the rail and the sidebar take from the window. Read
+// it in a binding, which follows the text size.
+func (m NavigationMode) Width() float32 {
+	rail := theme.Scaled(RailWidth)
 	if m == NavExpanded {
 		return rail + ExpandedPaneWidth
 	}
@@ -62,76 +65,90 @@ func (m NavigationMode) Width(c *ui.Context) float32 {
 
 // ContentWidth returns the width left beside the rail and the sidebar in a
 // window windowWidth wide, with the sidebar shown where the window has room.
-func ContentWidth(c *ui.Context, windowWidth float32) float32 {
-	return windowWidth - NavigationModeFor(windowWidth).Width(c)
+// Read it in a binding, which follows the text size.
+func ContentWidth(windowWidth float32) float32 {
+	return windowWidth - NavigationModeFor(windowWidth).Width()
 }
 
 // ShellSpec describes the application shell: a title bar across the top, and
-// under it an app rail, a collapsible sidebar and a content pane.
+// under it an app rail, a collapsible sidebar and a content pane. Each builder
+// runs once, and the content stays while the sidebar comes and goes: read mode
+// in bindings.
 type ShellSpec struct {
-	// TitleBar builds the title bar across the top for the mode. It is
-	// optional.
-	TitleBar func(mode NavigationMode)
+	// TitleBar builds the title bar across the top. It is optional.
+	TitleBar func(mode func() NavigationMode)
 	// Rail builds the app rail at the far left. It is optional.
 	Rail func()
-	// Navigation builds the contents of the sidebar for the mode. A shell
-	// with no Navigation draws no sidebar.
-	Navigation func(mode NavigationMode)
-	// Content builds the contents of the content pane for the mode.
-	Content func(mode NavigationMode)
+	// Navigation builds the contents of the sidebar, anew each time it shows.
+	// A shell with no Navigation draws no sidebar.
+	Navigation func()
+	// HideNavigation leaves the sidebar out while a section has none.
+	HideNavigation func() bool
+	// Content builds the contents of the content pane.
+	Content func(mode func() NavigationMode)
 	// SidebarCollapsed hides the sidebar in a window that has room for it.
-	SidebarCollapsed bool
+	SidebarCollapsed func() bool
 	// TranslucentNav lets the window's vibrancy material show through the
 	// sidebar surface, when the window has one. The content pane stays
 	// opaque either way.
-	TranslucentNav bool
+	TranslucentNav func() bool
 }
 
-// Shell builds the application shell and returns the navigation mode it chose
-// from the window width and SidebarCollapsed. The sidebar is a labeled
-// navigation landmark and the content pane the main landmark.
-func Shell(c *ui.Context, s ShellSpec) NavigationMode {
-	width, _ := c.Size()
-	mode := NavigationModeFor(width)
-	if mode == NavExpanded && s.SidebarCollapsed {
-		mode = NavCollapsed
-	}
-	p := theme.Of(c)
-	navFill := p.Navigation
-	if theme.Translucent(c, s.TranslucentNav) {
-		navFill = p.NavigationTint()
-	}
-
-	ui.Column(c.Key("shell")).Fill().Children(func() {
-		if s.TitleBar != nil {
-			s.TitleBar(mode)
+// Shell builds the application shell and returns the navigation mode it chooses
+// from the window width and SidebarCollapsed, to read in bindings. The sidebar
+// is a labeled navigation landmark and the content pane the main landmark.
+func Shell(spec ShellSpec) (mode func() NavigationMode) {
+	c := ui.Current()
+	mode = ui.NewMemo(func() NavigationMode {
+		fits := NavigationModeFor(c.Size().Get().Width)
+		if fits == NavExpanded && get(spec.SidebarCollapsed) {
+			return NavCollapsed
 		}
-		ui.Row(c.Key("shell-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if s.Rail != nil {
-				s.Rail()
+		return fits
+	}).Get
+	ui.Column().Key("shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		if spec.TitleBar != nil {
+			spec.TitleBar(mode)
+		}
+		ui.Row().Key("shell-body").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+			if spec.Rail != nil {
+				spec.Rail()
 			}
-			if s.Navigation != nil && mode == NavExpanded {
-				ui.Column(c.Key("shell-navigation")).
-					Width(ExpandedPaneWidth).
-					Shrink(0).
-					Background(navFill).
-					BorderWidth(0, 1, 0, 0).
-					BorderColor(p.Divider).
-					Role(ui.RoleNavigation).
-					Label("Navigation").
-					Children(func() { s.Navigation(mode) })
+			if spec.Navigation != nil {
+				shows := func() bool { return mode() == NavExpanded && !get(spec.HideNavigation) }
+				ui.Show(shows, func() { shellSidebar(spec) })
 			}
-			ui.Column(c.Key("shell-content")).
-				Grow(1).
-				MinWidth(0).
-				Background(p.Content).
-				Role(ui.RoleMain).
-				Children(func() {
-					if s.Content != nil {
-						s.Content(mode)
-					}
-				})
+			shellContent(spec, mode)
 		})
 	})
 	return mode
+}
+
+func shellSidebar(spec ShellSpec) {
+	p := theme.Of()
+	fill := func() s.Color {
+		if theme.Translucent(get(spec.TranslucentNav)) {
+			return p.NavigationTint()
+		}
+		return p.Navigation
+	}
+	ui.Column().Key("shell-navigation").
+		Role(ui.RoleNavigation).
+		Label("Navigation").
+		Style(
+			s.Width(ExpandedPaneWidth), s.NoShrink(true), s.Background(fill),
+			s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Divider),
+		).
+		Children(spec.Navigation)
+}
+
+func shellContent(spec ShellSpec, mode func() NavigationMode) {
+	ui.Column().Key("shell-content").
+		Role(ui.RoleMain).
+		Style(s.Grow(1), s.MinWidth(0), s.Background(theme.Of().Content)).
+		Children(func() {
+			if spec.Content != nil {
+				spec.Content(mode)
+			}
+		})
 }

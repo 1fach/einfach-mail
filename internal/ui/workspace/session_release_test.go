@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
@@ -123,7 +121,7 @@ func newLeaseWorkspace(t *testing.T) (*Workspace, *appaccount.AccountSessionFact
 
 func TestWorkspaceRetryRestoreAfterFailedSignOutThenSignOutRemovesCache(t *testing.T) {
 	w, _, caches, provider := newLeaseWorkspace(t)
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 	first := w.Session()
@@ -164,7 +162,7 @@ func TestWorkspaceRetryRestoreAfterFailedSignOutThenSignOutRemovesCache(t *testi
 func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 	t.Run("restore", func(t *testing.T) {
 		w, _, caches, _ := newLeaseWorkspace(t)
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 
 		w.Account().StartRestore()
@@ -179,7 +177,7 @@ func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 
 	t.Run("account switch", func(t *testing.T) {
 		w, _, caches, _ := newLeaseWorkspace(t)
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 
 		w.Account().SetConnectedAccountForPreview(otherPreviewAccount(t))
@@ -195,7 +193,7 @@ func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 
 	t.Run("sign-out", func(t *testing.T) {
 		w, _, caches, _ := newLeaseWorkspace(t)
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 
 		if err := tt.Click("Sign out"); err != nil {
@@ -211,7 +209,7 @@ func TestWorkspaceReleasesEveryDroppedSessionHandleExactlyOnce(t *testing.T) {
 
 	t.Run("app shutdown", func(t *testing.T) {
 		w, _, caches, _ := newLeaseWorkspace(t)
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		waitWorkspaceUntil(t, tt, func() bool { return w.Session() != nil }, "Settings session open at launch")
 
 		w.Close()

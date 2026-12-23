@@ -3,18 +3,18 @@ package theme
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // token is one palette color and the hex value the design's token file gives it.
 type token struct {
 	name string
-	got  ui.Color
+	got  s.Color
 	want string
 }
 
 func paletteTokens(p Palette) []token {
-	if p.Dark {
+	if p.dark {
 		return []token{
 			{"window", p.Window, "#111214"},
 			{"chrome", p.Chrome, "#111214"},
@@ -165,7 +165,7 @@ func paletteTokens(p Palette) []token {
 }
 
 func paletteName(p Palette) string {
-	if p.Dark {
+	if p.dark {
 		return "dark"
 	}
 	return "light"
@@ -175,7 +175,7 @@ func TestPaletteTokensMatchTheHybridTokenFiles(t *testing.T) {
 	for _, p := range []Palette{Light(), Dark()} {
 		t.Run(paletteName(p), func(t *testing.T) {
 			for _, tok := range paletteTokens(p) {
-				if want := ui.Hex(tok.want); tok.got != want {
+				if want := s.Hex(tok.want); tok.got != want {
 					t.Errorf("%s = %+v, want %s (%+v)", tok.name, tok.got, tok.want, want)
 				}
 			}
@@ -184,18 +184,18 @@ func TestPaletteTokensMatchTheHybridTokenFiles(t *testing.T) {
 }
 
 func TestForPicksThePaletteByAppearance(t *testing.T) {
-	if got := For(false); got.Dark || got.Window != Light().Window {
-		t.Errorf("For(false) = dark %v window %+v", got.Dark, got.Window)
+	if got := For(false); got.dark || got.Window != Light().Window {
+		t.Errorf("For(false) = dark %v window %+v", got.dark, got.Window)
 	}
-	if got := For(true); !got.Dark || got.Window != Dark().Window {
-		t.Errorf("For(true) = dark %v window %+v", got.Dark, got.Window)
+	if got := For(true); !got.dark || got.Window != Dark().Window {
+		t.Errorf("For(true) = dark %v window %+v", got.dark, got.Window)
 	}
 }
 
 func TestPaletteTextAndControlsKeepTheirContrast(t *testing.T) {
 	for _, p := range []Palette{Light(), Dark()} {
 		t.Run(paletteName(p), func(t *testing.T) {
-			surfaces := map[string]ui.Color{
+			surfaces := map[string]s.Color{
 				"window":     p.Window,
 				"chrome":     p.Chrome,
 				"navigation": p.Navigation,
@@ -242,12 +242,12 @@ func TestPaletteTextAndControlsKeepTheirContrast(t *testing.T) {
 				assertContrast(t, tone+" icon on navigation", status.Base, p.Navigation, 3)
 				assertContrast(t, tone+" on-base text", status.OnBase, status.Base, 4.5)
 			}
-			for tone, soft := range map[string]ui.Color{
+			for tone, soft := range map[string]s.Color{
 				"info": p.InfoSoft, "success": p.SuccessSoft, "warning": p.WarningSoft, "danger": p.DangerSoft,
 			} {
 				assertContrast(t, "text on "+tone+" tint", p.Text, soft.Over(p.Content), 4.5)
 			}
-			for folder, hue := range map[string]ui.Color{
+			for folder, hue := range map[string]s.Color{
 				"inbox": p.Folder.Inbox, "drafts": p.Folder.Drafts, "sent": p.Folder.Sent, "archive": p.Folder.Archive,
 				"junk": p.Folder.Junk, "deleted": p.Folder.Deleted, "custom": p.Folder.Custom,
 			} {
@@ -260,7 +260,7 @@ func TestPaletteTextAndControlsKeepTheirContrast(t *testing.T) {
 	}
 }
 
-func assertContrast(t *testing.T, name string, fg, bg ui.Color, min float64) {
+func assertContrast(t *testing.T, name string, fg, bg s.Color, min float64) {
 	t.Helper()
 	if got := ContrastRatio(fg, bg); got < min {
 		t.Errorf("%s: contrast %.2f:1, want at least %.1f:1", name, got, min)
@@ -268,16 +268,16 @@ func assertContrast(t *testing.T, name string, fg, bg ui.Color, min float64) {
 }
 
 func TestContrastRatioMatchesWCAGReferenceValues(t *testing.T) {
-	black, white := ui.RGB(0, 0, 0), ui.RGB(255, 255, 255)
+	black, white := s.RGB(0, 0, 0), s.RGB(255, 255, 255)
 	tests := []struct {
 		name   string
-		fg, bg ui.Color
+		fg, bg s.Color
 		want   float64
 	}{
 		{name: "black on white", fg: black, bg: white, want: 21},
 		{name: "white on black", fg: white, bg: black, want: 21},
 		{name: "same color", fg: white, bg: white, want: 1},
-		{name: "translucent black over white is gray", fg: ui.RGBA(0, 0, 0, 0.5), bg: white, want: 4.0},
+		{name: "translucent black over white is gray", fg: s.RGBA(0, 0, 0, 0.5), bg: white, want: 4.0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

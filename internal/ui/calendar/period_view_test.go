@@ -24,7 +24,7 @@ func utcMidnight(year int, month time.Month, day int) time.Time {
 func (h *harness) chooseRadio(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleRadio, name).Bounds
-	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	h.tt.Frame()
 }
 
@@ -142,7 +142,7 @@ func TestStepAndTodayMoveByThePeriodAndKeepTheLayout(t *testing.T) {
 	if h.cal.Layout() != LayoutAgenda {
 		t.Fatalf("layout = %v after switching periods, want the agenda kept", h.cal.Layout())
 	}
-	h.mustHave(ui.RoleListBox, "Events this month")
+	h.mustHaveSelectable(ui.RoleList, "Events this month")
 }
 
 func TestMonthStepClampsTheAnchorToTheShorterMonth(t *testing.T) {
@@ -230,12 +230,12 @@ func TestSwitchingPeriodDropsSelectionAndOpenListsAndIgnoresStaleLoads(t *testin
 	if !h.cal.selected.IsSome() {
 		t.Fatal("the event was not selected")
 	}
-	*h.cal.moreOpen(date(2030, time.January, 7)) = true
+	h.cal.moreOpen(date(2030, time.January, 7)).Set(true)
 	staleID := h.cal.requestID
 	stale := appcalendar.Snapshot{Events: []domaincalendar.Occurrence{h.event("old", "Stale week event", 10*time.Hour)}}
 
 	h.chooseRadio("Month")
-	if h.cal.selected.IsSome() || *h.cal.moreOpen(date(2030, time.January, 7)) || len(h.cal.events) != 0 {
+	if h.cal.selected.IsSome() || h.cal.moreOpen(date(2030, time.January, 7)).Peek() || len(h.cal.events) != 0 {
 		t.Fatal("switching period kept the selection, an open list or the old events")
 	}
 	// The week's load finishing late must not fill the month.
@@ -277,7 +277,7 @@ func TestWriteReadinessMessageNamesTheShownPeriod(t *testing.T) {
 	h.waitSynced()
 	h.chooseRadio("Month")
 	h.waitSynced()
-	h.cal.writeReadiness = appshared.CalendarViewSyncRequired
+	h.change(func() { h.cal.writeReadiness = appshared.CalendarViewSyncRequired })
 	h.tt.Frame()
 	if !h.tt.HasText("Sync this calendar month before creating, editing, or deleting appointments.") {
 		t.Fatalf("texts = %q", h.tt.Texts())
@@ -307,7 +307,7 @@ func TestSwitchingPeriodResetsWhatBelongedToTheOldOne(t *testing.T) {
 	v.selected = domainshared.Some(agendaKey{})
 	v.writeReadiness = appshared.CalendarWriteReady
 	v.miniMonth = date(2000, time.January, 1)
-	*v.moreOpen(date(2030, time.January, 2)) = true
+	v.moreOpen(date(2030, time.January, 2)).Set(true)
 
 	v.SetPeriod(PeriodWorkWeek)
 
@@ -320,7 +320,7 @@ func TestSwitchingPeriodResetsWhatBelongedToTheOldOne(t *testing.T) {
 		t.Errorf("events %v, lastSync %v, status %v", v.events, v.lastSync, v.status)
 	case v.hoursOpened:
 		t.Error("the hours scroll was not reset")
-	case v.selected.IsSome() || *v.moreOpen(date(2030, time.January, 2)):
+	case v.selected.IsSome() || v.moreOpen(date(2030, time.January, 2)).Peek():
 		t.Error("the selection or an open list stayed")
 	case v.writeReadiness != appshared.CalendarViewSyncRequired:
 		t.Errorf("writeReadiness = %v", v.writeReadiness)
@@ -346,14 +346,14 @@ func TestSetPeriodThatCannotBeShownKeepsTheSwitcherOnTheShownPeriod(t *testing.T
 	v := viewAt(t, h, time.Date(2030, time.January, 2, 10, 0, 0, 0, time.UTC))
 	shown := v.Period()
 	v.anchor = components.Date{Year: 2030, Month: time.January, Day: 40} // names no day, so no day view exists
-	v.periodChoice = int(PeriodDay)
+	v.periodChoice.Set(int(PeriodDay))
 
 	v.SetPeriod(PeriodDay)
 
 	if v.Period() != shown {
 		t.Fatalf("the period changed to %v", v.Period().Start())
 	}
-	if v.periodChoice != int(shown.Kind()) {
-		t.Fatalf("the switcher shows %d, the period is %v", v.periodChoice, shown.Kind())
+	if v.periodChoice.Peek() != int(shown.Kind()) {
+		t.Fatalf("the switcher shows %d, the period is %v", v.periodChoice.Peek(), shown.Kind())
 	}
 }

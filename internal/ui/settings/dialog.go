@@ -3,6 +3,8 @@ package settings
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
@@ -36,10 +38,11 @@ const (
 
 // DialogSpec describes how the host shows the Settings dialog.
 type DialogSpec struct {
-	// CanClose says the dialog may close now. While it is false, the close
-	// button is disabled and Escape and a click on the scrim do nothing, so a
-	// user with no account is never left on a screen with nothing to use.
-	CanClose bool
+	// CanClose says the dialog may close now, and is followed. While it is
+	// false, the close button is disabled and Escape and a click on the scrim
+	// do nothing, so a user with no account is never left on a screen with
+	// nothing to use. Nil means it cannot close.
+	CanClose func() bool
 	// OnClose runs when the user closes the dialog with the close button,
 	// Escape or a click on the scrim, and CanClose is true.
 	OnClose func()
@@ -47,10 +50,26 @@ type DialogSpec struct {
 	// it shows: a modal dialog keeps the keyboard, so shortcuts built outside
 	// it wait.
 	Shortcuts []DialogShortcut
-	// TopInset is the height, in pixels, of the window's own title bar. The
-	// scrim and the dialog start below it, so its caption buttons and drag
-	// area stay in reach while the dialog shows, even when it cannot close.
-	TopInset float32
+	// TopInset is the height, in pixels, of the window's own title bar, and is
+	// followed. The scrim and the dialog start below it. Nil means no title
+	// bar.
+	TopInset func() float32
+	// TitleBar builds the window's title bar again, in the TopInset the dialog
+	// leaves free. A modal dialog takes the pointer of the whole window, so
+	// this copy is what keeps the caption buttons and the drag area in reach
+	// while the dialog shows, even when it cannot close. It must look like the
+	// bar it covers and bind no focus target that bar binds. It is required
+	// with a TopInset.
+	TitleBar func()
+}
+
+func (d DialogSpec) canClose() bool { return d.CanClose != nil && d.CanClose() }
+
+// close runs OnClose if the dialog may close now.
+func (d DialogSpec) close() {
+	if d.canClose() && d.OnClose != nil {
+		d.OnClose()
+	}
 }
 
 // DialogShortcut is a window shortcut that still works over the dialog.
@@ -62,7 +81,7 @@ type DialogShortcut struct {
 
 // dialogFrame is where the dialog sits in the window. Until the user moves or
 // resizes it, it opens at its natural size, centered; after that it keeps the
-// rectangle the user gave it, clamped into the window on every build so a
+// rectangle the user gave it, clamped into the window as it changes so a
 // smaller window never leaves it off screen.
 type dialogFrame struct {
 	placed     bool
@@ -127,277 +146,310 @@ func clamp(v, lo, hi float32) float32 {
 	return min(max(v, lo), hi)
 }
 
-// Frame returns where the last build placed the dialog, in window
-// coordinates.
+// Frame returns where the dialog was last placed, in window coordinates.
 func (v *View) Frame() (x, y, w, h float32) {
 	return v.frame.x, v.frame.y, v.frame.w, v.frame.h
 }
 
+// dialogRoom is where the dialog can be: the window below its title bar.
+type dialogRoom struct {
+	window ui.Reader[ui.Size]
+	inset  func() float32
+}
+
+// area returns the size of the room and how far down the window it starts.
+func (r dialogRoom) area() (width, height, top float32) {
+	size := r.window.Get()
+	if r.inset != nil {
+		top = min(max(r.inset(), 0), size.Height)
+	}
+	return size.Width, size.Height - top, top
+}
+
+// place returns the dialog's rectangle in room, relative to the room's top.
+func (v *View) place(room dialogRoom) rect {
+	v.placed.Follow()
+	ww, wh, _ := room.area()
+	return v.dialog.fit(ww, wh, theme.Scale())
+}
+
 // BuildDialog draws the Settings dialog over the window: a scrim, and a panel
 // with the section list beside the section pane. The user can move the panel
-// by its header strips and resize it from its edges and corners.
-func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
-	p := theme.Of(c)
-	ww, wh := c.Size()
-	scale := theme.Scale(c)
-	// The dialog lives below the title bar. Its frame is kept relative to the
-	// backdrop, which starts at the inset; Frame reports it in window
-	// coordinates.
-	v.top = min(max(s.TopInset, 0), wh)
-	frame := v.dialog.fit(ww, wh-v.top, scale)
-	v.frame = rect{frame.x, frame.y + v.top, frame.w, frame.h}
+// by its header strips and resize it from its edges and corners. Call it
+// inside the ui.Show that says the dialog is open.
+func (v *View) BuildDialog(spec DialogSpec) {
+	p := theme.Of()
+	room := dialogRoom{window: ui.Current().Size(), inset: spec.TopInset}
+	frame := ui.NewMemo(func() rect { return v.place(room) })
+	top := ui.NewMemo(func() float32 {
+		_, _, top := room.area()
+		return top
+	})
+	ui.Watch(func() rect {
+		r := frame.Get()
+		r.y += top.Get()
+		return r
+	}, func(r, _ rect) { v.frame = r })
 
-	ui.Overlay(c, func() {
-		backdrop := ui.Row(c.Key("settings-backdrop")).
-			Absolute().
-			Top(v.top).Left(0).Right(0).Bottom(0).
-			Background(p.Overlay).
-			Modal()
-		backdrop.Children(func() {
-			for _, sc := range s.Shortcuts {
-				if backdrop.OverlayShortcut(sc.Mods, sc.Key) && sc.Run != nil {
-					sc.Run()
-				}
+	ui.Overlay(func() {
+		backdrop := ui.Row().Key("settings-backdrop").
+			Style(
+				s.Position(s.Absolute), s.Top(func() float32 { return top.Get() }),
+				s.Left(0), s.Right(0), s.Bottom(0), s.Background(p.Overlay),
+			).
+			Modal().
+			OverlayShortcut(0, ui.KeyEscape, spec.close)
+		for _, sc := range spec.Shortcuts {
+			if sc.Run != nil {
+				backdrop.OverlayShortcut(sc.Mods, sc.Key, sc.Run)
 			}
+		}
+		backdrop.Children(func() {
 			// The scrim is its own element behind the panel, so a click on
 			// anything drawn above it, such as a nested modal or a toast, is
 			// not a click on the scrim.
-			scrim := ui.Box(c.Key("settings-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-			v.buildDialogPanel(c, p, s, frame, scale)
-			if s.CanClose && (scrim.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape)) && s.OnClose != nil {
-				s.OnClose()
-			}
+			ui.Box().Key("settings-scrim").
+				Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).
+				OnClick(spec.close)
+			v.buildDialogPanel(spec, room, frame)
 		})
+		if spec.TitleBar != nil {
+			ui.Column().Key("settings-title-bar").
+				Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0)).
+				Children(spec.TitleBar)
+		}
 	})
 }
 
-func (v *View) buildDialogPanel(c *ui.Context, p theme.Palette, s DialogSpec, frame rect, scale float32) ui.Element {
-	split := frame.w >= dialogSplitWidth*scale
-	panel := ui.Column(c.Key("settings-dialog")).
-		Absolute().
-		Left(frame.x).Top(frame.y).
-		Size(frame.w, frame.h).
-		Background(p.Card).
-		Border(1, p.HairlineStrong).
-		Radius(theme.RadiusL).
-		Shadow(0, 16, 48, 0, p.ShadowKey).
-		Shadow(0, 4, 12, 0, p.ShadowAmbient).
+func (v *View) buildDialogPanel(spec DialogSpec, room dialogRoom, frame *ui.Memo[rect]) {
+	p := theme.Of()
+	split := ui.NewMemo(func() bool { return frame.Get().w >= dialogSplitWidth*theme.Scale() })
+	ui.Column().Key("settings-dialog").
+		Style(
+			s.Position(s.Absolute),
+			s.Left(func() float32 { return frame.Get().x }),
+			s.Top(func() float32 { return frame.Get().y }),
+			s.Width(func() float32 { return frame.Get().w }),
+			s.Height(func() float32 { return frame.Get().h }),
+			s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Radius(theme.RadiusL),
+			s.Shadow(
+				s.BoxShadow{Y: 16, Blur: 48, Color: p.ShadowKey},
+				s.BoxShadow{Y: 4, Blur: 12, Color: p.ShadowAmbient},
+			),
+			s.Overflow(s.Clip),
+		).
 		Role(ui.RoleDialog).
 		Label("Settings").
-		Clip()
-	panel.Children(func() {
-		ui.Row(c.Key("settings-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if split {
-				v.buildDialogSidebar(c, p, frame, scale)
-			}
-			v.buildDialogPane(c, p, s, frame, scale, split)
+		// An element takes the pointer only with a handler: without one, a
+		// press on a bare part of the panel reaches the scrim behind it.
+		OnHover(func(bool) {}).
+		Children(func() {
+			ui.Row().Key("settings-body").Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+				ui.Show(split, func() { v.buildDialogSidebar(room) })
+				v.buildDialogPane(spec, room, split)
+			})
+			v.buildResizeHandles(room)
 		})
-		v.buildResizeHandles(c, frame, scale)
-	})
-	return panel
 }
 
 // buildDialogSidebar is the 200 px list of sections, with its own header strip
 // that moves the dialog.
-func (v *View) buildDialogSidebar(c *ui.Context, p theme.Palette, frame rect, scale float32) {
-	ui.Column(c.Key("settings-sections")).
-		Width(theme.Scaled(c, dialogSidebarWidth)).
-		Shrink(0).
-		Background(p.Navigation).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(p.Divider).
+func (v *View) buildDialogSidebar(room dialogRoom) {
+	p := theme.Of()
+	ui.Column().Key("settings-sections").
+		Style(
+			s.Width(theme.Length(dialogSidebarWidth)), s.NoShrink(true),
+			s.Background(p.Navigation), s.BorderColor(p.Divider), s.BorderWidth(0, 1, 0, 0),
+		).
 		Role(ui.RoleGroup).
 		Label("Settings sections").
 		Children(func() {
-			header := ui.Row(c.Key("settings-sidebar-header")).
-				Height(theme.Scaled(c, dialogHeaderHeight)).
-				Shrink(0).
-				AlignItems(ui.Center).
-				PaddingX(theme.SpaceL).
-				Cursor(ui.CursorMove)
+			header := ui.Row().Key("settings-sidebar-header").
+				Style(
+					s.Height(theme.Length(dialogHeaderHeight)), s.NoShrink(true), s.Align(s.Center),
+					s.Padding(0, theme.SpaceL), s.Cursor(s.CursorMove),
+				)
 			header.Children(func() {
-				ui.Text(c, "Settings").Bold().FontSize(theme.BodyLarge(c)).TextColor(p.Text).SingleLine()
+				ui.Text("Settings").
+					Style(s.FontWeight(s.Bold), s.FontSize(theme.BodyLarge), s.TextColor(p.Text), s.SingleLine(true))
 			})
-			v.dragFrom(c, header, frame, scale)
-			ui.Column(c.Key("settings-section-list")).
-				Padding(0, theme.SpaceS, theme.SpaceS).
-				Gap(theme.SpaceXXS).
+			v.dragFrom(header, room)
+			ui.Column().Key("settings-section-list").
+				Style(s.Padding(0, theme.SpaceS, theme.SpaceS), s.Gap(theme.SpaceXXS)).
 				Children(func() {
 					for _, sec := range v.sections() {
-						target := sec
-						components.NavItem(c, components.NavItemSpec{
-							ID:          sectionNavID(target),
-							Label:       target.Title(),
-							Icon:        sectionIcon(target),
-							IconColor:   sectionHue(p, target),
-							Destination: true,
-							Selected:    v.state.Section() == target,
-							Focus:       v.sectionFocus.Handle(target),
-							OnClick:     func() { v.state.SetSection(target) },
-						})
+						v.buildSectionItem(sec)
 					}
 				})
 		})
+}
+
+func (v *View) buildSectionItem(sec Section) {
+	components.NavItem(components.NavItemSpec{
+		ID:          sectionNavID(sec),
+		Label:       components.Fixed(sec.Title()),
+		Icon:        sectionIcon(sec),
+		IconColor:   sectionHue(theme.Of(), sec),
+		Destination: true,
+		Selected:    func() bool { return v.state.Section() == sec },
+		Focus:       v.sectionFocus.Target(sec),
+		OnClick:     func() { v.state.SetSection(sec) },
+	})
 }
 
 // buildDialogPane is the section pane: a header strip with the section title
 // and the close button above the scrolling content.
-func (v *View) buildDialogPane(c *ui.Context, p theme.Palette, s DialogSpec, frame rect, scale float32, split bool) {
-	sec := v.currentSection()
-	ui.Column(c.Key("settings-pane")).Grow(1).MinWidth(0).Children(func() {
-		header := ui.Row(c.Key("settings-pane-header")).
-			Height(theme.Scaled(c, dialogHeaderHeight)).
-			Shrink(0).
-			AlignItems(ui.Center).
-			Gap(theme.SpaceM).
-			PaddingStart(theme.SpaceXL).
-			PaddingEnd(theme.SpaceM).
-			Cursor(ui.CursorMove)
+func (v *View) buildDialogPane(spec DialogSpec, room dialogRoom, split *ui.Memo[bool]) {
+	p := theme.Of()
+	ui.Column().Key("settings-pane").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+		header := ui.Row().Key("settings-pane-header").
+			Style(
+				s.Height(theme.Length(dialogHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM),
+				s.PaddingStart(theme.SpaceXL), s.PaddingEnd(theme.SpaceM), s.Cursor(s.CursorMove),
+			)
 		header.Children(func() {
-			ui.Text(c, sec.Title()).
+			ui.Text(func() string { return v.currentSection().Title() }).
 				Role(ui.RoleHeading).
 				Level(2).
-				Bold().
-				FontSize(theme.Subhead(c)).
-				TextColor(p.Text).
-				SingleLine().
-				Grow(1).
-				MinWidth(0)
-			v.buildCloseButton(c, p, s)
+				Style(
+					s.FontWeight(s.Bold), s.FontSize(theme.Subhead), s.TextColor(p.Text),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				)
+			buildCloseButton(spec)
 		})
-		v.dragFrom(c, header, frame, scale)
-		if !split {
-			v.buildSectionStrip(c, p)
-		}
-		ui.Scroll(c.Key("settings-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c.Key(sectionPageID(sec))).
-				Padding(theme.SpaceXS, theme.SpaceXL, theme.SpaceXL).
-				Gap(theme.SpaceL).
-				Children(func() { v.buildSection(c, sec) })
+		v.dragFrom(header, room)
+		ui.Show(func() bool { return !split.Get() }, v.buildSectionStrip)
+		ui.ScrollView().Key("settings-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.DynamicOn(v.currentSection, v.buildSectionPage)
 		})
 	})
 }
 
-func (v *View) buildCloseButton(c *ui.Context, p theme.Palette, s DialogSpec) {
-	size := theme.Scaled(c, theme.ControlHeight)
-	btn := ui.ButtonBase(c.Key("settings-close")).
+func (v *View) buildSectionPage(sec Section) {
+	ui.Column().Key(sectionPageID(sec)).
+		Style(s.Padding(theme.SpaceXS, theme.SpaceXL, theme.SpaceXL), s.Gap(theme.SpaceL)).
+		Children(func() { v.buildSection(sec) })
+}
+
+func buildCloseButton(spec DialogSpec) {
+	p := theme.Of()
+	size := theme.Length(theme.ControlHeight)
+	ui.ButtonBase().Key("settings-close").
 		Label("Close settings").
 		Tooltip("Close settings").
-		Size(size, size).
-		Shrink(0).
-		Padding(0).
-		Radius(theme.RadiusPill).
-		Disabled(!s.CanClose)
-	glyph := p.TextMuted
-	switch {
-	case !s.CanClose:
-		glyph = p.TextDisabled
-	case btn.Pressed():
-		btn.Background(p.Active)
-		glyph = p.Text
-	case btn.Hovered():
-		btn.Background(p.ListHover)
-		glyph = p.Text
-	default:
-		btn.Background(p.ListHover)
-	}
-	if s.CanClose && s.OnClose != nil {
-		btn.OnClick(s.OnClose)
-	}
-	btn.Children(func() {
-		ui.Icon(c, icons.Close).FontSize(theme.Scaled(c, 16)).TextColor(glyph).Margin(0, ui.Auto)
-	})
+		Style(
+			s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+			s.Background(p.ListHover), s.TextColor(p.TextMuted),
+			s.Hover(s.TextColor(p.Text)),
+			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
+			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
+		).
+		Disabled(func() bool { return !spec.canClose() }).
+		OnClick(spec.close).
+		Children(func() {
+			ui.Icon(icons.Close).Style(s.FontSize(theme.Length(16)), s.Margin(0, s.AutoMargin))
+		})
 }
 
 // buildSectionStrip is the row of sections a narrow dialog shows in place of
 // the section list.
-func (v *View) buildSectionStrip(c *ui.Context, p theme.Palette) {
-	ui.Row(c.Key("settings-compact-sections")).
+func (v *View) buildSectionStrip() {
+	ui.Row().Key("settings-compact-sections").
 		Role(ui.RoleTabList).
 		Label("Settings sections").
-		Wrap().
-		Gap(theme.SpaceS).
-		PaddingX(theme.SpaceXL).
-		PaddingBottom(theme.SpaceS).
+		Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceXL, theme.SpaceS)).
 		Children(func() {
 			for _, sec := range v.sections() {
-				target := sec
-				selected := v.state.Section() == target
-				btn := ui.ButtonBase(c.Key(sectionNavID(target)+"-compact")).
-					Role(ui.RoleTab).
-					Label(target.Title()).
-					AccessSelected(selected).
-					Padding(theme.SpaceXS, theme.SpaceM).
-					Radius(theme.RadiusControl).
-					Border(1, p.Divider)
-				if selected {
-					btn.Background(p.ListActive).BorderColor(p.Primary)
-				} else if btn.Hovered() {
-					btn.Background(p.ListHover)
-				}
-				btn.OnClick(func() { v.state.SetSection(target) })
-				btn.Children(func() {
-					label := ui.Text(c, target.Title()).FontSize(theme.Body(c))
-					if selected {
-						label.Bold()
-					}
-				})
+				v.buildSectionTab(sec)
 			}
 		})
 }
 
-// dragFrom makes header move the dialog while the pointer drags it.
-func (v *View) dragFrom(c *ui.Context, header ui.Element, frame rect, scale float32) {
-	ww, wh := c.Size()
-	wh -= v.top
-	if dx, dy, ok := header.Dragged(); ok && (dx != 0 || dy != 0) {
-		v.dialog.move(frame, dx, dy, ww, wh, scale)
-	}
+func (v *View) buildSectionTab(sec Section) {
+	p := theme.Of()
+	selected := ui.NewMemo(func() bool { return v.state.Section() == sec })
+	active := s.Background(p.ListActive)
+	ui.ButtonBase().Key(sectionNavID(sec)+"-compact").
+		Role(ui.RoleTab).
+		Label(sec.Title()).
+		AccessSelected(selected).
+		Style(
+			s.Padding(theme.SpaceXS, theme.SpaceM), s.Radius(theme.RadiusControl),
+			s.BorderWidth(1), s.BorderColor(p.Divider),
+			s.Hover(s.Background(p.ListHover)),
+			s.When(selected, s.BorderColor(p.Primary), active, s.Hover(active)),
+		).
+		OnClick(func() { v.state.SetSection(sec) }).
+		Children(func() {
+			ui.Text(sec.Title()).Style(s.FontSize(theme.Body), s.When(selected, s.FontWeight(s.Bold)))
+		})
 }
 
-// buildResizeHandles puts a thin handle on each edge and a larger one on each
-// corner. The corner handles come last, so they sit over the edges' ends.
-func (v *View) buildResizeHandles(c *ui.Context, frame rect, scale float32) {
-	ww, wh := c.Size()
-	wh -= v.top
-	edge, corner := dialogEdge, dialogCorner
-	handles := []struct {
-		key    string
-		edges  resizeEdges
-		cursor ui.Cursor
-		place  func(*ui.Element)
-	}{
-		{"resize-left", resizeEdges{left: true}, ui.CursorResizeEW, func(e *ui.Element) {
-			e.Left(0).Top(corner).Bottom(corner).Width(edge)
-		}},
-		{"resize-right", resizeEdges{right: true}, ui.CursorResizeEW, func(e *ui.Element) {
-			e.Right(0).Top(corner).Bottom(corner).Width(edge)
-		}},
-		{"resize-top", resizeEdges{top: true}, ui.CursorResizeNS, func(e *ui.Element) {
-			e.Top(0).Left(corner).Right(corner).Height(edge)
-		}},
-		{"resize-bottom", resizeEdges{bottom: true}, ui.CursorResizeNS, func(e *ui.Element) {
-			e.Bottom(0).Left(corner).Right(corner).Height(edge)
-		}},
-		{"resize-top-left", resizeEdges{top: true, left: true}, ui.CursorResizeNWSE, func(e *ui.Element) {
-			e.Top(0).Left(0).Size(corner, corner)
-		}},
-		{"resize-top-right", resizeEdges{top: true, right: true}, ui.CursorResizeNESW, func(e *ui.Element) {
-			e.Top(0).Right(0).Size(corner, corner)
-		}},
-		{"resize-bottom-left", resizeEdges{bottom: true, left: true}, ui.CursorResizeNESW, func(e *ui.Element) {
-			e.Bottom(0).Left(0).Size(corner, corner)
-		}},
-		{"resize-bottom-right", resizeEdges{bottom: true, right: true}, ui.CursorResizeNWSE, func(e *ui.Element) {
-			e.Bottom(0).Right(0).Size(corner, corner)
-		}},
-	}
-	for _, h := range handles {
-		handle := ui.Box(c.Key(h.key)).Absolute().Cursor(h.cursor)
-		h.place(&handle)
-		if dx, dy, ok := handle.Dragged(); ok && (dx != 0 || dy != 0) {
-			v.dialog.resize(frame, h.edges, dx, dy, ww, wh, scale)
+// onDrag runs step with each move of a drag of el by the primary button.
+func onDrag(el ui.Element, step func(dx, dy float32)) {
+	var last ui.Point
+	held := false
+	el.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			held, last = ev.Button == 0, ev.Window
+		case ui.PointerMove:
+			dx, dy := ev.Window.X-last.X, ev.Window.Y-last.Y
+			if held && (dx != 0 || dy != 0) {
+				last = ev.Window
+				step(dx, dy)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			held = false
 		}
+	})
+}
+
+// dragFrom makes header move the dialog while the pointer drags it.
+func (v *View) dragFrom(header ui.Element, room dialogRoom) {
+	onDrag(header, func(dx, dy float32) {
+		ww, wh, _ := room.area()
+		v.dialog.move(v.place(room), dx, dy, ww, wh, theme.Scale())
+		v.placed.Bump()
+	})
+}
+
+// resizeHandle is a thin strip on an edge or a square at a corner.
+type resizeHandle struct {
+	key    string
+	edges  resizeEdges
+	cursor s.CursorShape
+	place  s.Attr
+}
+
+// The corner handles come last, so they sit over the edges' ends.
+var resizeHandles = []resizeHandle{
+	{"resize-left", resizeEdges{left: true}, s.CursorResizeEW,
+		s.Of(s.Left(0), s.Top(dialogCorner), s.Bottom(dialogCorner), s.Width(dialogEdge))},
+	{"resize-right", resizeEdges{right: true}, s.CursorResizeEW,
+		s.Of(s.Right(0), s.Top(dialogCorner), s.Bottom(dialogCorner), s.Width(dialogEdge))},
+	{"resize-top", resizeEdges{top: true}, s.CursorResizeNS,
+		s.Of(s.Top(0), s.Left(dialogCorner), s.Right(dialogCorner), s.Height(dialogEdge))},
+	{"resize-bottom", resizeEdges{bottom: true}, s.CursorResizeNS,
+		s.Of(s.Bottom(0), s.Left(dialogCorner), s.Right(dialogCorner), s.Height(dialogEdge))},
+	{"resize-top-left", resizeEdges{top: true, left: true}, s.CursorResizeNWSE,
+		s.Of(s.Top(0), s.Left(0), s.Width(dialogCorner), s.Height(dialogCorner))},
+	{"resize-top-right", resizeEdges{top: true, right: true}, s.CursorResizeNESW,
+		s.Of(s.Top(0), s.Right(0), s.Width(dialogCorner), s.Height(dialogCorner))},
+	{"resize-bottom-left", resizeEdges{bottom: true, left: true}, s.CursorResizeNESW,
+		s.Of(s.Bottom(0), s.Left(0), s.Width(dialogCorner), s.Height(dialogCorner))},
+	{"resize-bottom-right", resizeEdges{bottom: true, right: true}, s.CursorResizeNWSE,
+		s.Of(s.Bottom(0), s.Right(0), s.Width(dialogCorner), s.Height(dialogCorner))},
+}
+
+func (v *View) buildResizeHandles(room dialogRoom) {
+	for _, h := range resizeHandles {
+		handle := ui.Box().Key(h.key).Style(s.Position(s.Absolute), s.Cursor(h.cursor), h.place)
+		onDrag(handle, func(dx, dy float32) {
+			ww, wh, _ := room.area()
+			v.dialog.resize(v.place(room), h.edges, dx, dy, ww, wh, theme.Scale())
+			v.placed.Bump()
+		})
 	}
 }
 

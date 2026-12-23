@@ -23,9 +23,23 @@ func realMailFactory(args FeatureViewArgs) FeaturePane {
 	})
 }
 
+// typeSignature types text into the signature field, once the saved signature
+// is loaded: the field takes no text before.
+func typeSignature(t *testing.T, tt *ui.Tester, text string) {
+	t.Helper()
+	waitWorkspaceUntil(t, tt, func() bool {
+		field, ok := tt.AccessByRole(ui.RoleTextField, "Signature")
+		return ok && !field.Disabled
+	}, "signature field to edit")
+	if err := tt.Click("Signature"); err != nil {
+		t.Fatalf("focus signature field: %v", err)
+	}
+	tt.Type(text)
+}
+
 func TestSettingsAccountsEditsTheSignatureOfTheOpenSession(t *testing.T) {
 	w, _, _, _ := newConnectedTestWorkspace(t, false)
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && w.Session() != nil }, "Mail open")
@@ -34,10 +48,7 @@ func TestSettingsAccountsEditsTheSignatureOfTheOpenSession(t *testing.T) {
 	}
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText("Email signature") }, "signature editor in Settings > Accounts")
 
-	if err := tt.Click("Signature"); err != nil {
-		t.Fatalf("focus signature field: %v", err)
-	}
-	tt.Type("Synthetic Sender")
+	typeSignature(t, tt, "Synthetic Sender")
 	clickScrolling(t, tt, "Save signature")
 	waitWorkspaceUntil(t, tt, func() bool {
 		sig, err := w.Session().Mail().LoadSignature(context.Background())
@@ -52,7 +63,7 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 		mailPanes++
 		return realMailFactory(args)
 	}
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	if w.Destination() != DestinationSettings {
 		t.Fatalf("launch destination = %v, want Settings", w.Destination())
@@ -68,10 +79,7 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 		t.Fatal("the Open Mail hint is gone and must not show")
 	}
 
-	if err := tt.Click("Signature"); err != nil {
-		t.Fatalf("focus signature field: %v", err)
-	}
-	tt.Type("Synthetic Sender")
+	typeSignature(t, tt, "Synthetic Sender")
 	clickScrolling(t, tt, "Save signature")
 	session := w.Session()
 	waitWorkspaceUntil(t, tt, func() bool {
@@ -103,7 +111,7 @@ func TestSettingsLaunchWithUnavailableCacheShowsTheErrorStateOnce(t *testing.T) 
 	opener.mu.Lock()
 	opener.openErr = appshared.ErrCacheMissingEncryptionKey
 	opener.mu.Unlock()
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	msg := uiaccount.CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey)
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(msg) }, "cache error on launch")

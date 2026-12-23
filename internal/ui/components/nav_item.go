@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -23,12 +25,12 @@ type NavItemSpec struct {
 	ID string
 	// Label names the item. It is its text, and for an icon-only item its
 	// accessible name and tooltip.
-	Label string
+	Label func() string
 	// Icon leads the label. It is optional for a labeled item.
 	Icon *ui.SVG
 	// IconColor tints the icon, such as a folder's hue. The zero color keeps
 	// the text color.
-	IconColor ui.Color
+	IconColor s.Color
 	// IconOnly shows only the icon, for the rail. The unread count is not
 	// shown, because an icon-only item has no room for it.
 	IconOnly bool
@@ -36,39 +38,57 @@ type NavItemSpec struct {
 	// it is the current one. An item that is not a destination is a plain
 	// action, such as the pane toggle.
 	Destination bool
-	Selected    bool
+	Selected    func() bool
 	// UnreadCount is shown after the label when above 0. The accessible
 	// name carries the exact number, as in "Inbox, 12 unread".
-	UnreadCount int
+	UnreadCount func() int
 	// Unavailable, when not empty, disables the item and is its tooltip.
-	Unavailable string
-	// Focus is an optional handle owned by the caller, so it can focus the
+	Unavailable func() string
+	// Focus is an optional target owned by the caller, so it can focus the
 	// item and read whether the item has focus.
-	Focus *ui.Handle
+	Focus *FocusTarget
 	// OnClick runs when the item is activated by pointer or keyboard.
 	OnClick func()
 }
 
 // accessibleLabel returns the name assistive technology reads: the label, plus
 // the exact unread count when the item shows one.
-func (s NavItemSpec) accessibleLabel() string {
-	if s.shownUnread() == 0 {
-		return s.Label
+func (n NavItemSpec) accessibleLabel() string {
+	if unread := n.shownUnread(); unread > 0 {
+		return fmt.Sprintf("%s, %d unread", get(n.Label), unread)
 	}
-	return fmt.Sprintf("%s, %d unread", s.Label, s.UnreadCount)
+	return get(n.Label)
 }
 
 // shownUnread is the unread count when the item shows one.
-func (s NavItemSpec) shownUnread() int {
-	if s.IconOnly || s.UnreadCount <= 0 {
+func (n NavItemSpec) shownUnread() int {
+	if n.IconOnly {
 		return 0
 	}
-	return s.UnreadCount
+	return max(get(n.UnreadCount), 0)
 }
 
-// unreadText returns the unread count as an item shows it: the number, or
-// "999+" above 999.
+// tooltip says why the item is unavailable, or names an icon-only one.
+func (n NavItemSpec) tooltip() string {
+	if why := get(n.Unavailable); why != "" {
+		return why
+	}
+	if n.IconOnly {
+		return get(n.Label)
+	}
+	return ""
+}
+
+func (n NavItemSpec) current() bool { return n.Destination && get(n.Selected) }
+
+func (n NavItemSpec) unavailable() bool { return get(n.Unavailable) != "" }
+
+// unreadText returns the unread count as an item shows it: the number, "999+"
+// above 999, or "" for none.
 func unreadText(count int) string {
+	if count <= 0 {
+		return ""
+	}
 	if count > maxShownUnread {
 		return "999+"
 	}
@@ -80,65 +100,55 @@ func unreadText(count int) string {
 // with the fill alone. The pill ignores the pointer, so clicks reach the
 // button beneath it. A selected destination reports itself as the current
 // page to assistive technology.
-func NavItem(c *ui.Context, s NavItemSpec) ui.Element {
-	p := theme.Of(c)
-	btn := ui.ButtonBase(c.Key(s.ID)).
-		Label(s.accessibleLabel()).
-		Height(theme.Scaled(c, navItemHeight)).
-		Radius(theme.RadiusControl).
-		PaddingX(theme.SpaceS).
-		Gap(theme.SpaceM).
-		Disabled(s.Unavailable != "")
-	if s.Focus != nil {
-		btn.Bind(s.Focus)
+func NavItem(spec NavItemSpec) ui.Element {
+	p := theme.Of()
+	btn := ui.ButtonBase().Key(spec.ID).
+		Label(spec.accessibleLabel).
+		Tooltip(spec.tooltip).
+		Disabled(spec.unavailable).
+		Style(
+			s.Height(theme.Length(navItemHeight)), s.Radius(theme.RadiusControl),
+			s.Padding(0, theme.SpaceS), s.Gap(theme.SpaceM),
+			s.Hover(s.Background(p.ListHover)),
+			s.When(spec.current, steady(s.Background(p.ListActive))),
+		)
+	if spec.OnClick != nil {
+		btn.OnClick(spec.OnClick)
 	}
-	if s.Destination && s.Selected {
-		btn.Current(ui.CurrentPage)
-	}
-	switch {
-	case s.Unavailable != "":
-		btn.Tooltip(s.Unavailable)
-	case s.IconOnly:
-		btn.Tooltip(s.Label)
-	}
-	switch {
-	case s.Destination && s.Selected:
-		btn.Background(p.ListActive)
-	case btn.Hovered():
-		btn.Background(p.ListHover)
-	}
-	if s.OnClick != nil {
-		btn.OnClick(s.OnClick)
-	}
-	return btn.Children(func() { navItemContent(c, s, p) })
+	spec.Focus.Bind(btn)
+	currentPage(btn, spec.current)
+	return btn.Children(func() {
+		if spec.IconOnly {
+			navItemIcon(spec, s.Margin(0, s.AutoMargin))
+			return
+		}
+		ui.Show(spec.current, navItemPill)
+		navItemIcon(spec, navIconTint(spec.IconColor))
+		ui.Text(orZero(spec.Label)).Style(s.SingleLine(true), s.Grow(1))
+		optionalText(func() string { return unreadText(spec.shownUnread()) },
+			s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+	})
 }
 
-func navItemContent(c *ui.Context, s NavItemSpec, p theme.Palette) {
-	current := s.Destination && s.Selected
-	if current && !s.IconOnly {
-		ui.Box(c).
-			Absolute().
-			Left(0).
-			Top(theme.Scaled(c, navItemHeight-navPillHeight)/2).
-			Size(navPillWidth, theme.Scaled(c, navPillHeight)).
-			Radius(theme.RadiusPill).
-			Background(p.Primary).
-			PassThrough()
+func navItemIcon(spec NavItemSpec, look s.Attr) {
+	if spec.Icon != nil {
+		ui.Icon(spec.Icon).Style(s.FontSize(theme.Subtitle), look)
 	}
-	if s.IconOnly {
-		if s.Icon != nil {
-			ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c)).Margin(0, ui.Auto)
-		}
-		return
+}
+
+// navIconTint colors an icon, or keeps the text color for the zero color.
+func navIconTint(tint s.Color) s.Attr {
+	if !tint.IsSet() {
+		return s.Of()
 	}
-	if s.Icon != nil {
-		icon := ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
-		if s.IconColor != (ui.Color{}) {
-			icon.TextColor(s.IconColor)
-		}
-	}
-	ui.Text(c, s.Label).SingleLine().Grow(1)
-	if n := s.shownUnread(); n > 0 {
-		ui.Text(c, unreadText(n)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-	}
+	return s.TextColor(tint)
+}
+
+// navItemPill draws the accent pill at the start of the current item.
+func navItemPill() {
+	ui.Box().PassThrough(true).Style(
+		s.Position(s.Absolute), s.Left(0), s.Top(theme.Length((navItemHeight-navPillHeight)/2)),
+		s.Width(navPillWidth), s.Height(theme.Length(navPillHeight)),
+		s.Radius(theme.RadiusPill), s.Background(theme.Of().Primary),
+	)
 }

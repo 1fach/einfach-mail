@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -19,64 +20,96 @@ const (
 	agendaTimeWidth float32 = 120
 )
 
+// agendaDay is a day as the agenda heads it.
+type agendaDay struct {
+	date           components.Date
+	isToday, empty bool
+}
+
+// agendaDays returns the days the agenda lists. A month leaves out the days
+// with nothing on them.
+func (v *View) agendaDays(agenda periodAgenda) []agendaDay {
+	days := make([]agendaDay, 0, len(agenda.days))
+	for _, day := range agenda.days {
+		empty := len(agenda.dayEvents(day)) == 0
+		if empty && v.period.Kind() == PeriodMonth {
+			continue
+		}
+		days = append(days, agendaDay{date: day.date, isToday: day.isToday, empty: empty})
+	}
+	return days
+}
+
 // buildAgenda builds the period as one listbox of day-grouped events, moved
 // through with Up, Down, Home and End; Enter opens the selected event.
-func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
-	p := theme.Of(c)
-	selected := v.selectedIndex(agenda)
-	ui.Scroll(c.Key("calendar-agenda")).Grow(1).Basis(0).Children(func() {
-		components.ListBox(c, components.ListBoxSpec{
-			ID:         "agenda-events",
-			Label:      "Events this " + v.period.Kind().noun(),
-			OnNavigate: v.navigateEvents,
-		}, func() {
-			for _, day := range agenda.days {
-				events := agenda.dayEvents(day)
-				if len(events) == 0 && v.period.Kind() == PeriodMonth {
-					continue
-				}
-				components.GroupHeader(c, "agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
-				if len(events) == 0 {
-					ui.Text(c.Key("agenda-empty-"+dateKey(day.date)), "No events").
-						FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
-				}
-				for offset, event := range events {
-					index := day.start + offset
-					v.buildAgendaOption(c, event, components.ListOptionSpec{
-						Index:    index,
-						Count:    len(agenda.events),
-						Selected: index == selected,
-						TabStop:  index == selected || (selected == components.NoSelection && index == 0),
-					})
-				}
-			}
-			if len(agenda.events) == 0 {
-				ui.Text(c.Key("agenda-empty-period"), v.emptyPeriodMessage()).TextColor(p.TextMuted).Padding(theme.SpaceL)
-			}
-		})
+func (v *View) buildAgenda(agenda *ui.Memo[periodAgenda]) {
+	p := theme.Of()
+	ui.ScrollView().Key("calendar-agenda").Style(s.Grow(1), s.Basis(0)).Children(func() {
+		components.ListBox(components.ListBoxSpec{ID: "agenda-events", OnNavigate: v.navigateEvents}, func() {
+			days := live(v, func() []agendaDay { return v.agendaDays(agenda.Get()) })
+			ui.ForStore(days, func(day agendaDay) components.Date { return day.date }, func(day *ui.Store[agendaDay]) {
+				v.buildAgendaDay(agenda, day, p)
+			})
+			ui.Show(ui.NewMemo(func() bool { return len(agenda.Get().events) == 0 }), func() {
+				ui.Text(live(v, v.emptyPeriodMessage)).Key("agenda-empty-period").Style(s.TextColor(p.TextMuted), s.Padding(theme.SpaceL))
+			})
+		}).Label(live(v, func() string { return "Events this " + v.period.Kind().noun() }))
 	})
 }
 
-// buildAgendaOption builds one event option at the place in the list that
-// place gives.
-func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place components.ListOptionSpec) {
-	p := theme.Of(c)
-	key := event.key
-	place.ID = "agenda-" + eventKey(key)
-	place.Label = eventAccessibleLabel(event)
-	place.Focus = v.eventFocus.Handle(key)
-	place.OnActivate = func() { v.activateEvent(key) }
-	row := components.ListOption(c, place, func() {
-		v.buildCalendarDot(c, event, false, p)
-		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
-		ui.Column(c).Grow(1).Children(func() {
-			ui.Text(c, eventSubject(event.event)).Bold().SingleLine()
-			if location, ok := event.event.Location().Get(); ok && location != "" {
-				ui.Text(c, location).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+func (v *View) buildAgendaDay(agenda *ui.Memo[periodAgenda], day *ui.Store[agendaDay], p theme.Palette) {
+	date := day.Peek().date
+	components.GroupHeader("agenda-day-"+dateKey(date), func() string { return dayHeaderLabel(date, day.Get().isToday) })
+	ui.Show(func() bool { return day.Get().empty }, func() {
+		ui.Text("No events").Key("agenda-empty-"+dateKey(date)).
+			Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceL))
+	})
+	events := func() []displayEvent {
+		shown := agenda.Get()
+		return shown.dayEvents(shown.column(date))
+	}
+	ui.ForStore(events, displayEvent.drawn, func(item *ui.Store[displayEvent]) {
+		v.buildAgendaOption(agenda, item, p)
+	})
+}
+
+// buildAgendaOption builds one event's option of the list.
+func (v *View) buildAgendaOption(agenda *ui.Memo[periodAgenda], item *ui.Store[displayEvent], p theme.Palette) {
+	drawn := item.Peek().drawn()
+	key := drawn.agendaKey
+	look := v.lookOf(key, item.Get, p)
+	index := func() int {
+		v.rev.Follow()
+		return agenda.Get().positionOf(key)
+	}
+	row := components.ListOption(components.ListOptionSpec{
+		ID:       "agenda-" + eventKey(key),
+		Label:    func() string { return eventAccessibleLabel(item.Get()) },
+		Index:    index,
+		Count:    func() int { return len(agenda.Get().events) },
+		Selected: look.selected,
+		TabStop: func() bool {
+			at := index()
+			selected := v.selectedIndex(agenda.Get())
+			return at == selected || selected == components.NoSelection && at == 0
+		},
+		Focus:      v.eventFocus.Target(drawn),
+		OnActivate: func() { v.activateEvent(key) },
+	}, func() {
+		buildCalendarDot(func() s.Color { return look.colors().Dot })
+		ui.Text(func() string { return item.Get().timeLabel }).Style(s.Width(theme.Length(agendaTimeWidth)), s.NoShrink(true), s.TextColor(p.TextMuted), s.SingleLine(true))
+		ui.Column().Style(s.Grow(1)).Children(func() {
+			ui.Text(func() string { return eventSubject(item.Get().event) }).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+			location := func() string {
+				location, _ := item.Get().event.Location().Get()
+				return location
 			}
+			ui.Show(func() bool { return location() != "" }, func() {
+				ui.Text(location).Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.SingleLine(true))
+			})
 		})
 	})
-	v.eventMenu(c, row, event)
+	v.eventMenu(row, item.Get)
 }
 
 func (v *View) emptyPeriodMessage() string {
@@ -108,56 +141,112 @@ func (v *View) isSelected(key agendaKey) bool {
 
 // activateEvent selects an event, or opens it when it is already selected.
 func (v *View) activateEvent(key agendaKey) {
-	if v.isSelected(key) {
-		v.openSelectedEvent()
-		return
+	v.commit(func() {
+		if v.isSelected(key) {
+			v.openSelectedEvent()
+			return
+		}
+		v.selectEvent(key)
+	})
+}
+
+// eventFacts is everything the details panel says about the selected event.
+type eventFacts struct {
+	shown           displayEvent
+	calendarName    string // empty when calendars are not named
+	when, zoneNamed string
+}
+
+func (v *View) factsOf(shown displayEvent) eventFacts {
+	facts := eventFacts{shown: shown, when: v.eventTimeRange(shown), zoneNamed: "Times in " + v.period.ZoneLabel()}
+	if v.showsCalendarNames() {
+		facts.calendarName = v.styles[shown.key.calendarID].name
 	}
-	v.selectEvent(key)
+	return facts
+}
+
+// detailActions is which actions the details panel pins under the facts.
+type detailActions struct {
+	key                                            agendaKey
+	secondary, invitation, cancelled, hasAttendees bool
+}
+
+func actionsFor(shown displayEvent) detailActions {
+	event := shown.event
+	return detailActions{
+		key:       shown.key,
+		secondary: !event.Reference().IsPrimaryCalendar(), invitation: event.IsMeetingInvitation(),
+		cancelled: event.IsCancelled(), hasAttendees: event.HasAttendees(),
+	}
 }
 
 // buildEventDetails shows the selected event: its title, local time range,
 // location and zone, with the actions the account supports. Every value is
 // shown as plain text.
-func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
-	selected, ok := v.selectedEvent(agenda)
-	if !ok {
-		return
+func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
+	p := theme.Of()
+	current := func() (displayEvent, bool) {
+		v.rev.Follow()
+		return v.selectedEvent(agenda.Get())
 	}
-	p := theme.Of(c)
-	event := selected.event
+	isShown := ui.NewMemo(func() bool {
+		_, ok := current()
+		return ok
+	})
 	// A card with a hairline on its left. The facts scroll and the actions are
 	// pinned under them, so Accept, Edit and Delete stay reachable at large
 	// text sizes and in short windows however many attendees the event has.
-	ui.Column(c.Key("event-details-panel")).Width(detailsWidth).Shrink(0).MinHeight(0).
-		Background(p.Card).BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
-		ui.Scroll(c.Key("event-details-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c.Key("event-details")).Padding(theme.SpaceL).Gap(theme.SpaceS).
-				Role(ui.RoleRegion).Label("Event details").
-				Children(func() {
-					v.buildEventCalendar(c, selected, p)
-					ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
-					ui.Text(c, v.eventTimeRange(selected)).Tooltip("Times in " + v.period.ZoneLabel())
-					if location, ok := event.Location().Get(); ok && location != "" {
-						ui.Text(c, "Location: "+location)
-					}
-					if reminder, ok := event.Reminder().Get(); ok {
-						ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
-					}
-					if event.IsOnlineMeeting() {
-						ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
-					}
-					v.buildRecurrenceDetail(c, event)
-					v.buildMeetingDetails(c, event)
-				})
+	ui.Show(isShown, func() {
+		ui.Column().Key("event-details-panel").Style(s.Width(detailsWidth), s.NoShrink(true), s.MinHeight(0), s.Background(p.Card), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+			ui.ScrollView().Key("event-details-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+				ui.Column().Key("event-details").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).
+					Role(ui.RoleRegion).Label("Event details").
+					Children(func() {
+						facts := func() []eventFacts {
+							if shown, ok := current(); ok {
+								return []eventFacts{v.factsOf(shown)}
+							}
+							return nil
+						}
+						ui.For(facts, func(f eventFacts) agendaKey { return f.shown.key }, func(f eventFacts) {
+							v.buildEventFacts(f, p)
+						})
+					})
+			})
+			actions := func() []detailActions {
+				if shown, ok := current(); ok && v.hasDetailActions(shown.event) {
+					return []detailActions{actionsFor(shown)}
+				}
+				return nil
+			}
+			ui.For(actions, func(a detailActions) detailActions { return a }, func(a detailActions) {
+				ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceL), s.BorderColor(p.Divider), s.BorderWidth(1, 0, 0, 0)).
+					Children(func() {
+						v.buildDetailActions(a, current)
+					})
+			})
 		})
-		if v.hasDetailActions(event) {
-			ui.Row(c.Key("event-detail-actions")).Shrink(0).Wrap().Gap(theme.SpaceS).
-				Padding(theme.SpaceM, theme.SpaceL).BorderWidth(1, 0, 0, 0).BorderColor(p.Divider).
-				Children(func() {
-					v.buildDetailActions(c, selected)
-				})
-		}
 	})
+}
+
+func (v *View) buildEventFacts(facts eventFacts, p theme.Palette) {
+	event := facts.shown.event
+	if facts.calendarName != "" {
+		buildEventCalendar(facts.calendarName, live(v, func() theme.CalendarColors { return v.colorsOf(facts.shown, p) }))
+	}
+	ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
+	ui.Text(facts.when).Tooltip(facts.zoneNamed)
+	if location, ok := event.Location().Get(); ok && location != "" {
+		ui.Text("Location: " + location)
+	}
+	if reminder, ok := event.Reminder().Get(); ok {
+		ui.Text("Reminder: " + reminderLeadLabel(reminder.Minutes())).Key("event-reminder")
+	}
+	if event.IsOnlineMeeting() {
+		ui.Text(onlineMeetingDetail(event)).Key("event-online-meeting")
+	}
+	v.buildRecurrenceDetail(event)
+	v.buildMeetingDetails(event)
 }
 
 // hasDetailActions reports whether buildDetailActions draws anything for
@@ -176,7 +265,7 @@ func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
 
 // buildRecurrenceDetail says an event repeats, and that this account cannot
 // change it when it lacks the recurring capability.
-func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurrence) {
+func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 	if !event.IsRecurring() {
 		return
 	}
@@ -184,43 +273,59 @@ func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurre
 	if event.Kind() == domaincalendar.OccurrenceSeriesException {
 		label = editedOccurrenceLabel
 	}
-	ui.Text(c.Key("event-recurrence"), label)
+	ui.Text(label).Key("event-recurrence")
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
-		buildFieldNote(c, "event-recurrence-unsupported", repeatingUnsupportedNote)
+		buildFieldNote("event-recurrence-unsupported", repeatingUnsupportedNote)
 	}
 }
 
-func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {
-	event := selected.event
-	if !event.Reference().IsPrimaryCalendar() {
-		buildFieldNote(c, "event-calendar-readonly", secondaryReadOnlyNote)
+// buildDetailActions builds the actions of the selected event, which current
+// returns. A click acts on the event as it is then.
+func (v *View) buildDetailActions(actions detailActions, current func() (displayEvent, bool)) {
+	if actions.secondary {
+		buildFieldNote("event-calendar-readonly", secondaryReadOnlyNote)
 		return
 	}
-	if event.IsMeetingInvitation() {
-		v.buildResponseActions(c, event)
+	if actions.invitation {
+		v.buildResponseActions(actions.cancelled, current)
 		return
 	}
-	enabled := v.canOpenEvent(event)
-	if event.HasAttendees() && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
-		buildFieldNote(c, "event-meeting-unsupported", meetingEventUnsupported)
+	disabled := func() bool {
+		shown, ok := current()
+		return !ok || !v.canOpenEvent(shown.event)
+	}
+	withSelected := func(act func(displayEvent)) func() {
+		return func() {
+			if shown, ok := v.selectedEvent(v.periodAgenda()); ok {
+				act(shown)
+			}
+		}
+	}
+	if actions.hasAttendees && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
+		buildFieldNote("event-meeting-unsupported", meetingEventUnsupported)
 	}
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
-		ui.Button(c.Key("event-edit"), "Edit…").Disabled(!enabled).
-			OnClick(func() { v.OpenEventComposer(event) })
+		ui.Button("Edit…").Key("event-edit").Disabled(disabled).
+			OnClick(withSelected(func(shown displayEvent) { v.OpenEventComposer(shown.event) }))
 	}
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
-		ui.Button(c.Key("event-delete"), "Delete…").Disabled(!enabled).
-			OnClick(func() { v.openEventForDeletion(selected) })
+		ui.Button("Delete…").Key("event-delete").Disabled(disabled).
+			OnClick(withSelected(v.openEventForDeletion))
 	}
 }
 
 // openEventForDeletion opens the event and asks to confirm its deletion
 // once its provider version has loaded.
 func (v *View) openEventForDeletion(selected displayEvent) {
-	v.OpenEventComposer(selected.event)
-	if v.composer != nil && v.composer.edit {
-		v.composer.confirmOnLoad = true
-	}
+	v.commit(func() {
+		if !v.canOpenEvent(selected.event) {
+			return
+		}
+		v.OpenEventComposer(selected.event)
+		if v.composer != nil && v.composer.edit {
+			v.composer.confirmOnLoad = true
+		}
+	})
 }
 
 // eventTimeRange writes the event's local time range in the period's zone.

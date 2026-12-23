@@ -54,7 +54,7 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 	t.Run("a calendar that did not refresh", func(t *testing.T) {
 		h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 		h.waitSynced()
-		h.cal.calendarWarn = true
+		h.change(func() { h.cal.calendarWarn = true })
 		h.tt.Frame()
 		if !h.tt.HasText(calendarsNotRefreshedMessage) {
 			t.Fatalf("no partial refresh banner; texts=%q", h.tt.Texts())
@@ -64,7 +64,9 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 	t.Run("the system zone falling back to UTC", func(t *testing.T) {
 		h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 		h.waitSynced()
-		h.cal.period = periodForZone(PeriodWeek, h.view.AccountID(), h.cal.period.Start(), time.FixedZone("", 3600), time.Monday)
+		h.change(func() {
+			h.cal.period = periodForZone(PeriodWeek, h.view.AccountID(), h.cal.period.Start(), time.FixedZone("", 3600), time.Monday)
+		})
 		h.tt.Frame()
 		if !h.tt.HasText(utcFallbackMessage) {
 			t.Fatalf("no UTC banner; texts=%q", h.tt.Texts())
@@ -74,7 +76,7 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 	t.Run("a write that waits for a sync", func(t *testing.T) {
 		h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 		h.waitSynced()
-		h.cal.writeReadiness = appshared.CalendarAccountSyncRequired
+		h.change(func() { h.cal.writeReadiness = appshared.CalendarAccountSyncRequired })
 		h.tt.Frame()
 		if !h.tt.HasText(writeReadinessMessage(appshared.CalendarAccountSyncRequired, PeriodWeek)) {
 			t.Fatalf("no write readiness banner; texts=%q", h.tt.Texts())
@@ -236,7 +238,7 @@ func TestEmptyPeriodThatLoadsShowsASpinnerInPlace(t *testing.T) {
 	if _, ok := h.tt.AccessByRole(ui.RoleStatus, loadingEventsLabel); ok {
 		t.Fatal("a synced calendar shows a spinner")
 	}
-	h.cal.status = statusSyncing
+	h.change(func() { h.cal.status = statusSyncing })
 	h.tt.Frame()
 	h.mustHave(ui.RoleStatus, loadingEventsLabel)
 	if len(h.cal.notices()) != 0 {
@@ -244,9 +246,9 @@ func TestEmptyPeriodThatLoadsShowsASpinnerInPlace(t *testing.T) {
 	}
 	// The spinner lets the pointer reach the slots under it.
 	spinner := h.mustHave(ui.RoleStatus, loadingEventsLabel).Bounds
-	h.tt.RightClickAt(spinner.X+spinner.W/2, spinner.Y+spinner.H/2)
+	h.tt.RightClickAt(ui.Point{X: spinner.X + spinner.W/2, Y: spinner.Y + spinner.H/2})
 	h.tt.Frame()
-	if len(h.tt.Menu()) == 0 {
+	if len(h.menu()) == 0 {
 		t.Error("the loading spinner swallows the right-click of the slots under it")
 	}
 }

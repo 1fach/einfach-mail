@@ -211,7 +211,7 @@ func TestAnsweringAnInvitationSendsOneResponseAndSyncs(t *testing.T) {
 		t.Fatal("choosing an answer sent it before the person confirmed")
 	}
 
-	h.cal.responder.comment = "Synthetic note"
+	h.change(func() { h.cal.responder.comment = "Synthetic note" })
 	h.click("Send response")
 	h.waitFor("sending", func() bool { return h.cal.responder.phase == responseSending })
 	if h.cal.CanNavigateAway() {
@@ -270,7 +270,7 @@ func TestResponseCanBeSentWithoutTellingTheOrganizer(t *testing.T) {
 	if !h.tt.HasText(declineNote) {
 		t.Fatal("declining does not warn that the event is removed")
 	}
-	h.cal.responder.send = false
+	h.change(func() { h.cal.responder.send = false })
 	h.tt.Frame()
 	h.waitFor("silent note", func() bool { return h.tt.HasText(silentResponseNote) })
 	if h.tt.HasText("Response comment") {
@@ -360,7 +360,9 @@ func TestRecurringInvitationAsksWhichPartToAnswer(t *testing.T) {
 	masterID := applicationtest.Must(domainshared.NewEventID("series-1"))
 	for i, event := range h.cal.events {
 		if event.ID().Value() == "event-invite" {
-			h.cal.events[i] = applicationtest.Must(event.WithSeriesMembership(domaincalendar.OccurrenceSeriesInstance, domainshared.Some(masterID)))
+			h.change(func() {
+				h.cal.events[i] = applicationtest.Must(event.WithSeriesMembership(domaincalendar.OccurrenceSeriesInstance, domainshared.Some(masterID)))
+			})
 		}
 	}
 	h.tt.Frame()
@@ -529,7 +531,7 @@ func TestRemovingEveryAttendeeAsksBeforeCancelling(t *testing.T) {
 	h.click(meetingRow)
 	h.click("Edit…")
 	h.waitFor("loaded", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
-	h.cal.composer.attendees.list = nil
+	h.change(func() { h.cal.composer.attendees.list = nil })
 	h.tt.Frame()
 	h.click("Save changes")
 	h.waitFor("confirmation", func() bool { return h.tt.HasText("Send updates to attendees?") })

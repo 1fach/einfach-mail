@@ -6,6 +6,7 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
 )
 
 const (
@@ -29,15 +30,17 @@ func folderDeleteText(name string) string {
 
 // buildFolderDeleteDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the folder.
-func (v *View) buildFolderDeleteDialog(c *ui.Context) {
-	if !v.folderDelete.open {
-		return
-	}
-	switch ui.AlertDialogWith(c, &v.folderDelete.open, folderDeleteTitle, folderDeleteText(v.folderDelete.name),
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true}) {
-	case 1:
-		v.submitFolderDelete()
-	}
+func (v *View) buildFolderDeleteDialog() {
+	v.alert(
+		func() bool { return v.folderDelete.open },
+		func() { v.folderDelete.open = false },
+		components.Fixed(folderDeleteTitle), func() string { return folderDeleteText(v.folderDelete.name) },
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true, OnClick: v.act(func() {
+			v.folderDelete.open = false
+			v.submitFolderDelete()
+		})},
+	)
 }
 
 func (v *View) submitFolderDelete() {

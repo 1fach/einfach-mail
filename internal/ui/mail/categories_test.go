@@ -76,7 +76,7 @@ func newCategoriesHarness(t *testing.T, caps domainaccount.Capabilities, configu
 	for _, m := range []domainmail.Message{a, b, c} {
 		h.cache.SeedMessage(m, body(m.ID().Value()))
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 900)
+	tt := newTester(t, h.renderShell, 1600, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	return &categoriesHarness{mailTestHarness: h, tt: tt}
@@ -100,7 +100,7 @@ func (h *categoriesHarness) toggle(t *testing.T, name string) {
 	if !ok {
 		t.Fatalf("category %q is not offered; texts=%q", name, h.tt.Texts())
 	}
-	h.tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	h.tt.Frame()
 }
 
@@ -110,7 +110,7 @@ func (h *categoriesHarness) press(t *testing.T, label string) {
 	if !ok {
 		t.Fatalf("button %q not shown; texts=%q", label, h.tt.Texts())
 	}
-	h.tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	h.tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	h.tt.Frame()
 }
 
@@ -137,11 +137,11 @@ func TestListShowsTwoCategoryChipsAndACountOfTheRest(t *testing.T) {
 	if !h.tt.HasText("Legacy") {
 		t.Error("an uncataloged category still shows as a chip")
 	}
-	info, ok := h.tt.Access(categorizedRow)
+	info, ok := h.tt.AccessNamed(categorizedRow)
 	if !ok || !strings.Contains(info.Description, "Categories: Urgent, Work, Finance") {
 		t.Fatalf("row description = %q, want every category name", info.Description)
 	}
-	plain, _ := h.tt.Access(plainRow)
+	plain, _ := h.tt.AccessNamed(plainRow)
 	if strings.Contains(plain.Description, "Categories") {
 		t.Errorf("an uncategorized row describes categories: %q", plain.Description)
 	}
@@ -173,7 +173,7 @@ func TestCategoriesCommandNeedsTheCapabilityAndACachedMessage(t *testing.T) {
 func TestCategoriesCommandIsDisabledWhileTheFolderNeedsASync(t *testing.T) {
 	h := newCategoriesHarness(t, fullCaps(), nil)
 	h.open(t, categorizedRow, "message-a1")
-	h.view.folderWriteSyncReq = true
+	h.view.commit(func() { h.view.folderWriteSyncReq = true })
 	h.tt.Frame()
 	requireCommandDisabled(t, h.tt, "Categories…")
 }

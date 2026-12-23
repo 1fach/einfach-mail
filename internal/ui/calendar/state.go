@@ -25,7 +25,7 @@ type Options struct {
 	// the provider denied.
 	RequestPermission func(appaccount.PermissionRequest)
 	// PostUI runs a function on the UI thread. When nil, the view queues
-	// updates and redraws through the window's services.
+	// updates and posts them to the window that shows it.
 	PostUI func(func())
 	// Clock is the local calendar; nil uses components.SystemClock.
 	Clock *components.LocalClock
@@ -33,7 +33,10 @@ type Options struct {
 	SkipInitialLoad bool
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// header strip hosts it, so the title bar leaves its own out.
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
+	// CloseDrawer closes the drawer that may hold the navigation, before an
+	// action there opens something that takes the focus. Nil does nothing.
+	CloseDrawer func()
 }
 
 // Layout is how the period is laid out.
@@ -58,16 +61,24 @@ const (
 
 func (s loadStatus) active() bool { return s == statusLoadingCache || s == statusSyncing }
 
-// View is the Calendar feature pane. Its fields are owned by the UI thread.
+// View is the Calendar feature pane. Its fields are owned by the UI thread and
+// change in commit, which rev tells the bindings about.
 type View struct {
 	account           appaccount.ConnectedAccount
 	workflow          *appcalendar.CalendarWorkflow
 	requestPermission func(appaccount.PermissionRequest)
 	clock             components.LocalClock
-	sidebarToggle     func(c *ui.Context)
+	// ownClock says Options gave the clock; without it the window's time
+	// counts, which a headless tester moves.
+	ownClock      bool
+	sidebarToggle func()
+	closeDrawer   func()
 
-	// pendingToast is the status toast the next build shows. watchedComposer
-	// and watchedResponder are the dialogs the last build saw, so one that
+	rev        components.Revision
+	committing int
+
+	// pendingToast is the status toast to show next. watchedComposer and
+	// watchedResponder are the dialogs the last commit saw, so one that
 	// closed after a confirmed write can say so. syncRequested says the sync
 	// that runs is one the person asked for.
 	pendingToast     *components.StatusToastSpec
@@ -77,19 +88,18 @@ type View struct {
 
 	period    CalendarPeriod
 	miniMonth components.Date
-	layout    int // a Layout, bound to the layout switcher
+	layout    int // a Layout
 	// periodChoice is the PeriodKind of the shown period, bound to the period
 	// switcher.
-	periodChoice int
+	periodChoice *ui.Signal[int]
 
 	// anchor is the date the person last chose, which the shown period
 	// contains. The period is derived from it, so switching between day,
 	// work week, week and month, or a change of the region's first weekday,
 	// shows the matching period without losing the date.
 	anchor components.Date
-	// hourCycle is the region's, read each frame. regionRead says the first
-	// frame has read the region, and loadPending that the initial load waits
-	// for it, so the period that loads starts on the region's first weekday.
+	// hourCycle is the region's. regionRead says a build has read the region,
+	// and loadPending that the initial load waits for it, so the period that loads starts on the region's first weekday.
 	hourCycle   int
 	regionRead  bool
 	loadPending bool
@@ -97,13 +107,13 @@ type View struct {
 	events []domaincalendar.Occurrence
 	// calendars is the cached calendar list, primary first, and styles what
 	// each one's events show, by calendar key. syncedCalendars says which
-	// secondary calendars have synced this period. calendarVisible holds each
-	// calendar's checkbox: a checkbox writes its own flag, so the flags are
-	// pointers.
+	// secondary calendars have synced this period. calendarVisible says which
+	// calendars show, and calendarBoxes holds their checkboxes.
 	calendars       []domaincalendar.Calendar
 	styles          map[string]calendarStyle
 	syncedCalendars map[domaincalendar.CalendarID]bool
-	calendarVisible map[domaincalendar.CalendarID]*bool
+	calendarVisible map[domaincalendar.CalendarID]bool
+	calendarBoxes   map[domaincalendar.CalendarID]*ui.Signal[bool]
 	// calendarWarn says a calendar did not refresh: the list, or a secondary
 	// calendar. cursorRejected says a secondary calendar's saved sync position
 	// was rejected, which a rebuild repairs.
@@ -117,6 +127,9 @@ type View struct {
 	selected        domainshared.Option[agendaKey]
 	composer        *composer
 	responder       *responder
+	// composerShown and responderShown are the dialogs that show.
+	composerShown  *ui.Signal[*composer]
+	responderShown *ui.Signal[*responder]
 
 	// requestID rejects results of loads the view no longer waits for;
 	// composerID does the same for a dialog that was closed and reopened.
@@ -130,22 +143,23 @@ type View struct {
 	workers       sync.WaitGroup
 	closed        bool
 
-	eventFocus components.FocusGroup[agendaKey]
+	eventFocus components.FocusGroup[drawnKey]
 	// dayFocus holds the focus of the month grid's day headers.
 	dayFocus components.FocusGroup[components.Date]
 	// hoursScroll is the grid's hour scroll; hoursOpened says it was
 	// scrolled to the working day for the shown period.
-	hoursScroll ui.ScrollState
+	hoursScroll *ui.ScrollState
 	hoursOpened bool
-	// moreListOpen holds, by day, whether that day's "+N more" list is open.
-	// The flags are pointers because a popover writes its own closing.
-	moreListOpen map[components.Date]*bool
+	// monthScroll keeps the month grid's scroll while its month changes.
+	monthScroll *ui.ScrollState
+	// moreListOpen holds, by day, whether that day's "+N more" list is open,
+	// which its popover also writes.
+	moreListOpen map[components.Date]*ui.Signal[bool]
 
-	mu             sync.Mutex
-	servicesReady  bool
-	uiServices     ui.Services
-	pendingUpdates []func()
-	postUIFn       func(func())
+	postUIFn func(func())
+	mu       sync.Mutex
+	window   *ui.Context
+	results  []func()
 }
 
 // NewView creates a Calendar view for the week containing today. Unless
@@ -162,14 +176,21 @@ func NewView(opts Options) *View {
 		workflow:          opts.Workflow,
 		requestPermission: opts.RequestPermission,
 		clock:             clock,
+		ownClock:          opts.Clock != nil,
 		sidebarToggle:     opts.BuildSidebarToggle,
+		closeDrawer:       opts.CloseDrawer,
 		writeReadiness:    appshared.CalendarViewSyncRequired,
 		ctx:               ctx,
 		cancel:            cancel,
 		postUIFn:          opts.PostUI,
-		moreListOpen:      map[components.Date]*bool{},
-		calendarVisible:   map[domaincalendar.CalendarID]*bool{},
-		periodChoice:      int(PeriodWeek),
+		moreListOpen:      map[components.Date]*ui.Signal[bool]{},
+		calendarVisible:   map[domaincalendar.CalendarID]bool{},
+		calendarBoxes:     map[domaincalendar.CalendarID]*ui.Signal[bool]{},
+		periodChoice:      ui.NewSignal(int(PeriodWeek)),
+		composerShown:     ui.NewSignal[*composer](nil),
+		responderShown:    ui.NewSignal[*responder](nil),
+		hoursScroll:       ui.NewScrollState(),
+		monthScroll:       ui.NewScrollState(),
 	}
 	v.anchor = clock.Today()
 	// A placeholder week: the first build replaces it with the region's week
@@ -187,7 +208,7 @@ func (v *View) Period() CalendarPeriod { return v.period }
 func (v *View) Layout() Layout { return Layout(v.layout) }
 
 // SetLayout switches between the time grid and the agenda.
-func (v *View) SetLayout(layout Layout) { v.layout = int(layout) }
+func (v *View) SetLayout(layout Layout) { v.commit(func() { v.layout = int(layout) }) }
 
 // OwnsSidebarToggle reports that the header strip builds the sidebar toggle,
 // so the title bar leaves out its own.
@@ -207,6 +228,9 @@ func (v *View) Close() {
 	v.closed = true
 	v.requestID++
 	v.cancel()
+	v.mu.Lock()
+	v.results = nil
+	v.mu.Unlock()
 }
 
 // capabilities returns the account's calendar capabilities.
@@ -225,9 +249,17 @@ func (v *View) supports(action domainaccount.CalendarAction) bool {
 	return v.capabilities().Supports(action)
 }
 
+// now is the current time: the clock of Options, or else the window's.
+func (v *View) now() time.Time {
+	if !v.ownClock && v.window != nil {
+		return v.window.Now()
+	}
+	return v.clock.Now()
+}
+
 // today returns the date that counts as today in the period's zone.
 func (v *View) today() components.Date {
-	return components.DateOf(v.clock.Now().In(v.period.Zone()))
+	return components.DateOf(v.now().In(v.period.Zone()))
 }
 
 // periodAgenda returns the shown period's events as the views show them.
@@ -267,19 +299,21 @@ func (v *View) Refresh() {
 		v.SyncWriteRequired()
 		return
 	}
-	v.refresh((*appcalendar.CalendarWorkflow).SyncView)
+	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).SyncView) })
 }
 
 // SyncWriteRequired shows the cached period, then syncs it and every other
 // synced period a write left marked, so event writes become available again.
 func (v *View) SyncWriteRequired() {
-	v.refresh((*appcalendar.CalendarWorkflow).SyncWriteRequiredViews)
+	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).SyncWriteRequiredViews) })
 }
 
 // RebuildPeriod shows the cached period, then replaces it from a fresh server
 // scan. It is offered when the server rejected the period's saved sync
 // position.
-func (v *View) RebuildPeriod() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) }
+func (v *View) RebuildPeriod() {
+	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) })
+}
 
 func (v *View) refresh(
 	run func(*appcalendar.CalendarWorkflow, context.Context, domaincalendar.ViewReference) (appcalendar.SyncReport, error),
@@ -385,7 +419,7 @@ func (v *View) requireAccountSync() {
 	v.writeReadiness = appshared.CalendarAccountSyncRequired
 }
 
-// followRegion applies the region the frame was built in. A period whose weeks
+// followRegion applies the window's region. A period whose weeks
 // start on another weekday than the region's is replaced by the period that
 // contains the anchor, which loads as any other period does.
 func (v *View) followRegion(region i18n.Region) {
@@ -423,12 +457,11 @@ func (v *View) showDate(date components.Date) {
 
 // SetPeriod shows the period of kind that contains the anchor date.
 func (v *View) SetPeriod(kind PeriodKind) {
-	period, ok := v.period.OfKind(kind, v.anchor)
-	if !ok {
-		v.periodChoice = int(v.period.Kind())
-		return
-	}
-	v.showPeriod(period)
+	v.commit(func() {
+		if period, ok := v.period.OfKind(kind, v.anchor); ok {
+			v.showPeriod(period)
+		}
+	})
 }
 
 // showPeriod moves to period and loads it. Its events are not known yet, so
@@ -441,7 +474,6 @@ func (v *View) showPeriod(period CalendarPeriod) {
 	v.stopRefresh()
 	v.requestID++
 	v.period = period
-	v.periodChoice = int(period.Kind())
 	v.miniMonth = period.miniMonth()
 	v.status, v.statusErr = statusIdle, nil
 	v.calendarWarn, v.cursorRejected = false, false
@@ -455,10 +487,10 @@ func (v *View) showPeriod(period CalendarPeriod) {
 }
 
 // moreOpen returns the open state of date's "+N more" list.
-func (v *View) moreOpen(date components.Date) *bool {
+func (v *View) moreOpen(date components.Date) *ui.Signal[bool] {
 	open, ok := v.moreListOpen[date]
 	if !ok {
-		open = new(bool)
+		open = ui.NewSignal(false)
 		v.moreListOpen[date] = open
 	}
 	return open
@@ -467,7 +499,7 @@ func (v *View) moreOpen(date components.Date) *bool {
 // closeMore closes date's "+N more" list, which a day that fits has none of.
 func (v *View) closeMore(date components.Date) {
 	if open, ok := v.moreListOpen[date]; ok {
-		*open = false
+		open.Set(false)
 	}
 }
 
@@ -481,67 +513,42 @@ func (v *View) stopRefresh() {
 
 // showDay opens the day: the month grid's way to drill down to a date.
 func (v *View) showDay(day components.Date) {
-	v.anchor = day
-	v.SetPeriod(PeriodDay)
+	v.commit(func() {
+		v.anchor = day
+		v.SetPeriod(PeriodDay)
+	})
 }
 
 // moveToDay moves the month grid's anchor, and its focus, to day. A day the
 // grid pads in from a neighboring month shows that month.
 func (v *View) moveToDay(day components.Date) {
-	if v.period.Contains(day) {
-		v.anchor = day
-	} else {
-		v.showDate(day)
+	if !v.period.Contains(day) {
+		// The grid that shows day is about to be made: it takes a new target,
+		// so the request is not spent on the padding day of the grid that goes.
+		v.dayFocus.Forget(day)
 	}
+	v.commit(func() {
+		if v.period.Contains(day) {
+			v.anchor = day
+		} else {
+			v.showDate(day)
+		}
+	})
 	v.dayFocus.Focus(day)
 }
 
 // ShowDate shows the period containing date.
-func (v *View) ShowDate(date components.Date) { v.showDate(date) }
+func (v *View) ShowDate(date components.Date) { v.commit(func() { v.showDate(date) }) }
 
 // ShowToday shows the period containing today.
 func (v *View) ShowToday() { v.ShowDate(v.today()) }
 
 // ChangePeriod moves by periods of the shown kind, back for a negative count.
-func (v *View) ChangePeriod(count int) { v.showDate(v.period.Kind().shift(v.anchor, count)) }
+func (v *View) ChangePeriod(count int) { v.ShowDate(v.period.Kind().shift(v.anchor, count)) }
 
 // showsToday reports whether the shown period is the one that contains today.
 // A work week on a weekend is the one just ended, so it shows today.
 func (v *View) showsToday() bool {
 	current, ok := v.period.Containing(v.today(), v.period.FirstWeekday())
 	return ok && current.Start() == v.period.Start()
-}
-
-func (v *View) captureServices(c *ui.Context) {
-	svc := c.Services()
-	v.mu.Lock()
-	v.uiServices = svc
-	v.servicesReady = true
-	v.mu.Unlock()
-}
-
-func (v *View) flushUpdates() {
-	v.mu.Lock()
-	updates := v.pendingUpdates
-	v.pendingUpdates = nil
-	v.mu.Unlock()
-	for _, fn := range updates {
-		fn()
-	}
-}
-
-// postUI runs fn on the UI thread: through the PostUI option when set, else
-// on the next build, which it requests.
-func (v *View) postUI(fn func()) {
-	if v.postUIFn != nil {
-		v.postUIFn(fn)
-		return
-	}
-	v.mu.Lock()
-	v.pendingUpdates = append(v.pendingUpdates, fn)
-	ready, svc := v.servicesReady, v.uiServices
-	v.mu.Unlock()
-	if ready {
-		svc.Invalidate()
-	}
 }

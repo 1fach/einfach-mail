@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -281,52 +282,76 @@ func (f repeatForm) summary(start time.Time) string {
 }
 
 // buildRepeatFields builds the Repeat controls of the event dialog.
-func (v *View) buildRepeatFields(c *ui.Context, comp *composer) {
-	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) || !comp.repeatEditable() {
+func (v *View) buildRepeatFields(comp *composer) {
+	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
 		return
 	}
-	form := &comp.repeat
-	ui.Field(c, "Repeat", func() {
-		ui.Select(c.Key("event-repeat"), &form.choice, comp.repeatChoices()).Label("Repeat")
+	form, inputs := &comp.repeat, comp.form()
+	ui.Show(v.when(comp.repeatEditable), func() {
+		ui.Field("Repeat", func() {
+			picker := ui.Select(inputs.choice, live(v, comp.repeatChoices))
+			picker.Key("event-repeat").Label("Repeat")
+			picker.OnChange(store(v, inputs.choice, &form.choice))
+		})
+		ui.Show(v.when(func() bool { return form.repeats() }), func() { v.buildRepeatRule(comp) })
 	})
-	if !form.repeats() {
-		return
-	}
-	ui.Field(c, "Repeat every", func() {
-		ui.Row(c.Key("event-repeat-every")).Gap(theme.SpaceS).Children(func() {
-			ui.NumberInput(c.Key("event-repeat-interval"), &form.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1).Label("Repeat every")
-			ui.Text(c, repeatUnits(form.choice))
+}
+
+// buildRepeatRule builds how often a repeating event repeats and when it ends.
+func (v *View) buildRepeatRule(comp *composer) {
+	form, inputs := &comp.repeat, comp.form()
+	ui.Field("Repeat every", func() {
+		ui.Row().Key("event-repeat-every").Style(s.Gap(theme.SpaceS)).Children(func() {
+			interval := ui.NumberInput(inputs.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1)
+			interval.Key("event-repeat-interval").Label("Repeat every")
+			interval.OnChange(store(v, inputs.interval, &form.interval))
+			ui.Text(live(v, func() string { return repeatUnits(form.choice) }))
 		})
 	})
-	switch form.choice {
-	case repeatWeekly:
-		ui.Row(c.Key("event-repeat-days")).Wrap().Gap(theme.SpaceS).Children(func() {
-			for day, name := range weekdayAbbreviations {
-				ui.Checkbox(c.Key("event-repeat-day-"+strings.ToLower(name)), &form.days[day], name)
-			}
-		})
-	case repeatMonthly:
-		ui.Field(c, "Repeat on", func() {
-			ui.Select(c.Key("event-repeat-monthly-mode"), &form.monthly, repeatDayModes).Label("Repeat on")
-		})
-	case repeatYearly:
-		ui.Field(c, "Repeat on", func() {
-			ui.Select(c.Key("event-repeat-yearly-mode"), &form.yearly, repeatDayModes).Label("Repeat on")
-		})
-	}
-	ui.Field(c, "Ends", func() {
-		ui.Select(c.Key("event-repeat-ends"), &form.ends, repeatEnds).Label("Ends")
+	choice := components.Derive(&v.rev, func() string { return form.choice })
+	ui.DynamicOn(choice.Get, func(choice string) {
+		switch choice {
+		case repeatWeekly:
+			ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
+				for day, name := range weekdayAbbreviations {
+					ui.Checkbox(inputs.days[day], name).Key("event-repeat-day-" + strings.ToLower(name)).
+						OnChange(store(v, inputs.days[day], &form.days[day]))
+				}
+			})
+		case repeatMonthly:
+			v.buildDayMode("event-repeat-monthly-mode", inputs.monthly, &form.monthly)
+		case repeatYearly:
+			v.buildDayMode("event-repeat-yearly-mode", inputs.yearly, &form.yearly)
+		}
 	})
-	switch form.ends {
-	case endsOnDay:
-		buildDateField(c, "event-repeat-end", "End date", &form.endDate)
-	case endsAfter:
-		ui.Field(c, "Number of times", func() {
-			ui.NumberInput(c.Key("event-repeat-count"), &form.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1).
-				Label("Number of times")
-		})
-	}
-	buildFieldNote(c, "event-repeat-summary", form.summary(comp.start))
+	ui.Field("Ends", func() {
+		ends := ui.Select(inputs.ends, repeatEnds)
+		ends.Key("event-repeat-ends").Label("Ends")
+		ends.OnChange(store(v, inputs.ends, &form.ends))
+	})
+	ends := components.Derive(&v.rev, func() string { return form.ends })
+	ui.DynamicOn(ends.Get, func(ends string) {
+		switch ends {
+		case endsOnDay:
+			buildDateField("event-repeat-end", "End date", inputs.endDate, store(v, inputs.endDate, &form.endDate))
+		case endsAfter:
+			ui.Field("Number of times", func() {
+				count := ui.NumberInput(inputs.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1)
+				count.Key("event-repeat-count").Label("Number of times")
+				count.OnChange(store(v, inputs.count, &form.count))
+			})
+		}
+	})
+	buildFieldNote("event-repeat-summary", live(v, func() string { return form.summary(comp.start) }))
+}
+
+// buildDayMode chooses which day of a month or year an event repeats on.
+func (v *View) buildDayMode(key string, value *ui.Signal[string], field *string) {
+	ui.Field("Repeat on", func() {
+		picker := ui.Select(value, repeatDayModes)
+		picker.Key(key).Label("Repeat on")
+		picker.OnChange(store(v, value, field))
+	})
 }
 
 func repeatUnits(choice string) string {

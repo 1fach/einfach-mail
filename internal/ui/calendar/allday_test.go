@@ -212,7 +212,7 @@ func (h *harness) seedAllDayDelta(id, subject string, start, endExclusive domain
 func (h *harness) clickCheckbox(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleCheckBox, name).Bounds
-	h.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	h.tt.Frame()
 }
 

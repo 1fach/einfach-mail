@@ -4,9 +4,13 @@ import "github.com/egoist/mygo/ui"
 
 // Scale is how many times larger than usual the window's text is. Install
 // applies the desktop's text size (GNOME's text-scaling-factor, Windows's Text
-// size) to the theme's FontSize once, and Scale reads it back from there, so
-// the type scale and every length that holds text move together.
-func Scale(c *ui.Context) float32 {
+// size) to the theme's FontSize, and Scale reads it back from there, so the
+// type scale and every length that holds text move together.
+//
+// Read it, and the sizes below, in a binding, which follows the text size:
+// s.FontSize(theme.Body), not s.FontSize(theme.Body()).
+func Scale() float32 {
+	c := ui.Current()
 	if size := c.Theme().FontSize; size > 0 {
 		return size / fontBody
 	}
@@ -16,29 +20,35 @@ func Scale(c *ui.Context) float32 {
 // Scaled returns px, a length at the usual text size, for the window's text
 // size. Use it for what must hold a line of text: a row, a chip, a label
 // column. Spacing and borders keep their size.
-func Scaled(c *ui.Context, px float32) float32 {
-	return px * Scale(c)
+func Scaled(px float32) float32 {
+	return px * Scale()
+}
+
+// Length returns [Scaled] of px as a function, for a style attribute that
+// follows the text size: s.Height(theme.Length(36)).
+func Length(px float32) func() float32 {
+	return func() float32 { return Scaled(px) }
 }
 
 // Caption is the size of secondary text: times, hints, previews.
-func Caption(c *ui.Context) float32 { return Scaled(c, fontCaption) }
+func Caption() float32 { return Scaled(fontCaption) }
 
 // Body is the size of the interface's own text.
-func Body(c *ui.Context) float32 { return Scaled(c, fontBody) }
+func Body() float32 { return Scaled(fontBody) }
 
 // Subtitle is the size of a pane or dialog heading, and of icons that stand
 // for one.
-func Subtitle(c *ui.Context) float32 { return Scaled(c, fontSubtitle) }
+func Subtitle() float32 { return Scaled(fontSubtitle) }
 
 // Title is the size of a page heading.
-func Title(c *ui.Context) float32 { return Scaled(c, fontTitle) }
+func Title() float32 { return Scaled(fontTitle) }
 
 // BodyLarge is the size of text a little above the body, such as a message
 // subject.
-func BodyLarge(c *ui.Context) float32 { return Scaled(c, fontBodyLarge) }
+func BodyLarge() float32 { return Scaled(fontBodyLarge) }
 
 // Subhead is the size of a group or card heading, a step above [BodyLarge] and
 // below [Subtitle] (17 px against Subtitle's 20 px). The design's own
 // "heading" step is 20 px and is [Subtitle] here, so the two names are not the
 // same.
-func Subhead(c *ui.Context) float32 { return Scaled(c, fontSubhead) }
+func Subhead() float32 { return Scaled(fontSubhead) }

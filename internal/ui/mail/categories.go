@@ -3,8 +3,10 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -93,16 +95,9 @@ func (v *View) categoriesNoticeVisible() bool {
 	return v.categoriesNotice != categoriesNoticeNone && v.mailCaps().Supports(domainaccount.MailActionSetCategories)
 }
 
-// buildCategoriesNotice says, without blocking anything, that category names
-// and colors could not be read.
-func (v *View) buildCategoriesNotice(c *ui.Context) {
-	if !v.categoriesNoticeVisible() {
-		return
-	}
-	v.buildCategoriesNoticeBar(c, "mail-categories-notice")
-}
-
-func (v *View) buildCategoriesNoticeBar(c *ui.Context, id string) {
+// categoriesNoticeBar says, without blocking anything, that category names and
+// colors could not be read.
+func (v *View) categoriesNoticeBar(id string) (components.InfoBarSpec, bool) {
 	message := categoriesFailedNotice
 	if v.categoriesNotice == categoriesNoticeDenied {
 		message = categoriesDeniedNotice
@@ -117,7 +112,7 @@ func (v *View) buildCategoriesNoticeBar(c *ui.Context, id string) {
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = func() { v.opts.RequestPermission(appaccount.PermissionCurrent) }
 	}
-	components.InfoBar(c, spec)
+	return spec, v.categoriesNoticeVisible()
 }
 
 // categoriesOf returns the categories a message is known to have. It reports
@@ -174,45 +169,66 @@ func categoryNames(names []domainmail.CategoryName) string {
 	return strings.Join(values, ", ")
 }
 
-// buildRowCategories shows up to two chips and a +N badge for the rest.
-func (v *View) buildRowCategories(c *ui.Context, p theme.Palette, names []domainmail.CategoryName) {
-	if len(names) == 0 {
-		return
-	}
+// chipSet is the category chips a message shows, and how many more it has.
+type chipSet struct {
+	chips []components.CategoryChipSpec
+	more  int
+}
+
+func (c chipSet) equal(other chipSet) bool {
+	return c.more == other.more && slices.Equal(c.chips, other.chips)
+}
+
+// chips returns the chips for names, at most limit of them, or all for 0.
+func (v *View) chips(names []domainmail.CategoryName, limit int) chipSet {
 	shown := names
-	if len(shown) > maxRowCategoryChips {
-		shown = shown[:maxRowCategoryChips]
+	if limit > 0 && len(shown) > limit {
+		shown = shown[:limit]
 	}
-	ui.Row(c).Gap(theme.SpaceXS).AlignItems(ui.Center).Wrap().MinWidth(0).Children(func() {
-		for _, spec := range v.categoryChipSpecs(p, shown) {
-			components.CategoryChip(c, spec)
-		}
-		if rest := len(names) - len(shown); rest > 0 {
-			ui.Badge(c, fmt.Sprintf("+%d", rest)).
-				Label(fmt.Sprintf("%d more categories", rest)).
-				Background(p.Muted).
-				TextColor(p.Text)
-		}
+	return chipSet{chips: v.categoryChipSpecs(theme.Of(), shown), more: len(names) - len(shown)}
+}
+
+// buildCategoryChips shows the chips, in a row of its own look, while there are
+// any. Chips are remade only when the categories or their colors change.
+func (v *View) buildCategoryChips(chips func() chipSet, row func() ui.Element) {
+	shown := ui.NewMemoFunc(live(v, chips), chipSet.equal)
+	ui.Show(func() bool { return len(shown.Get().chips) > 0 }, func() {
+		row().Children(func() {
+			ui.Dynamic(func() {
+				set := shown.Get()
+				for _, spec := range set.chips {
+					components.CategoryChip(spec)
+				}
+				if set.more > 0 {
+					p := theme.Of()
+					ui.Badge(fmt.Sprintf("+%d", set.more)).
+						Label(fmt.Sprintf("%d more categories", set.more)).
+						Style(s.Background(p.Muted), s.TextColor(p.Text))
+				}
+			})
+		})
+	})
+}
+
+// buildRowCategories shows up to two chips and a +N badge for the rest.
+func (v *View) buildRowCategories(names func() []domainmail.CategoryName) {
+	v.buildCategoryChips(func() chipSet { return v.chips(names(), maxRowCategoryChips) }, func() ui.Element {
+		return ui.Row().Style(s.Gap(theme.SpaceXS), s.Align(s.Center), s.Wrap(true), s.MinWidth(0))
 	})
 }
 
 // buildReaderCategories shows every category of the opened message.
-func (v *View) buildReaderCategories(c *ui.Context, p theme.Palette, id domainshared.MessageID) {
-	names, _ := v.cachedCategories(id)
-	if len(names) == 0 {
-		return
+func (v *View) buildReaderCategories(id domainshared.MessageID) {
+	names := func() []domainmail.CategoryName {
+		known, _ := v.cachedCategories(id)
+		return known
 	}
-	ui.Row(c.Key("message-categories-chips")).
-		Role(ui.RoleGroup).
-		Label("Categories: " + categoryNames(names)).
-		Gap(theme.SpaceXS).
-		AlignItems(ui.Center).
-		Wrap().
-		Children(func() {
-			for _, spec := range v.categoryChipSpecs(p, names) {
-				components.CategoryChip(c, spec)
-			}
-		})
+	v.buildCategoryChips(func() chipSet { return v.chips(names(), 0) }, func() ui.Element {
+		return ui.Row().Key("message-categories-chips").
+			Role(ui.RoleGroup).
+			Label(live(v, func() string { return "Categories: " + categoryNames(names()) })).
+			Style(s.Gap(theme.SpaceXS), s.Align(s.Center), s.Wrap(true))
+	})
 }
 
 // categoriesCommands is the command that opens the category picker. The
@@ -275,61 +291,73 @@ func (v *View) openCategoryPicker(msgID domainshared.MessageID) {
 	v.categoryPicker = categoryPickerState{open: true, folder: *v.selectedFolder, messageID: msgID, choices: choices}
 }
 
-func (v *View) buildCategoryPickerModal(c *ui.Context) {
-	if !v.categoryPicker.open {
-		return
-	}
+func (v *View) buildCategoryPickerModal() {
 	picker := &v.categoryPicker
-	ui.Modal(c.Key("mail-category-picker-modal"), &picker.open, func() {
-		ui.Text(c, "Categories").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+	closePicker := func() { picker.open = false }
+	v.dialog("mail-category-picker-modal", func() bool { return picker.open && v.showsDialogs() }, closePicker, func() {
+		dialogHeading("Categories")
 		// A denied catalog is why the list is short or empty, so say it here
 		// rather than claim the mailbox has no categories.
-		denied := v.categoriesNoticeVisible() && v.categoriesNotice == categoriesNoticeDenied
-		if denied {
-			v.buildCategoriesNoticeBar(c, "mail-category-picker-denied")
+		denied := func() (components.InfoBarSpec, bool) {
+			spec, visible := v.categoriesNoticeBar("mail-category-picker-denied")
+			return spec, visible && v.categoriesNotice == categoriesNoticeDenied
 		}
-		if len(picker.choices) == 0 {
-			if !denied {
-				components.InfoBar(c, components.InfoBarSpec{
-					ID:      "mail-category-picker-empty",
-					Tone:    theme.ToneInfo,
-					Message: "This mailbox has no categories yet.",
-				})
-			}
-		} else {
-			p := theme.Of(c)
-			ui.Scroll(c.Key("mail-category-picker-scroll")).MaxHeight(280).Children(func() {
-				ui.Column(c.Key("mail-category-picker-list")).Gap(theme.SpaceXS).Children(func() {
-					for i := range picker.choices {
-						choice := &picker.choices[i]
-						ui.Row(c.Key(fmt.Sprintf("mail-category-row-%d", i))).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
-							// The dot repeats the color the chips use. The name is the checkbox label.
-							ui.Box(c).Size(8, 8).Radius(theme.RadiusPill).Background(v.categoryColors(p, choice.name).Dot).Shrink(0)
-							ui.Checkbox(c.Key(fmt.Sprintf("mail-category-choice-%d", i)), &choice.checked, choice.name.Value())
-						})
-					}
-				})
-			})
+		v.notice(denied)
+		v.notice(func() (components.InfoBarSpec, bool) {
+			_, isDenied := denied()
+			return components.InfoBarSpec{
+				ID:      "mail-category-picker-empty",
+				Tone:    theme.ToneInfo,
+				Message: "This mailbox has no categories yet.",
+			}, len(picker.choices) == 0 && !isDenied
+		})
+		if len(picker.choices) > 0 {
+			v.buildCategoryChoices(picker)
 		}
-		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-category-picker-clear"), "Clear all").
-				Disabled(len(picker.selected()) == 0).
-				OnClick(func() {
+		dialogButtons(func() {
+			ui.Button("Clear all").Key("mail-category-picker-clear").
+				Disabled(live(v, func() bool { return len(picker.selected()) == 0 })).
+				OnClick(v.act(func() {
 					for i := range picker.choices {
 						picker.choices[i].checked = false
 					}
-				})
-			ui.Button(c.Key("mail-category-picker-cancel"), "Cancel").OnClick(func() { picker.open = false })
-			ui.PrimaryButton(c.Key("mail-category-picker-apply"), "Apply").
-				Disabled(!picker.changed()).
-				OnClick(func() {
+				}))
+			ui.Button("Cancel").Key("mail-category-picker-cancel").OnClick(v.act(closePicker))
+			ui.PrimaryButton("Apply").Key("mail-category-picker-apply").
+				Disabled(live(v, func() bool { return !picker.changed() })).
+				OnClick(v.act(func() {
 					if !picker.changed() {
 						return
 					}
 					names, folder, id := picker.selected(), picker.folder, picker.messageID
 					picker.open = false
 					v.updateCategories(folder, id, names)
+				}))
+		})
+	})
+}
+
+// buildCategoryChoices builds a check box for each choice. The choices are fixed
+// while the picker is open.
+func (v *View) buildCategoryChoices(picker *categoryPickerState) {
+	p := theme.Of()
+	ui.ScrollView().Key("mail-category-picker-scroll").Style(s.MaxHeight(280)).Children(func() {
+		ui.Column().Key("mail-category-picker-list").Style(s.Gap(theme.SpaceXS)).Children(func() {
+			for i, choice := range picker.choices {
+				isChecked := func() bool { return i < len(picker.choices) && picker.choices[i].checked }
+				checked := ui.NewSignal(choice.checked)
+				ui.Watch(live(v, isChecked), func(on, _ bool) { checked.Set(on) })
+				ui.Row().Key(fmt.Sprintf("mail-category-row-%d", i)).Style(s.Align(s.Center), s.Gap(theme.SpaceXS)).Children(func() {
+					// The dot repeats the color the chips use. The name is the checkbox label.
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(theme.RadiusPill), s.Background(v.categoryColors(p, choice.name).Dot), s.NoShrink(true))
+					ui.Checkbox(checked, choice.name.Value()).Key(fmt.Sprintf("mail-category-choice-%d", i)).
+						OnChange(v.act(func() {
+							if i < len(picker.choices) {
+								picker.choices[i].checked = checked.Peek()
+							}
+						}))
 				})
+			}
 		})
 	})
 }

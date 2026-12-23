@@ -23,6 +23,8 @@ main (composition root)
 
 ## Running on Linux
 
+The app needs GTK 4.14 or later. **Load HTML** on a message also needs WebKitGTK 6.0. The packages require both.
+
 ### Offline Preview Mode (No Account Required)
 
 Run with synthetic `@example.test` mail and calendar fixtures:
@@ -61,13 +63,13 @@ Exchange Server accounts can be configured from the **Accounts** view using HTTP
   bash scripts/check-linux-local.sh
   ```
 
-- **Headless & live Hyprland AT-SPI verification:**
+- **Headless tests and live Hyprland verification:**
 
   ```sh
   .agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh headless
   ```
 
-  See [.agents/skills/verify-einfach-mail/SKILL.md](.agents/skills/verify-einfach-mail/SKILL.md) for isolated live AT-SPI capture and teardown workflows.
+  See [.agents/skills/verify-einfach-mail/SKILL.md](.agents/skills/verify-einfach-mail/SKILL.md) for driving an isolated preview, capturing proof and teardown.
 
 - **TLA+ formal models:** the specs live in `formal/`.
 

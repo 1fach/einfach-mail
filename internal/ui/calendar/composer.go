@@ -110,7 +110,7 @@ type composer struct {
 	creation  domaincalendar.EventCreation
 	versioned domaincalendar.VersionedEvent
 
-	// Form values, bound to the dialog's inputs. start and end are wall
+	// Form values, which the dialog's inputs show. start and end are wall
 	// times in the week's zone. For an all-day event only their dates count:
 	// start is the first day and end the last day, inclusive.
 	subject    string
@@ -158,10 +158,12 @@ type composer struct {
 	confirmInvites   bool
 	invitesConfirmed bool
 
-	open          bool
 	confirmDelete bool
 	// confirmOnLoad asks to confirm deletion as soon as the event loads.
 	confirmOnLoad bool
+
+	// inputs are the signals of the dialog's controls, made by form.
+	inputs *composerInputs
 }
 
 // newCreateComposer opens a draft, or the account's saved creation, which is
@@ -176,7 +178,6 @@ func newCreateComposer(
 	c := &composer{
 		phase:           phaseDraft,
 		title:           title,
-		open:            true,
 		start:           localMidnight(day, period.Zone()).Add(defaultStartMinute * time.Minute),
 		end:             localMidnight(day, period.Zone()).Add(defaultEndMinute * time.Minute),
 		reminderChoice:  reminderDefaultLabel,
@@ -196,7 +197,7 @@ func newCreateComposer(
 
 // newEditComposer opens an existing event while its versioned copy loads.
 func newEditComposer(title string) *composer {
-	return &composer{edit: true, phase: phaseLoading, title: title, open: true, reminderLoaded: noReminder}
+	return &composer{edit: true, phase: phaseLoading, title: title, reminderLoaded: noReminder}
 }
 
 // isPending reports whether the composer holds a saved creation.

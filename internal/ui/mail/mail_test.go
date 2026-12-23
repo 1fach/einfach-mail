@@ -14,7 +14,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/theme"
 )
 
 func TestCloseCancelsActiveSyncAndIgnoresLateUpdates(t *testing.T) {
@@ -39,10 +38,10 @@ func TestCloseCancelsActiveSyncAndIgnoresLateUpdates(t *testing.T) {
 		Account:  newConnectedTestAccount(profile),
 		Workflow: wf,
 	})
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
-		view.BuildNavigation(c, components.NavExpanded)
-		view.BuildContent(c, components.NavExpanded)
+	tt := newTester(t, func() {
+		installTheme()
+		view.BuildNavigation()
+		view.BuildContent(components.Fixed(components.NavExpanded))
 	}, 1280, 800)
 
 	<-provider.syncStarted
@@ -67,7 +66,7 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 	h.cache.SeedMessage(msg1, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body 1")))
 	h.cache.SeedMessage(msg2, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body 2")))
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	h.waitSynced(t, tt)
 
 	// Wide layout shows both Message list and Message reader.
@@ -82,7 +81,7 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 	}
 
 	// Switch to compact width (< 900px where Rail + list + reader don't fit).
-	tt.SetSize(720, 800)
+	tt.Resize(720, 800)
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "Message list"); !ok {
 		t.Fatal("expected Message list in compact layout")
 	}
@@ -149,10 +148,10 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 		Account:  newConnectedTestAccount(profile),
 		Workflow: wf,
 	})
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Install(c, false)
-		view.BuildNavigation(c, components.NavExpanded)
-		view.BuildContent(c, components.NavExpanded)
+	tt := newTester(t, func() {
+		installTheme()
+		view.BuildNavigation()
+		view.BuildContent(components.Fixed(components.NavExpanded))
 	}, 1280, 800, ui.TesterOptions{Dark: true, Now: start})
 	defer view.Close()
 	tt.SetRegion(i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24})

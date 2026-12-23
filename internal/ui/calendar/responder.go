@@ -52,19 +52,20 @@ type responder struct {
 	scope  composerScope
 
 	invitation domaincalendar.VersionedInvitation
-	// action indexes responseActions and is bound to the picker.
+	// action indexes responseActions, as the picker does.
 	action int
 	// send says whether the organizer is told, and comment goes with it.
 	send    bool
 	comment string
 
-	open bool
+	// inputs are the signals of the dialog's controls, made by form.
+	inputs *responderInputs
 }
 
 // newResponder opens the dialog for event with action selected. A repeating
 // event first asks which part to answer.
 func newResponder(event domaincalendar.Occurrence, action domaincalendar.MeetingResponseAction) *responder {
-	r := &responder{source: event, send: true, open: true, phase: responseLoading}
+	r := &responder{source: event, send: true, phase: responseLoading}
 	for i, candidate := range responseActions {
 		if candidate == action {
 			r.action = i
@@ -120,14 +121,16 @@ func (v *View) canRespond(event domaincalendar.Occurrence) bool {
 
 // OpenResponder opens the response dialog for event with action selected.
 func (v *View) OpenResponder(event domaincalendar.Occurrence, action domaincalendar.MeetingResponseAction) {
-	if !v.canRespond(event) {
-		return
-	}
-	r := newResponder(event, action)
-	v.openResponder(r)
-	if r.phase == responseLoading {
-		v.loadInvitation(r)
-	}
+	v.commit(func() {
+		if !v.canRespond(event) {
+			return
+		}
+		r := newResponder(event, action)
+		v.openResponder(r)
+		if r.phase == responseLoading {
+			v.loadInvitation(r)
+		}
+	})
 }
 
 func (v *View) openResponder(r *responder) {
@@ -146,12 +149,14 @@ func (v *View) responderFor(id uint64) *responder {
 // chooseResponseScope continues a repeating invitation's dialog with the part
 // the person chose to answer.
 func (v *View) chooseResponseScope(scope composerScope) {
-	r := v.responder
-	if r == nil || r.phase != responseChooseScope {
-		return
-	}
-	r.scope, r.phase, r.err = scope, responseLoading, nil
-	v.loadInvitation(r)
+	v.commit(func() {
+		r := v.responder
+		if r == nil || r.phase != responseChooseScope {
+			return
+		}
+		r.scope, r.phase, r.err = scope, responseLoading, nil
+		v.loadInvitation(r)
+	})
 }
 
 // loadInvitation reads the live invitation, so the answer is bound to the
@@ -176,33 +181,37 @@ func (v *View) loadInvitation(r *responder) {
 
 // CloseResponder closes the dialog unless an answer is in flight.
 func (v *View) CloseResponder() {
-	if v.responder == nil || v.responder.inFlight() {
-		return
-	}
-	v.responder = nil
+	v.commit(func() {
+		if v.responder == nil || v.responder.inFlight() {
+			return
+		}
+		v.responder = nil
+	})
 }
 
 // SubmitResponse sends the confirmed answer once.
 func (v *View) SubmitResponse() {
-	r := v.responder
-	if r == nil || !r.canSend() {
-		return
-	}
-	request, err := r.request()
-	if err != nil {
-		r.phase, r.err = responseInvalid, err
-		return
-	}
-	r.phase, r.err = responseSending, nil
-	id, workflow := v.responderID, v.workflow
-	v.spawn(func(ctx context.Context) func() {
-		outcome, err := workflow.RespondToInvitation(ctx, request)
-		return func() {
-			if r := v.responderFor(id); r != nil {
-				r.applyResponse(err)
-			}
-			v.afterResponse(outcome, err)
+	v.commit(func() {
+		r := v.responder
+		if r == nil || !r.canSend() {
+			return
 		}
+		request, err := r.request()
+		if err != nil {
+			r.phase, r.err = responseInvalid, err
+			return
+		}
+		r.phase, r.err = responseSending, nil
+		id, workflow := v.responderID, v.workflow
+		v.spawn(func(ctx context.Context) func() {
+			outcome, err := workflow.RespondToInvitation(ctx, request)
+			return func() {
+				if r := v.responderFor(id); r != nil {
+					r.applyResponse(err)
+				}
+				v.afterResponse(outcome, err)
+			}
+		})
 	})
 }
 

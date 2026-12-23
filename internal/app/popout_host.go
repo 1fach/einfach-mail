@@ -18,12 +18,11 @@ var _ uimail.PopoutWindowHost = (*desktopPopoutHost)(nil)
 // satisfies it; the tests stand in for it, because a native window needs a
 // desktop.
 type popoutNative interface {
+	maximizeSource
 	Focus()
-	Invalidate()
 	Close()
 	Minimize()
 	ToggleMaximize()
-	IsMaximized() bool
 	SetVibrancy(v mygo.Vibrancy)
 	OnClose(fn func(e *mygo.CloseEvent)) (off func())
 	OnClosed(fn func()) (off func())
@@ -62,7 +61,7 @@ type desktopPopoutHost struct {
 	// window docks back.
 	main func() *mygo.Window
 	// appearance applies the shared appearance and text size to a window.
-	appearance func(c *ui.Context)
+	appearance func()
 	// translucent reports the translucent navigation setting.
 	translucent func() bool
 	// open creates the native window, and newRenderer its web view. They are
@@ -75,7 +74,7 @@ type desktopPopoutHost struct {
 	quitting bool
 }
 
-func newDesktopPopoutHost(main func() *mygo.Window, appearance func(c *ui.Context), translucent func() bool) *desktopPopoutHost {
+func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool) *desktopPopoutHost {
 	return &desktopPopoutHost{
 		main:        main,
 		appearance:  appearance,
@@ -92,6 +91,8 @@ type desktopPopout struct {
 	opts     uimail.PopoutWindowOptions
 	win      popoutNative
 	renderer popoutRenderer
+	// maximized is what the title bar shows, from before win exists.
+	maximized *maximizeState
 	// programmatic is set when the view closes the window itself, which
 	// OnCloseRequest is not asked about.
 	programmatic atomic.Bool
@@ -99,15 +100,13 @@ type desktopPopout struct {
 
 // OpenWindow opens a pop-out window and the web view that belongs to it.
 func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.PopoutWindow, uimail.HTMLRenderer, error) {
-	p := &desktopPopout{host: h, opts: opts}
+	p := &desktopPopout{host: h, opts: opts, maximized: newMaximizeState()}
 	p.renderer = h.newRenderer(func() *mygo.Window {
 		win, _ := p.win.(*mygo.Window)
 		return win
 	})
 	p.win = h.open(popoutWindowOptions(opts, h.translucent(), ui.View(p.build)))
-	if win, ok := p.win.(*mygo.Window); ok {
-		redrawOnMaximize(win)
-	}
+	p.maximized.follow(p.win)
 	p.win.OnClose(p.onClose)
 	p.win.OnClosed(p.onClosed)
 	h.mu.Lock()
@@ -116,15 +115,15 @@ func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.
 	return &popoutHandle{p: p}, p.renderer, nil
 }
 
-// build draws the window: the shared appearance and text size, in-window menus
+// build builds the window: the shared appearance and text size, in-window menus
 // and the status toasts, around the view's content.
-func (p *desktopPopout) build(c *ui.Context) {
+func (p *desktopPopout) build() {
 	if p.host.appearance != nil {
-		p.host.appearance(c)
+		p.host.appearance()
 	}
-	c.SetMenuPresentation(ui.PopoverMenus)
-	p.opts.Build(c, p)
-	components.FeedbackHost(c)
+	ui.Current().SetMenuPresentation(ui.PopoverMenus)
+	p.opts.Build(p)
+	components.FeedbackHost()
 }
 
 // onClose lets the view veto a close the user asked for, such as one while a
@@ -158,7 +157,7 @@ func (p *desktopPopout) onClosed() {
 // Close is a user close, which the view may veto.
 func (p *desktopPopout) Minimize()         { p.win.Minimize() }
 func (p *desktopPopout) ToggleMaximize()   { p.win.ToggleMaximize() }
-func (p *desktopPopout) IsMaximized() bool { return p.win.IsMaximized() }
+func (p *desktopPopout) IsMaximized() bool { return p.maximized.Get() }
 func (p *desktopPopout) Close()            { p.win.Close() }
 
 // popoutHandle is the view's hold on a pop-out window. Its Close is the view
@@ -166,9 +165,8 @@ func (p *desktopPopout) Close()            { p.win.Close() }
 // caption Close of the controls.
 type popoutHandle struct{ p *desktopPopout }
 
-// Focus brings the window forward, and Invalidate redraws it.
-func (h *popoutHandle) Focus()      { h.p.win.Focus() }
-func (h *popoutHandle) Invalidate() { h.p.win.Invalidate() }
+// Focus brings the window forward.
+func (h *popoutHandle) Focus() { h.p.win.Focus() }
 
 // Close closes the window without asking the view.
 func (h *popoutHandle) Close() { h.p.forceClose() }

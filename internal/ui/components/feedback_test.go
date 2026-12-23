@@ -6,39 +6,35 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
 )
 
 type feedbackApp struct {
-	// pending runs in the next build, as a handler of the app would.
-	pending []func(c *ui.Context)
+	window  *ui.Context
 	actions int
 }
 
-func (a *feedbackApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	for _, fn := range a.pending {
-		fn(c)
-	}
-	a.pending = nil
-	ui.Column(c).Fill().Children(func() {
-		ui.Text(c, "Workspace")
-		ui.Button(c.Key("other"), "Other")
+func (a *feedbackApp) view() {
+	a.window = ui.Current()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Text("Workspace")
+		ui.Button("Other").Key("other")
 	})
-	FeedbackHost(c)
+	FeedbackHost()
 }
 
 func (a *feedbackApp) show(tt *ui.Tester, spec StatusToastSpec) {
-	a.pending = append(a.pending, func(c *ui.Context) { ShowStatusToast(c, spec) })
+	a.window.Post(func() { ShowStatusToast(spec) })
 	tt.Frame()
 	// The toast fades and slides in.
 	tt.Advance(500 * time.Millisecond)
 }
 
 func (a *feedbackApp) dismiss(tt *ui.Tester) {
-	a.pending = append(a.pending, func(c *ui.Context) { DismissStatusToast(c) })
+	a.window.Post(DismissStatusToast)
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 }
@@ -57,7 +53,7 @@ func hasButton(tt *ui.Tester, name string) bool {
 
 func TestLoadingToastShowsASpinnerAndNoCloseButtonAndStaysUntilDismissed(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusLoading, Message: "Downloading attachment…", ActionLabel: "Cancel", OnAction: app.action()})
 
 	if !tt.HasText("Downloading attachment…") {
@@ -86,7 +82,7 @@ func TestSuccessToastHasACheckAnOptionalActionAndAClose(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &feedbackApp{}
-		tt := ui.NewTesterWith(app.view, 800, 400, a.options())
+		tt := newTester(t, app.view, 800, 400, a.options())
 		app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Saved to Downloads", ActionLabel: "Show in folder", OnAction: app.action()})
 
 		bar := status(t, tt).Bounds
@@ -114,7 +110,7 @@ func TestSuccessToastHasACheckAnOptionalActionAndAClose(t *testing.T) {
 
 func TestSuccessToastWithoutAnActionHasNoActionButton(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved", ActionLabel: "Undo"})
 	if hasButton(tt, "Undo") {
 		t.Error("an action without a handler is shown")
@@ -130,7 +126,7 @@ func TestSuccessToastWithoutAnActionHasNoActionButton(t *testing.T) {
 
 func TestSuccessToastGoesByItself(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"})
 	tt.Advance(statusToastSuccessTime - time.Second)
 	if !tt.HasText("Folder moved") {
@@ -144,7 +140,7 @@ func TestSuccessToastGoesByItself(t *testing.T) {
 
 func TestSuccessToastWithAnActionStaysLongEnoughToReachIt(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Saved to Downloads", ActionLabel: "Show in folder", OnAction: app.action()})
 	tt.Advance(6 * time.Second)
 	if !tt.HasText("Saved to Downloads") {
@@ -158,16 +154,16 @@ func TestSuccessToastWithAnActionStaysLongEnoughToReachIt(t *testing.T) {
 
 func TestToastOfAnUnknownTypeShowsNoSpinner(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
-	app.pending = append(app.pending, func(c *ui.Context) {
-		c.AddToast(ui.Toast{ID: statusToastID, Title: "Plain note", Type: "note"})
+	tt := newTester(t, app.view, 800, 400)
+	app.window.Post(func() {
+		app.window.AddToast(ui.Toast{ID: statusToastID, Title: "Plain note", Type: "note"})
 	})
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	if !tt.HasText("Plain note") {
 		t.Fatal("the toast is not shown")
 	}
-	if _, ok := tt.Access("In progress"); ok {
+	if _, ok := tt.AccessNamed("In progress"); ok {
 		t.Error("a toast that is not a loading one draws the spinner")
 	}
 }
@@ -176,7 +172,7 @@ func TestErrorToastStaysWithARetryAndAClose(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &feedbackApp{}
-		tt := ui.NewTesterWith(app.view, 800, 400, a.options())
+		tt := newTester(t, app.view, 800, 400, a.options())
 		app.show(tt, StatusToastSpec{Kind: StatusError, Message: "Couldn't load folders", ActionLabel: "Retry", OnAction: app.action()})
 		bar := status(t, tt).Bounds
 		if !hasColorNear(tt, bar, p.Danger.Base, 60) {
@@ -198,7 +194,7 @@ func TestErrorToastStaysWithARetryAndAClose(t *testing.T) {
 
 func TestErrorToastCloseButtonDismissesIt(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusError, Message: "Couldn't save setting"})
 	if err := tt.Click("Dismiss"); err != nil {
 		t.Fatal(err)
@@ -211,7 +207,7 @@ func TestErrorToastCloseButtonDismissesIt(t *testing.T) {
 
 func TestToastsShareOneSlotSoANewResultReplacesTheOperation(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusLoading, Message: "Moving folder…"})
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"})
 	tt.Advance(time.Second)
@@ -236,7 +232,7 @@ func TestToastIsAFrostedCapsuleCenteredAbove24PxFromTheBottom(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &feedbackApp{}
-		tt := ui.NewTesterWith(app.view, 800, 400, a.options())
+		tt := newTester(t, app.view, 800, 400, a.options())
 		app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"})
 		bar := status(t, tt).Bounds
 
@@ -259,18 +255,18 @@ func TestToastIsAFrostedCapsuleCenteredAbove24PxFromTheBottom(t *testing.T) {
 			t.Errorf("action label on its chip %.2f:1", got)
 		}
 		for name, tone := range map[string]color.RGBA{"success": rgba(p.Success.Base), "danger": rgba(p.Danger.Base)} {
-			if got := theme.ContrastRatio(ui.RGB(tone.R, tone.G, tone.B), fill); got < 3 {
+			if got := theme.ContrastRatio(s.RGB(tone.R, tone.G, tone.B), fill); got < 3 {
 				t.Errorf("%s glyph on the capsule %.2f:1", name, got)
 			}
 		}
 	})
 }
 
-func rgba(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
+func rgba(c s.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
 
 func TestToastIsAStatusRegionThatScreenReadersAnnounce(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	tt.UseScreenReader()
 	app.show(tt, StatusToastSpec{Kind: StatusError, Message: "Couldn't save setting"})
 	found := false
@@ -287,7 +283,7 @@ func TestToastIsAStatusRegionThatScreenReadersAnnounce(t *testing.T) {
 
 func TestToastButtonsAreReachableByKeyboardAndEscapeCloses(t *testing.T) {
 	app := &feedbackApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Saved to Downloads", ActionLabel: "Show in folder", OnAction: app.action()})
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyTab)
@@ -304,7 +300,7 @@ func TestToastButtonsAreReachableByKeyboardAndEscapeCloses(t *testing.T) {
 
 // hasColorNear reports whether any pixel inside r is within tol of want in
 // every channel. Thin glyph strokes are anti-aliased, so the match is loose.
-func hasColorNear(tt *ui.Tester, r ui.Rect, want ui.Color, tol int) bool {
+func hasColorNear(tt *ui.Tester, r ui.Rect, want s.Color, tol int) bool {
 	img := tt.Image()
 	diff := func(a uint8, b uint8) int {
 		if a > b {
@@ -321,4 +317,24 @@ func hasColorNear(tt *ui.Tester, r ui.Rect, want ui.Color, tol int) bool {
 		}
 	}
 	return false
+}
+
+func TestToastReplacingAnotherIsTheOnlyOneReadWhileTheyCrossfade(t *testing.T) {
+	app := &feedbackApp{}
+	tt := newTester(t, app.view, 800, 400)
+	app.show(tt, StatusToastSpec{Kind: StatusLoading, Message: "Moving folder…"})
+	app.window.Post(func() { ShowStatusToast(StatusToastSpec{Kind: StatusSuccess, Message: "Folder moved"}) })
+	tt.Frame()
+	tt.Advance(statusToastMotion / 2)
+	if tt.HasText("Moving folder…") || !tt.HasText("Folder moved") {
+		t.Errorf("texts %q, want the result alone", tt.Texts())
+	}
+	during := status(t, tt)
+	if during.Name != "Folder moved" {
+		t.Errorf("the status reads %q", during.Name)
+	}
+	tt.Advance(statusToastMotion)
+	if after := status(t, tt); !approx(during.Bounds.Y, after.Bounds.Y, 8) || !approx(center(during.Bounds).X, center(after.Bounds).X, 1) {
+		t.Errorf("the new toast moved from %v to %v as the old one went", during.Bounds, after.Bounds)
+	}
 }

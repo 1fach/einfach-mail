@@ -32,7 +32,7 @@ func openSeededMessage(t *testing.T, caps domainaccount.Capabilities, aliases ..
 	h := newMailTestHarness(t, caps, aliases...)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alice <alice@example.test>. Original Topic"); err != nil {
@@ -94,7 +94,7 @@ func TestComposerOpensReplyAllAndForwardWithSourceContext(t *testing.T) {
 			t.Errorf("forward composer missing %q; texts=%q", want, tt.Texts())
 		}
 	}
-	if h.view.composer == nil || h.view.composer.to != "" {
+	if h.view.composer == nil || h.view.composer.to.Peek() != "" {
 		t.Errorf("forward recipient must start empty")
 	}
 }

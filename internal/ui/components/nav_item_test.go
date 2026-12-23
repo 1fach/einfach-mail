@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -11,6 +12,7 @@ import (
 
 // navApp is a navigation pane with a few items whose state lives here.
 type navApp struct {
+	revision
 	focus    FocusGroup[string]
 	selected string
 	clicks   []string
@@ -21,25 +23,28 @@ type navApp struct {
 	draftsFocused bool
 }
 
-func (a *navApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	a.draftsFocused = a.focus.Focused(c, "drafts")
-	ui.Column(c).Width(ExpandedPaneWidth).Padding(theme.SpaceS).Gap(theme.SpaceXXS).Children(func() {
+func (a *navApp) view() {
+	ui.Watch(func() bool { return a.focus.Focused("drafts") }, func(on, _ bool) { a.draftsFocused = on })
+	ui.Column().Style(s.Width(280), s.Padding(theme.SpaceS), s.Gap(theme.SpaceXXS)).Children(func() {
 		for _, id := range []string{"inbox", "drafts", "archive"} {
-			NavItem(c, NavItemSpec{
+			NavItem(NavItemSpec{
 				ID:          id,
-				Label:       map[string]string{"inbox": "Inbox", "drafts": "Drafts", "archive": "Archive"}[id],
+				Label:       Fixed(map[string]string{"inbox": "Inbox", "drafts": "Drafts", "archive": "Archive"}[id]),
 				Icon:        testIcon,
 				IconOnly:    a.iconOnly,
 				Destination: true,
-				Selected:    a.selected == id,
-				UnreadCount: map[string]int{"inbox": a.unread}[id],
-				Unavailable: map[string]string{"archive": a.reason}[id],
-				Focus:       a.focus.Handle(id),
-				OnClick:     func() { a.clicks = append(a.clicks, id); a.selected = id },
+				Selected:    following(&a.revision, func() bool { return a.selected == id }),
+				UnreadCount: following(&a.revision, func() int { return map[string]int{"inbox": a.unread}[id] }),
+				Unavailable: following(&a.revision, func() string { return map[string]string{"archive": a.reason}[id] }),
+				Focus:       a.focus.Target(id),
+				OnClick: func() {
+					a.clicks = append(a.clicks, id)
+					a.selected = id
+					a.bump()
+				},
 			})
 		}
-		NavItem(c, NavItemSpec{ID: "toggle", Label: "Open navigation", Icon: testIcon})
+		NavItem(NavItemSpec{ID: "toggle", Label: Fixed("Open navigation"), Icon: testIcon})
 	})
 }
 
@@ -60,7 +65,7 @@ func TestNavItemShowsLabelAndUnreadCount(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := &navApp{unread: tc.unread}
-			tt := ui.NewTester(app.view, 320, 240)
+			tt := newTester(t, app.view, 320, 240)
 			if !tt.HasText("Inbox") {
 				t.Fatalf("label missing, texts %q", tt.Texts())
 			}
@@ -88,7 +93,7 @@ func TestNavItemUnreadText(t *testing.T) {
 
 func TestIconOnlyNavItemNamesItselfAndShowsNoCount(t *testing.T) {
 	app := &navApp{iconOnly: true, unread: 12}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	if tt.HasText("12") {
 		t.Errorf("an icon-only item shows no count, texts %q", tt.Texts())
 	}
@@ -96,7 +101,7 @@ func TestIconOnlyNavItemNamesItselfAndShowsNoCount(t *testing.T) {
 	if inbox.Role != ui.RoleButton || inbox.Description != "Inbox" {
 		t.Errorf("icon-only item = role %v description %q, want a button with the label as tooltip", inbox.Role, inbox.Description)
 	}
-	if _, ok := tt.Access("Inbox, 12 unread"); ok {
+	if _, ok := tt.AccessNamed("Inbox, 12 unread"); ok {
 		t.Error("an icon-only item must not carry an unread count it does not show")
 	}
 	if err := tt.Click("Inbox"); err != nil {
@@ -109,10 +114,10 @@ func TestIconOnlyNavItemNamesItselfAndShowsNoCount(t *testing.T) {
 
 func TestNavItemReportsTheCurrentDestination(t *testing.T) {
 	app := &navApp{selected: "drafts"}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	tests := []struct {
 		name string
-		want ui.Current
+		want ui.AccessCurrent
 	}{
 		{name: "Drafts", want: ui.CurrentPage},
 		{name: "Inbox", want: ui.CurrentNone},
@@ -135,7 +140,7 @@ func TestNavItemReportsTheCurrentDestination(t *testing.T) {
 
 func TestNavItemClickAndKeyboardActivation(t *testing.T) {
 	app := &navApp{}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	if err := tt.Click("Drafts"); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +169,7 @@ func TestNavItemClickAndKeyboardActivation(t *testing.T) {
 
 func TestNavItemUnavailableIsDisabledWithItsReason(t *testing.T) {
 	app := &navApp{reason: "Not supported by this account"}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	archive := mustAccess(t, tt, "Archive")
 	if !archive.Disabled || archive.Description != app.reason {
 		t.Errorf("Archive = disabled %v description %q", archive.Disabled, archive.Description)
@@ -175,15 +180,15 @@ func TestNavItemUnavailableIsDisabledWithItsReason(t *testing.T) {
 		t.Errorf("an unavailable item ran its action: %v", app.clicks)
 	}
 	app.reason = ""
-	tt.Frame()
+	app.commit(tt)
 	if mustAccess(t, tt, "Archive").Disabled {
 		t.Error("the item stays disabled after it becomes available")
 	}
 }
 
-func TestNavItemCallerOwnedFocusHandle(t *testing.T) {
+func TestNavItemCallerOwnedFocusTarget(t *testing.T) {
 	app := &navApp{}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	if app.draftsFocused {
 		t.Fatal("nothing should have focus at the start")
 	}
@@ -210,7 +215,7 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			app := &navApp{selected: "inbox"}
-			tt := ui.NewTesterWith(app.view, 320, 240, ui.TesterOptions{Dark: dark})
+			tt := newTester(t, app.view, 320, 240, ui.TesterOptions{Dark: dark})
 			inbox := mustAccess(t, tt, "Inbox").Bounds
 			drafts := mustAccess(t, tt, "Drafts").Bounds
 			// A point at the right end of each item that no text covers.
@@ -221,10 +226,10 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 			x, y = edge(drafts)
 			assertColor(t, "resting fill", pixelAt(tt, x, y), p.Content)
 
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 
-			tt.Move(300, 230)
+			tt.MoveTo(ui.Point{X: 300, Y: 230})
 			// The accent pill sits on the left edge of the selected labeled item.
 			assertColor(t, "pill", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.Primary)
 			assertColor(t, "no pill on an unselected item", pixelAt(tt, drafts.X+1, drafts.Y+drafts.H/2), p.Content)
@@ -235,7 +240,7 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 func TestIconOnlyNavItemShowsSelectionWithFillAlone(t *testing.T) {
 	p := theme.Light()
 	app := &navApp{selected: "inbox", iconOnly: true}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	inbox := mustAccess(t, tt, "Inbox").Bounds
 	assertColor(t, "selected fill", pixelAt(tt, inbox.X+inbox.W-4, inbox.Y+inbox.H/2), p.ListActive.Over(p.Content))
 	// No pill: the left edge shows the fill, not the accent.
@@ -244,7 +249,7 @@ func TestIconOnlyNavItemShowsSelectionWithFillAlone(t *testing.T) {
 
 func TestNavItemRendersEveryAppearanceWithoutUnnamedControls(t *testing.T) {
 	app := &navApp{selected: "inbox", unread: 5}
-	tt := ui.NewTester(app.view, 320, 240)
+	tt := newTester(t, app.view, 320, 240)
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleButton && info.Name == "" {
 			t.Errorf("a button at %v has no name", info.Bounds)
@@ -253,15 +258,14 @@ func TestNavItemRendersEveryAppearanceWithoutUnnamedControls(t *testing.T) {
 }
 
 func TestNavItemTintsItsIconWithTheGivenColor(t *testing.T) {
-	tint := ui.Hex("#e0301f")
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Column(c).Width(ExpandedPaneWidth).Children(func() {
-			NavItem(c, NavItemSpec{ID: "tinted", Label: "Tinted", Icon: testIcon, IconColor: tint})
-			NavItem(c, NavItemSpec{ID: "plain", Label: "Plain", Icon: testIcon})
+	tint := s.Hex("#e0301f")
+	view := func() {
+		ui.Column().Style(s.Width(280)).Children(func() {
+			NavItem(NavItemSpec{ID: "tinted", Label: Fixed("Tinted"), Icon: testIcon, IconColor: tint})
+			NavItem(NavItemSpec{ID: "plain", Label: Fixed("Plain"), Icon: testIcon})
 		})
 	}
-	tt := ui.NewTester(view, 400, 200)
+	tt := newTester(t, view, 400, 200)
 	hasTint := func(name string) bool {
 		r := mustRole(t, tt, ui.RoleButton, name).Bounds
 		img := tt.Image()

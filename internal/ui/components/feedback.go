@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
@@ -30,6 +32,8 @@ const (
 	statusToastGlyphSize  float32 = 16
 	statusToastChipHeight float32 = 26
 	statusToastCloseIcon  float32 = 14
+	// statusToastMotion is how long the toast takes to come and to go.
+	statusToastMotion = 200 * time.Millisecond
 )
 
 // StatusToastKind says what a status toast reports.
@@ -78,9 +82,10 @@ type StatusToastSpec struct {
 	OnClose func()
 }
 
-// ShowStatusToast shows spec in the window's single status slot. A toast that is
-// showing is replaced. Build [FeedbackHost] once in the same window's view.
-func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
+// ShowStatusToast shows spec in the single status slot of the window whose
+// view, handler or effect calls it. A toast that is showing is replaced. Build
+// [FeedbackHost] once in the same window's view.
+func ShowStatusToast(spec StatusToastSpec) {
 	toast := ui.Toast{
 		ID:      statusToastID,
 		Title:   spec.Message,
@@ -99,94 +104,106 @@ func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
 			toast.Timeout = statusToastActionTime
 		}
 	}
-	c.AddToast(toast)
+	ui.Current().AddToast(toast)
 }
 
-// DismissStatusToast closes the status toast, if one is showing.
-func DismissStatusToast(c *ui.Context) {
-	c.CloseToast(statusToastID)
+// DismissStatusToast closes the window's status toast, if one is showing.
+func DismissStatusToast() {
+	ui.Current().CloseToast(statusToastID)
 }
 
 // FeedbackHost builds the window's toasts as frosted capsules centered 24 px
 // above the bottom edge. Call it once in the root view, after the content, so
 // the capsule floats over it.
-func FeedbackHost(c *ui.Context) ui.Element {
-	p := theme.Of(c)
-	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.PaddingBottom(statusToastBottomGap).AlignItems(ui.Center)
-		for _, t := range toasts {
-			statusToast(c, p, t)
-		}
-	})
+func FeedbackHost() {
+	ui.ToastViewportBase(func(viewport ui.Element) {
+		viewport.Style(
+			s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 0, statusToastBottomGap, 0),
+			s.MaxWidth(s.Fill), s.Align(s.Center),
+		)
+	}, statusToast)
 }
 
-func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
-	toast := ui.ToastBase(c, t)
-	toast.Root.
-		Row().
-		AlignItems(ui.Center).
-		Gap(theme.SpaceS).
-		Height(theme.Scaled(c, statusToastHeight)).
-		PaddingStart(14).
-		PaddingEnd(theme.SpaceL).
-		Background(p.Glass.Menu).
-		Border(1, p.Glass.PillRim).
-		Radius(theme.RadiusPill).
-		Shadow(0, 8, 24, 0, p.ShadowKey).
-		Shadow(0, 2, 6, 0, p.ShadowAmbient).
-		InsetShadow(0, 1, 0, 0, p.Glass.Rim).
-		Transition(ui.ElementTransition{Enter: &ui.Motion{Y: 8}, Exit: &ui.Motion{}})
-	loading := t.Type == StatusLoading.String()
-	closable := !loading
+func statusToast(t ui.ToastParts) {
+	p := theme.Of()
+	closable := t.Type != StatusLoading.String()
+	endPadding := theme.SpaceL
 	if closable {
-		toast.Root.PaddingEnd(theme.SpaceXS + theme.SpaceXXS)
+		endPadding = theme.SpaceXS + theme.SpaceXXS
 	}
-	toast.Root.Children(func() {
-		statusGlyph(c, p, t.Type)
-		ui.Text(c, t.Title).SingleLine().FontSize(theme.Body(c)).TextColor(p.Text).Bold()
-		if t.Action != "" {
-			chip := toast.ActionButton().
-				Height(theme.Scaled(c, statusToastChipHeight)).
-				PaddingX(10).
-				Radius(theme.RadiusPill).
-				Background(p.Active)
-			chip.Children(func() {
-				ui.Text(c, t.Action).SingleLine().FontSize(theme.Body(c)).TextColor(p.TextAccent).Bold()
-			})
-		}
-		if closable {
-			size := theme.Scaled(c, statusToastChipHeight)
-			closeBtn := toast.CloseButton().
-				Label("Dismiss").
-				Tooltip("Dismiss").
-				Size(size, size).
-				Radius(theme.RadiusPill)
-			if closeBtn.Hovered() || closeBtn.Pressed() {
-				closeBtn.Background(p.Active)
-			} else {
-				closeBtn.Background(p.ListHover)
+	t.Root.
+		Style(
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceS),
+			s.Height(theme.Length(statusToastHeight)), s.PaddingStart(14), s.PaddingEnd(endPadding),
+			s.Background(p.Glass.Menu), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
+			s.Radius(theme.RadiusPill),
+			s.Shadow(
+				s.BoxShadow{Y: 8, Blur: 24, Color: p.ShadowKey},
+				s.BoxShadow{Y: 2, Blur: 6, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
+			),
+			s.Enter(s.Opacity(0), s.Y(8)), s.Exit(s.Opacity(0)),
+			ui.Animate(&ui.Transition{
+				Opacity: true, Pose: true,
+				Animation: ui.Animation{Duration: statusToastMotion, Ease: ui.EaseOut},
+			}),
+		).
+		Children(func() {
+			statusGlyph(t.Type)
+			ui.Text(t.Title).Style(s.SingleLine(true), s.FontSize(theme.Body), s.TextColor(p.Text), s.FontWeight(s.Bold))
+			if t.Action != "" {
+				statusToastAction(t)
 			}
-			closeBtn.Children(func() {
-				ui.Icon(c, icons.Close).FontSize(theme.Scaled(c, statusToastCloseIcon)).TextColor(p.TextMuted).Margin(0, ui.Auto)
-			})
-		}
-	})
+			if closable {
+				statusToastClose(t)
+			}
+		})
+}
+
+func statusToastAction(t ui.ToastParts) {
+	p := theme.Of()
+	t.ActionButton().
+		Style(
+			s.Height(theme.Length(statusToastChipHeight)), s.Padding(0, 10),
+			s.Radius(theme.RadiusPill), s.Background(p.Active),
+		).
+		Children(func() {
+			ui.Text(t.Action).
+				Style(s.SingleLine(true), s.FontSize(theme.Body), s.TextColor(p.TextAccent), s.FontWeight(s.Bold))
+		})
+}
+
+func statusToastClose(t ui.ToastParts) {
+	p := theme.Of()
+	t.CloseButton().
+		Label("Dismiss").
+		Tooltip("Dismiss").
+		Style(
+			s.Width(theme.Length(statusToastChipHeight)), s.Height(theme.Length(statusToastChipHeight)),
+			s.Radius(theme.RadiusPill), s.Background(p.ListHover),
+			s.Hover(s.Background(p.Active)), s.Pressed(s.Background(p.Active)),
+		).
+		Children(func() {
+			ui.Icon(icons.Close).
+				Style(s.FontSize(theme.Length(statusToastCloseIcon)), s.TextColor(p.TextMuted), s.Margin(0, s.AutoMargin))
+		})
 }
 
 // statusGlyph draws the leading glyph of a toast: a spinner while loading, and
 // the tone's icon for a result. A toast of any other type, such as a plain
-// c.Toast, gets the neutral info glyph, not a spinner that claims work is
+// Context.Toast, gets the neutral info glyph, not a spinner that claims work is
 // going on.
-func statusGlyph(c *ui.Context, p theme.Palette, kind string) {
-	size := theme.Scaled(c, statusToastGlyphSize)
+func statusGlyph(kind string) {
+	p := theme.Of()
+	size := s.FontSize(theme.Length(statusToastGlyphSize))
 	switch kind {
 	case StatusLoading.String():
-		ui.Spinner(c).FontSize(size).TextColor(p.TextMuted).Label("In progress")
+		ui.Spinner().Label("In progress").Style(size, s.TextColor(p.TextMuted))
 	case StatusSuccess.String():
-		ui.Icon(c, icons.CheckCircle).FontSize(size).TextColor(p.Success.Base)
+		ui.Icon(icons.CheckCircle).Style(size, s.TextColor(p.Success.Base))
 	case StatusError.String():
-		ui.Icon(c, icons.XCircle).FontSize(size).TextColor(p.Danger.Base)
+		ui.Icon(icons.XCircle).Style(size, s.TextColor(p.Danger.Base))
 	default:
-		ui.Icon(c, icons.Info).FontSize(size).TextColor(p.TextMuted)
+		ui.Icon(icons.Info).Style(size, s.TextColor(p.TextMuted))
 	}
 }

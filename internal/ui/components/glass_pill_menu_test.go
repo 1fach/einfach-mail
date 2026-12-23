@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -20,40 +21,39 @@ type pillMenuApp struct {
 	clicks   int
 }
 
-func (a *pillMenuApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		ui.Row(c.Key("row")).Children(func() {
-			GlassPillGroup(c, "more", "More actions",
-				GlassPillAction{
+func (a *pillMenuApp) view() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		ui.Row().Key("row").Children(func() {
+			GlassPillGroup("more", "More actions", Fixed([]GlassPillAction{
+				{
 					ID: "more", Label: "More", Icon: icons.More, Disabled: a.disabled,
 					OnClick: func() { a.clicks++ },
 					Menu: func(m *ui.Menu) {
-						if m.Item("Copy to…").Chosen() {
+						m.Item("Copy to…").OnClick(func() {
 							a.chosen = append(a.chosen, "copy")
-						}
+						})
 						m.Separator()
-						if m.Item("Remove").Danger().Chosen() {
+						m.Item("Remove").Danger().OnClick(func() {
 							a.chosen = append(a.chosen, "remove")
-						}
+						})
 					},
 				},
-			)
-			GlassIconButton(c, GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin})
+			}))
+			GlassIconButton(Fixed(GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin}))
 		})
 	})
 }
 
 func TestGlassPillMenuActionOpensItsMenuAndRunsTheChosenItemNotOnClick(t *testing.T) {
 	app := &pillMenuApp{}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
-	if got := tt.Menu(); !slices.Equal(got, []string{"Copy to…", "-", "Remove"}) {
+	if got := menuLabels(tt); !slices.Equal(got, []string{"Copy to…", "-", "Remove"}) {
 		t.Fatalf("menu = %q", got)
 	}
-	if err := tt.ChooseMenuItem("Remove"); err != nil {
+	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(app.chosen, []string{"remove"}) {
@@ -66,9 +66,9 @@ func TestGlassPillMenuActionOpensItsMenuAndRunsTheChosenItemNotOnClick(t *testin
 
 func TestGlassPillDisabledMenuActionDoesNotOpen(t *testing.T) {
 	app := &pillMenuApp{disabled: true}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	_ = tt.Click("More")
-	if got := tt.Menu(); got != nil {
+	if got := menuLabels(tt); got != nil {
 		t.Errorf("a disabled menu button opened %q", got)
 	}
 }
@@ -85,7 +85,7 @@ func crop(img *image.RGBA, r image.Rectangle) []byte {
 func TestGlassIconButtonTurnsItsGlyphOnlyWhileSpinning(t *testing.T) {
 	for _, spin := range []bool{false, true} {
 		app := &pillMenuApp{spin: spin}
-		tt := ui.NewTester(app.view, 500, 300)
+		tt := newTester(t, app.view, 500, 300)
 		info := mustRole(t, tt, ui.RoleButton, "Sync")
 		b := info.Bounds
 		area := image.Rect(int(b.X), int(b.Y), int(b.X+b.W), int(b.Y+b.H))
@@ -100,30 +100,26 @@ func TestGlassIconButtonTurnsItsGlyphOnlyWhileSpinning(t *testing.T) {
 }
 
 type toastCloseApp struct {
-	pending []func(c *ui.Context)
-	closed  int
+	window *ui.Context
+	closed int
 }
 
-func (a *toastCloseApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	for _, fn := range a.pending {
-		fn(c)
-	}
-	a.pending = nil
-	ui.Column(c).Fill().Children(func() { ui.Text(c, "Workspace") })
-	FeedbackHost(c)
+func (a *toastCloseApp) view() {
+	a.window = ui.Current()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.Text("Workspace") })
+	FeedbackHost()
 }
 
 func (a *toastCloseApp) show(tt *ui.Tester, spec StatusToastSpec) {
 	spec.OnClose = func() { a.closed++ }
-	a.pending = append(a.pending, func(c *ui.Context) { ShowStatusToast(c, spec) })
+	a.window.Post(func() { ShowStatusToast(spec) })
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 }
 
 func TestStatusToastOnCloseRunsOnceWhenTheToastTimesOutOrIsDismissed(t *testing.T) {
 	app := &toastCloseApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Done"})
 	if app.closed != 0 {
 		t.Fatalf("OnClose ran %d times while the toast is up", app.closed)

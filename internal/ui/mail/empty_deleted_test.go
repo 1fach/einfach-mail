@@ -48,7 +48,7 @@ func TestEmptyDeletedItemsIsOfferedOnlyInDeletedItemsWithTheCapability(t *testin
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newMailTestHarness(t, tc.caps)
-			tt := ui.NewTester(h.renderShell, 1600, 800)
+			tt := newTester(t, h.renderShell, 1600, 800)
 			defer h.view.Close()
 			ref := map[string]domainmail.FolderReference{"Deleted Items": h.deletedRef, "Inbox": h.inboxRef, "Archive": h.archiveRef}[tc.folder]
 			h.seedAndOpen(t, tt, ref, tc.folder, "m1")
@@ -64,7 +64,7 @@ func TestEmptyDeletedItemsIsOfferedOnlyInDeletedItemsWithTheCapability(t *testin
 // message is selected.
 func TestEmptyDeletedItemsDoesNotNeedASelectedMessage(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.cache.SeedMessage(
 		makeTestMessage(h.deletedRef, "m1", "Alice", "alice@example.test", "Synthetic m1", "Preview", h.now.Add(-time.Hour),
@@ -84,7 +84,7 @@ func TestEmptyDeletedItemsDoesNotNeedASelectedMessage(t *testing.T) {
 func TestEmptyDeletedItemsConfirmationStatesTheStakesAndDefaultsToCancel(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.seedExtraDeleted(2)
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -117,7 +117,7 @@ func TestEmptyDeletedItemsConfirmationStatesTheStakesAndDefaultsToCancel(t *test
 
 func TestEmptyDeletedItemsConfirmationOmitsACountItDoesNotKnow(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	if err := tt.Click("Deleted Items"); err != nil {
@@ -133,7 +133,7 @@ func TestEmptyDeletedItemsConfirmationOmitsACountItDoesNotKnow(t *testing.T) {
 
 func TestEmptyDeletedItemsEscapeCancels(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -147,7 +147,7 @@ func TestEmptyDeletedItemsEscapeCancels(t *testing.T) {
 func TestEmptyDeletedItemsConfirmedSendsOneRequestAndClearsTheList(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.seedExtraDeleted(1)
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -174,7 +174,7 @@ func TestEmptyDeletedItemsShowsProgressWhileTheRequestRunsAndStaysResponsive(t *
 		<-release
 		return appmail.FolderEmptiedReport(), nil
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 	clickDialogButton(t, tt, emptyDeletedConfirmLabel)
@@ -202,7 +202,7 @@ func TestEmptyDeletedItemsUncertainOutcomeKeepsMessagesAndSaysSo(t *testing.T) {
 	h.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) {
 		return appmail.EmptyFolderReport{}, appmail.ErrEmptyFolderOutcomeUnknown
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -230,7 +230,7 @@ func TestEmptyDeletedItemsDefiniteFailureShowsAnErrorAndKeepsMessages(t *testing
 	h.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) {
 		return appmail.EmptyFolderReport{}, errors.New("synthetic failure")
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -246,7 +246,7 @@ func TestEmptyDeletedItemsTooManyMessagesNamesTheLimitAndDeletesNothing(t *testi
 	h.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) {
 		return appmail.EmptyFolderReport{}, &appmail.EmptyFolderTooLargeError{Limit: 5000}
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -269,7 +269,7 @@ func TestEmptyDeletedItemsPartialResultReportsEveryCount(t *testing.T) {
 		}
 		return appmail.EmptyItemsReport(counts), nil
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 
@@ -291,7 +291,7 @@ func TestEmptyDeletedItemsSyncThatRemovedTheMessagesRetiresTheNotice(t *testing.
 	h.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) {
 		return appmail.EmptyFolderReport{}, appmail.ErrEmptyFolderOutcomeUnknown
 	}
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	openEmptyConfirmation(t, h, tt)
 	clickDialogButton(t, tt, emptyDeletedConfirmLabel)
@@ -317,24 +317,24 @@ func TestEmptyDeletedItemsSyncThatRemovedTheMessagesRetiresTheNotice(t *testing.
 
 func TestEmptyDeletedItemsCommandAvailabilityFollowsCapabilityFolderAndSyncMarker(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.seedAndOpen(t, tt, h.deletedRef, "Deleted Items", "m1")
 
 	if !h.view.emptyDeletedAvailable() || !h.view.emptyDeletedAllowed() {
 		t.Fatal("a synced Deleted Items folder on a capable account must offer an enabled command")
 	}
-	h.view.folderWriteSyncReq = true
+	h.view.commit(func() { h.view.folderWriteSyncReq = true })
 	if h.view.emptyDeletedAllowed() || !h.view.emptyDeletedAvailable() {
 		t.Fatal("a folder that needs a sync keeps the command visible but disabled")
 	}
-	h.view.folderWriteSyncReq = false
+	h.view.commit(func() { h.view.folderWriteSyncReq = false })
 
-	h.view.selectedFolder = &h.inboxRef
+	h.view.commit(func() { h.view.selectedFolder = &h.inboxRef })
 	if h.view.emptyDeletedAvailable() {
 		t.Fatal("the command must not exist outside Deleted Items")
 	}
-	h.view.selectedFolder = &h.deletedRef
+	h.view.commit(func() { h.view.selectedFolder = &h.deletedRef })
 
 	noCap := newMailTestHarness(t, capsWithout(domainaccount.MailActionEmptyDeletedItems))
 	defer noCap.view.Close()

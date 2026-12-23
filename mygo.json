@@ -7,7 +7,7 @@
   "linux": {
     "comment": "Native Linux desktop mail and calendar client for Microsoft 365 and Exchange Server",
     "categories": ["Network", "Email", "Calendar"],
-    "webview": false,
+    "webview": true,
     "command": "einfach-mail"
   },
   "ios": { "minimumSystemVersion": "17.0" },

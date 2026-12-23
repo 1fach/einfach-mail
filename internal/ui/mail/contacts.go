@@ -1,6 +1,7 @@
 package mail
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -42,11 +43,9 @@ func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, sna
 
 // buildContactsNotice says, without blocking anything, why a composer has no
 // recipient suggestions, when the account was denied its contacts.
-func (v *View) buildContactsNotice(c *ui.Context) {
-	if !v.contactsAccessDenied || len(v.contactSuggestions) > 0 {
-		return
-	}
-	ui.Text(c.Key("mail-contacts-notice"), contactsDeniedNotice).
-		FontSize(theme.Caption(c)).
-		TextColor(theme.Of(c).TextMuted)
+func (v *View) buildContactsNotice() {
+	v.show(func() bool { return v.contactsAccessDenied && len(v.contactSuggestions) == 0 }, func() {
+		ui.Text(contactsDeniedNotice).Key("mail-contacts-notice").
+			Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+	})
 }

@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -13,26 +14,24 @@ import (
 // rich text bar does.
 type keepFocusApp struct {
 	keep    bool
-	text    string
-	input   ui.Handle
+	input   FocusTarget
 	clicks  int
 	focused bool
 }
 
-func (a *keepFocusApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Padding(theme.SpaceXL).Gap(theme.SpaceM).Children(func() {
-		ui.TextInput(c.Key("notes"), &a.text).Label("Notes").Bind(&a.input)
-		GlassPillGroup(c, "format", "Formatting",
-			GlassPillAction{ID: "bold", Label: "Bold", Icon: icons.TextBold, KeepFocus: a.keep, OnClick: func() { a.clicks++ }},
-		)
-		a.focused = a.input.Focused(c)
+func (a *keepFocusApp) view() {
+	ui.Column().Style(s.Padding(theme.SpaceXL), s.Gap(theme.SpaceM)).Children(func() {
+		a.input.Bind(ui.TextInput(ui.NewSignal("")).Key("notes").Label("Notes"))
+		GlassPillGroup("format", "Formatting", Fixed([]GlassPillAction{
+			{ID: "bold", Label: "Bold", Icon: icons.TextBold, KeepFocus: a.keep, OnClick: func() { a.clicks++ }},
+		}))
+		ui.Watch(a.input.Focused, func(on, _ bool) { a.focused = on })
 	})
 }
 
 func TestGlassPillKeepFocusLeavesTheTextFieldFocusedOnClick(t *testing.T) {
 	app := &keepFocusApp{keep: true}
-	tt := ui.NewTester(app.view, 400, 200)
+	tt := newTester(t, app.view, 400, 200)
 	if err := tt.Click("Notes"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +51,7 @@ func TestGlassPillKeepFocusLeavesTheTextFieldFocusedOnClick(t *testing.T) {
 
 func TestGlassPillWithoutKeepFocusTakesTheFocus(t *testing.T) {
 	app := &keepFocusApp{}
-	tt := ui.NewTester(app.view, 400, 200)
+	tt := newTester(t, app.view, 400, 200)
 	if err := tt.Click("Notes"); err != nil {
 		t.Fatal(err)
 	}

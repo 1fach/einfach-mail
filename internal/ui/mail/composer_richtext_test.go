@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -65,7 +66,7 @@ func newSeededRichHarness(t *testing.T, signature string, seed func(*mailTestHar
 	h.restartView(h.workflow)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 900)
+	tt := newTester(t, h.renderShell, 1280, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
@@ -125,7 +126,7 @@ func TestBoundDraftStaysPlainTextWithoutASwitcher(t *testing.T) {
 	content := draftContent(t, []string{"bob@example.test"}, "Plan", "Draft body")
 	draft := applicationtest.Must(domainmail.NewVersionedServerDraft(
 		h.accountID, applicationtest.MessageID("draft-1"), applicationtest.Must(domainmail.NewDraftVersion("v1")), content))
-	h.view.openBoundComposer(draft)
+	h.view.commit(func() { h.view.openBoundComposer(draft) })
 	tt.Frame()
 	if h.view.composer == nil || !h.view.composer.bound {
 		t.Fatal("bound composer did not open")
@@ -138,7 +139,7 @@ func TestBoundDraftStaysPlainTextWithoutASwitcher(t *testing.T) {
 func TestEnteringRichTextKeepsTheTypedBody(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	h.view.composer.body = "Typed text"
+	h.view.composer.body.Set("Typed text")
 	cs := switchToRich(t, h, tt)
 	if got := cs.richDoc.Text().PlainText(); got != "Typed text" {
 		t.Fatalf("document text = %q, want the plain body", got)
@@ -230,7 +231,7 @@ func TestLinkRowAcceptsOnlyHTTPSAndMailto(t *testing.T) {
 		t.Fatal("Link did not open the link row")
 	}
 	for _, rejected := range []string{"javascript:alert(1)", "http://example.test", "data:text/html,x", "https://user:pass@example.test", "", "example.test"} {
-		cs.linkURL = rejected
+		cs.linkURL.Set(rejected)
 		if err := tt.Click("Apply"); err != nil {
 			t.Fatalf("Apply %q: %v", rejected, err)
 		}
@@ -246,7 +247,7 @@ func TestLinkRowAcceptsOnlyHTTPSAndMailto(t *testing.T) {
 		}
 	}
 
-	cs.linkURL = "https://example.test/path"
+	cs.linkURL.Set("https://example.test/path")
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatalf("Apply https: %v", err)
 	}
@@ -262,8 +263,8 @@ func TestLinkRowAcceptsOnlyHTTPSAndMailto(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if cs.linkURL != "https://example.test/path" {
-		t.Fatalf("the row shows %q, want the link under the selection", cs.linkURL)
+	if cs.linkURL.Peek() != "https://example.test/path" {
+		t.Fatalf("the row shows %q, want the link under the selection", cs.linkURL.Peek())
 	}
 	if err := tt.Click("Remove"); err != nil {
 		t.Fatalf("Remove: %v", err)
@@ -274,8 +275,8 @@ func TestLinkRowAcceptsOnlyHTTPSAndMailto(t *testing.T) {
 	}
 
 	cs.richDoc.SetSelection(0, 5)
-	cs.linkURL = "mailto:alice@example.test"
-	cs.linkOpen = true
+	cs.linkURL.Set("mailto:alice@example.test")
+	h.view.commit(func() { cs.linkOpen = true })
 	tt.Frame()
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)
@@ -298,8 +299,8 @@ func TestLeavingRichTextAsksBeforeDroppingFormatting(t *testing.T) {
 		t.Fatalf("choose Plain text: %v", err)
 	}
 	tt.Frame()
-	if !cs.confirmPlain || !cs.richMode || cs.formatChoice != formatRich {
-		t.Fatalf("a formatted message left Rich text without asking: confirm=%v rich=%v choice=%d", cs.confirmPlain, cs.richMode, cs.formatChoice)
+	if !cs.confirmPlain || !cs.richMode || cs.formatChoice.Peek() != formatRich {
+		t.Fatalf("a formatted message left Rich text without asking: confirm=%v rich=%v choice=%d", cs.confirmPlain, cs.richMode, cs.formatChoice.Peek())
 	}
 	for _, want := range []string{"Switch to plain text?", "Formatting and links will be removed from this message.", "Keep rich text", "Switch to plain text"} {
 		if !tt.HasText(want) {
@@ -323,11 +324,11 @@ func TestLeavingRichTextAsksBeforeDroppingFormatting(t *testing.T) {
 		t.Fatalf("confirm: %v", err)
 	}
 	tt.Frame()
-	if cs.richMode || cs.richDoc != nil || cs.formatChoice != formatPlain {
+	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
 		t.Fatal("confirming did not leave rich mode")
 	}
-	if cs.body != "Hello world" {
-		t.Fatalf("plain body = %q, want the text without formatting", cs.body)
+	if cs.body.Peek() != "Hello world" {
+		t.Fatalf("plain body = %q, want the text without formatting", cs.body.Peek())
 	}
 }
 
@@ -344,13 +345,14 @@ func TestLeavingUnformattedRichTextSwitchesDirectly(t *testing.T) {
 	if cs.confirmPlain || cs.richMode {
 		t.Fatalf("an unformatted message asked or stayed rich: confirm=%v rich=%v", cs.confirmPlain, cs.richMode)
 	}
-	if cs.body != "Just text\nTwo lines" {
-		t.Fatalf("plain body = %q", cs.body)
+	if cs.body.Peek() != "Just text\nTwo lines" {
+		t.Fatalf("plain body = %q", cs.body.Peek())
 	}
 }
 
 func TestHasRichFormatting(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	plain := richtext.NewText("one\ntwo")
 	bold := plain.Format(0, 3, func(a *richtext.Attributes) { a.Weight = 700 })
 	linked := plain.Format(0, 3, func(a *richtext.Attributes) { a.Link = "https://example.test" })
@@ -386,7 +388,7 @@ func TestSaveDraftIsOnlyForPlainText(t *testing.T) {
 		t.Fatalf("Save draft or its caption is missing in Rich text mode; texts=%q", tt.Texts())
 	}
 	before := countCalls(h, "CreateServerDraft")
-	h.view.saveDraft()
+	h.view.commit(h.view.saveDraft)
 	if countCalls(h, "CreateServerDraft") != before || cs.inFlight {
 		t.Fatal("saveDraft ran in Rich text mode")
 	}
@@ -417,9 +419,10 @@ func TestRichSendsSanitizedHTMLInEveryMode(t *testing.T) {
 			openComposer(t, h, tt, tc.open, tc.mode)
 			switch tc.mode {
 			case composerNewMessage:
-				h.view.composer.to, h.view.composer.subject = "bob@example.test", "Rich"
+				h.view.composer.to.Set("bob@example.test")
+				h.view.composer.subject.Set("Rich")
 			case composerForward:
-				h.view.composer.to = "bob@example.test"
+				h.view.composer.to.Set("bob@example.test")
 			}
 			cs := switchToRich(t, h, tt)
 			cs.richDoc.SetText(richtext.NewText("Hello world"))
@@ -429,7 +432,7 @@ func TestRichSendsSanitizedHTMLInEveryMode(t *testing.T) {
 			cs.richDoc.SetLink("https://example.test/page")
 			tt.Frame()
 
-			h.view.submitComposer()
+			h.view.commit(h.view.submitComposer)
 			waitMailUntil(t, tt, func() bool { return cs.status == composerAccepted }, "rich send accepted")
 			bodies := h.provider.SentOutgoingBodies()
 			if len(bodies) != 1 {
@@ -464,8 +467,10 @@ func TestPlainSendStaysPlainWhenRichIsAvailable(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
-	cs.to, cs.subject, cs.body = "bob@example.test", "Plain", "Just text <b>literal</b>"
-	h.view.submitComposer()
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Plain")
+	cs.body.Set("Just text <b>literal</b>")
+	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status == composerAccepted }, "plain send accepted")
 	bodies := h.provider.SentOutgoingBodies()
 	if len(bodies) != 1 || bodies[0].IsHTML() || bodies[0].PlainText() != "Just text <b>literal</b>" {
@@ -481,15 +486,16 @@ func TestRichSendWithAttachments(t *testing.T) {
 	h.view.opts.AttachmentFiles = files
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	cs.to, cs.subject = "bob@example.test", "Files"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Files")
 	cs.richDoc.SetText(richtext.NewText("See attached"))
 	cs.richDoc.SetSelection(0, 3)
 	cs.richDoc.ToggleItalic()
-	h.view.pickComposerAttachments()
+	h.view.commit(h.view.pickComposerAttachments)
 	waitMailUntil(t, tt, func() bool { return len(cs.attachments) == 1 && !cs.attachPicking }, "file attached")
 	tt.Frame()
 
-	h.view.submitComposer()
+	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status == composerAccepted }, "send with attachment accepted")
 	sent := h.provider.SentAttachments()
 	bodies := h.provider.SentOutgoingBodies()
@@ -505,11 +511,12 @@ func TestRichSendTooLargeIsRefusedBeforeAnyMarker(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	cs.to, cs.subject = "bob@example.test", "Big"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Big")
 	// Each "&" is escaped to "&amp;" when sanitized, so this grows past the bound.
 	cs.richDoc.SetText(richtext.NewText(strings.Repeat("&", 500_000)))
 	// No frame is drawn: laying out half a million characters is slow and not under test.
-	h.view.submitComposer()
+	h.view.commit(h.view.submitComposer)
 	if cs.status != composerInvalidDraft || !strings.Contains(cs.validationErr, "too large") {
 		t.Fatalf("status = %v, validation = %q, want a too-large refusal", cs.status, cs.validationErr)
 	}
@@ -522,11 +529,12 @@ func TestRichSendNeedsSendHTMLAtTheWorkflow(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	cs.to, cs.subject = "bob@example.test", "Rich"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Rich")
 	cs.richDoc.SetText(richtext.NewText("Hello"))
 	// The provider drops HTML after the composer offered it.
 	h.provider.Capabilities = richCapabilities(domainaccount.MailActionSendHTML).Mail()
-	h.view.submitComposer()
+	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status != composerSending }, "send settled")
 	if cs.status == composerAccepted || countCalls(h, "SendMail") != 0 {
 		t.Fatalf("an HTML send went out without SendHTML: status=%v", cs.status)
@@ -539,8 +547,8 @@ func TestRichSendNeedsSendHTMLAtTheWorkflow(t *testing.T) {
 func TestRichSignatureKeepsTheCaretAboveIt(t *testing.T) {
 	h, tt := newRichHarness(t, syntheticSignatureText)
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	if h.view.composer.body != wantSignedBody {
-		t.Fatalf("body = %q, want the signature", h.view.composer.body)
+	if h.view.composer.body.Peek() != wantSignedBody {
+		t.Fatalf("body = %q, want the signature", h.view.composer.body.Peek())
 	}
 	cs := switchToRich(t, h, tt)
 	if got := cs.richDoc.Text().PlainText(); got != wantSignedBody {
@@ -563,29 +571,30 @@ func TestLateSignatureFillsAnEmptyRichDocumentOnce(t *testing.T) {
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
 	// Reset to a composer opened before the signature finished loading.
-	cs.body, cs.signedBody = "", ""
-	h.view.signatureLoaded = false
+	cs.body.Set("")
+	cs.signedBody = ""
+	h.view.commit(func() { h.view.signatureLoaded = false })
 	cs = switchToRich(t, h, tt)
 	if cs.richDoc.Text().Len() != 0 {
 		t.Fatal("the document must start empty")
 	}
 
-	h.view.signatureLoaded = true
-	h.view.settleSignature(cs)
+	h.view.commit(func() { h.view.signatureLoaded = true })
+	h.view.commit(func() { h.view.settleSignature(cs) })
 	if got := cs.richDoc.Text().PlainText(); got != wantSignedBody {
 		t.Fatalf("document = %q, want the signature once it loads", got)
 	}
 	if anchor, caret := cs.richDoc.Selection(); anchor != 0 || caret != 0 {
 		t.Fatalf("selection = (%d, %d), want the caret above the signature", anchor, caret)
 	}
-	h.view.settleSignature(cs)
+	h.view.commit(func() { h.view.settleSignature(cs) })
 	if strings.Count(cs.richDoc.Text().PlainText(), "-- \n") != 1 {
 		t.Fatal("the signature was added twice")
 	}
 
 	// Text the user already typed is never overwritten.
 	cs.richDoc.SetText(richtext.NewText("mine"))
-	h.view.settleSignature(cs)
+	h.view.commit(func() { h.view.settleSignature(cs) })
 	if got := cs.richDoc.Text().PlainText(); got != "mine" {
 		t.Fatalf("document = %q, a late signature overwrote typed text", got)
 	}
@@ -595,10 +604,11 @@ func TestRichSendKeepsTheMarkerRules(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	cs.to, cs.subject = "bob@example.test", "Rich"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Rich")
 	cs.richDoc.SetText(richtext.NewText("Hello"))
 	h.provider.SendFn = func() error { return appmail.ErrSendOutcomeUnknown }
-	h.view.submitComposer()
+	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status == composerOutcomeUnknown }, "unknown outcome")
 	if _, found := h.cache.Pending(); !found {
 		t.Fatal("an uncertain rich send lost its marker")
@@ -652,14 +662,14 @@ func requireRichControls(t *testing.T, tt *ui.Tester, disabled bool) {
 
 // openRichLinkRowOnALink leaves the link row open on linked text, so Apply and
 // Remove are both shown.
-func openRichLinkRowOnALink(t *testing.T, tt *ui.Tester, cs *composerState) {
+func openRichLinkRowOnALink(t *testing.T, h *mailTestHarness, tt *ui.Tester, cs *composerState) {
 	t.Helper()
 	cs.richDoc.SetText(richtext.NewText("Hello world"))
 	cs.richDoc.SetSelection(0, 5)
 	cs.richDoc.SetLink("https://example.test/page")
-	cs.openRichLink()
+	h.view.commit(cs.openRichLink)
 	tt.Frame()
-	if !cs.linkOpen || cs.linkURL == "" {
+	if !cs.linkOpen || cs.linkURL.Peek() == "" {
 		t.Fatal("the link row did not open on the link")
 	}
 }
@@ -668,15 +678,15 @@ func TestRichControlsGoInertWhileTheMessageIsSending(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	openRichLinkRowOnALink(t, tt, cs)
+	openRichLinkRowOnALink(t, h, tt, cs)
 	requireRichControls(t, tt, false)
 
-	cs.inFlight = true
+	h.view.commit(func() { cs.inFlight = true })
 	requireRichControls(t, tt, true)
-	requireRichEditorRefusesInput(t, tt, cs)
+	requireRichEditorRefusesInput(t, h, tt, cs)
 
-	cs.inFlight = false
-	openRichLinkRowOnALink(t, tt, cs)
+	h.view.commit(func() { cs.inFlight = false })
+	openRichLinkRowOnALink(t, h, tt, cs)
 	requireRichControls(t, tt, false)
 }
 
@@ -684,22 +694,23 @@ func TestRichControlsGoInertWhileASendIsUnresolved(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
-	cs.to, cs.subject = "bob@example.test", "Rich"
-	openRichLinkRowOnALink(t, tt, cs)
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Rich")
+	openRichLinkRowOnALink(t, h, tt, cs)
 	h.provider.SendFn = func() error { return appmail.ErrSendOutcomeUnknown }
-	h.view.submitComposer()
+	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status == composerOutcomeUnknown && h.view.pendingSend != nil }, "unresolved send")
-	cs.openRichLink()
-	cs.linkURL = "https://example.test/page"
+	h.view.commit(cs.openRichLink)
+	cs.linkURL.Set("https://example.test/page")
 	requireRichControls(t, tt, true)
-	requireRichEditorRefusesInput(t, tt, cs)
+	requireRichEditorRefusesInput(t, h, tt, cs)
 }
 
 // requireRichEditorRefusesInput types into the editor and presses the link
 // shortcut. A read-only editor keeps its document and opens no link row.
-func requireRichEditorRefusesInput(t *testing.T, tt *ui.Tester, cs *composerState) {
+func requireRichEditorRefusesInput(t *testing.T, h *mailTestHarness, tt *ui.Tester, cs *composerState) {
 	t.Helper()
-	cs.closeRichLink()
+	h.view.commit(cs.closeRichLink)
 	before := cs.richDoc.Text().PlainText()
 	if err := tt.Click("Rich text message"); err != nil {
 		t.Fatalf("focus the editor: %v", err)
@@ -763,11 +774,11 @@ func TestClickingALinkWhileComposingOpensNothing(t *testing.T) {
 	}
 	x := editor.Bounds.X + (start.X+end.X)/2
 	y := editor.Bounds.Y + start.Y + start.H/2
-	tt.Move(x, y)
-	if tt.Cursor() != ui.CursorPointer {
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	if tt.Cursor() != style.CursorPointer {
 		t.Fatalf("the pointer over the link is %v, want the link pointer; the click would miss", tt.Cursor())
 	}
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if cs.richDoc.Text().AttributesAt(0).Link != link {
 		t.Fatal("the click removed the link under test")
@@ -785,8 +796,9 @@ func TestCheckDraftsLeavesRichModeForTheFoundDraft(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil }, "creation marker loaded")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := h.view.composer
-	cs.to, cs.subject = "bob@example.test", "Plan"
-	cs.body = "stale plain body"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Plan")
+	cs.body.Set("stale plain body")
 	switchToRich(t, h, tt)
 	cs.richDoc.SetText(richtext.NewText("Edited in rich text"))
 	cs.richDoc.SetSelection(0, 6)
@@ -803,11 +815,11 @@ func TestCheckDraftsLeavesRichModeForTheFoundDraft(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft == nil && cs.bound }, "found draft bound")
 	tt.Frame()
 
-	if cs.richMode || cs.richDoc != nil || cs.formatChoice != formatPlain {
-		t.Fatalf("a bound draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice)
+	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
+		t.Fatalf("a bound draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice.Peek())
 	}
-	if cs.body != "Edited in rich text" {
-		t.Fatalf("plain body = %q, want the text typed in rich mode", cs.body)
+	if cs.body.Peek() != "Edited in rich text" {
+		t.Fatalf("plain body = %q, want the text typed in rich mode", cs.body.Peek())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleTextField, "Plain-text message"); !ok {
 		t.Errorf("the plain-text editor is not shown; texts=%q", tt.Texts())
@@ -832,11 +844,11 @@ func TestFillFromDraftLeavesRichMode(t *testing.T) {
 	openComposer(t, h, tt, "New mail", composerNewMessage)
 	cs := switchToRich(t, h, tt)
 	cs.richDoc.SetText(richtext.NewText("rich text before the reload"))
-	cs.fillFromDraft(draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body"))
-	if cs.richMode || cs.richDoc != nil || cs.formatChoice != formatPlain {
-		t.Fatalf("a reloaded draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice)
+	h.view.commit(func() { cs.fillFromDraft(draftContent(t, []string{"bob@example.test"}, "Plan", "Reloaded body")) })
+	if cs.richMode || cs.richDoc != nil || cs.formatChoice.Peek() != formatPlain {
+		t.Fatalf("a reloaded draft kept the rich editor: rich=%v doc=%v choice=%d", cs.richMode, cs.richDoc != nil, cs.formatChoice.Peek())
 	}
-	if cs.body != "Reloaded body" || cs.subject != "Plan" {
-		t.Fatalf("composer = body %q subject %q, want the reloaded draft", cs.body, cs.subject)
+	if cs.body.Peek() != "Reloaded body" || cs.subject.Peek() != "Plan" {
+		t.Fatalf("composer = body %q subject %q, want the reloaded draft", cs.body.Peek(), cs.subject.Peek())
 	}
 }

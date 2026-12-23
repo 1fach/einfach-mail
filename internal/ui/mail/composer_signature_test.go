@@ -44,7 +44,7 @@ func newSignedMailHarness(t *testing.T, signature string) (*mailTestHarness, *ui
 	h.restartView(h.workflow)
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(func() { h.view.Close() })
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
@@ -88,15 +88,15 @@ func TestComposerInsertsSignatureOnceInEveryMode(t *testing.T) {
 			h, tt := newSignedMailHarness(t, syntheticSignatureText)
 
 			openComposer(t, h, tt, tc.open, tc.mode)
-			if got := h.view.composer.body; got != wantSignedBody {
+			if got := h.view.composer.body.Peek(); got != wantSignedBody {
 				t.Fatalf("composer body = %q, want %q", got, wantSignedBody)
 			}
 			// More frames and a background reload never insert it again.
 			for range 3 {
 				tt.Frame()
 			}
-			if got := strings.Count(h.view.composer.body, "-- \n"); got != 1 {
-				t.Fatalf("delimiter count = %d, want 1; body=%q", got, h.view.composer.body)
+			if got := strings.Count(h.view.composer.body.Peek(), "-- \n"); got != 1 {
+				t.Fatalf("delimiter count = %d, want 1; body=%q", got, h.view.composer.body.Peek())
 			}
 
 			// Closing and opening again starts a fresh composer with one signature.
@@ -107,7 +107,7 @@ func TestComposerInsertsSignatureOnceInEveryMode(t *testing.T) {
 				t.Fatal("composer still open after Cancel")
 			}
 			openComposer(t, h, tt, tc.open, tc.mode)
-			if got := h.view.composer.body; got != wantSignedBody {
+			if got := h.view.composer.body.Peek(); got != wantSignedBody {
 				t.Fatalf("reopened composer body = %q, want %q", got, wantSignedBody)
 			}
 		})
@@ -119,7 +119,7 @@ func TestComposerEmptySignatureAddsNothing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, tt := newSignedMailHarness(t, "")
 			openComposer(t, h, tt, tc.open, tc.mode)
-			if got := h.view.composer.body; got != "" {
+			if got := h.view.composer.body.Peek(); got != "" {
 				t.Fatalf("composer body = %q, want empty for an account with no signature", got)
 			}
 		})
@@ -163,12 +163,13 @@ func TestComposerSendsTheBodyAsTheUserLeftIt(t *testing.T) {
 				h, tt := newSignedMailHarness(t, syntheticSignatureText)
 				openComposer(t, h, tt, tc.open, tc.mode)
 				cs := h.view.composer
-				cs.body = e.edit(cs.body)
+				cs.body.Set(e.edit(cs.body.Peek()))
 				switch tc.mode {
 				case composerNewMessage:
-					cs.to, cs.subject = "to@example.test", "Synthetic subject"
+					cs.to.Set("to@example.test")
+					cs.subject.Set("Synthetic subject")
 				case composerForward:
-					cs.to = "fwd@example.test"
+					cs.to.Set("fwd@example.test")
 				}
 				tt.Frame()
 
@@ -200,16 +201,16 @@ func TestComposerSkipsSignatureWhileASendNeedsResolution(t *testing.T) {
 		t.Fatalf("stage pending send: %v", err)
 	}
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded && h.view.pendingSend != nil }, "pending send and signature loaded")
 
-	h.view.openNewComposer()
+	h.view.commit(h.view.openNewComposer)
 	if h.view.composer == nil {
 		t.Fatal("composer did not open")
 	}
-	if got := h.view.composer.body; got != "" {
+	if got := h.view.composer.body.Peek(); got != "" {
 		t.Fatalf("composer body = %q, want empty while a send needs resolution", got)
 	}
 }
@@ -237,7 +238,7 @@ func newGatedSignatureHarness(t *testing.T) (*mailTestHarness, *ui.Tester, chan 
 	cache := &gatedSignatureCache{MailCache: h.cache, gate: gate}
 	workflow := appmail.NewMailWorkflow(h.accountID, h.provider, cache, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
 	h.restartView(workflow)
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	t.Cleanup(func() { h.view.Close() })
 	h.waitSynced(t, tt)
 	return h, tt, gate
@@ -249,18 +250,18 @@ func TestComposerOpenedBeforeTheSignatureLoadsGetsItOnceWhenUntouched(t *testing
 	if err := tt.Click("New mail"); err != nil {
 		t.Fatalf("open composer: %v", err)
 	}
-	if got := h.view.composer.body; got != "" {
+	if got := h.view.composer.body.Peek(); got != "" {
 		t.Fatalf("body before the signature loads = %q, want empty", got)
 	}
 	close(gate)
-	waitMailUntil(t, tt, func() bool { return h.view.composer.body != "" }, "signature applied to the open composer")
-	if got := h.view.composer.body; got != wantSignedBody {
+	waitMailUntil(t, tt, func() bool { return h.view.composer.body.Peek() != "" }, "signature applied to the open composer")
+	if got := h.view.composer.body.Peek(); got != wantSignedBody {
 		t.Fatalf("body after the signature loads = %q, want %q", got, wantSignedBody)
 	}
 	for range 3 {
 		tt.Frame()
 	}
-	if got := h.view.composer.body; got != wantSignedBody {
+	if got := h.view.composer.body.Peek(); got != wantSignedBody {
 		t.Fatalf("body after more frames = %q, want it unchanged", got)
 	}
 }
@@ -271,11 +272,11 @@ func TestComposerSignatureLoadingLateNeverOverwritesTypedText(t *testing.T) {
 	if err := tt.Click("New mail"); err != nil {
 		t.Fatalf("open composer: %v", err)
 	}
-	h.view.composer.body = "Synthetic note"
+	h.view.composer.body.Set("Synthetic note")
 	close(gate)
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature loaded")
 	tt.Frame()
-	if got := h.view.composer.body; got != "Synthetic note" {
+	if got := h.view.composer.body.Peek(); got != "Synthetic note" {
 		t.Fatalf("body = %q, want the typed text kept as is", got)
 	}
 }
@@ -284,14 +285,14 @@ func TestComposerOpensCleanWhenTheSignatureCannotBeLoaded(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	h.cache.Fail("LoadSignature", errors.New("synthetic cache failure"))
 	h.restartView(h.workflow)
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	waitMailUntil(t, tt, func() bool { return h.view.signatureLoaded }, "signature load settled")
 
 	if err := tt.Click("New mail"); err != nil {
 		t.Fatalf("open composer: %v", err)
 	}
-	if got := h.view.composer.body; got != "" {
+	if got := h.view.composer.body.Peek(); got != "" {
 		t.Fatalf("body = %q, want empty when the signature cannot be read", got)
 	}
 }
@@ -323,7 +324,7 @@ func TestComposerTypingLandsAboveTheSignature(t *testing.T) {
 			tt.Type("Synthetic note")
 			tt.Frame()
 			want := "Synthetic note" + wantSignedBody
-			if got := h.view.composer.body; got != want {
+			if got := h.view.composer.body.Peek(); got != want {
 				t.Fatalf("body = %q, want the typed text above the signature: %q", got, want)
 			}
 		})

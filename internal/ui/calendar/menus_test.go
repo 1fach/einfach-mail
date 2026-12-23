@@ -19,14 +19,62 @@ import (
 func (h *harness) rightClick(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleButton, name).Bounds
-	h.tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	h.tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Frame()
+}
+
+// menu returns the labels of the items of the menu shown, "-" for a
+// separator, or nil while none shows. The window draws its menus.
+func (h *harness) menu() []string {
+	var labels []string
+	for _, item := range h.menuEntries() {
+		if item.Role == ui.RoleSeparator {
+			labels = append(labels, "-")
+		} else {
+			labels = append(labels, item.Name)
+		}
+	}
+	return labels
+}
+
+func (h *harness) menuEntries() []ui.AccessInfo {
+	var panel ui.Rect
+	var entries []ui.AccessInfo
+	open := false
+	for _, info := range h.tt.AccessAll() {
+		switch {
+		case info.Role == ui.RoleMenu:
+			panel, open = info.Bounds, true
+		case !open:
+		case info.Role == ui.RoleMenuItem:
+			entries = append(entries, info)
+		case info.Role == ui.RoleSeparator && info.Bounds.Y >= panel.Y && info.Bounds.Y < panel.Y+panel.H &&
+			info.Bounds.X >= panel.X && info.Bounds.X < panel.X+panel.W:
+			entries = append(entries, info)
+		}
+	}
+	return entries
+}
+
+// menuItem returns the item of the menu shown that is labeled label.
+func (h *harness) menuItem(label string) (ui.AccessInfo, bool) {
+	for _, item := range h.menuEntries() {
+		if item.Role == ui.RoleMenuItem && item.Name == label {
+			return item, true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
+func (h *harness) closeMenu() {
+	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
 }
 
 // requireMenu fails unless the menu shown lists exactly want.
 func (h *harness) requireMenu(want ...string) {
 	h.t.Helper()
-	if got := h.tt.Menu(); !slices.Equal(got, want) {
+	if got := h.menu(); !slices.Equal(got, want) {
 		h.t.Fatalf("menu = %q, want %q", got, want)
 	}
 }
@@ -35,19 +83,22 @@ func (h *harness) requireMenu(want ...string) {
 // be chosen.
 func (h *harness) requireDisabledItem(label string) {
 	h.t.Helper()
-	if !slices.Contains(h.tt.Menu(), label) {
-		h.t.Fatalf("menu %q has no %q", h.tt.Menu(), label)
+	item, ok := h.menuItem(label)
+	if !ok {
+		h.t.Fatalf("menu %q has no %q", h.menu(), label)
 	}
-	if err := h.tt.ChooseMenuItem(label); err == nil {
-		h.t.Fatalf("%q was chosen although it must be disabled", label)
+	if !item.Disabled {
+		h.t.Fatalf("%q can be chosen although it must be disabled", label)
 	}
 }
 
 func (h *harness) chooseItem(label string) {
 	h.t.Helper()
-	if err := h.tt.ChooseMenuItem(label); err != nil {
-		h.t.Fatalf("choose %q: %v; menu=%q", label, err, h.tt.Menu())
+	item, ok := h.menuItem(label)
+	if !ok || item.Disabled {
+		h.t.Fatalf("cannot choose %q; menu=%q", label, h.menu())
 	}
+	h.tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 	h.tt.Frame()
 }
 
@@ -94,7 +145,7 @@ func TestEmptySlotMenuStartsAnEventAtTheClickedDayAndHour(t *testing.T) {
 	h.waitSynced()
 
 	x, y := h.slotPoint("Tuesday, January 8", 14)
-	h.tt.RightClickAt(x, y)
+	h.tt.RightClickAt(ui.Point{X: x, Y: y})
 	h.tt.Frame()
 	h.requireMenu("New event…", "New all-day event…", "-", "Go to Today", "Sync calendars")
 	h.chooseItem("New event…")
@@ -115,7 +166,7 @@ func TestEmptySlotMenuStartsAnEventAtTheClickedDayAndHour(t *testing.T) {
 func (h *harness) rightClickSlot(day string, hour int) {
 	h.t.Helper()
 	x, y := h.slotPoint(day, hour)
-	h.tt.RightClickAt(x, y)
+	h.tt.RightClickAt(ui.Point{X: x, Y: y})
 	h.tt.Frame()
 }
 
@@ -158,7 +209,7 @@ func TestMenuOffersOnlyWhatTheEventAndAccountAllow(t *testing.T) {
 		h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
 		h.rightClick(invitationRow)
 		h.requireMenu("Open details")
-		h.tt.CloseMenu()
+		h.closeMenu()
 		h.rightClick(meetingRow)
 		h.requireMenu("Open details", "Edit event…", "-", "Delete event…")
 		h.requireDisabledItem("Edit event…")
@@ -187,14 +238,14 @@ func TestEditAndDeleteAreDisabledUntilTheViewMayWrite(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic own") })
-	h.cal.writeReadiness = appshared.CalendarAccountSyncRequired
+	h.change(func() { h.cal.writeReadiness = appshared.CalendarAccountSyncRequired })
 	h.tt.Frame()
 
 	h.rightClick("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic own")
 	h.requireMenu("Open details", "Edit event…", "-", "Delete event…")
 	h.requireDisabledItem("Edit event…")
 	h.requireDisabledItem("Delete event…")
-	h.tt.CloseMenu()
+	h.closeMenu()
 
 	h.rightClickSlot("Tuesday, January 8", 14)
 	h.requireDisabledItem("New event…")
@@ -241,7 +292,7 @@ func TestSlotMenuDisablesWhatDoesNotApply(t *testing.T) {
 	// The week shows today, so Go to Today has nothing to do.
 	h.rightClickSlot("Tuesday, January 8", 14)
 	h.requireDisabledItem("Go to Today")
-	h.tt.CloseMenu()
+	h.closeMenu()
 
 	h.click("Next week")
 	h.waitSynced()
@@ -252,7 +303,7 @@ func TestSlotMenuDisablesWhatDoesNotApply(t *testing.T) {
 	}
 
 	// A running sync disables Sync calendars until it ends.
-	h.cal.status = statusSyncing
+	h.change(func() { h.cal.status = statusSyncing })
 	h.rightClickSlot("Tuesday, January 8", 14)
 	h.requireDisabledItem("Sync calendars")
 }
@@ -305,7 +356,7 @@ func TestAllDayRowAndMonthDaysOpenTheMenuOfTheirDay(t *testing.T) {
 
 	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
 	thursday := h.mustHave(ui.RoleHeading, "Thursday, January 10").Bounds
-	h.tt.RightClickAt(thursday.X+thursday.W/2, grid.Y+wantDayHeaderHeight+wantAllDayRowHeight/2)
+	h.tt.RightClickAt(ui.Point{X: thursday.X + thursday.W/2, Y: grid.Y + wantDayHeaderHeight + wantAllDayRowHeight/2})
 	h.tt.Frame()
 	h.chooseItem("New all-day event…")
 	if comp := h.cal.composer; comp == nil || !comp.allDay || comp.start.Format(time.DateOnly) != "2030-01-10" {
@@ -316,7 +367,7 @@ func TestAllDayRowAndMonthDaysOpenTheMenuOfTheirDay(t *testing.T) {
 
 	h.switchTo("Month", PeriodMonth)
 	number := h.mustHave(ui.RoleButton, "Tuesday, January 15").Bounds
-	h.tt.RightClickAt(number.X+number.W+40, number.Y+number.H/2)
+	h.tt.RightClickAt(ui.Point{X: number.X + number.W + 40, Y: number.Y + number.H/2})
 	h.tt.Frame()
 	h.requireMenu("New event…", "New all-day event…", "-", "Go to Today", "Sync calendars")
 	h.chooseItem("New event…")
@@ -331,9 +382,9 @@ func TestMonthPaddingDaysHaveNoMenu(t *testing.T) {
 	h.waitSynced()
 	h.switchTo("Month", PeriodMonth)
 	number := h.mustHave(ui.RoleButton, "Monday, December 31, outside the shown month").Bounds
-	h.tt.RightClickAt(number.X+number.W+40, number.Y+number.H/2)
+	h.tt.RightClickAt(ui.Point{X: number.X + number.W + 40, Y: number.Y + number.H/2})
 	h.tt.Frame()
-	if got := h.tt.Menu(); len(got) != 0 {
+	if got := h.menu(); len(got) != 0 {
 		t.Fatalf("a day outside the shown month offers %q", got)
 	}
 }
@@ -342,14 +393,14 @@ func TestEveryEventSurfaceHasTheEventMenu(t *testing.T) {
 	h := newOverflowHarness(t)
 	h.rightClick("Monday, January 7, All day, Mon one")
 	h.requireMenu("Open details", "Edit event…", "-", "Delete event…")
-	h.tt.CloseMenu()
+	h.closeMenu()
 
 	h.click("Agenda")
-	row, ok := h.tt.AccessByRole(ui.RoleOption, "Tuesday, January 8, 09:00 UTC–10:00 UTC, Standup")
+	row, ok := h.tt.AccessByRole(ui.RoleListItem, "Tuesday, January 8, 09:00 UTC–10:00 UTC, Standup")
 	if !ok {
 		t.Fatalf("no agenda row; texts=%q", h.tt.Texts())
 	}
-	h.tt.RightClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	h.tt.RightClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	h.tt.Frame()
 	h.requireMenu("Open details", "Edit event…", "-", "Delete event…")
 }
@@ -382,9 +433,9 @@ func TestKeyboardOpensAndDrivesTheEventMenu(t *testing.T) {
 	h.tt.Frame()
 	// The first item has the focus when the menu opens, so Down reaches Edit event….
 	if h.cal.composer == nil || !h.cal.composer.edit {
-		t.Fatalf("Down and Enter did not choose Edit event…; menu=%q", h.tt.Menu())
+		t.Fatalf("Down and Enter did not choose Edit event…; menu=%q", h.menu())
 	}
-	if got := h.tt.Menu(); len(got) != 0 {
+	if got := h.menu(); len(got) != 0 {
 		t.Errorf("the menu stays open after choosing: %q", got)
 	}
 }
@@ -439,11 +490,11 @@ func TestTheCurrentTimeLineAndDotLetARightClickReachTheSlotUnderThem(t *testing.
 		"line": {line.X + line.W/2, line.Y + line.H/2},
 		"dot":  {line.X + 3, line.Y + line.H + 2},
 	} {
-		h.tt.RightClickAt(point[0], point[1])
+		h.tt.RightClickAt(ui.Point{X: point[0], Y: point[1]})
 		h.tt.Frame()
-		if got := h.tt.Menu(); len(got) == 0 || got[0] != "New event…" {
+		if got := h.menu(); len(got) == 0 || got[0] != "New event…" {
 			t.Errorf("a right-click on the now %s opens %q, want the slot menu", name, got)
 		}
-		h.tt.CloseMenu()
+		h.closeMenu()
 	}
 }

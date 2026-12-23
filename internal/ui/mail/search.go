@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -55,9 +56,10 @@ const (
 // private user input: it lives only here and in the run's SearchQuery, and no
 // notice, log or error repeats it.
 type searchState struct {
-	// text is bound to the search field.
+	// text is what the search field holds, and input what the field edits. It
+	// follows text.
 	text     string
-	field    ui.Handle
+	input    *ui.Signal[string]
 	lastText string
 
 	// gen identifies the current run. Every callback that carries an older
@@ -364,9 +366,6 @@ func (v *View) escapeSearch() {
 	v.returnToMessageList()
 }
 
-// focusSearch moves focus to the field with its text selected.
-func (v *View) focusSearch() { v.search.field.SelectAll() }
-
 func resultCount(n int) string {
 	if n == 1 {
 		return "1 result"
@@ -427,33 +426,34 @@ func (v *View) searchStatusText() string {
 // buildSearchStatus says where the shown results come from, under the header
 // strip, and says when the results are capped. It builds nothing without a
 // search to describe.
-func (v *View) buildSearchStatus(c *ui.Context, p theme.Palette) {
-	status := v.searchStatusText()
-	capped := len(v.search.hits) >= appmail.MaxSearchHits
-	if status == "" && !capped {
-		return
-	}
-	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM).Gap(theme.SpaceXS).Children(func() {
-		if status != "" {
-			ui.Text(c.Key("mail-search-status"), status).
-				Role(ui.RoleStatus).
-				FontSize(theme.Caption(c)).
-				TextColor(p.TextMuted)
-		}
-		if capped {
-			ui.Text(c.Key("mail-search-capped"), searchCappedText).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-		}
+func (v *View) buildSearchStatus() {
+	hasStatus := func() bool { return v.searchStatusText() != "" }
+	capped := func() bool { return len(v.search.hits) >= appmail.MaxSearchHits }
+	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+	v.show(func() bool { return hasStatus() || capped() }, func() {
+		ui.Column().Key("mail-search-header").Style(s.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), s.Gap(theme.SpaceXS)).Children(func() {
+			v.show(hasStatus, func() {
+				ui.Text(live(v, v.searchStatusText)).Key("mail-search-status").
+					Role(ui.RoleStatus).
+					Style(caption)
+			})
+			v.show(capped, func() {
+				ui.Text(searchCappedText).Key("mail-search-capped").Style(caption)
+			})
+		})
 	})
 }
 
 var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 
-// buildSearchMoreRow is the paging row below the results.
-func (v *View) buildSearchMoreRow(c *ui.Context) {
-	if _, ok := v.search.next.Get(); !ok || v.search.phase != searchDone {
-		return
-	}
-	ui.Button(c.Key("mail-search-more"), searchMoreLabel).
-		Disabled(v.search.loadingMore).
-		OnClick(v.searchMore)
+// searchHasMore reports whether a paging row stands below the results.
+func (v *View) searchHasMore() bool {
+	_, ok := v.search.next.Get()
+	return ok && v.search.phase == searchDone
+}
+
+func (v *View) buildSearchMoreRow() {
+	ui.Button(searchMoreLabel).Key("mail-search-more").
+		Disabled(live(v, func() bool { return v.search.loadingMore })).
+		OnClick(v.act(v.searchMore))
 }

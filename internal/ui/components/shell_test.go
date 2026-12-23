@@ -11,33 +11,37 @@ import (
 
 // shellApp is the state a test window shows.
 type shellApp struct {
+	revision
 	translucent bool
 	collapsed   bool
 	mode        NavigationMode
-	navModes    []NavigationMode
-	titleModes  []NavigationMode
+	navBuilds   int
+	mainBuilds  int
+	titleMode   NavigationMode
 }
 
-func (a *shellApp) view(c *ui.Context) {
-	theme.Install(c, a.translucent)
-	a.mode = Shell(c, ShellSpec{
-		TranslucentNav:   a.translucent,
-		SidebarCollapsed: a.collapsed,
-		TitleBar: func(mode NavigationMode) {
-			a.titleModes = append(a.titleModes, mode)
-			TitleBar(c, TitleBarSpec{ID: "shell-title", Title: "Shell"})
+func (a *shellApp) view() {
+	theme.Install(Fixed(theme.AppearanceSystem), Fixed(a.translucent))
+	mode := Shell(ShellSpec{
+		TranslucentNav:   Fixed(a.translucent),
+		SidebarCollapsed: following(&a.revision, func() bool { return a.collapsed }),
+		TitleBar: func(mode func() NavigationMode) {
+			ui.Watch(mode, func(now, _ NavigationMode) { a.titleMode = now })
+			TitleBar(TitleBarSpec{ID: "shell-title", Title: Fixed("Shell")})
 		},
 		Rail: func() {
-			AppRail(c, AppRailSpec{ID: "shell-rail", Label: "Destinations"})
+			AppRail(AppRailSpec{ID: "shell-rail", Label: "Destinations"})
 		},
-		Navigation: func(mode NavigationMode) {
-			a.navModes = append(a.navModes, mode)
-			ui.Text(c, "Navigation contents")
+		Navigation: func() {
+			a.navBuilds++
+			ui.Text("Navigation contents")
 		},
-		Content: func(NavigationMode) {
-			ui.Text(c, "Main contents")
+		Content: func(func() NavigationMode) {
+			a.mainBuilds++
+			ui.Text("Main contents")
 		},
 	})
+	ui.Watch(mode, func(now, _ NavigationMode) { a.mode = now })
 }
 
 func TestNavigationModeSwitchesAtTheBreakpoint(t *testing.T) {
@@ -67,12 +71,14 @@ func TestNavigationModeWidths(t *testing.T) {
 	}{{1}, {1.25}, {1.5}} {
 		t.Run(fmt.Sprintf("%vx", tc.scale), func(t *testing.T) {
 			var expanded, rail, collapsed, atBreakpoint, besideRail float32
-			view := func(c *ui.Context) {
-				theme.Install(c, false)
-				expanded, rail, collapsed = NavExpanded.Width(c), NavRail.Width(c), NavCollapsed.Width(c)
-				atBreakpoint, besideRail = ContentWidth(c, ExpandedMinWindowWidth), ContentWidth(c, 640)
+			view := func() {
+				ui.Text(func() string {
+					expanded, rail, collapsed = NavExpanded.Width(), NavRail.Width(), NavCollapsed.Width()
+					atBreakpoint, besideRail = ContentWidth(ExpandedMinWindowWidth), ContentWidth(640)
+					return "widths"
+				})
 			}
-			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: tc.scale}})
+			newTester(t, view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: tc.scale}})
 			if want := RailWidth*tc.scale + ExpandedPaneWidth; expanded != want {
 				t.Errorf("rail and sidebar = %v, want %v: the sidebar keeps its width at every text size", expanded, want)
 			}
@@ -99,7 +105,7 @@ func TestNavigationModeWidths(t *testing.T) {
 func TestShellLaysOutTheLFrameAtWideAndCompactSizes(t *testing.T) {
 	tests := []struct {
 		name      string
-		width     int
+		width     float32
 		wantMode  NavigationMode
 		sidebar   float32
 		wantSplit bool
@@ -115,7 +121,7 @@ func TestShellLaysOutTheLFrameAtWideAndCompactSizes(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				app := &shellApp{}
-				tt := ui.NewTesterWith(app.view, tc.width, 800, ui.TesterOptions{Dark: dark})
+				tt := openWindow(t, app.view, tc.width, 800, ui.TesterOptions{Dark: dark})
 				if app.mode != tc.wantMode {
 					t.Errorf("mode = %v, want %v", app.mode, tc.wantMode)
 				}
@@ -132,7 +138,7 @@ func TestShellLaysOutTheLFrameAtWideAndCompactSizes(t *testing.T) {
 					t.Fatal("no main landmark")
 				}
 				titleH := theme.TitleBarHeight
-				if bar.Bounds.X != 0 || bar.Bounds.Y != 0 || bar.Bounds.W != float32(tc.width) || bar.Bounds.H != titleH {
+				if bar.Bounds.X != 0 || bar.Bounds.Y != 0 || bar.Bounds.W != tc.width || bar.Bounds.H != titleH {
 					t.Errorf("title bar = %+v, want the full width at the top, %v tall", bar.Bounds, titleH)
 				}
 				if rail.Bounds.X != 0 || rail.Bounds.Y != titleH || rail.Bounds.W != RailWidth || rail.Bounds.H != 800-titleH {
@@ -149,7 +155,7 @@ func TestShellLaysOutTheLFrameAtWideAndCompactSizes(t *testing.T) {
 					}
 					wantContentX += tc.sidebar
 				}
-				if main.Bounds.X != wantContentX || main.Bounds.W != float32(tc.width)-wantContentX || main.Bounds.H != 800-titleH {
+				if main.Bounds.X != wantContentX || main.Bounds.W != tc.width-wantContentX || main.Bounds.H != 800-titleH {
 					t.Errorf("content = %+v, want x=%v taking the rest of the width", main.Bounds, wantContentX)
 				}
 				if !tt.HasText("Main contents") || tt.HasText("Navigation contents") != hasNav {
@@ -162,7 +168,7 @@ func TestShellLaysOutTheLFrameAtWideAndCompactSizes(t *testing.T) {
 
 func TestShellCollapsesTheSidebarOnlyWhereItHasRoom(t *testing.T) {
 	app := &shellApp{collapsed: true}
-	tt := ui.NewTester(app.view, 1280, 800)
+	tt := openWindow(t, app.view, 1280, 800)
 	if app.mode != NavCollapsed {
 		t.Fatalf("mode = %v, want the collapsed sidebar", app.mode)
 	}
@@ -173,15 +179,16 @@ func TestShellCollapsesTheSidebarOnlyWhereItHasRoom(t *testing.T) {
 	if main.Bounds.X != RailWidth || main.Bounds.W != 1280-RailWidth {
 		t.Errorf("content = %+v, want it to take the sidebar's room", main.Bounds)
 	}
-	if got := app.titleModes[len(app.titleModes)-1]; got != NavCollapsed {
-		t.Errorf("title bar built for %v, want the collapsed mode", got)
+	if app.titleMode != NavCollapsed {
+		t.Errorf("the title bar reads the mode %v, want the collapsed mode", app.titleMode)
 	}
-	tt.SetSize(640, 800)
+	tt.Resize(640, 800)
 	if app.mode != NavRail {
 		t.Errorf("a narrow window reports %v, want the rail whatever the user chose", app.mode)
 	}
 	app.collapsed = false
-	tt.SetSize(1280, 800)
+	app.commit(tt)
+	tt.Resize(1280, 800)
 	if app.mode != NavExpanded {
 		t.Errorf("expanded again = %v", app.mode)
 	}
@@ -192,20 +199,20 @@ func TestShellCollapsesTheSidebarOnlyWhereItHasRoom(t *testing.T) {
 
 func TestShellFollowsAWindowResize(t *testing.T) {
 	app := &shellApp{}
-	tt := ui.NewTester(app.view, 1280, 800)
+	tt := openWindow(t, app.view, 1280, 800)
 	if app.mode != NavExpanded {
 		t.Fatalf("mode at 1280 = %v", app.mode)
 	}
-	tt.SetSize(640, 800)
+	tt.Resize(640, 800)
 	if app.mode != NavRail {
 		t.Errorf("mode at 640 = %v, want the rail", app.mode)
 	}
-	built := len(app.navModes)
+	built := app.navBuilds
 	tt.Frame()
-	if len(app.navModes) != built {
+	if app.navBuilds != built {
 		t.Errorf("the sidebar was built in a window too narrow for it")
 	}
-	tt.SetSize(1280, 800)
+	tt.Resize(1280, 800)
 	if app.mode != NavExpanded {
 		t.Errorf("mode back at 1280 = %v, want the expanded pane", app.mode)
 	}
@@ -226,7 +233,7 @@ func TestShellPaintsOpaqueContentOverATranslucentNavigation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := &shellApp{translucent: tc.translucent}
-			tt := ui.NewTester(app.view, 1280, 800)
+			tt := openWindow(t, app.view, 1280, 800)
 			tt.SetVibrancy(tc.vibrancy)
 			tt.Frame()
 			// A pixel in the sidebar that no text covers, and one in the
@@ -246,7 +253,7 @@ func TestShellPaintsOpaqueContentOverATranslucentNavigation(t *testing.T) {
 func TestShellSeparatesTheSidebarFromTheContentWithAHairline(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
-		tt := ui.NewTesterWith((&shellApp{}).view, 1280, 800, ui.TesterOptions{Dark: dark})
+		tt := openWindow(t, (&shellApp{}).view, 1280, 800, ui.TesterOptions{Dark: dark})
 		img := tt.Image()
 		edge := int(RailWidth+ExpandedPaneWidth) - 1
 		line, inside := img.RGBAAt(edge, 600), img.RGBAAt(edge-12, 600)
@@ -260,7 +267,7 @@ func TestShellUsesTheThemesSurfaces(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
 		app := &shellApp{}
-		tt := ui.NewTesterWith(app.view, 1280, 800, ui.TesterOptions{Dark: dark})
+		tt := openWindow(t, app.view, 1280, 800, ui.TesterOptions{Dark: dark})
 		img := tt.Image()
 		nav, content := img.RGBAAt(int(RailWidth)+20, 600), img.RGBAAt(800, 600)
 		rail := img.RGBAAt(10, 600)
@@ -273,5 +280,45 @@ func TestShellUsesTheThemesSurfaces(t *testing.T) {
 		if content.R != p.Content.R || content.G != p.Content.G || content.B != p.Content.B {
 			t.Errorf("dark=%v content pixel %+v, want %+v", dark, content, p.Content)
 		}
+	}
+}
+
+func TestShellKeepsItsContentWhileTheSidebarComesAndGoes(t *testing.T) {
+	app := &shellApp{}
+	tt := openWindow(t, app.view, 1280, 800)
+	app.collapsed = true
+	app.commit(tt)
+	tt.Resize(640, 800)
+	app.collapsed = false
+	app.commit(tt)
+	tt.Resize(1280, 800)
+	if app.mainBuilds != 1 {
+		t.Errorf("the content was built %d times, want it to stay", app.mainBuilds)
+	}
+	if app.navBuilds != 2 {
+		t.Errorf("the sidebar was built %d times, want once each time it showed", app.navBuilds)
+	}
+}
+
+func TestShellLeavesOutTheSidebarOfASectionWithoutOne(t *testing.T) {
+	hide := ui.NewSignal(true)
+	var mode func() NavigationMode
+	tt := newTester(t, func() {
+		mode = Shell(ShellSpec{
+			Navigation:     func() { ui.Text("Folders") },
+			HideNavigation: hide.Get,
+			Content:        func(func() NavigationMode) { ui.Text("Settings") },
+		})
+	}, 1280, 800)
+	if tt.HasText("Folders") {
+		t.Error("the sidebar shows in a section that has none")
+	}
+	if mode() != NavExpanded {
+		t.Errorf("mode = %v, want the window's own", mode())
+	}
+	hide.Set(false)
+	tt.Frame()
+	if !tt.HasText("Folders") {
+		t.Error("the sidebar did not come back")
 	}
 }

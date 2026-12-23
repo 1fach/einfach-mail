@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
@@ -19,13 +21,16 @@ type TitleBarSpec struct {
 	// ID is unique among siblings and keys the bar.
 	ID string
 	// Title is the window title.
-	Title string
+	Title func() string
 	// Leading builds an optional control before the title, such as the
 	// sidebar toggle.
 	Leading func()
+	// HideLeading leaves the leading control out while it has no use.
+	HideLeading func() bool
 	// Maximized says the window is maximized, so the middle caption button
-	// restores it instead of maximizing it.
-	Maximized bool
+	// restores it instead of maximizing it. It may ask the window: it is read
+	// again whenever the window's size changes.
+	Maximized func() bool
 	// OnMinimize, OnMaximize, OnRestore and OnClose run the window's actions.
 	// The bar does not hold the window, so the app wires them to it. A button
 	// whose action is nil does nothing.
@@ -41,76 +46,100 @@ type TitleBarSpec struct {
 // Minimize and Maximize take a neutral wash on hover and Close alone turns red
 // with a white glyph. The Maximize button is marked as the window's maximize
 // button so Windows 11 can show its snap layouts over it.
-func TitleBar(c *ui.Context, s TitleBarSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Row(c.Key(s.ID)).
-		Height(theme.Scaled(c, theme.TitleBarHeight)).
-		Shrink(0).
-		AlignItems(ui.Center).
-		Background(p.Chrome).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+func TitleBar(spec TitleBarSpec) ui.Element {
+	p := theme.Of()
+	return ui.Row().Key(spec.ID).
 		Role(ui.RoleBanner).
 		// The label differs from the title it holds, so a screen reader does
 		// not read the title twice.
 		Label("Window title bar").
 		DragWindow().
+		Style(
+			s.Height(theme.Length(theme.TitleBarHeight)), s.NoShrink(true), s.Align(s.Center),
+			s.Background(p.Chrome), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider),
+		).
 		Children(func() {
-			titleInset := theme.SpaceXL - theme.SpaceXS
-			if s.Leading != nil {
-				ui.Row(c.Key("leading")).Shrink(0).AlignItems(ui.Center).PaddingStart(theme.SpaceS).Children(s.Leading)
-				titleInset = theme.SpaceS
-			}
-			ui.Text(c, s.Title).
-				Grow(1).
-				MinWidth(0).
-				SingleLine().
-				MarginStart(titleInset).
-				FontSize(theme.Body(c)).
-				Bold().
-				TextColor(p.Text)
-			captionButton(c, p, captionSpec{key: "minimize", label: "Minimize", icon: icons.WindowMinimize, onClick: s.OnMinimize})
-			if s.Maximized {
-				captionButton(c, p, captionSpec{key: "maximize", label: "Restore", icon: icons.WindowRestore, onClick: s.OnRestore, maximize: true})
-			} else {
-				captionButton(c, p, captionSpec{key: "maximize", label: "Maximize", icon: icons.WindowMaximize, onClick: s.OnMaximize, maximize: true})
-			}
-			captionButton(c, p, captionSpec{key: "close", label: "Close", icon: icons.Close, onClick: s.OnClose, close: true})
+			titleBarHeading(spec)
+			captionButtons(spec)
 		})
 }
 
-type captionSpec struct {
-	key, label string
-	icon       *ui.SVG
-	onClick    func()
-	// maximize marks the button as the window's maximize button and close
-	// gives it the red hover.
-	maximize, close bool
+// titleBarHeading builds the leading control and the title, which sits closer
+// to a control than to the window's edge.
+func titleBarHeading(spec TitleBarSpec) {
+	leads := func() bool { return spec.Leading != nil && !get(spec.HideLeading) }
+	ui.Show(leads, func() {
+		ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.PaddingStart(theme.SpaceS)).Children(spec.Leading)
+	})
+	ui.Text(orZero(spec.Title)).Style(
+		s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+		s.MarginStart(theme.SpaceXL-theme.SpaceXS), s.When(leads, s.MarginStart(theme.SpaceS)),
+		s.FontSize(theme.Body), s.FontWeight(s.Bold), s.TextColor(theme.Of().Text),
+	)
 }
 
-func captionButton(c *ui.Context, p theme.Palette, s captionSpec) {
-	btn := ui.ButtonBase(c.Key(s.key)).
-		Label(s.label).
-		Tooltip(s.label).
-		Width(theme.Scaled(c, theme.CaptionButtonWidth)).
-		Height(theme.Scaled(c, theme.TitleBarHeight)).
-		Shrink(0).
-		Padding(0)
-	if s.maximize {
-		btn.MaximizeButton()
+func captionButtons(spec TitleBarSpec) {
+	c := ui.Current()
+	p := theme.Of()
+	maximized := func() bool {
+		c.Size().Get()
+		return get(spec.Maximized)
 	}
-	glyph := p.Text
-	switch {
-	case s.close && (btn.Hovered() || btn.Pressed()):
-		btn.Background(p.CaptionClose)
-		glyph = p.OnCaptionClose
-	case btn.Hovered() || btn.Pressed():
-		btn.Background(p.Active)
+	wash := s.Of(s.Background(p.Active))
+	captionButton(captionSpec{key: "minimize", label: Fixed("Minimize"), icon: Fixed(icons.WindowMinimize), onClick: spec.OnMinimize, hover: wash})
+	captionButton(captionSpec{
+		key:   "maximize",
+		label: choose(maximized, "Restore", "Maximize"),
+		icon:  choose(maximized, icons.WindowRestore, icons.WindowMaximize),
+		onClick: func() {
+			action := spec.OnMaximize
+			if maximized() {
+				action = spec.OnRestore
+			}
+			if action != nil {
+				action()
+			}
+		},
+		hover: wash,
+	}).MaximizeButton()
+	captionButton(captionSpec{
+		key: "close", label: Fixed("Close"), icon: Fixed(icons.Close), onClick: spec.OnClose,
+		hover: s.Of(s.Background(p.CaptionClose), s.TextColor(p.OnCaptionClose)),
+	})
+}
+
+// choose returns a function giving yes while cond holds and no otherwise.
+func choose[T any](cond func() bool, yes, no T) func() T {
+	return func() T {
+		if cond() {
+			return yes
+		}
+		return no
 	}
-	if s.onClick != nil {
-		btn.OnClick(s.onClick)
+}
+
+type captionSpec struct {
+	key     string
+	label   func() string
+	icon    func() *ui.SVG
+	onClick func()
+	// hover is the look under the pointer and while pressed.
+	hover s.Attr
+}
+
+func captionButton(spec captionSpec) ui.Element {
+	btn := ui.ButtonBase().Key(spec.key).
+		Label(spec.label).
+		Tooltip(spec.label).
+		Style(
+			s.Width(theme.Length(theme.CaptionButtonWidth)), s.Height(theme.Length(theme.TitleBarHeight)),
+			s.NoShrink(true), s.Padding(0), s.TextColor(theme.Of().Text),
+			s.Hover(spec.hover), s.Pressed(spec.hover),
+		)
+	if spec.onClick != nil {
+		btn.OnClick(spec.onClick)
 	}
-	btn.Children(func() {
-		ui.Icon(c, s.icon).FontSize(theme.Scaled(c, captionGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
+	return btn.Children(func() {
+		ui.Icon(spec.icon).Style(s.FontSize(theme.Length(captionGlyphSize)), s.Margin(0, s.AutoMargin))
 	})
 }

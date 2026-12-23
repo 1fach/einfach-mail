@@ -86,7 +86,7 @@ func TestEwsFormIsAnInsetGroupWithOneRowPerField(t *testing.T) {
 
 func TestEwsAuthSchemeSegmentsAreDisabledWhileTheFormIsBusy(t *testing.T) {
 	view, tt := openEwsForm(t, &fakeProvider{})
-	view.busy = true
+	view.commit(func() { view.busy = true })
 	tt.Frame()
 	for _, label := range []string{"Basic", "NTLM", "Bearer"} {
 		seg, ok := tt.AccessByRole(ui.RoleRadio, label)

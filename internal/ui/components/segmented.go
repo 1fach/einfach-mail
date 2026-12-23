@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -39,79 +41,81 @@ type PillSegmentedSpec struct {
 	Label string
 	// Selected is the index of the chosen segment. The control writes a new
 	// choice to it, so keep it in app state.
-	Selected *int
-	Segments []PillSegment
+	Selected *ui.Signal[int]
+	Segments func() []PillSegment
+}
+
+func (g PillSegment) tooltip() string {
+	if g.Tooltip == "" && g.Icon != nil {
+		return g.Label
+	}
+	return g.Tooltip
 }
 
 // PillSegmented builds the segmented control and returns its track, whose
-// Changed reports a new choice. A click chooses a segment, and the arrows move
-// the choice while the control has the keyboard focus. Assistive technology
-// sees a radio group named by Label of radio buttons named by their labels.
-func PillSegmented(c *ui.Context, s PillSegmentedSpec) ui.Element {
-	p := theme.Of(c)
-	chosen := s.Selected
-	if chosen == nil {
-		chosen = new(int)
-	}
-	seg := ui.SegmentedBase(c.Key(s.ID), chosen, len(s.Segments))
-	seg.Track.
-		Label(s.Label).
-		Height(theme.Scaled(c, theme.ControlHeight)).
-		Shrink(0).
-		AlignItems(ui.Center).
-		Padding(pillTrackPadding).
-		Gap(pillSegmentGap).
-		Radius(theme.RadiusPill).
-		Background(p.Active).
+// OnChange reports a new choice of the user. A click chooses a segment, and the
+// arrows move the choice while the control has the keyboard focus. Assistive
+// technology sees a radio group named by Label of radio buttons named by their
+// labels.
+func PillSegmented(spec PillSegmentedSpec) ui.Element {
+	parts := ui.SegmentedBase(orFirst(spec.Selected))
+	return parts.Group.Key(spec.ID).
+		Label(spec.Label).
+		Style(
+			s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Align(s.Center),
+			s.Padding(pillTrackPadding), s.Gap(pillSegmentGap),
+			s.Radius(theme.RadiusPill), s.Background(theme.Of().Active),
+		).
 		Children(func() {
-			for i, segment := range s.Segments {
-				pillSegment(c, p, seg, i, segment, *chosen == i)
-			}
+			eachPlace(spec.Segments, func(_ int, segment func() PillSegment) { pillSegment(parts.Segment(), segment) })
 		})
-	return seg.Track
 }
 
-func pillSegment(c *ui.Context, p theme.Palette, seg ui.SegmentedParts, i int, segment PillSegment, selected bool) {
-	el := seg.Segment(i).
-		Label(segment.Label).
-		Height(theme.Scaled(c, theme.ControlHeightSmall)).
-		Radius(theme.RadiusPill).
-		Disabled(segment.Disabled).
-		AlignItems(ui.Center).
-		Justify(ui.Center)
-	if segment.Icon != nil {
-		el.Width(theme.Scaled(c, pillIconSegmentWidth))
-	} else {
-		el.PaddingX(theme.SpaceM)
+// orFirst returns selected, or a choice of the first item for a control whose
+// caller keeps none.
+func orFirst(selected *ui.Signal[int]) *ui.Signal[int] {
+	if selected == nil {
+		return ui.NewSignal(0)
 	}
-	tooltip := segment.Tooltip
-	if tooltip == "" && segment.Icon != nil {
-		tooltip = segment.Label
-	}
-	if tooltip != "" {
-		el.Tooltip(tooltip)
-	}
+	return selected
+}
 
-	ink := p.TextMuted
-	switch {
-	case segment.Disabled:
-		ink = p.TextDisabled
-	case selected:
-		el.Background(p.SegmentThumb).
-			Shadow(0, 1, 2, 0, p.ShadowKey).
-			Shadow(0, 2, 8, 0, p.ShadowAmbient)
-		ink = p.Text
-	case el.Hovered():
-		ink = p.Text
-	}
-	el.Children(func() {
-		if segment.Icon != nil {
-			ui.Icon(c, segment.Icon).FontSize(theme.Scaled(c, pillIconSize)).TextColor(ink)
-			return
-		}
-		text := ui.Text(c, segment.Label).SingleLine().FontSize(theme.Body(c)).TextColor(ink)
-		if selected {
-			text.Bold()
-		}
-	})
+func pillSegment(el ui.Element, segment func() PillSegment) {
+	p := theme.Of()
+	iconOnly := func() bool { return segment().Icon != nil }
+	el.
+		Label(func() string { return segment().Label }).
+		Tooltip(func() string { return segment().tooltip() }).
+		Disabled(func() bool { return segment().Disabled }).
+		Style(
+			s.Height(theme.Length(theme.ControlHeightSmall)), s.Radius(theme.RadiusPill),
+			s.Align(s.Center), s.Justify(s.Center), s.Padding(0, theme.SpaceM),
+			s.FontSize(theme.Body), s.TextColor(p.TextMuted),
+			s.Dynamic(func() s.Attr {
+				if iconOnly() {
+					return s.Of(s.Padding(0), s.Width(theme.Length(pillIconSegmentWidth)))
+				}
+				return s.Of()
+			}),
+			s.When(func() bool { return !segment().Disabled }, s.Hover(s.TextColor(p.Text)), s.Checked(raisedPill(p))),
+			s.Disabled(s.TextColor(p.TextDisabled)),
+		).
+		Children(func() {
+			ui.Show(iconOnly, func() {
+				ui.Icon(func() *ui.SVG { return segment().Icon }).Style(s.FontSize(theme.Length(pillIconSize)))
+			}, func() {
+				ui.Text(func() string { return segment().Label }).Style(s.SingleLine(true))
+			})
+		})
+}
+
+// raisedPill is the look of the chosen segment.
+func raisedPill(p theme.Palette) s.Attr {
+	return s.Of(
+		s.Background(p.SegmentThumb), s.TextColor(p.Text), s.FontWeight(s.Bold),
+		s.Shadow(
+			s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowKey},
+			s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
+		),
+	)
 }

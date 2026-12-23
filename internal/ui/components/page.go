@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -12,36 +14,31 @@ const pageColumnWidth float32 = 704
 
 // PageSpec describes a titled, scrolling, settings-style page.
 type PageSpec struct {
-	// ID keys the scroll viewport, so each page keeps its own scroll offset.
+	// ID keys the scroll viewport.
 	ID string
 	// Title is the page heading.
 	Title string
 	// Description is an optional line under the title that says what the
 	// page is for.
-	Description string
+	Description func() string
 }
 
 // Page builds a top-aligned page: a scrolling viewport around one centered
 // column that holds the title, the optional description and body.
-func Page(c *ui.Context, s PageSpec, body func()) ui.Element {
-	p := theme.Of(c)
-	return ui.Scroll(c.Key(s.ID)).Fill().Children(func() {
-		ui.Column(c).
-			WidthPercent(100).
-			MaxWidth(pageColumnWidth).
-			Margin(0, ui.Auto).
-			Padding(theme.SpaceXXL).
-			Gap(theme.SpaceL).
+func Page(spec PageSpec, body func()) ui.Element {
+	return ui.ScrollView().Key(spec.ID).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().
+			Style(
+				s.Width(s.Fill), s.MaxWidth(pageColumnWidth), s.Margin(0, s.AutoMargin),
+				s.Padding(theme.SpaceXXL), s.Gap(theme.SpaceL),
+			).
 			Children(func() {
-				ui.Column(c).Gap(theme.SpaceXS).Children(func() {
-					ui.Text(c, s.Title).
-						FontSize(theme.Title(c)).
-						Bold().
+				ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
+					ui.Text(spec.Title).
 						Role(ui.RoleHeading).
-						Level(1)
-					if s.Description != "" {
-						ui.Text(c, s.Description).TextColor(p.TextMuted)
-					}
+						Level(1).
+						Style(s.FontSize(theme.Title), s.FontWeight(s.Bold))
+					optionalText(spec.Description, s.TextColor(theme.Of().TextMuted))
 				})
 				if body != nil {
 					body()

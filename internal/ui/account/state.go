@@ -11,6 +11,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
 )
 
 // Services supplies the application-layer dependencies needed by the Accounts view.
@@ -153,6 +154,25 @@ type EwsFormState struct {
 	// usernameSynced keeps Username equal to MailboxAddress until the user
 	// edits Username, so a custom UPN or DOMAIN\user is never overwritten.
 	usernameSynced bool
+	// inputs are what the form's controls edit. The fields above are what is
+	// submitted; syncInputs copies them here.
+	inputs ewsInputs
+}
+
+type ewsInputs struct {
+	mailServer, manualEndpoint, mailbox, username, password *ui.Signal[string]
+	authScheme                                              *ui.Signal[int]
+	advancedOpen                                            *ui.Signal[bool]
+}
+
+func (f *EwsFormState) syncInputs() {
+	f.inputs.mailServer.Set(f.MailServer)
+	f.inputs.manualEndpoint.Set(f.ManualEndpoint)
+	f.inputs.mailbox.Set(f.MailboxAddress)
+	f.inputs.username.Set(f.Username)
+	f.inputs.password.Set(f.Password)
+	f.inputs.authScheme.Set(ewsAuthIndex(f.AuthScheme))
+	f.inputs.advancedOpen.Set(f.AdvancedOpen)
 }
 
 func newEwsFormState(session uint64) *EwsFormState {
@@ -160,6 +180,15 @@ func newEwsFormState(session uint64) *EwsFormState {
 		AuthScheme:     appaccount.EwsAuthBasic,
 		secretSession:  session,
 		usernameSynced: true,
+		inputs: ewsInputs{
+			mailServer:     ui.NewSignal(""),
+			manualEndpoint: ui.NewSignal(""),
+			mailbox:        ui.NewSignal(""),
+			username:       ui.NewSignal(""),
+			password:       ui.NewSignal(""),
+			authScheme:     ui.NewSignal(ewsAuthIndex(appaccount.EwsAuthBasic)),
+			advancedOpen:   ui.NewSignal(false),
+		},
 	}
 }
 
@@ -227,6 +256,9 @@ type Options struct {
 }
 
 // View owns the Accounts UI state and drives [appaccount.AccountWorkflow].
+//
+// The state is plain fields, changed only on the main thread and only through
+// commit. Bindings read it after [View.Follow].
 type View struct {
 	services Services
 	hooks    Hooks
@@ -241,29 +273,28 @@ type View struct {
 	discoveryGen            uint64
 	discoveryCancel         context.CancelFunc
 
-	mu             sync.Mutex
-	servicesReady  bool
-	uiServices     ui.Services
-	pendingUpdates []func()
+	rev components.Revision
+	// destinationPrompt and endpointPrompt are what the two confirmation
+	// dialogs show, zero while there is nothing to confirm. commit sets them;
+	// a dialog the user dismisses sets its own back to zero.
+	destinationPrompt *ui.Signal[*appaccount.ExchangeEwsDiscoveryConfirmation]
+	endpointPrompt    *ui.Signal[string]
 
-	// Persistent focus handles for key controls.
-	connectM365Focus   ui.Handle
-	connectEwsFocus    ui.Handle
-	signOutFocus       ui.Handle
-	retryFocus         ui.Handle
-	ewsSubmitFocus     ui.Handle
-	ewsCancelFocus     ui.Handle
-	approveFocus       ui.Handle
-	cancelConfirmFocus ui.Handle
+	// mu guards window and results, which background work shares with the view.
+	mu      sync.Mutex
+	window  *ui.Context
+	results []func()
 }
 
 // NewView creates an Accounts view and kicks off initial account restore unless
 // SkipInitialRestore is set.
 func NewView(opts Options) *View {
 	v := &View{
-		services: opts.Services,
-		hooks:    opts.Hooks,
-		status:   Status{Kind: StatusDisconnected},
+		services:          opts.Services,
+		hooks:             opts.Hooks,
+		status:            Status{Kind: StatusDisconnected},
+		destinationPrompt: ui.NewSignal[*appaccount.ExchangeEwsDiscoveryConfirmation](nil),
+		endpointPrompt:    ui.NewSignal(""),
 	}
 	if !opts.SkipInitialRestore && opts.Services.Workflow != nil {
 		v.StartRestore()
@@ -326,21 +357,27 @@ func (v *View) CacheRemovalError() error { return v.cacheRemovalError }
 
 // SetWorkspaceOpening marks whether the Workspace is currently opening a Mail/Calendar session.
 func (v *View) SetWorkspaceOpening(opening bool) {
-	v.workspaceOpening = opening
+	if v.workspaceOpening != opening {
+		v.commit(func() { v.workspaceOpening = opening })
+	}
 }
 
 // ClearCacheRemovalError clears the last sign-out cache removal error.
 func (v *View) ClearCacheRemovalError() {
-	v.cacheRemovalError = nil
+	if v.cacheRemovalError != nil {
+		v.commit(func() { v.cacheRemovalError = nil })
+	}
 }
 
 // SetConnectedAccountForPreview transitions the view to StatusConnected without
 // running a network restore, used by offline previews and tests.
 func (v *View) SetConnectedAccountForPreview(account appaccount.ConnectedAccount) {
-	v.status = Status{Kind: StatusConnected, Account: &account}
-	v.ewsForm = nil
-	v.cacheRemovalError = nil
-	v.pendingPermissionReview = nil
+	v.commit(func() {
+		v.status = Status{Kind: StatusConnected, Account: &account}
+		v.ewsForm = nil
+		v.cacheRemovalError = nil
+		v.pendingPermissionReview = nil
+	})
 }
 
 // OpenExchangeFormForPreview opens the Exchange Server form immediately.
@@ -354,42 +391,4 @@ func (v *View) PendingPermissionReview() (appaccount.PermissionRequest, bool) {
 		return 0, false
 	}
 	return *v.pendingPermissionReview, true
-}
-
-func (v *View) captureServices(c *ui.Context) {
-	svc := c.Services()
-	v.mu.Lock()
-	v.uiServices = svc
-	v.servicesReady = true
-	v.mu.Unlock()
-}
-
-func (v *View) flushUpdates() {
-	v.mu.Lock()
-	if len(v.pendingUpdates) == 0 {
-		v.mu.Unlock()
-		return
-	}
-	updates := v.pendingUpdates
-	v.pendingUpdates = nil
-	v.mu.Unlock()
-
-	for _, fn := range updates {
-		fn()
-	}
-}
-
-func (v *View) postUI(fn func()) {
-	if v.hooks.PostUI != nil {
-		v.hooks.PostUI(fn)
-		return
-	}
-	v.mu.Lock()
-	v.pendingUpdates = append(v.pendingUpdates, fn)
-	ready := v.servicesReady
-	svc := v.uiServices
-	v.mu.Unlock()
-	if ready {
-		svc.Invalidate()
-	}
 }

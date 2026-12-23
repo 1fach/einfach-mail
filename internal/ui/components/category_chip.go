@@ -3,8 +3,12 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
+
+const categoryDotSize float32 = 8
 
 // CategoryChipSpec describes one category label.
 type CategoryChipSpec struct {
@@ -17,21 +21,19 @@ type CategoryChipSpec struct {
 // CategoryChip builds a small pill with a color dot and the category name. The
 // name is the chip's accessible text, and the dot is a decoration, so color is
 // never the only carrier of the category.
-func CategoryChip(c *ui.Context, s CategoryChipSpec) ui.Element {
-	return ui.Row(c).
-		AlignItems(ui.Center).
-		Gap(theme.SpaceXS).
-		Padding(theme.SpaceXXS, theme.SpaceS).
-		Radius(theme.RadiusPill).
-		Background(s.Colors.Fill).
-		BorderWidth(1).
-		BorderColor(s.Colors.Border).
-		Shrink(0).
+func CategoryChip(spec CategoryChipSpec) ui.Element {
+	return ui.Row().
+		Style(
+			s.Align(s.Center), s.NoShrink(true),
+			s.Gap(theme.SpaceXS), s.Padding(theme.SpaceXXS, theme.SpaceS),
+			s.Radius(theme.RadiusPill), s.Background(spec.Colors.Fill),
+			s.BorderWidth(1), s.BorderColor(spec.Colors.Border),
+		).
 		Children(func() {
-			ui.Box(c).Size(8, 8).Radius(theme.RadiusPill).Background(s.Colors.Dot).Shrink(0)
-			ui.Text(c, s.Label).
-				FontSize(theme.Caption(c)).
-				TextColor(s.Colors.Text).
-				SingleLine()
+			ui.Box().Style(
+				s.Width(categoryDotSize), s.Height(categoryDotSize), s.NoShrink(true),
+				s.Radius(theme.RadiusPill), s.Background(spec.Colors.Dot),
+			)
+			ui.Text(spec.Label).Style(s.FontSize(theme.Caption), s.TextColor(spec.Colors.Text), s.SingleLine(true))
 		})
 }

@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -11,15 +13,18 @@ const (
 	appRailItemRadius float32 = 10
 	// appRailGlyphSize is the size of a rail glyph at the usual text size.
 	appRailGlyphSize float32 = 20
-	// appRailDotSize is the diameter of the unread dot and appRailDotRing the
-	// width of the chrome-colored ring that separates it from the tile.
-	appRailDotSize float32 = 8
-	appRailDotRing float32 = 2
+	// appRailDotSize is the diameter of the unread dot, appRailDotRing the
+	// width of the chrome-colored ring that separates it from the tile and
+	// appRailDotInset its distance from the tile's corner.
+	appRailDotSize  float32 = 8
+	appRailDotRing  float32 = 2
+	appRailDotInset float32 = 5
 )
 
 // AppRailItem is one destination or action on the [AppRail].
 type AppRailItem struct {
-	// ID is unique among the rail's items and keys the item.
+	// ID is unique among the rail's items and keys the item. The Focus of an
+	// ID never changes.
 	ID string
 	// Label is the item's accessible name and tooltip: the rail shows only
 	// icons.
@@ -33,9 +38,9 @@ type AppRailItem struct {
 	HasUnread bool
 	// Unavailable, when not empty, disables the item and is its tooltip.
 	Unavailable string
-	// Focus is an optional handle owned by the caller, so it can focus the
+	// Focus is an optional target owned by the caller, so it can focus the
 	// item and read whether the item has focus.
-	Focus *ui.Handle
+	Focus *FocusTarget
 	// OnClick runs when the item is activated by pointer or keyboard.
 	OnClick func()
 }
@@ -48,36 +53,31 @@ type AppRailSpec struct {
 	Label string
 	// Top items sit at the top of the rail and Bottom items at its bottom,
 	// such as Settings.
-	Top, Bottom []AppRailItem
+	Top, Bottom func() []AppRailItem
 }
 
 // AppRail builds the 56 px rail on the chrome surface with a hairline at its
 // right edge. It is a navigation landmark. Each item is an icon-only tile whose
 // name and tooltip carry the label.
-func AppRail(c *ui.Context, s AppRailSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Column(c.Key(s.ID)).
-		Width(theme.Scaled(c, theme.AppRailWidth)).
-		Shrink(0).
-		AlignSelf(ui.Stretch).
-		AlignItems(ui.Center).
-		PaddingY(theme.SpaceS).
-		Gap(theme.SpaceXS).
-		Background(p.Chrome).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(p.Divider).
+func AppRail(spec AppRailSpec) ui.Element {
+	p := theme.Of()
+	return ui.Column().Key(spec.ID).
+		Style(
+			s.Width(theme.Length(theme.AppRailWidth)), s.NoShrink(true),
+			s.AlignSelf(s.Stretch), s.Align(s.Center),
+			s.Padding(theme.SpaceS, 0), s.Gap(theme.SpaceXS),
+			s.Background(p.Chrome), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.Divider),
+		).
 		Role(ui.RoleNavigation).
-		Label(s.Label).
+		Label(spec.Label).
 		Children(func() {
-			for _, item := range s.Top {
-				appRailItem(c, p, item)
-			}
-			ui.Box(c.Key("spacer")).Grow(1)
-			for _, item := range s.Bottom {
-				appRailItem(c, p, item)
-			}
+			eachItem(spec.Top, AppRailItem.id, appRailItem)
+			ui.Spacer()
+			eachItem(spec.Bottom, AppRailItem.id, appRailItem)
 		})
 }
+
+func (i AppRailItem) id() string { return i.ID }
 
 // accessibleName is the label, plus a note when the item shows the unread dot,
 // so assistive technology hears what the dot shows.
@@ -88,67 +88,57 @@ func (i AppRailItem) accessibleName() string {
 	return i.Label
 }
 
-func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
-	size := theme.Scaled(c, theme.AppRailItemSize)
-	btn := ui.ButtonBase(c.Key(item.ID)).
-		Label(item.accessibleName()).
-		Size(size, size).
-		Shrink(0).
-		Radius(appRailItemRadius).
-		Padding(0)
-	if item.Unavailable != "" {
+func (i AppRailItem) tooltip() string {
+	if i.Unavailable != "" {
+		return i.Unavailable
+	}
+	return i.Label
+}
+
+func appRailItem(item func() AppRailItem) {
+	p := theme.Of()
+	fixed := ui.Untrack(item)
+	selected := func() bool { return item().Selected }
+	unavailable := func() bool { return item().Unavailable != "" }
+	btn := ui.ButtonBase().Key(fixed.ID).
+		Label(func() string { return item().accessibleName() }).
+		Tooltip(func() string { return item().tooltip() }).
 		// An unavailable item stays in the Tab order and keeps its tooltip as
 		// its description, so a keyboard or screen reader user can reach it
 		// and hear why it cannot be used. It takes no action.
-		btn.AccessDisabled(true).Description(item.Unavailable)
-	}
-	if item.Focus != nil {
-		btn.Bind(item.Focus)
-	}
-	if item.Selected {
-		btn.Current(ui.CurrentPage)
-	}
-	tooltip := item.Label
-	if item.Unavailable != "" {
-		tooltip = item.Unavailable
-	}
-	btn.Tooltip(tooltip)
-
-	glyph := p.TextMuted
-	switch {
-	case item.Unavailable != "":
-		glyph = p.TextDisabled
-	case item.Selected:
-		btn.Background(p.Primary)
-		glyph = p.OnPrimary
-	case btn.Pressed():
-		btn.Background(p.Active)
-		glyph = p.Text
-	case btn.Hovered():
-		btn.Background(p.ListHover)
-		glyph = p.Text
-	}
-	if item.OnClick != nil && item.Unavailable == "" {
-		btn.OnClick(item.OnClick)
-	}
-	btn.Children(func() {
-		ui.Icon(c, item.Icon).FontSize(theme.Scaled(c, appRailGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
-		if item.HasUnread {
-			// On the selected tile the dot is white, ringed in the accent, so
-			// it stays visible on the solid square.
-			dot, ring := p.Primary, p.Chrome
-			if item.Selected {
-				dot, ring = p.OnPrimary, p.Primary
+		AccessDisabled(unavailable).
+		OnClick(func() {
+			if now := item(); now.Unavailable == "" && now.OnClick != nil {
+				now.OnClick()
 			}
-			ui.Box(c).
-				Absolute().
-				Top(theme.Scaled(c, 5)).
-				Right(theme.Scaled(c, 5)).
-				Size(appRailDotSize+2*appRailDotRing, appRailDotSize+2*appRailDotRing).
-				Radius(theme.RadiusPill).
-				Background(dot).
-				Border(appRailDotRing, ring).
-				PassThrough()
-		}
+		}).
+		Style(
+			s.Width(theme.Length(theme.AppRailItemSize)), s.Height(theme.Length(theme.AppRailItemSize)),
+			s.NoShrink(true), s.Padding(0), s.Radius(appRailItemRadius),
+			s.TextColor(p.TextMuted),
+			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
+			s.When(selected, steady(s.Background(p.Primary), s.TextColor(p.OnPrimary))),
+			s.When(unavailable, steady(s.Background(s.Transparent), s.TextColor(p.TextDisabled))),
+		)
+	fixed.Focus.Bind(btn)
+	currentPage(btn, selected)
+	btn.Children(func() {
+		ui.Icon(func() *ui.SVG { return item().Icon }).
+			Style(s.FontSize(theme.Length(appRailGlyphSize)), s.Margin(0, s.AutoMargin))
+		ui.Show(func() bool { return item().HasUnread }, func() { appRailDot(selected) })
 	})
+}
+
+// appRailDot draws the unread dot. On the selected tile it is white, ringed in
+// the accent, so it stays visible on the solid square.
+func appRailDot(selected func() bool) {
+	const size = appRailDotSize + 2*appRailDotRing
+	p := theme.Of()
+	ui.Box().PassThrough(true).Style(
+		s.Position(s.Absolute), s.Top(theme.Length(appRailDotInset)), s.Right(theme.Length(appRailDotInset)),
+		s.Width(size), s.Height(size), s.Radius(theme.RadiusPill),
+		s.Background(p.Primary), s.BorderWidth(appRailDotRing), s.BorderColor(p.Chrome),
+		s.When(selected, s.Background(p.OnPrimary), s.BorderColor(p.Primary)),
+	)
 }

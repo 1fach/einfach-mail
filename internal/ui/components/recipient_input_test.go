@@ -1,10 +1,12 @@
 package components
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -115,29 +117,45 @@ func TestApplyRecipientSuggestion(t *testing.T) {
 }
 
 type recipientApp struct {
-	to, other     string
-	anchor, caret int
-	multi         bool
-	disabled      bool
-	autoFocus     bool
-	list          []RecipientSuggestion
+	revision
+	to, other string
+	selection func() (start, end int)
+	multi     bool
+	disabled  bool
+	autoFocus bool
+	list      []RecipientSuggestion
 }
 
-func (a *recipientApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Gap(theme.SpaceS).Padding(theme.SpaceM).Children(func() {
-		a.anchor, a.caret = RecipientInput(c, RecipientInputSpec{
+func (a *recipientApp) view() {
+	ui.Column().Style(style.Gap(theme.SpaceS), style.Padding(theme.SpaceM)).Children(func() {
+		to, other := ui.NewSignal(a.to), ui.NewSignal(a.other)
+		ui.Watch(to.Get, func(v, _ string) { a.to = v })
+		ui.Watch(other.Get, func(v, _ string) { a.other = v })
+		input := RecipientInput(RecipientInputSpec{
 			ID:          "to",
 			Label:       "To",
 			Placeholder: "name@example.test",
-			Value:       &a.to,
-			Suggestions: a.list,
+			Value:       to,
+			Suggestions: Fixed(a.list),
 			Multi:       a.multi,
-			Disabled:    a.disabled,
+			Disabled:    following(&a.revision, func() bool { return a.disabled }),
 			AutoFocus:   a.autoFocus,
-		}).TextAnchorCaret()
-		ui.TextInput(c.Key("other"), &a.other).Label("Subject")
+		})
+		a.selection = input.TextSelection
+		ui.TextInput(other).Key("other").Label("Subject")
 	})
+}
+
+// caretAt reports whether nothing is selected and the caret is at pos.
+func (a *recipientApp) caretAt(pos int) bool {
+	start, end := a.selection()
+	return start == pos && end == pos
+}
+
+// selected writes the selection of the field for a failure message.
+func (a *recipientApp) selected() string {
+	start, end := a.selection()
+	return fmt.Sprintf("%d-%d", start, end)
 }
 
 func newRecipientApp() *recipientApp {
@@ -146,7 +164,7 @@ func newRecipientApp() *recipientApp {
 
 func TestRecipientInputSuggestsWhileTypingAndChoosesByClick(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +192,7 @@ func TestRecipientInputSuggestsWhileTypingAndChoosesByClick(t *testing.T) {
 
 func TestRecipientInputChoosesWithTheKeyboard(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +206,7 @@ func TestRecipientInputChoosesWithTheKeyboard(t *testing.T) {
 
 func TestRecipientInputKeepsArbitraryTypedAddresses(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +221,7 @@ func TestRecipientInputMultiReplacesOnlyTheTrailingToken(t *testing.T) {
 	app := newRecipientApp()
 	app.multi = true
 	app.to = "alice@example.test, "
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +240,7 @@ func TestRecipientInputMultiReplacesOnlyTheTrailingToken(t *testing.T) {
 
 func TestRecipientInputDoesNotCoverTheNextFieldWhenNothingMatches(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +255,7 @@ func TestRecipientInputDoesNotCoverTheNextFieldWhenNothingMatches(t *testing.T) 
 
 func TestRecipientInputIsANamedComboBoxThatCanBeDisabled(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
 	if !ok {
 		t.Fatalf("no combo box named To; texts %q", tt.Texts())
@@ -246,7 +264,7 @@ func TestRecipientInputIsANamedComboBoxThatCanBeDisabled(t *testing.T) {
 		t.Fatal("the field starts enabled")
 	}
 	app.disabled = true
-	tt.Frame()
+	app.commit(tt)
 	info, _ = tt.AccessByRole(ui.RoleComboBox, "To")
 	if !info.Disabled {
 		t.Fatal("a disabled spec must disable the field")
@@ -267,7 +285,7 @@ func TestMatchRecipientSuggestionsRanksANamePrefixBeforeAnAddressSubstring(t *te
 
 func TestRecipientInputShowsItsPlaceholderWhileEmpty(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
 	if !ok || info.Placeholder != "name@example.test" {
 		t.Fatalf("placeholder = %q (found %v), want name@example.test", info.Placeholder, ok)
@@ -278,7 +296,7 @@ func TestRecipientInputTakesTypingAtOnceOnlyWhenAutoFocused(t *testing.T) {
 	for _, autoFocus := range []bool{true, false} {
 		app := newRecipientApp()
 		app.autoFocus = autoFocus
-		tt := ui.NewTester(app.view, 700, 500)
+		tt := newTester(t, app.view, 700, 500)
 		tt.Type("abc@example.test")
 		if got := app.to != ""; got != autoFocus {
 			t.Fatalf("autoFocus = %v but the field holds %q after typing", autoFocus, app.to)
@@ -288,7 +306,7 @@ func TestRecipientInputTakesTypingAtOnceOnlyWhenAutoFocused(t *testing.T) {
 
 func TestRecipientInputListsAContactWithoutANameAsItsAddressAlone(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +321,7 @@ func TestRecipientInputListsAContactWithoutANameAsItsAddressAlone(t *testing.T) 
 
 func TestRecipientInputAnnouncesAListOfSuggestions(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	info, ok := tt.AccessByRole(ui.RoleComboBox, "To")
 	if !ok || info.AutoComplete != ui.AutoCompleteList {
 		t.Fatalf("AutoComplete = %d (found %v), want ui.AutoCompleteList", info.AutoComplete, ok)
@@ -312,7 +330,7 @@ func TestRecipientInputAnnouncesAListOfSuggestions(t *testing.T) {
 
 func TestRecipientInputSuggestsNothingWhileDisabled(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +339,7 @@ func TestRecipientInputSuggestsNothingWhileDisabled(t *testing.T) {
 		t.Fatalf("the enabled field must list the match; texts %q", tt.Texts())
 	}
 	app.disabled = true
-	tt.Frame()
+	app.commit(tt)
 	if tt.HasText("David Example") {
 		t.Fatalf("a field disabled while its list was open kept listing; texts %q", tt.Texts())
 	}
@@ -332,7 +350,7 @@ func TestRecipientInputSuggestsNothingWhileDisabled(t *testing.T) {
 
 func TestRecipientInputClickChoiceMovesCaretToEnd(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -341,9 +359,9 @@ func TestRecipientInputClickChoiceMovesCaretToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPos := utf8.RuneCountInString("claire@example.test")
-	if app.to != "claire@example.test" || app.anchor != wantPos || app.caret != wantPos {
-		t.Fatalf("after click: value=%q anchor=%d caret=%d, want value=%q pos=%d",
-			app.to, app.anchor, app.caret, "claire@example.test", wantPos)
+	if app.to != "claire@example.test" || !app.caretAt(wantPos) {
+		t.Fatalf("after click: value=%q selection=%s, want value=%q pos=%d",
+			app.to, app.selected(), "claire@example.test", wantPos)
 	}
 	tt.Type("!")
 	if app.to != "claire@example.test!" {
@@ -353,7 +371,7 @@ func TestRecipientInputClickChoiceMovesCaretToEnd(t *testing.T) {
 
 func TestRecipientInputKeyboardChoiceMovesCaretToEnd(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -361,9 +379,9 @@ func TestRecipientInputKeyboardChoiceMovesCaretToEnd(t *testing.T) {
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	wantPos := utf8.RuneCountInString("rock@example.test")
-	if app.to != "rock@example.test" || app.anchor != wantPos || app.caret != wantPos {
-		t.Fatalf("after keyboard choice: value=%q anchor=%d caret=%d, want value=%q pos=%d",
-			app.to, app.anchor, app.caret, "rock@example.test", wantPos)
+	if app.to != "rock@example.test" || !app.caretAt(wantPos) {
+		t.Fatalf("after keyboard choice: value=%q selection=%s, want value=%q pos=%d",
+			app.to, app.selected(), "rock@example.test", wantPos)
 	}
 	tt.Type("!")
 	if app.to != "rock@example.test!" {
@@ -374,7 +392,7 @@ func TestRecipientInputKeyboardChoiceMovesCaretToEnd(t *testing.T) {
 func TestRecipientInputMultiContinuesTypingAfterChoiceWithoutManualEnd(t *testing.T) {
 	app := newRecipientApp()
 	app.multi = true
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -386,9 +404,9 @@ func TestRecipientInputMultiContinuesTypingAfterChoiceWithoutManualEnd(t *testin
 	tt.Key(0, ui.KeyEnter)
 	want := "claire@example.test, david@example.test"
 	wantPos := utf8.RuneCountInString(want)
-	if app.to != want || app.anchor != wantPos || app.caret != wantPos {
-		t.Fatalf("multi chained choice: value=%q anchor=%d caret=%d, want value=%q pos=%d",
-			app.to, app.anchor, app.caret, want, wantPos)
+	if app.to != want || !app.caretAt(wantPos) {
+		t.Fatalf("multi chained choice: value=%q selection=%s, want value=%q pos=%d",
+			app.to, app.selected(), want, wantPos)
 	}
 }
 
@@ -398,7 +416,7 @@ func TestRecipientInputPrefixCollisionPopupStaysClosedAfterChoice(t *testing.T) 
 		{DisplayName: "Claire Example", Address: "claire@example.test"},
 		{DisplayName: "Claire Org", Address: "claire@example.test.org"},
 	}
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +443,7 @@ func TestRecipientInputMidStringCaretOnEqualAddressMovesCaretToEnd(t *testing.T)
 		{DisplayName: "Claire Example", Address: "claire@example.test"},
 		{DisplayName: "Claire Org", Address: "claire@example.test.org"},
 	}
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -435,15 +453,15 @@ func TestRecipientInputMidStringCaretOnEqualAddressMovesCaretToEnd(t *testing.T)
 	}
 	tt.Key(0, ui.KeyLeft)
 	wantEnd := utf8.RuneCountInString("claire@example.test")
-	if app.caret != wantEnd-1 {
-		t.Fatalf("caret after KeyLeft = %d, want %d", app.caret, wantEnd-1)
+	if !app.caretAt(wantEnd - 1) {
+		t.Fatalf("selection after KeyLeft = %s, want the caret at %d", app.selected(), wantEnd-1)
 	}
 	if err := tt.Click("Claire Example"); err != nil {
 		t.Fatal(err)
 	}
-	if app.to != "claire@example.test" || app.anchor != wantEnd || app.caret != wantEnd {
-		t.Fatalf("after clicking equal address: value=%q anchor=%d caret=%d, want value=%q pos=%d",
-			app.to, app.anchor, app.caret, "claire@example.test", wantEnd)
+	if app.to != "claire@example.test" || !app.caretAt(wantEnd) {
+		t.Fatalf("after clicking equal address: value=%q selection=%s, want value=%q pos=%d",
+			app.to, app.selected(), "claire@example.test", wantEnd)
 	}
 	tt.Type("!")
 	if app.to != "claire@example.test!" {
@@ -453,7 +471,7 @@ func TestRecipientInputMidStringCaretOnEqualAddressMovesCaretToEnd(t *testing.T)
 
 func TestRecipientInputUndoRestoresTypedTextBeforeChoice(t *testing.T) {
 	app := newRecipientApp()
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +493,7 @@ func TestRecipientInputChoiceShorterThanTypedQueryReplacesWholeValue(t *testing.
 	app.list = []RecipientSuggestion{
 		{DisplayName: "Alexander Example Extended Name", Address: "a@example.test"},
 	}
-	tt := ui.NewTester(app.view, 700, 500)
+	tt := newTester(t, app.view, 700, 500)
 	if err := tt.Click("To"); err != nil {
 		t.Fatal(err)
 	}
@@ -484,12 +502,54 @@ func TestRecipientInputChoiceShorterThanTypedQueryReplacesWholeValue(t *testing.
 		t.Fatal(err)
 	}
 	wantPos := utf8.RuneCountInString("a@example.test")
-	if app.to != "a@example.test" || app.anchor != wantPos || app.caret != wantPos {
-		t.Fatalf("after choosing shorter address: value=%q anchor=%d caret=%d, want value=%q pos=%d",
-			app.to, app.anchor, app.caret, "a@example.test", wantPos)
+	if app.to != "a@example.test" || !app.caretAt(wantPos) {
+		t.Fatalf("after choosing shorter address: value=%q selection=%s, want value=%q pos=%d",
+			app.to, app.selected(), "a@example.test", wantPos)
 	}
 	tt.Type(".")
 	if app.to != "a@example.test." {
 		t.Fatalf("value after typing = %q, want %q", app.to, "a@example.test.")
+	}
+}
+
+func TestRecipientInputChoiceKeepsRecipientsEditedAfterTheListOpened(t *testing.T) {
+	app := newRecipientApp()
+	app.multi = true
+	app.to = "a@example.test, dav"
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Type("i")
+	if !tt.HasText("David Example") {
+		t.Fatalf("no suggestion for the last recipient; texts %q", tt.Texts())
+	}
+	// The match stays the same while the text before it changes.
+	tt.Key(0, ui.KeyHome)
+	tt.Type("b")
+	if err := tt.Click("David Example"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "ba@example.test, david@example.test"; app.to != want {
+		t.Errorf("value after choosing = %q, want %q", app.to, want)
+	}
+}
+
+func TestRecipientInputListsSuggestionsThatArriveWhileTyping(t *testing.T) {
+	value, contacts := ui.NewSignal(""), ui.NewSignal(0)
+	tt := newTester(t, func() {
+		RecipientInput(RecipientInputSpec{ID: "to", Label: "To", Value: value, AutoFocus: true, Suggestions: func() []RecipientSuggestion {
+			return recipientFixtures[:contacts.Get()]
+		}})
+	}, 700, 500)
+	tt.Type("cla")
+	if tt.HasText("Claire Example") {
+		t.Fatal("a contact is listed before it is known")
+	}
+	contacts.Set(len(recipientFixtures))
+	tt.Frame()
+	if !tt.HasText("Claire Example") {
+		t.Errorf("texts %q, want the contacts that arrived", tt.Texts())
 	}
 }

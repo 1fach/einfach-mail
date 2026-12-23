@@ -21,14 +21,14 @@ type shellFixture struct {
 	opener    *countingSessionOpener
 	mailPanes []*testFeaturePane
 	actions   []string
-	maximized bool
+	maximized *ui.Signal[bool]
 	folder    string
 }
 
-func newShellFixture(t *testing.T, width, height int) *shellFixture {
+func newShellFixture(t *testing.T, width, height float32) *shellFixture {
 	t.Helper()
 	w, opener, _, _ := newConnectedTestWorkspace(t, false)
-	f := &shellFixture{w: w, opener: opener, folder: "Inbox"}
+	f := &shellFixture{w: w, opener: opener, folder: "Inbox", maximized: ui.NewSignal(false)}
 	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
 		p := &testFeaturePane{name: "Mail", args: args, folder: f.folder}
 		f.mailPanes = append(f.mailPanes, p)
@@ -39,11 +39,11 @@ func newShellFixture(t *testing.T, width, height int) *shellFixture {
 	}
 	w.controls = WindowControls{
 		Minimize:       func() { f.actions = append(f.actions, "minimize") },
-		ToggleMaximize: func() { f.actions = append(f.actions, "toggle-maximize"); f.maximized = !f.maximized },
-		IsMaximized:    func() bool { return f.maximized },
+		ToggleMaximize: func() { f.actions = append(f.actions, "toggle-maximize"); f.maximized.Set(!f.maximized.Peek()) },
+		IsMaximized:    f.maximized.Get,
 		Close:          func() { f.actions = append(f.actions, "close") },
 	}
-	f.tt = ui.NewTester(w.Build, width, height)
+	f.tt = newTester(t, w.Build, width, height)
 	return f
 }
 
@@ -108,7 +108,7 @@ func TestTitleBarAddsTheFolderOnlyWhileTheSidebarIsHidden(t *testing.T) {
 	if got := f.title(t); got != "Mail · Inbox" {
 		t.Fatalf("title with the sidebar collapsed = %q, want Mail · Inbox", got)
 	}
-	f.tt.SetSize(640, 720)
+	f.tt.Resize(640, 720)
 	if got := f.title(t); got != "Mail · Inbox" {
 		t.Fatalf("title in a compact window = %q, want Mail · Inbox", got)
 	}
@@ -132,7 +132,7 @@ func TestTitleBarCaptionButtonsRunTheWindowControls(t *testing.T) {
 	if err := f.tt.Click("Restore"); err != nil {
 		t.Fatal(err)
 	}
-	if f.maximized {
+	if f.maximized.Peek() {
 		t.Fatal("Restore did not toggle the window back")
 	}
 	f.tt.Frame()
@@ -143,7 +143,7 @@ func TestTitleBarCaptionButtonsRunTheWindowControls(t *testing.T) {
 
 func TestTitleBarWithoutWindowControlsIsSafe(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess, InitialDestination: DestinationMail})
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Mail")
 	for _, name := range []string{"Minimize", "Maximize", "Close"} {
 		if err := tt.Click(name); err != nil {
@@ -267,7 +267,7 @@ func TestSettingsDialogLeavesThePaneUnderItAloneWhenItCloses(t *testing.T) {
 	}{
 		{"close button", func() error { return f.tt.Click("Close settings") }},
 		{"Escape", func() error { f.tt.Key(0, ui.KeyEscape); return nil }},
-		{"scrim", func() error { f.tt.ClickAt(5, 400); return nil }},
+		{"scrim", func() error { f.tt.ClickAt(ui.Point{X: 5, Y: 400}); return nil }},
 	} {
 		if err := f.tt.Click("Settings"); err != nil {
 			t.Fatalf("%s: open Settings: %v", closeIt.name, err)
@@ -310,7 +310,7 @@ func TestSettingsDialogClosesToTheCalendarPaneThatWasUnderIt(t *testing.T) {
 func TestSettingsDialogWithNoPaneUnderItClosesToMail(t *testing.T) {
 	for name, closeIt := range map[string]func(f *shellFixture){
 		"Escape":       func(f *shellFixture) { f.tt.Key(0, ui.KeyEscape) },
-		"scrim":        func(f *shellFixture) { f.tt.ClickAt(5, 400) },
+		"scrim":        func(f *shellFixture) { f.tt.ClickAt(ui.Point{X: 5, Y: 400}) },
 		"close button": func(f *shellFixture) { closeSettingsToMail(t, f.tt) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -318,6 +318,7 @@ func TestSettingsDialogWithNoPaneUnderItClosesToMail(t *testing.T) {
 			if f.w.activePane != nil || f.w.Destination() != DestinationSettings {
 				t.Fatal("the launch state has the dialog and no pane")
 			}
+			waitLaunchSession(t, f.tt)
 			closeIt(f)
 			waitWorkspaceUntil(t, f.tt, func() bool { return f.w.Destination() == DestinationMail && f.w.activePane != nil }, "Mail after closing")
 		})
@@ -326,13 +327,13 @@ func TestSettingsDialogWithNoPaneUnderItClosesToMail(t *testing.T) {
 
 func TestSettingsDialogCannotBeClosedWithoutAnAccount(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewDisconnected})
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 	btn, ok := tt.AccessByRole(ui.RoleButton, "Close settings")
 	if !ok || !btn.Disabled {
 		t.Fatalf("close button = %+v (ok=%t), want disabled with no account", btn, ok)
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.ClickAt(5, 400)
+	tt.ClickAt(ui.Point{X: 5, Y: 400})
 	tt.Key(ui.Cmd, ui.KeyComma)
 	w.CloseSettings()
 	if w.Destination() != DestinationSettings {
@@ -349,7 +350,7 @@ func TestSettingsDialogCannotBeClosedWhileASessionIsOpening(t *testing.T) {
 	opener.openStarted = make(chan struct{}, 1)
 	opener.openGate = make(chan struct{})
 	opener.mu.Unlock()
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 	<-opener.openStarted
 	if !w.opening {
 		t.Fatal("expected the launch session open to be in flight")
@@ -414,16 +415,17 @@ func (busyPane) CanNavigateAway() bool { return false }
 
 func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 	f := newShellFixture(t, 1280, 800)
-	var shown bool
 	f.w.mailFactory = func(args FeatureViewArgs) FeaturePane {
-		return &testFeaturePane{name: "Mail", args: args, extra: func(c *ui.Context) {
-			if !shown {
-				shown = true
-				components.ShowStatusToast(c, components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic result"})
-			}
+		return &testFeaturePane{name: "Mail", args: args, extra: func() {
+			ui.Button("Report a result").OnClick(func() {
+				components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic result"})
+			})
 		}}
 	}
 	f.openMail(t)
+	if err := f.tt.Click("Report a result"); err != nil {
+		t.Fatal(err)
+	}
 	f.tt.Frame()
 	if !f.tt.HasText("Synthetic result") {
 		t.Fatalf("the feedback host did not show the toast; texts %q", f.tt.Texts())
@@ -435,30 +437,32 @@ func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 
 // captionCenters returns where the title bar's caption buttons sit in a window
 // of the given size, read from a workspace with no dialog over it.
-func captionCenters(t *testing.T, width, height int) map[string][2]float32 {
+func captionCenters(t *testing.T, width, height float32) map[string]ui.Point {
 	t.Helper()
 	f := newShellFixture(t, width, height)
 	f.openMail(t)
 	f.tt.Frame()
-	centers := map[string][2]float32{}
+	centers := map[string]ui.Point{}
 	for _, name := range []string{"Minimize", "Maximize", "Close", "Hide sidebar", "Open navigation"} {
 		if btn, ok := f.tt.AccessByRole(ui.RoleButton, name); ok {
-			centers[name] = [2]float32{btn.Bounds.X + btn.Bounds.W/2, btn.Bounds.Y + btn.Bounds.H/2}
+			centers[name] = center(btn.Bounds)
 		}
 	}
 	return centers
 }
 
+func center(r ui.Rect) ui.Point { return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
+
 // clickCaptionButtons clicks Minimize, Maximize and Close once each, with the
 // pointer, and returns the window actions the title bar ran.
-func clickCaptionButtons(t *testing.T, tt *ui.Tester, centers map[string][2]float32, actions *[]string) []string {
+func clickCaptionButtons(t *testing.T, tt *ui.Tester, centers map[string]ui.Point, actions *[]string) []string {
 	t.Helper()
 	for _, name := range []string{"Minimize", "Maximize", "Close"} {
 		at, ok := centers[name]
 		if !ok {
 			t.Fatalf("no %s button in the reference title bar", name)
 		}
-		tt.ClickAt(at[0], at[1])
+		tt.ClickAt(at)
 	}
 	return *actions
 }
@@ -474,7 +478,7 @@ func TestTitleBarCaptionButtonsStayReachableOverADialogThatCannotClose(t *testin
 			ToggleMaximize: func() { actions = append(actions, "toggle-maximize") },
 			Close:          func() { actions = append(actions, "close") },
 		}})
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		if btn, ok := tt.AccessByRole(ui.RoleButton, "Close settings"); !ok || !btn.Disabled {
 			t.Fatalf("close button = %+v (ok=%t), want the dialog unable to close", btn, ok)
 		}
@@ -498,7 +502,7 @@ func TestTitleBarCaptionButtonsStayReachableOverADialogThatCannotClose(t *testin
 			ToggleMaximize: func() { actions = append(actions, "toggle-maximize") },
 			Close:          func() { actions = append(actions, "close") },
 		}
-		tt := ui.NewTester(w.Build, 1280, 800)
+		tt := newTester(t, w.Build, 1280, 800)
 		<-opener.openStarted
 		tt.Frame()
 		if got := clickCaptionButtons(t, tt, centers, &actions); !slices.Equal(got, want) {
@@ -519,7 +523,7 @@ func TestTitleBarCloseQuitsTheWindowInOneClickOverADialogThatCanClose(t *testing
 		t.Fatalf("want a closable Settings dialog, destination = %v", f.w.Destination())
 	}
 	at := centers["Close"]
-	f.tt.ClickAt(at[0], at[1])
+	f.tt.ClickAt(at)
 	if !slices.Equal(f.actions, []string{"close"}) {
 		t.Fatalf("window actions = %v, want the window's Close in one click", f.actions)
 	}
@@ -547,7 +551,7 @@ func TestSidebarToggleDoesNothingWhileSettingsIsOpen(t *testing.T) {
 		}
 	}
 	if at, ok := centers["Hide sidebar"]; ok {
-		f.tt.ClickAt(at[0], at[1])
+		f.tt.ClickAt(at)
 	} else {
 		t.Fatal("no sidebar toggle in the reference title bar")
 	}

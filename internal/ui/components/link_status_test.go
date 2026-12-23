@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -101,11 +102,11 @@ func TestFormatLinkPreviewCutsALongPathInTheMiddleKeepingItsEnd(t *testing.T) {
 
 type linkPillApp struct{ link LinkPreview }
 
-func (a *linkPillApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
-	ui.Column(c).Fill().Background(p.Content).Children(func() {
-		ui.Text(c, "Message body")
-		LinkStatusPill(c, "link", a.link)
+func (a *linkPillApp) view() {
+	p := theme.Of()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.Content)).Children(func() {
+		ui.Text("Message body")
+		LinkStatusPill("link", Fixed(a.link))
 	})
 }
 
@@ -122,7 +123,7 @@ func TestLinkStatusPillIsAFrostedPillAtTheBottomLeft(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := newLinkPillApp(t, "https://docs.example.test/teams/plan")
-		tt := ui.NewTesterWith(app.view, 700, 400, a.options())
+		tt := newTester(t, app.view, 700, 400, a.options())
 		pill := mustRole(t, tt, ui.RoleGroup, "Link destination https://docs.example.test/teams/plan").Bounds
 
 		if !approx(pill.X, linkPillInset, 1) || !approx(400-(pill.Y+pill.H), linkPillInset, 1) {
@@ -137,7 +138,7 @@ func TestLinkStatusPillIsAFrostedPillAtTheBottomLeft(t *testing.T) {
 
 func TestLinkStatusPillShowsTheHostApartFromTheQuietParts(t *testing.T) {
 	app := newLinkPillApp(t, "https://docs.example.test/teams/plan")
-	tt := ui.NewTester(app.view, 700, 400)
+	tt := newTester(t, app.view, 700, 400)
 	scheme, host, path := mustRole(t, tt, ui.RoleText, "https://"), mustRole(t, tt, ui.RoleText, "docs.example.test"), mustRole(t, tt, ui.RoleText, "/teams/plan")
 	if !(scheme.Bounds.X+scheme.Bounds.W <= host.Bounds.X+0.5 && host.Bounds.X+host.Bounds.W <= path.Bounds.X+0.5) {
 		t.Errorf("parts are out of order: scheme %v host %v path %v", scheme.Bounds, host.Bounds, path.Bounds)
@@ -148,7 +149,7 @@ func TestLinkStatusPillEdgeIsVisibleOverTheReadingPane(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := newLinkPillApp(t, "https://docs.example.test/teams/plan")
-		tt := ui.NewTesterWith(app.view, 700, 400, a.options())
+		tt := newTester(t, app.view, 700, 400, a.options())
 		pill := mustRole(t, tt, ui.RoleGroup, "Link destination https://docs.example.test/teams/plan").Bounds
 		fill := p.Glass.Menu.Over(p.Content)
 
@@ -162,9 +163,9 @@ func TestLinkStatusPillEdgeIsVisibleOverTheReadingPane(t *testing.T) {
 
 // widthOf returns the drawn width of the text with the given name when the
 // pill is built in a window w px wide.
-func widthOf(t *testing.T, a appearance, raw string, w int, name string) float32 {
+func widthOf(t *testing.T, a appearance, raw string, w float32, name string) float32 {
 	t.Helper()
-	tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, w, 400, a.options())
+	tt := newTester(t, newLinkPillApp(t, raw).view, w, 400, a.options())
 	return mustRole(t, tt, ui.RoleText, name).Bounds.W
 }
 
@@ -172,10 +173,10 @@ func widthOf(t *testing.T, a appearance, raw string, w int, name string) float32
 // longer fits beside its host.
 var narrowPanes = []struct {
 	scale float32
-	panes []int
+	panes []float32
 }{
-	{1, []int{300, 360, 420}},
-	{1.5, []int{300, 360, 420, 520}},
+	{1, []float32{300, 360, 420}},
+	{1.5, []float32{300, 360, 420, 520}},
 }
 
 func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
@@ -185,13 +186,13 @@ func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, group := range narrowPanes {
 			a := appearance{dark: dark, scale: group.scale}
-			wide := ui.NewTesterWith(newLinkPillApp(t, long).view, 1800, 400, a.options())
+			wide := newTester(t, newLinkPillApp(t, long).view, 1800, 400, a.options())
 			wideHost := mustRole(t, wide, ui.RoleText, host).Bounds
 			widePath := mustRole(t, wide, ui.RoleText, link.Path).Bounds
 			wideScheme := mustRole(t, wide, ui.RoleText, "https://").Bounds
 			for _, pane := range group.panes {
-				name := fmt.Sprintf("dark=%v %vx in %d px", dark, group.scale, pane)
-				tt := ui.NewTesterWith(newLinkPillApp(t, long).view, pane, 400, a.options())
+				name := fmt.Sprintf("dark=%v %vx in %v px", dark, group.scale, pane)
+				tt := newTester(t, newLinkPillApp(t, long).view, pane, 400, a.options())
 				got := mustRole(t, tt, ui.RoleText, host).Bounds
 
 				// Not one pixel of the host may be given up: it is as wide as
@@ -242,14 +243,14 @@ func TestLinkStatusPillKeepsTheTrailingDomainOfAStuffedHostVisible(t *testing.T)
 
 func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 	app := newLinkPillApp(t, "mailto:finance@example.test?subject=Budget")
-	tt := ui.NewTester(app.view, 700, 400)
+	tt := newTester(t, app.view, 700, 400)
 	mustRole(t, tt, ui.RoleText, "finance@example.test")
 	mustRole(t, tt, ui.RoleGroup, "Link destination mailto:finance@example.test?subject=Budget")
 }
 
 // isInk reports whether a pixel is text, not the pill fill behind it, in light
 // and dark alike.
-func isInk(got color.RGBA, fill ui.Color) bool {
+func isInk(got color.RGBA, fill style.Color) bool {
 	diff := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)
@@ -259,16 +260,23 @@ func isInk(got color.RGBA, fill ui.Color) bool {
 	return diff(got.R, fill.R)+diff(got.G, fill.G)+diff(got.B, fill.B) > 150
 }
 
+// inkNear reports whether a pixel or the one on either side of it is text.
+// Glyphs sit at fractions of a pixel, so the same text drawn at another place
+// can put the edge of a stroke one pixel over.
+func inkNear(img *image.RGBA, x, y int, fill style.Color) bool {
+	return isInk(img.RGBAAt(x-1, y), fill) || isInk(img.RGBAAt(x, y), fill) || isInk(img.RGBAAt(x+1, y), fill)
+}
+
 // tailInkMatch returns the share of the text pixels in the last tail px of the
 // host drawn in a wide pane that the host drawn in a pane of the given width
 // draws as well, at the best shift of the whole image. Text at the end of the
 // host matches; any other text there does not.
-func tailInkMatch(t *testing.T, a appearance, raw, host string, pane int, tail float32) float32 {
+func tailInkMatch(t *testing.T, a appearance, raw, host string, pane float32, tail float32) float32 {
 	t.Helper()
 	p := a.palette()
 	fill := p.Glass.Menu.Over(p.Content)
-	whole := ui.NewTesterWith(newLinkPillApp(t, raw).view, 1800, 400, a.options())
-	narrow := ui.NewTesterWith(newLinkPillApp(t, raw).view, pane, 400, a.options())
+	whole := newTester(t, newLinkPillApp(t, raw).view, 1800, 400, a.options())
+	narrow := newTester(t, newLinkPillApp(t, raw).view, pane, 400, a.options())
 	w, n := mustRole(t, whole, ui.RoleText, host).Bounds, mustRole(t, narrow, ui.RoleText, host).Bounds
 	wi, ni := whole.Image(), narrow.Image()
 	var best float32
@@ -280,7 +288,7 @@ func tailInkMatch(t *testing.T, a appearance, raw, host string, pane int, tail f
 					continue
 				}
 				ink++
-				if isInk(ni.RGBAAt(int(n.X+n.W)-dx+shift, int(n.Y)+dy), fill) {
+				if inkNear(ni, int(n.X+n.W)-dx+shift, int(n.Y)+dy, fill) {
 					hit++
 				}
 			}
@@ -299,20 +307,34 @@ func TestLinkStatusPillCutsAHostThatCannotFitAtItsStartInANarrowPane(t *testing.
 	for _, dark := range []bool{false, true} {
 		for _, tc := range []struct {
 			scale float32
-			pane  int
+			pane  float32
 		}{{1, 300}, {1, 360}, {1.5, 300}, {1.5, 420}} {
 			a := appearance{dark: dark, scale: tc.scale}
-			name := fmt.Sprintf("dark=%v %vx in %d px", dark, tc.scale, tc.pane)
+			name := fmt.Sprintf("dark=%v %vx in %v px", dark, tc.scale, tc.pane)
 			tail := widthOf(t, a, "https://evil.example.test/a", 1800, "evil.example.test")
-			tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, tc.pane, 400, a.options())
+			tt := newTester(t, newLinkPillApp(t, raw).view, tc.pane, 400, a.options())
 			pill := mustRole(t, tt, ui.RoleGroup, "Link destination "+link.String()).Bounds
 			host := mustRole(t, tt, ui.RoleText, link.Host).Bounds
 			if host.X+host.W > pill.X+pill.W {
 				t.Errorf("%s: host ends at %v, past the pill's end %v", name, host.X+host.W, pill.X+pill.W)
 			}
-			if got := tailInkMatch(t, a, raw, link.Host, tc.pane, tail); got < 0.97 {
+			if got := tailInkMatch(t, a, raw, link.Host, tc.pane, tail); got < 0.99 {
 				t.Errorf("%s: only %.0f%% of the host's last %v px match the end of the real host, want its trailing domain drawn whole", name, got*100, tail)
 			}
 		}
+	}
+}
+
+func TestLinkStatusPillFollowsTheLinkUnderThePointer(t *testing.T) {
+	first, _ := FormatLinkPreview("https://docs.example.test/plan")
+	second, _ := FormatLinkPreview("mailto:finance@example.test")
+	link := ui.NewSignal(first)
+	tt := newTester(t, func() { LinkStatusPill("link", link.Get) }, 700, 400)
+	mustRole(t, tt, ui.RoleGroup, "Link destination https://docs.example.test/plan")
+	link.Set(second)
+	tt.Frame()
+	mustRole(t, tt, ui.RoleGroup, "Link destination mailto:finance@example.test")
+	if tt.HasText("/plan") || tt.HasText("docs.example.test") {
+		t.Errorf("texts %q keep parts of the link before", tt.Texts())
 	}
 }

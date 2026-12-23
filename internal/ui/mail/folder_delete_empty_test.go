@@ -32,7 +32,7 @@ func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	if err := tt.Click("Options for " + folder); err != nil {
 		t.Fatalf("open options for %s: %v", folder, err)
 	}
-	return tt.Menu()
+	return shownMenu(tt)
 }
 
 // folderMenuOffers reports whether the folder's Options menu lists item. A folder
@@ -43,14 +43,16 @@ func folderMenuOffers(t *testing.T, tt *ui.Tester, folder, item string) bool {
 		return false
 	}
 	items := openFolderMenu(t, tt, folder)
-	tt.CloseMenu()
+	closeMenu(tt)
 	return slices.Contains(items, item)
 }
 
 func chooseFolderMenuItem(t *testing.T, tt *ui.Tester, folder, item string) {
 	t.Helper()
 	openFolderMenu(t, tt, folder)
-	if err := tt.ChooseMenuItem(item); err != nil {
+	// Opening the menu opens the folder, whose sync disables the item meanwhile.
+	waitMailUntil(t, tt, func() bool { return menuItemEnabled(tt, item) }, item+" to be enabled")
+	if err := chooseMenuItem(tt, item); err != nil {
 		t.Fatalf("choose %q for %s: %v", item, folder, err)
 	}
 }
@@ -89,7 +91,7 @@ func TestFolderOptionsMenuOffersOnlyWhatTheFolderAndAccountAllow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newMailTestHarness(t, tc.caps)
 			h.addFolderBelowDeletedItems("Old")
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 
@@ -120,7 +122,7 @@ func capsWithoutFolderDeleteAndEmpty() domainaccount.Capabilities {
 
 func TestDeleteFolderConfirmationDefaultsToCancelAndEscapeKeepsTheFolder(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -154,7 +156,7 @@ func TestDeleteFolderConfirmedSendsOneRequestAndSelectionFallsBackToTheInbox(t *
 		})
 		return nil
 	}
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	if err := tt.Click("Alpha"); err != nil {
@@ -180,7 +182,7 @@ func TestDeleteFolderConfirmedSendsOneRequestAndSelectionFallsBackToTheInbox(t *
 func TestDeleteFolderUncertainOutcomeBlocksUntilSyncAndIsNeverRetried(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	h.provider.DeleteFolderFn = func() error { return appmail.ErrFolderWriteOutcomeUnknown }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -202,7 +204,7 @@ func TestDeleteFolderUncertainOutcomeBlocksUntilSyncAndIsNeverRetried(t *testing
 func TestDeleteFolderAccessDeniedOffersPermissionReview(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	h.provider.DeleteFolderFn = func() error { return appshared.ErrAccessDenied }
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -217,7 +219,7 @@ func TestDeleteFolderAccessDeniedOffersPermissionReview(t *testing.T) {
 
 func TestEmptyFolderConfirmationStatesTheStakesAndCancelSendsNothing(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -236,7 +238,7 @@ func TestEmptyFolderConfirmationStatesTheStakesAndCancelSendsNothing(t *testing.
 
 func TestEmptyFolderConfirmedSendsOneRequestAndKeepsDeletedItemsBlocked(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -272,7 +274,7 @@ func TestEmptyFolderFailuresAreNamedAndNeverRetried(t *testing.T) {
 			h.provider.EmptyToDeletedFn = func() (appmail.EmptyFolderReport, error) {
 				return appmail.EmptyFolderReport{}, tc.err
 			}
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 
@@ -292,7 +294,7 @@ func TestEmptyFolderNoticeOfAnUnsettledEmptyRetiresAfterASync(t *testing.T) {
 	h.provider.EmptyToDeletedFn = func() (appmail.EmptyFolderReport, error) {
 		return appmail.EmptyFolderReport{}, appmail.ErrEmptyFolderOutcomeUnknown
 	}
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	chooseFolderMenuItem(t, tt, "Projects", emptyFolderMenuLabel)
@@ -321,12 +323,12 @@ func TestPendingRenameDialogCanBeClosedAndTheResultStillSurfaces(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	release := gatedFolderWrite(h)
 	defer release()
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
 	chooseFolderMenuItem(t, tt, "Alpha", "Rename…")
-	h.view.folderRename.name = "Beta"
+	h.view.commit(func() { h.view.folderRename.name = "Beta" })
 	tt.Frame()
 	if err := tt.Click("Rename"); err != nil {
 		t.Fatal(err)
@@ -350,7 +352,7 @@ func TestPendingMoveDialogCanBeClosedWithTheCloseButton(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	release := gatedFolderWrite(h)
 	defer release()
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -389,7 +391,7 @@ func TestFolderWriteRefusalsAreExplained(t *testing.T) {
 // second empty waits for the sync that lists them.
 func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	chooseFolderMenuItem(t, tt, "Projects", emptyFolderMenuLabel)
@@ -400,7 +402,7 @@ func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing
 	}
 
 	openFolderMenu(t, tt, "Alpha")
-	if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
+	if err := chooseMenuItem(tt, emptyFolderMenuLabel); err == nil {
 		t.Fatal("a second empty was offered while Deleted Items awaits a sync")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -415,10 +417,11 @@ func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing
 // emptyFolderChoosable reports whether Empty folder… can be chosen for the
 // folder now, and dismisses whatever the attempt opened. A disabled item is
 // listed by the menu but cannot be chosen.
-func emptyFolderChoosable(t *testing.T, tt *ui.Tester, folder string) bool {
+func emptyFolderChoosable(t *testing.T, h *mailTestHarness, tt *ui.Tester, folder string) bool {
 	t.Helper()
 	openFolderMenu(t, tt, folder)
-	err := tt.ChooseMenuItem(emptyFolderMenuLabel)
+	h.waitFolderOpened(t, tt)
+	err := chooseMenuItem(tt, emptyFolderMenuLabel)
 	tt.Key(0, ui.KeyEscape)
 	if err == nil {
 		waitMailUntil(t, tt, func() bool { return !tt.HasText(emptyFolderTitle) }, "the dialog dismissed")
@@ -456,14 +459,14 @@ func TestEmptyFolderIsOfferedAgainOnlyWhenTheEmptyLeftNothingToSync(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			h := newMailTestHarness(t, allMailCapabilities())
 			h.provider.EmptyToDeletedFn = func() (appmail.EmptyFolderReport, error) { return tc.report(t), nil }
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 			chooseFolderMenuItem(t, tt, "Projects", emptyFolderMenuLabel)
 			clickDialogButton(t, tt, emptyFolderConfirmLabel)
 			waitMailUntil(t, tt, func() bool { return tt.HasText(tc.wantText) }, "the result notice")
 
-			offered := emptyFolderChoosable(t, tt, "Alpha")
+			offered := emptyFolderChoosable(t, h, tt, "Alpha")
 			if offered != tc.wantOffered {
 				t.Fatalf("Empty folder offered right after the result = %t, want %t", offered, tc.wantOffered)
 			}
@@ -474,7 +477,7 @@ func TestEmptyFolderIsOfferedAgainOnlyWhenTheEmptyLeftNothingToSync(t *testing.T
 				t.Fatal(err)
 			}
 			waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !h.view.emptyFolderNoticeVisible() }, "the sync")
-			if !emptyFolderChoosable(t, tt, "Alpha") {
+			if !emptyFolderChoosable(t, h, tt, "Alpha") {
 				t.Fatal("Empty folder is not offered again after the sync")
 			}
 		})
@@ -495,7 +498,7 @@ func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newMailTestHarness(t, allMailCapabilities())
-			tt := ui.NewTester(h.renderShell, 1280, 800)
+			tt := newTester(t, h.renderShell, 1280, 800)
 			defer h.view.Close()
 			h.waitSynced(t, tt)
 			for _, ref := range tc.marked(h) {
@@ -517,7 +520,7 @@ func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) 
 				return
 			}
 			openFolderMenu(t, tt, "Alpha")
-			if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
+			if err := chooseMenuItem(tt, emptyFolderMenuLabel); err == nil {
 				t.Fatal("Empty folder was offered with an unreconciled write on screen")
 			}
 		})
@@ -529,20 +532,20 @@ func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) 
 func TestEmptyFolderNoticeIsRetiredOnlyByALaterSyncGeneration(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	defer h.view.Close()
-	h.view.syncGen = 4
-	h.view.emptyFolder.notice = emptyDeletedNotice{kind: writeConfirmedNeedsSync, syncGen: 4}
+	h.view.commit(func() { h.view.syncGen = 4 })
+	h.view.commit(func() { h.view.emptyFolder.notice = emptyDeletedNotice{kind: writeConfirmedNeedsSync, syncGen: 4} })
 
-	h.view.retireEmptyFolderNotice(4)
+	h.view.commit(func() { h.view.retireEmptyFolderNotice(4) })
 	if h.view.emptyFolder.notice.kind == writeIdle {
 		t.Fatal("a sync of the same generation retired the notice")
 	}
-	h.view.emptyFolder.notice.kind = writeFailed
-	h.view.retireEmptyFolderNotice(5)
+	h.view.commit(func() { h.view.emptyFolder.notice.kind = writeFailed })
+	h.view.commit(func() { h.view.retireEmptyFolderNotice(5) })
 	if h.view.emptyFolder.notice.kind == writeIdle {
 		t.Fatal("a failure notice must stay until the user acts again")
 	}
-	h.view.emptyFolder.notice.kind = writeConfirmedNeedsSync
-	h.view.retireEmptyFolderNotice(5)
+	h.view.commit(func() { h.view.emptyFolder.notice.kind = writeConfirmedNeedsSync })
+	h.view.commit(func() { h.view.retireEmptyFolderNotice(5) })
 	if h.view.emptyFolder.notice.kind != writeIdle {
 		t.Fatal("a later sync did not retire the notice")
 	}

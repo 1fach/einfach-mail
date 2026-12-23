@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -11,30 +12,31 @@ import (
 )
 
 type pillApp struct {
+	revision
 	disabled bool
 	active   bool
 	toggle   bool
 	clicks   []string
 	// onSurface paints the group over a surface other than the content.
-	onSurface func(theme.Palette) ui.Color
+	onSurface func(theme.Palette) s.Color
 }
 
-func (a *pillApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
+func (a *pillApp) view() {
+	p := theme.Of()
 	surface := p.Content
 	if a.onSurface != nil {
 		surface = a.onSurface(p)
 	}
 	click := func(id string) func() { return func() { a.clicks = append(a.clicks, id) } }
-	ui.Column(c).Fill().Background(surface).Padding(theme.SpaceXL).Children(func() {
-		ui.Row(c.Key("row")).Children(func() {
-			GlassPillGroup(c, "reply", "Reply actions",
-				GlassPillAction{ID: "reply", Label: "Reply", Icon: icons.Reply, OnClick: click("reply"), Disabled: a.disabled,
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(surface), s.Padding(theme.SpaceXL)).Children(func() {
+		ui.Row().Key("row").Children(func() {
+			GlassPillGroup("reply", "Reply actions", following(&a.revision, func() []GlassPillAction {
+				return []GlassPillAction{{ID: "reply", Label: "Reply", Icon: icons.Reply, OnClick: click("reply"), Disabled: a.disabled,
 					Shortcut: Shortcut{Mods: ui.Ctrl, Key: ui.KeyR}},
-				GlassPillAction{ID: "reply-all", Label: "Reply all", Icon: icons.ReplyAll, OnClick: click("reply-all"), Disabled: a.disabled},
-				GlassPillAction{ID: "flag", Label: "Flag", Tooltip: "Flag for follow-up", Icon: icons.Flag, OnClick: click("flag"),
-					Active: a.active, Toggle: a.toggle},
-			)
+					{ID: "reply-all", Label: "Reply all", Icon: icons.ReplyAll, OnClick: click("reply-all"), Disabled: a.disabled},
+					{ID: "flag", Label: "Flag", Tooltip: "Flag for follow-up", Icon: icons.Flag, OnClick: click("flag"),
+						Active: a.active, Toggle: a.toggle}}
+			}))
 		})
 	})
 }
@@ -42,7 +44,7 @@ func (a *pillApp) view(c *ui.Context) {
 func TestGlassPillGroupIsAToolbarCapsuleOfIconButtons(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &pillApp{}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 
 		bar := mustRole(t, tt, ui.RoleToolbar, "Reply actions").Bounds
 		if !approx(bar.H, a.scaled(glassPillHeight), 1) {
@@ -72,7 +74,7 @@ func TestGlassPillFillRimAndShadowFollowThePalette(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &pillApp{}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		bar := mustRole(t, tt, ui.RoleToolbar, "Reply actions").Bounds
 		reply := mustRole(t, tt, ui.RoleButton, "Reply").Bounds
 		fill := p.Glass.Pill.Over(p.Content)
@@ -97,14 +99,14 @@ func TestGlassPillFillRimAndShadowFollowThePalette(t *testing.T) {
 func TestGlassPillFillIsTranslucentSoItTakesTheSurfaceBehindIt(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
-		over := map[string]func(theme.Palette) ui.Color{
-			"content":    func(p theme.Palette) ui.Color { return p.Content },
-			"navigation": func(p theme.Palette) ui.Color { return p.Navigation },
-			"window":     func(p theme.Palette) ui.Color { return p.Window },
+		over := map[string]func(theme.Palette) s.Color{
+			"content":    func(p theme.Palette) s.Color { return p.Content },
+			"navigation": func(p theme.Palette) s.Color { return p.Navigation },
+			"window":     func(p theme.Palette) s.Color { return p.Window },
 		}
 		for name, surface := range over {
 			app := &pillApp{onSurface: surface}
-			tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+			tt := newTester(t, app.view, 500, 200, a.options())
 			bar := mustRole(t, tt, ui.RoleToolbar, "Reply actions").Bounds
 			got := pixelAt(tt, bar.X+3, bar.Y+bar.H/2)
 			assertColor(t, "capsule over "+name, got, p.Glass.Pill.Over(surface(p)))
@@ -116,7 +118,7 @@ func TestGlassPillDividersSplitTheButtons(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &pillApp{}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		reply := mustRole(t, tt, ui.RoleButton, "Reply").Bounds
 		all := mustRole(t, tt, ui.RoleButton, "Reply all").Bounds
 		flag := mustRole(t, tt, ui.RoleButton, "Flag").Bounds
@@ -170,7 +172,7 @@ func TestGlassPillButtonsKeepTheirContrastOnTheCapsule(t *testing.T) {
 
 func TestGlassPillButtonsHaveNamesTooltipsAndShortcuts(t *testing.T) {
 	app := &pillApp{}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	reply := mustRole(t, tt, ui.RoleButton, "Reply")
 	if reply.Description != "Reply ("+ui.ShortcutText(ui.Ctrl, ui.KeyR)+")" {
 		t.Errorf("Reply tooltip = %q, want the label and its shortcut", reply.Description)
@@ -188,7 +190,7 @@ func TestGlassPillButtonsHaveNamesTooltipsAndShortcuts(t *testing.T) {
 
 func TestGlassPillClickKeyboardAndShortcutRunTheAction(t *testing.T) {
 	app := &pillApp{}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	if err := tt.Click("Reply all"); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +207,7 @@ func TestGlassPillClickKeyboardAndShortcutRunTheAction(t *testing.T) {
 func TestGlassPillDisabledActionIsDimmedAndInert(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &pillApp{disabled: true}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		info := mustRole(t, tt, ui.RoleButton, "Reply all")
 		if !info.Disabled {
 			t.Fatal("the action is not disabled for assistive technology")
@@ -222,7 +224,7 @@ func TestGlassPillActiveActionShowsAnAccentWash(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &pillApp{active: true}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		flag := mustRole(t, tt, ui.RoleButton, "Flag").Bounds
 		fill := p.Glass.Pill.Over(p.Content)
 		assertColor(t, "active wash", pixelAt(tt, flag.X+4, flag.Y+flag.H/2), p.ListActive.Over(fill))
@@ -233,13 +235,13 @@ func TestGlassPillActiveActionShowsAnAccentWash(t *testing.T) {
 
 func TestGlassPillToggleActionReportsItsState(t *testing.T) {
 	app := &pillApp{toggle: true}
-	tt := ui.NewTester(app.view, 500, 200)
+	tt := newTester(t, app.view, 500, 200)
 	off := mustRole(t, tt, ui.RoleToggleButton, "Flag")
 	if off.Checked {
 		t.Error("an inactive toggle reports on")
 	}
 	app.active = true
-	tt.Frame()
+	app.commit(tt)
 	if on := mustRole(t, tt, ui.RoleToggleButton, "Flag"); !on.Checked {
 		t.Error("an active toggle reports off")
 	}
@@ -252,11 +254,94 @@ func TestGlassPillHoverWashesTheButtonUnderThePointer(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &pillApp{}
-		tt := ui.NewTesterWith(app.view, 500, 200, a.options())
+		tt := newTester(t, app.view, 500, 200, a.options())
 		all := mustRole(t, tt, ui.RoleButton, "Reply all").Bounds
-		tt.Move(center(all))
+		tt.MoveTo(center(all))
 		tt.Frame()
 		fill := p.Glass.Pill.Over(p.Content)
 		assertColor(t, "hovered button", pixelAt(tt, all.X+4, all.Y+all.H/2), p.ListHover.Over(fill))
 	})
+}
+
+// pillState is a group whose actions the test replaces.
+type pillState struct {
+	revision
+	actions []GlassPillAction
+}
+
+func (a *pillState) view() {
+	ui.Row().Style(s.Padding(theme.SpaceXL)).Children(func() {
+		GlassPillGroup("group", "Message actions", following(&a.revision, func() []GlassPillAction { return a.actions }))
+	})
+}
+
+func TestGlassPillButtonRunsTheActionOfTheCurrentState(t *testing.T) {
+	var ran []string
+	run := func(what string) func() { return func() { ran = append(ran, what) } }
+	shortcut := Shortcut{Mods: ui.Ctrl, Key: ui.KeyD}
+	app := &pillState{actions: []GlassPillAction{{ID: "delete", Label: "Delete", Icon: testIcon, Shortcut: shortcut, OnClick: run("first message")}}}
+	tt := newTester(t, app.view, 500, 200)
+	app.actions = []GlassPillAction{{ID: "delete", Label: "Delete", Icon: testIcon, Shortcut: shortcut, OnClick: run("second message")}}
+	app.commit(tt)
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Ctrl, ui.KeyD)
+	if fmt.Sprint(ran) != "[second message second message]" {
+		t.Errorf("ran %q, want the click and the shortcut to act on the message shown now", ran)
+	}
+}
+
+func TestGlassPillKeepsTheFocusOfAButtonWhileTheActionsChange(t *testing.T) {
+	reply := GlassPillAction{ID: "reply", Label: "Reply", Icon: testIcon}
+	flag := GlassPillAction{ID: "flag", Label: "Flag", Icon: testIcon}
+	app := &pillState{actions: []GlassPillAction{reply, flag}}
+	tt := newTester(t, app.view, 500, 200)
+	if err := tt.Click("Flag"); err != nil {
+		t.Fatal(err)
+	}
+	flag.Label, flag.Active = "Clear flag", true
+	app.actions = []GlassPillAction{flag}
+	app.commit(tt)
+	if !tt.Focused("Clear flag") {
+		t.Error("the button lost the focus as its label changed and the button before it went")
+	}
+	bar, button := mustRole(t, tt, ui.RoleToolbar, "Message actions").Bounds, mustRole(t, tt, ui.RoleButton, "Clear flag").Bounds
+	if got := button.X - bar.X; !approx(got, glassPillPadding+1, 0.5) {
+		t.Errorf("the first button starts %v px into the capsule, want no hairline left before it", got)
+	}
+}
+
+func TestGlassPillGroupWithoutActionsIsHidden(t *testing.T) {
+	app := &pillState{}
+	tt := newTester(t, app.view, 500, 200)
+	if _, ok := tt.AccessByRole(ui.RoleToolbar, "Message actions"); ok {
+		t.Error("an empty capsule is shown")
+	}
+	app.actions = []GlassPillAction{{ID: "reply", Label: "Reply", Icon: testIcon}}
+	app.commit(tt)
+	mustRole(t, tt, ui.RoleToolbar, "Message actions")
+}
+
+func TestGlassPillShortcutIsLeftToOthersWhileTheActionIsDisabled(t *testing.T) {
+	ran, taken := 0, 0
+	disabled := ui.NewSignal(true)
+	view := func() {
+		ui.Shortcut(ui.Ctrl, ui.KeyR, func() { taken++ })
+		GlassPillGroup("group", "Actions", func() []GlassPillAction {
+			return []GlassPillAction{{ID: "reply", Label: "Reply", Icon: testIcon, Disabled: disabled.Get(),
+				Shortcut: Shortcut{Mods: ui.Ctrl, Key: ui.KeyR}, OnClick: func() { ran++ }}}
+		})
+	}
+	tt := newTester(t, view, 500, 200)
+	tt.Key(ui.Ctrl, ui.KeyR)
+	if ran != 0 || taken != 1 {
+		t.Errorf("while disabled the action ran %d times and the window's own shortcut %d, want 0 and 1", ran, taken)
+	}
+	disabled.Set(false)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyR)
+	if ran != 1 {
+		t.Errorf("the shortcut ran %d times after the action was enabled, want 1", ran)
+	}
 }

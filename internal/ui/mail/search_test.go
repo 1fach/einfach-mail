@@ -106,7 +106,7 @@ func newSearchUIHarness(t *testing.T, opts searchOptions) *searchUIHarness {
 	if opts.width > 0 {
 		width = opts.width
 	}
-	tt := ui.NewTester(h.renderShell, width, 800)
+	tt := newTester(t, h.renderShell, float32(width), 800)
 	t.Cleanup(func() { h.view.Close() })
 	h.waitSynced(t, tt)
 	return &searchUIHarness{mailTestHarness: h, tt: tt}
@@ -114,7 +114,7 @@ func newSearchUIHarness(t *testing.T, opts searchOptions) *searchUIHarness {
 
 func (h *searchUIHarness) fieldValue(t *testing.T) string {
 	t.Helper()
-	info, ok := h.tt.Access(searchField)
+	info, ok := h.tt.AccessNamed(searchField)
 	if !ok {
 		t.Fatalf("search field not found; texts=%q", h.tt.Texts())
 	}
@@ -131,7 +131,7 @@ func (h *searchUIHarness) typeQuery(t *testing.T, text string) {
 }
 
 func (h *searchUIHarness) hasRow(label string) bool {
-	_, ok := h.tt.Access(label)
+	_, ok := h.tt.AccessNamed(label)
 	return ok
 }
 
@@ -154,7 +154,7 @@ func (h *searchUIHarness) waitRows(t *testing.T, present []string, absent []stri
 
 func TestSearchFieldIsALabelledSearchLandmark(t *testing.T) {
 	h := newSearchUIHarness(t, searchOptions{debounce: longDebounce})
-	info, ok := h.tt.Access(searchField)
+	info, ok := h.tt.AccessNamed(searchField)
 	if !ok {
 		t.Fatalf("no control is named %q; texts=%q", searchField, h.tt.Texts())
 	}
@@ -206,7 +206,7 @@ func TestSearchResultsStayInsideTheSelectedFolder(t *testing.T) {
 	h.typeQuery(t, "quarterly")
 	h.waitRows(t, []string{rowQuarterly}, []string{rowRoadmap})
 
-	h.view.selectFolder(h.customRef)
+	h.view.commit(func() { h.view.selectFolder(h.customRef) })
 	h.tt.Frame()
 	waitMailUntil(t, h.tt, func() bool { return h.hasRow(rowRoadmap) }, "the Projects folder list")
 	if got := h.fieldValue(t); got != "" {
@@ -300,7 +300,7 @@ func TestAWriteDuringTheLocalSearchRerunsIt(t *testing.T) {
 	h.tt.Key(0, ui.KeyEnter)
 	<-started
 
-	h.view.removeMessageFromList(applicationtest.MessageID("l1"))
+	h.view.commit(func() { h.view.removeMessageFromList(applicationtest.MessageID("l1")) })
 	close(gate)
 	waitMailUntil(t, h.tt, func() bool { return h.cache.Count("SearchMessages") == 2 }, "the search to run a second time")
 }
@@ -404,14 +404,14 @@ func TestServerResultsMergeAndAreLabelledNotOnThisDevice(t *testing.T) {
 	h.waitRows(t, []string{rowQuarterly, rowServerOnly}, []string{rowLunch})
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("2 results. 1 older result is only on the server.") }, "the done status line")
 
-	info, _ := h.tt.Access(rowServerOnly)
+	info, _ := h.tt.AccessNamed(rowServerOnly)
 	if !strings.Contains(info.Description, notOnDeviceLabel) {
 		t.Errorf("uncached row describes itself as %q, want %q", info.Description, notOnDeviceLabel)
 	}
 	if !h.tt.HasText(notOnDeviceLabel) {
 		t.Errorf("the uncached row shows no %q chip; texts=%q", notOnDeviceLabel, h.tt.Texts())
 	}
-	cached, _ := h.tt.Access(rowQuarterly)
+	cached, _ := h.tt.AccessNamed(rowQuarterly)
 	if strings.Contains(cached.Description, notOnDeviceLabel) {
 		t.Errorf("a cached row is labelled %q", notOnDeviceLabel)
 	}
@@ -474,8 +474,8 @@ func TestServerSearchNeedsTwoCharactersAndPagesOnRequest(t *testing.T) {
 
 func TestQueryTextWithControlCharactersShowsAMessageAndDoesNotSearch(t *testing.T) {
 	h := newSearchUIHarness(t, searchOptions{debounce: longDebounce})
-	h.view.search.text = "bad\x1btext"
-	h.view.runSearch()
+	h.view.commit(func() { h.view.search.text = "bad\x1btext" })
+	h.view.commit(h.view.runSearch)
 	h.tt.Frame()
 	if !h.tt.HasText("Search text contains characters that cannot be used.") {
 		t.Fatalf("expected the invalid text message; texts=%q", h.tt.Texts())
@@ -614,7 +614,7 @@ func TestASnapshotOfAnotherFolderClearsTheSearch(t *testing.T) {
 	h.waitRows(t, []string{rowQuarterly}, []string{rowLunch})
 
 	other := h.customRef
-	h.view.applySnapshot(mailSnapshot{folders: h.view.folders, selectedFolder: &other})
+	h.view.commit(func() { h.view.applySnapshot(mailSnapshot{folders: h.view.folders, selectedFolder: &other}) })
 	h.tt.Frame()
 	if got := h.fieldValue(t); got != "" {
 		t.Errorf("search field = %q after the folder changed, want it cleared", got)

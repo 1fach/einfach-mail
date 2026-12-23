@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -144,16 +145,17 @@ func renderIcon(svg *ui.SVG, dark bool, scale float32) (*image.RGBA, color.RGBA)
 // renderIconAt is renderIcon at a font size of px; zero means the body size. It
 // also returns the theme's text color, which tints the icon.
 func renderIconAt(svg *ui.SVG, dark bool, scale, px float32) (*image.RGBA, color.RGBA, color.RGBA) {
-	var bg, text ui.Color
-	view := func(c *ui.Context) {
-		p := theme.Install(c, false)
-		bg, text = p.Content, p.Text
-		c.Root().Background(p.Content).Padding(8)
-		size := px
-		if size == 0 {
-			size = theme.Body(c)
-		}
-		ui.Icon(c, svg).FontSize(size)
+	p := theme.For(dark)
+	bg, text := p.Content, p.Text
+	view := func() {
+		theme.Install(func() theme.Appearance { return theme.AppearanceSystem }, func() bool { return false })
+		ui.Current().Root().Style(s.Padding(8))
+		ui.Icon(svg).Style(s.FontSize(func() float32 {
+			if px == 0 {
+				return theme.Body()
+			}
+			return px
+		}))
 	}
 	tt := ui.NewTesterWith(view, 200, 120, ui.TesterOptions{
 		Dark:        dark,

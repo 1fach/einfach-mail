@@ -3,7 +3,9 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -16,53 +18,65 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// BuildContent renders the Mail pane header, responsive message list/reader
-// panes, action feedback banners, and active modal dialogs/composer.
-func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
-	v.captureServices(c)
-	v.flushUpdates()
-	v.flushToast(c)
+// paneStyle fills the slot a pane is built in.
+var paneStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 
-	p := theme.Of(c)
-	clock := v.frameClock(c)
-	windowWidth, _ := c.Size()
-	contentWidth := windowWidth - mode.Width(c)
-	wide := contentWidth >= v.listWidth+messageReaderMinWidth+splitHandleReserve
+// mutedText is the look of secondary body text, and mutedCaption that of the
+// small print.
+var (
+	mutedText    = s.TextColor(theme.Of().TextMuted)
+	mutedCaption = s.Of(s.FontSize(theme.Caption), mutedText)
+)
 
-	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		v.buildTopFeedbackBanners(c, clock)
-		ui.Column(c.Key("mail-panes-host")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			if wide {
-				ui.Split(c.Key("mail-split"), &v.listWidth, func() {
-					v.buildMessageListPane(c, clock, p)
-				}, func() {
-					v.buildReadingSlot(c, clock, false, p)
-				}).SplitLimits(ui.SplitLimits{
-					FirstMin:  messageListMinWidth,
-					FirstMax:  messageListMaxWidth,
-					SecondMin: messageReaderMinWidth,
-				}).SplitReset(messageListDefaultWidth).Fill()
-				return
-			}
-			v.buildCompactPanes(c, clock, p)
+// paneLayout is which panes the Mail page shows.
+type paneLayout int
+
+const (
+	layoutSplit paneLayout = iota
+	layoutComposer
+	layoutList
+	layoutReader
+)
+
+// BuildContent builds the Mail page: its notices, the message list and the
+// reader, side by side where there is room and one at a time where there is not,
+// and the dialogs. mode is followed, since the navigation takes some of the
+// width.
+func (v *View) BuildContent(mode func() components.NavigationMode) {
+	v.attach()
+	v.buildToasts()
+	clock := v.viewClock()
+	size := ui.Current().Size()
+	layout := func() paneLayout {
+		contentWidth := size.Get().Width - mode().Width()
+		switch {
+		case contentWidth >= v.listWidth.Get()+messageReaderMinWidth+splitHandleReserve:
+			return layoutSplit
+		case v.inlineComposerOpen():
+			return layoutComposer
+		case v.compactPane == compactPaneList:
+			return layoutList
+		default:
+			return layoutReader
+		}
+	}
+
+	ui.Column().Key("mail-content").Style(paneStyle).Children(func() {
+		v.buildTopFeedbackBanners(clock)
+		ui.Column().Key("mail-panes-host").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+			switchOn(v, layout, func(layout paneLayout) { v.buildPanes(layout, clock) })
 		})
 	})
 
-	v.buildMarkFolderReadAlert(c)
-	if v.dialogSurface == nil {
-		// A dialog a pop-out reader opened shows in that window, not here.
-		v.buildMessagePickerModal(c)
-		v.buildCategoryPickerModal(c)
-		v.buildPermanentDeleteDialog(c)
-	}
-	v.buildEmptyDeletedDialog(c)
-	v.buildOpenAttachmentConfirmDialog(c)
-	v.buildFolderDialogs(c)
-	if v.composerWindow == nil {
-		// A popped-out composer shows its dialogs in its own window.
-		v.buildComposerDialogs(c)
-	}
-	v.refreshPopouts(false)
+	v.buildMarkFolderReadAlert()
+	v.buildMessagePickerModal()
+	v.buildCategoryPickerModal()
+	v.buildPermanentDeleteDialog()
+	v.buildEmptyDeletedDialog()
+	v.buildOpenAttachmentConfirmDialog()
+	v.buildFolderDialogs()
+	// A popped-out composer shows its dialogs in its own window.
+	v.show(func() bool { return v.composerWindow == nil }, v.buildComposerDialogs)
 }
 
 func (v *View) folderReadUnavailableReason() string {
@@ -75,131 +89,188 @@ func (v *View) folderReadUnavailableReason() string {
 	return "Complete a successful mail sync before marking messages as read."
 }
 
-func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalClock) {
-	hasBanner := v.syncStatus == syncFailed
-	if v.pendingSend != nil || v.pendingDraft != nil || v.draftNotice.visible() {
-		hasBanner = true
+// buildTopFeedbackBanners shows above the panes what needs the user's attention
+// in the whole page.
+func (v *View) buildTopFeedbackBanners(clock func() components.LocalClock) {
+	const pendingDraftID = "mail-pending-draft-banner"
+	notices := []func() (components.InfoBarSpec, bool){
+		v.draftNoticeBar,
+		v.folderReadNotice,
+		v.emptyDeletedFeedback,
+		v.emptyFolderFeedback,
+		func() (components.InfoBarSpec, bool) { return v.categoriesNoticeBar("mail-categories-notice") },
+		v.folderFeedbackNotice,
 	}
-	if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
-		hasBanner = true
-	}
-	if v.emptyDeletedNoticeVisible() || v.emptyFolderNoticeVisible() || v.categoriesNoticeVisible() {
-		hasBanner = true
-	}
-	if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
-		hasBanner = true
-	}
-	if !hasBanner {
-		return
-	}
-	ui.Column(c.Key("mail-top-feedback")).Padding(theme.SpaceS, theme.SpaceL, 0, theme.SpaceL).Gap(theme.SpaceXS).Children(func() {
-		if v.syncStatus == syncFailed {
-			v.buildSyncFailureNotice(c, clock.Now())
+	syncFailure := func() (components.InfoBarSpec, bool) { return v.syncFailureNotice(clock().Now()) }
+	v.show(func() bool {
+		if v.syncStatus == syncFailed || v.pendingSend != nil || v.pendingDraft != nil {
+			return true
 		}
-		if v.pendingSend != nil {
-			spec := components.InfoBarSpec{
-				ID:              "mail-pending-send-banner",
-				Tone:            theme.ToneWarning,
-				Message:         "A previous mail send needs review before sending another message.",
-				Alert:           true,
-				AccessibleLabel: "A previous mail send needs review before sending another message.",
+		return slices.ContainsFunc(notices, func(notice func() (components.InfoBarSpec, bool)) bool {
+			_, visible := notice()
+			return visible
+		})
+	}, func() {
+		ui.Column().Key("mail-top-feedback").Style(s.Padding(theme.SpaceS, theme.SpaceL, 0, theme.SpaceL), s.Gap(theme.SpaceXS)).Children(func() {
+			v.notice(syncFailure)
+			v.notice(v.pendingSendNotice)
+			v.buildPendingDraftBanner(pendingDraftID)
+			for _, notice := range notices {
+				v.notice(notice)
 			}
-			if v.mailCaps().Supports(domainaccount.MailActionSend) {
-				spec.ActionLabel = "Resolve send…"
-				spec.OnAction = v.openNewComposer
-			}
-			components.InfoBar(c, spec)
-		}
-		v.buildPendingDraftBanner(c, "mail-pending-draft-banner")
-		v.buildDraftNotice(c)
-		if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
-			tone := theme.ToneInfo
-			if v.folderRead.isAlert {
-				tone = theme.ToneError
-			}
-			spec := components.InfoBarSpec{
-				ID:              "folder-read-feedback",
-				Tone:            tone,
-				Message:         v.folderRead.message,
-				Alert:           v.folderRead.isAlert,
-				AccessibleLabel: v.folderRead.message,
-			}
-			if v.folderRead.err != nil && errors.Is(v.folderRead.err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission() {
-				spec.ActionLabel = "Review permissions…"
-				spec.OnAction = v.requestMailWritePermission
-			}
-			components.InfoBar(c, spec)
-		}
-		v.buildEmptyDeletedNotice(c)
-		v.buildEmptyFolderNotice(c)
-		v.buildCategoriesNotice(c)
-		if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
-			tone := theme.ToneSuccess
-			if v.folderFeedbackAlert {
-				tone = theme.ToneError
-			}
-			spec := components.InfoBarSpec{
-				ID:              "mail-folder-feedback",
-				Tone:            tone,
-				Message:         v.folderFeedbackMsg,
-				Alert:           v.folderFeedbackAlert,
-				AccessibleLabel: v.folderFeedbackMsg,
-			}
-			if v.folderFeedbackPerm {
-				spec.ActionLabel = "Review permissions…"
-				spec.OnAction = v.requestMailWritePermission
-			}
-			components.InfoBar(c, spec)
-		}
+		})
 	})
 }
 
-func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p theme.Palette) {
-	if v.inlineComposerOpen() {
+func (v *View) pendingSendNotice() (components.InfoBarSpec, bool) {
+	const message = "A previous mail send needs review before sending another message."
+	spec := components.InfoBarSpec{
+		ID:              "mail-pending-send-banner",
+		Tone:            theme.ToneWarning,
+		Message:         message,
+		Alert:           true,
+		AccessibleLabel: message,
+	}
+	if v.mailCaps().Supports(domainaccount.MailActionSend) {
+		spec.ActionLabel = "Resolve send…"
+		spec.OnAction = v.openNewComposer
+	}
+	return spec, v.pendingSend != nil
+}
+
+func (v *View) folderReadNotice() (components.InfoBarSpec, bool) {
+	if v.folderRead.kind == writeIdle || v.selectedFolder == nil || v.folderRead.folder != *v.selectedFolder {
+		return components.InfoBarSpec{}, false
+	}
+	tone := theme.ToneInfo
+	if v.folderRead.isAlert {
+		tone = theme.ToneError
+	}
+	spec := components.InfoBarSpec{
+		ID:              "folder-read-feedback",
+		Tone:            tone,
+		Message:         v.folderRead.message,
+		Alert:           v.folderRead.isAlert,
+		AccessibleLabel: v.folderRead.message,
+	}
+	if errors.Is(v.folderRead.err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission() {
+		spec.ActionLabel = "Review permissions…"
+		spec.OnAction = v.requestMailWritePermission
+	}
+	return spec, true
+}
+
+func (v *View) folderFeedbackNotice() (components.InfoBarSpec, bool) {
+	if v.folderFeedbackMsg == "" || v.folderCreate.open || v.folderRename.open || v.folderMove.open {
+		return components.InfoBarSpec{}, false
+	}
+	tone := theme.ToneSuccess
+	if v.folderFeedbackAlert {
+		tone = theme.ToneError
+	}
+	spec := components.InfoBarSpec{
+		ID:              "mail-folder-feedback",
+		Tone:            tone,
+		Message:         v.folderFeedbackMsg,
+		Alert:           v.folderFeedbackAlert,
+		AccessibleLabel: v.folderFeedbackMsg,
+	}
+	if v.folderFeedbackPerm {
+		spec.ActionLabel = "Review permissions…"
+		spec.OnAction = v.requestMailWritePermission
+	}
+	return spec, true
+}
+
+func (v *View) buildPanes(layout paneLayout, clock func() components.LocalClock) {
+	switch layout {
+	case layoutSplit:
+		ui.Split(v.listWidth, func() {
+			v.buildMessageListPane(clock)
+		}, func() {
+			v.buildReadingSlot(clock, false)
+		}).
+			Limits(ui.SplitLimits{
+				FirstMin:  messageListMinWidth,
+				FirstMax:  messageListMaxWidth,
+				SecondMin: messageReaderMinWidth,
+			}).
+			Reset(messageListDefaultWidth).
+			Key("mail-split").
+			Style(s.Width(s.Fill), s.Height(s.Fill))
+	case layoutComposer:
 		// The composer takes the whole pane, with the sidebar toggle in its strip.
-		v.buildComposerPane(c, true)
-		return
+		v.buildComposerPane(true)
+	case layoutList:
+		v.buildMessageListPane(clock)
+	case layoutReader:
+		v.buildCompactReader(clock)
 	}
-	if v.compactPane == compactPaneList {
-		v.buildMessageListPane(c, clock, p)
-		return
-	}
-	readerCol := ui.Column(c.Key("mail-compact-reader")).Fill().MinWidth(0).MinHeight(0)
-	readerCol.OnShortcut(0, ui.KeyEscape, v.returnToMessageList)
-	readerCol.Children(func() {
-		v.buildReaderStrip(c, p, func() {
+}
+
+func (v *View) buildCompactReader(clock func() components.LocalClock) {
+	back := v.act(v.returnToMessageList)
+	reader := ui.Column().Key("mail-compact-reader").Style(paneStyle)
+	reader.OnShortcut(0, ui.KeyEscape, back)
+	reader.Children(func() {
+		v.buildReaderStrip(func() {
 			if v.opts.BuildSidebarToggle != nil {
-				v.opts.BuildSidebarToggle(c)
+				v.opts.BuildSidebarToggle()
 			}
-			ui.Button(c.Key("mail-reader-back"), "Back").
-				Bind(&v.backFocus).
+			button := ui.Button("").Key("mail-reader-back").
 				Label("Back to messages").
 				Tooltip("Back to messages").
-				OnClick(v.returnToMessageList).
-				Gap(theme.SpaceXS).
+				OnClick(back).
+				Style(s.Gap(theme.SpaceXS)).
 				Children(func() {
-					ui.Icon(c, icons.ChevronLeft).FontSize(theme.Body(c))
-					ui.Text(c, "Back").SingleLine()
+					ui.Icon(icons.ChevronLeft).Style(s.FontSize(theme.Body))
+					ui.Text("Back").Style(s.SingleLine(true))
 				})
+			v.backFocus.Bind(button)
 		})
-		v.buildReadingSlot(c, clock, true, p)
+		v.buildReadingSlot(clock, true)
 	})
+}
+
+// readingSlot is what the reading pane's slot holds.
+type readingSlot int
+
+const (
+	slotReader readingSlot = iota
+	slotComposer
+	slotReaderPopped
+	slotComposerPopped
+)
+
+func (v *View) readingSlot() readingSlot {
+	switch {
+	case v.inlineComposerOpen():
+		return slotComposer
+	case v.readerPoppedOut():
+		return slotReaderPopped
+	case v.composerPoppedOut():
+		return slotComposerPopped
+	default:
+		return slotReader
+	}
 }
 
 // buildReadingSlot builds what the reading pane's slot holds: the inline
 // composer, a placeholder that says the draft or the open message is in its own
 // window, or the reader.
-func (v *View) buildReadingSlot(c *ui.Context, clock components.LocalClock, compact bool, p theme.Palette) {
-	switch {
-	case v.inlineComposerOpen():
-		v.buildComposerPane(c, compact)
-	case v.readerPoppedOut():
-		v.buildReadingPlaceholder(c, p, readerPoppedPlaceholder)
-	case v.composerPoppedOut():
-		v.buildReadingPlaceholder(c, p, composerPoppedPlaceholder)
-	default:
-		v.buildMessageReaderPane(c, clock, compact, p)
-	}
+func (v *View) buildReadingSlot(clock func() components.LocalClock, compact bool) {
+	switchOn(v, v.readingSlot, func(slot readingSlot) {
+		switch slot {
+		case slotComposer:
+			v.buildComposerPane(compact)
+		case slotReaderPopped:
+			v.buildReadingPlaceholder(readerPoppedPlaceholder)
+		case slotComposerPopped:
+			v.buildReadingPlaceholder(composerPoppedPlaceholder)
+		default:
+			v.buildMessageReaderPane(clock, compact)
+		}
+	})
 }
 
 // Placeholders the reading pane shows while a window holds its content.
@@ -210,248 +281,266 @@ const (
 
 // buildReadingPlaceholder lays out the reading pane like the empty reader, with
 // one line that says where its content went.
-func (v *View) buildReadingPlaceholder(c *ui.Context, p theme.Palette, text string) {
-	ui.Column(c.Key("mail-reader-placeholder")).
+func (v *View) buildReadingPlaceholder(text string) {
+	ui.Column().Key("mail-reader-placeholder").
 		Role(ui.RoleGroup).
 		Label("Message reader").
-		Background(p.Card).
-		Fill().
-		MinWidth(0).
-		MinHeight(0).
+		Style(paneStyle, s.Background(theme.Of().Card)).
 		Children(func() {
 			// A write whose outcome is unknown blocks the folder, whichever window
 			// started it, so its notices stay where the message was.
-			v.buildWriteRecoveryBanner(c)
-			v.buildFolderReconciliationNotice(c)
-			ui.Column(c.Key("mail-reader-placeholder-text")).Grow(1).Center().MinWidth(0).MinHeight(0).Padding(theme.SpaceL).Children(func() {
-				ui.Text(c, text).TextColor(p.TextMuted)
+			v.notice(v.writeRecoveryNotice)
+			v.notice(v.folderReconciliationNotice)
+			ui.Column().Key("mail-reader-placeholder-text").Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0), s.MinHeight(0), s.Padding(theme.SpaceL)).Children(func() {
+				ui.Text(text).Style(mutedText)
 			})
 		})
 }
 
 func (v *View) returnToMessageList() {
 	v.compactPane = compactPaneList
+	v.forgetLinks()
 	if id, ok := v.selectedMessageID(); ok {
-		v.messageFocus.Focus(id)
+		v.focusMessage(id)
 		return
 	}
 	v.listFocus.Focus()
 }
 
-func (v *View) buildMessageReaderPane(
-	c *ui.Context,
-	clock components.LocalClock,
-	compact bool,
-	p theme.Palette,
-) {
-	v.hoveredLink = ""
-	v.linksButtonBuilt = false
-	ui.Column(c.Key("mail-reader")).
+// readerContent is what the reader shows: another message, or another stage of
+// the same one, builds the pane anew.
+type readerContent struct {
+	kind messageDetailKind
+	id   domainshared.MessageID
+}
+
+func (v *View) buildMessageReaderPane(clock func() components.LocalClock, compact bool) {
+	content := func() readerContent {
+		id, _ := v.selectedMessageID()
+		return readerContent{kind: v.detail.kind, id: id}
+	}
+	ui.Column().Key("mail-reader").
 		Role(ui.RoleGroup).
 		Label("Message reader").
-		Background(p.Card).
-		Fill().
-		MinWidth(0).
-		MinHeight(0).
+		Style(paneStyle, s.Background(theme.Of().Card)).
 		Children(func() {
-			switch v.detail.kind {
-			case detailEmpty:
-				v.buildEmptyReader(c, p)
-			case detailLoading:
-				ui.Column(c.Key("mail-reader-loading")).Fill().Center().Children(func() {
-					ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Role(ui.RoleStatus).Label("Loading message…").Children(func() {
-						ui.Spinner(c).Label("Loading message…")
-						ui.Text(c, "Loading message…").TextColor(p.TextMuted)
-					})
-				})
-			case detailFailed:
-				msg := mailErrorMessage(v.detail.err)
-				ui.Column(c.Key("mail-reader-failed")).Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
-					components.InfoBar(c, components.InfoBarSpec{
-						ID:              "mail-message-error",
-						Tone:            theme.ToneError,
-						Message:         msg,
-						Alert:           true,
-						AccessibleLabel: msg,
-					})
-					v.buildWriteRecoveryBanner(c)
-				})
-			case detailClassificationCompleted:
-				v.buildClassificationCompleted(c, p)
-			case detailOpened:
-				if !compact {
-					v.buildReaderStrip(c, p, nil)
+			switchOn(v, content, func(content readerContent) {
+				switch content.kind {
+				case detailEmpty:
+					v.buildEmptyReader()
+				case detailLoading:
+					buildLoadingReader()
+				case detailFailed:
+					v.buildFailedReader()
+				case detailClassificationCompleted:
+					v.buildClassificationCompleted()
+				case detailOpened:
+					v.buildOpenedMessage(clock, compact)
 				}
-				v.buildNotOnDeviceNotice(c)
-				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
-				v.buildMessageAttachmentsStrip(c, p)
-				v.buildMessageBody(c, p)
-			}
-			v.buildLinkStatusPill(c)
+			})
+			v.buildLinkStatusPill()
 		})
-	if !v.linksButtonBuilt {
-		// No Links button, so no menu of it can be open.
-		v.linksOpen = false
+}
+
+func buildLoadingReader() {
+	const loading = "Loading message…"
+	ui.Column().Key("mail-reader-loading").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Role(ui.RoleStatus).Label(loading).Children(func() {
+			ui.Spinner().Label(loading)
+			ui.Text(loading).Style(mutedText)
+		})
+	})
+}
+
+func (v *View) buildFailedReader() {
+	msg := mailErrorMessage(v.detail.err)
+	ui.Column().Key("mail-reader-failed").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+		components.InfoBar(components.Fixed(components.InfoBarSpec{
+			ID:              "mail-message-error",
+			Tone:            theme.ToneError,
+			Message:         msg,
+			Alert:           true,
+			AccessibleLabel: msg,
+		}))
+		v.notice(v.writeRecoveryNotice)
+	})
+}
+
+func (v *View) buildOpenedMessage(clock func() components.LocalClock, compact bool) {
+	if !compact {
+		v.buildReaderStrip(nil)
 	}
+	opened := v.detail.opened
+	v.buildNotOnDeviceNotice(opened.Message().ID())
+	v.buildOpenedMessageHeader(opened, clock)
+	v.buildMessageAttachmentsStrip()
+	v.buildMessageBody(opened.Body())
 }
 
 // buildLinkStatusPill shows where the hovered or focused body link goes, at the
 // reading pane's bottom left. It never shows while the Links menu is open,
 // whose rows already name each destination, nor while a status toast is up,
 // which would fight it for the corner.
-func (v *View) buildLinkStatusPill(c *ui.Context) {
-	if v.hoveredLink == "" || v.linkPillSuppressed() {
-		return
+func (v *View) buildLinkStatusPill() {
+	preview := func() (components.LinkPreview, bool) {
+		if v.linkPillSuppressed() {
+			return components.LinkPreview{}, false
+		}
+		return components.FormatLinkPreview(v.previewedLink())
 	}
-	if preview, ok := components.FormatLinkPreview(v.hoveredLink); ok {
-		components.LinkStatusPill(c, "mail-link-status", preview)
-	}
+	v.show(func() bool { _, ok := preview(); return ok }, func() {
+		components.LinkStatusPill("mail-link-status", live(v, func() components.LinkPreview {
+			link, _ := preview()
+			return link
+		}))
+	})
 }
 
 // linkPillSuppressed reports whether the corner belongs to something else: the
 // open Links menu or a status toast.
 func (v *View) linkPillSuppressed() bool {
-	return v.linksOpen || v.toastShowing
+	return v.linksOpen.Get() || v.toastShowing
 }
 
-func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
-	ui.Column(c.Key("mail-reader-empty")).Fill().Center().Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
-		if v.writeRecoveryNoticeVisible() {
-			v.buildWriteRecoveryBanner(c)
-			return
-		}
-		v.buildPermanentDeleteNotice(c)
-		copyText := "No message selected"
-		if v.listState == listReady && v.selectedFolder != nil && len(v.messages) > 0 {
-			copyText = "Select a message to read it"
-		}
-		ui.Text(c, copyText).TextColor(p.TextMuted)
+func (v *View) buildEmptyReader() {
+	ui.Column().Key("mail-reader-empty").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+		v.show(v.writeRecoveryNoticeVisible, func() {
+			v.notice(v.writeRecoveryNotice)
+		}, func() {
+			v.notice(v.permanentDeleteNotice)
+			ui.Text(live(v, func() string {
+				if v.listState == listReady && v.selectedFolder != nil && len(v.messages) > 0 {
+					return "Select a message to read it"
+				}
+				return "No message selected"
+			})).Style(mutedText)
+		})
 	})
 }
 
 // buildNotOnDeviceNotice says why a search result the cache lacks has every
 // action disabled.
-func (v *View) buildNotOnDeviceNotice(c *ui.Context) {
-	if v.selectedMessageIsCached(v.detail.opened.Message().ID()) {
-		return
-	}
-	components.InfoBar(c, components.InfoBarSpec{
-		ID:              "mail-not-on-device",
-		Tone:            theme.ToneInfo,
-		Message:         notOnDeviceReason,
-		AccessibleLabel: notOnDeviceReason,
+func (v *View) buildNotOnDeviceNotice(id domainshared.MessageID) {
+	v.notice(func() (components.InfoBarSpec, bool) {
+		return components.InfoBarSpec{
+			ID:              "mail-not-on-device",
+			Tone:            theme.ToneInfo,
+			Message:         notOnDeviceReason,
+			AccessibleLabel: notOnDeviceReason,
+		}, !v.selectedMessageIsCached(id)
 	})
 }
 
-func (v *View) buildOpenedMessageHeader(
-	c *ui.Context,
-	opened appmail.OpenedMessage,
-	clock components.LocalClock,
-	p theme.Palette,
-) {
+func (v *View) buildOpenedMessageHeader(opened appmail.OpenedMessage, clock func() components.LocalClock) {
 	msg := opened.Message()
 	meta := msg.Metadata()
 	msgID := msg.ID()
 	subject := "(No subject)"
-	if s, ok := meta.Subject().Get(); ok && s != "" {
-		subject = s
+	if text, ok := meta.Subject().Get(); ok && text != "" {
+		subject = text
 	}
 
-	ui.Column(c.Key("mail-opened-header")).
-		Padding(theme.SpaceM, theme.SpaceL).
-		Gap(theme.SpaceXS).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+	ui.Column().Key("mail-opened-header").
+		Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
-			ui.Text(c, subject).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(3)
-			ui.Text(c, "From: "+messageSenderFull(msg)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			ui.Text(subject).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(3)
+			ui.Text("From: " + messageSenderFull(msg)).Style(mutedCaption)
 			if sender, hasSender := meta.Origin().Sender().Get(); hasSender {
 				from, hasFrom := meta.Origin().From().Get()
 				if !hasFrom || sender.Address() != from.Address() {
-					ui.Text(c, "Sender: "+sender.Address()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					ui.Text("Sender: " + sender.Address()).Style(mutedCaption)
 				}
 			}
-			ui.Row(c).Gap(theme.SpaceM).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, "Received: "+clock.FormatInstant(meta.ReceivedAt())).
-					FontSize(theme.Caption(c)).
-					TextColor(p.TextMuted)
-				ui.Text(c, "Folder: "+v.folderName(msg.Folder())).
-					FontSize(theme.Caption(c)).
-					TextColor(p.TextMuted)
-				if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
-					ui.Row(c).Gap(theme.SpaceXXS).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icons.Exclamation).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
-						ui.Text(c, highImportanceLabel).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
-					})
-				}
-				v.buildInferenceClassificationBadge(c, p, msgID)
-				readState := meta.ReadState()
-				if rs, ok := v.cachedReadState(msgID); ok {
-					readState = rs
-				}
-				if readState == domainmail.ReadStateUnread {
-					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
-				}
-				if isDraft, _ := meta.IsDraft().Get(); isDraft {
-					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
-				}
-				flagStatus, hasFlag := v.cachedFollowUpFlag(msgID)
-				if !hasFlag {
-					flagStatus, hasFlag = meta.FollowUpFlagStatus().Get()
-				}
-				if hasFlag {
-					switch flagStatus {
-					case domainmail.FollowUpFlagged:
-						ui.Badge(c, "Flagged").Background(p.Warning.Base).TextColor(p.Warning.OnBase)
-					case domainmail.FollowUpComplete:
-						ui.Badge(c, "Flag complete").Background(p.Success.Base).TextColor(p.Success.OnBase)
-					}
-				}
-			})
-
-			v.buildWriteStatusBar(c, "message-read-state-feedback", v.readStateFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-follow-up-flag-feedback", v.flagFeedback, msgID)
-			v.buildReaderCategories(c, p, msgID)
-			v.buildWriteStatusBar(c, "message-classification-feedback", v.classificationFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-categories-feedback", v.categoryFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-junk-status-feedback", v.junkFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-copy-feedback", v.copyFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-move-feedback", v.moveFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-well-known-feedback", v.wellKnownFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-permanent-delete-feedback", v.permanentFeedback, msgID)
-			v.buildWriteRecoveryBanner(c)
-			v.buildPermanentDeleteNotice(c)
-			v.buildFolderReconciliationNotice(c)
+			v.buildOpenedMessageFacts(msg, clock)
+			v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
+			v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
+			v.buildReaderCategories(msgID)
+			v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
+			v.buildWriteStatusBar("message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
+			v.buildWriteStatusBar("message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
+			v.buildWriteStatusBar("message-copy-feedback", msgID, func() messageWriteStatus { return v.copyFeedback })
+			v.buildWriteStatusBar("message-move-feedback", msgID, func() messageWriteStatus { return v.moveFeedback })
+			v.buildWriteStatusBar("message-well-known-feedback", msgID, func() messageWriteStatus { return v.wellKnownFeedback })
+			v.buildWriteStatusBar("message-permanent-delete-feedback", msgID, func() messageWriteStatus { return v.permanentFeedback })
+			v.notice(v.writeRecoveryNotice)
+			v.notice(v.permanentDeleteNotice)
+			v.notice(v.folderReconciliationNotice)
 		})
 }
 
-func (v *View) buildWriteStatusBar(
-	c *ui.Context,
-	id string,
-	st messageWriteStatus,
-	msgID domainshared.MessageID,
-) {
-	if st.kind == writeIdle || st.announced || st.messageID != msgID || st.message == "" {
-		return
+// buildOpenedMessageFacts builds the line under the sender: when the message
+// came, where it is, and the badges of its state.
+func (v *View) buildOpenedMessageFacts(msg domainmail.Message, clock func() components.LocalClock) {
+	p := theme.Of()
+	meta, msgID := msg.Metadata(), msg.ID()
+	unread := func() bool {
+		if state, ok := v.cachedReadState(msgID); ok {
+			return state == domainmail.ReadStateUnread
+		}
+		return meta.ReadState() == domainmail.ReadStateUnread
 	}
-	tone := theme.ToneInfo
-	if st.kind == writeConfirmed {
-		tone = theme.ToneSuccess
-	} else if st.isAlert {
-		tone = theme.ToneError
+	flagged := func(want domainmail.FollowUpFlagStatus) func() bool {
+		return func() bool {
+			status, ok := v.cachedFollowUpFlag(msgID)
+			if !ok {
+				status, ok = meta.FollowUpFlagStatus().Get()
+			}
+			return ok && status == want
+		}
 	}
-	spec := components.InfoBarSpec{
-		ID:              id,
-		Tone:            tone,
-		Message:         st.message,
-		Alert:           st.isAlert,
-		AccessibleLabel: st.message,
-	}
-	if st.allowPerm && v.canReviewMailWritePermission() {
-		spec.ActionLabel = "Review mail permissions…"
-		spec.OnAction = v.requestMailWritePermission
-	}
-	components.InfoBar(c, spec)
+	ui.Row().Style(s.Gap(theme.SpaceM), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Text(func() string { return "Received: " + clock().FormatInstant(meta.ReceivedAt()) }).Style(mutedCaption)
+		ui.Text(live(v, func() string { return "Folder: " + v.folderName(msg.Folder()) })).Style(mutedCaption)
+		if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
+			danger := s.Of(s.FontSize(theme.Caption), s.TextColor(p.Danger.Base))
+			ui.Row().Style(s.Gap(theme.SpaceXXS), s.Align(s.Center)).Children(func() {
+				ui.Icon(icons.Exclamation).Style(danger)
+				ui.Text(highImportanceLabel).Style(danger)
+			})
+		}
+		v.buildInferenceClassificationBadge(msgID)
+		v.show(unread, func() {
+			ui.Badge("Unread").Style(s.Background(p.Primary), s.TextColor(p.OnPrimary))
+		})
+		if isDraft, _ := meta.IsDraft().Get(); isDraft {
+			ui.Badge(draftBadgeLabel).Style(mutedText)
+		}
+		v.show(flagged(domainmail.FollowUpFlagged), func() {
+			ui.Badge("Flagged").Style(s.Background(p.Warning.Base), s.TextColor(p.Warning.OnBase))
+		})
+		v.show(flagged(domainmail.FollowUpComplete), func() {
+			ui.Badge("Flag complete").Style(s.Background(p.Success.Base), s.TextColor(p.Success.OnBase))
+		})
+	})
+}
+
+// buildWriteStatusBar says inline what became of a write to the message, unless
+// a toast says it.
+func (v *View) buildWriteStatusBar(id string, msgID domainshared.MessageID, status func() messageWriteStatus) {
+	v.notice(func() (components.InfoBarSpec, bool) {
+		st := status()
+		if st.kind == writeIdle || st.announced || st.messageID != msgID || st.message == "" {
+			return components.InfoBarSpec{}, false
+		}
+		tone := theme.ToneInfo
+		if st.kind == writeConfirmed {
+			tone = theme.ToneSuccess
+		} else if st.isAlert {
+			tone = theme.ToneError
+		}
+		spec := components.InfoBarSpec{
+			ID:              id,
+			Tone:            tone,
+			Message:         st.message,
+			Alert:           st.isAlert,
+			AccessibleLabel: st.message,
+		}
+		if st.allowPerm && v.canReviewMailWritePermission() {
+			spec.ActionLabel = "Review mail permissions…"
+			spec.OnAction = v.requestMailWritePermission
+		}
+		return spec, true
+	})
 }
 
 // writeRecoveryNoticeVisible reports whether a write recovery notice shows. The
@@ -464,15 +553,9 @@ func (v *View) writeRecoveryNoticeVisible() bool {
 	return v.writeRecovery != recoveryInitialSyncRequired || (!v.syncStatus.isActive() && v.syncStatus != syncFailed)
 }
 
-func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
-	if !v.writeRecoveryNoticeVisible() {
-		return
-	}
+func (v *View) writeRecoveryNotice() (components.InfoBarSpec, bool) {
 	msg := writeRecoveryMessage(v.writeRecovery)
-	if msg == "" {
-		return
-	}
-	components.InfoBar(c, components.InfoBarSpec{
+	return components.InfoBarSpec{
 		ID:              "mail-write-recovery",
 		Tone:            theme.ToneWarning,
 		Message:         msg,
@@ -480,15 +563,15 @@ func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
 		AccessibleLabel: msg,
 		ActionLabel:     "Sync mail",
 		OnAction:        v.Refresh,
-	})
+	}, v.writeRecoveryNoticeVisible() && msg != ""
 }
 
-// buildFolderReconciliationNotice explains why message changes are blocked
-// until a sync reconciles the folder. A failed sync has its own notice above
-// the panes, so this one stays out of its way.
-func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
+// folderReconciliationNotice explains why message changes are blocked until a
+// sync reconciles the folder. A failed sync has its own notice above the panes,
+// so this one stays out of its way.
+func (v *View) folderReconciliationNotice() (components.InfoBarSpec, bool) {
 	if v.selectedFolder == nil || !v.folderWriteSyncReq || v.syncStatus == syncFailed {
-		return
+		return components.InfoBarSpec{}, false
 	}
 	msg := "A message change in this folder needs syncing."
 	if actions := syncGatedActions(v.mailCaps()); actions != "" {
@@ -504,7 +587,7 @@ func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
 		AccessibleLabel: msg,
 	}
 	v.addSyncAction(&spec)
-	components.InfoBar(c, spec)
+	return spec, true
 }
 
 // disabledNotOnDevice shows every command of a message the cache lacks as
@@ -777,7 +860,8 @@ func (v *View) openMessage(id domainshared.MessageID) {
 }
 
 func (v *View) canLoadHTML() bool {
-	return v.opts.HTMLRenderer != nil && v.opts.HTMLRenderer.Available()
+	renderer := v.htmlRenderer()
+	return renderer != nil && renderer.Available()
 }
 
 func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
@@ -800,7 +884,7 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 	msgID := v.detail.opened.Message().ID()
 	serverHit := v.detail.serverHit
 	workflow := v.workflow
-	renderer := v.opts.HTMLRenderer
+	renderer := v.htmlRenderer()
 	ctx := v.rootCtx
 	v.openHTMLGen++
 	gen := v.openHTMLGen
@@ -854,6 +938,8 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 			v.detail.richHTML = &rich
 			v.detail.htmlDark = dark
 			v.detail.htmlErr = ""
+			// The links of the text go with it, but the Links menu stays.
+			v.previewedLinks = nil
 		})
 	}()
 }
@@ -863,7 +949,7 @@ func (v *View) syncOpenedHTMLTheme(dark bool) {
 	post := v.surfacePoster()
 	v.detail.htmlDark = dark
 	doc := v.detail.richHTML.Document(appearanceForDark(dark))
-	renderer := v.opts.HTMLRenderer
+	renderer := v.htmlRenderer()
 	v.openHTMLGen++
 	gen := v.openHTMLGen
 	go func() {
@@ -1208,85 +1294,61 @@ func (v *View) openMessagePicker(isCopy bool) {
 	}
 }
 
-func (v *View) buildMessagePickerModal(c *ui.Context) {
-	if !v.messagePicker.open {
+func (v *View) messagePickerDestinations() []folderDestination {
+	if v.messagePicker.isCopy {
+		return v.copyDestinations()
+	}
+	return v.moveDestinations()
+}
+
+// submitMessagePicker closes the picker and starts the copy or the move to the
+// folder it has selected.
+func (v *View) submitMessagePicker() {
+	dests, picker := v.messagePickerDestinations(), v.messagePicker
+	if !picker.open || picker.selectedIdx < 0 || picker.selectedIdx >= len(dests) {
 		return
 	}
-	var dests []folderDestination
-	if v.messagePicker.isCopy {
-		dests = v.copyDestinations()
+	v.messagePicker.open = false
+	chosen := dests[picker.selectedIdx]
+	if picker.isCopy {
+		v.executeMessageCopy(picker.source, picker.messageID, chosen)
 	} else {
-		dests = v.moveDestinations()
+		v.executeMessageMove(picker.source, picker.messageID, chosen)
 	}
-	title := "Move message to"
-	actionLabel := "Move"
-	if v.messagePicker.isCopy {
-		title = "Copy message to"
-		actionLabel = "Copy"
-	}
+}
 
-	ui.Modal(c.Key("mail-message-picker-modal"), &v.messagePicker.open, func() {
-		ui.Text(c, title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
-		if len(dests) == 0 {
-			components.InfoBar(c, components.InfoBarSpec{
+func (v *View) buildMessagePickerModal() {
+	closePicker := func() { v.messagePicker.open = false }
+	v.dialog("mail-message-picker-modal", func() bool { return v.messagePicker.open && v.showsDialogs() }, closePicker, func() {
+		title, actionLabel := "Move message to", "Move"
+		if v.messagePicker.isCopy {
+			title, actionLabel = "Copy message to", "Copy"
+		}
+		dialogHeading(title)
+		v.show(func() bool { return len(v.messagePickerDestinations()) == 0 }, func() {
+			components.InfoBar(components.Fixed(components.InfoBarSpec{
 				ID:      "mail-message-picker-empty",
 				Tone:    theme.ToneWarning,
 				Message: "No destination folders available.",
+			}))
+		}, func() {
+			v.buildDestinationList(destinationList{
+				id:       "mail-message-picker-list",
+				label:    title,
+				options:  v.messagePickerDestinations,
+				selected: func() int { return v.messagePicker.selectedIdx },
+				choose:   func(i int) { v.messagePicker.selectedIdx = i },
+				focus:    func() *components.FocusGroup[domainshared.FolderID] { return &v.messagePicker.focus },
 			})
-		} else {
-			ui.Scroll(c.Key("mail-message-picker-scroll")).MaxHeight(240).Children(func() {
-				components.ListBox(c, components.ListBoxSpec{
-					ID:    "mail-message-picker-list",
-					Label: title,
-					OnNavigate: func(move components.ListNavigation) {
-						if target, ok := move.Target(v.messagePicker.selectedIdx, len(dests)); ok {
-							v.messagePicker.selectedIdx = target
-							v.messagePicker.focus.Focus(dests[target].ref.FolderID())
-						}
-					},
-				}, func() {
-					for i, dest := range dests {
-						idx := i
-						fID := dest.ref.FolderID()
-						components.ListOption(c, components.ListOptionSpec{
-							ID:       fID.Value(),
-							Label:    dest.label,
-							Index:    idx,
-							Count:    len(dests),
-							Selected: idx == v.messagePicker.selectedIdx,
-							TabStop:  idx == v.messagePicker.selectedIdx,
-							Focus:    v.messagePicker.focus.Handle(fID),
-							OnActivate: func() {
-								v.messagePicker.selectedIdx = idx
-							},
-						}, func() {
-							ui.Text(c, dest.label).SingleLine()
-						})
-					}
-				})
-			})
-		}
-		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-message-picker-cancel"), "Cancel").
-				OnClick(func() { v.messagePicker.open = false })
-			canSubmit := v.messagePicker.selectedIdx >= 0 && v.messagePicker.selectedIdx < len(dests)
-			ui.PrimaryButton(c.Key("mail-message-picker-submit"), actionLabel).
-				Disabled(!canSubmit).
-				OnClick(func() {
-					if !canSubmit {
-						return
-					}
-					chosen := dests[v.messagePicker.selectedIdx]
-					isCopy := v.messagePicker.isCopy
-					msgID := v.messagePicker.messageID
-					source := v.messagePicker.source
-					v.messagePicker.open = false
-					if isCopy {
-						v.executeMessageCopy(source, msgID, chosen)
-					} else {
-						v.executeMessageMove(source, msgID, chosen)
-					}
-				})
+		})
+		dialogButtons(func() {
+			ui.Button("Cancel").Key("mail-message-picker-cancel").OnClick(v.act(closePicker))
+			ui.PrimaryButton(actionLabel).Key("mail-message-picker-submit").
+				Disabled(live(v, func() bool {
+					i := v.messagePicker.selectedIdx
+					return i < 0 || i >= len(v.messagePickerDestinations())
+				})).
+				OnClick(v.act(v.submitMessagePicker))
 		})
 	})
 }
@@ -1399,22 +1461,21 @@ func (v *View) executeMessageCopy(
 	}()
 }
 
-func (v *View) buildMarkFolderReadAlert(c *ui.Context) {
-	if !v.confirmFolderRead || v.selectedFolder == nil {
-		return
-	}
-	title := fmt.Sprintf("Mark all as read in “%s”?", v.selectedFolderName())
-	choice := ui.AlertDialogWith(
-		c,
-		&v.confirmFolderRead,
-		title,
-		"All currently unread messages in this folder will be marked as read.",
+func (v *View) buildMarkFolderReadAlert() {
+	v.alert(
+		func() bool { return v.confirmFolderRead && v.selectedFolder != nil },
+		func() { v.confirmFolderRead = false },
+		func() string { return fmt.Sprintf("Mark all as read in “%s”?", v.selectedFolderName()) },
+		components.Fixed("All currently unread messages in this folder will be marked as read."),
 		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Mark all as read"},
+		ui.AlertButton{Label: "Mark all as read", OnClick: v.act(func() {
+			if !v.confirmFolderRead || v.selectedFolder == nil {
+				return
+			}
+			v.confirmFolderRead = false
+			v.startMarkFolderRead(*v.selectedFolder)
+		})},
 	)
-	if choice == 1 {
-		v.startMarkFolderRead(*v.selectedFolder)
-	}
 }
 
 func (v *View) startMarkFolderRead(folder domainmail.FolderReference) {

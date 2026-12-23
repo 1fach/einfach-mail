@@ -19,7 +19,7 @@ func confirmFolderRead(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 	h.provider.MarkFolderFn = func() (appmail.MarkFolderReadReport, error) {
 		return appmail.FolderLevelReport(appmail.MarkFolderReadConfirmed), nil
 	}
-	h.view.startMarkFolderRead(h.inboxRef)
+	h.view.commit(func() { h.view.startMarkFolderRead(h.inboxRef) })
 	waitMailUntil(t, tt, func() bool {
 		return tt.HasText(folderReadConfirmedNotice) || hasTextContaining(tt, folderReadConfirmedNotice)
 	}, "mark folder read confirmation notice")
@@ -27,7 +27,7 @@ func confirmFolderRead(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 
 func TestFolderReadNoticeClearsAfterSuccessfulSync(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	confirmFolderRead(t, h, tt)
@@ -44,7 +44,7 @@ func TestFolderReadNoticeClearsAfterSuccessfulSync(t *testing.T) {
 
 func TestFolderReadNoticeStaysAfterFailedSync(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	confirmFolderRead(t, h, tt)
@@ -68,7 +68,7 @@ func TestFolderReadNoticeStaysAfterFailedSync(t *testing.T) {
 // racing the two workflows for the reservation.
 func TestFolderReadNoticeStaysWhenEarlierSyncFinishes(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 	confirmFolderRead(t, h, tt)
@@ -77,7 +77,7 @@ func TestFolderReadNoticeStaysWhenEarlierSyncFinishes(t *testing.T) {
 	if h.view.folderRead.syncGen != earlierSync {
 		t.Fatalf("confirmation recorded sync generation %d, want %d", h.view.folderRead.syncGen, earlierSync)
 	}
-	h.view.finishSync(earlierSync, nil, mailSnapshot{}, nil, nil)
+	h.view.commit(func() { h.view.finishSync(earlierSync, nil, mailSnapshot{}, nil, nil) })
 	tt.Frame()
 	if !hasTextContaining(tt, folderReadConfirmedNotice) {
 		t.Fatalf("notice must stay when a sync that started before the confirmation finishes; texts=%q", tt.Texts())

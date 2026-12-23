@@ -10,7 +10,7 @@ import (
 
 // calendarPreview opens the real Calendar pane of the preview workspace in a
 // window of width by height and waits for its seeded week.
-func calendarPreview(t *testing.T, width, height int) *ui.Tester {
+func calendarPreview(t *testing.T, width, height float32) *ui.Tester {
 	t.Helper()
 	ws := buildPreviewWorkspace(previewConfig{
 		Enabled:            true,
@@ -18,12 +18,12 @@ func calendarPreview(t *testing.T, width, height int) *ui.Tester {
 		InitialDestination: workspace.DestinationCalendar,
 		Now:                testNow,
 	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
-	tt := ui.NewTesterWith(ws.Build, width, height, ui.TesterOptions{Now: testNow})
+	tt := newTester(t, ws.Build, width, height, ui.TesterOptions{Now: testNow})
 	waitUntil(t, tt, func() bool { return tt.HasText("Weekly Team Standup") }, "calendar week rendered")
 	return tt
 }
 
-func countRole(tt *ui.Tester, role ui.Role, name string) int {
+func countRole(tt *ui.Tester, role ui.AccessRole, name string) int {
 	n := 0
 	for _, info := range tt.AccessAll() {
 		if info.Role == role && info.Name == name {

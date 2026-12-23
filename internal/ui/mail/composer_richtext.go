@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -32,15 +33,17 @@ func (v *View) richTextAvailable(cs *composerState) bool {
 // that is only the inserted signature keeps the caret above it, as the plain
 // field does, so the user types above the signature.
 func (cs *composerState) enterRichMode() {
-	text := richtext.NewText(cs.body)
+	body := cs.body.Peek()
+	text := richtext.NewText(body)
 	cs.richDoc = richtext.NewDocument(text)
-	if cs.signedBody != "" && cs.body == cs.signedBody {
+	cs.richScroll = ui.NewScrollState()
+	if cs.signedBody != "" && body == cs.signedBody {
 		cs.richDoc.SetSelection(0, 0)
 	} else {
 		cs.richDoc.SetSelection(text.Len(), text.Len())
 	}
 	cs.richMode = true
-	cs.formatChoice = formatRich
+	cs.formatChoice.Set(formatRich)
 	cs.closeRichLink()
 }
 
@@ -48,30 +51,30 @@ func (cs *composerState) enterRichMode() {
 // drops its formatting and links.
 func (cs *composerState) leaveRichMode() {
 	if cs.richMode && cs.richDoc != nil {
-		cs.body = cleanRichPlainText(cs.richDoc.Text())
+		cs.body.Set(cleanRichPlainText(cs.richDoc.Text()))
 	}
 	cs.richMode = false
 	cs.richDoc = nil
-	cs.formatChoice = formatPlain
+	cs.formatChoice.Set(formatPlain)
 	cs.confirmPlain = false
 	cs.closeRichLink()
 }
 
 func (cs *composerState) closeRichLink() {
 	cs.linkOpen = false
-	cs.linkURL = ""
+	cs.linkURL.Set("")
 	cs.linkErr = ""
 }
 
 // changeComposerFormat acts on a choice in the format switcher. Leaving Rich
 // text with formatting to lose asks first and keeps Rich text meanwhile.
 func (v *View) changeComposerFormat(cs *composerState) {
-	switch {
-	case cs.formatChoice == formatRich && !cs.richMode:
+	switch choice := cs.formatChoice.Peek(); {
+	case choice == formatRich && !cs.richMode:
 		cs.enterRichMode()
-	case cs.formatChoice == formatPlain && cs.richMode:
+	case choice == formatPlain && cs.richMode:
 		if hasRichFormatting(cs.richDoc.Text()) {
-			cs.formatChoice = formatRich
+			cs.formatChoice.Set(formatRich)
 			cs.confirmPlain = true
 			return
 		}
@@ -80,17 +83,19 @@ func (v *View) changeComposerFormat(cs *composerState) {
 }
 
 // buildPlainTextSwitchDialog confirms losing formatting and links.
-func (v *View) buildPlainTextSwitchDialog(c *ui.Context) {
-	cs := v.composer
-	if cs == nil || !cs.confirmPlain {
-		return
-	}
-	switch ui.AlertDialogWith(c, &cs.confirmPlain, "Switch to plain text?",
-		"Formatting and links will be removed from this message.",
-		ui.AlertButton{Label: "Keep rich text"}, ui.AlertButton{Label: "Switch to plain text", Destructive: true}) {
-	case 1:
-		cs.leaveRichMode()
-	}
+func (v *View) buildPlainTextSwitchDialog() {
+	v.alert(
+		func() bool { return v.composer != nil && v.composer.confirmPlain },
+		func() { v.composer.confirmPlain = false },
+		components.Fixed("Switch to plain text?"),
+		components.Fixed("Formatting and links will be removed from this message."),
+		ui.AlertButton{Label: "Keep rich text"},
+		ui.AlertButton{Label: "Switch to plain text", Destructive: true, OnClick: v.act(func() {
+			if cs := v.composer; cs != nil && cs.confirmPlain {
+				cs.leaveRichMode()
+			}
+		})},
+	)
 }
 
 // hasRichFormatting reports whether text holds anything plain text cannot:
@@ -123,7 +128,7 @@ func cleanRichPlainText(text richtext.Text) string {
 // bound a very long message can exceed.
 func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 	if !cs.richMode {
-		return domainmail.NewPlainOutgoingBody(cs.body), ""
+		return domainmail.NewPlainOutgoingBody(cs.body.Peek()), ""
 	}
 	text := cs.richDoc.Text()
 	body, err := appmail.SanitizeOutgoingHTML(text.HTML(), cleanRichPlainText(text))
@@ -138,41 +143,46 @@ func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 
 // buildComposerBody builds the format switcher and the body field, which is the
 // plain-text area or the rich text editor.
-func (v *View) buildComposerBody(c *ui.Context, cs *composerState, disabled bool) {
-	sess := cs.session
-	if v.richTextAvailable(cs) {
-		ui.Field(c, "Format", func() {
-			components.PillSegmented(c, components.PillSegmentedSpec{
-				ID:       fmt.Sprintf("mail-format-switch-%d", sess),
+func (v *View) buildComposerBody(cs *composerState) {
+	disabled := live(v, v.composerFieldsDisabled)
+	v.show(func() bool { return v.richTextAvailable(cs) }, func() {
+		ui.Field("Format", func() {
+			components.PillSegmented(components.PillSegmentedSpec{
+				ID:       fmt.Sprintf("mail-format-switch-%d", cs.session),
 				Label:    "Message format",
-				Selected: &cs.formatChoice,
-				Segments: []components.PillSegment{
-					{Label: "Plain text", Disabled: disabled},
-					{Label: "Rich text", Disabled: disabled},
+				Selected: cs.formatChoice,
+				Segments: func() []components.PillSegment {
+					off := disabled()
+					return []components.PillSegment{
+						{Label: "Plain text", Disabled: off},
+						{Label: "Rich text", Disabled: off},
+					}
 				},
-			}).OnChange(func() { v.changeComposerFormat(cs) })
+			}).OnChange(v.act(func() { v.changeComposerFormat(cs) }))
 		})
-	}
-	bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
-	if cs.richMode {
-		bodyAriaLabel, bodyPlaceholder = richBodyLabels(cs.mode)
-	}
-	ui.Field(c, bodyLabel, func() {
-		if cs.richMode {
-			v.buildRichBody(c, cs, bodyAriaLabel, bodyPlaceholder, disabled)
-			return
-		}
-		ta := ui.TextArea(c.Key(fmt.Sprintf("mail-body-input-%d", sess)), &cs.body).
-			Bind(&cs.bodyFocus).
-			Placeholder(bodyPlaceholder).
-			Label(bodyAriaLabel).
-			Height(180).
-			Disabled(disabled)
-		if cs.mode == composerReply || cs.mode == composerReplyAll {
-			ta.AutoFocus()
-		}
-		cs.keepCaretAboveSignature(c, ta)
 	})
+	bodyLabel, label, placeholder := composerBodyLabels(cs.mode)
+	ui.Field(bodyLabel, func() {
+		switchOn(v, func() *richtext.Document { return cs.richDoc }, func(doc *richtext.Document) {
+			if doc != nil {
+				v.buildRichBody(cs, doc, disabled)
+				return
+			}
+			v.buildPlainBody(cs, label, placeholder, disabled)
+		})
+	})
+}
+
+func (v *View) buildPlainBody(cs *composerState, label, placeholder string, disabled func() bool) {
+	area := ui.TextArea(cs.body).Placeholder(placeholder)
+	area.Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
+		Label(label).
+		Style(s.Height(180)).
+		Disabled(disabled)
+	if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
+		area.AutoFocus()
+	}
+	v.keepCaretAboveSignature(cs, area)
 }
 
 func richBodyLabels(mode composerMode) (label, placeholder string) {
@@ -188,56 +198,71 @@ func richBodyLabels(mode composerMode) (label, placeholder string) {
 	}
 }
 
-func (v *View) buildRichBody(c *ui.Context, cs *composerState, label, placeholder string, disabled bool) {
-	ui.Column(c.Key(fmt.Sprintf("mail-rich-body-%d", cs.session))).Gap(theme.SpaceXS).Children(func() {
-		v.buildRichToolbar(c, cs, disabled)
-		v.buildRichLinkRow(c, cs, disabled)
-		richtext.Editor(c.Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)), cs.richDoc, richtext.EditorOptions{
-			Label:         label,
-			Placeholder:   placeholder,
-			ReadOnly:      disabled,
-			OnLinkCommand: func() { cs.openRichLink() },
-			// A click on a link while composing must not launch a browser.
-			OnLink: func(string) {},
-		}).Height(200)
+func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled func() bool) {
+	label, placeholder := richBodyLabels(cs.mode)
+	openLink := v.act(cs.openRichLink)
+	ui.Column().Key(fmt.Sprintf("mail-rich-body-%d", cs.session)).Style(s.Gap(theme.SpaceXS)).Children(func() {
+		v.buildRichToolbar(cs, doc, disabled)
+		v.buildRichLinkRow(cs, doc, disabled)
+		// An editor is read-only for good, so it is built anew as that changes; the
+		// document keeps the text, the selection and the undo steps, and
+		// richScroll where the editor is scrolled to.
+		switchOn(v, disabled, func(readOnly bool) {
+			richtext.Editor(doc, richtext.EditorOptions{
+				Label:         label,
+				Placeholder:   placeholder,
+				ReadOnly:      readOnly,
+				OnLinkCommand: openLink,
+				// A click on a link while composing must not launch a browser.
+				OnLink: func(string) {},
+			}).
+				TrackScroll(cs.richScroll).
+				Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)).
+				Style(s.Height(200))
+		})
 	})
 }
 
 // buildRichToolbar formats the selection of the composer's document and shows
 // the formats the selection has.
-func (v *View) buildRichToolbar(c *ui.Context, cs *composerState, disabled bool) {
-	doc := cs.richDoc
-	formatting := doc.Formatting()
-	// Each pill keeps the editor's focus and selection, so a format applies to
-	// the text that was selected when it was pressed.
-	pill := func(id, label string, icon *ui.SVG, active bool, run func()) components.GlassPillAction {
-		return components.GlassPillAction{
-			ID:        fmt.Sprintf("mail-rich-%s-%d", id, cs.session),
-			Label:     label,
-			Icon:      icon,
-			Active:    active,
-			Toggle:    true,
-			Disabled:  disabled,
-			KeepFocus: true,
-			OnClick:   run,
+func (v *View) buildRichToolbar(cs *composerState, doc *richtext.Document, disabled func() bool) {
+	toggleLink := v.act(cs.toggleRichLink)
+	components.GlassPillGroup(fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting", live(v, func() []components.GlassPillAction {
+		formatting, off := doc.Formatting(), disabled()
+		// Each pill keeps the editor's focus and selection, so a format applies to
+		// the text that was selected when it was pressed.
+		pill := func(id, label string, icon *ui.SVG, active bool, run func()) components.GlassPillAction {
+			return components.GlassPillAction{
+				ID:        fmt.Sprintf("mail-rich-%s-%d", id, cs.session),
+				Label:     label,
+				Icon:      icon,
+				Active:    active,
+				Toggle:    true,
+				Disabled:  off,
+				KeepFocus: true,
+				OnClick:   run,
+			}
 		}
-	}
-	components.GlassPillGroup(c, fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting",
-		pill("bold", "Bold", icons.TextBold, formatting.Bold == richtext.FormatOn, doc.ToggleBold),
-		pill("italic", "Italic", icons.TextItalic, formatting.Italic == richtext.FormatOn, doc.ToggleItalic),
-		pill("underline", "Underline", icons.TextUnderline, formatting.Underline == richtext.FormatOn, doc.ToggleUnderline),
-		pill("strike", "Strikethrough", icons.TextStrikethrough, formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough),
-		pill("code", "Code", icons.Code, formatting.Code == richtext.FormatOn, doc.ToggleCode),
-		pill("bullets", "Bulleted list", icons.ListBullets, formatting.Paragraph.List == richtext.Bullets, func() { doc.ToggleList(richtext.Bullets) }),
-		pill("numbers", "Numbered list", icons.ListNumbers, formatting.Paragraph.List == richtext.Numbers, func() { doc.ToggleList(richtext.Numbers) }),
-		pill("quote", "Quote", icons.Quotes, formatting.Paragraph.Quote, doc.ToggleQuote),
-		pill("link", "Link", icons.Link, formatting.Link != "" || cs.linkOpen, cs.toggleRichLink),
-	)
+		return []components.GlassPillAction{
+			pill("bold", "Bold", icons.TextBold, formatting.Bold == richtext.FormatOn, doc.ToggleBold),
+			pill("italic", "Italic", icons.TextItalic, formatting.Italic == richtext.FormatOn, doc.ToggleItalic),
+			pill("underline", "Underline", icons.TextUnderline, formatting.Underline == richtext.FormatOn, doc.ToggleUnderline),
+			pill("strike", "Strikethrough", icons.TextStrikethrough, formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough),
+			pill("code", "Code", icons.Code, formatting.Code == richtext.FormatOn, doc.ToggleCode),
+			pill("bullets", "Bulleted list", icons.ListBullets, formatting.Paragraph.List == richtext.Bullets, func() { doc.ToggleList(richtext.Bullets) }),
+			pill("numbers", "Numbered list", icons.ListNumbers, formatting.Paragraph.List == richtext.Numbers, func() { doc.ToggleList(richtext.Numbers) }),
+			pill("quote", "Quote", icons.Quotes, formatting.Paragraph.Quote, doc.ToggleQuote),
+			pill("link", "Link", icons.Link, formatting.Link != "" || cs.linkOpen, toggleLink),
+		}
+	}))
 }
 
 // openRichLink opens the link row on the selection's current link, if any.
 func (cs *composerState) openRichLink() {
-	cs.linkURL = cs.richDoc.Formatting().Link
+	if cs.richDoc == nil {
+		return
+	}
+	cs.linkURL.Set(cs.richDoc.Formatting().Link)
 	cs.linkErr = ""
 	cs.linkOpen = true
 }
@@ -251,39 +276,46 @@ func (cs *composerState) toggleRichLink() {
 }
 
 // buildRichLinkRow asks for the URL of a link over the selection.
-func (v *View) buildRichLinkRow(c *ui.Context, cs *composerState, disabled bool) {
-	if !cs.linkOpen {
-		return
-	}
-	p := theme.Of(c)
-	ui.Column(c.Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session))).Gap(theme.SpaceXXS).Children(func() {
-		ui.Row(c).Gap(theme.SpaceXS).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)), &cs.linkURL).
-				Placeholder("https://example.com").
-				Label("Link address").
-				Width(280).
-				AutoFocus().
-				Disabled(disabled).
-				OnSubmit(cs.applyRichLink)
-			ui.PrimaryButton(c.Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)), "Apply").
-				Disabled(disabled).
-				OnClick(cs.applyRichLink)
-			if cs.richDoc.Formatting().Link != "" {
-				ui.Button(c.Key(fmt.Sprintf("mail-rich-link-remove-%d", cs.session)), "Remove").
+func (v *View) buildRichLinkRow(cs *composerState, doc *richtext.Document, disabled func() bool) {
+	apply := v.act(cs.applyRichLink)
+	v.show(func() bool { return cs.linkOpen }, func() {
+		ui.Column().Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session)).Style(s.Gap(theme.SpaceXXS)).Children(func() {
+			ui.Row().Style(s.Gap(theme.SpaceXS), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				input := ui.TextInput(cs.linkURL).
+					Placeholder("https://example.com").
+					OnSubmit(apply).
+					Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)).
+					Label("Link address").
+					Style(s.Width(280)).
+					Disabled(disabled)
+				if v.composerMayFocus() {
+					input.AutoFocus()
+				}
+				ui.PrimaryButton("Apply").Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)).
 					Disabled(disabled).
-					OnClick(cs.removeRichLink)
-			}
+					OnClick(apply)
+				ui.Show(func() bool { return doc.Formatting().Link != "" }, func() {
+					ui.Button("Remove").Key(fmt.Sprintf("mail-rich-link-remove-%d", cs.session)).
+						Disabled(disabled).
+						OnClick(v.act(cs.removeRichLink))
+				})
+			})
+			v.show(func() bool { return cs.linkErr != "" }, func() {
+				ui.Text(live(v, func() string { return cs.linkErr })).
+					Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Danger.Base)).
+					Role(ui.RoleAlert)
+			})
 		})
-		if cs.linkErr != "" {
-			ui.Text(c, cs.linkErr).FontSize(theme.Caption(c)).TextColor(p.Danger.Base).Role(ui.RoleAlert)
-		}
 	})
 }
 
 // applyRichLink links the selection to the typed address when it is one a
 // recipient may open: https with a host and no user information, or mailto.
 func (cs *composerState) applyRichLink() {
-	link, ok := appmail.AllowedExternalMessageURL(cs.linkURL)
+	link, ok := appmail.AllowedExternalMessageURL(cs.linkURL.Peek())
+	if cs.richDoc == nil {
+		return
+	}
 	if !ok {
 		cs.linkErr = "Links must start with https:// or mailto:."
 		return
@@ -293,6 +325,9 @@ func (cs *composerState) applyRichLink() {
 }
 
 func (cs *composerState) removeRichLink() {
+	if cs.richDoc == nil {
+		return
+	}
 	cs.richDoc.SetLink("")
 	cs.closeRichLink()
 }

@@ -194,7 +194,7 @@ func TestShowingAnUnsyncedCalendarSyncsItWithoutAManualRefresh(t *testing.T) {
 func TestCheckboxesWaitWhileTheViewLoads(t *testing.T) {
 	h := newMultiCalendarHarness(t, nil)
 	h.waitSynced()
-	h.cal.status = statusSyncing
+	h.change(func() { h.cal.status = statusSyncing })
 	before := len(h.provider.DeltaViews)
 	h.cal.SetCalendarVisible(mustCalendarID(t, teamCalendarID), false)
 	if len(h.provider.DeltaViews) != before || h.cal.status != statusSyncing {
@@ -235,8 +235,8 @@ func TestAgendaShowsCalendarNamesAndColors(t *testing.T) {
 	h.waitSynced()
 	h.cal.SetLayout(LayoutAgenda)
 	h.tt.Frame()
-	h.mustHave(ui.RoleOption, "Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic release, Team Releases")
-	h.mustHave(ui.RoleOption, "Wednesday, January 9, 09:00 UTC–10:00 UTC, Synthetic holiday, Company Holidays")
+	h.mustHaveSelectable(ui.RoleListItem, "Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic release, Team Releases")
+	h.mustHaveSelectable(ui.RoleListItem, "Wednesday, January 9, 09:00 UTC–10:00 UTC, Synthetic holiday, Company Holidays")
 }
 
 func TestASecondaryFailureWarnsAndOffersARebuild(t *testing.T) {

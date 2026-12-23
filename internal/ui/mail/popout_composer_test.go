@@ -55,7 +55,7 @@ func TestPopOutWindowTitleBarCarriesTheCaptionControlsOnly(t *testing.T) {
 		}
 	}
 	click(t, wt, "Maximize")
-	if !w.maximized {
+	if !w.maximized.Peek() {
 		t.Error("Maximize did not toggle the window")
 	}
 	// The composer's own title is the only title: the bar adds none.
@@ -98,13 +98,13 @@ func TestDockBackReturnsTheComposerWithAllItsState(t *testing.T) {
 	h := newPopoutHarness(t, "alias@example.test")
 	openInline(t, h)
 	cs := fillComposer(t, h)
-	cs.bindDraft(newOpenedDraft(t, h))
-	cs.status = composerInvalidDraft
-	cs.attachErr = "Synthetic attach notice."
+	h.view.commit(func() { cs.bindDraft(newOpenedDraft(t, h)) })
+	h.view.commit(func() { cs.status = composerInvalidDraft })
+	h.view.commit(func() { cs.attachErr = "Synthetic attach notice." })
 	h.tt.Frame()
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
-	snapshot := *cs
+	snapshot, texts := *cs, composerTextsOf(cs)
 	attachments := append([]SelectedLocalFile(nil), cs.attachments...)
 
 	click(t, w.tester(), "Dock back")
@@ -114,8 +114,7 @@ func TestDockBackReturnsTheComposerWithAllItsState(t *testing.T) {
 	if h.view.composer != cs {
 		t.Fatal("Dock back replaced the composer state")
 	}
-	if cs.to != snapshot.to || cs.cc != snapshot.cc || cs.bcc != snapshot.bcc || cs.subject != snapshot.subject ||
-		cs.body != snapshot.body || cs.fromChoice != snapshot.fromChoice || cs.status != snapshot.status ||
+	if composerTextsOf(cs) != texts || cs.status != snapshot.status ||
 		cs.validationErr != snapshot.validationErr || !cs.bound || cs.draft.Version() != snapshot.draft.Version() ||
 		cs.richMode != snapshot.richMode || cs.attachErr != snapshot.attachErr {
 		t.Errorf("Dock back changed the draft: %+v vs %+v", cs, snapshot)
@@ -165,8 +164,8 @@ func TestReadingAnotherMessageWhileTheComposerIsPoppedOut(t *testing.T) {
 	if w.closed || h.view.composer != cs || h.view.composerWindow == nil {
 		t.Fatal("reading a message disturbed the popped composer")
 	}
-	if cs.subject != "Synthetic plan" {
-		t.Errorf("the draft subject = %q", cs.subject)
+	if cs.subject.Peek() != "Synthetic plan" {
+		t.Errorf("the draft subject = %q", cs.subject.Peek())
 	}
 	// The window keeps the draft while the main window reads.
 	if wt := w.tester(); !wt.HasText("Send") {
@@ -183,13 +182,13 @@ func TestComposeCommandsFocusThePoppedComposerWithoutLosingTheDraft(t *testing.T
 		t.Errorf("New mail focused the window %d times, want 1", w.focused-before)
 	}
 	h.read(t, secondRow, "r2")
-	h.view.openReplyComposer()
-	h.view.openReplyAllComposer()
-	h.view.openForwardComposer()
+	h.view.commit(h.view.openReplyComposer)
+	h.view.commit(h.view.openReplyAllComposer)
+	h.view.commit(h.view.openForwardComposer)
 	if w.focused != before+4 {
 		t.Errorf("window focus count = %d, want %d", w.focused, before+4)
 	}
-	if h.view.composer != cs || cs.subject != "Synthetic plan" || cs.mode != composerNewMessage || len(h.host.open()) != 1 {
+	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.mode != composerNewMessage || len(h.host.open()) != 1 {
 		t.Fatal("a compose command lost or replaced the popped draft")
 	}
 }
@@ -218,7 +217,9 @@ func TestClosingTheComposerWindowIsVetoedWhileASendIsInFlight(t *testing.T) {
 	}
 	openInline(t, h)
 	cs := h.view.composer
-	cs.to, cs.subject, cs.body = "bob@example.test", "Synthetic plan", "Synthetic body"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Synthetic plan")
+	cs.body.Set("Synthetic body")
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
 	wt := w.tester()
@@ -255,7 +256,9 @@ func TestCanNavigateAwayStaysFalseWhileAPoppedDraftWriteIsInFlight(t *testing.T)
 	}
 	openInline(t, h)
 	cs := h.view.composer
-	cs.to, cs.subject, cs.body = "bob@example.test", "Synthetic plan", "Synthetic body"
+	cs.to.Set("bob@example.test")
+	cs.subject.Set("Synthetic plan")
+	cs.body.Set("Synthetic body")
 	click(t, h.tt, "Pop out")
 	w := h.host.only()
 	click(t, w.tester(), "Save draft")
@@ -275,7 +278,7 @@ func TestComposerDialogsRenderInsideThePopoutWindow(t *testing.T) {
 	h := newPopoutHarness(t)
 	openInline(t, h)
 	cs := h.view.composer
-	cs.bindDraft(newOpenedDraft(t, h))
+	h.view.commit(func() { cs.bindDraft(newOpenedDraft(t, h)) })
 	h.tt.Frame()
 	click(t, h.tt, "Pop out")
 	w := h.host.only()

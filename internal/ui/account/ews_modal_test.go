@@ -37,13 +37,13 @@ func TestEwsConnectButtonLabelIsTruthfulWhileDiscoveryCancels(t *testing.T) {
 	provider := &fakeProvider{}
 	view, tt := openEwsForm(t, provider)
 
-	view.ewsForm.DiscoveryStatus = DiscoverySearching
+	view.commit(func() { view.ewsForm.DiscoveryStatus = DiscoverySearching })
 	tt.Frame()
 	if !tt.HasText("Connecting…") {
 		t.Fatalf("searching must show Connecting…, texts=%q", tt.Texts())
 	}
 
-	view.ewsForm.DiscoveryStatus = DiscoveryCancelling
+	view.commit(func() { view.ewsForm.DiscoveryStatus = DiscoveryCancelling })
 	tt.Frame()
 	if tt.HasText("Connecting…") || !tt.HasText("Connect") {
 		t.Fatalf("cancelling must show a Connect button, not Connecting…, texts=%q", tt.Texts())

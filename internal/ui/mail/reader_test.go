@@ -27,7 +27,7 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 	msg := makeTestMessage(h.inboxRef, "html1", "Alice", "alice@example.test", "HTML Update", "Hello team", h.now.Add(-30*time.Minute), domainmail.ReadStateUnread, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, rawHTML)))
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -61,11 +61,11 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open Message links menu: %v", err)
 	}
-	menu := tt.Menu()
+	menu := shownMenu(tt)
 	if len(menu) != 1 || menu[0] != "mail.example.test" {
 		t.Fatalf("Message links menu = %v, want the host on its own row", menu)
 	}
-	if err := tt.ChooseMenuItem("mail.example.test"); err != nil {
+	if err := chooseMenuItem(tt, "mail.example.test"); err != nil {
 		t.Fatalf("choose safe link: %v", err)
 	}
 	urls := tt.OpenedURLs()
@@ -92,7 +92,7 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 		h.cache.SeedMessage(m, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for "+m.ID().Value())))
 	}
 
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -195,7 +195,7 @@ func TestFolderWriteSyncRequiredDisablesMessageWritesUntilSync(t *testing.T) {
 		return 0, appmail.ErrMessageUpdateOutcomeUnknown
 	}
 
-	tt := ui.NewTester(h.renderShell, 1600, 800)
+	tt := newTester(t, h.renderShell, 1600, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -232,14 +232,14 @@ func clickCommandBarAction(t *testing.T, tt *ui.Tester, label string) {
 	if match != nil {
 		cx := match.Bounds.X + match.Bounds.W/2
 		cy := match.Bounds.Y + match.Bounds.H/2
-		tt.ClickAt(cx, cy)
+		tt.ClickAt(ui.Point{X: cx, Y: cy})
 		tt.Frame()
 		return
 	}
 	if err := tt.Click("More"); err != nil {
 		t.Fatalf("open CommandBar overflow More for %q: %v", label, err)
 	}
-	if err := tt.ChooseMenuItem(label); err != nil {
+	if err := chooseMenuItem(tt, label); err != nil {
 		t.Fatalf("choose overflow command %q: %v", label, err)
 	}
 }
@@ -257,7 +257,7 @@ func TestSafeHTMLFallbackAndTooLargeBodyNotices(t *testing.T) {
 	mFallback := makeTestMessage(h.inboxRef, "fallback", "Bob", "bob@example.test", "Expanded safe html", "Plain fallback", h.now.Add(-2*time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(mFallback, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, expandingHTML)))
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -281,7 +281,7 @@ func TestSafeHTMLFallbackAndTooLargeBodyNotices(t *testing.T) {
 
 func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -295,7 +295,7 @@ func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestoreSyncState: %v", err)
 	}
-	h.view.syncState = &state
+	h.view.commit(func() { h.view.syncState = &state })
 	tt.Frame()
 
 	// The header strip names Sync once, by its label: the button is icon-only, and
@@ -319,7 +319,7 @@ func TestReaderMoreMenuHoldsTheSecondaryActionsAndMarkAllAsRead(t *testing.T) {
 	msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "Overflow", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for overflow")))
 
-	tt := ui.NewTester(h.renderShell, 1000, 800)
+	tt := newTester(t, h.renderShell, 1000, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -331,8 +331,8 @@ func TestReaderMoreMenuHoldsTheSecondaryActionsAndMarkAllAsRead(t *testing.T) {
 	if err := tt.Click("More"); err != nil {
 		t.Fatalf("open reader overflow: %v", err)
 	}
-	menu := tt.Menu()
-	tt.CloseMenu()
+	menu := shownMenu(tt)
+	closeMenu(tt)
 	if want := []string{"Copy to…", "-", markAllReadLabel}; !slices.Equal(menu, want) {
 		t.Errorf("More menu = %q, want %q", menu, want)
 	}

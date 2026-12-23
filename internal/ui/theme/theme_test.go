@@ -4,65 +4,88 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// installView records what Install returned and what the window's theme and
-// root looked like after it, on each build.
+func system() Appearance { return AppearanceSystem }
+
+func opaque() bool { return false }
+
+// installView installs the theme once and records what a binding sees of it.
 type installView struct {
-	translucent bool
-	palette     Palette
-	theme       ui.Theme
-	vibrancy    bool
+	appearance *ui.Signal[Appearance]
+	theme      ui.Theme
 }
 
-func (v *installView) build(c *ui.Context) {
-	v.palette = Install(c, v.translucent)
-	v.theme = *c.Theme()
-	v.vibrancy = c.Vibrancy()
-	ui.Text(c, "content")
+func newInstallView() *installView {
+	return &installView{appearance: ui.NewSignal(AppearanceSystem)}
+}
+
+func (v *installView) build() {
+	c := ui.Current()
+	Install(v.appearance.Get, opaque)
+	ui.Text(func() string {
+		v.theme = *c.Theme()
+		return "content"
+	})
+}
+
+// assertShows checks the installed theme and the painted window, whose root
+// shows the content color.
+func (v *installView) assertShows(t *testing.T, tt *ui.Tester, when string, want Palette) {
+	t.Helper()
+	if v.theme.Dark != want.dark || v.theme.Background != want.Content {
+		t.Errorf("%s: theme dark=%v background=%+v, want dark=%v", when, v.theme.Dark, v.theme.Background, want.dark)
+	}
+	if px := tt.Image().RGBAAt(2, 2); px.R != want.Content.R || px.G != want.Content.G || px.B != want.Content.B {
+		t.Errorf("%s: root pixel %+v, want %+v", when, px, want.Content)
+	}
 }
 
 func TestInstallFollowsTheSystemAppearance(t *testing.T) {
-	tests := []struct {
-		name string
-		dark bool
-		want Palette
-	}{
-		{name: "light", dark: false, want: Light()},
-		{name: "dark", dark: true, want: Dark()},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			v := &installView{}
-			tt := ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Dark: tc.dark})
-			if v.palette.Dark != tc.dark || v.palette.Window != tc.want.Window {
-				t.Errorf("palette dark=%v window=%+v, want dark=%v window=%+v",
-					v.palette.Dark, v.palette.Window, tc.dark, tc.want.Window)
-			}
-			if v.theme.Dark != tc.dark || v.theme.Background != tc.want.Content {
-				t.Errorf("theme dark=%v background=%+v", v.theme.Dark, v.theme.Background)
-			}
-			// The appearance can change while the window is open.
-			tt.SetDark(!tc.dark)
-			if v.palette.Dark == tc.dark {
-				t.Errorf("palette dark = %v after the system switched to dark=%v", v.palette.Dark, !tc.dark)
-			}
+	for _, dark := range []bool{false, true} {
+		t.Run(paletteName(For(dark)), func(t *testing.T) {
+			v := newInstallView()
+			tt := ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Dark: dark})
+			v.assertShows(t, tt, "at start", For(dark))
+			tt.SetDark(!dark)
+			v.assertShows(t, tt, "after the system switched", For(!dark))
+			tt.SetDark(dark)
+			v.assertShows(t, tt, "after the system switched back", For(dark))
 		})
+	}
+}
+
+func TestInstallFollowsTheAppearanceSetting(t *testing.T) {
+	v := newInstallView()
+	tt := ui.NewTester(v.build, 400, 300)
+	v.appearance.Set(AppearanceDark)
+	tt.Frame()
+	v.assertShows(t, tt, "set to dark", Dark())
+	v.appearance.Set(AppearanceLight)
+	tt.Frame()
+	tt.SetDark(true)
+	v.assertShows(t, tt, "set to light on a dark system", Light())
+	v.appearance.Set(AppearanceSystem)
+	tt.Frame()
+	v.assertShows(t, tt, "following the dark system again", Dark())
+	if u, w := tt.Untracked(), tt.OwnedWrites(); len(u)+len(w) > 0 {
+		t.Errorf("untracked reads %v, writes in bindings %v", u, w)
 	}
 }
 
 func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 	for _, p := range []Palette{Light(), Dark()} {
 		name := "light"
-		if p.Dark {
+		if p.dark {
 			name = "dark"
 		}
 		t.Run(name, func(t *testing.T) {
 			got := p.UITheme()
 			checks := []struct {
 				token     string
-				got, want ui.Color
+				got, want style.Color
 			}{
 				{"background", got.Background, p.Content},
 				{"text", got.Text, p.Text},
@@ -80,8 +103,8 @@ func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 					t.Errorf("%s = %+v, want %+v", check.token, check.got, check.want)
 				}
 			}
-			if got.Dark != p.Dark {
-				t.Errorf("Dark = %v, want %v", got.Dark, p.Dark)
+			if got.Dark != p.dark {
+				t.Errorf("Dark = %v, want %v", got.Dark, p.dark)
 			}
 			if got.Radius != RadiusControl || got.Spacing != SpaceXS || got.FontSize != fontBody {
 				t.Errorf("metrics radius=%v spacing=%v font=%v", got.Radius, got.Spacing, got.FontSize)
@@ -101,17 +124,25 @@ func TestUIThemeIsAFreshCopyEachTime(t *testing.T) {
 	}
 }
 
-func TestOfFollowsAThemedRegion(t *testing.T) {
-	var outer, inner Palette
-	view := func(c *ui.Context) {
-		outer = Of(c)
-		ui.Themed(c, Dark().UITheme()).Children(func() {
-			inner = Of(c)
+func TestTokensFollowAThemedRegion(t *testing.T) {
+	view := func() {
+		Install(system, opaque)
+		ui.Row().Children(func() {
+			ui.Box().Style(style.Width(100), style.Height(100), style.Background(Of().List))
+			ui.Themed(Dark().UITheme()).Children(func() {
+				ui.Box().Style(style.Width(100), style.Height(100), style.Background(Of().List))
+			})
 		})
 	}
-	ui.NewTester(view, 200, 100)
-	if outer.Dark || !inner.Dark {
-		t.Errorf("outer dark=%v inner dark=%v, want false and true", outer.Dark, inner.Dark)
+	img := ui.NewTester(view, 200, 100).Image()
+	for _, tc := range []struct {
+		name string
+		x    int
+		want style.Color
+	}{{"window", 50, Light().List}, {"dark region", 150, Dark().List}} {
+		if px := img.RGBAAt(tc.x, 50); px.R != tc.want.R || px.G != tc.want.G || px.B != tc.want.B {
+			t.Errorf("%s: pixel %+v, want %+v", tc.name, px, tc.want)
+		}
 	}
 }
 
@@ -130,9 +161,11 @@ func TestTranslucentNavigationNeedsBothTheSettingAndAMaterial(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var got bool
-			view := func(c *ui.Context) {
-				got = Translucent(c, tc.enabled)
-				ui.Text(c, "x")
+			view := func() {
+				ui.Text(func() string {
+					got = Translucent(tc.enabled)
+					return "x"
+				})
 			}
 			tt := ui.NewTester(view, 200, 100)
 			tt.SetVibrancy(tc.vibrancy)
@@ -158,12 +191,12 @@ func TestNavigationTintLetsAMaterialShowThroughWithReadableText(t *testing.T) {
 		}
 		// Navigation text keeps its contrast over the tint on the material of
 		// its own appearance: white for light, black for dark.
-		material := ui.RGB(255, 255, 255)
-		if p.Dark {
-			material = ui.RGB(0, 0, 0)
+		material := style.RGB(255, 255, 255)
+		if p.dark {
+			material = style.RGB(0, 0, 0)
 		}
 		if got := ContrastRatio(p.Text, tinted.Over(material)); got < 4.5 {
-			t.Errorf("dark=%v: text over the tinted surface %.2f:1", p.Dark, got)
+			t.Errorf("dark=%v: text over the tinted surface %.2f:1", p.dark, got)
 		}
 	}
 }
@@ -181,20 +214,13 @@ func TestInstallMakesTheRootTransparentOnlyForTranslucentVibrancy(t *testing.T) 
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var rootBackground ui.Color
-			view := func(c *ui.Context) {
-				Install(c, tc.translucent)
-				rootBackground = c.Theme().Background
-				ui.Text(c, "x")
+			view := func() {
+				Install(system, func() bool { return tc.translucent })
+				ui.Text("x")
 			}
 			tt := ui.NewTester(view, 200, 100)
 			tt.SetVibrancy(tc.vibrancy)
 			tt.Frame()
-			if rootBackground != Light().Content {
-				t.Errorf("theme background = %+v, want the opaque content color", rootBackground)
-			}
-			// The root's own fill is not readable back from the context; the
-			// rendered pixel is.
 			px := tt.Image().RGBAAt(2, 2)
 			transparent := px.A < 255
 			if transparent != tc.wantTransparent {
@@ -239,10 +265,10 @@ func TestStatusTextKeepsItsContrastOnEveryTint(t *testing.T) {
 			colors := p.StatusColors(tone)
 			bg := colors.Background.Over(p.Content)
 			if got := ContrastRatio(colors.Text, bg); got < 4.5 {
-				t.Errorf("dark=%v %v: text on tint %.2f:1", p.Dark, tone, got)
+				t.Errorf("dark=%v %v: text on tint %.2f:1", p.dark, tone, got)
 			}
 			if got := ContrastRatio(colors.Border, bg); got < 3 {
-				t.Errorf("dark=%v %v: border on tint %.2f:1", p.Dark, tone, got)
+				t.Errorf("dark=%v %v: border on tint %.2f:1", p.dark, tone, got)
 			}
 		}
 	}
@@ -326,7 +352,7 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(fmt.Sprintf("%vx", tc.scale), func(t *testing.T) {
-			v := &installView{}
+			v := newInstallView()
 			tt := ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{
 				Preferences: ui.Preferences{TextScale: tc.scale},
 			})
@@ -350,11 +376,14 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
 			var caption, body, bodyLarge, subhead, subtitle, title, length float32
-			view := func(c *ui.Context) {
-				Install(c, false)
-				caption, body, subtitle, title = Caption(c), Body(c), Subtitle(c), Title(c)
-				bodyLarge, subhead = BodyLarge(c), Subhead(c)
-				length = Scaled(c, 48)
+			view := func() {
+				Install(system, opaque)
+				ui.Text(func() string {
+					caption, body, subtitle, title = Caption(), Body(), Subtitle(), Title()
+					bodyLarge, subhead = BodyLarge(), Subhead()
+					length = Scaled(48)
+					return "x"
+				})
 			}
 			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 			for _, tc := range []struct {
@@ -378,10 +407,10 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 }
 
 func TestInstallLeavesAccentAndContrastToThePalette(t *testing.T) {
-	v := &installView{}
+	v := newInstallView()
 	ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{
 		TextScale:    1.5,
-		Accent:       ui.Hex("#ff00ff"),
+		Accent:       style.Hex("#ff00ff"),
 		HighContrast: true,
 	}})
 	want := Light().UITheme()

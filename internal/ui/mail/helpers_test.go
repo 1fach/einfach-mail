@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -16,13 +17,12 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/theme"
 )
 
 // featurePaneContract mirrors workspace.FeaturePane structurally without importing workspace.
 type featurePaneContract interface {
-	BuildContent(c *ui.Context, mode components.NavigationMode)
-	BuildNavigation(c *ui.Context, mode components.NavigationMode)
+	BuildContent(mode func() components.NavigationMode)
+	BuildNavigation()
 	CanNavigateAway() bool
 	Close()
 }
@@ -220,21 +220,21 @@ func makeTestMessage(
 	return domainmail.NewMessage(folder, id, meta)
 }
 
-func (h *mailTestHarness) renderShell(c *ui.Context) {
-	theme.Install(c, false)
-	w, _ := c.Size()
-	mode := components.NavigationModeFor(w)
-	ui.Row(c.Key("test-shell")).Fill().Children(func() {
-		if mode == components.NavExpanded {
-			ui.Column(c.Key("test-nav")).Width(components.ExpandedPaneWidth).Shrink(0).Children(func() {
-				h.view.BuildNavigation(c, mode)
-			})
-		}
-		ui.Column(c.Key("test-content")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			h.view.BuildContent(c, mode)
+// renderShell shows the view as the workspace does: the navigation beside the
+// content where the window is wide enough.
+func (h *mailTestHarness) renderShell() {
+	installTheme()
+	size := ui.Current().Size()
+	mode := func() components.NavigationMode { return components.NavigationModeFor(size.Get().Width) }
+	ui.Row().Key("test-shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Show(func() bool { return mode() == components.NavExpanded }, func() {
+			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.NoShrink(true)).Children(h.view.BuildNavigation)
+		})
+		ui.Column().Key("test-content").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+			h.view.BuildContent(mode)
 		})
 	})
-	components.FeedbackHost(c)
+	components.FeedbackHost()
 }
 
 func (h *mailTestHarness) permissionRequests() []appaccount.PermissionRequest {
@@ -270,11 +270,19 @@ func waitMailUntilWithin(t *testing.T, tt *ui.Tester, timeout time.Duration, con
 func (h *mailTestHarness) waitSynced(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	if h.view.syncStatus == syncIdle && !h.view.syncTaskActive {
-		h.view.loadCacheAndSync()
+		h.view.commit(h.view.loadCacheAndSync)
 	}
 	waitMailUntil(t, tt, func() bool {
 		return h.view.syncStatus == syncUpToDate && !h.view.syncTaskActive
 	}, "initial mail sync to finish")
+}
+
+// waitFolderOpened waits for the folder that was just picked to list its
+// messages. Until then its commands are disabled.
+func (h *mailTestHarness) waitFolderOpened(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	waitMailUntil(t, tt, func() bool { return h.view.listState == listReady }, "the picked folder to open")
+	tt.Frame()
 }
 
 // blockingMailCache wraps MailCache for testing in-flight cancellations or failures.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -11,6 +12,7 @@ import (
 )
 
 type railApp struct {
+	revision
 	focus    FocusGroup[string]
 	selected string
 	unread   bool
@@ -28,26 +30,33 @@ func (a *railApp) item(id, label string, icon *ui.SVG) AppRailItem {
 		Selected:    a.selected == id,
 		HasUnread:   a.unread && id == "mail",
 		Unavailable: map[string]string{"contacts": a.reason}[id],
-		Focus:       a.focus.Handle(id),
-		OnClick:     func() { a.clicks = append(a.clicks, id); a.selected = id },
+		Focus:       a.focus.Target(id),
+		OnClick: func() {
+			a.clicks = append(a.clicks, id)
+			a.selected = id
+			a.bump()
+		},
 	}
 }
 
-func (a *railApp) view(c *ui.Context) {
-	a.calendarFocused = a.focus.Focused(c, "calendar")
-	theme.Install(c, false)
-	ui.Row(c).Fill().Children(func() {
-		AppRail(c, AppRailSpec{
+func (a *railApp) view() {
+	ui.Watch(func() bool { return a.focus.Focused("calendar") }, func(on, _ bool) { a.calendarFocused = on })
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		AppRail(AppRailSpec{
 			ID:    "rail",
 			Label: "Applications",
-			Top: []AppRailItem{
-				a.item("mail", "Mail", icons.Envelope),
-				a.item("calendar", "Calendar", icons.Calendar),
-				a.item("contacts", "Address Book", icons.AddressBook),
-			},
-			Bottom: []AppRailItem{a.item("settings", "Settings", icons.Settings)},
+			Top: following(&a.revision, func() []AppRailItem {
+				return []AppRailItem{
+					a.item("mail", "Mail", icons.Envelope),
+					a.item("calendar", "Calendar", icons.Calendar),
+					a.item("contacts", "Address Book", icons.AddressBook),
+				}
+			}),
+			Bottom: following(&a.revision, func() []AppRailItem {
+				return []AppRailItem{a.item("settings", "Settings", icons.Settings)}
+			}),
 		})
-		ui.Text(c, "Workspace").Grow(1)
+		ui.Text("Workspace").Style(s.Grow(1))
 	})
 }
 
@@ -55,7 +64,7 @@ func TestAppRailIsA56PxChromeColumnWithAHairlineAtItsRightEdge(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &railApp{selected: "mail"}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 
 		rail := mustRole(t, tt, ui.RoleNavigation, "Applications").Bounds
 		if !approx(rail.W, a.scaled(theme.AppRailWidth), 1) || rail.H != 400 {
@@ -70,7 +79,7 @@ func TestAppRailIsA56PxChromeColumnWithAHairlineAtItsRightEdge(t *testing.T) {
 func TestAppRailGroupsItemsAtTheTopAndTheBottom(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := &railApp{}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 		size := a.scaled(theme.AppRailItemSize)
 		rail := mustRole(t, tt, ui.RoleNavigation, "Applications").Bounds
 
@@ -106,7 +115,7 @@ func TestAppRailSelectedItemIsASolidAccentSquareWithAWhiteGlyph(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &railApp{selected: "calendar"}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 
 		selected := mustRole(t, tt, ui.RoleButton, "Calendar").Bounds
 		assertColor(t, "selected tile", pixelAt(tt, selected.X+3, selected.Y+selected.H/2), p.Primary)
@@ -131,9 +140,9 @@ func TestAppRailHoverWashesAnUnselectedTile(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &railApp{selected: "mail"}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 		b := mustRole(t, tt, ui.RoleButton, "Calendar").Bounds
-		tt.Move(center(b))
+		tt.MoveTo(center(b))
 		tt.Frame()
 		assertColor(t, "hovered tile", pixelAt(tt, b.X+3, b.Y+b.H/2), p.ListHover.Over(p.Chrome))
 	})
@@ -143,7 +152,7 @@ func TestAppRailUnreadDotIsQuietAndShownOnlyWhenThereIsUnread(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &railApp{unread: true}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 
 		mail := mustRole(t, tt, ui.RoleButton, "Mail, unread")
 		if _, ok := tt.AccessByRole(ui.RoleButton, "Mail"); ok {
@@ -158,7 +167,7 @@ func TestAppRailUnreadDotIsQuietAndShownOnlyWhenThereIsUnread(t *testing.T) {
 		assertColor(t, "same place on a tile without unread", pixelAt(tt, cx, cy), p.Chrome)
 
 		app.unread = false
-		tt.Frame()
+		app.commit(tt)
 		if _, ok := tt.AccessByRole(ui.RoleButton, "Mail"); !ok {
 			t.Error("the item did not drop its unread note")
 		}
@@ -170,7 +179,7 @@ func TestAppRailUnreadDotOnTheSelectedTileStaysVisible(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := &railApp{selected: "mail", unread: true}
-		tt := ui.NewTesterWith(app.view, 600, 400, a.options())
+		tt := newTester(t, app.view, 600, 400, a.options())
 		mail := mustRole(t, tt, ui.RoleButton, "Mail, unread").Bounds
 		dotX, dotY := mail.X+mail.W-a.scaled(5)-6, mail.Y+a.scaled(5)+6
 		assertColor(t, "dot on the selected tile", pixelAt(tt, dotX, dotY), p.OnPrimary)
@@ -179,9 +188,9 @@ func TestAppRailUnreadDotOnTheSelectedTileStaysVisible(t *testing.T) {
 
 func TestAppRailUnreadDotTakesNoClicks(t *testing.T) {
 	app := &railApp{unread: true}
-	tt := ui.NewTester(app.view, 600, 400)
+	tt := newTester(t, app.view, 600, 400)
 	mail := mustRole(t, tt, ui.RoleButton, "Mail, unread").Bounds
-	tt.ClickAt(mail.X+mail.W-5-6, mail.Y+5+6)
+	tt.ClickAt(ui.Point{X: mail.X + mail.W - 5 - 6, Y: mail.Y + 5 + 6})
 	if fmt.Sprint(app.clicks) != "[mail]" {
 		t.Errorf("a click on the dot reached %v, want the tile beneath", app.clicks)
 	}
@@ -189,7 +198,7 @@ func TestAppRailUnreadDotTakesNoClicks(t *testing.T) {
 
 func TestAppRailItemsHaveTooltipsAndAnUnavailableOneStaysReachableWithItsReason(t *testing.T) {
 	app := &railApp{reason: "Address Book is not available for this account"}
-	tt := ui.NewTester(app.view, 600, 400)
+	tt := newTester(t, app.view, 600, 400)
 	for _, name := range []string{"Mail", "Calendar", "Settings"} {
 		info := mustRole(t, tt, ui.RoleButton, name)
 		if info.Description != name || info.Disabled {
@@ -211,7 +220,7 @@ func TestAppRailItemsHaveTooltipsAndAnUnavailableOneStaysReachableWithItsReason(
 
 func TestAppRailClickSelectsAndKeyboardWalksTheItemsInOrder(t *testing.T) {
 	app := &railApp{selected: "mail"}
-	tt := ui.NewTester(app.view, 600, 400)
+	tt := newTester(t, app.view, 600, 400)
 	if err := tt.Click("Calendar"); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +232,7 @@ func TestAppRailClickSelectsAndKeyboardWalksTheItemsInOrder(t *testing.T) {
 	}
 
 	app.reason = "off"
-	tt.Frame()
+	app.commit(tt)
 	// Tab stops on the unavailable Address Book, which Enter leaves inert,
 	// then reaches Settings.
 	tt.Key(0, ui.KeyTab)
@@ -249,12 +258,12 @@ func TestAppRailClickSelectsAndKeyboardWalksTheItemsInOrder(t *testing.T) {
 	}
 }
 
-func TestAppRailFocusHandlesAreOwnedByTheCaller(t *testing.T) {
+func TestAppRailFocusTargetsAreOwnedByTheCaller(t *testing.T) {
 	app := &railApp{}
-	tt := ui.NewTester(app.view, 600, 400)
+	tt := newTester(t, app.view, 600, 400)
 	app.focus.Focus("settings")
 	tt.Frame()
 	if !tt.Focused("Settings") {
-		t.Error("focusing through the caller's handle did not focus the item")
+		t.Error("focusing through the caller's target did not focus the item")
 	}
 }

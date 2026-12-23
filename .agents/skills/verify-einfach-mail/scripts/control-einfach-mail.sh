@@ -13,11 +13,9 @@ Subcommands:
   build      --run-id <id>
   launch     --run-id <id> [--evidence-dir <dir>] [--preview <scenario>] [--destination <dest>]
   doctor     --run-id <id>
-  state      --run-id <id> [orca get-app-state flags...]
+  state      --run-id <id> [orca get-app-state flags...]   (AT-SPI tree, read only)
   wait       --run-id <id> [orca wait flags...]
-  click      --run-id <id> [orca click flags...]
-  set-value  --run-id <id> --element-index <n> --value <text> [flags...]
-  type-text  --run-id <id> --element-index <n> --text <text> [flags...]
+  ui         --run-id <id> <mygo-automation command> [args...]   (preview only)
   capture    --run-id <id> --name <label> [--feature <id>] [--entry <entry>]
   cleanup    --run-id <id>
   headless
@@ -99,15 +97,35 @@ terminate_verified_pid() {
   done
 }
 
+# run_automation talks to the loaded instance through the session that launch
+# opened. Its session file lives in the run's own cache directory.
+run_automation() {
+  XDG_CACHE_HOME="$XDG_ROOT/cache" MYGO_AUTOMATION_SESSION=default "$(dirname "$BINARY")/mygo-automation" "$@"
+}
+
+# build_binary <run-id> <automation: 0|1>. With automation, a build overlay adds
+# MyGo's automation plugin to package main without a file in the repository,
+# and the plugin's client is built from the same pinned module.
 build_binary() {
-  local run_id="$1"
+  local run_id="$1" automation="${2:-0}"
   validate_run_id "$run_id"
   local scratch bin_dir binary git_rev
   scratch="$(scratch_dir_for "$run_id")"
   bin_dir="$scratch/bin"
   binary="$bin_dir/einfach-mail"
   mkdir -p "$bin_dir"
-  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -o "$binary" .)
+  chmod 700 "$scratch"
+  local overlay_flags=()
+  if [[ "$automation" == 1 ]]; then
+    printf 'package main\n\nimport _ "github.com/egoist/mygo/plugins/automation"\n' >"$scratch/automation.go.overlay"
+    python3 -I -c '
+import json, sys
+print(json.dumps({"Replace": {sys.argv[1]: sys.argv[2]}}))
+' "$REPO_ROOT/zz_verify_automation.go" "$scratch/automation.go.overlay" >"$scratch/overlay.json"
+    overlay_flags=("-overlay=$scratch/overlay.json")
+    (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -o "$bin_dir/mygo-automation" github.com/egoist/mygo/plugins/automation/cmd/mygo-automation)
+  fi
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build "${overlay_flags[@]}" -o "$binary" .)
   git_rev="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
   printf '%s\n' "$git_rev" >"$bin_dir/git.rev"
   printf 'BINARY=%s\nGIT_REV=%s\n' "$binary" "$git_rev"
@@ -174,39 +192,52 @@ cmd_launch() {
     fi
   fi
 
+  local automation=0 socket="$scratch/automation.sock"
+  [[ -z "$preview_scenario" ]] || automation=1
+
   mkdir -p "$xdg_root/config" "$xdg_root/data" "$xdg_root/cache" "$evidence_dir"
-  build_binary "$run_id" >/dev/null
+  build_binary "$run_id" "$automation" >/dev/null
   git_rev="$(cat "$bin_dir/git.rev")"
 
   local launch_env=(
-    "NO_AT_BRIDGE=0"
     "XDG_CONFIG_HOME=$xdg_root/config"
     "XDG_DATA_HOME=$xdg_root/data"
     "XDG_CACHE_HOME=$xdg_root/cache"
   )
   if [[ -n "$preview_scenario" ]]; then
-    launch_env+=("EINFACH_MAIL_UI_PREVIEW_SCENARIO=$preview_scenario")
+    launch_env+=("EINFACH_MAIL_UI_PREVIEW_SCENARIO=$preview_scenario" "MYGO_AUTOMATION=$socket")
   fi
   if [[ -n "$preview_dest" ]]; then
     launch_env+=("EINFACH_MAIL_UI_PREVIEW_DESTINATION=$preview_dest")
   fi
 
-  env "${launch_env[@]}" "$binary" </dev/null >"$log_path" 2>&1 &
+  env -u MYGO_AUTOMATION "${launch_env[@]}" "$binary" </dev/null >"$log_path" 2>&1 &
   local pid=$!
 
   python3 -c '
 import json, shlex, sys
-keys = ["RUN_ID", "PID", "BINARY", "GIT_REV", "XDG_ROOT", "LOG_PATH", "EVIDENCE_DIR", "REPO_ROOT"]
+keys = ["RUN_ID", "PID", "BINARY", "GIT_REV", "XDG_ROOT", "LOG_PATH", "EVIDENCE_DIR", "REPO_ROOT", "AUTOMATION"]
 vals = sys.argv[1:]
 for k, v in zip(keys, vals):
     print(f"{k}={shlex.quote(v)}")
-' "$run_id" "$pid" "$binary" "$git_rev" "$xdg_root" "$log_path" "$evidence_dir" "$REPO_ROOT" >"$env_file"
+' "$run_id" "$pid" "$binary" "$git_rev" "$xdg_root" "$log_path" "$evidence_dir" "$REPO_ROOT" "$automation" >"$env_file"
 
   local wait_json=""
   if ! wait_json="$("$ORCA" computer wait --app "pid:$pid" --window-title "Einfach Mail" --timeout 15000 --json 2>&1)"; then
     terminate_verified_pid "$pid" "$binary" || true
     echo "$wait_json" >&2
     die "Einfach Mail window did not become ready on AT-SPI (see $log_path)"
+  fi
+
+  if [[ "$automation" == 1 ]]; then
+    for _ in $(seq 1 50); do
+      [[ -S "$socket" ]] && break
+      sleep 0.1
+    done
+    if ! XDG_CACHE_HOME="$xdg_root/cache" MYGO_AUTOMATION_SESSION=default "$bin_dir/mygo-automation" open --socket "$socket" >/dev/null; then
+      terminate_verified_pid "$pid" "$binary" || true
+      die "automation socket did not open (see $log_path)"
+    fi
   fi
 
   python3 -c '
@@ -260,10 +291,11 @@ for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
     if not val.startswith(xdg_root + "/"):
         sys.stderr.write(f"error: {var}={val!r} is not isolated under {xdg_root!r}\n")
         sys.exit(1)
-if env.get("NO_AT_BRIDGE") != "0":
-    sys.stderr.write("error: NO_AT_BRIDGE!=0 on target process\n")
-    sys.exit(1)
 ' "$PID" "$XDG_ROOT"
+
+  if [[ "${AUTOMATION:-0}" == 1 ]]; then
+    run_automation windows | grep -qF '"Einfach Mail"' || die "automation session does not list the Einfach Mail window"
+  fi
 
   local win_json state_json
   win_json="$("$ORCA" computer list-windows --app "pid:$PID" --json)"
@@ -310,6 +342,26 @@ cmd_forward() {
   run_orca_with_json computer "$sub" --app "pid:$PID" "${forward[@]}"
 }
 
+cmd_ui() {
+  local run_id=""
+  local forward=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="${2:-}"; shift 2 ;;
+      --session|--session=*) die "refusing $1: ui only drives the instance of --run-id" ;;
+      *) forward+=("$1"); shift ;;
+    esac
+  done
+  load_instance "$run_id"
+  [[ "${AUTOMATION:-0}" == 1 ]] || die "run-id '$run_id' is not a preview instance; only preview instances can be driven"
+  verify_pid_matches_binary "$PID" "$BINARY" || die "PID $PID is no longer running $BINARY; inspect cleanup/relaunch"
+  case "${forward[0]:-}" in
+    snapshot|diff|windows|window|press|focus|fill|act|click|pointer|wheel|type|key|menu|wait|screenshot) ;;
+    *) die "unsupported ui command '${forward[0]:-}'" ;;
+  esac
+  run_automation "${forward[@]}"
+}
+
 cmd_capture() {
   require_orca
   local run_id="" name="" feature="" entry=""
@@ -332,24 +384,27 @@ cmd_capture() {
   local png_file="$EVIDENCE_DIR/$name.png"
   local meta_file="$EVIDENCE_DIR/$name.meta.json"
 
-  "$ORCA" computer get-app-state --app "pid:$PID" --json >"$state_file"
+  "$ORCA" computer get-app-state --app "pid:$PID" --no-screenshot --json >"$state_file"
+
+  local snapshot_file="" shot_file=""
+  if [[ "${AUTOMATION:-0}" == 1 ]]; then
+    snapshot_file="$EVIDENCE_DIR/$name.snapshot.txt"
+    shot_file="$png_file"
+    run_automation snapshot >"$snapshot_file"
+    run_automation screenshot "$shot_file" >/dev/null
+  fi
 
   python3 -c '
-import datetime, json, shutil, sys
+import datetime, json, sys
 from pathlib import Path
 
-state_path, a11y_path, png_path, meta_path = map(Path, sys.argv[1:5])
-run_id, git_rev, pid, feature, entry = sys.argv[5:10]
+state_path, a11y_path, meta_path = map(Path, sys.argv[1:4])
+snapshot_path, png_path = sys.argv[4:6]
+run_id, git_rev, pid, feature, entry = sys.argv[6:11]
 data = json.loads(state_path.read_text(encoding="utf-8"))
 res = data.get("result", {})
 tree = res.get("snapshot", {}).get("treeText", "")
 a11y_path.write_text(tree + ("\n" if tree and not tree.endswith("\n") else ""), encoding="utf-8")
-
-shot_src = (res.get("screenshot") or {}).get("path")
-shot_copied = False
-if shot_src and Path(shot_src).is_file():
-    shutil.copyfile(shot_src, png_path)
-    shot_copied = True
 
 meta = {
     "runId": run_id,
@@ -359,17 +414,17 @@ meta = {
     "pid": int(pid),
     "capturedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "elementCount": res.get("snapshot", {}).get("elementCount"),
-    "screenshotCaptured": shot_copied,
     "artifacts": {
         "stateJson": str(state_path),
         "a11yTree": str(a11y_path),
-        "screenshotPng": str(png_path) if shot_copied else None,
+        "uiSnapshot": snapshot_path or None,
+        "screenshotPng": png_path or None,
         "metaJson": str(meta_path),
     },
 }
 meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(meta, indent=2))
-' "$state_file" "$a11y_file" "$png_file" "$meta_file" "$RUN_ID" "$GIT_REV" "$PID" "$feature" "$entry"
+' "$state_file" "$a11y_file" "$meta_file" "$snapshot_file" "$shot_file" "$RUN_ID" "$GIT_REV" "$PID" "$feature" "$entry"
 }
 
 cmd_cleanup() {
@@ -441,11 +496,9 @@ case "$sub" in
   build) cmd_build "$@" ;;
   launch) cmd_launch "$@" ;;
   doctor) cmd_doctor "$@" ;;
-  state) cmd_forward "get-app-state" "$@" ;;
+  state) cmd_forward "get-app-state" "$@" --no-screenshot ;;
   wait) cmd_forward "wait" "$@" ;;
-  click) cmd_forward "click" "$@" ;;
-  set-value) cmd_forward "set-value" "$@" ;;
-  type-text) cmd_forward "type-text" "$@" ;;
+  ui) cmd_ui "$@" ;;
   capture) cmd_capture "$@" ;;
   cleanup) cmd_cleanup "$@" ;;
   headless) cmd_headless ;;

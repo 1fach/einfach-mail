@@ -44,11 +44,12 @@ func TestPermissionReviewDisclosureExplainsContactsRead(t *testing.T) {
 
 func TestSignInCardNamesContactsRead(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	view := NewView(Options{
 		Services:           Services{Workflow: appaccount.NewAccountWorkflow(&fakeProvider{}), SessionFactory: &fakeRemover{}},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 	if !tt.HasText("MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite") || !tt.HasText("suggest email addresses while composing messages") {
 		t.Fatal("the requested access card must name Contacts.Read and say what it is for")
 	}
@@ -56,11 +57,12 @@ func TestSignInCardNamesContactsRead(t *testing.T) {
 
 func TestSignInCardNamesMailboxSettingsRead(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	view := NewView(Options{
 		Services:           Services{Workflow: appaccount.NewAccountWorkflow(&fakeProvider{}), SessionFactory: &fakeRemover{}},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 	if !tt.HasText("MailboxSettings.Read") {
 		t.Fatal("the requested access card must name MailboxSettings.Read")
 	}

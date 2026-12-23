@@ -3,6 +3,8 @@ package components
 import (
 	"github.com/egoist/mygo/ui"
 
+	s "github.com/egoist/mygo/style"
+
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -39,30 +41,25 @@ type UnderlineTabsSpec struct {
 	Label string
 	// Selected is the index of the chosen tab. The control writes a new
 	// choice to it, so keep it in app state.
-	Selected *int
-	Tabs     []UnderlineTab
+	Selected *ui.Signal[int]
+	Tabs     func() []UnderlineTab
 }
 
-// UnderlineTabs builds the tab list and returns it, so its Changed reports a new
-// choice. A click chooses a tab, and the arrows, Home and End move the choice
-// while one has the keyboard focus. The tabs are one stop of Tab.
-func UnderlineTabs(c *ui.Context, s UnderlineTabsSpec) ui.Element {
-	p := theme.Of(c)
-	chosen := s.Selected
-	if chosen == nil {
-		chosen = new(int)
-	}
-	tabs := ui.TabsBase(c.Key(s.ID), chosen, len(s.Tabs))
-	tabs.List.
-		Label(s.Label).
-		AlignItems(ui.End).
-		Gap(underlineTabGap).
+// UnderlineTabs builds the tab list and returns it, so its OnChange reports a
+// new choice of the user. A click chooses a tab, and the arrows, Home and End
+// move the choice while one has the keyboard focus. The tabs are one stop of
+// Tab.
+func UnderlineTabs(spec UnderlineTabsSpec) ui.Element {
+	chosen := orFirst(spec.Selected)
+	parts := ui.TabsBase(chosen)
+	return parts.List.Key(spec.ID).
+		Label(spec.Label).
+		Style(s.Align(s.End), s.Gap(underlineTabGap)).
 		Children(func() {
-			for i, tab := range s.Tabs {
-				underlineTab(c, p, tabs, i, tab, *chosen == i)
-			}
+			eachPlace(spec.Tabs, func(i int, tab func() UnderlineTab) {
+				underlineTab(parts.Tab(), tab, func() bool { return chosen.Get() == i })
+			})
 		})
-	return tabs.List
 }
 
 func (t UnderlineTab) description() string {
@@ -72,43 +69,47 @@ func (t UnderlineTab) description() string {
 	return t.Description
 }
 
-func underlineTab(c *ui.Context, p theme.Palette, tabs ui.TabsParts, i int, tab UnderlineTab, selected bool) {
-	el := tabs.Tab(i).
-		Label(tab.Label).
-		Height(theme.Scaled(c, theme.ControlHeight)).
-		PaddingX(theme.SpaceXXS).
-		Disabled(tab.Disabled)
-	if d := tab.description(); d != "" {
-		el.Description(d)
-	}
-
-	ink := p.TextMuted
-	switch {
-	case tab.Disabled:
-		ink = p.TextDisabled
-	case selected, el.Hovered():
-		ink = p.Text
-	}
-	el.Children(func() {
-		// The label sits above the bar, which runs the full width of the tab.
-		ui.Column(c).Fill().AlignItems(ui.Stretch).Justify(ui.SpaceBetween).PaddingTop(theme.SpaceS - theme.SpaceXXS).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.SpaceXS + theme.SpaceXXS).Children(func() {
-				text := ui.Text(c, tab.Label).SingleLine().FontSize(theme.Body(c)).TextColor(ink)
-				if selected {
-					text.Bold()
-				}
-				if tab.HasUnread {
-					ui.Box(c).
-						Size(underlineDotSize, underlineDotSize).
-						Radius(theme.RadiusPill).
-						Background(p.Primary).
-						PassThrough()
-				}
-			})
-			bar := ui.Box(c).Height(underlineBarHeight).Radius(theme.RadiusPill)
-			if selected {
-				bar.Background(p.Primary)
-			}
+func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool) {
+	p := theme.Of()
+	disabled := func() bool { return tab().Disabled }
+	chosen := s.Of(s.TextColor(p.Text), s.FontWeight(s.Bold))
+	el.
+		Label(func() string { return tab().Label }).
+		Description(func() string { return tab().description() }).
+		Disabled(disabled).
+		Style(
+			s.Height(theme.Length(theme.ControlHeight)), s.Padding(0, theme.SpaceXXS),
+			s.TextColor(p.TextMuted), s.Hover(s.TextColor(p.Text)),
+			s.When(selected, chosen),
+			s.When(disabled, steady(s.TextColor(p.TextDisabled))),
+		).
+		Children(func() {
+			// The label sits above the bar, which runs the full width of the tab.
+			ui.Column().
+				Style(
+					s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Justify(s.SpaceBetween),
+					s.PaddingTop(theme.SpaceS-theme.SpaceXXS),
+				).
+				Children(func() {
+					underlineLabel(tab)
+					ui.Box().Style(
+						s.Height(underlineBarHeight), s.Radius(theme.RadiusPill),
+						s.When(selected, s.Background(p.Primary)),
+					)
+				})
 		})
-	})
+}
+
+func underlineLabel(tab func() UnderlineTab) {
+	ui.Row().
+		Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceXS+theme.SpaceXXS)).
+		Children(func() {
+			ui.Text(func() string { return tab().Label }).Style(s.SingleLine(true), s.FontSize(theme.Body))
+			ui.Show(func() bool { return tab().HasUnread }, func() {
+				ui.Box().PassThrough(true).Style(
+					s.Width(underlineDotSize), s.Height(underlineDotSize),
+					s.Radius(theme.RadiusPill), s.Background(theme.Of().Primary),
+				)
+			})
+		})
 }

@@ -24,7 +24,7 @@ func newConnectedTestAccount(profile domainaccount.Profile) appaccount.Connected
 
 func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -57,7 +57,7 @@ func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 	roCaps := domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, domainaccount.CalendarCapabilities{}).
 		WithWritePermissionReview()
 	ro := newMailTestHarness(t, roCaps)
-	roTT := ui.NewTester(ro.renderShell, 1280, 800)
+	roTT := newTester(t, ro.renderShell, 1280, 800)
 	defer ro.view.Close()
 	ro.waitSynced(t, roTT)
 
@@ -114,7 +114,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return appmail.FolderLevelReport(appmail.MarkFolderReadConfirmed), nil
 	}
 
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -143,13 +143,13 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 	if err := tt.Click("Options for Alpha"); err != nil {
 		t.Fatalf("open options for Alpha: %v", err)
 	}
-	if err := tt.ChooseMenuItem("Rename…"); err != nil {
+	if err := chooseMenuItem(tt, "Rename…"); err != nil {
 		t.Fatalf("choose Rename: %v", err)
 	}
 	if !tt.HasText("Rename folder") {
 		t.Fatalf("expected Rename folder dialog; texts=%q", tt.Texts())
 	}
-	h.view.folderRename.name = "Beta"
+	h.view.commit(func() { h.view.folderRename.name = "Beta" })
 	tt.Frame()
 	if err := tt.Click("Rename"); err != nil {
 		t.Fatalf("submit rename: %v", err)
@@ -162,7 +162,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 	if err := tt.Click("Options for Beta"); err != nil {
 		t.Fatalf("open options for Beta: %v", err)
 	}
-	if err := tt.ChooseMenuItem("Move…"); err != nil {
+	if err := chooseMenuItem(tt, "Move…"); err != nil {
 		t.Fatalf("choose Move: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
@@ -205,7 +205,7 @@ func TestFolderCreateAccessDeniedOffersPermissionReview(t *testing.T) {
 	h.provider.FolderWriteFn = func(_ domainshared.AccountID) (domainmail.FolderReference, error) {
 		return domainmail.FolderReference{}, appshared.ErrAccessDenied
 	}
-	tt := ui.NewTester(h.renderShell, 1280, 800)
+	tt := newTester(t, h.renderShell, 1280, 800)
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
@@ -248,5 +248,24 @@ func TestIconForFolderPicksTheIconOfTheFolderKind(t *testing.T) {
 				t.Error("folder shows the wrong icon")
 			}
 		})
+	}
+}
+
+func TestRightClickingAFolderWithNoActionsDoesNothing(t *testing.T) {
+	h := newMailTestHarness(t, domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, domainaccount.CalendarCapabilities{}))
+	tt := newTester(t, h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+
+	if err := tt.RightClick("Drafts"); err != nil {
+		t.Fatalf("right-click Drafts: %v", err)
+	}
+	tt.Frame()
+
+	if menu := shownMenu(tt); len(menu) != 0 {
+		t.Errorf("menu = %q, want none", menu)
+	}
+	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.inboxRef {
+		t.Errorf("selected folder = %v, want the Inbox still", h.view.selectedFolder)
 	}
 }

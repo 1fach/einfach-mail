@@ -200,13 +200,12 @@ func TestZeroClockIsUTC(t *testing.T) {
 
 func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 	event := time.Date(2026, 12, 3, 20, 0, 0, 0, zoneNewYork)
-	view := func(c *ui.Context) {
-		clock := ClockOf(c, zoneNewYork)
-		c.After(clock.UntilNextDay())
-		ui.Text(c, clock.FormatInstant(event))
+	view := func() {
+		clock := ClockOf(zoneNewYork)
+		ui.Text(func() string { return clock().FormatInstant(event) })
 	}
 	start := time.Date(2026, 12, 3, 23, 0, 0, 0, zoneNewYork)
-	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: start})
+	tt := newTester(t, view, 300, 100, ui.TesterOptions{Now: start})
 	tt.SetRegion(i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24})
 	if !tt.HasText("Today, 20:00") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -227,12 +226,12 @@ func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 
 func TestClockOfFollowsTheRegionsHourCycle(t *testing.T) {
 	instant := time.Date(2026, 12, 3, 21, 5, 0, 0, time.UTC)
-	view := func(c *ui.Context) {
-		clock := ClockOf(c, time.UTC)
-		ui.Text(c.Key("time"), "time "+clock.FormatTime(instant))
-		ui.Text(c.Key("instant"), "instant "+clock.FormatInstant(instant))
+	view := func() {
+		clock := ClockOf(time.UTC)
+		ui.Text(func() string { return "time " + clock().FormatTime(instant) })
+		ui.Text(func() string { return "instant " + clock().FormatInstant(instant) })
 	}
-	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: instant})
+	tt := newTester(t, view, 300, 100, ui.TesterOptions{Now: instant})
 	tests := []struct {
 		name        string
 		region      i18n.Region
