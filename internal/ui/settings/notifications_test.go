@@ -11,9 +11,9 @@ import (
 
 const notificationsUnavailable = "Desktop notifications are unavailable in this session."
 
-func openNotifications(t *testing.T, h *settingsHarness, width, height int) *ui.Tester {
+func openNotifications(t *testing.T, h *settingsHarness, width, height float32) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(h.build, width, height)
+	tt := newTester(t, h.build, width, height)
 	if err := tt.Click("Notifications"); err != nil {
 		t.Fatalf("open Notifications section: %v", err)
 	}
@@ -22,6 +22,7 @@ func openNotifications(t *testing.T, h *settingsHarness, width, height int) *ui.
 
 func TestNotificationPreferenceZeroValueIsPrivate(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	state := NewState(NewMemoryStore(AppearanceSettings{}))
 	if got := state.NotificationPreference(); got != NotificationPrivate {
 		t.Fatalf("default NotificationPreference = %v, want Private", got)
@@ -45,6 +46,7 @@ func TestNotificationPreferenceZeroValueIsPrivate(t *testing.T) {
 
 func TestChangeNotificationsPersistsAndKeepsSessionOnSaveFailure(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	store := NewMemoryStore(AppearanceSettings{Theme: ThemeDark})
 	state := NewState(store)
 	if state.ChangeNotifications(NotificationPreference(7)) {
@@ -72,6 +74,7 @@ func TestChangeNotificationsPersistsAndKeepsSessionOnSaveFailure(t *testing.T) {
 
 func TestNewStateRejectsUndefinedNotificationPreference(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	state := NewState(NewMemoryStore(AppearanceSettings{Notifications: NotificationPreference(9)}))
 	if state.Notice() != NoticeLoadFailed || state.NotificationPreference() != NotificationPrivate {
 		t.Fatalf("notice %v preference %v, want load failure and Private", state.Notice(), state.NotificationPreference())
@@ -80,6 +83,7 @@ func TestNewStateRejectsUndefinedNotificationPreference(t *testing.T) {
 
 func TestNotificationPreferenceReadIsSafeFromOtherGoroutines(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	state := NewState(NewMemoryStore(AppearanceSettings{}))
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -102,6 +106,7 @@ func TestNotificationPreferenceReadIsSafeFromOtherGoroutines(t *testing.T) {
 
 func TestNotificationsSectionSitsBetweenAppearanceAndExperimental(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	view := NewView(NewState(NewMemoryStore(AppearanceSettings{})))
 	got := view.sections()
 	want := []Section{SectionAppearance, SectionNotifications, SectionExperimental}
@@ -208,7 +213,7 @@ func TestNotificationsSectionExplainsUnavailableSessionButStillSaves(t *testing.
 
 func TestNotificationsSectionFitsCompactRail(t *testing.T) {
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
-	tt := ui.NewTester(h.build, 640, 720)
+	tt := newTester(t, h.build, 640, 720)
 	if err := tt.Click("Notifications"); err != nil {
 		t.Fatalf("click compact Notifications tab: %v", err)
 	}

@@ -10,10 +10,10 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-func newDialogTester(t *testing.T, w, h int) (*settingsHarness, *ui.Tester) {
+func newDialogTester(t *testing.T, w, h float32) (*settingsHarness, *ui.Tester) {
 	t.Helper()
 	hn := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
-	return hn, ui.NewTester(hn.build, w, h)
+	return hn, newTester(t, hn.build, w, h)
 }
 
 func TestDialogOpensCenteredAtItsFixedSizeOnEverySection(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDialogOpensCenteredAtItsFixedSizeOnEverySection(t *testing.T) {
 func TestDialogFitsASmallWindowAndUsesTheSectionStrip(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
-		tt := ui.NewTesterWith(h.build, 640, 720, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+		tt := newTester(t, h.build, 640, 720, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 		x, y, w, hgt := h.view.Frame()
 		if x < 0 || y < 0 || x+w > 640 || y+hgt > 720 {
 			t.Fatalf("%vx: dialog %v,%v %vx%v leaves the 640x720 window", scale, x, y, w, hgt)
@@ -66,11 +66,11 @@ func TestDialogCloseButtonEscapeAndScrimClose(t *testing.T) {
 	if h.closes != 2 {
 		t.Fatalf("closes after Escape = %d, want 2", h.closes)
 	}
-	tt.ClickAt(5, 400)
+	tt.ClickAt(ui.Point{X: 5, Y: 400})
 	if h.closes != 3 {
 		t.Fatalf("closes after a scrim click = %d, want 3", h.closes)
 	}
-	tt.ClickAt(640, 400) // inside the dialog
+	tt.ClickAt(ui.Point{X: 640, Y: 400}) // inside the dialog
 	if h.closes != 3 {
 		t.Fatalf("a click inside the dialog closed it: %d", h.closes)
 	}
@@ -78,16 +78,58 @@ func TestDialogCloseButtonEscapeAndScrimClose(t *testing.T) {
 
 func TestDialogStaysOpenWhileItCannotClose(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
-	h.blocked = true
+	h.blocked.Set(true)
 	tt.Frame()
 	btn, ok := tt.AccessByRole(ui.RoleButton, "Close settings")
 	if !ok || !btn.Disabled {
 		t.Fatalf("close button = %+v (ok=%t), want disabled", btn, ok)
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.ClickAt(5, 400)
+	tt.ClickAt(ui.Point{X: 5, Y: 400})
 	if h.closes != 0 {
 		t.Fatalf("closes = %d while the dialog cannot close", h.closes)
+	}
+
+	h.blocked.Set(false)
+	tt.Frame()
+	if btn, _ := tt.AccessByRole(ui.RoleButton, "Close settings"); btn.Disabled {
+		t.Fatal("close button stayed disabled once the dialog can close")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if h.closes != 1 {
+		t.Fatalf("closes = %d after Escape once the dialog can close, want 1", h.closes)
+	}
+}
+
+func TestDialogKeepsTheFocusAndGivesItBack(t *testing.T) {
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	open := new(ui.Signal[bool])
+	build := func() {
+		h.view.State().Install()
+		ui.Button("Open settings").OnClick(func() { open.Set(true) })
+		ui.Show(open, func() {
+			h.view.BuildDialog(DialogSpec{
+				CanClose: components.Fixed(true),
+				OnClose:  func() { open.Set(false) },
+			})
+		})
+	}
+	tt := newTester(t, build, 1280, 800)
+	if err := tt.Click("Open settings"); err != nil {
+		t.Fatal(err)
+	}
+	for range 30 {
+		tt.Key(0, ui.KeyTab)
+		if tt.Focused("Open settings") {
+			t.Fatal("Tab left the dialog")
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Settings"); ok {
+		t.Fatal("Escape did not close the dialog")
+	}
+	if !tt.Focused("Open settings") {
+		t.Fatal("the focus did not return to the button that opened the dialog")
 	}
 }
 
@@ -103,10 +145,10 @@ func TestDialogMovesByItsHeaderAndStaysInTheWindow(t *testing.T) {
 		t.Fatal("missing section heading")
 	}
 	px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
-	tt.Press(px, py)
-	tt.Move(px+40, py+30)
-	tt.Move(px+80, py+60)
-	tt.Release(px+80, py+60)
+	tt.Press(ui.Point{X: px, Y: py}, 0)
+	tt.MoveTo(ui.Point{X: px + 40, Y: py + 30})
+	tt.MoveTo(ui.Point{X: px + 80, Y: py + 60})
+	tt.Release(ui.Point{X: px + 80, Y: py + 60})
 	tt.Frame()
 	x1, y1, w1, h1 := h.view.Frame()
 	if x1 != x0+80 || y1 != y0+60 || w1 != w || h1 != hgt {
@@ -116,10 +158,10 @@ func TestDialogMovesByItsHeaderAndStaysInTheWindow(t *testing.T) {
 	// Dragged far past the window's edge the dialog stops at the edge.
 	head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
 	px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
-	tt.Press(px, py)
-	tt.Move(px+600, py+600)
-	tt.Move(px+1200, py+1200)
-	tt.Release(px+1200, py+1200)
+	tt.Press(ui.Point{X: px, Y: py}, 0)
+	tt.MoveTo(ui.Point{X: px + 600, Y: py + 600})
+	tt.MoveTo(ui.Point{X: px + 1200, Y: py + 1200})
+	tt.Release(ui.Point{X: px + 1200, Y: py + 1200})
 	tt.Frame()
 	x2, y2, w2, h2 := h.view.Frame()
 	if x2 != 1280-w2 || y2 != 800-h2 {
@@ -133,10 +175,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 	// Drag the bottom right corner out by 40 px each way.
 	cx, cy := x0+w0-8, y0+h0-8
-	tt.Press(cx, cy)
-	tt.Move(cx+20, cy+20)
-	tt.Move(cx+40, cy+40)
-	tt.Release(cx+40, cy+40)
+	tt.Press(ui.Point{X: cx, Y: cy}, 0)
+	tt.MoveTo(ui.Point{X: cx + 20, Y: cy + 20})
+	tt.MoveTo(ui.Point{X: cx + 40, Y: cy + 40})
+	tt.Release(ui.Point{X: cx + 40, Y: cy + 40})
 	tt.Frame()
 	x1, y1, w1, h1 := h.view.Frame()
 	if x1 != x0 || y1 != y0 || w1 != w0+40 || h1 != h0+40 {
@@ -145,10 +187,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 	// Drag the right edge far past the window: it stops at the window.
 	ex, ey := x1+w1-3, y1+h1/2
-	tt.Press(ex, ey)
-	tt.Move(ex+300, ey)
-	tt.Move(ex+900, ey)
-	tt.Release(ex+900, ey)
+	tt.Press(ui.Point{X: ex, Y: ey}, 0)
+	tt.MoveTo(ui.Point{X: ex + 300, Y: ey})
+	tt.MoveTo(ui.Point{X: ex + 900, Y: ey})
+	tt.Release(ui.Point{X: ex + 900, Y: ey})
 	tt.Frame()
 	x2, _, w2, _ := h.view.Frame()
 	if x2+w2 != 1280 {
@@ -157,10 +199,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 	// Drag the right edge far to the left: it stops at the least width.
 	rx, ry := x2+w2-3, y1+h1/2
-	tt.Press(rx, ry)
-	tt.Move(rx-400, ry)
-	tt.Move(rx-2000, ry)
-	tt.Release(rx-2000, ry)
+	tt.Press(ui.Point{X: rx, Y: ry}, 0)
+	tt.MoveTo(ui.Point{X: rx - 400, Y: ry})
+	tt.MoveTo(ui.Point{X: rx - 2000, Y: ry})
+	tt.Release(ui.Point{X: rx - 2000, Y: ry})
 	tt.Frame()
 	x2b, _, w2b, _ := h.view.Frame()
 	if w2b != dialogMinWidth || x2b != x2 {
@@ -169,10 +211,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 	// Widen it again to the window's edge so the left edge has room to shrink.
 	wx := x2b + w2b - 3
-	tt.Press(wx, ry)
-	tt.Move(wx+400, ry)
-	tt.Move(wx+2000, ry)
-	tt.Release(wx+2000, ry)
+	tt.Press(ui.Point{X: wx, Y: ry}, 0)
+	tt.MoveTo(ui.Point{X: wx + 400, Y: ry})
+	tt.MoveTo(ui.Point{X: wx + 2000, Y: ry})
+	tt.Release(ui.Point{X: wx + 2000, Y: ry})
 	tt.Frame()
 	x2, _, w2, _ = h.view.Frame()
 	if x2+w2 != 1280 {
@@ -181,10 +223,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 
 	// Drag the left edge far to the right: it stops at the least width.
 	lx, ly := x2+3, y1+h1/2
-	tt.Press(lx, ly)
-	tt.Move(lx+400, ly)
-	tt.Move(lx+2000, ly)
-	tt.Release(lx+2000, ly)
+	tt.Press(ui.Point{X: lx, Y: ly}, 0)
+	tt.MoveTo(ui.Point{X: lx + 400, Y: ly})
+	tt.MoveTo(ui.Point{X: lx + 2000, Y: ly})
+	tt.Release(ui.Point{X: lx + 2000, Y: ly})
 	tt.Frame()
 	x3, _, w3, _ := h.view.Frame()
 	if w3 != dialogMinWidth || x3+w3 != 1280 {
@@ -199,10 +241,10 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	// Drag the top edge far down: it stops at the least height.
 	_, ty, _, th := h.view.Frame()
 	tx := x3 + w3/2
-	tt.Press(tx, ty+3)
-	tt.Move(tx, ty+200)
-	tt.Move(tx, ty+3000)
-	tt.Release(tx, ty+3000)
+	tt.Press(ui.Point{X: tx, Y: ty + 3}, 0)
+	tt.MoveTo(ui.Point{X: tx, Y: ty + 200})
+	tt.MoveTo(ui.Point{X: tx, Y: ty + 3000})
+	tt.Release(ui.Point{X: tx, Y: ty + 3000})
 	tt.Frame()
 	_, y4, _, h4 := h.view.Frame()
 	if h4 != dialogMinHeight || y4+h4 != ty+th {
@@ -217,13 +259,13 @@ func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
 	head, _ := tt.AccessByRole(ui.RoleHeading, "Appearance")
 	px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
-	tt.Press(px, py)
-	tt.Move(px+100, py+100)
-	tt.Move(px+200, py+200)
-	tt.Release(px+200, py+200)
+	tt.Press(ui.Point{X: px, Y: py}, 0)
+	tt.MoveTo(ui.Point{X: px + 100, Y: py + 100})
+	tt.MoveTo(ui.Point{X: px + 200, Y: py + 200})
+	tt.Release(ui.Point{X: px + 200, Y: py + 200})
 	tt.Frame()
 
-	tt.SetSize(900, 700)
+	tt.Resize(900, 700)
 	x, y, w, hgt := h.view.Frame()
 	if x < 0 || y < 0 || x+w > 900 || y+hgt > 700 {
 		t.Fatalf("dialog %v,%v %vx%v leaves the 900x700 window", x, y, w, hgt)
@@ -232,11 +274,11 @@ func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 
 // titleBarCaptions returns where a title bar's Minimize, Maximize and Close
 // buttons sit in a window of the given size, read with no dialog over them.
-func titleBarCaptions(t *testing.T, w, h int, scale float32) [][2]float32 {
+func titleBarCaptions(t *testing.T, w, h, scale float32) [][2]float32 {
 	t.Helper()
 	ref := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 	ref.titleBar, ref.noDialog = true, true
-	tt := ui.NewTesterWith(ref.build, w, h, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+	tt := newTester(t, ref.build, w, h, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 	var centers [][2]float32
 	for _, name := range []string{"Minimize", "Maximize", "Close"} {
 		btn, ok := tt.AccessByRole(ui.RoleButton, name)
@@ -251,13 +293,14 @@ func titleBarCaptions(t *testing.T, w, h int, scale float32) [][2]float32 {
 func TestDialogLeavesTheTitleBarWithinOneClickEvenWhenItCannotClose(t *testing.T) {
 	for _, blocked := range []bool{true, false} {
 		for _, scale := range []float32{1, 1.5} {
-			for _, size := range [][2]int{{1280, 800}, {640, 720}} {
+			for _, size := range [][2]float32{{1280, 800}, {640, 720}} {
 				centers := titleBarCaptions(t, size[0], size[1], scale)
 				h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
-				h.titleBar, h.blocked = true, blocked
-				tt := ui.NewTesterWith(h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+				h.titleBar = true
+				h.blocked.Set(blocked)
+				tt := newTester(t, h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 				for _, at := range centers {
-					tt.ClickAt(at[0], at[1])
+					tt.ClickAt(ui.Point{X: at[0], Y: at[1]})
 				}
 				want := []string{"minimize", "maximize", "close"}
 				if !slices.Equal(h.titleClicks, want) {
@@ -266,6 +309,9 @@ func TestDialogLeavesTheTitleBarWithinOneClickEvenWhenItCannotClose(t *testing.T
 				if h.closes != 0 {
 					t.Errorf("blocked=%t %vx %v: a click on the title bar closed the dialog %d times", blocked, scale, size, h.closes)
 				}
+				if empty := (ui.Point{X: size[0] / 2, Y: theme.TitleBarHeight * scale / 2}); !tt.DragRegionAt(empty) {
+					t.Errorf("blocked=%t %vx %v: the empty title bar no longer drags the window", blocked, scale, size)
+				}
 			}
 		}
 	}
@@ -273,10 +319,10 @@ func TestDialogLeavesTheTitleBarWithinOneClickEvenWhenItCannotClose(t *testing.T
 
 func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
-		for _, size := range [][2]int{{640, 720}, {1280, 800}} {
+		for _, size := range [][2]float32{{640, 720}, {1280, 800}} {
 			h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 			h.titleBar = true
-			tt := ui.NewTesterWith(h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+			tt := newTester(t, h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 			inset := theme.TitleBarHeight * scale
 			below := func(step string) {
 				t.Helper()
@@ -288,7 +334,7 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 				if y < inset-0.5 || dialog.Bounds.Y < inset-0.5 {
 					t.Errorf("%vx %v %s: dialog top is %v (frame %v), want at least the title bar's %v", scale, size, step, dialog.Bounds.Y, y, inset)
 				}
-				if y+fh > float32(size[1])+0.5 {
+				if y+fh > size[1]+0.5 {
 					t.Errorf("%vx %v %s: dialog bottom is %v, want inside the %v tall window", scale, size, step, y+fh, size[1])
 				}
 			}
@@ -299,41 +345,41 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 				t.Fatalf("%vx %v: no section heading", scale, size)
 			}
 			px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
-			tt.Press(px, py)
-			tt.Move(px, py-200)
-			tt.Move(px, py-3000)
-			tt.Release(px, py-3000)
+			tt.Press(ui.Point{X: px, Y: py}, 0)
+			tt.MoveTo(ui.Point{X: px, Y: py - 200})
+			tt.MoveTo(ui.Point{X: px, Y: py - 3000})
+			tt.Release(ui.Point{X: px, Y: py - 3000})
 			tt.Frame()
 			below("dragged up")
 
 			x, y, w, _ := h.view.Frame()
 			tx := x + w/2
-			tt.Press(tx, y+3)
-			tt.Move(tx, y-200)
-			tt.Move(tx, y-3000)
-			tt.Release(tx, y-3000)
+			tt.Press(ui.Point{X: tx, Y: y + 3}, 0)
+			tt.MoveTo(ui.Point{X: tx, Y: y - 200})
+			tt.MoveTo(ui.Point{X: tx, Y: y - 3000})
+			tt.Release(ui.Point{X: tx, Y: y - 3000})
 			tt.Frame()
 			below("top edge pulled up")
 
 			// Dragged and resized down past the window, what the drag stored
 			// already ends at the window's bottom edge, below the title bar.
-			avail := float32(size[1]) - inset
+			avail := size[1] - inset
 			head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
 			px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
-			tt.Press(px, py)
-			tt.Move(px, py+200)
-			tt.Move(px, py+3000)
-			tt.Release(px, py+3000)
+			tt.Press(ui.Point{X: px, Y: py}, 0)
+			tt.MoveTo(ui.Point{X: px, Y: py + 200})
+			tt.MoveTo(ui.Point{X: px, Y: py + 3000})
+			tt.Release(ui.Point{X: px, Y: py + 3000})
 			tt.Frame()
 			if d := h.view.dialog; d.y+d.h > avail+0.5 || d.y < 0 {
 				t.Errorf("%vx %v: a drag down stored y=%v h=%v, want inside the %v below the title bar", scale, size, d.y, d.h, avail)
 			}
 			x, y, w, fh := h.view.Frame()
 			bx, by := x+w/2, y+fh-3
-			tt.Press(bx, by)
-			tt.Move(bx, by+200)
-			tt.Move(bx, by+3000)
-			tt.Release(bx, by+3000)
+			tt.Press(ui.Point{X: bx, Y: by}, 0)
+			tt.MoveTo(ui.Point{X: bx, Y: by + 200})
+			tt.MoveTo(ui.Point{X: bx, Y: by + 3000})
+			tt.Release(ui.Point{X: bx, Y: by + 3000})
 			tt.Frame()
 			if d := h.view.dialog; d.y+d.h > avail+0.5 {
 				t.Errorf("%vx %v: pulling the bottom edge down stored y=%v h=%v, want it to end inside %v", scale, size, d.y, d.h, avail)
@@ -344,38 +390,25 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 
 // nestedModalHarness has a closable dialog whose Accounts section can open a
 // modal of its own, as the Exchange form does for Autodiscover approval.
-func nestedModalHarness(t *testing.T) (*settingsHarness, *ui.Tester, *bool) {
+func nestedModalHarness(t *testing.T) (*settingsHarness, *ui.Tester, *ui.Signal[bool]) {
 	t.Helper()
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
-	nested := new(bool)
+	nested := new(ui.Signal[bool])
 	h.view.SetAccountsSection(AccountsSection{
 		BuildBody: func() {
 			ui.Text("Embedded accounts body")
-			if !*nested {
-				return
-			}
-			open := true
-			// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-			modal := ui.Modal(&open, func() {
-				ui.Text("Nested prompt")
-			}).Key("nested-modal")
-
-			// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
-			if modal.Dismissed() || !open {
-				*nested = false
-			}
+			ui.Dialog(nested, func(ui.Element) { ui.Text("Nested prompt") })
 		},
 	})
 	h.view.State().SetSection(SectionAccounts)
-	return h, ui.NewTester(h.build, 1280, 800), nested
+	return h, newTester(t, h.build, 1280, 800), nested
 }
 
 func TestNestedModalInTheDialogNeverClosesTheDialogBehindIt(t *testing.T) {
 	h, tt, nested := nestedModalHarness(t)
 	open := func() {
 		t.Helper()
-		*nested = true
+		nested.Set(true)
 		tt.Frame()
 		if !tt.HasText("Nested prompt") {
 			t.Fatalf("the nested modal did not open; texts %q", tt.Texts())
@@ -385,8 +418,8 @@ func TestNestedModalInTheDialogNeverClosesTheDialogBehindIt(t *testing.T) {
 	open()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if *nested || h.closes != 0 {
-		t.Fatalf("Escape left nested=%t closes=%d, want only the inner modal closed", *nested, h.closes)
+	if nested.Peek() || h.closes != 0 {
+		t.Fatalf("Escape left nested=%t closes=%d, want only the inner modal closed", nested.Peek(), h.closes)
 	}
 
 	open()
@@ -399,22 +432,22 @@ func TestNestedModalInTheDialogNeverClosesTheDialogBehindIt(t *testing.T) {
 	if prompt.Bounds.W == 0 {
 		t.Fatalf("the nested prompt has no bounds; texts %q", tt.Texts())
 	}
-	tt.ClickAt(prompt.Bounds.X+prompt.Bounds.W/2, prompt.Bounds.Y+prompt.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: prompt.Bounds.X + prompt.Bounds.W/2, Y: prompt.Bounds.Y + prompt.Bounds.H/2})
 	tt.Frame()
-	if !*nested || h.closes != 0 {
-		t.Fatalf("a click inside the nested modal left nested=%t closes=%d, want it open and Settings open", *nested, h.closes)
+	if !nested.Peek() || h.closes != 0 {
+		t.Fatalf("a click inside the nested modal left nested=%t closes=%d, want it open and Settings open", nested.Peek(), h.closes)
 	}
 
 	// A click on the inner modal's own backdrop is the inner modal's to take.
-	tt.ClickAt(5, 400)
+	tt.ClickAt(ui.Point{X: 5, Y: 400})
 	tt.Frame()
 	if h.closes != 0 {
 		t.Fatalf("a click outside the nested modal closed Settings %d times", h.closes)
 	}
 
-	*nested = false
+	nested.Set(false)
 	tt.Frame()
-	tt.ClickAt(5, 400)
+	tt.ClickAt(ui.Point{X: 5, Y: 400})
 	if h.closes != 1 {
 		t.Fatalf("a click on the Settings scrim closed it %d times, want 1", h.closes)
 	}
@@ -506,14 +539,14 @@ func TestDialogPassesWindowShortcutsOn(t *testing.T) {
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 	var ran int
 	build := func() {
-		h.view.State().Apply()
-		components.Shell(components.ShellSpec{Content: func(components.NavigationMode) { ui.Text("Workspace content") }})
+		h.view.State().Install()
+		components.Shell(components.ShellSpec{Content: func(func() components.NavigationMode) { ui.Text("Workspace content") }})
 		h.view.BuildDialog(DialogSpec{
-			CanClose:  true,
+			CanClose:  components.Fixed(true),
 			Shortcuts: []DialogShortcut{{Mods: ui.Cmd, Key: ui.Key1, Run: func() { ran++ }}},
 		})
 	}
-	tt := ui.NewTester(build, 1280, 800)
+	tt := newTester(t, build, 1280, 800)
 	tt.Key(ui.Cmd, ui.Key1)
 	if ran != 1 {
 		t.Fatalf("shortcut ran %d times over the dialog, want 1", ran)
