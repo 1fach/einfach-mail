@@ -85,9 +85,7 @@ func (v *View) finishFolderDelete(outcome appmail.FolderMutationOutcome, snapsho
 		} else {
 			v.applySnapshot(snapshot)
 		}
-		v.folderFeedbackMsg = folderDeletedMsg
-		v.folderFeedbackAlert = false
-		v.folderFeedbackPerm = false
+		v.confirmFolderChange(folderDeletedMsg)
 	case appmail.FolderConfirmedNeedsSync:
 		v.writeRecovery = recoveryFolderDeleteNeedsSync
 	case appmail.FolderOutcomeUnknownNeedsSync:

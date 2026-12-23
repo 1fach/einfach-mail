@@ -600,9 +600,7 @@ func (v *View) finishFolderCreate(outcome appmail.FolderMutationOutcome, refresh
 			v.folders = refreshed
 			v.folderCreate.status = folderMutConfirmed
 			v.folderCreate.open = false
-			v.folderFeedbackMsg = "Folder created."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder created.")
 		} else {
 			v.folderCreate.status = folderMutNeedsSync
 			v.folderCreate.errMessage = folderChangeRefreshMsg
@@ -666,9 +664,7 @@ func (v *View) finishFolderRename(outcome appmail.FolderMutationOutcome, refresh
 			v.folders = refreshed
 			v.folderRename.status = folderMutConfirmed
 			v.folderRename.open = false
-			v.folderFeedbackMsg = "Folder renamed."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder renamed.")
 		} else {
 			v.folderRename.status = folderMutNeedsSync
 			v.folderRename.errMessage = folderChangeRefreshMsg
@@ -728,9 +724,7 @@ func (v *View) finishFolderMove(outcome appmail.FolderMutationOutcome, refreshed
 			v.folders = refreshed
 			v.folderMove.status = folderMutConfirmed
 			v.folderMove.open = false
-			v.folderFeedbackMsg = "Folder moved."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder moved.")
 		} else {
 			v.folderMove.status = folderMutNeedsSync
 			v.folderMove.errMessage = folderChangeRefreshMsg
