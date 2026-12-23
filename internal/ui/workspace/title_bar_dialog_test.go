@@ -9,8 +9,6 @@ import (
 
 const endpointConfirmTitle = "Confirm Exchange Server endpoint"
 
-// openEndpointConfirmation connects from the Exchange form in Settings until the
-// account view asks, in a second dialog, whether to contact the endpoint.
 func openEndpointConfirmation(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	for _, field := range []struct{ label, value string }{

@@ -15,7 +15,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// rightClick opens the context menu of the element named name.
 func (h *harness) rightClick(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleButton, name).Bounds
@@ -23,8 +22,8 @@ func (h *harness) rightClick(name string) {
 	h.tt.Frame()
 }
 
-// menu returns the labels of the items of the menu shown, "-" for a
-// separator, or nil while none shows. The window draws its menus.
+// menu returns "-" for a separator, or nil while no menu shows. The window draws
+// its own menus.
 func (h *harness) menu() []string {
 	var labels []string
 	for _, item := range h.menuEntries() {
@@ -56,7 +55,6 @@ func (h *harness) menuEntries() []ui.AccessInfo {
 	return entries
 }
 
-// menuItem returns the item of the menu shown that is labeled label.
 func (h *harness) menuItem(label string) (ui.AccessInfo, bool) {
 	for _, item := range h.menuEntries() {
 		if item.Role == ui.RoleMenuItem && item.Name == label {
@@ -71,7 +69,6 @@ func (h *harness) closeMenu() {
 	h.tt.Frame()
 }
 
-// requireMenu fails unless the menu shown lists exactly want.
 func (h *harness) requireMenu(want ...string) {
 	h.t.Helper()
 	if got := h.menu(); !slices.Equal(got, want) {
@@ -79,8 +76,6 @@ func (h *harness) requireMenu(want ...string) {
 	}
 }
 
-// requireDisabledItem fails unless the item of the menu shown exists and cannot
-// be chosen.
 func (h *harness) requireDisabledItem(label string) {
 	h.t.Helper()
 	item, ok := h.menuItem(label)
@@ -102,8 +97,7 @@ func (h *harness) chooseItem(label string) {
 	h.tt.Frame()
 }
 
-// slotPoint is a point inside the hour that starts at hour of the day column of
-// day, which the grid draws with its hours scrolled to the working day.
+// slotPoint needs the grid's hours scrolled to the working day.
 func (h *harness) slotPoint(day string, hour int) (x, y float32) {
 	h.t.Helper()
 	header := h.mustHave(ui.RoleHeading, day).Bounds
@@ -162,7 +156,6 @@ func TestEmptySlotMenuStartsAnEventAtTheClickedDayAndHour(t *testing.T) {
 	}
 }
 
-// rightClickSlot opens the menu of the empty hour of a day column.
 func (h *harness) rightClickSlot(day string, hour int) {
 	h.t.Helper()
 	x, y := h.slotPoint(day, hour)
@@ -302,7 +295,6 @@ func TestSlotMenuDisablesWhatDoesNotApply(t *testing.T) {
 		t.Fatal("Go to Today did not return to the current week")
 	}
 
-	// A running sync disables Sync calendars until it ends.
 	h.change(func() { h.cal.status = statusSyncing })
 	h.rightClickSlot("Tuesday, January 8", 14)
 	h.requireDisabledItem("Sync calendars")

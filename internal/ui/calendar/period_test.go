@@ -60,8 +60,6 @@ func TestPeriodsStartAndLastByKind(t *testing.T) {
 	}
 }
 
-// The view range is local midnights in the zone, so a period across a
-// daylight-saving change is an hour shorter or longer than whole days.
 func TestPeriodViewsSpanDaylightSavingChanges(t *testing.T) {
 	t.Parallel()
 	zone, err := time.LoadLocation("America/New_York")

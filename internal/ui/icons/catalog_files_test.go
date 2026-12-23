@@ -2,8 +2,6 @@ package icons
 
 import "testing"
 
-// TestIconsUseTheirChosenPhosphorFiles pins each icon the Hybrid redesign added
-// to the Phosphor glyph it stands for, so a swapped or renamed file shows up.
 func TestIconsUseTheirChosenPhosphorFiles(t *testing.T) {
 	want := map[string]string{
 		"WindowMinimize":    "minus.svg",

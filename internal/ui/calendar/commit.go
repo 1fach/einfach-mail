@@ -2,14 +2,13 @@ package calendar
 
 import "github.com/egoist/mygo/ui"
 
-// Follow makes the binding that calls it run again at each change of the view's
-// state, so that a host can read the view's accessors in its own bindings.
+// Follow reruns the calling binding at each change of the view's state, so a
+// host can read the view's accessors.
 func (v *View) Follow() { v.rev.Follow() }
 
-// commit is where the view's state changes, for handlers and posted results
-// alike: it applies change, notes what finished, brings the controls in line
-// with the new state and tells the bindings. A commit inside another one ends
-// with the outer one. Call it on the main thread, outside any view body.
+// commit is the only place view state changes, for handlers and posted results
+// alike. A nested commit ends with the outer one. Call it on the main thread,
+// outside any view body.
 func (v *View) commit(change func()) {
 	v.committing++
 	change()
@@ -22,9 +21,8 @@ func (v *View) commit(change func()) {
 	v.rev.Bump()
 }
 
-// syncControls sets the signals that controls hold from the state. A control
-// writes its signal and its handler stores the value, so a signal that already
-// agrees is left alone, and typing is never disturbed.
+// syncControls leaves a signal that already agrees alone, so typing is never
+// disturbed.
 func (v *View) syncControls() {
 	v.periodChoice.Set(int(v.period.Kind()))
 	v.syncCalendarBoxes()
@@ -32,7 +30,6 @@ func (v *View) syncControls() {
 	v.syncResponder()
 }
 
-// live makes read a function for a binding, which follows the view.
 func live[T any](v *View, read func() T) func() T {
 	return func() T {
 		v.rev.Follow()
@@ -40,9 +37,9 @@ func live[T any](v *View, read func() T) func() T {
 	}
 }
 
-// postUI commits a background result on the main thread. It is safe from any
-// goroutine. Without the PostUI option the result waits in the view until a
-// window shows it, so one that arrives before the first build is not lost.
+// postUI commits a background result on the main thread and is safe from any
+// goroutine. Without the PostUI option the result waits until a window shows
+// the view, so one that arrives before the first build is not lost.
 func (v *View) postUI(change func()) {
 	result := func() { v.commit(change) }
 	if v.postUIFn != nil {
@@ -58,7 +55,6 @@ func (v *View) postUI(change func()) {
 	}
 }
 
-// runResults runs what waits, in arrival order, each result once.
 func (v *View) runResults() {
 	v.mu.Lock()
 	results := v.results
@@ -69,8 +65,6 @@ func (v *View) runResults() {
 	}
 }
 
-// attach makes the window now building the view the one that results are
-// posted to.
 func (v *View) attach() {
 	window := ui.Current()
 	v.mu.Lock()

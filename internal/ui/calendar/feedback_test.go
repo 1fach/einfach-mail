@@ -28,7 +28,6 @@ func TestHealthyCalendarHasNoBannerRowNoReadyNoticeAndNoToast(t *testing.T) {
 			t.Errorf("a healthy calendar says %q", text)
 		}
 	}
-	// With no banner the grid starts right under the header strip.
 	if grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds; grid.Y != theme.PaneHeaderHeight {
 		t.Errorf("the grid starts at y=%v, want the header's bottom (%v): an empty row is left between them", grid.Y, theme.PaneHeaderHeight)
 	}
@@ -103,8 +102,6 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 	})
 }
 
-// requirePersistent fails if the banner can be closed, or a toast stands in
-// for it.
 func (h *harness) requirePersistent() {
 	h.t.Helper()
 	if h.hasButton("Dismiss") {

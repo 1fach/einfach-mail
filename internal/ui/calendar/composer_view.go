@@ -11,12 +11,11 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// composerFallbackMaxHeight bounds the dialog before the window reports a size.
+// composerFallbackMaxHeight applies before the window reports a size.
 const composerFallbackMaxHeight = 680
 
-// composerMaxHeight returns the tallest the dialog grows before its form
-// scrolls: most of the window, so the title and buttons stay on screen at large
-// text sizes and in short windows. Call it in a view.
+// composerMaxHeight keeps the title and buttons on screen at large text sizes
+// and in short windows. Call it in a view.
 func composerMaxHeight() func() float32 {
 	size := ui.Current().Size()
 	return func() float32 {
@@ -27,8 +26,8 @@ func composerMaxHeight() func() float32 {
 	}
 }
 
-// buildComposer builds the event dialog. It cannot be dismissed while a
-// write is in flight, as its outcome must be shown.
+// buildComposer's dialog cannot be dismissed while a write is in flight, as its
+// outcome must be shown.
 func (v *View) buildComposer() {
 	// Made before the dialog, so that a refused dismissal puts the dialog back
 	// before it is taken away.
@@ -69,8 +68,8 @@ func (v *View) buildDeleteAlert(comp *composer) {
 		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: v.ConfirmDelete})
 }
 
-// buildInviteAlert asks before a save sends email. Its button says what is
-// sent, so it is made anew when that changes.
+// buildInviteAlert's button says what is sent, so the alert is made anew when
+// that changes.
 func (v *View) buildInviteAlert(comp *composer) {
 	open := comp.form().confirmInvites
 	v.followAlert(open, &comp.confirmInvites)
@@ -92,8 +91,6 @@ func (v *View) buildComposerBody(comp *composer) {
 	maxHeight := composerMaxHeight()
 	ui.Column().Key("composer-body").Style(s.Width(420), s.MaxHeight(maxHeight), s.Gap(theme.SpaceM)).Children(func() {
 		ui.Text(live(v, func() string { return comp.title })).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
-		// The form scrolls, so the title and the buttons stay reachable at
-		// large text sizes and in short windows.
 		ui.ScrollView().Key("composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			v.buildComposerForm(comp)
 		})
@@ -101,7 +98,6 @@ func (v *View) buildComposerBody(comp *composer) {
 	})
 }
 
-// when derives a condition of the view's state, for ui.Show.
 func (v *View) when(condition func() bool) *ui.Memo[bool] {
 	return components.Derive(&v.rev, condition)
 }
@@ -137,7 +133,6 @@ func (v *View) buildComposerForm(comp *composer) {
 	})
 }
 
-// permissionNotice offers the write permission review, or says there is none.
 func (v *View) permissionNotice() components.InfoBarSpec {
 	spec := components.InfoBarSpec{ID: "composer-permission", Tone: theme.ToneInfo, Message: permissionUnavailableNote}
 	if v.canReviewWritePermission() {
@@ -146,8 +141,6 @@ func (v *View) permissionNotice() components.InfoBarSpec {
 	return spec
 }
 
-// buildScopeChoice asks whether to change one occurrence of a repeating event
-// or the whole series.
 func (v *View) buildScopeChoice() {
 	ui.Text("This is a repeating event. What do you want to change?")
 	ui.Row().Key("event-scope").Style(s.Gap(theme.SpaceS)).Children(func() {
@@ -157,8 +150,6 @@ func (v *View) buildScopeChoice() {
 	})
 }
 
-// scopeNote says what a change to a repeating event affects, as the key and
-// text of a note, both empty for none.
 func (c *composer) scopeNote() (key, text string) {
 	switch {
 	case c.scope == scopeOccurrence:
@@ -194,7 +185,6 @@ func (v *View) buildComposerFields(comp *composer) {
 	v.buildAttendeeFields(comp)
 }
 
-// buildScheduleFields builds the date and time fields of the event.
 func (v *View) buildScheduleFields(comp *composer) {
 	form := comp.form()
 	ui.Show(v.when(func() bool {
@@ -219,8 +209,6 @@ func (v *View) buildScheduleFields(comp *composer) {
 	})
 }
 
-// buildReminderField offers the reminder picker, or says the account cannot
-// set reminders.
 func (v *View) buildReminderField(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteEventReminders) {
 		buildFieldNote("composer-reminder-note", remindersUnavailableNote)
@@ -234,8 +222,6 @@ func (v *View) buildReminderField(comp *composer) {
 	})
 }
 
-// meetingNote says what the organization answered about online meetings, empty
-// before there is anything to say.
 func (c *composer) meetingNote() string {
 	switch c.meetingSupport {
 	case meetingSupportChecking:
@@ -250,8 +236,6 @@ func (c *composer) meetingNote() string {
 	return ""
 }
 
-// buildOnlineMeetingField offers the Online meeting box with the state of the
-// organization's permission, or says the account cannot add meetings.
 func (v *View) buildOnlineMeetingField(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
 		buildFieldNote("composer-meeting-note", meetingsUnavailableNote)
@@ -270,7 +254,6 @@ func buildFieldNote[V ui.StringValue](key string, text V) {
 	ui.Text(text).Key(key).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted), s.NoShrink(true))
 }
 
-// buildDateField edits one date, whose wall time an all-day event ignores.
 func buildDateField(key, label string, value *ui.Signal[time.Time], changed func()) {
 	ui.Field(label, func() {
 		date := ui.DateInput(value)
@@ -279,7 +262,6 @@ func buildDateField(key, label string, value *ui.Signal[time.Time], changed func
 	}).Key(key)
 }
 
-// buildDateTimeField edits one wall time with a date and a time input.
 func buildDateTimeField(key, label string, value *ui.Signal[time.Time], changed func()) {
 	ui.Field(label, func() {
 		ui.Row().Key(key + "-inputs").Style(s.Gap(theme.SpaceS)).Children(func() {
@@ -293,7 +275,6 @@ func buildDateTimeField(key, label string, value *ui.Signal[time.Time], changed 
 	}).Key(key)
 }
 
-// closeLabel says whether closing gives up or is done with the dialog.
 func (c *composer) closeLabel() string {
 	switch c.phase {
 	case phaseCreated, phaseRejected, phaseUpdated, phaseDeleted, phaseLoadFailed:

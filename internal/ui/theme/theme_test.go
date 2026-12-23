@@ -13,7 +13,6 @@ func system() Appearance { return AppearanceSystem }
 
 func opaque() bool { return false }
 
-// installView installs the theme once and records what a binding sees of it.
 type installView struct {
 	appearance *ui.Signal[Appearance]
 	theme      ui.Theme
@@ -32,8 +31,7 @@ func (v *installView) build() {
 	})
 }
 
-// assertShows checks the installed theme and the painted window, whose root
-// shows the content color.
+// assertShows relies on the window's root showing the content color.
 func (v *installView) assertShows(t *testing.T, tt *ui.Tester, when string, want Palette) {
 	t.Helper()
 	if v.theme.Dark != want.dark || v.theme.Background != want.Content {
@@ -380,7 +378,6 @@ func TestInstallScalesTheFontWithTheDesktopTextSize(t *testing.T) {
 			if v.theme.FontSize != tc.want {
 				t.Errorf("theme font size = %v, want %v", v.theme.FontSize, tc.want)
 			}
-			// The desktop can change the size while the window is open.
 			tt.SetPreferences(ui.Preferences{TextScale: 1})
 			if v.theme.FontSize != 14 {
 				t.Errorf("theme font size after the desktop returned to 1x = %v, want 14", v.theme.FontSize)

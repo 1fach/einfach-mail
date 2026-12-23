@@ -20,7 +20,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// failingCalendar makes the sync of one secondary calendar fail with err.
 func failingCalendar(id string, err error) func(*harness) {
 	return func(h *harness) {
 		good := h.provider.DeltaFn
@@ -33,7 +32,6 @@ func failingCalendar(id string, err error) func(*harness) {
 	}
 }
 
-// deltaCount is the number of delta calls the provider has seen for a calendar.
 func (h *harness) deltaCount(id string) int {
 	count := 0
 	for _, view := range h.provider.DeltaViews {

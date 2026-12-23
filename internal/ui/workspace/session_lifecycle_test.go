@@ -13,8 +13,6 @@ import (
 	uisettings "einfach-mail/internal/ui/settings"
 )
 
-// numberedPane is a Mail pane that shows which one of several it is and counts
-// how often it was closed.
 type numberedPane struct {
 	*testFeaturePane
 	closes int
@@ -58,8 +56,6 @@ func TestANewSessionShowsItsOwnPaneAndClosesTheOldOneOnce(t *testing.T) {
 	}
 }
 
-// newGatedWorkspace shows a workspace whose launch session opens only once the
-// returned gate is closed.
 func newGatedWorkspace(t *testing.T) (*Workspace, *ui.Tester, *countingSessionOpener, *leaseCacheFactory) {
 	t.Helper()
 	w, sessions, caches, _ := newLeaseWorkspace(t)
@@ -131,7 +127,6 @@ func TestAClosedWorkspaceOpensNoSession(t *testing.T) {
 	}
 }
 
-// The restore at launch can finish before the window exists.
 func TestARestoreThatFinishesBeforeTheWindowIsShownInIt(t *testing.T) {
 	_, sessions, caches, provider := newLeaseWorkspace(t)
 	w := NewWorkspace(Options{

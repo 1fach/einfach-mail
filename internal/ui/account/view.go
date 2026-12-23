@@ -24,7 +24,6 @@ var ewsAuthSchemes = []struct {
 	{appaccount.EwsAuthBearer, "Bearer"},
 }
 
-// Build builds the standalone Accounts page.
 func (v *View) Build() {
 	components.Page(components.PageSpec{
 		ID:          "account-page",
@@ -33,8 +32,7 @@ func (v *View) Build() {
 	}, v.BuildBody)
 }
 
-// HeaderDescription returns the status line shown under the Accounts heading. A
-// binding that calls it follows the view.
+// HeaderDescription follows the view when a binding calls it.
 func (v *View) HeaderDescription() string {
 	v.rev.Follow()
 	return v.headerDescription()
@@ -58,8 +56,7 @@ func (v *View) buildStatusBanner() {
 	})
 }
 
-// statusBanner describes the banner of the current status; the zero spec means
-// there is none.
+// statusBanner returns the zero spec when there is no banner.
 func (v *View) statusBanner() components.InfoBarSpec {
 	banner := func(label, message string, tone theme.Tone, alert bool) components.InfoBarSpec {
 		return components.InfoBarSpec{
@@ -117,7 +114,6 @@ func (v *View) buildCacheRemovalError() {
 	})
 }
 
-// shownAccount is the account whose details are on screen, or nil.
 func (v *View) shownAccount() *appaccount.ConnectedAccount {
 	if _, ok := v.status.connectedAccount(); !ok {
 		return nil
@@ -291,11 +287,10 @@ const (
 	areaExchangeForm
 )
 
-// primaryArea identifies what stands below the account details. It is built
-// anew when this value changes, and otherwise keeps its elements and focus.
+// primaryArea is built anew when its value changes, and otherwise keeps its
+// elements and focus.
 type primaryArea struct {
-	kind areaKind
-	// progress is the text of an areaProgress.
+	kind     areaKind
 	progress string
 	// formSession tells one opening of the Exchange Server form from another.
 	formSession uint64
@@ -376,7 +371,6 @@ func (v *View) buildProviders() {
 	})
 }
 
-// connectUnavailable reports whether a new sign-in cannot be started now.
 func (v *View) connectUnavailable() bool { return v.busy || v.services.Workflow == nil }
 
 func (v *View) buildMicrosoft365Card() {
@@ -492,14 +486,10 @@ func (v *View) buildEwsFormCard(f *EwsFormState) {
 	}).Key("ews-form")
 }
 
-// buildEwsFieldRow pads one field of the Exchange Server form as a row of its
-// inset group.
 func buildEwsFieldRow(build func()) {
 	ui.Column().Key("field").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceS)).Children(build)
 }
 
-// ewsTextInput builds a text input of the form, which copies each edit of the
-// user into the form's state with store.
 func (v *View) ewsTextInput(value *ui.Signal[string], store func(text string)) *ui.TextInputElement {
 	input := ui.TextInput(value)
 	input.OnChange(func() { v.commit(func() { store(value.Peek()) }) })
@@ -519,8 +509,6 @@ func (v *View) buildEwsMailboxField(f *EwsFormState, disabled func() bool) {
 	})
 }
 
-// buildEwsAuthScheme builds the Auth scheme choice as a pill segmented control
-// on its own row, Basic first.
 func (v *View) buildEwsAuthScheme(f *EwsFormState, disabled func() bool) {
 	ui.Field("Auth scheme", func() {
 		components.PillSegmented(components.PillSegmentedSpec{
@@ -635,8 +623,7 @@ func (v *View) buildEwsFormActions(f *EwsFormState, disabled func() bool) {
 	})
 }
 
-// discoveryNotice describes the progress or failure of discovery; the zero spec
-// means there is nothing to say.
+// discoveryNotice returns the zero spec when there is nothing to say.
 func discoveryNotice(f *EwsFormState) components.InfoBarSpec {
 	notice := func(tone theme.Tone, message string) components.InfoBarSpec {
 		return components.InfoBarSpec{ID: "ews-discovery-status", Tone: tone, Message: message}
@@ -695,8 +682,8 @@ func (v *View) buildDiscoveryConfirmationDialog() {
 	})
 }
 
-// buildEndpointConfirmationDialog asks before connecting to a discovered
-// endpoint on an unapproved origin. Enter, Escape or a press outside declines.
+// buildEndpointConfirmationDialog asks before connecting to an endpoint on an
+// unapproved origin. Enter, Escape or a press outside declines.
 func (v *View) buildEndpointConfirmationDialog() {
 	ui.DialogFor(v.endpointPrompt, func(endpoint string, panel ui.Element) {
 		f := v.ewsForm
@@ -745,8 +732,7 @@ func buildProgressIndicator(label string) {
 		})
 }
 
-// dangerButton is a filled danger button, which keeps its fill while hovered or
-// pressed.
+// dangerButton keeps its fill while hovered or pressed.
 func dangerButton(key string, label func() string) ui.Element {
 	p := theme.Of()
 	fill := s.Background(p.Danger.Base)

@@ -12,8 +12,8 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// regionCase is what one region makes the calendar show for the synthetic
-// fixture: a Monday 09:00 UTC standup in the week of Wednesday 2030-01-09.
+// regionCase is what a region shows for a Monday 09:00 UTC standup in the week
+// of 2030-01-09.
 type regionCase struct {
 	name   string
 	region i18n.Region
@@ -80,7 +80,6 @@ var regionCases = []regionCase{
 	},
 }
 
-// regionHarness shows the standup in tc's region, with the week synced.
 func regionHarness(t *testing.T, tc regionCase) *harness {
 	t.Helper()
 	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
@@ -92,7 +91,6 @@ func regionHarness(t *testing.T, tc regionCase) *harness {
 	return h
 }
 
-// hasLabel reports whether the last frame shows exactly the text s.
 func (h *harness) hasLabel(s string) bool { return slices.Contains(h.tt.Texts(), s) }
 
 // weekdayRuns returns the rows of weekday initials the frame shows, one for
@@ -113,7 +111,6 @@ func (h *harness) weekdayRuns() [][]string {
 	return runs
 }
 
-// clickNamed clicks the center of the element named name, whatever its role.
 func (h *harness) clickNamed(name string) {
 	h.t.Helper()
 	for _, info := range h.tt.AccessAll() {
@@ -126,7 +123,6 @@ func (h *harness) clickNamed(name string) {
 	h.t.Fatalf("missing %q; texts=%q", name, h.tt.Texts())
 }
 
-// leftOf reports whether the heading named a is drawn left of the one named b.
 func (h *harness) leftOf(a, b string) bool {
 	h.t.Helper()
 	return h.mustHave(ui.RoleHeading, a).Bounds.X < h.mustHave(ui.RoleHeading, b).Bounds.X

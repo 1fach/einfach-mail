@@ -12,16 +12,10 @@ import (
 )
 
 const (
-	// monthChipsShown is how many events a day cell draws as chips. A day
-	// with more draws one fewer and a "+N more" control in its place.
-	monthChipsShown = 3
-	// monthRowMinHeight is the height of a week row of the month grid at the
-	// usual text size: the day number and the most the cell can hold.
+	monthChipsShown           = 3
 	monthRowMinHeight float32 = 24 + monthChipsShown*allDayChipHeight + 12
 )
 
-// monthDayEvents is the chips a day cell draws and the events its "+N more"
-// control opens.
 func monthDayEvents(events []displayEvent) (chips []displayEvent, hidden int) {
 	if len(events) <= monthChipsShown {
 		return events, 0
@@ -29,11 +23,10 @@ func monthDayEvents(events []displayEvent) (chips []displayEvent, hidden int) {
 	return events[:monthChipsShown-1], len(events) - (monthChipsShown - 1)
 }
 
-// buildMonthGrid builds the month as a grid of week rows. A day cell holds its
-// day number, which opens the day, and the day's events as chips. Moving
-// among the days takes one tab stop, the anchor's day, and the arrow keys; the
-// events of other days are reached through the agenda. The grid is made for one
-// month and first weekday; what its cells show follows the view.
+// buildMonthGrid gives the days one tab stop, the anchor's, and moves among
+// them with the arrow keys. Events of other days are reached through the
+// agenda. The grid is made for one month and first weekday, and its cells
+// follow the view.
 func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	grid := fittedMonthGrid(v.period.Start(), v.period.FirstWeekday())
@@ -63,15 +56,13 @@ func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 		})
 }
 
-// buildMonthDay builds one day cell. A day the grid pads in from a
-// neighboring month shows no events and is muted.
 func (v *View) buildMonthDay(agenda *ui.Memo[periodAgenda], day components.Date, inMonth bool, p theme.Palette) {
 	cell := ui.Column().Key("month-cell-"+dateKey(day)).Role(ui.RoleCell).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(theme.SpaceXXS), s.Gap(theme.SpaceXXS), s.BorderColor(p.Divider), s.BorderWidth(0, 1, 1, 0))
 	if !inMonth {
 		cell.Style(s.Background(p.Muted))
 	} else {
-		// A day the grid pads in from a neighboring month is outside the shown
-		// period, where an event cannot be created, so it has no menu.
+		// An event cannot be created outside the shown period, so a padding day has no
+		// menu.
 		v.slotMenu(cell, day, noSlotMinute)
 	}
 	events := func() []displayEvent {
@@ -105,7 +96,6 @@ func (v *View) buildMonthDay(agenda *ui.Memo[periodAgenda], day components.Date,
 	})
 }
 
-// buildMonthChip draws one event of a day cell.
 func (v *View) buildMonthChip(item *ui.Store[displayEvent], anchor *ui.Memo[bool], p theme.Palette) {
 	drawn := item.Peek().drawn()
 	look := v.lookOf(drawn.agendaKey, item.Get, p)
@@ -117,14 +107,10 @@ func (v *View) buildMonthChip(item *ui.Store[displayEvent], anchor *ui.Memo[bool
 	})
 }
 
-// followTabStop keeps whether el is a tab stop as stop says.
 func followTabStop(el ui.Element, stop func() bool) {
 	ui.Watch(stop, func(on, _ bool) { el.TabStop(on) })
 }
 
-// buildMonthDayHeader builds a day's number. Choosing it opens the day. Only
-// the anchor's is a tab stop, and it takes the arrow, Home, End, Page Up and
-// Page Down keys that move the anchor.
 func (v *View) buildMonthDayHeader(agenda *ui.Memo[periodAgenda], day components.Date, inMonth bool, anchor *ui.Memo[bool], p theme.Palette) {
 	isToday := ui.NewMemo(func() bool { return agenda.Get().column(day).isToday })
 	header := ui.ButtonBase().Key("month-day-"+dateKey(day)).
@@ -151,8 +137,6 @@ func (v *View) buildMonthDayHeader(agenda *ui.Memo[periodAgenda], day components
 	})
 }
 
-// monthKeys maps the keys that move the anchor of the month grid to the day
-// they move it to, from the anchor and the region's first weekday.
 var monthKeys = []struct {
 	key  ui.Key
 	move func(anchor components.Date, first time.Weekday) components.Date
@@ -167,8 +151,6 @@ var monthKeys = []struct {
 	{ui.KeyPageDown, func(a components.Date, _ time.Weekday) components.Date { return PeriodMonth.shift(a, 1) }},
 }
 
-// onMonthKey moves among the days with the keys of the anchor's day header,
-// and reports whether it took the key.
 func (v *View) onMonthKey(day components.Date, key ui.KeyEvent) bool {
 	if day != v.anchor || key.Mods != 0 {
 		return false

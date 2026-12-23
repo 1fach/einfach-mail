@@ -24,43 +24,35 @@ var allDestinations = []Destination{
 	DestinationSettings,
 }
 
-// Workspace is the root view of Einfach Mail, coordinating destination
-// navigation, settings, account setup, and the single shared AccountSession.
-//
-// The state is plain fields, changed only on the main thread and only through
-// commit. Bindings read it through live or derive.
+// Workspace is the root view. Its plain fields change only on the main thread
+// through commit, and bindings read them through live or derive.
 type Workspace struct {
-	accountView     *uiaccount.View
-	settingsView    *uisettings.View
-	sessionFactory  SessionOpener
-	session         *appaccount.AccountSession
-	sessionOpenErr  error
-	signatureEditor *uimail.SignatureEditor
-	signatureOwner  *appaccount.AccountSession
-	destination     Destination
-	activePane      FeaturePane
-	mailFactory     MailViewFactory
-	calendarFactory CalendarViewFactory
-	// clearNotifications removes shown desktop notifications; nil does nothing.
+	accountView        *uiaccount.View
+	settingsView       *uisettings.View
+	sessionFactory     SessionOpener
+	session            *appaccount.AccountSession
+	sessionOpenErr     error
+	signatureEditor    *uimail.SignatureEditor
+	signatureOwner     *appaccount.AccountSession
+	destination        Destination
+	activePane         FeaturePane
+	mailFactory        MailViewFactory
+	calendarFactory    CalendarViewFactory
 	clearNotifications func()
 
 	// pageDest is the destination of activePane, which stays mounted under
 	// the Settings dialog.
-	pageDest Destination
-	// controls run the title bar's caption buttons.
-	controls WindowControls
-	// popoutHost opens the Mail pane's pop-out windows.
+	pageDest   Destination
+	controls   WindowControls
 	popoutHost uimail.PopoutWindowHost
-	// unread marks the destinations whose rail item shows the unread dot.
-	unread map[Destination]bool
+	unread     map[Destination]bool
 
 	opening          bool
 	openingTarget    Destination
 	openGen          uint64
 	drawerOpen       bool
 	sidebarCollapsed bool
-	// shellMode is the navigation mode the shell chose, tracked. Nil until the
-	// shell is built.
+	// shellMode is tracked, and nil until the shell is built.
 	shellMode func() components.NavigationMode
 
 	navFocus          components.FocusGroup[Destination]
@@ -69,16 +61,14 @@ type Workspace struct {
 	rev components.Revision
 
 	postUIFn func(func())
-	// mu guards what background work shares with the workspace: the results
-	// that wait, the window they are posted to, and whether Close ran.
+	// mu guards what background work shares with the workspace: the waiting
+	// results, the window they are posted to and whether Close ran.
 	mu      sync.Mutex
 	results []result
 	window  *ui.Context
 	closed  bool
 }
 
-// NewWorkspace constructs a Workspace with its Account, Settings, and session
-// lifecycle wired together.
 func NewWorkspace(opts Options) *Workspace {
 	settingsState := uisettings.NewState(opts.SettingsStore)
 	settingsState.SetSection(uisettings.SectionAccounts)
@@ -117,22 +107,16 @@ func NewWorkspace(opts Options) *Workspace {
 	return w
 }
 
-// Account returns the underlying Accounts view, shown as the Settings > Accounts section.
 func (w *Workspace) Account() *uiaccount.View { return w.accountView }
 
-// Settings returns the underlying Settings view.
 func (w *Workspace) Settings() *uisettings.View { return w.settingsView }
 
-// Destination returns the currently active destination.
 func (w *Workspace) Destination() Destination { return w.destination }
 
-// Session returns the retained AccountSession, if one has been opened.
 func (w *Workspace) Session() *appaccount.AccountSession { return w.session }
 
-// SessionOpenError returns any error encountered opening the AccountSession.
 func (w *Workspace) SessionOpenError() error { return w.sessionOpenErr }
 
-// NavigationDisabledReason returns a non-empty reason if dest cannot be opened right now.
 func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 	if w.opening {
 		return "Wait for the current section to finish opening."
@@ -152,10 +136,9 @@ func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 	return ""
 }
 
-// NavigateTo switches to dest when enabled, keeping the shared AccountSession
-// alive across Mail, Calendar, and Settings. Settings opens as a dialog over
-// the mounted pane, which stays as it is; choosing the destination that pane
-// shows closes the dialog without reloading it.
+// NavigateTo keeps the shared AccountSession across destinations. Settings
+// opens as a dialog over the mounted pane, and choosing that pane's
+// destination closes it without reloading.
 func (w *Workspace) NavigateTo(dest Destination) {
 	w.commit(func() { w.navigateTo(dest) })
 }
@@ -184,10 +167,9 @@ func (w *Workspace) navigateTo(dest Destination) {
 	}
 }
 
-// CloseSettings closes the Settings dialog. It shows the pane under the
-// dialog as it was, or Mail when nothing is under it. It does nothing while
-// the dialog cannot close, so a user with no account, or one whose account is
-// busy, is never left on a blank screen.
+// CloseSettings shows the pane under the dialog, or Mail when there is none. It
+// does nothing while the dialog cannot close, so a user with no account, or
+// with a busy one, is never left on a blank screen.
 func (w *Workspace) CloseSettings() {
 	if w.destination != DestinationSettings || !w.canCloseSettings() {
 		return
@@ -201,8 +183,6 @@ func (w *Workspace) CloseSettings() {
 	})
 }
 
-// canCloseSettings reports whether the Settings dialog may close: something is
-// under it, or the connected account can open Mail.
 func (w *Workspace) canCloseSettings() bool {
 	if w.opening {
 		return false
@@ -210,7 +190,6 @@ func (w *Workspace) canCloseSettings() bool {
 	return w.activePane != nil || w.accountView.NavigationDisabledReason() == ""
 }
 
-// toggleSettings opens the Settings dialog, or closes it when it is open.
 func (w *Workspace) toggleSettings() {
 	if w.destination == DestinationSettings {
 		w.CloseSettings()
@@ -219,11 +198,8 @@ func (w *Workspace) toggleSettings() {
 	w.NavigateTo(DestinationSettings)
 }
 
-// SidebarCollapsed reports whether the user collapsed the sidebar.
 func (w *Workspace) SidebarCollapsed() bool { return w.sidebarCollapsed }
 
-// ToggleSidebar collapses or expands the sidebar in a wide window, and opens
-// or closes its drawer in a narrow one.
 func (w *Workspace) ToggleSidebar() {
 	if w.destination == DestinationSettings {
 		return
@@ -239,7 +215,6 @@ func (w *Workspace) ToggleSidebar() {
 	w.commit(func() { w.drawerOpen = true })
 }
 
-// mode returns the navigation mode of the shell, tracked.
 func (w *Workspace) mode() components.NavigationMode {
 	if w.shellMode == nil {
 		return components.NavExpanded
@@ -247,7 +222,6 @@ func (w *Workspace) mode() components.NavigationMode {
 	return w.shellMode()
 }
 
-// SetUnread shows or hides the unread dot on dest's rail item.
 func (w *Workspace) SetUnread(dest Destination, has bool) {
 	if w.unread[dest] == has {
 		return
@@ -260,8 +234,6 @@ func (w *Workspace) SetUnread(dest Destination, has bool) {
 	})
 }
 
-// showAccountsSection switches to Settings > Accounts, where account status,
-// permission review, and cache errors are surfaced.
 func (w *Workspace) showAccountsSection() {
 	w.destination = DestinationSettings
 	w.settingsView.State().SetSection(uisettings.SectionAccounts)
@@ -295,9 +267,9 @@ func (w *Workspace) openAccountContent(target Destination) {
 	w.beginSessionOpen(target, acc)
 }
 
-// beginSessionOpen opens acc's session off the UI thread. It is the one place
-// that calls OpenSession, so Mail, Calendar and Settings share one session per
-// account, and w.opening keeps a second open from starting while it runs.
+// beginSessionOpen is the one place that calls OpenSession, so Mail, Calendar
+// and Settings share one session per account. w.opening keeps a second open
+// from starting.
 func (w *Workspace) beginSessionOpen(target Destination, acc appaccount.ConnectedAccount) {
 	w.opening = true
 	w.openingTarget = target
@@ -318,8 +290,6 @@ func (w *Workspace) beginSessionOpen(target Destination, acc appaccount.Connecte
 	}()
 }
 
-// followSettingsSession calls ensureSettingsSession when the window is made and
-// each time the account or the workspace changes so that a session is missing.
 func (w *Workspace) followSettingsSession() {
 	ui.Watch(live(w, func() domainshared.AccountID {
 		acc, _ := w.missingSettingsSession()
@@ -327,9 +297,8 @@ func (w *Workspace) followSettingsSession() {
 	}), func(_, _ domainshared.AccountID) { w.ensureSettingsSession() })
 }
 
-// ensureSettingsSession opens the connected account's session while Settings
-// is showing, so the signature editor has its cache without opening Mail. It
-// mounts no pane and starts no sync.
+// ensureSettingsSession gives the signature editor its cache without opening
+// Mail. It mounts no pane and starts no sync.
 func (w *Workspace) ensureSettingsSession() {
 	acc, missing := w.missingSettingsSession()
 	if !missing {
@@ -341,10 +310,7 @@ func (w *Workspace) ensureSettingsSession() {
 	})
 }
 
-// missingSettingsSession returns the connected account when Settings is showing
-// without its session. None is missing while one is opening, after a failed
-// open (Mail or Calendar retry it), while a sign-out cache error is on screen,
-// or once the workspace is closed.
+// missingSettingsSession leaves a failed open for Mail or Calendar to retry.
 func (w *Workspace) missingSettingsSession() (appaccount.ConnectedAccount, bool) {
 	acc, ok := w.accountView.ConnectedAccount()
 	if !ok || w.destination != DestinationSettings || w.opening || w.sessionFactory == nil ||
@@ -432,7 +398,6 @@ func (w *Workspace) reviewPermission(req appaccount.PermissionRequest) {
 	})
 }
 
-// notificationDetail maps the Settings choice to what a notification may show.
 func (w *Workspace) notificationDetail() appmail.NotificationDetail {
 	switch w.settingsView.State().NotificationPreference() {
 	case uisettings.NotificationSenderAndSubject:
@@ -501,8 +466,6 @@ func (w *Workspace) releaseSession() {
 	w.session = nil
 }
 
-// closeDiscardedSession releases a session that finished opening after the
-// workspace stopped waiting for it.
 func closeDiscardedSession(session *appaccount.AccountSession) {
 	if session != nil {
 		_ = session.Close()
@@ -524,13 +487,10 @@ func (w *Workspace) Close() {
 	})
 }
 
-// Build builds the root Workspace shell: the title bar, the app rail, the
-// sidebar and the active pane, the compact-mode drawer, the Settings dialog
-// and the status toasts.
 func (w *Workspace) Build() {
 	w.attach()
-	// Draw every popup menu of the window, including toolbar overflow and
-	// text-input editing menus, in-window with the app theme.
+	// Popup menus, including toolbar overflow and text-editing menus, are drawn in
+	// the window with the app theme.
 	ui.Current().SetMenuPresentation(ui.PopoverMenus)
 	w.settingsView.State().Install()
 	w.bindShortcuts()
@@ -569,8 +529,6 @@ func (w *Workspace) buildSettingsDialog() {
 	})
 }
 
-// shortcuts are the window's destination shortcuts: Cmd+1 Mail, Cmd+2
-// Calendar, Cmd+3 Settings and Cmd+, to open or close Settings.
 func (w *Workspace) shortcuts() []uisettings.DialogShortcut {
 	return []uisettings.DialogShortcut{
 		{Mods: ui.Cmd, Key: ui.Key1, Run: func() { w.NavigateTo(DestinationMail) }},
@@ -586,19 +544,15 @@ func (w *Workspace) bindShortcuts() {
 	}
 }
 
-// paneOwnsSidebarToggle reports whether the mounted pane builds the sidebar
-// toggle in its own header strip, so the title bar must not show a second one.
 func (w *Workspace) paneOwnsSidebarToggle() bool {
 	owner, ok := w.activePane.(SidebarToggleOwner)
 	return ok && owner.OwnsSidebarToggle()
 }
 
-// hasSidebar reports whether the mounted pane has a sidebar to show.
 func (w *Workspace) hasSidebar() bool { return w.activePane != nil }
 
-// buildTitleBar builds the title bar: the sidebar toggle when the pane has a
-// sidebar, the destination title and the caption buttons. The Settings dialog
-// builds a second one over the first, with a nil toggle.
+// buildTitleBar also builds the Settings dialog's second title bar, with a nil
+// toggle.
 func (w *Workspace) buildTitleBar(toggle func()) {
 	components.TitleBar(components.TitleBarSpec{
 		ID:          "workspace-title-bar",
@@ -613,15 +567,12 @@ func (w *Workspace) buildTitleBar(toggle func()) {
 	})
 }
 
-// titleBarHasToggle reports whether the title bar shows the sidebar toggle. It
-// would change the pane behind the Settings dialog, so it waits until that
-// closes.
+// titleBarHasToggle is false behind the Settings dialog, as the toggle would
+// change the pane under it.
 func (w *Workspace) titleBarHasToggle() bool {
 	return w.hasSidebar() && w.destination != DestinationSettings && !w.paneOwnsSidebarToggle()
 }
 
-// windowTitle names the destination in the title bar. While the sidebar that
-// would name the open folder is hidden, the title carries the folder as well.
 func (w *Workspace) windowTitle(mode components.NavigationMode) string {
 	if w.destination == DestinationSettings {
 		return DestinationSettings.String()
@@ -635,8 +586,6 @@ func (w *Workspace) windowTitle(mode components.NavigationMode) string {
 	return title
 }
 
-// buildSidebarToggle builds the button that hides or shows the sidebar in a
-// wide window and opens its drawer in a narrow one.
 func (w *Workspace) buildSidebarToggle() {
 	components.GlassIconButton(func() components.GlassPillAction {
 		action := components.GlassPillAction{
@@ -656,8 +605,6 @@ func (w *Workspace) buildSidebarToggle() {
 	})
 }
 
-// buildRail builds the app rail: Mail and Calendar at the top and Settings at
-// the bottom, lit while the Settings dialog is open.
 func (w *Workspace) buildRail() {
 	items := func(dests ...Destination) func() []components.AppRailItem {
 		return live(w, func() []components.AppRailItem {
@@ -689,15 +636,13 @@ func (w *Workspace) railItem(dest Destination) components.AppRailItem {
 	}
 }
 
-// buildSidebar builds the sidebar: the active account and the pane's own
-// navigation.
 func (w *Workspace) buildSidebar() {
 	ui.DynamicOn(derive(w, w.accountIdentity).Get, buildAccountIdentity)
 	w.eachPane(FeaturePane.BuildNavigation)
 }
 
-// eachPane builds the mounted pane's part, and builds it anew when another pane
-// takes its place.
+// eachPane builds the mounted pane's part anew when another pane takes its
+// place.
 func (w *Workspace) eachPane(build func(FeaturePane)) {
 	ui.DynamicOn(derive(w, func() FeaturePane { return w.activePane }).Get, func(pane FeaturePane) {
 		if pane != nil {
@@ -706,8 +651,6 @@ func (w *Workspace) eachPane(build func(FeaturePane)) {
 	})
 }
 
-// closeDrawerInWideWindow closes a drawer left open when the window gets wide
-// enough to show the sidebar.
 func (w *Workspace) closeDrawerInWideWindow() {
 	ui.Watch(w.mode, func(mode, _ components.NavigationMode) {
 		if mode != components.NavRail && w.drawerOpen {
@@ -732,7 +675,6 @@ func (w *Workspace) buildDrawerOverlay() {
 	})
 }
 
-// buildDrawerPanel slides the sidebar over the content, beside the rail.
 func (w *Workspace) buildDrawerPanel() ui.Element {
 	p := theme.Of()
 	fill := func() s.Color {
@@ -762,8 +704,6 @@ func (w *Workspace) buildDrawerPanel() ui.Element {
 		})
 }
 
-// closeDrawer closes the drawer and returns the focus to the button that opens
-// it.
 func (w *Workspace) closeDrawer() {
 	w.dismissDrawer()
 	w.drawerToggleFocus.Focus()
@@ -821,14 +761,10 @@ func (w *Workspace) selectedDestination() Destination {
 	return w.destination
 }
 
-// buildContent builds the mounted pane, which stays under the Settings dialog.
-// With no pane there is nothing under the dialog to show.
 func (w *Workspace) buildContent(mode func() components.NavigationMode) {
 	w.eachPane(func(pane FeaturePane) { pane.BuildContent(mode) })
 }
 
-// buildAccountsSectionBody builds the Settings > Accounts body: the session
-// open error and opening status above the account content.
 func (w *Workspace) buildAccountsSectionBody() {
 	ui.Show(derive(w, func() bool { return w.sessionOpenErr != nil }), func() {
 		components.InfoBar(live(w, func() components.InfoBarSpec {
@@ -847,7 +783,6 @@ func (w *Workspace) buildAccountsSectionBody() {
 	ui.DynamicOn(derive(w, w.signatureSession).Get, w.buildSignatureSection)
 }
 
-// openingLabel says what is opening, or "" when nothing is.
 func (w *Workspace) openingLabel() string {
 	switch {
 	case !w.opening:
@@ -875,9 +810,8 @@ func buildOpeningStatus(label string) {
 		})
 }
 
-// signatureSession is the open session of the connected account, whose
-// encrypted cache holds the signature, or nil. While the session opens or fails
-// to open there is nothing to edit, and the error state says why.
+// signatureSession is the connected account's session, whose encrypted cache
+// holds the signature, or nil while there is nothing to edit.
 func (w *Workspace) signatureSession() *appaccount.AccountSession {
 	acc, connected := w.accountView.ConnectedAccount()
 	if !connected || w.opening || w.session == nil || w.session.AccountID() != acc.Profile.ID() {
@@ -886,9 +820,8 @@ func (w *Workspace) signatureSession() *appaccount.AccountSession {
 	return w.session
 }
 
-// buildSignatureSection builds the signature editor of session below the
-// account card. The editor outlives the section, so a draft is kept while the
-// dialog is closed.
+// buildSignatureSection's editor outlives the section, so a draft is kept while
+// the dialog is closed.
 func (w *Workspace) buildSignatureSection(session *appaccount.AccountSession) {
 	if session == nil {
 		w.closeSignatureEditor()

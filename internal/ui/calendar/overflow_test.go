@@ -22,8 +22,8 @@ var (
 	tuesdayHidden = []string{"Charlie", "Delta", "Echo"}
 )
 
-// newOverflowHarness syncs a week with five all-day events on Tuesday, three
-// on Monday, which exactly fills the cap, and one timed event on Tuesday.
+// newOverflowHarness gives Monday three all-day events, which exactly fills the
+// cap.
 func newOverflowHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
@@ -62,7 +62,6 @@ func (h *harness) countButtons(name string) int {
 	return n
 }
 
-// tabTo presses Tab until the control named name has the keyboard focus.
 func (h *harness) tabTo(name string) {
 	h.t.Helper()
 	for range 80 {
@@ -201,8 +200,6 @@ func TestFlatOrderAndAgendaKeepHiddenAllDayEvents(t *testing.T) {
 func TestFirstAllDayChipSitsOnTheSameLineInEveryDay(t *testing.T) {
 	h := newOverflowHarness(t)
 
-	// Monday has three chips, Tuesday two chips and a +N more control, and
-	// the other days none: the first control of each busy day shares one top.
 	monday := h.mustHave(ui.RoleButton, "Monday, January 7, All day, Mon one")
 	tuesday := h.mustHave(ui.RoleButton, tuesdayAll+tuesdayShown[0])
 	if monday.Bounds.Y != tuesday.Bounds.Y {
@@ -253,7 +250,6 @@ func TestMoreControlShowsSelectionWhenTheSelectedEventIsHidden(t *testing.T) {
 
 	h.mustHave(ui.RoleButton, selectedMore)
 
-	// Selecting a visible chip moves the selection away and clears the state.
 	h.clickButton(tuesdayAll + tuesdayShown[0])
 	h.mustHave(ui.RoleButton, tuesdayMore)
 	if h.hasButton(selectedMore) {

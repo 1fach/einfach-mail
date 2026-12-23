@@ -13,14 +13,10 @@ import (
 )
 
 const (
-	// allDayListWidth is the width of the list a "+N more" control opens.
-	allDayListWidth float32 = 280
-	// allDayListMaxHeight keeps a very crowded day's list scrolling inside it.
+	allDayListWidth     float32 = 280
 	allDayListMaxHeight float32 = 240
 )
 
-// hiddenAllDayCount is how many all-day events of day the grid does not draw
-// as chips.
 func (a periodAgenda) hiddenAllDayCount(day dayColumn) int {
 	hidden := 0
 	for _, placed := range a.time.placements[day.start:day.end] {
@@ -31,7 +27,6 @@ func (a periodAgenda) hiddenAllDayCount(day dayColumn) int {
 	return hidden
 }
 
-// allDay returns every all-day event of day, shown or hidden, in flat order.
 func (a periodAgenda) allDay(day dayColumn) []displayEvent {
 	var events []displayEvent
 	for i := day.start; i < day.end; i++ {
@@ -42,8 +37,6 @@ func (a periodAgenda) allDay(day dayColumn) []displayEvent {
 	return events
 }
 
-// hidesSelected reports whether the selected event is an all-day event of day
-// that the grid does not draw as a chip.
 func (v *View) hidesSelected(agenda periodAgenda, day dayColumn) bool {
 	for i := day.start; i < day.end; i++ {
 		if placed := agenda.time.placements[i]; placed.allDay && placed.hidden && v.isSelected(agenda.events[i].key) {
@@ -53,30 +46,22 @@ func (v *View) hidesSelected(agenda periodAgenda, day dayColumn) bool {
 	return false
 }
 
-// moreControl describes a "+N more" control and the list of a day's events it
-// opens.
 type moreControl struct {
-	date components.Date
-	// hidden is how many events the day does not draw, and events the whole
-	// list the control opens.
-	hidden *ui.Memo[int]
-	events func() []displayEvent
-	// selected says the selected event is among the hidden ones; label and
-	// listLabel name the control and the list.
+	date      components.Date
+	hidden    *ui.Memo[int]
+	events    func() []displayEvent
 	selected  func() bool
 	label     func() string
 	listLabel string
-	// tabStop says whether the control is a tab stop, nil for always. A month
-	// grid's is only the anchor's day's.
+	// tabStop is nil for a control that is always a tab stop. A month grid's is one
+	// only on the anchor's day.
 	tabStop func() bool
 }
 
-// selectsAmong reports whether the selected event is one of events.
 func (v *View) selectsAmong(events []displayEvent) bool {
 	return slices.ContainsFunc(events, func(event displayEvent) bool { return v.isSelected(event.key) })
 }
 
-// buildAllDayMore builds the "+N more" control of date's all-day events.
 func (v *View) buildAllDayMore(agenda *ui.Memo[periodAgenda], date components.Date, p theme.Palette) {
 	events := func() []displayEvent {
 		shown := agenda.Get()
@@ -97,9 +82,8 @@ func (v *View) buildAllDayMore(agenda *ui.Memo[periodAgenda], date components.Da
 	}, p)
 }
 
-// buildMoreControl builds the control that opens a day's list of events, which
-// it keeps keyboard focus on when the list closes. A day that fits has no
-// control, and drops a list left open.
+// buildMoreControl's control takes keyboard focus back when its list closes. A
+// day that fits drops a list left open.
 func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 	fits := ui.NewMemo(func() bool { return more.hidden.Get() == 0 })
 	ui.Watch(fits.Get, func(fits, _ bool) {
@@ -133,8 +117,7 @@ func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 			)
 		})
 		ui.PopoverBase(control, open, func(panel ui.Element) {
-			// The list is frosted glass like every menu, but a list of events:
-			// its own width, with no minimum from the menu panel.
+			// The panel has its own width, with no minimum from the menu panel.
 			panel.Style(components.GlassPanel(), s.Margin(theme.SpaceXXS, 0, 0, 0), s.MinWidth(0), s.Width(theme.Length(allDayListWidth))).
 				Label(more.listLabel)
 			v.buildAllDayList(more.events, open, p)
@@ -142,9 +125,6 @@ func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 	})
 }
 
-// buildAllDayList lists a day's all-day events. Choosing one selects it,
-// as a click on a chip does, and closes the list; choosing the selected one
-// opens it.
 func (v *View) buildAllDayList(events func() []displayEvent, open *ui.Signal[bool], p theme.Palette) {
 	ui.ScrollView().Key("all-day-list").Style(s.MaxHeight(theme.Length(allDayListMaxHeight))).Children(func() {
 		ui.Column().Style(s.Gap(theme.SpaceXXS)).Children(func() {
@@ -183,9 +163,8 @@ func (v *View) buildAllDayListRow(item *ui.Store[displayEvent], open *ui.Signal[
 		})
 }
 
-// chooseAllDayEvent selects an event of the all-day list, or opens it when it
-// is already selected. It leaves keyboard focus to the list's control: the
-// event may be hidden, with no chip to take it.
+// chooseAllDayEvent leaves keyboard focus on the list's control, as the event
+// may be hidden with no chip to take it.
 func (v *View) chooseAllDayEvent(key agendaKey) {
 	v.commit(func() {
 		if v.isSelected(key) {

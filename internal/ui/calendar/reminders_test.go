@@ -21,8 +21,6 @@ func syntheticReminder(t *testing.T, minutes int) domaincalendar.Reminder {
 	return applicationtest.Must(domaincalendar.NewReminder(minutes))
 }
 
-// seedDeltaWithDetails makes the first sync return one event that has a
-// reminder and an online meeting.
 func (h *harness) seedDeltaWithDetails(id, subject string, minutes int, provider domaincalendar.OnlineMeetingProvider) domaincalendar.Occurrence {
 	h.t.Helper()
 	event := h.event(id, subject, 9*time.Hour)
@@ -433,7 +431,7 @@ func TestComposerFitsTheWindowAtLargeTextSizes(t *testing.T) {
 			for _, name := range []string{"Online meeting", "All day"} {
 				b := h.mustHave(ui.RoleCheckBox, name).Bounds
 				// The form scrolls, so at the largest text size the Repeat
-				// controls push a field below the window; it stays reachable.
+				// controls push a field below the window. It stays reachable.
 				fitsVertically := scale >= 2 || (b.Y >= 0 && b.Y+b.H <= height)
 				if b.X < 0 || b.X+b.W > width || !fitsVertically {
 					t.Errorf("%q at %+v leaves the %dx%d window", name, b, width, height)

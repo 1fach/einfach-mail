@@ -35,7 +35,6 @@ func (f *leaseCacheFactory) RemoveForAccount(context.Context, domainshared.Accou
 	return nil
 }
 
-// openHandles counts handles that are neither closed nor removed.
 func (f *leaseCacheFactory) openHandles() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -48,7 +47,6 @@ func (f *leaseCacheFactory) openHandles() int {
 	return open
 }
 
-// closeCalls returns how many times each opened handle was closed, in open order.
 func (f *leaseCacheFactory) closeCalls() []int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -86,7 +84,6 @@ func (c *leaseCache) RemoveAccount(context.Context, domainshared.AccountID) erro
 	return nil
 }
 
-// identityProvider fails the saved-identity lookup that starts sign-out.
 type identityProvider struct {
 	*previewProvider
 	failIdentity atomic.Bool

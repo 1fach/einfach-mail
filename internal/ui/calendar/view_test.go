@@ -41,8 +41,7 @@ type harness struct {
 	cal         *View
 	tt          *ui.Tester
 	permissions []appaccount.PermissionRequest
-	// toggles counts the presses of the sidebar toggle the view builds in its header.
-	toggles int
+	toggles     int
 	// windowTime, set by a setup, leaves the view on the window's time rather
 	// than the fixture's pinned clock.
 	windowTime bool
@@ -60,15 +59,11 @@ func newHarnessWithAccount(t *testing.T, account domainaccount.Capabilities, set
 	return newHarnessInRegion(t, regionDE, account, setup)
 }
 
-// newHarnessInRegion builds the view in a window whose desktop reports region
-// from the first frame the view builds.
 func newHarnessInRegion(t *testing.T, region i18n.Region, account domainaccount.Capabilities, setup func(h *harness)) *harness {
 	t.Helper()
 	return newHarnessSized(t, region, account, 1400, 900, ui.TesterOptions{}, setup)
 }
 
-// newHarnessSized is newHarnessInRegion in a window of width by height with
-// the desktop's preferences opts, such as a larger text size.
 func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Capabilities, width, height int, opts ui.TesterOptions, setup func(h *harness)) *harness {
 	t.Helper()
 	caps := account.Calendar()
@@ -132,13 +127,11 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 	return h
 }
 
-// event returns a timed event of the fixture week, offset from its start.
 func (h *harness) event(id, subject string, offset time.Duration) domaincalendar.Occurrence {
 	start := h.view.Range().Start().Add(offset)
 	return applicationtest.Occurrence(h.view, id, subject, start, start.Add(time.Hour))
 }
 
-// seedDelta makes the first sync return events.
 func (h *harness) seedDelta(events ...domaincalendar.Occurrence) {
 	changes := make([]domaincalendar.DeltaChange, 0, len(events))
 	for _, event := range events {

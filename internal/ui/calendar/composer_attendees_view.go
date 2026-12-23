@@ -14,9 +14,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// buildAttendeeFields builds the attendee list: the typed address with its
-// type, the people already invited, and the email notice. An account that
-// cannot invite says so.
 func (v *View) buildAttendeeFields(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
 		buildFieldNote("composer-attendees-note", attendeesUnavailableNote)
@@ -50,7 +47,6 @@ func (v *View) buildAttendeeFields(comp *composer) {
 	})
 }
 
-// buildAttendeeList lists the invited people with a button to remove each.
 func (v *View) buildAttendeeList(form *attendeeForm) {
 	listed := live(v, func() []domaincalendar.Attendee {
 		return slices.Clone(form.list[:min(len(form.list), maxListedAttendees)])

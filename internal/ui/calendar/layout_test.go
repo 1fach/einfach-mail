@@ -27,7 +27,6 @@ func TestDayHeadersAreOneLineAndFortyEightPixelsTall(t *testing.T) {
 
 	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
 	for _, day := range []string{"Monday, January 7", "Tuesday, January 8", "Friday, January 11", "Wednesday, January 9, today"} {
-		// "Mon 11" is one line, centered in the 48 px band at the grid's top.
 		header := h.mustHave(ui.RoleHeading, day).Bounds
 		if header.H >= wantDayHeaderHeight/2 {
 			t.Errorf("%s header is %v px tall, want one line", day, header.H)
@@ -36,7 +35,6 @@ func TestDayHeadersAreOneLineAndFortyEightPixelsTall(t *testing.T) {
 			t.Errorf("%s header is centered at y=%v, want %v", day, centre, want)
 		}
 	}
-	// Only today's number sits on the accent pill.
 	p := theme.Light()
 	today := h.mustHave(ui.RoleHeading, "Wednesday, January 9, today").Bounds
 	if !h.hasPixel(today, p.Primary) {
@@ -82,7 +80,6 @@ func TestHoursAreSixtyFourPixelsApartAndEightToSixFits(t *testing.T) {
 		t.Errorf("the 6 PM label ends at y=%v, below the 900 px window", six.Y+six.H)
 	}
 
-	// The all-day row is one chip tall under the day headers.
 	grid := h.mustHave(ui.RoleGroup, "Week grid").Bounds
 	chip := h.mustHave(ui.RoleButton, "Wednesday, January 9, All day, Release Prep").Bounds
 	rowTop := grid.Y + wantDayHeaderHeight
