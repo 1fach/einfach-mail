@@ -40,6 +40,8 @@ type PreviewOptions struct {
 	CalendarViewFactory CalendarViewFactory
 	OnVibrancyChange    func(enabled bool)
 	PostUI              func(func())
+	// WindowControls run the title bar's caption buttons.
+	WindowControls WindowControls
 	// Now is the instant the synthetic mail is seeded relative to. The zero
 	// value means the current time.
 	Now time.Time
@@ -86,6 +88,7 @@ func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 		OnVibrancyChange:    opts.OnVibrancyChange,
 		PostUI:              opts.PostUI,
 		SkipInitialRestore:  true,
+		WindowControls:      opts.WindowControls,
 	})
 	if restores {
 		w.accountView.SetConnectedAccountForPreview(account)

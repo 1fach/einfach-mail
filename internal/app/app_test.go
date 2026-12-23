@@ -14,6 +14,7 @@ import (
 	msgraphprovider "einfach-mail/internal/providers/msgraph/provider"
 	uiaccount "einfach-mail/internal/ui/account"
 	uisettings "einfach-mail/internal/ui/settings"
+	"einfach-mail/internal/ui/theme"
 	"einfach-mail/internal/ui/workspace"
 )
 
@@ -351,15 +352,16 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		Now:                testNow,
 	}, func(enabled bool) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
-	}, &previewHTMLRenderer{})
+	}, &previewHTMLRenderer{}, workspace.WindowControls{})
 
 	tt := ui.NewTesterWith(ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account on Settings > Accounts; texts=%q", tt.Texts())
 	}
 
-	// Navigate to Mail and verify real MailView mounts with seeded messages & safe HTML reader.
-	clickWhenReady(t, tt, "Mail")
+	// Closing the Settings dialog that covers the launch screen opens Mail, and
+	// the real MailView mounts with seeded messages & safe HTML reader.
+	clickWhenReady(t, tt, "Close settings")
 	waitUntil(t, tt, func() bool {
 		return ws.Destination() == workspace.DestinationMail && tt.HasText("Q4 release checklist")
 	}, "Mail preview messages rendered")
@@ -428,6 +430,29 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	}
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account after returning to Accounts; texts=%q", tt.Texts())
+	}
+}
+
+func TestMainWindowDrawsItsOwnTitleBar(t *testing.T) {
+	opts := mainWindowOptions(1200, 800, "main", true, nil)
+	if opts.TitleBarStyle != mygo.TitleBarHidden || !opts.HideWindowButtons {
+		t.Fatalf("title bar style %q, hide buttons %v; want a hidden title bar with no system caption buttons", opts.TitleBarStyle, opts.HideWindowButtons)
+	}
+	if opts.TitleBarHeight != int(theme.TitleBarHeight) {
+		t.Fatalf("title bar height = %d, want %d", opts.TitleBarHeight, int(theme.TitleBarHeight))
+	}
+	if opts.Vibrancy != mygo.VibrancyMica || opts.StateKey != "main" || opts.Width != 1200 || opts.Height != 800 {
+		t.Fatalf("window options = %+v", opts)
+	}
+}
+
+func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
+	controls := windowControls(func() *mygo.Window { return nil })
+	controls.Minimize()
+	controls.ToggleMaximize()
+	controls.Close()
+	if controls.IsMaximized() {
+		t.Fatal("no window is maximized")
 	}
 }
 
