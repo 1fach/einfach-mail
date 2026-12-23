@@ -264,8 +264,8 @@ func TestTextScaleEnlargesBodyAndCaptionText(t *testing.T) {
 	}
 }
 
-// The sidebar keeps its width so that the content beside it keeps its room;
-// the app rail grows with its icons.
+// The sidebar keeps its width so that the content beside it keeps its room.
+// The app rail grows with its icons.
 func TestTextScaleNavigationWidth(t *testing.T) {
 	mail := textScreens[0]
 	for _, scale := range append([]float32{1}, textScales...) {
@@ -400,7 +400,7 @@ func TestTextScaleKeepsEveryScreenReadable(t *testing.T) {
 const lineTextMaxHeight = 27
 
 // minGrowth is the share of the text's growth a one-line box must show. A
-// control's padding makes it grow a little less than the text; a fixed height
+// control's padding makes it grow a little less than the text. A fixed height
 // does not grow, and clips.
 const minGrowth = 0.6
 
