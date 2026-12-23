@@ -20,21 +20,18 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
-// reply is one scripted HTTP response.
 type reply struct {
 	status int
 	header http.Header
 	body   string
 }
 
-// recorded is what the server saw for one request.
 type recorded struct {
 	version, action string
 	at              time.Time
 }
 
-// scriptedServer answers requests from a queue; when the queue is empty it
-// keeps answering with the last reply.
+// scriptedServer repeats the last reply once its queue is empty.
 type scriptedServer struct {
 	mu       sync.Mutex
 	replies  []reply
