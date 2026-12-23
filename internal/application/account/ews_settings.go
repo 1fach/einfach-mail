@@ -61,8 +61,8 @@ type ExchangeEwsAccountSettings struct {
 
 // NewExchangeEwsAccountSettings returns ErrInvalidConnectionDetails unless the
 // endpoint is an absolute https URL of at most 2 KiB with no user information or
-// fragment, and the mailbox address is non-empty without whitespace.
-// The username has no control characters and may be empty only for
+// fragment, and the mailbox address is non-empty without whitespace or control
+// characters. The username has no control characters and may be empty only for
 // bearer authentication. The EWS provider still validates the endpoint and
 // identity against the server.
 func NewExchangeEwsAccountSettings(
@@ -103,6 +103,7 @@ func ValidateExchangeEwsConnectIdentity(
 func validEwsIdentity(mailboxAddress, username string, authScheme EwsAuthScheme) bool {
 	return authScheme.Valid() &&
 		mailboxAddress != "" && !strings.ContainsFunc(mailboxAddress, unicode.IsSpace) &&
+		!strings.ContainsFunc(mailboxAddress, unicode.IsControl) &&
 		!strings.ContainsFunc(username, unicode.IsControl) &&
 		(username != "" || authScheme == EwsAuthBearer)
 }
