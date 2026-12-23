@@ -122,10 +122,12 @@ func (v *View) buildMoreControl(c *ui.Context, more moreControl, p theme.Palette
 			text.TextColor(p.TextAccent)
 		}
 	})
+	glass := components.GlassMenuOptions(c)
 	ui.PopoverBase(c, control, open, func(panel ui.Element) {
-		panel.Margin(theme.SpaceXXS, 0, 0, 0).Padding(theme.SpaceXS).
-			Radius(theme.RadiusCard).Background(p.Elevated).Border(1, p.Divider).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.2)).
+		// The list is frosted glass like every menu, but a list of events: its
+		// own width, with the menu panel's minimum width lifted.
+		glass.Panel(panel)
+		panel.Margin(theme.SpaceXXS, 0, 0, 0).MinWidth(0).
 			Width(theme.Scaled(c, allDayListWidth)).Label(more.listLabel)
 		v.buildAllDayList(c, more.events, open, p)
 	})

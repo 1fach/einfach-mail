@@ -578,18 +578,31 @@ func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
 		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
 }
 
-// cutByAgendaScroll reports whether the box starts where the calendar's agenda
-// scrolls, which shows the row at its top edge in part instead of sizing it.
+// cutByAgendaScroll reports whether the box is cut where a calendar pane
+// scrolls: the agenda shows the row at its top edge in part, and the event
+// details show their last lines in part above the pinned actions, instead of
+// sizing the text.
 func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 	const slack = 0.5
+	within := func(region ui.Rect) bool {
+		return r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack
+	}
 	for _, node := range tt.AccessAll() {
-		if node.Role != ui.RoleListBox || !strings.HasPrefix(node.Name, "Events this ") {
-			continue
-		}
 		region := node.Bounds
-		if r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
-			r.Y <= region.Y+slack && r.Y+r.H > region.Y {
+		switch {
+		case node.Role == ui.RoleDialog && overlapArea(region, r) > 0 && !contains(region, r):
+			// A dialog over the pane covers part of the details behind it, and
+			// assistive technology lists only the dialog, so the region of the
+			// details is not there to measure.
 			return true
+		case node.Role == ui.RoleListBox && strings.HasPrefix(node.Name, "Events this "):
+			if within(region) && r.Y <= region.Y+slack && r.Y+r.H > region.Y {
+				return true
+			}
+		case node.Role == ui.RoleRegion && node.Name == "Event details":
+			if within(region) && r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack {
+				return true
+			}
 		}
 	}
 	return false

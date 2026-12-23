@@ -252,8 +252,10 @@ func (v *View) buildEventCalendar(c *ui.Context, selected displayEvent, p theme.
 	if !v.showsCalendarNames() || name == "" {
 		return
 	}
-	ui.Row(c.Key("event-calendar")).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("event-calendar")).AlignSelf(ui.Start).Gap(theme.SpaceS).AlignItems(ui.Center).
+		PaddingX(theme.SpaceS).PaddingY(theme.SpaceXXS).Radius(theme.RadiusPill).
+		Background(v.colorsOf(selected, p).Fill).Children(func() {
 		v.buildCalendarDot(c, selected, false, p)
-		ui.Text(c, name).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		ui.Text(c, name).FontSize(theme.Caption(c)).SingleLine()
 	})
 }
