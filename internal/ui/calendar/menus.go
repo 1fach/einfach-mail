@@ -108,7 +108,7 @@ func (v *View) buildSlotMenu(m *ui.Menu, day components.Date, minute int) {
 		v.ShowToday()
 	}
 	if m.Item(syncCalendarsLabel).ID("sync-calendars").Disabled(v.status.active()).Chosen() {
-		v.Refresh()
+		v.syncOnRequest()
 	}
 }
 

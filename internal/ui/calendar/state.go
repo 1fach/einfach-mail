@@ -66,6 +66,15 @@ type View struct {
 	clock             components.LocalClock
 	sidebarToggle     func(c *ui.Context)
 
+	// pendingToast is the status toast the next build shows. watchedComposer
+	// and watchedResponder are the dialogs the last build saw, so one that
+	// closed after a confirmed write can say so. syncRequested says the sync
+	// that runs is one the person asked for.
+	pendingToast     *components.StatusToastSpec
+	watchedComposer  *composer
+	watchedResponder *responder
+	syncRequested    bool
+
 	period    CalendarPeriod
 	miniMonth components.Date
 	layout    int // a Layout, bound to the layout switcher

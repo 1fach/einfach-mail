@@ -9,7 +9,6 @@ import (
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
-	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -218,19 +217,6 @@ func calendarVisibilityLabel(calendar domaincalendar.Calendar) string {
 		label += ", read-only"
 	}
 	return label
-}
-
-// buildCalendarNotice says a calendar did not refresh, and offers a rebuild
-// when a saved sync position was rejected.
-func (v *View) buildCalendarNotice(c *ui.Context) {
-	if !v.calendarWarn || v.status.active() {
-		return
-	}
-	spec := components.InfoBarSpec{ID: "calendar-sync-warning", Tone: theme.ToneWarning, Message: calendarsNotRefreshedMessage}
-	if v.cursorRejected {
-		spec.ActionLabel, spec.OnAction = rebuildLabel(v.period.Kind()), v.RebuildPeriod
-	}
-	components.InfoBar(c, spec)
 }
 
 // buildCalendarDot draws the swatch of an event's calendar. On a selected row it
