@@ -151,7 +151,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		return h.view.pendingSend == nil && tt.HasText("The unresolved operation was cleared after manual review.")
 	}, "pending send resolved")
 
-	if err := tt.Click("Cancel"); err != nil {
+	if err := tt.Click("Discard"); err != nil {
 		t.Fatalf("close composer after resolution: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	waitMailUntil(t, tt, func() bool {
 		return tt.HasText("The mail service accepted the message for processing.")
 	}, "forward accepted")
-	if err := tt.Click("Cancel"); err != nil {
+	if err := tt.Click("Discard"); err != nil {
 		t.Fatalf("close forward composer: %v", err)
 	}
 
