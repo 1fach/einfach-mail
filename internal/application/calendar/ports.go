@@ -292,7 +292,8 @@ type CalendarProvider interface {
 		view domaincalendar.ViewReference,
 		continuation domainshared.Option[domaincalendar.DeltaLink],
 	) (DeltaResponse, error)
-	// CalendarOnlineMeetingSupport is a read-only query.
+	// CalendarOnlineMeetingSupport is a read-only query. A provider without online
+	// meetings returns appshared.ErrUnsupportedOperation.
 	CalendarOnlineMeetingSupport(
 		ctx context.Context,
 		accountID domainshared.AccountID,
