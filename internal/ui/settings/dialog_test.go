@@ -284,8 +284,12 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 				if !ok {
 					t.Fatalf("%vx %v %s: no dialog", scale, size, step)
 				}
-				if _, y, _, _ := h.view.Frame(); y < inset-0.5 || dialog.Bounds.Y < inset-0.5 {
+				_, y, _, fh := h.view.Frame()
+				if y < inset-0.5 || dialog.Bounds.Y < inset-0.5 {
 					t.Errorf("%vx %v %s: dialog top is %v (frame %v), want at least the title bar's %v", scale, size, step, dialog.Bounds.Y, y, inset)
+				}
+				if y+fh > float32(size[1])+0.5 {
+					t.Errorf("%vx %v %s: dialog bottom is %v, want inside the %v tall window", scale, size, step, y+fh, size[1])
 				}
 			}
 			below("opened")
@@ -310,6 +314,30 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			tt.Release(tx, y-3000)
 			tt.Frame()
 			below("top edge pulled up")
+
+			// Dragged and resized down past the window, what the drag stored
+			// already ends at the window's bottom edge, below the title bar.
+			avail := float32(size[1]) - inset
+			head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
+			px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
+			tt.Press(px, py)
+			tt.Move(px, py+200)
+			tt.Move(px, py+3000)
+			tt.Release(px, py+3000)
+			tt.Frame()
+			if d := h.view.dialog; d.y+d.h > avail+0.5 || d.y < 0 {
+				t.Errorf("%vx %v: a drag down stored y=%v h=%v, want inside the %v below the title bar", scale, size, d.y, d.h, avail)
+			}
+			x, y, w, fh := h.view.Frame()
+			bx, by := x+w/2, y+fh-3
+			tt.Press(bx, by)
+			tt.Move(bx, by+200)
+			tt.Move(bx, by+3000)
+			tt.Release(bx, by+3000)
+			tt.Frame()
+			if d := h.view.dialog; d.y+d.h > avail+0.5 {
+				t.Errorf("%vx %v: pulling the bottom edge down stored y=%v h=%v, want it to end inside %v", scale, size, d.y, d.h, avail)
+			}
 		}
 	}
 }
