@@ -141,9 +141,6 @@ type messageDetailState struct {
 	// refused because the account must sign in again.
 	attachSignInMsg  string
 	savedAttachments map[string]savedAttachmentInfo
-	// previewMismatches are the attachments whose bytes did not match their
-	// type in the viewer. Saving one never offers Open….
-	previewMismatches map[string]bool
 }
 
 type writeRecoveryReason int
@@ -278,6 +275,9 @@ type View struct {
 	mainReader *readerPane
 	popped     *readerPane
 	dialogPane *readerPane
+	// previewMismatches are the attachments whose bytes the viewer found not
+	// to match their type, in either window. Saving one never offers Open….
+	previewMismatches map[previewMismatchKey]bool
 
 	// rev tells bindings that the state changed. committing counts the commits
 	// on the stack. See commit.

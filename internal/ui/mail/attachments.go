@@ -82,7 +82,6 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 	files := v.opts.AttachmentFiles
 	workflow := v.workflow
 	ctx := v.rootCtx
-	mismatched := pane.detail.previewMismatches[att.ID().Value()]
 
 	pane.detail.attachSaveActive = true
 	pane.detail.attachSignInMsg = ""
@@ -150,10 +149,9 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 
 		// Both the server-provided name and the user-chosen destination name
 		// must pass: renaming report.txt to report.sh at save time must not
-		// enable Open. Bytes the viewer found not to match their type never
-		// open directly.
+		// enable Open.
 		policy := domainmail.OpenPolicyBlocked
-		if !mismatched && domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
+		if domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
 			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
 			policy = domainmail.OpenPolicyConfirm
 		}
@@ -163,6 +161,11 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 			}
 			pane.detail.attachSaveActive = false
 			pane.detail.attachSaveID = ""
+			// Bytes the viewer found not to match their type never open
+			// directly, whichever window previewed them and when.
+			if v.previewMismatches[previewMismatchKey{msgID, att.ID().Value()}] {
+				policy = domainmail.OpenPolicyBlocked
+			}
 			if pane.detail.savedAttachments == nil {
 				pane.detail.savedAttachments = make(map[string]savedAttachmentInfo)
 			}
