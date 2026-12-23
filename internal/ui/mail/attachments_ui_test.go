@@ -178,7 +178,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	defer h.view.Close()
 	tt.Frame()
 
-	// Opening msgNoAtt and msgUnknownAtt must NOT call ListMessageAttachments.
 	h.view.commit(func() { h.view.openMessage(msgNoAtt.ID()) })
 	waitMailUntil(t, tt, func() bool {
 		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgNoAtt.ID()
@@ -191,7 +190,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 		t.Fatalf("ListMessageAttachments called %d times for non-true HasAttachments, want 0", countCalls(h, "ListMessageAttachments"))
 	}
 
-	// Opening msgWithAtt auto-loads attachments even on a read-only account.
 	h.view.commit(func() { h.view.openMessage(msgWithAtt.ID()) })
 	waitMailUntil(t, tt, func() bool {
 		return h.view.detail.kind == detailOpened && h.view.detail.attachState == attachLoaded && len(h.view.detail.attachments) == 3
@@ -202,7 +200,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 		t.Fatal("expected sanitized attachment names and non-downloadable label")
 	}
 
-	// Save safe attachment -> NEVER auto-opens!
 	h.view.commit(func() { h.view.startSaveAttachment(safeAtt) })
 	waitMailUntil(t, tt, func() bool {
 		_, ok := h.view.detail.savedAttachments["att-safe"]
@@ -213,11 +210,10 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 		t.Fatalf("OpenSavedFile called %d times on Save completion, want 0 (never auto-open)", files.openedCount())
 	}
 
-	// Show in folder works.
 	h.view.commit(func() { h.view.showSavedAttachmentInFolder(h.view.detail.savedAttachments["att-safe"].path) })
 	waitMailUntil(t, tt, func() bool { return files.revealedCount() == 1 }, "revealed in folder")
 
-	// Open… requires explicit confirmation modal titled "Open saved attachment?" (no filename in title).
+	// The confirmation title carries no file name.
 	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-safe"]) })
 	tt.Frame()
 	if !tt.HasText("Open saved attachment?") {
@@ -226,7 +222,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	if files.openedCount() != 0 {
 		t.Fatal("OpenSavedFile called before confirmation")
 	}
-	// Cancel does NOT open.
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("Click Cancel: %v", err)
 	}
@@ -234,7 +229,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	if files.openedCount() != 0 {
 		t.Fatal("OpenSavedFile called after Cancel")
 	}
-	// Confirming "Open" invokes OpenSavedFile once.
 	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-safe"]) })
 	tt.Frame()
 	if err := tt.Click("Open"); err != nil {
@@ -242,7 +236,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	}
 	waitMailUntil(t, tt, func() bool { return files.openedCount() == 1 }, "opened after confirmation")
 
-	// Save blocked attachment -> OpenPolicyBlocked refuses direct open.
 	files.savePath = "/tmp/saved-script.sh"
 	h.view.commit(func() { h.view.startSaveAttachment(blockedAtt) })
 	waitMailUntil(t, tt, func() bool {
@@ -258,7 +251,6 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	if !tt.HasText("Direct open blocked for safety — use Show in folder.") {
 		t.Fatal("expected blocked open explanation")
 	}
-	// Even direct call to askOpenSavedAttachment refuses blocked policy.
 	h.view.commit(func() { h.view.askOpenSavedAttachment(savedBlocked) })
 	if h.view.confirmOpenAttach {
 		t.Fatal("confirmation modal opened for blocked attachment")
@@ -295,7 +287,6 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 		t.Fatal("Save draft should be enabled before attaching files")
 	}
 
-	// Pick attachment.
 	h.view.commit(h.view.pickComposerAttachments)
 	waitMailUntil(t, tt, func() bool {
 		return h.view.composer != nil && len(h.view.composer.attachments) == 1 && !h.view.composer.attachPicking
@@ -309,7 +300,8 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 		t.Fatal("expected attached file and Save draft disabled notice")
 	}
 
-	// Local read failure before SendMessage must NOT stage PendingSend or call SendMail.
+	// A local read failure comes before SendMessage, so it must not stage a
+	// pending send.
 	h.view.composer.to.Set("bob@example.test")
 	h.view.composer.subject.Set("With File")
 	h.view.composer.body.Set("See attached")
@@ -329,7 +321,6 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 		t.Fatal("PendingSend marker was staged despite local read failure")
 	}
 
-	// Fix local read and send -> succeeds with attachment.
 	files.readErr = nil
 	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool {
@@ -340,7 +331,6 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 		t.Fatalf("unexpected sent attachments: %+v", sent)
 	}
 
-	// Remove attachment re-enables Save draft on a fresh composer.
 	h.view.commit(h.view.closeComposer)
 	h.view.commit(h.view.openNewComposer)
 	h.view.commit(h.view.pickComposerAttachments)
@@ -354,8 +344,6 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	}
 }
 
-// attachmentReaderHarness opens a message that has one attachment on a harness
-// whose provider serves name/contentType/data for it.
 func attachmentReaderHarness(
 	t *testing.T,
 	name, contentType string,
@@ -491,7 +479,6 @@ func TestSwitchingMessagesDropsOpenConfirmation(t *testing.T) {
 		t.Fatal("OpenSavedFile fired for a previous message")
 	}
 
-	// Direct reset must also clear state and bump the generation on its own.
 	h.view.commit(func() { h.view.confirmOpenAttach = true })
 	h.view.commit(func() { h.view.confirmOpenAttachPath = "/tmp/stale.pdf" })
 	genBefore = h.view.openAttachGen
@@ -620,7 +607,6 @@ func TestComposerEnforcesCumulativeAttachmentLimitAcrossPicks(t *testing.T) {
 		t.Fatal("expected cumulative size notice")
 	}
 
-	// Exactly reaching 25 MiB is allowed; one more byte is not.
 	pick(file("c.txt", 12*mib))
 	if len(h.view.composer.attachments) != 2 || h.view.composer.totalAttachedBytes() != 25*mib {
 		t.Fatalf("exact 25 MiB total rejected: %d files, %d bytes", len(h.view.composer.attachments), h.view.composer.totalAttachedBytes())
@@ -630,7 +616,6 @@ func TestComposerEnforcesCumulativeAttachmentLimitAcrossPicks(t *testing.T) {
 		t.Fatal("file beyond the 25 MiB total was attached")
 	}
 
-	// A single pick of several files is bounded cumulatively too.
 	h.view.commit(h.view.closeComposer)
 	h.view.commit(h.view.openNewComposer)
 	tt.Frame()

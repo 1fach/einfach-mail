@@ -9,8 +9,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
-// poppedComposer opens the inline composer, fills it and moves it into its
-// window.
 func poppedComposer(t *testing.T, h *popoutHarness) (*composerState, *fakePopoutWindow) {
 	t.Helper()
 	openInline(t, h)
@@ -58,7 +56,7 @@ func TestPopOutWindowTitleBarCarriesTheCaptionControlsOnly(t *testing.T) {
 	if !w.maximized.Peek() {
 		t.Error("Maximize did not toggle the window")
 	}
-	// The composer's own title is the only title: the bar adds none.
+	// The bar adds no title: the composer's own is the only one.
 	count := 0
 	for _, s := range wt.Texts() {
 		if s == "New message" {
@@ -167,7 +165,6 @@ func TestReadingAnotherMessageWhileTheComposerIsPoppedOut(t *testing.T) {
 	if cs.subject.Peek() != "Synthetic plan" {
 		t.Errorf("the draft subject = %q", cs.subject.Peek())
 	}
-	// The window keeps the draft while the main window reads.
 	if wt := w.tester(); !wt.HasText("Send") {
 		t.Errorf("the composer window lost its content; texts=%q", wt.Texts())
 	}

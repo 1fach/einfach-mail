@@ -22,16 +22,14 @@ const (
 	formatRich
 )
 
-// richTextAvailable reports whether the composer offers Rich text: the account
-// can send HTML, and the composer is not bound to a server draft, which stays
-// plain text because saving it would lose the formatting.
+// richTextAvailable is false for a composer bound to a server draft, which
+// stays plain text because saving it would lose the formatting.
 func (v *View) richTextAvailable(cs *composerState) bool {
 	return v.mailCaps().Supports(domainaccount.MailActionSendHTML) && !cs.bound
 }
 
-// enterRichMode moves the plain-text body into a rich text document. A body
-// that is only the inserted signature keeps the caret above it, as the plain
-// field does, so the user types above the signature.
+// enterRichMode keeps the caret above a body that is only the inserted
+// signature, as the plain field does.
 func (cs *composerState) enterRichMode() {
 	body := cs.body.Peek()
 	text := richtext.NewText(body)
@@ -47,8 +45,7 @@ func (cs *composerState) enterRichMode() {
 	cs.closeRichLink()
 }
 
-// leaveRichMode moves the document's text back into the plain-text body and
-// drops its formatting and links.
+// leaveRichMode drops the document's formatting and links.
 func (cs *composerState) leaveRichMode() {
 	if cs.richMode && cs.richDoc != nil {
 		cs.body.Set(cleanRichPlainText(cs.richDoc.Text()))
@@ -66,8 +63,8 @@ func (cs *composerState) closeRichLink() {
 	cs.linkErr = ""
 }
 
-// changeComposerFormat acts on a choice in the format switcher. Leaving Rich
-// text with formatting to lose asks first and keeps Rich text meanwhile.
+// changeComposerFormat asks before leaving Rich text would lose formatting, and
+// keeps Rich text meanwhile.
 func (v *View) changeComposerFormat(cs *composerState) {
 	switch choice := cs.formatChoice.Peek(); {
 	case choice == formatRich && !cs.richMode:
@@ -82,7 +79,6 @@ func (v *View) changeComposerFormat(cs *composerState) {
 	}
 }
 
-// buildPlainTextSwitchDialog confirms losing formatting and links.
 func (v *View) buildPlainTextSwitchDialog() {
 	v.alert(
 		func() bool { return v.composer != nil && v.composer.confirmPlain },
@@ -98,9 +94,6 @@ func (v *View) buildPlainTextSwitchDialog() {
 	)
 }
 
-// hasRichFormatting reports whether text holds anything plain text cannot:
-// a character format, a link, or a paragraph style such as a heading, list or
-// quotation.
 func hasRichFormatting(text richtext.Text) bool {
 	for _, paragraph := range text.Paragraphs() {
 		style := paragraph.Style
@@ -117,14 +110,12 @@ func hasRichFormatting(text richtext.Text) bool {
 	return false
 }
 
-// cleanRichPlainText is the plain-text companion of a rich text document: its
-// characters without the placeholders of inline attachments.
+// cleanRichPlainText drops the placeholders of inline attachments.
 func cleanRichPlainText(text richtext.Text) string {
 	return strings.ReplaceAll(text.PlainText(), "\uFFFC", "")
 }
 
-// outgoingBody is the body the composer sends. Plain text is the body as typed.
-// Rich text is the document's HTML sanitized by the application, whose size
+// outgoingBody sends rich text as HTML sanitized by the application, whose size
 // bound a very long message can exceed.
 func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 	if !cs.richMode {
@@ -141,8 +132,6 @@ func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 	return body, ""
 }
 
-// buildComposerBody builds the format switcher and the body field, which is the
-// plain-text area or the rich text editor.
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	v.show(func() bool { return v.richTextAvailable(cs) }, func() {
@@ -204,8 +193,8 @@ func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled
 	ui.Column().Key(fmt.Sprintf("mail-rich-body-%d", cs.session)).Style(s.Gap(theme.SpaceXS)).Children(func() {
 		v.buildRichToolbar(cs, doc, disabled)
 		v.buildRichLinkRow(cs, doc, disabled)
-		// An editor is read-only for good, so it is built anew as that changes; the
-		// document keeps the text, the selection and the undo steps, and
+		// An editor is read-only for good, so it is built anew as that changes.
+		// The document keeps the text, the selection and the undo steps, and
 		// richScroll where the editor is scrolled to.
 		switchOn(v, disabled, func(readOnly bool) {
 			richtext.Editor(doc, richtext.EditorOptions{
@@ -223,8 +212,6 @@ func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled
 	})
 }
 
-// buildRichToolbar formats the selection of the composer's document and shows
-// the formats the selection has.
 func (v *View) buildRichToolbar(cs *composerState, doc *richtext.Document, disabled func() bool) {
 	toggleLink := v.act(cs.toggleRichLink)
 	components.GlassPillGroup(fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting", live(v, func() []components.GlassPillAction {
@@ -257,7 +244,6 @@ func (v *View) buildRichToolbar(cs *composerState, doc *richtext.Document, disab
 	}))
 }
 
-// openRichLink opens the link row on the selection's current link, if any.
 func (cs *composerState) openRichLink() {
 	if cs.richDoc == nil {
 		return
@@ -275,7 +261,6 @@ func (cs *composerState) toggleRichLink() {
 	cs.openRichLink()
 }
 
-// buildRichLinkRow asks for the URL of a link over the selection.
 func (v *View) buildRichLinkRow(cs *composerState, doc *richtext.Document, disabled func() bool) {
 	apply := v.act(cs.applyRichLink)
 	v.show(func() bool { return cs.linkOpen }, func() {
@@ -309,8 +294,8 @@ func (v *View) buildRichLinkRow(cs *composerState, doc *richtext.Document, disab
 	})
 }
 
-// applyRichLink links the selection to the typed address when it is one a
-// recipient may open: https with a host and no user information, or mailto.
+// applyRichLink links only to an address a recipient may open: https with a
+// host and no user information, or mailto.
 func (cs *composerState) applyRichLink() {
 	link, ok := appmail.AllowedExternalMessageURL(cs.linkURL.Peek())
 	if cs.richDoc == nil {

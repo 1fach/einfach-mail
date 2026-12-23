@@ -69,7 +69,6 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 	tt := newTester(t, h.renderShell, 1280, 800)
 	h.waitSynced(t, tt)
 
-	// Wide layout shows both Message list and Message reader.
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "Message list"); !ok {
 		t.Fatal("expected Message list in wide layout")
 	}
@@ -80,7 +79,6 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 		t.Fatal("Back to messages button must not appear in wide layout")
 	}
 
-	// Switch to compact width (< 900px where Rail + list + reader don't fit).
 	tt.Resize(720, 800)
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "Message list"); !ok {
 		t.Fatal("expected Message list in compact layout")
@@ -89,7 +87,6 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 		t.Fatal("compact layout initially hides Message reader until a message is activated")
 	}
 
-	// Activate second message -> switches to compact Message reader with Back button.
 	if err := tt.Click("Bob <bob@example.test>. Second subject"); err != nil {
 		t.Fatalf("activate message 2: %v", err)
 	}
@@ -104,7 +101,6 @@ func TestResponsiveWideAndCompactLayoutWithFocusRestoration(t *testing.T) {
 		t.Fatal("compact reader hides Message list")
 	}
 
-	// Click Back -> returns to Message list and restores focus to selected message 2.
 	if err := tt.Click("Back to messages"); err != nil {
 		t.Fatalf("click back: %v", err)
 	}
@@ -143,7 +139,8 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 	provider.Folders = []domainmail.Folder{inbox}
 	wf := appmail.NewMailWorkflow(accID, provider, cache, appshared.NewReservationRegistry(), appshared.NewAccountRecovery())
 
-	// Leave Clock nil so View uses Context.Now() and responds to tt.Advance past midnight.
+	// Leave Clock nil, so the view uses Context.Now() and follows tt.Advance
+	// past midnight.
 	view := NewView(Options{
 		Account:  newConnectedTestAccount(profile),
 		Workflow: wf,
@@ -166,13 +163,11 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 		}
 	}
 
-	// Midnight rollover via tt.Advance flips "Today" group header to "Yesterday".
 	tt.Advance(31 * time.Minute)
 	if !tt.HasText("Yesterday") {
 		t.Fatalf("expected Yesterday after midnight rollover; texts=%q", tt.Texts())
 	}
 
-	// Keyboard navigation in ListBox: focus first row, press Down -> End -> Home -> Enter.
 	if err := tt.Click("Alice <alice@example.test>. Today mail"); err != nil {
 		t.Fatalf("click first row: %v", err)
 	}

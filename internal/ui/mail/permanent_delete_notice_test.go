@@ -9,8 +9,6 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 )
 
-// unresolvedDelete leaves one message with an unknown permanent-delete outcome
-// and returns its target.
 func unresolvedDelete(t *testing.T, h *mailTestHarness, tt *ui.Tester) permanentDeleteTarget {
 	t.Helper()
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
@@ -24,8 +22,7 @@ func unresolvedDelete(t *testing.T, h *mailTestHarness, tt *ui.Tester) permanent
 }
 
 // A read that was already running when the user retried describes the earlier
-// operation. Applying it would show a notice about a delete that a newer
-// request has superseded.
+// operation, so its answer must be dropped.
 func TestPermanentDeleteLateReconciliationAfterARetryShowsNoStaleNotice(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	tt := newTester(t, h.renderShell, 1600, 800)
@@ -34,7 +31,6 @@ func TestPermanentDeleteLateReconciliationAfterARetryShowsNoStaleNotice(t *testi
 
 	h.view.commit(func() { h.view.permanentDelete.unresolved = nil })
 	staleSeq := h.view.permanentDelete.beginReconciliation()
-	// The user retries before the old cache read comes back.
 	h.view.commit(h.view.permanentDelete.beginOperation)
 	h.view.commit(func() { h.view.settlePermanentDeleteReconciliation(staleSeq, target, true, nil) })
 
@@ -58,8 +54,6 @@ func TestPermanentDeleteCurrentReconciliationStillShowsTheNotice(t *testing.T) {
 	}
 }
 
-// A cache read that fails decides nothing: no notice, and the outcome stays
-// unresolved so that the next completed sync asks again.
 func TestPermanentDeleteReconciliationCacheErrorShowsNoNoticeAndRetriesOnTheNextSync(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	tt := newTester(t, h.renderShell, 1600, 800)
@@ -130,8 +124,6 @@ func TestPermanentDeleteNotDeletedNoticeClearsWhenAnotherDeleteStarts(t *testing
 	}
 }
 
-// The same race through the real retry: a read begins, the user retries from
-// the UI, and the read then returns.
 func TestPermanentDeleteRetryFromTheUIDropsAnEarlierReconciliationRead(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	tt := newTester(t, h.renderShell, 1600, 800)

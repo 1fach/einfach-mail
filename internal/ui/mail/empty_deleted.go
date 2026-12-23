@@ -25,9 +25,9 @@ const (
 	emptyDeletedCacheErr = "Deleted Items was emptied, but the local cache needs synchronization."
 )
 
-// emptyDeletedState holds the confirmation dialog and the notice about the last
-// empty. The folder write marker blocks every other write in Deleted Items
-// until a sync decides an empty that did not settle.
+// emptyDeletedState describes the last empty. The folder write marker blocks
+// every other write in Deleted Items until a sync decides an empty that did not
+// settle.
 type emptyDeletedState struct {
 	confirmOpen bool
 	notice      emptyDeletedNotice
@@ -41,22 +41,18 @@ type emptyDeletedNotice struct {
 	alert   bool
 	// syncGen is the latest sync generation when the outcome arrived. Only a
 	// later complete sync can decide an unsettled empty and retire its notice.
-	syncGen uint64
-	// canReview offers the permission review after an access denial.
+	syncGen   uint64
 	canReview bool
 	// announced is set once a full success went to the status toast.
 	announced bool
 }
 
-// emptyDeletedAvailable reports whether the command exists: the account can
-// empty Deleted Items and the folder on screen is Deleted Items.
 func (v *View) emptyDeletedAvailable() bool {
 	return v.selectedFolder != nil &&
 		v.mailCaps().Supports(domainaccount.MailActionEmptyDeletedItems) &&
 		v.selectedFolderIsDeletedItems()
 }
 
-// emptyDeletedAllowed reports whether the command may run now.
 func (v *View) emptyDeletedAllowed() bool {
 	return v.emptyDeletedAvailable() && v.mailWriteAllowed(domainaccount.MailActionEmptyDeletedItems)
 }
@@ -71,8 +67,8 @@ func (v *View) emptyDeletedUnavailableReason() string {
 	return "Complete a successful mail sync before emptying Deleted Items."
 }
 
-// emptyDeletedConfirmText states the stakes and, when the cache can say, how many
-// messages this device lists. That count is the cache's, not the server's.
+// emptyDeletedConfirmText counts the messages this device lists, from the cache
+// and not from the server.
 func (v *View) emptyDeletedConfirmText() string {
 	text := emptyDeletedWarning
 	if v.listState == listReady && len(v.messages) > 0 {
@@ -88,8 +84,8 @@ func messageCount(n int) string {
 	return fmt.Sprintf("%d messages", n)
 }
 
-// buildEmptyDeletedDialog asks for confirmation. MyGo focuses the last button
-// that is not destructive, so Enter and Escape both keep the messages.
+// buildEmptyDeletedDialog relies on MyGo focusing the last button that is not
+// destructive, so Enter and Escape both keep the messages.
 func (v *View) buildEmptyDeletedDialog() {
 	v.alert(
 		func() bool { return v.emptyDeleted.confirmOpen },
@@ -151,8 +147,8 @@ func (v *View) finishEmptyDeleted(folder domainmail.FolderReference, outcome app
 	v.emptyDeleted.notice = notice
 }
 
-// removeAllMessagesFromList empties the list the user sees, after the server
-// confirmed that Deleted Items holds nothing.
+// removeAllMessagesFromList is for after the server confirmed that Deleted
+// Items holds nothing.
 func (v *View) removeAllMessagesFromList() {
 	for _, m := range v.messages {
 		v.search.drop(m.ID())
@@ -213,7 +209,6 @@ func emptyDeletedFailureMessage(err error) string {
 	return deleteFailureMessage("Couldn't empty Deleted Items.", err)
 }
 
-// emptyDeletedNoticeVisible reports whether the notice shows for the folder on screen.
 func (v *View) emptyDeletedNoticeVisible() bool {
 	return v.emptyDeleted.notice.kind != writeIdle && !v.emptyDeleted.notice.announced && v.selectedFolder != nil && v.emptyDeleted.notice.folder == *v.selectedFolder
 }
@@ -229,9 +224,9 @@ func (v *View) emptyDeletedFeedback() (components.InfoBarSpec, bool) {
 	}, v.emptyDeletedNoticeVisible()
 }
 
-// retireEmptyDeletedNotice runs after a sync that completed every folder
-// round. That round decides an empty that did not settle, so the notice about
-// it is stale; a failure notice stays until the user acts again.
+// retireEmptyDeletedNotice runs after a sync that completed every folder round.
+// That sync decides an empty that did not settle, so its notice is stale. A
+// failure notice stays until the user acts again.
 func (v *View) retireEmptyDeletedNotice(gen uint64) {
 	n := v.emptyDeleted.notice
 	if (n.kind == writeConfirmed || n.kind == writeConfirmedNeedsSync) && gen > n.syncGen {

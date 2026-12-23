@@ -9,8 +9,6 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// mountedHarness is a view whose content shows in the main window only while
-// mounted holds, as when the user goes to the calendar.
 func mountedHarness(t *testing.T) (*mailTestHarness, *ui.Signal[bool], func() *ui.Tester) {
 	t.Helper()
 	h := newMailTestHarness(t, popoutCapabilities())

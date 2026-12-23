@@ -11,8 +11,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// poppedReader reads the first message in the main window and moves it into its
-// window.
 func poppedReader(t *testing.T, h *popoutHarness) *fakePopoutWindow {
 	t.Helper()
 	h.read(t, firstRow, "r1")
@@ -102,7 +100,6 @@ func TestReadingAnotherMessageWhileOneIsPoppedOut(t *testing.T) {
 	if !w.tester().HasText("Hello first") {
 		t.Error("the window lost its message")
 	}
-	// Selecting the popped message again shows its placeholder.
 	h.read(t, firstRow, "r1")
 	if !h.tt.HasText(readerPoppedPlaceholder) {
 		t.Errorf("the popped message lacks its placeholder after reselecting; texts=%q", h.tt.Texts())
@@ -245,8 +242,6 @@ func TestMarkAllAsReadIsNotOfferedInTheReaderWindow(t *testing.T) {
 	}
 }
 
-// removal is how a message leaves its folder in the harness: archive, move,
-// junk or delete from the reader window.
 func TestAConfirmedRemovalClosesThePoppedReader(t *testing.T) {
 	for _, action := range []string{"Archive", "Mark as junk", "Delete"} {
 		t.Run(action, func(t *testing.T) {

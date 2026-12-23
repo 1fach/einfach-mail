@@ -21,8 +21,7 @@ import (
 
 const (
 	defaultSearchDebounce = 250 * time.Millisecond
-	// minServerSearchRunes is the shortest query worth a server request.
-	minServerSearchRunes = 2
+	minServerSearchRunes  = 2
 
 	searchFieldLabel   = "Search messages"
 	searchLandmark     = "Message search"
@@ -56,14 +55,14 @@ const (
 // private user input: it lives only here and in the run's SearchQuery, and no
 // notice, log or error repeats it.
 type searchState struct {
-	// text is what the search field holds, and input what the field edits. It
+	// text is what the search field holds. input is what the field edits, and
 	// follows text.
 	text     string
 	input    *ui.Signal[string]
 	lastText string
 
-	// gen identifies the current run. Every callback that carries an older
-	// value is dropped, whatever the cache or provider answered.
+	// gen identifies the current run. A callback that carries an older value is
+	// dropped.
 	gen         uint64
 	debounceGen uint64
 	timer       *time.Timer
@@ -72,7 +71,8 @@ type searchState struct {
 	// ends a page request.
 	ctx context.Context
 
-	// active is a query in play; shown is results replacing the folder list.
+	// active means a query is in play, and shown that results replace the
+	// folder list.
 	active      bool
 	shown       bool
 	phase       searchPhase
@@ -81,9 +81,9 @@ type searchState struct {
 	serverRun   bool
 	loadingMore bool
 	next        domainshared.Option[appmail.SearchCursor]
-	// dropped holds the messages a write removed from the folder while this
-	// search was on screen. A server page, in flight or later, must not bring
-	// them back. Only clearing the search forgets them.
+	// dropped holds the messages a write removed from the folder during this
+	// search. A server page, in flight or later, must not bring them back. Only
+	// clearing the search forgets them.
 	dropped map[domainshared.MessageID]bool
 
 	cached   []appmail.SearchHit
@@ -101,8 +101,8 @@ func (s *searchState) stopTimer() {
 	}
 }
 
-// restart cancels any run and timer, so that no answer of an earlier run is
-// applied. The results already shown stay until the next run replaces them.
+// restart drops the answers of earlier runs. The results already shown stay
+// until the next run replaces them.
 func (s *searchState) restart() {
 	s.stopTimer()
 	s.gen++
@@ -116,8 +116,7 @@ func (s *searchState) restart() {
 	s.next = domainshared.None[appmail.SearchCursor]()
 }
 
-// reset restarts and forgets the query and the results. The field text is left
-// alone.
+// reset forgets the query and the results, but not the field text.
 func (s *searchState) reset() {
 	s.restart()
 	s.active, s.shown, s.phase, s.query = false, false, searchIdle, domainmail.SearchQuery{}
@@ -137,9 +136,8 @@ func (s *searchState) setHits(hits []appmail.SearchHit) {
 	}
 }
 
-// patch applies a metadata change a cache-backed write made to the shown
-// results. The rows are rebuilt from the cached and server hits, so a later
-// page or merge keeps the change.
+// patch changes both cached and server hits, because the rows are rebuilt from
+// them, so a later page or merge keeps the change.
 func (s *searchState) patch(id domainshared.MessageID, patch domainmail.MessageMetadataPatch) {
 	for _, hits := range [][]appmail.SearchHit{s.cached, s.server} {
 		for i := range hits {
@@ -151,8 +149,6 @@ func (s *searchState) patch(id domainshared.MessageID, patch domainmail.MessageM
 	s.rebuild()
 }
 
-// drop removes a message a cache-backed write moved out of the folder, and
-// remembers it for the rest of the search.
 func (s *searchState) drop(id domainshared.MessageID) {
 	if s.active {
 		if s.dropped == nil {
@@ -186,8 +182,8 @@ func (v *View) searchDebounce() time.Duration {
 	return defaultSearchDebounce
 }
 
-// uncachedSearchHit returns the shown search result id names, when it is one
-// the cache does not hold. Only such a result opens through OpenSearchHit.
+// uncachedSearchHit returns a shown result that the cache does not hold. Only
+// such a result opens through OpenSearchHit.
 func (v *View) uncachedSearchHit(id domainshared.MessageID) (appmail.SearchHit, bool) {
 	if !v.search.shown || !v.search.uncached[id] || v.selectedMessageIsCached(id) {
 		return appmail.SearchHit{}, false
@@ -200,8 +196,6 @@ func (v *View) uncachedSearchHit(id domainshared.MessageID) (appmail.SearchHit, 
 	return appmail.SearchHit{}, false
 }
 
-// listMessages is what the message list shows: search results while a search
-// is active, the folder's cached messages otherwise.
 func (v *View) listMessages() []domainmail.Message {
 	if v.search.shown {
 		return v.search.messages
@@ -212,7 +206,6 @@ func (v *View) listMessages() []domainmail.Message {
 	return v.messages
 }
 
-// searchTextChanged restarts the debounce after the user edits the field.
 func (v *View) searchTextChanged() {
 	text := v.search.text
 	if text == v.search.lastText {
@@ -234,8 +227,6 @@ func (v *View) searchTextChanged() {
 	})
 }
 
-// runSearch starts a search for the field text, now. It cancels the previous
-// run, lists cached matches, and then asks the server when the account can.
 func (v *View) runSearch() {
 	v.search.stopTimer()
 	if v.workflow == nil || v.selectedFolder == nil {
@@ -289,7 +280,6 @@ func (v *View) runSearch() {
 	}()
 }
 
-// searchMore loads the next server page and appends it.
 func (v *View) searchMore() {
 	cursor, ok := v.search.next.Get()
 	if !ok || v.search.loadingMore || v.search.phase != searchDone || v.workflow == nil || v.selectedFolder == nil {
@@ -328,8 +318,6 @@ func (v *View) finishServerPage(gen uint64, page appmail.SearchPage, err error, 
 	s.phase = searchDone
 }
 
-// refreshSearch re-runs the search over the cache a sync just changed, or
-// drops it when the snapshot belongs to another folder.
 func (v *View) refreshSearch(folderChanged bool) {
 	switch {
 	case folderChanged:
@@ -339,8 +327,8 @@ func (v *View) refreshSearch(folderChanged bool) {
 	}
 }
 
-// dropSearch forgets the search and its results, and closes the reader of a
-// result the cache lacks: nothing lists that message any more.
+// dropSearch also closes the reader of a result the cache lacks, because
+// nothing lists that message any more.
 func (v *View) dropSearch() {
 	v.search.reset()
 	id, ok := v.selectedMessageID()
@@ -354,13 +342,11 @@ func (v *View) dropSearch() {
 	}
 }
 
-// clearSearch empties the field and returns to the folder list.
 func (v *View) clearSearch() {
 	v.search.text, v.search.lastText = "", ""
 	v.dropSearch()
 }
 
-// escapeSearch clears the search and hands focus back to the message list.
 func (v *View) escapeSearch() {
 	v.clearSearch()
 	v.returnToMessageList()
@@ -380,8 +366,7 @@ func olderCount(n int) string {
 	return fmt.Sprintf("%d older results are only on the server.", n)
 }
 
-// searchStatusText says where the shown results come from, and what was not
-// searched. It never repeats the query.
+// searchStatusText never repeats the query.
 func (v *View) searchStatusText() string {
 	s := &v.search
 	if s.problem != nil {
@@ -423,9 +408,6 @@ func (v *View) searchStatusText() string {
 	return ""
 }
 
-// buildSearchStatus says where the shown results come from, under the header
-// strip, and says when the results are capped. It builds nothing without a
-// search to describe.
 func (v *View) buildSearchStatus() {
 	hasStatus := func() bool { return v.searchStatusText() != "" }
 	capped := func() bool { return len(v.search.hits) >= appmail.MaxSearchHits }
@@ -446,7 +428,6 @@ func (v *View) buildSearchStatus() {
 
 var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 
-// searchHasMore reports whether a paging row stands below the results.
 func (v *View) searchHasMore() bool {
 	_, ok := v.search.next.Get()
 	return ok && v.search.phase == searchDone

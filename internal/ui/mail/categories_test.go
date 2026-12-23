@@ -50,9 +50,6 @@ type categoriesHarness struct {
 	tt *ui.Tester
 }
 
-// newCategoriesHarness caches an Inbox with a message in three cataloged
-// categories, a message with none and a message in one category the catalog
-// lacks, and waits for the first sync.
 func newCategoriesHarness(t *testing.T, caps domainaccount.Capabilities, configure func(*mailTestHarness)) *categoriesHarness {
 	t.Helper()
 	h := newMailTestHarness(t, caps)
@@ -361,7 +358,7 @@ const (
 )
 
 // seedEmptyCategoryMessage caches a message known to have no categories, so its
-// Categories command is enabled and its picker starts with nothing checked.
+// Categories command is enabled.
 func seedEmptyCategoryMessage(t *testing.T) func(*mailTestHarness) {
 	return func(h *mailTestHarness) {
 		m := makeTestMessage(h.inboxRef, "d1", "Dana", "dana@example.test", "Quiet note", "Preview d", h.now.Add(-4*time.Hour),
@@ -386,7 +383,8 @@ func TestPickerExplainsADeniedCatalogInsteadOfClaimingNoCategories(t *testing.T)
 	if h.tt.HasText(noCategoryText) {
 		t.Error("a denied catalog claims the mailbox has no categories")
 	}
-	// The banner behind the dialog already shows the notice; the dialog adds its own.
+	// The banner behind the dialog already shows the notice. The dialog adds
+	// its own.
 	if got := countText(h.tt, categoriesDeniedNotice); got <= before {
 		t.Fatalf("notice shown %d times after opening the picker, %d before: the picker does not explain the denial", got, before)
 	}
@@ -416,8 +414,6 @@ func countText(tt *ui.Tester, text string) int {
 	return n
 }
 
-// openPickerCountingNotice opens the picker and returns how many times the
-// denied-catalog notice was on screen before it opened.
 func (h *categoriesHarness) openPickerCountingNotice(t *testing.T, row, bodyID string) int {
 	t.Helper()
 	h.open(t, row, bodyID)

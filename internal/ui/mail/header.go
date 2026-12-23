@@ -17,14 +17,11 @@ const (
 	syncingTooltip    = "Syncing…"
 	readOnlyTag       = "Read-only"
 
-	// searchPillHeight is the height of the Search pill at the usual text size.
 	searchPillHeight float32 = 32
 )
 
-// buildListHeader is the 52 px strip over the message list: the sidebar toggle,
-// the Search pill, the Read-only tag when the account cannot write, and Sync.
-// The folder's name is not repeated here, because the selected sidebar row
-// names it, and the title bar says it while the sidebar is hidden.
+// buildListHeader does not repeat the folder's name, because the selected
+// sidebar row names it, and the title bar says it while the sidebar is hidden.
 func (v *View) buildListHeader() {
 	p := theme.Of()
 	ui.Row().Key("mail-list-header").
@@ -41,8 +38,6 @@ func (v *View) buildListHeader() {
 		})
 }
 
-// buildSearchPill is the Search field: a pill with the magnifier, the text,
-// a clear button while there is text and the Ctrl+F hint while there is none.
 func (v *View) buildSearchPill() {
 	p := theme.Of()
 	var field *ui.TextInputElement
@@ -96,8 +91,6 @@ func (v *View) buildSearchPill() {
 	})
 }
 
-// buildSyncButton is the icon-only Sync button. While a sync runs the glyph
-// turns, and the tooltip says so.
 func (v *View) buildSyncButton() {
 	refresh := v.act(v.Refresh)
 	components.GlassIconButton(live(v, func() components.GlassPillAction {

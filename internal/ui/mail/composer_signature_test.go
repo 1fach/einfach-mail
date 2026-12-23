@@ -19,11 +19,8 @@ import (
 
 const syntheticSignatureText = "Synthetic Sender\nExample Org"
 
-// wantSignedBody is what the composer holds for a signature before the user types.
 const wantSignedBody = "\n\n-- \n" + syntheticSignatureText
 
-// restartView replaces the harness view with one built after the cache holds
-// its signature, as a pane opened after the user saved one.
 func (h *mailTestHarness) restartView(workflow *appmail.MailWorkflow) {
 	h.view.Close()
 	clock := components.ClockAt(time.UTC, h.now)
@@ -55,7 +52,6 @@ func newSignedMailHarness(t *testing.T, signature string) (*mailTestHarness, *ui
 	return h, tt
 }
 
-// composerModes lists each way to open the composer and the button that opens it.
 var composerModes = []struct {
 	name   string
 	open   string
@@ -91,7 +87,6 @@ func TestComposerInsertsSignatureOnceInEveryMode(t *testing.T) {
 			if got := h.view.composer.body.Peek(); got != wantSignedBody {
 				t.Fatalf("composer body = %q, want %q", got, wantSignedBody)
 			}
-			// More frames and a background reload never insert it again.
 			for range 3 {
 				tt.Frame()
 			}
@@ -99,7 +94,6 @@ func TestComposerInsertsSignatureOnceInEveryMode(t *testing.T) {
 				t.Fatalf("delimiter count = %d, want 1; body=%q", got, h.view.composer.body.Peek())
 			}
 
-			// Closing and opening again starts a fresh composer with one signature.
 			if err := tt.Click("Discard"); err != nil {
 				t.Fatalf("close composer: %v", err)
 			}
@@ -215,7 +209,6 @@ func TestComposerSkipsSignatureWhileASendNeedsResolution(t *testing.T) {
 	}
 }
 
-// gatedSignatureCache holds LoadSignature until the test opens the gate.
 type gatedSignatureCache struct {
 	*applicationtest.MailCache
 	gate chan struct{}

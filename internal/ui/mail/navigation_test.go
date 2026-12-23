@@ -28,7 +28,6 @@ func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	// Verify system folder vertical order: Inbox, Drafts, Sent Items, Archive, Junk Email, Deleted Items, Projects, Alpha.
 	wantOrder := []string{"Inbox", "Drafts", "Sent Items", "Archive", "Junk Email", "Deleted Items", "Projects", "Alpha"}
 	var prevY float32 = -1
 	for _, name := range wantOrder {
@@ -52,8 +51,6 @@ func TestFolderOrderingAndReadOnlyPermissionGating(t *testing.T) {
 		prevY = info.Bounds.Y
 	}
 
-	// Read-only account with permission review capability shows Read-only tag, hides write actions,
-	// and offers Review mail permissions... calling RequestPermission(PermissionMailReadWrite).
 	roCaps := domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, domainaccount.CalendarCapabilities{}).
 		WithWritePermissionReview()
 	ro := newMailTestHarness(t, roCaps)
@@ -118,7 +115,6 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	// 1. Create folder validation + submission.
 	if err := tt.Click("New folder…"); err != nil {
 		t.Fatalf("click New folder: %v", err)
 	}
@@ -139,7 +135,6 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return !h.view.folderCreate.open && tt.HasText("Folder created.") && tt.HasText("Work")
 	}, "folder created")
 
-	// 2. Rename folder Alpha -> Beta.
 	if err := tt.Click("Options for Alpha"); err != nil {
 		t.Fatalf("open options for Alpha: %v", err)
 	}
@@ -158,7 +153,6 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return !h.view.folderRename.open && tt.HasText("Folder renamed.") && tt.HasText("Beta")
 	}, "folder renamed")
 
-	// 3. Move folder Beta under Inbox.
 	if err := tt.Click("Options for Beta"); err != nil {
 		t.Fatalf("open options for Beta: %v", err)
 	}
@@ -175,12 +169,10 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		return !h.view.folderMove.open && tt.HasText("Folder moved.")
 	}, "folder moved")
 
-	// 4. Mark all as read confirmation & execution.
 	chooseFolderMenuItem(t, tt, "Inbox", markAllReadLabel)
 	if !tt.HasText("All currently unread messages in this folder will be marked as read.") {
 		t.Fatalf("expected Mark all as read confirmation dialog; texts=%q", tt.Texts())
 	}
-	// Click the dialog's confirm button.
 	if err := tt.Click("Mark all as read"); err != nil {
 		t.Fatalf("confirm Mark all as read: %v", err)
 	}
@@ -191,7 +183,6 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 		t.Fatal("expected FolderWriteSyncRequired after confirmed folder-level mark-read until sync")
 	}
 
-	// Sync reconciles folderWriteSyncReq.
 	if err := tt.Click("Sync"); err != nil {
 		t.Fatalf("click Sync: %v", err)
 	}

@@ -14,7 +14,6 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 )
 
-// heldPicker is a file picker that stays open until release is called.
 type heldPicker struct {
 	*fakeUIAttachmentFiles
 	release func()
@@ -36,7 +35,7 @@ func (p heldPicker) PickAttachments(context.Context) ([]SelectedLocalFile, error
 const richEditorName = "Rich text message"
 
 // holdSend keeps every send waiting until the returned function lets it fail
-// for want of permission, which leaves the composer to edit again.
+// for want of permission, which leaves the composer editable again.
 func holdSend(t *testing.T, h *mailTestHarness) func() {
 	held := make(chan struct{})
 	release := sync.OnceFunc(func() { close(held) })
@@ -48,8 +47,7 @@ func holdSend(t *testing.T, h *mailTestHarness) func() {
 	return release
 }
 
-// openLongRichMessage opens a rich composer holding a message far longer than
-// the editor, scrolled to its middle.
+// openLongRichMessage leaves the editor scrolled to the middle of the message.
 func openLongRichMessage(t *testing.T) (*mailTestHarness, *ui.Tester, heldPicker) {
 	t.Helper()
 	picker := newHeldPicker(t)
@@ -89,8 +87,8 @@ func editorMiddle(t *testing.T, tt *ui.Tester) ui.Point {
 	return ui.Point{X: editor.Bounds.X + editor.Bounds.W/2, Y: editor.Bounds.Y + editor.Bounds.H/2}
 }
 
-// lineAtTheTop clicks the editor's first visible line and returns the line of
-// the message the caret lands on, which tells how far the editor is scrolled.
+// lineAtTheTop returns the line where a click on the first visible line lands,
+// which tells how far the editor is scrolled.
 func lineAtTheTop(t *testing.T, h *mailTestHarness, tt *ui.Tester) int {
 	t.Helper()
 	middle := editorMiddle(t, tt)
@@ -155,7 +153,6 @@ func TestRichEditorKeepsItsPlaceAroundASend(t *testing.T) {
 	}
 }
 
-// documentState is the document with its formats.
 func documentState(t *testing.T, doc *richtext.Document) string {
 	t.Helper()
 	data, err := doc.Text().MarshalJSON()

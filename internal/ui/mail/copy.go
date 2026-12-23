@@ -25,9 +25,7 @@ const (
 	folderMoveUnknownMsg       = "The folder may have moved. Sync mail before trying again."
 	folderDeleteUnknownMsg     = "The folder may have been deleted. Sync mail before trying again."
 	copyNoDestinationReason    = "Copy is unavailable because no other visible folder is available."
-	// highImportanceLabel names the importance indicator in the reader header
-	// and in a message row's accessible description.
-	highImportanceLabel = "High importance"
+	highImportanceLabel        = "High importance"
 )
 
 func iconForFolder(kind domainshared.Option[domainmail.FolderKind]) *ui.SVG {
@@ -393,9 +391,9 @@ func sendCacheErrorMessage(err error) string {
 	}
 }
 
-// syncGatedActions lists, as a phrase that ends a "before ..." clause, the
-// message changes that wait for a successful sync and that caps allow. It is
-// empty for a read-only account, which has nothing to wait for.
+// syncGatedActions returns a phrase to end a "before ..." clause, naming the
+// changes caps allow that wait for a successful sync. It is empty for a
+// read-only account.
 func syncGatedActions(caps domainaccount.MailCapabilities) string {
 	gated := []struct {
 		action domainaccount.MailAction

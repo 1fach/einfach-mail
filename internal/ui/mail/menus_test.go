@@ -12,8 +12,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// openedHarness seeds two unread Inbox messages, shows the shell and opens
-// the first.
 func openedHarness(t *testing.T, caps domainaccount.Capabilities) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
 	h := newMailTestHarness(t, caps)
@@ -33,9 +31,8 @@ func openedHarness(t *testing.T, caps domainaccount.Capabilities) (*mailTestHarn
 	return h, tt
 }
 
-// capsuleButton finds a reader strip control by name, whatever its role: the
-// More control is a menu button. The rightmost wins, as the sidebar can share a
-// name (Archive).
+// capsuleButton matches any role, because the More control is a menu button.
+// The rightmost wins, as the sidebar can share a name (Archive).
 func capsuleButton(tt *ui.Tester, label string) (ui.AccessInfo, bool) {
 	var found ui.AccessInfo
 	ok := false
@@ -84,7 +81,6 @@ func TestReaderStripGroupsTheCommandsInOrderedGlassCapsules(t *testing.T) {
 			lastX = info.Bounds.X
 		}
 	}
-	// Secondary commands live in More, never as capsule buttons.
 	for _, label := range []string{"Copy to…", markAllReadLabel} {
 		if _, ok := capsuleButton(tt, label); ok {
 			t.Errorf("%q is a capsule button; it belongs to the More menu", label)
@@ -104,7 +100,7 @@ func TestMessageRowRightClickOpensThatMessageThenOffersTheCommandMenuInOrder(t *
 	if !tt.HasText("Body for m2") {
 		t.Fatalf("the reader still shows the other message; texts=%q", tt.Texts())
 	}
-	// The menu was opened by the click; the commands appear once the message is
+	// The menu was opened by the click. The commands appear once the message is
 	// open.
 	menu := shownMenu(tt)
 	want := []string{

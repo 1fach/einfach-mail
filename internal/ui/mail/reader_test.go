@@ -39,8 +39,8 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 		return tt.HasText("Quarterly Update")
 	}, "sanitized HTML heading rendered")
 
-	// The body opens text-first: scripts and trackers stay stripped and
-	// HTML rendering waits for an explicit opt-in.
+	// The body opens text-first, with scripts and trackers stripped until an
+	// explicit opt-in.
 	if !tt.HasText(textOnlyBlockedNotice) {
 		t.Fatalf("expected text-only notice; texts=%q", tt.Texts())
 	}
@@ -58,7 +58,6 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 		}
 	}
 
-	// Open safe link from inline Link or Message links menu.
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open Message links menu: %v", err)
 	}
@@ -74,7 +73,6 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 		t.Fatalf("opened URLs = %v, want [https://mail.example.test/thread?id=1]", urls)
 	}
 
-	// Inline safe link click also works.
 	if err := tt.Click("this thread"); err != nil {
 		t.Fatalf("click inline link: %v", err)
 	}
@@ -97,19 +95,17 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	// Open msg1 and test Read/Unread + Follow-up Flag Set/Complete/Clear.
 	if err := tt.Click("Alice <alice@example.test>. Actionable"); err != nil {
 		t.Fatalf("select m1: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for message-m1") }, "m1 opened")
 
-	// Toggle Read -> Mark read.
 	if err := tt.Click("Mark as read"); err != nil {
 		t.Fatalf("click Mark as read: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked read") && tt.HasText("Mark as unread") }, "marked read")
 
-	// Toggle Follow-up Flag: Flag -> Complete flag -> Clear flag (may sit in More overflow).
+	// The flag button may sit in the More overflow.
 	clickCommandBarAction(t, tt, "Flag")
 	waitMailUntil(t, tt, func() bool {
 		return tt.HasText("Flagged for follow-up") && tt.HasText("Flagged")
@@ -123,7 +119,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	clickCommandBarAction(t, tt, "Clear flag")
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Follow-up flag cleared") }, "flag cleared")
 
-	// Copy to Projects.
 	clickCommandBarAction(t, tt, "Copy to…")
 	if err := tt.Click("Projects"); err != nil {
 		t.Fatalf("select Projects in Copy picker: %v", err)
@@ -133,7 +128,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Copied to Projects.") }, "copied to Projects")
 
-	// AccessDenied on ReadState offers Review mail permissions... -> RequestPermission(PermissionMailReadWrite).
 	h.provider.SetReadStateFn = func(domainmail.ReadState) (domainmail.ReadState, error) {
 		return 0, appshared.ErrAccessDenied
 	}
@@ -149,7 +143,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	}
 	h.provider.SetReadStateFn = nil
 
-	// Move m1 to Projects.
 	if err := tt.Click("Move to…"); err != nil {
 		t.Fatalf("open Move picker: %v", err)
 	}
@@ -161,7 +154,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Moved to Projects.") }, "moved to Projects")
 
-	// Open m2 and Archive.
 	if err := tt.Click("Bob <bob@example.test>. To Archive"); err != nil {
 		t.Fatalf("select m2: %v", err)
 	}
@@ -169,7 +161,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	clickCommandBarAction(t, tt, "Archive")
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Moved to Archive.") }, "archived m2")
 
-	// Open m3 and Mark as junk (may sit in More overflow).
 	if err := tt.Click("Carol <carol@example.test>. To Junk"); err != nil {
 		t.Fatalf("select m3: %v", err)
 	}
@@ -177,7 +168,6 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	clickCommandBarAction(t, tt, "Mark as junk")
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Moved to Junk Email.") }, "marked m3 junk")
 
-	// Open m4 and Delete.
 	if err := tt.Click("Dave <dave@example.test>. To Delete"); err != nil {
 		t.Fatalf("select m4: %v", err)
 	}
@@ -212,7 +202,6 @@ func TestFolderWriteSyncRequiredDisablesMessageWritesUntilSync(t *testing.T) {
 		return h.view.folderWriteSyncReq && tt.HasText("A message change in this folder needs syncing.")
 	}, "folderWriteSyncReq notice")
 
-	// Mark as read button is now disabled.
 	info, ok := tt.AccessByRole(ui.RoleButton, "Mark as read")
 	if !ok || !info.Disabled {
 		t.Fatalf("Mark as read should be disabled when FolderWriteSyncRequired=true: %+v, ok=%v", info, ok)
@@ -247,13 +236,12 @@ func clickCommandBarAction(t *testing.T, tt *ui.Tester, label string) {
 
 func TestSafeHTMLFallbackAndTooLargeBodyNotices(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	// 1. Seed a message whose HTML exceeds 8 MiB (DisplayHTMLTooLarge).
 	largeHTML := "<html><body>" + strings.Repeat("a", 8*1024*1024+16) + "</body></html>"
 	mLarge := makeTestMessage(h.inboxRef, "large", "Alice", "alice@example.test", "Huge body", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(mLarge, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, largeHTML)))
 
-	// 2. Seed HTML <= 8 MiB raw that expands > 8 MiB sanitized (DisplayPlainTextFallback).
-	// Unescaped `"` characters expand 1 byte -> 5 bytes (`&#34;`) under HTML sanitization.
+	// Each `"` becomes `&#34;` when sanitized, so this body is under 8 MiB raw
+	// and over it sanitized.
 	expandingHTML := "<p>Fallback marker " + strings.Repeat(`"`, 2*1024*1024) + "</p>"
 	mFallback := makeTestMessage(h.inboxRef, "fallback", "Bob", "bob@example.test", "Expanded safe html", "Plain fallback", h.now.Add(-2*time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(mFallback, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeHTML, expandingHTML)))
@@ -286,7 +274,7 @@ func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 	defer h.view.Close()
 	h.waitSynced(t, tt)
 
-	// Set a completed sync checkpoint with LastSynchronizedAt so relative sync age renders.
+	// A completed checkpoint is what renders the sync age.
 	state, err := appmail.RestoreSyncState(appmail.SyncCheckpoint{
 		Cutoff:             h.now.Add(-90 * 24 * time.Hour),
 		DeltaLink:          domainshared.Some(domainmail.NewDeltaLink("https://example.test/delta")),
@@ -299,8 +287,8 @@ func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 	h.view.commit(func() { h.view.syncState = &state })
 	tt.Frame()
 
-	// The header strip names Sync once, by its label: the button is icon-only, and
-	// no caption repeats when the folder was last synced.
+	// The Sync button is icon-only, and no caption repeats when the folder was
+	// last synced.
 	var syncTexts int
 	for _, text := range tt.Texts() {
 		if text == "Sync" {
@@ -365,7 +353,6 @@ func TestTheReaderStripCentresItsCapsulesAndKeepsRoomWhenItWraps(t *testing.T) {
 
 	t.Run("one line", func(t *testing.T) {
 		_, tt := openedHarness(t, allMailCapabilities())
-		// The strip starts at the top of the pane and ends in a 1 px line.
 		want := (theme.PaneHeaderHeight - 1) / 2
 		for i, b := range bounds(t, tt) {
 			if mid := b.Y + b.H/2; mid < want-1 || mid > want+1 {

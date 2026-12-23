@@ -9,19 +9,16 @@ import (
 	"einfach-mail/internal/ui/icons"
 )
 
-// The composer and the open message can each move into a window of their own.
 // The view keeps one copy of the composer, so a popped-out composer and an
-// inline one are the same draft shown in two places. A popped-out reader owns
-// its message, its rendered HTML and its link menu (a readerSurface), because
-// the main window keeps reading other messages while it stays open.
+// inline one are the same draft. A popped-out reader owns its message, its
+// rendered HTML and its link menu (a readerSurface), because the main window
+// keeps reading other messages.
 
 const (
 	popOutLabel   = "Pop out"
 	dockBackLabel = "Dock back"
 )
 
-// poppedReaderState is the reader window: the message it shows and the web view
-// that renders its HTML are its own, never the main window's.
 type poppedReaderState struct {
 	readerSurface
 	msgID    domainshared.MessageID
@@ -30,20 +27,19 @@ type poppedReaderState struct {
 	closed   bool
 }
 
-// closePopouts force-closes every pop-out window, so none of them, and none of
-// the message a reader window shows, outlives the view.
+// closePopouts force-closes every pop-out window, so neither a window nor the
+// message a reader shows outlives the view.
 func (v *View) closePopouts() {
 	v.closeComposerWindow()
 	v.closePoppedReader()
 }
 
-// dialogsOpen reports whether a reader dialog that belongs to one window is up.
 func (v *View) dialogsOpen() bool {
 	return v.messagePicker.open || v.categoryPicker.open || v.permanentDelete.confirmOpen
 }
 
-// popoutTitleBar is the pop-out window's title bar: the caption controls only,
-// because the composer's header and the message's subject already name it.
+// popoutTitleBar has the caption controls only, because the composer's header
+// and the message's subject already name the window.
 func popoutTitleBar(id string, controls PopoutWindowControls) components.TitleBarSpec {
 	return components.TitleBarSpec{
 		ID:         id,
@@ -65,17 +61,14 @@ func popoutWindowOptions(title string) PopoutWindowOptions {
 	}
 }
 
-// --- Composer window --------------------------------------------------------
-
-// composerPoppedOut reports whether the reading pane shows the placeholder for a
-// draft in its own window: until the user opens another message there.
+// composerPoppedOut reports whether the reading pane shows the draft's
+// placeholder, which lasts until the user opens another message there.
 func (v *View) composerPoppedOut() bool {
 	return v.surface == nil && v.composerWindow != nil && v.openMessageGen == v.composerPopGen
 }
 
-// focusOpenComposer reports whether a composer is already open. A second one
-// never replaces it, so the draft is not lost. A popped-out composer comes
-// forward instead.
+// focusOpenComposer never lets a second composer replace the open one, so the
+// draft is not lost.
 func (v *View) focusOpenComposer() bool {
 	if v.composer == nil {
 		return false
@@ -86,7 +79,6 @@ func (v *View) focusOpenComposer() bool {
 	return true
 }
 
-// popOutComposer moves the composer into its own window, with all of its state.
 func (v *View) popOutComposer() {
 	cs := v.composer
 	host := v.opts.PopoutHost
@@ -111,8 +103,6 @@ func (v *View) popOutComposer() {
 	v.composerPopGen = v.openMessageGen
 }
 
-// dockComposer closes the composer window and returns the draft to the reading
-// pane, with its recipients, subject, body, attachments and draft untouched.
 func (v *View) dockComposer() {
 	v.closeComposerWindow()
 }
@@ -127,8 +117,8 @@ func (v *View) closeComposerWindow() {
 	win.Close()
 }
 
-// dropComposer discards the composer, and its window, without the checks of
-// closeComposer: its caller has already decided.
+// dropComposer skips the checks of closeComposer, because its caller has
+// already decided.
 func (v *View) dropComposer() {
 	if v.composer != nil {
 		v.composer.open = false
@@ -137,9 +127,8 @@ func (v *View) dropComposer() {
 	v.closeComposerWindow()
 }
 
-// requestComposerWindowClose answers the user closing the composer window. A
-// send or a draft write in flight vetoes it, as it blocks closing the inline
-// composer. Otherwise the composer closes with the window.
+// requestComposerWindowClose is vetoed by a send or a draft write in flight, as
+// closing the inline composer is.
 func (v *View) requestComposerWindowClose() bool {
 	cs := v.composer
 	if cs != nil && cs.inFlight {
@@ -151,17 +140,14 @@ func (v *View) requestComposerWindowClose() bool {
 	return true
 }
 
-// composerWindowClosed runs once the composer's window is gone.
 func (v *View) composerWindowClosed(win PopoutWindow) {
 	if v.composerWindow == win {
 		v.composerWindow = nil
 	}
 }
 
-// buildComposerWindow builds the content of the composer window: the
-// caption-only title bar over the composer, and the composer's dialogs. The
-// composer shows in one window at a time, so it waits until the view has let go
-// of the inline one.
+// buildComposerWindow waits until the view has let go of the inline composer,
+// because the composer shows in one window at a time.
 func (v *View) buildComposerWindow(controls PopoutWindowControls) {
 	if v.isClosed() {
 		return
@@ -176,18 +162,13 @@ func (v *View) buildComposerWindow(controls PopoutWindowControls) {
 	v.show(func() bool { return v.composerWindow != nil }, v.buildComposerDialogs)
 }
 
-// --- Reader window ----------------------------------------------------------
-
-// readerPoppedOut reports whether the reading pane shows the placeholder for the
-// message that is in its own window.
 func (v *View) readerPoppedOut() bool {
 	return v.surface == nil && v.popped != nil && v.detail.kind == detailOpened &&
 		v.detail.opened.Message().ID() == v.popped.msgID
 }
 
-// readerWindowAction is the strip's window button: Pop out in the reading pane,
-// Dock back in the reader window. It is nil without an opened message, and in
-// the reading pane without a window host.
+// readerWindowAction is nil without an opened message, and in the reading pane
+// without a window host.
 func (v *View) readerWindowAction() *components.GlassPillAction {
 	if v.detail.kind != detailOpened {
 		return nil
@@ -201,8 +182,8 @@ func (v *View) readerWindowAction() *components.GlassPillAction {
 	return &components.GlassPillAction{ID: "reader-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.act(v.popOutReader)}
 }
 
-// popOutReader moves the open message into a window of its own. Only one
-// message is out at a time: popping out another closes the first.
+// popOutReader keeps one message out at a time: popping out another closes the
+// first.
 func (v *View) popOutReader() {
 	host := v.opts.PopoutHost
 	if host == nil || v.surface != nil || v.isClosed() || v.detail.kind != detailOpened {
@@ -236,8 +217,6 @@ func (v *View) popOutReader() {
 	v.showOpenedMessageText()
 }
 
-// dockReader closes the reader window and shows its message in the reading
-// pane again, unless the pane already shows it.
 func (v *View) dockReader() {
 	pr := v.popped
 	if pr == nil {
@@ -263,13 +242,10 @@ func (v *View) dockReader() {
 	v.compactPane = compactPaneReader
 }
 
-// poppedReaderMatches reports whether the reader window shows message id.
 func (v *View) poppedReaderMatches(id domainshared.MessageID) bool {
 	return v.popped != nil && v.popped.msgID == id
 }
 
-// closePoppedReader closes the reader window, which destroys its web view, and
-// forgets the message it showed.
 func (v *View) closePoppedReader() {
 	pr := v.popped
 	if pr == nil {
@@ -281,8 +257,7 @@ func (v *View) closePoppedReader() {
 	}
 }
 
-// detachPoppedReader forgets the reader window, which is closing or gone, with
-// the dialogs it showed.
+// detachPoppedReader is for a reader window that is closing or gone.
 func (v *View) detachPoppedReader(pr *poppedReaderState) {
 	pr.closed = true
 	if v.popped == pr {
@@ -296,9 +271,6 @@ func (v *View) detachPoppedReader(pr *poppedReaderState) {
 	}
 }
 
-// buildReaderWindow builds the content of the reader window: the caption-only
-// title bar over the message, with the dialogs its actions open. It builds on
-// the window's own surface.
 func (v *View) buildReaderWindow(controls PopoutWindowControls, pr *poppedReaderState) {
 	if v.isClosed() || pr.closed {
 		return
@@ -317,11 +289,9 @@ func (v *View) buildReaderWindow(controls PopoutWindowControls, pr *poppedReader
 	})
 }
 
-// --- Surfaces ---------------------------------------------------------------
-
 // at runs fn with the view pointed at pr's surface, or for nil at the reading
-// pane's, so that the reader code reads the message, HTML and link menu of the
-// window fn belongs to.
+// pane's, so the reader code uses the message, HTML and link menu of fn's
+// window.
 func (v *View) at(pr *poppedReaderState, fn func()) {
 	if v.surface == pr {
 		fn()
@@ -336,8 +306,8 @@ func (v *View) at(pr *poppedReaderState, fn func()) {
 	fn()
 }
 
-// runOn runs fn, an action, on pr's surface as at does. A closed reader runs
-// nothing, and a dialog the action opens shows in that reader's window.
+// runOn runs fn on pr's surface as at does. A closed reader runs nothing, and a
+// dialog the action opens shows in that reader's window.
 func (v *View) runOn(pr *poppedReaderState, fn func()) {
 	if pr == nil || v.surface == pr {
 		v.at(pr, fn)
@@ -353,18 +323,14 @@ func (v *View) runOn(pr *poppedReaderState, fn func()) {
 	}
 }
 
-// onMain makes change a handler that acts on the reading pane, whichever window
-// its control is in.
+// onMain makes change act on the reading pane, whichever window its control is
+// in.
 func (v *View) onMain(change func()) func() {
 	return func() { v.commit(func() { v.at(nil, change) }) }
 }
 
-// showsDialogs reports whether the window that is building or acting is the one
-// the open message dialogs show in.
 func (v *View) showsDialogs() bool { return v.dialogSurface == v.surface }
 
-// htmlRenderer renders the HTML of the surface that is building or acting. A
-// pop-out reader has a web view of its own.
 func (v *View) htmlRenderer() HTMLRenderer {
 	if v.surface != nil {
 		return v.surface.renderer
@@ -372,8 +338,8 @@ func (v *View) htmlRenderer() HTMLRenderer {
 	return v.opts.HTMLRenderer
 }
 
-// surfacePoster returns the function that posts background results for the
-// surface that is acting now. A result for a window that has closed is dropped.
+// surfacePoster posts background results for the surface that is acting now. A
+// result for a window that has closed is dropped.
 func (v *View) surfacePoster() func(func()) {
 	pr := v.surface
 	if pr == nil {
@@ -382,9 +348,8 @@ func (v *View) surfacePoster() func(func()) {
 	return func(fn func()) { v.postUI(func() { v.runOn(pr, fn) }) }
 }
 
-// readerFolder is the folder of the message the surface shows. The reading pane
-// reads the open folder, and a pop-out reader its own message's, because the
-// main window may have moved on.
+// readerFolder is, for a pop-out reader, the folder of its own message, because
+// the main window may have moved on.
 func (v *View) readerFolder() domainmail.FolderReference {
 	if v.surface != nil {
 		return v.detail.opened.Message().Folder()
@@ -392,8 +357,8 @@ func (v *View) readerFolder() domainmail.FolderReference {
 	return *v.selectedFolder
 }
 
-// clearDetailOf empties the reading pane after the server confirmed that the
-// message left the folder, unless the pane shows another message.
+// clearDetailOf is for after the server confirmed that id left the folder. It
+// leaves a pane that shows another message alone.
 func (v *View) clearDetailOf(id domainshared.MessageID) {
 	if current, ok := v.selectedMessageID(); ok && current != id {
 		return

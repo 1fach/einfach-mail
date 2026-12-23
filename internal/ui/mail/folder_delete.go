@@ -28,8 +28,8 @@ func folderDeleteText(name string) string {
 		"You can recover them from there until Deleted Items is emptied."
 }
 
-// buildFolderDeleteDialog asks for confirmation. MyGo focuses the last button
-// that is not destructive, so Enter and Escape both keep the folder.
+// buildFolderDeleteDialog relies on MyGo focusing the last button that is not
+// destructive, so Enter and Escape both keep the folder.
 func (v *View) buildFolderDeleteDialog() {
 	v.alert(
 		func() bool { return v.folderDelete.open },
@@ -67,10 +67,9 @@ func (v *View) submitFolderDelete() {
 	}()
 }
 
-// finishFolderDelete shows the outcome. A confirmed delete reloads the cache,
-// and a selected folder that the cache no longer holds gives way to the Inbox
-// instead of staying on screen. A folder below the deleted one stays selected
-// when the synced cache still lists it, now under Deleted Items.
+// finishFolderDelete moves the selection to the Inbox when the cache no longer
+// holds the selected folder. A folder below the deleted one stays selected
+// while the synced cache still lists it, now under Deleted Items.
 func (v *View) finishFolderDelete(outcome appmail.FolderMutationOutcome, snapshot mailSnapshot, snapErr, err error) {
 	v.messageUpdateActive = false
 	if err != nil {

@@ -18,8 +18,8 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// B1: the row menu must not take the focus or ask for frames while it is open,
-// or the keyboard cannot drive it.
+// The row menu must not take the focus or ask for frames while it is open, or
+// the keyboard cannot drive it.
 func TestRowMenuIsDrivenByTheKeyboardAndTheRowKeepsNoFocusAndNoRedraw(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
 	if err := tt.RightClick(rowFirst); err != nil {
@@ -39,7 +39,6 @@ func TestRowMenuIsDrivenByTheKeyboardAndTheRowKeepsNoFocusAndNoRedraw(t *testing
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && h.view.composer.open }, "Reply, the first item, to open the composer")
 }
 
-// B2: in a compact window the list stays on screen, so the menu stays open.
 func TestRowMenuStaysOpenInACompactWindowAndDoesNotJumpToTheReader(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	none := domainshared.None[domainmail.FollowUpFlagStatus]()
@@ -67,7 +66,6 @@ func TestRowMenuStaysOpenInACompactWindowAndDoesNotJumpToTheReader(t *testing.T)
 	closeMenu(tt)
 }
 
-// B3: a classification move whose cache update failed is a needs-sync notice.
 func TestAClassificationMoveWithAFailedCacheUpdateStaysAnInlineBanner(t *testing.T) {
 	h := newClassificationHarness(t, fullCaps())
 	h.cache.Fail("SetMessageInferenceClassification", errors.New("cache unavailable"))
@@ -87,7 +85,6 @@ func TestAClassificationMoveWithAFailedCacheUpdateStaysAnInlineBanner(t *testing
 	}
 }
 
-// Nit 1: Options picks its folder, so its items judge the folder on screen.
 func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	tt := newTester(t, h.renderShell, 1600, 900)
@@ -110,7 +107,6 @@ func TestOptionsOfAnotherFolderPicksItAndNeverClaimsASyncIsMissing(t *testing.T)
 	}
 }
 
-// Nit 2: the compact reader keeps the sidebar toggle beside Back.
 func TestCompactReaderKeepsTheSidebarToggleBesideBack(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	withSidebarToggle(h)
@@ -136,7 +132,6 @@ func TestCompactReaderKeepsTheSidebarToggleBesideBack(t *testing.T) {
 	}
 }
 
-// Nit 3: sign-in and needs-sync notices stay as inline banners.
 func TestFolderNoticesThatNeedTheUserStayInlineBanners(t *testing.T) {
 	withReview := allMailCapabilities()
 	// Without the permission review, only persistentFailure keeps an access
@@ -179,8 +174,6 @@ func TestFolderNoticesThatNeedTheUserStayInlineBanners(t *testing.T) {
 	}
 }
 
-// N2: a folder change the server confirms replaces an earlier notice that
-// stayed inline, so its success is a toast and not a stuck banner.
 func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T) {
 	serveAlphaAsBeta := func(h *mailTestHarness, ref domainmail.FolderReference, parent *domainmail.FolderReference) {
 		h.provider.FolderWriteFn = func(domainshared.AccountID) (domainmail.FolderReference, error) {
@@ -303,7 +296,6 @@ func TestADownloadRefusedForSignInStaysAnInlineBannerWhileOtherFailuresToast(t *
 	}
 }
 
-// Nit 4: a row whose message failed to open says so.
 func TestRowMenuOfAMessageThatFailedToOpenSaysSo(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
 	h.view.commit(func() {
@@ -320,8 +312,6 @@ func TestRowMenuOfAMessageThatFailedToOpenSaysSo(t *testing.T) {
 	}
 }
 
-// M09: with a mail update in flight the row menu opens nothing and offers
-// nothing, and no command reaches the message that is still open.
 func TestRowMenuOfAnotherRowOffersNoCommandOfTheStaleOpenMessage(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
 	release := make(chan struct{})
@@ -348,8 +338,8 @@ func TestRowMenuOfAnotherRowOffersNoCommandOfTheStaleOpenMessage(t *testing.T) {
 	}
 }
 
-// emptyDeletedCaps is every folder action, Empty folder and Empty Deleted Items
-// both, so a menu that wrongly offered the first on Deleted Items would show it.
+// emptyDeletedCaps holds both Empty folder and Empty Deleted Items, so a menu
+// that wrongly offered the first on Deleted Items would show it.
 func emptyDeletedCaps() domainaccount.Capabilities {
 	var actions []domainaccount.MailAction
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {
@@ -362,7 +352,6 @@ func emptyDeletedCaps() domainaccount.Capabilities {
 	).WithWritePermissionReview()
 }
 
-// M03: Deleted Items is emptied by its own item, never by Empty folder.
 func TestDeletedItemsMenuOffersEmptyDeletedItemsAndNotEmptyFolder(t *testing.T) {
 	h := newMailTestHarness(t, emptyDeletedCaps())
 	tt := newTester(t, h.renderShell, 1600, 900)
@@ -378,7 +367,6 @@ func TestDeletedItemsMenuOffersEmptyDeletedItemsAndNotEmptyFolder(t *testing.T) 
 	}
 }
 
-// M06: the folder items that destroy mail are drawn in the danger color.
 func TestDeleteFolderAndEmptyDeletedItemsAreDrawnInTheDangerColor(t *testing.T) {
 	p := theme.Light()
 	for _, tc := range []struct {
@@ -410,7 +398,6 @@ func TestDeleteFolderAndEmptyDeletedItemsAreDrawnInTheDangerColor(t *testing.T) 
 	}
 }
 
-// M14: More's Mark all as read waits for a finished sync like the folder menu's.
 func TestMoreMenuMarkAllAsReadIsDisabledUntilTheFolderIsSynced(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
 	h.view.commit(func() { h.view.syncStatus = syncFailed })
@@ -428,7 +415,6 @@ func TestMoreMenuMarkAllAsReadIsDisabledUntilTheFolderIsSynced(t *testing.T) {
 	}
 }
 
-// M22: a Links menu left open on one message must not hide the pill on the next.
 func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 	h, tt := htmlLinksHarness(t, 3)
 	plain := makeTestMessage(h.inboxRef, "plain", "Bob", "bob@example.test", "Plain", "Preview", h.now.Add(-2*time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
@@ -456,7 +442,6 @@ func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 	}
 }
 
-// M30: the saved toast offers Show in folder and it works.
 func TestSavedAttachmentToastOffersShowInFolderAndRunsIt(t *testing.T) {
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	files.setSavePath("/tmp/report.txt")
@@ -487,7 +472,6 @@ func TestSavedAttachmentToastOffersShowInFolderAndRunsIt(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return files.revealedCount() == 1 }, "the folder to be shown")
 }
 
-// M46b: only a complete empty is a toast. A partial or refused one stays inline.
 func TestOnlyAFullyEmptiedFolderIsAToast(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tone  theme.Tone

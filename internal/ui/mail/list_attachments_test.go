@@ -15,8 +15,6 @@ import (
 
 const rowLabel = "Alice <alice@example.test>. Quarterly report"
 
-// renderAttachmentRow shows one synthetic message with the given attachment
-// flag and returns the row's accessible description and its pixels.
 func renderAttachmentRow(t *testing.T, flag domainshared.Option[bool]) (string, *image.RGBA) {
 	t.Helper()
 	return renderMessageRow(t, func(m domainmail.MessageMetadata) domainmail.MessageMetadata {
@@ -24,8 +22,6 @@ func renderAttachmentRow(t *testing.T, flag domainshared.Option[bool]) (string, 
 	})
 }
 
-// renderMessageRow shows one synthetic message whose metadata is shaped by
-// shape, and returns the row's accessible description and its pixels.
 func renderMessageRow(t *testing.T, shape func(domainmail.MessageMetadata) domainmail.MessageMetadata) (string, *image.RGBA) {
 	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())

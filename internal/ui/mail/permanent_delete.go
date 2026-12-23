@@ -23,33 +23,30 @@ const (
 	permanentDeleteKept    = "The message was not deleted. It is still in Deleted Items."
 )
 
-// permanentDeleteTarget is a message a permanent delete was sent for.
 type permanentDeleteTarget struct {
 	folder    domainmail.FolderReference
 	messageID domainshared.MessageID
 }
 
-// permanentDeleteState holds the confirmation dialog and the one delete whose
-// outcome is unknown. The folder write marker blocks every other write in
-// Deleted Items until the next sync decides it.
+// permanentDeleteState holds the confirmation and the one delete whose outcome
+// is unknown. The folder write marker blocks every other write in Deleted Items
+// until the next sync decides it.
 type permanentDeleteState struct {
 	confirmOpen bool
 	target      permanentDeleteTarget
 	unresolved  *permanentDeleteTarget
-	// kept is the message a sync found still cached after an unknown outcome:
-	// the delete did not happen. The notice shows in any folder and goes away
-	// when the user opens that folder again or starts another permanent delete.
+	// kept is the message a sync found still cached after an unknown outcome,
+	// so it was not deleted. Its notice shows in any folder until the user
+	// opens that folder again or starts another permanent delete.
 	kept *permanentDeleteTarget
-	// seq numbers the permanent deletes and cache reads that decide an unknown
-	// outcome. A read that returns after a newer one started describes an
-	// operation the user has since replaced, so its answer is dropped.
+	// seq numbers the permanent deletes and the cache reads that decide an
+	// unknown outcome. A read that returns after a newer one started is
+	// dropped.
 	seq uint64
 }
 
-// beginOperation marks that the user started a new permanent delete.
 func (s *permanentDeleteState) beginOperation() { s.seq++ }
 
-// beginReconciliation numbers one cache read that decides an unknown outcome.
 func (s *permanentDeleteState) beginReconciliation() uint64 {
 	s.seq++
 	return s.seq
@@ -68,9 +65,8 @@ func (v *View) selectedFolderIsDeletedItems() bool {
 	return false
 }
 
-// permanentDeleteCommands offers the action for a cached message in Deleted
-// Items. It is secondary so that a short bar moves it into the overflow menu
-// before the ordinary commands.
+// permanentDeleteCommands marks the command secondary, so a short bar moves it
+// into the overflow menu before the ordinary commands.
 func (v *View) permanentDeleteCommands(msgID domainshared.MessageID) []components.Command {
 	if !v.mailCaps().Supports(domainaccount.MailActionPermanentDelete) || !v.selectedFolderIsDeletedItems() {
 		return nil
@@ -102,8 +98,8 @@ func (v *View) askPermanentDelete() {
 	v.permanentDelete.confirmOpen = true
 }
 
-// buildPermanentDeleteDialog asks for confirmation. MyGo focuses the last
-// button that is not destructive, so Enter and Escape both keep the message.
+// buildPermanentDeleteDialog relies on MyGo focusing the last button that is
+// not destructive, so Enter and Escape both keep the message.
 func (v *View) buildPermanentDeleteDialog() {
 	v.alert(
 		func() bool { return v.permanentDelete.confirmOpen && v.showsDialogs() },
@@ -169,10 +165,10 @@ func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appma
 	}
 }
 
-// reconcilePermanentDelete runs after a sync that completed every folder
-// round, in whatever folder the user is looking at. It asks the cache, not the
-// visible list, whether the message is still there: a message the delta
-// removed is gone, one still cached was not deleted.
+// reconcilePermanentDelete is for after a sync that completed every folder
+// round. It asks the cache, not the visible list, because the user may be in
+// another folder: a message the delta removed is gone, one still cached was not
+// deleted.
 func (v *View) reconcilePermanentDelete() {
 	target := v.permanentDelete.unresolved
 	v.permanentDelete.unresolved = nil
@@ -188,9 +184,9 @@ func (v *View) reconcilePermanentDelete() {
 	}()
 }
 
-// settlePermanentDeleteReconciliation applies the answer of the cache read
-// numbered seq. A newer delete or read supersedes it. A failed read decides
-// nothing: the outcome stays unresolved for the next completed sync.
+// settlePermanentDeleteReconciliation drops the answer of read seq when a newer
+// delete or read supersedes it. A failed read decides nothing: the outcome
+// stays unresolved for the next completed sync.
 func (v *View) settlePermanentDeleteReconciliation(seq uint64, target permanentDeleteTarget, still bool, readErr error) {
 	if seq != v.permanentDelete.seq {
 		return
@@ -216,8 +212,6 @@ func permanentDeleteFailureMessage(err error) string {
 	return deleteFailureMessage("Couldn't delete the message permanently.", err)
 }
 
-// deleteFailureMessage prefixes the provider's reason when it is one the user
-// can act on, and otherwise points at the connection.
 func deleteFailureMessage(prefix string, err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrAccessDenied), errors.Is(err, appshared.ErrSignInRequired),

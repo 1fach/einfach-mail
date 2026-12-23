@@ -10,7 +10,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// writeLog records the writes that reach the provider.
 type writeLog struct {
 	mu      sync.Mutex
 	methods []string
@@ -32,7 +31,7 @@ func (l *writeLog) all() []string {
 	return slices.Clone(l.methods)
 }
 
-// TestARepeatedMessageCommandDispatchesOnce runs the handler of a command twice
+// TestARepeatedMessageCommandDispatchesOnce runs a command's handler twice
 // before the window draws again, as two fast clicks do, and once more while the
 // write is in flight.
 func TestARepeatedMessageCommandDispatchesOnce(t *testing.T) {

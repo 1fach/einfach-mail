@@ -33,8 +33,6 @@ type classificationHarness struct {
 	tt *ui.Tester
 }
 
-// newClassificationHarness caches an Inbox with one Focused, one unclassified
-// and one unread Other message, and waits for the first sync.
 func newClassificationHarness(t *testing.T, caps domainaccount.Capabilities) *classificationHarness {
 	t.Helper()
 	return newSizedClassificationHarness(t, caps, 1600, 800)
@@ -91,8 +89,8 @@ func (h *classificationHarness) clickButton(t *testing.T, label string) {
 	clickCommandBarAction(t, h.tt, label)
 }
 
-// viewCommand finds the reader command called label in the view's own command
-// list, which drives the glass capsules, the More menu and the row menu alike.
+// viewCommand reads the view's own command list, which drives the capsules, the
+// More menu and the row menu alike.
 func viewCommand(v *View, label string) (components.Command, bool) {
 	for _, cmd := range v.messageCommands() {
 		if cmd.Label == label {
@@ -102,8 +100,8 @@ func viewCommand(v *View, label string) (components.Command, bool) {
 	return components.Command{}, false
 }
 
-// requireCommandDisabled checks a reader command is shown disabled, whether it
-// sits in the toolbar or has folded into the More menu.
+// requireCommandDisabled also finds a command that has folded into the More
+// menu.
 func requireCommandDisabled(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	if info, ok := readerButton(tt, label); ok {
@@ -442,8 +440,7 @@ func (h *classificationHarness) setReadState(state domainmail.ReadState) {
 	h.tt.Frame()
 }
 
-// Only a tab the user is not on carries the dot: the selected tab already
-// shows its mail, so a dot on it would say nothing.
+// The selected tab already shows its mail, so a dot on it would say nothing.
 func TestOnlyAnUnselectedOtherTabWithUnreadMailShowsTheUnreadDot(t *testing.T) {
 	h := newClassificationHarness(t, fullCaps())
 	withUnread := tabPixels(t, h, "Other")

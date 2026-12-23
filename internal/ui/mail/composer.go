@@ -69,7 +69,6 @@ const (
 	composerDraftDiscarded
 )
 
-// recipientsPhase is how far loading a reply-all or forward source context got.
 type recipientsPhase int
 
 const (
@@ -79,9 +78,9 @@ const (
 	recipientsFailed
 )
 
-// composerState is one message being written. The signals hold what its fields
-// edit and are the only copy, so that what the user typed is safe from
-// background results and from the pane moving to another window or size.
+// composerState is one message being written. Its signals are the only copy of
+// what the fields edit, so typed text is safe from background results and from
+// the pane moving to another window or size.
 type composerState struct {
 	to, cc, bcc, subject, body *ui.Signal[string]
 
@@ -99,27 +98,25 @@ type composerState struct {
 	inFlight       bool
 	session        uint64
 
-	// verifiedSenders is the account's mailbox address followed by its aliases,
-	// and is set only when the provider can send from an alias. fromChoice is
-	// the address the From picker holds; the mailbox address, the first entry,
-	// is the default and sends with no chosen sender.
+	// verifiedSenders is the mailbox address followed by its aliases, set only
+	// when the provider can send from an alias. fromChoice is the From picker's
+	// address. The first entry is the default and sends with no chosen sender.
 	verifiedSenders []domainmail.Recipient
 	fromChoice      *ui.Signal[string]
 
-	// recipients is the reply-all load state; replyAllRecipients is the set the
-	// user is shown and that is sent, valid only when recipients is ready.
+	// recipients is the reply-all load state. replyAllRecipients is what the
+	// user is shown and what is sent, valid only when recipients is ready.
 	recipients         recipientsPhase
 	replyAllRecipients domainmail.ReplyAllRecipients
 	// forwardOmitsAttachments is set when the provider's forward drops the
-	// source's attachments; forwardCheckFailed when that could not be read.
+	// source's attachments, and forwardCheckFailed when that could not be read.
 	forwardOmitsAttachments bool
 	forwardCheckFailed      bool
 
-	// draft is the draft on the server the composer is bound to once bound.
-	// Its content is what the server holds, so an edit is a save only when it
-	// differs. serverDirty is set when the composer changed the server's
-	// drafts, and closing it then syncs the lists. confirmDiscard is the
-	// Discard draft confirmation.
+	// draft is the server draft the composer is bound to once bound. It holds
+	// the server's content, so an edit is saved only when it differs.
+	// serverDirty means the composer changed the server's drafts, so closing it
+	// syncs the lists.
 	draft          domainmail.VersionedServerDraft
 	bound          bool
 	serverDirty    bool
@@ -129,11 +126,8 @@ type composerState struct {
 	attachPicking bool
 	attachErr     string
 
-	// richMode composes in the rich text editor, whose document is richDoc.
-	// body is the plain-text field's text and is not kept up to date while
-	// richMode is set. formatChoice is the format switcher's selection.
-	// confirmPlain is the Switch to plain text confirmation. linkOpen shows the
-	// link row, which edits linkURL and shows linkErr.
+	// richMode means the message is in richDoc. body, the plain-text field's
+	// text, is then not kept up to date.
 	richMode     bool
 	richDoc      *richtext.Document
 	richScroll   *ui.ScrollState
@@ -144,8 +138,8 @@ type composerState struct {
 	linkErr      string
 
 	// caretToStart asks the body field to put its caret before the inserted
-	// signature, so the user types above it. signedBody is the body as inserted;
-	// once it differs the user has edited it and the field is left alone.
+	// signature. signedBody is the body as inserted. Once it differs, the field
+	// is left alone.
 	caretToStart bool
 	signedBody   string
 }
@@ -233,8 +227,6 @@ func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.M
 	v.loadReplyContext(cs)
 }
 
-// loadReplyContext reads the source's addressing off the UI thread, then
-// computes the reply-all recipients the composer shows and sends.
 func (v *View) loadReplyContext(cs *composerState) {
 	if v.workflow == nil {
 		cs.recipients = recipientsFailed
@@ -260,9 +252,8 @@ func (v *View) loadReplyContext(cs *composerState) {
 	}()
 }
 
-// applyReplyContext records a loaded context. Without a known own address the
-// account could not be excluded from a reply all, so that case fails closed.
-// The account's aliases are excluded like its own address.
+// applyReplyContext fails closed without a known own address, because the
+// account could not be excluded from a reply all. Aliases are excluded too.
 func (cs *composerState) applyReplyContext(
 	replyContext domainmail.ReplyContext,
 	loadErr error,
@@ -387,16 +378,10 @@ func (v *View) composerFieldsDisabled() bool {
 	}
 }
 
-// inlineComposerOpen reports whether the composer sits in the reading pane's
-// slot: it is open and has not been popped out into its own window.
 func (v *View) inlineComposerOpen() bool {
 	return v.composer != nil && v.composer.open && v.composerWindow == nil
 }
 
-// buildComposerPane builds the composer as an opaque card: a header strip that
-// names it and moves it between the reading pane and its own window, the
-// scrolling form, and the footer with the draft note and the actions. compact
-// puts the sidebar toggle at the start of the strip, as the reader's strip does.
 func (v *View) buildComposerPane(compact bool) {
 	opened := func() *composerState {
 		if v.composer == nil || !v.composer.open {
@@ -428,8 +413,6 @@ func (v *View) buildComposerPane(compact bool) {
 	})
 }
 
-// buildComposerHeader builds the composer's 52 px strip: its title, and the
-// window action, Pop out in the reading pane and Dock back in its own window.
 func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 	ui.Row().Key("mail-composer-header").
 		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceL, 0, theme.SpaceL), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
@@ -455,16 +438,14 @@ func (v *View) buildComposerHeader(cs *composerState, compact bool) {
 		})
 }
 
-// buildComposerDialogs builds the confirmations of the composer's window: the
-// discard of a server draft and the loss of rich text formatting. They render
-// in whichever window hosts the composer.
+// buildComposerDialogs builds into whichever window hosts the composer.
 func (v *View) buildComposerDialogs() {
 	v.buildDiscardDraftDialog()
 	v.buildPlainTextSwitchDialog()
 }
 
-// buildPendingSendRecoveryBanner explains an unresolved send and offers the
-// step that clears it, which sends nothing.
+// buildPendingSendRecoveryBanner's step to clear an unresolved send sends
+// nothing.
 func (v *View) buildPendingSendRecoveryBanner(cs *composerState) {
 	p := theme.Of()
 	// pending outlasts v.pendingSend for the bindings of a banner that is going.
@@ -501,7 +482,6 @@ func (v *View) buildPendingSendRecoveryBanner(cs *composerState) {
 	})
 }
 
-// pendingSendLine is one line of what is known about an unresolved send.
 type pendingSendLine struct {
 	text  string
 	muted bool
@@ -620,8 +600,8 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 	}).Key("mail-composer-form")
 }
 
-// ccBccPlaceholder says who may use Cc and Bcc: a plain send takes one
-// recipient, while a saved draft keeps any number.
+// ccBccPlaceholder reflects that a plain send takes one recipient, while a
+// saved draft keeps any number.
 func ccBccPlaceholder(draftsEnabled bool) string {
 	if draftsEnabled {
 		return "Optional (saved with the draft; sending needs a saved draft)"
@@ -674,9 +654,8 @@ func senderOptions(senders []domainmail.Recipient) []string {
 	return options
 }
 
-// chosenSender is the alias the From picker holds. It is none for the mailbox
-// address, which is every send's default, so a primary-address send carries no
-// From at all.
+// chosenSender is none for the mailbox address, so a primary-address send
+// carries no From at all.
 func (cs *composerState) chosenSender() domainshared.Option[domainmail.Recipient] {
 	for i, sender := range cs.verifiedSenders {
 		if i > 0 && sender.Value() == cs.fromChoice.Peek() {
@@ -686,8 +665,6 @@ func (cs *composerState) chosenSender() domainshared.Option[domainmail.Recipient
 	return domainshared.None[domainmail.Recipient]()
 }
 
-// withChosenSender sends draft from the alias the From picker holds, and
-// returns it unchanged for the mailbox address.
 func withChosenSender[D any](cs *composerState, draft D, withFrom func(D, domainmail.Recipient) D) D {
 	if from, ok := cs.chosenSender().Get(); ok {
 		return withFrom(draft, from)
@@ -734,7 +711,6 @@ func (v *View) buildComposerDisclaimer(cs *composerState) {
 	})).Style(mutedCaption)
 }
 
-// plainDisclaimer says what a plain-text message contains and what the app keeps.
 func plainDisclaimer(mode composerMode, draftsEnabled bool) string {
 	switch {
 	case mode == composerReply:
@@ -750,7 +726,6 @@ func plainDisclaimer(mode composerMode, draftsEnabled bool) string {
 	}
 }
 
-// richDisclaimer says what a rich text message contains and what the app keeps.
 func richDisclaimer(mode composerMode) string {
 	const policy = " Rich text is sent as sanitized HTML with no images or other remote content, and links must use https or mailto. The app saves no message body in its local send status."
 	switch mode {
@@ -765,8 +740,6 @@ func richDisclaimer(mode composerMode) string {
 	}
 }
 
-// composerStatusNotice says what became of the last action, with the step that
-// resolves it, if there is one.
 func (v *View) composerStatusNotice(cs *composerState) (components.InfoBarSpec, bool) {
 	msg, tone, alert, actionKind := v.composerStatusDetails(cs)
 	spec := components.InfoBarSpec{
@@ -865,18 +838,12 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	}
 }
 
-// plainDraftNote says why Save draft is off in Rich text or with attachments.
 const plainDraftNote = "Drafts save in Plain text without attachments."
 
-// draftNoteVisible reports whether the footer explains that a draft cannot be
-// saved: the account keeps drafts, and Rich text or an attachment rules it out.
 func (v *View) draftNoteVisible(cs *composerState) bool {
 	return v.draftWritesSupported() && cs.mode == composerNewMessage && (cs.richMode || len(cs.attachments) > 0)
 }
 
-// buildComposerActions builds the footer: the one-line draft note, then
-// Discard (Discard draft and Close for a draft on the server), Save draft and
-// Send.
 func (v *View) buildComposerActions(cs *composerState) {
 	discarded := func() bool { return cs.status == composerDraftDiscarded }
 	canSubmit := func() bool {

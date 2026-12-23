@@ -15,7 +15,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// richCapabilities is a Graph-like account that sends HTML and saves drafts.
 func richCapabilities(excluded ...domainaccount.MailAction) domainaccount.Capabilities {
 	var actions []domainaccount.MailAction
 next:
@@ -45,15 +44,13 @@ next2:
 	).WithWritePermissionReview()
 }
 
-// newRichHarness opens the seeded message of a harness with a signature and
-// returns it with its tester.
 func newRichHarness(t *testing.T, signature string, excluded ...domainaccount.MailAction) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
 	return newSeededRichHarness(t, signature, nil, excluded...)
 }
 
-// newSeededRichHarness is newRichHarness with seed run on the harness before
-// the view loads, so the view finds what seed stored.
+// newSeededRichHarness runs seed before the view loads, so the view finds what
+// seed stored.
 func newSeededRichHarness(t *testing.T, signature string, seed func(*mailTestHarness), excluded ...domainaccount.MailAction) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
 	h := newMailTestHarness(t, richCapabilities(excluded...))
@@ -77,7 +74,6 @@ func newSeededRichHarness(t *testing.T, signature string, seed func(*mailTestHar
 	return h, tt
 }
 
-// switchToRich picks Rich text in the open composer.
 func switchToRich(t *testing.T, h *mailTestHarness, tt *ui.Tester) *composerState {
 	t.Helper()
 	if err := tt.Click("Rich text"); err != nil {
@@ -532,7 +528,6 @@ func TestRichSendNeedsSendHTMLAtTheWorkflow(t *testing.T) {
 	cs.to.Set("bob@example.test")
 	cs.subject.Set("Rich")
 	cs.richDoc.SetText(richtext.NewText("Hello"))
-	// The provider drops HTML after the composer offered it.
 	h.provider.Capabilities = richCapabilities(domainaccount.MailActionSendHTML).Mail()
 	h.view.commit(h.view.submitComposer)
 	waitMailUntil(t, tt, func() bool { return cs.status != composerSending }, "send settled")
@@ -592,7 +587,6 @@ func TestLateSignatureFillsAnEmptyRichDocumentOnce(t *testing.T) {
 		t.Fatal("the signature was added twice")
 	}
 
-	// Text the user already typed is never overwritten.
 	cs.richDoc.SetText(richtext.NewText("mine"))
 	h.view.commit(func() { h.view.settleSignature(cs) })
 	if got := cs.richDoc.Text().PlainText(); got != "mine" {
@@ -621,15 +615,11 @@ func TestRichSendKeepsTheMarkerRules(t *testing.T) {
 	}
 }
 
-// richControlNames are the controls that must go inert together with the body:
-// the format switcher, the toolbar and the link row.
 var richControlNames = []string{
 	"Plain text", "Rich text", "Bold", "Italic", "Underline", "Strikethrough", "Code",
 	"Bulleted list", "Numbered list", "Quote", "Link", "Link address", "Apply", "Remove",
 }
 
-// requireRichControls checks every rich control is shown, and is disabled or
-// enabled as want says, and that the editor is read-only exactly when disabled.
 func requireRichControls(t *testing.T, tt *ui.Tester, disabled bool) {
 	t.Helper()
 	tt.Frame()
@@ -660,8 +650,6 @@ func requireRichControls(t *testing.T, tt *ui.Tester, disabled bool) {
 	}
 }
 
-// openRichLinkRowOnALink leaves the link row open on linked text, so Apply and
-// Remove are both shown.
 func openRichLinkRowOnALink(t *testing.T, h *mailTestHarness, tt *ui.Tester, cs *composerState) {
 	t.Helper()
 	cs.richDoc.SetText(richtext.NewText("Hello world"))
@@ -706,8 +694,6 @@ func TestRichControlsGoInertWhileASendIsUnresolved(t *testing.T) {
 	requireRichEditorRefusesInput(t, h, tt, cs)
 }
 
-// requireRichEditorRefusesInput types into the editor and presses the link
-// shortcut. A read-only editor keeps its document and opens no link row.
 func requireRichEditorRefusesInput(t *testing.T, h *mailTestHarness, tt *ui.Tester, cs *composerState) {
 	t.Helper()
 	h.view.commit(cs.closeRichLink)

@@ -15,8 +15,6 @@ import (
 
 const testToggleLabel = "Toggle test sidebar"
 
-// withSidebarToggle makes the view build a sidebar toggle in its list header,
-// as the workspace's Mail pane does.
 func withSidebarToggle(h *mailTestHarness) {
 	h.view.opts.BuildSidebarToggle = func() {
 		ui.Button("").Key("test-sidebar-toggle").Label(testToggleLabel)
@@ -172,7 +170,7 @@ func TestOnlyTheInboxSetsTheWorkspaceUnreadDot(t *testing.T) {
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
 
-	// Drafts and Junk Email hold unread mail; only the Inbox counts.
+	// Drafts and Junk Email hold unread mail. Only the Inbox counts.
 	folders := make([]domainmail.Folder, 0, len(h.view.folders))
 	for _, f := range h.view.folders {
 		if kind, ok := f.Kind().Get(); ok && kind == domainmail.FolderKindInbox {

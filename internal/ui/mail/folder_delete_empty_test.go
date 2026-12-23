@@ -15,8 +15,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// accessNamed finds a control by its accessible name whatever its role: an
-// enabled Options button is a menu button, a disabled one a plain button.
+// accessNamed matches any role, because an enabled Options button is a menu
+// button and a disabled one a plain button.
 func accessNamed(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
 	for _, info := range tt.AccessAll() {
 		if info.Name == name {
@@ -26,7 +26,6 @@ func accessNamed(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
 	return ui.AccessInfo{}, false
 }
 
-// openFolderMenu opens the Options menu of the folder row and returns its items.
 func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	t.Helper()
 	if err := tt.Click("Options for " + folder); err != nil {
@@ -35,8 +34,6 @@ func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	return shownMenu(tt)
 }
 
-// folderMenuOffers reports whether the folder's Options menu lists item. A folder
-// without an Options button offers nothing.
 func folderMenuOffers(t *testing.T, tt *ui.Tester, folder, item string) bool {
 	t.Helper()
 	if _, ok := accessNamed(tt, "Options for "+folder); !ok {
@@ -57,7 +54,6 @@ func chooseFolderMenuItem(t *testing.T, tt *ui.Tester, folder, item string) {
 	}
 }
 
-// addFolderBelowDeletedItems makes the account hold a folder inside Deleted Items.
 func (h *mailTestHarness) addFolderBelowDeletedItems(name string) {
 	ref := applicationtest.FolderRef(h.accountID, "trashed")
 	folder := makeTestFolder(ref, &h.deletedRef, name, domainshared.None[domainmail.FolderKind](), 0)
@@ -307,8 +303,8 @@ func TestEmptyFolderNoticeOfAnUnsettledEmptyRetiresAfterASync(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return h.view.syncStatus == syncUpToDate && !tt.HasText(emptyFolderUnknown) }, "the notice retired by a complete sync")
 }
 
-// gatedRename blocks the provider's folder write until release is closed so a
-// dialog can be dismissed while the request is in flight.
+// gatedFolderWrite holds the provider's folder write, so a dialog can be
+// dismissed while the request is in flight.
 func gatedFolderWrite(h *mailTestHarness) (release func()) {
 	gate := make(chan struct{})
 	var once sync.Once
@@ -387,8 +383,6 @@ func TestFolderWriteRefusalsAreExplained(t *testing.T) {
 	}
 }
 
-// Deleted Items keeps its marker after an empty moved messages into it, so a
-// second empty waits for the sync that lists them.
 func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	tt := newTester(t, h.renderShell, 1280, 800)
@@ -414,9 +408,8 @@ func TestEmptyFolderWaitsForASyncAfterAnEmptyAndIsOfferedAgainAfterIt(t *testing
 	chooseFolderMenuItem(t, tt, "Alpha", emptyFolderMenuLabel)
 }
 
-// emptyFolderChoosable reports whether Empty folder… can be chosen for the
-// folder now, and dismisses whatever the attempt opened. A disabled item is
-// listed by the menu but cannot be chosen.
+// emptyFolderChoosable dismisses whatever the attempt opened. A disabled item
+// is listed by the menu but cannot be chosen.
 func emptyFolderChoosable(t *testing.T, h *mailTestHarness, tt *ui.Tester, folder string) bool {
 	t.Helper()
 	openFolderMenu(t, tt, folder)

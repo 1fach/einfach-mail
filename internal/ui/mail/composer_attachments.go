@@ -170,8 +170,8 @@ func (v *View) buildComposerAttachmentRow(cs *composerState, f SelectedLocalFile
 		})
 }
 
-// composerAttachmentRowKey derives a widget key from the attachment's local path
-// so removing an earlier row never shifts the keys (and focus/state) of later rows.
+// composerAttachmentRowKey derives the key from the path, so removing an
+// earlier row does not shift the focus and state of later rows.
 func composerAttachmentRowKey(session uint64, path string) string {
 	sum := sha256.Sum256([]byte(path))
 	return fmt.Sprintf("mail-composer-att-%d-%s", session, hex.EncodeToString(sum[:6]))

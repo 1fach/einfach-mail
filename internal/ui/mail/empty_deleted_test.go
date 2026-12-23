@@ -15,8 +15,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// seedExtraDeleted caches n more synthetic messages in Deleted Items before the
-// harness syncs and opens the folder.
 func (h *mailTestHarness) seedExtraDeleted(n int) {
 	for i := range n {
 		id := fmt.Sprintf("extra-%d", i)
@@ -60,8 +58,6 @@ func TestEmptyDeletedItemsIsOfferedOnlyInDeletedItemsWithTheCapability(t *testin
 	}
 }
 
-// The action belongs to the folder, not to a message: it shows before any
-// message is selected.
 func TestEmptyDeletedItemsDoesNotNeedASelectedMessage(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	tt := newTester(t, h.renderShell, 1600, 800)
@@ -94,8 +90,8 @@ func TestEmptyDeletedItemsConfirmationStatesTheStakesAndDefaultsToCancel(t *test
 	for _, want := range []string{
 		"This cannot be undone.",
 		"Subfolders and their messages are not deleted.",
-		"This device lists 3 messages", // the cached count, named as such
-		"the server may hold more",     // and said to differ from the server's
+		"This device lists 3 messages",
+		"the server may hold more",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the confirmation does not say %q", want)
@@ -104,7 +100,7 @@ func TestEmptyDeletedItemsConfirmationStatesTheStakesAndDefaultsToCancel(t *test
 	if h.provider.Count("EmptyFolder") != 0 {
 		t.Fatal("opening the dialog sent a request")
 	}
-	// The default focus is Cancel: Enter dismisses and deletes nothing.
+	// The default focus is Cancel, so Enter dismisses and deletes nothing.
 	tt.Key(0, ui.KeyEnter)
 	waitMailUntil(t, tt, func() bool { return !tt.HasText("This cannot be undone.") }, "dialog closed")
 	if got := h.provider.Count("EmptyFolder"); got != 0 {
@@ -165,7 +161,6 @@ func TestEmptyDeletedItemsConfirmedSendsOneRequestAndClearsTheList(t *testing.T)
 	}
 }
 
-// Progress is a notice and the window keeps rendering while the request runs.
 func TestEmptyDeletedItemsShowsProgressWhileTheRequestRunsAndStaysResponsive(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -215,7 +210,6 @@ func TestEmptyDeletedItemsUncertainOutcomeKeepsMessagesAndSaysSo(t *testing.T) {
 	if !h.cache.WriteMarker(h.deletedRef) {
 		t.Fatal("an uncertain empty cleared the recovery marker")
 	}
-	// No second dispatch is possible until a sync decides: the command is blocked.
 	if info, ok := accessNamed(tt, "Options for Deleted Items"); !ok || !info.Disabled {
 		t.Fatal("the Deleted Items menu must stay disabled until a sync decides the first empty")
 	}
@@ -285,7 +279,6 @@ func TestEmptyDeletedItemsPartialResultReportsEveryCount(t *testing.T) {
 	}
 }
 
-// The sync after an unsettled empty decides it and retires the notice.
 func TestEmptyDeletedItemsSyncThatRemovedTheMessagesRetiresTheNotice(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.EmptyFolderFn = func() (appmail.EmptyFolderReport, error) {

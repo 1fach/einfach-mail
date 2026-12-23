@@ -52,8 +52,8 @@ func TestALongListBuildsTheRowsInViewAndEndFocusesTheLast(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return tt.Focused(last) }, "End to focus the last message")
 }
 
-// TestAChangeToOneMessageKeepsEveryRow checks that a flag, a read state and a
-// sync leave the rows, the scroll position, the selection and the focus.
+// TestAChangeToOneMessageKeepsEveryRow also checks that the scroll position,
+// the selection and the focus stay.
 func TestAChangeToOneMessageKeepsEveryRow(t *testing.T) {
 	h, tt := longListHarness(t)
 	const at = 40
@@ -111,8 +111,7 @@ func TestAChangeToOneMessageKeepsEveryRow(t *testing.T) {
 	}
 }
 
-// disturb does to an open composer all that must not touch its text: results,
-// a sync and a resize across the compact width.
+// disturb does everything that must not touch an open composer's text.
 func disturb(t *testing.T, h *popoutHarness, tt *ui.Tester) {
 	t.Helper()
 	h.view.postUI(func() { h.view.signatureLoaded = true })

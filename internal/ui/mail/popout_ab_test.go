@@ -15,7 +15,6 @@ import (
 // main window. A write started from the reader window finishes on the main
 // surface, and none of its completions may touch B.
 
-// popoutAB pops r1 out and opens r2 in the main reading pane.
 func popoutAB(t *testing.T, h *popoutHarness) *fakePopoutWindow {
 	t.Helper()
 	w := poppedReader(t, h)
@@ -23,7 +22,6 @@ func popoutAB(t *testing.T, h *popoutHarness) *fakePopoutWindow {
 	return w
 }
 
-// requireMainKeepsB fails unless the main reading pane still shows message B.
 func requireMainKeepsB(t *testing.T, h *popoutHarness) {
 	t.Helper()
 	h.tt.Frame()

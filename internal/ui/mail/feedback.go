@@ -13,20 +13,17 @@ import (
 )
 
 // Feedback comes in two tiers. A result the user needs only to see, and a
-// failure that definitely changed nothing, go to the window's status toast: one
-// frosted pill that goes by itself, offers at most one real follow-up and never
-// an Undo. Whatever the user must act on stays in an inline banner that has no
-// close button and no timeout: an uncertain write, a first sync, a sign-in or
-// permission problem. Nothing is ever retried for the user.
+// failure that definitely changed nothing, go to the status toast, which goes
+// by itself, offers at most one follow-up and never an Undo. Whatever the user
+// must act on (an uncertain write, a first sync, a sign-in or permission
+// problem) stays in an inline banner with no close button and no timeout.
+// Nothing is ever retried for the user.
 
-// notify queues a status toast for the main window. A later one replaces it,
-// because the window shows one at a time.
+// notify queues a status toast for the main window, replacing an earlier one.
 func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
 }
 
-// notifyMoved says a message moved, with the one follow-up that is real: showing
-// the folder it went to.
 func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
 	v.notify(components.StatusToastSpec{
 		Kind:        components.StatusSuccess,
@@ -36,11 +33,9 @@ func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
 	})
 }
 
-// showInFolderLabel is the follow-up of a toast that says where something went.
 const showInFolderLabel = "Show in folder"
 
-// buildToasts shows each queued status toast in the window being built, the main
-// one, whichever window the result came from.
+// buildToasts builds in the main window, whichever window the result came from.
 func (v *View) buildToasts() {
 	queued := live(v, func() *components.StatusToastSpec { return v.pendingToast })
 	ui.Watch(queued, func(spec, _ *components.StatusToastSpec) {
@@ -88,8 +83,7 @@ func (v *View) announceWrite(st *messageWriteStatus) {
 	v.notify(components.StatusToastSpec{Kind: kind, Message: st.message})
 }
 
-// announceFolderFeedback moves a finished folder change to the toast. A change
-// that needs a permission review stays inline.
+// announceFolderFeedback keeps a change that needs a permission review inline.
 func (v *View) announceFolderFeedback() {
 	if v.folderFeedbackMsg == "" || v.folderCreate.open || v.folderRename.open || v.folderMove.open || v.folderFeedbackPerm || v.folderFeedbackPersist {
 		return
@@ -102,9 +96,8 @@ func (v *View) announceFolderFeedback() {
 	v.folderFeedbackMsg, v.folderFeedbackAlert = "", false
 }
 
-// confirmFolderChange records a folder change the server confirmed. It
-// replaces any earlier notice, including one that stayed inline, so the
-// success reaches the toast.
+// confirmFolderChange replaces any earlier notice, including one that stayed
+// inline, so the success reaches the toast.
 func (v *View) confirmFolderChange(message string) {
 	v.folderFeedbackMsg = message
 	v.folderFeedbackAlert = false
@@ -112,9 +105,8 @@ func (v *View) confirmFolderChange(message string) {
 	v.folderFeedbackPersist = false
 }
 
-// announceEmptied moves a folder that was emptied with nothing left to
-// reconcile to the toast. A partial or unreconciled empty stays inline, since it
-// blocks further writes until a sync.
+// announceEmptied keeps a partial or unreconciled empty inline, since it blocks
+// further writes until a sync.
 func (v *View) announceEmptied(n *emptyDeletedNotice, visible bool) {
 	if n.announced || !visible || n.kind != writeConfirmed || n.alert || n.message == "" {
 		return
@@ -126,9 +118,9 @@ func (v *View) announceEmptied(n *emptyDeletedNotice, visible bool) {
 	v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: n.message})
 }
 
-// persistentFailure reports whether a failed write must stay in an inline
-// notice: the server may or may not have applied it, or the user has to sign in
-// or review permissions before another try can work.
+// persistentFailure reports a failed write that must stay inline: the server
+// may or may not have applied it, or the user has to sign in or review
+// permissions before another try can work.
 func persistentFailure(err error) bool {
 	return errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown) ||
 		errors.Is(err, appshared.ErrSignInRequired) ||
@@ -136,7 +128,6 @@ func persistentFailure(err error) bool {
 		errors.Is(err, appmail.ErrFolderHierarchyChanged)
 }
 
-// tabFor is the Inbox tab a classification belongs to.
 func tabFor(target domainmail.InferenceClassification) inboxTab {
 	if target == domainmail.InferenceClassificationOther {
 		return inboxTabOther

@@ -18,7 +18,6 @@ const (
 	supportAddress = "support@example.test"
 )
 
-// aliasCapabilities is every mail action the harness offers plus sending from an alias.
 func aliasCapabilities(without ...domainaccount.MailAction) domainaccount.Capabilities {
 	var actions []domainaccount.MailAction
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {
@@ -33,7 +32,6 @@ func aliasCapabilities(without ...domainaccount.MailAction) domainaccount.Capabi
 	).WithWritePermissionReview()
 }
 
-// composerOpener opens one of the four composers and returns the label of the button that sends it.
 type composerOpener struct {
 	name string
 	open func(t *testing.T, h *mailTestHarness, tt *ui.Tester) (sendLabel string)
