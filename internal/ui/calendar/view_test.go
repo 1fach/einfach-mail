@@ -18,6 +18,7 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -40,6 +41,8 @@ type harness struct {
 	cal         *View
 	tt          *ui.Tester
 	permissions []appaccount.PermissionRequest
+	// toggles counts the presses of the sidebar toggle the view builds in its header.
+	toggles int
 }
 
 // newHarness builds a Graph-shaped account, which can review permissions.
@@ -93,6 +96,11 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 		Workflow:          workflow,
 		RequestPermission: func(r appaccount.PermissionRequest) { h.permissions = append(h.permissions, r) },
 		Clock:             &clock,
+		BuildSidebarToggle: func(c *ui.Context) {
+			components.GlassIconButton(c, components.GlassPillAction{
+				ID: "sidebar-toggle", Label: "Hide sidebar", Icon: icons.SidebarCollapse, OnClick: func() { h.toggles++ },
+			})
+		},
 	})
 	// The tester renders a frame as it starts, before it can be given a
 	// region, so the view is not built until the region is set.
@@ -106,6 +114,7 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
 			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
 		})
+		components.FeedbackHost(c)
 	}, width, height, opts)
 	h.tt.SetRegion(region)
 	regionSet = true
