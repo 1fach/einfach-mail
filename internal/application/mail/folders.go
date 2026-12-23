@@ -12,9 +12,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListFolderMoveDestinations returns the cached folders that source can move
-// below: visible ordinary folders outside source's subtree whose cached
-// placement matches a fresh provider hierarchy.
+// ListFolderMoveDestinations returns cached folders whose placement matches a
+// fresh provider hierarchy.
 func (w *MailWorkflow) ListFolderMoveDestinations(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -54,12 +53,9 @@ func (w *MailWorkflow) ListFolderMoveDestinations(
 	return destinations, nil
 }
 
-// CreateFolder creates a folder below a visible ordinary parent, or below
-// the mailbox root.
-//
-// The request is validated against a fresh hierarchy before and after the
-// account reservation. A confirmed change is followed by an account sync;
-// an uncertain one blocks mail writes until a sync succeeds.
+// CreateFolder validates the request against a fresh hierarchy before and after
+// the account reservation. A confirmed change is followed by an account sync. An
+// uncertain one blocks mail writes until a sync succeeds.
 func (w *MailWorkflow) CreateFolder(ctx context.Context, request FolderCreateRequest) (FolderMutationOutcome, error) {
 	parent, hasParent := request.Parent.Get()
 	if hasParent {
@@ -82,7 +78,6 @@ func (w *MailWorkflow) CreateFolder(ctx context.Context, request FolderCreateReq
 	return w.finishFolderWrite(ctx, reservation, reference, err)
 }
 
-// RenameFolder renames a visible ordinary folder that has no mailbox role.
 func (w *MailWorkflow) RenameFolder(ctx context.Context, request FolderRenameRequest) (FolderMutationOutcome, error) {
 	if err := w.ensureFolderAccount(request.Folder); err != nil {
 		return FolderMutationOutcome{}, err
@@ -106,8 +101,6 @@ func (w *MailWorkflow) RenameFolder(ctx context.Context, request FolderRenameReq
 	return w.finishFolderWrite(ctx, reservation, reference, err)
 }
 
-// MoveFolder moves a visible ordinary folder that has no mailbox role below
-// another visible ordinary folder outside its own subtree.
 func (w *MailWorkflow) MoveFolder(ctx context.Context, request FolderMoveRequest) (FolderMutationOutcome, error) {
 	if err := w.ensureFolderAccount(request.Folder, request.Destination); err != nil {
 		return FolderMutationOutcome{}, err
@@ -136,13 +129,9 @@ func (w *MailWorkflow) MoveFolder(ctx context.Context, request FolderMoveRequest
 	return w.finishFolderWrite(ctx, reservation, reference, err)
 }
 
-// DeleteFolder moves a visible ordinary folder, with its messages and
-// subfolders, to Deleted Items.
-//
-// It refuses a well-known folder, a folder already inside Deleted Items, and a
-// subtree that holds a well-known, search, or unsupported folder, so the
-// delete is always a recoverable move on every provider. The same checks run
-// before and under the account reservation.
+// DeleteFolder refuses a well-known folder, a folder already inside Deleted
+// Items, and a subtree that holds a well-known, search, or unsupported folder,
+// so the delete is always a recoverable move on every provider.
 func (w *MailWorkflow) DeleteFolder(ctx context.Context, request FolderDeleteRequest) (FolderMutationOutcome, error) {
 	if err := w.ensureFolderAccount(request.Folder); err != nil {
 		return FolderMutationOutcome{}, err
@@ -193,9 +182,8 @@ func (w *MailWorkflow) ensureFolderDeletable(
 	return nil
 }
 
-// prepareFolderWrite validates a folder change against a fresh hierarchy,
-// reserves the account, and validates it again against a second hierarchy
-// read under the reservation, which it returns.
+// prepareFolderWrite validates the change against a fresh hierarchy, then again
+// under the account reservation against a second one, which it returns.
 func (w *MailWorkflow) prepareFolderWrite(
 	ctx context.Context,
 	action domainaccount.MailAction,
@@ -256,8 +244,8 @@ func (w *MailWorkflow) freshHierarchy(ctx context.Context) (FolderHierarchySnaps
 	return snapshot, nil
 }
 
-// ensureNotWellKnown refuses a folder the mailbox gives a role. A provider
-// that cannot resolve every role refuses every folder.
+// ensureNotWellKnown refuses every folder when the provider cannot resolve every
+// role.
 func (w *MailWorkflow) ensureNotWellKnown(ctx context.Context, folder domainmail.FolderReference) error {
 	resolution, err := w.resolveAllFolderKinds(ctx)
 	if err != nil {
@@ -269,9 +257,8 @@ func (w *MailWorkflow) ensureNotWellKnown(ctx context.Context, folder domainmail
 	return nil
 }
 
-// resolveAllFolderKinds returns the provider's folder roles, or
-// ErrFolderKindsUnresolved when it cannot resolve every one of them. A caller
-// that acts on a folder's role must fail closed on that error.
+// resolveAllFolderKinds returns ErrFolderKindsUnresolved unless every role
+// resolves. A caller that acts on a role must fail closed on that error.
 func (w *MailWorkflow) resolveAllFolderKinds(ctx context.Context) (domainmail.FolderKindResolution, error) {
 	resolution, err := w.provider.FolderKinds(ctx, w.accountID)
 	if errors.Is(err, appshared.ErrUnsupportedOperation) {
@@ -295,9 +282,9 @@ func isWellKnownFolder(resolution *domainmail.FolderKindResolution, folderID dom
 	return false
 }
 
-// finishFolderWrite interprets one folder write. A confirmed change releases
-// the account reservation and syncs the account; mail writes stay blocked
-// until a sync succeeds after any confirmed or uncertain change.
+// finishFolderWrite releases the account reservation before syncing the account.
+// Mail writes stay blocked after a confirmed or uncertain change until a sync
+// succeeds.
 func (w *MailWorkflow) finishFolderWrite(
 	ctx context.Context,
 	reservation *appshared.Reservation,

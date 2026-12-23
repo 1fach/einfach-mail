@@ -1,8 +1,6 @@
-// Package mail owns the mail provider and cache ports, the display-time
-// email HTML sanitizer, and the account-scoped mail workflows: sync,
-// cached reading, message actions, folder management, and sends with
-// durable pending-send markers.
+// Package mail owns the mail ports, the display-time email HTML sanitizer, and
+// the account-scoped mail workflows.
 //
 // Message bodies, addresses, subjects, and provider identifiers are private
-// values; every type here that holds one redacts it from fmt output.
+// values. Every type here that holds one redacts it from fmt output.
 package mail

@@ -16,22 +16,20 @@ import (
 //
 // The folder tree follows the provider's folder delta when it has one, and is
 // replaced by a full folder listing otherwise, including when the provider
-// rejects the saved folder position. After a folder delta continuation, a
-// folder whose messages changed, or whose unread count was never known, reads
-// its own unread count, because that delta does not announce a count that
-// changed alone.
+// rejects the saved folder position. After a folder delta continuation, a folder
+// whose messages changed, or whose unread count was never known, reads its own
+// unread count, because that delta does not announce a count that changed alone.
 //
 // The first sync of an account fixes its cutoff at appshared.MailSyncWindow
-// before syncStartedAt. A provider cursor reset starts a replacement
-// snapshot and reports SyncRebuilding to progress, which may be nil. Mail
-// writes stay blocked from the start of the sync until it succeeds.
+// before syncStartedAt. A provider cursor reset starts a replacement snapshot
+// and reports SyncRebuilding to progress, which may be nil. Mail writes stay
+// blocked from the start of the sync until it succeeds.
 //
-// The report lists new unread Inbox messages, each at most once per workflow.
-// An Inbox that has no completed round yet or is rebuilding, including one
-// that resets during this sync, reports none, so a first sync or a rebuild
-// never announces the backlog. When a folder after the Inbox fails, the
-// returned report still lists the Inbox messages already committed, next to
-// the error, because the next sync no longer sees them as new.
+// The report lists new unread Inbox messages, each at most once per workflow. An
+// Inbox that has no completed round yet or is rebuilding reports none, so a
+// first sync or a rebuild never announces the backlog. When a folder after the
+// Inbox fails, the report still lists the Inbox messages already committed, next
+// to the error, because the next sync no longer sees them as new.
 func (w *MailWorkflow) SynchronizeAccount(
 	ctx context.Context,
 	syncStartedAt time.Time,
@@ -94,8 +92,6 @@ func (w *MailWorkflow) synchronizeReserved(
 	return report, nil
 }
 
-// resolveFolderKinds asks the provider for folder roles while the cache has
-// unresolved ones. A provider failure keeps them unresolved for a later sync.
 func (w *MailWorkflow) resolveFolderKinds(ctx context.Context) error {
 	unresolved, err := w.cache.HasUnresolvedFolderKinds(ctx, w.accountID)
 	if err != nil {
@@ -115,9 +111,9 @@ func (w *MailWorkflow) resolveFolderKinds(ctx context.Context) error {
 	return nil
 }
 
-// cachedInbox returns the Inbox from the cached folders, so it sees the kinds
-// resolveFolderKinds just stored. A cache that cannot list folders has no
-// Inbox to watch; the folder syncs themselves report that failure.
+// cachedInbox reads the cache, so it sees the kinds resolveFolderKinds just
+// stored. A cache that cannot list folders has no Inbox to watch. The folder
+// syncs themselves report that failure.
 func (w *MailWorkflow) cachedInbox(ctx context.Context) (domainmail.FolderReference, bool) {
 	folders, err := w.cache.ListFolders(ctx, w.accountID)
 	if err != nil {
@@ -131,19 +127,16 @@ func (w *MailWorkflow) cachedInbox(ctx context.Context) (domainmail.FolderRefere
 	return domainmail.FolderReference{}, false
 }
 
-// inboxWatch is the Inbox as it was before a delta round. The zero value
-// watches nothing.
+// inboxWatch's zero value watches nothing.
 type inboxWatch struct {
 	active bool
 	folder domainmail.FolderReference
 	before map[domainshared.MessageID]struct{}
 }
 
-// watchInbox snapshots the cached Inbox when the coming round is an
-// incremental one: it has a completed delta link and is not rebuilding. The
-// first round and a replacement scan load the whole mailbox, so their
-// messages are not new mail. Notifications are best effort: a cache that
-// cannot list messages skips them without failing the sync.
+// watchInbox watches only an incremental round: a first round or a replacement
+// scan loads the whole mailbox, which is not new mail. Notifications are best
+// effort: a cache that cannot list messages skips them without failing the sync.
 func (w *MailWorkflow) watchInbox(
 	ctx context.Context,
 	inbox domainmail.FolderReference,
@@ -167,9 +160,6 @@ func (w *MailWorkflow) watchInbox(
 	return inboxWatch{active: true, folder: inbox, before: before}, nil
 }
 
-// newInboxMessages returns the unread Inbox messages the round added that no
-// earlier sync reported. Messages already cached, read, or reported before are
-// not new.
 func (w *MailWorkflow) newInboxMessages(ctx context.Context, watch inboxWatch) []NewInboxMessage {
 	after, err := w.cache.ListMessages(ctx, watch.folder)
 	if err != nil {
@@ -188,11 +178,10 @@ func (w *MailWorkflow) newInboxMessages(ctx context.Context, watch inboxWatch) [
 	return arrived
 }
 
-// syncFolder runs one folder's delta rounds. rebuilt reports that the
-// provider reset the cursor and the folder started a replacement snapshot.
-// hadChanges reports that the folder's messages may have changed since the last
-// sync that completed: a committed page carried a change, the provider reset
-// the cursor, or this sync resumed a scan an earlier sync left unfinished.
+// syncFolder's hadChanges reports that the folder's messages may have changed
+// since the last completed sync: a committed page carried a change, the provider
+// reset the cursor, or this sync resumed a scan an earlier sync left
+// unfinished. rebuilt reports a reset.
 func (w *MailWorkflow) syncFolder(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -249,14 +238,12 @@ func (w *MailWorkflow) syncFolder(
 	}
 }
 
-// refreshFolderUnread reads folder's unread count from the provider and stores
-// it when a folder delta left the stored report stale: the delta continuation
-// does not announce a count that changed alone, so a folder whose messages
-// changed, or whose count was never known, asks for its own. A folder whose
-// unread count the delta itself reported already has a fresh one.
+// refreshFolderUnread reads folder's unread count only when a folder delta
+// continuation left it stale: the delta does not announce a count that changed
+// alone.
 //
-// A read that fails leaves the count unknown, which the next sync refreshes,
-// rather than a count that no later sync would revisit.
+// A failed read leaves the count unknown, which the next sync refreshes, rather
+// than a stale count that no later sync would revisit.
 func (w *MailWorkflow) refreshFolderUnread(
 	ctx context.Context,
 	tree syncedFolders,
@@ -279,7 +266,7 @@ func (w *MailWorkflow) refreshFolderUnread(
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return nil
 	case errors.Is(err, ErrFolderNotFound):
-		// The folder was removed after the folder delta; the next one drops it.
+		// The folder was removed after the folder delta. The next one drops it.
 		return w.markUnreadUnknown(ctx, reference)
 	default:
 		return errors.Join(fmt.Errorf("load folder unread count: %w", err), w.markUnreadUnknown(ctx, reference))

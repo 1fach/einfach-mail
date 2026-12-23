@@ -17,7 +17,6 @@ func (f *mailFixture) fid(name string) domainshared.FolderID {
 	return applicationtest.FolderRef(f.account, name).FolderID()
 }
 
-// change is one synthetic folder delta upsert. An empty parent names no parent.
 func (f *mailFixture) change(t *testing.T, name, parent string, unread domainshared.Option[domainmail.UnreadCount], hidden bool) domainmail.FolderDeltaChange {
 	t.Helper()
 	parentID := domainshared.None[domainshared.FolderID]()
@@ -43,7 +42,6 @@ func unknownCount() domainshared.Option[domainmail.UnreadCount] {
 	return domainshared.None[domainmail.UnreadCount]()
 }
 
-// initialTree is the fixture's folder tree as an initial folder delta lists it.
 func (f *mailFixture) initialTree(t *testing.T) []domainmail.FolderDeltaChange {
 	t.Helper()
 	return []domainmail.FolderDeltaChange{
@@ -69,8 +67,6 @@ func continuationRound(link string, changes ...domainmail.FolderDeltaChange) fol
 	return folderDeltaStep{round: domainmail.NewFolderDeltaRound(changes, domainmail.NewDeltaLink(link), false)}
 }
 
-// scriptFolderDelta makes the provider answer folder delta calls with steps in
-// order and returns the continuations those calls carried.
 func (f *mailFixture) scriptFolderDelta(steps ...folderDeltaStep) *[]domainshared.Option[domainmail.FolderDeltaCursor] {
 	var seen []domainshared.Option[domainmail.FolderDeltaCursor]
 	f.provider.FolderDeltaFn = func(continuation domainshared.Option[domainmail.FolderDeltaCursor]) (domainmail.FolderDeltaRound, error) {
@@ -85,7 +81,6 @@ func (f *mailFixture) scriptFolderDelta(steps ...folderDeltaStep) *[]domainshare
 	return &seen
 }
 
-// scriptUnread makes the provider answer unread reads from counts and returns the folders it was asked about.
 func (f *mailFixture) scriptUnread(counts map[string]domainshared.Option[domainmail.UnreadCount]) *[]string {
 	var asked []string
 	f.provider.FolderUnreadFn = func(folder domainmail.FolderReference) (domainshared.Option[domainmail.UnreadCount], error) {
@@ -427,8 +422,9 @@ func TestFolderUnreadIsReadOnlyForChangedRebuiltOrUnknownFoldersTheDeltaDidNotRe
 	})
 	f.sync(t)
 	f.provider.Deltas = map[domainmail.FolderReference][]applicationtest.DeltaStep{
-		// inbox changed; archive changed but the folder delta already reported its count;
-		// deleted was rebuilt by a cursor reset; custom is idle with a known count.
+		// inbox changed. archive changed, but the folder delta already reported its
+		// count. deleted was rebuilt by a cursor reset. custom is idle with a known
+		// count.
 		f.inbox:   {deltaPage("inbox-2", true, 10, applicationtest.UpsertChange(f.message))},
 		f.archive: {deltaPage("archive-2", true, 10, applicationtest.UpsertChange(applicationtest.MessageID("archived")))},
 		f.deleted: {deltaReset("reset-1"), deltaPage("deleted-2", true, 10)},

@@ -16,7 +16,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// seedDeleted caches n synthetic messages in Deleted Items and returns their ids.
 func (f *mailFixture) seedDeleted(n int) []domainshared.MessageID {
 	ids := make([]domainshared.MessageID, n)
 	for i := range ids {
@@ -112,9 +111,8 @@ func TestEmptyDeletedItemsCommitsTheFolderMarkerBeforeDispatchThenClearsTheCache
 	}
 }
 
-// This is a folder operation: the server holds messages the 90-day cache never
-// downloaded, so an empty cache does not stop it. The per-message uncached
-// guard of slice (a) does not apply.
+// The server holds messages the 90-day cache never downloaded, so an empty cache
+// does not stop this folder operation.
 func TestEmptyDeletedItemsDoesNotRequireCachedMessages(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)
@@ -354,8 +352,6 @@ func TestEmptyDeletedItemsCacheFailureAfterConfirmationKeepsTheFolderBlocked(t *
 	}
 }
 
-// After an unsettled empty the next complete delta round decides each message:
-// a removed one was deleted, a message the round does not remove is still there.
 func TestEmptyDeletedItemsReconcilesOnTheNextSync(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)
@@ -444,8 +440,6 @@ func TestEmptyDeletedItemsHoldsTheFolderReservationForTheWholeDispatch(t *testin
 	}
 }
 
-// A provider that answers success with a report of no known shape settled
-// nothing: the cache and the marker stay for the next sync to decide.
 func TestEmptyDeletedItemsReportOfNoKnownShapeSettlesNothing(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)
@@ -461,7 +455,8 @@ func TestEmptyDeletedItemsReportOfNoKnownShapeSettlesNothing(t *testing.T) {
 	}
 }
 
-// emptyFolderFixture adds Drafts and Sent Items so every well-known role resolves.
+// newEmptyFolderFixture adds Drafts and Sent Items so every well-known role
+// resolves.
 func newEmptyFolderFixture(t *testing.T) (*mailFixture, domainmail.FolderReference, domainmail.FolderReference) {
 	t.Helper()
 	f := newMailFixture(t)
@@ -1006,8 +1001,6 @@ func TestEmptyFolderReportsCacheFailuresAfterConfirmation(t *testing.T) {
 	}
 }
 
-// The Deleted Items marker lasts until a complete delta round of Deleted Items,
-// which lists the moved messages and clears it.
 func TestEmptyFolderDeletedItemsMarkerClearsOnTheNextSync(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)

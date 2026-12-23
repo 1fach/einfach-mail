@@ -14,17 +14,14 @@ import (
 // inline attachment. The composer has none, so it never belongs in a message.
 const objectReplacement = "\uFFFC"
 
-// outgoingAllowedTags are the only elements an outgoing HTML body keeps. Images,
-// spans, tables, forms, styles and every active or remote-loading element are
-// absent on purpose.
+// outgoingAllowedTags leave out images, spans, tables, forms, styles and every
+// active or remote-loading element on purpose.
 var outgoingAllowedTags = []string{
 	"a", "b", "blockquote", "br", "code", "del", "div", "em", "h1", "h2", "h3", "h4", "h5", "h6",
 	"hr", "i", "li", "ol", "p", "pre", "s", "strong", "u", "ul",
 }
 
-// outgoingHTMLPolicy is the allowlist for HTML the user composes. It keeps
-// formatting and links to https and mailto addresses, and nothing that loads
-// or runs. A built policy is safe for concurrent use.
+// A built outgoingHTMLPolicy is safe for concurrent use.
 var outgoingHTMLPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	policy.AllowElements(outgoingAllowedTags...)
@@ -41,14 +38,14 @@ var outgoingHTMLPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	return policy
 })
 
-// SanitizeOutgoingHTML turns composer HTML into an outgoing HTML body that
-// carries only allowlisted markup and links, with plainText as its companion.
+// SanitizeOutgoingHTML returns an HTML body that carries only allowlisted markup
+// and links.
 //
 // The composer already sanitizes, and the workflow calls this again so a caller
 // that skips the UI still cannot send markup that loads or runs anything. The
 // raw HTML, the plain text and the sanitized result are each bounded by
 // domainmail.MaxOutgoingHTMLBytes, and a bound is checked before the work it
-// protects. A companion with no text falls back to the text of the HTML.
+// protects. A plainText with no text falls back to the text of the HTML.
 func SanitizeOutgoingHTML(rawHTML, plainText string) (domainmail.OutgoingBody, error) {
 	if len(rawHTML) > domainmail.MaxOutgoingHTMLBytes || len(plainText) > domainmail.MaxOutgoingHTMLBytes {
 		return domainmail.OutgoingBody{}, domainmail.ErrOutgoingBodyTooLarge

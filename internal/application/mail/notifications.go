@@ -24,7 +24,6 @@ const (
 	// NotificationSenderAndSubject names the sender and subject of one new
 	// message. Several new messages still show only their count.
 	NotificationSenderAndSubject
-	// NotificationOff shows no notification.
 	NotificationOff
 )
 
@@ -55,15 +54,12 @@ type NewInboxMessage struct {
 	Message domainmail.Message
 }
 
-// Format prints the redacted form for every verb.
 func (NewInboxMessage) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "NewInboxMessage("+domainshared.Redacted+")")
 }
 
-// NewMailNotification is the text of one desktop notification.
-//
-// ID is opaque and the same for the same set of messages, so showing it again
-// replaces the earlier notification instead of stacking.
+// NewMailNotification's ID is opaque and the same for the same set of messages,
+// so showing it again replaces the earlier notification instead of stacking.
 type NewMailNotification struct {
 	ID    string
 	Title string
@@ -71,19 +67,17 @@ type NewMailNotification struct {
 	Count int
 }
 
-// Format prints the redacted form for every verb; Title and Body can hold a
-// sender and subject.
+// Format redacts Title and Body, which can hold a sender and subject.
 func (n NewMailNotification) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, fmt.Sprintf("NewMailNotification{id: %s, count: %d}", n.ID, n.Count))
 }
 
-// BuildNewMailNotification returns the notification for messages a sync added
-// to the Inbox, or false when mode is off or nothing arrived.
+// BuildNewMailNotification returns false when mode is off or nothing arrived.
 //
 // Only a single message in NotificationSenderAndSubject mode shows its sender
-// and subject, and no mode shows a body or preview. Provider text is
-// untrusted: control and bidirectional override characters are dropped,
-// whitespace collapses, and the result is length-capped.
+// and subject, and no mode shows a body or preview. Provider text is untrusted:
+// control and bidirectional override characters are dropped, whitespace
+// collapses, and the result is length-capped.
 func BuildNewMailNotification(
 	accountID domainshared.AccountID,
 	mode NotificationDetail,
@@ -191,7 +185,6 @@ type notifiedMessages struct {
 	ids map[domainshared.MessageID]struct{}
 }
 
-// claim reports whether id is new, and remembers it.
 func (n *notifiedMessages) claim(id domainshared.MessageID) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()

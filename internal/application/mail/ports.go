@@ -12,33 +12,30 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// DeltaResponse is one provider delta page, or a provider-requested reset
-// that starts a replacement snapshot.
+// DeltaResponse is a delta page, or a provider-requested reset that starts a
+// replacement snapshot.
 type DeltaResponse struct {
 	page          domainmail.DeltaPage
 	responseBytes int
 	reset         domainshared.Option[domainmail.DeltaLink]
 }
 
-// NewDeltaPageResponse returns a page with the size of its HTTP response body.
+// NewDeltaPageResponse takes the size of the page's HTTP response body.
 func NewDeltaPageResponse(page domainmail.DeltaPage, responseBytes int) DeltaResponse {
 	return DeltaResponse{page: page, responseBytes: responseBytes}
 }
 
-// NewDeltaResetResponse returns a reset to the provider-issued, validated link.
+// NewDeltaResetResponse takes a provider-issued, validated link.
 func NewDeltaResetResponse(resetLink domainmail.DeltaLink) DeltaResponse {
 	return DeltaResponse{reset: domainshared.Some(resetLink)}
 }
 
-// Page returns the page and its response size when the response is a page.
 func (r DeltaResponse) Page() (domainmail.DeltaPage, int, bool) {
 	return r.page, r.responseBytes, !r.reset.IsSome()
 }
 
-// Reset returns the replacement link when the response is a reset.
 func (r DeltaResponse) Reset() (domainmail.DeltaLink, bool) { return r.reset.Get() }
 
-// Format prints the redacted form for every verb.
 func (r DeltaResponse) Format(state fmt.State, _ rune) {
 	if r.reset.IsSome() {
 		domainshared.WriteFormatted(state, "DeltaResponse::Reset(<redacted>)")
@@ -47,42 +44,32 @@ func (r DeltaResponse) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "DeltaResponse::Page(<redacted>)")
 }
 
-// CachedMessage is a cached message with its raw body, when one is stored.
+// CachedMessage holds the raw body, when one is stored.
 type CachedMessage struct {
 	Message domainmail.Message
 	Body    domainshared.Option[domainmail.MessageBody]
 }
 
-// Format prints the redacted form for every verb.
 func (m CachedMessage) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "CachedMessage(<redacted>)")
 }
 
-// MarkFolderReadReportKind is the shape of a provider's mark-folder-read result.
 type MarkFolderReadReportKind int
 
 const (
-	// MarkFolderReadNoUnread means the provider found no unread messages.
 	MarkFolderReadNoUnread MarkFolderReadReportKind = iota + 1
-	// MarkFolderReadFolderLevel means the provider returned one folder-wide status.
 	MarkFolderReadFolderLevel
-	// MarkFolderReadItems means the provider returned per-message counts.
 	MarkFolderReadItems
 )
 
-// MarkFolderReadStatus is the status of one folder-wide mark-read request.
 type MarkFolderReadStatus int
 
 const (
-	// MarkFolderReadConfirmed means the provider confirmed the request.
 	MarkFolderReadConfirmed MarkFolderReadStatus = iota + 1
-	// MarkFolderReadFailed means the provider explicitly reported a failure.
 	MarkFolderReadFailed
-	// MarkFolderReadUncertain means the provider could not establish the outcome.
 	MarkFolderReadUncertain
 )
 
-// MarkFolderReadBreakdown counts each outcome category of the unread set.
 type MarkFolderReadBreakdown struct {
 	Confirmed    int
 	Failed       int
@@ -96,11 +83,8 @@ type MarkFolderReadCounts struct {
 	breakdown MarkFolderReadBreakdown
 }
 
-// NewMarkFolderReadCounts validates counts whose categories partition total.
-//
-// It returns appshared.ErrInvalidResponse when total is zero, a count is
-// negative, or the counts do not add up to total. An empty unread set uses
-// NoUnreadReport instead.
+// NewMarkFolderReadCounts rejects a zero total: an empty unread set uses
+// NoUnreadReport.
 func NewMarkFolderReadCounts(total int, breakdown MarkFolderReadBreakdown) (MarkFolderReadCounts, error) {
 	sum := 0
 	for _, count := range []int{breakdown.Confirmed, breakdown.Failed, breakdown.Uncertain, breakdown.NotAttempted} {
@@ -115,69 +99,56 @@ func NewMarkFolderReadCounts(total int, breakdown MarkFolderReadBreakdown) (Mark
 	return MarkFolderReadCounts{total: total, breakdown: breakdown}, nil
 }
 
-// Total returns the number of unread messages in the provider's result set.
 func (c MarkFolderReadCounts) Total() int { return c.total }
 
-// Breakdown returns the count of each outcome category.
 func (c MarkFolderReadCounts) Breakdown() MarkFolderReadBreakdown { return c.breakdown }
 
 func (c MarkFolderReadCounts) allFailed() bool {
 	return c.total > 0 && c.breakdown.Failed == c.total
 }
 
-// MarkFolderReadReport is a provider's result for marking one folder read.
 type MarkFolderReadReport struct {
 	kind   MarkFolderReadReportKind
 	status MarkFolderReadStatus
 	counts MarkFolderReadCounts
 }
 
-// NoUnreadReport reports that the provider found no unread messages.
 func NoUnreadReport() MarkFolderReadReport {
 	return MarkFolderReadReport{kind: MarkFolderReadNoUnread}
 }
 
-// FolderLevelReport reports one folder-wide status.
 func FolderLevelReport(status MarkFolderReadStatus) MarkFolderReadReport {
 	return MarkFolderReadReport{kind: MarkFolderReadFolderLevel, status: status}
 }
 
-// ItemsReport reports per-message counts.
 func ItemsReport(counts MarkFolderReadCounts) MarkFolderReadReport {
 	return MarkFolderReadReport{kind: MarkFolderReadItems, counts: counts}
 }
 
-// Kind returns the report's shape.
 func (r MarkFolderReadReport) Kind() MarkFolderReadReportKind { return r.kind }
 
-// Status returns the folder-wide status of a MarkFolderReadFolderLevel report.
+// Status is set for a MarkFolderReadFolderLevel report.
 func (r MarkFolderReadReport) Status() MarkFolderReadStatus { return r.status }
 
-// Counts returns the per-message counts of a MarkFolderReadItems report.
+// Counts is set for a MarkFolderReadItems report.
 func (r MarkFolderReadReport) Counts() MarkFolderReadCounts { return r.counts }
 
-// EmptyFolderReportKind is the shape of a provider's empty-folder result.
 type EmptyFolderReportKind int
 
 const (
-	// EmptyFolderNothing means the provider listed the folder and it held no messages.
 	EmptyFolderNothing EmptyFolderReportKind = iota + 1
-	// EmptyFolderAll means the provider confirmed one request that emptied the
-	// whole folder and reports no per-message counts.
+	// EmptyFolderAll means one confirmed request emptied the folder, with no
+	// per-message counts.
 	EmptyFolderAll
-	// EmptyFolderItems means the provider deleted message by message and
-	// reports how each one ended.
 	EmptyFolderItems
 )
 
-// EmptyFolderCounts partitions the messages an empty-folder run listed by outcome.
 type EmptyFolderCounts struct {
 	total, deleted, failed, uncertain, notAttempted int
 }
 
-// NewEmptyFolderCounts builds counts whose categories add up to the total. It
-// returns appshared.ErrInvalidResponse for a negative count or no messages at
-// all: an empty folder uses NothingToEmptyReport.
+// NewEmptyFolderCounts rejects zero messages: an empty folder uses
+// NothingToEmptyReport.
 func NewEmptyFolderCounts(deleted, failed, uncertain, notAttempted int) (EmptyFolderCounts, error) {
 	if min(deleted, failed, uncertain, notAttempted) < 0 {
 		return EmptyFolderCounts{}, appshared.ErrInvalidResponse
@@ -189,42 +160,34 @@ func NewEmptyFolderCounts(deleted, failed, uncertain, notAttempted int) (EmptyFo
 	return EmptyFolderCounts{total: total, deleted: deleted, failed: failed, uncertain: uncertain, notAttempted: notAttempted}, nil
 }
 
-// Total returns the number of messages the run listed.
+// Total is the number of messages the run listed.
 func (c EmptyFolderCounts) Total() int { return c.total }
 
-// Deleted returns the messages the provider confirmed deleted.
 func (c EmptyFolderCounts) Deleted() int { return c.deleted }
 
 // Failed returns the messages the provider definitely refused to delete.
 func (c EmptyFolderCounts) Failed() int { return c.failed }
 
-// Uncertain returns the messages whose outcome the provider could not establish.
 func (c EmptyFolderCounts) Uncertain() int { return c.uncertain }
 
-// NotAttempted returns the messages no request was sent for.
 func (c EmptyFolderCounts) NotAttempted() int { return c.notAttempted }
 
-// EmptyFolderReport is a provider's result for emptying one folder.
 type EmptyFolderReport struct {
 	kind   EmptyFolderReportKind
 	counts EmptyFolderCounts
 }
 
-// NothingToEmptyReport reports a folder that held no messages.
 func NothingToEmptyReport() EmptyFolderReport { return EmptyFolderReport{kind: EmptyFolderNothing} }
 
-// FolderEmptiedReport reports one confirmed request that emptied the folder.
 func FolderEmptiedReport() EmptyFolderReport { return EmptyFolderReport{kind: EmptyFolderAll} }
 
-// EmptyItemsReport reports per-message counts.
 func EmptyItemsReport(counts EmptyFolderCounts) EmptyFolderReport {
 	return EmptyFolderReport{kind: EmptyFolderItems, counts: counts}
 }
 
-// Kind returns the report's shape.
 func (r EmptyFolderReport) Kind() EmptyFolderReportKind { return r.kind }
 
-// Counts returns the per-message counts of an EmptyFolderItems report.
+// Counts is set for an EmptyFolderItems report.
 func (r EmptyFolderReport) Counts() EmptyFolderCounts { return r.counts }
 
 // MailCache reads and atomically updates one account's encrypted mail cache.
@@ -235,7 +198,7 @@ func (r EmptyFolderReport) Counts() EmptyFolderCounts { return r.counts }
 // appshared.ErrCacheUnavailable. Implementations are safe for concurrent use.
 type MailCache interface {
 	// ReplaceFolders replaces the visible folder tree and keeps matching cached
-	// records. Each folder's unread count is the provider-reported count; the
+	// records. Each folder's unread count is the provider-reported count. The
 	// displayed count follows it only when a delta round completes. Folder
 	// kinds are ignored: a cached folder keeps its stored kind.
 	ReplaceFolders(ctx context.Context, accountID domainshared.AccountID, folders []domainmail.Folder) error
@@ -243,7 +206,6 @@ type MailCache interface {
 	// false when the cached tree did not come from a folder delta, which
 	// includes any tree stored by ReplaceFolders.
 	LoadFolderDeltaCursor(ctx context.Context, accountID domainshared.AccountID) (domainmail.FolderDeltaCursor, bool, error)
-	// ClearFolderDeltaCursor forgets the saved cursor and keeps the cached folders.
 	ClearFolderDeltaCursor(ctx context.Context, accountID domainshared.AccountID) error
 	// ReplaceFoldersWithCursor replaces the visible folder tree as ReplaceFolders
 	// does and saves cursor in the same transaction.
@@ -265,8 +227,8 @@ type MailCache interface {
 		removed []domainshared.FolderID,
 		cursor domainmail.FolderDeltaCursor,
 	) error
-	// RebaselineFolderUnread stores a provider-reported unread count for one
-	// folder and derives its uncached unread count from it immediately.
+	// RebaselineFolderUnread also derives the folder's uncached unread count from
+	// unread immediately.
 	RebaselineFolderUnread(
 		ctx context.Context,
 		folder domainmail.FolderReference,
@@ -275,9 +237,8 @@ type MailCache interface {
 	// HasUnresolvedFolderKinds reports whether folder-kind resolution needs
 	// another provider attempt, including a pending account-level retry.
 	HasUnresolvedFolderKinds(ctx context.Context, accountID domainshared.AccountID) (bool, error)
-	// StoreFolderKinds stores assigned, absent, and unresolved kind outcomes.
-	// A complete resolution marks unmatched folders ordinary and clears the
-	// retry state; a partial one schedules a retry.
+	// StoreFolderKinds marks unmatched folders ordinary and clears the retry state
+	// for a complete resolution. A partial one schedules a retry.
 	StoreFolderKinds(
 		ctx context.Context,
 		accountID domainshared.AccountID,
@@ -293,7 +254,6 @@ type MailCache interface {
 		folder domainmail.FolderReference,
 		initialCutoff time.Time,
 	) (SyncState, error)
-	// LoadFolderSyncState returns the folder's checkpoint without creating one.
 	LoadFolderSyncState(ctx context.Context, folder domainmail.FolderReference) (SyncState, bool, error)
 	// CommitMessageDeltaPage applies one page when expected still matches the
 	// stored checkpoint, and advances the revision with its changes. A
@@ -316,8 +276,7 @@ type MailCache interface {
 		expected SyncState,
 		resetLink domainmail.DeltaLink,
 	) (SyncState, error)
-	// ListFolders returns the visible folders with their stored kinds and
-	// displayed unread counts.
+	// ListFolders returns the visible folders with their displayed unread counts.
 	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
 	// ListMessages returns cached message metadata newest first.
 	ListMessages(ctx context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error)
@@ -331,13 +290,11 @@ type MailCache interface {
 		query domainmail.SearchQuery,
 		limit int,
 	) ([]domainmail.Message, error)
-	// ReadMessage returns a cached message and its raw body, if stored.
 	ReadMessage(
 		ctx context.Context,
 		folder domainmail.FolderReference,
 		messageID domainshared.MessageID,
 	) (CachedMessage, bool, error)
-	// MessageReadState returns the cached read state of a message in folder.
 	MessageReadState(
 		ctx context.Context,
 		folder domainmail.FolderReference,
@@ -413,7 +370,7 @@ type MailCache interface {
 	// under the provider-confirmed destinationID. When the destination already
 	// holds that ID, destination values win and missing values are filled from
 	// the source. Equal folders or a missing destination is
-	// appshared.ErrCacheInvalidData; an error leaves the source unchanged.
+	// appshared.ErrCacheInvalidData. An error leaves the source unchanged.
 	MoveCachedMessage(
 		ctx context.Context,
 		source, destination domainmail.FolderReference,
@@ -440,17 +397,17 @@ type MailCache interface {
 	// existing marker is ErrSendAlreadyPending.
 	StagePendingSend(ctx context.Context, pending domainmail.PendingSend) error
 	// AdvancePendingSend atomically replaces expected with next. A different
-	// stored marker is ErrPendingSendMismatch; none is ErrPendingSendNotFound.
+	// stored marker is ErrPendingSendMismatch, and none is ErrPendingSendNotFound.
 	AdvancePendingSend(ctx context.Context, expected, next domainmail.PendingSend) error
 	// ClearPendingSend removes only the marker with operationID. A different
-	// marker is ErrPendingSendMismatch; none is ErrPendingSendNotFound.
+	// marker is ErrPendingSendMismatch, and none is ErrPendingSendNotFound.
 	ClearPendingSend(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		operationID domainmail.SendOperationID,
 	) error
-	// LoadPendingDraftCreation returns the account's unresolved, body-free
-	// draft creation marker.
+	// LoadPendingDraftCreation returns the account's unresolved, body-free draft
+	// creation marker.
 	LoadPendingDraftCreation(
 		ctx context.Context,
 		accountID domainshared.AccountID,
@@ -459,7 +416,7 @@ type MailCache interface {
 	// dispatch. An existing marker is ErrDraftCreationAlreadyPending.
 	StagePendingDraftCreation(ctx context.Context, pending domainmail.PendingDraftCreation) error
 	// ClearPendingDraftCreation removes only the marker with operationID. A
-	// different marker is ErrPendingDraftCreationMismatch; none is
+	// different marker is ErrPendingDraftCreationMismatch, and none is
 	// ErrPendingDraftCreationNotFound.
 	ClearPendingDraftCreation(
 		ctx context.Context,
@@ -486,10 +443,9 @@ type MailProvider interface {
 	// MailCapabilities returns the mail actions the provider supports for the
 	// account. Workflows check it before reserving, staging markers, or writing.
 	MailCapabilities(ctx context.Context, accountID domainshared.AccountID) (domainaccount.MailCapabilities, error)
-	// ListFolders lists the account's visible mail folders.
 	ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error)
 	// FolderDelta reads one complete round of folder hierarchy changes. A none
-	// continuation starts a round that lists the whole visible tree; a cursor
+	// continuation starts a round that lists the whole visible tree. A cursor
 	// continues from its saved position. It returns appshared.ErrDeltaCursorRejected
 	// for a cursor the provider no longer accepts, and
 	// appshared.ErrUnsupportedOperation for a provider with no folder delta.
@@ -524,7 +480,6 @@ type MailProvider interface {
 		request FolderRenameRequest,
 		expectedParent domainmail.FolderReference,
 	) (domainmail.FolderReference, error)
-	// MoveFolder moves one folder below another and returns its confirmed reference.
 	MoveFolder(
 		ctx context.Context,
 		accountID domainshared.AccountID,
@@ -540,7 +495,7 @@ type MailProvider interface {
 		folder domainmail.FolderReference,
 	) error
 	// MessageDeltaPage loads one page of folder changes, or a reset when the
-	// cursor expired. continuation is None for the initial query; resumed
+	// cursor expired. continuation is None for the initial query. Resumed
 	// links are validated before the user's credential is attached.
 	MessageDeltaPage(
 		ctx context.Context,
@@ -628,7 +583,6 @@ type MailProvider interface {
 		accountID domainshared.AccountID,
 		override domainmail.SenderClassificationOverride,
 	) (domainmail.InferenceClassification, error)
-	// MarkFolderRead marks every currently unread message of folder read.
 	MarkFolderRead(ctx context.Context, folder domainmail.FolderReference) (MarkFolderReadReport, error)
 	// SetMessageFollowUpFlagStatus sets Flagged, Complete, or NotFlagged and
 	// returns the confirmed status, or ErrMessageUpdateOutcomeUnknown.
@@ -688,20 +642,19 @@ type MailProvider interface {
 		destinationFolderID domainshared.FolderID,
 	) (domainshared.MessageID, error)
 	// WellKnownFolder resolves the account's folder of kind. found is false
-	// only when the provider confirmed the mailbox has none; any doubt is an error.
+	// only when the provider confirmed the mailbox has none. Any doubt is an error.
 	WellKnownFolder(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		kind domainmail.FolderKind,
 	) (folder domainmail.FolderReference, found bool, err error)
-	// FolderKinds resolves which folder the mailbox uses for each kind.
 	FolderKinds(ctx context.Context, accountID domainshared.AccountID) (domainmail.FolderKindResolution, error)
 	// VerifiedSenders returns the addresses the account may send from, its
 	// primary address first. The list is empty when the provider cannot name a
 	// primary address. It performs no write and returns
 	// appshared.ErrUnsupportedOperation when the provider has no alias sending.
 	VerifiedSenders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Recipient, error)
-	// SendMail sends one plain-text message, or returns ErrSendOutcomeUnknown.
+	// SendMail sends one message, or returns ErrSendOutcomeUnknown.
 	SendMail(ctx context.Context, accountID domainshared.AccountID, draft domainmail.Draft) error
 	// ReplyToMessage replies using the source's reply recipients.
 	ReplyToMessage(ctx context.Context, accountID domainshared.AccountID, draft domainmail.ReplyDraft) error
@@ -738,13 +691,11 @@ type MailProvider interface {
 		draftID domainshared.MessageID,
 		recipients domainmail.ReplyAllRecipients,
 	) error
-	// CreateForwardDraft creates one forward draft and returns its ID.
 	CreateForwardDraft(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		submission domainmail.ForwardSubmission,
 	) (domainshared.MessageID, error)
-	// SendDraft sends one previously created draft.
 	SendDraft(ctx context.Context, accountID domainshared.AccountID, draftID domainshared.MessageID) error
 	// LoadServerDraft reads one draft from the server for editing. It
 	// performs no write. It returns ErrDraftNotEditable unless the message is

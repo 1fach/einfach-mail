@@ -12,51 +12,44 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// DraftCreationOutcome is a provider-confirmed new draft. MarkerErr is non-nil
-// when the draft exists but its creation marker could not be cleared; the next
-// RecoverPendingDraftCreation finds the one tagged draft and clears the marker.
+// DraftCreationOutcome's MarkerErr means the draft exists but its marker could
+// not be cleared. The next RecoverPendingDraftCreation finds the tagged draft
+// and clears the marker.
 type DraftCreationOutcome struct {
 	Draft     domainmail.VersionedServerDraft
 	MarkerErr error
 }
 
-// DraftRecoveryKind is what a lookup for an uncertain draft creation found.
 type DraftRecoveryKind int
 
 const (
-	// DraftRecoveryFound means exactly one draft carries the operation's tag.
 	DraftRecoveryFound DraftRecoveryKind = iota + 1
-	// DraftRecoveryNotCreated means a complete lookup found no such draft, so
-	// the creation never happened and saving again cannot duplicate it.
+	// DraftRecoveryNotCreated means a complete lookup found no tagged draft, so
+	// saving again cannot duplicate it.
 	DraftRecoveryNotCreated
 )
 
-// DraftRecovery is the result of resolving a pending draft creation. MarkerErr
-// is non-nil when the lookup was conclusive but the marker could not be
-// cleared, so the next attempt resolves it again.
+// DraftRecovery's MarkerErr means the lookup was conclusive but the marker could
+// not be cleared, so the next attempt resolves it again.
 type DraftRecovery struct {
 	Kind      DraftRecoveryKind
 	Draft     domainmail.VersionedServerDraft
 	MarkerErr error
 }
 
-// DraftWriteOutcome is a provider-confirmed update of a server draft. CacheErr
-// is non-nil when the folder's write marker could not be cleared; the folder
-// then stays blocked until the next sync reconciles it.
+// DraftWriteOutcome's CacheErr leaves the folder blocked until the next sync
+// reconciles it.
 type DraftWriteOutcome struct {
 	Draft    domainmail.VersionedServerDraft
 	CacheErr error
 }
 
-// DraftDiscardOutcome is a provider-confirmed discard. CacheErr is non-nil
-// when the cache could not drop the row or the marker; the folder then stays
-// blocked until the next sync reconciles it.
+// DraftDiscardOutcome's CacheErr leaves the folder blocked until the next sync
+// reconciles it.
 type DraftDiscardOutcome struct {
 	CacheErr error
 }
 
-// LoadPendingDraftCreation returns the account's unresolved draft creation
-// marker, if any.
 func (w *MailWorkflow) LoadPendingDraftCreation(ctx context.Context) (domainmail.PendingDraftCreation, bool, error) {
 	pending, found, err := w.cache.LoadPendingDraftCreation(ctx, w.accountID)
 	if err != nil {
@@ -65,11 +58,9 @@ func (w *MailWorkflow) LoadPendingDraftCreation(ctx context.Context) (domainmail
 	return pending, found, nil
 }
 
-// LoadServerDraft reads a draft of the cached Drafts folder for editing.
-//
-// The cached message must be known to be a draft. The provider then reads the
-// server copy and refuses, with ErrDraftNotEditable, one the app could not
-// save without losing content. It performs no write.
+// LoadServerDraft needs a cached Drafts message that is known to be a draft. It
+// refuses, with ErrDraftNotEditable, a draft the app could not save without
+// losing content. It performs no write.
 func (w *MailWorkflow) LoadServerDraft(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -101,9 +92,8 @@ func (w *MailWorkflow) LoadServerDraft(
 	return draft, nil
 }
 
-// ReloadServerDraft reads a draft the composer already holds directly from the
-// server without requiring a local cache row, so drafts created or recovered in
-// the current session can reload after a version conflict. It performs no write.
+// ReloadServerDraft needs no cached row, so a draft created or recovered in this
+// session can reload after a version conflict. It performs no write.
 func (w *MailWorkflow) ReloadServerDraft(
 	ctx context.Context,
 	messageID domainshared.MessageID,
@@ -121,13 +111,11 @@ func (w *MailWorkflow) ReloadServerDraft(
 	return draft, nil
 }
 
-// SaveNewDraft creates a draft in the server's Drafts folder.
-//
-// A body-free marker tagged with a new operation ID is committed before the
-// single create request. A confirmed draft clears the marker. A definite
-// rejection clears it too, because nothing was created. An uncertain outcome
-// keeps it and returns ErrDraftSaveOutcomeUnknown: the create is never
-// retried, and RecoverPendingDraftCreation finds the draft by its tag.
+// SaveNewDraft commits a body-free marker tagged with a new operation ID before
+// the single create request. A confirmed draft clears the marker, and so does a
+// definite rejection, because nothing was created. An uncertain outcome keeps it
+// and returns ErrDraftSaveOutcomeUnknown: the create is never retried, and
+// RecoverPendingDraftCreation finds the draft by its tag.
 func (w *MailWorkflow) SaveNewDraft(
 	ctx context.Context,
 	content domainmail.DraftContent,
@@ -173,9 +161,8 @@ func (w *MailWorkflow) SaveNewDraft(
 	}
 }
 
-// RecoverPendingDraftCreation resolves an uncertain draft creation by looking
-// in Drafts for the draft tagged with the marker's operation ID. It sends no
-// write.
+// RecoverPendingDraftCreation looks in Drafts for the draft tagged with the
+// marker's operation ID. It sends no write.
 //
 // Exactly one match clears the marker and returns the draft, so the next save
 // updates it in place. A complete lookup with no match clears the marker, and
@@ -212,9 +199,9 @@ func (w *MailWorkflow) RecoverPendingDraftCreation(
 	}
 }
 
-// DismissPendingDraftCreation drops the draft creation marker after the user
-// decided to check Drafts by hand. It sends nothing. An absent marker is
-// already resolved; a different marker is a *PendingDraftResolutionRequiredError.
+// DismissPendingDraftCreation drops the marker after the user decided to check
+// Drafts by hand. It sends nothing. An absent marker is already resolved. A
+// different marker is a *PendingDraftResolutionRequiredError.
 func (w *MailWorkflow) DismissPendingDraftCreation(ctx context.Context, operationID domainmail.DraftOperationID) error {
 	reservation, err := w.reservations.ReserveAccount(w.accountID)
 	if err != nil {
@@ -231,13 +218,11 @@ func (w *MailWorkflow) DismissPendingDraftCreation(ctx context.Context, operatio
 	return w.clearDraftCreationMarker(ctx, pending)
 }
 
-// UpdateServerDraft replaces a server draft's content.
-//
-// The Drafts folder's durable write marker is committed before the single
-// request, which the provider only applies while the server still holds the
-// update's source version. A confirmed write and a definite refusal clear the
-// marker, ErrDraftChanged among them. An uncertain outcome keeps it, and the
-// folder stays blocked until the next sync reconciles it.
+// UpdateServerDraft commits the Drafts folder's durable write marker before the
+// single request, which the provider applies only while the server still holds
+// the update's source version. A confirmed write and a definite refusal,
+// ErrDraftChanged among them, clear the marker. An uncertain outcome keeps it,
+// and the folder stays blocked until the next sync reconciles it.
 func (w *MailWorkflow) UpdateServerDraft(ctx context.Context, update domainmail.DraftUpdate) (DraftWriteOutcome, error) {
 	source := update.Source()
 	if source.AccountID() != w.accountID {
@@ -272,12 +257,10 @@ func (w *MailWorkflow) UpdateServerDraft(ctx context.Context, update domainmail.
 	}
 }
 
-// DiscardServerDraft deletes a server draft that the server still holds at
-// version.
-//
-// It writes the Drafts folder's durable marker before the single request. A
-// confirmed discard removes the cached row and the marker in one transaction.
-// A definite refusal clears the marker. An uncertain outcome keeps it.
+// DiscardServerDraft writes the Drafts folder's durable marker before the single
+// request. A confirmed discard removes the cached row and the marker in one
+// transaction. A definite refusal clears the marker. An uncertain outcome keeps
+// it.
 func (w *MailWorkflow) DiscardServerDraft(
 	ctx context.Context,
 	messageID domainshared.MessageID,
@@ -309,14 +292,16 @@ func (w *MailWorkflow) DiscardServerDraft(
 
 // SendSavedDraft sends a draft that exists on the server, once.
 //
-// The draft needs a recipient and a valid subject, and the account must
-// support both saving drafts and sending. A body-free marker with the draft ID
-// is committed before the single request, and the provider only sends while
-// the server still holds the draft's version. An accepted send clears the
-// marker and, when Drafts has no unresolved write-sync requirement, drops the
-// cached draft row. A definite refusal, ErrDraftChanged among them, clears the
-// marker. An uncertain outcome keeps it, blocks further sends until the user
-// resolves it, and blocks the Drafts folder until a sync.
+// The draft needs a recipient and a valid subject, and the account must support
+// both saving drafts and sending.
+//
+// A body-free marker with the draft ID is committed before the single request,
+// and the provider only sends while the server still holds the draft's version.
+// An accepted send clears the marker and, when Drafts has no unresolved
+// write-sync requirement, drops the cached draft row. A definite refusal,
+// ErrDraftChanged among them, clears the marker. An uncertain outcome keeps it,
+// blocks further sends until the user resolves it, and blocks the Drafts folder
+// until a sync.
 func (w *MailWorkflow) SendSavedDraft(
 	ctx context.Context,
 	draft domainmail.VersionedServerDraft,
@@ -366,9 +351,9 @@ func (w *MailWorkflow) SendSavedDraft(
 	switch {
 	case sendErr == nil:
 		outcome := w.finishAcceptedSend(ctx, pending)
-		// The sent draft has left Drafts. Dropping its cached row is best
-		// effort, and must never clear an existing Drafts write-sync marker
-		// because RemoveCachedMessage clears that marker atomically.
+		// The sent draft has left Drafts. Dropping its cached row is best effort and
+		// must never clear an existing Drafts write-sync marker, which
+		// RemoveCachedMessage does atomically.
 		if required, reqErr := w.cache.FolderWriteSyncRequired(ctx, folder); reqErr == nil && !required {
 			_ = w.cache.RemoveCachedMessage(ctx, folder, draft.MessageID())
 		}
@@ -383,9 +368,9 @@ func (w *MailWorkflow) SendSavedDraft(
 	}
 }
 
-// prepareDraftWrite resolves the cached Drafts folder, reserves it, refuses a
-// blocked folder and commits its durable write marker before dispatch. The
-// message need not be cached: a draft created in this session is not synced yet.
+// prepareDraftWrite commits the Drafts folder's durable write marker before
+// dispatch. The message need not be cached: a draft created in this session is
+// not synced yet.
 func (w *MailWorkflow) prepareDraftWrite(ctx context.Context) (domainmail.FolderReference, *appshared.Reservation, error) {
 	folder, err := w.draftsFolder(ctx)
 	if err != nil {
@@ -415,8 +400,8 @@ func (w *MailWorkflow) draftsFolder(ctx context.Context) (domainmail.FolderRefer
 	return domainmail.FolderReference{}, ErrFolderNotFound
 }
 
-// ensureDraftIdentity checks a provider's draft belongs to this account and
-// has the identity the request named. The provider is untrusted here.
+// ensureDraftIdentity checks a draft from the untrusted provider against this
+// account and the requested identity.
 func (w *MailWorkflow) ensureDraftIdentity(draft domainmail.VersionedServerDraft, want domainshared.MessageID) error {
 	if draft.AccountID() != w.accountID || draft.MessageID() != want || draft.MessageID().Value() == "" {
 		return ErrDraftSaveOutcomeUnknown
@@ -435,8 +420,6 @@ func (w *MailWorkflow) ensureNoPendingDraftCreation(ctx context.Context) error {
 	return nil
 }
 
-// matchingDraftCreation returns the marker for operationID, ErrPendingDraftCreationNotFound
-// when there is none, and a *PendingDraftResolutionRequiredError for another one.
 func (w *MailWorkflow) matchingDraftCreation(
 	ctx context.Context,
 	operationID domainmail.DraftOperationID,

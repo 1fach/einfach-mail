@@ -18,26 +18,19 @@ import (
 type RichHTMLKind int
 
 const (
-	// RichHTMLAvailable is sanitized HTML ready to render.
 	RichHTMLAvailable RichHTMLKind = iota + 1
-	// RichHTMLNotHTML is a plain-text body with no HTML view.
 	RichHTMLNotHTML
-	// RichHTMLTooLarge is HTML above the limit the sanitizer accepts or emits.
 	RichHTMLTooLarge
 )
 
-// RichHTMLAppearance selects the palette of the document wrapper.
 type RichHTMLAppearance int
 
 const (
-	// RichHTMLLight wraps the message for a light app palette.
 	RichHTMLLight RichHTMLAppearance = iota
-	// RichHTMLDark wraps the message for a dark app palette.
 	RichHTMLDark
 )
 
-// richOnlyTags extend allowedTags with layout and semantic elements common
-// in email. img is absent on purpose: the https scheme allowed for links
+// richOnlyTags leave out img on purpose: the https scheme allowed for links
 // applies to every URL attribute, so img[src] would admit tracking pixels.
 var richOnlyTags = []string{
 	"abbr", "address", "article", "aside", "big", "center", "cite", "col", "colgroup",
@@ -45,9 +38,8 @@ var richOnlyTags = []string{
 	"time", "wbr",
 }
 
-// richStyleProperties are the visual CSS properties allowed inline. Layout
-// escapes (position, z-index, transform), generated content, and every
-// property that can load a resource are absent on purpose.
+// richStyleProperties leave out layout escapes (position, z-index, transform),
+// generated content, and every property that can load a resource, on purpose.
 var richStyleProperties = []string{
 	"color", "background-color", "background", "font-family", "font-size", "font-weight",
 	"font-style", "font-variant", "line-height", "letter-spacing", "word-spacing", "text-align",
@@ -67,8 +59,8 @@ var richStyleProperties = []string{
 	"overflow", "overflow-x", "overflow-y", "float", "clear", "box-shadow",
 }
 
-// unsafeCSSFragments are lowercase substrings that can load a resource,
-// run script, or hide such a construct inside a CSS value.
+// unsafeCSSFragments can load a resource, run script, or hide such a construct
+// inside a CSS value.
 var unsafeCSSFragments = []string{
 	"/*", "*/", "//", "url", "image-set", "image(", "cross-fade", "element(", "expression",
 	"behavior", "binding", "import", "javascript", "vbscript", "data:", "http:", "https:",
@@ -85,8 +77,7 @@ var (
 	htmlColorPattern = regexp.MustCompile(`^(#[0-9a-fA-F]{3,6}|[a-zA-Z]{3,20})$`)
 )
 
-// richEmailPolicy is the allowlist for the opt-in rendered HTML view. A
-// built policy is safe for concurrent use.
+// A built richEmailPolicy is safe for concurrent use.
 var richEmailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	policy.AllowElements(allowedTags...)
@@ -156,17 +147,14 @@ func isSafeCSSValue(value string) bool {
 	return true
 }
 
-// MessageHTMLForDisplay is a message body prepared for the rich HTML view.
-// No kind exposes unsanitized HTML. Format redacts the content.
+// No MessageHTMLForDisplay kind exposes unsanitized HTML.
 type MessageHTMLForDisplay struct {
 	kind RichHTMLKind
 	html SanitizedRichHTML
 }
 
-// Kind returns the outcome of the preparation.
 func (m MessageHTMLForDisplay) Kind() RichHTMLKind { return m.kind }
 
-// HTML returns the sanitized HTML of a RichHTMLAvailable body.
 func (m MessageHTMLForDisplay) HTML() (SanitizedRichHTML, bool) {
 	return m.html, m.kind == RichHTMLAvailable
 }
@@ -184,13 +172,11 @@ func (m MessageHTMLForDisplay) String() string {
 	}
 }
 
-// Format prints the redacted form for every verb.
 func (m MessageHTMLForDisplay) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, m.String())
 }
 
-// SanitizedRichHTML is an HTML fragment produced by the rich sanitizer.
-// Only this package creates one, and it is never persisted.
+// SanitizedRichHTML is created only by this package and is never persisted.
 type SanitizedRichHTML struct {
 	html                string
 	links               []ExternalMessageLink
@@ -198,31 +184,24 @@ type SanitizedRichHTML struct {
 	remoteImagesBlocked bool
 }
 
-// Fragment returns the sanitized fragment.
 func (h SanitizedRichHTML) Fragment() string { return h.html }
 
-// ExternalLinks returns up to 100 distinct validated links found in the fragment.
 func (h SanitizedRichHTML) ExternalLinks() []ExternalMessageLink {
 	return append([]ExternalMessageLink(nil), h.links...)
 }
 
-// ExternalLinksOmitted reports whether the fragment has more distinct links
-// than ExternalLinks returns.
 func (h SanitizedRichHTML) ExternalLinksOmitted() bool { return h.linksOmitted }
 
-// RemoteImagesBlocked reports whether the original HTML referenced images
-// that the sanitizer removed.
 func (h SanitizedRichHTML) RemoteImagesBlocked() bool { return h.remoteImagesBlocked }
 
 func (SanitizedRichHTML) String() string { return "SanitizedRichHTML(<redacted>)" }
 
-// Format prints the redacted form for every verb.
 func (h SanitizedRichHTML) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, h.String())
 }
 
-// richHTMLContentSecurityPolicy forbids every fetch, script, frame, form,
-// and base change. Only the inline styles the sanitizer kept may apply.
+// richHTMLContentSecurityPolicy forbids every fetch, script, frame, form, and
+// base change. Only the inline styles the sanitizer kept may apply.
 const richHTMLContentSecurityPolicy = "default-src 'none'; script-src 'none'; object-src 'none'; " +
 	"frame-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; " +
 	"media-src 'none'; img-src 'none'; font-src 'none'; style-src 'unsafe-inline';"
@@ -249,9 +228,8 @@ const richHTMLCanvasCSS = `.einfach-email-canvas {
 .einfach-email-canvas div { max-width: 100% !important; box-sizing: border-box; }
 `
 
-// Document returns a standalone HTML document that renders the fragment
-// on a white canvas inside the app palette under a no-fetch, no-script
-// Content-Security-Policy.
+// Document wraps the fragment under a no-fetch, no-script
+// Content-Security-Policy, on a white canvas inside the app palette.
 func (h SanitizedRichHTML) Document(appearance RichHTMLAppearance) string {
 	outerBackground, canvasBorder := "#FFFFFF", "#E5E5E5"
 	if appearance == RichHTMLDark {
@@ -274,8 +252,7 @@ func (h SanitizedRichHTML) Document(appearance RichHTMLAppearance) string {
 	return doc.String()
 }
 
-// PrepareMessageHTMLForDisplay sanitizes a raw cached or provider body for
-// the opt-in rich HTML view. Call it on demand; never persist the result.
+// PrepareMessageHTMLForDisplay sanitizes on demand. Never persist the result.
 func PrepareMessageHTMLForDisplay(body domainmail.MessageBody) MessageHTMLForDisplay {
 	content := body.Content()
 	if body.ContentType() == domainmail.BodyTypeText {
@@ -300,8 +277,6 @@ func PrepareMessageHTMLForDisplay(body domainmail.MessageBody) MessageHTMLForDis
 	}
 }
 
-// hasImageSources reports whether raw HTML has an img element with a
-// non-empty src.
 func hasImageSources(rawHTML string) bool {
 	tokenizer := nethtml.NewTokenizer(strings.NewReader(rawHTML))
 	for {
@@ -324,11 +299,11 @@ func hasImageSources(rawHTML string) bool {
 
 var cssPixelLength = regexp.MustCompile(`^([0-9]{1,4})(\.[0-9]+)?(px)?$`)
 
-// fitFixedWidths lets desktop-width email layouts shrink to the reader
-// pane. A table's pixel width becomes its max-width at width 100%, and
-// pixel widths on cells and pixel min-widths are dropped, so none of them
-// force a minimum wider than the pane. It only rewrites attributes the
-// sanitizer already accepted, into plain numeric declarations.
+// fitFixedWidths lets desktop-width email layouts shrink to the reader pane. A
+// table's pixel width becomes its max-width at width 100%, and pixel widths on
+// cells and pixel min-widths are dropped, so none of them force a minimum wider
+// than the pane. It only rewrites attributes the sanitizer already accepted,
+// into plain numeric declarations.
 func fitFixedWidths(sanitized string) string {
 	var out strings.Builder
 	out.Grow(len(sanitized))
@@ -352,9 +327,6 @@ func fitFixedWidths(sanitized string) string {
 	}
 }
 
-// fitTokenWidths rewrites the width attribute and width declarations of a
-// table, td, or th start tag, and drops pixel min-widths on any tag. It
-// reports whether the token changed.
 func fitTokenWidths(token *nethtml.Token) bool {
 	isTable := token.DataAtom == atom.Table
 	isCell := token.DataAtom == atom.Td || token.DataAtom == atom.Th

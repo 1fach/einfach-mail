@@ -8,7 +8,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListCachedFolders returns the account's cached visible folders.
 func (w *MailWorkflow) ListCachedFolders(ctx context.Context) ([]domainmail.Folder, error) {
 	folders, err := w.cache.ListFolders(ctx, w.accountID)
 	if err != nil {
@@ -17,7 +16,7 @@ func (w *MailWorkflow) ListCachedFolders(ctx context.Context) ([]domainmail.Fold
 	return folders, nil
 }
 
-// ListCachedMessages returns a folder's cached messages, newest first.
+// ListCachedMessages returns messages newest first.
 func (w *MailWorkflow) ListCachedMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -32,7 +31,6 @@ func (w *MailWorkflow) ListCachedMessages(
 	return messages, nil
 }
 
-// CachedSyncState returns a folder's checkpoint, if one exists.
 func (w *MailWorkflow) CachedSyncState(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -47,8 +45,6 @@ func (w *MailWorkflow) CachedSyncState(
 	return state, found, nil
 }
 
-// FolderWriteSyncRequired reports whether a folder is blocked until a
-// complete delta round reconciles an earlier write.
 func (w *MailWorkflow) FolderWriteSyncRequired(ctx context.Context, folder domainmail.FolderReference) (bool, error) {
 	if err := w.ensureFolderAccount(folder); err != nil {
 		return false, err
@@ -60,10 +56,8 @@ func (w *MailWorkflow) FolderWriteSyncRequired(ctx context.Context, folder domai
 	return required, nil
 }
 
-// OpenMessage returns a cached message with its body prepared for display.
-//
-// A body missing from the cache is fetched once under the folder's
-// reservation, stored raw, and sanitized only for display.
+// OpenMessage fetches a body missing from the cache once under the folder's
+// reservation, stores it raw, and sanitizes it only for display.
 func (w *MailWorkflow) OpenMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -132,9 +126,8 @@ func (w *MailWorkflow) readCachedMessage(
 	return cached, nil
 }
 
-// LoadMessageHTML returns a message's body sanitized for the opt-in rich
-// HTML view. It reads the raw cached body, fetching it only when missing,
-// and never stores the sanitized output.
+// LoadMessageHTML reads the raw cached body, fetching it only when missing, and
+// never stores the sanitized output.
 func (w *MailWorkflow) LoadMessageHTML(
 	ctx context.Context,
 	folder domainmail.FolderReference,

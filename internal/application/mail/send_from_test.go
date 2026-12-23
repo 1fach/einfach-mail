@@ -18,8 +18,6 @@ func recipientOf(address string) domainmail.Recipient {
 	return applicationtest.Must(domainmail.ParseRecipient(address))
 }
 
-// aliasFixture is a synced account whose verified senders are its primary
-// address and one alias.
 func aliasFixture(t *testing.T) *mailFixture {
 	t.Helper()
 	f := newMailFixture(t).synced(t)
@@ -27,7 +25,6 @@ func aliasFixture(t *testing.T) *mailFixture {
 	return f
 }
 
-// withoutSendFromAlias removes only the alias action from the provider.
 func withoutSendFromAlias(f *mailFixture) {
 	var actions []domainaccount.MailAction
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionSendFromAlias; action++ {
@@ -38,15 +35,13 @@ func withoutSendFromAlias(f *mailFixture) {
 	f.provider.Capabilities = domainaccount.NewMailCapabilities(actions...)
 }
 
-// sendOperation is one of the four sends that can carry a chosen From.
 type sendOperation struct {
 	name string
-	// send runs the operation from the given sender; none means the primary address.
+	// send runs the operation from the given sender. None means the primary address.
 	send func(f *mailFixture, from domainshared.Option[domainmail.Recipient]) (appmail.SendOutcome, error)
 	// rejectSend makes the provider's final request fail with err.
 	rejectSend func(f *mailFixture, err error)
-	// viaDraft is true when the operation saves a draft before sending it.
-	viaDraft bool
+	viaDraft   bool
 }
 
 func sendOperations(t *testing.T) []sendOperation {
@@ -114,8 +109,7 @@ func TestVerifiedAliasIsSentFromOnEveryOperation(t *testing.T) {
 		t.Run(op.name, func(t *testing.T) {
 			t.Parallel()
 			f := aliasFixture(t)
-			// The match ignores case: the composer sends what the provider listed,
-			// but a differently cased address is the same mailbox.
+			// The match ignores case: a differently cased address is the same mailbox.
 			outcome, err := op.send(f, chosen("BILLING@example.test"))
 			if err != nil || outcome.Kind != appmail.SendAccepted {
 				t.Fatalf("send = %+v, %v", outcome, err)

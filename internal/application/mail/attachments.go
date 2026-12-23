@@ -10,8 +10,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListMessageAttachments reads attachment metadata for messageID on demand.
-// It performs no write and persists nothing in the local cache.
+// ListMessageAttachments reads on demand and persists nothing.
 func (w *MailWorkflow) ListMessageAttachments(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -30,8 +29,7 @@ func (w *MailWorkflow) ListMessageAttachments(
 	return list, nil
 }
 
-// DownloadMessageAttachment downloads untrusted bytes for one file attachment
-// on demand, enforcing file kind and MaxAttachmentDownloadBytes without caching.
+// DownloadMessageAttachment returns untrusted bytes and does not cache them.
 func (w *MailWorkflow) DownloadMessageAttachment(
 	ctx context.Context,
 	folder domainmail.FolderReference,

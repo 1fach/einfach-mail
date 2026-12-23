@@ -11,8 +11,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListMasterCategories returns the cached category catalog in provider order.
-// It reads the cache only; a sync refreshes the catalog.
+// ListMasterCategories reads the cache only. A sync refreshes the catalog.
 func (w *MailWorkflow) ListMasterCategories(ctx context.Context) ([]domainmail.MasterCategory, error) {
 	categories, err := w.cache.ListMasterCategories(ctx, w.accountID)
 	if err != nil {
@@ -27,7 +26,7 @@ func (w *MailWorkflow) ListMasterCategories(ctx context.Context) ([]domainmail.M
 // requested is deduplicated ignoring case and bounded before anything else
 // happens. The folder's durable write marker is committed before dispatch and
 // the request is sent once, never retried. A definite provider failure clears
-// the marker; an uncertain outcome, or a confirmation of another set, keeps the
+// the marker. An uncertain outcome, or a confirmation of another set, keeps the
 // folder blocked until a complete delta round reconciles it.
 func (w *MailWorkflow) SetMessageCategories(
 	ctx context.Context,
@@ -66,12 +65,9 @@ func (w *MailWorkflow) SetMessageCategories(
 	}, nil
 }
 
-// syncMasterCategories refreshes the cached category catalog for an account
-// whose provider supports categories.
-//
-// It never fails the mail sync, so a mailbox that denies the catalog still
-// reads and writes mail. A failed read keeps the cached catalog. Only
-// cancellation is returned, because the caller's sync is then abandoned.
+// syncMasterCategories never fails the mail sync, so a mailbox that denies the
+// catalog still reads and writes mail. A failed read keeps the cached catalog.
+// Only cancellation is returned, because the caller's sync is then abandoned.
 func (w *MailWorkflow) syncMasterCategories(ctx context.Context, report *SyncReport) error {
 	capabilities, err := w.provider.MailCapabilities(ctx, w.accountID)
 	if err != nil {

@@ -26,8 +26,8 @@ type MailWorkflow struct {
 }
 
 // NewMailWorkflow returns a workflow for accountID. Workflows that share
-// reservations and recovery state serialize conflicting operations and
-// share write readiness; an AccountSession wires them for one account.
+// reservations and recovery state serialize conflicting operations and share
+// write readiness.
 func NewMailWorkflow(
 	accountID domainshared.AccountID,
 	provider MailProvider,
@@ -44,32 +44,24 @@ func NewMailWorkflow(
 	}
 }
 
-// AccountID returns the account this workflow is bound to.
 func (w *MailWorkflow) AccountID() domainshared.AccountID { return w.accountID }
 
-// SyncProgress is a notable step of an account sync.
 type SyncProgress int
 
 const (
-	// SyncRebuilding means a folder started replacing its cached snapshot.
 	SyncRebuilding SyncProgress = iota + 1
 )
 
 // SyncReport summarizes an account sync.
 //
-// NewInboxMessages lists the unread messages the sync added to the Inbox that
-// no earlier sync of this workflow reported. A failed sync can still carry
-// the ones it committed before it failed.
+// NewInboxMessages lists the unread messages added to the Inbox that no earlier
+// sync of this workflow reported. A failed sync can still carry the ones it
+// committed.
 //
-// MasterCategoriesAccessDenied is true when the provider refused to read the
-// category catalog, which means the account never granted the permission to
-// read it. MasterCategoriesSyncFailed is true when the catalog could not be
-// read or cached for any other reason. Either way the previously cached
-// catalog stays and the mail sync itself is unaffected.
-//
-// ContactsAccessDenied and ContactsSyncFailed say the same of the contacts that
-// recipient suggestions use: denied means the account never granted the
-// permission to read them, and either way the cached contacts stay.
+// An AccessDenied field means the account never granted the permission to read
+// the category catalog or the contacts. A SyncFailed field means they could not
+// be read or cached for any other reason. Either way the cached copy stays and
+// the mail sync is unaffected.
 type SyncReport struct {
 	FolderCount                  int
 	PageCount                    int
@@ -80,8 +72,7 @@ type SyncReport struct {
 	ContactsSyncFailed           bool
 }
 
-// Format prints counts only for every verb, as the new messages hold senders
-// and subjects.
+// Format prints counts only, because the new messages hold senders and subjects.
 func (r SyncReport) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, fmt.Sprintf(
 		"SyncReport{folder_count: %d, page_count: %d, new_inbox_messages: %d}",
@@ -89,23 +80,18 @@ func (r SyncReport) Format(state fmt.State, _ rune) {
 	))
 }
 
-// OpenedMessage is a cached message with its body prepared for display.
 type OpenedMessage struct {
 	message         domainmail.Message
 	body            MessageBodyForDisplay
 	loadedFromCache bool
 }
 
-// Message returns the cached message metadata.
 func (m OpenedMessage) Message() domainmail.Message { return m.message }
 
-// Body returns the body after the display policy.
 func (m OpenedMessage) Body() MessageBodyForDisplay { return m.body }
 
-// LoadedFromCache reports whether the body came from the cache rather than the provider.
 func (m OpenedMessage) LoadedFromCache() bool { return m.loadedFromCache }
 
-// Format prints the redacted form for every verb.
 func (m OpenedMessage) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(
 		state,
@@ -113,59 +99,48 @@ func (m OpenedMessage) Format(state fmt.State, _ rune) {
 	)
 }
 
-// ReadStateUpdateOutcome is a provider-confirmed read state. CacheErr is
-// non-nil when the cache could not store it; the next sync reconciles it.
+// ReadStateUpdateOutcome's CacheErr is reconciled by the next sync.
 type ReadStateUpdateOutcome struct {
 	State    domainmail.ReadState
 	CacheErr error
 }
 
-// CategoriesUpdateOutcome is a provider-confirmed category list for one
-// message. CacheErr is non-nil when the cache could not store it; the folder
-// then stays blocked until the next sync reconciles it.
+// CategoriesUpdateOutcome's CacheErr leaves the folder blocked until the next
+// sync reconciles it.
 type CategoriesUpdateOutcome struct {
 	Categories []domainmail.CategoryName
 	CacheErr   error
 }
 
-// FollowUpFlagUpdateOutcome is a provider-confirmed follow-up status.
-// CacheErr is non-nil when the cache could not store it; the next sync
-// reconciles it.
+// FollowUpFlagUpdateOutcome's CacheErr is reconciled by the next sync.
 type FollowUpFlagUpdateOutcome struct {
 	Status   domainmail.FollowUpFlagStatus
 	CacheErr error
 }
 
-// CacheOutcome is whether a provider-confirmed move or copy reached the cache.
 type CacheOutcome int
 
 const (
-	// ConfirmedAndCached means the provider confirmed the change and the cache applied it.
 	ConfirmedAndCached CacheOutcome = iota + 1
-	// ConfirmedNeedsSync means the provider confirmed the change but the cache
-	// could not apply it; writes stay blocked until the account syncs.
+	// ConfirmedNeedsSync means the cache could not apply the confirmed change,
+	// so writes stay blocked until the account syncs.
 	ConfirmedNeedsSync
 )
 
-// WellKnownFolderMoveOutcome is a confirmed move into a well-known folder.
 type WellKnownFolderMoveOutcome struct {
 	Destination domainmail.FolderReference
 	Cache       CacheOutcome
 }
 
-// MarkFolderReadReconciliation is whether cached state needs a folder delta
-// sync after a mark-folder-read request.
 type MarkFolderReadReconciliation int
 
 const (
-	// MarkFolderReadNotRequired means the provider changed nothing.
 	MarkFolderReadNotRequired MarkFolderReadReconciliation = iota + 1
 	// MarkFolderReadFolderDeltaRequired means the folder stays blocked until
 	// a complete delta round reconciles it.
 	MarkFolderReadFolderDeltaRequired
 )
 
-// MarkFolderReadOutcome is the provider report and the reconciliation it needs.
 type MarkFolderReadOutcome struct {
 	Report         MarkFolderReadReport
 	Reconciliation MarkFolderReadReconciliation

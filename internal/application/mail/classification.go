@@ -11,21 +11,16 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// InferenceClassificationUpdateOutcome is a provider-confirmed Focused or
-// Other classification. CacheErr is non-nil when the cache could not store it;
-// the folder then stays blocked until the next sync reconciles it.
+// InferenceClassificationUpdateOutcome's CacheErr leaves the folder blocked
+// until the next sync reconciles it.
 type InferenceClassificationUpdateOutcome struct {
 	Classification domainmail.InferenceClassification
 	CacheErr       error
 }
 
-// ReclassifySenderOutcome is the result of moving one message and saving a
-// rule for its sender's future messages.
-//
-// MessageUpdated is true when the provider confirmed the message write, and
-// MessageCacheErr is non-nil when the cache could not store it. OverrideSaved
-// is true only when the provider confirmed the sender rule. A message that
-// already matched is not written, so MessageUpdated stays false.
+// ReclassifySenderOutcome's MessageUpdated stays false for a message that
+// already matched, which is not written. OverrideSaved is true only when the
+// provider confirmed the sender rule.
 type ReclassifySenderOutcome struct {
 	Classification  domainmail.InferenceClassification
 	MessageUpdated  bool
@@ -33,13 +28,10 @@ type ReclassifySenderOutcome struct {
 	OverrideSaved   bool
 }
 
-// SetMessageInferenceClassification moves one cached Inbox message to the
-// Focused or Other view.
-//
-// The folder's durable write marker is committed before dispatch and the
-// request is sent once, never retried. A definite provider failure clears the
-// marker; an uncertain outcome keeps the folder blocked until a complete delta
-// round reconciles it.
+// SetMessageInferenceClassification commits the folder's durable write marker
+// before dispatch and sends the request once, never retried. A definite provider
+// failure clears the marker. An uncertain outcome keeps the folder blocked until
+// a complete delta round reconciles it.
 func (w *MailWorkflow) SetMessageInferenceClassification(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -71,16 +63,13 @@ func (w *MailWorkflow) SetMessageInferenceClassification(
 	}, nil
 }
 
-// ReclassifySender moves one cached Inbox message to the Focused or Other view
-// and saves a rule that sends the sender's future messages there too.
-//
-// The two writes are separate provider requests, each sent once and never
+// ReclassifySender makes two provider requests, each sent once and never
 // retried. The message write runs first, under the folder marker, and the rule
 // runs only after it is confirmed. A message that already has the requested
 // classification is not written. When the rule fails after the message moved,
-// the outcome still reports the moved message beside the error. The rule
-// changes future server classification, not a cached folder item, so it holds
-// no folder marker.
+// the outcome still reports the moved message beside the error. The rule changes
+// future server classification, not a cached folder item, so it holds no folder
+// marker.
 func (w *MailWorkflow) ReclassifySender(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -136,8 +125,6 @@ func (w *MailWorkflow) ReclassifySender(
 	return outcome, nil
 }
 
-// ensureClassificationRequest checks what a Focused or Other write needs
-// before it touches a reservation or a marker.
 func (w *MailWorkflow) ensureClassificationRequest(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -152,8 +139,8 @@ func (w *MailWorkflow) ensureClassificationRequest(
 	return w.ensureMailAction(ctx, domainaccount.MailActionSetInferenceClassification)
 }
 
-// classificationOverrideFor builds the rule for the message's sender. Any
-// failure is ErrSenderNotReclassifiable, never the address that caused it.
+// classificationOverrideFor fails with ErrSenderNotReclassifiable, never with an
+// error that carries the address.
 func classificationOverrideFor(
 	message domainmail.Message,
 	classifyAs domainmail.InferenceClassification,
@@ -173,7 +160,6 @@ func classificationOverrideFor(
 	return override, nil
 }
 
-// ensureInbox returns scopeErr for a folder the cache does not know as Inbox.
 func (w *MailWorkflow) ensureInbox(ctx context.Context, folder domainmail.FolderReference, scopeErr error) error {
 	return w.ensureFolderKind(ctx, folder, domainmail.FolderKindInbox, scopeErr)
 }

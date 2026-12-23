@@ -20,8 +20,6 @@ const (
 	other   = domainmail.InferenceClassificationOther
 )
 
-// classified caches an Inbox message from from@example.test, with the sender
-// mailbox sender@example.test, that the server classified as current.
 func (f *mailFixture) classified(id string, current domainshared.Option[domainmail.InferenceClassification]) domainshared.MessageID {
 	return f.classifiedFrom(f.inbox, id, current,
 		domainshared.Some(mustMailbox("from@example.test", domainshared.Some("Synthetic Sender"))),

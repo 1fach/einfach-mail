@@ -10,8 +10,7 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
-// ListContacts returns the cached contacts in provider order. It reads the
-// cache only; a sync refreshes the contacts.
+// ListContacts reads the cache only. A sync refreshes the contacts.
 func (w *MailWorkflow) ListContacts(ctx context.Context) ([]domainmail.Contact, error) {
 	contacts, err := w.cache.ListContacts(ctx, w.accountID)
 	if err != nil {
@@ -20,13 +19,10 @@ func (w *MailWorkflow) ListContacts(ctx context.Context) ([]domainmail.Contact, 
 	return contacts, nil
 }
 
-// syncContacts refreshes the cached contact snapshot for an account whose
-// provider can read contacts.
-//
-// It never fails the mail sync for a contacts problem, so a mailbox that denies
-// contacts still reads and writes mail. A failed read keeps the cached snapshot.
-// Only what abandons the whole sync is returned: cancellation, an ended
-// session, and another account's data.
+// syncContacts never fails the mail sync for a contacts problem, so a mailbox
+// that denies contacts still reads and writes mail. A failed read keeps the
+// cached snapshot. Only what abandons the whole sync is returned: cancellation,
+// an ended session, and another account's data.
 func (w *MailWorkflow) syncContacts(ctx context.Context, report *SyncReport) error {
 	capabilities, err := w.provider.MailCapabilities(ctx, w.accountID)
 	if err != nil {

@@ -14,15 +14,13 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SendOutcomeKind is the result of a send-like operation the provider did
-// not definitively reject.
+// SendOutcomeKind covers the results the provider did not definitively reject.
 type SendOutcomeKind int
 
 const (
-	// SendAccepted means the provider accepted the message and its marker was cleared.
 	SendAccepted SendOutcomeKind = iota + 1
-	// SendAcceptedNeedsResolution means the provider accepted the message but
-	// its marker could not be cleared; the user must resolve it.
+	// SendAcceptedNeedsResolution means the provider accepted the message but its
+	// marker could not be cleared, and the user must resolve it.
 	SendAcceptedNeedsResolution
 	// SendOutcomeUnknown means the message may have been sent. Its marker
 	// stays and the send is never retried automatically.
@@ -33,7 +31,6 @@ const (
 	SendDraftNotSent
 )
 
-// SendOutcome is the result of a send, reply, reply-all, or forward.
 type SendOutcome struct {
 	Kind SendOutcomeKind
 	// Pending is the marker that still needs resolution. It is the zero value
@@ -41,7 +38,6 @@ type SendOutcome struct {
 	Pending domainmail.PendingSend
 }
 
-// LoadPendingSend returns the account's unresolved send marker, if any.
 func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingSend, bool, error) {
 	pending, found, err := w.cache.LoadPendingSend(ctx, w.accountID)
 	if err != nil {
@@ -50,11 +46,8 @@ func (w *MailWorkflow) LoadPendingSend(ctx context.Context) (domainmail.PendingS
 	return pending, found, nil
 }
 
-// SendMessage sends a new message, optionally with outgoing attachments. The
-// body is plain text unless the draft carries an HTML body.
-//
-// A body-free marker is committed before the single provider request and
-// kept until the provider's answer is known.
+// SendMessage commits a body-free marker before the single provider request and
+// keeps it until the provider's answer is known.
 func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, createdAt time.Time) (SendOutcome, error) {
 	if attachments := draft.Attachments(); len(attachments) > 0 {
 		if err := domainmail.ValidateOutgoingAttachments(attachments); err != nil {
@@ -81,7 +74,6 @@ func (w *MailWorkflow) SendMessage(ctx context.Context, draft domainmail.Draft, 
 	return w.finishSingleRequest(ctx, pending, w.provider.SendMail(ctx, w.accountID, draft))
 }
 
-// ReplyToMessage replies to a cached message using the provider's reply recipients.
 func (w *MailWorkflow) ReplyToMessage(
 	ctx context.Context,
 	draft domainmail.ReplyDraft,
@@ -111,8 +103,7 @@ func (w *MailWorkflow) ReplyToMessage(
 	return w.finishSingleRequest(ctx, pending, w.provider.ReplyToMessage(ctx, w.accountID, draft))
 }
 
-// LoadReplyContext reads the source message's addressing and attachment facts
-// the composer needs before a reply all or forward. It performs no write.
+// LoadReplyContext performs no write.
 func (w *MailWorkflow) LoadReplyContext(ctx context.Context, source domainmail.ReplySource) (domainmail.ReplyContext, error) {
 	if source.AccountID() != w.accountID {
 		return domainmail.ReplyContext{}, appshared.ErrAccountMismatch
@@ -124,9 +115,9 @@ func (w *MailWorkflow) LoadReplyContext(ctx context.Context, source domainmail.R
 	return replyContext, nil
 }
 
-// ReplyAllToMessage creates a reply-all draft, sets and confirms the shown
-// recipients on it, then sends it, advancing the durable marker through each
-// phase. A draft whose recipients are not confirmed is left in Drafts unsent.
+// ReplyAllToMessage advances the durable marker as it creates the draft, sets
+// and confirms the shown recipients, and sends. A draft whose recipients are not
+// confirmed stays in Drafts unsent.
 func (w *MailWorkflow) ReplyAllToMessage(
 	ctx context.Context,
 	draft domainmail.ReplyAllDraft,
@@ -159,9 +150,8 @@ func (w *MailWorkflow) ReplyAllToMessage(
 	})
 }
 
-// ForwardMessage forwards a cached message with a verified plain-text
-// source snapshot read before any marker is staged. An HTML note is
-// sanitized before the reservation, and the composed HTML forward is
+// ForwardMessage reads the source snapshot before staging any marker. An HTML
+// note is sanitized before the reservation, and the composed HTML forward is
 // sanitized and bounded again before any marker is staged.
 func (w *MailWorkflow) ForwardMessage(
 	ctx context.Context,
@@ -204,7 +194,7 @@ func (w *MailWorkflow) ForwardMessage(
 }
 
 // ResolvePendingSend clears the account's marker after the user confirmed
-// the send's outcome. An absent marker is already resolved; a different
+// the send's outcome. An absent marker is already resolved. A different
 // marker is a *PendingResolutionRequiredError.
 func (w *MailWorkflow) ResolvePendingSend(ctx context.Context, operationID domainmail.SendOperationID) error {
 	reservation, err := w.reservations.ReserveAccount(w.accountID)
@@ -225,10 +215,9 @@ func (w *MailWorkflow) ResolvePendingSend(ctx context.Context, operationID domai
 	return nil
 }
 
-// prepareOutgoingBody returns the body to send. A plain-text body passes
-// through and needs no capability. An HTML body needs MailActionSendHTML and is
-// sanitized again here, so no caller reaches a provider with unsanitized markup.
-// It runs before any reservation or marker, so a refusal leaves no trace.
+// prepareOutgoingBody sanitizes an HTML body again here, so no caller reaches a
+// provider with unsanitized markup. It runs before any reservation or marker, so
+// a refusal leaves no trace.
 func (w *MailWorkflow) prepareOutgoingBody(ctx context.Context, body domainmail.OutgoingBody) (domainmail.OutgoingBody, error) {
 	if !body.IsHTML() {
 		return body, nil
@@ -239,8 +228,7 @@ func (w *MailWorkflow) prepareOutgoingBody(ctx context.Context, body domainmail.
 	return SanitizeOutgoingHTML(body.HTML(), body.PlainText())
 }
 
-// reserveSend checks the send capability and the chosen sender, reserves the
-// account, and refuses while an earlier send is unresolved. It runs before any
+// reserveSend refuses while an earlier send is unresolved. It runs before any
 // marker is staged, so a refused sender leaves no trace.
 func (w *MailWorkflow) reserveSend(
 	ctx context.Context,
@@ -268,8 +256,8 @@ func (w *MailWorkflow) reserveSend(
 	return reservation, nil
 }
 
-// ensureVerifiedSender refuses a chosen From address the account may not use.
-// No chosen sender means the primary address and needs no alias capability.
+// ensureVerifiedSender needs no alias capability when no sender is chosen, which
+// means the primary address.
 func (w *MailWorkflow) ensureVerifiedSender(ctx context.Context, from domainshared.Option[domainmail.Recipient]) error {
 	sender, chosen := from.Get()
 	if !chosen {
@@ -322,7 +310,6 @@ func (w *MailWorkflow) stageSendMarker(ctx context.Context, pending domainmail.P
 	return &PendingResolutionRequiredError{Pending: existing}
 }
 
-// finishSingleRequest interprets the result of a send or reply request.
 func (w *MailWorkflow) finishSingleRequest(
 	ctx context.Context,
 	pending domainmail.PendingSend,
@@ -355,8 +342,7 @@ func (w *MailWorkflow) finishDraftCreation(
 	}
 }
 
-// sendCreatedDraft commits the draft ID, runs prepareDraft when there is one,
-// then commits the send phase and sends the draft once.
+// sendCreatedDraft sends the draft once.
 //
 // prepareDraft edits only the saved draft, so the draft-ready phase already
 // covers it. Any failure of it, rejected or uncertain, leaves the draft in
@@ -398,8 +384,8 @@ func (w *MailWorkflow) sendCreatedDraft(
 	}
 }
 
-// finishRejectedDraftSend moves the marker back to draft-ready so the user
-// can resolve the existing draft without creating another one.
+// finishRejectedDraftSend moves the marker back to draft-ready so the user can
+// resolve the existing draft without creating another one.
 func (w *MailWorkflow) finishRejectedDraftSend(
 	ctx context.Context,
 	sending domainmail.PendingSend,

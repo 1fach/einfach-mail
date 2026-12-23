@@ -20,13 +20,10 @@ import (
 const (
 	// maxHTMLBodyBytes bounds both raw HTML accepted by the sanitizer and
 	// sanitized HTML rendered as rich text.
-	maxHTMLBodyBytes = 8 * 1024 * 1024
-	// maxHTMLFallbackInputBytes bounds the sanitized prefix read for the plain-text fallback.
+	maxHTMLBodyBytes          = 8 * 1024 * 1024
 	maxHTMLFallbackInputBytes = maxHTMLBodyBytes / 8
-	// maxHTMLFallbackTextBytes bounds the plain text kept by the fallback.
-	maxHTMLFallbackTextBytes = maxHTMLBodyBytes / 128
-	// maxExternalMessageLinks bounds the distinct links exposed for one body.
-	maxExternalMessageLinks = 100
+	maxHTMLFallbackTextBytes  = maxHTMLBodyBytes / 128
+	maxExternalMessageLinks   = 100
 )
 
 var allowedTags = []string{
@@ -38,17 +35,15 @@ var allowedTags = []string{
 
 // removeContentTags are removed together with everything inside them. Void
 // elements such as input, embed, frame, source, and track are absent on
-// purpose: they have no content, the allowlist already drops them, and
-// skipping their content would swallow the rest of the message because they
-// never close.
+// purpose: they never close, so skipping their content would swallow the rest of
+// the message, and the allowlist already drops them.
 var removeContentTags = []string{
 	"applet", "audio", "button", "canvas", "fieldset", "form", "frameset", "iframe", "math",
 	"noembed", "noframes", "noscript", "object", "option", "plaintext", "script", "select",
 	"style", "svg", "template", "textarea", "title", "video", "xmp",
 }
 
-// emailPolicy is the allowlist for message HTML. A built policy is safe for
-// concurrent use.
+// A built emailPolicy is safe for concurrent use.
 var emailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	policy.AllowElements(allowedTags...)
@@ -60,40 +55,31 @@ var emailPolicy = sync.OnceValue(func() *bluemonday.Policy {
 	return policy
 })
 
-// DisplayKind is how a message body is presented.
 type DisplayKind int
 
 const (
-	// DisplayPlainText is plain text retained from the provider body.
 	DisplayPlainText DisplayKind = iota + 1
-	// DisplaySanitizedHTML is HTML that passed the allowlist sanitizer.
 	DisplaySanitizedHTML
-	// DisplayPlainTextFallback is escaped plain text, wrapped in <pre>, from
-	// sanitized HTML above the rich-render limit.
+	// DisplayPlainTextFallback is escaped text in <pre>, for sanitized HTML above
+	// the rich-render limit.
 	DisplayPlainTextFallback
-	// DisplayHTMLTooLarge is HTML above the limit the sanitizer accepts.
 	DisplayHTMLTooLarge
 )
 
-// MessageBodyForDisplay is a message body after the display policy is
-// applied. No kind exposes unsanitized HTML. Format redacts the content.
+// No MessageBodyForDisplay kind exposes unsanitized HTML.
 type MessageBodyForDisplay struct {
 	kind DisplayKind
 	text string
 	html SanitizedEmailHTML
 }
 
-// Kind returns how the body is presented.
 func (b MessageBodyForDisplay) Kind() DisplayKind { return b.kind }
 
-// PlainText returns the text of a DisplayPlainText body. It must be shown
-// as text, never interpreted as markup.
+// PlainText's text must be shown as text, never interpreted as markup.
 func (b MessageBodyForDisplay) PlainText() (string, bool) {
 	return b.text, b.kind == DisplayPlainText
 }
 
-// HTML returns the sanitized fragment of a DisplaySanitizedHTML or
-// DisplayPlainTextFallback body.
 func (b MessageBodyForDisplay) HTML() (SanitizedEmailHTML, bool) {
 	return b.html, b.kind == DisplaySanitizedHTML || b.kind == DisplayPlainTextFallback
 }
@@ -113,60 +99,51 @@ func (b MessageBodyForDisplay) String() string {
 	}
 }
 
-// Format prints the redacted form for every verb.
 func (b MessageBodyForDisplay) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, b.String())
 }
 
-// SanitizedEmailHTML is an HTML fragment produced by the application's
-// sanitizer. Only this package creates one, and it is never persisted.
+// SanitizedEmailHTML is created only by this package and is never persisted.
 type SanitizedEmailHTML struct {
 	html         string
 	links        []ExternalMessageLink
 	linksOmitted bool
 }
 
-// HTML returns the sanitized fragment.
 func (h SanitizedEmailHTML) HTML() string { return h.html }
 
-// ExternalLinks returns up to 100 distinct validated links found in the fragment.
 func (h SanitizedEmailHTML) ExternalLinks() []ExternalMessageLink {
 	return append([]ExternalMessageLink(nil), h.links...)
 }
 
-// ExternalLinksOmitted reports whether the fragment has more distinct links
-// than ExternalLinks returns.
 func (h SanitizedEmailHTML) ExternalLinksOmitted() bool { return h.linksOmitted }
 
 func (SanitizedEmailHTML) String() string { return "SanitizedEmailHTML(<redacted>)" }
 
-// Format prints the redacted form for every verb.
 func (h SanitizedEmailHTML) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, h.String())
 }
 
-// ExternalMessageLink is a message link destination that passed link policy.
+// ExternalMessageLink is a destination that passed link policy.
 type ExternalMessageLink struct {
 	url  string
 	host string
 }
 
-// URL returns the normalized destination.
 func (l ExternalMessageLink) URL() string { return l.url }
 
-// Host returns the lowercase host of an https link, or "" for a mailto link.
+// Host is the lowercase host of an https link, or "" for a mailto link.
 func (l ExternalMessageLink) Host() string { return l.host }
 
 func (ExternalMessageLink) String() string { return "ExternalMessageLink(<redacted>)" }
 
-// Format prints the redacted form for every verb.
 func (l ExternalMessageLink) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, l.String())
 }
 
-// AllowedExternalMessageURL validates a message link again before the
-// desktop opens it. It accepts only an absolute https URL with a host and no
-// user information, or a mailto URL with an address.
+// AllowedExternalMessageURL validates a message link again before the desktop
+// opens it. It accepts only an absolute https URL with a host and no user
+// information, or a mailto URL with an address.
 func AllowedExternalMessageURL(href string) (ExternalMessageLink, bool) {
 	parsed, err := url.Parse(strings.TrimSpace(href))
 	if err != nil || parsed.User != nil {
@@ -192,9 +169,8 @@ func AllowedExternalMessageURL(href string) (ExternalMessageLink, bool) {
 	}
 }
 
-// PrepareMessageBodyForDisplay applies the display policy to a raw cached
-// or provider body. Call it whenever a message is opened so the cache keeps
-// the original body and the current policy always applies.
+// PrepareMessageBodyForDisplay is called whenever a message is opened, so the
+// cache keeps the original body and the current policy always applies.
 func PrepareMessageBodyForDisplay(body domainmail.MessageBody) MessageBodyForDisplay {
 	content := body.Content()
 	switch {
@@ -223,7 +199,6 @@ func prepareHTMLForDisplay(rawHTML string) MessageBodyForDisplay {
 	return MessageBodyForDisplay{kind: DisplayPlainTextFallback, html: fallback}
 }
 
-// collectExternalLinks returns the distinct allowed links of a sanitized fragment.
 func collectExternalLinks(sanitized string) ([]ExternalMessageLink, bool) {
 	var links []ExternalMessageLink
 	seen := make(map[string]struct{})
@@ -262,7 +237,6 @@ func collectExternalLinks(sanitized string) ([]ExternalMessageLink, bool) {
 	}
 }
 
-// blockElements end a line in the plain-text fallback.
 var blockElements = map[atom.Atom]bool{
 	atom.Blockquote: true, atom.Br: true, atom.Caption: true, atom.Dd: true, atom.Div: true,
 	atom.Dl: true, atom.Dt: true, atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true,
@@ -270,8 +244,6 @@ var blockElements = map[atom.Atom]bool{
 	atom.Pre: true, atom.Table: true, atom.Tr: true, atom.Ul: true,
 }
 
-// plainTextFallback converts a bounded prefix of sanitized HTML into
-// escaped plain text inside <pre>. It reports false when no text remains.
 func plainTextFallback(sanitized string) (SanitizedEmailHTML, bool) {
 	text := strings.TrimSpace(boundedPrefix(extractText(boundedPrefix(sanitized, maxHTMLFallbackInputBytes)), maxHTMLFallbackTextBytes))
 	if text == "" {
@@ -280,8 +252,6 @@ func plainTextFallback(sanitized string) (SanitizedEmailHTML, bool) {
 	return SanitizedEmailHTML{html: "<pre>" + html.EscapeString(text) + "</pre>"}, true
 }
 
-// extractText returns the text of an HTML fragment with collapsed
-// whitespace and a line break after each block element.
 func extractText(fragment string) string {
 	var builder strings.Builder
 	tokenizer := nethtml.NewTokenizer(strings.NewReader(fragment))
@@ -317,8 +287,7 @@ func collapseSpace(text string) string {
 	return builder.String()
 }
 
-// boundedPrefix returns the longest prefix of at most maxBytes that ends on
-// a UTF-8 character boundary.
+// boundedPrefix does not cut a UTF-8 character in half.
 func boundedPrefix(content string, maxBytes int) string {
 	if len(content) <= maxBytes {
 		return content

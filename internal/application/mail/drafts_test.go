@@ -17,7 +17,6 @@ import (
 
 var draftTime = time.Date(2030, 4, 2, 9, 0, 0, 0, time.UTC)
 
-// draftFixture is a synced account with a Drafts folder and one alias.
 type draftFixture struct {
 	*mailFixture
 	drafts domainmail.FolderReference
@@ -56,7 +55,6 @@ func (f *draftFixture) withFrom(t *testing.T, content domainmail.DraftContent, f
 	return updated
 }
 
-// saved is a draft the server holds at version v1.
 func (f *draftFixture) saved(t *testing.T, content domainmail.DraftContent) domainmail.VersionedServerDraft {
 	t.Helper()
 	return applicationtest.ServerDraft(f.account, applicationtest.MessageID("draft-1"), "v1", content)
@@ -220,7 +218,6 @@ func TestSaveNewDraftOutcomes(t *testing.T) {
 				t.Errorf("create requests = %d, want 1: an uncertain create is never retried", f.count("CreateServerDraft"))
 			}
 			if tc.keepsMarker {
-				// Another save is blocked until the marker is resolved.
 				_, again := f.workflow.SaveNewDraft(ctx, f.content(t, "ada@example.test", "s", "b"), draftTime)
 				if !errors.Is(again, appmail.ErrDraftCreationAlreadyPending) || f.count("CreateServerDraft") != 1 {
 					t.Errorf("second save = %v after %d creates, want it refused without a request", again, f.count("CreateServerDraft"))
@@ -321,7 +318,6 @@ func TestRecoverPendingDraftCreation(t *testing.T) {
 		if _, still := f.cache.PendingDraft(); still {
 			t.Error("a found draft left its marker behind")
 		}
-		// The next save updates the recovered draft in place: no second create.
 		updated := f.content(t, "ada@example.test", "s", "b changed")
 		update, err := domainmail.NewDraftUpdate(recovery.Draft, updated)
 		if err != nil {

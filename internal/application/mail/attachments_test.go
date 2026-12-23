@@ -71,7 +71,6 @@ func TestListMessageAttachmentsBoundsAndAccountOwnership(t *testing.T) {
 		t.Fatalf("ListMessageAttachments = %v, %v", got, err)
 	}
 
-	// Over MaxListedAttachments is rejected with ErrResourceLimitExceeded.
 	tooMany := make([]domainmail.Attachment, domainmail.MaxListedAttachments+1)
 	for i := range tooMany {
 		tooMany[i] = expected
@@ -98,13 +97,11 @@ func TestDownloadMessageAttachmentValidationAndBounds(t *testing.T) {
 		t.Fatalf("DownloadMessageAttachment = %v, %v", data, err)
 	}
 
-	// Wrong account rejected before provider call.
 	otherFolder := applicationtest.FolderRef(applicationtest.AccountID("other"), "inbox")
 	if _, err := wf.DownloadMessageAttachment(ctx, otherFolder, msgID, fileAtt); !errors.Is(err, appshared.ErrAccountMismatch) {
 		t.Fatalf("wrong account err = %v, want ErrAccountMismatch", err)
 	}
 
-	// Non-file attachments refused before provider call.
 	for _, kind := range []domainmail.AttachmentKind{domainmail.AttachmentKindItem, domainmail.AttachmentKindReference, domainmail.AttachmentKindOther} {
 		nonFile := makeAttachment(t, "att-nonfile", "item", "application/octet-stream", domainshared.Some(int64(10)), kind)
 		if _, err := wf.DownloadMessageAttachment(ctx, folder, msgID, nonFile); !errors.Is(err, appmail.ErrAttachmentNotDownloadable) {
@@ -112,7 +109,6 @@ func TestDownloadMessageAttachmentValidationAndBounds(t *testing.T) {
 		}
 	}
 
-	// Known oversized or negative size refused before provider call.
 	oversizedAtt := makeAttachment(t, "att-big", "big.pdf", "application/pdf", domainshared.Some(domainmail.MaxAttachmentDownloadBytes+1), domainmail.AttachmentKindFile)
 	if _, err := wf.DownloadMessageAttachment(ctx, folder, msgID, oversizedAtt); !errors.Is(err, appmail.ErrAttachmentTooLarge) {
 		t.Fatalf("known oversized err = %v, want ErrAttachmentTooLarge", err)
@@ -122,7 +118,6 @@ func TestDownloadMessageAttachmentValidationAndBounds(t *testing.T) {
 		t.Fatalf("negative size err = %v, want ErrAttachmentTooLarge", err)
 	}
 
-	// Provider returning more than MaxAttachmentDownloadBytes even when metadata size was unknown.
 	unknownSizeAtt := makeAttachment(t, "att-unknown", "sneaky.pdf", "application/pdf", domainshared.None[int64](), domainmail.AttachmentKindFile)
 	provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
 		return make([]byte, domainmail.MaxAttachmentDownloadBytes+1), nil

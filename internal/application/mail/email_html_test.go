@@ -249,8 +249,6 @@ var inertTags = map[string]bool{
 	"tr": true, "u": true, "ul": true,
 }
 
-// assertOnlyAllowedMarkup fails unless every tag is inert and the only
-// attribute is an https or mailto href on a link.
 func assertOnlyAllowedMarkup(t *testing.T, fragment string) {
 	t.Helper()
 	tokenizer := html.NewTokenizer(strings.NewReader(fragment))

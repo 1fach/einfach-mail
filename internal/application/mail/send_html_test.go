@@ -25,7 +25,6 @@ func rawHTMLBody(t *testing.T) domainmail.OutgoingBody {
 	return body
 }
 
-// withoutSendHTML grants every send action except sending HTML.
 func withoutSendHTML(f *mailFixture) {
 	f.provider.Capabilities = domainaccount.NewMailCapabilities(
 		domainaccount.MailActionSend, domainaccount.MailActionReply,
