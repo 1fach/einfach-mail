@@ -51,6 +51,9 @@ var (
 	// attachment.
 	ErrAttachmentNotDownloadable = errors.New("this attachment type cannot be downloaded")
 	ErrAttachmentTooLarge        = errors.New("the attachment exceeds the maximum supported size")
+	// ErrAttachmentNotPreviewable reports an attachment the app only saves, which
+	// is never fetched for the viewer.
+	ErrAttachmentNotPreviewable = errors.New("this attachment type is not previewed in the app")
 	// ErrAttachmentUploadFailed reports an upload failure before dispatch.
 	ErrAttachmentUploadFailed   = errors.New("uploading the attachment failed before sending")
 	ErrAttachmentUploadCanceled = errors.New("attachment upload was canceled before sending")
