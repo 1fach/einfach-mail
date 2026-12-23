@@ -4,8 +4,11 @@ import "github.com/egoist/mygo/ui"
 
 // Scale is how many times larger than usual the window's text is. Install
 // applies the desktop's text size (GNOME's text-scaling-factor, Windows's Text
-// size) to the theme's FontSize once, and Scale reads it back from there, so
-// the type scale and every length that holds text move together.
+// size) to the theme's FontSize, and Scale reads it back from there, so the
+// type scale and every length that holds text move together.
+//
+// Read it, and the sizes below, in a binding, which follows the text size:
+// s.FontSize(theme.Body), not s.FontSize(theme.Body()).
 func Scale() float32 {
 	c := ui.Current()
 	if size := c.Theme().FontSize; size > 0 {

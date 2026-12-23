@@ -14,7 +14,7 @@ type token struct {
 }
 
 func paletteTokens(p Palette) []token {
-	if p.Dark {
+	if p.dark {
 		return []token{
 			{"window", p.Window, "#111214"},
 			{"chrome", p.Chrome, "#111214"},
@@ -165,7 +165,7 @@ func paletteTokens(p Palette) []token {
 }
 
 func paletteName(p Palette) string {
-	if p.Dark {
+	if p.dark {
 		return "dark"
 	}
 	return "light"
@@ -184,11 +184,11 @@ func TestPaletteTokensMatchTheHybridTokenFiles(t *testing.T) {
 }
 
 func TestForPicksThePaletteByAppearance(t *testing.T) {
-	if got := For(false); got.Dark || got.Window != Light().Window {
-		t.Errorf("For(false) = dark %v window %+v", got.Dark, got.Window)
+	if got := For(false); got.dark || got.Window != Light().Window {
+		t.Errorf("For(false) = dark %v window %+v", got.dark, got.Window)
 	}
-	if got := For(true); !got.Dark || got.Window != Dark().Window {
-		t.Errorf("For(true) = dark %v window %+v", got.Dark, got.Window)
+	if got := For(true); !got.dark || got.Window != Dark().Window {
+		t.Errorf("For(true) = dark %v window %+v", got.dark, got.Window)
 	}
 }
 

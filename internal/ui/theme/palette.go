@@ -53,8 +53,11 @@ const AvatarToneCount = 4
 // Content the opaque panes that hold mail and calendar data, Card a grouped
 // surface inside a page and Elevated a popover or a raised control.
 type Palette struct {
-	// Dark reports whether this is the dark palette.
-	Dark bool
+	// dark reports whether this is the dark palette. It means nothing in the
+	// tokens [Of] returns, which hold both; ask [IsDark] in a binding instead.
+	dark bool
+	// adaptive marks the tokens of Of.
+	adaptive bool
 
 	// Window is the shell behind every pane. Chrome is the title bar and the
 	// app rail, which read as the same surface.
@@ -236,7 +239,7 @@ func Light() Palette {
 // Dark returns the Hybrid dark palette.
 func Dark() Palette {
 	return Palette{
-		Dark:         true,
+		dark:         true,
 		Window:       s.Hex("#111214"),
 		Chrome:       s.Hex("#111214"),
 		Navigation:   s.Hex("#18191C"),

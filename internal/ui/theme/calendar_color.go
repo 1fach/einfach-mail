@@ -47,8 +47,11 @@ func (p Palette) CalendarColors(token int) CalendarColors {
 			Dot:          p.CalendarPrimary,
 		}
 	}
+	if p.adaptive {
+		return adaptive(Light().CalendarColors(token), Dark().CalendarColors(token))
+	}
 	family := calendarHues[token]
-	if p.Dark {
+	if p.dark {
 		return calendarColorsFrom(family, 0.74, 0.26, 0.82, 0.90, 0.80, 0.22)
 	}
 	return calendarColorsFrom(family, 0.54, 0.16, 0.48, 0.32, 0.46, 0.99)

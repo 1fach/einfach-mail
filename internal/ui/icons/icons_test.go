@@ -145,18 +145,17 @@ func renderIcon(svg *ui.SVG, dark bool, scale float32) (*image.RGBA, color.RGBA)
 // renderIconAt is renderIcon at a font size of px; zero means the body size. It
 // also returns the theme's text color, which tints the icon.
 func renderIconAt(svg *ui.SVG, dark bool, scale, px float32) (*image.RGBA, color.RGBA, color.RGBA) {
-	var bg, text s.Color
+	p := theme.For(dark)
+	bg, text := p.Content, p.Text
 	view := func() {
-		c := ui.Current()
-		p := theme.Install(false)
-		bg, text = p.Content, p.Text
-		// TODO(mygo 1.0): .Background(p.Content) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		c.Root().Style(s.Background(p.Content), s.Padding(8))
-		size := px
-		if size == 0 {
-			size = theme.Body()
-		}
-		ui.Icon(svg).Style(s.FontSize(size))
+		theme.Install(func() theme.Appearance { return theme.AppearanceSystem }, func() bool { return false })
+		ui.Current().Root().Style(s.Padding(8))
+		ui.Icon(svg).Style(s.FontSize(func() float32 {
+			if px == 0 {
+				return theme.Body()
+			}
+			return px
+		}))
 	}
 	tt := ui.NewTesterWith(view, 200, 120, ui.TesterOptions{
 		Dark:        dark,

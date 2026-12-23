@@ -3,17 +3,17 @@ package theme
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	// UITheme returns a MyGo theme built from the palette. Widgets that read
-	// c.Theme() take their colors, corner radius, spacing unit, font size and
-	// focus ring from it.
 )
 
+// UITheme returns a MyGo theme built from the light or the dark palette.
+// Widgets take their colors, corner radius, spacing unit, font size and focus
+// ring from it.
 func (p Palette) UITheme() *ui.Theme {
 	t := ui.LightTheme()
-	if p.Dark {
+	if p.dark {
 		t = ui.DarkTheme()
 	}
-	t.Dark = p.Dark
+	t.Dark = p.dark
 	t.Background = p.Content
 	t.Surface = p.Secondary
 	t.SurfaceHover = p.SecondaryHover
@@ -38,39 +38,56 @@ func (p Palette) UITheme() *ui.Theme {
 	return t
 }
 
-// Of returns the palette of the theme the view is built with, so a component
-// follows the light or dark appearance of the window, or of the [ui.Themed]
-// region it sits in.
-func Of() Palette {
-	c := ui.Current()
-	return For(c.Theme().Dark)
-}
+// Appearance is whether the interface is light or dark.
+type Appearance int
 
-// Install gives the window the Fluent theme for its current appearance and
-// text size, and returns its palette. Call it at the top of the root view, on
-// every build: MyGo restores the system theme at the start of each frame, so
-// the call follows a change of the system's light or dark setting and of its
-// text size.
+// Appearances of the interface. The zero value follows the system.
+const (
+	AppearanceSystem Appearance = iota
+	AppearanceLight
+	AppearanceDark
+)
+
+// IsDark reports whether the window shows the dark theme. Read it in a binding,
+// which follows it. Colors need no such check: those of [Of] follow the theme.
+func IsDark() bool { return ui.Current().Theme().Dark }
+
+// Install gives the window the Hybrid theme and returns its tokens. Call it
+// once, at the top of the root view. The window then follows appearance, the
+// system's light or dark setting, the desktop's text size and translucent.
 //
-// When translucent is true and the window shows a vibrancy material
-// (Context.Vibrancy), the root is made transparent so that the material shows
-// behind the navigation surface. Content panes stay opaque.
-func Install(translucent bool) Palette {
+// While translucent is true and the window shows a vibrancy material, the root
+// is transparent so that the material shows behind the navigation surface.
+// Content panes stay opaque.
+func Install(appearance func() Appearance, translucent func() bool) Palette {
 	c := ui.Current()
-	p := Of()
-	c.SetTheme(p.UITheme().WithPreferences(textSize()))
-	if Translucent(translucent) {
-		c.Root().Style(s.Background(s.Transparent))
-	}
-	return p
+	ui.Effect(func() {
+		size := ui.Preferences{TextScale: c.Preferences().TextScale}
+		light, dark := Light().UITheme().WithPreferences(size), Dark().UITheme().WithPreferences(size)
+		// SetThemes, unlike SetTheme, keeps following the system's setting.
+		switch appearance() {
+		case AppearanceLight:
+			c.SetThemes(light, light)
+		case AppearanceDark:
+			c.SetThemes(dark, dark)
+		case AppearanceSystem:
+			c.SetThemes(light, dark)
+		}
+	})
+	c.Root().Style(s.Dynamic(func() s.Attr {
+		if Translucent(translucent()) {
+			return s.Background(s.Transparent)
+		}
+		return s.Attr{}
+	}))
+	return Of()
 }
 
 // Translucent reports whether the navigation surface should let the window's
 // vibrancy material show: the user enabled it and the window has a material.
+// Read it in a binding, which follows the material.
 func Translucent(enabled bool) bool {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	return enabled && c.Vibrancy()
+	return enabled && ui.Current().Vibrancy().Get()
 }
 
 // NavigationTint returns the navigation fill for a window that shows a vibrancy
@@ -139,11 +156,4 @@ func (p Palette) StatusColors(tone Tone) StatusColors {
 		Icon:       status.Base,
 		Text:       p.Text,
 	}
-}
-
-// textSize is the part of the desktop's preferences the app follows: the text
-// size. The accent and the high contrast setting stay with the Fluent palette.
-func textSize() ui.Preferences {
-	c := ui.Current()
-	return ui.Preferences{TextScale: c.Preferences().TextScale}
 }
