@@ -176,9 +176,7 @@ func TestFolderCreateRenameMoveAndMarkAllRead(t *testing.T) {
 	}, "folder moved")
 
 	// 4. Mark all as read confirmation & execution.
-	if err := tt.Click("Mark all as read"); err != nil {
-		t.Fatalf("click Mark all as read: %v", err)
-	}
+	chooseFolderMenuItem(t, tt, "Inbox", markAllReadLabel)
 	if !tt.HasText("All currently unread messages in this folder will be marked as read.") {
 		t.Fatalf("expected Mark all as read confirmation dialog; texts=%q", tt.Texts())
 	}

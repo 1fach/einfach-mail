@@ -89,13 +89,17 @@ func TestReadStateOfASearchResultUpdatesItsRow(t *testing.T) {
 		t.Fatalf("seed read state = %v, want read", state())
 	}
 
-	clickCommandBarAction(t, h.tt, "Mark unread")
+	clickCommandBarAction(t, h.tt, "Mark as unread")
 	waitMailUntil(t, h.tt, func() bool { return state() == domainmail.ReadStateUnread }, "the shown row to turn unread")
-	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Unread") }, "the Unread badge on the row")
+	rowUnread := func() bool {
+		info, ok := h.tt.Access(rowQuarterly)
+		return ok && strings.Contains(info.Description, "Unread")
+	}
+	waitMailUntil(t, h.tt, rowUnread, "the row to describe itself as unread")
 
-	clickCommandBarAction(t, h.tt, "Mark read")
+	clickCommandBarAction(t, h.tt, "Mark as read")
 	waitMailUntil(t, h.tt, func() bool { return state() == domainmail.ReadStateRead }, "the shown row to turn read again")
-	waitMailUntil(t, h.tt, func() bool { return !h.tt.HasText("Unread") }, "the Unread badge to go")
+	waitMailUntil(t, h.tt, func() bool { return !rowUnread() }, "the row to stop describing itself as unread")
 }
 
 func TestFlaggingASearchResultUpdatesItsRow(t *testing.T) {

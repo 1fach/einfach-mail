@@ -117,7 +117,7 @@ func (h *categoriesHarness) press(t *testing.T, label string) {
 func (h *categoriesHarness) openPicker(t *testing.T, row, bodyID string) {
 	t.Helper()
 	h.open(t, row, bodyID)
-	clickCommandBarAction(t, h.tt, "Categories")
+	clickCommandBarAction(t, h.tt, "Categories…")
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Apply") }, "category picker")
 }
 
@@ -158,14 +158,14 @@ func TestReaderShowsEveryCategoryChip(t *testing.T) {
 func TestCategoriesCommandNeedsTheCapabilityAndACachedMessage(t *testing.T) {
 	h := newCategoriesHarness(t, fullCaps(), nil)
 	h.open(t, categorizedRow, "message-a1")
-	if info, ok := readerButton(h.tt, "Categories"); !ok || info.Disabled {
-		t.Fatalf("Categories = %+v, ok=%v, want an enabled command", info, ok)
+	if cmd, ok := viewCommand(h.view, "Categories…"); !ok || cmd.Disabled {
+		t.Fatalf("Categories… = %+v, ok=%v, want an enabled command", cmd, ok)
 	}
 
 	noCaps := newCategoriesHarness(t, domainaccount.NewCapabilities(
 		domainaccount.NewMailCapabilities(domainaccount.MailActionSetReadState), domainaccount.ViewOnlyCalendarCapabilities()), nil)
 	noCaps.open(t, categorizedRow, "message-a1")
-	if _, ok := readerButton(noCaps.tt, "Categories"); ok {
+	if _, ok := viewCommand(noCaps.view, "Categories…"); ok {
 		t.Error("an account without SetCategories shows the Categories command")
 	}
 }
@@ -175,7 +175,7 @@ func TestCategoriesCommandIsDisabledWhileTheFolderNeedsASync(t *testing.T) {
 	h.open(t, categorizedRow, "message-a1")
 	h.view.folderWriteSyncReq = true
 	h.tt.Frame()
-	requireCommandDisabled(t, h.tt, "Categories")
+	requireCommandDisabled(t, h.tt, "Categories…")
 }
 
 func TestPickerListsTheCatalogAndAssignedCategoriesWithCurrentChoicesChecked(t *testing.T) {
@@ -286,7 +286,7 @@ func TestAnUncertainCategoryWriteBlocksFurtherWritesUntilSync(t *testing.T) {
 	h.toggle(t, "Work")
 	h.press(t, "Apply")
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("may have changed the categories") }, "unknown-outcome notice")
-	requireCommandDisabled(t, h.tt, "Categories")
+	requireCommandDisabled(t, h.tt, "Categories…")
 	if len(h.provider.CategoryWrites()) != 1 {
 		t.Errorf("writes = %d, want 1", len(h.provider.CategoryWrites()))
 	}
@@ -349,7 +349,7 @@ func TestASyncClosesAPickerOpenedOnTheOldList(t *testing.T) {
 func TestCategoriesCommandIsDisabledForAMessageWhoseCategoriesAreUnknown(t *testing.T) {
 	h := newCategoriesHarness(t, fullCaps(), nil)
 	h.open(t, plainRow, "message-b1")
-	requireCommandDisabled(t, h.tt, "Categories")
+	requireCommandDisabled(t, h.tt, "Categories…")
 	if len(h.provider.CategoryWrites()) != 0 {
 		t.Fatal("an unknown category list was written")
 	}
@@ -422,7 +422,7 @@ func (h *categoriesHarness) openPickerCountingNotice(t *testing.T, row, bodyID s
 	t.Helper()
 	h.open(t, row, bodyID)
 	before := countText(h.tt, categoriesDeniedNotice)
-	clickCommandBarAction(t, h.tt, "Categories")
+	clickCommandBarAction(t, h.tt, "Categories…")
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Apply") }, "category picker")
 	return before
 }
