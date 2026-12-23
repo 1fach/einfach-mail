@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -114,61 +115,66 @@ func (cs *composerState) removeAttachmentAt(index int) {
 	cs.attachErr = ""
 }
 
-func (v *View) buildComposerAttachmentsSection(c *ui.Context, cs *composerState, disabled bool) {
+func (v *View) buildComposerAttachmentsSection(cs *composerState, disabled bool) {
 	if !v.canAttachFiles(cs) {
 		return
 	}
-	p := theme.Of(c)
+	p := theme.Of()
 	sess := cs.session
 
-	ui.Column(c.Key(fmt.Sprintf("mail-composer-attachments-%d", sess))).Gap(theme.SpaceXS).Children(func() {
-		ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Column().Key(fmt.Sprintf("mail-composer-attachments-%d", sess)).Style(s.Gap(theme.SpaceXS)).Children(func() {
+		ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			btnLabel := "Attach file…"
 			if cs.attachPicking {
 				btnLabel = "Choosing file…"
 			}
-			ui.Button(c.Key(fmt.Sprintf("mail-attach-file-%d", sess)), btnLabel).
+			ui.Button(btnLabel).Key(fmt.Sprintf("mail-attach-file-%d", sess)).
 				Disabled(disabled || cs.attachPicking || len(cs.attachments) >= domainmail.MaxOutgoingAttachments).
 				OnClick(v.pickComposerAttachments).
-				Gap(theme.SpaceXS).
+				Style(s.Gap(theme.SpaceXS)).
 				Children(func() {
-					ui.Icon(c, icons.Paperclip).FontSize(theme.Body(c))
-					ui.Text(c, btnLabel).SingleLine()
+					ui.Icon(icons.Paperclip).Style(s.FontSize(theme.Body()))
+					ui.Text(btnLabel).Style(s.SingleLine(true))
 				})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(cs.attachments) > 0 {
-				ui.Text(c, fmt.Sprintf("%d file(s) · %s / 25.0 MB", len(cs.attachments), formatByteSize(cs.totalAttachedBytes()))).
-					FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("%d file(s) · %s / 25.0 MB", len(cs.attachments), formatByteSize(cs.totalAttachedBytes())).
+					Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
 			}
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if cs.attachErr != "" {
-			ui.Text(c, cs.attachErr).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(cs.attachErr).Style(s.FontSize(theme.Caption()), s.TextColor(p.Danger.Base))
 		}
 
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, f := range cs.attachments {
 			idx := i
 			rowKey := composerAttachmentRowKey(sess, f.Path)
-			ui.Row(c.Key(rowKey)).
-				Padding(theme.SpaceXS, theme.SpaceS).
-				Gap(theme.SpaceS).
-				AlignItems(ui.Center).
-				Background(p.Card).
-				Border(1, p.Divider).
-				Radius(theme.RadiusCard).
+			// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key(rowKey).
+				Style(s.Padding(theme.SpaceXS, theme.SpaceS), s.Gap(theme.SpaceS), s.Align(s.Center), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard)).
 				Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXXS).Children(func() {
-						ui.Text(c, domainmail.SanitizeAttachmentName(f.Name)).FontSize(theme.Body(c)).SingleLine()
-						ui.Text(c, formatByteSize(f.Size)).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
+						ui.Text(domainmail.SanitizeAttachmentName(f.Name)).Style(s.FontSize(theme.Body()), s.SingleLine(true))
+						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(formatByteSize(f.Size)).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.SingleLine(true))
 					})
-					ui.Button(c.Key(rowKey+"-remove"), "Remove").
+					ui.Button("Remove").Key(rowKey + "-remove").
 						Disabled(disabled || cs.attachPicking).
 						OnClick(func() { cs.removeAttachmentAt(idx) })
 				})
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(cs.attachments) > 0 && v.draftWritesSupported() {
-			ui.Text(c, "Save draft is unavailable while files are attached. Send directly or remove attachments to save a draft.").
-				FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Save draft is unavailable while files are attached. Send directly or remove attachments to save a draft.").
+				Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
 		}
 	})
 }

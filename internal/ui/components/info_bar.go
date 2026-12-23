@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -48,8 +49,8 @@ type InfoBarSpec struct {
 // InfoBar builds a message with a tone icon on a tinted surface and a border
 // of the tone. The bar cannot be dismissed. The message keeps the text color
 // of the theme, so it has the contrast of ordinary text on the tint.
-func InfoBar(c *ui.Context, s InfoBarSpec) ui.Element {
-	p := theme.Of(c)
+func InfoBar(s InfoBarSpec) ui.Element {
+	p := theme.Of()
 	colors := p.StatusColors(s.Tone)
 	role := ui.RoleStatus
 	if s.Alert {
@@ -59,22 +60,21 @@ func InfoBar(c *ui.Context, s InfoBarSpec) ui.Element {
 	// surface a page puts the bar on.
 	fill := colors.Background.Over(p.Content)
 
-	bar := ui.Row(c.Key(s.ID)).
-		Padding(theme.SpaceM, theme.SpaceL).
-		Gap(theme.SpaceM).
-		AlignItems(ui.Center).
-		Background(fill).
-		Border(1, colors.Border).
-		Radius(theme.RadiusCard).
+	// TODO(mygo 1.0): .Background(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(colors.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	bar := ui.Row().Key(s.ID).
+		Style(style.Padding(theme.SpaceM, theme.SpaceL), style.Gap(theme.SpaceM), style.Align(style.Center), style.Background(fill), style.BorderWidth(1), style.BorderColor(colors.Border), style.Radius(theme.RadiusCard)).
 		Role(role)
 	if s.AccessibleLabel != "" {
 		bar.Label(s.AccessibleLabel)
 	}
 	return bar.Children(func() {
-		ui.Icon(c, glyphFor(s.Tone)).FontSize(theme.Subtitle(c)).TextColor(colors.Icon)
-		ui.Text(c, s.Message).Grow(1).TextColor(colors.Text)
+		// TODO(mygo 1.0): .TextColor(colors.Icon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(glyphFor(s.Tone)).Style(style.FontSize(theme.Subtitle()), style.TextColor(colors.Icon))
+		// TODO(mygo 1.0): .TextColor(colors.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(s.Message).Style(style.Grow(1), style.TextColor(colors.Text))
 		if s.ActionLabel != "" && s.OnAction != nil {
-			ui.Button(c.Key(s.ID+"-action"), s.ActionLabel).OnClick(s.OnAction)
+			ui.Button(s.ActionLabel).Key(s.ID + "-action").OnClick(s.OnAction)
 		}
 	})
 }

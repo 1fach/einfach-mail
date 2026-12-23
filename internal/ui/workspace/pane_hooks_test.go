@@ -14,9 +14,9 @@ type togglePane struct{ *testFeaturePane }
 
 func (p *togglePane) OwnsSidebarToggle() bool { return true }
 
-func (p *togglePane) BuildContent(c *ui.Context, mode components.NavigationMode) {
-	p.args.BuildSidebarToggle(c)
-	p.testFeaturePane.BuildContent(c, mode)
+func (p *togglePane) BuildContent(mode components.NavigationMode) {
+	p.args.BuildSidebarToggle()
+	p.testFeaturePane.BuildContent(mode)
 }
 
 func countButtons(tt *ui.Tester, name string) int {

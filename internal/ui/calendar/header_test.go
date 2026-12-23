@@ -14,7 +14,7 @@ import (
 
 // headerControls names the controls of the header strip, left to right.
 var headerControls = []struct {
-	role ui.Role
+	role ui.AccessRole
 	name string
 }{
 	{ui.RoleButton, "Hide sidebar"},
@@ -128,7 +128,7 @@ func countTexts(texts []string, want string) int {
 	return n
 }
 
-func (h *harness) countRoles(role ui.Role, name string) int {
+func (h *harness) countRoles(role ui.AccessRole, name string) int {
 	n := 0
 	for _, info := range h.tt.AccessAll() {
 		if info.Role == role && info.Name == name && !info.Offscreen {

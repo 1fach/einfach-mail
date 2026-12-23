@@ -349,15 +349,19 @@ func nestedModalHarness(t *testing.T) (*settingsHarness, *ui.Tester, *bool) {
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 	nested := new(bool)
 	h.view.SetAccountsSection(AccountsSection{
-		BuildBody: func(c *ui.Context) {
-			ui.Text(c, "Embedded accounts body")
+		BuildBody: func() {
+			ui.Text("Embedded accounts body")
 			if !*nested {
 				return
 			}
 			open := true
-			modal := ui.Modal(c.Key("nested-modal"), &open, func() {
-				ui.Text(c, "Nested prompt")
-			})
+			// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+			modal := ui.Modal(&open, func() {
+				ui.Text("Nested prompt")
+			}).Key("nested-modal")
+
+			// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
 			if modal.Dismissed() || !open {
 				*nested = false
 			}
@@ -501,10 +505,10 @@ func TestSectionRowsAreInsetGroupsWithKeyedRows(t *testing.T) {
 func TestDialogPassesWindowShortcutsOn(t *testing.T) {
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
 	var ran int
-	build := func(c *ui.Context) {
-		h.view.State().Apply(c)
-		components.Shell(c, components.ShellSpec{Content: func(components.NavigationMode) { ui.Text(c, "Workspace content") }})
-		h.view.BuildDialog(c, DialogSpec{
+	build := func() {
+		h.view.State().Apply()
+		components.Shell(components.ShellSpec{Content: func(components.NavigationMode) { ui.Text("Workspace content") }})
+		h.view.BuildDialog(DialogSpec{
 			CanClose:  true,
 			Shortcuts: []DialogShortcut{{Mods: ui.Cmd, Key: ui.Key1, Run: func() { ran++ }}},
 		})

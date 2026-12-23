@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -16,21 +17,23 @@ type infoApp struct {
 	actions int
 }
 
-func (a *infoApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
-		if ui.Button(c.Key("show"), "Show").Clicked() {
+func (a *infoApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+		// TODO(mygo 1.0): this handler changes a.visible, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Show").Key("show").OnClick(func() {
 			a.visible = true
-		}
-		if ui.Button(c.Key("change"), "Change").Clicked() {
+		})
+		// TODO(mygo 1.0): this handler changes a.spec.Message, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		ui.Button("Change").Key("change").OnClick(func() {
 			a.spec.Message = "Sync failed"
-		}
+		})
 		if a.visible {
 			spec := a.spec
 			if spec.ActionLabel != "" {
 				spec.OnAction = func() { a.actions++ }
 			}
-			InfoBar(c, spec)
+			InfoBar(spec)
 		}
 	})
 }
@@ -92,7 +95,7 @@ func TestInfoBarRoleDecidesPoliteOrAssertive(t *testing.T) {
 	tests := []struct {
 		name     string
 		alert    bool
-		wantRole ui.Role
+		wantRole ui.AccessRole
 	}{
 		{name: "status", alert: false, wantRole: ui.RoleStatus},
 		{name: "alert", alert: true, wantRole: ui.RoleAlert},
@@ -167,10 +170,10 @@ func TestInfoBarActionResolvesTheNotice(t *testing.T) {
 }
 
 func TestInfoBarActionNeedsBothLabelAndHandler(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		InfoBar(c, InfoBarSpec{ID: "a", Message: "No handler", ActionLabel: "Retry"})
-		InfoBar(c, InfoBarSpec{ID: "b", Message: "No label", OnAction: func() {}})
+	view := func() {
+		theme.Install(false)
+		InfoBar(InfoBarSpec{ID: "a", Message: "No handler", ActionLabel: "Retry"})
+		InfoBar(InfoBarSpec{ID: "b", Message: "No label", OnAction: func() {}})
 	}
 	tt := ui.NewTester(view, 500, 300)
 	if _, ok := tt.Access("Retry"); ok {

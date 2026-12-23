@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -114,16 +115,22 @@ func isRecipientDelimiter(r rune) bool { return strings.ContainsRune(recipientDe
 // text input does, lists the suggestions that match what is typed below it,
 // and never limits what can be typed: an address that is no suggestion stays
 // as typed. The list is hidden while nothing matches.
-func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
-	cb := ui.ComboboxBase(c.Key(spec.ID), spec.Value)
-	p, t := theme.Of(c), c.Theme()
+func RecipientInput(spec RecipientInputSpec) ui.Element {
+	c := ui.Current()
+	cb := ui.ComboboxBase(spec.Value).Key(spec.ID)
+	p, t := theme.Of(), c.Theme()
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 	cb.Input.Placeholder(spec.Placeholder).Label(spec.Label).Disabled(spec.Disabled).
 		AutoComplete(ui.AutoCompleteList).
-		Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Radius).Background(t.Surface).Border(1, t.Border)
+		Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Radius).Background(style.Palette.Surface).Border(1, style.Palette.Border)
 	if spec.AutoFocus {
 		cb.Input.AutoFocus()
 	}
 	if cb.Input.Focused() {
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		cb.Input.BorderColor(p.Primary)
 	}
 
@@ -132,22 +139,31 @@ func RecipientInput(c *ui.Context, spec RecipientInputSpec) ui.Element {
 		matches = MatchRecipientSuggestions(*spec.Value, spec.Suggestions, spec.Multi, MaxRecipientSuggestions)
 	}
 	cb.Popup(func(panel ui.Element) {
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		panel.Padding(theme.SpaceXS).Background(p.Elevated).Border(1, p.Divider).Radius(theme.RadiusCard)
 		for _, s := range matches {
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 			item := cb.Item(s.Address).Padding(theme.SpaceS, theme.SpaceM).Radius(theme.RadiusControl)
 			if item.Highlighted() {
 				item.Background(p.ListActive)
 			}
 			item.Children(func() {
-				ui.Column(c).Gap(theme.SpaceXXS).Children(func() {
+				ui.Column().Style(style.Gap(theme.SpaceXXS)).Children(func() {
 					if s.DisplayName != "" {
-						ui.Text(c, s.DisplayName).SingleLine().TextColor(p.Text)
+						// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.DisplayName).Style(style.SingleLine(true), style.TextColor(p.Text))
 					}
-					ui.Text(c, s.Address).SingleLine().FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(s.Address).Style(style.SingleLine(true), style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 				})
 			})
 		}
 	})
+	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 	if address, ok := cb.Chosen(); ok {
 		next := ApplyRecipientSuggestion(*spec.Value, address, spec.Multi)
 		cb.Input.ReplaceText(0, math.MaxInt, next)

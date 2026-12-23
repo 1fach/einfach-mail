@@ -1,11 +1,13 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // Command is one action on a [CommandBar].
 type Command struct {
 	// ID is unique among the bar's commands and keys the button.
@@ -43,21 +45,23 @@ type CommandBarSpec struct {
 // Home and End moving among the buttons. Commands that do not fit move into
 // an overflow menu from the end of the bar, so secondary commands are placed
 // last and leave first.
-func CommandBar(c *ui.Context, s CommandBarSpec) ui.Element {
-	return ui.Toolbar(c.Key(s.ID), func() {
+func CommandBar(s CommandBarSpec) ui.Element {
+	return ui.Toolbar(func() {
 		for _, secondary := range []bool{false, true} {
 			for _, cmd := range s.Commands {
 				if cmd.Secondary == secondary {
-					commandButton(c, cmd)
+					commandButton(cmd)
 				}
 			}
 		}
-	}).Label(s.Label)
+	}).Key(s.ID).
+		Label(s.Label)
 }
 
-func commandButton(c *ui.Context, cmd Command) {
-	btn := ui.Button(c.Key(cmd.ID), "").Label(cmd.Label).Disabled(cmd.Disabled)
+func commandButton(cmd Command) {
+	btn := ui.Button("").Key(cmd.ID).Label(cmd.Label).Disabled(cmd.Disabled)
 	if cmd.Focus != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		btn.Bind(cmd.Focus)
 	}
 	tooltip := cmd.Tooltip
@@ -72,13 +76,14 @@ func commandButton(c *ui.Context, cmd Command) {
 	if cmd.OnClick != nil {
 		btn.OnClick(cmd.OnClick)
 		if !cmd.Disabled {
-			cmd.Shortcut.OnWindow(c, cmd.OnClick)
+			cmd.Shortcut.OnWindow(cmd.OnClick)
 		}
 	}
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 	btn.Gap(theme.SpaceS).Children(func() {
 		if cmd.Icon != nil {
-			ui.Icon(c, cmd.Icon).FontSize(theme.Body(c) + 2)
+			ui.Icon(cmd.Icon).Style(style.FontSize(theme.Body() + 2))
 		}
-		ui.Text(c, cmd.Label).SingleLine()
+		ui.Text(cmd.Label).Style(style.SingleLine(true))
 	})
 }

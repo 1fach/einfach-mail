@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,11 +17,13 @@ type installView struct {
 	vibrancy    bool
 }
 
-func (v *installView) build(c *ui.Context) {
-	v.palette = Install(c, v.translucent)
+func (v *installView) build() {
+	c := ui.Current()
+	v.palette = Install(v.translucent)
 	v.theme = *c.Theme()
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	v.vibrancy = c.Vibrancy()
-	ui.Text(c, "content")
+	ui.Text("content")
 }
 
 func TestInstallFollowsTheSystemAppearance(t *testing.T) {
@@ -62,7 +65,7 @@ func TestUIThemeCarriesThePaletteIntoMyGo(t *testing.T) {
 			got := p.UITheme()
 			checks := []struct {
 				token     string
-				got, want ui.Color
+				got, want style.Color
 			}{
 				{"background", got.Background, p.Content},
 				{"text", got.Text, p.Text},
@@ -103,10 +106,10 @@ func TestUIThemeIsAFreshCopyEachTime(t *testing.T) {
 
 func TestOfFollowsAThemedRegion(t *testing.T) {
 	var outer, inner Palette
-	view := func(c *ui.Context) {
-		outer = Of(c)
-		ui.Themed(c, Dark().UITheme()).Children(func() {
-			inner = Of(c)
+	view := func() {
+		outer = Of()
+		ui.Themed(Dark().UITheme()).Children(func() {
+			inner = Of()
 		})
 	}
 	ui.NewTester(view, 200, 100)
@@ -130,9 +133,9 @@ func TestTranslucentNavigationNeedsBothTheSettingAndAMaterial(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var got bool
-			view := func(c *ui.Context) {
-				got = Translucent(c, tc.enabled)
-				ui.Text(c, "x")
+			view := func() {
+				got = Translucent(tc.enabled)
+				ui.Text("x")
 			}
 			tt := ui.NewTester(view, 200, 100)
 			tt.SetVibrancy(tc.vibrancy)
@@ -158,9 +161,9 @@ func TestNavigationTintLetsAMaterialShowThroughWithReadableText(t *testing.T) {
 		}
 		// Navigation text keeps its contrast over the tint on the material of
 		// its own appearance: white for light, black for dark.
-		material := ui.RGB(255, 255, 255)
+		material := style.RGB(255, 255, 255)
 		if p.Dark {
-			material = ui.RGB(0, 0, 0)
+			material = style.RGB(0, 0, 0)
 		}
 		if got := ContrastRatio(p.Text, tinted.Over(material)); got < 4.5 {
 			t.Errorf("dark=%v: text over the tinted surface %.2f:1", p.Dark, got)
@@ -181,11 +184,11 @@ func TestInstallMakesTheRootTransparentOnlyForTranslucentVibrancy(t *testing.T) 
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var rootBackground ui.Color
-			view := func(c *ui.Context) {
-				Install(c, tc.translucent)
-				rootBackground = c.Theme().Background
-				ui.Text(c, "x")
+			var rootBackground style.Color
+			view := func() {
+				Install(tc.translucent)
+				rootBackground = style.Palette.Background
+				ui.Text("x")
 			}
 			tt := ui.NewTester(view, 200, 100)
 			tt.SetVibrancy(tc.vibrancy)
@@ -350,11 +353,11 @@ func TestTypeTokensFollowTheTextSize(t *testing.T) {
 	for _, scale := range []float32{1, 1.25, 1.5} {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
 			var caption, body, bodyLarge, subhead, subtitle, title, length float32
-			view := func(c *ui.Context) {
-				Install(c, false)
-				caption, body, subtitle, title = Caption(c), Body(c), Subtitle(c), Title(c)
-				bodyLarge, subhead = BodyLarge(c), Subhead(c)
-				length = Scaled(c, 48)
+			view := func() {
+				Install(false)
+				caption, body, subtitle, title = Caption(), Body(), Subtitle(), Title()
+				bodyLarge, subhead = BodyLarge(), Subhead()
+				length = Scaled(48)
 			}
 			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 			for _, tc := range []struct {
@@ -381,7 +384,7 @@ func TestInstallLeavesAccentAndContrastToThePalette(t *testing.T) {
 	v := &installView{}
 	ui.NewTesterWith(v.build, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{
 		TextScale:    1.5,
-		Accent:       ui.Hex("#ff00ff"),
+		Accent:       style.Hex("#ff00ff"),
 		HighContrast: true,
 	}})
 	want := Light().UITheme()

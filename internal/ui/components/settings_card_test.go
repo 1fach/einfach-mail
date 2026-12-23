@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -15,20 +16,25 @@ type cardApp struct {
 	leading      bool
 }
 
-func (a *cardApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Padding(theme.SpaceL).Children(func() {
+func (a *cardApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Padding(theme.SpaceL)).Children(func() {
 		spec := SettingsCardSpec{
 			ID:          "motion",
 			Title:       "Reduce motion",
 			Description: a.description,
-			Trailing:    func() { ui.Switch(c.Key("switch"), &a.reduceMotion).Label("Reduce motion switch") },
-			Rows:        a.body,
+			Trailing: func() {
+				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.reduceMotion in a *ui.Signal and pass it
+				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+				ui.Switch(&a.reduceMotion).Key("switch").Label("Reduce motion switch")
+			},
+			Rows: a.body,
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.leading {
-			spec.Leading = func() { ui.Icon(c, testIcon).FontSize(theme.Subtitle(c)) }
+			spec.Leading = func() { ui.Icon(testIcon).Style(s.FontSize(theme.Subtitle())) }
 		}
-		SettingsCard(c, spec)
+		SettingsCard(spec)
 	})
 }
 
@@ -88,11 +94,11 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
-		view := func(c *ui.Context) {
-			theme.Install(c, false)
-			SettingsCard(c, SettingsCardSpec{ID: "card", Title: "Account", Rows: []func(){
-				func() { ui.Text(c, "First row") },
-				func() { ui.Text(c, "Second row") },
+		view := func() {
+			theme.Install(false)
+			SettingsCard(SettingsCardSpec{ID: "card", Title: "Account", Rows: []func(){
+				func() { ui.Text("First row") },
+				func() { ui.Text("Second row") },
 			}})
 		}
 		tt := ui.NewTesterWith(view, 600, 400, ui.TesterOptions{Dark: dark})
@@ -121,9 +127,9 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 }
 
 func TestSettingsCardWithoutRowsIsJustAHeader(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		SettingsCard(c, SettingsCardSpec{ID: "card", Title: "Server"})
+	view := func() {
+		theme.Install(false)
+		SettingsCard(SettingsCardSpec{ID: "card", Title: "Server"})
 	}
 	tt := ui.NewTester(view, 600, 400)
 	card, ok := tt.AccessByRole(ui.RoleGroup, "Server")

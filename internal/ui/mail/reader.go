@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -18,49 +19,56 @@ import (
 
 // BuildContent renders the Mail pane header, responsive message list/reader
 // panes, action feedback banners, and active modal dialogs/composer.
-func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
-	v.captureServices(c)
+func (v *View) BuildContent(mode components.NavigationMode) {
+	c := ui.Current()
+	v.captureServices()
 	v.flushUpdates()
-	v.flushToast(c)
+	v.flushToast()
 
-	p := theme.Of(c)
-	clock := v.frameClock(c)
+	p := theme.Of()
+	clock := v.frameClock()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, _ := c.Size()
-	contentWidth := windowWidth - mode.Width(c)
+	contentWidth := windowWidth - mode.Width()
 	wide := contentWidth >= v.listWidth+messageReaderMinWidth+splitHandleReserve
 
-	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		v.buildTopFeedbackBanners(c, clock)
-		ui.Column(c.Key("mail-panes-host")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+	ui.Column().Key("mail-content").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		v.buildTopFeedbackBanners(clock)
+		ui.Column().Key("mail-panes-host").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if wide {
-				ui.Split(c.Key("mail-split"), &v.listWidth, func() {
-					v.buildMessageListPane(c, clock, p)
+				// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep v.listWidth in a *ui.Signal and pass it
+				// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
+				// TODO(mygo 1.0): SplitLimits is a split's .Limits in 1.0, called before Style
+				ui.Split(&v.listWidth, func() {
+					v.buildMessageListPane(clock, p)
 				}, func() {
-					v.buildReadingSlot(c, clock, false, p)
-				}).SplitLimits(ui.SplitLimits{
-					FirstMin:  messageListMinWidth,
-					FirstMax:  messageListMaxWidth,
-					SecondMin: messageReaderMinWidth,
-				}).SplitReset(messageListDefaultWidth).Fill()
+					v.buildReadingSlot(clock, false, p)
+				}).Key("mail-split").
+					SplitLimits(ui.SplitLimits{
+						FirstMin:  messageListMinWidth,
+						FirstMax:  messageListMaxWidth,
+						SecondMin: messageReaderMinWidth,
+					}).SplitReset(messageListDefaultWidth).Style(style.Width(style.Fill), style.Height(style.Fill))
 				return
 			}
-			v.buildCompactPanes(c, clock, p)
+			v.buildCompactPanes(clock, p)
 		})
 	})
 
-	v.buildMarkFolderReadAlert(c)
+	v.buildMarkFolderReadAlert()
 	if v.dialogSurface == nil {
 		// A dialog a pop-out reader opened shows in that window, not here.
-		v.buildMessagePickerModal(c)
-		v.buildCategoryPickerModal(c)
-		v.buildPermanentDeleteDialog(c)
+		v.buildMessagePickerModal()
+		v.buildCategoryPickerModal()
+		v.buildPermanentDeleteDialog()
 	}
-	v.buildEmptyDeletedDialog(c)
-	v.buildOpenAttachmentConfirmDialog(c)
-	v.buildFolderDialogs(c)
+	v.buildEmptyDeletedDialog()
+	v.buildOpenAttachmentConfirmDialog()
+	v.buildFolderDialogs()
 	if v.composerWindow == nil {
 		// A popped-out composer shows its dialogs in its own window.
-		v.buildComposerDialogs(c)
+		v.buildComposerDialogs()
 	}
 	v.refreshPopouts(false)
 }
@@ -75,7 +83,7 @@ func (v *View) folderReadUnavailableReason() string {
 	return "Complete a successful mail sync before marking messages as read."
 }
 
-func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalClock) {
+func (v *View) buildTopFeedbackBanners(clock components.LocalClock) {
 	hasBanner := v.syncStatus == syncFailed
 	if v.pendingSend != nil || v.pendingDraft != nil || v.draftNotice.visible() {
 		hasBanner = true
@@ -92,9 +100,9 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 	if !hasBanner {
 		return
 	}
-	ui.Column(c.Key("mail-top-feedback")).Padding(theme.SpaceS, theme.SpaceL, 0, theme.SpaceL).Gap(theme.SpaceXS).Children(func() {
+	ui.Column().Key("mail-top-feedback").Style(style.Padding(theme.SpaceS, theme.SpaceL, 0, theme.SpaceL), style.Gap(theme.SpaceXS)).Children(func() {
 		if v.syncStatus == syncFailed {
-			v.buildSyncFailureNotice(c, clock.Now())
+			v.buildSyncFailureNotice(clock.Now())
 		}
 		if v.pendingSend != nil {
 			spec := components.InfoBarSpec{
@@ -108,10 +116,10 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 				spec.ActionLabel = "Resolve send…"
 				spec.OnAction = v.openNewComposer
 			}
-			components.InfoBar(c, spec)
+			components.InfoBar(spec)
 		}
-		v.buildPendingDraftBanner(c, "mail-pending-draft-banner")
-		v.buildDraftNotice(c)
+		v.buildPendingDraftBanner("mail-pending-draft-banner")
+		v.buildDraftNotice()
 		if v.folderRead.kind != writeIdle && v.selectedFolder != nil && v.folderRead.folder == *v.selectedFolder {
 			tone := theme.ToneInfo
 			if v.folderRead.isAlert {
@@ -128,11 +136,11 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 				spec.ActionLabel = "Review permissions…"
 				spec.OnAction = v.requestMailWritePermission
 			}
-			components.InfoBar(c, spec)
+			components.InfoBar(spec)
 		}
-		v.buildEmptyDeletedNotice(c)
-		v.buildEmptyFolderNotice(c)
-		v.buildCategoriesNotice(c)
+		v.buildEmptyDeletedNotice()
+		v.buildEmptyFolderNotice()
+		v.buildCategoriesNotice()
 		if v.folderFeedbackMsg != "" && !v.folderCreate.open && !v.folderRename.open && !v.folderMove.open {
 			tone := theme.ToneSuccess
 			if v.folderFeedbackAlert {
@@ -149,56 +157,57 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 				spec.ActionLabel = "Review permissions…"
 				spec.OnAction = v.requestMailWritePermission
 			}
-			components.InfoBar(c, spec)
+			components.InfoBar(spec)
 		}
 	})
 }
 
-func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p theme.Palette) {
+func (v *View) buildCompactPanes(clock components.LocalClock, p theme.Palette) {
 	if v.inlineComposerOpen() {
 		// The composer takes the whole pane, with the sidebar toggle in its strip.
-		v.buildComposerPane(c, true)
+		v.buildComposerPane(true)
 		return
 	}
 	if v.compactPane == compactPaneList {
-		v.buildMessageListPane(c, clock, p)
+		v.buildMessageListPane(clock, p)
 		return
 	}
-	readerCol := ui.Column(c.Key("mail-compact-reader")).Fill().MinWidth(0).MinHeight(0)
+	readerCol := ui.Column().Key("mail-compact-reader").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
 	readerCol.OnShortcut(0, ui.KeyEscape, v.returnToMessageList)
 	readerCol.Children(func() {
-		v.buildReaderStrip(c, p, func() {
+		v.buildReaderStrip(p, func() {
 			if v.opts.BuildSidebarToggle != nil {
-				v.opts.BuildSidebarToggle(c)
+				v.opts.BuildSidebarToggle()
 			}
-			ui.Button(c.Key("mail-reader-back"), "Back").
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			ui.Button("Back").Key("mail-reader-back").
 				Bind(&v.backFocus).
 				Label("Back to messages").
 				Tooltip("Back to messages").
 				OnClick(v.returnToMessageList).
-				Gap(theme.SpaceXS).
+				Style(style.Gap(theme.SpaceXS)).
 				Children(func() {
-					ui.Icon(c, icons.ChevronLeft).FontSize(theme.Body(c))
-					ui.Text(c, "Back").SingleLine()
+					ui.Icon(icons.ChevronLeft).Style(style.FontSize(theme.Body()))
+					ui.Text("Back").Style(style.SingleLine(true))
 				})
 		})
-		v.buildReadingSlot(c, clock, true, p)
+		v.buildReadingSlot(clock, true, p)
 	})
 }
 
 // buildReadingSlot builds what the reading pane's slot holds: the inline
 // composer, a placeholder that says the draft or the open message is in its own
 // window, or the reader.
-func (v *View) buildReadingSlot(c *ui.Context, clock components.LocalClock, compact bool, p theme.Palette) {
+func (v *View) buildReadingSlot(clock components.LocalClock, compact bool, p theme.Palette) {
 	switch {
 	case v.inlineComposerOpen():
-		v.buildComposerPane(c, compact)
+		v.buildComposerPane(compact)
 	case v.readerPoppedOut():
-		v.buildReadingPlaceholder(c, p, readerPoppedPlaceholder)
+		v.buildReadingPlaceholder(p, readerPoppedPlaceholder)
 	case v.composerPoppedOut():
-		v.buildReadingPlaceholder(c, p, composerPoppedPlaceholder)
+		v.buildReadingPlaceholder(p, composerPoppedPlaceholder)
 	default:
-		v.buildMessageReaderPane(c, clock, compact, p)
+		v.buildMessageReaderPane(clock, compact, p)
 	}
 }
 
@@ -210,21 +219,20 @@ const (
 
 // buildReadingPlaceholder lays out the reading pane like the empty reader, with
 // one line that says where its content went.
-func (v *View) buildReadingPlaceholder(c *ui.Context, p theme.Palette, text string) {
-	ui.Column(c.Key("mail-reader-placeholder")).
+func (v *View) buildReadingPlaceholder(p theme.Palette, text string) {
+	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("mail-reader-placeholder").
 		Role(ui.RoleGroup).
 		Label("Message reader").
-		Background(p.Card).
-		Fill().
-		MinWidth(0).
-		MinHeight(0).
+		Style(style.Background(p.Card), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).
 		Children(func() {
 			// A write whose outcome is unknown blocks the folder, whichever window
 			// started it, so its notices stay where the message was.
-			v.buildWriteRecoveryBanner(c)
-			v.buildFolderReconciliationNotice(c)
-			ui.Column(c.Key("mail-reader-placeholder-text")).Grow(1).Center().MinWidth(0).MinHeight(0).Padding(theme.SpaceL).Children(func() {
-				ui.Text(c, text).TextColor(p.TextMuted)
+			v.buildWriteRecoveryBanner()
+			v.buildFolderReconciliationNotice()
+			ui.Column().Key("mail-reader-placeholder-text").Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0), style.MinHeight(0), style.Padding(theme.SpaceL)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(text).Style(style.TextColor(p.TextMuted))
 			})
 		})
 }
@@ -239,55 +247,55 @@ func (v *View) returnToMessageList() {
 }
 
 func (v *View) buildMessageReaderPane(
-	c *ui.Context,
+
 	clock components.LocalClock,
 	compact bool,
 	p theme.Palette,
 ) {
 	v.hoveredLink = ""
 	v.linksButtonBuilt = false
-	ui.Column(c.Key("mail-reader")).
+	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("mail-reader").
 		Role(ui.RoleGroup).
 		Label("Message reader").
-		Background(p.Card).
-		Fill().
-		MinWidth(0).
-		MinHeight(0).
+		Style(style.Background(p.Card), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).
 		Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch v.detail.kind {
 			case detailEmpty:
-				v.buildEmptyReader(c, p)
+				v.buildEmptyReader(p)
 			case detailLoading:
-				ui.Column(c.Key("mail-reader-loading")).Fill().Center().Children(func() {
-					ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Role(ui.RoleStatus).Label("Loading message…").Children(func() {
-						ui.Spinner(c).Label("Loading message…")
-						ui.Text(c, "Loading message…").TextColor(p.TextMuted)
+				ui.Column().Key("mail-reader-loading").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Row().Style(style.Gap(theme.SpaceS), style.Align(style.Center)).Role(ui.RoleStatus).Label("Loading message…").Children(func() {
+						ui.Spinner().Label("Loading message…")
+						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("Loading message…").Style(style.TextColor(p.TextMuted))
 					})
 				})
 			case detailFailed:
 				msg := mailErrorMessage(v.detail.err)
-				ui.Column(c.Key("mail-reader-failed")).Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
-					components.InfoBar(c, components.InfoBarSpec{
+				ui.Column().Key("mail-reader-failed").Style(style.Padding(theme.SpaceL), style.Gap(theme.SpaceM)).Children(func() {
+					components.InfoBar(components.InfoBarSpec{
 						ID:              "mail-message-error",
 						Tone:            theme.ToneError,
 						Message:         msg,
 						Alert:           true,
 						AccessibleLabel: msg,
 					})
-					v.buildWriteRecoveryBanner(c)
+					v.buildWriteRecoveryBanner()
 				})
 			case detailClassificationCompleted:
-				v.buildClassificationCompleted(c, p)
+				v.buildClassificationCompleted(p)
 			case detailOpened:
 				if !compact {
-					v.buildReaderStrip(c, p, nil)
+					v.buildReaderStrip(p, nil)
 				}
-				v.buildNotOnDeviceNotice(c)
-				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
-				v.buildMessageAttachmentsStrip(c, p)
-				v.buildMessageBody(c, p)
+				v.buildNotOnDeviceNotice()
+				v.buildOpenedMessageHeader(v.detail.opened, clock, p)
+				v.buildMessageAttachmentsStrip(p)
+				v.buildMessageBody(p)
 			}
-			v.buildLinkStatusPill(c)
+			v.buildLinkStatusPill()
 		})
 	if !v.linksButtonBuilt {
 		// No Links button, so no menu of it can be open.
@@ -299,12 +307,12 @@ func (v *View) buildMessageReaderPane(
 // reading pane's bottom left. It never shows while the Links menu is open,
 // whose rows already name each destination, nor while a status toast is up,
 // which would fight it for the corner.
-func (v *View) buildLinkStatusPill(c *ui.Context) {
+func (v *View) buildLinkStatusPill() {
 	if v.hoveredLink == "" || v.linkPillSuppressed() {
 		return
 	}
 	if preview, ok := components.FormatLinkPreview(v.hoveredLink); ok {
-		components.LinkStatusPill(c, "mail-link-status", preview)
+		components.LinkStatusPill("mail-link-status", preview)
 	}
 }
 
@@ -314,28 +322,29 @@ func (v *View) linkPillSuppressed() bool {
 	return v.linksOpen || v.toastShowing
 }
 
-func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
-	ui.Column(c.Key("mail-reader-empty")).Fill().Center().Padding(theme.SpaceL).Gap(theme.SpaceM).Children(func() {
+func (v *View) buildEmptyReader(p theme.Palette) {
+	ui.Column().Key("mail-reader-empty").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.SpaceL), style.Gap(theme.SpaceM)).Children(func() {
 		if v.writeRecoveryNoticeVisible() {
-			v.buildWriteRecoveryBanner(c)
+			v.buildWriteRecoveryBanner()
 			return
 		}
-		v.buildPermanentDeleteNotice(c)
+		v.buildPermanentDeleteNotice()
 		copyText := "No message selected"
 		if v.listState == listReady && v.selectedFolder != nil && len(v.messages) > 0 {
 			copyText = "Select a message to read it"
 		}
-		ui.Text(c, copyText).TextColor(p.TextMuted)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(copyText).Style(style.TextColor(p.TextMuted))
 	})
 }
 
 // buildNotOnDeviceNotice says why a search result the cache lacks has every
 // action disabled.
-func (v *View) buildNotOnDeviceNotice(c *ui.Context) {
+func (v *View) buildNotOnDeviceNotice() {
 	if v.selectedMessageIsCached(v.detail.opened.Message().ID()) {
 		return
 	}
-	components.InfoBar(c, components.InfoBarSpec{
+	components.InfoBar(components.InfoBarSpec{
 		ID:              "mail-not-on-device",
 		Tone:            theme.ToneInfo,
 		Message:         notOnDeviceReason,
@@ -344,7 +353,7 @@ func (v *View) buildNotOnDeviceNotice(c *ui.Context) {
 }
 
 func (v *View) buildOpenedMessageHeader(
-	c *ui.Context,
+
 	opened appmail.OpenedMessage,
 	clock components.LocalClock,
 	p theme.Palette,
@@ -357,76 +366,86 @@ func (v *View) buildOpenedMessageHeader(
 		subject = s
 	}
 
-	ui.Column(c.Key("mail-opened-header")).
-		Padding(theme.SpaceM, theme.SpaceL).
-		Gap(theme.SpaceXS).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("mail-opened-header").
+		Style(style.Padding(theme.SpaceM, theme.SpaceL), style.Gap(theme.SpaceXS), style.BorderColor(p.Divider), style.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
-			ui.Text(c, subject).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(3)
-			ui.Text(c, "From: "+messageSenderFull(msg)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			ui.Text(subject).Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(3)
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("From: "+messageSenderFull(msg)).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 			if sender, hasSender := meta.Origin().Sender().Get(); hasSender {
 				from, hasFrom := meta.Origin().From().Get()
 				if !hasFrom || sender.Address() != from.Address() {
-					ui.Text(c, "Sender: "+sender.Address()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("Sender: "+sender.Address()).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 				}
 			}
-			ui.Row(c).Gap(theme.SpaceM).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, "Received: "+clock.FormatInstant(meta.ReceivedAt())).
-					FontSize(theme.Caption(c)).
-					TextColor(p.TextMuted)
-				ui.Text(c, "Folder: "+v.folderName(msg.Folder())).
-					FontSize(theme.Caption(c)).
-					TextColor(p.TextMuted)
+			ui.Row().Style(style.Gap(theme.SpaceM), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Received: "+clock.FormatInstant(meta.ReceivedAt())).
+					Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Folder: "+v.folderName(msg.Folder())).
+					Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 				if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
-					ui.Row(c).Gap(theme.SpaceXXS).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icons.Exclamation).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
-						ui.Text(c, highImportanceLabel).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+					ui.Row().Style(style.Gap(theme.SpaceXXS), style.Align(style.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(icons.Exclamation).Style(style.FontSize(theme.Caption()), style.TextColor(p.Danger.Base))
+						// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(highImportanceLabel).Style(style.FontSize(theme.Caption()), style.TextColor(p.Danger.Base))
 					})
 				}
-				v.buildInferenceClassificationBadge(c, p, msgID)
+				v.buildInferenceClassificationBadge(p, msgID)
 				readState := meta.ReadState()
 				if rs, ok := v.cachedReadState(msgID); ok {
 					readState = rs
 				}
 				if readState == domainmail.ReadStateUnread {
-					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
+					// TODO(mygo 1.0): .Background(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(p.OnPrimary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Badge("Unread").Style(style.Background(p.Primary), style.TextColor(p.OnPrimary))
 				}
 				if isDraft, _ := meta.IsDraft().Get(); isDraft {
-					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Badge(draftBadgeLabel).Style(style.TextColor(p.TextMuted))
 				}
 				flagStatus, hasFlag := v.cachedFollowUpFlag(msgID)
 				if !hasFlag {
 					flagStatus, hasFlag = meta.FollowUpFlagStatus().Get()
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if hasFlag {
 					switch flagStatus {
 					case domainmail.FollowUpFlagged:
-						ui.Badge(c, "Flagged").Background(p.Warning.Base).TextColor(p.Warning.OnBase)
+						// TODO(mygo 1.0): .Background(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.Warning.OnBase) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Badge("Flagged").Style(style.Background(p.Warning.Base), style.TextColor(p.Warning.OnBase))
 					case domainmail.FollowUpComplete:
-						ui.Badge(c, "Flag complete").Background(p.Success.Base).TextColor(p.Success.OnBase)
+						// TODO(mygo 1.0): .Background(p.Success.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(p.Success.OnBase) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Badge("Flag complete").Style(style.Background(p.Success.Base), style.TextColor(p.Success.OnBase))
 					}
 				}
 			})
 
-			v.buildWriteStatusBar(c, "message-read-state-feedback", v.readStateFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-follow-up-flag-feedback", v.flagFeedback, msgID)
-			v.buildReaderCategories(c, p, msgID)
-			v.buildWriteStatusBar(c, "message-classification-feedback", v.classificationFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-categories-feedback", v.categoryFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-junk-status-feedback", v.junkFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-copy-feedback", v.copyFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-move-feedback", v.moveFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-well-known-feedback", v.wellKnownFeedback, msgID)
-			v.buildWriteStatusBar(c, "message-permanent-delete-feedback", v.permanentFeedback, msgID)
-			v.buildWriteRecoveryBanner(c)
-			v.buildPermanentDeleteNotice(c)
-			v.buildFolderReconciliationNotice(c)
+			v.buildWriteStatusBar("message-read-state-feedback", v.readStateFeedback, msgID)
+			v.buildWriteStatusBar("message-follow-up-flag-feedback", v.flagFeedback, msgID)
+			v.buildReaderCategories(p, msgID)
+			v.buildWriteStatusBar("message-classification-feedback", v.classificationFeedback, msgID)
+			v.buildWriteStatusBar("message-categories-feedback", v.categoryFeedback, msgID)
+			v.buildWriteStatusBar("message-junk-status-feedback", v.junkFeedback, msgID)
+			v.buildWriteStatusBar("message-copy-feedback", v.copyFeedback, msgID)
+			v.buildWriteStatusBar("message-move-feedback", v.moveFeedback, msgID)
+			v.buildWriteStatusBar("message-well-known-feedback", v.wellKnownFeedback, msgID)
+			v.buildWriteStatusBar("message-permanent-delete-feedback", v.permanentFeedback, msgID)
+			v.buildWriteRecoveryBanner()
+			v.buildPermanentDeleteNotice()
+			v.buildFolderReconciliationNotice()
 		})
 }
 
 func (v *View) buildWriteStatusBar(
-	c *ui.Context,
+
 	id string,
 	st messageWriteStatus,
 	msgID domainshared.MessageID,
@@ -451,7 +470,7 @@ func (v *View) buildWriteStatusBar(
 		spec.ActionLabel = "Review mail permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
-	components.InfoBar(c, spec)
+	components.InfoBar(spec)
 }
 
 // writeRecoveryNoticeVisible reports whether a write recovery notice shows. The
@@ -464,7 +483,7 @@ func (v *View) writeRecoveryNoticeVisible() bool {
 	return v.writeRecovery != recoveryInitialSyncRequired || (!v.syncStatus.isActive() && v.syncStatus != syncFailed)
 }
 
-func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
+func (v *View) buildWriteRecoveryBanner() {
 	if !v.writeRecoveryNoticeVisible() {
 		return
 	}
@@ -472,7 +491,7 @@ func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
 	if msg == "" {
 		return
 	}
-	components.InfoBar(c, components.InfoBarSpec{
+	components.InfoBar(components.InfoBarSpec{
 		ID:              "mail-write-recovery",
 		Tone:            theme.ToneWarning,
 		Message:         msg,
@@ -486,7 +505,7 @@ func (v *View) buildWriteRecoveryBanner(c *ui.Context) {
 // buildFolderReconciliationNotice explains why message changes are blocked
 // until a sync reconciles the folder. A failed sync has its own notice above
 // the panes, so this one stays out of its way.
-func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
+func (v *View) buildFolderReconciliationNotice() {
 	if v.selectedFolder == nil || !v.folderWriteSyncReq || v.syncStatus == syncFailed {
 		return
 	}
@@ -504,7 +523,7 @@ func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
 		AccessibleLabel: msg,
 	}
 	v.addSyncAction(&spec)
-	components.InfoBar(c, spec)
+	components.InfoBar(spec)
 }
 
 // disabledNotOnDevice shows every command of a message the cache lacks as
@@ -1208,7 +1227,7 @@ func (v *View) openMessagePicker(isCopy bool) {
 	}
 }
 
-func (v *View) buildMessagePickerModal(c *ui.Context) {
+func (v *View) buildMessagePickerModal() {
 	if !v.messagePicker.open {
 		return
 	}
@@ -1225,17 +1244,19 @@ func (v *View) buildMessagePickerModal(c *ui.Context) {
 		actionLabel = "Copy"
 	}
 
-	ui.Modal(c.Key("mail-message-picker-modal"), &v.messagePicker.open, func() {
-		ui.Text(c, title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep v.messagePicker.open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(&v.messagePicker.open, func() {
+		ui.Text(title).Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(2)
 		if len(dests) == 0 {
-			components.InfoBar(c, components.InfoBarSpec{
+			components.InfoBar(components.InfoBarSpec{
 				ID:      "mail-message-picker-empty",
 				Tone:    theme.ToneWarning,
 				Message: "No destination folders available.",
 			})
 		} else {
-			ui.Scroll(c.Key("mail-message-picker-scroll")).MaxHeight(240).Children(func() {
-				components.ListBox(c, components.ListBoxSpec{
+			ui.ScrollView().Key("mail-message-picker-scroll").Style(style.MaxHeight(240)).Children(func() {
+				components.ListBox(components.ListBoxSpec{
 					ID:    "mail-message-picker-list",
 					Label: title,
 					OnNavigate: func(move components.ListNavigation) {
@@ -1248,7 +1269,7 @@ func (v *View) buildMessagePickerModal(c *ui.Context) {
 					for i, dest := range dests {
 						idx := i
 						fID := dest.ref.FolderID()
-						components.ListOption(c, components.ListOptionSpec{
+						components.ListOption(components.ListOptionSpec{
 							ID:       fID.Value(),
 							Label:    dest.label,
 							Index:    idx,
@@ -1260,17 +1281,17 @@ func (v *View) buildMessagePickerModal(c *ui.Context) {
 								v.messagePicker.selectedIdx = idx
 							},
 						}, func() {
-							ui.Text(c, dest.label).SingleLine()
+							ui.Text(dest.label).Style(style.SingleLine(true))
 						})
 					}
 				})
 			})
 		}
-		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-message-picker-cancel"), "Cancel").
+		ui.Row().Style(style.Gap(theme.SpaceS), style.Justify(style.End)).Children(func() {
+			ui.Button("Cancel").Key("mail-message-picker-cancel").
 				OnClick(func() { v.messagePicker.open = false })
 			canSubmit := v.messagePicker.selectedIdx >= 0 && v.messagePicker.selectedIdx < len(dests)
-			ui.PrimaryButton(c.Key("mail-message-picker-submit"), actionLabel).
+			ui.PrimaryButton(actionLabel).Key("mail-message-picker-submit").
 				Disabled(!canSubmit).
 				OnClick(func() {
 					if !canSubmit {
@@ -1288,7 +1309,8 @@ func (v *View) buildMessagePickerModal(c *ui.Context) {
 					}
 				})
 		})
-	})
+	}).Key("mail-message-picker-modal")
+
 }
 
 func (v *View) executeMessageMove(
@@ -1399,13 +1421,15 @@ func (v *View) executeMessageCopy(
 	}()
 }
 
-func (v *View) buildMarkFolderReadAlert(c *ui.Context) {
+func (v *View) buildMarkFolderReadAlert() {
 	if !v.confirmFolderRead || v.selectedFolder == nil {
 		return
 	}
 	title := fmt.Sprintf("Mark all as read in “%s”?", v.selectedFolderName())
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.confirmFolderRead in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
 	choice := ui.AlertDialogWith(
-		c,
+
 		&v.confirmFolderRead,
 		title,
 		"All currently unread messages in this folder will be marked as read.",

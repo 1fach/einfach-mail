@@ -3,6 +3,7 @@ package settings
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -26,7 +27,7 @@ var notificationOptions = []NotificationPreference{
 // Settings stays independent of the account feature: the host supplies the
 // body builder.
 type AccountsSection struct {
-	BuildBody func(c *ui.Context)
+	BuildBody func()
 }
 
 // View renders the Settings dialog and its sections using persistent focus
@@ -64,20 +65,20 @@ func (v *View) sections() []Section {
 
 // buildSection builds the body of sec: the host's Accounts content, or one of
 // the preference groups, with the save notice under the preferences.
-func (v *View) buildSection(c *ui.Context, sec Section) {
+func (v *View) buildSection(sec Section) {
 	switch sec {
 	case SectionAccounts:
-		v.accounts.BuildBody(c)
+		v.accounts.BuildBody()
 		return
 	case SectionAppearance:
-		v.buildAppearance(c)
+		v.buildAppearance()
 	case SectionNotifications:
-		v.buildNotifications(c)
+		v.buildNotifications()
 	case SectionExperimental:
-		v.buildExperimental(c)
+		v.buildExperimental()
 	}
 	if notice := v.state.Notice(); notice != NoticeNone {
-		components.InfoBar(c, components.InfoBarSpec{
+		components.InfoBar(components.InfoBarSpec{
 			ID:              "settings-appearance-notice",
 			Tone:            notice.Tone(),
 			Message:         notice.Message(),
@@ -93,13 +94,14 @@ const (
 	previewHeight float32 = 84
 )
 
-func (v *View) buildAppearance(c *ui.Context) {
+func (v *View) buildAppearance() {
 	chosen := v.state.Settings().Theme
-	ui.RadioGroup(c.Key("appearance-preference"), func() {
+	ui.RadioGroup(func() {
 		for _, opt := range themeOptions {
-			buildAppearanceCard(c, &chosen, opt)
+			buildAppearanceCard(&chosen, opt)
 		}
-	}).Row().Wrap().Gap(theme.SpaceM).Label("Appearance")
+	}).Key("appearance-preference").
+		Style(style.Direction(style.Horizontal), style.Wrap(true), style.Gap(theme.SpaceM)).Label("Appearance")
 	if chosen != v.state.Settings().Theme {
 		v.state.ChangeTheme(chosen)
 	}
@@ -107,70 +109,74 @@ func (v *View) buildAppearance(c *ui.Context) {
 
 // buildAppearanceCard builds one window-preview card: a radio button that
 // shows how the workspace looks in opt above its name.
-func buildAppearanceCard(c *ui.Context, chosen *ThemePreference, opt ThemePreference) {
-	p := theme.Of(c)
+func buildAppearanceCard(chosen *ThemePreference, opt ThemePreference) {
+	p := theme.Of()
 	selected := *chosen == opt
-	card := ui.RadioBase(c.Key(opt.String()), chosen, opt).
+	// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := ui.RadioBase(chosen, opt).Key(opt.String()).
 		Label(opt.String()).
-		Column().
-		Gap(theme.SpaceS).
-		Padding(theme.SpaceS).
-		Radius(theme.RadiusCard).
-		Border(2, p.Divider)
+		Style(style.Direction(style.Vertical), style.Gap(theme.SpaceS), style.Padding(theme.SpaceS), style.Radius(theme.RadiusCard), style.BorderWidth(2), style.BorderColor(p.Divider))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		card.BorderColor(p.Primary).Background(p.ListActive)
 	case card.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		card.Background(p.ListHover)
 	}
 	card.Children(func() {
-		buildWindowPreview(c, opt)
-		ui.Text(c, opt.String()).
-			FontSize(theme.Body(c)).
-			TextColor(p.Text).
-			SingleLine().
-			AlignSelf(ui.Center)
+		buildWindowPreview(opt)
+		// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(opt.String()).
+			Style(style.FontSize(theme.Body()), style.TextColor(p.Text), style.SingleLine(true), style.AlignSelf(style.Center))
 	})
 }
 
 // buildWindowPreview draws a small window in the look opt chooses: the title
 // bar, the rail, the sidebar and a pane of lines. System shows the light look
 // beside the dark one, because it follows the desktop.
-func buildWindowPreview(c *ui.Context, opt ThemePreference) {
-	w, h := theme.Scaled(c, previewWidth), theme.Scaled(c, previewHeight)
-	ui.Row(c.Key("preview")).
-		Size(w, h).
-		Radius(theme.RadiusXS).
-		Clip().
+func buildWindowPreview(opt ThemePreference) {
+	w, h := theme.Scaled(previewWidth), theme.Scaled(previewHeight)
+	ui.Row().Key("preview").
+		Style(style.Width(w), style.Height(h), style.Radius(theme.RadiusXS), style.Overflow(style.Clip)).
 		Children(func() {
 			switch opt {
 			case ThemeLight:
-				miniWindow(c, theme.Light(), "preview-light")
+				miniWindow(theme.Light(), "preview-light")
 			case ThemeDark:
-				miniWindow(c, theme.Dark(), "preview-dark")
+				miniWindow(theme.Dark(), "preview-dark")
 			default:
-				miniWindow(c, theme.Light(), "preview-light")
-				miniWindow(c, theme.Dark(), "preview-dark")
+				miniWindow(theme.Light(), "preview-light")
+				miniWindow(theme.Dark(), "preview-dark")
 			}
 		})
 }
 
 // miniWindow is one themed mini window. Two of them share the preview's width
 // for System, each clipped to its half.
-func miniWindow(c *ui.Context, pal theme.Palette, key string) {
-	themed := ui.Themed(c.Key(key), pal.UITheme()).Grow(1).Basis(0).MinWidth(0)
+func miniWindow(pal theme.Palette, key string) {
+	themed := ui.Themed(pal.UITheme()).Key(key).Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
 	themed.Children(func() {
-		ui.Box(c).Height(theme.Scaled(c, 10)).Shrink(0).Background(pal.Chrome).
-			BorderWidth(0, 0, 1, 0).BorderColor(pal.Divider)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Box(c).Width(theme.Scaled(c, 12)).Shrink(0).Background(pal.Chrome)
-			ui.Box(c).Width(theme.Scaled(c, 24)).Shrink(0).Background(pal.Navigation).
-				BorderWidth(0, 1, 0, 0).BorderColor(pal.Divider)
-			ui.Column(c).Grow(1).MinWidth(0).Background(pal.Content).Padding(theme.SpaceS).Gap(theme.SpaceXS).Children(func() {
+		// TODO(mygo 1.0): .Background(pal.Chrome) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(pal.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(theme.Scaled(10)), style.NoShrink(true), style.Background(pal.Chrome), style.BorderColor(pal.Divider), style.BorderWidth(0, 0, 1, 0))
+		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			// TODO(mygo 1.0): .Background(pal.Chrome) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(theme.Scaled(12)), style.NoShrink(true), style.Background(pal.Chrome))
+			// TODO(mygo 1.0): .Background(pal.Navigation) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .BorderColor(pal.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(theme.Scaled(24)), style.NoShrink(true), style.Background(pal.Navigation), style.BorderColor(pal.Divider), style.BorderWidth(0, 1, 0, 0))
+			// TODO(mygo 1.0): .Background(pal.Content) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(pal.Content), style.Padding(theme.SpaceS), style.Gap(theme.SpaceXS)).Children(func() {
 				for i := range 4 {
-					line := ui.Box(c.Key(i)).Height(theme.Scaled(c, 4)).Radius(theme.RadiusPill).Background(pal.Divider)
+					// TODO(mygo 1.0): .Background(pal.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					line := ui.Box().Key(i).Style(style.Height(theme.Scaled(4)), style.Radius(theme.RadiusPill), style.Background(pal.Divider))
 					if i == 0 {
-						line.Background(pal.Primary).Width(theme.Scaled(c, 28))
+						// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+						line.Background(pal.Primary).Width(theme.Scaled(28))
 					}
 				}
 			})
@@ -178,28 +184,29 @@ func miniWindow(c *ui.Context, pal theme.Palette, key string) {
 	})
 }
 
-func (v *View) buildNotifications(c *ui.Context) {
+func (v *View) buildNotifications() {
 	chosen := v.state.NotificationPreference()
-	ui.RadioGroup(c.Key("notification-preference"), func() {
+	ui.RadioGroup(func() {
 		rows := make([]components.InsetRow, 0, len(notificationOptions))
 		for _, opt := range notificationOptions {
 			rows = append(rows, components.InsetRow{
 				ID:    notificationRowID(opt),
-				Build: func() { buildNotificationChoice(c, &chosen, opt) },
+				Build: func() { buildNotificationChoice(&chosen, opt) },
 			})
 		}
-		components.InsetGroup(c, components.InsetGroupSpec{
+		components.InsetGroup(components.InsetGroupSpec{
 			ID:    "settings-notifications-group",
 			Label: "New mail notifications",
 			Rows:  rows,
 		})
-	}).Label("New mail notifications")
+	}).Key("notification-preference").
+		Label("New mail notifications")
 	if chosen != v.state.NotificationPreference() {
 		v.state.ChangeNotifications(chosen)
 	}
 	if !v.state.NotificationsSupported() {
 		const message = "Desktop notifications are unavailable in this session."
-		components.InfoBar(c, components.InfoBarSpec{
+		components.InfoBar(components.InfoBarSpec{
 			ID:              "settings-notifications-unavailable",
 			Tone:            theme.ToneInfo,
 			Message:         message,
@@ -210,20 +217,23 @@ func (v *View) buildNotifications(c *ui.Context) {
 
 // buildNotificationChoice builds one notification row as a radio button, so
 // the whole row chooses it.
-func buildNotificationChoice(c *ui.Context, chosen *NotificationPreference, opt NotificationPreference) {
-	p := theme.Of(c)
-	row := ui.RadioBase(c.Key("choice"), chosen, opt).Label(opt.String())
+func buildNotificationChoice(chosen *NotificationPreference, opt NotificationPreference) {
+	p := theme.Of()
+	row := ui.RadioBase(chosen, opt).Key("choice").Label(opt.String())
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.ListHover)
 	}
 	row.Children(func() {
-		components.PreferenceRow(c, components.PreferenceRowSpec{
+		components.PreferenceRow(components.PreferenceRowSpec{
 			ID:          "row",
 			Title:       opt.String(),
 			Description: notificationDescription(opt),
 			Trailing: func() {
 				if *chosen == opt {
-					ui.Icon(c, icons.Check).FontSize(theme.Subtitle(c)).TextColor(p.TextAccent)
+					// TODO(mygo 1.0): .TextColor(p.TextAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icons.Check).Style(style.FontSize(theme.Subtitle()), style.TextColor(p.TextAccent))
 				}
 			},
 		})
@@ -245,20 +255,22 @@ func notificationRowID(opt NotificationPreference) string {
 	return strings.ReplaceAll(strings.ToLower(opt.String()), " ", "-")
 }
 
-func (v *View) buildExperimental(c *ui.Context) {
+func (v *View) buildExperimental() {
 	translucent := v.state.Settings().TranslucentNav
-	components.InsetGroup(c, components.InsetGroupSpec{
+	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "settings-translucency-group",
 		Label: "Experimental",
 		Rows: []components.InsetRow{{
 			ID: "translucent-navigation",
 			Build: func() {
-				components.PreferenceRow(c, components.PreferenceRowSpec{
+				components.PreferenceRow(components.PreferenceRowSpec{
 					ID:          "row",
 					Title:       "Translucent navigation pane",
 					Description: "Let the desktop show through the navigation pane and rail.",
 					Trailing: func() {
-						ui.Switch(c.Key("settings-translucent-navigation"), &translucent).
+						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep translucent in a *ui.Signal and pass it
+						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+						ui.Switch(&translucent).Key("settings-translucent-navigation").
 							Label("Translucent navigation pane")
 					},
 				})
@@ -298,7 +310,7 @@ func sectionIcon(s Section) *ui.SVG {
 
 // sectionHue is the folder hue a section reuses: Accounts blue, Appearance
 // amber, Notifications coral and Experimental indigo.
-func sectionHue(p theme.Palette, s Section) ui.Color {
+func sectionHue(p theme.Palette, s Section) style.Color {
 	switch s {
 	case SectionAccounts:
 		return p.Folder.Inbox

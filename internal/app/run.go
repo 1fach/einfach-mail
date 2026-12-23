@@ -120,7 +120,7 @@ func Run() error {
 	// appearance, text size and translucent navigation setting.
 	popouts := newDesktopPopoutHost(
 		getWin,
-		func(c *ui.Context) { ws.Settings().State().Apply(c) },
+		func() { ws.Settings().State().Apply() },
 		func() bool { return ws.Settings().State().Settings().TranslucentNav },
 	)
 	onVibrancyChange := func(enabled bool) {

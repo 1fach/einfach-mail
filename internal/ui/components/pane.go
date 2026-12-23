@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -38,52 +39,43 @@ type PaneHeaderSpec struct {
 
 // PaneHeader builds a pane header that reads left to right as the title, the
 // tag, the status caption and the actions.
-func PaneHeader(c *ui.Context, s PaneHeaderSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Row(c.Key(s.ID)).
-		Height(theme.Scaled(c, paneHeaderHeight)).
-		Shrink(0).
-		PaddingX(theme.SpaceL).
-		Gap(theme.SpaceM).
-		AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+func PaneHeader(s PaneHeaderSpec) ui.Element {
+	p := theme.Of()
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Row().Key(s.ID).
+		Style(style.Height(theme.Scaled(paneHeaderHeight)), style.NoShrink(true), style.Padding(0, theme.SpaceL, 0, theme.SpaceL), style.Gap(theme.SpaceM), style.Align(style.Center), style.BorderColor(p.Divider), style.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
-			ui.Text(c, s.Title).
-				FontSize(theme.Subtitle(c)).
-				Bold().
-				SingleLine().
+			ui.Text(s.Title).
+				Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold), style.SingleLine(true)).
 				Role(ui.RoleHeading).
 				Level(2)
 			if s.Tag != "" {
-				tag := ui.Box(c.Key("tag")).
-					PaddingX(theme.SpaceS).
-					PaddingY(theme.SpaceXXS).
-					Radius(theme.RadiusPill).
-					Border(1, p.Divider).
+				// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				tag := ui.Box().Key("tag").
+					Style(style.Padding(theme.SpaceXXS, theme.SpaceS, theme.SpaceXXS, theme.SpaceS), style.Radius(theme.RadiusPill), style.BorderWidth(1), style.BorderColor(p.Divider)).
 					Children(func() {
-						ui.Text(c, s.Tag).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.Tag).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted), style.SingleLine(true))
 					})
 				if s.TagStatus != "" {
 					tag.Role(ui.RoleStatus).Label(s.TagStatus)
 				}
 			}
 			if s.Status != "" {
-				ui.Text(c, s.Status).
-					FontSize(theme.Caption(c)).
-					TextColor(p.TextMuted).
-					SingleLine().
-					Grow(1).
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(s.Status).
+					Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted), style.SingleLine(true), style.Grow(1)).
 					Role(ui.RoleStatus)
 			} else {
-				ui.Spacer(c)
+				ui.Spacer()
 			}
 			if s.Actions != nil {
-				ui.Row(c.Key("actions")).Gap(theme.SpaceXS).AlignItems(ui.Center).Children(s.Actions)
+				ui.Row().Key("actions").Style(style.Gap(theme.SpaceXS), style.Align(style.Center)).Children(s.Actions)
 			}
 		})
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // PaneActionSpec describes the primary action of a navigation pane section,
 // such as "New mail" or "New event".
 type PaneActionSpec struct {
@@ -103,12 +95,13 @@ type PaneActionSpec struct {
 }
 
 // PaneAction builds a full-width primary button for a section's main action.
-func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
-	btn := ui.PrimaryButton(c.Key(s.ID), "").
+func PaneAction(s PaneActionSpec) ui.Element {
+	btn := ui.PrimaryButton("").Key(s.ID).
 		Label(s.Label).
-		Height(theme.Scaled(c, paneActionHeight)).
+		Style(style.Height(theme.Scaled(paneActionHeight))).
 		Disabled(s.Disabled)
 	if s.Focus != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		btn.Bind(s.Focus)
 	}
 	if s.IconOnly {
@@ -119,10 +112,10 @@ func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
 	}
 	return btn.Children(func() {
 		if s.Icon != nil {
-			ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
+			ui.Icon(s.Icon).Style(style.FontSize(theme.Subtitle()))
 		}
 		if !s.IconOnly {
-			ui.Text(c, s.Label).SingleLine()
+			ui.Text(s.Label).Style(style.SingleLine(true))
 		}
 	})
 }
@@ -130,19 +123,14 @@ func PaneAction(c *ui.Context, s PaneActionSpec) ui.Element {
 // GroupHeader builds a caption band that labels the group of list rows below
 // it, such as one day of messages. The band has no accessible role: the rows
 // it labels keep their own names and set positions.
-func GroupHeader(c *ui.Context, id, label string) ui.Element {
-	p := theme.Of(c)
-	return ui.Row(c.Key(id)).
-		Height(theme.Scaled(c, GroupHeaderHeight)).
-		Shrink(0).
-		PaddingX(theme.SpaceL).
-		AlignItems(ui.Center).
-		Background(p.ListHead).
+func GroupHeader(id, label string) ui.Element {
+	p := theme.Of()
+	// TODO(mygo 1.0): .Background(p.ListHead) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Row().Key(id).
+		Style(style.Height(theme.Scaled(GroupHeaderHeight)), style.NoShrink(true), style.Padding(0, theme.SpaceL, 0, theme.SpaceL), style.Align(style.Center), style.Background(p.ListHead)).
 		Children(func() {
-			ui.Text(c, label).
-				FontSize(theme.Caption(c)).
-				Bold().
-				TextColor(p.TextMuted).
-				SingleLine()
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).
+				Style(style.FontSize(theme.Caption()), style.FontWeight(style.Bold), style.TextColor(p.TextMuted), style.SingleLine(true))
 		})
 }

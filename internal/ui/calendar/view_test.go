@@ -96,8 +96,8 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 		Workflow:          workflow,
 		RequestPermission: func(r appaccount.PermissionRequest) { h.permissions = append(h.permissions, r) },
 		Clock:             &clock,
-		BuildSidebarToggle: func(c *ui.Context) {
-			components.GlassIconButton(c, components.GlassPillAction{
+		BuildSidebarToggle: func() {
+			components.GlassIconButton(components.GlassPillAction{
 				ID: "sidebar-toggle", Label: "Hide sidebar", Icon: icons.SidebarCollapse, OnClick: func() { h.toggles++ },
 			})
 		},
@@ -105,16 +105,16 @@ func newHarnessSized(t *testing.T, region i18n.Region, account domainaccount.Cap
 	// The tester renders a frame as it starts, before it can be given a
 	// region, so the view is not built until the region is set.
 	regionSet := false
-	h.tt = ui.NewTesterWith(func(c *ui.Context) {
+	h.tt = ui.NewTesterWith(func() {
 		if !regionSet {
 			return
 		}
-		theme.Install(c, false)
-		components.Shell(c, components.ShellSpec{
-			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(c, mode) },
-			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(c, mode) },
+		theme.Install(false)
+		components.Shell(components.ShellSpec{
+			Navigation: func(mode components.NavigationMode) { h.cal.BuildNavigation(mode) },
+			Content:    func(mode components.NavigationMode) { h.cal.BuildContent(mode) },
 		})
-		components.FeedbackHost(c)
+		components.FeedbackHost()
 	}, width, height, opts)
 	h.tt.SetRegion(region)
 	regionSet = true
@@ -188,7 +188,7 @@ func (h *harness) clickButton(name string) {
 	h.tt.Frame()
 }
 
-func (h *harness) mustHave(role ui.Role, name string) ui.AccessInfo {
+func (h *harness) mustHave(role ui.AccessRole, name string) ui.AccessInfo {
 	h.t.Helper()
 	info, ok := h.tt.AccessByRole(role, name)
 	if !ok {
@@ -667,9 +667,9 @@ func TestPostUIOptionRunsUpdates(t *testing.T) {
 	})
 	defer v.Close()
 	// The first build reads the region and starts the load.
-	ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
-		v.BuildContent(c, components.NavExpanded)
+	ui.NewTester(func() {
+		theme.Install(false)
+		v.BuildContent(components.NavExpanded)
 	}, 1400, 900)
 	deadline := time.Now().Add(2 * time.Second)
 	for v.status != statusUpToDate && time.Now().Before(deadline) {

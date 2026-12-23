@@ -416,10 +416,10 @@ func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 	f := newShellFixture(t, 1280, 800)
 	var shown bool
 	f.w.mailFactory = func(args FeatureViewArgs) FeaturePane {
-		return &testFeaturePane{name: "Mail", args: args, extra: func(c *ui.Context) {
+		return &testFeaturePane{name: "Mail", args: args, extra: func() {
 			if !shown {
 				shown = true
-				components.ShowStatusToast(c, components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic result"})
+				components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic result"})
 			}
 		}}
 	}

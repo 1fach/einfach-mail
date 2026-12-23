@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -16,19 +17,20 @@ type pillApp struct {
 	toggle   bool
 	clicks   []string
 	// onSurface paints the group over a surface other than the content.
-	onSurface func(theme.Palette) ui.Color
+	onSurface func(theme.Palette) s.Color
 }
 
-func (a *pillApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
+func (a *pillApp) view() {
+	p := theme.Install(false)
 	surface := p.Content
 	if a.onSurface != nil {
 		surface = a.onSurface(p)
 	}
 	click := func(id string) func() { return func() { a.clicks = append(a.clicks, id) } }
-	ui.Column(c).Fill().Background(surface).Padding(theme.SpaceXL).Children(func() {
-		ui.Row(c.Key("row")).Children(func() {
-			GlassPillGroup(c, "reply", "Reply actions",
+	// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(surface), s.Padding(theme.SpaceXL)).Children(func() {
+		ui.Row().Key("row").Children(func() {
+			GlassPillGroup("reply", "Reply actions",
 				GlassPillAction{ID: "reply", Label: "Reply", Icon: icons.Reply, OnClick: click("reply"), Disabled: a.disabled,
 					Shortcut: Shortcut{Mods: ui.Ctrl, Key: ui.KeyR}},
 				GlassPillAction{ID: "reply-all", Label: "Reply all", Icon: icons.ReplyAll, OnClick: click("reply-all"), Disabled: a.disabled},
@@ -97,10 +99,10 @@ func TestGlassPillFillRimAndShadowFollowThePalette(t *testing.T) {
 func TestGlassPillFillIsTranslucentSoItTakesTheSurfaceBehindIt(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
-		over := map[string]func(theme.Palette) ui.Color{
-			"content":    func(p theme.Palette) ui.Color { return p.Content },
-			"navigation": func(p theme.Palette) ui.Color { return p.Navigation },
-			"window":     func(p theme.Palette) ui.Color { return p.Window },
+		over := map[string]func(theme.Palette) s.Color{
+			"content":    func(p theme.Palette) s.Color { return p.Content },
+			"navigation": func(p theme.Palette) s.Color { return p.Navigation },
+			"window":     func(p theme.Palette) s.Color { return p.Window },
 		}
 		for name, surface := range over {
 			app := &pillApp{onSurface: surface}

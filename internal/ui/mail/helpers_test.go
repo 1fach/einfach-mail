@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -21,8 +22,8 @@ import (
 
 // featurePaneContract mirrors workspace.FeaturePane structurally without importing workspace.
 type featurePaneContract interface {
-	BuildContent(c *ui.Context, mode components.NavigationMode)
-	BuildNavigation(c *ui.Context, mode components.NavigationMode)
+	BuildContent(mode components.NavigationMode)
+	BuildNavigation(mode components.NavigationMode)
 	CanNavigateAway() bool
 	Close()
 }
@@ -220,21 +221,24 @@ func makeTestMessage(
 	return domainmail.NewMessage(folder, id, meta)
 }
 
-func (h *mailTestHarness) renderShell(c *ui.Context) {
-	theme.Install(c, false)
+func (h *mailTestHarness) renderShell() {
+	c := ui.Current()
+	theme.Install(false)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := c.Size()
 	mode := components.NavigationModeFor(w)
-	ui.Row(c.Key("test-shell")).Fill().Children(func() {
+	ui.Row().Key("test-shell").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if mode == components.NavExpanded {
-			ui.Column(c.Key("test-nav")).Width(components.ExpandedPaneWidth).Shrink(0).Children(func() {
-				h.view.BuildNavigation(c, mode)
+			ui.Column().Key("test-nav").Style(s.Width(components.ExpandedPaneWidth), s.NoShrink(true)).Children(func() {
+				h.view.BuildNavigation(mode)
 			})
 		}
-		ui.Column(c.Key("test-content")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			h.view.BuildContent(c, mode)
+		ui.Column().Key("test-content").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+			h.view.BuildContent(mode)
 		})
 	})
-	components.FeedbackHost(c)
+	components.FeedbackHost()
 }
 
 func (h *mailTestHarness) permissionRequests() []appaccount.PermissionRequest {

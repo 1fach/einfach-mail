@@ -77,7 +77,7 @@ func TestNextAgeChangeLandsOnTheNextLabelBoundary(t *testing.T) {
 
 func TestSyncAgeRefreshesItselfAsTheClockAdvances(t *testing.T) {
 	last := epoch
-	view := func(c *ui.Context) { SyncAge(c, last) }
+	view := func() { SyncAge(last) }
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
 
 	steps := []struct {
@@ -105,7 +105,7 @@ func TestSyncAgeRefreshesItselfAsTheClockAdvances(t *testing.T) {
 }
 
 func TestSyncAgeWithNoSyncShowsNeverAndNeedsNoTimer(t *testing.T) {
-	view := func(c *ui.Context) { SyncAge(c, time.Time{}) }
+	view := func() { SyncAge(time.Time{}) }
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
 	if !tt.HasText("never") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -121,7 +121,7 @@ func TestSyncAgeWithNoSyncShowsNeverAndNeedsNoTimer(t *testing.T) {
 
 func TestSyncAgeFollowsANewSyncTime(t *testing.T) {
 	last := epoch.Add(-2 * time.Hour)
-	view := func(c *ui.Context) { SyncAge(c, last) }
+	view := func() { SyncAge(last) }
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
 	if !tt.HasText("2 hr ago") {
 		t.Fatalf("texts %q", tt.Texts())

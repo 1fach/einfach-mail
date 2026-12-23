@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -17,6 +18,7 @@ const (
 	appRailDotRing float32 = 2
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // AppRailItem is one destination or action on the [AppRail].
 type AppRailItem struct {
 	// ID is unique among the rail's items and keys the item.
@@ -54,27 +56,24 @@ type AppRailSpec struct {
 // AppRail builds the 56 px rail on the chrome surface with a hairline at its
 // right edge. It is a navigation landmark. Each item is an icon-only tile whose
 // name and tooltip carry the label.
-func AppRail(c *ui.Context, s AppRailSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Column(c.Key(s.ID)).
-		Width(theme.Scaled(c, theme.AppRailWidth)).
-		Shrink(0).
-		AlignSelf(ui.Stretch).
-		AlignItems(ui.Center).
-		PaddingY(theme.SpaceS).
-		Gap(theme.SpaceXS).
-		Background(p.Chrome).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(p.Divider).
+func AppRail(s AppRailSpec) ui.Element {
+	p := theme.Of()
+	// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	// TODO(mygo 1.0): .Background(p.Chrome) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+	return ui.Column().Key(s.ID).
+		Width().
+		Style(style.NoShrink(true), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(theme.SpaceS, 0, theme.SpaceS, 0), style.Gap(theme.SpaceXS), style.Background(p.Chrome), style.BorderColor(p.Divider), style.BorderWidth(0, 1, 0, 0)).
 		Role(ui.RoleNavigation).
 		Label(s.Label).
 		Children(func() {
 			for _, item := range s.Top {
-				appRailItem(c, p, item)
+				appRailItem(p, item)
 			}
-			ui.Box(c.Key("spacer")).Grow(1)
+			ui.Box().Key("spacer").Style(style.Grow(1))
 			for _, item := range s.Bottom {
-				appRailItem(c, p, item)
+				appRailItem(p, item)
 			}
 		})
 }
@@ -88,14 +87,11 @@ func (i AppRailItem) accessibleName() string {
 	return i.Label
 }
 
-func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
-	size := theme.Scaled(c, theme.AppRailItemSize)
-	btn := ui.ButtonBase(c.Key(item.ID)).
+func appRailItem(p theme.Palette, item AppRailItem) {
+	size := theme.Scaled(theme.AppRailItemSize)
+	btn := ui.ButtonBase().Key(item.ID).
 		Label(item.accessibleName()).
-		Size(size, size).
-		Shrink(0).
-		Radius(appRailItemRadius).
-		Padding(0)
+		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(appRailItemRadius), style.Padding(0))
 	if item.Unavailable != "" {
 		// An unavailable item stays in the Tab order and keeps its tooltip as
 		// its description, so a keyboard or screen reader user can reach it
@@ -103,6 +99,7 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 		btn.AccessDisabled(true).Description(item.Unavailable)
 	}
 	if item.Focus != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		btn.Bind(item.Focus)
 	}
 	if item.Selected {
@@ -115,16 +112,21 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 	btn.Tooltip(tooltip)
 
 	glyph := p.TextMuted
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case item.Unavailable != "":
 		glyph = p.TextDisabled
 	case item.Selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.Primary)
 		glyph = p.OnPrimary
 	case btn.Pressed():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.Active)
 		glyph = p.Text
 	case btn.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.ListHover)
 		glyph = p.Text
 	}
@@ -132,7 +134,8 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 		btn.OnClick(item.OnClick)
 	}
 	btn.Children(func() {
-		ui.Icon(c, item.Icon).FontSize(theme.Scaled(c, appRailGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
+		// TODO(mygo 1.0): .TextColor(glyph) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(item.Icon).Style(style.FontSize(theme.Scaled(appRailGlyphSize)), style.TextColor(glyph), style.Margin(0, style.AutoMargin))
 		if item.HasUnread {
 			// On the selected tile the dot is white, ringed in the accent, so
 			// it stays visible on the solid square.
@@ -140,15 +143,11 @@ func appRailItem(c *ui.Context, p theme.Palette, item AppRailItem) {
 			if item.Selected {
 				dot, ring = p.OnPrimary, p.Primary
 			}
-			ui.Box(c).
-				Absolute().
-				Top(theme.Scaled(c, 5)).
-				Right(theme.Scaled(c, 5)).
-				Size(appRailDotSize+2*appRailDotRing, appRailDotSize+2*appRailDotRing).
-				Radius(theme.RadiusPill).
-				Background(dot).
-				Border(appRailDotRing, ring).
-				PassThrough()
+			// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(ring) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().
+				Style(style.Position(style.Absolute), style.Top(theme.Scaled(5)), style.Right(theme.Scaled(5)), style.Width(appRailDotSize+2*appRailDotRing), style.Height(appRailDotSize+2*appRailDotRing), style.Radius(theme.RadiusPill), style.Background(dot), style.BorderWidth(appRailDotRing), style.BorderColor(ring)).
+				PassThrough(true)
 		}
 	})
 }

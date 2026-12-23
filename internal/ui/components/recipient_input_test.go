@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -123,10 +124,11 @@ type recipientApp struct {
 	list          []RecipientSuggestion
 }
 
-func (a *recipientApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Gap(theme.SpaceS).Padding(theme.SpaceM).Children(func() {
-		a.anchor, a.caret = RecipientInput(c, RecipientInputSpec{
+func (a *recipientApp) view() {
+	theme.Install(false)
+	ui.Column().Style(style.Gap(theme.SpaceS), style.Padding(theme.SpaceM)).Children(func() {
+		// TODO(mygo 1.0): .TextAnchorCaret is not in 1.0: see docs/ui/migration.md
+		a.anchor, a.caret = RecipientInput(RecipientInputSpec{
 			ID:          "to",
 			Label:       "To",
 			Placeholder: "name@example.test",
@@ -136,7 +138,8 @@ func (a *recipientApp) view(c *ui.Context) {
 			Disabled:    a.disabled,
 			AutoFocus:   a.autoFocus,
 		}).TextAnchorCaret()
-		ui.TextInput(c.Key("other"), &a.other).Label("Subject")
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.other in a *ui.Signal and pass it
+		ui.TextInput(&a.other).Key("other").Label("Subject")
 	})
 }
 

@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -17,6 +18,7 @@ const (
 	maxShownUnread = 999
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // NavItemSpec describes one destination or action in the navigation pane.
 type NavItemSpec struct {
 	// ID is unique among the items of a pane. It keys the item's state.
@@ -28,7 +30,7 @@ type NavItemSpec struct {
 	Icon *ui.SVG
 	// IconColor tints the icon, such as a folder's hue. The zero color keeps
 	// the text color.
-	IconColor ui.Color
+	IconColor style.Color
 	// IconOnly shows only the icon, for the rail. The unread count is not
 	// shown, because an icon-only item has no room for it.
 	IconOnly bool
@@ -80,16 +82,14 @@ func unreadText(count int) string {
 // with the fill alone. The pill ignores the pointer, so clicks reach the
 // button beneath it. A selected destination reports itself as the current
 // page to assistive technology.
-func NavItem(c *ui.Context, s NavItemSpec) ui.Element {
-	p := theme.Of(c)
-	btn := ui.ButtonBase(c.Key(s.ID)).
+func NavItem(s NavItemSpec) ui.Element {
+	p := theme.Of()
+	btn := ui.ButtonBase().Key(s.ID).
 		Label(s.accessibleLabel()).
-		Height(theme.Scaled(c, navItemHeight)).
-		Radius(theme.RadiusControl).
-		PaddingX(theme.SpaceS).
-		Gap(theme.SpaceM).
+		Style(style.Height(theme.Scaled(navItemHeight)), style.Radius(theme.RadiusControl), style.Padding(0, theme.SpaceS, 0, theme.SpaceS), style.Gap(theme.SpaceM)).
 		Disabled(s.Unavailable != "")
 	if s.Focus != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		btn.Bind(s.Focus)
 	}
 	if s.Destination && s.Selected {
@@ -101,44 +101,45 @@ func NavItem(c *ui.Context, s NavItemSpec) ui.Element {
 	case s.IconOnly:
 		btn.Tooltip(s.Label)
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case s.Destination && s.Selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.ListActive)
 	case btn.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.ListHover)
 	}
 	if s.OnClick != nil {
 		btn.OnClick(s.OnClick)
 	}
-	return btn.Children(func() { navItemContent(c, s, p) })
+	return btn.Children(func() { navItemContent(s, p) })
 }
 
-func navItemContent(c *ui.Context, s NavItemSpec, p theme.Palette) {
+func navItemContent(s NavItemSpec, p theme.Palette) {
 	current := s.Destination && s.Selected
 	if current && !s.IconOnly {
-		ui.Box(c).
-			Absolute().
-			Left(0).
-			Top(theme.Scaled(c, navItemHeight-navPillHeight)/2).
-			Size(navPillWidth, theme.Scaled(c, navPillHeight)).
-			Radius(theme.RadiusPill).
-			Background(p.Primary).
-			PassThrough()
+		// TODO(mygo 1.0): .Background(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().
+			Style(style.Position(style.Absolute), style.Left(0), style.Top(theme.Scaled(navItemHeight-navPillHeight)/2), style.Width(navPillWidth), style.Height(theme.Scaled(navPillHeight)), style.Radius(theme.RadiusPill), style.Background(p.Primary)).
+			PassThrough(true)
 	}
 	if s.IconOnly {
 		if s.Icon != nil {
-			ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c)).Margin(0, ui.Auto)
+			ui.Icon(s.Icon).Style(style.FontSize(theme.Subtitle()), style.Margin(0, style.AutoMargin))
 		}
 		return
 	}
 	if s.Icon != nil {
-		icon := ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
-		if s.IconColor != (ui.Color{}) {
+		icon := ui.Icon(s.Icon).Style(style.FontSize(theme.Subtitle()))
+		if s.IconColor != (style.Color{}) {
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			icon.TextColor(s.IconColor)
 		}
 	}
-	ui.Text(c, s.Label).SingleLine().Grow(1)
+	ui.Text(s.Label).Style(style.SingleLine(true), style.Grow(1))
 	if n := s.shownUnread(); n > 0 {
-		ui.Text(c, unreadText(n)).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(unreadText(n)).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 	}
 }

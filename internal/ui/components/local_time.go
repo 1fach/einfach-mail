@@ -58,9 +58,10 @@ func ClockAt(zone *time.Location, now time.Time) LocalClock {
 // (Context.Now), which a headless tester moves with Advance, and writing times
 // in the region's hour cycle (RegionOf). It keeps the time and the cycle, not
 // the context.
-func ClockOf(c *ui.Context, zone *time.Location) LocalClock {
+func ClockOf(zone *time.Location) LocalClock {
+	c := ui.Current()
 	clock := ClockAt(zone, c.Now())
-	clock.hourCycle = RegionOf(c).HourCycle
+	clock.hourCycle = RegionOf().HourCycle
 	return clock
 }
 

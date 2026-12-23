@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -95,14 +96,14 @@ func (v *View) categoriesNoticeVisible() bool {
 
 // buildCategoriesNotice says, without blocking anything, that category names
 // and colors could not be read.
-func (v *View) buildCategoriesNotice(c *ui.Context) {
+func (v *View) buildCategoriesNotice() {
 	if !v.categoriesNoticeVisible() {
 		return
 	}
-	v.buildCategoriesNoticeBar(c, "mail-categories-notice")
+	v.buildCategoriesNoticeBar("mail-categories-notice")
 }
 
-func (v *View) buildCategoriesNoticeBar(c *ui.Context, id string) {
+func (v *View) buildCategoriesNoticeBar(id string) {
 	message := categoriesFailedNotice
 	if v.categoriesNotice == categoriesNoticeDenied {
 		message = categoriesDeniedNotice
@@ -117,7 +118,7 @@ func (v *View) buildCategoriesNoticeBar(c *ui.Context, id string) {
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = func() { v.opts.RequestPermission(appaccount.PermissionCurrent) }
 	}
-	components.InfoBar(c, spec)
+	components.InfoBar(spec)
 }
 
 // categoriesOf returns the categories a message is known to have. It reports
@@ -175,7 +176,7 @@ func categoryNames(names []domainmail.CategoryName) string {
 }
 
 // buildRowCategories shows up to two chips and a +N badge for the rest.
-func (v *View) buildRowCategories(c *ui.Context, p theme.Palette, names []domainmail.CategoryName) {
+func (v *View) buildRowCategories(p theme.Palette, names []domainmail.CategoryName) {
 	if len(names) == 0 {
 		return
 	}
@@ -183,34 +184,33 @@ func (v *View) buildRowCategories(c *ui.Context, p theme.Palette, names []domain
 	if len(shown) > maxRowCategoryChips {
 		shown = shown[:maxRowCategoryChips]
 	}
-	ui.Row(c).Gap(theme.SpaceXS).AlignItems(ui.Center).Wrap().MinWidth(0).Children(func() {
+	ui.Row().Style(style.Gap(theme.SpaceXS), style.Align(style.Center), style.Wrap(true), style.MinWidth(0)).Children(func() {
 		for _, spec := range v.categoryChipSpecs(p, shown) {
-			components.CategoryChip(c, spec)
+			components.CategoryChip(spec)
 		}
 		if rest := len(names) - len(shown); rest > 0 {
-			ui.Badge(c, fmt.Sprintf("+%d", rest)).
+			// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Badge(fmt.Sprintf("+%d", rest)).
 				Label(fmt.Sprintf("%d more categories", rest)).
-				Background(p.Muted).
-				TextColor(p.Text)
+				Style(style.Background(p.Muted), style.TextColor(p.Text))
 		}
 	})
 }
 
 // buildReaderCategories shows every category of the opened message.
-func (v *View) buildReaderCategories(c *ui.Context, p theme.Palette, id domainshared.MessageID) {
+func (v *View) buildReaderCategories(p theme.Palette, id domainshared.MessageID) {
 	names, _ := v.cachedCategories(id)
 	if len(names) == 0 {
 		return
 	}
-	ui.Row(c.Key("message-categories-chips")).
+	ui.Row().Key("message-categories-chips").
 		Role(ui.RoleGroup).
-		Label("Categories: " + categoryNames(names)).
-		Gap(theme.SpaceXS).
-		AlignItems(ui.Center).
-		Wrap().
+		Label("Categories: "+categoryNames(names)).
+		Style(style.Gap(theme.SpaceXS), style.Align(style.Center), style.Wrap(true)).
 		Children(func() {
 			for _, spec := range v.categoryChipSpecs(p, names) {
-				components.CategoryChip(c, spec)
+				components.CategoryChip(spec)
 			}
 		})
 }
@@ -275,52 +275,57 @@ func (v *View) openCategoryPicker(msgID domainshared.MessageID) {
 	v.categoryPicker = categoryPickerState{open: true, folder: *v.selectedFolder, messageID: msgID, choices: choices}
 }
 
-func (v *View) buildCategoryPickerModal(c *ui.Context) {
+func (v *View) buildCategoryPickerModal() {
 	if !v.categoryPicker.open {
 		return
 	}
 	picker := &v.categoryPicker
-	ui.Modal(c.Key("mail-category-picker-modal"), &picker.open, func() {
-		ui.Text(c, "Categories").FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep picker.open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	ui.Modal(&picker.open, func() {
+		ui.Text("Categories").Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(2)
 		// A denied catalog is why the list is short or empty, so say it here
 		// rather than claim the mailbox has no categories.
 		denied := v.categoriesNoticeVisible() && v.categoriesNotice == categoriesNoticeDenied
 		if denied {
-			v.buildCategoriesNoticeBar(c, "mail-category-picker-denied")
+			v.buildCategoriesNoticeBar("mail-category-picker-denied")
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(picker.choices) == 0 {
 			if !denied {
-				components.InfoBar(c, components.InfoBarSpec{
+				components.InfoBar(components.InfoBarSpec{
 					ID:      "mail-category-picker-empty",
 					Tone:    theme.ToneInfo,
 					Message: "This mailbox has no categories yet.",
 				})
 			}
 		} else {
-			p := theme.Of(c)
-			ui.Scroll(c.Key("mail-category-picker-scroll")).MaxHeight(280).Children(func() {
-				ui.Column(c.Key("mail-category-picker-list")).Gap(theme.SpaceXS).Children(func() {
+			p := theme.Of()
+			ui.ScrollView().Key("mail-category-picker-scroll").Style(style.MaxHeight(280)).Children(func() {
+				ui.Column().Key("mail-category-picker-list").Style(style.Gap(theme.SpaceXS)).Children(func() {
 					for i := range picker.choices {
 						choice := &picker.choices[i]
-						ui.Row(c.Key(fmt.Sprintf("mail-category-row-%d", i))).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
+						ui.Row().Key(fmt.Sprintf("mail-category-row-%d", i)).Style(style.Align(style.Center), style.Gap(theme.SpaceXS)).Children(func() {
 							// The dot repeats the color the chips use. The name is the checkbox label.
-							ui.Box(c).Size(8, 8).Radius(theme.RadiusPill).Background(v.categoryColors(p, choice.name).Dot).Shrink(0)
-							ui.Checkbox(c.Key(fmt.Sprintf("mail-category-choice-%d", i)), &choice.checked, choice.name.Value())
+							// TODO(mygo 1.0): .Background(v.categoryColors(p, choice.name).Dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Box().Style(style.Width(8), style.Height(8), style.Radius(theme.RadiusPill), style.Background(v.categoryColors(p, choice.name).Dot), style.NoShrink(true))
+							// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep choice.checked in a *ui.Signal and pass it
+							ui.Checkbox(&choice.checked, choice.name.Value()).Key(fmt.Sprintf("mail-category-choice-%d", i))
 						})
 					}
 				})
 			})
 		}
-		ui.Row(c).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
-			ui.Button(c.Key("mail-category-picker-clear"), "Clear all").
+		ui.Row().Style(style.Gap(theme.SpaceS), style.Justify(style.End)).Children(func() {
+			ui.Button("Clear all").Key("mail-category-picker-clear").
 				Disabled(len(picker.selected()) == 0).
 				OnClick(func() {
 					for i := range picker.choices {
 						picker.choices[i].checked = false
 					}
 				})
-			ui.Button(c.Key("mail-category-picker-cancel"), "Cancel").OnClick(func() { picker.open = false })
-			ui.PrimaryButton(c.Key("mail-category-picker-apply"), "Apply").
+			ui.Button("Cancel").Key("mail-category-picker-cancel").OnClick(func() { picker.open = false })
+			ui.PrimaryButton("Apply").Key("mail-category-picker-apply").
 				Disabled(!picker.changed()).
 				OnClick(func() {
 					if !picker.changed() {
@@ -331,7 +336,8 @@ func (v *View) buildCategoryPickerModal(c *ui.Context) {
 					v.updateCategories(folder, id, names)
 				})
 		})
-	})
+	}).Key("mail-category-picker-modal")
+
 }
 
 // updateCategories replaces the categories of one cached message. The request

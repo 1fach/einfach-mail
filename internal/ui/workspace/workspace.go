@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -22,6 +23,8 @@ var allDestinations = []Destination{
 	DestinationSettings,
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // Workspace is the root view of Einfach Mail, coordinating destination
 // navigation, settings, account setup, and the single shared AccountSession.
 type Workspace struct {
@@ -345,8 +348,8 @@ func (w *Workspace) mountAccountPane(
 		NotificationMode: w.notificationDetail,
 		SidebarCollapsed: func() bool { return w.mode != components.NavExpanded },
 		ToggleSidebar:    w.ToggleSidebar,
-		BuildSidebarToggle: func(c *ui.Context) {
-			w.buildSidebarToggle(c, w.mode)
+		BuildSidebarToggle: func() {
+			w.buildSidebarToggle(w.mode)
 		},
 		SetUnread:  func(has bool) { w.SetUnread(target, has) },
 		PopoutHost: w.popoutHost,
@@ -460,51 +463,52 @@ func (w *Workspace) Close() {
 // Build renders the root Workspace shell: the title bar, the app rail, the
 // sidebar and the active pane, the compact-mode drawer, the Settings dialog
 // and the status toasts.
-func (w *Workspace) Build(c *ui.Context) {
-	w.captureServices(c)
+func (w *Workspace) Build() {
+	c := ui.Current()
+	w.captureServices()
 	w.flushUpdates()
 	// Draw every popup menu of the window, including toolbar overflow and
 	// text-input editing menus, in-window with the app theme.
 	c.SetMenuPresentation(ui.PopoverMenus)
-	w.settingsView.State().Apply(c)
-	w.bindShortcuts(c)
+	w.settingsView.State().Apply()
+	w.bindShortcuts()
 	w.ensureSettingsSession()
 
 	if w.restoreToggleFocus {
 		w.restoreToggleFocus = false
-		w.drawerToggleFocus.Focus(c)
+		w.drawerToggleFocus.Focus()
 	}
 
 	translucent := w.settingsView.State().Settings().TranslucentNav
 	spec := components.ShellSpec{
 		TranslucentNav:   translucent,
 		SidebarCollapsed: w.sidebarCollapsed,
-		TitleBar:         func(mode components.NavigationMode) { w.buildTitleBar(c, mode) },
-		Rail:             func() { w.buildRail(c) },
+		TitleBar:         func(mode components.NavigationMode) { w.buildTitleBar(mode) },
+		Rail:             func() { w.buildRail() },
 		Content: func(m components.NavigationMode) {
-			w.buildContent(c, m)
+			w.buildContent(m)
 		},
 	}
 	if w.hasSidebar() {
-		spec.Navigation = func(components.NavigationMode) { w.buildSidebar(c, components.NavExpanded) }
+		spec.Navigation = func(components.NavigationMode) { w.buildSidebar(components.NavExpanded) }
 	}
-	w.mode = components.Shell(c, spec)
+	w.mode = components.Shell(spec)
 
 	if w.mode != components.NavRail && w.drawerOpen {
 		w.drawerOpen = false
 	}
 	if w.mode == components.NavRail && w.drawerOpen && w.hasSidebar() {
-		w.buildDrawerOverlay(c, translucent)
+		w.buildDrawerOverlay(translucent)
 	}
 	if w.destination == DestinationSettings {
-		w.settingsView.BuildDialog(c, uisettings.DialogSpec{
+		w.settingsView.BuildDialog(uisettings.DialogSpec{
 			CanClose:  w.canCloseSettings(),
 			OnClose:   w.CloseSettings,
 			Shortcuts: w.shortcuts(),
-			TopInset:  theme.Scaled(c, theme.TitleBarHeight),
+			TopInset:  theme.Scaled(theme.TitleBarHeight),
 		})
 	}
-	components.FeedbackHost(c)
+	components.FeedbackHost()
 }
 
 // shortcuts are the window's destination shortcuts: Cmd+1 Mail, Cmd+2
@@ -518,8 +522,10 @@ func (w *Workspace) shortcuts() []uisettings.DialogShortcut {
 	}
 }
 
-func (w *Workspace) bindShortcuts(c *ui.Context) {
+func (w *Workspace) bindShortcuts() {
+	c := ui.Current()
 	for _, sc := range w.shortcuts() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		c.OnWindowShortcut(sc.Mods, sc.Key, sc.Run)
 	}
 }
@@ -536,7 +542,7 @@ func (w *Workspace) hasSidebar() bool { return w.activePane != nil }
 
 // buildTitleBar builds the title bar: the sidebar toggle when the pane has a
 // sidebar, the destination title and the caption buttons.
-func (w *Workspace) buildTitleBar(c *ui.Context, mode components.NavigationMode) {
+func (w *Workspace) buildTitleBar(mode components.NavigationMode) {
 	spec := components.TitleBarSpec{
 		ID:         "workspace-title-bar",
 		Title:      w.windowTitle(mode),
@@ -551,9 +557,9 @@ func (w *Workspace) buildTitleBar(c *ui.Context, mode components.NavigationMode)
 	// The title bar stays reachable over the Settings dialog, but the sidebar
 	// toggle would change the pane behind it, so it waits until Settings closes.
 	if w.hasSidebar() && w.destination != DestinationSettings && !w.paneOwnsSidebarToggle() {
-		spec.Leading = func() { w.buildSidebarToggle(c, mode) }
+		spec.Leading = func() { w.buildSidebarToggle(mode) }
 	}
-	components.TitleBar(c, spec)
+	components.TitleBar(spec)
 }
 
 // windowTitle names the destination in the title bar. While the sidebar that
@@ -573,7 +579,7 @@ func (w *Workspace) windowTitle(mode components.NavigationMode) string {
 
 // buildSidebarToggle builds the button that hides or shows the sidebar in a
 // wide window and opens its drawer in a narrow one.
-func (w *Workspace) buildSidebarToggle(c *ui.Context, mode components.NavigationMode) {
+func (w *Workspace) buildSidebarToggle(mode components.NavigationMode) {
 	action := components.GlassPillAction{
 		ID:      "sidebar-toggle",
 		Label:   "Hide sidebar",
@@ -587,13 +593,13 @@ func (w *Workspace) buildSidebarToggle(c *ui.Context, mode components.Navigation
 	case components.NavRail:
 		action.Label, action.Icon = "Open navigation", icons.Menu
 	}
-	components.GlassIconButton(c, action)
+	components.GlassIconButton(action)
 }
 
 // buildRail builds the app rail: Mail and Calendar at the top and Settings at
 // the bottom, lit while the Settings dialog is open.
-func (w *Workspace) buildRail(c *ui.Context) {
-	components.AppRail(c, components.AppRailSpec{
+func (w *Workspace) buildRail() {
+	components.AppRail(components.AppRailSpec{
 		ID:     "workspace-rail",
 		Label:  "Destinations",
 		Top:    []components.AppRailItem{w.railItem(DestinationMail), w.railItem(DestinationCalendar)},
@@ -616,27 +622,27 @@ func (w *Workspace) railItem(dest Destination) components.AppRailItem {
 
 // buildSidebar builds the sidebar: the active account and the pane's own
 // navigation.
-func (w *Workspace) buildSidebar(c *ui.Context, mode components.NavigationMode) {
-	w.buildAccountIdentityHeader(c)
+func (w *Workspace) buildSidebar(mode components.NavigationMode) {
+	w.buildAccountIdentityHeader()
 	if w.activePane != nil {
-		w.activePane.BuildNavigation(c, mode)
+		w.activePane.BuildNavigation(mode)
 	}
 }
 
-func (w *Workspace) buildDrawerOverlay(c *ui.Context, translucent bool) {
-	p := theme.Of(c)
+func (w *Workspace) buildDrawerOverlay(translucent bool) {
+	p := theme.Of()
 	navFill := p.Navigation
-	if theme.Translucent(c, translucent) {
+	if theme.Translucent(translucent) {
 		navFill = p.NavigationTint()
 	}
-	ui.Overlay(c, func() {
-		backdrop := ui.Row(c.Key("workspace-nav-backdrop")).
-			Absolute().
-			Top(0).Left(0).Right(0).Bottom(0).
-			Background(p.Overlay).
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Background(p.Overlay) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		backdrop := ui.Row().Key("workspace-nav-backdrop").
+			Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(p.Overlay)).
 			Modal()
 		backdrop.Children(func() {
-			panel := w.buildDrawerPanel(c, navFill, p.Divider)
+			panel := w.buildDrawerPanel(navFill, p.Divider)
+			// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
 			if panel.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape) {
 				w.closeDrawer()
 			}
@@ -645,19 +651,14 @@ func (w *Workspace) buildDrawerOverlay(c *ui.Context, translucent bool) {
 }
 
 // buildDrawerPanel slides the sidebar over the content, beside the rail.
-func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) ui.Element {
-	return ui.Column(c.Key("workspace-nav-drawer")).
-		MarginStart(theme.Scaled(c, components.RailWidth)).
-		Width(components.ExpandedPaneWidth).
-		FillHeight().
-		Background(navFill).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(divider).
+func (w *Workspace) buildDrawerPanel(navFill, divider s.Color) ui.Element {
+	return ui.Column().Key("workspace-nav-drawer").
+		Style(s.MarginStart(theme.Scaled(components.RailWidth)), s.Width(components.ExpandedPaneWidth), s.Height(s.Fill), s.Background(navFill), s.BorderColor(divider), s.BorderWidth(0, 1, 0, 0)).
 		Role(ui.RoleNavigation).
 		Label("Expanded navigation").
 		Children(func() {
-			ui.Row(c).Padding(theme.SpaceS).Children(func() {
-				components.NavItem(c, components.NavItemSpec{
+			ui.Row().Style(s.Padding(theme.SpaceS)).Children(func() {
+				components.NavItem(components.NavItemSpec{
 					ID:       "nav-pane-close",
 					Label:    "Close navigation",
 					Icon:     icons.Menu,
@@ -665,7 +666,7 @@ func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) u
 					OnClick:  w.closeDrawer,
 				}).AutoFocus()
 			})
-			w.buildSidebar(c, components.NavExpanded)
+			w.buildSidebar(components.NavExpanded)
 		})
 }
 
@@ -674,28 +675,26 @@ func (w *Workspace) closeDrawer() {
 	w.restoreToggleFocus = true
 }
 
-func (w *Workspace) buildAccountIdentityHeader(c *ui.Context) {
+func (w *Workspace) buildAccountIdentityHeader() {
 	profile, ok := w.accountView.NavigationProfile()
 	if !ok {
 		return
 	}
-	p := theme.Of(c)
+	p := theme.Of()
 	label := profile.Label()
-	ui.Row(c.Key("active-account-identity")).
+	ui.Row().Key("active-account-identity").
 		Role(ui.RoleGroup).
 		Label("Active account: "+label).
-		Padding(theme.SpaceM, theme.SpaceL).
-		Gap(theme.SpaceM).
-		AlignItems(ui.Center).
+		Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceM), s.Align(s.Center)).
 		Children(func() {
-			ui.Avatar(c, label, nil)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXXS).Children(func() {
-				ui.Text(c, label).Bold().SingleLine()
+			ui.Avatar(label, nil)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
+				ui.Text(label).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if mailbox, hasMailbox := profile.Mailbox().Get(); hasMailbox && mailbox.Address() != label {
-					ui.Text(c, mailbox.Address()).
-						FontSize(theme.Caption(c)).
-						TextColor(p.TextMuted).
-						SingleLine()
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(mailbox.Address()).
+						Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.SingleLine(true))
 				}
 			})
 		})
@@ -710,18 +709,18 @@ func (w *Workspace) selectedDestination() Destination {
 
 // buildContent builds the mounted pane, which stays under the Settings dialog.
 // With no pane there is nothing under the dialog to show.
-func (w *Workspace) buildContent(c *ui.Context, mode components.NavigationMode) {
+func (w *Workspace) buildContent(mode components.NavigationMode) {
 	if w.activePane != nil {
-		w.activePane.BuildContent(c, mode)
+		w.activePane.BuildContent(mode)
 	}
 }
 
 // buildAccountsSectionBody renders the Settings > Accounts body: the session
 // open error and opening status above the account content.
-func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
+func (w *Workspace) buildAccountsSectionBody() {
 	if w.sessionOpenErr != nil {
 		msg := uiaccount.CacheOpenErrorMessage(w.sessionOpenErr)
-		components.InfoBar(c, components.InfoBarSpec{
+		components.InfoBar(components.InfoBarSpec{
 			ID:              "account-cache-error",
 			Tone:            theme.ToneError,
 			Message:         msg,
@@ -729,6 +728,7 @@ func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
 			AccessibleLabel: msg,
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if w.opening {
 		label := "Opening mail…"
 		switch w.openingTarget {
@@ -737,25 +737,24 @@ func (w *Workspace) buildAccountsSectionBody(c *ui.Context) {
 		case DestinationSettings:
 			label = "Opening account…"
 		}
-		ui.Row(c.Key("workspace-opening-status")).
-			Gap(theme.SpaceS).
-			AlignItems(ui.Center).
+		ui.Row().Key("workspace-opening-status").
+			Style(s.Gap(theme.SpaceS), s.Align(s.Center)).
 			Role(ui.RoleStatus).
 			Label(label).
 			Children(func() {
-				ui.Spinner(c).Label(label)
-				ui.Text(c, label)
+				ui.Spinner().Label(label)
+				ui.Text(label)
 			})
 	}
-	w.accountView.BuildBody(c)
-	w.buildSignatureSection(c)
+	w.accountView.BuildBody()
+	w.buildSignatureSection()
 }
 
 // buildSignatureSection renders the signature editor of the open session's
 // account below the account card. The signature lives in that session's
 // encrypted cache, which ensureSettingsSession opens, so while it opens or
 // fails to open there is nothing to edit and the error state says why.
-func (w *Workspace) buildSignatureSection(c *ui.Context) {
+func (w *Workspace) buildSignatureSection() {
 	acc, connected := w.accountView.ConnectedAccount()
 	if !connected || w.opening {
 		w.closeSignatureEditor()
@@ -773,7 +772,7 @@ func (w *Workspace) buildSignatureSection(c *ui.Context) {
 			PostUI:   w.postUI,
 		})
 	}
-	w.signatureEditor.Build(c)
+	w.signatureEditor.Build()
 }
 
 func (w *Workspace) closeSignatureEditor() {
@@ -794,7 +793,9 @@ func destinationIcon(dest Destination) *ui.SVG {
 	}
 }
 
-func (w *Workspace) captureServices(c *ui.Context) {
+func (w *Workspace) captureServices() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c.Services()
 	w.mu.Lock()
 	w.uiServices = svc

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -33,11 +34,11 @@ func (a *railApp) item(id, label string, icon *ui.SVG) AppRailItem {
 	}
 }
 
-func (a *railApp) view(c *ui.Context) {
-	a.calendarFocused = a.focus.Focused(c, "calendar")
-	theme.Install(c, false)
-	ui.Row(c).Fill().Children(func() {
-		AppRail(c, AppRailSpec{
+func (a *railApp) view() {
+	a.calendarFocused = a.focus.Focused("calendar")
+	theme.Install(false)
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		AppRail(AppRailSpec{
 			ID:    "rail",
 			Label: "Applications",
 			Top: []AppRailItem{
@@ -47,7 +48,7 @@ func (a *railApp) view(c *ui.Context) {
 			},
 			Bottom: []AppRailItem{a.item("settings", "Settings", icons.Settings)},
 		})
-		ui.Text(c, "Workspace").Grow(1)
+		ui.Text("Workspace").Style(s.Grow(1))
 	})
 }
 

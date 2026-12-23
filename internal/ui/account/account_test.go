@@ -254,11 +254,13 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
-func renderAccount(v *View) func(*ui.Context) {
-	return func(c *ui.Context) {
-		theme.Install(c, false)
+func renderAccount(v *View) func() {
+	return func() {
+		c := ui.Current()
+		theme.Install(false)
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		w, _ := c.Size()
-		v.Build(c, components.NavigationModeFor(w))
+		v.Build(components.NavigationModeFor(w))
 	}
 }
 

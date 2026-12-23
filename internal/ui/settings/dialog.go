@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -136,10 +137,12 @@ func (v *View) Frame() (x, y, w, h float32) {
 // BuildDialog draws the Settings dialog over the window: a scrim, and a panel
 // with the section list beside the section pane. The user can move the panel
 // by its header strips and resize it from its edges and corners.
-func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
-	p := theme.Of(c)
+func (v *View) BuildDialog(s DialogSpec) {
+	c := ui.Current()
+	p := theme.Of()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
-	scale := theme.Scale(c)
+	scale := theme.Scale()
 	// The dialog lives below the title bar. Its frame is kept relative to the
 	// backdrop, which starts at the inset; Frame reports it in window
 	// coordinates.
@@ -147,11 +150,11 @@ func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
 	frame := v.dialog.fit(ww, wh-v.top, scale)
 	v.frame = rect{frame.x, frame.y + v.top, frame.w, frame.h}
 
-	ui.Overlay(c, func() {
-		backdrop := ui.Row(c.Key("settings-backdrop")).
-			Absolute().
-			Top(v.top).Left(0).Right(0).Bottom(0).
-			Background(p.Overlay).
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Top(v.top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(p.Overlay) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		backdrop := ui.Row().Key("settings-backdrop").
+			Style(style.Position(style.Absolute), style.Top(v.top), style.Left(0), style.Right(0), style.Bottom(0), style.Background(p.Overlay)).
 			Modal()
 		backdrop.Children(func() {
 			for _, sc := range s.Shortcuts {
@@ -162,8 +165,9 @@ func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
 			// The scrim is its own element behind the panel, so a click on
 			// anything drawn above it, such as a nested modal or a toast, is
 			// not a click on the scrim.
-			scrim := ui.Box(c.Key("settings-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-			v.buildDialogPanel(c, p, s, frame, scale)
+			scrim := ui.Box().Key("settings-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+			v.buildDialogPanel(p, s, frame, scale)
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if s.CanClose && (scrim.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape)) && s.OnClose != nil {
 				s.OnClose()
 			}
@@ -171,61 +175,56 @@ func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
 	})
 }
 
-func (v *View) buildDialogPanel(c *ui.Context, p theme.Palette, s DialogSpec, frame rect, scale float32) ui.Element {
+func (v *View) buildDialogPanel(p theme.Palette, s DialogSpec, frame rect, scale float32) ui.Element {
 	split := frame.w >= dialogSplitWidth*scale
-	panel := ui.Column(c.Key("settings-dialog")).
-		Absolute().
-		Left(frame.x).Top(frame.y).
-		Size(frame.w, frame.h).
-		Background(p.Card).
-		Border(1, p.HairlineStrong).
-		Radius(theme.RadiusL).
-		Shadow(0, 16, 48, 0, p.ShadowKey).
-		Shadow(0, 4, 12, 0, p.ShadowAmbient).
-		Role(ui.RoleDialog).
-		Label("Settings").
-		Clip()
+	// TODO(mygo 1.0): .Left(frame.x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(frame.y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Size(frame.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.HairlineStrong) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Shadow(p.ShadowKey) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Shadow(p.ShadowAmbient) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Key("settings-dialog").
+		Style(style.Position(style.Absolute), style.Left(frame.x), style.Top(frame.y), style.Width(frame.w), style.Height(frame.h), style.Background(p.Card), style.BorderWidth(1), style.BorderColor(p.HairlineStrong), style.Radius(theme.RadiusL), style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 48, Spread: 0, Color: p.ShadowKey}, style.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: p.ShadowAmbient}), style.Overflow(style.Clip)).Role(ui.RoleDialog).
+		Label("Settings")
+
 	panel.Children(func() {
-		ui.Row(c.Key("settings-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Row().Key("settings-body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			if split {
-				v.buildDialogSidebar(c, p, frame, scale)
+				v.buildDialogSidebar(p, frame, scale)
 			}
-			v.buildDialogPane(c, p, s, frame, scale, split)
+			v.buildDialogPane(p, s, frame, scale, split)
 		})
-		v.buildResizeHandles(c, frame, scale)
+		v.buildResizeHandles(frame, scale)
 	})
 	return panel
 }
 
 // buildDialogSidebar is the 200 px list of sections, with its own header strip
 // that moves the dialog.
-func (v *View) buildDialogSidebar(c *ui.Context, p theme.Palette, frame rect, scale float32) {
-	ui.Column(c.Key("settings-sections")).
-		Width(theme.Scaled(c, dialogSidebarWidth)).
-		Shrink(0).
-		Background(p.Navigation).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(p.Divider).
+func (v *View) buildDialogSidebar(p theme.Palette, frame rect, scale float32) {
+	// TODO(mygo 1.0): .Background(p.Navigation) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("settings-sections").
+		Style(style.Width(theme.Scaled(dialogSidebarWidth)), style.NoShrink(true), style.Background(p.Navigation), style.BorderColor(p.Divider), style.BorderWidth(0, 1, 0, 0)).
 		Role(ui.RoleGroup).
 		Label("Settings sections").
 		Children(func() {
-			header := ui.Row(c.Key("settings-sidebar-header")).
-				Height(theme.Scaled(c, dialogHeaderHeight)).
-				Shrink(0).
-				AlignItems(ui.Center).
-				PaddingX(theme.SpaceL).
-				Cursor(ui.CursorMove)
+			header := ui.Row().Key("settings-sidebar-header").
+				Style(style.Height(theme.Scaled(dialogHeaderHeight)), style.NoShrink(true), style.Align(style.Center), style.Padding(0, theme.SpaceL, 0, theme.SpaceL), style.Cursor(style.CursorMove))
 			header.Children(func() {
-				ui.Text(c, "Settings").Bold().FontSize(theme.BodyLarge(c)).TextColor(p.Text).SingleLine()
+				// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Settings").Style(style.FontWeight(style.Bold), style.FontSize(theme.BodyLarge()), style.TextColor(p.Text), style.SingleLine(true))
 			})
-			v.dragFrom(c, header, frame, scale)
-			ui.Column(c.Key("settings-section-list")).
+			v.dragFrom(header, frame, scale)
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			ui.Column().Key("settings-section-list").
 				Padding(0, theme.SpaceS, theme.SpaceS).
-				Gap(theme.SpaceXXS).
+				Style(style.Gap(theme.SpaceXXS)).
 				Children(func() {
 					for _, sec := range v.sections() {
 						target := sec
-						components.NavItem(c, components.NavItemSpec{
+						components.NavItem(components.NavItemSpec{
 							ID:          sectionNavID(target),
 							Label:       target.Title(),
 							Icon:        sectionIcon(target),
@@ -242,103 +241,99 @@ func (v *View) buildDialogSidebar(c *ui.Context, p theme.Palette, frame rect, sc
 
 // buildDialogPane is the section pane: a header strip with the section title
 // and the close button above the scrolling content.
-func (v *View) buildDialogPane(c *ui.Context, p theme.Palette, s DialogSpec, frame rect, scale float32, split bool) {
+func (v *View) buildDialogPane(p theme.Palette, s DialogSpec, frame rect, scale float32, split bool) {
 	sec := v.currentSection()
-	ui.Column(c.Key("settings-pane")).Grow(1).MinWidth(0).Children(func() {
-		header := ui.Row(c.Key("settings-pane-header")).
-			Height(theme.Scaled(c, dialogHeaderHeight)).
-			Shrink(0).
-			AlignItems(ui.Center).
-			Gap(theme.SpaceM).
-			PaddingStart(theme.SpaceXL).
-			PaddingEnd(theme.SpaceM).
-			Cursor(ui.CursorMove)
+	ui.Column().Key("settings-pane").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		header := ui.Row().Key("settings-pane-header").
+			Style(style.Height(theme.Scaled(dialogHeaderHeight)), style.NoShrink(true), style.Align(style.Center), style.Gap(theme.SpaceM), style.PaddingStart(theme.SpaceXL), style.PaddingEnd(theme.SpaceM), style.Cursor(style.CursorMove))
 		header.Children(func() {
-			ui.Text(c, sec.Title()).
+			// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(sec.Title()).
 				Role(ui.RoleHeading).
 				Level(2).
-				Bold().
-				FontSize(theme.Subhead(c)).
-				TextColor(p.Text).
-				SingleLine().
-				Grow(1).
-				MinWidth(0)
-			v.buildCloseButton(c, p, s)
+				Style(style.FontWeight(style.Bold), style.FontSize(theme.Subhead()), style.TextColor(p.Text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			v.buildCloseButton(p, s)
 		})
-		v.dragFrom(c, header, frame, scale)
+		v.dragFrom(header, frame, scale)
 		if !split {
-			v.buildSectionStrip(c, p)
+			v.buildSectionStrip(p)
 		}
-		ui.Scroll(c.Key("settings-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c.Key(sectionPageID(sec))).
+		ui.ScrollView().Key("settings-scroll").Style(style.Grow(1), style.Basis(0), style.MinHeight(0)).Children(func() {
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			ui.Column().Key(sectionPageID(sec)).
 				Padding(theme.SpaceXS, theme.SpaceXL, theme.SpaceXL).
-				Gap(theme.SpaceL).
-				Children(func() { v.buildSection(c, sec) })
+				Style(style.Gap(theme.SpaceL)).
+				Children(func() { v.buildSection(sec) })
 		})
 	})
 }
 
-func (v *View) buildCloseButton(c *ui.Context, p theme.Palette, s DialogSpec) {
-	size := theme.Scaled(c, theme.ControlHeight)
-	btn := ui.ButtonBase(c.Key("settings-close")).
+func (v *View) buildCloseButton(p theme.Palette, s DialogSpec) {
+	size := theme.Scaled(theme.ControlHeight)
+	btn := ui.ButtonBase().Key("settings-close").
 		Label("Close settings").
 		Tooltip("Close settings").
-		Size(size, size).
-		Shrink(0).
-		Padding(0).
-		Radius(theme.RadiusPill).
+		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Padding(0), style.Radius(theme.RadiusPill)).
 		Disabled(!s.CanClose)
 	glyph := p.TextMuted
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case !s.CanClose:
 		glyph = p.TextDisabled
 	case btn.Pressed():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.Active)
 		glyph = p.Text
 	case btn.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.ListHover)
 		glyph = p.Text
 	default:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.ListHover)
 	}
 	if s.CanClose && s.OnClose != nil {
 		btn.OnClick(s.OnClose)
 	}
 	btn.Children(func() {
-		ui.Icon(c, icons.Close).FontSize(theme.Scaled(c, 16)).TextColor(glyph).Margin(0, ui.Auto)
+		// TODO(mygo 1.0): .TextColor(glyph) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icons.Close).Style(style.FontSize(theme.Scaled(16)), style.TextColor(glyph), style.Margin(0, style.AutoMargin))
 	})
 }
 
 // buildSectionStrip is the row of sections a narrow dialog shows in place of
 // the section list.
-func (v *View) buildSectionStrip(c *ui.Context, p theme.Palette) {
-	ui.Row(c.Key("settings-compact-sections")).
+func (v *View) buildSectionStrip(p theme.Palette) {
+	ui.Row().Key("settings-compact-sections").
 		Role(ui.RoleTabList).
 		Label("Settings sections").
-		Wrap().
-		Gap(theme.SpaceS).
-		PaddingX(theme.SpaceXL).
-		PaddingBottom(theme.SpaceS).
+		Style(style.Wrap(true), style.Gap(theme.SpaceS), style.Padding(0, theme.SpaceXL, theme.SpaceS, theme.SpaceXL)).
 		Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, sec := range v.sections() {
 				target := sec
 				selected := v.state.Section() == target
-				btn := ui.ButtonBase(c.Key(sectionNavID(target)+"-compact")).
+				// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				btn := ui.ButtonBase().Key(sectionNavID(target)+"-compact").
 					Role(ui.RoleTab).
 					Label(target.Title()).
 					AccessSelected(selected).
-					Padding(theme.SpaceXS, theme.SpaceM).
-					Radius(theme.RadiusControl).
-					Border(1, p.Divider)
+					Style(style.Padding(theme.SpaceXS, theme.SpaceM), style.Radius(theme.RadiusControl), style.BorderWidth(1), style.BorderColor(p.Divider))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if selected {
+					// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					btn.Background(p.ListActive).BorderColor(p.Primary)
 				} else if btn.Hovered() {
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					btn.Background(p.ListHover)
 				}
 				btn.OnClick(func() { v.state.SetSection(target) })
 				btn.Children(func() {
-					label := ui.Text(c, target.Title()).FontSize(theme.Body(c))
+					label := ui.Text(target.Title()).Style(style.FontSize(theme.Body()))
 					if selected {
+						// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 						label.Bold()
 					}
 				})
@@ -347,9 +342,12 @@ func (v *View) buildSectionStrip(c *ui.Context, p theme.Palette) {
 }
 
 // dragFrom makes header move the dialog while the pointer drags it.
-func (v *View) dragFrom(c *ui.Context, header ui.Element, frame rect, scale float32) {
+func (v *View) dragFrom(header ui.Element, frame rect, scale float32) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
 	wh -= v.top
+	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 	if dx, dy, ok := header.Dragged(); ok && (dx != 0 || dy != 0) {
 		v.dialog.move(frame, dx, dy, ww, wh, scale)
 	}
@@ -357,44 +355,76 @@ func (v *View) dragFrom(c *ui.Context, header ui.Element, frame rect, scale floa
 
 // buildResizeHandles puts a thin handle on each edge and a larger one on each
 // corner. The corner handles come last, so they sit over the edges' ends.
-func (v *View) buildResizeHandles(c *ui.Context, frame rect, scale float32) {
+func (v *View) buildResizeHandles(frame rect, scale float32) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	ww, wh := c.Size()
 	wh -= v.top
 	edge, corner := dialogEdge, dialogCorner
 	handles := []struct {
 		key    string
 		edges  resizeEdges
-		cursor ui.Cursor
+		cursor style.CursorShape
 		place  func(*ui.Element)
 	}{
-		{"resize-left", resizeEdges{left: true}, ui.CursorResizeEW, func(e *ui.Element) {
+		{"resize-left", resizeEdges{left: true}, style.CursorResizeEW, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
 			e.Left(0).Top(corner).Bottom(corner).Width(edge)
 		}},
-		{"resize-right", resizeEdges{right: true}, ui.CursorResizeEW, func(e *ui.Element) {
+		{"resize-right", resizeEdges{right: true}, style.CursorResizeEW, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 			e.Right(0).Top(corner).Bottom(corner).Width(edge)
 		}},
-		{"resize-top", resizeEdges{top: true}, ui.CursorResizeNS, func(e *ui.Element) {
+		{"resize-top", resizeEdges{top: true}, style.CursorResizeNS, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
 			e.Top(0).Left(corner).Right(corner).Height(edge)
 		}},
-		{"resize-bottom", resizeEdges{bottom: true}, ui.CursorResizeNS, func(e *ui.Element) {
+		{"resize-bottom", resizeEdges{bottom: true}, style.CursorResizeNS, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
 			e.Bottom(0).Left(corner).Right(corner).Height(edge)
 		}},
-		{"resize-top-left", resizeEdges{top: true, left: true}, ui.CursorResizeNWSE, func(e *ui.Element) {
+		{"resize-top-left", resizeEdges{top: true, left: true}, style.CursorResizeNWSE, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
 			e.Top(0).Left(0).Size(corner, corner)
 		}},
-		{"resize-top-right", resizeEdges{top: true, right: true}, ui.CursorResizeNESW, func(e *ui.Element) {
+		{"resize-top-right", resizeEdges{top: true, right: true}, style.CursorResizeNESW, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
 			e.Top(0).Right(0).Size(corner, corner)
 		}},
-		{"resize-bottom-left", resizeEdges{bottom: true, left: true}, ui.CursorResizeNESW, func(e *ui.Element) {
+		{"resize-bottom-left", resizeEdges{bottom: true, left: true}, style.CursorResizeNESW, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
 			e.Bottom(0).Left(0).Size(corner, corner)
 		}},
-		{"resize-bottom-right", resizeEdges{bottom: true, right: true}, ui.CursorResizeNWSE, func(e *ui.Element) {
+		{"resize-bottom-right", resizeEdges{bottom: true, right: true}, style.CursorResizeNWSE, func(e *ui.Element) {
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
 			e.Bottom(0).Right(0).Size(corner, corner)
 		}},
 	}
 	for _, h := range handles {
-		handle := ui.Box(c.Key(h.key)).Absolute().Cursor(h.cursor)
+		// TODO(mygo 1.0): .Cursor(h.cursor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Cursor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		handle := ui.Box().Key(h.key).Style(style.Position(style.Absolute), style.Cursor(h.cursor))
 		h.place(&handle)
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		if dx, dy, ok := handle.Dragged(); ok && (dx != 0 || dy != 0) {
 			v.dialog.resize(frame, h.edges, dx, dy, ww, wh, scale)
 		}

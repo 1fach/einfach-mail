@@ -17,10 +17,10 @@ type commandApp struct {
 	focus           FocusGroup[string]
 }
 
-func (a *commandApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *commandApp) view() {
+	theme.Install(false)
 	run := func(name string) func() { return func() { a.ran = append(a.ran, name) } }
-	CommandBar(c, CommandBarSpec{
+	CommandBar(CommandBarSpec{
 		ID:    "bar",
 		Label: "Message actions",
 		Commands: []Command{
@@ -114,9 +114,9 @@ func TestCommandBarShortcutRunsFromAnywhereAndIsAnnounced(t *testing.T) {
 func TestCommandBarShortcutOfADisabledCommandDoesNothing(t *testing.T) {
 	app := &commandApp{}
 	disabledShortcut := false
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		CommandBar(c, CommandBarSpec{ID: "bar", Label: "Actions", Commands: []Command{{
+	view := func() {
+		theme.Install(false)
+		CommandBar(CommandBarSpec{ID: "bar", Label: "Actions", Commands: []Command{{
 			ID: "go", Label: "Go", Disabled: disabledShortcut,
 			Shortcut: Shortcut{Mods: ui.Cmd, Key: ui.KeyG},
 			OnClick:  func() { app.ran = append(app.ran, "go") },

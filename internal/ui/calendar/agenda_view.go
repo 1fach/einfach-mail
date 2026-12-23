@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -21,11 +22,11 @@ const (
 
 // buildAgenda builds the period as one listbox of day-grouped events, moved
 // through with Up, Down, Home and End; Enter opens the selected event.
-func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
-	p := theme.Of(c)
+func (v *View) buildAgenda(agenda periodAgenda) {
+	p := theme.Of()
 	selected := v.selectedIndex(agenda)
-	ui.Scroll(c.Key("calendar-agenda")).Grow(1).Basis(0).Children(func() {
-		components.ListBox(c, components.ListBoxSpec{
+	ui.ScrollView().Key("calendar-agenda").Style(s.Grow(1), s.Basis(0)).Children(func() {
+		components.ListBox(components.ListBoxSpec{
 			ID:         "agenda-events",
 			Label:      "Events this " + v.period.Kind().noun(),
 			OnNavigate: v.navigateEvents,
@@ -35,14 +36,15 @@ func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
 				if len(events) == 0 && v.period.Kind() == PeriodMonth {
 					continue
 				}
-				components.GroupHeader(c, "agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
+				components.GroupHeader("agenda-day-"+dateKey(day.date), dayHeaderLabel(day.date, day.isToday))
 				if len(events) == 0 {
-					ui.Text(c.Key("agenda-empty-"+dateKey(day.date)), "No events").
-						FontSize(theme.Caption(c)).TextColor(p.TextMuted).Padding(theme.SpaceS, theme.SpaceL)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("No events").Key("agenda-empty-"+dateKey(day.date)).
+						Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceL))
 				}
 				for offset, event := range events {
 					index := day.start + offset
-					v.buildAgendaOption(c, event, components.ListOptionSpec{
+					v.buildAgendaOption(event, components.ListOptionSpec{
 						Index:    index,
 						Count:    len(agenda.events),
 						Selected: index == selected,
@@ -51,7 +53,8 @@ func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
 				}
 			}
 			if len(agenda.events) == 0 {
-				ui.Text(c.Key("agenda-empty-period"), v.emptyPeriodMessage()).TextColor(p.TextMuted).Padding(theme.SpaceL)
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(v.emptyPeriodMessage()).Key("agenda-empty-period").Style(s.TextColor(p.TextMuted), s.Padding(theme.SpaceL))
 			}
 		})
 	})
@@ -59,24 +62,26 @@ func (v *View) buildAgenda(c *ui.Context, agenda periodAgenda) {
 
 // buildAgendaOption builds one event option at the place in the list that
 // place gives.
-func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place components.ListOptionSpec) {
-	p := theme.Of(c)
+func (v *View) buildAgendaOption(event displayEvent, place components.ListOptionSpec) {
+	p := theme.Of()
 	key := event.key
 	place.ID = "agenda-" + eventKey(key)
 	place.Label = eventAccessibleLabel(event)
 	place.Focus = v.eventFocus.Handle(key)
 	place.OnActivate = func() { v.activateEvent(key) }
-	row := components.ListOption(c, place, func() {
-		v.buildCalendarDot(c, event, false, p)
-		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
-		ui.Column(c).Grow(1).Children(func() {
-			ui.Text(c, eventSubject(event.event)).Bold().SingleLine()
+	row := components.ListOption(place, func() {
+		v.buildCalendarDot(event, false, p)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(event.timeLabel).Style(s.Width(theme.Scaled(agendaTimeWidth)), s.NoShrink(true), s.TextColor(p.TextMuted), s.SingleLine(true))
+		ui.Column().Style(s.Grow(1)).Children(func() {
+			ui.Text(eventSubject(event.event)).Style(s.FontWeight(s.Bold), s.SingleLine(true))
 			if location, ok := event.event.Location().Get(); ok && location != "" {
-				ui.Text(c, location).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(location).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.SingleLine(true))
 			}
 		})
 	})
-	v.eventMenu(c, row, event)
+	v.eventMenu(row, event)
 }
 
 func (v *View) emptyPeriodMessage() string {
@@ -118,43 +123,48 @@ func (v *View) activateEvent(key agendaKey) {
 // buildEventDetails shows the selected event: its title, local time range,
 // location and zone, with the actions the account supports. Every value is
 // shown as plain text.
-func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
+func (v *View) buildEventDetails(agenda periodAgenda) {
 	selected, ok := v.selectedEvent(agenda)
 	if !ok {
 		return
 	}
-	p := theme.Of(c)
+	p := theme.Of()
 	event := selected.event
 	// A card with a hairline on its left. The facts scroll and the actions are
 	// pinned under them, so Accept, Edit and Delete stay reachable at large
 	// text sizes and in short windows however many attendees the event has.
-	ui.Column(c.Key("event-details-panel")).Width(detailsWidth).Shrink(0).MinHeight(0).
-		Background(p.Card).BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
-		ui.Scroll(c.Key("event-details-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c.Key("event-details")).Padding(theme.SpaceL).Gap(theme.SpaceS).
+	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("event-details-panel").Style(s.Width(detailsWidth), s.NoShrink(true), s.MinHeight(0), s.Background(p.Card), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.ScrollView().Key("event-details-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.Column().Key("event-details").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).
 				Role(ui.RoleRegion).Label("Event details").
 				Children(func() {
-					v.buildEventCalendar(c, selected, p)
-					ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
-					ui.Text(c, v.eventTimeRange(selected)).Tooltip("Times in " + v.period.ZoneLabel())
+					v.buildEventCalendar(selected, p)
+					ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle()), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
+					ui.Text(v.eventTimeRange(selected)).Tooltip("Times in " + v.period.ZoneLabel())
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if location, ok := event.Location().Get(); ok && location != "" {
-						ui.Text(c, "Location: "+location)
+						ui.Text("Location: " + location)
 					}
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if reminder, ok := event.Reminder().Get(); ok {
-						ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
+						ui.Text("Reminder: " + reminderLeadLabel(reminder.Minutes())).Key("event-reminder")
 					}
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if event.IsOnlineMeeting() {
-						ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
+						ui.Text(onlineMeetingDetail(event)).Key("event-online-meeting")
 					}
-					v.buildRecurrenceDetail(c, event)
-					v.buildMeetingDetails(c, event)
+					v.buildRecurrenceDetail(event)
+					v.buildMeetingDetails(event)
 				})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.hasDetailActions(event) {
-			ui.Row(c.Key("event-detail-actions")).Shrink(0).Wrap().Gap(theme.SpaceS).
-				Padding(theme.SpaceM, theme.SpaceL).BorderWidth(1, 0, 0, 0).BorderColor(p.Divider).
+			// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceL), s.BorderColor(p.Divider), s.BorderWidth(1, 0, 0, 0)).
 				Children(func() {
-					v.buildDetailActions(c, selected)
+					v.buildDetailActions(selected)
 				})
 		}
 	})
@@ -176,7 +186,7 @@ func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
 
 // buildRecurrenceDetail says an event repeats, and that this account cannot
 // change it when it lacks the recurring capability.
-func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurrence) {
+func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 	if !event.IsRecurring() {
 		return
 	}
@@ -184,32 +194,34 @@ func (v *View) buildRecurrenceDetail(c *ui.Context, event domaincalendar.Occurre
 	if event.Kind() == domaincalendar.OccurrenceSeriesException {
 		label = editedOccurrenceLabel
 	}
-	ui.Text(c.Key("event-recurrence"), label)
+	ui.Text(label).Key("event-recurrence")
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
-		buildFieldNote(c, "event-recurrence-unsupported", repeatingUnsupportedNote)
+		buildFieldNote("event-recurrence-unsupported", repeatingUnsupportedNote)
 	}
 }
 
-func (v *View) buildDetailActions(c *ui.Context, selected displayEvent) {
+func (v *View) buildDetailActions(selected displayEvent) {
 	event := selected.event
 	if !event.Reference().IsPrimaryCalendar() {
-		buildFieldNote(c, "event-calendar-readonly", secondaryReadOnlyNote)
+		buildFieldNote("event-calendar-readonly", secondaryReadOnlyNote)
 		return
 	}
 	if event.IsMeetingInvitation() {
-		v.buildResponseActions(c, event)
+		v.buildResponseActions(event)
 		return
 	}
 	enabled := v.canOpenEvent(event)
 	if event.HasAttendees() && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
-		buildFieldNote(c, "event-meeting-unsupported", meetingEventUnsupported)
+		buildFieldNote("event-meeting-unsupported", meetingEventUnsupported)
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.supports(domainaccount.CalendarActionUpdateEvent) {
-		ui.Button(c.Key("event-edit"), "Edit…").Disabled(!enabled).
+		ui.Button("Edit…").Key("event-edit").Disabled(!enabled).
 			OnClick(func() { v.OpenEventComposer(event) })
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
-		ui.Button(c.Key("event-delete"), "Delete…").Disabled(!enabled).
+		ui.Button("Delete…").Key("event-delete").Disabled(!enabled).
 			OnClick(func() { v.openEventForDeletion(selected) })
 	}
 }

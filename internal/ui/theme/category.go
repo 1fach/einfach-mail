@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // CategoryPresetCount is the number of preset colors Microsoft Graph names for
 // a category, preset0 through preset24.
@@ -10,7 +10,7 @@ const CategoryPresetCount = 25
 // wash that sits on the pane, Text is the label on it, Border outlines the chip
 // and Dot is the solid swatch beside the name.
 type CategoryColors struct {
-	Fill, Text, Border, Dot ui.Color
+	Fill, Text, Border, Dot s.Color
 }
 
 // categoryHue is the Oklch hue and chroma of a preset family, and tone picks
@@ -74,10 +74,10 @@ func (p Palette) CategoryColors(preset int) CategoryColors {
 	if p.Dark {
 		dotL, textL, fillAlpha = darkCategoryDotL[family.tone], darkCategoryTextL[family.tone], 0.24
 	}
-	dot := ui.Oklch(dotL, family.chroma, family.hue).SRGB()
+	dot := s.Oklch(dotL, family.chroma, family.hue).SRGB()
 	return CategoryColors{
 		Fill:   dot.Alpha(fillAlpha),
-		Text:   ui.Oklch(textL, family.chroma*0.6, family.hue).SRGB(),
+		Text:   s.Oklch(textL, family.chroma*0.6, family.hue).SRGB(),
 		Border: dot.Alpha(0.55),
 		Dot:    dot,
 	}

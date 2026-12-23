@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -281,52 +282,61 @@ func (f repeatForm) summary(start time.Time) string {
 }
 
 // buildRepeatFields builds the Repeat controls of the event dialog.
-func (v *View) buildRepeatFields(c *ui.Context, comp *composer) {
+func (v *View) buildRepeatFields(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) || !comp.repeatEditable() {
 		return
 	}
 	form := &comp.repeat
-	ui.Field(c, "Repeat", func() {
-		ui.Select(c.Key("event-repeat"), &form.choice, comp.repeatChoices()).Label("Repeat")
+	ui.Field("Repeat", func() {
+		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.choice in a *ui.Signal and pass it
+		ui.Select(&form.choice, comp.repeatChoices()).Key("event-repeat").Label("Repeat")
 	})
 	if !form.repeats() {
 		return
 	}
-	ui.Field(c, "Repeat every", func() {
-		ui.Row(c.Key("event-repeat-every")).Gap(theme.SpaceS).Children(func() {
-			ui.NumberInput(c.Key("event-repeat-interval"), &form.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1).Label("Repeat every")
-			ui.Text(c, repeatUnits(form.choice))
+	ui.Field("Repeat every", func() {
+		ui.Row().Key("event-repeat-every").Style(s.Gap(theme.SpaceS)).Children(func() {
+			// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep form.interval in a *ui.Signal and pass it
+			ui.NumberInput(&form.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1).Key("event-repeat-interval").Label("Repeat every")
+			ui.Text(repeatUnits(form.choice))
 		})
 	})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch form.choice {
 	case repeatWeekly:
-		ui.Row(c.Key("event-repeat-days")).Wrap().Gap(theme.SpaceS).Children(func() {
+		ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
 			for day, name := range weekdayAbbreviations {
-				ui.Checkbox(c.Key("event-repeat-day-"+strings.ToLower(name)), &form.days[day], name)
+				// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep form.days[day] in a *ui.Signal and pass it
+				ui.Checkbox(&form.days[day], name).Key("event-repeat-day-" + strings.ToLower(name))
 			}
 		})
 	case repeatMonthly:
-		ui.Field(c, "Repeat on", func() {
-			ui.Select(c.Key("event-repeat-monthly-mode"), &form.monthly, repeatDayModes).Label("Repeat on")
+		ui.Field("Repeat on", func() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.monthly in a *ui.Signal and pass it
+			ui.Select(&form.monthly, repeatDayModes).Key("event-repeat-monthly-mode").Label("Repeat on")
 		})
 	case repeatYearly:
-		ui.Field(c, "Repeat on", func() {
-			ui.Select(c.Key("event-repeat-yearly-mode"), &form.yearly, repeatDayModes).Label("Repeat on")
+		ui.Field("Repeat on", func() {
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.yearly in a *ui.Signal and pass it
+			ui.Select(&form.yearly, repeatDayModes).Key("event-repeat-yearly-mode").Label("Repeat on")
 		})
 	}
-	ui.Field(c, "Ends", func() {
-		ui.Select(c.Key("event-repeat-ends"), &form.ends, repeatEnds).Label("Ends")
+	ui.Field("Ends", func() {
+		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.ends in a *ui.Signal and pass it
+		ui.Select(&form.ends, repeatEnds).Key("event-repeat-ends").Label("Ends")
 	})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch form.ends {
 	case endsOnDay:
-		buildDateField(c, "event-repeat-end", "End date", &form.endDate)
+		buildDateField("event-repeat-end", "End date", &form.endDate)
 	case endsAfter:
-		ui.Field(c, "Number of times", func() {
-			ui.NumberInput(c.Key("event-repeat-count"), &form.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1).
+		ui.Field("Number of times", func() {
+			// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep form.count in a *ui.Signal and pass it
+			ui.NumberInput(&form.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1).Key("event-repeat-count").
 				Label("Number of times")
 		})
 	}
-	buildFieldNote(c, "event-repeat-summary", form.summary(comp.start))
+	buildFieldNote("event-repeat-summary", form.summary(comp.start))
 }
 
 func repeatUnits(choice string) string {

@@ -47,8 +47,10 @@ func nextAgeChange(now, lastSync time.Time) time.Duration {
 
 // ScheduleSyncAge schedules the next UI redraw when the relative age text for
 // lastSync changes, using the view's clock, without building a label.
-func ScheduleSyncAge(c *ui.Context, lastSync time.Time) {
+func ScheduleSyncAge(lastSync time.Time) {
+	c := ui.Current()
 	if !lastSync.IsZero() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(nextAgeChange(c.Now(), lastSync))
 	}
 }
@@ -56,8 +58,9 @@ func ScheduleSyncAge(c *ui.Context, lastSync time.Time) {
 // SyncAge builds text that tells how long ago lastSync was, and refreshes
 // itself at the moment the text would change, using the view's clock, so a
 // window left open stays right without polling.
-func SyncAge(c *ui.Context, lastSync time.Time) ui.Element {
+func SyncAge(lastSync time.Time) ui.Element {
+	c := ui.Current()
 	now := c.Now()
-	ScheduleSyncAge(c, lastSync)
-	return ui.Text(c, RelativeAge(now, lastSync))
+	ScheduleSyncAge(lastSync)
+	return ui.Text(RelativeAge(now, lastSync))
 }

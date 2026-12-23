@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -53,7 +54,7 @@ func approx(got, want, tolerance float32) bool {
 // lighterPixels counts the pixels inside r that are clearly lighter than bg, as
 // the strokes of a white glyph are on a dark fill. Thin strokes are
 // anti-aliased, so this does not ask for pure white.
-func lighterPixels(tt *ui.Tester, r ui.Rect, bg ui.Color) int {
+func lighterPixels(tt *ui.Tester, r ui.Rect, bg s.Color) int {
 	img := tt.Image()
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
@@ -67,7 +68,7 @@ func lighterPixels(tt *ui.Tester, r ui.Rect, bg ui.Color) int {
 }
 
 // near reports whether a rendered pixel is within a rounding step of a color.
-func near(got color.RGBA, want ui.Color) bool {
+func near(got color.RGBA, want s.Color) bool {
 	diff := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)
@@ -95,7 +96,7 @@ func mustAccess(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	return info
 }
 
-func assertColor(t *testing.T, what string, got color.RGBA, want ui.Color) {
+func assertColor(t *testing.T, what string, got color.RGBA, want s.Color) {
 	t.Helper()
 	if !near(got, want) {
 		t.Errorf("%s = %+v, want about %+v", what, got, want)
@@ -104,7 +105,7 @@ func assertColor(t *testing.T, what string, got color.RGBA, want ui.Color) {
 
 // mustRole returns what assistive technology sees of the first element with a
 // role and name.
-func mustRole(t *testing.T, tt *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func mustRole(t *testing.T, tt *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	info, ok := tt.AccessByRole(role, name)
 	if !ok {

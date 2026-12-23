@@ -3,12 +3,14 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // keepFocusApp pairs a text field with one formatting pill, as the composer's
 // rich text bar does.
 type keepFocusApp struct {
@@ -19,14 +21,16 @@ type keepFocusApp struct {
 	focused bool
 }
 
-func (a *keepFocusApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Padding(theme.SpaceXL).Gap(theme.SpaceM).Children(func() {
-		ui.TextInput(c.Key("notes"), &a.text).Label("Notes").Bind(&a.input)
-		GlassPillGroup(c, "format", "Formatting",
+func (a *keepFocusApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Padding(theme.SpaceXL), s.Gap(theme.SpaceM)).Children(func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.text in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ui.TextInput(&a.text).Key("notes").Label("Notes").Bind(&a.input)
+		GlassPillGroup("format", "Formatting",
 			GlassPillAction{ID: "bold", Label: "Bold", Icon: icons.TextBold, KeepFocus: a.keep, OnClick: func() { a.clicks++ }},
 		)
-		a.focused = a.input.Focused(c)
+		a.focused = a.input.Focused()
 	})
 }
 

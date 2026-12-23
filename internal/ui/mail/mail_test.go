@@ -39,10 +39,10 @@ func TestCloseCancelsActiveSyncAndIgnoresLateUpdates(t *testing.T) {
 		Account:  newConnectedTestAccount(profile),
 		Workflow: wf,
 	})
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
-		view.BuildNavigation(c, components.NavExpanded)
-		view.BuildContent(c, components.NavExpanded)
+	tt := ui.NewTester(func() {
+		theme.Install(false)
+		view.BuildNavigation(components.NavExpanded)
+		view.BuildContent(components.NavExpanded)
 	}, 1280, 800)
 
 	<-provider.syncStarted
@@ -149,10 +149,10 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 		Account:  newConnectedTestAccount(profile),
 		Workflow: wf,
 	})
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Install(c, false)
-		view.BuildNavigation(c, components.NavExpanded)
-		view.BuildContent(c, components.NavExpanded)
+	tt := ui.NewTesterWith(func() {
+		theme.Install(false)
+		view.BuildNavigation(components.NavExpanded)
+		view.BuildContent(components.NavExpanded)
 	}, 1280, 800, ui.TesterOptions{Dark: true, Now: start})
 	defer view.Close()
 	tt.SetRegion(i18n.Region{Locale: "de-DE", FirstWeekday: time.Monday, HourCycle: 24})

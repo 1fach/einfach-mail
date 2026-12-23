@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -166,36 +167,29 @@ func truncateStart(s string, limit int) string {
 // bottom left of the pane it is built in: a glyph, the quiet scheme, the host
 // in strong text and the quiet path. Build it as the last child of a pane while
 // a link is hovered or focused, so it floats over the content.
-func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
-	p := theme.Of(c)
+func LinkStatusPill(id string, link LinkPreview) ui.Element {
+	p := theme.Of()
 	glyph := icons.Link
 	if link.Scheme == "mailto:" {
 		glyph = icons.Envelope
 	}
 	quiet := func(s string, shrink float32) {
 		if s != "" {
-			ui.Text(c, s).SingleLine().Shrink(shrink).MinWidth(0).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
+			// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s).Style(style.SingleLine(true), style.Shrink(shrink), style.MinWidth(0), style.FontSize(theme.Caption()), style.TextColor(p.TextSubtle))
 		}
 	}
-	return ui.Row(c.Key(id)).
-		Absolute().
-		Left(linkPillInset).
-		Bottom(linkPillInset).
-		Height(theme.Scaled(c, linkPillHeight)).
-		MaxWidth(theme.Scaled(c, linkPillMaxWidth)).
-		AlignItems(ui.Center).
-		Gap(theme.SpaceS).
-		PaddingStart(theme.SpaceS+theme.SpaceXXS).
-		PaddingEnd(14).
-		Background(p.Glass.Menu).
-		Border(1, p.Glass.Edge).
-		Radius(theme.RadiusPill).
-		Shadow(0, 6, 18, -4, p.ShadowKey).
+	// TODO(mygo 1.0): .Background(p.Glass.Menu) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.Glass.Edge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Shadow(p.ShadowKey) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Row().Key(id).
+		Style(style.Position(style.Absolute), style.Left(linkPillInset), style.Bottom(linkPillInset), style.Height(theme.Scaled(linkPillHeight)), style.MaxWidth(theme.Scaled(linkPillMaxWidth)), style.Align(style.Center), style.Gap(theme.SpaceS), style.PaddingStart(theme.SpaceS+theme.SpaceXXS), style.PaddingEnd(14), style.Background(p.Glass.Menu), style.BorderWidth(1), style.BorderColor(p.Glass.Edge), style.Radius(theme.RadiusPill), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: -4, Color: p.ShadowKey})).
 		Role(ui.RoleGroup).
 		Label("Link destination " + link.String()).
 		Children(func() {
-			ui.Icon(c, glyph).FontSize(theme.Scaled(c, linkPillGlyphSize)).TextColor(p.TextSubtle)
-			ui.Row(c.Key("url")).MinWidth(0).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(glyph).Style(style.FontSize(theme.Scaled(linkPillGlyphSize)), style.TextColor(p.TextSubtle))
+			ui.Row().Key("url").Style(style.MinWidth(0)).Children(func() {
 				// The scheme keeps its width and the path yields first, so a
 				// long link never pushes the real host out of view. The host
 				// and the path share a row that takes whatever the scheme
@@ -205,8 +199,9 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 				// is cut at its start, never at its end, and its registrable
 				// domain stays visible.
 				quiet(link.Scheme, 0)
-				ui.Row(c.Key("host-and-path")).MinWidth(0).Shrink(1).Children(func() {
-					ui.Text(c, link.Host).SingleLine().TruncateStart().Shrink(0).MaxWidthPercent(100).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
+				ui.Row().Key("host-and-path").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(link.Host).Style(style.SingleLine(true), style.NoShrink(true), style.MaxWidth(style.Percent(100)), style.FontSize(theme.Caption()), style.TextColor(p.Text), style.FontWeight(style.Bold)).TruncateStart()
 					quiet(link.Path, 1)
 				})
 			})

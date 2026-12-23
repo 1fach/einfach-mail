@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -28,9 +29,9 @@ func TestFocusGroupHandlesAreStablePerKey(t *testing.T) {
 func TestFocusGroupFocusedIsFalseForAnUnknownKey(t *testing.T) {
 	var group FocusGroup[int]
 	var focused bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		focused = group.Focused(c, 7)
-		ui.Text(c, "x")
+	tt := ui.NewTester(func() {
+		focused = group.Focused(7)
+		ui.Text("x")
 	}, 100, 100)
 	if focused {
 		t.Error("an unknown key cannot have focus")
@@ -44,11 +45,12 @@ func TestFocusGroupFocusedIsFalseForAnUnknownKey(t *testing.T) {
 func TestFocusGroupRequestWaitsForTheControlToBeBuilt(t *testing.T) {
 	var group FocusGroup[string]
 	show := false
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Button(c.Key("always"), "Always")
+	view := func() {
+		theme.Install(false)
+		ui.Button("Always").Key("always")
 		if show {
-			ui.Button(c.Key("late"), "Late").Bind(group.Handle("late"))
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			ui.Button("Late").Key("late").Bind(group.Handle("late"))
 		}
 	}
 	tt := ui.NewTester(view, 300, 100)
@@ -83,20 +85,21 @@ type shortcutApp struct {
 	scoped []string
 }
 
-func (a *shortcutApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *shortcutApp) view() {
+	theme.Install(false)
 	global := Shortcut{Mods: ui.Cmd, Key: ui.KeyK}
 	scoped := Shortcut{Mods: ui.Cmd, Key: ui.KeyJ}
-	ui.Row(c).Gap(theme.SpaceS).Children(func() {
-		search := ui.Button(c.Key("search"), "Search")
+	ui.Row().Style(s.Gap(theme.SpaceS)).Children(func() {
+		search := ui.Button("Search").Key("search")
 		global.Describe(search)
-		global.OnWindow(c, func() { a.window = append(a.window, "search") })
+		global.OnWindow(func() { a.window = append(a.window, "search") })
 
-		list := ui.Button(c.Key("list"), "List").Bind(a.focus.Handle("list"))
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		list := ui.Button("List").Key("list").Bind(a.focus.Handle("list"))
 		scoped.Describe(list)
-		scoped.OnHandle(c, a.focus.Handle("list"), func() { a.scoped = append(a.scoped, "list") })
+		scoped.OnHandle(a.focus.Handle("list"), func() { a.scoped = append(a.scoped, "list") })
 
-		ui.Button(c.Key("other"), "Other")
+		ui.Button("Other").Key("other")
 	})
 }
 
@@ -144,14 +147,15 @@ func TestShortcutHandleBindingRunsWhileItsControlHasFocus(t *testing.T) {
 
 func TestZeroShortcutBindsNothingAndDescribesNothing(t *testing.T) {
 	ran := false
-	view := func(c *ui.Context) {
+	view := func() {
 		var none Shortcut
-		btn := ui.Button(c, "Plain")
+		btn := ui.Button("Plain")
 		none.Describe(btn)
-		none.OnWindow(c, func() { ran = true })
-		none.OnHandle(c, &ui.Handle{}, func() { ran = true })
-		Shortcut{Mods: ui.Cmd, Key: ui.KeyK}.OnWindow(c, nil)
-		Shortcut{Mods: ui.Cmd, Key: ui.KeyK}.OnHandle(c, nil, func() { ran = true })
+		none.OnWindow(func() { ran = true })
+		// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+		none.OnHandle(&ui.Handle{}, func() { ran = true })
+		Shortcut{Mods: ui.Cmd, Key: ui.KeyK}.OnWindow(nil)
+		Shortcut{Mods: ui.Cmd, Key: ui.KeyK}.OnHandle(nil, func() { ran = true })
 	}
 	tt := ui.NewTester(view, 200, 100)
 	tt.Key(0, ui.KeyUnknown)

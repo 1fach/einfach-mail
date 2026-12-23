@@ -90,11 +90,14 @@ func messageCount(n int) string {
 
 // buildEmptyDeletedDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the messages.
-func (v *View) buildEmptyDeletedDialog(c *ui.Context) {
+func (v *View) buildEmptyDeletedDialog() {
 	if !v.emptyDeleted.confirmOpen {
 		return
 	}
-	switch ui.AlertDialogWith(c, &v.emptyDeleted.confirmOpen, emptyDeletedTitle, v.emptyDeletedConfirmText(),
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.emptyDeleted.confirmOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&v.emptyDeleted.confirmOpen, emptyDeletedTitle, v.emptyDeletedConfirmText(),
 		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: emptyDeletedConfirmLabel, Destructive: true}) {
 	case 1:
 		if v.selectedFolder != nil {
@@ -216,12 +219,12 @@ func (v *View) emptyDeletedNoticeVisible() bool {
 	return v.emptyDeleted.notice.kind != writeIdle && !v.emptyDeleted.notice.announced && v.selectedFolder != nil && v.emptyDeleted.notice.folder == *v.selectedFolder
 }
 
-func (v *View) buildEmptyDeletedNotice(c *ui.Context) {
+func (v *View) buildEmptyDeletedNotice() {
 	if !v.emptyDeletedNoticeVisible() {
 		return
 	}
 	n := v.emptyDeleted.notice
-	components.InfoBar(c, components.InfoBarSpec{
+	components.InfoBar(components.InfoBarSpec{
 		ID:              "mail-empty-deleted-feedback",
 		Tone:            n.tone,
 		Message:         n.message,

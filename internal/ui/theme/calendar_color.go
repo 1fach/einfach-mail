@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // CalendarColorCount is the number of calendar color tokens. Index 0 through
 // CalendarColorCount-1 names a hue; any other index is the neutral token.
@@ -11,7 +11,7 @@ const CalendarColorCount = 9
 // leading stripe, and Text for its label. A selected bar uses SelectedFill and
 // SelectedText. Dot is the solid swatch beside a calendar or event name.
 type CalendarColors struct {
-	Fill, SelectedFill, Border, Accent, Text, SelectedText, Dot ui.Color
+	Fill, SelectedFill, Border, Accent, Text, SelectedText, Dot s.Color
 }
 
 // calendarHue is the Oklch hue and chroma of a token. The token order is the
@@ -58,14 +58,14 @@ func (p Palette) CalendarColors(token int) CalendarColors {
 // its fill wash, the lightness of its accent stripe, the lightness of its text,
 // and the lightness of its selected fill and of the text on that fill.
 func calendarColorsFrom(family calendarHue, dotL, fillAlpha, accentL, textL, selectedL, onSelectedL float32) CalendarColors {
-	dot := ui.Oklch(dotL, family.chroma, family.hue).SRGB()
+	dot := s.Oklch(dotL, family.chroma, family.hue).SRGB()
 	return CalendarColors{
 		Fill:         dot.Alpha(fillAlpha),
-		SelectedFill: ui.Oklch(selectedL, family.chroma, family.hue).SRGB(),
+		SelectedFill: s.Oklch(selectedL, family.chroma, family.hue).SRGB(),
 		Border:       dot.Alpha(0.55),
-		Accent:       ui.Oklch(accentL, family.chroma, family.hue).SRGB(),
-		Text:         ui.Oklch(textL, family.chroma*0.5, family.hue).SRGB(),
-		SelectedText: ui.Oklch(onSelectedL, family.chroma*0.1, family.hue).SRGB(),
+		Accent:       s.Oklch(accentL, family.chroma, family.hue).SRGB(),
+		Text:         s.Oklch(textL, family.chroma*0.5, family.hue).SRGB(),
+		SelectedText: s.Oklch(onSelectedL, family.chroma*0.1, family.hue).SRGB(),
 		Dot:          dot,
 	}
 }

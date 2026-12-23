@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/application/applicationtest"
@@ -45,8 +46,8 @@ func newSignatureEditorHarness(t *testing.T, saved string, prepare ...func(*appl
 	})
 	t.Cleanup(h.editor.Close)
 	t.Cleanup(h.view.Close)
-	h.tt = ui.NewTester(func(c *ui.Context) {
-		theme.Install(c, false)
+	h.tt = ui.NewTester(func() {
+		theme.Install(false)
 		h.mu.Lock()
 		updates := h.pending
 		h.pending = nil
@@ -54,8 +55,8 @@ func newSignatureEditorHarness(t *testing.T, saved string, prepare ...func(*appl
 		for _, fn := range updates {
 			fn()
 		}
-		ui.Column(c.Key("signature-test-page")).Fill().Padding(theme.SpaceM).Children(func() {
-			h.editor.Build(c)
+		ui.Column().Key("signature-test-page").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceM)).Children(func() {
+			h.editor.Build()
 		})
 	}, 900, 800)
 	return h

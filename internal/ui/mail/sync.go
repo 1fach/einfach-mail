@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -456,7 +454,7 @@ func (v *View) syncFailureMessage(now time.Time) string {
 
 // buildSyncFailureNotice shows the failed sync above the panes it affects, with
 // the action that retries it.
-func (v *View) buildSyncFailureNotice(c *ui.Context, now time.Time) {
+func (v *View) buildSyncFailureNotice(now time.Time) {
 	msg := v.syncFailureMessage(now)
 	spec := components.InfoBarSpec{
 		ID:              "mail-sync-failure",
@@ -466,7 +464,7 @@ func (v *View) buildSyncFailureNotice(c *ui.Context, now time.Time) {
 		AccessibleLabel: msg,
 	}
 	v.addSyncAction(&spec)
-	components.InfoBar(c, spec)
+	components.InfoBar(spec)
 }
 
 // addSyncAction adds the Sync mail action when a sync can start, as the header

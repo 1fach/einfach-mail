@@ -200,10 +200,12 @@ func TestZeroClockIsUTC(t *testing.T) {
 
 func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 	event := time.Date(2026, 12, 3, 20, 0, 0, 0, zoneNewYork)
-	view := func(c *ui.Context) {
-		clock := ClockOf(c, zoneNewYork)
+	view := func() {
+		c := ui.Current()
+		clock := ClockOf(zoneNewYork)
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(clock.UntilNextDay())
-		ui.Text(c, clock.FormatInstant(event))
+		ui.Text(clock.FormatInstant(event))
 	}
 	start := time.Date(2026, 12, 3, 23, 0, 0, 0, zoneNewYork)
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: start})
@@ -227,10 +229,10 @@ func TestDayLabelsFollowTheTesterClockPastMidnight(t *testing.T) {
 
 func TestClockOfFollowsTheRegionsHourCycle(t *testing.T) {
 	instant := time.Date(2026, 12, 3, 21, 5, 0, 0, time.UTC)
-	view := func(c *ui.Context) {
-		clock := ClockOf(c, time.UTC)
-		ui.Text(c.Key("time"), "time "+clock.FormatTime(instant))
-		ui.Text(c.Key("instant"), "instant "+clock.FormatInstant(instant))
+	view := func() {
+		clock := ClockOf(time.UTC)
+		ui.Text("time " + clock.FormatTime(instant)).Key("time")
+		ui.Text("instant " + clock.FormatInstant(instant)).Key("instant")
 	}
 	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: instant})
 	tests := []struct {

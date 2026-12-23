@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -16,8 +17,8 @@ type segmentedApp struct {
 	changes     int
 }
 
-func (a *segmentedApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *segmentedApp) view() {
+	theme.Install(false)
 	segments := []PillSegment{{Label: "Plain text"}, {Label: "Rich text"}, {Label: "Markdown", Disabled: a.disableLast}}
 	if a.iconOnly {
 		segments = []PillSegment{
@@ -26,12 +27,13 @@ func (a *segmentedApp) view(c *ui.Context) {
 			{Label: "Agenda", Icon: icons.Calendar, Disabled: a.disableLast},
 		}
 	}
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		track := PillSegmented(c, PillSegmentedSpec{ID: "mode", Label: "Format", Selected: &a.selected, Segments: segments})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		track := PillSegmented(PillSegmentedSpec{ID: "mode", Label: "Format", Selected: &a.selected, Segments: segments})
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if track.Changed() {
 			a.changes++
 		}
-		ui.Button(c.Key("after"), "After")
+		ui.Button("After").Key("after")
 	})
 }
 
@@ -188,9 +190,9 @@ func TestPillSegmentedIconOnlySegmentsHaveNamesAndTooltips(t *testing.T) {
 }
 
 func TestPillSegmentedWithoutASelectionBindingStillBuilds(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		PillSegmented(c, PillSegmentedSpec{ID: "mode", Label: "Format", Segments: []PillSegment{{Label: "One"}, {Label: "Two"}}})
+	view := func() {
+		theme.Install(false)
+		PillSegmented(PillSegmentedSpec{ID: "mode", Label: "Format", Segments: []PillSegment{{Label: "One"}, {Label: "Two"}}})
 	}
 	tt := ui.NewTester(view, 300, 100)
 	if !radio(t, tt, "One").Checked {

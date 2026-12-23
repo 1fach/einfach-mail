@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -21,12 +22,14 @@ type navApp struct {
 	draftsFocused bool
 }
 
-func (a *navApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	a.draftsFocused = a.focus.Focused(c, "drafts")
-	ui.Column(c).Width(ExpandedPaneWidth).Padding(theme.SpaceS).Gap(theme.SpaceXXS).Children(func() {
+func (a *navApp) view() {
+	theme.Install(false)
+	a.draftsFocused = a.focus.Focused("drafts")
+	// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+	ui.Column().Width().Style(s.Padding(theme.SpaceS), s.Gap(theme.SpaceXXS)).Children(func() {
 		for _, id := range []string{"inbox", "drafts", "archive"} {
-			NavItem(c, NavItemSpec{
+			NavItem(NavItemSpec{
 				ID:          id,
 				Label:       map[string]string{"inbox": "Inbox", "drafts": "Drafts", "archive": "Archive"}[id],
 				Icon:        testIcon,
@@ -39,7 +42,7 @@ func (a *navApp) view(c *ui.Context) {
 				OnClick:     func() { a.clicks = append(a.clicks, id); a.selected = id },
 			})
 		}
-		NavItem(c, NavItemSpec{ID: "toggle", Label: "Open navigation", Icon: testIcon})
+		NavItem(NavItemSpec{ID: "toggle", Label: "Open navigation", Icon: testIcon})
 	})
 }
 
@@ -112,7 +115,7 @@ func TestNavItemReportsTheCurrentDestination(t *testing.T) {
 	tt := ui.NewTester(app.view, 320, 240)
 	tests := []struct {
 		name string
-		want ui.Current
+		want ui.AccessCurrent
 	}{
 		{name: "Drafts", want: ui.CurrentPage},
 		{name: "Inbox", want: ui.CurrentNone},
@@ -253,12 +256,14 @@ func TestNavItemRendersEveryAppearanceWithoutUnnamedControls(t *testing.T) {
 }
 
 func TestNavItemTintsItsIconWithTheGivenColor(t *testing.T) {
-	tint := ui.Hex("#e0301f")
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Column(c).Width(ExpandedPaneWidth).Children(func() {
-			NavItem(c, NavItemSpec{ID: "tinted", Label: "Tinted", Icon: testIcon, IconColor: tint})
-			NavItem(c, NavItemSpec{ID: "plain", Label: "Plain", Icon: testIcon})
+	tint := s.Hex("#e0301f")
+	view := func() {
+		theme.Install(false)
+		// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		ui.Column().Width().Children(func() {
+			NavItem(NavItemSpec{ID: "tinted", Label: "Tinted", Icon: testIcon, IconColor: tint})
+			NavItem(NavItemSpec{ID: "plain", Label: "Plain", Icon: testIcon})
 		})
 	}
 	tt := ui.NewTester(view, 400, 200)

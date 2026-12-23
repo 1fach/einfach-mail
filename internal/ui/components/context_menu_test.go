@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -14,24 +15,25 @@ type menuApp struct {
 }
 
 func (a *menuApp) build(m *ui.Menu) {
-	if m.Item("Archive").Chosen() {
+	// TODO(mygo 1.0): this handler changes a.chosen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	m.Item("Archive").OnClick(func() {
 		a.chosen = append(a.chosen, "archive")
-	}
-	if m.Item("Delete").Danger().Chosen() {
+	})
+	m.Item("Delete").Danger().OnClick(func() {
 		a.chosen = append(a.chosen, "delete")
-	}
+	})
 	m.Item("Move").Disabled(true)
 }
 
-func (a *menuApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Gap(theme.SpaceL).Children(func() {
-		row := ui.Row(c.Key("row")).Label("Message row").Padding(theme.SpaceM)
-		row.PopoverMenu(a.build, GlassMenuOptions(c))
-		row.Children(func() { ui.Text(c, "Quarterly planning") })
-		more := ui.ButtonBase(c.Key("more")).Label("More").Padding(theme.SpaceS)
-		more.PopoverMenuButton(a.build, GlassMenuButtonOptions(c))
-		more.Children(func() { ui.Text(c, "More") })
+func (a *menuApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL), s.Gap(theme.SpaceL)).Children(func() {
+		row := ui.Row().Key("row").Label("Message row").Style(s.Padding(theme.SpaceM))
+		row.PopoverMenu(a.build, GlassMenuOptions())
+		row.Children(func() { ui.Text("Quarterly planning") })
+		more := ui.ButtonBase().Key("more").Label("More").Style(s.Padding(theme.SpaceS))
+		more.PopoverMenuButton(a.build, GlassMenuButtonOptions())
+		more.Children(func() { ui.Text("More") })
 	})
 }
 

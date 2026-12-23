@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -29,11 +30,11 @@ func newTitleBarApp(maximized bool) *titleBarApp {
 	return a
 }
 
-func (a *titleBarApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Children(func() {
-		TitleBar(c, a.spec)
-		ui.Text(c, "Workspace")
+func (a *titleBarApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		TitleBar(a.spec)
+		ui.Text("Workspace")
 	})
 }
 
@@ -232,13 +233,13 @@ func TestTitleBarIsReachableByKeyboardInOrder(t *testing.T) {
 
 func TestTitleBarLeadingControlSitsBeforeTheTitleAndRuns(t *testing.T) {
 	var toggled int
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		TitleBar(c, TitleBarSpec{
+	view := func() {
+		theme.Install(false)
+		TitleBar(TitleBarSpec{
 			ID:    "title",
 			Title: "Mail",
 			Leading: func() {
-				GlassIconButton(c, GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon, OnClick: func() { toggled++ }})
+				GlassIconButton(GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon, OnClick: func() { toggled++ }})
 			},
 		})
 	}

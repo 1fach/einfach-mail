@@ -29,11 +29,14 @@ func folderDeleteText(name string) string {
 
 // buildFolderDeleteDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the folder.
-func (v *View) buildFolderDeleteDialog(c *ui.Context) {
+func (v *View) buildFolderDeleteDialog() {
 	if !v.folderDelete.open {
 		return
 	}
-	switch ui.AlertDialogWith(c, &v.folderDelete.open, folderDeleteTitle, folderDeleteText(v.folderDelete.name),
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.folderDelete.open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&v.folderDelete.open, folderDeleteTitle, folderDeleteText(v.folderDelete.name),
 		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true}) {
 	case 1:
 		v.submitFolderDelete()

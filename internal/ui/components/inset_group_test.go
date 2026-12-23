@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -16,33 +17,34 @@ type insetApp struct {
 	toggles   int
 }
 
-func (a *insetApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
+func (a *insetApp) view() {
+	p := theme.Install(false)
 	title := "Show notifications"
 	if a.longTitle {
 		title = strings.Repeat("Show a desktop notification for every message ", 3)
 	}
-	ui.Column(c).Fill().Background(p.Window).Padding(theme.SpaceXL).Children(func() {
+	// TODO(mygo 1.0): .Background(p.Window) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Window), s.Padding(theme.SpaceXL)).Children(func() {
 		rows := []InsetRow{
 			{ID: "notify", Build: func() {
-				PreferenceRow(c, PreferenceRowSpec{
+				PreferenceRow(PreferenceRowSpec{
 					ID: "notify", Title: title, Description: "Alerts use your desktop settings",
-					Leading:  func() { ui.Box(c.Key("swatch")).Size(20, 20) },
-					Trailing: func() { ui.Button(c.Key("toggle"), "Toggle").OnClick(func() { a.toggles++ }) },
+					Leading:  func() { ui.Box().Key("swatch").Style(s.Width(20), s.Height(20)) },
+					Trailing: func() { ui.Button("Toggle").Key("toggle").OnClick(func() { a.toggles++ }) },
 				})
 			}},
 			{ID: "sound", Build: func() {
-				PreferenceRow(c, PreferenceRowSpec{
+				PreferenceRow(PreferenceRowSpec{
 					ID: "sound", Title: "Play a sound",
-					Trailing: func() { ui.Button(c.Key("pick"), "Pick sound") },
+					Trailing: func() { ui.Button("Pick sound").Key("pick") },
 				})
 			}},
-			{ID: "badge", Build: func() { PreferenceRow(c, PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) }},
+			{ID: "badge", Build: func() { PreferenceRow(PreferenceRowSpec{ID: "badge", Title: "Show a badge"}) }},
 		}
 		if a.hideFirst {
 			rows = rows[1:]
 		}
-		InsetGroup(c, InsetGroupSpec{ID: "group", Label: "Notifications", Elevated: a.elevated, Rows: rows})
+		InsetGroup(InsetGroupSpec{ID: "group", Label: "Notifications", Elevated: a.elevated, Rows: rows})
 	})
 }
 

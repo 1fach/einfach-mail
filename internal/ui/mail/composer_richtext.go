@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -80,12 +81,15 @@ func (v *View) changeComposerFormat(cs *composerState) {
 }
 
 // buildPlainTextSwitchDialog confirms losing formatting and links.
-func (v *View) buildPlainTextSwitchDialog(c *ui.Context) {
+func (v *View) buildPlainTextSwitchDialog() {
 	cs := v.composer
 	if cs == nil || !cs.confirmPlain {
 		return
 	}
-	switch ui.AlertDialogWith(c, &cs.confirmPlain, "Switch to plain text?",
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep cs.confirmPlain in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&cs.confirmPlain, "Switch to plain text?",
 		"Formatting and links will be removed from this message.",
 		ui.AlertButton{Label: "Keep rich text"}, ui.AlertButton{Label: "Switch to plain text", Destructive: true}) {
 	case 1:
@@ -138,11 +142,12 @@ func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 
 // buildComposerBody builds the format switcher and the body field, which is the
 // plain-text area or the rich text editor.
-func (v *View) buildComposerBody(c *ui.Context, cs *composerState, disabled bool) {
+func (v *View) buildComposerBody(cs *composerState, disabled bool) {
 	sess := cs.session
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.richTextAvailable(cs) {
-		ui.Field(c, "Format", func() {
-			components.PillSegmented(c, components.PillSegmentedSpec{
+		ui.Field("Format", func() {
+			components.PillSegmented(components.PillSegmentedSpec{
 				ID:       fmt.Sprintf("mail-format-switch-%d", sess),
 				Label:    "Message format",
 				Selected: &cs.formatChoice,
@@ -157,21 +162,23 @@ func (v *View) buildComposerBody(c *ui.Context, cs *composerState, disabled bool
 	if cs.richMode {
 		bodyAriaLabel, bodyPlaceholder = richBodyLabels(cs.mode)
 	}
-	ui.Field(c, bodyLabel, func() {
+	ui.Field(bodyLabel, func() {
 		if cs.richMode {
-			v.buildRichBody(c, cs, bodyAriaLabel, bodyPlaceholder, disabled)
+			v.buildRichBody(cs, bodyAriaLabel, bodyPlaceholder, disabled)
 			return
 		}
-		ta := ui.TextArea(c.Key(fmt.Sprintf("mail-body-input-%d", sess)), &cs.body).
+		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep cs.body in a *ui.Signal and pass it
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ta := ui.TextArea(&cs.body).
+			Placeholder(bodyPlaceholder).Key(fmt.Sprintf("mail-body-input-%d", sess)).
 			Bind(&cs.bodyFocus).
-			Placeholder(bodyPlaceholder).
 			Label(bodyAriaLabel).
-			Height(180).
+			Style(s.Height(180)).
 			Disabled(disabled)
 		if cs.mode == composerReply || cs.mode == composerReplyAll {
 			ta.AutoFocus()
 		}
-		cs.keepCaretAboveSignature(c, ta)
+		cs.keepCaretAboveSignature(ta)
 	})
 }
 
@@ -188,10 +195,12 @@ func richBodyLabels(mode composerMode) (label, placeholder string) {
 	}
 }
 
-func (v *View) buildRichBody(c *ui.Context, cs *composerState, label, placeholder string, disabled bool) {
-	ui.Column(c.Key(fmt.Sprintf("mail-rich-body-%d", cs.session))).Gap(theme.SpaceXS).Children(func() {
-		v.buildRichToolbar(c, cs, disabled)
-		v.buildRichLinkRow(c, cs, disabled)
+func (v *View) buildRichBody(cs *composerState, label, placeholder string, disabled bool) {
+	c := ui.Current()
+	ui.Column().Key(fmt.Sprintf("mail-rich-body-%d", cs.session)).Style(s.Gap(theme.SpaceXS)).Children(func() {
+		v.buildRichToolbar(cs, disabled)
+		v.buildRichLinkRow(cs, disabled)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		richtext.Editor(c.Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)), cs.richDoc, richtext.EditorOptions{
 			Label:         label,
 			Placeholder:   placeholder,
@@ -205,7 +214,7 @@ func (v *View) buildRichBody(c *ui.Context, cs *composerState, label, placeholde
 
 // buildRichToolbar formats the selection of the composer's document and shows
 // the formats the selection has.
-func (v *View) buildRichToolbar(c *ui.Context, cs *composerState, disabled bool) {
+func (v *View) buildRichToolbar(cs *composerState, disabled bool) {
 	doc := cs.richDoc
 	formatting := doc.Formatting()
 	// Each pill keeps the editor's focus and selection, so a format applies to
@@ -222,7 +231,7 @@ func (v *View) buildRichToolbar(c *ui.Context, cs *composerState, disabled bool)
 			OnClick:   run,
 		}
 	}
-	components.GlassPillGroup(c, fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting",
+	components.GlassPillGroup(fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting",
 		pill("bold", "Bold", icons.TextBold, formatting.Bold == richtext.FormatOn, doc.ToggleBold),
 		pill("italic", "Italic", icons.TextItalic, formatting.Italic == richtext.FormatOn, doc.ToggleItalic),
 		pill("underline", "Underline", icons.TextUnderline, formatting.Underline == richtext.FormatOn, doc.ToggleUnderline),
@@ -251,31 +260,36 @@ func (cs *composerState) toggleRichLink() {
 }
 
 // buildRichLinkRow asks for the URL of a link over the selection.
-func (v *View) buildRichLinkRow(c *ui.Context, cs *composerState, disabled bool) {
+func (v *View) buildRichLinkRow(cs *composerState, disabled bool) {
 	if !cs.linkOpen {
 		return
 	}
-	p := theme.Of(c)
-	ui.Column(c.Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session))).Gap(theme.SpaceXXS).Children(func() {
-		ui.Row(c).Gap(theme.SpaceXS).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c.Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)), &cs.linkURL).
+	p := theme.Of()
+	ui.Column().Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session)).Style(s.Gap(theme.SpaceXXS)).Children(func() {
+		ui.Row().Style(s.Gap(theme.SpaceXS), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep cs.linkURL in a *ui.Signal and pass it
+			ui.TextInput(&cs.linkURL).
 				Placeholder("https://example.com").
+				OnSubmit(cs.applyRichLink).Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)).
 				Label("Link address").
-				Width(280).
+				Style(s.Width(280)).
 				AutoFocus().
-				Disabled(disabled).
-				OnSubmit(cs.applyRichLink)
-			ui.PrimaryButton(c.Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)), "Apply").
+				Disabled(disabled)
+
+			ui.PrimaryButton("Apply").Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)).
 				Disabled(disabled).
 				OnClick(cs.applyRichLink)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if cs.richDoc.Formatting().Link != "" {
-				ui.Button(c.Key(fmt.Sprintf("mail-rich-link-remove-%d", cs.session)), "Remove").
+				ui.Button("Remove").Key(fmt.Sprintf("mail-rich-link-remove-%d", cs.session)).
 					Disabled(disabled).
 					OnClick(cs.removeRichLink)
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if cs.linkErr != "" {
-			ui.Text(c, cs.linkErr).FontSize(theme.Caption(c)).TextColor(p.Danger.Base).Role(ui.RoleAlert)
+			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(cs.linkErr).Style(s.FontSize(theme.Caption()), s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
 		}
 	})
 }

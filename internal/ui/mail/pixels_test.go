@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainmail "einfach-mail/internal/domain/mail"
@@ -15,7 +16,7 @@ import (
 
 // hasColorIn reports whether any pixel of r is within tol of want on every
 // channel.
-func hasColorIn(tt *ui.Tester, r ui.Rect, want ui.Color, tol int) bool {
+func hasColorIn(tt *ui.Tester, r ui.Rect, want s.Color, tol int) bool {
 	img := tt.Image()
 	near := func(a, b uint8) bool {
 		d := int(a) - int(b)
@@ -72,7 +73,7 @@ func TestFolderRowIconsAreTintedWithTheirHue(t *testing.T) {
 	p := theme.Light()
 	for _, tc := range []struct {
 		row  string
-		want ui.Color
+		want s.Color
 	}{
 		{"Drafts, 1 unread", p.Folder.Drafts},
 		{"Sent Items", p.Folder.Sent},

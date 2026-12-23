@@ -1,6 +1,7 @@
 package mail
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -42,11 +43,11 @@ func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, sna
 
 // buildContactsNotice says, without blocking anything, why a composer has no
 // recipient suggestions, when the account was denied its contacts.
-func (v *View) buildContactsNotice(c *ui.Context) {
+func (v *View) buildContactsNotice() {
 	if !v.contactsAccessDenied || len(v.contactSuggestions) > 0 {
 		return
 	}
-	ui.Text(c.Key("mail-contacts-notice"), contactsDeniedNotice).
-		FontSize(theme.Caption(c)).
-		TextColor(theme.Of(c).TextMuted)
+	// TODO(mygo 1.0): .TextColor(theme.Of().TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(contactsDeniedNotice).Key("mail-contacts-notice").
+		Style(s.FontSize(theme.Caption()), s.TextColor(theme.Of().TextMuted))
 }

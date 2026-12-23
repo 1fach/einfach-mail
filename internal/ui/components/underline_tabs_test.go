@@ -3,6 +3,7 @@ package components
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -16,19 +17,20 @@ type tabsApp struct {
 	changes      int
 }
 
-func (a *tabsApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *tabsApp) view() {
+	theme.Install(false)
 	tabs := []UnderlineTab{
 		{Label: "Focused"},
 		{Label: "Other", HasUnread: a.unreadOther, Description: a.described},
 		{Label: "Archived", Disabled: a.disableThird},
 	}
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		list := UnderlineTabs(c, UnderlineTabsSpec{ID: "filter", Label: "Message filter", Selected: &a.selected, Tabs: tabs})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		list := UnderlineTabs(UnderlineTabsSpec{ID: "filter", Label: "Message filter", Selected: &a.selected, Tabs: tabs})
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if list.Changed() {
 			a.changes++
 		}
-		ui.Button(c.Key("after"), "After")
+		ui.Button("After").Key("after")
 	})
 }
 
@@ -162,7 +164,7 @@ func TestUnderlineTabsUnreadDotIsQuietAndDescribed(t *testing.T) {
 
 // dotColumnPixels counts accent pixels in the part of a tab above its bar,
 // where only the label and the unread dot are drawn.
-func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent ui.Color) int {
+func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent s.Color) int {
 	img := tt.Image()
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H-underlineBarHeight-1); y++ {
@@ -176,9 +178,9 @@ func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent ui.Color) int {
 }
 
 func TestUnderlineTabsWithoutASelectionBindingStillBuild(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		UnderlineTabs(c, UnderlineTabsSpec{ID: "filter", Label: "Filter", Tabs: []UnderlineTab{{Label: "One"}, {Label: "Two"}}})
+	view := func() {
+		theme.Install(false)
+		UnderlineTabs(UnderlineTabsSpec{ID: "filter", Label: "Filter", Tabs: []UnderlineTab{{Label: "One"}, {Label: "Two"}}})
 	}
 	tt := ui.NewTester(view, 300, 100)
 	if !tab(t, tt, "One").Selected {

@@ -3,6 +3,7 @@ package mail
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -229,22 +230,16 @@ func (v *View) folderReadPending() bool {
 // opened message's commands and the More menu. leading builds what stands
 // before them, such as the compact window's Back button. The strip is not built
 // when it would be empty.
-func (v *View) buildReaderStrip(c *ui.Context, p theme.Palette, leading func()) {
+func (v *View) buildReaderStrip(p theme.Palette, leading func()) {
 	cmds := v.messageCommands()
 	window := v.readerWindowAction()
 	cmds = v.bindCommands(cmds)
 	if leading == nil && len(cmds) == 0 && window == nil {
 		return
 	}
-	ui.Row(c.Key("mail-reader-strip")).
-		MinHeight(theme.Scaled(c, theme.PaneHeaderHeight)).
-		Shrink(0).
-		Wrap().
-		AlignItems(ui.Center).
-		Gap(theme.SpaceS).
-		PaddingX(theme.SpaceM).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("mail-reader-strip").
+		Style(s.MinHeight(theme.Scaled(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if leading != nil {
 				leading()
@@ -255,14 +250,14 @@ func (v *View) buildReaderStrip(c *ui.Context, p theme.Palette, leading func()) 
 					actions = append(actions, glassActionOf(cmd))
 				}
 				if len(actions) > 0 {
-					components.GlassPillGroup(c, g.id, g.label, actions...)
+					components.GlassPillGroup(g.id, g.label, actions...)
 				}
 			}
 			if window != nil {
-				components.GlassPillGroup(c, "reader-window", "Window actions", *window)
+				components.GlassPillGroup("reader-window", "Window actions", *window)
 			}
 			if len(cmds) > 0 {
-				components.GlassPillGroup(c, "reader-more", "More actions", components.GlassPillAction{
+				components.GlassPillGroup("reader-more", "More actions", components.GlassPillAction{
 					ID:    "message-more",
 					Label: moreLabel,
 					Icon:  icons.More,

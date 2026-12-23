@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -62,13 +63,16 @@ func (a *listApp) navigate(move ListNavigation) {
 	}
 }
 
-func (a *listApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Width(300).Padding(theme.SpaceS).Gap(theme.SpaceS).Children(func() {
-		ui.Button(c.Key("before"), "Before")
-		ListBox(c, ListBoxSpec{ID: "list", Label: "Messages", OnNavigate: a.navigate}, func() {
+func (a *listApp) view() {
+	theme.Install(false)
+	// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+	ui.Column().Width().Style(s.Padding(theme.SpaceS), s.Gap(theme.SpaceS)).Children(func() {
+		ui.Button("Before").Key("before")
+		ListBox(ListBoxSpec{ID: "list", Label: "Messages", OnNavigate: a.navigate}, func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, item := range a.items {
-				ListOption(c, ListOptionSpec{
+				ListOption(ListOptionSpec{
 					ID:       item,
 					Index:    i,
 					Count:    len(a.items),
@@ -80,10 +84,10 @@ func (a *listApp) view(c *ui.Context) {
 						a.activated = append(a.activated, item)
 						a.selected = i
 					},
-				}, func() { ui.Text(c, item) })
+				}, func() { ui.Text(item) })
 			}
 		})
-		ui.Button(c.Key("after"), "After")
+		ui.Button("After").Key("after")
 	})
 }
 
@@ -234,7 +238,7 @@ func TestListOptionFills(t *testing.T) {
 
 func TestListOptionCustomFillReplacesTheUnselectedFills(t *testing.T) {
 	app := newListApp()
-	rest, hover := ui.RGB(10, 120, 40), ui.RGB(20, 160, 60)
+	rest, hover := s.RGB(10, 120, 40), s.RGB(20, 160, 60)
 	app.fill = &OptionFill{Rest: rest, Hover: hover}
 	tt := ui.NewTester(app.view, 400, 400)
 	b := mustRole(t, tt, ui.RoleOption, "Alpha").Bounds

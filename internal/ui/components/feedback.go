@@ -3,6 +3,7 @@ package components
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -80,7 +81,8 @@ type StatusToastSpec struct {
 
 // ShowStatusToast shows spec in the window's single status slot. A toast that is
 // showing is replaced. Build [FeedbackHost] once in the same window's view.
-func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
+func ShowStatusToast(spec StatusToastSpec) {
+	c := ui.Current()
 	toast := ui.Toast{
 		ID:      statusToastID,
 		Title:   spec.Message,
@@ -103,30 +105,48 @@ func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
 }
 
 // DismissStatusToast closes the status toast, if one is showing.
-func DismissStatusToast(c *ui.Context) {
+func DismissStatusToast() {
+	c := ui.Current()
 	c.CloseToast(statusToastID)
 }
 
 // FeedbackHost builds the window's toasts as frosted capsules centered 24 px
 // above the bottom edge. Call it once in the root view, after the content, so
 // the capsule floats over it.
-func FeedbackHost(c *ui.Context) ui.Element {
-	p := theme.Of(c)
-	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
-		viewport.PaddingBottom(statusToastBottomGap).AlignItems(ui.Center)
+func FeedbackHost() ui.Element {
+	p := theme.Of()
+	return ui.ToastViewportBase(func(viewport ui.Element, toasts []ui.Toast) {
+		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .PaddingBottom is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		viewport.PaddingBottom(statusToastBottomGap).AlignItems(s.Center)
 		for _, t := range toasts {
-			statusToast(c, p, t)
+			statusToast(p, t)
 		}
 	})
 }
 
-func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
-	toast := ui.ToastBase(c, t)
+func statusToast(p theme.Palette, t ui.Toast) {
+	// TODO(mygo 1.0): ui.ToastBase is gone: ToastViewportBase's toast function gets each toast's ToastParts, and c.AddToast adds one
+	toast := ui.ToastBase(t)
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .PaddingStart is an attribute now: put s.PaddingStart(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Row is an attribute now: put s.Direction(s.Horizontal) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
+	// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 	toast.Root.
 		Row().
-		AlignItems(ui.Center).
+		AlignItems(s.Center).
 		Gap(theme.SpaceS).
-		Height(theme.Scaled(c, statusToastHeight)).
+		Height(theme.Scaled(statusToastHeight)).
 		PaddingStart(14).
 		PaddingEnd(theme.SpaceL).
 		Background(p.Glass.Menu).
@@ -139,23 +159,32 @@ func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
 	loading := t.Type == StatusLoading.String()
 	closable := !loading
 	if closable {
+		// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
 		toast.Root.PaddingEnd(theme.SpaceXS + theme.SpaceXXS)
 	}
 	toast.Root.Children(func() {
-		statusGlyph(c, p, t.Type)
-		ui.Text(c, t.Title).SingleLine().FontSize(theme.Body(c)).TextColor(p.Text).Bold()
+		statusGlyph(p, t.Type)
+		// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(t.Title).Style(s.SingleLine(true), s.FontSize(theme.Body()), s.TextColor(p.Text), s.FontWeight(s.Bold))
 		if t.Action != "" {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 			chip := toast.ActionButton().
-				Height(theme.Scaled(c, statusToastChipHeight)).
+				Height(theme.Scaled(statusToastChipHeight)).
 				PaddingX(10).
 				Radius(theme.RadiusPill).
 				Background(p.Active)
 			chip.Children(func() {
-				ui.Text(c, t.Action).SingleLine().FontSize(theme.Body(c)).TextColor(p.TextAccent).Bold()
+				// TODO(mygo 1.0): .TextColor(p.TextAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(t.Action).Style(s.SingleLine(true), s.FontSize(theme.Body()), s.TextColor(p.TextAccent), s.FontWeight(s.Bold))
 			})
 		}
 		if closable {
-			size := theme.Scaled(c, statusToastChipHeight)
+			size := theme.Scaled(statusToastChipHeight)
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
 			closeBtn := toast.CloseButton().
 				Label("Dismiss").
 				Tooltip("Dismiss").
@@ -167,7 +196,8 @@ func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
 				closeBtn.Background(p.ListHover)
 			}
 			closeBtn.Children(func() {
-				ui.Icon(c, icons.Close).FontSize(theme.Scaled(c, statusToastCloseIcon)).TextColor(p.TextMuted).Margin(0, ui.Auto)
+				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icons.Close).Style(s.FontSize(theme.Scaled(statusToastCloseIcon)), s.TextColor(p.TextMuted), s.Margin(0, s.AutoMargin))
 			})
 		}
 	})
@@ -177,16 +207,20 @@ func statusToast(c *ui.Context, p theme.Palette, t ui.Toast) {
 // the tone's icon for a result. A toast of any other type, such as a plain
 // c.Toast, gets the neutral info glyph, not a spinner that claims work is
 // going on.
-func statusGlyph(c *ui.Context, p theme.Palette, kind string) {
-	size := theme.Scaled(c, statusToastGlyphSize)
+func statusGlyph(p theme.Palette, kind string) {
+	size := theme.Scaled(statusToastGlyphSize)
 	switch kind {
 	case StatusLoading.String():
-		ui.Spinner(c).FontSize(size).TextColor(p.TextMuted).Label("In progress")
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Spinner().Style(s.FontSize(size), s.TextColor(p.TextMuted)).Label("In progress")
 	case StatusSuccess.String():
-		ui.Icon(c, icons.CheckCircle).FontSize(size).TextColor(p.Success.Base)
+		// TODO(mygo 1.0): .TextColor(p.Success.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icons.CheckCircle).Style(s.FontSize(size), s.TextColor(p.Success.Base))
 	case StatusError.String():
-		ui.Icon(c, icons.XCircle).FontSize(size).TextColor(p.Danger.Base)
+		// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icons.XCircle).Style(s.FontSize(size), s.TextColor(p.Danger.Base))
 	default:
-		ui.Icon(c, icons.Info).FontSize(size).TextColor(p.TextMuted)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icons.Info).Style(s.FontSize(size), s.TextColor(p.TextMuted))
 	}
 }

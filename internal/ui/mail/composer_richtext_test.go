@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -764,7 +765,7 @@ func TestClickingALinkWhileComposingOpensNothing(t *testing.T) {
 	x := editor.Bounds.X + (start.X+end.X)/2
 	y := editor.Bounds.Y + start.Y + start.H/2
 	tt.Move(x, y)
-	if tt.Cursor() != ui.CursorPointer {
+	if tt.Cursor() != style.CursorPointer {
 		t.Fatalf("the pointer over the link is %v, want the link pointer; the click would miss", tt.Cursor())
 	}
 	tt.ClickAt(x, y)

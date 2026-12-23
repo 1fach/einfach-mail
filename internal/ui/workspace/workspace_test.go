@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -62,34 +63,34 @@ type testFeaturePane struct {
 	// folder is the open folder FolderTitle reports.
 	folder string
 	// extra builds more content in the pane.
-	extra func(c *ui.Context)
+	extra func()
 }
 
 // FolderTitle reports the open folder, as a Mail pane does.
 func (p *testFeaturePane) FolderTitle() string { return p.folder }
 
-func (p *testFeaturePane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
-	ui.Column(c.Key("test-nav-" + p.name)).Grow(1).Padding(8).Children(func() {
-		ui.Text(c, p.name+" sidebar")
+func (p *testFeaturePane) BuildNavigation(_ components.NavigationMode) {
+	ui.Column().Key("test-nav-"+p.name).Style(s.Grow(1), s.Padding(8)).Children(func() {
+		ui.Text(p.name + " sidebar")
 	})
 }
 
-func (p *testFeaturePane) BuildContent(c *ui.Context, _ components.NavigationMode) {
-	components.Page(c, components.PageSpec{
+func (p *testFeaturePane) BuildContent(_ components.NavigationMode) {
+	components.Page(components.PageSpec{
 		ID:    "test-pane-" + p.name,
 		Title: p.name + " Workspace",
 	}, func() {
-		ui.Text(c, "Session bound to "+p.args.Account.Profile.Label())
+		ui.Text("Session bound to " + p.args.Account.Profile.Label())
 		if p.extra != nil {
-			p.extra(c)
+			p.extra()
 		}
-		if ui.Button(c.Key("trigger-perm-"+p.name), "Request write permission").Clicked() {
+		ui.Button("Request write permission").Key("trigger-perm-" + p.name).OnClick(func() {
 			if p.name == "Mail" {
 				p.args.RequestPermission(appaccount.PermissionMailReadWrite)
 			} else {
 				p.args.RequestPermission(appaccount.PermissionCalendarReadWrite)
 			}
-		}
+		})
 	})
 }
 
@@ -501,8 +502,10 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 func TestWorkspaceDrawsEveryMenuInTheWindow(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
 	var got ui.MenuPresentation
-	tt := ui.NewTester(func(c *ui.Context) {
-		w.Build(c)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		w.Build()
+		// TODO(mygo 1.0): c.MenuPresentation is gone (SetMenuPresentation stays)
 		got = c.MenuPresentation()
 	}, 1280, 800)
 	tt.Frame()

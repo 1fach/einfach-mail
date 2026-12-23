@@ -9,11 +9,11 @@ import (
 )
 
 func TestPageCentersOneTitledColumnAndScrolls(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		Page(c, PageSpec{ID: "settings", Title: "Appearance", Description: "Choose how it looks."}, func() {
+	view := func() {
+		theme.Install(false)
+		Page(PageSpec{ID: "settings", Title: "Appearance", Description: "Choose how it looks."}, func() {
 			for i := range 40 {
-				ui.Textf(c.Key(i), "Setting %d", i)
+				ui.Textf("Setting %d", i).Key(i)
 			}
 		})
 	}
@@ -40,9 +40,9 @@ func TestPageCentersOneTitledColumnAndScrolls(t *testing.T) {
 }
 
 func TestPageNarrowsToTheWindow(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		Page(c, PageSpec{ID: "p", Title: "Accounts"}, func() { ui.Text(c, "Body") })
+	view := func() {
+		theme.Install(false)
+		Page(PageSpec{ID: "p", Title: "Accounts"}, func() { ui.Text("Body") })
 	}
 	tt := ui.NewTester(view, 400, 600)
 	body, ok := tt.Find("Body")

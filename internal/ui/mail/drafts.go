@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -31,11 +32,11 @@ type draftNotice struct {
 
 func (n draftNotice) visible() bool { return n.msg != "" }
 
-func (v *View) buildDraftNotice(c *ui.Context) {
+func (v *View) buildDraftNotice() {
 	if !v.draftNotice.visible() {
 		return
 	}
-	components.InfoBar(c, components.InfoBarSpec{
+	components.InfoBar(components.InfoBarSpec{
 		ID:              "mail-draft-notice",
 		Tone:            v.draftNotice.tone,
 		Message:         v.draftNotice.msg,
@@ -389,12 +390,15 @@ func (v *View) askDiscardDraft() {
 // buildDiscardDraftDialog asks before deleting a draft from the server. MyGo
 // focuses the last button that is not destructive, so Enter and Escape both
 // keep the draft. The title names no subject and no address.
-func (v *View) buildDiscardDraftDialog(c *ui.Context) {
+func (v *View) buildDiscardDraftDialog() {
 	cs := v.composer
 	if cs == nil || !cs.confirmDiscard {
 		return
 	}
-	switch ui.AlertDialogWith(c, &cs.confirmDiscard, "Discard this draft?",
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep cs.confirmDiscard in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&cs.confirmDiscard, "Discard this draft?",
 		"The draft is deleted from the server. This cannot be undone.",
 		ui.AlertButton{Label: "Keep editing"}, ui.AlertButton{Label: "Discard draft", Destructive: true}) {
 	case 1:
@@ -485,31 +489,29 @@ func (v *View) applyPendingDraft(pending *domainmail.PendingDraftCreation, err e
 // buildPendingDraftBanner explains an unresolved draft creation and offers its
 // two exits: check Drafts for the draft, or dismiss the notice after checking
 // by hand. id keys the banner, so the composer and the page can both show it.
-func (v *View) buildPendingDraftBanner(c *ui.Context, id string) {
+func (v *View) buildPendingDraftBanner(id string) {
 	if v.pendingDraft == nil {
 		return
 	}
-	p := theme.Of(c)
+	p := theme.Of()
 	msg := "A draft save may have created a draft on the server. Check Drafts before saving it again. The app does not retry it."
 	busy := v.draftBusy || (v.composer != nil && v.composer.inFlight)
-	ui.Column(c.Key(id)).
+	// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key(id).
 		Role(ui.RoleAlert).
 		Label(msg).
-		Padding(theme.SpaceM).
-		Gap(theme.SpaceS).
-		Background(p.Muted).
-		Border(1, p.Warning.Base).
-		Radius(theme.RadiusCard).
+		Style(s.Padding(theme.SpaceM), s.Gap(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Warning.Base), s.Radius(theme.RadiusCard)).
 		Children(func() {
-			ui.Text(c, msg)
-			ui.Text(c, "Started: "+v.pendingDraft.CreatedAt().Format(time.RFC3339)).
-				FontSize(theme.Caption(c)).
-				TextColor(p.TextMuted)
-			ui.Row(c).Gap(theme.SpaceS).Wrap().Children(func() {
-				ui.Button(c.Key(id+"-check"), "Check Drafts").
+			ui.Text(msg)
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Started: "+v.pendingDraft.CreatedAt().Format(time.RFC3339)).
+				Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
+			ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
+				ui.Button("Check Drafts").Key(id + "-check").
 					Disabled(busy || !v.draftWritesSupported()).
 					OnClick(v.recoverPendingDraft)
-				ui.Button(c.Key(id+"-dismiss"), "Dismiss notice").
+				ui.Button("Dismiss notice").Key(id + "-dismiss").
 					Disabled(busy).
 					OnClick(v.dismissPendingDraft)
 			})

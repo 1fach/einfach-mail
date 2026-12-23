@@ -3,10 +3,11 @@ package mail
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"sync/atomic"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -112,28 +113,30 @@ func (e *SignatureEditor) post(fn func()) {
 func (e *SignatureEditor) loaded() bool { return e.status != signatureLoading }
 
 // Build renders the signature card.
-func (e *SignatureEditor) Build(c *ui.Context) {
+func (e *SignatureEditor) Build() {
 	parsed, parseErr := domainmail.ParseSignature(e.draft)
 	editable := e.status == signatureReady || e.status == signatureSaving
 	dirty := parseErr == nil && parsed.Text() != e.saved.Text()
 	pad := func(build func()) func() {
-		return func() { ui.Column(c.Key("body")).Padding(theme.SpaceM, theme.SpaceL).Gap(theme.SpaceS).Children(build) }
+		return func() {
+			ui.Column().Key("body").Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceS)).Children(build)
+		}
 	}
-	components.InsetGroup(c, components.InsetGroupSpec{
+	components.InsetGroup(components.InsetGroupSpec{
 		ID:    "signature",
 		Label: "Email signature",
 		Rows: []components.InsetRow{
 			{ID: "header", Build: func() {
-				components.PreferenceRow(c, components.PreferenceRowSpec{
+				components.PreferenceRow(components.PreferenceRowSpec{
 					ID:          "row",
 					Title:       "Email signature",
 					Description: signatureHelpText,
 				})
 			}},
-			{ID: "field", Build: pad(func() { e.buildField(c, editable) })},
-			{ID: "status", Build: pad(func() { e.buildStatus(c, parsed, parseErr) })},
+			{ID: "field", Build: pad(func() { e.buildField(editable) })},
+			{ID: "status", Build: pad(func() { e.buildStatus(parsed, parseErr) })},
 			{ID: "save", Build: pad(func() {
-				ui.PrimaryButton(c.Key("signature-save"), "Save signature").
+				ui.PrimaryButton("Save signature").Key("signature-save").
 					Disabled(e.status != signatureReady || !dirty).
 					OnClick(e.save)
 			})},
@@ -141,52 +144,55 @@ func (e *SignatureEditor) Build(c *ui.Context) {
 	})
 }
 
-func (e *SignatureEditor) buildField(c *ui.Context, editable bool) {
-	ui.Field(c, "Signature", func() {
-		ui.TextArea(c.Key("signature-input"), &e.draft).
-			Placeholder(signatureFieldPlaceholder).
+func (e *SignatureEditor) buildField(editable bool) {
+	ui.Field("Signature", func() {
+		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep e.draft in a *ui.Signal and pass it
+		ui.TextArea(&e.draft).
+			Placeholder(signatureFieldPlaceholder).Key("signature-input").
 			Label("Signature").
-			Height(signatureFieldHeight).
+			Style(s.Height(signatureFieldHeight)).
 			Disabled(!editable)
 	})
 }
 
-func (e *SignatureEditor) buildStatus(c *ui.Context, parsed domainmail.Signature, parseErr error) {
-	p := theme.Of(c)
+func (e *SignatureEditor) buildStatus(parsed domainmail.Signature, parseErr error) {
+	p := theme.Of()
 	count := utf8.RuneCountInString(e.draft)
 	if parseErr == nil {
 		count = utf8.RuneCountInString(parsed.Text())
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case e.status == signatureLoading:
-		ui.Text(c, signatureLoadingMessage).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(signatureLoadingMessage).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
 		return
 	case e.status == signatureLoadFailed:
-		e.buildNotice(c, signatureLoadFailedMessage, theme.ToneError)
+		e.buildNotice(signatureLoadFailedMessage, theme.ToneError)
 		return
 	}
-	ui.Text(c, fmt.Sprintf(signatureCounterFormat, count, domainmail.MaxSignatureRunes)).
-		FontSize(theme.Caption(c)).
-		TextColor(p.TextMuted)
+	// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Textf(signatureCounterFormat, count, domainmail.MaxSignatureRunes).
+		Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
 	switch {
 	case errors.Is(parseErr, domainmail.ErrSignatureTooLong):
-		e.buildNotice(c, signatureTooLongMessage, theme.ToneError)
+		e.buildNotice(signatureTooLongMessage, theme.ToneError)
 	case parseErr != nil:
-		e.buildNotice(c, signatureInvalidMessage, theme.ToneError)
+		e.buildNotice(signatureInvalidMessage, theme.ToneError)
 	case e.notice != signatureNoNotice && e.noticeDraft == e.draft:
 		switch e.notice {
 		case signatureSaved:
-			e.buildNotice(c, signatureSavedMessage, theme.ToneSuccess)
+			e.buildNotice(signatureSavedMessage, theme.ToneSuccess)
 		case signatureRemoved:
-			e.buildNotice(c, signatureRemovedMessage, theme.ToneSuccess)
+			e.buildNotice(signatureRemovedMessage, theme.ToneSuccess)
 		case signatureSaveFailed:
-			e.buildNotice(c, signatureSaveFailedMessage, theme.ToneError)
+			e.buildNotice(signatureSaveFailedMessage, theme.ToneError)
 		}
 	}
 }
 
-func (e *SignatureEditor) buildNotice(c *ui.Context, message string, tone theme.Tone) {
-	components.InfoBar(c, components.InfoBarSpec{
+func (e *SignatureEditor) buildNotice(message string, tone theme.Tone) {
+	components.InfoBar(components.InfoBarSpec{
 		ID:              signatureNoticeKey,
 		Tone:            tone,
 		Message:         message,

@@ -33,7 +33,7 @@ type Options struct {
 	SkipInitialLoad bool
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// header strip hosts it, so the title bar leaves its own out.
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
 }
 
 // Layout is how the period is laid out.
@@ -58,13 +58,15 @@ const (
 
 func (s loadStatus) active() bool { return s == statusLoadingCache || s == statusSyncing }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // View is the Calendar feature pane. Its fields are owned by the UI thread.
 type View struct {
 	account           appaccount.ConnectedAccount
 	workflow          *appcalendar.CalendarWorkflow
 	requestPermission func(appaccount.PermissionRequest)
 	clock             components.LocalClock
-	sidebarToggle     func(c *ui.Context)
+	sidebarToggle     func()
 
 	// pendingToast is the status toast the next build shows. watchedComposer
 	// and watchedResponder are the dialogs the last build saw, so one that
@@ -512,7 +514,9 @@ func (v *View) showsToday() bool {
 	return ok && current.Start() == v.period.Start()
 }
 
-func (v *View) captureServices(c *ui.Context) {
+func (v *View) captureServices() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c.Services()
 	v.mu.Lock()
 	v.uiServices = svc

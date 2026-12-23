@@ -1,7 +1,5 @@
 package mail
 
-import "github.com/egoist/mygo/ui"
-
 // PopoutWindowControls are the actions a pop-out window's caption buttons run.
 // Close is a user close: the window's OnCloseRequest may veto it.
 type PopoutWindowControls interface {
@@ -21,7 +19,7 @@ type PopoutWindowOptions struct {
 	MinWidth, MinHeight int
 	// Build draws the window's content. The host applies the window's
 	// appearance, menu presentation and status toasts around it.
-	Build func(c *ui.Context, controls PopoutWindowControls)
+	Build func(controls PopoutWindowControls)
 	// OnCloseRequest runs when the user closes the window. Returning false
 	// keeps it open. A close the view asks for through PopoutWindow.Close does
 	// not ask.

@@ -1,10 +1,13 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// UITheme returns a MyGo theme built from the palette. Widgets that read
+	// c.Theme() take their colors, corner radius, spacing unit, font size and
+	// focus ring from it.
+)
 
-// UITheme returns a MyGo theme built from the palette. Widgets that read
-// c.Theme() take their colors, corner radius, spacing unit, font size and
-// focus ring from it.
 func (p Palette) UITheme() *ui.Theme {
 	t := ui.LightTheme()
 	if p.Dark {
@@ -38,7 +41,8 @@ func (p Palette) UITheme() *ui.Theme {
 // Of returns the palette of the theme the view is built with, so a component
 // follows the light or dark appearance of the window, or of the [ui.Themed]
 // region it sits in.
-func Of(c *ui.Context) Palette {
+func Of() Palette {
+	c := ui.Current()
 	return For(c.Theme().Dark)
 }
 
@@ -51,18 +55,21 @@ func Of(c *ui.Context) Palette {
 // When translucent is true and the window shows a vibrancy material
 // (Context.Vibrancy), the root is made transparent so that the material shows
 // behind the navigation surface. Content panes stay opaque.
-func Install(c *ui.Context, translucent bool) Palette {
-	p := Of(c)
-	c.SetTheme(p.UITheme().WithPreferences(textSize(c)))
-	if Translucent(c, translucent) {
-		c.Root().Background(ui.Transparent)
+func Install(translucent bool) Palette {
+	c := ui.Current()
+	p := Of()
+	c.SetTheme(p.UITheme().WithPreferences(textSize()))
+	if Translucent(translucent) {
+		c.Root().Style(s.Background(s.Transparent))
 	}
 	return p
 }
 
 // Translucent reports whether the navigation surface should let the window's
 // vibrancy material show: the user enabled it and the window has a material.
-func Translucent(c *ui.Context, enabled bool) bool {
+func Translucent(enabled bool) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	return enabled && c.Vibrancy()
 }
 
@@ -70,7 +77,7 @@ func Translucent(c *ui.Context, enabled bool) bool {
 // material: the Navigation color at [NavigationTintOpacity], so the material
 // shows through while the text stays readable. Without a material use the
 // opaque Navigation field.
-func (p Palette) NavigationTint() ui.Color {
+func (p Palette) NavigationTint() s.Color {
 	return p.Navigation.Alpha(NavigationTintOpacity)
 }
 
@@ -105,12 +112,12 @@ func (t Tone) String() string {
 type StatusColors struct {
 	// Background is a light tint of the tone, drawn behind the message.
 	// It is translucent; composite it over the surface it sits on.
-	Background ui.Color
+	Background s.Color
 	// Border and Icon are the full-strength tone.
-	Border ui.Color
-	Icon   ui.Color
+	Border s.Color
+	Icon   s.Color
 	// Text is the primary text color, which keeps its contrast on the tint.
-	Text ui.Color
+	Text s.Color
 }
 
 // StatusColors returns the colors for tone. An unknown tone reads as
@@ -136,6 +143,7 @@ func (p Palette) StatusColors(tone Tone) StatusColors {
 
 // textSize is the part of the desktop's preferences the app follows: the text
 // size. The accent and the high contrast setting stay with the Fluent palette.
-func textSize(c *ui.Context) ui.Preferences {
+func textSize() ui.Preferences {
+	c := ui.Current()
 	return ui.Preferences{TextScale: c.Preferences().TextScale}
 }

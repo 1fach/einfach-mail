@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainshared "einfach-mail/internal/domain/shared"
@@ -77,7 +78,7 @@ func (v *View) selectsAmong(events []displayEvent) bool {
 // buildAllDayMore builds the "+N more" control of the day at index d and the
 // list of the day's all-day events it opens. A day that fits the cap has
 // neither, and drops a list left open.
-func (v *View) buildAllDayMore(c *ui.Context, agenda periodAgenda, d int, p theme.Palette) {
+func (v *View) buildAllDayMore(agenda periodAgenda, d int, p theme.Palette) {
 	day := agenda.days[d]
 	hidden := agenda.hiddenAllDayCount(day)
 	if hidden == 0 {
@@ -85,7 +86,7 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda periodAgenda, d int, p them
 		return
 	}
 	selected := v.hidesSelected(agenda, day)
-	v.buildMoreControl(c, moreControl{
+	v.buildMoreControl(moreControl{
 		date: day.date, hidden: hidden, events: agenda.allDay(day), selected: selected, tabStop: true,
 		label:     moreLabel(hidden, "all-day events", day.date, selected),
 		listLabel: "All-day events on " + dateLabel(day.date),
@@ -94,73 +95,80 @@ func (v *View) buildAllDayMore(c *ui.Context, agenda periodAgenda, d int, p them
 
 // buildMoreControl builds the control that opens a day's list of events, which
 // it keeps keyboard focus on when the list closes.
-func (v *View) buildMoreControl(c *ui.Context, more moreControl, p theme.Palette) {
+func (v *View) buildMoreControl(more moreControl, p theme.Palette) {
 	open := v.moreOpen(more.date)
-	control := ui.ButtonBase(c.Key("all-day-more-"+dateKey(more.date))).
+	control := ui.ButtonBase().Key("all-day-more-"+dateKey(more.date)).
 		Label(more.label).
 		TabStop(more.tabStop).
 		AccessSelected(more.selected).
-		Height(theme.Scaled(c, allDayChipHeight)-theme.SpaceXXS).
-		Margin(0, 1).
-		Padding(theme.SpaceXXS, theme.SpaceXS).
-		Radius(theme.RadiusControl).
-		AlignItems(ui.Center)
+		Style(s.Height(theme.Scaled(allDayChipHeight)-theme.SpaceXXS), s.Margin(0, 1), s.Padding(theme.SpaceXXS, theme.SpaceXS), s.Radius(theme.RadiusControl), s.Align(s.Center))
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case more.selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		control.Background(p.Primary)
 	case control.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		control.Background(p.ListHover)
 	}
-	if control.Clicked() {
+	// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	control.OnClick(func() {
 		*open = !*open
-	}
+	})
 	control.Children(func() {
-		text := ui.Text(c, "+"+strconv.Itoa(more.hidden)+" more").FontSize(theme.Caption(c)).Bold().SingleLine()
+		text := ui.Text("+"+strconv.Itoa(more.hidden)+" more").Style(s.FontSize(theme.Caption()), s.FontWeight(s.Bold), s.SingleLine(true))
 		if more.selected {
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			text.TextColor(p.OnPrimary)
 		} else {
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			text.TextColor(p.TextAccent)
 		}
 	})
-	glass := components.GlassMenuOptions(c)
-	ui.PopoverBase(c, control, open, func(panel ui.Element) {
+	glass := components.GlassMenuOptions()
+	ui.PopoverBase(control, open, func(panel ui.Element) {
 		// The list is frosted glass like every menu, but a list of events: its
 		// own width, with the menu panel's minimum width lifted.
 		glass.Panel(panel)
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 		panel.Margin(theme.SpaceXXS, 0, 0, 0).MinWidth(0).
-			Width(theme.Scaled(c, allDayListWidth)).Label(more.listLabel)
-		v.buildAllDayList(c, more.events, open, p)
+			Width(theme.Scaled(allDayListWidth)).Label(more.listLabel)
+		v.buildAllDayList(more.events, open, p)
 	})
 }
 
 // buildAllDayList lists a day's all-day events. Choosing one selects it,
 // as a click on a chip does, and closes the list; choosing the selected one
 // opens it.
-func (v *View) buildAllDayList(c *ui.Context, events []displayEvent, open *bool, p theme.Palette) {
-	ui.Scroll(c.Key("all-day-list")).MaxHeight(theme.Scaled(c, allDayListMaxHeight)).Children(func() {
-		ui.Column(c).Gap(theme.SpaceXXS).Children(func() {
+func (v *View) buildAllDayList(events []displayEvent, open *bool, p theme.Palette) {
+	ui.ScrollView().Key("all-day-list").Style(s.MaxHeight(theme.Scaled(allDayListMaxHeight))).Children(func() {
+		ui.Column().Style(s.Gap(theme.SpaceXXS)).Children(func() {
 			for _, event := range events {
 				key := event.key
 				selected := v.isSelected(key)
-				row := ui.ButtonBase(c.Key("all-day-list-card-"+eventKey(key))).
+				row := ui.ButtonBase().Key("all-day-list-card-"+eventKey(key)).
 					Label(eventAccessibleLabel(event)).
 					AccessSelected(selected).
-					Radius(theme.RadiusControl).
-					Padding(theme.SpaceXS, theme.SpaceS).
+					Style(s.Radius(theme.RadiusControl), s.Padding(theme.SpaceXS, theme.SpaceS)).
 					OnClick(func() {
 						*open = false
 						v.chooseAllDayEvent(key)
 					})
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				switch {
 				case selected:
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(v.colorsOf(event, p).SelectedFill)
 				case row.Hovered():
+					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					row.Background(p.ListHover)
 				}
 				row.Children(func() {
-					ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-						v.buildCalendarDot(c, event, selected, p)
-						v.buildChipTitle(c, event, selected, p)
+					ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Children(func() {
+						v.buildCalendarDot(event, selected, p)
+						v.buildChipTitle(event, selected, p)
 					})
 				})
 			}

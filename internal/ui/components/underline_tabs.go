@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -46,20 +47,22 @@ type UnderlineTabsSpec struct {
 // UnderlineTabs builds the tab list and returns it, so its Changed reports a new
 // choice. A click chooses a tab, and the arrows, Home and End move the choice
 // while one has the keyboard focus. The tabs are one stop of Tab.
-func UnderlineTabs(c *ui.Context, s UnderlineTabsSpec) ui.Element {
-	p := theme.Of(c)
+func UnderlineTabs(s UnderlineTabsSpec) ui.Element {
+	p := theme.Of()
 	chosen := s.Selected
 	if chosen == nil {
 		chosen = new(int)
 	}
-	tabs := ui.TabsBase(c.Key(s.ID), chosen, len(s.Tabs))
+	tabs := ui.TabsBase(chosen).Key(s.ID)
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
 	tabs.List.
 		Label(s.Label).
-		AlignItems(ui.End).
+		AlignItems(style.End).
 		Gap(underlineTabGap).
 		Children(func() {
 			for i, tab := range s.Tabs {
-				underlineTab(c, p, tabs, i, tab, *chosen == i)
+				underlineTab(p, tabs, i, tab, *chosen == i)
 			}
 		})
 	return tabs.List
@@ -72,10 +75,11 @@ func (t UnderlineTab) description() string {
 	return t.Description
 }
 
-func underlineTab(c *ui.Context, p theme.Palette, tabs ui.TabsParts, i int, tab UnderlineTab, selected bool) {
-	el := tabs.Tab(i).
+func underlineTab(p theme.Palette, tabs ui.TabsParts, i int, tab UnderlineTab, selected bool) {
+	// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
+	el := tabs.Tab().
 		Label(tab.Label).
-		Height(theme.Scaled(c, theme.ControlHeight)).
+		Height(theme.Scaled(theme.ControlHeight)).
 		PaddingX(theme.SpaceXXS).
 		Disabled(tab.Disabled)
 	if d := tab.description(); d != "" {
@@ -91,22 +95,24 @@ func underlineTab(c *ui.Context, p theme.Palette, tabs ui.TabsParts, i int, tab 
 	}
 	el.Children(func() {
 		// The label sits above the bar, which runs the full width of the tab.
-		ui.Column(c).Fill().AlignItems(ui.Stretch).Justify(ui.SpaceBetween).PaddingTop(theme.SpaceS - theme.SpaceXXS).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.SpaceXS + theme.SpaceXXS).Children(func() {
-				text := ui.Text(c, tab.Label).SingleLine().FontSize(theme.Body(c)).TextColor(ink)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Justify(style.SpaceBetween), style.Padding(theme.SpaceS-theme.SpaceXXS, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.SpaceXS+theme.SpaceXXS)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				text := ui.Text(tab.Label).Style(style.SingleLine(true), style.FontSize(theme.Body()), style.TextColor(ink))
 				if selected {
+					// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 					text.Bold()
 				}
 				if tab.HasUnread {
-					ui.Box(c).
-						Size(underlineDotSize, underlineDotSize).
-						Radius(theme.RadiusPill).
-						Background(p.Primary).
-						PassThrough()
+					// TODO(mygo 1.0): .Background(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().
+						Style(style.Width(underlineDotSize), style.Height(underlineDotSize), style.Radius(theme.RadiusPill), style.Background(p.Primary)).
+						PassThrough(true)
 				}
 			})
-			bar := ui.Box(c).Height(underlineBarHeight).Radius(theme.RadiusPill)
+			bar := ui.Box().Style(style.Height(underlineBarHeight), style.Radius(theme.RadiusPill))
 			if selected {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				bar.Background(p.Primary)
 			}
 		})

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -41,15 +42,12 @@ type TitleBarSpec struct {
 // Minimize and Maximize take a neutral wash on hover and Close alone turns red
 // with a white glyph. The Maximize button is marked as the window's maximize
 // button so Windows 11 can show its snap layouts over it.
-func TitleBar(c *ui.Context, s TitleBarSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Row(c.Key(s.ID)).
-		Height(theme.Scaled(c, theme.TitleBarHeight)).
-		Shrink(0).
-		AlignItems(ui.Center).
-		Background(p.Chrome).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+func TitleBar(s TitleBarSpec) ui.Element {
+	p := theme.Of()
+	// TODO(mygo 1.0): .Background(p.Chrome) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Row().Key(s.ID).
+		Style(style.Height(theme.Scaled(theme.TitleBarHeight)), style.NoShrink(true), style.Align(style.Center), style.Background(p.Chrome), style.BorderColor(p.Divider), style.BorderWidth(0, 0, 1, 0)).
 		Role(ui.RoleBanner).
 		// The label differs from the title it holds, so a screen reader does
 		// not read the title twice.
@@ -58,24 +56,19 @@ func TitleBar(c *ui.Context, s TitleBarSpec) ui.Element {
 		Children(func() {
 			titleInset := theme.SpaceXL - theme.SpaceXS
 			if s.Leading != nil {
-				ui.Row(c.Key("leading")).Shrink(0).AlignItems(ui.Center).PaddingStart(theme.SpaceS).Children(s.Leading)
+				ui.Row().Key("leading").Style(style.NoShrink(true), style.Align(style.Center), style.PaddingStart(theme.SpaceS)).Children(s.Leading)
 				titleInset = theme.SpaceS
 			}
-			ui.Text(c, s.Title).
-				Grow(1).
-				MinWidth(0).
-				SingleLine().
-				MarginStart(titleInset).
-				FontSize(theme.Body(c)).
-				Bold().
-				TextColor(p.Text)
-			captionButton(c, p, captionSpec{key: "minimize", label: "Minimize", icon: icons.WindowMinimize, onClick: s.OnMinimize})
+			// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s.Title).
+				Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.MarginStart(titleInset), style.FontSize(theme.Body()), style.FontWeight(style.Bold), style.TextColor(p.Text))
+			captionButton(p, captionSpec{key: "minimize", label: "Minimize", icon: icons.WindowMinimize, onClick: s.OnMinimize})
 			if s.Maximized {
-				captionButton(c, p, captionSpec{key: "maximize", label: "Restore", icon: icons.WindowRestore, onClick: s.OnRestore, maximize: true})
+				captionButton(p, captionSpec{key: "maximize", label: "Restore", icon: icons.WindowRestore, onClick: s.OnRestore, maximize: true})
 			} else {
-				captionButton(c, p, captionSpec{key: "maximize", label: "Maximize", icon: icons.WindowMaximize, onClick: s.OnMaximize, maximize: true})
+				captionButton(p, captionSpec{key: "maximize", label: "Maximize", icon: icons.WindowMaximize, onClick: s.OnMaximize, maximize: true})
 			}
-			captionButton(c, p, captionSpec{key: "close", label: "Close", icon: icons.Close, onClick: s.OnClose, close: true})
+			captionButton(p, captionSpec{key: "close", label: "Close", icon: icons.Close, onClick: s.OnClose, close: true})
 		})
 }
 
@@ -88,29 +81,34 @@ type captionSpec struct {
 	maximize, close bool
 }
 
-func captionButton(c *ui.Context, p theme.Palette, s captionSpec) {
-	btn := ui.ButtonBase(c.Key(s.key)).
+func captionButton(p theme.Palette, s captionSpec) {
+	// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+	btn := ui.ButtonBase().Key(s.key).
 		Label(s.label).
 		Tooltip(s.label).
-		Width(theme.Scaled(c, theme.CaptionButtonWidth)).
-		Height(theme.Scaled(c, theme.TitleBarHeight)).
-		Shrink(0).
-		Padding(0)
+		Width().
+		Style(style.Height(theme.Scaled(theme.TitleBarHeight)), style.NoShrink(true), style.Padding(0))
 	if s.maximize {
 		btn.MaximizeButton()
 	}
 	glyph := p.Text
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
 	switch {
 	case s.close && (btn.Hovered() || btn.Pressed()):
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.CaptionClose)
 		glyph = p.OnCaptionClose
 	case btn.Hovered() || btn.Pressed():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		btn.Background(p.Active)
 	}
 	if s.onClick != nil {
 		btn.OnClick(s.onClick)
 	}
 	btn.Children(func() {
-		ui.Icon(c, s.icon).FontSize(theme.Scaled(c, captionGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
+		// TODO(mygo 1.0): .TextColor(glyph) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(s.icon).Style(style.FontSize(theme.Scaled(captionGlyphSize)), style.TextColor(glyph), style.Margin(0, style.AutoMargin))
 	})
 }

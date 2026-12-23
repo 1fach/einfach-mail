@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -30,14 +31,14 @@ func (v *View) notify(spec components.StatusToastSpec) {
 
 // flushToast announces the results that finished since the last build and shows
 // the newest status toast. It runs at the start of a build, on the UI thread.
-func (v *View) flushToast(c *ui.Context) {
+func (v *View) flushToast() {
 	v.announceFeedback()
 	spec := v.pendingToast
 	if spec == nil {
 		return
 	}
 	v.pendingToast = nil
-	components.ShowStatusToast(c, *spec)
+	components.ShowStatusToast(*spec)
 }
 
 // syncOnRequest syncs because the person asked to, which is the one sync whose
@@ -87,15 +88,15 @@ func (v *View) loadingInPlace() bool { return v.status.active() && len(v.events)
 
 // buildLoadingSpinner is the quiet spinner over an empty grid that is loading.
 // It lets the pointer through, so the slots under it keep their menus.
-func (v *View) buildLoadingSpinner(c *ui.Context, top float32) {
+func (v *View) buildLoadingSpinner(top float32) {
 	if !v.loadingInPlace() {
 		return
 	}
-	p := theme.Of(c)
-	ui.Row(c.Key("calendar-loading")).Absolute().Top(top).Left(0).Right(0).
-		Justify(ui.Center).AlignItems(ui.Center).Gap(theme.SpaceS).PassThrough().
+	p := theme.Of()
+	ui.Row().Key("calendar-loading").Style(s.Position(s.Absolute), s.Top(top), s.Left(0), s.Right(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(theme.SpaceS)).PassThrough(true).
 		Role(ui.RoleStatus).Label(loadingEventsLabel).Children(func() {
-		ui.Spinner(c).Label(loadingEventsLabel).PassThrough()
-		ui.Text(c, loadingEventsLabel).FontSize(theme.Caption(c)).TextColor(p.TextMuted).PassThrough()
+		ui.Spinner().Label(loadingEventsLabel).PassThrough(true)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(loadingEventsLabel).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted)).PassThrough(true)
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -101,11 +102,12 @@ func TestFormatLinkPreviewCutsALongPathInTheMiddleKeepingItsEnd(t *testing.T) {
 
 type linkPillApp struct{ link LinkPreview }
 
-func (a *linkPillApp) view(c *ui.Context) {
-	p := theme.Install(c, false)
-	ui.Column(c).Fill().Background(p.Content).Children(func() {
-		ui.Text(c, "Message body")
-		LinkStatusPill(c, "link", a.link)
+func (a *linkPillApp) view() {
+	p := theme.Install(false)
+	// TODO(mygo 1.0): .Background(p.Content) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.Content)).Children(func() {
+		ui.Text("Message body")
+		LinkStatusPill("link", a.link)
 	})
 }
 
@@ -249,7 +251,7 @@ func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 
 // isInk reports whether a pixel is text, not the pill fill behind it, in light
 // and dark alike.
-func isInk(got color.RGBA, fill ui.Color) bool {
+func isInk(got color.RGBA, fill style.Color) bool {
 	diff := func(a, b uint8) int {
 		if a > b {
 			return int(a - b)

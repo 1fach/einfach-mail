@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -52,8 +53,8 @@ func NavigationModeFor(windowWidth float32) NavigationMode {
 }
 
 // Width returns the width the rail and the sidebar take from the window.
-func (m NavigationMode) Width(c *ui.Context) float32 {
-	rail := theme.Scaled(c, RailWidth)
+func (m NavigationMode) Width() float32 {
+	rail := theme.Scaled(RailWidth)
 	if m == NavExpanded {
 		return rail + ExpandedPaneWidth
 	}
@@ -62,8 +63,8 @@ func (m NavigationMode) Width(c *ui.Context) float32 {
 
 // ContentWidth returns the width left beside the rail and the sidebar in a
 // window windowWidth wide, with the sidebar shown where the window has room.
-func ContentWidth(c *ui.Context, windowWidth float32) float32 {
-	return windowWidth - NavigationModeFor(windowWidth).Width(c)
+func ContentWidth(windowWidth float32) float32 {
+	return windowWidth - NavigationModeFor(windowWidth).Width()
 }
 
 // ShellSpec describes the application shell: a title bar across the top, and
@@ -90,41 +91,44 @@ type ShellSpec struct {
 // Shell builds the application shell and returns the navigation mode it chose
 // from the window width and SidebarCollapsed. The sidebar is a labeled
 // navigation landmark and the content pane the main landmark.
-func Shell(c *ui.Context, s ShellSpec) NavigationMode {
+func Shell(s ShellSpec) NavigationMode {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, _ := c.Size()
 	mode := NavigationModeFor(width)
 	if mode == NavExpanded && s.SidebarCollapsed {
 		mode = NavCollapsed
 	}
-	p := theme.Of(c)
+	p := theme.Of()
 	navFill := p.Navigation
-	if theme.Translucent(c, s.TranslucentNav) {
+	if theme.Translucent(s.TranslucentNav) {
 		navFill = p.NavigationTint()
 	}
 
-	ui.Column(c.Key("shell")).Fill().Children(func() {
+	ui.Column().Key("shell").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		if s.TitleBar != nil {
 			s.TitleBar(mode)
 		}
-		ui.Row(c.Key("shell-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Row().Key("shell-body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 			if s.Rail != nil {
 				s.Rail()
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.Navigation != nil && mode == NavExpanded {
-				ui.Column(c.Key("shell-navigation")).
-					Width(ExpandedPaneWidth).
-					Shrink(0).
-					Background(navFill).
-					BorderWidth(0, 1, 0, 0).
-					BorderColor(p.Divider).
+				// TODO(mygo 1.0): Width reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				// TODO(mygo 1.0): .Background(navFill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+				ui.Column().Key("shell-navigation").
+					Width().
+					Style(style.NoShrink(true), style.Background(navFill), style.BorderColor(p.Divider), style.BorderWidth(0, 1, 0, 0)).
 					Role(ui.RoleNavigation).
 					Label("Navigation").
 					Children(func() { s.Navigation(mode) })
 			}
-			ui.Column(c.Key("shell-content")).
-				Grow(1).
-				MinWidth(0).
-				Background(p.Content).
+			// TODO(mygo 1.0): .Background(p.Content) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key("shell-content").
+				Style(style.Grow(1), style.MinWidth(0), style.Background(p.Content)).
 				Role(ui.RoleMain).
 				Children(func() {
 					if s.Content != nil {

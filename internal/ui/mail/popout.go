@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainmail "einfach-mail/internal/domain/mail"
@@ -237,15 +238,15 @@ func (v *View) composerWindowClosed(win PopoutWindow) {
 
 // buildComposerWindow is the content of the composer window: the caption-only
 // title bar over the composer, and the composer's dialogs.
-func (v *View) buildComposerWindow(c *ui.Context, controls PopoutWindowControls) {
+func (v *View) buildComposerWindow(controls PopoutWindowControls) {
 	if v.isClosed() || v.composerWindow == nil {
 		return
 	}
-	ui.Column(c.Key("mail-composer-window")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		components.TitleBar(c, popoutTitleBar("composer-title-bar", controls))
-		v.buildComposerPane(c, false)
+	ui.Column().Key("mail-composer-window").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		components.TitleBar(popoutTitleBar("composer-title-bar", controls))
+		v.buildComposerPane(false)
 	})
-	v.buildComposerDialogs(c)
+	v.buildComposerDialogs()
 	v.refreshPopouts(true)
 }
 
@@ -296,7 +297,7 @@ func (v *View) popOutReader() {
 		title = "(No subject)"
 	}
 	opts := popoutWindowOptions(title)
-	opts.Build = func(c *ui.Context, controls PopoutWindowControls) { v.buildReaderWindow(c, controls, pr) }
+	opts.Build = func(controls PopoutWindowControls) { v.buildReaderWindow(controls, pr) }
 	opts.OnClosed = func() { v.readerWindowClosed(pr) }
 	win, renderer, err := host.OpenWindow(opts)
 	if err != nil {
@@ -377,23 +378,23 @@ func (v *View) detachPoppedReader(pr *poppedReaderState) {
 // buildReaderWindow is the content of the reader window: the caption-only title
 // bar over the message, with the dialogs its actions open. It builds on the
 // window's own surface.
-func (v *View) buildReaderWindow(c *ui.Context, controls PopoutWindowControls, pr *poppedReaderState) {
+func (v *View) buildReaderWindow(controls PopoutWindowControls, pr *poppedReaderState) {
 	if v.isClosed() || pr.closed {
 		return
 	}
-	p := theme.Of(c)
-	clock := v.frameClock(c)
+	p := theme.Of()
+	clock := v.frameClock()
 	v.runOn(pr, func() {
-		ui.Column(c.Key("mail-reader-window")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-			components.TitleBar(c, popoutTitleBar("reader-title-bar", controls))
-			v.buildMessageReaderPane(c, clock, false, p)
+		ui.Column().Key("mail-reader-window").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+			components.TitleBar(popoutTitleBar("reader-title-bar", controls))
+			v.buildMessageReaderPane(clock, false, p)
 		})
 		if v.dialogSurface == pr {
-			v.buildMessagePickerModal(c)
-			v.buildCategoryPickerModal(c)
-			v.buildPermanentDeleteDialog(c)
+			v.buildMessagePickerModal()
+			v.buildCategoryPickerModal()
+			v.buildPermanentDeleteDialog()
 		}
-		v.buildOpenAttachmentConfirmDialog(c)
+		v.buildOpenAttachmentConfirmDialog()
 	})
 	v.refreshPopouts(true)
 }

@@ -98,7 +98,7 @@ func (r *popoutRig) openWindow(t *testing.T, opts uimail.PopoutWindowOptions) (u
 func popoutOptions() uimail.PopoutWindowOptions {
 	return uimail.PopoutWindowOptions{
 		Title: "Synthetic", Width: 960, Height: 760, MinWidth: 560, MinHeight: 480,
-		Build: func(*ui.Context, uimail.PopoutWindowControls) {},
+		Build: func(uimail.PopoutWindowControls) {},
 	}
 }
 
@@ -165,7 +165,7 @@ func TestPopoutCaptionCloseAsksTheViewAndHonoursTheVeto(t *testing.T) {
 func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOptions) func() uimail.PopoutWindowControls {
 	t.Helper()
 	var controls uimail.PopoutWindowControls
-	opts.Build = func(_ *ui.Context, c uimail.PopoutWindowControls) { controls = c }
+	opts.Build = func(c uimail.PopoutWindowControls) { controls = c }
 	return func() uimail.PopoutWindowControls {
 		if controls == nil {
 			tt := ui.NewTester(rig.contentOf(t, len(rig.natives)-1), 400, 300)
@@ -179,7 +179,7 @@ func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOpti
 }
 
 // contentOf is the build function of the nth window.
-func (r *popoutRig) contentOf(t *testing.T, n int) func(c *ui.Context) {
+func (r *popoutRig) contentOf(t *testing.T, n int) func() {
 	t.Helper()
 	if n < 0 || n >= len(r.host.snapshot())+len(r.natives) {
 		t.Fatalf("no window %d", n)
@@ -213,6 +213,7 @@ func TestPopoutHandleFocusesAndInvalidatesTheNativeWindow(t *testing.T) {
 	rig := newPopoutRig()
 	win, _ := rig.openWindow(t, popoutOptions())
 	win.Focus()
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	win.Invalidate()
 	if n := rig.natives[0]; n.focused != 1 || n.invalidated != 1 {
 		t.Errorf("focused=%d invalidated=%d, want 1 and 1", n.focused, n.invalidated)
@@ -316,10 +317,10 @@ func TestPopoutWindowShowsStatusToasts(t *testing.T) {
 	rig := newPopoutRig()
 	opts := popoutOptions()
 	shown := false
-	opts.Build = func(c *ui.Context, _ uimail.PopoutWindowControls) {
+	opts.Build = func(_ uimail.PopoutWindowControls) {
 		if !shown {
 			shown = true
-			components.ShowStatusToast(c, components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic toast."})
+			components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic toast."})
 		}
 	}
 	rig.openWindow(t, opts)
@@ -334,10 +335,12 @@ func TestPopoutWindowShowsStatusToasts(t *testing.T) {
 func TestPopoutBuildAppliesTheAppearanceAndMenusAroundTheContent(t *testing.T) {
 	rig := newPopoutRig()
 	applied, built := 0, 0
-	rig.host.appearance = func(*ui.Context) { applied++ }
+	rig.host.appearance = func() { applied++ }
 	opts := popoutOptions()
-	opts.Build = func(c *ui.Context, _ uimail.PopoutWindowControls) {
+	opts.Build = func(_ uimail.PopoutWindowControls) {
+		c := ui.Current()
 		built++
+		// TODO(mygo 1.0): c.MenuPresentation is gone (SetMenuPresentation stays)
 		if c.MenuPresentation() != ui.PopoverMenus {
 			t.Error("the window content builds without in-window menus")
 		}

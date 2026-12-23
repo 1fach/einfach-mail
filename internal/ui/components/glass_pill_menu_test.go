@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/icons"
@@ -20,26 +21,27 @@ type pillMenuApp struct {
 	clicks   int
 }
 
-func (a *pillMenuApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Padding(theme.SpaceXL).Children(func() {
-		ui.Row(c.Key("row")).Children(func() {
-			GlassPillGroup(c, "more", "More actions",
+func (a *pillMenuApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
+		ui.Row().Key("row").Children(func() {
+			GlassPillGroup("more", "More actions",
 				GlassPillAction{
 					ID: "more", Label: "More", Icon: icons.More, Disabled: a.disabled,
 					OnClick: func() { a.clicks++ },
 					Menu: func(m *ui.Menu) {
-						if m.Item("Copy to…").Chosen() {
+						// TODO(mygo 1.0): this handler changes a.chosen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+						m.Item("Copy to…").OnClick(func() {
 							a.chosen = append(a.chosen, "copy")
-						}
+						})
 						m.Separator()
-						if m.Item("Remove").Danger().Chosen() {
+						m.Item("Remove").Danger().OnClick(func() {
 							a.chosen = append(a.chosen, "remove")
-						}
+						})
 					},
 				},
 			)
-			GlassIconButton(c, GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin})
+			GlassIconButton(GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin})
 		})
 	})
 }
@@ -100,23 +102,23 @@ func TestGlassIconButtonTurnsItsGlyphOnlyWhileSpinning(t *testing.T) {
 }
 
 type toastCloseApp struct {
-	pending []func(c *ui.Context)
+	pending []func()
 	closed  int
 }
 
-func (a *toastCloseApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *toastCloseApp) view() {
+	theme.Install(false)
 	for _, fn := range a.pending {
-		fn(c)
+		fn()
 	}
 	a.pending = nil
-	ui.Column(c).Fill().Children(func() { ui.Text(c, "Workspace") })
-	FeedbackHost(c)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.Text("Workspace") })
+	FeedbackHost()
 }
 
 func (a *toastCloseApp) show(tt *ui.Tester, spec StatusToastSpec) {
 	spec.OnClose = func() { a.closed++ }
-	a.pending = append(a.pending, func(c *ui.Context) { ShowStatusToast(c, spec) })
+	a.pending = append(a.pending, func() { ShowStatusToast(spec) })
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 }

@@ -73,9 +73,9 @@ func TestInlineComposerHasNoPopOutWithoutAHost(t *testing.T) {
 func TestInlineComposerFillsTheCompactPaneWithTheSidebarToggle(t *testing.T) {
 	h := newPopoutHarness(t)
 	built := 0
-	h.view.opts.BuildSidebarToggle = func(c *ui.Context) {
+	h.view.opts.BuildSidebarToggle = func() {
 		built++
-		ui.Button(c.Key("test-sidebar-toggle"), "Sidebar").Label("Sidebar toggle")
+		ui.Button("Sidebar").Key("test-sidebar-toggle").Label("Sidebar toggle")
 	}
 	h.tt.SetSize(640, 720)
 	h.tt.Frame()

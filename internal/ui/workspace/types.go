@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
@@ -55,8 +56,8 @@ func (d Destination) navID() string {
 // FeaturePane is a pluggable destination view mounted inside the Workspace
 // content area (such as the Mail and Calendar views).
 type FeaturePane interface {
-	BuildContent(c *ui.Context, mode components.NavigationMode)
-	BuildNavigation(c *ui.Context, mode components.NavigationMode)
+	BuildContent(mode components.NavigationMode)
+	BuildNavigation(mode components.NavigationMode)
 	CanNavigateAway() bool
 	Close()
 }
@@ -79,7 +80,7 @@ type FeatureViewArgs struct {
 	ToggleSidebar func()
 	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
 	// header strip hosts it (see [SidebarToggleOwner]).
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
 	// PopoutHost opens the composer and the open message in windows of their
 	// own. Nil leaves Pop out out.
 	PopoutHost uimail.PopoutWindowHost
@@ -149,30 +150,30 @@ type placeholderPane struct {
 	account appaccount.ConnectedAccount
 }
 
-func (p *placeholderPane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
-	ui.Column(c.Key("placeholder-nav")).Grow(1).Padding(theme.SpaceM).Children(func() {
-		ui.Text(c, p.kind.String()).Bold()
+func (p *placeholderPane) BuildNavigation(_ components.NavigationMode) {
+	ui.Column().Key("placeholder-nav").Style(s.Grow(1), s.Padding(theme.SpaceM)).Children(func() {
+		ui.Text(p.kind.String()).Style(s.FontWeight(s.Bold))
 	})
 }
 
-func (p *placeholderPane) BuildContent(c *ui.Context, _ components.NavigationMode) {
+func (p *placeholderPane) BuildContent(_ components.NavigationMode) {
 	summary := uiaccount.MailAccessSummary(p.account.Profile.Capabilities().Mail())
 	note := "Mail view is not configured."
 	if p.kind == DestinationCalendar {
 		summary = uiaccount.CalendarActionsSummary(p.account.Profile.Capabilities().Calendar())
 		note = "Calendar view is not configured."
 	}
-	components.Page(c, components.PageSpec{
+	components.Page(components.PageSpec{
 		ID:          "placeholder-" + p.kind.navID(),
 		Title:       p.kind.String(),
 		Description: "Connected as " + p.account.Profile.Label(),
 	}, func() {
-		components.SettingsCard(c, components.SettingsCardSpec{
+		components.SettingsCard(components.SettingsCardSpec{
 			ID:          p.kind.navID() + "-summary",
 			Title:       p.kind.String(),
 			Description: note,
 			Rows: []func(){
-				func() { ui.Text(c, summary) },
+				func() { ui.Text(summary) },
 			},
 		})
 	})

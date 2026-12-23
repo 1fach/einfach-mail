@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -23,29 +24,22 @@ const (
 // so every control stays whole. The range names the period once; the zone its
 // times are in is the range's description, and a fallback to UTC has its own
 // warning bar.
-func (v *View) buildHeader(c *ui.Context, p theme.Palette) {
+func (v *View) buildHeader(p theme.Palette) {
 	kind := v.period.Kind()
-	ui.Row(c.Key("calendar-header")).
-		MinHeight(theme.Scaled(c, theme.PaneHeaderHeight)).
-		Shrink(0).
-		Wrap().
-		AlignItems(ui.Center).
-		Gap(theme.SpaceS).
-		PaddingX(theme.SpaceM).
-		PaddingY(theme.SpaceXS).
-		Background(p.List).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+	// TODO(mygo 1.0): .Background(p.List) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("calendar-header").
+		Style(s.MinHeight(theme.Scaled(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceXS, theme.SpaceM, theme.SpaceXS, theme.SpaceM), s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if v.sidebarToggle != nil {
-				v.sidebarToggle(c)
+				v.sidebarToggle()
 			}
-			ui.Button(c.Key("calendar-today"), todayLabel).
+			ui.Button(todayLabel).Key("calendar-today").
 				Label(goToTodayLabel).
 				Tooltip(goToTodayLabel).
 				Disabled(v.showsToday()).
 				OnClick(v.ShowToday)
-			components.GlassPillGroup(c, "calendar-step", "Change period",
+			components.GlassPillGroup("calendar-step", "Change period",
 				components.GlassPillAction{
 					ID: "previous-period", Label: stepLabel("Previous", kind),
 					Icon: icons.ChevronLeft, OnClick: func() { v.ChangePeriod(-1) },
@@ -55,17 +49,15 @@ func (v *View) buildHeader(c *ui.Context, p theme.Palette) {
 					Icon: icons.ChevronRight, OnClick: func() { v.ChangePeriod(1) },
 				},
 			)
-			ui.Text(c.Key("calendar-range"), v.headerTitle()).
-				FontSize(theme.Subhead(c)).
-				Bold().
-				SingleLine().
+			ui.Text(v.headerTitle()).Key("calendar-range").
+				Style(s.FontSize(theme.Subhead()), s.FontWeight(s.Bold), s.SingleLine(true)).
 				Tooltip("Times in " + v.period.ZoneLabel()).
 				Role(ui.RoleHeading).
 				Level(2)
-			ui.Box(c.Key("calendar-header-spacer")).Grow(1).Basis(0).MinWidth(0)
-			v.buildPeriodSwitcher(c)
-			v.buildLayoutSwitcher(c)
-			v.buildSyncButton(c)
+			ui.Box().Key("calendar-header-spacer").Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+			v.buildPeriodSwitcher()
+			v.buildLayoutSwitcher()
+			v.buildSyncButton()
 		})
 }
 
@@ -81,12 +73,12 @@ func (v *View) headerTitle() string {
 }
 
 // buildPeriodSwitcher chooses between a day, a work week, a week and a month.
-func (v *View) buildPeriodSwitcher(c *ui.Context) {
+func (v *View) buildPeriodSwitcher() {
 	segments := make([]components.PillSegment, len(periodLabels))
 	for i, label := range periodLabels {
 		segments[i] = components.PillSegment{Label: label}
 	}
-	components.PillSegmented(c, components.PillSegmentedSpec{
+	components.PillSegmented(components.PillSegmentedSpec{
 		ID:       "calendar-period",
 		Label:    "Calendar period",
 		Selected: &v.periodChoice,
@@ -96,8 +88,8 @@ func (v *View) buildPeriodSwitcher(c *ui.Context) {
 
 // buildLayoutSwitcher chooses between the time grid and the agenda. Both are
 // icon-only, with their names as tooltip and accessible name.
-func (v *View) buildLayoutSwitcher(c *ui.Context) {
-	components.GlassPillGroup(c, "calendar-layout", "Calendar layout",
+func (v *View) buildLayoutSwitcher() {
+	components.GlassPillGroup("calendar-layout", "Calendar layout",
 		components.GlassPillAction{
 			ID: "layout-grid", Label: gridLabel, Icon: icons.GridFour, Toggle: true,
 			Active: v.Layout() == LayoutGrid, OnClick: func() { v.SetLayout(LayoutGrid) },
@@ -111,13 +103,13 @@ func (v *View) buildLayoutSwitcher(c *ui.Context) {
 
 // buildSyncButton is the icon-only Sync button. While the period loads or syncs
 // the glyph turns and the tooltip says so.
-func (v *View) buildSyncButton(c *ui.Context) {
+func (v *View) buildSyncButton() {
 	syncing := v.status.active()
 	tooltip := syncLabel
 	if syncing {
 		tooltip = syncingTooltip
 	}
-	components.GlassIconButton(c, components.GlassPillAction{
+	components.GlassIconButton(components.GlassPillAction{
 		ID:       "sync-calendar",
 		Label:    syncLabel,
 		Tooltip:  tooltip,

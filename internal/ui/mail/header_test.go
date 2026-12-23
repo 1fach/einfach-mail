@@ -18,8 +18,8 @@ const testToggleLabel = "Toggle test sidebar"
 // withSidebarToggle makes the view build a sidebar toggle in its list header,
 // as the workspace's Mail pane does.
 func withSidebarToggle(h *mailTestHarness) {
-	h.view.opts.BuildSidebarToggle = func(c *ui.Context) {
-		ui.Button(c.Key("test-sidebar-toggle"), "").Label(testToggleLabel)
+	h.view.opts.BuildSidebarToggle = func() {
+		ui.Button("").Key("test-sidebar-toggle").Label(testToggleLabel)
 	}
 }
 

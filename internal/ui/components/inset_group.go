@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -37,16 +38,16 @@ type InsetRow struct {
 // InsetGroup builds a 12 px rounded card that holds preference rows. It is a
 // labeled group, so assistive technology reads its label with the controls it
 // holds.
-func InsetGroup(c *ui.Context, s InsetGroupSpec) ui.Element {
-	p := theme.Of(c)
+func InsetGroup(s InsetGroupSpec) ui.Element {
+	p := theme.Of()
 	surface := p.Card
 	if s.Elevated {
 		surface = p.Elevated
 	}
-	return ui.Column(c.Key(s.ID)).
-		Background(surface).
-		Border(1, p.Divider).
-		Radius(theme.RadiusCard).
+	// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Column().Key(s.ID).
+		Style(style.Background(surface), style.BorderWidth(1), style.BorderColor(p.Divider), style.Radius(theme.RadiusCard)).
 		Role(ui.RoleGroup).
 		Label(s.Label).
 		Children(func() {
@@ -55,9 +56,10 @@ func InsetGroup(c *ui.Context, s InsetGroupSpec) ui.Element {
 				if row.ID == "" {
 					key = i
 				}
-				ui.Column(c.Key(key)).
-					BorderWidth(boolToWidth(i > 0), 0, 0, 0).
-					BorderColor(p.Divider).
+				// TODO(mygo 1.0): .BorderWidth(boolToWidth(i > 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Key(key).
+					Style(style.BorderColor(p.Divider), style.BorderWidth(boolToWidth(i > 0), 0, 0, 0)).
 					Children(row.Build)
 			}
 		})
@@ -89,31 +91,28 @@ type PreferenceRowSpec struct {
 // PreferenceRow builds a row of leading content, a title with its description
 // and a trailing control, vertically centered. The title and description wrap
 // at larger text sizes instead of pushing the control out of the row.
-func PreferenceRow(c *ui.Context, s PreferenceRowSpec) ui.Element {
-	p := theme.Of(c)
-	return ui.Row(c.Key(s.ID)).
-		AlignItems(ui.Center).
-		Gap(theme.SpaceM).
-		Padding(theme.SpaceM, theme.SpaceL).
+func PreferenceRow(s PreferenceRowSpec) ui.Element {
+	p := theme.Of()
+	return ui.Row().Key(s.ID).
+		Style(style.Align(style.Center), style.Gap(theme.SpaceM), style.Padding(theme.SpaceM, theme.SpaceL)).
 		Children(func() {
 			if s.Leading != nil {
-				ui.Row(c.Key("leading")).Shrink(0).AlignItems(ui.Center).Children(s.Leading)
+				ui.Row().Key("leading").Style(style.NoShrink(true), style.Align(style.Center)).Children(s.Leading)
 			}
-			ui.Column(c.Key("text")).
-				Grow(1).
-				Shrink(1).
-				MinWidth(theme.Scaled(c, preferenceMinTextWidth)).
-				Gap(theme.SpaceXXS).
+			ui.Column().Key("text").
+				Style(style.Grow(1), style.Shrink(1), style.MinWidth(theme.Scaled(preferenceMinTextWidth)), style.Gap(theme.SpaceXXS)).
 				Children(func() {
 					if s.Title != "" {
-						ui.Text(c, s.Title).FontSize(theme.Body(c)).TextColor(p.Text)
+						// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.Title).Style(style.FontSize(theme.Body()), style.TextColor(p.Text))
 					}
 					if s.Description != "" {
-						ui.Text(c, s.Description).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
+						// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.Description).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextSubtle))
 					}
 				})
 			if s.Trailing != nil {
-				ui.Row(c.Key("trailing")).Shrink(0).AlignItems(ui.Center).Children(s.Trailing)
+				ui.Row().Key("trailing").Style(style.NoShrink(true), style.Align(style.Center)).Children(s.Trailing)
 			}
 		})
 }

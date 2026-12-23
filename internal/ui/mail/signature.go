@@ -67,11 +67,11 @@ func (v *View) settleSignature(cs *composerState) {
 // the user edits the body: it starts there, and the select-all that Tab into
 // the field applies collapses to the start instead of letting the first typed
 // character replace the signature. A click places the caret where it landed.
-func (cs *composerState) keepCaretAboveSignature(c *ui.Context, body ui.Element) {
+func (cs *composerState) keepCaretAboveSignature(body ui.Element) {
 	if cs.signedBody == "" || cs.body != cs.signedBody {
 		return
 	}
-	focused := cs.bodyFocus.Focused(c)
+	focused := cs.bodyFocus.Focused()
 	gainedFocus := focused && !cs.bodyWasFocused
 	cs.bodyWasFocused = focused
 	switch {

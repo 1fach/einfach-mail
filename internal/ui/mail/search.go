@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -51,6 +52,7 @@ const (
 	searchServerFailed
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // searchState is the message search of the selected folder. The field text is
 // private user input: it lives only here and in the run's SearchQuery, and no
 // notice, log or error repeats it.
@@ -427,21 +429,24 @@ func (v *View) searchStatusText() string {
 // buildSearchStatus says where the shown results come from, under the header
 // strip, and says when the results are capped. It builds nothing without a
 // search to describe.
-func (v *View) buildSearchStatus(c *ui.Context, p theme.Palette) {
+func (v *View) buildSearchStatus(p theme.Palette) {
 	status := v.searchStatusText()
 	capped := len(v.search.hits) >= appmail.MaxSearchHits
 	if status == "" && !capped {
 		return
 	}
-	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM).Gap(theme.SpaceXS).Children(func() {
+	ui.Column().Key("mail-search-header").Style(style.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), style.Gap(theme.SpaceXS)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if status != "" {
-			ui.Text(c.Key("mail-search-status"), status).
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status).Key("mail-search-status").
 				Role(ui.RoleStatus).
-				FontSize(theme.Caption(c)).
-				TextColor(p.TextMuted)
+				Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if capped {
-			ui.Text(c.Key("mail-search-capped"), searchCappedText).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(searchCappedText).Key("mail-search-capped").Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 		}
 	})
 }
@@ -449,11 +454,11 @@ func (v *View) buildSearchStatus(c *ui.Context, p theme.Palette) {
 var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 
 // buildSearchMoreRow is the paging row below the results.
-func (v *View) buildSearchMoreRow(c *ui.Context) {
+func (v *View) buildSearchMoreRow() {
 	if _, ok := v.search.next.Get(); !ok || v.search.phase != searchDone {
 		return
 	}
-	ui.Button(c.Key("mail-search-more"), searchMoreLabel).
+	ui.Button(searchMoreLabel).Key("mail-search-more").
 		Disabled(v.search.loadingMore).
 		OnClick(v.searchMore)
 }

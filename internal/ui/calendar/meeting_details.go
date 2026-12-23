@@ -1,9 +1,9 @@
 package calendar
 
 import (
-	"fmt"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -19,47 +19,51 @@ const maxDetailAttendees = 8
 // buildMeetingDetails shows the meeting facts of the selected event: whether
 // it was cancelled, who organizes it, the user's response and the attendees.
 // Every value is plain text.
-func (v *View) buildMeetingDetails(c *ui.Context, event domaincalendar.Occurrence) {
-	p := theme.Of(c)
+func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
+	p := theme.Of()
 	if event.IsCancelled() {
-		ui.Text(c.Key("event-cancelled"), "Cancelled by the organizer").Bold().TextColor(p.Danger.Base)
+		// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("Cancelled by the organizer").Key("event-cancelled").Style(s.FontWeight(s.Bold), s.TextColor(p.Danger.Base))
 	}
 	if organizer, ok := event.Organizer().Get(); ok && event.IsMeetingInvitation() {
-		ui.Text(c.Key("event-organizer"), "Organizer: "+participantLabel(organizer))
+		ui.Text("Organizer: " + participantLabel(organizer)).Key("event-organizer")
 	} else if event.IsOrganizer() == domainshared.Some(true) && event.HasAttendees() {
-		ui.Text(c.Key("event-organizer"), "You are the organizer")
+		ui.Text("You are the organizer").Key("event-organizer")
 	}
 	if response, ok := event.MyResponse().Get(); ok && event.IsMeetingInvitation() {
-		ui.Text(c.Key("event-my-response"), "Your response: "+responseLabel(response))
+		ui.Text("Your response: " + responseLabel(response)).Key("event-my-response")
 	}
 	attendees := event.Attendees()
 	if len(attendees) == 0 {
 		return
 	}
-	ui.Box(c.Key("event-attendees-rule")).FillWidth().Height(1).Shrink(0).Background(p.Divider)
-	ui.Text(c.Key("event-attendees-title"), "Attendees ("+strconv.Itoa(len(attendees))+")").Bold()
+	// TODO(mygo 1.0): .Background(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Key("event-attendees-rule").Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(p.Divider))
+	ui.Text("Attendees (" + strconv.Itoa(len(attendees)) + ")").Key("event-attendees-title").Style(s.FontWeight(s.Bold))
 	for i, attendee := range attendees[:min(len(attendees), maxDetailAttendees)] {
-		ui.Text(c.Key("event-attendee-"+strconv.Itoa(i)), attendeeLine(attendee)).FontSize(theme.Caption(c))
+		ui.Text(attendeeLine(attendee)).Key("event-attendee-" + strconv.Itoa(i)).Style(s.FontSize(theme.Caption()))
 	}
 	if hidden := len(attendees) - maxDetailAttendees; hidden > 0 {
-		ui.Text(c.Key("event-attendees-more"), fmt.Sprintf("+%d more", hidden)).
-			FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("+%d more", hidden).Key("event-attendees-more").
+			Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
 	}
 }
 
 // buildResponseActions builds the answer buttons of an invitation, or says
 // why there are none. An invitation cannot be edited or deleted here.
-func (v *View) buildResponseActions(c *ui.Context, event domaincalendar.Occurrence) {
+func (v *View) buildResponseActions(event domaincalendar.Occurrence) {
 	switch {
 	case event.IsCancelled():
 		return
 	case !v.supports(domainaccount.CalendarActionWriteMeetingInvites):
-		buildFieldNote(c, "event-invitation-unsupported", invitationUnsupportedNote)
+		buildFieldNote("event-invitation-unsupported", invitationUnsupportedNote)
 		return
 	}
 	enabled := v.canRespond(event)
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, action := range responseActions {
-		ui.Button(c.Key("event-respond-"+strconv.Itoa(i)), responseLabels[i]).Disabled(!enabled).
+		ui.Button(responseLabels[i]).Key("event-respond-" + strconv.Itoa(i)).Disabled(!enabled).
 			OnClick(func() { v.OpenResponder(event, action) })
 	}
 }

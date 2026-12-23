@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -309,16 +310,18 @@ type textStyle struct{ bold, caption bool }
 // at the given text scale.
 func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Rect {
 	t.Helper()
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
+	view := func() {
+		theme.Install(false)
 		// A row sizes the text to its content, where a column stretches it.
-		ui.Row(c).Children(func() {
-			el := ui.Text(c, text)
+		ui.Row().Children(func() {
+			el := ui.Text(text)
 			if style.bold {
+				// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 				el.Bold()
 			}
 			if style.caption {
-				el.FontSize(theme.Caption(c))
+				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
+				el.FontSize(theme.Caption())
 			}
 		})
 	}
@@ -654,10 +657,10 @@ func (r *recorded) Errorf(format string, args ...any) {
 // A real text that stays tiny while the desktop's text size grows is what the
 // check exists to catch: it must report it, and not mistake it for a rule.
 func TestTextScaleCheckCatchesTinyText(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Column(c).Padding(20).Children(func() {
-			ui.Text(c, "Tiny label").Height(4)
+	view := func() {
+		theme.Install(false)
+		ui.Column().Style(mygostyle.Padding(20)).Children(func() {
+			ui.Text("Tiny label").Style(mygostyle.Height(4))
 		})
 	}
 	open := func(scale float32) *textScreenView {
@@ -674,11 +677,11 @@ func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 // to its right that ends at the same height is a main-pane text that must
 // still grow with the text size.
 func TestTextScaleNavigationScrollCutIgnoresTextsOutsideThePane(t *testing.T) {
-	view := func(c *ui.Context) {
-		theme.Install(c, false)
-		ui.Row(c).Padding(20).Children(func() {
-			ui.Text(c, "Calendar navigation").Height(4)
-			ui.Text(c, "Main pane label").Height(4)
+	view := func() {
+		theme.Install(false)
+		ui.Row().Style(mygostyle.Padding(20)).Children(func() {
+			ui.Text("Calendar navigation").Style(mygostyle.Height(4))
+			ui.Text("Main pane label").Style(mygostyle.Height(4))
 		})
 	}
 	open := func(scale float32) *textScreenView {

@@ -226,6 +226,8 @@ type Options struct {
 	SkipInitialRestore bool
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // View owns the Accounts UI state and drives [appaccount.AccountWorkflow].
 type View struct {
 	services Services
@@ -356,7 +358,9 @@ func (v *View) PendingPermissionReview() (appaccount.PermissionRequest, bool) {
 	return *v.pendingPermissionReview, true
 }
 
-func (v *View) captureServices(c *ui.Context) {
+func (v *View) captureServices() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c.Services()
 	v.mu.Lock()
 	v.uiServices = svc

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -138,7 +139,7 @@ func pluralMessages(n int) string {
 	return fmt.Sprintf("%d messages", n)
 }
 
-func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
+func (v *View) buildInboxTabs(p theme.Palette) {
 	if !v.showingInboxTabs() {
 		return
 	}
@@ -155,13 +156,14 @@ func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
 		})
 	}
 	selected := int(v.inboxTab)
-	ui.Row(c.Key("mail-inbox-tabs")).PaddingX(theme.SpaceM).Shrink(0).Children(func() {
-		tabList := components.UnderlineTabs(c, components.UnderlineTabsSpec{
+	ui.Row().Key("mail-inbox-tabs").Style(s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.NoShrink(true)).Children(func() {
+		tabList := components.UnderlineTabs(components.UnderlineTabsSpec{
 			ID:       "mail-inbox-view",
 			Label:    "Inbox view",
 			Selected: &selected,
 			Tabs:     specs,
 		})
+		// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 		if tabList.Changed() {
 			v.selectInboxTab(tabs[selected])
 		}
@@ -170,11 +172,12 @@ func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
 
 // buildEmptyInboxTab says an Inbox tab is empty and offers the other one,
 // which always holds the mail, since the tabs show only when mail is classified.
-func (v *View) buildEmptyInboxTab(c *ui.Context, p theme.Palette) {
+func (v *View) buildEmptyInboxTab(p theme.Palette) {
 	other := v.inboxTab.opposite()
-	ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Gap(theme.SpaceS).Children(func() {
-		ui.Text(c, fmt.Sprintf("No %s messages.", v.inboxTab.label())).TextColor(p.TextMuted)
-		ui.Button(c.Key("mail-show-"+other.label()), "Show "+other.label()).
+	ui.Column().Key("mail-list-empty").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("No %s messages.", v.inboxTab.label()).Style(s.TextColor(p.TextMuted))
+		ui.Button("Show " + other.label()).Key("mail-show-" + other.label()).
 			OnClick(func() { v.selectInboxTab(other) })
 	})
 }
@@ -203,12 +206,14 @@ func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.I
 }
 
 // buildInferenceClassificationBadge names the Inbox view of the opened message.
-func (v *View) buildInferenceClassificationBadge(c *ui.Context, p theme.Palette, id domainshared.MessageID) {
+func (v *View) buildInferenceClassificationBadge(p theme.Palette, id domainshared.MessageID) {
 	classification, known := v.cachedInferenceClassification(id)
 	if !known || !v.showsClassificationFor(id) {
 		return
 	}
-	ui.Badge(c, "In "+classification.String()).Background(p.Muted).TextColor(p.Text)
+	// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Badge("In "+classification.String()).Style(s.Background(p.Muted), s.TextColor(p.Text))
 }
 
 func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
@@ -434,14 +439,15 @@ func classificationFailureMessage(name string, err error) string {
 
 // buildClassificationCompleted replaces the reader once the opened message
 // left the tab the user is on.
-func (v *View) buildClassificationCompleted(c *ui.Context, p theme.Palette) {
-	ui.Column(c.Key("message-classification-completed")).Fill().Center().Gap(theme.SpaceM).Padding(theme.SpaceL).Role(ui.RoleStatus).Children(func() {
-		text := ui.Text(c, v.detail.completionText)
+func (v *View) buildClassificationCompleted(p theme.Palette) {
+	ui.Column().Key("message-classification-completed").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Role(ui.RoleStatus).Children(func() {
+		text := ui.Text(v.detail.completionText)
 		if v.detail.completionAlert {
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			text.TextColor(p.Warning.Base)
 		}
 		label := v.detail.destinationLabel
-		ui.Button(c.Key("show-moved-inbox-tab"), "Show "+label).OnClick(func() {
+		ui.Button("Show " + label).Key("show-moved-inbox-tab").OnClick(func() {
 			if label == inboxTabOther.label() {
 				v.selectInboxTab(inboxTabOther)
 			} else {
@@ -449,8 +455,9 @@ func (v *View) buildClassificationCompleted(c *ui.Context, p theme.Palette) {
 			}
 			v.resetDetail(messageDetailState{kind: detailEmpty})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if v.detail.completionPerm && v.canReviewMailWritePermission() {
-			ui.Button(c.Key("review-classification-permission"), "Review mail permissions…").OnClick(v.requestMailWritePermission)
+			ui.Button("Review mail permissions…").Key("review-classification-permission").OnClick(v.requestMailWritePermission)
 		}
 	})
 }

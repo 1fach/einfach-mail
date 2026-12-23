@@ -56,7 +56,8 @@ func (p ThemePreference) IsDark(systemDark bool) bool {
 
 // Apply installs the Fluent theme matching p and translucent onto c, returning
 // the active palette. Call it at the top of the root view on every build pass.
-func (p ThemePreference) Apply(c *ui.Context, translucent bool) theme.Palette {
+func (p ThemePreference) Apply(translucent bool) theme.Palette {
+	c := ui.Current()
 	switch p {
 	case ThemeLight:
 		c.SetTheme(theme.Light().UITheme())
@@ -64,7 +65,7 @@ func (p ThemePreference) Apply(c *ui.Context, translucent bool) theme.Palette {
 		c.SetTheme(theme.Dark().UITheme())
 	case ThemeSystem:
 	}
-	return theme.Install(c, translucent)
+	return theme.Install(translucent)
 }
 
 // NotificationPreference selects what a new-mail desktop notification shows.
@@ -382,7 +383,7 @@ func (s *State) ChangeNotifications(pref NotificationPreference) bool {
 }
 
 // Apply installs the active theme and translucency settings onto c.
-func (s *State) Apply(c *ui.Context) theme.Palette {
+func (s *State) Apply() theme.Palette {
 	settings := s.Settings()
-	return settings.Theme.Apply(c, settings.TranslucentNav)
+	return settings.Theme.Apply(settings.TranslucentNav)
 }

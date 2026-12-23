@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -13,32 +14,32 @@ import (
 
 type feedbackApp struct {
 	// pending runs in the next build, as a handler of the app would.
-	pending []func(c *ui.Context)
+	pending []func()
 	actions int
 }
 
-func (a *feedbackApp) view(c *ui.Context) {
-	theme.Install(c, false)
+func (a *feedbackApp) view() {
+	theme.Install(false)
 	for _, fn := range a.pending {
-		fn(c)
+		fn()
 	}
 	a.pending = nil
-	ui.Column(c).Fill().Children(func() {
-		ui.Text(c, "Workspace")
-		ui.Button(c.Key("other"), "Other")
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Text("Workspace")
+		ui.Button("Other").Key("other")
 	})
-	FeedbackHost(c)
+	FeedbackHost()
 }
 
 func (a *feedbackApp) show(tt *ui.Tester, spec StatusToastSpec) {
-	a.pending = append(a.pending, func(c *ui.Context) { ShowStatusToast(c, spec) })
+	a.pending = append(a.pending, func() { ShowStatusToast(spec) })
 	tt.Frame()
 	// The toast fades and slides in.
 	tt.Advance(500 * time.Millisecond)
 }
 
 func (a *feedbackApp) dismiss(tt *ui.Tester) {
-	a.pending = append(a.pending, func(c *ui.Context) { DismissStatusToast(c) })
+	a.pending = append(a.pending, func() { DismissStatusToast() })
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 }
@@ -159,7 +160,8 @@ func TestSuccessToastWithAnActionStaysLongEnoughToReachIt(t *testing.T) {
 func TestToastOfAnUnknownTypeShowsNoSpinner(t *testing.T) {
 	app := &feedbackApp{}
 	tt := ui.NewTester(app.view, 800, 400)
-	app.pending = append(app.pending, func(c *ui.Context) {
+	app.pending = append(app.pending, func() {
+		c := ui.Current()
 		c.AddToast(ui.Toast{ID: statusToastID, Title: "Plain note", Type: "note"})
 	})
 	tt.Frame()
@@ -259,14 +261,14 @@ func TestToastIsAFrostedCapsuleCenteredAbove24PxFromTheBottom(t *testing.T) {
 			t.Errorf("action label on its chip %.2f:1", got)
 		}
 		for name, tone := range map[string]color.RGBA{"success": rgba(p.Success.Base), "danger": rgba(p.Danger.Base)} {
-			if got := theme.ContrastRatio(ui.RGB(tone.R, tone.G, tone.B), fill); got < 3 {
+			if got := theme.ContrastRatio(s.RGB(tone.R, tone.G, tone.B), fill); got < 3 {
 				t.Errorf("%s glyph on the capsule %.2f:1", name, got)
 			}
 		}
 	})
 }
 
-func rgba(c ui.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
+func rgba(c s.Color) color.RGBA { return color.RGBA{R: c.R, G: c.G, B: c.B, A: 255} }
 
 func TestToastIsAStatusRegionThatScreenReadersAnnounce(t *testing.T) {
 	app := &feedbackApp{}
@@ -304,7 +306,7 @@ func TestToastButtonsAreReachableByKeyboardAndEscapeCloses(t *testing.T) {
 
 // hasColorNear reports whether any pixel inside r is within tol of want in
 // every channel. Thin glyph strokes are anti-aliased, so the match is loose.
-func hasColorNear(tt *ui.Tester, r ui.Rect, want ui.Color, tol int) bool {
+func hasColorNear(tt *ui.Tester, r ui.Rect, want s.Color, tol int) bool {
 	img := tt.Image()
 	diff := func(a uint8, b uint8) int {
 		if a > b {

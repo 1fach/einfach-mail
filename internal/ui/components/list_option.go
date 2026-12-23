@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -78,9 +79,9 @@ type ListBoxSpec struct {
 // ListBox builds a listbox container. Build its options inside options with
 // [ListOption]. Exactly one option, the selected one, should be a tab stop, so
 // that Tab enters and leaves the list once and the arrows move within it.
-func ListBox(c *ui.Context, s ListBoxSpec, options func()) ui.Element {
-	box := ui.Column(c.Key(s.ID)).
-		Gap(theme.SpaceXXS).
+func ListBox(s ListBoxSpec, options func()) ui.Element {
+	box := ui.Column().Key(s.ID).
+		Style(style.Gap(theme.SpaceXXS)).
 		Role(ui.RoleListBox).
 		Label(s.Label)
 	if s.OnNavigate != nil {
@@ -95,9 +96,10 @@ func ListBox(c *ui.Context, s ListBoxSpec, options func()) ui.Element {
 // options that carry a tint of their own, such as the bars of a calendar.
 type OptionFill struct {
 	// Rest is the fill at rest and Hover the fill under the pointer.
-	Rest, Hover ui.Color
+	Rest, Hover style.Color
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // ListOptionSpec describes one option of a listbox.
 type ListOptionSpec struct {
 	// ID is unique among the options and keys their state, so it must
@@ -126,33 +128,36 @@ type ListOptionSpec struct {
 // place in the set and its selected state. The selected option has the list's
 // active fill; an unselected one has its rest fill and a hover fill. Focus
 // rings sit inside the row, so a list that clips its rows still shows them.
-func ListOption(c *ui.Context, s ListOptionSpec, content func()) ui.Element {
-	p := theme.Of(c)
-	row := ui.ButtonBase(c.Key(s.ID)).
+func ListOption(s ListOptionSpec, content func()) ui.Element {
+	p := theme.Of()
+	row := ui.ButtonBase().Key(s.ID).
 		Role(ui.RoleOption).
 		PositionInSet(s.Index+1, s.Count).
 		AccessSelected(s.Selected).
 		TabStop(s.TabStop).
-		Radius(theme.RadiusControl).
-		Padding(theme.SpaceS, theme.SpaceM).
-		Gap(theme.SpaceM).
+		Style(style.Radius(theme.RadiusControl), style.Padding(theme.SpaceS, theme.SpaceM), style.Gap(theme.SpaceM)).
 		FocusRingOffset(-theme.FocusRingWidth)
 	if s.Label != "" {
 		row.Label(s.Label)
 	}
 	if s.Focus != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		row.Bind(s.Focus)
 	}
-	rest, hover := ui.Transparent, p.ListHover
+	rest, hover := style.Transparent, p.ListHover
 	if s.Fill != nil {
 		rest, hover = s.Fill.Rest, s.Fill.Hover
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	switch {
 	case s.Selected:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(p.ListActive)
 	case row.Hovered():
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(hover)
 	default:
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(rest)
 	}
 	if s.OnActivate != nil {

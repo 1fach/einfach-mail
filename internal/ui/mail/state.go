@@ -49,7 +49,7 @@ type Options struct {
 	AttachmentFiles AttachmentFiles
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// message list's header strip hosts it. Nil leaves the strip without one.
-	BuildSidebarToggle func(c *ui.Context)
+	BuildSidebarToggle func()
 	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
 	// app rail can show its quiet dot. Nil does nothing.
 	SetUnread func(has bool)
@@ -290,6 +290,8 @@ type readerSurface struct {
 	hoveredLink      string
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // View renders the Mail navigation sidebar, responsive list/reader panes,
 // folder management dialogs, and composer, satisfying workspace.FeaturePane.
 type View struct {
@@ -567,16 +569,20 @@ func (v *View) isClosed() bool {
 	return v.closed
 }
 
-func (v *View) frameClock(c *ui.Context) components.LocalClock {
+func (v *View) frameClock() components.LocalClock {
+	c := ui.Current()
 	if v.hasCustomClock {
 		return v.clock
 	}
-	clock := components.ClockOf(c, time.Local)
+	clock := components.ClockOf(time.Local)
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(clock.UntilNextDay())
 	return clock
 }
 
-func (v *View) captureServices(c *ui.Context) {
+func (v *View) captureServices() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	svc := c.Services()
 	v.mu.Lock()
 	v.uiServices = svc

@@ -23,7 +23,7 @@ func calendarPreview(t *testing.T, width, height int) *ui.Tester {
 	return tt
 }
 
-func countRole(tt *ui.Tester, role ui.Role, name string) int {
+func countRole(tt *ui.Tester, role ui.AccessRole, name string) int {
 	n := 0
 	for _, info := range tt.AccessAll() {
 		if info.Role == role && info.Name == name {

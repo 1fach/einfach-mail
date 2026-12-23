@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appcalendar "einfach-mail/internal/application/calendar"
@@ -19,12 +20,12 @@ func (h *harness) pixelAt(x, y float32) color.RGBA {
 	return h.tt.Image().RGBAAt(int(x), int(y))
 }
 
-func near(got color.RGBA, want ui.Color) bool {
+func near(got color.RGBA, want s.Color) bool {
 	diff := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 	return diff(got.R, want.R) <= 3 && diff(got.G, want.G) <= 3 && diff(got.B, want.B) <= 3
 }
 
-func (h *harness) requirePixel(what string, x, y float32, want ui.Color) {
+func (h *harness) requirePixel(what string, x, y float32, want s.Color) {
 	h.t.Helper()
 	if got := h.pixelAt(x, y); !near(got, want) {
 		h.t.Errorf("%s at (%.0f, %.0f) = %v, want about %v", what, x, y, got, color.RGBA{R: want.R, G: want.G, B: want.B, A: 255})
@@ -32,7 +33,7 @@ func (h *harness) requirePixel(what string, x, y float32, want ui.Color) {
 }
 
 // hasPixel reports whether the middle line of a row holds a pixel of a color.
-func (h *harness) hasPixel(row ui.Rect, want ui.Color) bool {
+func (h *harness) hasPixel(row ui.Rect, want s.Color) bool {
 	for x := row.X; x < row.X+row.W; x++ {
 		if near(h.pixelAt(x, row.Y+row.H/2), want) {
 			return true

@@ -3,8 +3,6 @@ package mail
 import (
 	"errors"
 
-	"github.com/egoist/mygo/ui"
-
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
@@ -41,7 +39,7 @@ const showInFolderLabel = "Show in folder"
 
 // flushToast announces the results that finished since the last build and shows
 // the newest status toast. It runs at the start of a build, on the UI thread.
-func (v *View) flushToast(c *ui.Context) {
+func (v *View) flushToast() {
 	v.announceFeedback()
 	spec := v.pendingToast
 	if spec == nil {
@@ -50,7 +48,7 @@ func (v *View) flushToast(c *ui.Context) {
 	v.pendingToast = nil
 	spec.OnClose = func() { v.toastShowing = false }
 	v.toastShowing = true
-	components.ShowStatusToast(c, *spec)
+	components.ShowStatusToast(*spec)
 }
 
 // announceFeedback turns each finished message result into a toast, once. A

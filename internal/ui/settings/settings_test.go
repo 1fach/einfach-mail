@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -34,18 +35,18 @@ func newSettingsHarness(store SettingsStore) *settingsHarness {
 }
 
 // build is a shell of a sidebar and a content pane under the Settings dialog.
-func (h *settingsHarness) build(c *ui.Context) {
-	h.view.State().Apply(c)
+func (h *settingsHarness) build() {
+	h.view.State().Apply()
 	spec := components.ShellSpec{
 		TranslucentNav: h.view.State().Settings().TranslucentNav,
-		Navigation:     func(components.NavigationMode) { ui.Text(c, "Workspace sidebar") },
-		Content:        func(components.NavigationMode) { ui.Text(c, "Workspace content") },
+		Navigation:     func(components.NavigationMode) { ui.Text("Workspace sidebar") },
+		Content:        func(components.NavigationMode) { ui.Text("Workspace content") },
 	}
 	var inset float32
 	if h.titleBar {
-		inset = theme.Scaled(c, theme.TitleBarHeight)
+		inset = theme.Scaled(theme.TitleBarHeight)
 		spec.TitleBar = func(components.NavigationMode) {
-			components.TitleBar(c, components.TitleBarSpec{
+			components.TitleBar(components.TitleBarSpec{
 				ID:         "test-title-bar",
 				Title:      "Einfach Mail",
 				OnMinimize: func() { h.titleClicks = append(h.titleClicks, "minimize") },
@@ -54,11 +55,11 @@ func (h *settingsHarness) build(c *ui.Context) {
 			})
 		}
 	}
-	components.Shell(c, spec)
+	components.Shell(spec)
 	if h.noDialog {
 		return
 	}
-	h.view.BuildDialog(c, DialogSpec{
+	h.view.BuildDialog(DialogSpec{
 		CanClose: !h.blocked,
 		OnClose:  func() { h.closes++ },
 		TopInset: inset,
@@ -317,12 +318,13 @@ func newAccountsHarness(store SettingsStore) *settingsHarness {
 	h := newSettingsHarness(store)
 	clicks := 0
 	h.view.SetAccountsSection(AccountsSection{
-		BuildBody: func(c *ui.Context) {
-			ui.Text(c, "Embedded accounts body")
-			if ui.Button(c.Key("accounts-test-action"), "Count click").Clicked() {
+		BuildBody: func() {
+			ui.Text("Embedded accounts body")
+			// TODO(mygo 1.0): this handler changes clicks, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button("Count click").Key("accounts-test-action").OnClick(func() {
 				clicks++
-			}
-			ui.Text(c, fmt.Sprintf("Accounts clicks %d", clicks))
+			})
+			ui.Textf("Accounts clicks %d", clicks)
 		},
 	})
 	return h
@@ -422,7 +424,7 @@ func TestNarrowDialogSwitchesAcrossAllSectionsWithTheSectionStrip(t *testing.T) 
 	}
 }
 
-func sameRGB(got color.RGBA, want ui.Color) bool {
+func sameRGB(got color.RGBA, want style.Color) bool {
 	return absDiff(got.R, want.R) <= 2 && absDiff(got.G, want.G) <= 2 && absDiff(got.B, want.B) <= 2
 }
 

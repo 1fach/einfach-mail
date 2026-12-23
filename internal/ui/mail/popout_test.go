@@ -118,11 +118,12 @@ func (c fakeControls) Close()            { c.w.userClose() }
 func (w *fakePopoutWindow) tester() *ui.Tester {
 	if w.tt == nil {
 		controls := fakeControls{w}
-		w.tt = ui.NewTester(func(c *ui.Context) {
-			theme.Install(c, false)
+		w.tt = ui.NewTester(func() {
+			c := ui.Current()
+			theme.Install(false)
 			c.SetMenuPresentation(ui.PopoverMenus)
-			w.opts.Build(c, controls)
-			components.FeedbackHost(c)
+			w.opts.Build(controls)
+			components.FeedbackHost()
 		}, w.opts.Width, w.opts.Height)
 	}
 	return w.tt
@@ -184,7 +185,7 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 	tt.Frame()
 }
 
-func roleOf(tt *ui.Tester, role ui.Role, name string) bool {
+func roleOf(tt *ui.Tester, role ui.AccessRole, name string) bool {
 	_, ok := tt.AccessByRole(role, name)
 	return ok
 }

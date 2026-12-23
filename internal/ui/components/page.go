@@ -1,6 +1,7 @@
 package components
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -23,24 +24,20 @@ type PageSpec struct {
 
 // Page builds a top-aligned page: a scrolling viewport around one centered
 // column that holds the title, the optional description and body.
-func Page(c *ui.Context, s PageSpec, body func()) ui.Element {
-	p := theme.Of(c)
-	return ui.Scroll(c.Key(s.ID)).Fill().Children(func() {
-		ui.Column(c).
-			WidthPercent(100).
-			MaxWidth(pageColumnWidth).
-			Margin(0, ui.Auto).
-			Padding(theme.SpaceXXL).
-			Gap(theme.SpaceL).
+func Page(s PageSpec, body func()) ui.Element {
+	p := theme.Of()
+	return ui.ScrollView().Key(s.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().
+			Style(style.Width(style.Percent(100)), style.MaxWidth(pageColumnWidth), style.Margin(0, style.AutoMargin), style.Padding(theme.SpaceXXL), style.Gap(theme.SpaceL)).
 			Children(func() {
-				ui.Column(c).Gap(theme.SpaceXS).Children(func() {
-					ui.Text(c, s.Title).
-						FontSize(theme.Title(c)).
-						Bold().
+				ui.Column().Style(style.Gap(theme.SpaceXS)).Children(func() {
+					ui.Text(s.Title).
+						Style(style.FontSize(theme.Title()), style.FontWeight(style.Bold)).
 						Role(ui.RoleHeading).
 						Level(1)
 					if s.Description != "" {
-						ui.Text(c, s.Description).TextColor(p.TextMuted)
+						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.Description).Style(style.TextColor(p.TextMuted))
 					}
 				})
 				if body != nil {

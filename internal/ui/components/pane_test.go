@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -15,22 +16,23 @@ type paneApp struct {
 	refreshes, composes    int
 }
 
-func (a *paneApp) view(c *ui.Context) {
-	theme.Install(c, false)
-	ui.Column(c).Fill().Children(func() {
-		PaneHeader(c, PaneHeaderSpec{
+func (a *paneApp) view() {
+	theme.Install(false)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		PaneHeader(PaneHeaderSpec{
 			ID:        "header",
 			Title:     "Inbox",
 			Tag:       a.tag,
 			TagStatus: a.tagStatus,
 			Status:    a.status,
 			Actions: func() {
-				if ui.Button(c.Key("refresh"), "Refresh").Clicked() {
+				// TODO(mygo 1.0): this handler changes a.refreshes, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				ui.Button("Refresh").Key("refresh").OnClick(func() {
 					a.refreshes++
-				}
+				})
 			},
 		})
-		PaneAction(c, PaneActionSpec{
+		PaneAction(PaneActionSpec{
 			ID:       "compose",
 			Label:    "New mail",
 			Icon:     testIcon,
@@ -38,8 +40,8 @@ func (a *paneApp) view(c *ui.Context) {
 			Disabled: a.disabled,
 			OnClick:  func() { a.composes++ },
 		})
-		GroupHeader(c, "today", "Today")
-		ui.Text(c, "Row")
+		GroupHeader("today", "Today")
+		ui.Text("Row")
 	})
 }
 

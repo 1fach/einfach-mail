@@ -18,24 +18,24 @@ type shellApp struct {
 	titleModes  []NavigationMode
 }
 
-func (a *shellApp) view(c *ui.Context) {
-	theme.Install(c, a.translucent)
-	a.mode = Shell(c, ShellSpec{
+func (a *shellApp) view() {
+	theme.Install(a.translucent)
+	a.mode = Shell(ShellSpec{
 		TranslucentNav:   a.translucent,
 		SidebarCollapsed: a.collapsed,
 		TitleBar: func(mode NavigationMode) {
 			a.titleModes = append(a.titleModes, mode)
-			TitleBar(c, TitleBarSpec{ID: "shell-title", Title: "Shell"})
+			TitleBar(TitleBarSpec{ID: "shell-title", Title: "Shell"})
 		},
 		Rail: func() {
-			AppRail(c, AppRailSpec{ID: "shell-rail", Label: "Destinations"})
+			AppRail(AppRailSpec{ID: "shell-rail", Label: "Destinations"})
 		},
 		Navigation: func(mode NavigationMode) {
 			a.navModes = append(a.navModes, mode)
-			ui.Text(c, "Navigation contents")
+			ui.Text("Navigation contents")
 		},
 		Content: func(NavigationMode) {
-			ui.Text(c, "Main contents")
+			ui.Text("Main contents")
 		},
 	})
 }
@@ -67,10 +67,10 @@ func TestNavigationModeWidths(t *testing.T) {
 	}{{1}, {1.25}, {1.5}} {
 		t.Run(fmt.Sprintf("%vx", tc.scale), func(t *testing.T) {
 			var expanded, rail, collapsed, atBreakpoint, besideRail float32
-			view := func(c *ui.Context) {
-				theme.Install(c, false)
-				expanded, rail, collapsed = NavExpanded.Width(c), NavRail.Width(c), NavCollapsed.Width(c)
-				atBreakpoint, besideRail = ContentWidth(c, ExpandedMinWindowWidth), ContentWidth(c, 640)
+			view := func() {
+				theme.Install(false)
+				expanded, rail, collapsed = NavExpanded.Width(), NavRail.Width(), NavCollapsed.Width()
+				atBreakpoint, besideRail = ContentWidth(ExpandedMinWindowWidth), ContentWidth(640)
 			}
 			ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Preferences: ui.Preferences{TextScale: tc.scale}})
 			if want := RailWidth*tc.scale + ExpandedPaneWidth; expanded != want {

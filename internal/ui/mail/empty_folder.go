@@ -40,11 +40,14 @@ func emptyFolderText(name string) string {
 
 // buildEmptyFolderDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the messages.
-func (v *View) buildEmptyFolderDialog(c *ui.Context) {
+func (v *View) buildEmptyFolderDialog() {
 	if !v.emptyFolder.confirmOpen {
 		return
 	}
-	switch ui.AlertDialogWith(c, &v.emptyFolder.confirmOpen, emptyFolderTitle, emptyFolderText(v.emptyFolder.name),
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.emptyFolder.confirmOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&v.emptyFolder.confirmOpen, emptyFolderTitle, emptyFolderText(v.emptyFolder.name),
 		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true}) {
 	case 1:
 		v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
@@ -150,7 +153,7 @@ func (v *View) emptyFolderNoticeVisible() bool {
 	return v.emptyFolder.notice.kind != writeIdle && !v.emptyFolder.notice.announced
 }
 
-func (v *View) buildEmptyFolderNotice(c *ui.Context) {
+func (v *View) buildEmptyFolderNotice() {
 	if !v.emptyFolderNoticeVisible() {
 		return
 	}
@@ -166,7 +169,7 @@ func (v *View) buildEmptyFolderNotice(c *ui.Context) {
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
-	components.InfoBar(c, spec)
+	components.InfoBar(spec)
 }
 
 // retireEmptyFolderNotice runs after a sync that completed every folder

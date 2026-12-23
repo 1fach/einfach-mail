@@ -3,6 +3,7 @@ package calendar
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
@@ -13,7 +14,9 @@ import (
 // composerMaxHeight is the tallest the dialog grows before its form scrolls:
 // most of the window, so the title and buttons stay on screen at large text
 // sizes and in short windows.
-func composerMaxHeight(c *ui.Context) float32 {
+func composerMaxHeight() float32 {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, windowHeight := c.Size()
 	if windowHeight <= 0 {
 		return composerFallbackMaxHeight
@@ -26,14 +29,18 @@ const composerFallbackMaxHeight = 680
 
 // buildComposer builds the event dialog. It cannot be dismissed while a
 // write is in flight, as its outcome must be shown.
-func (v *View) buildComposer(c *ui.Context) {
+func (v *View) buildComposer() {
 	comp := v.composer
 	if comp == nil {
 		return
 	}
-	modal := ui.Modal(c.Key("event-composer"), &comp.open, func() {
-		v.buildComposerBody(c, comp)
-	})
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep comp.open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	modal := ui.Modal(&comp.open, func() {
+		v.buildComposerBody(comp)
+	}).Key("event-composer")
+
+	// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
 	if modal.Dismissed() && comp.writeInFlight() {
 		comp.open = true
 	}
@@ -45,58 +52,69 @@ func (v *View) buildComposer(c *ui.Context) {
 	if subject == "" {
 		subject = "this appointment"
 	}
-	switch ui.AlertDialogWith(c, &comp.confirmDelete, "Delete “"+subject+"”?",
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep comp.confirmDelete in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&comp.confirmDelete, "Delete “"+subject+"”?",
 		comp.deleteMessage(),
 		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: "Delete", Destructive: true}) {
 	case 1:
 		v.ConfirmDelete()
 	}
 	title, send := comp.inviteWording()
-	switch ui.AlertDialogWith(c.Key("composer-confirm-invites"), &comp.confirmInvites, title,
-		inviteConfirmMessage, ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: send}) {
+	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep comp.confirmInvites in a *ui.Signal and pass it
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialogWith(&comp.confirmInvites, title,
+		inviteConfirmMessage, ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: send}).Key("composer-confirm-invites") {
 	case 1:
 		v.ConfirmInvites()
 	}
 }
 
-func (v *View) buildComposerBody(c *ui.Context, comp *composer) {
-	p := theme.Of(c)
+func (v *View) buildComposerBody(comp *composer) {
+	p := theme.Of()
 	caps := v.capabilities()
-	ui.Column(c.Key("composer-body")).Width(420).MaxHeight(composerMaxHeight(c)).Gap(theme.SpaceM).Children(func() {
-		ui.Text(c, comp.title).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+	// TODO(mygo 1.0): .MaxHeight(composerMaxHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("composer-body").Style(s.Width(420), s.MaxHeight(composerMaxHeight()), s.Gap(theme.SpaceM)).Children(func() {
+		ui.Text(comp.title).Style(s.FontSize(theme.Subtitle()), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
 		// The form scrolls, so the title and the buttons stay reachable at
 		// large text sizes and in short windows.
-		ui.Scroll(c.Key("composer-scroll")).Grow(1).MinHeight(0).Children(func() {
-			v.buildComposerForm(c, comp, p, caps)
+		ui.ScrollView().Key("composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			v.buildComposerForm(comp, p, caps)
 		})
-		v.buildComposerButtons(c, comp)
+		v.buildComposerButtons(comp)
 	})
 }
 
-func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette, caps domainaccount.CalendarCapabilities) {
-	ui.Column(c.Key("composer-form")).Shrink(0).Gap(theme.SpaceM).Children(func() {
+func (v *View) buildComposerForm(comp *composer, p theme.Palette, caps domainaccount.CalendarCapabilities) {
+	ui.Column().Key("composer-form").Style(s.NoShrink(true), s.Gap(theme.SpaceM)).Children(func() {
 		if comp.phase == phaseChooseScope {
-			v.buildScopeChoice(c)
+			v.buildScopeChoice()
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if comp.phase == phaseLoading {
-			ui.Row(c.Key("composer-loading")).Gap(theme.SpaceS).Role(ui.RoleStatus).Children(func() {
-				ui.Spinner(c).Label("Checking event details…")
-				ui.Text(c, "Checking event details…")
+			ui.Row().Key("composer-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
+				ui.Spinner().Label("Checking event details…")
+				ui.Text("Checking event details…")
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if note := comp.pendingNote(); note != "" {
-			ui.Text(c, note).TextColor(p.TextMuted)
-			ui.Text(c, "Saved event: "+comp.creation.Draft().Subject()).Bold()
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(note).Style(s.TextColor(p.TextMuted))
+			ui.Text("Saved event: " + comp.creation.Draft().Subject()).Style(s.FontWeight(s.Bold))
 		}
 		if comp.showFields(caps) {
-			v.buildComposerFields(c, comp)
+			v.buildComposerFields(comp)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if comp.phase == phaseInvalidDraft || comp.phase == phaseEditInvalid {
-			ui.Text(c.Key("composer-validation"), draftErrorText(comp.draftErr)).
-				TextColor(p.Danger.Base).Role(ui.RoleAlert)
+			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(draftErrorText(comp.draftErr)).Key("composer-validation").
+				Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
 		}
 		if status := comp.statusText(); status != "" {
-			components.InfoBar(c, components.InfoBarSpec{
+			components.InfoBar(components.InfoBarSpec{
 				ID: "composer-status", Tone: comp.statusTone(), Message: status,
 				Alert: comp.statusTone() == theme.ToneError,
 			})
@@ -106,134 +124,145 @@ func (v *View) buildComposerForm(c *ui.Context, comp *composer, p theme.Palette,
 			if v.canReviewWritePermission() {
 				spec.Message, spec.ActionLabel, spec.OnAction = permissionNote, permissionReview, v.ReviewWritePermission
 			}
-			components.InfoBar(c, spec)
+			components.InfoBar(spec)
 		}
 	})
 }
 
 // buildScopeChoice asks whether to change one occurrence of a repeating event
 // or the whole series.
-func (v *View) buildScopeChoice(c *ui.Context) {
-	ui.Text(c, "This is a repeating event. What do you want to change?")
-	ui.Row(c.Key("event-scope")).Gap(theme.SpaceS).Children(func() {
-		ui.Button(c.Key("event-scope-occurrence"), "This occurrence").OnClick(func() { v.chooseScope(scopeOccurrence) })
-		ui.Button(c.Key("event-scope-series"), "Entire series").OnClick(func() { v.chooseScope(scopeSeries) })
-		ui.Button(c.Key("event-scope-cancel"), "Cancel").OnClick(v.CloseComposer)
+func (v *View) buildScopeChoice() {
+	ui.Text("This is a repeating event. What do you want to change?")
+	ui.Row().Key("event-scope").Style(s.Gap(theme.SpaceS)).Children(func() {
+		ui.Button("This occurrence").Key("event-scope-occurrence").OnClick(func() { v.chooseScope(scopeOccurrence) })
+		ui.Button("Entire series").Key("event-scope-series").OnClick(func() { v.chooseScope(scopeSeries) })
+		ui.Button("Cancel").Key("event-scope-cancel").OnClick(v.CloseComposer)
 	})
 }
 
-func (v *View) buildComposerFields(c *ui.Context, comp *composer) {
-	ui.Field(c, "Title", func() {
-		ui.TextInput(c.Key("composer-title"), &comp.subject).Placeholder("Event title").AutoFocus()
+func (v *View) buildComposerFields(comp *composer) {
+	ui.Field("Title", func() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep comp.subject in a *ui.Signal and pass it
+		ui.TextInput(&comp.subject).Placeholder("Event title").Key("composer-title").AutoFocus()
 	})
 	switch {
 	case comp.scope == scopeOccurrence:
-		buildFieldNote(c, "composer-occurrence-note", occurrenceScopeNote)
+		buildFieldNote("composer-occurrence-note", occurrenceScopeNote)
 	case comp.scope == scopeSeries && comp.scheduleLocked:
-		buildFieldNote(c, "composer-series-locked-note", seriesScheduleLockedNote)
+		buildFieldNote("composer-series-locked-note", seriesScheduleLockedNote)
 	case comp.scope == scopeSeries:
-		buildFieldNote(c, "composer-series-note", seriesScopeNote)
+		buildFieldNote("composer-series-note", seriesScopeNote)
 	}
 	if comp.showSchedule() {
-		v.buildScheduleFields(c, comp)
+		v.buildScheduleFields(comp)
 	}
-	v.buildRepeatFields(c, comp)
-	v.buildReminderField(c, comp)
-	v.buildOnlineMeetingField(c, comp)
-	v.buildAttendeeFields(c, comp)
+	v.buildRepeatFields(comp)
+	v.buildReminderField(comp)
+	v.buildOnlineMeetingField(comp)
+	v.buildAttendeeFields(comp)
 }
 
 // buildScheduleFields builds the date and time fields of the event.
-func (v *View) buildScheduleFields(c *ui.Context, comp *composer) {
+func (v *View) buildScheduleFields(comp *composer) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if comp.scope != scopeSeries && v.supports(domainaccount.CalendarActionWriteAllDayEvents) {
-		ui.Checkbox(c.Key("composer-all-day"), &comp.allDay, "All day")
+		// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep comp.allDay in a *ui.Signal and pass it
+		ui.Checkbox(&comp.allDay, "All day").Key("composer-all-day")
 	}
 	if comp.allDay {
-		buildDateField(c, "composer-first-day", "First day", &comp.start)
-		buildDateField(c, "composer-last-day", "Last day", &comp.end)
+		buildDateField("composer-first-day", "First day", &comp.start)
+		buildDateField("composer-last-day", "Last day", &comp.end)
 		return
 	}
-	buildDateTimeField(c, "composer-start", "Starts", &comp.start)
-	buildDateTimeField(c, "composer-end", "Ends", &comp.end)
+	buildDateTimeField("composer-start", "Starts", &comp.start)
+	buildDateTimeField("composer-end", "Ends", &comp.end)
 	zone := v.period.ZoneLabel()
 	if comp.scope == scopeSeries {
 		zone = comp.seriesZoneLabel
 	}
-	ui.Text(c, "Times use "+zone+".").FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
+	// TODO(mygo 1.0): .TextColor(theme.Of().TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text("Times use "+zone+".").Style(s.FontSize(theme.Caption()), s.TextColor(theme.Of().TextMuted))
 }
 
 // buildReminderField offers the reminder picker, or says the account cannot
 // set reminders.
-func (v *View) buildReminderField(c *ui.Context, comp *composer) {
+func (v *View) buildReminderField(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteEventReminders) {
-		buildFieldNote(c, "composer-reminder-note", remindersUnavailableNote)
+		buildFieldNote("composer-reminder-note", remindersUnavailableNote)
 		return
 	}
-	ui.Field(c, "Reminder", func() {
-		ui.Select(c.Key("composer-reminder"), &comp.reminderChoice, comp.reminderOptions()).Label("Reminder")
+	ui.Field("Reminder", func() {
+		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep comp.reminderChoice in a *ui.Signal and pass it
+		ui.Select(&comp.reminderChoice, comp.reminderOptions()).Key("composer-reminder").Label("Reminder")
 	})
 }
 
 // buildOnlineMeetingField offers the Online meeting box with the state of the
 // organization's permission, or says the account cannot add meetings.
-func (v *View) buildOnlineMeetingField(c *ui.Context, comp *composer) {
+func (v *View) buildOnlineMeetingField(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
-		buildFieldNote(c, "composer-meeting-note", meetingsUnavailableNote)
+		buildFieldNote("composer-meeting-note", meetingsUnavailableNote)
 		return
 	}
-	ui.Checkbox(c.Key("composer-online-meeting"), &comp.meetingOn, "Online meeting").
+	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep comp.meetingOn in a *ui.Signal and pass it
+	ui.Checkbox(&comp.meetingOn, "Online meeting").Key("composer-online-meeting").
 		Disabled(!comp.canToggleMeeting())
 	switch comp.meetingSupport {
 	case meetingSupportChecking:
-		buildFieldNote(c, "composer-meeting-note", meetingCheckingNote)
+		buildFieldNote("composer-meeting-note", meetingCheckingNote)
 	case meetingSupportDenied:
-		buildFieldNote(c, "composer-meeting-note", meetingDeniedNote)
+		buildFieldNote("composer-meeting-note", meetingDeniedNote)
 	case meetingSupportFailed:
-		buildFieldNote(c, "composer-meeting-note", meetingCheckFailedNote)
+		buildFieldNote("composer-meeting-note", meetingCheckFailedNote)
 	case meetingSupportAllowed:
-		buildFieldNote(c, "composer-meeting-note", "Hosted on "+meetingProviderLabel(comp.meetingProvider)+".")
+		buildFieldNote("composer-meeting-note", "Hosted on "+meetingProviderLabel(comp.meetingProvider)+".")
 	}
 }
 
-func buildFieldNote(c *ui.Context, key, text string) {
-	ui.Text(c.Key(key), text).FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted).Shrink(0)
+func buildFieldNote(key, text string) {
+	// TODO(mygo 1.0): .TextColor(theme.Of().TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(text).Key(key).Style(s.FontSize(theme.Caption()), s.TextColor(theme.Of().TextMuted), s.NoShrink(true))
 }
 
 // buildDateField edits one date, whose wall time an all-day event ignores.
-func buildDateField(c *ui.Context, key, label string, value *time.Time) {
-	ui.Field(c.Key(key), label, func() {
-		ui.DateInput(c.Key(key+"-date"), value).Label(label)
-	})
+func buildDateField(key, label string, value *time.Time) {
+	ui.Field(label, func() {
+		ui.DateInput(value).Key(key + "-date").Label(label)
+	}).Key(key)
+
 }
 
 // buildDateTimeField edits one wall time with a date and a time input.
-func buildDateTimeField(c *ui.Context, key, label string, value *time.Time) {
-	ui.Field(c.Key(key), label, func() {
-		ui.Row(c.Key(key + "-inputs")).Gap(theme.SpaceS).Children(func() {
-			ui.DateInput(c.Key(key+"-date"), value).Label(label + " date")
-			ui.TimeInput(c.Key(key+"-time"), value).Label(label + " time")
+func buildDateTimeField(key, label string, value *time.Time) {
+	ui.Field(label, func() {
+		ui.Row().Key(key + "-inputs").Style(s.Gap(theme.SpaceS)).Children(func() {
+			ui.DateInput(value).Key(key + "-date").Label(label + " date")
+			ui.TimeInput(value).Key(key + "-time").Label(label + " time")
 		})
-	})
+	}).Key(key)
+
 }
 
-func (v *View) buildComposerButtons(c *ui.Context, comp *composer) {
+func (v *View) buildComposerButtons(comp *composer) {
 	if comp.phase == phaseChooseScope {
 		return
 	}
 	caps := v.capabilities()
-	ui.Row(c.Key("composer-buttons")).Gap(theme.SpaceS).Justify(ui.End).Children(func() {
+	ui.Row().Key("composer-buttons").Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if comp.canDelete(caps) {
-			ui.Button(c.Key("composer-delete"), "Delete…").OnClick(v.RequestDelete)
+			ui.Button("Delete…").Key("composer-delete").OnClick(v.RequestDelete)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		closeLabel := "Cancel"
 		if comp.phase == phaseCreated || comp.phase == phaseRejected || comp.phase == phaseUpdated ||
 			comp.phase == phaseDeleted || comp.phase == phaseLoadFailed {
 			closeLabel = "Done"
 		}
-		ui.Button(c.Key("composer-close"), closeLabel).Disabled(comp.writeInFlight()).OnClick(v.CloseComposer)
+		ui.Button(closeLabel).Key("composer-close").Disabled(comp.writeInFlight()).OnClick(v.CloseComposer)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if label, ok := comp.submitLabel(); ok {
-			ui.PrimaryButton(c.Key("composer-submit"), label).
+			ui.PrimaryButton(label).Key("composer-submit").
 				Disabled(!comp.canSubmit(caps)).OnClick(v.SubmitComposer)
 		}
 	})

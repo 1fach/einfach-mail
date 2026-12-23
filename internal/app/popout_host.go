@@ -62,7 +62,7 @@ type desktopPopoutHost struct {
 	// window docks back.
 	main func() *mygo.Window
 	// appearance applies the shared appearance and text size to a window.
-	appearance func(c *ui.Context)
+	appearance func()
 	// translucent reports the translucent navigation setting.
 	translucent func() bool
 	// open creates the native window, and newRenderer its web view. They are
@@ -75,7 +75,7 @@ type desktopPopoutHost struct {
 	quitting bool
 }
 
-func newDesktopPopoutHost(main func() *mygo.Window, appearance func(c *ui.Context), translucent func() bool) *desktopPopoutHost {
+func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool) *desktopPopoutHost {
 	return &desktopPopoutHost{
 		main:        main,
 		appearance:  appearance,
@@ -118,13 +118,14 @@ func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.
 
 // build draws the window: the shared appearance and text size, in-window menus
 // and the status toasts, around the view's content.
-func (p *desktopPopout) build(c *ui.Context) {
+func (p *desktopPopout) build() {
+	c := ui.Current()
 	if p.host.appearance != nil {
-		p.host.appearance(c)
+		p.host.appearance()
 	}
 	c.SetMenuPresentation(ui.PopoverMenus)
-	p.opts.Build(c, p)
-	components.FeedbackHost(c)
+	p.opts.Build(p)
+	components.FeedbackHost()
 }
 
 // onClose lets the view veto a close the user asked for, such as one while a
@@ -167,8 +168,11 @@ func (p *desktopPopout) Close()            { p.win.Close() }
 type popoutHandle struct{ p *desktopPopout }
 
 // Focus brings the window forward, and Invalidate redraws it.
-func (h *popoutHandle) Focus()      { h.p.win.Focus() }
-func (h *popoutHandle) Invalidate() { h.p.win.Invalidate() }
+func (h *popoutHandle) Focus() { h.p.win.Focus() }
+func (h *popoutHandle) Invalidate() {
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
+	h.p.win.Invalidate()
+}
 
 // Close closes the window without asking the view.
 func (h *popoutHandle) Close() { h.p.forceClose() }

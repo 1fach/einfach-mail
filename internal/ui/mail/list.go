@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainmail "einfach-mail/internal/domain/mail"
@@ -18,26 +19,25 @@ import (
 // unreadDotSize is the diameter of the unread dot at the start of a message row.
 const unreadDotSize float32 = 8
 
-func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, p theme.Palette) {
-	ui.Column(c.Key("mail-message-list")).
+func (v *View) buildMessageListPane(clock components.LocalClock, p theme.Palette) {
+	// TODO(mygo 1.0): .Background(p.List) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("mail-message-list").
 		Role(ui.RoleGroup).
 		Label("Message list").
-		Fill().
-		MinWidth(0).
-		MinHeight(0).
-		Background(p.List).
-		BorderWidth(0, 1, 0, 0).
-		BorderColor(p.Divider).
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(p.List), style.BorderColor(p.Divider), style.BorderWidth(0, 1, 0, 0)).
 		Children(func() {
-			v.buildListHeader(c, p)
-			v.buildSearchStatus(c, p)
-			v.buildInboxTabs(c, p)
+			v.buildListHeader(p)
+			v.buildSearchStatus(p)
+			v.buildInboxTabs(p)
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch v.listState {
 			case listLoading:
-				ui.Column(c.Key("mail-list-loading")).Padding(theme.SpaceL).Children(func() {
-					ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Role(ui.RoleStatus).Label("Loading messages…").Children(func() {
-						ui.Spinner(c).Label("Loading messages…")
-						ui.Text(c, "Loading messages…").TextColor(p.TextMuted)
+				ui.Column().Key("mail-list-loading").Style(style.Padding(theme.SpaceL)).Children(func() {
+					ui.Row().Style(style.Gap(theme.SpaceS), style.Align(style.Center)).Role(ui.RoleStatus).Label("Loading messages…").Children(func() {
+						ui.Spinner().Label("Loading messages…")
+						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text("Loading messages…").Style(style.TextColor(p.TextMuted))
 					})
 				})
 			case listFailed:
@@ -49,8 +49,8 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 					// The sync failure notice above already says this.
 					return
 				}
-				ui.Column(c.Key("mail-list-error-wrap")).Padding(theme.SpaceM).Children(func() {
-					components.InfoBar(c, components.InfoBarSpec{
+				ui.Column().Key("mail-list-error-wrap").Style(style.Padding(theme.SpaceM)).Children(func() {
+					components.InfoBar(components.InfoBarSpec{
 						ID:              "mail-list-error",
 						Tone:            theme.ToneError,
 						Message:         msg,
@@ -61,30 +61,34 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 					})
 				})
 			default:
-				v.buildReadyMessageList(c, clock, p)
+				v.buildReadyMessageList(clock, p)
 			}
 		})
 }
 
-func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock, p theme.Palette) {
+func (v *View) buildReadyMessageList(clock components.LocalClock, p theme.Palette) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.selectedFolder == nil {
-		ui.Column(c.Key("mail-list-empty-folders")).Padding(theme.SpaceL).Children(func() {
-			ui.Text(c, "No visible mail folders were found.").TextColor(p.TextMuted)
+		ui.Column().Key("mail-list-empty-folders").Style(style.Padding(theme.SpaceL)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("No visible mail folders were found.").Style(style.TextColor(p.TextMuted))
 		})
 		return
 	}
 	messages := v.listMessages()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(messages) == 0 {
 		notice := "No messages in this folder."
 		if v.search.shown {
 			notice = searchNoMatches
 		}
 		if v.showingInboxTabs() {
-			v.buildEmptyInboxTab(c, p)
+			v.buildEmptyInboxTab(p)
 			return
 		}
-		ui.Column(c.Key("mail-list-empty")).Padding(theme.SpaceL).Children(func() {
-			ui.Text(c, notice).TextColor(p.TextMuted)
+		ui.Column().Key("mail-list-empty").Style(style.Padding(theme.SpaceL)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(notice).Style(style.TextColor(p.TextMuted))
 		})
 		return
 	}
@@ -100,9 +104,9 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 		}
 	}
 
-	ui.Scroll(c.Key("mail-message-scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("mail-message-list-inner")).Padding(theme.SpaceXS).Children(func() {
-			components.ListBox(c, components.ListBoxSpec{
+	ui.ScrollView().Key("mail-message-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Key("mail-message-list-inner").Style(style.Padding(theme.SpaceXS)).Children(func() {
+			components.ListBox(components.ListBoxSpec{
 				ID:    "cached-message-list",
 				Label: "Messages",
 				OnNavigate: func(move components.ListNavigation) {
@@ -117,15 +121,15 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 						d := msgDate
 						lastDay = &d
 						components.GroupHeader(
-							c,
+
 							"message-day-header-"+msg.ID().Value(),
 							clock.DayLabel(msgDate),
 						)
 					}
-					v.buildMessageRow(c, msg, i, len(messages), selectedIdx, clock, p)
+					v.buildMessageRow(msg, i, len(messages), selectedIdx, clock, p)
 				}
 			})
-			v.buildSearchMoreRow(c)
+			v.buildSearchMoreRow()
 		})
 	})
 }
@@ -151,7 +155,7 @@ func (v *View) navigateMessageList(move components.ListNavigation, selectedIdx i
 }
 
 func (v *View) buildMessageRow(
-	c *ui.Context,
+
 	msg domainmail.Message,
 	index int,
 	count int,
@@ -180,7 +184,7 @@ func (v *View) buildMessageRow(
 		expectedFolder = *v.selectedFolder
 	}
 
-	opt := components.ListOption(c, components.ListOptionSpec{
+	opt := components.ListOption(components.ListOptionSpec{
 		ID:       id.Value(),
 		Label:    label,
 		Index:    index,
@@ -197,7 +201,7 @@ func (v *View) buildMessageRow(
 			v.openMessage(id)
 		},
 	}, func() {
-		v.buildMessageRowBody(c, summary, p)
+		v.buildMessageRowBody(summary, p)
 	})
 	opt.Description(summary.accessibleDetails)
 	if !v.mailCaps().IsReadOnly() && !composerOpen {
@@ -209,7 +213,7 @@ func (v *View) buildMessageRow(
 				v.openMessageForRowMenu(id, expectedFolder)
 			}
 			v.buildMessageRowMenu(m, id.Value())
-		}, components.GlassMenuOptions(c))
+		}, components.GlassMenuOptions())
 	}
 }
 
@@ -229,59 +233,71 @@ func (v *View) openMessageForRowMenu(id domainshared.MessageID, expectedFolder d
 	v.openMessage(id)
 }
 
-func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
+func (v *View) buildMessageRowBody(s messageRowSummary, p theme.Palette) {
 	timeColor := p.TextMuted
 	if s.unread {
 		timeColor = p.TextAccent
 	}
-	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.SpaceS).Children(func() {
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.SpaceS)).Children(func() {
 		if s.unread {
-			ui.Box(c).Size(unreadDotSize, unreadDotSize).Radius(theme.RadiusPill).Background(p.Primary).Shrink(0)
+			// TODO(mygo 1.0): .Background(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(unreadDotSize), style.Height(unreadDotSize), style.Radius(theme.RadiusPill), style.Background(p.Primary), style.NoShrink(true))
 		} else {
-			ui.Box(c).Size(unreadDotSize, unreadDotSize).Shrink(0)
+			ui.Box().Style(style.Width(unreadDotSize), style.Height(unreadDotSize), style.NoShrink(true))
 		}
-		buildSenderAvatar(c, p, s)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXXS).Children(func() {
-			ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-				senderText := ui.Text(c, s.senderName).SingleLine().Grow(1).MinWidth(0)
+		buildSenderAvatar(p, s)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.SpaceXXS)).Children(func() {
+			ui.Row().Style(style.Gap(theme.SpaceS), style.Align(style.Center)).Children(func() {
+				senderText := ui.Text(s.senderName).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 				if s.unread {
+					// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 					senderText.Bold()
 				}
 				if s.isDraft {
-					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Badge(draftBadgeLabel).Style(style.TextColor(p.TextMuted))
 				}
-				timeText := ui.Text(c, s.timeLabel).FontSize(theme.Caption(c)).TextColor(timeColor).SingleLine().Shrink(0)
+				// TODO(mygo 1.0): .TextColor(timeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				timeText := ui.Text(s.timeLabel).Style(style.FontSize(theme.Caption()), style.TextColor(timeColor), style.SingleLine(true), style.NoShrink(true))
 				if s.unread {
+					// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 					timeText.Bold()
 				}
 			})
-			ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-				subjText := ui.Text(c, s.subject).SingleLine().Grow(1).MinWidth(0)
+			ui.Row().Style(style.Gap(theme.SpaceS), style.Align(style.Center)).Children(func() {
+				subjText := ui.Text(s.subject).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 				if s.unread {
+					// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
 					subjText.Bold()
 				}
 				if s.highImportance {
-					ui.Icon(c, icons.Exclamation).FontSize(theme.Caption(c)).TextColor(p.Danger.Base)
+					// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icons.Exclamation).Style(style.FontSize(theme.Caption()), style.TextColor(p.Danger.Base))
 				}
 				if s.notOnDevice {
-					ui.Badge(c, notOnDeviceText).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Badge(notOnDeviceText).Style(style.TextColor(p.TextMuted))
 				}
 				if s.hasAttachments {
-					ui.Icon(c, icons.Paperclip).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icons.Paperclip).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
 				}
 				switch s.flagStatus {
 				case domainmail.FollowUpFlagged:
-					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Warning.Base)
+					// TODO(mygo 1.0): .TextColor(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icons.Flag).Style(style.FontSize(theme.Caption()), style.TextColor(p.Warning.Base))
 				case domainmail.FollowUpComplete:
-					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
+					// TODO(mygo 1.0): .TextColor(p.Success.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icons.Flag).Style(style.FontSize(theme.Caption()), style.TextColor(p.Success.Base))
 				}
 			})
 			preview := s.preview
 			if preview == "" {
 				preview = " "
 			}
-			ui.Text(c, preview).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
-			v.buildRowCategories(c, p, s.categories)
+			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(preview).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted), style.SingleLine(true))
+			v.buildRowCategories(p, s.categories)
 		})
 	})
 }
@@ -289,22 +305,16 @@ func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.P
 // buildSenderAvatar draws the sender's initials on a tinted disc. The tint is
 // one of the palette's four pairs, picked from the sender's address, so the same
 // sender always has the same color.
-func buildSenderAvatar(c *ui.Context, p theme.Palette, s messageRowSummary) {
+func buildSenderAvatar(p theme.Palette, s messageRowSummary) {
 	tone := p.Avatar[avatarToneIndex(s.senderKey)]
-	size := theme.Scaled(c, theme.AvatarMedium)
-	ui.Row(c).
-		Size(size, size).
-		Shrink(0).
-		Radius(theme.RadiusPill).
-		Background(tone.Fill).
-		AlignItems(ui.Center).
-		Justify(ui.Center).
+	size := theme.Scaled(theme.AvatarMedium)
+	// TODO(mygo 1.0): .Background(tone.Fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().
+		Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(theme.RadiusPill), style.Background(tone.Fill), style.Align(style.Center), style.Justify(style.Center)).
 		Children(func() {
-			ui.Text(c, senderInitials(s.senderName)).
-				SingleLine().
-				Bold().
-				FontSize(theme.Caption(c)).
-				TextColor(tone.Ink)
+			// TODO(mygo 1.0): .TextColor(tone.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(senderInitials(s.senderName)).
+				Style(style.SingleLine(true), style.FontWeight(style.Bold), style.FontSize(theme.Caption()), style.TextColor(tone.Ink))
 		})
 }
 
