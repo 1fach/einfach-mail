@@ -13,8 +13,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// shellFixture is a connected workspace with test panes and window controls
-// that record what the title bar asked of the window.
 type shellFixture struct {
 	w         *Workspace
 	tt        *ui.Tester
@@ -47,7 +45,6 @@ func newShellFixture(t *testing.T, width, height float32) *shellFixture {
 	return f
 }
 
-// openMail closes the launch dialog, which opens Mail.
 func (f *shellFixture) openMail(t *testing.T) {
 	t.Helper()
 	closeSettingsToMail(t, f.tt)
@@ -435,8 +432,7 @@ func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 	}
 }
 
-// captionCenters returns where the title bar's caption buttons sit in a window
-// of the given size, read from a workspace with no dialog over it.
+// captionCenters reads the caption buttons with no dialog over them.
 func captionCenters(t *testing.T, width, height float32) map[string]ui.Point {
 	t.Helper()
 	f := newShellFixture(t, width, height)
@@ -453,8 +449,6 @@ func captionCenters(t *testing.T, width, height float32) map[string]ui.Point {
 
 func center(r ui.Rect) ui.Point { return ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
 
-// clickCaptionButtons clicks Minimize, Maximize and Close once each, with the
-// pointer, and returns the window actions the title bar ran.
 func clickCaptionButtons(t *testing.T, tt *ui.Tester, centers map[string]ui.Point, actions *[]string) []string {
 	t.Helper()
 	for _, name := range []string{"Minimize", "Maximize", "Close"} {
@@ -538,8 +532,7 @@ func TestSidebarToggleDoesNothingWhileSettingsIsOpen(t *testing.T) {
 	f.openMail(t)
 	f.tt.Key(ui.Cmd, ui.KeyComma)
 	f.tt.Frame()
-	// The title bar's left end is drawn as it is with no sidebar to toggle:
-	// a launch dialog has no pane under it, so no toggle either.
+	// A launch dialog has no pane under it, so the bar has no sidebar toggle.
 	bare := newShellFixture(t, 1280, 800)
 	bare.tt.Frame()
 	got, want := f.tt.Image(), bare.tt.Image()

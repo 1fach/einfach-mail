@@ -8,8 +8,6 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// togglePane is a pane that builds the sidebar toggle in its own header strip,
-// as the Mail pane does.
 type togglePane struct{ *testFeaturePane }
 
 func (p *togglePane) OwnsSidebarToggle() bool { return true }
