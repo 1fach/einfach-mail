@@ -50,6 +50,13 @@ func TestPreviewKindFor(t *testing.T) {
 		{"data.csv", "application/javascript", mail.PreviewNone},
 		{"README.md", "image/svg+xml", mail.PreviewNone},
 		{"feed.xml", "application/atom+xml", mail.PreviewNone},
+		{"chart.png", "application/xml", mail.PreviewNone},
+		{"README.md", "text/xml", mail.PreviewNone},
+
+		// Plain XML is inert text in the editor, whatever its declared type.
+		{"feed.xml", "", mail.PreviewText},
+		{"feed.xml", "application/xml", mail.PreviewText},
+		{"feed.xml", "text/xml; charset=utf-8", mail.PreviewText},
 
 		// The name is sanitized first, so a trailing dot or space cannot hide
 		// the real extension, and a path is reduced to its last part.
@@ -99,10 +106,17 @@ func TestClassifyAttachmentPreview(t *testing.T) {
 		{"csv", mail.PreviewTable, []byte("a,b\n1,2\n"), nil},
 		{"invalid utf8", mail.PreviewText, []byte{'o', 'k', 0xff, 0xfe}, mail.ErrAttachmentPreviewMismatch},
 		{"nul byte", mail.PreviewTable, []byte("a,b\x00\n1,2\n"), mail.ErrAttachmentPreviewMismatch},
-		{"html named md", mail.PreviewMarkdown, html, mail.ErrAttachmentPreviewMismatch},
-		{"script named txt", mail.PreviewText, []byte("#!/bin/sh\necho hi\n"), mail.ErrAttachmentPreviewMismatch},
 		{"elf named txt", mail.PreviewText, elf, mail.ErrAttachmentPreviewMismatch},
 		{"zip named csv", mail.PreviewTable, zip, mail.ErrAttachmentPreviewMismatch},
+		{"pe stub named txt", mail.PreviewText, []byte("MZ This program cannot be run in DOS mode.\n"), mail.ErrAttachmentPreviewMismatch},
+		{"ar archive named txt", mail.PreviewText, []byte("!<arch>\ndebian-binary   "), mail.ErrAttachmentPreviewMismatch},
+
+		// Markup and scripts are text the viewer draws inertly.
+		{"xml declaration", mail.PreviewText, []byte("<?xml version=\"1.0\"?>\n<feed/>\n"), nil},
+		{"shell script", mail.PreviewText, []byte("#!/bin/sh\necho hi\n"), nil},
+		{"php script", mail.PreviewText, []byte("<?php echo 1;\n"), nil},
+		{"markdown with a script fence", mail.PreviewMarkdown, []byte("# Embed\n\n```html\n<script>alert(1)</script>\n```\n"), nil},
+		{"html named md", mail.PreviewMarkdown, html, nil},
 
 		{"none kind", mail.PreviewNone, []byte("x"), mail.ErrAttachmentPreviewMismatch},
 		{"unknown kind", mail.AttachmentPreviewKind(99), []byte("x"), mail.ErrAttachmentPreviewMismatch},

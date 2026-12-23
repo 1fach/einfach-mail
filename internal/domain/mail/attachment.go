@@ -557,10 +557,12 @@ func isDangerousOpenMIME(ct string) bool {
 }
 
 func hasDangerousAttachmentContent(ext string, data []byte) bool {
-	if len(data) == 0 {
-		return false
-	}
+	return hasBinaryPayloadMagic(ext, data) || hasActiveContentPrefix(data)
+}
 
+// hasBinaryPayloadMagic finds executables, shortcuts and archives by their
+// magic numbers. A ZIP header passes only for the OOXML and ODF extensions.
+func hasBinaryPayloadMagic(ext string, data []byte) bool {
 	// Executable, shortcut, and archive magic numbers.
 	if bytes.HasPrefix(data, []byte{0x7f, 'E', 'L', 'F'}) ||
 		bytes.HasPrefix(data, []byte{'M', 'Z'}) ||
@@ -594,7 +596,12 @@ func hasDangerousAttachmentContent(ext string, data []byte) bool {
 			return true
 		}
 	}
+	return false
+}
 
+// hasActiveContentPrefix finds scripts and markup a browser or a desktop
+// would act on, in the first 512 bytes.
+func hasActiveContentPrefix(data []byte) bool {
 	sample := data
 	if len(sample) > 512 {
 		sample = sample[:512]

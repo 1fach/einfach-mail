@@ -89,18 +89,27 @@ func (k AttachmentPreviewKind) MaxBytes() int64 {
 
 // PreviewKindFor decides before any fetch whether an attachment may be
 // previewed, from its sanitized name and its declared type. A dangerous
-// declared type always means PreviewNone.
+// declared type means PreviewNone, except plain XML for a text file: the
+// editor shows it as inert text.
 func PreviewKindFor(name, contentType string) AttachmentPreviewKind {
 	ext := strings.ToLower(path.Ext(SanitizeAttachmentName(name)))
 	kind, ok := previewKindByExtension[ext]
 	if !ok {
 		return PreviewNone
 	}
-	if strings.TrimSpace(contentType) != "" && isDangerousOpenMIME(SanitizeAttachmentContentType(contentType)) {
+	if strings.TrimSpace(contentType) == "" {
+		return kind
+	}
+	declared := strings.ToLower(SanitizeAttachmentContentType(contentType))
+	if isDangerousOpenMIME(declared) && (kind != PreviewText || !xmlTextMIMEs[declared]) {
 		return PreviewNone
 	}
 	return kind
 }
+
+// xmlTextMIMEs are the declared types of plain XML. Opening such a file could
+// run a stylesheet, so they stay blocked for Open…, but previewing it doesn't.
+var xmlTextMIMEs = map[string]bool{"application/xml": true, "text/xml": true}
 
 // ClassifyAttachmentPreview checks fetched bytes against the kind chosen
 // before the fetch and fails closed.
@@ -151,9 +160,10 @@ func hasRasterImageMagic(data []byte) bool {
 	return false
 }
 
-// isPreviewableText passes UTF-8 text with no NUL byte that does not look like
-// markup, a script or a binary that would be dangerous anywhere else.
+// isPreviewableText passes UTF-8 text with no NUL byte that does not start like
+// an executable or an archive. Markup and scripts pass: the viewer draws them
+// as inert text, and opening a saved file still runs the full open policy.
 func isPreviewableText(data []byte) bool {
 	return utf8.Valid(data) && bytes.IndexByte(data, 0) < 0 &&
-		!hasDangerousAttachmentContent("", data)
+		!hasBinaryPayloadMagic("", data)
 }
