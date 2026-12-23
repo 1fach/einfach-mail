@@ -213,7 +213,7 @@ func (v *View) buildRenderedHTMLBody(c *ui.Context, sanitized appmail.SanitizedE
 	})
 }
 
-// maxLinkMenuPathRows is how many links the menu lists; the application already
+// maxLinkMenuLinks is how many links the menu lists; the application already
 // caps them, so this only keeps the menu bounded if that ever changes.
 const maxLinkMenuLinks = 100
 

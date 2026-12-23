@@ -284,12 +284,7 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 		// The menu's commands that act on the folder on screen need it picked,
 		// so the right-click menu picks the folder as it opens, then lists the
 		// same items as Options.
-		row.PopoverMenu(func(m *ui.Menu) {
-			if !selected {
-				v.selectFolder(ref)
-			}
-			v.buildFolderMenu(m, folder, actions)
-		}, components.GlassMenuOptions(c))
+		row.PopoverMenu(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuOptions(c))
 	}
 }
 
@@ -420,7 +415,7 @@ func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActio
 func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder, actions folderMenuActions) {
 	idStr := folder.Reference().FolderID().Value()
 	// The button is disabled while no item could run, but a folder that is
-	// not on screen still opens its menu: choosing it picks the folder.
+	// not on screen still opens its menu, which picks the folder as it opens.
 	disabled := v.messageUpdateInProgress() || !v.folderMenuState(folder, actions, true).any()
 	btn := ui.Button(c.Key("mail-folder-options-"+idStr), "").
 		Label("Options for " + folder.DisplayName()).
@@ -433,7 +428,18 @@ func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder,
 	if disabled {
 		return
 	}
-	btn.PopoverMenuButton(func(m *ui.Menu) { v.buildFolderMenu(m, folder, actions) }, components.GlassMenuButtonOptions(c))
+	btn.PopoverMenuButton(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuButtonOptions(c))
+}
+
+// buildPickingFolderMenu picks the folder as its menu opens, the right-click
+// menu's and the Options button's alike, because Mark all as read and Empty
+// Deleted Items act on the folder on screen. Picking is a no-op while a mail
+// update runs, and the items then wait, with the reason, as they always do.
+func (v *View) buildPickingFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
+	if ref := folder.Reference(); v.selectedFolder == nil || *v.selectedFolder != ref {
+		v.selectFolder(ref)
+	}
+	v.buildFolderMenu(m, folder, actions)
 }
 
 // buildFolderMenu fills the menu of a folder, the Options button's and the
@@ -525,6 +531,7 @@ func (v *View) openFolderMoveDialog(folder domainmail.Folder) {
 					v.folderFeedbackMsg = mailErrorMessage(err)
 					v.folderFeedbackAlert = true
 					v.folderFeedbackPerm = false
+					v.folderFeedbackPersist = true
 					return
 				}
 				v.folderMove.status = folderMutFailed
@@ -744,6 +751,7 @@ func (v *View) setFolderBannerFromErr(err error) {
 	v.folderFeedbackMsg = mailErrorMessage(err)
 	v.folderFeedbackAlert = true
 	v.folderFeedbackPerm = errors.Is(err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission()
+	v.folderFeedbackPersist = persistentFailure(err)
 }
 
 func (v *View) buildFolderDialogs(c *ui.Context) {

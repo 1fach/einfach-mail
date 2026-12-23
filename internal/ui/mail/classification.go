@@ -367,7 +367,7 @@ func (v *View) finishInferenceClassification(
 	}
 	allowPerm := senderRule && errors.Is(r.err, appshared.ErrAccessDenied)
 
-	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && !alert && !allowPerm {
+	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && !alert && !allowPerm && r.cacheErr == nil {
 		v.classificationFeedback = messageWriteStatus{}
 		v.resetDetail(messageDetailState{kind: detailEmpty})
 		v.notify(components.StatusToastSpec{

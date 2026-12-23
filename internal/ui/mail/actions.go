@@ -14,6 +14,7 @@ import (
 const (
 	markAllReadLabel = "Mark all as read"
 	openingTooltip   = "Opening this message…"
+	openFailedLabel  = "Could not open message"
 	moreLabel        = "More"
 )
 
@@ -173,6 +174,10 @@ func addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]stri
 // is still opening shows one disabled item, and the menu fills in when the
 // message is open.
 func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
+	if v.detail.kind == detailFailed && v.detail.messageID.Value() == id {
+		m.Item(openFailedLabel).Disabled(true).Tooltip(mailErrorMessage(v.detail.err))
+		return
+	}
 	if v.detail.kind != detailOpened || v.detail.opened.Message().ID().Value() != id {
 		m.Item("Opening…").Disabled(true).Tooltip(openingTooltip)
 		return

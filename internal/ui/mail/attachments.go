@@ -84,6 +84,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 	ctx := v.rootCtx
 
 	v.detail.attachSaveActive = true
+	v.detail.attachSignInMsg = ""
 	v.detail.attachSaveID = att.ID().Value()
 
 	go func() {
@@ -119,6 +120,11 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 				}
 				v.detail.attachSaveActive = false
 				v.detail.attachSaveID = ""
+				if errors.Is(dlErr, appshared.ErrSignInRequired) {
+					// Signing in again is the user's to do, so the notice stays.
+					v.detail.attachSignInMsg = attachmentDownloadErrorMessage(dlErr)
+					return
+				}
 				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: attachmentDownloadErrorMessage(dlErr)})
 			})
 			return
@@ -258,6 +264,15 @@ func (v *View) buildMessageAttachmentsStrip(c *ui.Context, p theme.Palette) {
 					OnAction:        v.loadOpenedMessageAttachments,
 				})
 			case attachLoaded:
+				if v.detail.attachSignInMsg != "" {
+					components.InfoBar(c, components.InfoBarSpec{
+						ID:              "mail-attachments-signin",
+						Tone:            theme.ToneError,
+						Message:         v.detail.attachSignInMsg,
+						Alert:           true,
+						AccessibleLabel: v.detail.attachSignInMsg,
+					})
+				}
 				ui.Row(c.Key("mail-attachments-heading")).Gap(theme.SpaceXS).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icons.Paperclip).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 					ui.Text(c, fmt.Sprintf("Attachments (%d)", len(v.detail.attachments))).

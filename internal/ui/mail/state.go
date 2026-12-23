@@ -131,6 +131,9 @@ type messageDetailState struct {
 	attachErr        string
 	attachSaveActive bool
 	attachSaveID     string
+	// attachSignInMsg is the notice that stays until the message changes, for a
+	// download refused because the account must sign in again.
+	attachSignInMsg  string
 	savedAttachments map[string]savedAttachmentInfo
 }
 
@@ -335,13 +338,16 @@ type View struct {
 	folderFeedbackMsg      string
 	folderFeedbackAlert    bool
 	folderFeedbackPerm     bool
-	messagePicker          messagePickerDialogState
-	categoryPicker         categoryPickerState
-	categories             []domainmail.MasterCategory
-	categoriesNotice       categoriesNoticeKind
-	contactSuggestions     []components.RecipientSuggestion
-	contactsAccessDenied   bool
-	composer               *composerState
+	// folderFeedbackPersist keeps the folder notice inline: a sign-in problem, a
+	// denied change or a folder list that needs a sync before the next write.
+	folderFeedbackPersist bool
+	messagePicker         messagePickerDialogState
+	categoryPicker        categoryPickerState
+	categories            []domainmail.MasterCategory
+	categoriesNotice      categoriesNoticeKind
+	contactSuggestions    []components.RecipientSuggestion
+	contactsAccessDenied  bool
+	composer              *composerState
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
 	messageFocus components.FocusGroup[domainshared.MessageID]
