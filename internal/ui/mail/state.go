@@ -329,6 +329,10 @@ type View struct {
 	writeRecovery       writeRecoveryReason
 	openMessageGen      uint64
 	messageUpdateActive bool
+	// attachSavesInFlight counts the attachment save goroutines still running.
+	// A reader window that closed or docked back mid-save does not end the
+	// save, so the count is the view's, not a pane's.
+	attachSavesInFlight int
 
 	readStateFeedback      messageWriteStatus
 	flagFeedback           messageWriteStatus
@@ -464,7 +468,7 @@ func (v *View) publishUnread() {
 }
 
 // CanNavigateAway is false while a message or folder change, a draft read or
-// recovery, or a composer operation is in flight.
+// recovery, an attachment save, or a composer operation is in flight.
 func (v *View) CanNavigateAway() bool {
 	if v.messageUpdateActive {
 		return false
@@ -472,7 +476,7 @@ func (v *View) CanNavigateAway() bool {
 	if v.draftBusy {
 		return false
 	}
-	if v.mainReader.detail.attachSaveActive || (v.popped != nil && v.popped.detail.attachSaveActive) {
+	if v.attachSavesInFlight > 0 {
 		return false
 	}
 	if v.composer != nil && v.composer.inFlight {

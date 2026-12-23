@@ -77,7 +77,7 @@ func (v *View) folderReadUnavailableReason() string {
 		return "Sync this folder before marking its messages as read."
 	}
 	if v.messageUpdateInProgress() {
-		return "Wait for the current mail change to finish."
+		return updateInProgressReason
 	}
 	return "Complete a successful mail sync before marking messages as read."
 }

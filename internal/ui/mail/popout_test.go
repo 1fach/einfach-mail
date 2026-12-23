@@ -131,10 +131,18 @@ const (
 
 func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	t.Helper()
+	return newPopoutHarnessWith(t, func(h *mailTestHarness) domainmail.Message {
+		return makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
+			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	}, aliases...)
+}
+
+// newPopoutHarnessWith lets a test choose the first message, "r1".
+func newPopoutHarnessWith(t *testing.T, firstMessage func(h *mailTestHarness) domainmail.Message, aliases ...string) *popoutHarness {
+	t.Helper()
 	h := newMailTestHarness(t, popoutCapabilities(), aliases...)
 	h.restartView(h.workflow)
-	first := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
-		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+	first := firstMessage(h)
 	h.cache.SeedMessage(first, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")))
 	second := makeTestMessage(h.inboxRef, "r2", "Bob", "bob@example.test", "Second Topic", "Preview", h.now.Add(-2),
 		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())

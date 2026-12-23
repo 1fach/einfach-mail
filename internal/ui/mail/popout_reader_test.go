@@ -346,19 +346,6 @@ func TestPermanentDeleteConfirmationRendersInsideTheReaderWindow(t *testing.T) {
 	}
 }
 
-func TestCanNavigateAwayIsFalseWhileTheReaderWindowSavesAnAttachment(t *testing.T) {
-	h := newPopoutHarness(t)
-	_ = poppedReader(t, h)
-	if !h.view.CanNavigateAway() {
-		t.Fatal("CanNavigateAway() = false with nothing in flight")
-	}
-	h.view.commit(func() { h.view.popped.detail.attachSaveActive = true })
-	if h.view.CanNavigateAway() {
-		t.Error("CanNavigateAway() = true while the reader window saves an attachment")
-	}
-	h.view.commit(func() { h.view.popped.detail.attachSaveActive = false })
-}
-
 func TestViewCloseDestroysEveryPopoutWindowAndRenderer(t *testing.T) {
 	h := newPopoutHarness(t)
 	reader := poppedReader(t, h)

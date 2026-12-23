@@ -86,7 +86,11 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 	pane.detail.attachSignInMsg = ""
 	pane.detail.attachSaveID = att.ID().Value()
 
+	v.attachSavesInFlight++
 	go func() {
+		// The count is the view's, so it ends with the save even when the window
+		// closed or docked back and drops the result.
+		defer v.postUI(func() { v.attachSavesInFlight-- })
 		// Pick destination first before downloading untrusted bytes.
 		destPath, chosen, pickErr := files.ChooseSavePath(ctx, att.Name())
 		if pickErr != nil {

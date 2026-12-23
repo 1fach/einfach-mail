@@ -62,7 +62,7 @@ func (v *View) emptyDeletedUnavailableReason() string {
 		return "Sync this folder before emptying it."
 	}
 	if v.messageUpdateInProgress() {
-		return "Wait for the current mail change to finish."
+		return updateInProgressReason
 	}
 	return "Complete a successful mail sync before emptying Deleted Items."
 }

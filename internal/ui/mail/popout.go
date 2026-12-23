@@ -16,6 +16,8 @@ import (
 const (
 	popOutLabel   = "Pop out"
 	dockBackLabel = "Dock back"
+
+	updateInProgressReason = "Wait for the current mail change to finish."
 )
 
 // closePopouts force-closes every pop-out window, so neither a window nor the
@@ -162,7 +164,11 @@ func (v *View) readerWindowAction(pane *readerPane) *components.GlassPillAction 
 		return nil
 	}
 	if pane.isPopout {
-		return &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.actIn(pane, v.dockReader)}
+		action := &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.actIn(pane, v.dockReader)}
+		if v.dockWaitsForUpdate(pane) {
+			action.Disabled, action.Tooltip = true, updateInProgressReason
+		}
+		return action
 	}
 	if v.opts.PopoutHost == nil {
 		return nil
@@ -185,7 +191,7 @@ func (v *View) popOutReader() {
 	pane.detail.htmlState = htmlViewText
 	pane.detail.richHTML = nil
 	pane.detail.htmlErr = ""
-	pane.detail.attachSaveActive = false
+	pane.detail.attachSaveActive, pane.detail.attachSaveID = false, ""
 
 	v.closePoppedReader()
 	title, ok := msg.Metadata().Subject().Get()
@@ -206,15 +212,35 @@ func (v *View) popOutReader() {
 	main.showText()
 }
 
+// dockSwitchesFolder is true when docking pane back must first select the
+// folder of its message, because the reading pane shows another message from
+// another folder.
+func (v *View) dockSwitchesFolder(pane *readerPane) bool {
+	if id, ok := v.mainReader.selectedMessageID(); ok && id == pane.msgID {
+		return false
+	}
+	folder := pane.detail.opened.Message().Folder()
+	return v.selectedFolder == nil || *v.selectedFolder != folder
+}
+
+// dockWaitsForUpdate is true while a mail change blocks the folder switch that
+// docking pane back needs. Docking then would close the window and leave the
+// message in neither window.
+func (v *View) dockWaitsForUpdate(pane *readerPane) bool {
+	return v.messageUpdateInProgress() && v.dockSwitchesFolder(pane)
+}
+
 func (v *View) dockReader() {
 	pane := v.popped
-	if pane == nil {
+	if pane == nil || v.dockWaitsForUpdate(pane) {
 		return
 	}
 	restored := pane.detail
 	v.closePoppedReader()
 	if id, ok := v.mainReader.selectedMessageID(); !ok || id != pane.msgID {
 		restored.htmlState, restored.richHTML, restored.htmlErr = htmlViewText, nil, ""
+		// The save, if one is still running, belongs to the window that closed.
+		restored.attachSaveActive, restored.attachSaveID = false, ""
 		folder := restored.opened.Message().Folder()
 		if v.selectedFolder != nil && *v.selectedFolder == folder {
 			v.mainReader.reset(restored)
