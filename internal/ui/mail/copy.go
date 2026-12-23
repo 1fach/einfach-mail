@@ -222,15 +222,15 @@ func junkStatusFailureMessage(requested domainmail.JunkStatus, err error) string
 func junkStatusExplanation(provider appaccount.ProviderKind, status domainmail.JunkStatus) string {
 	switch {
 	case provider == appaccount.ProviderMicrosoftGraph && status == domainmail.JunkStatusJunk:
-		return "Moves this message to Junk Email. Einfach Mail sends no sender report or explicit filter-training signal; passive server-side learning from folder placement is unverified."
+		return "Moves to Junk Email."
 	case provider == appaccount.ProviderMicrosoftGraph && status == domainmail.JunkStatusNotJunk:
-		return "Moves this message to Inbox. Einfach Mail sends no sender report or explicit filter-training signal; passive server-side learning from folder placement is unverified."
+		return "Moves to Inbox."
 	case provider == appaccount.ProviderExchangeEws && status == domainmail.JunkStatusJunk:
-		return "Moves this message to Junk Email and adds its sender to Exchange's Blocked Senders List."
+		return "Moves to Junk Email and blocks the sender."
 	case provider == appaccount.ProviderExchangeEws && status == domainmail.JunkStatusNotJunk:
-		return "Moves this message to Inbox and removes its sender from Exchange's Blocked Senders List."
+		return "Moves to Inbox and unblocks the sender."
 	default:
-		return "Moves this message to the selected folder."
+		return "Moves to the selected folder."
 	}
 }
 
