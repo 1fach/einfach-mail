@@ -73,9 +73,8 @@ type View struct {
 	jumpIndex int
 	jumpAsked uint64
 
-	loadGen uint64
-	ctx     context.Context
-	cancel  context.CancelFunc
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	rowFocus  components.FocusGroup[string]
 	backFocus components.FocusTarget
@@ -140,19 +139,14 @@ func (v *View) Close() {
 }
 
 // startLoad reads the cache off the main thread. Call it from NewView or a
-// commit.
+// commit. A read starts only at the start or after a failed one, so at most one
+// is ever in flight.
 func (v *View) startLoad() {
-	v.loadGen++
-	gen := v.loadGen
 	v.state = contactsLoading
 	workflow, ctx := v.opts.Workflow, v.ctx
 	go func() {
 		contacts, err := workflow.ListContacts(ctx)
-		v.postUI(func() {
-			if gen == v.loadGen {
-				v.finishLoad(contacts, err)
-			}
-		})
+		v.postUI(func() { v.finishLoad(contacts, err) })
 	}()
 }
 

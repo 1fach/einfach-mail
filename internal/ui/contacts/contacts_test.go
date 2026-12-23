@@ -404,6 +404,17 @@ func TestNewMailButtonIsDisabledWithAReasonWithoutSendAccess(t *testing.T) {
 	}
 }
 
+func TestComposeWithoutSendAccessHandsNothingToMail(t *testing.T) {
+	f := newFixture(t, fixtureOptions{
+		caps: capabilities(domainaccount.MailActionReadContacts), contacts: sampleContacts(t),
+	})
+	f.loaded(t)
+	f.view.compose("claire@example.test")
+	if len(f.composed) != 0 {
+		t.Errorf("compose without send access handed %q to Mail", f.composed)
+	}
+}
+
 func TestCompactWindowShowsOnePaneWithBackToContacts(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t), width: 640, height: 720})
 	f.loaded(t)

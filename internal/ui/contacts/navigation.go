@@ -33,12 +33,10 @@ func (v *View) BuildNavigation() {
 		})
 }
 
-// totalCount is the number of cached contacts, shown only once they are known.
-// An account that cannot read contacts has none to count, and shows no zero.
+// totalCount is the number of cached contacts. Only a successful read fills
+// them, so a loading, failed or unsupported view has none and the item shows no
+// zero.
 func (v *View) totalCount() int {
-	if v.state != contactsReady {
-		return 0
-	}
 	return len(v.contacts)
 }
 

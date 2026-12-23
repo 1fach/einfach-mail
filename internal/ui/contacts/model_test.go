@@ -95,3 +95,12 @@ func TestFilterContactsMatchesNameOrAnyAddressIgnoringCase(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterContactsMatchesAnAddressWrittenInUpperCase(t *testing.T) {
+	contacts := []domainmail.Contact{contact(t, "mixed", "Mixed Case", "Mixed.Case@Example.Test")}
+	for _, query := range []string{"mixed.case@example", "MIXED.CASE", "case@example.test"} {
+		if got := filterContacts(contacts, query); len(got) != 1 {
+			t.Errorf("filter %q kept %d contacts, want the one with that address", query, len(got))
+		}
+	}
+}
