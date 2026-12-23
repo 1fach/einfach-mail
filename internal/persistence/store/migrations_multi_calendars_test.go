@@ -34,7 +34,6 @@ func countRows(t *testing.T, db *sql.DB, query string, args ...any) int {
 	return count
 }
 
-// seedSchema31Calendar fills every calendar view table of a version 31 cache.
 func seedSchema31Calendar(t *testing.T, db *sql.DB) {
 	t.Helper()
 	view := func(start int64) string {
@@ -71,9 +70,6 @@ func seedSchema31Calendar(t *testing.T, db *sql.DB) {
 	}
 }
 
-// TestMigrations_MultiCalendarKeepsEveryPrimaryRow upgrades a populated schema
-// 31 cache. Every row of every view table survives as a primary-calendar row,
-// with its cursors, snapshot, and unresolved creation, so no view rescans.
 func TestMigrations_MultiCalendarKeepsEveryPrimaryRow(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -206,7 +202,6 @@ func TestMigrations_MultiCalendarConstraints(t *testing.T) {
 		t.Fatal("a pending creation for a secondary calendar was accepted")
 	}
 
-	// Deleting a secondary view cascades to its rows and leaves the primary view's.
 	if _, err := db.ExecContext(ctx, `INSERT INTO calendar_view_sync_state (`+multiCalendarViewColumns+`) VALUES (`+view+`)`); err != nil {
 		t.Fatalf("primary view with the same range: %v", err)
 	}

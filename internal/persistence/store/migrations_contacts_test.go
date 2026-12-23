@@ -14,9 +14,6 @@ func TestMigrations_ContactsAreVersionTwentySevenAndKeepTheMessageQueryVersion(t
 	}
 }
 
-// TestMigrations_ContactsLeaveAPopulatedSchema26CacheUntouched upgrades a
-// populated schema 26 cache. Contacts are a separate table, so no mail row, scan
-// checkpoint or query version changes and no folder rescans.
 func TestMigrations_ContactsLeaveAPopulatedSchema26CacheUntouched(t *testing.T) {
 	t.Parallel()
 

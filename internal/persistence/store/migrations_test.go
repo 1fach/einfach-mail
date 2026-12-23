@@ -148,10 +148,9 @@ func TestMigrations_ReplacementGenerationPreservesV1Snapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query mail_sync_state failed: %v", err)
 	}
-	// Migration 15 (mail metadata) resets the checkpoint. Migrations 21
-	// (attachment flag), 22 (importance), 25 (inference classification) and
-	// 26 (categories) and 31 (draft flag) reset it again and, because the folder
-	// caches a message, start a replacement scan with generation 1.
+	// Migration 15 (mail metadata) resets the checkpoint. Migrations 21, 22, 25, 26
+	// and 31 reset it again and, because the folder caches a message, start a
+	// replacement scan with generation 1.
 	if gen != 1 || active != 1 || rev != 6 {
 		t.Fatalf("sync state = (%d, %d, %d), want (1, 1, 6)", gen, active, rev)
 	}
@@ -506,7 +505,6 @@ func TestMigrations_MailMetadataConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert inbox failed: %v", err)
 	}
-	// Duplicate non-other kind for same account must fail unique partial index.
 	_, err = db.ExecContext(
 		ctx,
 		`INSERT INTO mail_folders (account_id, folder_id, display_name, kind)
@@ -515,7 +513,6 @@ func TestMigrations_MailMetadataConstraints(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected duplicate inbox kind for same account to fail")
 	}
-	// Multiple 'other' folders for same account must succeed.
 	for _, id := range []string{"plain-1", "plain-2"} {
 		if _, err := db.ExecContext(
 			ctx,
@@ -527,7 +524,6 @@ func TestMigrations_MailMetadataConstraints(t *testing.T) {
 		}
 	}
 
-	// Preview boundary: 256 runes accepted, 257 and empty rejected.
 	if _, err := db.ExecContext(
 		ctx,
 		`INSERT INTO mail_messages (
@@ -557,10 +553,9 @@ func TestMigrations_MailMetadataConstraints(t *testing.T) {
 	}
 }
 
-// TestMigrations_SeriesExceptionLinksForceFreshCalendarScans pins the upgrade
-// from schema 18: exceptions cached before their master link existed cannot be
-// linked afterwards, so every Graph (delta-backed) view restarts as a
-// replacement scan from its initial query and drops any half-finished scan.
+// TestMigrations_SeriesExceptionLinksForceFreshCalendarScans: exceptions cached
+// before their master link existed cannot be linked afterwards, so every Graph
+// (delta-backed) view rescans.
 func TestMigrations_SeriesExceptionLinksForceFreshCalendarScans(t *testing.T) {
 	t.Parallel()
 

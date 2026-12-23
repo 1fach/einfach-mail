@@ -8,9 +8,6 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_SignatureAddsATableAndLeavesTheCacheAlone upgrades a populated
-// schema 22 cache. The signature table starts empty, every cached row and sync
-// checkpoint stays as it was, and no folder restarts its scan.
 func TestMigrations_SignatureAddsATableAndLeavesTheCacheAlone(t *testing.T) {
 	t.Parallel()
 

@@ -16,10 +16,6 @@ func TestMigrations_CategoriesSetQueryVersionSeven(t *testing.T) {
 	}
 }
 
-// TestMigrations_CategoriesKeepPopulatedSchema25CacheReadableAndForceRescan
-// upgrades a populated schema 25 cache. Its rows survive with unknown
-// categories, the catalog table starts empty, and every folder restarts as a
-// replacement scan so categories fill in without user action.
 func TestMigrations_CategoriesKeepPopulatedSchema25CacheReadableAndForceRescan(t *testing.T) {
 	t.Parallel()
 

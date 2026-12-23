@@ -9,10 +9,6 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_CalendarRemindersAddColumnsAndRestartDeltaViews upgrades a
-// populated schema 23 cache. Cached events keep their rows and gain the
-// "no reminder, no online meeting" defaults, and every Graph (delta-backed)
-// view restarts as a replacement scan so the values fill in from the server.
 func TestMigrations_CalendarRemindersAddColumnsAndRestartDeltaViews(t *testing.T) {
 	t.Parallel()
 

@@ -29,7 +29,6 @@ func readCheckpoint(t *testing.T, db *sql.DB, folder string) syncCheckpoint {
 	return c
 }
 
-// seedSyncedCache inserts three folders: two that cache messages and one empty.
 func seedSyncedCache(t *testing.T, db *sql.DB, queryVersion int) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), fmt.Sprintf(`
@@ -58,10 +57,8 @@ func seedSyncedCache(t *testing.T, db *sql.DB, queryVersion int) {
 	}
 }
 
-// requireRestartedScan checks the state the mail-scan migrations (21, 22, 25, 26 and 31) leave behind: the old
-// links are gone, a folder that caches messages restarts as a replacement scan
-// awaiting its initial query, and an empty folder restarts as a plain initial
-// sync. baseRevision is the revision each folder held before the migrations.
+// requireRestartedScan checks what the mail-scan migrations (21, 22, 25, 26 and
+// 31) leave behind.
 func requireRestartedScan(t *testing.T, db *sql.DB, bump int64) {
 	t.Helper()
 	// Migration 31 (draft flag) restarts the scan once more.
@@ -124,10 +121,6 @@ func requireImportanceUnknownAndRowsKept(t *testing.T, db *sql.DB) {
 	}
 }
 
-// TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan
-// upgrades a populated schema 21 cache. Its rows must survive with an unknown
-// importance, and every folder must restart as a replacement scan so the value
-// fills in without user action.
 func TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan(t *testing.T) {
 	t.Parallel()
 
@@ -165,9 +158,6 @@ func TestMigrations_ImportanceKeepsPopulatedSchema21CacheReadableAndForcesRescan
 	requireRestartedScan(t, db, 3)
 }
 
-// TestMigrations_ImportanceFromSchema20RestartsTheScanOnce checks that
-// migrations 21, 22, 25 and 26 compose: a cache upgraded across all of them ends in
-// the one restarted scan, with the revision bumped by each migration.
 func TestMigrations_ImportanceFromSchema20RestartsTheScanOnce(t *testing.T) {
 	t.Parallel()
 

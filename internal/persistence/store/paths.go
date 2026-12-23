@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	// AppDirName is the XDG application subdirectory name for cache data.
 	AppDirName = "einfach-mail"
 
 	mailCacheDirName      = "mail-cache"
@@ -28,7 +27,6 @@ const (
 	privateFilePerm = 0o600
 )
 
-// AccountPaths holds the filesystem and secret-store coordinates for one account cache.
 type AccountPaths struct {
 	AccountDir        string
 	DatabasePath      string
@@ -38,15 +36,13 @@ type AccountPaths struct {
 	CredentialKey     string
 }
 
-// DatabaseIdentity captures the OS device and inode of an opened database file
-// so removal refuses to unlink a file that was replaced externally.
+// DatabaseIdentity lets removal refuse to unlink a file that was replaced
+// externally.
 type DatabaseIdentity struct {
 	Dev uint64
 	Ino uint64
 }
 
-// ResolveDataRoot returns the base directory for application cache files.
-// Order: explicit override -> absolute XDG_DATA_HOME -> mygo PathUserData -> os.UserConfigDir.
 func ResolveDataRoot(override string) (string, error) {
 	if trimmed := strings.TrimSpace(override); trimmed != "" {
 		return trimmed, nil
@@ -63,7 +59,6 @@ func ResolveDataRoot(override string) (string, error) {
 	return "", fmt.Errorf("resolve cache data directory: %w", ErrUnavailable)
 }
 
-// PathsForAccount computes the hashed private cache layout for accountID under dataRoot.
 func PathsForAccount(dataRoot, accountID string) (AccountPaths, error) {
 	if strings.TrimSpace(accountID) == "" {
 		return AccountPaths{}, fmt.Errorf("empty account id: %w", ErrInvalidData)
@@ -86,7 +81,6 @@ func PathsForAccount(dataRoot, accountID string) (AccountPaths, error) {
 	}, nil
 }
 
-// ReadDatabaseIdentity inspects path and returns its device and inode identity.
 func ReadDatabaseIdentity(path string) (DatabaseIdentity, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -95,7 +89,6 @@ func ReadDatabaseIdentity(path string) (DatabaseIdentity, error) {
 	return identityFromFileInfo(info)
 }
 
-// MatchesPath reports whether path currently refers to the same file (device and inode).
 func (id DatabaseIdentity) MatchesPath(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -122,8 +115,6 @@ func identityFromFileInfo(info os.FileInfo) (DatabaseIdentity, error) {
 	}, nil
 }
 
-// EncryptedDataExists reports whether the main database file or either SQLite
-// WAL sidecar (-wal, -shm) exists. Filesystem inspection errors fail closed.
 func EncryptedDataExists(databasePath string) (bool, error) {
 	candidates := [3]string{
 		databasePath,
@@ -189,8 +180,8 @@ func ensurePrivateFile(path string) error {
 	return nil
 }
 
-// removeDatabaseFiles removes SQLite WAL sidecars before the main database file
-// so any sidecar unlink failure leaves the main database intact for retry.
+// removeDatabaseFiles removes the WAL sidecars first, so a failed unlink leaves
+// the main database intact for retry.
 func removeDatabaseFiles(databasePath string) error {
 	orderedPaths := [3]string{
 		databasePath + "-wal",

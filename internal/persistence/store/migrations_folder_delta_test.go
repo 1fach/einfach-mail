@@ -7,9 +7,8 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_FolderDeltaKeepsFoldersAndCheckpointsAndStartsStale upgrades a
-// populated schema 28 cache. Folders keep their rows, every unread report starts
-// stale so no completed round trusts it, and no folder restarts its scan.
+// TestMigrations_FolderDeltaKeepsFoldersAndCheckpointsAndStartsStale: unread
+// reports start stale so that no completed round trusts them.
 func TestMigrations_FolderDeltaKeepsFoldersAndCheckpointsAndStartsStale(t *testing.T) {
 	t.Parallel()
 

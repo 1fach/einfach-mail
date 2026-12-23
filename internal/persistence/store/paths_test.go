@@ -199,7 +199,7 @@ func TestRemoveDatabaseFiles(t *testing.T) {
 			if err := os.Mkdir(blockingDir, 0o700); err != nil {
 				t.Fatalf("Mkdir blocking sidecar failed: %v", err)
 			}
-			// Put a file inside so os.Remove fails with ENOTEMPTY on Linux.
+			// A non-empty directory makes os.Remove fail with ENOTEMPTY on Linux.
 			if err := os.WriteFile(filepath.Join(blockingDir, "keep"), []byte("x"), 0o600); err != nil {
 				t.Fatalf("WriteFile inside blocking dir failed: %v", err)
 			}

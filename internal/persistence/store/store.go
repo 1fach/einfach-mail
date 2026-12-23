@@ -19,24 +19,20 @@ import (
 
 const busyTimeoutPragma = "PRAGMA busy_timeout = 5000"
 
-// Options configures a store Manager.
 type Options struct {
-	// DataRoot overrides the XDG/MyGo data root directory (used in tests).
 	DataRoot string
-	// Secrets provides 256-bit cache key persistence. Defaults to MyGoSecretStore.
+	// Secrets defaults to MyGoSecretStore.
 	Secrets crypto.SecretStore
-	// Registry coordinates per-account lifecycle locks. Defaults to a new LifecycleRegistry.
+	// Registry defaults to a new LifecycleRegistry.
 	Registry *LifecycleRegistry
 }
 
-// Manager opens and removes encrypted per-account SQLite caches.
 type Manager struct {
 	dataRoot string
 	secrets  crypto.SecretStore
 	registry *LifecycleRegistry
 }
 
-// NewManager resolves the data root and initializes a Manager.
 func NewManager(opts Options) (*Manager, error) {
 	dataRoot, err := ResolveDataRoot(opts.DataRoot)
 	if err != nil {
@@ -57,22 +53,18 @@ func NewManager(opts Options) (*Manager, error) {
 	}, nil
 }
 
-// DataRoot returns the resolved base directory for this Manager.
 func (m *Manager) DataRoot() string {
 	return m.dataRoot
 }
 
-// Registry returns the Manager's per-account lifecycle lock registry.
 func (m *Manager) Registry() *LifecycleRegistry {
 	return m.registry
 }
 
-// PathsForAccount returns the filesystem and credential coordinates for accountID.
 func (m *Manager) PathsForAccount(accountID string) (AccountPaths, error) {
 	return PathsForAccount(m.dataRoot, accountID)
 }
 
-// AccountDB is an open handle to one account's encrypted SQLite cache.
 type AccountDB struct {
 	accountID string
 	paths     AccountPaths
@@ -88,8 +80,8 @@ type AccountDB struct {
 	closed      bool
 }
 
-// Open opens or creates accountID's encrypted cache, applies schema migrations
-// under the exclusive initialization lock, and retains a shared account lease.
+// Open creates the cache if needed. The handle holds a shared account lease
+// until it is closed.
 func (m *Manager) Open(ctx context.Context, accountID string) (*AccountDB, error) {
 	paths, err := m.PathsForAccount(accountID)
 	if err != nil {
@@ -178,7 +170,8 @@ func (m *Manager) openLocked(
 	}, nil
 }
 
-// Remove deletes an account's cache files and encryption key when no handle is open.
+// Remove deletes an account's cache files and key. It fails while a handle is
+// open.
 func (m *Manager) Remove(ctx context.Context, accountID string) error {
 	paths, err := m.PathsForAccount(accountID)
 	if err != nil {
@@ -230,22 +223,19 @@ func (m *Manager) removeAbsentAccount(paths AccountPaths) error {
 	return nil
 }
 
-// AccountID returns the account identifier bound to this cache handle.
 func (a *AccountDB) AccountID() string {
 	return a.accountID
 }
 
-// Paths returns the filesystem and credential coordinates for this cache handle.
 func (a *AccountDB) Paths() AccountPaths {
 	return a.paths
 }
 
-// Identity returns the device and inode identity captured when the cache opened.
 func (a *AccountDB) Identity() DatabaseIdentity {
 	return a.identity
 }
 
-// DB returns the underlying encrypted *sql.DB, or nil if the handle is closed.
+// DB returns nil once the handle is closed.
 func (a *AccountDB) DB() *sql.DB {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -255,7 +245,6 @@ func (a *AccountDB) DB() *sql.DB {
 	return a.db
 }
 
-// CheckAccountScope verifies that accountID matches this handle's bound account.
 func (a *AccountDB) CheckAccountScope(accountID string) error {
 	if accountID != a.accountID {
 		return ErrAccountMismatch
@@ -263,8 +252,7 @@ func (a *AccountDB) CheckAccountScope(accountID string) error {
 	return nil
 }
 
-// Close closes the SQLite connection pool, zeroes the in-memory key, and
-// releases the shared account lease. Close is idempotent.
+// Close is idempotent.
 func (a *AccountDB) Close() error {
 	a.lifecycleMu.Lock()
 	defer a.lifecycleMu.Unlock()
@@ -281,9 +269,8 @@ func (a *AccountDB) Close() error {
 	return leaseErr
 }
 
-// Remove verifies that no other handle or pending recovery marker blocks removal,
-// closes SQLite, deletes -wal/-shm sidecars before the main database file, and
-// deletes the secret key only after all file removals succeed.
+// Remove is blocked by another open handle or a pending recovery marker. It
+// deletes the key only after every database file is gone.
 func (a *AccountDB) Remove(ctx context.Context) error {
 	a.lifecycleMu.Lock()
 	defer a.lifecycleMu.Unlock()
@@ -313,7 +300,7 @@ func (a *AccountDB) Remove(ctx context.Context) error {
 		return fmt.Errorf("close database before removal: %w: %w", ErrUnavailable, err)
 	}
 	if err := removeDatabaseFiles(a.paths.DatabasePath); err != nil {
-		// Retain the secret key so the user can fix the filesystem condition and retry.
+		// Keep the key so the user can fix the filesystem problem and retry.
 		_ = gate.CompleteRemoval()
 		return err
 	}
@@ -437,8 +424,8 @@ func (h *keyHolder) applyHexKey(conn *sqlite3.Conn) error {
 	if h.closed || h.key == nil {
 		return ErrClosed
 	}
-	// Pass the key via PRAGMA rather than the URI so it is never exposed
-	// through vfs.Filename.URIParameters.
+	// Pass the key by PRAGMA, not in the URI, so vfs.Filename.URIParameters never
+	// exposes it.
 	return conn.Exec("PRAGMA hexkey='" + h.key.Hex() + "'")
 }
 
@@ -487,8 +474,8 @@ func configureSQLiteConnection(conn *sqlite3.Conn, holder *keyHolder) error {
 }
 
 func verifyKeyAndEnableWAL(ctx context.Context, db *sql.DB) error {
-	// Verify decryption with a read-only PRAGMA before enabling WAL so a wrong
-	// key fails without modifying any bytes of an existing encrypted database.
+	// Check the key with a read before enabling WAL, so a wrong key leaves an
+	// existing database unmodified.
 	if _, err := SchemaVersion(ctx, db); err != nil {
 		return fmt.Errorf("verify encrypted database key: %w", err)
 	}
