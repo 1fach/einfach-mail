@@ -156,6 +156,9 @@ func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p t
 	readerCol.OnShortcut(0, ui.KeyEscape, v.returnToMessageList)
 	readerCol.Children(func() {
 		v.buildReaderStrip(c, p, func() {
+			if v.opts.BuildSidebarToggle != nil {
+				v.opts.BuildSidebarToggle(c)
+			}
 			ui.Button(c.Key("mail-reader-back"), "Back").
 				Bind(&v.backFocus).
 				Label("Back to messages").

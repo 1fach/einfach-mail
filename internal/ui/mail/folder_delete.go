@@ -99,4 +99,5 @@ func (v *View) clearFolderFeedback() {
 	v.folderFeedbackMsg = ""
 	v.folderFeedbackAlert = false
 	v.folderFeedbackPerm = false
+	v.folderFeedbackPersist = false
 }

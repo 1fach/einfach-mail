@@ -86,7 +86,7 @@ func (v *View) announceWrite(st *messageWriteStatus) {
 // announceFolderFeedback moves a finished folder change to the toast. A change
 // that needs a permission review stays inline.
 func (v *View) announceFolderFeedback() {
-	if v.folderFeedbackMsg == "" || v.folderCreate.open || v.folderRename.open || v.folderMove.open || v.folderFeedbackPerm {
+	if v.folderFeedbackMsg == "" || v.folderCreate.open || v.folderRename.open || v.folderMove.open || v.folderFeedbackPerm || v.folderFeedbackPersist {
 		return
 	}
 	kind := components.StatusSuccess
@@ -117,7 +117,8 @@ func (v *View) announceEmptied(n *emptyDeletedNotice, visible bool) {
 func persistentFailure(err error) bool {
 	return errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown) ||
 		errors.Is(err, appshared.ErrSignInRequired) ||
-		errors.Is(err, appshared.ErrAccessDenied)
+		errors.Is(err, appshared.ErrAccessDenied) ||
+		errors.Is(err, appmail.ErrFolderHierarchyChanged)
 }
 
 // tabFor is the Inbox tab a classification belongs to.

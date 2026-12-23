@@ -201,24 +201,26 @@ func (v *View) buildMessageRow(
 		// own RightClicked never reports it.)
 		opt.PopoverMenu(func(m *ui.Menu) {
 			if !updatePending {
-				v.openMessageFromRow(id, expectedFolder)
+				v.openMessageForRowMenu(id, expectedFolder)
 			}
 			v.buildMessageRowMenu(m, id.Value())
 		}, components.GlassMenuOptions(c))
 	}
 }
 
-// openMessageFromRow opens the message of a row the user picked, unless it is
-// the message that is already open or the folder changed under the row.
-func (v *View) openMessageFromRow(id domainshared.MessageID, expectedFolder domainmail.FolderReference) {
+// openMessageForRowMenu opens the message of a row whose menu is opening, unless
+// it is the message already open or loading, or the folder changed under the
+// row. The menu builder runs on every pass while the menu shows, so this takes
+// no focus, which would steal it from the menu and redraw without end, and it
+// stays on the list in a compact window, because the reader would replace the
+// list and drop the menu with it.
+func (v *View) openMessageForRowMenu(id domainshared.MessageID, expectedFolder domainmail.FolderReference) {
 	if v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
 		return
 	}
-	v.messageFocus.Focus(id)
 	if current, ok := v.selectedMessageID(); ok && current == id {
 		return
 	}
-	v.compactPane = compactPaneReader
 	v.openMessage(id)
 }
 
