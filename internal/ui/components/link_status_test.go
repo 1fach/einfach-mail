@@ -1,6 +1,9 @@
 package components
 
 import (
+	"fmt"
+	"image"
+	"image/color"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -159,27 +162,70 @@ func TestLinkStatusPillEdgeIsVisibleOverTheReadingPane(t *testing.T) {
 
 // widthOf returns the drawn width of the text with the given name when the
 // pill is built in a window w px wide.
-func widthOf(t *testing.T, raw string, w int, name string) float32 {
+func widthOf(t *testing.T, a appearance, raw string, w int, name string) float32 {
 	t.Helper()
-	tt := ui.NewTester(newLinkPillApp(t, raw).view, w, 400)
+	tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, w, 400, a.options())
 	return mustRole(t, tt, ui.RoleText, name).Bounds.W
+}
+
+// narrowPanes are the pane widths, at each text scale, where a long link no
+// longer fits beside its host.
+var narrowPanes = []struct {
+	scale float32
+	panes []int
+}{
+	{1, []int{300, 360, 420}},
+	{1.5, []int{300, 360, 420, 520}},
 }
 
 func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
 	const host = "docs.example.test"
 	long := "https://" + host + "/teams/finance/planning/2027/q1/review/budget-review-notes?view=comments"
-	natural := widthOf(t, "https://"+host+"/a", 1600, host)
-
-	if got := widthOf(t, long, 420, host); !approx(got, natural, 0.5) {
-		t.Errorf("host drawn %v px wide beside a long path in a narrow pane, want its natural %v", got, natural)
-	}
-	if got, want := widthOf(t, long, 420, "https://"), widthOf(t, long, 1600, "https://"); !approx(got, want, 0.5) {
-		t.Errorf("scheme drawn %v px wide beside a long path in a narrow pane, want its natural %v", got, want)
-	}
 	link, _ := FormatLinkPreview(long)
-	if wide, narrow := widthOf(t, long, 1600, link.Path), widthOf(t, long, 420, link.Path); narrow >= wide {
-		t.Errorf("path drawn %v px in a narrow pane, want it cut from its %v", narrow, wide)
+	for _, dark := range []bool{false, true} {
+		for _, group := range narrowPanes {
+			a := appearance{dark: dark, scale: group.scale}
+			wide := ui.NewTesterWith(newLinkPillApp(t, long).view, 1800, 400, a.options())
+			wideHost := mustRole(t, wide, ui.RoleText, host).Bounds
+			widePath := mustRole(t, wide, ui.RoleText, link.Path).Bounds
+			wideScheme := mustRole(t, wide, ui.RoleText, "https://").Bounds
+			for _, pane := range group.panes {
+				name := fmt.Sprintf("dark=%v %vx in %d px", dark, group.scale, pane)
+				tt := ui.NewTesterWith(newLinkPillApp(t, long).view, pane, 400, a.options())
+				got := mustRole(t, tt, ui.RoleText, host).Bounds
+
+				// Not one pixel of the host may be given up: it is as wide as
+				// the whole host and draws the same pixels.
+				if got.W < wideHost.W {
+					t.Errorf("%s: host drawn %v px wide, want its natural %v", name, got.W, wideHost.W)
+				}
+				if got.X != wideHost.X || got.Y != wideHost.Y {
+					t.Errorf("%s: host at %v, want %v", name, got, wideHost)
+				}
+				if !samePixels(tt.Image(), wide.Image(), wideHost) {
+					t.Errorf("%s: the host is not drawn whole", name)
+				}
+				if s := mustRole(t, tt, ui.RoleText, "https://").Bounds; s.W < wideScheme.W {
+					t.Errorf("%s: scheme drawn %v px wide, want its natural %v", name, s.W, wideScheme.W)
+				}
+				if p := mustRole(t, tt, ui.RoleText, link.Path).Bounds; p.W >= widePath.W {
+					t.Errorf("%s: path drawn %v px wide, want it cut from its %v", name, p.W, widePath.W)
+				}
+			}
+		}
 	}
+}
+
+// samePixels reports whether two frames draw the same pixels in r.
+func samePixels(a, b *image.RGBA, r ui.Rect) bool {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func TestLinkStatusPillKeepsTheTrailingDomainOfAStuffedHostVisible(t *testing.T) {
@@ -188,8 +234,8 @@ func TestLinkStatusPillKeepsTheTrailingDomainOfAStuffedHostVisible(t *testing.T)
 	if !ok || !strings.HasPrefix(link.Host, "…") || !strings.HasSuffix(link.Host, "-evil.example.test") {
 		t.Fatalf("host = %q (%v), want it cut at its start behind an ellipsis, keeping evil.example.test", link.Host, ok)
 	}
-	natural := widthOf(t, raw, 1600, link.Host)
-	if got := widthOf(t, raw, 700, link.Host); !approx(got, natural, 0.5) {
+	natural := widthOf(t, appearance{scale: 1}, raw, 1600, link.Host)
+	if got := widthOf(t, appearance{scale: 1}, raw, 700, link.Host); !approx(got, natural, 0.5) {
 		t.Errorf("stuffed host drawn %v px wide in a 700 px pane, want its natural %v so its domain stays visible", got, natural)
 	}
 }
@@ -201,12 +247,26 @@ func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 	mustRole(t, tt, ui.RoleGroup, "Link destination mailto:finance@example.test?subject=Budget")
 }
 
-// tailInkMatch returns the share of the dark text pixels in the last tail px of
-// the host drawn in a wide pane that the host drawn in a pane of the given
-// width draws as well, give or take a pixel across. Text at the end of the
+// isInk reports whether a pixel is text, not the pill fill behind it, in light
+// and dark alike.
+func isInk(got color.RGBA, fill ui.Color) bool {
+	diff := func(a, b uint8) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	return diff(got.R, fill.R)+diff(got.G, fill.G)+diff(got.B, fill.B) > 150
+}
+
+// tailInkMatch returns the share of the text pixels in the last tail px of the
+// host drawn in a wide pane that the host drawn in a pane of the given width
+// draws as well, at the best shift of the whole image. Text at the end of the
 // host matches; any other text there does not.
 func tailInkMatch(t *testing.T, a appearance, raw, host string, pane int, tail float32) float32 {
 	t.Helper()
+	p := a.palette()
+	fill := p.Glass.Menu.Over(p.Content)
 	whole := ui.NewTesterWith(newLinkPillApp(t, raw).view, 1800, 400, a.options())
 	narrow := ui.NewTesterWith(newLinkPillApp(t, raw).view, pane, 400, a.options())
 	w, n := mustRole(t, whole, ui.RoleText, host).Bounds, mustRole(t, narrow, ui.RoleText, host).Bounds
@@ -216,11 +276,11 @@ func tailInkMatch(t *testing.T, a appearance, raw, host string, pane int, tail f
 		ink, hit := 0, 0
 		for dy := 0; dy < int(w.H); dy++ {
 			for dx := 1; dx <= int(tail); dx++ {
-				if wi.RGBAAt(int(w.X+w.W)-dx, int(w.Y)+dy).G >= 128 {
+				if !isInk(wi.RGBAAt(int(w.X+w.W)-dx, int(w.Y)+dy), fill) {
 					continue
 				}
 				ink++
-				if ni.RGBAAt(int(n.X+n.W)-dx+shift, int(n.Y)+dy).G < 128 {
+				if isInk(ni.RGBAAt(int(n.X+n.W)-dx+shift, int(n.Y)+dy), fill) {
 					hit++
 				}
 			}
@@ -236,28 +296,23 @@ func TestLinkStatusPillCutsAHostThatCannotFitAtItsStartInANarrowPane(t *testing.
 	if !ok {
 		t.Fatal("link refused")
 	}
-	for _, tc := range []struct {
-		scale float32
-		pane  int
-	}{{1, 300}, {1, 360}, {1.5, 300}, {1.5, 420}} {
-		a := appearance{scale: tc.scale}
-		tail := widthOf2(t, a, "https://evil.example.test/a", "evil.example.test")
-		app := newLinkPillApp(t, raw)
-		tt := ui.NewTesterWith(app.view, tc.pane, 400, a.options())
-		pill := mustRole(t, tt, ui.RoleGroup, "Link destination "+link.String()).Bounds
-		host := mustRole(t, tt, ui.RoleText, link.Host).Bounds
-		if host.X+host.W > pill.X+pill.W {
-			t.Errorf("%vx in %d px: host ends at %v, past the pill's end %v", tc.scale, tc.pane, host.X+host.W, pill.X+pill.W)
-		}
-		if got := tailInkMatch(t, a, raw, link.Host, tc.pane, tail); got < 0.97 {
-			t.Errorf("%vx in %d px: only %.0f%% of the host's last %v px match the end of the real host, want its trailing domain drawn whole", tc.scale, tc.pane, got*100, tail)
+	for _, dark := range []bool{false, true} {
+		for _, tc := range []struct {
+			scale float32
+			pane  int
+		}{{1, 300}, {1, 360}, {1.5, 300}, {1.5, 420}} {
+			a := appearance{dark: dark, scale: tc.scale}
+			name := fmt.Sprintf("dark=%v %vx in %d px", dark, tc.scale, tc.pane)
+			tail := widthOf(t, a, "https://evil.example.test/a", 1800, "evil.example.test")
+			tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, tc.pane, 400, a.options())
+			pill := mustRole(t, tt, ui.RoleGroup, "Link destination "+link.String()).Bounds
+			host := mustRole(t, tt, ui.RoleText, link.Host).Bounds
+			if host.X+host.W > pill.X+pill.W {
+				t.Errorf("%s: host ends at %v, past the pill's end %v", name, host.X+host.W, pill.X+pill.W)
+			}
+			if got := tailInkMatch(t, a, raw, link.Host, tc.pane, tail); got < 0.97 {
+				t.Errorf("%s: only %.0f%% of the host's last %v px match the end of the real host, want its trailing domain drawn whole", name, got*100, tail)
+			}
 		}
 	}
-}
-
-// widthOf2 is like widthOf, at an appearance.
-func widthOf2(t *testing.T, a appearance, raw, name string) float32 {
-	t.Helper()
-	tt := ui.NewTesterWith(newLinkPillApp(t, raw).view, 1800, 400, a.options())
-	return mustRole(t, tt, ui.RoleText, name).Bounds.W
 }
