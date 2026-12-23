@@ -3,8 +3,8 @@
 //
 // Timed values are UTC instants. All-day values are calendar dates that must
 // never be time-zone converted. Subjects, locations, time-zone identifiers,
-// event IDs, versions, and times are private values; every type that holds
-// one implements fmt.Formatter so that fmt output never includes them.
+// event IDs, versions, and times are private values. Every type that holds one
+// implements fmt.Formatter so that fmt output never includes them.
 package calendar
 
 import (
