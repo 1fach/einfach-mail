@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/components"
 	uimail "einfach-mail/internal/ui/mail"
 	"einfach-mail/internal/ui/theme"
 )
@@ -279,6 +280,51 @@ func TestSetVibrancyReachesEveryOpenPopout(t *testing.T) {
 		if n.vibrancy != vibrancyFor(false) {
 			t.Errorf("window %d vibrancy = %q after disabling translucency", i, n.vibrancy)
 		}
+	}
+}
+
+func TestClosingTheMainWindowClosesEveryPopoutWithoutAskingTheView(t *testing.T) {
+	rig := newPopoutRig()
+	main := &fakeNative{}
+	rig.host.closeWithMain(main)
+	closed := 0
+	for range 2 {
+		opts := popoutOptions()
+		opts.OnCloseRequest = func() bool { return false }
+		opts.OnClosed = func() { closed++ }
+		rig.openWindow(t, opts)
+	}
+
+	main.onClosed()
+	if len(rig.host.snapshot()) != 0 || closed != 2 {
+		t.Fatalf("closing the main window left %d windows open, %d views told", len(rig.host.snapshot()), closed)
+	}
+	for i, r := range rig.renderers {
+		if r.closed != 1 {
+			t.Errorf("renderer %d closed %d times, want once", i, r.closed)
+		}
+	}
+	if main.focused != 0 {
+		t.Error("a pop-out looked for the closed main window to focus")
+	}
+}
+
+func TestPopoutWindowShowsStatusToasts(t *testing.T) {
+	rig := newPopoutRig()
+	opts := popoutOptions()
+	shown := false
+	opts.Build = func(c *ui.Context, _ uimail.PopoutWindowControls) {
+		if !shown {
+			shown = true
+			components.ShowStatusToast(c, components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic toast."})
+		}
+	}
+	rig.openWindow(t, opts)
+	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Synthetic toast.") {
+		t.Errorf("the window has no toast host; texts=%q", tt.Texts())
 	}
 }
 
