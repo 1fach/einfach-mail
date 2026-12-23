@@ -12,6 +12,10 @@ type PopoutWindowControls interface {
 
 type PopoutWindowOptions struct {
 	Title string
+	// StateKey names the kind of window, so a host that remembers window
+	// positions can bring each kind back where the user left it. It is not a
+	// promise: a host may leave it unused.
+	StateKey string
 	// Width, Height, MinWidth and MinHeight are in pixels.
 	Width, Height       int
 	MinWidth, MinHeight int

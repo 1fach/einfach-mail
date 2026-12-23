@@ -17,6 +17,9 @@ const (
 	popOutLabel   = "Pop out"
 	dockBackLabel = "Dock back"
 
+	composeWindowStateKey = "compose"
+	readerWindowStateKey  = "reader"
+
 	updateInProgressReason = "Wait for the current mail change to finish."
 )
 
@@ -40,9 +43,12 @@ func popoutTitleBar(id string, controls PopoutWindowControls) components.TitleBa
 	}
 }
 
-func popoutWindowOptions(title string) PopoutWindowOptions {
+// popoutWindowOptions gives each kind of window one state key, so the host can
+// bring back where the user left it.
+func popoutWindowOptions(title, stateKey string) PopoutWindowOptions {
 	return PopoutWindowOptions{
 		Title:     title,
+		StateKey:  stateKey,
 		Width:     popoutWidth,
 		Height:    popoutHeight,
 		MinWidth:  popoutMinWidth,
@@ -75,7 +81,7 @@ func (v *View) popOutComposer() {
 		return
 	}
 	var win PopoutWindow
-	opts := popoutWindowOptions(cs.title(v.pendingSend != nil))
+	opts := popoutWindowOptions(cs.title(v.pendingSend != nil), composeWindowStateKey)
 	opts.Build = v.buildComposerWindow
 	opts.OnCloseRequest = func() bool {
 		allowed := false
@@ -198,7 +204,7 @@ func (v *View) popOutReader() {
 	if !ok || title == "" {
 		title = "(No subject)"
 	}
-	opts := popoutWindowOptions(title)
+	opts := popoutWindowOptions(title, readerWindowStateKey)
 	opts.Build = func(controls PopoutWindowControls) { v.buildReaderWindow(controls, pane) }
 	opts.OnClosed = func() { v.commit(func() { v.detachPoppedReader(pane) }) }
 	win, renderer, err := host.OpenWindow(opts)

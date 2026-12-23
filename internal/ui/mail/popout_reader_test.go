@@ -346,6 +346,25 @@ func TestPermanentDeleteConfirmationRendersInsideTheReaderWindow(t *testing.T) {
 	}
 }
 
+func TestPopoutWindowsNameTheirKindForTheHost(t *testing.T) {
+	h := newPopoutHarness(t)
+	reader := poppedReader(t, h)
+	h.read(t, secondRow, "r2")
+	click(t, h.tt, "New mail")
+	click(t, h.tt, "Pop out")
+	if len(h.host.open()) != 2 {
+		t.Fatalf("%d windows are open, want the reader and the composer", len(h.host.open()))
+	}
+	if reader.opts.StateKey != "reader" {
+		t.Errorf("reader window StateKey = %q, want %q", reader.opts.StateKey, "reader")
+	}
+	for _, w := range h.host.open() {
+		if w != reader && w.opts.StateKey != "compose" {
+			t.Errorf("composer window StateKey = %q, want %q", w.opts.StateKey, "compose")
+		}
+	}
+}
+
 func TestViewCloseDestroysEveryPopoutWindowAndRenderer(t *testing.T) {
 	h := newPopoutHarness(t)
 	reader := poppedReader(t, h)
