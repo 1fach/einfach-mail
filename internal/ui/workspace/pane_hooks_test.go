@@ -14,7 +14,7 @@ type togglePane struct{ *testFeaturePane }
 
 func (p *togglePane) OwnsSidebarToggle() bool { return true }
 
-func (p *togglePane) BuildContent(mode components.NavigationMode) {
+func (p *togglePane) BuildContent(mode func() components.NavigationMode) {
 	p.args.BuildSidebarToggle()
 	p.testFeaturePane.BuildContent(mode)
 }

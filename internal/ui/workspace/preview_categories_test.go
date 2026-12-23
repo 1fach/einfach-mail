@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"einfach-mail/internal/application/applicationtest"
 	domainmail "einfach-mail/internal/domain/mail"
 	uimail "einfach-mail/internal/ui/mail"
@@ -68,6 +66,6 @@ func TestPreviewMailShowsCategoryChips(t *testing.T) {
 			})
 		},
 	})
-	tt := ui.NewTester(w.Build, 1600, 900)
+	tt := newTester(t, w.Build, 1600, 900)
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText("Urgent") && tt.HasText("Finance") }, "category chips")
 }

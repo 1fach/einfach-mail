@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -69,13 +70,13 @@ type testFeaturePane struct {
 // FolderTitle reports the open folder, as a Mail pane does.
 func (p *testFeaturePane) FolderTitle() string { return p.folder }
 
-func (p *testFeaturePane) BuildNavigation(_ components.NavigationMode) {
+func (p *testFeaturePane) BuildNavigation() {
 	ui.Column().Key("test-nav-"+p.name).Style(s.Grow(1), s.Padding(8)).Children(func() {
 		ui.Text(p.name + " sidebar")
 	})
 }
 
-func (p *testFeaturePane) BuildContent(_ components.NavigationMode) {
+func (p *testFeaturePane) BuildContent(_ func() components.NavigationMode) {
 	components.Page(components.PageSpec{
 		ID:    "test-pane-" + p.name,
 		Title: p.name + " Workspace",
@@ -94,6 +95,7 @@ func (p *testFeaturePane) BuildContent(_ components.NavigationMode) {
 	})
 }
 
+func (p *testFeaturePane) Follow()               {}
 func (p *testFeaturePane) CanNavigateAway() bool { return true }
 func (p *testFeaturePane) Close()                { p.closed.Store(true) }
 
@@ -164,10 +166,21 @@ func newConnectedTestWorkspace(t *testing.T, failSignOut bool) (*Workspace, *cou
 	return w, opener, cacheFactory, provider
 }
 
+// waitLaunchSession waits until the session that Settings opens at launch is
+// there. The dialog that covers the launch screen cannot close before.
+func waitLaunchSession(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	waitWorkspaceUntil(t, tt, func() bool {
+		button, ok := tt.AccessByRole(ui.RoleButton, "Close settings")
+		return ok && !button.Disabled
+	}, "Settings that can close")
+}
+
 // closeSettingsToMail closes the Settings dialog that covers the launch
 // screen. With no pane under it, closing opens Mail.
 func closeSettingsToMail(t *testing.T, tt *ui.Tester) {
 	t.Helper()
+	waitLaunchSession(t, tt)
 	if err := tt.Click("Close settings"); err != nil {
 		t.Fatalf("close Settings: %v", err)
 	}
@@ -183,19 +196,19 @@ func clickScrolling(t *testing.T, tt *ui.Tester, label string) {
 		if err = tt.Click(label); err == nil {
 			return
 		}
-		tt.Scroll(640, 400, 0, 200)
+		tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 200)
 	}
 	t.Fatalf("click %q: %v", label, err)
 }
 
 // newMailWorkspace returns a connected workspace whose Mail pane is the test
 // pane, with the pane open in a tester of the given size.
-func newMailWorkspace(t *testing.T, width, height int) (*Workspace, *ui.Tester) {
+func newMailWorkspace(t *testing.T, width, height float32) (*Workspace, *ui.Tester) {
 	t.Helper()
 	w, _, _, _ := newConnectedTestWorkspace(t, false)
 	w.mailFactory = func(args FeatureViewArgs) FeaturePane { return &testFeaturePane{name: "Mail", args: args} }
 	w.calendarFactory = func(args FeatureViewArgs) FeaturePane { return &testFeaturePane{name: "Calendar", args: args} }
-	tt := ui.NewTester(w.Build, width, height)
+	tt := newTester(t, w.Build, width, height)
 	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && tt.HasText("Mail Workspace") }, "Mail pane open")
 	return w, tt
@@ -223,7 +236,7 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	}
 
 	// Switch to compact size: only the rail stays, and the toggle opens a drawer.
-	tt.SetSize(640, 720)
+	tt.Resize(640, 720)
 	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation"); ok {
 		t.Fatal("a compact window must not show the sidebar beside the content")
 	}
@@ -253,7 +266,7 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	if err := tt.Click("Open navigation"); err != nil {
 		t.Fatal(err)
 	}
-	tt.SetSize(1280, 800)
+	tt.Resize(1280, 800)
 	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); ok || w.drawerOpen {
 		t.Fatal("a wide window must close the drawer")
 	}
@@ -261,7 +274,7 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 
 func TestWorkspaceStartsOnSettingsAccountsWithoutAccountsDestination(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	if w.Destination() != DestinationSettings {
 		t.Fatalf("initial destination = %v, want Settings", w.Destination())
@@ -297,8 +310,9 @@ func TestWorkspaceStartsOnSettingsAccountsWithoutAccountsDestination(t *testing.
 
 func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
+	waitLaunchSession(t, tt)
 	// Cmd+3 switches to Settings.
 	tt.Key(ui.Cmd, ui.Key1)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
@@ -343,7 +357,7 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		return p
 	}
 
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool {
@@ -428,7 +442,7 @@ func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
 	opener.openErr = appshared.ErrCacheMissingEncryptionKey
 	opener.mu.Unlock()
 
-	tt := ui.NewTester(w.Build, 1280, 800)
+	tt := newTester(t, w.Build, 1280, 800)
 
 	tt.Key(ui.Cmd, ui.Key2)
 	waitWorkspaceUntil(t, tt, func() bool {
@@ -491,7 +505,7 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 				Scenario:           tc.scenario,
 				InitialDestination: tc.dest,
 			})
-			tt := ui.NewTesterWith(w.Build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
+			tt := newTester(t, w.Build, 1280, 800, ui.TesterOptions{Dark: tc.dark})
 			if !tt.HasText(tc.wantText) {
 				t.Fatalf("expected %q in preview texts=%q", tc.wantText, tt.Texts())
 			}
@@ -500,16 +514,15 @@ func TestWorkspacePlaceholderPanesAndPreviewScenarios(t *testing.T) {
 }
 
 func TestWorkspaceDrawsEveryMenuInTheWindow(t *testing.T) {
-	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
-	var got ui.MenuPresentation
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		w.Build()
-		// TODO(mygo 1.0): c.MenuPresentation is gone (SetMenuPresentation stays)
-		got = c.MenuPresentation()
-	}, 1280, 800)
+	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewExchangeForm})
+	tt := newTester(t, w.Build, 1280, 800)
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Mailbox address")
+	if !ok {
+		t.Fatalf("missing the mailbox field; texts %q", tt.Texts())
+	}
+	tt.RightClickAt(center(field.Bounds))
 	tt.Frame()
-	if got != ui.PopoverMenus {
-		t.Fatalf("menu presentation = %v, want PopoverMenus so every popup menu uses the app theme", got)
+	if !slices.ContainsFunc(tt.AccessAll(), func(info ui.AccessInfo) bool { return info.Role == ui.RoleMenu }) {
+		t.Fatal("the field's editing menu is not drawn in the window, with the app theme")
 	}
 }

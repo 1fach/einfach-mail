@@ -23,7 +23,7 @@ func TestPreviewMailComposerOffersTheFromPicker(t *testing.T) {
 			})
 		},
 	})
-	tt := ui.NewTester(w.Build, 1600, 900)
+	tt := newTester(t, w.Build, 1600, 900)
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText("New mail") }, "mail view")
 	if err := tt.Click("New mail"); err != nil {
 		t.Fatalf("open composer: %v", err)
@@ -37,7 +37,7 @@ func TestPreviewMailComposerOffersTheFromPicker(t *testing.T) {
 	if !ok {
 		t.Fatal("the From picker is not a pop-up button")
 	}
-	tt.ClickAt(picker.Bounds.X+picker.Bounds.W/2, picker.Bounds.Y+picker.Bounds.H/2)
+	tt.ClickAt(center(picker.Bounds))
 	for _, alias := range []string{"billing@example.test", "support@example.test"} {
 		if !slices.Contains(tt.Texts(), alias) {
 			t.Errorf("From picker does not offer the preview alias %q; texts=%q", alias, tt.Texts())
