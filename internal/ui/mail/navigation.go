@@ -414,7 +414,9 @@ func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActio
 
 func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.Folder) {
 	label := live(v, func() string { return "Options for " + folder().DisplayName() })
-	ui.Button("").Key("mail-folder-options-" + idStr).
+	open := ui.NewSignal(false)
+	p := theme.Of()
+	ui.Button("").Key("mail-folder-options-"+idStr).
 		Label(label).
 		Tooltip(label).
 		// The button is disabled while no item could run, but a folder that is
@@ -423,11 +425,14 @@ func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.F
 			f := folder()
 			return v.messageUpdateInProgress() || !v.folderMenuState(f, v.folderMenuActions(f), true).any()
 		})).
-		Style(s.PaddingX(theme.SpaceXS)).
+		Style(
+			s.PaddingX(theme.SpaceXS), s.Background(s.Transparent), s.BorderColor(s.Transparent),
+			s.Hover(s.Background(p.ListHover)), s.Pressed(s.Background(p.Active)), s.When(open.Get, s.Background(p.Active)),
+		).
 		Children(func() {
 			ui.Icon(icons.More).Style(s.FontSize(theme.Body))
 		}).
-		PopoverMenuButton(components.GlassMenu(v.pickingFolderMenu(folder)))
+		PopoverMenuButton(components.GlassMenu(v.pickingFolderMenu(folder)), ui.PopoverMenuButtonOptions{Open: open})
 }
 
 // pickingFolderMenu returns the menu of a folder, which picks the folder as it
