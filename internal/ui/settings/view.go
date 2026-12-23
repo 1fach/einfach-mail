@@ -37,9 +37,7 @@ type View struct {
 	state        *State
 	accounts     AccountsSection
 	sectionFocus components.FocusGroup[Section]
-	dialog       dialogFrame
-	placed       components.Revision
-	frame        rect
+	frame        components.ModalFrame
 }
 
 func NewView(state *State) *View {
