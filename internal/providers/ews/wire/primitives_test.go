@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// decodedChoice records one child of a marshalled choice list.
 type decodedChoice struct {
 	XMLName       xml.Name
 	ID            string `xml:"Id,attr"`

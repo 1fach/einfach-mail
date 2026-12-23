@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Microsoft lists EmptyFolder under Exchange 2010; Exchange 2007 SP1 must be
+// Microsoft lists EmptyFolder under Exchange 2010. Exchange 2007 SP1 must be
 // refused before a request exists.
 func TestEmptyFolder_HardDeleteWithoutSubfoldersSendsExplicitFalse(t *testing.T) {
 	t.Parallel()

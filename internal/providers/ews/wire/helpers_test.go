@@ -14,7 +14,6 @@ func encode(t *testing.T, op Operation, v Version) string {
 	return string(data)
 }
 
-// soapResponse wraps body in an Exchange-style envelope with prefixes.
 func soapResponse(body string) []byte {
 	return []byte(`<?xml version="1.0" encoding="utf-8"?>` +
 		`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">` +
@@ -33,7 +32,6 @@ func decode[T any](t *testing.T, body string) T {
 	return out
 }
 
-// assertOrder fails unless every fragment occurs in xml, in order.
 func assertOrder(t *testing.T, xml string, fragments ...string) {
 	t.Helper()
 	pos := 0

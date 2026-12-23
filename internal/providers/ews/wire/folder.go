@@ -21,7 +21,6 @@ var CoreFolderIDs = FolderIDs{
 	Distinguished("junkemail"),
 }
 
-// ErrMissingChangeKey reports a write that requires a current ChangeKey.
 var ErrMissingChangeKey = errors.New("ews write requires a change key")
 
 // List decodes repeated child elements whatever their element names
@@ -30,7 +29,6 @@ type List[T any] struct {
 	Items []T `xml:",any"`
 }
 
-// Single returns the only element, or an error for any other count.
 func (l List[T]) Single() (T, error) {
 	var zero T
 	if len(l.Items) != 1 {
@@ -56,7 +54,6 @@ type Folder struct {
 	EffectiveRights *EffectiveRights `xml:"EffectiveRights"`
 }
 
-// EffectiveRights is the signed-in user's access to a folder.
 type EffectiveRights struct {
 	CreateContents bool `xml:"CreateContents"`
 	Modify         bool `xml:"Modify"`
@@ -69,21 +66,16 @@ func (r *EffectiveRights) CanEdit() bool {
 	return r != nil && r.CreateContents && r.Modify && r.Delete
 }
 
-// IsCalendar reports a <t:CalendarFolder>, or a folder whose class is
-// "IPF.Appointment" or starts with "IPF.Appointment.".
 func (f Folder) IsCalendar() bool {
 	return f.XMLName.Local == "CalendarFolder" ||
 		f.FolderClass == "IPF.Appointment" || strings.HasPrefix(f.FolderClass, "IPF.Appointment.")
 }
 
-// Hidden reports PidTagAttributeHidden; an absent property means visible.
 func (f Folder) Hidden() bool {
 	value, ok := f.ExtendedProperties.Lookup(HiddenProperty)
 	return ok && strings.EqualFold(strings.TrimSpace(value), "true")
 }
 
-// IsMail reports a generic <t:Folder> whose class is empty, "IPF.Note", or
-// starts with "IPF.Note.".
 func (f Folder) IsMail() bool {
 	if f.XMLName.Local != "Folder" {
 		return false
@@ -98,18 +90,17 @@ type FolderMessage struct {
 }
 
 // FolderResponse decodes GetFolder, CreateFolder, UpdateFolder, and
-// MoveFolder responses; one message per requested folder.
+// MoveFolder responses. One message per requested folder.
 type FolderResponse struct {
 	Messages List[FolderMessage] `xml:"ResponseMessages"`
 }
 
 // SimpleResponse decodes operations whose messages carry no payload
-// (DeleteFolder, EmptyFolder, DeleteItem, DeleteAttachment-less variants).
+// (DeleteFolder, EmptyFolder, DeleteItem).
 type SimpleResponse struct {
 	Messages List[ResponseMessage] `xml:"ResponseMessages"`
 }
 
-// mailFolderPaths are the folder properties used for sync and lookup.
 var mailFolderPaths = Paths{
 	FieldURI{FieldURI: "folder:ParentFolderId"},
 	FieldURI{FieldURI: "folder:FolderClass"},
@@ -141,7 +132,6 @@ func (SyncFolderHierarchy) Action() string      { return "SyncFolderHierarchy" }
 func (SyncFolderHierarchy) MinVersion() Version { return Exchange2007SP1 }
 func (SyncFolderHierarchy) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op SyncFolderHierarchy) Body(Version) (any, error) {
 	return syncFolderHierarchyBody{
 		FolderShape:  mailFolderShape(),
@@ -150,7 +140,6 @@ func (op SyncFolderHierarchy) Body(Version) (any, error) {
 	}, nil
 }
 
-// SyncFolderHierarchyResponse decodes the SyncFolderHierarchy response.
 type SyncFolderHierarchyResponse struct {
 	Messages List[SyncFolderHierarchyMessage] `xml:"ResponseMessages"`
 }
@@ -165,10 +154,8 @@ type SyncFolderHierarchyMessage struct {
 	Changes                   List[FolderChange] `xml:"Changes"`
 }
 
-// ChangeKind is a sync change element name.
 type ChangeKind string
 
-// Sync change kinds.
 const (
 	ChangeCreate         ChangeKind = "Create"
 	ChangeUpdate         ChangeKind = "Update"
@@ -176,17 +163,14 @@ const (
 	ChangeReadFlagChange ChangeKind = "ReadFlagChange"
 )
 
-// FolderChange is one <t:Create>, <t:Update>, or <t:Delete> folder change.
 type FolderChange struct {
 	XMLName  xml.Name
 	FolderID *FolderID `xml:"FolderId"`
 	Folders  []Folder  `xml:",any"`
 }
 
-// Kind returns the change kind.
 func (c FolderChange) Kind() ChangeKind { return ChangeKind(c.XMLName.Local) }
 
-// Folder returns the created or updated folder.
 func (c FolderChange) Folder() (Folder, bool) {
 	if len(c.Folders) == 0 {
 		return Folder{}, false
@@ -194,7 +178,6 @@ func (c FolderChange) Folder() (Folder, bool) {
 	return c.Folders[0], true
 }
 
-// GetFolder fetches folders by ID with the mail folder shape.
 type GetFolder struct {
 	IDs FolderIDs
 }
@@ -209,7 +192,6 @@ func (GetFolder) Action() string      { return "GetFolder" }
 func (GetFolder) MinVersion() Version { return Exchange2007SP1 }
 func (GetFolder) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetFolder) Body(Version) (any, error) {
 	if len(op.IDs) == 0 {
 		return nil, errors.New("GetFolder: no folder ids")
@@ -217,7 +199,6 @@ func (op GetFolder) Body(Version) (any, error) {
 	return getFolderBody{FolderShape: mailFolderShape(), FolderIDs: op.IDs}, nil
 }
 
-// calendarFolderPaths are the folder properties used to discover calendars.
 var calendarFolderPaths = Paths{
 	FieldURI{FieldURI: "folder:ParentFolderId"},
 	FieldURI{FieldURI: "folder:FolderClass"},
@@ -236,7 +217,6 @@ func (GetCalendarFolders) Action() string      { return "GetFolder" }
 func (GetCalendarFolders) MinVersion() Version { return Exchange2007SP1 }
 func (GetCalendarFolders) ReadOnly() bool      { return true }
 
-// Body implements [Operation].
 func (op GetCalendarFolders) Body(Version) (any, error) {
 	if len(op.IDs) == 0 {
 		return nil, errors.New("GetCalendarFolders: no folder ids")
@@ -248,7 +228,7 @@ func (op GetCalendarFolders) Body(Version) (any, error) {
 }
 
 // ArchiveFolderProbe is the isolated optional GetFolder for the "archive"
-// well-known folder; never batch it with [CoreFolderIDs].
+// well-known folder. Never batch it with [CoreFolderIDs].
 func ArchiveFolderProbe() GetFolder { return GetFolder{IDs: FolderIDs{Distinguished("archive")}} }
 
 // IsFolderUnavailable reports the probe failures that mean "this server or
@@ -257,7 +237,6 @@ func IsFolderUnavailable(err error) bool {
 	return HasCode(err, CodeSchemaValidation, CodeFolderNotFound)
 }
 
-// CreateFolder creates one folder under Parent.
 type CreateFolder struct {
 	Parent      BaseFolderID
 	DisplayName string
@@ -284,7 +263,6 @@ func (CreateFolder) Action() string      { return "CreateFolder" }
 func (CreateFolder) MinVersion() Version { return Exchange2007SP1 }
 func (CreateFolder) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op CreateFolder) Body(Version) (any, error) {
 	if op.Parent == nil || strings.TrimSpace(op.DisplayName) == "" {
 		return nil, errors.New("CreateFolder: parent and display name are required")
@@ -299,7 +277,7 @@ func (op CreateFolder) Body(Version) (any, error) {
 	}, nil
 }
 
-// UpdateFolder renames a folder. Folder.ChangeKey is mandatory; refresh it
+// UpdateFolder renames a folder. Folder.ChangeKey is mandatory. Refresh it
 // with [GetFolder] when missing or stale.
 type UpdateFolder struct {
 	Folder      FolderID
@@ -329,7 +307,6 @@ func (UpdateFolder) Action() string      { return "UpdateFolder" }
 func (UpdateFolder) MinVersion() Version { return Exchange2007SP1 }
 func (UpdateFolder) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op UpdateFolder) Body(Version) (any, error) {
 	if op.Folder.ChangeKey == "" {
 		return nil, ErrMissingChangeKey
@@ -362,7 +339,6 @@ func (MoveFolder) Action() string      { return "MoveFolder" }
 func (MoveFolder) MinVersion() Version { return Exchange2007SP1 }
 func (MoveFolder) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op MoveFolder) Body(Version) (any, error) {
 	if op.Destination == nil || len(op.Folders) == 0 {
 		return nil, errors.New("MoveFolder: destination and folders are required")
@@ -370,17 +346,14 @@ func (op MoveFolder) Body(Version) (any, error) {
 	return moveFolderBody{Destination: TargetFolder{ID: withoutChangeKey(op.Destination)}, FolderIDs: op.Folders}, nil
 }
 
-// DeleteType selects how folders or items are deleted.
 type DeleteType string
 
-// Delete types.
 const (
 	DeleteMoveToDeletedItems DeleteType = "MoveToDeletedItems"
 	DeleteSoft               DeleteType = "SoftDelete"
 	DeleteHard               DeleteType = "HardDelete"
 )
 
-// DeleteFolder deletes folders.
 type DeleteFolder struct {
 	Type    DeleteType
 	Folders FolderIDs
@@ -396,7 +369,6 @@ func (DeleteFolder) Action() string      { return "DeleteFolder" }
 func (DeleteFolder) MinVersion() Version { return Exchange2007SP1 }
 func (DeleteFolder) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op DeleteFolder) Body(Version) (any, error) {
 	if op.Type == "" || len(op.Folders) == 0 {
 		return nil, errors.New("DeleteFolder: delete type and folders are required")
@@ -404,7 +376,6 @@ func (op DeleteFolder) Body(Version) (any, error) {
 	return deleteFolderBody{Type: op.Type, FolderIDs: op.Folders}, nil
 }
 
-// EmptyFolder removes the items (and optionally subfolders) of folders.
 type EmptyFolder struct {
 	Type             DeleteType
 	DeleteSubFolders bool
@@ -422,7 +393,6 @@ func (EmptyFolder) Action() string      { return "EmptyFolder" }
 func (EmptyFolder) MinVersion() Version { return Exchange2010 }
 func (EmptyFolder) ReadOnly() bool      { return false }
 
-// Body implements [Operation].
 func (op EmptyFolder) Body(Version) (any, error) {
 	if op.Type == "" || len(op.Folders) == 0 {
 		return nil, errors.New("EmptyFolder: delete type and folders are required")

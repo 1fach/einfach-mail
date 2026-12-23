@@ -7,17 +7,14 @@ import (
 	"time"
 )
 
-// ResponseClass is the ResponseClass attribute of a response message.
 type ResponseClass string
 
-// Response classes.
 const (
 	ClassSuccess ResponseClass = "Success"
 	ClassWarning ResponseClass = "Warning"
 	ClassError   ResponseClass = "Error"
 )
 
-// EWS response codes with dedicated handling.
 const (
 	CodeItemNotFound                 = "ErrorItemNotFound"
 	CodeFolderNotFound               = "ErrorFolderNotFound"
@@ -41,7 +38,6 @@ const (
 // MaxBackOff caps server-advised BackOffMilliseconds.
 const MaxBackOff = 5 * time.Minute
 
-// ResponseMessage is the common part of every *ResponseMessage element.
 type ResponseMessage struct {
 	Class      ResponseClass `xml:"ResponseClass,attr"`
 	Code       string        `xml:"ResponseCode"`
@@ -50,7 +46,7 @@ type ResponseMessage struct {
 }
 
 // Err returns a [*ResponseError] for class Error, else nil. Warnings are
-// non-fatal; inspect them with [ResponseMessage.Warning].
+// non-fatal. Inspect them with [ResponseMessage.Warning].
 func (m ResponseMessage) Err() error {
 	if m.Class != ClassError {
 		return nil
@@ -58,7 +54,6 @@ func (m ResponseMessage) Err() error {
 	return m.responseError()
 }
 
-// Warning returns the warning details for class Warning, else nil.
 func (m ResponseMessage) Warning() *ResponseError {
 	if m.Class != ClassWarning {
 		return nil
@@ -70,10 +65,9 @@ func (m ResponseMessage) responseError() *ResponseError {
 	return &ResponseError{Code: m.Code, Text: m.Text, BackOff: m.MessageXML.BackOff()}
 }
 
-// ResponseError is a per-item EWS error or warning.
 type ResponseError struct {
 	Code string
-	// Text is the server's MessageText; it may quote private values, so it is
+	// Text is the server's MessageText. It may quote private values, so it is
 	// excluded from Error().
 	Text    string
 	BackOff time.Duration
@@ -81,18 +75,15 @@ type ResponseError struct {
 
 func (e *ResponseError) Error() string { return "ews response error: " + e.Code }
 
-// MessageXML is the <MessageXml> detail block.
 type MessageXML struct {
 	Values []MessageValue `xml:"Value"`
 }
 
-// MessageValue is one <t:Value Name="...">.
 type MessageValue struct {
 	Name  string `xml:"Name,attr"`
 	Value string `xml:",chardata"`
 }
 
-// BackOff returns the capped BackOffMilliseconds value, or zero.
 func (x MessageXML) BackOff() time.Duration {
 	for _, v := range x.Values {
 		if v.Name != "BackOffMilliseconds" {
@@ -107,8 +98,6 @@ func (x MessageXML) BackOff() time.Duration {
 	return 0
 }
 
-// HasCode reports whether err is a [*ResponseError] or [*SoapFault] with one
-// of codes.
 func HasCode(err error, codes ...string) bool {
 	var code string
 	var re *ResponseError
@@ -129,14 +118,13 @@ func HasCode(err error, codes ...string) bool {
 	return false
 }
 
-// Throttle is a busy-server signal found in a SOAP response.
 type Throttle struct {
 	Code    string
 	BackOff time.Duration
 }
 
 // faultThrottleCodes are HTTP 500 SOAP Fault codes that mean "busy, not
-// executed"; messageThrottleCodes are the HTTP 200 Error-class equivalents.
+// executed". messageThrottleCodes are the HTTP 200 Error-class equivalents.
 var (
 	faultThrottleCodes = map[string]bool{
 		CodeServerBusy:                   true,

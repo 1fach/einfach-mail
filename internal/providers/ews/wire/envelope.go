@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// Operation is one EWS SOAP request.
 type Operation interface {
 	// Action is the operation element name, e.g. "GetFolder".
 	Action() string
@@ -25,7 +24,6 @@ type TimeZoned interface {
 	TimeZoneID() string
 }
 
-// SOAPAction returns the SOAPAction header value for op.
 func SOAPAction(op Operation) string { return NSMessages + "/" + op.Action() }
 
 type requestEnvelope struct {
@@ -59,7 +57,6 @@ type requestBody struct {
 	Operation any
 }
 
-// EncodeRequest builds the SOAP envelope for op at version v.
 func EncodeRequest(op Operation, v Version) ([]byte, error) {
 	if required := op.MinVersion(); v < required {
 		return nil, &VersionError{Operation: op.Action(), Required: required, Negotiated: v}
@@ -82,7 +79,6 @@ func EncodeRequest(op Operation, v Version) ([]byte, error) {
 	return append([]byte(xml.Header), out...), nil
 }
 
-// Meta carries response-level information outside the operation payload.
 type Meta struct {
 	// ServerVersion is nil when the header is absent (common on faults).
 	ServerVersion *ServerVersionInfo
@@ -101,7 +97,6 @@ type responseEnvelope[T any] struct {
 	} `xml:"Body"`
 }
 
-// ErrMalformedResponse reports a body that is not a usable SOAP envelope.
 var ErrMalformedResponse = errors.New("malformed ews soap response")
 
 // DecodeResponse sanitizes and decodes a SOAP response. A SOAP Fault is
@@ -170,7 +165,6 @@ type SoapFault struct {
 	MessageXML   MessageXML
 }
 
-// Code returns the EWS ResponseCode, falling back to FaultCode.
 func (f *SoapFault) Code() string {
 	if f.ResponseCode != "" {
 		return f.ResponseCode

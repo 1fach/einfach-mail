@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// XML namespaces used by EWS.
 const (
 	NSMessages = "http://schemas.microsoft.com/exchange/services/2006/messages"
 	NSTypes    = "http://schemas.microsoft.com/exchange/services/2006/types"
@@ -18,7 +17,6 @@ const (
 // Version is an EWS RequestServerVersion schema, ordered oldest first.
 type Version int
 
-// Supported schema versions. Requests never exceed [MaxVersion].
 const (
 	Exchange2007SP1 Version = iota + 1
 	Exchange2010
@@ -42,7 +40,6 @@ var versionTokens = map[Version]string{
 	Exchange2013SP1: "Exchange2013_SP1",
 }
 
-// String returns the schema token, e.g. "Exchange2010_SP1".
 func (v Version) String() string {
 	if token, ok := versionTokens[v]; ok {
 		return token
@@ -50,15 +47,12 @@ func (v Version) String() string {
 	return fmt.Sprintf("Version(%d)", int(v))
 }
 
-// Lower returns the next older version, or v when already at the baseline.
 func (v Version) Lower() Version {
 	return max(v-1, BaselineVersion)
 }
 
-// ErrUnsupportedVersion is matched by [*VersionError].
 var ErrUnsupportedVersion = errors.New("operation not supported by the negotiated ews version")
 
-// VersionError reports an operation gated above the negotiated version.
 type VersionError struct {
 	Operation  string
 	Required   Version
@@ -69,10 +63,8 @@ func (e *VersionError) Error() string {
 	return fmt.Sprintf("%s requires %s, server negotiated %s", e.Operation, e.Required, e.Negotiated)
 }
 
-// Is matches [ErrUnsupportedVersion].
 func (e *VersionError) Is(target error) bool { return target == ErrUnsupportedVersion }
 
-// ServerVersionInfo is the <h:ServerVersionInfo> response header.
 type ServerVersionInfo struct {
 	MajorVersion     int    `xml:"MajorVersion,attr"`
 	MinorVersion     int    `xml:"MinorVersion,attr"`
@@ -82,8 +74,8 @@ type ServerVersionInfo struct {
 }
 
 // Negotiated maps the header to the highest supported request schema. A known
-// Version token wins; newer tokens (V2_x, V201x_..., Exchange2016+) map to
-// [MaxVersion]; otherwise the build numbers decide.
+// Version token wins. Newer tokens (V2_x, V201x_..., Exchange2016+) map to
+// [MaxVersion]. Otherwise the build numbers decide.
 func (i ServerVersionInfo) Negotiated() Version {
 	token := strings.TrimSpace(i.Version)
 	for v, known := range versionTokens {
@@ -105,7 +97,7 @@ func isNewerToken(token string) bool {
 	return strings.HasPrefix(upper, "V2") || (strings.HasPrefix(upper, "EXCHANGE20") && upper > "EXCHANGE2013_SP1")
 }
 
-// fromBuild applies the numeric fallback; 15.0.847.32 is Exchange 2013 SP1.
+// fromBuild applies the numeric fallback. 15.0.847.32 is Exchange 2013 SP1.
 func (i ServerVersionInfo) fromBuild() Version {
 	switch {
 	case i.MajorVersion > 15,
