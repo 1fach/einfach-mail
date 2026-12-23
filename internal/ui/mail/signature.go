@@ -76,12 +76,16 @@ func (v *View) keepCaretAboveSignature(cs *composerState, body *ui.TextAreaEleme
 			body.SetTextSelection(0, 0)
 		}
 	})
-	ui.Watch(body.Focused, func(focused, _ bool) {
-		if !focused || !untouched() {
-			return
-		}
-		if start, end := body.TextSelection(); start == 0 && end == utf8.RuneCountInString(cs.signedBody) {
+	collapse := func() {
+		if start, end := body.TextSelection(); untouched() && start == 0 && end == utf8.RuneCountInString(cs.signedBody) {
 			body.SetTextSelection(0, 0)
+		}
+	}
+	window := ui.Current()
+	ui.Watch(body.Focused, func(focused, _ bool) {
+		if focused {
+			// Tab selects the text only once the field has the focus.
+			window.Post(collapse)
 		}
 	})
 }

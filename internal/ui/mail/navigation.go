@@ -410,7 +410,7 @@ func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.F
 			f := folder()
 			return v.messageUpdateInProgress() || !v.folderMenuState(f, v.folderMenuActions(f), true).any()
 		})).
-		Style(s.Padding(0, theme.SpaceXS, 0, theme.SpaceXS)).
+		Style(s.PaddingX(theme.SpaceXS)).
 		Children(func() {
 			ui.Icon(icons.More).Style(s.FontSize(theme.Body))
 		}).
@@ -485,7 +485,6 @@ func (v *View) openFolderCreateDialog() {
 		input:       v.folderCreate.input,
 		parentIndex: 0,
 		status:      folderMutReady,
-		session:     v.folderCreate.session + 1,
 	}
 }
 
@@ -494,12 +493,11 @@ func (v *View) openFolderRenameDialog(folder domainmail.Folder) {
 		return
 	}
 	v.folderRename = folderRenameDialogState{
-		open:    true,
-		folder:  folder.Reference(),
-		name:    folder.DisplayName(),
-		input:   v.folderRename.input,
-		status:  folderMutReady,
-		session: v.folderRename.session + 1,
+		open:   true,
+		folder: folder.Reference(),
+		name:   folder.DisplayName(),
+		input:  v.folderRename.input,
+		status: folderMutReady,
 	}
 }
 

@@ -109,25 +109,24 @@ func (v *View) postUI(change func()) {
 		return
 	}
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	if v.closed {
-		v.mu.Unlock()
 		return
 	}
 	v.results = append(v.results, result)
-	window := v.postingWindow()
-	v.mu.Unlock()
-	if window != nil {
-		window.Post(v.runResults)
-	}
+	v.postWaiting()
 }
 
-// postingWindow is the window results are posted to: the one attached last. The
-// caller holds v.mu.
-func (v *View) postingWindow() *ui.Context {
-	if len(v.windows) == 0 {
-		return nil
+// postWaiting posts the results that wait to every window that shows the view.
+// The first to run them takes them all, so a window that is closing, or that is
+// not drawing, holds none back. The caller holds v.mu.
+func (v *View) postWaiting() {
+	if len(v.results) == 0 {
+		return
 	}
-	return v.windows[len(v.windows)-1].context
+	for _, window := range v.windows {
+		window.context.Post(v.runResults)
+	}
 }
 
 // runResults runs what waits, in arrival order, each result once.
@@ -145,30 +144,17 @@ func (v *View) runResults() {
 // shows two parts of the view is attached twice.
 type attachedWindow struct{ context *ui.Context }
 
-// attach makes the window now building part of the view one that results can be
+// attach makes the window now building part of the view one that results are
 // posted to, for as long as that part shows.
 func (v *View) attach() {
 	mounted := &attachedWindow{context: ui.Current()}
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.windows = append(v.windows, mounted)
-	v.mu.Unlock()
 	v.postWaiting()
 	ui.OnCleanup(func() {
 		v.mu.Lock()
+		defer v.mu.Unlock()
 		v.windows = slices.DeleteFunc(v.windows, func(w *attachedWindow) bool { return w == mounted })
-		v.mu.Unlock()
-		// The window that goes may never run what was posted to it.
-		v.postWaiting()
 	})
-}
-
-// postWaiting posts the results that wait, if any, to a window that shows.
-func (v *View) postWaiting() {
-	v.mu.Lock()
-	waiting := len(v.results) > 0
-	window := v.postingWindow()
-	v.mu.Unlock()
-	if waiting && window != nil {
-		window.Post(v.runResults)
-	}
 }

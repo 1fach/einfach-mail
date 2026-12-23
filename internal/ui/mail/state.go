@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -219,7 +220,6 @@ type folderCreateDialogState struct {
 	parentIndex int
 	status      folderMutationKind
 	errMessage  string
-	session     uint64
 }
 
 type folderRenameDialogState struct {
@@ -230,7 +230,6 @@ type folderRenameDialogState struct {
 	input      *ui.Signal[string]
 	status     folderMutationKind
 	errMessage string
-	session    uint64
 }
 
 // folderDeleteDialogState is the confirmation for deleting one folder. The
@@ -285,12 +284,11 @@ type readerSurface struct {
 	openAttachGen         uint64
 	confirmOpenAttach     bool
 	confirmOpenAttachPath string
-	// linksOpen is whether the Links menu shows. hoveredLink and focusedLink are
-	// the destinations of the body links under the pointer and the keyboard focus.
-	// All end with the body they belong to.
-	linksOpen   *ui.Signal[bool]
-	hoveredLink string
-	focusedLink string
+	// linksOpen is whether the Links menu shows. previewedLinks are the
+	// destinations of the body links under the pointer and with the keyboard
+	// focus, the last one reached last. Both end with the body they belong to.
+	linksOpen      *ui.Signal[bool]
+	previewedLinks []string
 }
 
 func newReaderSurface() readerSurface { return readerSurface{linksOpen: ui.NewSignal(false)} }
@@ -561,17 +559,22 @@ func (v *View) resetDetail(next messageDetailState) {
 // forgetLinks closes the Links menu and drops the link preview, for a body that
 // goes away.
 func (v *View) forgetLinks() {
-	v.hoveredLink, v.focusedLink = "", ""
+	v.previewedLinks = nil
 	v.linksOpen.Set(false)
 }
 
-// previewedLink is the destination the reading pane names: the link under the
-// pointer, or else the one with the keyboard focus.
+// previewedLink is the destination the reading pane names, or "".
 func (v *View) previewedLink() string {
-	if v.hoveredLink != "" {
-		return v.hoveredLink
+	if len(v.previewedLinks) == 0 {
+		return ""
 	}
-	return v.focusedLink
+	return v.previewedLinks[len(v.previewedLinks)-1]
+}
+
+func (v *View) stopPreviewing(href string) {
+	if i := slices.Index(v.previewedLinks, href); i >= 0 {
+		v.previewedLinks = slices.Delete(v.previewedLinks, i, i+1)
+	}
 }
 
 func (v *View) clearHTMLRenderer() {

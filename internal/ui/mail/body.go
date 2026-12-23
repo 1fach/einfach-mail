@@ -344,40 +344,46 @@ func headingFontSize(level int) func() float32 {
 
 func (v *View) renderInlineRuns(key string, runs []inlineRun) ui.Element {
 	window := ui.Current()
-	return ui.RichText(func() {
+	links := make(map[string][]ui.Element)
+	text := ui.RichText(func() {
 		for i, run := range runs {
 			if href := run.style.href; href != "" {
 				link := ui.Link(run.text, "").Key(fmt.Sprintf("%s-l-%d", key, i)).
 					OnClick(func() { openSafeMessageURL(window, href) })
 				applyInlineStyle(link, run.style)
-				v.previewLink(link, href)
+				links[href] = append(links[href], link)
 				continue
 			}
 			applyInlineStyle(ui.Text(run.text), run.style)
 		}
 	}).Key(key)
+	for href, runs := range links {
+		for _, link := range runs {
+			v.previewLink(link, href)
+		}
+	}
+	return text
 }
 
 // previewLink names the link's destination while the pointer or the keyboard
-// focus is on it.
+// focus is on it. A run of text reports neither, but a preview card opens for
+// both, so an empty one stands in.
 func (v *View) previewLink(link ui.Element, href string) {
-	follow := func(target func() *string) func(on bool) {
-		enter := v.act(func() { *target() = href })
-		leave := v.act(func() {
-			if *target() == href {
-				*target() = ""
-			}
-		})
-		return func(on bool) {
-			if on {
-				enter()
-				return
-			}
+	shown := ui.NewSignal(false)
+	ui.PreviewCardBase(link, func(panel ui.Element) {
+		panel.Style(s.Width(0), s.Height(0))
+	}, ui.PreviewCardOptions{Delay: -1, CloseDelay: -1, Open: shown})
+	enter := v.act(func() { v.previewedLinks = append(v.previewedLinks, href) })
+	leave := v.act(func() { v.stopPreviewing(href) })
+	ui.Watch(shown.Get, func(now, before bool) {
+		switch {
+		case now:
+			enter()
+		case before:
 			leave()
 		}
-	}
-	link.OnHover(follow(func() *string { return &v.hoveredLink }))
-	link.OnFocus(follow(func() *string { return &v.focusedLink }))
+	})
+	ui.OnCleanup(v.here(func() { v.stopPreviewing(href) }))
 }
 
 func applyInlineStyle(el ui.Element, st inlineStyle) {
