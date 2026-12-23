@@ -11,6 +11,8 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -140,10 +142,15 @@ func (v *View) buildComposerBody(c *ui.Context, cs *composerState, disabled bool
 	sess := cs.session
 	if v.richTextAvailable(cs) {
 		ui.Field(c, "Format", func() {
-			ui.Segmented(c.Key(fmt.Sprintf("mail-format-switch-%d", sess)), &cs.formatChoice, "Plain text", "Rich text").
-				Label("Message format").
-				Disabled(disabled).
-				OnChange(func() { v.changeComposerFormat(cs) })
+			components.PillSegmented(c, components.PillSegmentedSpec{
+				ID:       fmt.Sprintf("mail-format-switch-%d", sess),
+				Label:    "Message format",
+				Selected: &cs.formatChoice,
+				Segments: []components.PillSegment{
+					{Label: "Plain text", Disabled: disabled},
+					{Label: "Rich text", Disabled: disabled},
+				},
+			}).OnChange(func() { v.changeComposerFormat(cs) })
 		})
 	}
 	bodyLabel, bodyAriaLabel, bodyPlaceholder := composerBodyLabels(cs.mode)
@@ -199,34 +206,33 @@ func (v *View) buildRichBody(c *ui.Context, cs *composerState, label, placeholde
 // buildRichToolbar formats the selection of the composer's document and shows
 // the formats the selection has.
 func (v *View) buildRichToolbar(c *ui.Context, cs *composerState, disabled bool) {
-	p := theme.Of(c)
 	doc := cs.richDoc
 	formatting := doc.Formatting()
-	button := func(id, text, label string, active bool, run func()) ui.Element {
-		b := ui.Button(c.Key(fmt.Sprintf("mail-rich-%s-%d", id, cs.session)), text).
-			KeepFocus().
-			Padding(theme.SpaceXS, theme.SpaceS+theme.SpaceXS).
-			MinWidth(30).
-			Label(label).
-			Tooltip(label).
-			Disabled(disabled).
-			OnClick(run)
-		if active {
-			b.Background(p.ListActive)
+	// Each pill keeps the editor's focus and selection, so a format applies to
+	// the text that was selected when it was pressed.
+	pill := func(id, label string, icon *ui.SVG, active bool, run func()) components.GlassPillAction {
+		return components.GlassPillAction{
+			ID:        fmt.Sprintf("mail-rich-%s-%d", id, cs.session),
+			Label:     label,
+			Icon:      icon,
+			Active:    active,
+			Toggle:    true,
+			Disabled:  disabled,
+			KeepFocus: true,
+			OnClick:   run,
 		}
-		return b
 	}
-	ui.Row(c.Key(fmt.Sprintf("mail-rich-toolbar-%d", cs.session))).Gap(theme.SpaceXS).Wrap().AlignItems(ui.Center).Children(func() {
-		button("bold", "B", "Bold", formatting.Bold == richtext.FormatOn, doc.ToggleBold).Bold()
-		button("italic", "I", "Italic", formatting.Italic == richtext.FormatOn, doc.ToggleItalic).Italic()
-		button("underline", "U", "Underline", formatting.Underline == richtext.FormatOn, doc.ToggleUnderline).Underline()
-		button("strike", "S", "Strikethrough", formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough).Strikethrough()
-		button("code", "</>", "Code", formatting.Code == richtext.FormatOn, doc.ToggleCode)
-		button("bullets", "•", "Bulleted list", formatting.Paragraph.List == richtext.Bullets, func() { doc.ToggleList(richtext.Bullets) })
-		button("numbers", "1.", "Numbered list", formatting.Paragraph.List == richtext.Numbers, func() { doc.ToggleList(richtext.Numbers) })
-		button("quote", "❝", "Quote", formatting.Paragraph.Quote, doc.ToggleQuote)
-		button("link", "Link", "Link", formatting.Link != "" || cs.linkOpen, cs.toggleRichLink)
-	})
+	components.GlassPillGroup(c, fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting",
+		pill("bold", "Bold", icons.TextBold, formatting.Bold == richtext.FormatOn, doc.ToggleBold),
+		pill("italic", "Italic", icons.TextItalic, formatting.Italic == richtext.FormatOn, doc.ToggleItalic),
+		pill("underline", "Underline", icons.TextUnderline, formatting.Underline == richtext.FormatOn, doc.ToggleUnderline),
+		pill("strike", "Strikethrough", icons.TextStrikethrough, formatting.Strikethrough == richtext.FormatOn, doc.ToggleStrikethrough),
+		pill("code", "Code", icons.Code, formatting.Code == richtext.FormatOn, doc.ToggleCode),
+		pill("bullets", "Bulleted list", icons.ListBullets, formatting.Paragraph.List == richtext.Bullets, func() { doc.ToggleList(richtext.Bullets) }),
+		pill("numbers", "Numbered list", icons.ListNumbers, formatting.Paragraph.List == richtext.Numbers, func() { doc.ToggleList(richtext.Numbers) }),
+		pill("quote", "Quote", icons.Quotes, formatting.Paragraph.Quote, doc.ToggleQuote),
+		pill("link", "Link", icons.Link, formatting.Link != "" || cs.linkOpen, cs.toggleRichLink),
+	)
 }
 
 // openRichLink opens the link row on the selection's current link, if any.

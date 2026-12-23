@@ -591,7 +591,7 @@ func TestDraftControlsAbsentWithoutSaveDraftCapability(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Save draft"); ok {
 		t.Fatal("Save draft must not appear without the capability")
 	}
-	if err := tt.Click("Cancel"); err != nil {
+	if err := tt.Click("Discard"); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
 	openDraftFromDrafts(t, h, tt, "Plan")

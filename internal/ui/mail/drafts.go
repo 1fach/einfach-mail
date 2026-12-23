@@ -99,7 +99,7 @@ func (v *View) draftCommands(caps domainaccount.MailCapabilities) []components.C
 // nothing; the composer opens only when the provider says the app can keep
 // the whole draft.
 func (v *View) openEditDraft() {
-	if v.composer != nil || v.draftBusy || !v.draftWritesSupported() || !v.selectedMessageIsDraft() ||
+	if v.focusOpenComposer() || v.draftBusy || !v.draftWritesSupported() || !v.selectedMessageIsDraft() ||
 		!v.selectedFolderIsDrafts() || !v.mailWriteAllowed(domainaccount.MailActionSaveDraft) {
 		return
 	}
@@ -458,7 +458,9 @@ func (v *View) closeComposer() {
 	if cs == nil || cs.inFlight {
 		return
 	}
+	cs.open = false
 	v.composer = nil
+	v.closeComposerWindow()
 	if cs.serverDirty {
 		v.Refresh()
 	}

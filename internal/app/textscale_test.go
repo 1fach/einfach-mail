@@ -64,7 +64,7 @@ var textScreens = []textScreen{
 		ready: "Q4 release checklist"},
 	{name: "mail-reader", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Q4 release checklist"}, ready: "Load HTML"},
-	{name: "mail-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+	{name: "mail-composer-inline", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"New mail"}, ready: "New message", layer: true},
 	{name: "calendar-grid", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		ready: "Weekly Team Standup"},
@@ -143,7 +143,7 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		Scenario:           s.scenario,
 		InitialDestination: s.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
 		Now:         testNow,
@@ -171,7 +171,7 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 		Scenario:           page.scenario,
 		InitialDestination: page.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{Now: testNow})
 	driveTextScreen(t, tt, page)
 
@@ -388,7 +388,7 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 		Scenario:           mail.scenario,
 		InitialDestination: mail.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
 	tt := &textScreenView{Tester: ui.NewTesterWith(ws.Build, 1280, 800, ui.TesterOptions{Now: testNow})}
 	driveTextScreen(t, tt.Tester, mail)
 	usual, _ := textHeight(tt, "Q4 release checklist")

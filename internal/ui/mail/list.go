@@ -131,6 +131,9 @@ func (v *View) buildReadyMessageList(c *ui.Context, clock components.LocalClock,
 }
 
 func (v *View) navigateMessageList(move components.ListNavigation, selectedIdx int) {
+	if v.inlineComposerOpen() {
+		return
+	}
 	if v.messageUpdateInProgress() {
 		return
 	}
@@ -165,6 +168,8 @@ func (v *View) buildMessageRow(
 	selected := index == selectedIdx
 	tabStop := selected || (selectedIdx == components.NoSelection && index == 0)
 	updatePending := v.messageUpdateInProgress()
+	// An open inline composer holds the reading pane, so a row does not open.
+	composerOpen := v.inlineComposerOpen()
 	label := summary.accessibleLabel
 	if updatePending {
 		label += ", mail action pending"
@@ -184,7 +189,7 @@ func (v *View) buildMessageRow(
 		TabStop:  tabStop,
 		Focus:    v.messageFocus.Handle(id),
 		OnActivate: func() {
-			if updatePending || v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
+			if updatePending || composerOpen || v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
 				return
 			}
 			v.messageFocus.Focus(id)
@@ -195,7 +200,7 @@ func (v *View) buildMessageRow(
 		v.buildMessageRowBody(c, summary, p)
 	})
 	opt.Description(summary.accessibleDetails)
-	if !v.mailCaps().IsReadOnly() {
+	if !v.mailCaps().IsReadOnly() && !composerOpen {
 		// The menu's commands act on the open message, so the menu opening on a
 		// row picks that row first. (A menu takes the right-click, so the row's
 		// own RightClicked never reports it.)

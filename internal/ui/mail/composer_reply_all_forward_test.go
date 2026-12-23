@@ -82,7 +82,7 @@ func TestComposerOpensReplyAllAndForwardWithSourceContext(t *testing.T) {
 	if tt.HasText("Forward to") {
 		t.Errorf("reply-all composer must not ask for recipients; the provider expands them")
 	}
-	if err := tt.Click("Cancel"); err != nil {
+	if err := tt.Click("Discard"); err != nil {
 		t.Fatalf("close composer: %v", err)
 	}
 

@@ -375,14 +375,14 @@ func TestHasRichFormatting(t *testing.T) {
 func TestSaveDraftIsOnlyForPlainText(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	if !h.view.canSaveDraft() || tt.HasText("Save draft is available in Plain text mode.") {
+	if !h.view.canSaveDraft() || tt.HasText(plainDraftNote) {
 		t.Fatal("Save draft must be available in Plain text mode")
 	}
 	cs := switchToRich(t, h, tt)
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must be disabled in Rich text mode")
 	}
-	if !tt.HasText("Save draft") || !tt.HasText("Save draft is available in Plain text mode.") {
+	if !tt.HasText("Save draft") || !tt.HasText(plainDraftNote) {
 		t.Fatalf("Save draft or its caption is missing in Rich text mode; texts=%q", tt.Texts())
 	}
 	before := countCalls(h, "CreateServerDraft")
@@ -630,7 +630,7 @@ func requireRichControls(t *testing.T, tt *ui.Tester, disabled bool) {
 				continue
 			}
 			switch info.Role {
-			case ui.RoleButton, ui.RoleRadio, ui.RoleTextField:
+			case ui.RoleButton, ui.RoleToggleButton, ui.RoleRadio, ui.RoleTextField:
 				found = true
 				if info.Disabled != disabled {
 					t.Errorf("%q disabled = %v, want %v", name, info.Disabled, disabled)

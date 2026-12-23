@@ -339,6 +339,7 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	}
 
 	// Remove attachment re-enables Save draft on a fresh composer.
+	h.view.closeComposer()
 	h.view.openNewComposer()
 	h.view.pickComposerAttachments()
 	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && len(h.view.composer.attachments) == 1 }, "file attached again")
@@ -621,6 +622,7 @@ func TestComposerEnforcesCumulativeAttachmentLimitAcrossPicks(t *testing.T) {
 	}
 
 	// A single pick of several files is bounded cumulatively too.
+	h.view.closeComposer()
 	h.view.openNewComposer()
 	tt.Frame()
 	pick(file("e.txt", 13*mib), file("f.txt", 13*mib))
