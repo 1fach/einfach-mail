@@ -95,7 +95,7 @@ func (v *View) buildLoadingSpinner(c *ui.Context, top float32) {
 	ui.Row(c.Key("calendar-loading")).Absolute().Top(top).Left(0).Right(0).
 		Justify(ui.Center).AlignItems(ui.Center).Gap(theme.SpaceS).PassThrough().
 		Role(ui.RoleStatus).Label(loadingEventsLabel).Children(func() {
-		ui.Spinner(c).Label(loadingEventsLabel)
-		ui.Text(c, loadingEventsLabel).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		ui.Spinner(c).Label(loadingEventsLabel).PassThrough()
+		ui.Text(c, loadingEventsLabel).FontSize(theme.Caption(c)).TextColor(p.TextMuted).PassThrough()
 	})
 }
