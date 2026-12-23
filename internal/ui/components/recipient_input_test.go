@@ -146,13 +146,11 @@ func (a *recipientApp) view() {
 	})
 }
 
-// caretAt reports whether nothing is selected and the caret is at pos.
 func (a *recipientApp) caretAt(pos int) bool {
 	start, end := a.selection()
 	return start == pos && end == pos
 }
 
-// selected writes the selection of the field for a failure message.
 func (a *recipientApp) selected() string {
 	start, end := a.selection()
 	return fmt.Sprintf("%d-%d", start, end)

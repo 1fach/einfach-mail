@@ -136,8 +136,6 @@ func TestTitleBarMaximizeButtonBecomesRestoreWhileMaximized(t *testing.T) {
 	}
 }
 
-// glyphPixels returns the pixels of a rectangle of the last frame, left to
-// right and top to bottom.
 func glyphPixels(tt *ui.Tester, r ui.Rect) []color.RGBA {
 	img := tt.Image()
 	var out []color.RGBA

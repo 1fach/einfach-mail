@@ -9,7 +9,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// shellApp is the state a test window shows.
 type shellApp struct {
 	revision
 	translucent bool
@@ -236,8 +235,7 @@ func TestShellPaintsOpaqueContentOverATranslucentNavigation(t *testing.T) {
 			tt := openWindow(t, app.view, 1280, 800)
 			tt.SetVibrancy(tc.vibrancy)
 			tt.Frame()
-			// A pixel in the sidebar that no text covers, and one in the
-			// content pane.
+			// No text covers either pixel.
 			navAlpha := pixel(tt, int(RailWidth)+20, 600)
 			contentAlpha := pixel(tt, 800, 600)
 			if contentAlpha != 255 {

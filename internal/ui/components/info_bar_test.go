@@ -63,7 +63,6 @@ func TestInfoBarSeverityStylesKeepTheirContrast(t *testing.T) {
 
 				// The fill, sampled at the bar's right end where no text sits.
 				assertColor(t, "fill", pixelAt(tt, bar.Bounds.X+bar.Bounds.W-12, bar.Bounds.Y+bar.Bounds.H/2), fill)
-				// The border, on the bar's top edge.
 				assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), colors.Border)
 
 				if got := theme.ContrastRatio(colors.Text, fill); got < 4.5 {

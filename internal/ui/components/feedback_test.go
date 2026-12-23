@@ -298,8 +298,7 @@ func TestToastButtonsAreReachableByKeyboardAndEscapeCloses(t *testing.T) {
 	}
 }
 
-// hasColorNear reports whether any pixel inside r is within tol of want in
-// every channel. Thin glyph strokes are anti-aliased, so the match is loose.
+// hasColorNear matches loosely, because thin glyph strokes are anti-aliased.
 func hasColorNear(tt *ui.Tester, r ui.Rect, want s.Color, tol int) bool {
 	img := tt.Image()
 	diff := func(a uint8, b uint8) int {

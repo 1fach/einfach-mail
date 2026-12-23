@@ -13,11 +13,10 @@ import (
 
 type pillApp struct {
 	revision
-	disabled bool
-	active   bool
-	toggle   bool
-	clicks   []string
-	// onSurface paints the group over a surface other than the content.
+	disabled  bool
+	active    bool
+	toggle    bool
+	clicks    []string
 	onSurface func(theme.Palette) s.Color
 }
 
@@ -79,13 +78,9 @@ func TestGlassPillFillRimAndShadowFollowThePalette(t *testing.T) {
 		reply := mustRole(t, tt, ui.RoleButton, "Reply").Bounds
 		fill := p.Glass.Pill.Over(p.Content)
 
-		// The padding strip between the rim and the first button.
 		assertColor(t, "capsule fill", pixelAt(tt, bar.X+3, bar.Y+bar.H/2), fill)
-		// The 1 px rim on the capsule's left edge.
 		assertColor(t, "capsule rim", pixelAt(tt, bar.X, bar.Y+bar.H/2), p.Glass.PillRim.Over(fill))
-		// Outside the capsule the surface is untouched.
 		assertColor(t, "surface beside the capsule", pixelAt(tt, bar.X-6, bar.Y+bar.H/2), p.Content)
-		// The soft ambient shadow darkens the surface just under the capsule.
 		below := pixelAt(tt, bar.X+bar.W/2, bar.Y+bar.H+2)
 		if near(below, p.Content) {
 			t.Errorf("no shadow under the capsule: pixel %+v is the plain surface", below)
@@ -136,7 +131,6 @@ func TestGlassPillDividersSplitTheButtons(t *testing.T) {
 				t.Errorf("no hairline between x=%v and x=%v", gap[0], gap[1])
 			}
 		}
-		// No hairline before the first or after the last button.
 		for _, x := range []float32{reply.X - 2, flag.X + flag.W + 1} {
 			if near(pixelAt(tt, x, cy), want) {
 				t.Errorf("a hairline sits at the capsule's end, x=%v", x)
@@ -194,7 +188,6 @@ func TestGlassPillClickKeyboardAndShortcutRunTheAction(t *testing.T) {
 	if err := tt.Click("Reply all"); err != nil {
 		t.Fatal(err)
 	}
-	// A toolbar is one Tab stop and Left and Right move among its buttons.
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyEnter)
@@ -263,7 +256,6 @@ func TestGlassPillHoverWashesTheButtonUnderThePointer(t *testing.T) {
 	})
 }
 
-// pillState is a group whose actions the test replaces.
 type pillState struct {
 	revision
 	actions []GlassPillAction

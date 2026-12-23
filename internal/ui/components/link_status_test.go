@@ -161,8 +161,6 @@ func TestLinkStatusPillEdgeIsVisibleOverTheReadingPane(t *testing.T) {
 	})
 }
 
-// widthOf returns the drawn width of the text with the given name when the
-// pill is built in a window w px wide.
 func widthOf(t *testing.T, a appearance, raw string, w float32, name string) float32 {
 	t.Helper()
 	tt := newTester(t, newLinkPillApp(t, raw).view, w, 400, a.options())
@@ -195,8 +193,6 @@ func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
 				tt := newTester(t, newLinkPillApp(t, long).view, pane, 400, a.options())
 				got := mustRole(t, tt, ui.RoleText, host).Bounds
 
-				// Not one pixel of the host may be given up: it is as wide as
-				// the whole host and draws the same pixels.
 				if got.W < wideHost.W {
 					t.Errorf("%s: host drawn %v px wide, want its natural %v", name, got.W, wideHost.W)
 				}
@@ -217,7 +213,6 @@ func TestLinkStatusPillKeepsTheHostWholeWhileThePathYields(t *testing.T) {
 	}
 }
 
-// samePixels reports whether two frames draw the same pixels in r.
 func samePixels(a, b *image.RGBA, r ui.Rect) bool {
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
@@ -248,8 +243,6 @@ func TestLinkStatusPillShowsAMailtoDestination(t *testing.T) {
 	mustRole(t, tt, ui.RoleGroup, "Link destination mailto:finance@example.test?subject=Budget")
 }
 
-// isInk reports whether a pixel is text, not the pill fill behind it, in light
-// and dark alike.
 func isInk(got color.RGBA, fill style.Color) bool {
 	diff := func(a, b uint8) int {
 		if a > b {
@@ -260,17 +253,15 @@ func isInk(got color.RGBA, fill style.Color) bool {
 	return diff(got.R, fill.R)+diff(got.G, fill.G)+diff(got.B, fill.B) > 150
 }
 
-// inkNear reports whether a pixel or the one on either side of it is text.
-// Glyphs sit at fractions of a pixel, so the same text drawn at another place
-// can put the edge of a stroke one pixel over.
+// inkNear also looks one pixel to each side. Glyphs sit at fractions of a
+// pixel, so the edge of a stroke can move one pixel.
 func inkNear(img *image.RGBA, x, y int, fill style.Color) bool {
 	return isInk(img.RGBAAt(x-1, y), fill) || isInk(img.RGBAAt(x, y), fill) || isInk(img.RGBAAt(x+1, y), fill)
 }
 
-// tailInkMatch returns the share of the text pixels in the last tail px of the
-// host drawn in a wide pane that the host drawn in a pane of the given width
-// draws as well, at the best shift of the whole image. Text at the end of the
-// host matches; any other text there does not.
+// tailInkMatch returns the share of text pixels in the last tail px of the
+// host, as a wide pane draws it, that a pane of the given width also draws at
+// the best whole-image shift. Only the same text at the end matches.
 func tailInkMatch(t *testing.T, a appearance, raw, host string, pane float32, tail float32) float32 {
 	t.Helper()
 	p := a.palette()

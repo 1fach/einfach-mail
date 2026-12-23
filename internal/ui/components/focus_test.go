@@ -23,7 +23,7 @@ func TestFocusGroupTargetsAreStablePerKey(t *testing.T) {
 	if group.Target("a") == a {
 		t.Error("a forgotten key gets a new target")
 	}
-	group.Forget("missing") // forgetting nothing is harmless
+	group.Forget("missing")
 }
 
 func TestFocusGroupFocusedIsFalseForAnUnknownKey(t *testing.T) {
@@ -112,7 +112,6 @@ func TestShortcutElementBindingRunsWhileItsControlHasFocus(t *testing.T) {
 	app := &shortcutApp{}
 	tt := newTester(t, app.view, 400, 100)
 
-	// Elsewhere in the window the command is not taken.
 	if err := tt.Click("Other"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +126,6 @@ func TestShortcutElementBindingRunsWhileItsControlHasFocus(t *testing.T) {
 	if !slices.Equal(app.scoped, []string{"list"}) {
 		t.Errorf("element shortcut ran %v", app.scoped)
 	}
-	// Other modifiers or keys do not trigger it.
 	tt.Key(0, ui.KeyJ)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyJ)
 	if len(app.scoped) != 1 {

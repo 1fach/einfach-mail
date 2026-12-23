@@ -7,10 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// RelativeAge writes how long ago lastSync was at now, as "less than a minute
-// ago", "5 min ago", "3 hr ago" or "2 days ago". A lastSync in the future, as
-// a clock that moved back leaves, reads as just now. The zero time reads as
-// "never".
+// RelativeAge reads a lastSync in the future, as a clock that moved back
+// leaves, as just now, and the zero time as "never".
 func RelativeAge(now, lastSync time.Time) string {
 	if lastSync.IsZero() {
 		return "never"
@@ -30,7 +28,6 @@ func RelativeAge(now, lastSync time.Time) string {
 	}
 }
 
-// nextAgeChange returns how long until RelativeAge's text changes.
 func nextAgeChange(now, lastSync time.Time) time.Duration {
 	elapsed := max(now.Sub(lastSync), 0)
 	var unit time.Duration
@@ -45,10 +42,8 @@ func nextAgeChange(now, lastSync time.Time) time.Duration {
 	return unit - elapsed%unit
 }
 
-// SyncAgeText returns a function giving [RelativeAge] of lastSync now. Call
-// SyncAgeText once in a view and the function it returns in bindings, which then
-// run again at the moment the text changes, so a window left open stays right
-// without polling. lastSync is followed.
+// SyncAgeText follows lastSync. Call it once in a view and the returned
+// function in bindings, which run again when the text changes, without polling.
 func SyncAgeText(lastSync func() time.Time) func() string {
 	c := ui.Current()
 	follow := wakeAfter(func() time.Duration {
@@ -63,7 +58,6 @@ func SyncAgeText(lastSync func() time.Time) func() string {
 	}
 }
 
-// SyncAge builds text that tells how long ago lastSync was, and keeps it right.
 func SyncAge(lastSync func() time.Time) ui.Element {
 	return ui.Text(SyncAgeText(lastSync))
 }

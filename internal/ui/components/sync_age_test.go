@@ -64,7 +64,6 @@ func TestNextAgeChangeLandsOnTheNextLabelBoundary(t *testing.T) {
 			if got := nextAgeChange(epoch, epoch.Add(-tc.elapsed)); got != tc.want {
 				t.Errorf("nextAgeChange = %v, want %v", got, tc.want)
 			}
-			// The label really does change at that moment and not before.
 			last := epoch.Add(-tc.elapsed)
 			before := RelativeAge(epoch.Add(nextAgeChange(epoch, last)-time.Nanosecond), last)
 			after := RelativeAge(epoch.Add(nextAgeChange(epoch, last)), last)

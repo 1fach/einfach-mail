@@ -8,38 +8,25 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// Heights at the usual text size. Each holds a line of text, so [theme.Scaled]
-// grows them with the desktop's text size.
+// These heights are for the usual text size; [theme.Scaled] grows them.
 const (
 	paneHeaderHeight float32 = 56
 	paneActionHeight float32 = 36
-	// GroupHeaderHeight is the height of a [GroupHeader] band at the usual
-	// text size.
+	// GroupHeaderHeight is at the usual text size.
 	GroupHeaderHeight float32 = 28
 )
 
-// PaneHeaderSpec describes the header above a workspace pane: a title, an
-// optional tag, a status caption that takes the remaining width and a row of
-// actions.
 type PaneHeaderSpec struct {
-	// ID keys the header.
-	ID string
-	// Title is the pane heading.
+	ID    string
 	Title func() string
-	// Tag is a short outlined tag after the title, such as "Read-only".
-	Tag func() string
-	// TagStatus, when set, makes the tag a polite status and is what
-	// assistive technology reads in place of the tag text.
+	Tag   func() string
+	// TagStatus, when set, makes the tag a polite status and replaces the tag
+	// text for assistive technology.
 	TagStatus func() string
-	// Status is a caption that takes the remaining width and truncates.
-	Status func() string
-	// Actions builds the actions at the end of the header, for example
-	// icon buttons or a [CommandBar].
-	Actions func()
+	Status    func() string
+	Actions   func()
 }
 
-// PaneHeader builds a pane header that reads left to right as the title, the
-// tag, the status caption and the actions.
 func PaneHeader(spec PaneHeaderSpec) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(spec.ID).
@@ -80,25 +67,16 @@ func paneTag(spec PaneHeaderSpec) {
 	}
 }
 
-// PaneActionSpec describes the primary action of a navigation pane section,
-// such as "New mail" or "New event".
 type PaneActionSpec struct {
-	// ID is unique among the pane's controls and keys the button.
-	ID string
-	// Label is the button text, or for an icon-only action its accessible
-	// name and tooltip.
-	Label func() string
-	Icon  *ui.SVG
-	// IconOnly fills the button with the icon, for the rail.
+	ID       string
+	Label    func() string
+	Icon     *ui.SVG
 	IconOnly bool
 	Disabled func() bool
-	// Focus is an optional target owned by the caller.
-	Focus *FocusTarget
-	// OnClick runs when the button is activated.
-	OnClick func()
+	Focus    *FocusTarget
+	OnClick  func()
 }
 
-// PaneAction builds a full-width primary button for a section's main action.
 func PaneAction(spec PaneActionSpec) ui.Element {
 	btn := ui.PrimaryButton("").Key(spec.ID).
 		Label(orZero(spec.Label)).
@@ -121,9 +99,8 @@ func PaneAction(spec PaneActionSpec) ui.Element {
 	})
 }
 
-// GroupHeader builds a caption band that labels the group of list rows below
-// it, such as one day of messages. The band has no accessible role: the rows
-// it labels keep their own names and set positions.
+// GroupHeader has no accessible role: the rows it labels keep their own names
+// and set positions.
 func GroupHeader(id string, label func() string) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(id).

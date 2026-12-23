@@ -9,43 +9,28 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// captionGlyphSize is the size of a caption button's glyph at the usual text
-// size. It is a little larger than the 11 px of the drawing, so a regular
-// weight Phosphor stroke stays crisp.
+// captionGlyphSize is larger than the drawing's 11 px, so a regular weight
+// Phosphor stroke stays crisp.
 const captionGlyphSize float32 = 14
 
-// TitleBarSpec describes the window's integrated title bar: a slim strip on the
-// chrome surface with the window title at its start and the caption buttons at
-// its end.
 type TitleBarSpec struct {
-	// ID is unique among siblings and keys the bar.
-	ID string
-	// Title is the window title.
-	Title func() string
-	// Leading builds an optional control before the title, such as the
-	// sidebar toggle.
-	Leading func()
-	// HideLeading leaves the leading control out while it has no use.
+	ID          string
+	Title       func() string
+	Leading     func()
 	HideLeading func() bool
-	// Maximized says the window is maximized, so the middle caption button
-	// restores it instead of maximizing it. It may ask the window: it is read
-	// again whenever the window's size changes.
+	// Maximized may ask the window: it is read again when the window's size
+	// changes.
 	Maximized func() bool
-	// OnMinimize, OnMaximize, OnRestore and OnClose run the window's actions.
-	// The bar does not hold the window, so the app wires them to it. A button
-	// whose action is nil does nothing.
+	// OnMinimize and the other actions are wired by the app. A button with a
+	// nil action does nothing.
 	OnMinimize func()
 	OnMaximize func()
 	OnRestore  func()
 	OnClose    func()
 }
 
-// TitleBar builds the title bar. Empty bar space drags the window and a double
-// click on it maximizes it. Minimize, Maximize (Restore while the window is
-// maximized) and Close sit at the top right, drawn the same on every platform:
-// Minimize and Maximize take a neutral wash on hover and Close alone turns red
-// with a white glyph. The Maximize button is marked as the window's maximize
-// button so Windows 11 can show its snap layouts over it.
+// TitleBar marks its Maximize button as the window's maximize button, so
+// Windows 11 can show its snap layouts over it.
 func TitleBar(spec TitleBarSpec) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(spec.ID).
@@ -64,8 +49,8 @@ func TitleBar(spec TitleBarSpec) ui.Element {
 		})
 }
 
-// titleBarHeading builds the leading control and the title, which sits closer
-// to a control than to the window's edge.
+// titleBarHeading puts the title closer to a leading control than to the
+// window's edge.
 func titleBarHeading(spec TitleBarSpec) {
 	leads := func() bool { return spec.Leading != nil && !get(spec.HideLeading) }
 	ui.Show(leads, func() {
@@ -108,7 +93,6 @@ func captionButtons(spec TitleBarSpec) {
 	})
 }
 
-// choose returns a function giving yes while cond holds and no otherwise.
 func choose[T any](cond func() bool, yes, no T) func() T {
 	return func() T {
 		if cond() {
@@ -123,8 +107,7 @@ type captionSpec struct {
 	label   func() string
 	icon    func() *ui.SVG
 	onClick func()
-	// hover is the look under the pointer and while pressed.
-	hover s.Attr
+	hover   s.Attr
 }
 
 func captionButton(spec captionSpec) ui.Element {
