@@ -34,6 +34,9 @@ type Options struct {
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// header strip hosts it, so the title bar leaves its own out.
 	BuildSidebarToggle func()
+	// CloseDrawer closes the drawer that may hold the navigation, before an
+	// action there opens something that takes the focus. Nil does nothing.
+	CloseDrawer func()
 }
 
 // Layout is how the period is laid out.
@@ -69,6 +72,7 @@ type View struct {
 	// counts, which a headless tester moves.
 	ownClock      bool
 	sidebarToggle func()
+	closeDrawer   func()
 
 	rev        components.Revision
 	committing int
@@ -174,6 +178,7 @@ func NewView(opts Options) *View {
 		clock:             clock,
 		ownClock:          opts.Clock != nil,
 		sidebarToggle:     opts.BuildSidebarToggle,
+		closeDrawer:       opts.CloseDrawer,
 		writeReadiness:    appshared.CalendarViewSyncRequired,
 		ctx:               ctx,
 		cancel:            cancel,

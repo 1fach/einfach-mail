@@ -58,6 +58,9 @@ type textScreen struct {
 	// footer is a button under the layer's scrolling form. The form's edge
 	// cuts a text just above it, and scrolling shows the text whole.
 	footer string
+	// focused is the field that has the focus once the screen is ready. It
+	// opens out of the compact navigation drawer, which must have closed.
+	focused string
 }
 
 var textScreens = []textScreen{
@@ -66,7 +69,7 @@ var textScreens = []textScreen{
 	{name: "mail-reader", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Q4 release checklist"}, ready: "Load HTML"},
 	{name: "mail-composer-inline", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
-		clicks: []string{"New mail"}, ready: "New message", layer: true},
+		clicks: []string{"New mail"}, ready: "New message", layer: true, focused: "To"},
 	{name: "calendar-grid", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		ready: "Weekly Team Standup"},
 	{name: "calendar-all-day-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
@@ -165,6 +168,7 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 	if s.layer {
 		page.clicks = s.clicks[:len(s.clicks)-1]
 		page.ready = cmp.Or(s.pageReady, destinationLoaded[s.dest])
+		page.focused = ""
 	}
 	size := textScaleWindows[0]
 	ws := buildPreviewWorkspace(previewConfig{
@@ -223,11 +227,13 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		clickRevealing(t, tt, click)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
-	// The composer opens in the pane that the compact navigation drawer still
-	// covers. A menu of the drawer itself keeps the drawer open.
-	_, drawer := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation")
-	if _, menu := tt.AccessByRole(ui.RoleMenu, ""); drawer && !menu {
-		tt.Key(0, ui.KeyEscape)
+	if s.focused != "" {
+		if _, drawer := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); drawer {
+			t.Errorf("%s: the drawer is still open over the screen", s.name)
+		}
+		if !tt.Focused(s.focused) {
+			t.Errorf("%s: %q does not have the focus", s.name, s.focused)
+		}
 	}
 	return under
 }

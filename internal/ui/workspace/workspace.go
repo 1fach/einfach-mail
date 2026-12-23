@@ -400,6 +400,7 @@ func (w *Workspace) mountAccountPane(
 		NotificationMode: w.notificationDetail,
 		SidebarCollapsed: func() bool { return w.mode() != components.NavExpanded },
 		ToggleSidebar:    w.ToggleSidebar,
+		CloseDrawer:      w.dismissDrawer,
 
 		BuildSidebarToggle: w.buildSidebarToggle,
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
@@ -709,7 +710,7 @@ func (w *Workspace) eachPane(build func(FeaturePane)) {
 func (w *Workspace) closeDrawerInWideWindow() {
 	ui.Watch(w.mode, func(mode, _ components.NavigationMode) {
 		if mode != components.NavRail && w.drawerOpen {
-			w.commit(func() { w.drawerOpen = false })
+			w.dismissDrawer()
 		}
 	})
 }
@@ -761,8 +762,13 @@ func (w *Workspace) buildDrawerPanel() ui.Element {
 // closeDrawer closes the drawer and returns the focus to the button that opens
 // it.
 func (w *Workspace) closeDrawer() {
-	w.commit(func() { w.drawerOpen = false })
+	w.dismissDrawer()
 	w.drawerToggleFocus.Focus()
+}
+
+// dismissDrawer closes the drawer and leaves the focus to the caller.
+func (w *Workspace) dismissDrawer() {
+	w.commit(func() { w.drawerOpen = false })
 }
 
 // accountIdentity is what the sidebar says of the active account. The zero

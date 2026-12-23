@@ -44,7 +44,7 @@ func (v *View) BuildNavigation() {
 			}),
 			Icon:     icons.Plus,
 			Disabled: live(v, func() bool { return !v.canCreate() }),
-			OnClick:  v.OpenCreateComposer,
+			OnClick:  v.createFromNavigation,
 		})
 		// The month and the calendar list scroll together, so a long list of
 		// calendars never pushes the month out of reach.
@@ -56,6 +56,15 @@ func (v *View) BuildNavigation() {
 			})
 		})
 	})
+}
+
+// createFromNavigation closes the drawer before the composer opens: a press in
+// the dialog would close it and take the focus from the dialog.
+func (v *View) createFromNavigation() {
+	if v.closeDrawer != nil {
+		v.closeDrawer()
+	}
+	v.OpenCreateComposer()
 }
 
 // miniMonthGrid is the grid of the month the picker shows.

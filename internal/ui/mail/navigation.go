@@ -121,7 +121,7 @@ func (v *View) BuildNavigation() {
 					Icon:     icons.Compose,
 					Disabled: live(v, v.syncStatusActive),
 					Focus:    &v.newMailFocus,
-					OnClick:  v.act(v.openNewComposer),
+					OnClick:  v.leavingNavigation(v.openNewComposer),
 				})
 			}
 			if caps.Supports(domainaccount.MailActionCreateFolder) {
@@ -133,6 +133,19 @@ func (v *View) BuildNavigation() {
 					OnClick(v.act(v.requestMailWritePermission))
 			}
 		})
+}
+
+// leavingNavigation is act for an action of the navigation that opens something
+// that takes the focus. The drawer closes first: it would cover the composer,
+// and a press in a dialog would close it and take the focus from the dialog.
+func (v *View) leavingNavigation(open func()) func() {
+	act := v.act(open)
+	return func() {
+		if v.opts.CloseDrawer != nil {
+			v.opts.CloseDrawer()
+		}
+		act()
+	}
 }
 
 func (v *View) syncStatusActive() bool { return v.syncStatus.isActive() }
@@ -162,7 +175,7 @@ func (v *View) buildCreateFolderButton() {
 			}
 			return ""
 		})).
-		OnClick(v.act(v.openFolderCreateDialog))
+		OnClick(v.leavingNavigation(v.openFolderCreateDialog))
 }
 
 func (v *View) folderWriteUnavailableReason() string {
@@ -447,10 +460,10 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 	allowed := v.folderMenuState(folder, actions, false)
 
 	if actions.rename {
-		m.Item("Rename…").Disabled(!allowed.rename).OnClick(v.act(func() { v.openFolderRenameDialog(folder) }))
+		m.Item("Rename…").Disabled(!allowed.rename).OnClick(v.leavingNavigation(func() { v.openFolderRenameDialog(folder) }))
 	}
 	if actions.move {
-		m.Item("Move…").Disabled(!allowed.move).OnClick(v.act(func() { v.openFolderMoveDialog(folder) }))
+		m.Item("Move…").Disabled(!allowed.move).OnClick(v.leavingNavigation(func() { v.openFolderMoveDialog(folder) }))
 	}
 	if actions.markRead {
 		v.addMarkAllReadItem(m, folder.Reference(), allowed.markRead)
@@ -459,10 +472,10 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 		m.Separator()
 	}
 	if actions.empty {
-		m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).OnClick(v.act(func() { v.openEmptyFolderDialog(folder) }))
+		m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).OnClick(v.leavingNavigation(func() { v.openEmptyFolderDialog(folder) }))
 	}
 	if actions.emptyDeleted {
-		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted).OnClick(v.act(func() {
+		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted).OnClick(v.leavingNavigation(func() {
 			if v.emptyDeletedAllowed() {
 				v.emptyDeleted.confirmOpen = true
 			}
@@ -472,7 +485,7 @@ func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions fol
 		}
 	}
 	if actions.delete {
-		m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).OnClick(v.act(func() { v.openFolderDeleteDialog(folder) }))
+		m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).OnClick(v.leavingNavigation(func() { v.openFolderDeleteDialog(folder) }))
 	}
 }
 

@@ -51,6 +51,9 @@ type Options struct {
 	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
 	// message list's header strip hosts it. Nil leaves the strip without one.
 	BuildSidebarToggle func()
+	// CloseDrawer closes the drawer that may hold the navigation, before an
+	// action there opens something that takes the focus. Nil does nothing.
+	CloseDrawer func()
 	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
 	// app rail can show its quiet dot. Nil does nothing.
 	SetUnread func(has bool)

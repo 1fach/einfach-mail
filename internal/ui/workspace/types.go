@@ -87,6 +87,10 @@ type FeatureViewArgs struct {
 	// ToggleSidebar hides or shows the sidebar: it collapses it in a wide
 	// window and opens the drawer in a narrow one.
 	ToggleSidebar func()
+	// CloseDrawer closes the drawer of a narrow window and leaves the focus
+	// to the caller. An action of the pane's navigation calls it before it
+	// opens something that takes the focus.
+	CloseDrawer func()
 	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
 	// header strip hosts it (see [SidebarToggleOwner]).
 	BuildSidebarToggle func()
