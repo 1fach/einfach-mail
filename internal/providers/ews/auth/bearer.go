@@ -42,7 +42,7 @@ func (b *Bearer) Authorize(ctx context.Context, req *http.Request) error {
 	return nil
 }
 
-// Renew refreshes the token once unless the server reports a revoked grant.
+// Renew refreshes the token once, unless the server reports a revoked grant or an expired password.
 func (b *Bearer) Renew(ctx context.Context, resp *http.Response) (bool, error) {
 	if err := ParseDiagnostics(resp.Header).Err(); errors.Is(err, ErrGrantRevoked) || errors.Is(err, ErrPasswordExpired) {
 		return false, err
