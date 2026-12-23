@@ -250,3 +250,22 @@ func TestIconForFolderPicksTheIconOfTheFolderKind(t *testing.T) {
 		})
 	}
 }
+
+func TestRightClickingAFolderWithNoActionsDoesNothing(t *testing.T) {
+	h := newMailTestHarness(t, domainaccount.NewCapabilities(domainaccount.MailCapabilities{}, domainaccount.CalendarCapabilities{}))
+	tt := newTester(t, h.renderShell, 1280, 800)
+	t.Cleanup(h.view.Close)
+	h.waitSynced(t, tt)
+
+	if err := tt.RightClick("Drafts"); err != nil {
+		t.Fatalf("right-click Drafts: %v", err)
+	}
+	tt.Frame()
+
+	if menu := shownMenu(tt); len(menu) != 0 {
+		t.Errorf("menu = %q, want none", menu)
+	}
+	if h.view.selectedFolder == nil || *h.view.selectedFolder != h.inboxRef {
+		t.Errorf("selected folder = %v, want the Inbox still", h.view.selectedFolder)
+	}
+}

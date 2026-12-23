@@ -440,10 +440,14 @@ func (v *View) pickingFolderMenu(folder func() domainmail.Folder) func(m *ui.Men
 	return func(m *ui.Menu) {
 		v.rev.Follow()
 		f := folder()
+		actions := v.folderMenuActions(f)
+		if !actions.any() {
+			return
+		}
 		if ref := f.Reference(); v.canPickFolder(ref) {
 			window.Post(v.act(func() { v.selectFolder(ref) }))
 		}
-		v.buildFolderMenu(m, f, v.folderMenuActions(f))
+		v.buildFolderMenu(m, f, actions)
 	}
 }
 
