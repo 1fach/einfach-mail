@@ -14,9 +14,7 @@ import (
 
 var _ uimail.PopoutWindowHost = (*desktopPopoutHost)(nil)
 
-// popoutNative is the part of a MyGo window a pop-out window uses. *mygo.Window
-// satisfies it; the tests stand in for it, because a native window needs a
-// desktop.
+// popoutNative lets tests stand in for *mygo.Window, which needs a desktop.
 type popoutNative interface {
 	maximizeSource
 	Focus()
@@ -28,16 +26,15 @@ type popoutNative interface {
 	OnClosed(fn func()) (off func())
 }
 
-// popoutRenderer is the web view of one pop-out window, which that window
-// destroys when it closes.
+// popoutRenderer is the web view of one pop-out window, destroyed when that
+// window closes.
 type popoutRenderer interface {
 	uimail.HTMLRenderer
 	Close()
 }
 
-// popoutWindowOptions describes a pop-out window: the workspace draws its own
-// caption-only title bar, so the window hides the system's, as the main
-// window does.
+// popoutWindowOptions hides the system title bar, because the workspace draws
+// its own.
 func popoutWindowOptions(opts uimail.PopoutWindowOptions, translucent bool, content mygo.Content) mygo.WindowOptions {
 	return mygo.WindowOptions{
 		Title:             opts.Title,
@@ -53,19 +50,13 @@ func popoutWindowOptions(opts uimail.PopoutWindowOptions, translucent bool, cont
 	}
 }
 
-// desktopPopoutHost opens the composer and reader windows of the Mail view.
-// Each is a MyGo window of its own with its own web view, never the main
-// window's.
+// desktopPopoutHost gives each composer and reader window its own web view,
+// never the main window's.
 type desktopPopoutHost struct {
-	// main is the main window, which the user returns to when a pop-out
-	// window docks back.
-	main func() *mygo.Window
-	// appearance applies the shared appearance and text size to a window.
-	appearance func()
-	// translucent reports the translucent navigation setting.
+	main        func() *mygo.Window
+	appearance  func()
 	translucent func() bool
-	// open creates the native window, and newRenderer its web view. They are
-	// fields so the tests can open windows without a desktop.
+	// open and newRenderer are fields so tests can open windows without a desktop.
 	open        func(opts mygo.WindowOptions) popoutNative
 	newRenderer func(win func() *mygo.Window) popoutRenderer
 
@@ -85,7 +76,6 @@ func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), transluce
 	}
 }
 
-// desktopPopout is one open pop-out window.
 type desktopPopout struct {
 	host     *desktopPopoutHost
 	opts     uimail.PopoutWindowOptions
@@ -93,12 +83,10 @@ type desktopPopout struct {
 	renderer popoutRenderer
 	// maximized is what the title bar shows, from before win exists.
 	maximized *maximizeState
-	// programmatic is set when the view closes the window itself, which
-	// OnCloseRequest is not asked about.
+	// programmatic is set when the view closes the window itself.
 	programmatic atomic.Bool
 }
 
-// OpenWindow opens a pop-out window and the web view that belongs to it.
 func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.PopoutWindow, uimail.HTMLRenderer, error) {
 	p := &desktopPopout{host: h, opts: opts, maximized: newMaximizeState()}
 	p.renderer = h.newRenderer(func() *mygo.Window {
@@ -115,8 +103,6 @@ func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.
 	return &popoutHandle{p: p}, p.renderer, nil
 }
 
-// build builds the window: the shared appearance and text size, in-window menus
-// and the status toasts, around the view's content.
 func (p *desktopPopout) build() {
 	if p.host.appearance != nil {
 		p.host.appearance()
@@ -126,8 +112,8 @@ func (p *desktopPopout) build() {
 	components.FeedbackHost()
 }
 
-// onClose lets the view veto a close the user asked for, such as one while a
-// send is in flight. A close the view asked for, and a quit, are not asked.
+// onClose asks the view only about a close the user requested, not one the view
+// requested or a quit.
 func (p *desktopPopout) onClose(e *mygo.CloseEvent) {
 	if p.programmatic.Load() || p.host.isQuitting() || p.opts.OnCloseRequest == nil {
 		return
@@ -137,9 +123,8 @@ func (p *desktopPopout) onClose(e *mygo.CloseEvent) {
 	}
 }
 
-// onClosed destroys the window's web view, forgets the window and tells the
-// view. After a close the view asked for, such as Dock back, the user lands on
-// the main window.
+// onClosed returns the user to the main window after a close the view asked
+// for, such as Dock back.
 func (p *desktopPopout) onClosed() {
 	p.renderer.Close()
 	p.host.forget(p)
@@ -160,18 +145,14 @@ func (p *desktopPopout) ToggleMaximize()   { p.win.ToggleMaximize() }
 func (p *desktopPopout) IsMaximized() bool { return p.maximized.Get() }
 func (p *desktopPopout) Close()            { p.win.Close() }
 
-// popoutHandle is the view's hold on a pop-out window. Its Close is the view
-// closing the window itself, which OnCloseRequest is not asked about, unlike the
-// caption Close of the controls.
+// popoutHandle is the view's hold on a window. Unlike the caption Close, its
+// Close does not ask OnCloseRequest.
 type popoutHandle struct{ p *desktopPopout }
 
-// Focus brings the window forward.
 func (h *popoutHandle) Focus() { h.p.win.Focus() }
 
-// Close closes the window without asking the view.
 func (h *popoutHandle) Close() { h.p.forceClose() }
 
-// forceClose closes the window without asking the view.
 func (p *desktopPopout) forceClose() {
 	p.programmatic.Store(true)
 	p.win.Close()
@@ -199,8 +180,6 @@ func (h *desktopPopoutHost) snapshot() []*desktopPopout {
 	return open
 }
 
-// setVibrancy gives every open pop-out window the translucent navigation
-// setting, as it does the main window.
 func (h *desktopPopoutHost) setVibrancy(translucent bool) {
 	for _, p := range h.snapshot() {
 		p.win.SetVibrancy(vibrancyFor(translucent))
@@ -214,9 +193,8 @@ func (h *desktopPopoutHost) quit() {
 	h.mu.Unlock()
 }
 
-// closeWithMain closes every pop-out window when the main window closes, so no
-// window outlives the workspace it belongs to. The main window is gone, so no
-// window vetoes the close or looks for it to focus.
+// closeWithMain closes every pop-out window with the main window. The main
+// window is gone, so none vetoes the close or looks for it to focus.
 func (h *desktopPopoutHost) closeWithMain(main popoutNative) {
 	main.OnClosed(func() {
 		h.quit()
@@ -224,7 +202,6 @@ func (h *desktopPopoutHost) closeWithMain(main popoutNative) {
 	})
 }
 
-// closeAll closes every open pop-out window, which destroys its web view.
 func (h *desktopPopoutHost) closeAll() {
 	for _, p := range h.snapshot() {
 		p.forceClose()

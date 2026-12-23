@@ -25,8 +25,8 @@ func windowDimensions(cfg previewConfig) (width, height int, stateKey string) {
 	return defaultWindowWidth, defaultWindowHeight, "main"
 }
 
-// windowControls wires the title bar's caption buttons to the main window,
-// which exists only once the desktop is ready.
+// windowControls takes getWin because the main window exists only once the
+// desktop is ready.
 func windowControls(getWin func() *mygo.Window, maximized *maximizeState) workspace.WindowControls {
 	return workspace.WindowControls{
 		Minimize: func() {
@@ -48,8 +48,8 @@ func windowControls(getWin func() *mygo.Window, maximized *maximizeState) worksp
 	}
 }
 
-// mainWindowOptions describes the main window: the workspace draws its own
-// title bar and caption buttons, so the window hides the system's.
+// mainWindowOptions hides the system title bar, because the workspace draws its
+// own.
 func mainWindowOptions(width, height int, stateKey string, translucent bool, content mygo.Content) mygo.WindowOptions {
 	return mygo.WindowOptions{
 		Title:             "Einfach Mail",
@@ -66,7 +66,6 @@ func mainWindowOptions(width, height int, stateKey string, translucent bool, con
 	}
 }
 
-// openMail brings win forward and shows Mail, for a click on a notification.
 func openMail(win *mygo.Window, ws *workspace.Workspace) {
 	if win == nil {
 		return
@@ -78,8 +77,7 @@ func openMail(win *mygo.Window, ws *workspace.Workspace) {
 	win.Update(func() { ws.NavigateTo(workspace.DestinationMail) })
 }
 
-// Run composes the application, enforces the single-instance lock, and blocks
-// until the desktop event loop exits.
+// Run blocks until the desktop event loop exits.
 func Run() error {
 	previewCfg, err := parsePreviewConfig(os.LookupEnv)
 	if err != nil {
@@ -106,8 +104,6 @@ func Run() error {
 		notifier        *desktopNotifier
 		attachmentFiles *desktopAttachmentFiles
 	)
-	// The composer and reader pop-out windows share the main window's
-	// appearance, text size and translucent navigation setting.
 	popouts := newDesktopPopoutHost(
 		getWin,
 		func() { ws.Settings().State().Install() },

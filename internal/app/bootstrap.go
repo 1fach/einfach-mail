@@ -45,13 +45,12 @@ type productionOptions struct {
 	OnVibrancyChange       func(bool)
 	SkipInitialRestore     bool
 	HTMLRenderer           uimail.HTMLRenderer
-	// Notifier shows new-mail notifications. Nil shows none.
+	// A nil Notifier shows no notifications.
 	Notifier uimail.DesktopNotifier
-	// AttachmentFiles bridges native attachment dialogs and file I/O. Nil disables file operations.
+	// A nil AttachmentFiles disables file operations.
 	AttachmentFiles uimail.AttachmentFiles
-	// WindowControls run the title bar's caption buttons.
-	WindowControls workspace.WindowControls
-	// PopoutHost opens the composer and reader windows. Nil leaves Pop out out.
+	WindowControls  workspace.WindowControls
+	// A nil PopoutHost leaves out Pop out.
 	PopoutHost uimail.PopoutWindowHost
 }
 
@@ -191,8 +190,6 @@ func buildPreviewWorkspace(
 	})
 }
 
-// newMailViewFactory builds Mail views. A nil notifier shows no desktop
-// notifications, as in offline previews.
 func newMailViewFactory(
 	htmlRenderer uimail.HTMLRenderer,
 	notifier uimail.DesktopNotifier,
@@ -218,7 +215,6 @@ func newMailViewFactory(
 	}
 }
 
-// clearNotificationsOf returns notifier's ClearAll, or nil without a notifier.
 func clearNotificationsOf(notifier uimail.DesktopNotifier) func() {
 	if notifier == nil {
 		return nil
@@ -226,9 +222,8 @@ func clearNotificationsOf(notifier uimail.DesktopNotifier) func() {
 	return notifier.ClearAll
 }
 
-// previewClock is the calendar's clock for a preview that seeds its data
-// relative to now, so the week and the current-time line agree with the seed.
-// A zero now keeps the system clock.
+// previewClock keeps the calendar's week and current-time line in step with data
+// seeded relative to now. A zero now keeps the system clock.
 func previewClock(now time.Time) *components.LocalClock {
 	if now.IsZero() {
 		return nil
@@ -237,8 +232,7 @@ func previewClock(now time.Time) *components.LocalClock {
 	return &clock
 }
 
-// newCalendarViewFactory builds Calendar views on clock; nil uses the system
-// clock.
+// newCalendarViewFactory uses the system clock when clock is nil.
 func newCalendarViewFactory(clock *components.LocalClock) workspace.CalendarViewFactory {
 	return func(args workspace.FeatureViewArgs) workspace.FeaturePane {
 		return uicalendar.NewView(uicalendar.Options{

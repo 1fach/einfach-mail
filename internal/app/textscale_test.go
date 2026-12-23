@@ -16,13 +16,10 @@ import (
 )
 
 // The desktop's text size setting reaches the app as ui.Preferences.TextScale
-// (GNOME's text-scaling-factor, Windows's Text size). These tests run the
-// real Mail, Calendar and Settings views from the synthetic preview under it.
+// (GNOME's text-scaling-factor, Windows's Text size).
 
-// textScales are the larger text sizes the layout must hold at.
 var textScales = []float32{1.25, 1.5}
 
-// windowSize is a window the screens are laid out in.
 type windowSize struct {
 	name          string
 	width, height float32
@@ -33,33 +30,28 @@ var textScaleWindows = []windowSize{
 	{"compact", 640, 720},
 }
 
-// textScreen is a screen of the app: where it starts and what to click to
-// reach it.
 type textScreen struct {
 	name     string
 	scenario workspace.PreviewScenario
 	dest     workspace.Destination
 	clicks   []string
 	ready    string
-	// layer is set for a screen whose last click opens a dialog or popover
-	// over the rest. The text under it overlaps it by design, so only the
-	// layer's own text is checked for overlap.
+	// layer marks a screen whose last click opens a dialog or popover. It overlaps
+	// the text under it by design, so only its own text is checked for overlap.
 	layer bool
-	// dialog is set for a screen the Settings dialog covers from the start,
-	// with nothing to click first. The workspace under the dialog overlaps it
-	// by design, so only the texts inside the dialog are checked for overlap.
+	// dialog marks a screen the Settings dialog covers from the start. Only the
+	// dialog's texts are checked for overlap.
 	dialog bool
-	// pageReady is the text that shows once the screen under a layer has
-	// loaded, when it is not the destination's usual text.
+	// pageReady is the text that shows once the screen under a layer has loaded,
+	// when it is not the destination's usual text.
 	pageReady string
-	// loaded is the text that shows once the destination has loaded, when it is
-	// not the destination's usual text.
+	// loaded replaces the destination's usual loaded text.
 	loaded string
-	// footer is a button under the layer's scrolling form. The form's edge
-	// cuts a text just above it, and scrolling shows the text whole.
+	// footer is a button under the layer's scrolling form. The form's edge cuts a
+	// text just above it, and scrolling shows the text whole.
 	footer string
-	// focused is the field that has the focus once the screen is ready. It
-	// opens out of the compact navigation drawer, which must have closed.
+	// focused is the field focused once the screen is ready. It opens out of the
+	// compact navigation drawer, which must have closed.
 	focused string
 }
 
@@ -115,31 +107,21 @@ var textScreens = []textScreen{
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
 }
 
-// destinationLoaded is a text that shows once a destination's content has
-// loaded in the synthetic preview.
 var destinationLoaded = map[workspace.Destination]string{
 	workspace.DestinationMail:     "Q4 release checklist",
 	workspace.DestinationCalendar: "Weekly Team Standup",
 	workspace.DestinationSettings: "Einfach Mail Preview",
 }
 
-// textScreenView is a screen laid out in a window.
 type textScreenView struct {
 	*ui.Tester
-	// under are the texts that were drawn before the screen's dialog or
-	// popover opened over them.
-	under map[string]bool
-	// rules are the labels of elements drawn as a rule with no text, as the
-	// calendar's current-time line.
-	rules map[string]bool
-	// footer is the label of the button under the layer's form, if any.
+	// under are the texts drawn before the dialog or popover opened.
+	under  map[string]bool
+	rules  map[string]bool
 	footer string
-	// dialog says the Settings dialog covers the screen.
 	dialog bool
 }
 
-// openTextScreen lays the screen out in a window of size under the desktop's
-// text scale, as the app starts under it.
 func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) *textScreenView {
 	t.Helper()
 	ws := buildPreviewWorkspace(previewConfig{
@@ -155,13 +137,11 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s), footer: s.footer, dialog: s.dialog}
 }
 
-// ruleLabels returns the labels of the screen's rules: elements with the
-// separator role, as the calendar's current-time line. A rule is drawn with no
-// text, and its label is only read aloud. The tester lists the label with the
-// screen's texts, but it is no text to size. Where a dialog or the compact
-// navigation drawer covers the screen, assistive technology reads only that
-// layer, so the rules are read from the screen as it is before the layer
-// opens, in a window wide enough to have no drawer.
+// ruleLabels returns the labels of the screen's separators, as the calendar's
+// current-time line. The tester lists them with the texts, but they are only
+// read aloud. A dialog or the compact drawer hides the page from assistive
+// technology, so they are read before the layer opens, in a window with no
+// drawer.
 func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 	t.Helper()
 	page := s
@@ -189,27 +169,21 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 	return rules
 }
 
-// driveTextScreen clicks through to the screen and waits for it to show. For
-// a screen with a layer it returns the texts that were drawn before the last
-// click.
+// driveTextScreen returns, for a screen with a layer, the texts drawn before the
+// last click.
 func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool {
 	t.Helper()
 	var under map[string]bool
 	for i, click := range s.clicks {
-		// The destination loads asynchronously, and the compact layout shows
-		// its controls only once it has. Until then "not found" says the
-		// screen is still loading, not that the control is in the drawer.
-		// Only the first click needs it: a later click follows one that already
-		// changed what the destination shows.
+		// Until the destination has loaded, "not found" means still loading, not
+		// that the control is in the drawer. A later click follows one that already
+		// changed the page.
 		if loaded := cmp.Or(s.loaded, destinationLoaded[s.dest]); i == 0 {
 			waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
 		}
-		// The last click of a layer screen acts on the page under the layer,
-		// which loads asynchronously after the click before it. Until it has,
-		// "not found" says the page is still loading, so wait rather than
-		// reach for the drawer, whose controls would then cover the target.
-		// The rule labels are read from a run that stops before the last
-		// click, so that run has no page to wait for at its own last click.
+		// A layer screen's last click acts on a page still loading after the click
+		// before it. Wait rather than open the drawer, whose controls would cover
+		// the target. ruleLabels stops before the last click, so it does not wait.
 		if s.layer && s.pageReady != "" && i > 0 && i == len(s.clicks)-1 {
 			waitUntil(t, tt, func() bool { return tt.HasText(s.pageReady) }, s.name+" page ready: "+s.pageReady)
 		}
@@ -238,8 +212,8 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 	return under
 }
 
-// clickRevealing clicks the control showing text, scrolling the screen under
-// the pointer when a large text size pushed the control below the window.
+// clickRevealing scrolls when a large text size pushed the control below the
+// window.
 func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	for range 8 {
@@ -261,7 +235,6 @@ func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 	clickWhenReady(t, tt, text)
 }
 
-// textHeight returns the height of the box of text, and whether it is drawn.
 func textHeight(tt *textScreenView, text string) (float32, bool) {
 	r, ok := tt.Find(text)
 	return r.H, ok && r.H > 0
@@ -269,8 +242,7 @@ func textHeight(tt *textScreenView, text string) (float32, bool) {
 
 func TestTextScaleEnlargesBodyAndCaptionText(t *testing.T) {
 	mail := textScreens[0]
-	// A body text and two caption texts of the message list: the subject, its
-	// preview line, and the day header.
+	// One body text and two caption texts.
 	texts := []string{"Q4 release checklist", "Please review the pure-Go Linux build checklist before Friday.", "Today"}
 	base := openTextScreen(t, mail, textScaleWindows[0], 1)
 	for _, scale := range textScales {
@@ -312,14 +284,10 @@ func TestTextScaleNavigationWidth(t *testing.T) {
 	}
 }
 
-// monthTitleText is the mini calendar's month and year, as "December 2026".
 var monthTitleText = regexp.MustCompile(`^[A-Z][a-z]+ [0-9]{4}$`)
 
-// textStyle is how a text under test is set.
 type textStyle struct{ bold, caption bool }
 
-// naturalBox returns the box text takes in a window wide enough for one line,
-// at the given text scale.
 func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Rect {
 	t.Helper()
 	view := func() {
@@ -343,9 +311,8 @@ func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Re
 	return r
 }
 
-// requireNotEllipsized fails unless text shows whole: on one line as wide as
-// it is on its own, or wrapped onto more lines. A single line narrower than
-// that is cut off with an ellipsis.
+// requireNotEllipsized treats a single line narrower than the text's natural
+// width as cut off with an ellipsis.
 func requireNotEllipsized(t *testing.T, tt *textScreenView, text string, style textStyle, scale float32) {
 	t.Helper()
 	got, ok := textBox(tt, text)
@@ -375,8 +342,6 @@ func TestTextScaleCalendarNavigationShowsTheMonthWhole(t *testing.T) {
 			}
 			requireNotEllipsized(t, tt, month, textStyle{bold: true}, scale)
 
-			// The header strip names the sync age nowhere: the sidebar no
-			// longer repeats it.
 			for _, text := range tt.Texts() {
 				if strings.HasPrefix(text, "Updated") {
 					t.Errorf("the sidebar still shows a sync age: %q", text)
@@ -429,30 +394,24 @@ func TestTextScaleKeepsEveryScreenReadable(t *testing.T) {
 	}
 }
 
-// lineTextMaxHeight is the tallest a single line of text is at the usual size,
-// a subtitle with its line height. Taller boxes are controls, avatars and
-// groups that hold text and keep a size of their own.
+// lineTextMaxHeight is the tallest a single line is at the usual size, a
+// subtitle with its line height. Taller boxes are controls, avatars, or groups
+// that keep their own size.
 const lineTextMaxHeight = 27
 
-// minGrowth is how much of the text's growth a box that holds one line of it
-// must show. A control adds padding of its own to the line, so it grows a
-// little less than the text does; a box of a fixed height does not grow, and
-// clips the text.
+// minGrowth is the share of the text's growth a one-line box must show. A
+// control's padding makes it grow a little less than the text; a fixed height
+// does not grow, and clips.
 const minGrowth = 0.6
 
-// ownSize are the texts of controls MyGo draws at a size of their own, which
-// hold an icon and no text, such as the toolbar's overflow button.
+// ownSize are controls MyGo draws at their own size, with an icon and no text.
 var ownSize = map[string]bool{"More": true}
 
-// problemReporter is the part of testing.T the checks report problems to.
 type problemReporter interface {
 	Helper()
 	Errorf(format string, args ...any)
 }
 
-// checkTextGrew fails for each single-line text that did not grow with the
-// desktop's text size: its size never followed the setting, or a box of a
-// fixed height clips it.
 func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize, scale float32) {
 	t.Helper()
 	for _, text := range base.Texts() {
@@ -461,10 +420,8 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 			continue
 		}
 		got, ok := textBox(tt, text)
-		// A text at the edge of the window is cut by scrolling, not by its
-		// box. So is one behind a modal dialog, which assistive technology
-		// does not list and the scrim covers: the page under the dialog
-		// scrolls to its own choice.
+		// Scrolling, not its box, cuts a text at the window's edge. So it does
+		// behind a modal dialog, where the page scrolls to its own choice.
 		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) ||
 			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) || behindModal(tt, text) {
 			continue
@@ -476,9 +433,8 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 	}
 }
 
-// checkNoTextOverlap fails for two texts whose boxes cross one another where
-// they do not at the usual size. A box inside another is a label around its
-// content, not an overlap.
+// checkNoTextOverlap ignores crossings present at the usual size, and boxes
+// inside one another, which are labels around their content.
 func checkNoTextOverlap(t *testing.T, base, tt *textScreenView) {
 	t.Helper()
 	crossing := func(tt *textScreenView) map[[2]string]bool {
@@ -515,7 +471,6 @@ func checkNoTextOverlap(t *testing.T, base, tt *textScreenView) {
 	}
 }
 
-// Texts returns the texts the screen draws, without its rules.
 func (v *textScreenView) Texts() []string {
 	var texts []string
 	for _, text := range v.Tester.Texts() {
@@ -526,10 +481,8 @@ func (v *textScreenView) Texts() []string {
 	return texts
 }
 
-// layerTexts returns the texts of the topmost layer: all of them for a screen
-// without one, and for a dialog or popover those it added over the screen. A
-// dialog opened from the compact navigation drawer is drawn over the drawer,
-// whose text it covers by design.
+// layerTexts returns the topmost layer's texts. A dialog opened from the compact
+// drawer covers the drawer's text by design.
 func (v *textScreenView) layerTexts() []string {
 	if v.dialog {
 		return v.dialogTexts()
@@ -546,15 +499,13 @@ func (v *textScreenView) layerTexts() []string {
 	return texts
 }
 
-// dialogTexts returns the texts drawn inside the Settings dialog, without the
-// workspace behind it.
 func (v *textScreenView) dialogTexts() []string {
 	dialog, ok := v.AccessByRole(ui.RoleDialog, "Settings")
 	if !ok {
 		return nil
 	}
-	// Assistive technology reads only the dialog, so a text it does not list
-	// is drawn behind the dialog, even where the dialog's box covers it.
+	// Assistive technology reads only the dialog, so an unlisted text is behind
+	// it, even where the dialog's box covers it.
 	listed := map[string]bool{}
 	for _, node := range v.AccessAll() {
 		listed[node.Name] = true
@@ -569,8 +520,7 @@ func (v *textScreenView) dialogTexts() []string {
 	return texts
 }
 
-// textBox returns what shows of the box of text, and whether any of it does. A
-// scroll container cuts the box, as it cuts the text.
+// textBox returns the part of the box that shows, as a scroll container cuts it.
 func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 	r, ok := tt.Find(text)
 	if !ok || r.W <= 0 || r.H <= 0 {
@@ -580,9 +530,8 @@ func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 	return r, r.W > 0 && r.H > 0
 }
 
-// visiblePart cuts box, where text is laid out, to what shows of it: what
-// assistive technology reads of the text itself or, for a text inside a labeled
-// control, of the smallest element around it.
+// visiblePart cuts box to what assistive technology reads of the text or, for a
+// text in a labeled control, of the smallest element around it.
 func visiblePart(nodes []ui.AccessInfo, text string, box ui.Rect) ui.Rect {
 	var around *ui.AccessInfo
 	for i := range nodes {
@@ -614,8 +563,8 @@ func touchesEdge(r ui.Rect, size windowSize) bool {
 	return r.X <= 0 || r.Y <= 0 || r.X+r.W >= size.width || r.Y+r.H >= size.height
 }
 
-// cutAboveFooter reports whether the box ends at the form that scrolls above
-// the layer's footer, where the form cuts a text instead of sizing it.
+// cutAboveFooter reports whether the form scrolling above the layer's footer
+// cuts the box.
 func cutAboveFooter(tt *textScreenView, r ui.Rect) bool {
 	if tt.footer == "" {
 		return false
@@ -624,9 +573,8 @@ func cutAboveFooter(tt *textScreenView, r ui.Rect) bool {
 	return ok && r.Y+r.H <= footer.Y && footer.Y-(r.Y+r.H) < 2*theme.SpaceL
 }
 
-// cutByNavigationScroll reports whether the box ends where the calendar's
-// navigation pane stops scrolling, which cuts a text at larger sizes instead of
-// sizing it.
+// cutByNavigationScroll reports whether the calendar navigation pane's scroll
+// cuts the box.
 func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
 	const slack = 0.5
 	region, ok := textBox(tt, "Calendar navigation")
@@ -635,10 +583,8 @@ func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
 		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
 }
 
-// cutByAgendaScroll reports whether the box is cut where a calendar pane
-// scrolls: the agenda shows the row at its top edge in part, and the event
-// details show their last lines in part above the pinned actions, instead of
-// sizing the text.
+// cutByAgendaScroll reports whether a calendar pane's scroll cuts the box: the
+// agenda's top row, or the last detail lines above the pinned actions.
 func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 	const slack = 0.5
 	within := func(region ui.Rect) bool {
@@ -660,9 +606,8 @@ func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 	return false
 }
 
-// behindModal reports whether text was drawn before a modal dialog of the
-// calendar opened over it. The Settings dialog's screens keep checking the page
-// behind them.
+// behindModal covers calendar dialogs only. The Settings dialog's screens still
+// check the page behind them.
 func behindModal(tt *textScreenView, text string) bool {
 	if tt.dialog || !tt.under[text] {
 		return false
@@ -675,8 +620,8 @@ func behindModal(tt *textScreenView, text string) bool {
 	return false
 }
 
-// cutByDialogScroll reports whether the box ends where the Settings dialog's
-// pane stops scrolling, which cuts a text at larger sizes instead of sizing it.
+// cutByDialogScroll reports whether the Settings dialog pane's scroll cuts the
+// box.
 func cutByDialogScroll(tt *textScreenView, r ui.Rect) bool {
 	const slack = 2
 	dialog, ok := tt.AccessByRole(ui.RoleDialog, "Settings")
@@ -698,7 +643,6 @@ func contains(outer, inner ui.Rect) bool {
 		inner.X+inner.W <= outer.X+outer.W+slack && inner.Y+inner.H <= outer.Y+outer.H+slack
 }
 
-// recorded collects the problems a check reports.
 type recorded struct{ problems []string }
 
 func (r *recorded) Helper() {}
@@ -706,8 +650,7 @@ func (r *recorded) Errorf(format string, args ...any) {
 	r.problems = append(r.problems, fmt.Sprintf(format, args...))
 }
 
-// A real text that stays tiny while the desktop's text size grows is what the
-// check exists to catch: it must report it, and not mistake it for a rule.
+// The check must report a real text that stays tiny, not mistake it for a rule.
 func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 	view := func() {
 		installTheme()
@@ -725,9 +668,8 @@ func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 	}
 }
 
-// The navigation pane's scroll cut exempts only texts inside the pane: a text
-// to its right that ends at the same height is a main-pane text that must
-// still grow with the text size.
+// The navigation pane's scroll cut must not exempt a main-pane text that ends at
+// the same height.
 func TestTextScaleNavigationScrollCutIgnoresTextsOutsideThePane(t *testing.T) {
 	view := func() {
 		installTheme()

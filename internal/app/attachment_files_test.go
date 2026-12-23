@@ -72,7 +72,6 @@ func TestDesktopAttachmentFilesLifecycleGating(t *testing.T) {
 	}
 	files := newDesktopAttachmentFilesWith(backend)
 
-	// Before markReady: all MyGo dialog/shell operations are refused.
 	if _, err := files.PickAttachments(context.Background()); !errors.Is(err, errAttachmentFilesUnavailable) {
 		t.Fatalf("PickAttachments before ready = %v, want errAttachmentFilesUnavailable", err)
 	}
@@ -87,7 +86,6 @@ func TestDesktopAttachmentFilesLifecycleGating(t *testing.T) {
 		t.Fatalf("backend called before markReady: %+v", backend)
 	}
 
-	// Between markReady and close: operations work.
 	files.markReady()
 	picked, err := files.PickAttachments(context.Background())
 	if err != nil || len(picked) != 1 || picked[0].Name != "sample.txt" || picked[0].Size != 5 {
@@ -105,7 +103,6 @@ func TestDesktopAttachmentFilesLifecycleGating(t *testing.T) {
 		t.Fatalf("expected 1 reveal and 1 open, got %d / %d", len(backend.revealPaths), len(backend.openedPaths))
 	}
 
-	// After close: operations are blocked again.
 	files.close()
 	if _, err := files.PickAttachments(context.Background()); !errors.Is(err, errAttachmentFilesUnavailable) {
 		t.Fatalf("PickAttachments after close = %v, want errAttachmentFilesUnavailable", err)
@@ -124,7 +121,6 @@ func TestDesktopAttachmentFilesReadValidation(t *testing.T) {
 	dir := t.TempDir()
 	files := newDesktopAttachmentFilesWith(&fakeAttachmentBackend{})
 
-	// Valid regular file
 	regular := filepath.Join(dir, "report.pdf")
 	if err := os.WriteFile(regular, []byte("%PDF-1.7"), 0o600); err != nil {
 		t.Fatal(err)
@@ -134,7 +130,6 @@ func TestDesktopAttachmentFilesReadValidation(t *testing.T) {
 		t.Fatalf("ReadAttachment regular = %v, %v", out, err)
 	}
 
-	// Empty file refused
 	empty := filepath.Join(dir, "empty.txt")
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -143,7 +138,6 @@ func TestDesktopAttachmentFilesReadValidation(t *testing.T) {
 		t.Fatalf("ReadAttachment empty = %v, want ErrEmptyAttachment", err)
 	}
 
-	// Oversized file refused before reading into RAM
 	big := filepath.Join(dir, "big.bin")
 	if err := os.WriteFile(big, bytes.Repeat([]byte("a"), 200), 0o600); err != nil {
 		t.Fatal(err)
@@ -152,12 +146,10 @@ func TestDesktopAttachmentFilesReadValidation(t *testing.T) {
 		t.Fatalf("ReadAttachment oversize = %v, want ErrAttachmentTooLarge", err)
 	}
 
-	// Directory refused
 	if _, err := files.ReadAttachment(context.Background(), dir, 1024); !errors.Is(err, errAttachmentNotRegularFile) {
 		t.Fatalf("ReadAttachment dir = %v, want errAttachmentNotRegularFile", err)
 	}
 
-	// Symlink refused
 	link := filepath.Join(dir, "link.pdf")
 	if err := os.Symlink(regular, link); err != nil {
 		t.Fatal(err)
@@ -172,7 +164,6 @@ func TestDesktopAttachmentFilesAtomicWrite0600AndSafety(t *testing.T) {
 	dir := t.TempDir()
 	files := newDesktopAttachmentFilesWith(&fakeAttachmentBackend{})
 
-	// Fresh atomic write has 0o600 permissions (non-executable).
 	dest := filepath.Join(dir, "invoice.pdf")
 	if err := files.WriteAttachmentFile(context.Background(), dest, []byte("%PDF-data")); err != nil {
 		t.Fatalf("WriteAttachmentFile: %v", err)
@@ -189,7 +180,6 @@ func TestDesktopAttachmentFilesAtomicWrite0600AndSafety(t *testing.T) {
 		t.Fatalf("saved content = %q, %v", got, err)
 	}
 
-	// Symlink destination refused, leaving target untouched and no temp files behind.
 	target := filepath.Join(dir, "protected.txt")
 	if err := os.WriteFile(target, []byte("keep-me"), 0o600); err != nil {
 		t.Fatal(err)
@@ -206,7 +196,6 @@ func TestDesktopAttachmentFilesAtomicWrite0600AndSafety(t *testing.T) {
 		t.Fatalf("symlink target modified: %q", still)
 	}
 
-	// Directory destination refused.
 	subDir := filepath.Join(dir, "adir")
 	if err := os.Mkdir(subDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -215,7 +204,6 @@ func TestDesktopAttachmentFilesAtomicWrite0600AndSafety(t *testing.T) {
 		t.Fatalf("WriteAttachmentFile dir = %v, want errAttachmentUnsafeDest", err)
 	}
 
-	// Ensure no leftover temporary files.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -297,8 +285,8 @@ func linkTo(t *testing.T, dir, target string) string {
 	return link
 }
 
-// fakeReadFile misreports a small size on Stat but streams more bytes than
-// allowed, recording how many bytes the caller consumed.
+// fakeReadFile misreports a small size on Stat but streams more bytes, and
+// records how many were consumed.
 type fakeReadFile struct {
 	statSize int64
 	supply   int64
@@ -352,7 +340,6 @@ func TestReadAttachmentBoundsTheReadEvenWhenTheFileGrowsAfterStat(t *testing.T) 
 		t.Fatalf("consumed %d bytes, want exactly maxBytes+1 = %d", fake.consumed, maxBytes+1)
 	}
 
-	// Exactly maxBytes of data is accepted.
 	exact := &fakeReadFile{statSize: 3, supply: maxBytes}
 	files.openRead = func(string) (attachmentReadFile, error) { return exact, nil }
 	out, err := files.ReadAttachment(context.Background(), path, maxBytes)

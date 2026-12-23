@@ -8,8 +8,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
-// The web view paints the pane color behind a message before the document
-// loads, so it must match the pane in both appearances.
 func TestHTMLOuterBackgroundIsThePaneColor(t *testing.T) {
 	for _, tc := range []struct {
 		dark bool
@@ -24,9 +22,6 @@ func TestHTMLOuterBackgroundIsThePaneColor(t *testing.T) {
 	}
 }
 
-// The document the web view loads paints the same color behind the message
-// canvas as the native view shows before it loads, so the pane never flashes a
-// second shade when the document replaces the native background.
 func TestRichHTMLDocumentOuterBackgroundMatchesTheWebViewBackground(t *testing.T) {
 	rich, ok := appmail.PrepareMessageHTMLForDisplay(domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>synthetic body</p>")).HTML()
 	if !ok {

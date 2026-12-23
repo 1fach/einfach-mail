@@ -10,8 +10,8 @@ import (
 
 const settingsIOTimeout = 5 * time.Second
 
-// appearanceSettingsAdapter adapts the XDG JSON AppearanceSettingsStore (or a
-// failing fallback when XDG storage is unavailable) to uisettings.SettingsStore.
+// appearanceSettingsAdapter adapts the store to uisettings.SettingsStore, with a
+// failing fallback when XDG storage is unavailable.
 type appearanceSettingsAdapter struct {
 	store   *persistsettings.AppearanceSettingsStore
 	initErr error

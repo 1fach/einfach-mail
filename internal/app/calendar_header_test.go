@@ -8,8 +8,6 @@ import (
 	"einfach-mail/internal/ui/workspace"
 )
 
-// calendarPreview opens the real Calendar pane of the preview workspace in a
-// window of width by height and waits for its seeded week.
 func calendarPreview(t *testing.T, width, height float32) *ui.Tester {
 	t.Helper()
 	ws := buildPreviewWorkspace(previewConfig{
@@ -44,8 +42,7 @@ func TestCalendarPaneOwnsOneSidebarToggleInItsHeaderStrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Go to today button; texts=%q", tt.Texts())
 	}
-	// One strip: the toggle and Today share a line, so the toggle is not the
-	// window title bar's.
+	// One strip, so the toggle is not in the window's title bar.
 	if a, b := toggle.Bounds.Y+toggle.Bounds.H/2, today.Bounds.Y+today.Bounds.H/2; a < b-1 || a > b+1 {
 		t.Errorf("the toggle is centered at y=%v and Today at y=%v, want one strip", a, b)
 	}

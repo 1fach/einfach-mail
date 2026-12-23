@@ -26,7 +26,7 @@ type previewConfig struct {
 	HasWindowSize      bool
 	WindowWidth        int
 	WindowHeight       int
-	// Now seeds the preview mail relative to it; zero means the current time.
+	// Now seeds the preview mail relative to it. Zero means the current time.
 	Now time.Time
 }
 

@@ -31,9 +31,8 @@ var (
 	errHTMLRendererUnavailable = errors.New("html web view unavailable")
 )
 
-// desktopHTMLRenderer shows sanitized message HTML in one untrusted,
-// ephemeral web view of the main window. WebKitGTK loads lazily on the
-// first LoadHTML, never at startup.
+// desktopHTMLRenderer shows sanitized message HTML in one untrusted, ephemeral
+// web view. WebKitGTK loads on the first LoadHTML, never at startup.
 type desktopHTMLRenderer struct {
 	getWin func() *mygo.Window
 
@@ -51,16 +50,14 @@ func newDesktopHTMLRenderer(getWin func() *mygo.Window) *desktopHTMLRenderer {
 	return &desktopHTMLRenderer{getWin: getWin}
 }
 
-// Available reports whether loading may be attempted. It does not probe
-// for WebKitGTK; the first LoadHTML does.
+// Available does not probe for WebKitGTK. The first LoadHTML does.
 func (r *desktopHTMLRenderer) Available() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return !r.closed && !r.unavailable && r.getWin() != nil
 }
 
-// LoadHTML renders doc. It blocks while the web view is created, so call
-// it off the UI thread.
+// LoadHTML blocks while the web view is created, so call it off the UI thread.
 func (r *desktopHTMLRenderer) LoadHTML(doc string, dark bool) error {
 	wv, err := r.ensureWebView(dark)
 	if err != nil {
@@ -73,7 +70,6 @@ func (r *desktopHTMLRenderer) LoadHTML(doc string, dark bool) error {
 	return nil
 }
 
-// Clear replaces the rendered message with an empty document.
 func (r *desktopHTMLRenderer) Clear() {
 	r.mu.Lock()
 	wv, closed := r.wv, r.closed
@@ -94,7 +90,6 @@ func (r *desktopHTMLRenderer) NativeView() ui.NativeWebView {
 	return r.wv
 }
 
-// Close destroys the web view and refuses later loads.
 func (r *desktopHTMLRenderer) Close() {
 	r.mu.Lock()
 	r.closed = true
@@ -158,8 +153,7 @@ func (r *desktopHTMLRenderer) ensureWebView(dark bool) (*mygo.WebView, error) {
 	return wv, nil
 }
 
-// configureMessagePage keeps the message page on its document: every
-// navigation and window.open is refused, and a link the user clicked
+// configureMessagePage refuses every navigation and window.open. A clicked link
 // opens in the system browser only after it passes link policy again.
 func configureMessagePage(page *mygo.Page) {
 	page.OnWillNavigate(func(e *mygo.NavigateEvent) {
@@ -191,9 +185,8 @@ func openMessageLinkExternally(rawURL string) {
 	go func() { _ = mygo.Shell.OpenExternal(link.URL()) }()
 }
 
-// htmlOuterBackgroundHex is the background the web view shows before and while
-// a message loads. It is the theme's Card color, the surface the web view sits
-// on, so the pane does not flash a different shade.
+// htmlOuterBackgroundHex is the theme's Card color, the surface the web view
+// sits on, so the pane does not flash a different shade.
 func htmlOuterBackgroundHex(dark bool) string {
 	card := theme.For(dark).Card
 	return fmt.Sprintf("#%02X%02X%02X", card.R, card.G, card.B)
