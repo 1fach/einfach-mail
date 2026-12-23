@@ -294,6 +294,41 @@ func TestViewerPreviewMenuItemOpensTheViewer(t *testing.T) {
 	}
 }
 
+// An attachment's Markdown is untrusted: only a link the app's policy allows
+// opens, an image never loads, and HTML shows as its source.
+func TestViewerMarkdownDrawsAnUntrustedDocumentInertly(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	doc := "# Release notes\n\n" +
+		"[script link](javascript:alert(1))\n\n[local file](file:///etc/passwd)\n\n" +
+		"[plain web](http://example.test/plain)\n\n[back to top](#release-notes)\n\n" +
+		"[safe guide](https://example.test/guide)\n\n" +
+		"![local picture](file:///etc/hosts)\n\n" +
+		"<script>alert(2)</script>\n"
+	h, tt, _ := viewerHarness(t, viewerFile{"README.md", "text/markdown", []byte(doc)})
+	openViewerOn(t, tt, "README.md")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	for _, link := range []string{"script link", "local file", "plain web", "back to top", "safe guide"} {
+		r, ok := tt.Find(link)
+		if !ok {
+			t.Fatalf("no %q link; texts=%q", link, tt.Texts())
+		}
+		// The paragraph's box spans the column. Its text starts at the left.
+		tt.ClickAt(ui.Point{X: r.X + 8, Y: r.Y + r.H/2})
+		tt.Frame()
+	}
+	if got := tt.OpenedURLs(); len(got) != 1 || got[0] != "https://example.test/guide" {
+		t.Fatalf("opened %q, want only https://example.test/guide", got)
+	}
+	if !tt.HasText("<script>alert(2)</script>") {
+		t.Fatalf("the HTML block is not shown as its source; texts=%q", tt.Texts())
+	}
+	if opts := attachmentMarkdownOptions(nil); opts.LoadImage != nil || opts.HTML != nil {
+		t.Fatal("an attachment's Markdown has an image loader or an HTML builder")
+	}
+}
+
 func TestViewerDecodesAnImageAndRefusesOneTooLargeToDecode(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)

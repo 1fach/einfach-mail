@@ -3,6 +3,7 @@ package mail
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -446,29 +447,38 @@ func (v *View) buildImagePreview(pane *readerPane, sp *shownPreview) {
 	})
 }
 
-func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
-	window := ui.Current()
-	opts := &markdown.Options{
-		// Every link is the app's to decide: only links its policy allows open,
-		// in the system browser.
+// attachmentMarkdownOptions draw an untrusted document inertly. With no HTML
+// builder, HTML shows as its source, and with no image loader, images show as
+// their descriptions. A link within the document scrolls to its heading. Every
+// other link is the app's to decide, and only links its policy allows open, in
+// the system browser.
+func attachmentMarkdownOptions(window *ui.Context) *markdown.Options {
+	return &markdown.Options{
 		OnLink: func(url string) bool {
+			if strings.HasPrefix(url, "#") {
+				return false
+			}
 			openSafeMessageURL(window, url)
 			return true
 		},
-		// A link's tip shows the theme's text. While it shows, the link's
-		// destination shows in the status pill too.
-		Preview: func(dest string) func(tip ui.Element) {
-			return func(ui.Element) {
-				v.postFor(pane, func() { pane.viewer.hoveredLink = dest })
-				ui.OnCleanup(func() {
-					v.postFor(pane, func() {
-						if pane.viewer.hoveredLink == dest {
-							pane.viewer.hoveredLink = ""
-						}
-					})
+	}
+}
+
+func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
+	opts := attachmentMarkdownOptions(ui.Current())
+	// A link's tip shows the theme's text. While it shows, the link's
+	// destination shows in the status pill too.
+	opts.Preview = func(dest string) func(tip ui.Element) {
+		return func(ui.Element) {
+			v.postFor(pane, func() { pane.viewer.hoveredLink = dest })
+			ui.OnCleanup(func() {
+				v.postFor(pane, func() {
+					if pane.viewer.hoveredLink == dest {
+						pane.viewer.hoveredLink = ""
+					}
 				})
-			}
-		},
+			})
+		}
 	}
 	ui.ScrollView().Key("attachment-viewer-markdown").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Card)).Children(func() {
 		ui.Column().Style(s.Padding(theme.SpaceXL, theme.SpaceXXL), s.MaxWidth(theme.Length(880)), s.Width(s.Fill), s.Margin(0, s.AutoMargin)).Children(func() {
