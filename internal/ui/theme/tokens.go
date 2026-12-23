@@ -1,6 +1,6 @@
 package theme
 
-// Spacing scale in device-independent pixels, on a 4 px grid.
+// Spacing scale in device-independent pixels, on a 4 px grid with a 2 px half step.
 const (
 	SpaceXXS float32 = 2
 	SpaceXS  float32 = 4

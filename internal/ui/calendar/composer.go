@@ -606,6 +606,8 @@ func (c *composer) selectedTimedRange(zone *time.Location) (start, end time.Time
 	return start, end, okStart && okEnd
 }
 
+// selectedInstant keeps the original instant while its shown minute is
+// unchanged, because resolveLocal refuses a minute that a clock change repeats.
 func selectedInstant(selected, original time.Time, zone *time.Location) (time.Time, bool) {
 	if sameWallMinute(selected, original.In(zone)) {
 		return original.UTC(), true
