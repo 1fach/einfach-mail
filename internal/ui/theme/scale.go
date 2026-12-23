@@ -32,3 +32,13 @@ func Subtitle(c *ui.Context) float32 { return Scaled(c, fontSubtitle) }
 
 // Title is the size of a page heading.
 func Title(c *ui.Context) float32 { return Scaled(c, fontTitle) }
+
+// BodyLarge is the size of text a little above the body, such as a message
+// subject.
+func BodyLarge(c *ui.Context) float32 { return Scaled(c, fontBodyLarge) }
+
+// Subhead is the size of a group or card heading, a step above [BodyLarge] and
+// below [Subtitle] (17 px against Subtitle's 20 px). The design's own
+// "heading" step is 20 px and is [Subtitle] here, so the two names are not the
+// same.
+func Subhead(c *ui.Context) float32 { return Scaled(c, fontSubhead) }

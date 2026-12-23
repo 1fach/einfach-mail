@@ -108,7 +108,7 @@ func TestPaneHeaderIsOneRowHighAndSeparatedByAHairline(t *testing.T) {
 		app := &paneApp{}
 		tt := ui.NewTesterWith(app.view, 1000, 400, ui.TesterOptions{Dark: dark})
 		// The hairline is the header's bottom border.
-		assertColor(t, "hairline", pixelAt(tt, 500, paneHeaderHeight-1), p.Divider)
+		assertColor(t, "hairline", pixelAt(tt, 500, paneHeaderHeight-1), p.Divider.Over(p.Content))
 		assertColor(t, "pane surface", pixelAt(tt, 500, paneHeaderHeight-10), p.Content)
 	}
 }
