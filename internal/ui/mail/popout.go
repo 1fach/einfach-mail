@@ -282,6 +282,7 @@ func (v *View) closePoppedReader() {
 // dialogs go with it.
 func (v *View) detachPoppedReader(pane *readerPane) {
 	pane.closed = true
+	pane.viewer.close()
 	if v.popped == pane {
 		v.popped = nil
 	}
@@ -307,4 +308,5 @@ func (v *View) buildReaderWindow(controls PopoutWindowControls, pane *readerPane
 	v.buildCategoryPickerModal(pane)
 	v.buildPermanentDeleteDialog(pane)
 	v.buildOpenAttachmentConfirmDialog(pane)
+	v.buildAttachmentViewer(pane, func() { components.TitleBar(popoutTitleBar("attachment-viewer-reader-title-bar", controls)) })
 }

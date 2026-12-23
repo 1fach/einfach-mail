@@ -35,6 +35,10 @@ func (v *View) syncControls() {
 	v.folderCreate.input.Set(v.folderCreate.name)
 	v.folderRename.input.Set(v.folderRename.name)
 	v.inboxTabIndex.Set(int(v.inboxTab))
+	v.mainReader.viewer.syncControls()
+	if v.popped != nil {
+		v.popped.viewer.syncControls()
+	}
 }
 
 // live makes read a function for a binding, which follows the view.

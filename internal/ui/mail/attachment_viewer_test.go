@@ -1,0 +1,448 @@
+package mail
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
+)
+
+type viewerFile struct {
+	name, contentType string
+	data              []byte
+}
+
+// viewerHarness opens a message whose attachments are files, each named
+// att-<index>.
+func viewerHarness(t *testing.T, files ...viewerFile) (*mailTestHarness, *ui.Tester, *fakeUIAttachmentFiles) {
+	t.Helper()
+	h := newMailTestHarness(t, domainaccount.ReadOnlyMailCapabilities())
+	saver := newFakeUIAttachmentFiles()
+	saver.saveChosen = true
+	h.view.opts.AttachmentFiles = saver
+
+	msg := makeMessageWithHasAttachments(h.inboxRef, "msg-att", "With Files", domainshared.Some(true), h.now)
+	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "body")))
+	atts := make([]domainmail.Attachment, len(files))
+	h.provider.AttachmentBytesByID = map[string][]byte{}
+	for i, f := range files {
+		id := applicationtest.Must(domainmail.NewAttachmentID("att-" + string(rune('0'+i))))
+		atts[i] = applicationtest.Must(domainmail.NewAttachment(id, f.name, f.contentType, domainshared.Some(int64(len(f.data))), domainmail.AttachmentKindFile, false))
+		h.provider.AttachmentBytesByID[id.Value()] = f.data
+	}
+	h.provider.AttachmentsByMessage = map[domainshared.MessageID][]domainmail.Attachment{msg.ID(): atts}
+
+	h.view.commit(func() { h.view.folders = h.provider.Folders })
+	h.view.commit(func() { h.view.setSelectedFolder(&h.inboxRef) })
+	h.view.commit(func() { h.view.messages = []domainmail.Message{msg} })
+	h.view.commit(func() { h.view.syncStatus = syncUpToDate })
+
+	tt := newTester(t, h.renderShell, 1440, 960)
+	t.Cleanup(h.view.Close)
+	tt.Frame()
+	h.view.commit(func() { h.view.openMessage(msg.ID()) })
+	waitMailUntil(t, tt, func() bool {
+		return h.view.mainReader.detail.attachState == attachLoaded && len(h.view.mainReader.detail.attachments) == len(files)
+	}, "attachments listed")
+	tt.Frame()
+	return h, tt, saver
+}
+
+func openViewerOn(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	if err := tt.Click("Preview " + name); err != nil {
+		t.Fatalf("click the %s row: %v", name, err)
+	}
+	tt.Frame()
+}
+
+func waitViewerPhase(t *testing.T, h *mailTestHarness, tt *ui.Tester, phase viewerPhase) {
+	t.Helper()
+	waitMailUntil(t, tt, func() bool { return h.view.mainReader.viewer.phase == phase }, "viewer phase")
+	tt.Frame()
+}
+
+func pngBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestViewerOpensFromTheRowAndClosesByEscapeScrimAndCloseButton(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("hello from the notes")})
+
+	closers := map[string]func(){
+		"Escape":       func() { tt.Key(0, ui.KeyEscape) },
+		"close button": func() { _ = tt.Click("Close preview") },
+		"scrim":        func() { tt.ClickAt(ui.Point{X: 4, Y: 950}) },
+	}
+	for name, closeIt := range closers {
+		openViewerOn(t, tt, "notes.txt")
+		waitViewerPhase(t, h, tt, viewerReady)
+		if sp := h.view.mainReader.viewer.preview; sp == nil || sp.source.Buffer.String() != "hello from the notes" {
+			t.Fatal("the text did not load into the editor")
+		}
+		if _, ok := tt.AccessNamed("Attachment source"); !ok {
+			t.Fatalf("the read-only editor is not shown; texts=%q", tt.Texts())
+		}
+		closeIt()
+		tt.Frame()
+		if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil {
+			t.Fatalf("%s left the viewer open (phase %v)", name, vw.phase)
+		}
+		if _, ok := tt.AccessNamed("Attachment source"); ok {
+			t.Fatalf("%s left the preview on screen", name)
+		}
+	}
+	if got := countCalls(h, "DownloadMessageAttachment"); got != len(closers) {
+		t.Fatalf("downloads = %d, want one per opening", got)
+	}
+}
+
+func TestViewerPagerStepsOntoAnUnsupportedFileWithoutFetchingIt(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t,
+		viewerFile{"budget.csv", "text/csv", []byte("Team,Owner\nPlatform,Ada\nPayments,Marcus\n")},
+		viewerFile{"Q4-plan.pdf", "application/pdf", []byte("%PDF-1.7\n")},
+	)
+	openViewerOn(t, tt, "budget.csv")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if !tt.HasText("1 / 2") || !tt.HasText("Platform") || !tt.HasText("CSV · 40 B · 2 rows · 2 cols") {
+		t.Fatalf("the table did not show; texts=%q", tt.Texts())
+	}
+
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if phase := h.view.mainReader.viewer.phase; phase != viewerUnsupported {
+		t.Fatalf("phase after stepping = %v, want unsupported", phase)
+	}
+	if !tt.HasText("2 / 2") || !tt.HasText("PDF files aren't previewed in the app.") {
+		t.Fatalf("the PDF card did not show; texts=%q", tt.Texts())
+	}
+	if h.view.mainReader.viewer.preview != nil || tt.HasText("Platform") {
+		t.Fatal("the table's preview outlived the step")
+	}
+	if got := countCalls(h, "DownloadMessageAttachment"); got != 1 {
+		t.Fatalf("downloads = %d, want only the CSV's", got)
+	}
+
+	// Past the last attachment the pager stays put.
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if h.view.mainReader.viewer.index != 1 {
+		t.Fatalf("index = %d, want 1", h.view.mainReader.viewer.index)
+	}
+	if err := tt.Click("Previous attachment"); err != nil {
+		t.Fatal(err)
+	}
+	waitViewerPhase(t, h, tt, viewerReady)
+	if !tt.HasText("1 / 2") {
+		t.Fatalf("Previous did not step back; texts=%q", tt.Texts())
+	}
+}
+
+func TestViewerHidesThePagerForOneAttachment(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("one")})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if tt.HasText("1 / 1") {
+		t.Fatal("a single attachment shows a pager")
+	}
+	if _, ok := tt.AccessNamed("Next attachment"); ok {
+		t.Fatal("a single attachment offers Next")
+	}
+}
+
+func TestViewerMismatchShowsTheWarningCardAndSavingNeverOffersOpen(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, saver := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte{'o', 'k', 0xff, 0xfe}})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerMismatch)
+	if !tt.HasText("This file's contents don't match its type and can't be previewed.") {
+		t.Fatalf("the mismatch card did not show; texts=%q", tt.Texts())
+	}
+	if h.view.mainReader.viewer.preview != nil {
+		t.Fatal("a mismatched file kept a preview")
+	}
+
+	saver.setSavePath("/tmp/notes.txt")
+	if err := tt.Click("Save as…"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool {
+		_, ok := h.view.mainReader.detail.savedAttachments["att-0"]
+		return ok && !h.view.mainReader.detail.attachSaveActive
+	}, "the save")
+	if got := h.view.mainReader.detail.savedAttachments["att-0"].policy; got != domainmail.OpenPolicyBlocked {
+		t.Fatalf("policy of a mismatched file = %v, want blocked", got)
+	}
+}
+
+func TestViewerCancelWhileLoadingDropsTheLateResult(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("late text")})
+	gate := make(chan struct{})
+	h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+		<-gate
+		return []byte("late text"), nil
+	}
+
+	openViewerOn(t, tt, "notes.txt")
+	if !tt.HasText("Loading attachment…") {
+		t.Fatalf("no loading state; texts=%q", tt.Texts())
+	}
+	if !h.view.CanNavigateAway() {
+		t.Fatal("a loading preview blocks navigation")
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if h.view.mainReader.viewer.open() || h.view.mainReader.viewer.cancel != nil {
+		t.Fatal("Cancel left the viewer or its fetch running")
+	}
+
+	close(gate)
+	for range 20 {
+		tt.Frame()
+	}
+	if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil {
+		t.Fatal("the canceled fetch's result reached the viewer")
+	}
+}
+
+func TestViewerClosesWhenTheMessageChanges(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("first message notes")})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	h.view.commit(func() { h.view.mainReader.reset(messageDetailState{kind: detailEmpty}) })
+	tt.Frame()
+	if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil {
+		t.Fatal("the viewer outlived its message")
+	}
+	if _, ok := tt.AccessNamed("Attachment preview"); ok {
+		t.Fatal("the viewer is still drawn")
+	}
+}
+
+func TestAttachmentMenuOffersPreviewOnlyForPreviewableFiles(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt, _ := viewerHarness(t,
+		viewerFile{"chart.png", "image/png", []byte("png")},
+		viewerFile{"Q4-plan.pdf", "application/pdf", []byte("%PDF-1.7\n")},
+	)
+	menuOf := func(name string) string {
+		t.Helper()
+		rect, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("no %s row; texts=%q", name, tt.Texts())
+		}
+		tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+		menu := shownMenu(tt)
+		closeMenu(tt)
+		return strings.Join(menu, "|")
+	}
+	if got := menuOf("chart.png"); got != "Preview|-|Save as…" {
+		t.Fatalf("menu of a PNG = %q, want Preview first", got)
+	}
+	if got := menuOf("Q4-plan.pdf"); got != "Save as…" {
+		t.Fatalf("menu of a PDF = %q, want no Preview", got)
+	}
+}
+
+func TestViewerPreviewMenuItemOpensTheViewer(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"README.md", "text/markdown", []byte("# Release notes\n\nSee [the guide](https://example.test/guide).\n")})
+	rect, _ := tt.Find("README.md")
+	tt.RightClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	if err := chooseMenuItem(tt, "Preview"); err != nil {
+		t.Fatal(err)
+	}
+	waitViewerPhase(t, h, tt, viewerReady)
+	if !tt.HasText("Release notes") {
+		t.Fatalf("the Markdown did not render; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Source"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if sp := h.view.mainReader.viewer.preview; sp == nil || !sp.showSource {
+		t.Fatal("Source did not switch to the source")
+	}
+}
+
+func TestViewerDecodesAnImageAndRefusesOneTooLargeToDecode(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t,
+		viewerFile{"chart.png", "image/png", pngBytes(t, 40, 20)},
+		viewerFile{"huge.png", "image/png", pngBytes(t, domainmail.MaxPreviewImageSide+1, 1)},
+	)
+	openViewerOn(t, tt, "chart.png")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "40×20") {
+		t.Fatalf("the image's size is not shown; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Rotate 90°"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Actual size"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if sp := h.view.mainReader.viewer.preview; sp.quarterTurns != 1 || sp.zoom != 1 || !tt.HasText("100%") {
+		t.Fatalf("rotate and actual size gave turns=%d zoom=%v", sp.quarterTurns, sp.zoom)
+	}
+
+	tt.Key(0, ui.KeyRight)
+	waitMailUntil(t, tt, func() bool { return h.view.mainReader.viewer.phase == viewerFailed }, "the oversized image")
+	tt.Frame()
+	if !tt.HasText("This file is too large to preview.") {
+		t.Fatalf("texts=%q", tt.Texts())
+	}
+}
+
+func TestViewerMarksImageBytesThatDoNotDecodeAsAMismatch(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	// PNG's magic bytes pass the content check, and the rest is not a PNG.
+	broken := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("not really")...)
+	h, tt, _ := viewerHarness(t, viewerFile{"chart.png", "image/png", broken})
+	openViewerOn(t, tt, "chart.png")
+	waitViewerPhase(t, h, tt, viewerMismatch)
+}
+
+func TestParsePreviewTable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		text     string
+		sep      rune
+		wantRows int
+		wantCols int
+		wantNil  bool
+	}{
+		{name: "csv", text: "a,b\n1,2\n3,4\n", sep: ',', wantRows: 2, wantCols: 2},
+		{name: "tsv", text: "a\tb\tc\n1\t2\t3\n", sep: '\t', wantRows: 1, wantCols: 3},
+		{name: "ragged rows pad to the widest", text: "a\n1,2,3\n", sep: ',', wantRows: 1, wantCols: 3},
+		{name: "bad quoting", text: "a,\"b\n1,2\n", sep: ',', wantNil: true},
+		{name: "empty", text: "", sep: ',', wantNil: true},
+		{name: "too many columns", text: strings.Repeat("x,", maxPreviewTableColumns) + "x\n", sep: ',', wantNil: true},
+		{name: "rows at the limit", text: "h\n" + strings.Repeat("r\n", maxPreviewTableRows), sep: ',', wantRows: maxPreviewTableRows, wantCols: 1},
+		{name: "too many rows", text: "h\n" + strings.Repeat("r\n", maxPreviewTableRows+1), sep: ',', wantNil: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			table := parsePreviewTable(tt.text, tt.sep)
+			if tt.wantNil {
+				if table != nil {
+					t.Fatalf("table = %d rows, want none", len(table.rows))
+				}
+				return
+			}
+			if table == nil || len(table.rows) != tt.wantRows || len(table.header) != tt.wantCols {
+				t.Fatalf("table = %+v, want %d rows of %d", table, tt.wantRows, tt.wantCols)
+			}
+			for _, row := range table.rows {
+				if len(row.cells) != tt.wantCols {
+					t.Fatalf("row %d has %d cells, want %d", row.index, len(row.cells), tt.wantCols)
+				}
+			}
+		})
+	}
+}
+
+func TestFitScaleShrinksButNeverEnlarges(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		stageW, stageH float32
+		w, h, turns    int
+		want           float32
+	}{
+		{"small image keeps its size", 1000, 800, 200, 100, 0, 1},
+		{"wide image fits the width", 800, 800, 1600, 400, 0, 0.5},
+		{"a quarter turn swaps the sides", 800, 400, 400, 1600, 1, 0.5},
+		{"no room yet", 0, 0, 100, 100, 0, 1},
+	}
+	for _, tt := range tests {
+		if got := fitScale(tt.stageW, tt.stageH, tt.w, tt.h, tt.turns); got != tt.want {
+			t.Errorf("%s: fitScale = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestViewerPopsOutWithoutFetchingAgainAndDocksBack(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("popped notes")})
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	if err := tt.Click(popOutLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	win := host.only()
+	wt := win.tester()
+	wt.Frame()
+	if _, ok := tt.AccessNamed("Attachment preview"); ok {
+		t.Fatal("the overlay stayed in the main window")
+	}
+	if _, ok := wt.AccessNamed("Attachment source"); !ok || !wt.HasText("notes.txt") {
+		t.Fatalf("the window does not show the preview; texts=%q", wt.Texts())
+	}
+	if _, ok := wt.AccessNamed("Close preview"); ok {
+		t.Fatal("the window has a × of its own")
+	}
+
+	if err := wt.Click(dockBackLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !win.closed || !h.view.mainReader.viewer.open() {
+		t.Fatal("Dock back did not bring the viewer back to the main window")
+	}
+	if _, ok := tt.AccessNamed("Attachment source"); !ok {
+		t.Fatal("the docked viewer does not show the preview")
+	}
+	if got := countCalls(h, "DownloadMessageAttachment"); got != 1 {
+		t.Fatalf("downloads = %d, want 1: moving the preview fetches nothing", got)
+	}
+
+	if err := tt.Click(popOutLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	host.only().userClose()
+	tt.Frame()
+	if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil {
+		t.Fatal("closing the pop-out window left the viewer open")
+	}
+}

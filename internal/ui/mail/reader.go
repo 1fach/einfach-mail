@@ -67,6 +67,7 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 	v.buildPermanentDeleteDialog(v.mainReader)
 	v.buildEmptyDeletedDialog()
 	v.buildOpenAttachmentConfirmDialog(v.mainReader)
+	v.buildAttachmentViewer(v.mainReader, v.opts.ModalTitleBar)
 	v.buildFolderDialogs()
 	// A popped-out composer shows its dialogs in its own window.
 	v.show(func() bool { return v.composerWindow == nil }, v.buildComposerDialogs)

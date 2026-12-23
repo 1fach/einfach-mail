@@ -372,6 +372,7 @@ func (w *Workspace) mountAccountPane(
 		BuildSidebarToggle: w.buildSidebarToggle,
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
 		PopoutHost:         w.popoutHost,
+		ModalTitleBar:      func() { w.buildTitleBar(nil) },
 	}
 	w.pageDest = target
 	switch target {

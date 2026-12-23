@@ -88,6 +88,9 @@ type FeatureViewArgs struct {
 	// own. Nil leaves Pop out out.
 	PopoutHost uimail.PopoutWindowHost
 	SetUnread  func(has bool)
+	// ModalTitleBar builds the window's title bar again over a modal's scrim,
+	// as the Settings dialog does.
+	ModalTitleBar func()
 }
 
 // FolderTitler is optional. The window title adds its name, such as the open

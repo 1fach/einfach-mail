@@ -44,6 +44,7 @@ func (v *View) loadOpenedMessageAttachments(pane *readerPane) {
 	msgID := pane.detail.opened.Message().ID()
 	pane.openAttachGen++
 	gen := pane.openAttachGen
+	pane.viewer.close()
 	pane.detail.attachState = attachLoading
 	pane.detail.attachments = nil
 	pane.detail.attachErr = ""
@@ -81,6 +82,7 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 	files := v.opts.AttachmentFiles
 	workflow := v.workflow
 	ctx := v.rootCtx
+	mismatched := pane.detail.previewMismatches[att.ID().Value()]
 
 	pane.detail.attachSaveActive = true
 	pane.detail.attachSignInMsg = ""
@@ -148,9 +150,10 @@ func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) 
 
 		// Both the server-provided name and the user-chosen destination name
 		// must pass: renaming report.txt to report.sh at save time must not
-		// enable Open.
+		// enable Open. Bytes the viewer found not to match their type never
+		// open directly.
 		policy := domainmail.OpenPolicyBlocked
-		if domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
+		if !mismatched && domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
 			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
 			policy = domainmail.OpenPolicyConfirm
 		}
@@ -316,13 +319,22 @@ func (v *View) buildAttachmentRow(pane *readerPane, idx int, att domainmail.Atta
 	row := ui.Row().Key(keyPrefix).
 		Style(s.Padding(theme.SpaceXS, theme.SpaceS), s.Gap(theme.SpaceS), s.Align(s.Center), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard), s.Wrap(true)).
 		Children(func() {
-			ui.Column().Key(keyPrefix+"-meta").Style(s.Grow(1), s.MinWidth(160), s.Gap(theme.SpaceXXS)).Children(func() {
-				ui.Text(att.Name()).Style(s.FontSize(theme.Body), s.SingleLine(true))
-				ui.Text(formatAttachmentMeta(att)).Style(caption, s.SingleLine(true))
-				v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyBlocked), func() {
-					ui.Text("Direct open blocked for safety — use Show in folder.").Style(caption)
+			// The tile and the name open the viewer, which shows a card for a
+			// file it does not preview.
+			ui.ButtonBase().Key(keyPrefix+"-preview").
+				Label("Preview "+att.Name()).
+				Style(s.Grow(1), s.MinWidth(160), s.Gap(theme.SpaceS), s.Align(s.Center), s.Padding(0), s.Background(s.Transparent), s.Radius(theme.RadiusControl)).
+				OnClick(v.actIn(pane, func() { v.openViewer(pane, idx) })).
+				Children(func() {
+					buildTintTile(keyPrefix+"-tile", attachmentTint(att), viewerTileSize)
+					ui.Column().Key(keyPrefix+"-meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
+						ui.Text(att.Name()).Style(s.FontSize(theme.Body), s.SingleLine(true))
+						ui.Text(formatAttachmentMeta(att)).Style(caption, s.SingleLine(true))
+						v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyBlocked), func() {
+							ui.Text("Direct open blocked for safety — use Show in folder.").Style(caption)
+						})
+					})
 				})
-			})
 
 			switch {
 			case att.Kind() != domainmail.AttachmentKindFile:
@@ -334,7 +346,7 @@ func (v *View) buildAttachmentRow(pane *readerPane, idx int, att domainmail.Atta
 			}
 		})
 	if att.Kind() == domainmail.AttachmentKindFile && !att.IsTooLargeToDownload() {
-		row.PopoverMenu(components.GlassMenu(v.followMenu(func(m *ui.Menu) { v.buildAttachmentMenu(pane, m, att) })))
+		row.PopoverMenu(components.GlassMenu(v.followMenu(func(m *ui.Menu) { v.buildAttachmentMenu(pane, m, idx, att) })))
 	}
 }
 
@@ -365,11 +377,15 @@ func (v *View) buildAttachmentActions(pane *readerPane, keyPrefix string, att do
 	})
 }
 
-// buildAttachmentMenu offers Open… only when the saved file's open policy asks
-// first, so a blocked type never offers it. Open… asks for confirmation, as the
-// button does.
-func (v *View) buildAttachmentMenu(pane *readerPane, m *ui.Menu, att domainmail.Attachment) {
+// buildAttachmentMenu offers Preview only for a type the viewer draws, and
+// Open… only when the saved file's open policy asks first, so a blocked type
+// never offers it. Open… asks for confirmation, as the button does.
+func (v *View) buildAttachmentMenu(pane *readerPane, m *ui.Menu, idx int, att domainmail.Attachment) {
 	filesReady := v.opts.AttachmentFiles != nil
+	if attachmentPreviewKind(att) != domainmail.PreviewNone {
+		m.Item("Preview").OnClick(v.actIn(pane, func() { v.openViewer(pane, idx) }))
+		m.Separator()
+	}
 	m.Item("Save as…").
 		Disabled(!filesReady || pane.detail.attachSaveActive).
 		OnClick(v.actIn(pane, func() { v.startSaveAttachment(pane, att) }))

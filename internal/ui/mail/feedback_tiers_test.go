@@ -128,19 +128,19 @@ func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *te
 		return menu
 	}
 
-	if got := rightClickRow(); strings.Join(got, "|") != "Save as…" {
-		t.Fatalf("menu of an unsaved attachment = %q, want only Save as…", got)
+	if got := rightClickRow(); strings.Join(got, "|") != "Preview|-|Save as…" {
+		t.Fatalf("menu of an unsaved attachment = %q, want only Preview and Save as…", got)
 	}
 
 	files.setSavePath("/tmp/report.txt")
 	saveAttachmentAndWait(t, h, tt, att)
-	if got := rightClickRow(); strings.Join(got, "|") != "Save as…|Open…|Show in folder" {
+	if got := rightClickRow(); strings.Join(got, "|") != "Preview|-|Save as…|Open…|Show in folder" {
 		t.Fatalf("menu of a saved attachment = %q", got)
 	}
 
 	files.setSavePath("/tmp/report.sh")
 	saveAttachmentAndWait(t, h, tt, att)
-	if got := rightClickRow(); strings.Join(got, "|") != "Save as…|Show in folder" {
+	if got := rightClickRow(); strings.Join(got, "|") != "Preview|-|Save as…|Show in folder" {
 		t.Fatalf("menu of a saved attachment with a blocked name = %q, want no Open…", got)
 	}
 
