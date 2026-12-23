@@ -3,7 +3,6 @@ package mail
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -22,6 +21,7 @@ import (
 func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.captureServices(c)
 	v.flushUpdates()
+	v.flushToast(c)
 
 	p := theme.Of(c)
 	clock := v.frameClock(c)
@@ -30,7 +30,6 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	wide := contentWidth >= v.listWidth+messageReaderMinWidth+splitHandleReserve
 
 	ui.Column(c.Key("mail-content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		v.buildHeader(c, clock)
 		v.buildTopFeedbackBanners(c, clock)
 		ui.Column(c.Key("mail-panes-host")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			if wide {
@@ -57,68 +56,6 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.buildOpenAttachmentConfirmDialog(c)
 	v.buildFolderDialogs(c)
 	v.buildComposerModal(c)
-}
-
-func (v *View) buildHeader(c *ui.Context, clock components.LocalClock) {
-	tag := ""
-	if v.mailCaps().IsReadOnly() {
-		tag = "Read-only"
-	}
-	var lastSync time.Time
-	if v.syncState != nil {
-		if ts, ok := v.syncState.LastSynchronizedAt().Get(); ok {
-			lastSync = ts
-		}
-	}
-
-	components.PaneHeader(c, components.PaneHeaderSpec{
-		ID:        "mail-folder-title",
-		Title:     v.selectedFolderName(),
-		Tag:       tag,
-		TagStatus: tag,
-		Status:    v.syncStatusText(clock.Now()),
-		Actions: func() {
-			components.ScheduleSyncAge(c, lastSync)
-			syncLabel := "Sync"
-			if v.syncStatus.isActive() {
-				syncLabel = "Syncing…"
-			}
-			ui.Button(c.Key("sync-mail"), "").
-				Label("Sync").
-				Tooltip("Sync").
-				Disabled(v.syncStatus.isActive() || v.messageUpdateInProgress()).
-				OnClick(v.Refresh).
-				Gap(theme.SpaceXS).
-				Children(func() {
-					ui.Icon(c, icons.Sync).FontSize(theme.Body(c))
-					ui.Text(c, syncLabel).SingleLine()
-				})
-			v.buildMarkFolderReadButton(c)
-			v.buildEmptyDeletedButton(c)
-		},
-	})
-}
-
-func (v *View) buildMarkFolderReadButton(c *ui.Context) {
-	if v.selectedFolder == nil || !v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
-		return
-	}
-	pending := v.folderRead.kind == writePending && v.folderRead.folder == *v.selectedFolder
-	allowed := v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead)
-	label := "Mark all as read"
-	if pending {
-		label = "Marking read…"
-	}
-	btn := ui.Button(c.Key("mail-folder-read"), label).
-		Disabled(pending || !allowed).
-		OnClick(func() {
-			if v.selectedFolder != nil && v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) {
-				v.confirmFolderRead = true
-			}
-		})
-	if !pending && !allowed {
-		btn.Tooltip(v.folderReadUnavailableReason())
-	}
 }
 
 func (v *View) folderReadUnavailableReason() string {
@@ -218,25 +155,18 @@ func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p t
 	readerCol := ui.Column(c.Key("mail-compact-reader")).Fill().MinWidth(0).MinHeight(0)
 	readerCol.OnShortcut(0, ui.KeyEscape, v.returnToMessageList)
 	readerCol.Children(func() {
-		ui.Row(c.Key("mail-compact-reader-toolbar")).
-			Padding(theme.SpaceXS, theme.SpaceS).
-			Gap(theme.SpaceS).
-			AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).
-			BorderColor(p.Divider).
-			Children(func() {
-				ui.Button(c.Key("mail-reader-back"), "Back").
-					Bind(&v.backFocus).
-					Label("Back to messages").
-					Tooltip("Back to messages").
-					OnClick(v.returnToMessageList).
-					Gap(theme.SpaceXS).
-					Children(func() {
-						ui.Icon(c, icons.ChevronLeft).FontSize(theme.Body(c))
-						ui.Text(c, "Back").SingleLine()
-					})
-				v.buildMessageCommandBar(c)
-			})
+		v.buildReaderStrip(c, p, func() {
+			ui.Button(c.Key("mail-reader-back"), "Back").
+				Bind(&v.backFocus).
+				Label("Back to messages").
+				Tooltip("Back to messages").
+				OnClick(v.returnToMessageList).
+				Gap(theme.SpaceXS).
+				Children(func() {
+					ui.Icon(c, icons.ChevronLeft).FontSize(theme.Body(c))
+					ui.Text(c, "Back").SingleLine()
+				})
+		})
 		v.buildMessageReaderPane(c, clock, true, p)
 	})
 }
@@ -256,9 +186,12 @@ func (v *View) buildMessageReaderPane(
 	compact bool,
 	p theme.Palette,
 ) {
+	v.hoveredLink = ""
+	v.linksButtonBuilt = false
 	ui.Column(c.Key("mail-reader")).
 		Role(ui.RoleGroup).
 		Label("Message reader").
+		Background(p.Card).
 		Fill().
 		MinWidth(0).
 		MinHeight(0).
@@ -285,33 +218,42 @@ func (v *View) buildMessageReaderPane(
 					})
 					v.buildWriteRecoveryBanner(c)
 				})
-			case detailMoveCompleted:
-				ui.Column(c.Key("message-move-completed")).Fill().Center().Gap(theme.SpaceM).Role(ui.RoleStatus).Children(func() {
-					ui.Text(c, fmt.Sprintf("Moved to %s.", v.detail.destinationLabel))
-					dest := v.detail.destination
-					ui.Button(c.Key("open-moved-message-folder"), v.detail.openActionLabel).
-						OnClick(func() { v.selectFolder(dest) })
-				})
 			case detailClassificationCompleted:
 				v.buildClassificationCompleted(c, p)
-			case detailDeleteCompleted:
-				ui.Column(c.Key("message-delete-completed")).Fill().Center().Role(ui.RoleStatus).Children(func() {
-					ui.Text(c, "Moved to Deleted Items.")
-				})
-			case detailPermanentDeleteCompleted:
-				ui.Column(c.Key("message-permanent-delete-completed")).Fill().Center().Role(ui.RoleStatus).Children(func() {
-					ui.Text(c, "Message deleted permanently.")
-				})
 			case detailOpened:
 				if !compact {
-					v.buildWideCommandBarRow(c, p)
+					v.buildReaderStrip(c, p, nil)
 				}
 				v.buildNotOnDeviceNotice(c)
 				v.buildOpenedMessageHeader(c, v.detail.opened, clock, p)
 				v.buildMessageAttachmentsStrip(c, p)
 				v.buildMessageBody(c, p)
 			}
+			v.buildLinkStatusPill(c)
 		})
+	if !v.linksButtonBuilt {
+		// No Links button, so no menu of it can be open.
+		v.linksOpen = false
+	}
+}
+
+// buildLinkStatusPill shows where the hovered or focused body link goes, at the
+// reading pane's bottom left. It never shows while the Links menu is open,
+// whose rows already name each destination, nor while a status toast is up,
+// which would fight it for the corner.
+func (v *View) buildLinkStatusPill(c *ui.Context) {
+	if v.hoveredLink == "" || v.linkPillSuppressed() {
+		return
+	}
+	if preview, ok := components.FormatLinkPreview(v.hoveredLink); ok {
+		components.LinkStatusPill(c, "mail-link-status", preview)
+	}
+}
+
+// linkPillSuppressed reports whether the corner belongs to something else: the
+// open Links menu or a status toast.
+func (v *View) linkPillSuppressed() bool {
+	return v.linksOpen || v.toastShowing
 }
 
 func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
@@ -327,19 +269,6 @@ func (v *View) buildEmptyReader(c *ui.Context, p theme.Palette) {
 		}
 		ui.Text(c, copyText).TextColor(p.TextMuted)
 	})
-}
-
-func (v *View) buildWideCommandBarRow(c *ui.Context, p theme.Palette) {
-	if v.mailCaps().IsReadOnly() || v.detail.kind != detailOpened {
-		return
-	}
-	ui.Row(c.Key("mail-reader-command-row")).
-		Padding(theme.SpaceXS, theme.SpaceS).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
-		Children(func() {
-			v.buildMessageCommandBar(c)
-		})
 }
 
 // buildNotOnDeviceNotice says why a search result the cache lacks has every
@@ -444,7 +373,7 @@ func (v *View) buildWriteStatusBar(
 	st messageWriteStatus,
 	msgID domainshared.MessageID,
 ) {
-	if st.kind == writeIdle || st.messageID != msgID || st.message == "" {
+	if st.kind == writeIdle || st.announced || st.messageID != msgID || st.message == "" {
 		return
 	}
 	tone := theme.ToneInfo
@@ -518,50 +447,6 @@ func (v *View) buildFolderReconciliationNotice(c *ui.Context) {
 	}
 	v.addSyncAction(&spec)
 	components.InfoBar(c, spec)
-}
-
-func (v *View) buildMessageCommandBar(c *ui.Context) {
-	if v.detail.kind != detailOpened {
-		return
-	}
-	caps := v.mailCaps()
-	if caps.IsReadOnly() {
-		return
-	}
-	msg := v.detail.opened.Message()
-	msgID := msg.ID()
-	var cmds []components.Command
-	cmds = append(cmds, v.replyCommands(caps)...)
-	cmds = append(cmds, v.folderTransferCommands(msgID, caps)...)
-	if caps.Supports(domainaccount.MailActionSetReadState) {
-		cmds = append(cmds, v.readStateCommand(msgID))
-	}
-	if caps.Supports(domainaccount.MailActionSetFollowUpFlagStatus) {
-		cmds = append(cmds, v.followUpFlagCommands(msgID)...)
-	}
-	if caps.Supports(domainaccount.MailActionSetInferenceClassification) {
-		cmds = append(cmds, v.classificationCommands(msgID)...)
-	}
-	if caps.Supports(domainaccount.MailActionSetCategories) {
-		cmds = append(cmds, v.categoriesCommands(msgID)...)
-	}
-	if caps.Supports(domainaccount.MailActionSetJunkStatus) {
-		if status, ok := v.selectedJunkStatus(); ok {
-			cmds = append(cmds, v.junkStatusCommand(msgID, status))
-		}
-	}
-
-	if len(cmds) == 0 {
-		return
-	}
-	if !v.selectedMessageIsCached(msgID) {
-		cmds = disabledNotOnDevice(cmds)
-	}
-	components.CommandBar(c, components.CommandBarSpec{
-		ID:       "message-actions",
-		Label:    "Message actions",
-		Commands: cmds,
-	})
 }
 
 // disabledNotOnDevice shows every command of a message the cache lacks as
@@ -654,7 +539,7 @@ func (v *View) folderTransferCommands(
 		cmds = append(cmds, components.Command{
 			ID:       "message-move",
 			Label:    moveLabel,
-			Icon:     icons.Move,
+			Icon:     icons.FolderMove,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionMove) || len(moveDests) == 0,
 			OnClick:  func() { v.openMessagePicker(false) },
 		})
@@ -678,10 +563,10 @@ func (v *View) folderTransferCommands(
 
 func (v *View) readStateCommand(msgID domainshared.MessageID) components.Command {
 	current, ok := v.cachedReadState(msgID)
-	label := "Mark read"
+	label := "Mark as read"
 	icon := icons.EnvelopeOpen
 	if ok && current == domainmail.ReadStateRead {
-		label = "Mark unread"
+		label = "Mark as unread"
 		icon = icons.Envelope
 	}
 	if v.readStateFeedback.kind == writePending && v.readStateFeedback.messageID == msgID {
@@ -1005,6 +890,7 @@ func (v *View) toggleSelectedReadState() {
 					message:   readStateFailureMessage(requested, err),
 					isAlert:   true,
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+					persist:   persistentFailure(err),
 				}
 				return
 			}
@@ -1070,6 +956,7 @@ func (v *View) updateSelectedFollowUpFlag(requested domainmail.FollowUpFlagStatu
 					message:   followUpFlagFailureMessage(requested, err),
 					isAlert:   true,
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+					persist:   persistentFailure(err),
 				}
 				return
 			}
@@ -1143,6 +1030,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 					message:   junkStatusFailureMessage(requested, err),
 					isAlert:   true,
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+					persist:   persistentFailure(err),
 				}
 				return
 			}
@@ -1152,12 +1040,8 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 			}
 			v.removeMessageFromList(msgID)
 			v.junkFeedback = messageWriteStatus{}
-			v.resetDetail(messageDetailState{
-				kind:             detailMoveCompleted,
-				destination:      outcome.Destination,
-				destinationLabel: destLabel,
-				openActionLabel:  "Open folder",
-			})
+			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.notifyMoved(destLabel, outcome.Destination)
 		})
 	}()
 }
@@ -1214,6 +1098,7 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 					message:    mailErrorMessage(err),
 					isAlert:    true,
 					allowPerm:  errors.Is(err, appshared.ErrAccessDenied),
+					persist:    persistentFailure(err),
 					actionKind: actionKind,
 				}
 				return
@@ -1224,20 +1109,15 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 			}
 			v.removeMessageFromList(msgID)
 			v.wellKnownFeedback = messageWriteStatus{}
-			if kind == domainmail.FolderKindDeletedItems {
-				v.resetDetail(messageDetailState{kind: detailDeleteCompleted})
-				return
+			v.resetDetail(messageDetailState{kind: detailEmpty})
+			switch kind {
+			case domainmail.FolderKindDeletedItems:
+				v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Moved to Deleted Items."})
+			case domainmail.FolderKindArchive:
+				v.notifyMoved("Archive", outcome.Destination)
+			default:
+				v.notifyMoved("that folder", outcome.Destination)
 			}
-			destLabel, openLabel := "that folder", "Open folder"
-			if kind == domainmail.FolderKindArchive {
-				destLabel, openLabel = "Archive", "Open Archive"
-			}
-			v.resetDetail(messageDetailState{
-				kind:             detailMoveCompleted,
-				destination:      outcome.Destination,
-				destinationLabel: destLabel,
-				openActionLabel:  openLabel,
-			})
 		})
 	}()
 }
@@ -1387,6 +1267,7 @@ func (v *View) executeMessageMove(
 					message:   mailErrorMessage(err),
 					isAlert:   true,
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+					persist:   persistentFailure(err),
 				}
 				return
 			}
@@ -1396,12 +1277,8 @@ func (v *View) executeMessageMove(
 			}
 			v.removeMessageFromList(msgID)
 			v.moveFeedback = messageWriteStatus{}
-			v.resetDetail(messageDetailState{
-				kind:             detailMoveCompleted,
-				destination:      dest.ref,
-				destinationLabel: dest.label,
-				openActionLabel:  "Open folder",
-			})
+			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.notifyMoved(dest.label, dest.ref)
 		})
 	}()
 }
@@ -1441,6 +1318,7 @@ func (v *View) executeMessageCopy(
 					message:   mailErrorMessage(err),
 					isAlert:   true,
 					allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+					persist:   persistentFailure(err),
 				}
 				return
 			}

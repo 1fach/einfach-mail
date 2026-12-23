@@ -48,8 +48,6 @@ func (v *View) loadOpenedMessageAttachments() {
 	v.detail.attachState = attachLoading
 	v.detail.attachments = nil
 	v.detail.attachErr = ""
-	v.detail.attachNotice = ""
-	v.detail.attachNoticeAlert = false
 
 	workflow := v.workflow
 	ctx := v.rootCtx
@@ -87,8 +85,6 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 
 	v.detail.attachSaveActive = true
 	v.detail.attachSaveID = att.ID().Value()
-	v.detail.attachNotice = ""
-	v.detail.attachNoticeAlert = false
 
 	go func() {
 		// Pick destination first before downloading untrusted bytes.
@@ -100,8 +96,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 				}
 				v.detail.attachSaveActive = false
 				v.detail.attachSaveID = ""
-				v.detail.attachNotice = "Could not choose a save location for the attachment."
-				v.detail.attachNoticeAlert = true
+				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not choose a save location for the attachment."})
 			})
 			return
 		}
@@ -124,8 +119,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 				}
 				v.detail.attachSaveActive = false
 				v.detail.attachSaveID = ""
-				v.detail.attachNotice = attachmentDownloadErrorMessage(dlErr)
-				v.detail.attachNoticeAlert = true
+				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: attachmentDownloadErrorMessage(dlErr)})
 			})
 			return
 		}
@@ -138,8 +132,7 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 				}
 				v.detail.attachSaveActive = false
 				v.detail.attachSaveID = ""
-				v.detail.attachNotice = "Could not save the attachment file safely to the chosen location."
-				v.detail.attachNoticeAlert = true
+				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not save the attachment file safely to the chosen location."})
 			})
 			return
 		}
@@ -164,8 +157,12 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 				path:   destPath,
 				policy: policy,
 			}
-			v.detail.attachNotice = "Attachment saved. Attachments are never opened automatically."
-			v.detail.attachNoticeAlert = false
+			v.notify(components.StatusToastSpec{
+				Kind:        components.StatusSuccess,
+				Message:     "Attachment saved.",
+				ActionLabel: showInFolderLabel,
+				OnAction:    func() { v.showSavedAttachmentInFolder(destPath) },
+			})
 		})
 	}()
 }
@@ -204,8 +201,7 @@ func (v *View) confirmOpenSavedAttachment() {
 				if gen != v.openAttachGen {
 					return
 				}
-				v.detail.attachNotice = "Could not open the saved attachment with the system application."
-				v.detail.attachNoticeAlert = true
+				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open the saved attachment with the system application."})
 			})
 		}
 	}()
@@ -234,7 +230,7 @@ func (v *View) buildMessageAttachmentsStrip(c *ui.Context, p theme.Palette) {
 	if v.detail.kind != detailOpened || v.detail.attachState == attachIdle {
 		return
 	}
-	if v.detail.attachState == attachLoaded && len(v.detail.attachments) == 0 && v.detail.attachNotice == "" {
+	if v.detail.attachState == attachLoaded && len(v.detail.attachments) == 0 {
 		return
 	}
 
@@ -267,19 +263,6 @@ func (v *View) buildMessageAttachmentsStrip(c *ui.Context, p theme.Palette) {
 					ui.Text(c, fmt.Sprintf("Attachments (%d)", len(v.detail.attachments))).
 						FontSize(theme.Caption(c)).Bold().TextColor(p.TextMuted)
 				})
-				if v.detail.attachNotice != "" {
-					tone := theme.ToneInfo
-					if v.detail.attachNoticeAlert {
-						tone = theme.ToneError
-					}
-					components.InfoBar(c, components.InfoBarSpec{
-						ID:              "mail-attachments-notice",
-						Tone:            tone,
-						Message:         v.detail.attachNotice,
-						Alert:           v.detail.attachNoticeAlert,
-						AccessibleLabel: v.detail.attachNotice,
-					})
-				}
 				ui.Scroll(c.Key("mail-attachments-list")).MaxHeight(180).Children(func() {
 					ui.Column(c).Gap(theme.SpaceXS).Children(func() {
 						for i, att := range v.detail.attachments {
@@ -297,7 +280,7 @@ func (v *View) buildAttachmentRow(c *ui.Context, idx int, att domainmail.Attachm
 	savingThis := v.detail.attachSaveActive && v.detail.attachSaveID == attID
 	keyPrefix := "mail-att-" + strconv.Itoa(idx)
 
-	ui.Row(c.Key(keyPrefix)).
+	row := ui.Row(c.Key(keyPrefix)).
 		Padding(theme.SpaceXS, theme.SpaceS).
 		Gap(theme.SpaceS).
 		AlignItems(ui.Center).
@@ -306,7 +289,7 @@ func (v *View) buildAttachmentRow(c *ui.Context, idx int, att domainmail.Attachm
 		Radius(theme.RadiusCard).
 		Wrap().
 		Children(func() {
-			ui.Column(c.Key(keyPrefix+"-meta")).Grow(1).MinWidth(160).Gap(theme.SpaceXXS).Children(func() {
+			ui.Column(c.Key(keyPrefix + "-meta")).Grow(1).MinWidth(160).Gap(theme.SpaceXXS).Children(func() {
 				ui.Text(c, att.Name()).FontSize(theme.Body(c)).SingleLine()
 				meta := formatAttachmentMeta(att)
 				ui.Text(c, meta).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
@@ -343,6 +326,30 @@ func (v *View) buildAttachmentRow(c *ui.Context, idx int, att domainmail.Attachm
 				}
 			}
 		})
+	if att.Kind() == domainmail.AttachmentKindFile && !att.IsTooLargeToDownload() {
+		row.PopoverMenu(func(m *ui.Menu) { v.buildAttachmentMenu(m, att, saved, isSaved) }, components.GlassMenuOptions(c))
+	}
+}
+
+// buildAttachmentMenu fills the right-click menu of an attachment: Save as…,
+// then Open… and Show in folder once the file is saved. Open… appears only when
+// the saved file's open policy asks first, so a blocked type never offers it,
+// and choosing it asks for confirmation like the button does.
+func (v *View) buildAttachmentMenu(m *ui.Menu, att domainmail.Attachment, saved savedAttachmentInfo, isSaved bool) {
+	filesReady := v.opts.AttachmentFiles != nil
+	canSave := filesReady && !v.detail.attachSaveActive
+	if m.Item("Save as…").Disabled(!canSave).Chosen() && canSave {
+		v.startSaveAttachment(att)
+	}
+	if !isSaved {
+		return
+	}
+	if saved.policy == domainmail.OpenPolicyConfirm && m.Item("Open…").Disabled(!filesReady).Chosen() && filesReady {
+		v.askOpenSavedAttachment(saved)
+	}
+	if m.Item("Show in folder").Disabled(!filesReady).Chosen() && filesReady {
+		v.showSavedAttachmentInFolder(saved.path)
+	}
 }
 
 func formatAttachmentMeta(att domainmail.Attachment) string {

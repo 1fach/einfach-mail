@@ -142,46 +142,29 @@ func (v *View) buildInboxTabs(c *ui.Context, p theme.Palette) {
 	if !v.showingInboxTabs() {
 		return
 	}
-	ui.Row(c.Key("mail-inbox-tabs")).
-		Role(ui.RoleTabList).
-		Label("Inbox view").
-		Wrap().
-		Gap(theme.SpaceXS).
-		Padding(0, theme.SpaceS, theme.SpaceXS, theme.SpaceS).
-		Children(func() {
-			for _, tab := range []inboxTab{inboxTabFocused, inboxTabOther} {
-				v.buildInboxTab(c, p, tab)
-			}
-		})
-}
-
-func (v *View) buildInboxTab(c *ui.Context, p theme.Palette, tab inboxTab) {
-	messages := v.inboxTabMessages(tab)
-	unread := countUnread(messages)
-	selected := v.inboxTab == tab
-	description := fmt.Sprintf("%s, %d unread", pluralMessages(len(messages)), unread)
-	button := ui.ButtonBase(c.Key("mail-inbox-tab-"+tab.label())).
-		Role(ui.RoleTab).
-		Label(tab.label()).
-		Description(description).
-		Selected(selected).
-		Radius(theme.RadiusPill).
-		Padding(theme.SpaceXS, theme.SpaceM).
-		OnClick(func() { v.selectInboxTab(tab) })
-	if selected {
-		button = button.Background(p.Primary)
-	}
-	button.Children(func() {
-		ui.Row(c).Gap(theme.SpaceXS).AlignItems(ui.Center).Children(func() {
-			text := ui.Text(c, tab.label())
-			if selected {
-				text.TextColor(p.OnPrimary).Bold()
-			}
+	tabs := []inboxTab{inboxTabFocused, inboxTabOther}
+	specs := make([]components.UnderlineTab, 0, len(tabs))
+	for _, tab := range tabs {
+		messages := v.inboxTabMessages(tab)
+		unread := countUnread(messages)
+		specs = append(specs, components.UnderlineTab{
+			Label: tab.label(),
 			// A tab the user is not on says it holds mail they have not read.
-			if !selected && unread > 0 {
-				ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(p.Primary)
-			}
+			HasUnread:   tab != v.inboxTab && unread > 0,
+			Description: fmt.Sprintf("%s, %d unread", pluralMessages(len(messages)), unread),
 		})
+	}
+	selected := int(v.inboxTab)
+	ui.Row(c.Key("mail-inbox-tabs")).PaddingX(theme.SpaceM).Shrink(0).Children(func() {
+		tabList := components.UnderlineTabs(c, components.UnderlineTabsSpec{
+			ID:       "mail-inbox-view",
+			Label:    "Inbox view",
+			Selected: &selected,
+			Tabs:     specs,
+		})
+		if tabList.Changed() {
+			v.selectInboxTab(tabs[selected])
+		}
 	})
 }
 
@@ -362,6 +345,7 @@ func (v *View) finishInferenceClassification(
 			message:   classificationFailureMessage(name, r.err),
 			isAlert:   true,
 			allowPerm: errors.Is(r.err, appshared.ErrAccessDenied),
+			persist:   persistentFailure(r.err),
 		}
 		return
 	}
@@ -383,6 +367,17 @@ func (v *View) finishInferenceClassification(
 	}
 	allowPerm := senderRule && errors.Is(r.err, appshared.ErrAccessDenied)
 
+	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && !alert && !allowPerm {
+		v.classificationFeedback = messageWriteStatus{}
+		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.notify(components.StatusToastSpec{
+			Kind:        components.StatusSuccess,
+			Message:     text,
+			ActionLabel: "Show " + name,
+			OnAction:    func() { v.selectInboxTab(tabFor(target)) },
+		})
+		return
+	}
 	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) {
 		v.classificationFeedback = messageWriteStatus{}
 		v.resetDetail(messageDetailState{
@@ -401,7 +396,7 @@ func (v *View) finishInferenceClassification(
 	case r.cacheErr != nil:
 		kind = writeConfirmedNeedsSync
 	}
-	v.classificationFeedback = messageWriteStatus{kind: kind, messageID: msgID, message: text, isAlert: alert, allowPerm: allowPerm}
+	v.classificationFeedback = messageWriteStatus{kind: kind, messageID: msgID, message: text, isAlert: alert, allowPerm: allowPerm, persist: alert}
 }
 
 func classificationFailureMessage(name string, err error) string {
