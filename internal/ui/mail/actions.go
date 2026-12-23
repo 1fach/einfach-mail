@@ -201,7 +201,8 @@ func (v *View) buildMoreMenu(m *ui.Menu, cmds []components.Command) {
 	for _, cmd := range rest {
 		addCommandItem(m, cmd)
 	}
-	if v.selectedFolder != nil && v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
+	// A pop-out reader shows one message, so it leaves the folder's command out.
+	if v.surface == nil && v.selectedFolder != nil && v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
 		if len(rest) > 0 {
 			m.Separator()
 		}
@@ -230,7 +231,13 @@ func (v *View) folderReadPending() bool {
 // when it would be empty.
 func (v *View) buildReaderStrip(c *ui.Context, p theme.Palette, leading func()) {
 	cmds := v.messageCommands()
-	if leading == nil && len(cmds) == 0 {
+	window := v.readerWindowAction()
+	if v.readingSlotIsPlaceholder() {
+		// The commands would act on a message this pane does not show.
+		cmds, window = nil, nil
+	}
+	cmds = v.bindCommands(cmds)
+	if leading == nil && len(cmds) == 0 && window == nil {
 		return
 	}
 	ui.Row(c.Key("mail-reader-strip")).
@@ -254,6 +261,9 @@ func (v *View) buildReaderStrip(c *ui.Context, p theme.Palette, leading func()) 
 				if len(actions) > 0 {
 					components.GlassPillGroup(c, g.id, g.label, actions...)
 				}
+			}
+			if window != nil {
+				components.GlassPillGroup(c, "reader-window", "Window actions", *window)
 			}
 			if len(cmds) > 0 {
 				components.GlassPillGroup(c, "reader-more", "More actions", components.GlassPillAction{

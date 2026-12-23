@@ -161,7 +161,7 @@ func (v *View) buildTextFirstHTMLBody(c *ui.Context, sanitized appmail.Sanitized
 			ui.Button(c.Key("mail-message-toggle-html"), label).
 				Disabled(loading || !v.canLoadHTML()).
 				Tooltip(tooltip).
-				OnClick(func() { v.loadOpenedMessageHTML(dark) })
+				OnClick(v.bind(func() { v.loadOpenedMessageHTML(dark) }))
 		})
 		if v.detail.htmlState == htmlViewFailed && v.detail.htmlErr != "" {
 			ui.Column(c.Key("mail-message-html-error-host")).Padding(theme.SpaceS, theme.SpaceL).Children(func() {
@@ -195,7 +195,7 @@ func (v *View) buildRenderedHTMLBody(c *ui.Context, sanitized appmail.SanitizedE
 		v.buildHTMLTools(c, p, sanitizedHTMLActiveNotice, sanitized, func() {
 			ui.Button(c.Key("mail-message-toggle-html"), "Show text").
 				Tooltip("Return to text-only view").
-				OnClick(v.showOpenedMessageText)
+				OnClick(v.bind(v.showOpenedMessageText))
 		})
 		if nv := v.opts.HTMLRenderer.NativeView(); nv != nil {
 			ui.WebView(c.Key("mail-message-html-webview"), nv).Grow(1).MinHeight(0).Label("Rendered HTML message")

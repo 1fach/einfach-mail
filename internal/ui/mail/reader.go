@@ -36,7 +36,7 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 				ui.Split(c.Key("mail-split"), &v.listWidth, func() {
 					v.buildMessageListPane(c, clock, p)
 				}, func() {
-					v.buildMessageReaderPane(c, clock, false, p)
+					v.buildReadingSlot(c, clock, false, p)
 				}).SplitLimits(ui.SplitLimits{
 					FirstMin:  messageListMinWidth,
 					FirstMax:  messageListMaxWidth,
@@ -49,13 +49,20 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	})
 
 	v.buildMarkFolderReadAlert(c)
-	v.buildMessagePickerModal(c)
-	v.buildCategoryPickerModal(c)
-	v.buildPermanentDeleteDialog(c)
+	if v.dialogSurface == nil {
+		// A dialog a pop-out reader opened shows in that window, not here.
+		v.buildMessagePickerModal(c)
+		v.buildCategoryPickerModal(c)
+		v.buildPermanentDeleteDialog(c)
+	}
 	v.buildEmptyDeletedDialog(c)
 	v.buildOpenAttachmentConfirmDialog(c)
 	v.buildFolderDialogs(c)
-	v.buildComposerModal(c)
+	if v.composerWindow == nil {
+		// A popped-out composer shows its dialogs in its own window.
+		v.buildComposerDialogs(c)
+	}
+	v.refreshPopouts(false)
 }
 
 func (v *View) folderReadUnavailableReason() string {
@@ -148,6 +155,11 @@ func (v *View) buildTopFeedbackBanners(c *ui.Context, clock components.LocalCloc
 }
 
 func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p theme.Palette) {
+	if v.inlineComposerOpen() {
+		// The composer takes the whole pane, with the sidebar toggle in its strip.
+		v.buildComposerPane(c, true)
+		return
+	}
 	if v.compactPane == compactPaneList {
 		v.buildMessageListPane(c, clock, p)
 		return
@@ -170,8 +182,51 @@ func (v *View) buildCompactPanes(c *ui.Context, clock components.LocalClock, p t
 					ui.Text(c, "Back").SingleLine()
 				})
 		})
-		v.buildMessageReaderPane(c, clock, true, p)
+		v.buildReadingSlot(c, clock, true, p)
 	})
+}
+
+// buildReadingSlot builds what the reading pane's slot holds: the inline
+// composer, a placeholder that says the draft or the open message is in its own
+// window, or the reader.
+func (v *View) buildReadingSlot(c *ui.Context, clock components.LocalClock, compact bool, p theme.Palette) {
+	switch {
+	case v.inlineComposerOpen():
+		v.buildComposerPane(c, compact)
+	case v.readerPoppedOut():
+		v.buildReadingPlaceholder(c, p, readerPoppedPlaceholder)
+	case v.composerPoppedOut():
+		v.buildReadingPlaceholder(c, p, composerPoppedPlaceholder)
+	default:
+		v.buildMessageReaderPane(c, clock, compact, p)
+	}
+}
+
+// Placeholders the reading pane shows while a window holds its content.
+const (
+	readerPoppedPlaceholder   = "Open in its own window"
+	composerPoppedPlaceholder = "Draft open in its own window"
+)
+
+// buildReadingPlaceholder lays out the reading pane like the empty reader, with
+// one line that says where its content went.
+func (v *View) buildReadingPlaceholder(c *ui.Context, p theme.Palette, text string) {
+	ui.Column(c.Key("mail-reader-placeholder")).
+		Role(ui.RoleGroup).
+		Label("Message reader").
+		Background(p.Card).
+		Fill().
+		MinWidth(0).
+		MinHeight(0).
+		Children(func() {
+			// A write whose outcome is unknown blocks the folder, whichever window
+			// started it, so its notices stay where the message was.
+			v.buildWriteRecoveryBanner(c)
+			v.buildFolderReconciliationNotice(c)
+			ui.Column(c.Key("mail-reader-placeholder-text")).Grow(1).Center().MinWidth(0).MinHeight(0).Padding(theme.SpaceL).Children(func() {
+				ui.Text(c, text).TextColor(p.TextMuted)
+			})
+		})
 }
 
 func (v *View) returnToMessageList() {
@@ -675,6 +730,9 @@ func (v *View) junkStatusCommand(msgID domainshared.MessageID, status domainmail
 }
 
 func (v *View) openMessage(id domainshared.MessageID) {
+	if v.inlineComposerOpen() {
+		return
+	}
 	if v.messageUpdateInProgress() || v.workflow == nil || v.selectedFolder == nil {
 		return
 	}
@@ -733,11 +791,12 @@ func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
 // loads it into the renderer off the UI thread. A result for a message
 // that is no longer shown, or after Show text, is released instead.
 func (v *View) loadOpenedMessageHTML(dark bool) {
+	post := v.surfacePoster()
 	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
 		!v.canLoadHTML() || v.detail.htmlState == htmlViewLoading {
 		return
 	}
-	folder := *v.selectedFolder
+	folder := v.readerFolder()
 	msgID := v.detail.opened.Message().ID()
 	serverHit := v.detail.serverHit
 	workflow := v.workflow
@@ -753,7 +812,7 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 			v.detail.opened.Message().ID() == msgID
 	}
 	fail := func(message string) {
-		v.postUI(func() {
+		post(func() {
 			if !isCurrent() {
 				return
 			}
@@ -786,7 +845,7 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 			fail("HTML rendering failed on this system.")
 			return
 		}
-		v.postUI(func() {
+		post(func() {
 			if !isCurrent() {
 				v.releaseStaleHTML()
 				return
@@ -801,6 +860,7 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 
 // syncOpenedHTMLTheme reloads the rendered message for a new appearance.
 func (v *View) syncOpenedHTMLTheme(dark bool) {
+	post := v.surfacePoster()
 	v.detail.htmlDark = dark
 	doc := v.detail.richHTML.Document(appearanceForDark(dark))
 	renderer := v.opts.HTMLRenderer
@@ -808,7 +868,7 @@ func (v *View) syncOpenedHTMLTheme(dark bool) {
 	gen := v.openHTMLGen
 	go func() {
 		err := renderer.LoadHTML(doc, dark)
-		v.postUI(func() {
+		post(func() {
 			if v.isClosed() || gen != v.openHTMLGen {
 				v.releaseStaleHTML()
 				return
@@ -1043,7 +1103,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 			}
 			v.removeMessageFromList(msgID)
 			v.junkFeedback = messageWriteStatus{}
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.clearDetailOf(msgID)
 			v.notifyMoved(destLabel, outcome.Destination)
 		})
 	}()
@@ -1112,7 +1172,7 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 			}
 			v.removeMessageFromList(msgID)
 			v.wellKnownFeedback = messageWriteStatus{}
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.clearDetailOf(msgID)
 			switch kind {
 			case domainmail.FolderKindDeletedItems:
 				v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Moved to Deleted Items."})
@@ -1280,7 +1340,7 @@ func (v *View) executeMessageMove(
 			}
 			v.removeMessageFromList(msgID)
 			v.moveFeedback = messageWriteStatus{}
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.clearDetailOf(msgID)
 			v.notifyMoved(dest.label, dest.ref)
 		})
 	}()
@@ -1559,6 +1619,11 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 	}
 	v.messages = kept
 	v.search.drop(id)
+	if v.popped != nil && v.popped.msgID == id {
+		// The server confirmed the message left the folder, so its window has
+		// nothing left to show.
+		v.closePoppedReader()
+	}
 	if v.search.phase == searchRunningLocal {
 		// The cache read in flight may predate this write.
 		v.runSearch()
