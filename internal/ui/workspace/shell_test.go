@@ -534,6 +534,18 @@ func TestSidebarToggleDoesNothingWhileSettingsIsOpen(t *testing.T) {
 	f.openMail(t)
 	f.tt.Key(ui.Cmd, ui.KeyComma)
 	f.tt.Frame()
+	// The title bar's left end is drawn as it is with no sidebar to toggle:
+	// a launch dialog has no pane under it, so no toggle either.
+	bare := newShellFixture(t, 1280, 800)
+	bare.tt.Frame()
+	got, want := f.tt.Image(), bare.tt.Image()
+	for y := 0; y < int(theme.TitleBarHeight); y++ {
+		for x := 0; x < 300; x++ {
+			if got.RGBAAt(x, y) != want.RGBAAt(x, y) {
+				t.Fatalf("pixel %d,%d of the title bar differs from one with no sidebar toggle: the toggle is drawn over the Settings dialog", x, y)
+			}
+		}
+	}
 	if at, ok := centers["Hide sidebar"]; ok {
 		f.tt.ClickAt(at[0], at[1])
 	} else {
