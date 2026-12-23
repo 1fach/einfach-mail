@@ -261,7 +261,7 @@ func TestRebuildNamesTheShownPeriod(t *testing.T) {
 			h.chooseRadio(tc.label)
 			h.waitSynced()
 			h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrDeltaCursorRejected}}
-			h.clickButton("Refresh")
+			h.clickButton("Sync")
 			h.waitFor("rejection", func() bool { return h.cal.status == statusFailed })
 			h.mustHave(ui.RoleAlert, "The calendar server rejected this "+tc.noun+"'s saved sync position. Rebuild the "+tc.noun+" to download it again.")
 			h.mustHave(ui.RoleButton, "Rebuild this "+tc.noun)

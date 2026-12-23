@@ -14,7 +14,7 @@ import (
 
 const (
 	// detailsWidth is the width of the selected event's panel.
-	detailsWidth float32 = 280
+	detailsWidth float32 = 296
 	// agendaTimeWidth is the width of the time column of an agenda row.
 	agendaTimeWidth float32 = 120
 )
@@ -66,7 +66,7 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 	place.Label = eventAccessibleLabel(event)
 	place.Focus = v.eventFocus.Handle(key)
 	place.OnActivate = func() { v.activateEvent(key) }
-	components.ListOption(c, place, func() {
+	row := components.ListOption(c, place, func() {
 		v.buildCalendarDot(c, event, false, p)
 		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
 		ui.Column(c).Grow(1).Children(func() {
@@ -76,6 +76,7 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 			}
 		})
 	})
+	v.eventMenu(c, row, event)
 }
 
 func (v *View) emptyPeriodMessage() string {
@@ -124,33 +125,53 @@ func (v *View) buildEventDetails(c *ui.Context, agenda periodAgenda) {
 	}
 	p := theme.Of(c)
 	event := selected.event
-	// The pane scrolls, so the actions stay reachable at large text sizes and
-	// in short windows however many attendees the event has.
-	ui.Scroll(c.Key("event-details-scroll")).Width(detailsWidth).Shrink(0).MinHeight(0).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
-		ui.Column(c.Key("event-details")).Padding(theme.SpaceL).Gap(theme.SpaceS).
-			Role(ui.RoleRegion).Label("Event details").
-			Children(func() {
-				ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
-				v.buildEventCalendar(c, selected, p)
-				ui.Text(c, v.eventTimeRange(selected))
-				if location, ok := event.Location().Get(); ok && location != "" {
-					ui.Text(c, "Location: "+location)
-				}
-				if reminder, ok := event.Reminder().Get(); ok {
-					ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
-				}
-				if event.IsOnlineMeeting() {
-					ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
-				}
-				v.buildRecurrenceDetail(c, event)
-				v.buildMeetingDetails(c, event)
-				ui.Text(c, "Times in "+v.period.ZoneLabel()).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
-				ui.Row(c.Key("event-detail-actions")).Wrap().Gap(theme.SpaceS).Children(func() {
+	// A card with a hairline on its left. The facts scroll and the actions are
+	// pinned under them, so Accept, Edit and Delete stay reachable at large
+	// text sizes and in short windows however many attendees the event has.
+	ui.Column(c.Key("event-details-panel")).Width(detailsWidth).Shrink(0).MinHeight(0).
+		Background(p.Card).BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
+		ui.Scroll(c.Key("event-details-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
+			ui.Column(c.Key("event-details")).Padding(theme.SpaceL).Gap(theme.SpaceS).
+				Role(ui.RoleRegion).Label("Event details").
+				Children(func() {
+					v.buildEventCalendar(c, selected, p)
+					ui.Text(c, eventSubject(event)).FontSize(theme.Subtitle(c)).Bold().Role(ui.RoleHeading).Level(2)
+					ui.Text(c, v.eventTimeRange(selected)).Tooltip("Times in " + v.period.ZoneLabel())
+					if location, ok := event.Location().Get(); ok && location != "" {
+						ui.Text(c, "Location: "+location)
+					}
+					if reminder, ok := event.Reminder().Get(); ok {
+						ui.Text(c.Key("event-reminder"), "Reminder: "+reminderLeadLabel(reminder.Minutes()))
+					}
+					if event.IsOnlineMeeting() {
+						ui.Text(c.Key("event-online-meeting"), onlineMeetingDetail(event))
+					}
+					v.buildRecurrenceDetail(c, event)
+					v.buildMeetingDetails(c, event)
+				})
+		})
+		if v.hasDetailActions(event) {
+			ui.Row(c.Key("event-detail-actions")).Shrink(0).Wrap().Gap(theme.SpaceS).
+				Padding(theme.SpaceM, theme.SpaceL).BorderWidth(1, 0, 0, 0).BorderColor(p.Divider).
+				Children(func() {
 					v.buildDetailActions(c, selected)
 				})
-			})
+		}
 	})
+}
+
+// hasDetailActions reports whether buildDetailActions draws anything for
+// event: a secondary calendar's note, an open invitation's answers or note,
+// or an own event's actions and notes.
+func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
+	switch {
+	case !event.Reference().IsPrimaryCalendar():
+		return true
+	case event.IsMeetingInvitation():
+		return !event.IsCancelled()
+	}
+	return event.HasAttendees() && !v.supports(domainaccount.CalendarActionWriteMeetingInvites) ||
+		v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent)
 }
 
 // buildRecurrenceDetail says an event repeats, and that this account cannot

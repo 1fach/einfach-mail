@@ -84,7 +84,7 @@ func TestNewRepeatingEventSendsTheRecurrenceTheControlsDescribeAndSyncsTheWeek(t
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	if !h.tt.HasText(repeatNone) {
 		t.Fatal("the Repeat picker is missing")
 	}
@@ -140,7 +140,7 @@ func TestRepeatControlsRefuseWhatTheFormCannotSend(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 			h.waitSynced()
-			h.click("New event")
+			h.click("New event…")
 			h.cal.composer.subject = "Synthetic standup"
 			tc.set(&h.cal.composer.repeat)
 			h.tt.Frame()
@@ -163,7 +163,7 @@ func TestRepeatControlsNeedTheRecurringCapability(t *testing.T) {
 	} {
 		h := newHarness(t, tc.caps, nil)
 		h.waitSynced()
-		h.click("New event")
+		h.click("New event…")
 		if got := h.tt.HasText(repeatNone); got != tc.want {
 			t.Errorf("%s: Repeat picker shown = %v, want %v", name, got, tc.want)
 		}
@@ -472,7 +472,7 @@ func TestCreatingASeriesAfterBrowsingPeriodsLeavesTheSeriesEditable(t *testing.T
 	h.switchTo("Month", PeriodMonth)
 	h.switchTo("Week", PeriodWeek)
 
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic standup"
 	h.cal.composer.repeat.choice = repeatDaily
 	h.tt.Frame()

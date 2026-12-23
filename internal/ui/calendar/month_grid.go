@@ -39,7 +39,7 @@ func (v *View) buildMonthGrid(c *ui.Context, agenda periodAgenda) {
 	for _, day := range agenda.days {
 		columns[day.date] = day
 	}
-	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).
+	ui.Column(c.Key("calendar-grid")).Grow(1).Basis(0).MinHeight(0).Background(p.Card).
 		Role(ui.RoleGrid).Label("Month grid").RowCount(len(grid.weeks) + 1).ColumnCount(len(grid.weeks[0])).
 		Children(func() {
 			ui.Row(c.Key("month-grid-weekdays")).Role(ui.RoleRow).RowIndex(1).Shrink(0).Height(theme.Scaled(c, dayHeaderHeight)).
@@ -50,6 +50,7 @@ func (v *View) buildMonthGrid(c *ui.Context, agenda periodAgenda) {
 						FontSize(theme.Caption(c)).TextColor(p.TextMuted).TextAlign(ui.Center).Grow(1).Basis(0)
 				}
 			})
+			v.buildLoadingSpinner(c, theme.Scaled(c, dayHeaderHeight)+theme.SpaceXL)
 			ui.Scroll(c.Key("month-grid-weeks")).Grow(1).Basis(0).MinHeight(0).Children(func() {
 				ui.Column(c).Children(func() {
 					for w, week := range grid.weeks {
@@ -79,6 +80,10 @@ func (v *View) buildMonthDay(
 		Padding(theme.SpaceXXS).Gap(theme.SpaceXXS).BorderWidth(0, 1, 1, 0).BorderColor(p.Divider)
 	if !inMonth {
 		cell.Background(p.Muted)
+	} else {
+		// A day the grid pads in from a neighboring month is outside the shown
+		// period, where an event cannot be created, so it has no menu.
+		v.slotMenu(c, cell, day, noSlotMinute)
 	}
 	cell.Children(func() {
 		v.buildMonthDayHeader(c, day, len(events), inMonth, isToday, p)
@@ -116,7 +121,10 @@ func (v *View) buildMonthDayHeader(c *ui.Context, day components.Date, count int
 		Padding(theme.SpaceXXS, theme.SpaceXS).
 		AlignSelf(ui.Start).
 		OnClick(func() { v.showDay(day) })
-	if header.Hovered() {
+	switch {
+	case isToday:
+		header.Background(p.Primary)
+	case header.Hovered():
 		header.Background(p.ListHover)
 	}
 	if day == v.anchor {
@@ -126,7 +134,7 @@ func (v *View) buildMonthDayHeader(c *ui.Context, day components.Date, count int
 		number := ui.Text(c, strconv.Itoa(day.Day)).FontSize(theme.Caption(c))
 		switch {
 		case isToday:
-			number.Bold().TextColor(p.TextAccent)
+			number.Bold().TextColor(p.OnPrimary)
 		case !inMonth:
 			number.TextColor(p.TextMuted)
 		}

@@ -87,7 +87,13 @@ func (v *View) buildResponseFields(c *ui.Context, r *responder) {
 		buildFieldNote(c, "responder-series-note", "Your answer applies to every occurrence of the series.")
 	}
 	ui.Field(c, "Your response", func() {
-		ui.Segmented(c.Key("responder-action"), &r.action, responseLabels...).Label("Your response").Disabled(locked)
+		segments := make([]components.PillSegment, len(responseLabels))
+		for i, label := range responseLabels {
+			segments[i] = components.PillSegment{Label: label, Disabled: locked}
+		}
+		components.PillSegmented(c, components.PillSegmentedSpec{
+			ID: "responder-action", Label: "Your response", Selected: &r.action, Segments: segments,
+		})
 	})
 	ui.Checkbox(c.Key("responder-send"), &r.send, "Send response to organizer").Disabled(locked)
 	if r.send {

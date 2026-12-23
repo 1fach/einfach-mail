@@ -31,6 +31,9 @@ type Options struct {
 	Clock *components.LocalClock
 	// SkipInitialLoad starts idle without loading the period, for tests.
 	SkipInitialLoad bool
+	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
+	// header strip hosts it, so the title bar leaves its own out.
+	BuildSidebarToggle func(c *ui.Context)
 }
 
 // Layout is how the period is laid out.
@@ -61,6 +64,16 @@ type View struct {
 	workflow          *appcalendar.CalendarWorkflow
 	requestPermission func(appaccount.PermissionRequest)
 	clock             components.LocalClock
+	sidebarToggle     func(c *ui.Context)
+
+	// pendingToast is the status toast the next build shows. watchedComposer
+	// and watchedResponder are the dialogs the last build saw, so one that
+	// closed after a confirmed write can say so. syncRequested says the sync
+	// that runs is one the person asked for.
+	pendingToast     *components.StatusToastSpec
+	watchedComposer  *composer
+	watchedResponder *responder
+	syncRequested    bool
 
 	period    CalendarPeriod
 	miniMonth components.Date
@@ -149,6 +162,7 @@ func NewView(opts Options) *View {
 		workflow:          opts.Workflow,
 		requestPermission: opts.RequestPermission,
 		clock:             clock,
+		sidebarToggle:     opts.BuildSidebarToggle,
 		writeReadiness:    appshared.CalendarViewSyncRequired,
 		ctx:               ctx,
 		cancel:            cancel,
@@ -174,6 +188,10 @@ func (v *View) Layout() Layout { return Layout(v.layout) }
 
 // SetLayout switches between the time grid and the agenda.
 func (v *View) SetLayout(layout Layout) { v.layout = int(layout) }
+
+// OwnsSidebarToggle reports that the header strip builds the sidebar toggle,
+// so the title bar leaves out its own.
+func (v *View) OwnsSidebarToggle() bool { return true }
 
 // CanNavigateAway reports whether the workspace may leave the calendar: not
 // while an event write is in flight, as its outcome must be shown.

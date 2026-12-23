@@ -245,6 +245,8 @@ func newCalendarViewFactory(clock *components.LocalClock) workspace.CalendarView
 			RequestPermission: args.RequestPermission,
 			PostUI:            args.PostUI,
 			Clock:             clock,
+
+			BuildSidebarToggle: args.BuildSidebarToggle,
 		})
 	}
 }

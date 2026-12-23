@@ -9,7 +9,6 @@ import (
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
-	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -22,6 +21,10 @@ const (
 	calendarRowHeight  float32 = 28
 	calendarSwatchSize float32 = 16
 )
+
+// readOnlyTag is the quiet tag of a secondary calendar: its events are shown
+// here, never changed.
+const readOnlyTag = "Read-only"
 
 // secondaryReadOnlyNote says why an event of a secondary calendar has no edit
 // actions.
@@ -182,6 +185,10 @@ func (v *View) buildCalendarList(c *ui.Context) {
 			row.Children(func() {
 				v.buildCalendarSwatch(c, colors, *flag, p)
 				ui.Text(c, calendar.Name()).Grow(1).Basis(0).MinWidth(0).SingleLine()
+				if !calendar.IsPrimary() {
+					ui.Text(c.Key("calendar-read-only"), readOnlyTag).
+						FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine().Shrink(0)
+				}
 			})
 		}
 	})
@@ -212,19 +219,6 @@ func calendarVisibilityLabel(calendar domaincalendar.Calendar) string {
 	return label
 }
 
-// buildCalendarNotice says a calendar did not refresh, and offers a rebuild
-// when a saved sync position was rejected.
-func (v *View) buildCalendarNotice(c *ui.Context) {
-	if !v.calendarWarn || v.status.active() {
-		return
-	}
-	spec := components.InfoBarSpec{ID: "calendar-sync-warning", Tone: theme.ToneWarning, Message: calendarsNotRefreshedMessage}
-	if v.cursorRejected {
-		spec.ActionLabel, spec.OnAction = rebuildLabel(v.period.Kind()), v.RebuildPeriod
-	}
-	components.InfoBar(c, spec)
-}
-
 // buildCalendarDot draws the swatch of an event's calendar. On a selected row it
 // takes the selected text color, which contrasts with the selected fill.
 func (v *View) buildCalendarDot(c *ui.Context, event displayEvent, selected bool, p theme.Palette) {
@@ -244,8 +238,10 @@ func (v *View) buildEventCalendar(c *ui.Context, selected displayEvent, p theme.
 	if !v.showsCalendarNames() || name == "" {
 		return
 	}
-	ui.Row(c.Key("event-calendar")).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("event-calendar")).AlignSelf(ui.Start).Gap(theme.SpaceS).AlignItems(ui.Center).
+		PaddingX(theme.SpaceS).PaddingY(theme.SpaceXXS).Radius(theme.RadiusPill).
+		Background(v.colorsOf(selected, p).Fill).Children(func() {
 		v.buildCalendarDot(c, selected, false, p)
-		ui.Text(c, name).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
+		ui.Text(c, name).FontSize(theme.Caption(c)).SingleLine()
 	})
 }
