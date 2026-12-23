@@ -195,8 +195,8 @@ func TestGraphSearchDecodesHitsThroughTheDeltaDecoder(t *testing.T) {
 	}
 }
 
-// A record that lacks a field a message needs is dropped, as sync drops it;
-// it does not fail the page.
+// A record that lacks a field a message needs is dropped, as sync drops it.
+// It does not fail the page.
 func TestGraphSearchSkipsIncompleteRecords(t *testing.T) {
 	t.Parallel()
 	p, accountID, _ := newSearchProvider(t, func(_ int, _ string, w http.ResponseWriter) {
@@ -376,8 +376,8 @@ func TestGraphSearchStopsWhenTheContextIsCancelled(t *testing.T) {
 	}
 }
 
-// TestGraphSearchLeavesNoQueryTextInLogsOrErrors runs every Graph search path
-// with a canary query. It is not parallel: it swaps the process-wide loggers.
+// TestGraphSearchLeavesNoQueryTextInLogsOrErrors is not parallel because it
+// swaps the process-wide loggers.
 func TestGraphSearchLeavesNoQueryTextInLogsOrErrors(t *testing.T) {
 	const canary = "canary-7f3a-graph-query"
 	var logs bytes.Buffer
@@ -464,10 +464,8 @@ func TestGraphSearchWithNoHitsSendsNoTranslateRequest(t *testing.T) {
 	}
 }
 
-// Regression for the live Outlook.com observation: every message the cache
-// held also showed as a "Not on this device" server hit. The search id and the
-// id sync stored are the same message in two formats; after the translation
-// they are equal, so the merge keeps only the cached copy.
+// The search id and the id sync stored are one message in two formats. After
+// translation they are equal, so the merge keeps only the cached copy.
 func TestGraphSearchHitsMergeWithTheCachedMessageSyncStored(t *testing.T) {
 	t.Parallel()
 	const restID = "AAMkAGI2NzE4Zg-rest-format="

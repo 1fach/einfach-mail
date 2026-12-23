@@ -62,7 +62,6 @@ func TestProvider_AttachmentsListDownloadAndSend(t *testing.T) {
 		t.Fatalf("missing attachment err = %v, want ErrAttachmentNotFound", err)
 	}
 
-	// Send with attachment where POST /attachments returns 413 -> maps to ErrAttachmentTooLarge.
 	rec, _ := domainmail.ParseRecipient("dest@example.test")
 	subj, _ := domainmail.ParseSubject("Files")
 	out, _ := domainmail.NewOutgoingAttachment("f.txt", "text/plain", []byte("hi"))

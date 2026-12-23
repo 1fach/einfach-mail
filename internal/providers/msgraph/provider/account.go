@@ -21,8 +21,8 @@ type authorizedAccount struct {
 	refreshToken auth.RefreshToken
 }
 
-// RestoreAccount restores any saved Microsoft 365 account via pending-identity
-// refresh rotation and Graph /me verification.
+// RestoreAccount restores a saved account through pending-identity refresh
+// rotation and Graph /me verification.
 func (p *Provider) RestoreAccount(ctx context.Context) (appaccount.ConnectedAccount, bool, error) {
 	type restoreOutcome struct {
 		account appaccount.ConnectedAccount
@@ -86,8 +86,6 @@ func (p *Provider) SavedCredentialAccountID(ctx context.Context) (shared.Account
 	return res.id, res.found, nil
 }
 
-// ConnectAccount signs in a Microsoft 365 account via OAuth 2.0 PKCE loopback,
-// fetches /me, and persists the verified refresh credential.
 func (p *Provider) ConnectAccount(
 	ctx context.Context,
 	request appaccount.ConnectionRequest,
@@ -146,7 +144,6 @@ func (p *Provider) ConnectAccount(
 	return account, nil
 }
 
-// DiscoverExchangeEwsEndpoint is unsupported by the Microsoft Graph provider.
 func (p *Provider) DiscoverExchangeEwsEndpoint(
 	context.Context,
 	appaccount.ExchangeEwsDiscoveryRequest,
@@ -211,7 +208,6 @@ func (p *Provider) ReauthorizeAccount(
 	return account, nil
 }
 
-// SignOut removes the saved refresh credential and clears the active session.
 func (p *Provider) SignOut(ctx context.Context) error {
 	_, err := runtime.Run(ctx, p.coordinator, func(context.Context) (struct{}, error) {
 		if err := p.session.SignOut(); err != nil {

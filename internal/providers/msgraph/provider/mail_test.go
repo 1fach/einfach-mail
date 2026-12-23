@@ -132,7 +132,6 @@ func TestProvider_MailReadsFoldersDeltaAndMessages(t *testing.T) {
 		t.Fatalf("unexpected delta page: %+v", deltaResp)
 	}
 
-	// Expired continuation returns Reset.
 	expiredLink := domainmail.NewDeltaLink(page.Progress().Link().Value()[:strings.Index(page.Progress().Link().Value(), "$deltatoken=")] + "$deltatoken=expired")
 	resetResp, err := p.MessageDeltaPage(context.Background(), inboxRef, shared.Some(expiredLink))
 	if err != nil {
@@ -217,7 +216,6 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 	destRef := domainmail.NewFolderReference(accountID, destID)
 	msgID, _ := shared.NewMessageID("msg-1")
 
-	// All five folder actions are advertised.
 	mailCaps, err := p.MailCapabilities(context.Background(), accountID)
 	if err != nil || !mailCaps.Supports(domainaccount.MailActionSend) || !mailCaps.Supports(domainaccount.MailActionMarkFolderRead) {
 		t.Fatalf("unexpected MailCapabilities: %v, err=%v", mailCaps, err)
@@ -235,13 +233,11 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 	}
 	folderName, _ := domainmail.NewFolderDisplayName("Projects")
 
-	// CreateFolder succeeds.
 	createdRef, err := p.CreateFolder(context.Background(), accountID, appmail.FolderCreateRequest{DisplayName: folderName})
 	if err != nil || createdRef.FolderID().Value() != "created-folder" {
 		t.Fatalf("CreateFolder = (%v, %v)", createdRef, err)
 	}
 
-	// Message updates, move, copy, junk, mark-folder-read, send, reply, reply-all, forward, send draft.
 	if state, err := p.SetMessageReadState(context.Background(), srcRef, msgID, domainmail.ReadStateRead); err != nil || state != domainmail.ReadStateRead {
 		t.Fatalf("SetMessageReadState = (%v, %v)", state, err)
 	}
@@ -290,7 +286,7 @@ func TestProvider_MailWritesFolderCapabilitiesAndZeroRetry(t *testing.T) {
 		t.Fatalf("CreateForwardDraft = (%v, %v)", fwdID, err)
 	}
 
-	// Zero-retry verification on 429 for writes.
+	// Writes are not retried on 429.
 	forceRateLimit.Store(true)
 	writeOps := []struct {
 		name string

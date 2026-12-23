@@ -1,5 +1,4 @@
-// Package provider implements the Microsoft Graph application provider ports
-// (AccountProvider, SessionProvider, MailProvider, and CalendarProvider) over
+// Package provider implements the Microsoft Graph application provider ports over
 // msgraph/{config,auth,transport,wire} and the provider runtime coordinator.
 package provider
 
@@ -45,8 +44,6 @@ type Dependencies struct {
 	CallbackTimeout time.Duration
 }
 
-// Provider implements AccountProvider, SessionProvider, MailProvider, and
-// CalendarProvider backed by Microsoft Entra OAuth 2.0 PKCE and Microsoft Graph v1.0.
 type Provider struct {
 	clientID        shared.UUID
 	callbackPort    config.CallbackPort
@@ -60,8 +57,8 @@ type Provider struct {
 	ownsCoordinator bool
 }
 
-// New constructs a configured Microsoft Graph Provider using production Graph
-// authority validation (https://graph.microsoft.com:443).
+// New pins the Provider to the production Graph authority,
+// https://graph.microsoft.com:443.
 func New(cfg config.ClientConfig, deps Dependencies) (*Provider, error) {
 	if cfg.ClientID == (shared.UUID{}) {
 		return nil, config.ErrInvalidClientID
@@ -76,8 +73,8 @@ func New(cfg config.ClientConfig, deps Dependencies) (*Provider, error) {
 	return newProvider(cfg, authority, deps)
 }
 
-// NewWithAuthority constructs a configured Provider pinned to an explicit
-// transport.Authority (for example, a loopback authority in TLS tests).
+// NewWithAuthority pins the Provider to authority, for example a loopback
+// authority in TLS tests.
 func NewWithAuthority(
 	cfg config.ClientConfig,
 	authority transport.Authority,
@@ -168,7 +165,6 @@ func newProvider(
 	}, nil
 }
 
-// Close cancels and drains the provider's owned runtime coordinator.
 func (p *Provider) Close() error {
 	if p.ownsCoordinator && p.coordinator != nil {
 		return p.coordinator.Close()
@@ -176,7 +172,6 @@ func (p *Provider) Close() error {
 	return nil
 }
 
-// Shutdown cancels and drains the provider's owned runtime coordinator up to ctx.
 func (p *Provider) Shutdown(ctx context.Context) error {
 	if p.ownsCoordinator && p.coordinator != nil {
 		return p.coordinator.Shutdown(ctx)

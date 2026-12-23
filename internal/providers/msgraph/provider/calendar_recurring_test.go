@@ -102,8 +102,6 @@ func TestProvider_RecurringSeriesCreateLoadUpdateDeleteAndZeroRetry(t *testing.T
 	}
 }
 
-// weeklyCreationIn turns a one-off timed creation into a weekly series that
-// starts on the same day and repeats on that weekday.
 func weeklyCreationIn(t *testing.T, oneOff domaincalendar.EventCreation) domaincalendar.EventCreation {
 	t.Helper()
 	draft := oneOff.Draft()
