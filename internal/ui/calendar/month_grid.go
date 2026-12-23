@@ -50,6 +50,7 @@ func (v *View) buildMonthGrid(c *ui.Context, agenda periodAgenda) {
 						FontSize(theme.Caption(c)).TextColor(p.TextMuted).TextAlign(ui.Center).Grow(1).Basis(0)
 				}
 			})
+			v.buildLoadingSpinner(c, theme.Scaled(c, dayHeaderHeight)+theme.SpaceXL)
 			ui.Scroll(c.Key("month-grid-weeks")).Grow(1).Basis(0).MinHeight(0).Children(func() {
 				ui.Column(c).Children(func() {
 					for w, week := range grid.weeks {

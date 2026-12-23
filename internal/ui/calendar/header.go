@@ -123,7 +123,7 @@ func (v *View) buildSyncButton(c *ui.Context) {
 		Tooltip:  tooltip,
 		Icon:     icons.Sync,
 		Disabled: syncing,
-		OnClick:  v.Refresh,
+		OnClick:  v.syncOnRequest,
 		Spin:     syncing,
 	})
 }

@@ -449,9 +449,11 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		}
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
-		// box.
+		// box. So is one behind a modal dialog, which assistive technology
+		// does not list and the scrim covers: the page under the dialog
+		// scrolls to its own choice.
 		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) ||
-			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) {
+			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) || behindModal(tt, text) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -590,11 +592,6 @@ func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 	for _, node := range tt.AccessAll() {
 		region := node.Bounds
 		switch {
-		case node.Role == ui.RoleDialog && overlapArea(region, r) > 0 && !contains(region, r):
-			// A dialog over the pane covers part of the details behind it, and
-			// assistive technology lists only the dialog, so the region of the
-			// details is not there to measure.
-			return true
 		case node.Role == ui.RoleListBox && strings.HasPrefix(node.Name, "Events this "):
 			if within(region) && r.Y <= region.Y+slack && r.Y+r.H > region.Y {
 				return true
@@ -603,6 +600,21 @@ func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 			if within(region) && r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// behindModal reports whether text was drawn before a modal dialog of the
+// calendar opened over it. The Settings dialog's screens keep checking the page
+// behind them.
+func behindModal(tt *textScreenView, text string) bool {
+	if tt.dialog || !tt.under[text] {
+		return false
+	}
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleDialog {
+			return true
 		}
 	}
 	return false

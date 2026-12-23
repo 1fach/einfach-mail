@@ -61,6 +61,7 @@ func (v *View) buildGrid(c *ui.Context, agenda periodAgenda) {
 		if agenda.time.allDayRows > 0 {
 			v.buildAllDayRow(c, agenda, p)
 		}
+		v.buildLoadingSpinner(c, theme.Scaled(c, dayHeaderHeight)+theme.SpaceXL)
 		ui.Scroll(c.Key("grid-hours")).TrackScroll(&v.hoursScroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			ui.Row(c.Key("grid-timeline")).Height(minuteOffset(c, minutesPerDay)).Shrink(0).AlignItems(ui.Stretch).Children(func() {
 				buildTimeAxis(c, p, v.hourCycle)

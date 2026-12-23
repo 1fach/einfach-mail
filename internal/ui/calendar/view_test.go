@@ -198,8 +198,9 @@ func TestLoadsSyncsAndShowsTheWeekInGridAndAgenda(t *testing.T) {
 	h.mustHave(ui.RoleHeading, "Wednesday, January 9, today")
 	h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup")
 	h.mustHave(ui.RoleSeparator, "Current time 10:00")
-	if !h.tt.HasText("Calendar is ready.") || !h.tt.HasText("January 2030") {
-		t.Fatalf("missing ready status or title; texts=%q", h.tt.Texts())
+	h.mustHave(ui.RoleHeading, "Jan 7 – 13, 2030")
+	if h.tt.HasText("Calendar is ready.") {
+		t.Fatalf("a calendar that is fine says nothing; texts=%q", h.tt.Texts())
 	}
 	if h.cal.writeReadiness != appshared.CalendarWriteReady {
 		t.Fatalf("writeReadiness = %v", h.cal.writeReadiness)

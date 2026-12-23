@@ -1,12 +1,10 @@
 package calendar
 
 import (
-	"errors"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
-	appshared "einfach-mail/internal/application/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
@@ -131,13 +129,12 @@ func iconButton(c *ui.Context, key, label string, svg *ui.SVG, onClick func()) u
 // or agenda, the selected event's details and the event dialog.
 func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.prepare(c)
+	v.flushToast(c)
 	p := theme.Of(c)
 	agenda := v.periodAgenda()
 	ui.Column(c.Key("calendar-content")).Fill().Children(func() {
 		v.buildHeader(c, p)
-		ui.Column(c.Key("calendar-notices")).Shrink(0).Gap(theme.SpaceS).Padding(theme.SpaceS, theme.SpaceL).Children(func() {
-			v.buildNotices(c)
-		})
+		v.buildNotices(c)
 		ui.Row(c.Key("calendar-body")).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			switch {
 			case v.Layout() == LayoutAgenda:
@@ -152,66 +149,4 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	})
 	v.buildComposer(c)
 	v.buildResponder(c)
-}
-
-// buildNotices builds the status, time zone, write readiness and saved
-// creation bars.
-func (v *View) buildNotices(c *ui.Context) {
-	message, tone, alert := v.statusNotice()
-	status := components.InfoBarSpec{
-		ID: "calendar-status", Tone: tone, Message: message, Alert: alert, AccessibleLabel: message,
-	}
-	if v.status == statusFailed && errors.Is(v.statusErr, appshared.ErrDeltaCursorRejected) {
-		status.ActionLabel, status.OnAction = rebuildLabel(v.period.Kind()), v.RebuildPeriod
-	}
-	components.InfoBar(c, status)
-	v.buildCalendarNotice(c)
-	if v.period.IsUTCFallback() {
-		components.InfoBar(c, components.InfoBarSpec{ID: "calendar-utc", Tone: theme.ToneWarning, Message: utcFallbackMessage})
-	}
-	if msg := writeReadinessMessage(v.writeReadiness, v.period.Kind()); msg != "" && !v.status.active() && v.hasWriteCapability() {
-		components.InfoBar(c, components.InfoBarSpec{
-			ID: "calendar-write-readiness", Tone: theme.ToneInfo, Message: msg,
-			ActionLabel: "Sync", OnAction: v.Refresh,
-		})
-	}
-	v.buildPendingCreationNotice(c)
-}
-
-// hasWriteCapability reports whether the account can change events at all.
-func (v *View) hasWriteCapability() bool { return !v.capabilities().IsReadOnly() }
-
-func (v *View) statusNotice() (message string, tone theme.Tone, alert bool) {
-	switch v.status {
-	case statusLoadingCache:
-		return "Loading saved calendar events…", theme.ToneInfo, false
-	case statusSyncing:
-		return "Refreshing calendar events…", theme.ToneInfo, false
-	case statusUpToDate:
-		return "Calendar is ready.", theme.ToneSuccess, false
-	case statusFailed:
-		return calendarErrorMessage(v.statusErr, len(v.events) > 0, v.canReviewWritePermission(), v.period.Kind()), theme.ToneError, true
-	default:
-		return "Calendar is ready to sync", theme.ToneInfo, false
-	}
-}
-
-// buildPendingCreationNotice offers to resolve the account's saved creation,
-// which blocks new events until it is checked or cleared.
-func (v *View) buildPendingCreationNotice(c *ui.Context) {
-	pending, ok := v.pendingCreation.Get()
-	if !ok {
-		return
-	}
-	label, _ := creationAction(pending, true)
-	subject := pending.Creation().Draft().Subject()
-	message := "Saved event draft: " + subject + ". This event may already exist; check its status before creating another."
-	if pending.IsRejected() {
-		message = "Saved event draft: " + subject + ". The calendar server rejected it; clear the draft before creating another."
-	}
-	spec := components.InfoBarSpec{ID: "calendar-pending-creation", Tone: theme.ToneWarning, Message: message}
-	if v.canCreate() {
-		spec.ActionLabel, spec.OnAction = label, v.OpenCreateComposer
-	}
-	components.InfoBar(c, spec)
 }
