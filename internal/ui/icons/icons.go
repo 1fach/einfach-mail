@@ -10,19 +10,18 @@ import (
 //go:embed assets/*.svg
 var assetsFS embed.FS
 
-// entry ties an exported icon to the asset it was parsed from.
 type entry struct {
 	name string
 	file string
 	svg  *ui.SVG
 }
 
-// catalog lists every exported icon, so tests can check that the assets and
-// the exported icons match one to one.
+// catalog lets tests check that the assets and the exported icons match one to
+// one.
 var catalog []entry
 
-// register parses an embedded asset once and records it in the catalog. A
-// missing or malformed asset is a programming error, so it panics at start-up.
+// register panics at start-up on a missing or malformed asset, which is a
+// programming error.
 func register(name, file string) *ui.SVG {
 	data, err := assetsFS.ReadFile("assets/" + file)
 	if err != nil {
@@ -33,7 +32,6 @@ func register(name, file string) *ui.SVG {
 	return svg
 }
 
-// The icons, named for what they show in the interface.
 var (
 	AddressBook       = register("AddressBook", "address-book.svg")
 	Archive           = register("Archive", "archive.svg")

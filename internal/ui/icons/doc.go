@@ -11,7 +11,7 @@
 // is d4dabb1e4c5aeb67ed67d9dc3f47d8b9e7c57cff37d9c35da75a1fc17eaa11ea. The
 // flat files of the two sources are byte-identical for every icon both ship.
 // Phosphor has no folder-move glyph, so FolderMove is "folders.svg". Phosphor
-// Icons is MIT licensed; assets/LICENSE is its license text. Only the icons the
+// Icons is MIT licensed, and assets/LICENSE is its license text. Only the icons the
 // interface uses are vendored.
 //
 // Each icon draws in the current text color, so [ui.Icon] tints it with
