@@ -55,7 +55,8 @@ func (c *Cache) AccountHasActiveReplacement(
 	return active, nil
 }
 
-// MarkCalendarWriteSyncRequired marks every previously synchronized view of the account before an event write.
+// MarkCalendarWriteSyncRequired marks every synchronized view of the
+// primary calendar before an event write.
 func (c *Cache) MarkCalendarWriteSyncRequired(ctx context.Context, view domaincalendar.ViewReference) error {
 	scope, err := c.checkPrimaryView(view)
 	if err != nil {
