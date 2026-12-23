@@ -1,6 +1,8 @@
 package components
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/theme"
@@ -18,6 +20,8 @@ const (
 	glassGlyphSize    float32 = 18
 	// glassDividerHeight is the height of the hairline between two buttons.
 	glassDividerHeight float32 = 16
+	// glassSpinPeriod is the time a spinning glyph takes for one turn.
+	glassSpinPeriod = time.Second
 )
 
 // GlassPillAction is one icon button of a [GlassPillGroup].
@@ -44,6 +48,12 @@ type GlassPillAction struct {
 	Focus *ui.Handle
 	// OnClick runs when the button is activated.
 	OnClick func()
+	// Spin turns the glyph smoothly, once a second, while true: the action is
+	// busy, as Sync is while a sync runs.
+	Spin bool
+	// Menu, when set, makes the button a menu button: it opens a frosted
+	// glass menu below it, filled by Menu, instead of running OnClick.
+	Menu func(m *ui.Menu)
 }
 
 // GlassPillGroup builds a frosted capsule of icon buttons split by hairlines,
@@ -126,7 +136,14 @@ func GlassIconButton(c *ui.Context, a GlassPillAction) ui.Element {
 			a.Shortcut.OnWindow(c, a.OnClick)
 		}
 	}
-	return btn.Children(func() {
-		ui.Icon(c, a.Icon).FontSize(theme.Scaled(c, glassGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
+	btn.Children(func() {
+		icon := ui.Icon(c, a.Icon).FontSize(theme.Scaled(c, glassGlyphSize)).TextColor(glyph).Margin(0, ui.Auto)
+		if a.Spin {
+			icon.Rotate(icon.Loop("spin", glassSpinPeriod, ui.Linear) * 360)
+		}
 	})
+	if a.Menu != nil && !a.Disabled {
+		btn.PopoverMenuButton(a.Menu, GlassMenuButtonOptions(c))
+	}
+	return btn
 }
