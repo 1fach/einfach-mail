@@ -251,3 +251,34 @@ func TestNavItemRendersEveryAppearanceWithoutUnnamedControls(t *testing.T) {
 		}
 	}
 }
+
+func TestNavItemTintsItsIconWithTheGivenColor(t *testing.T) {
+	tint := ui.Hex("#e0301f")
+	view := func(c *ui.Context) {
+		theme.Install(c, false)
+		ui.Column(c).Width(ExpandedPaneWidth).Children(func() {
+			NavItem(c, NavItemSpec{ID: "tinted", Label: "Tinted", Icon: testIcon, IconColor: tint})
+			NavItem(c, NavItemSpec{ID: "plain", Label: "Plain", Icon: testIcon})
+		})
+	}
+	tt := ui.NewTester(view, 400, 200)
+	hasTint := func(name string) bool {
+		r := mustRole(t, tt, ui.RoleButton, name).Bounds
+		img := tt.Image()
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X)+int(r.H)+8; x++ {
+				px := img.RGBAAt(x, y)
+				if px.R > 200 && px.G < 90 && px.B < 70 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !hasTint("Tinted") {
+		t.Error("the tinted item's icon did not take the given color")
+	}
+	if hasTint("Plain") {
+		t.Error("an item without IconColor drew a tinted icon")
+	}
+}
