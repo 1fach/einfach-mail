@@ -27,3 +27,12 @@ shadow, a 1 px hairline on the edge they share with the next pane.
   `darkThemeThumbnail`. Screens insert the overlay over
   `shell.windowShell.body`. The dialog is the one floating surface here: it
   keeps a 16 px radius and a layered shadow.
+- `attachment-viewer.elyx`: the in-app attachment viewer. `viewerHeader` is
+  its 52 px strip (file tile and name, a middle slot for format controls,
+  then the pager, Save as…, Pop out and ×); `imageZoomControls` fills the
+  middle slot for images; `imageStage` holds a decoded image (a synthetic
+  chart); `unsupportedFallback` is the calm download-only card.
+  `attachmentViewer` is the header over a `viewport` slot with no chrome,
+  `attachmentViewerDialog` wraps it in frosted glass at 1120×740, and
+  `attachmentViewerOverlay` is the scrim that screens place below the
+  44 px title bar.

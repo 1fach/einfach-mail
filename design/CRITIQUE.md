@@ -112,6 +112,23 @@ popover is open, because the hovered row already shows the destination. The
 brief asked for the pill in the open state too; the owner dropped it there so
 the same URL never shows twice.
 
+### Attachment viewer
+
+Attachments could only be saved or opened in another app, so checking a
+chart or a config file meant writing it to disk first. The viewer previews
+it in the app instead, in pure Go (`CGO_ENABLED=0`) with no web view and no
+temp file (`screens/attachment-viewer.elyx`, `blocks/attachment-viewer.elyx`).
+
+| Area | Rule |
+| --- | --- |
+| Quick Look first | A click on an attachment chip, or Preview in its menu, opens a 1120×740 frosted dialog (the Settings dialog glass, radius and shadow) over a scrim that starts below the 44 px title bar. Window drag and Minimize / Maximize / Close stay one click away. The header moves it, the edges resize it, and Esc, the scrim or × close it. |
+| Pop out | `Pop out` moves the decoded preview into a 960×740 frameless window with caption controls only, without fetching it again, so it can sit beside the inline composer. There it flips to `Dock back` and the dialog × goes away. |
+| Cycling | With two or more attachments a `‹ 1 / 4 ›` pager pill (and ← / →) steps through them. Stepping onto a file the app does not preview keeps the viewer open on its download-only card. With one attachment there is no pager. |
+| Header | The 52 px strip is icon-first: a 28 px type-tinted tile, the file name and a muted size line on the left. The middle holds only that format's controls: zoom, Actual size / Fit and Rotate for images, Rendered / Source for Markdown, Table / Source for CSV, Find for text. Then the pager, `Save as…`, Pop out and ×. Loading, fallback and mismatch states leave the middle empty. |
+| Formats | Raster images (PNG, JPEG, GIF, WebP, BMP) through `ui.Image`, text and code in the read-only editor, Markdown through `ui/markdown` with HTML off and no image loading, CSV and TSV through `encoding/csv` into `ui.Table`. Everything else, PDF included, gets the calm download-only card, and no bytes are fetched until `Save as…`. PDF is left out on purpose: no CGO PDF library and no bundled web view to patch. |
+| Fail closed | After the fetch the bytes are checked against the claimed type (magic bytes, UTF-8, no NUL). A mismatch drops the bytes at once and shows a warning card with `Save as…` only. Save as… still runs the open policy on the server name and the chosen name. |
+| Type tints | Image blue (`info`), Markdown violet (`calendar-team`), code amber (`calendar-deadlines`), CSV green (`success`), PDF and other files red (`danger`), on the chip, the header tile and the fallback card. |
+
 ## Findings and what changed
 
 | Area | Phase 1 | Phase 1.5 |
@@ -166,7 +183,7 @@ A destructive item is red, comes last, and always opens a confirmation.
 | Deleted Items | Empty Deleted Items… | Empty Deleted Items… | Permanent; confirmed by "Empty Deleted Items permanently?". |
 | Folder inside Deleted Items | Rename… · Move… — Empty folder… | — | No Delete folder… there. |
 | Message row | Reply · Reply all · Forward — Mark as unread · Flag · Categories… · Move to Other — Archive · Move to… · Copy to… · Mark as junk — Delete | Delete | Labels follow state: Mark as read, Complete flag, Move to Focused. |
-| Attachment chip | Save as… · Open… · Show in folder | — | Open… appears only when the open policy allows the file's name and saved extension, and it confirms first. Blocked types keep Save as… and Show in folder. |
+| Attachment chip | Preview — Save as… · Open… · Show in folder | — | Preview appears only for a type the viewer draws (image, text, Markdown, CSV) and is left out, not disabled, for anything else. Open… appears only when the open policy allows the file's name and saved extension, and it confirms first. Blocked types keep Save as… and Show in folder. |
 | Own event, primary calendar | Open details · Edit event… — Delete event… | Delete event… | Needs write capability; a repeating event asks whether to change this occurrence or the series. |
 | Invitation, primary calendar | Open details — Accept · Tentative · Decline | — | Answered once, never edited or deleted. |
 | Event on a secondary calendar | Open details | — | Read-only here. |

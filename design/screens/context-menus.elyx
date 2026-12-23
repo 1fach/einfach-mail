@@ -24,6 +24,8 @@ import "internal/ui/icons/assets/folder.svg" as folderGlyph
 import "internal/ui/icons/assets/copy.svg" as copyGlyph
 import "design/assets/icons/download.svg" as saveGlyph
 import "design/assets/icons/open-external.svg" as openGlyph
+import "design/assets/icons/eye.svg" as previewGlyph
+import "design/assets/icons/image.svg" as imageGlyph
 import "internal/ui/icons/assets/check-circle.svg" as acceptGlyph
 import "design/assets/icons/question.svg" as tentativeGlyph
 import "internal/ui/icons/assets/x-circle.svg" as declineGlyph
@@ -582,11 +584,11 @@ messageMenu = frame {
 }
 
 attachmentMenu = frame {
-  doc: "Attachment chip in the reading pane, after the file was saved once.",
+  doc: "Attachment chips in the reading pane, each saved once: a file the app can preview and one it can't.",
   left: 0px,
   top: 900px,
-  width: 760px,
-  height: 320px,
+  width: 980px,
+  height: 380px,
   fill: {
     linear-gradient: {
       angle: 160deg,
@@ -600,12 +602,80 @@ attachmentMenu = frame {
   corner-radius: metrics.lengths.radius-m,
   corner-smoothing: 0.6,
   overflow: .clip,
-  children: [attachmentCard, attachmentChipMenu],
+  children: [
+    previewCaption,
+    previewCard,
+    blockedCaption,
+    attachmentCard,
+    previewChipMenu,
+    attachmentChipMenu
+  ],
 
-  attachmentCard = frame {
+  previewCaption = text {
     left: 16px,
     top: 16px,
-    width: 520px,
+    fill: palette.colors.text-subtle,
+    contents: "Previewable: image, text, Markdown, CSV",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  previewCard = frame {
+    left: 16px,
+    top: 40px,
+    width: 448px,
+    layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
+    fill: palette.colors.surface-card,
+    border: palette.colors.hairline,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    padding: [24px, 28px],
+    children: [previewLead, previewChip],
+
+    previewLead = text {
+      fill: palette.colors.text-primary,
+      contents: "The latency chart is attached.",
+      font-size: typo.typeScale.body-large
+    }
+
+    previewChip = frame : controls.attachmentChip {
+      border[0].color: palette.colors.accent,
+      fill[0].color: palette.colors.selected,
+
+      fileTile {
+        fill[0].color: palette.colors.info-soft,
+
+        fileIcon {
+          fill[0].color: palette.colors.info,
+          contents: imageGlyph
+        }
+      }
+
+      fileText {
+        fileName {
+          contents: "q4-latency-chart.png"
+        }
+
+        fileMeta {
+          contents: "PNG · 248 KB"
+        }
+      }
+    }
+  }
+
+  blockedCaption = text {
+    left: 500px,
+    top: 16px,
+    fill: palette.colors.text-subtle,
+    contents: "Not previewable: PDF and every other type",
+    font-size: typo.typeScale.caption,
+    font-style: "SemiBold"
+  }
+
+  attachmentCard = frame {
+    left: 500px,
+    top: 40px,
+    width: 448px,
     layout: {stack: {direction: .column, item-gap: metrics.lengths.space-4}},
     fill: palette.colors.surface-card,
     border: palette.colors.hairline,
@@ -626,10 +696,73 @@ attachmentMenu = frame {
     }
   }
 
-  attachmentChipMenu = frame : menu.menuPanel {
-    doc: "Open… shows only when the open policy allows it for the file's name and saved extension, and asks to confirm first; blocked types offer Save as… and Show in folder alone.",
+  previewChipMenu = frame : menu.menuPanel {
+    doc: "Preview opens the viewer on this file and shows only for a format the app draws natively. Open… shows only when the open policy allows the file's name and saved extension, and asks to confirm first.",
     left: 180px,
-    top: 150px,
+    top: 170px,
+    overrides: [
+      insert(previewItem, after = .nil),
+      insert(previewSeparator, after = previewItem),
+      insert(previewSaveItem, after = previewSeparator),
+      insert(previewOpenItem, after = previewSaveItem),
+      insert(previewShowItem, after = previewOpenItem)
+    ],
+
+    previewItem = frame : menu.hoveredMenuItem {
+      itemLead {
+        itemIcon {
+          contents: previewGlyph
+        }
+
+        itemLabel {
+          contents: "Preview"
+        }
+      }
+    }
+
+    previewSeparator = frame : menu.menuSeparator {}
+
+    previewSaveItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: saveGlyph
+        }
+
+        itemLabel {
+          contents: "Save as…"
+        }
+      }
+    }
+
+    previewOpenItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: openGlyph
+        }
+
+        itemLabel {
+          contents: "Open…"
+        }
+      }
+    }
+
+    previewShowItem = frame : menu.menuItem {
+      itemLead {
+        itemIcon {
+          contents: folderGlyph
+        }
+
+        itemLabel {
+          contents: "Show in folder"
+        }
+      }
+    }
+  }
+
+  attachmentChipMenu = frame : menu.menuPanel {
+    doc: "No Preview item for a type the app doesn't preview: it is left out, not disabled. Blocked types offer Save as… and Show in folder alone.",
+    left: 664px,
+    top: 170px,
     overrides: [
       insert(saveAsItem, after = .nil),
       insert(openItem, after = saveAsItem),
