@@ -280,7 +280,6 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 		return view.Status().Kind == StatusFailed && tt.HasText("Sign-in was cancelled.")
 	}, "cancelled status")
 
-	// Clear gate and connect cleanly.
 	provider.mu.Lock()
 	provider.connectGate = nil
 	provider.connectStarted = nil
@@ -293,7 +292,6 @@ func TestMicrosoft365ConnectCancelAndPermissionReview(t *testing.T) {
 		return view.Status().Kind == StatusConnected && tt.HasText("Ada Example")
 	}, "connected account")
 
-	// Incremental permission review flow.
 	view.PreparePermissionReview(appaccount.PermissionMailReadWrite)
 	tt.Frame()
 	if !tt.HasText("Continue to Microsoft") {
@@ -349,7 +347,6 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 	})
 	tt := newTester(t, renderAccount(view), 1000, 900)
 
-	// M365 button is disabled/hidden with setup warning, while EWS remains available.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Connect Microsoft 365 account"); ok {
 		t.Fatal("M365 connect button must be absent when setup issue is present")
 	}
@@ -378,7 +375,6 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 	if err := tt.Click("Basic"); err != nil {
 		t.Fatalf("select Basic auth scheme: %v", err)
 	}
-	// The username defaults to the mailbox address, so it needs no typing.
 	if view.ewsForm.Username != "ada@example.test" {
 		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
 	}
@@ -392,7 +388,6 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 		return hasDialog && tt.HasText("https://autodiscover.partner.example.test/autodiscover/autodiscover.xml")
 	}, "autodiscover confirmation modal")
 
-	// Cancel confirmation, then re-probe and approve.
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("cancel autodiscover confirmation: %v", err)
 	}
@@ -413,8 +408,8 @@ func TestExchangeEwsAutodiscoverApprovalAndEndpointConfirmation(t *testing.T) {
 		t.Fatalf("approve autodiscover destination: %v", err)
 	}
 
-	// The discovered host is not the mailbox domain or an approved destination,
-	// so the form asks before connecting.
+	// The discovered host is neither the mailbox domain nor an approved
+	// destination, so the form asks before connecting.
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Confirm Exchange Server endpoint") &&
 			tt.HasText("Allow Einfach Mail to connect to https://mail.partner.example.test/EWS/Exchange.asmx with ada@example.test and your sign-in credentials?")
@@ -533,7 +528,6 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 		return view.Status().Kind == StatusFailed && tt.HasText("Retry account restore")
 	}, "restore failed with retry")
 
-	// Retry restore after provider recovers.
 	provider.mu.Lock()
 	provider.restoreErr = nil
 	provider.restoreAccount = &acc
@@ -544,7 +538,6 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 	}
 	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
 
-	// Pending mail send blocks sign-out with explicit error feedback.
 	if err := tt.Click("Sign out"); err != nil {
 		t.Fatalf("click sign out (pending send): %v", err)
 	}
@@ -555,7 +548,6 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 		t.Fatalf("status after blocked sign-out = %v, want StatusConnected", view.Status().Kind)
 	}
 
-	// Pending calendar event creation blocks sign-out with explicit error feedback.
 	remover.mu.Lock()
 	remover.err = appaccount.ErrPendingCalendarEventCreation
 	remover.mu.Unlock()
@@ -566,7 +558,6 @@ func TestRestoreRetryAndSignOutPendingWriteErrors(t *testing.T) {
 		return tt.HasText(CacheRemovalErrorMessage(appaccount.ErrPendingCalendarEventCreation))
 	}, "pending calendar creation error feedback")
 
-	// Clear removal error, fail credential removal once to verify Retry sign out, then succeed.
 	remover.mu.Lock()
 	remover.err = nil
 	remover.mu.Unlock()
@@ -659,7 +650,6 @@ func TestExchangeEwsAutodiscoverForwardsCredentialsAndSurfacesAuthRequired(t *te
 	if view.ewsForm.Username != "alice@rwth-test.invalid" {
 		t.Fatalf("username = %q, want the mailbox address", view.ewsForm.Username)
 	}
-	// A server that wants DOMAIN\user replaces the default and keeps it.
 	typeInto(t, tt, "Username", `RWTH\alice`)
 	typeInto(t, tt, "Password", "synthetic-secret")
 

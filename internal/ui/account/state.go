@@ -14,20 +14,19 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// Services supplies the application-layer dependencies needed by the Accounts view.
 type Services struct {
 	Workflow               *appaccount.AccountWorkflow
 	SessionFactory         appaccount.AccountCacheRemover
 	Microsoft365SetupIssue SetupIssue
 }
 
-// SavedCredentialState tracks whether a saved credential may still exist on disk/keyring.
 type SavedCredentialState int
 
 const (
-	// CredentialAbsent means no saved credential is known to remain.
+	// CredentialAbsent means none is known to remain.
 	CredentialAbsent SavedCredentialState = iota
-	// CredentialMayExist means a saved credential may still exist and should be restored or removed.
+	// CredentialMayExist means a saved credential may still exist and should be
+	// restored or removed.
 	CredentialMayExist
 )
 
@@ -39,7 +38,6 @@ func savedCredentialAfterError(err error) SavedCredentialState {
 	return CredentialAbsent
 }
 
-// StatusKind identifies the phase of the single-active-account lifecycle.
 type StatusKind int
 
 const (
@@ -56,7 +54,6 @@ const (
 	StatusFailed
 )
 
-// Status holds the current account phase and any associated profile, error, or cancellation handle.
 type Status struct {
 	Kind                 StatusKind
 	Account              *appaccount.ConnectedAccount
@@ -101,7 +98,6 @@ func (s Status) savedCredentialState() SavedCredentialState {
 	}
 }
 
-// DiscoveryStatus tracks the EWS Autodiscover state machine.
 type DiscoveryStatus int
 
 const (
@@ -117,27 +113,20 @@ func (d DiscoveryStatus) isBusy() bool {
 	return d == DiscoverySearching || d == DiscoveryCancelling
 }
 
-// isConfirming reports whether discovery waits for the user to approve a
-// destination or a discovered endpoint.
 func (d DiscoveryStatus) isConfirming() bool {
 	return d == DiscoveryConfirmation || d == DiscoveryConfirmEndpoint
 }
 
-// EwsFormState holds the user's editable Exchange Server connection inputs.
 type EwsFormState struct {
 	// MailServer is the optional hostname or HTTPS URL that discovery contacts
 	// before the mailbox domain.
 	MailServer string
-	// ManualEndpoint is the optional EWS endpoint under Advanced. A non-blank
-	// value skips Autodiscover.
-	ManualEndpoint string
-	// AdvancedOpen expands the Advanced disclosure; a failed Autodiscover opens it.
-	AdvancedOpen bool
-	// DiscoveredEndpoint is the last endpoint Autodiscover found, shown read-only
-	// until the mailbox, mail server or manual endpoint changes.
+	// ManualEndpoint skips Autodiscover when it is not blank.
+	ManualEndpoint     string
+	AdvancedOpen       bool
 	DiscoveredEndpoint string
-	// PendingEndpoint is a discovered endpoint on an unapproved origin that
-	// waits for the user's confirmation in DiscoveryConfirmEndpoint.
+	// PendingEndpoint is on an unapproved origin and waits for the user's
+	// confirmation.
 	PendingEndpoint string
 	MailboxAddress  string
 	Username        string
@@ -154,8 +143,7 @@ type EwsFormState struct {
 	// usernameSynced keeps Username equal to MailboxAddress until the user
 	// edits Username, so a custom UPN or DOMAIN\user is never overwritten.
 	usernameSynced bool
-	// inputs are what the form's controls edit. The fields above are what is
-	// submitted; syncInputs copies them here.
+	// The controls edit inputs; the fields above are what is submitted.
 	inputs ewsInputs
 }
 
@@ -192,8 +180,6 @@ func newEwsFormState(session uint64) *EwsFormState {
 	}
 }
 
-// mailboxEdited keeps Username following MailboxAddress until Username is
-// edited, and drops the stale discovered endpoint.
 func (f *EwsFormState) mailboxEdited() {
 	f.DiscoveredEndpoint = ""
 	if f.usernameSynced {
@@ -213,8 +199,6 @@ func (f *EwsFormState) approveOrigin(rawURL string) {
 	f.approvedOrigins[origin] = true
 }
 
-// failDiscovery records a discovery failure. When Autodiscover found nothing or
-// needs credentials it opens Advanced, where the endpoint can be entered by hand.
 func (f *EwsFormState) failDiscovery(err error) {
 	f.DiscoveryStatus = DiscoveryFailed
 	f.DiscoveryError = OperationErrorMessage(err)
@@ -223,14 +207,12 @@ func (f *EwsFormState) failDiscovery(err error) {
 	}
 }
 
-// discoveryInputEdited drops the discovered endpoint that the edited mail
-// server or manual endpoint no longer describes.
 func (f *EwsFormState) discoveryInputEdited() { f.DiscoveredEndpoint = "" }
 
-// usernameEdited stops Username from following MailboxAddress.
 func (f *EwsFormState) usernameEdited() { f.usernameSynced = false }
 
-// SignOutDisposition tells the owning workspace whether to release or retain the AccountSession.
+// SignOutDisposition tells the workspace whether to release or retain the
+// AccountSession.
 type SignOutDisposition int
 
 const (
@@ -246,19 +228,15 @@ type Hooks struct {
 	PostUI            func(func())
 }
 
-// Options configures a new Accounts view.
 type Options struct {
 	Services Services
 	Hooks    Hooks
-	// SkipInitialRestore starts in StatusDisconnected without probing saved
-	// credentials, useful for deterministic UI tests or preview scenarios.
+	// SkipInitialRestore starts disconnected without probing saved credentials.
 	SkipInitialRestore bool
 }
 
-// View owns the Accounts UI state and drives [appaccount.AccountWorkflow].
-//
-// The state is plain fields, changed only on the main thread and only through
-// commit. Bindings read it after [View.Follow].
+// View owns the Accounts UI state. Its plain fields change only on the main
+// thread through commit, and bindings read them after [View.Follow].
 type View struct {
 	services Services
 	hooks    Hooks
@@ -274,9 +252,9 @@ type View struct {
 	discoveryCancel         context.CancelFunc
 
 	rev components.Revision
-	// destinationPrompt and endpointPrompt are what the two confirmation
-	// dialogs show, zero while there is nothing to confirm. commit sets them;
-	// a dialog the user dismisses sets its own back to zero.
+	// destinationPrompt and endpointPrompt are zero while there is nothing to
+	// confirm. commit sets them; a dialog the user dismisses sets its own back to
+	// zero.
 	destinationPrompt *ui.Signal[*appaccount.ExchangeEwsDiscoveryConfirmation]
 	endpointPrompt    *ui.Signal[string]
 
@@ -286,8 +264,6 @@ type View struct {
 	results []func()
 }
 
-// NewView creates an Accounts view and kicks off initial account restore unless
-// SkipInitialRestore is set.
 func NewView(opts Options) *View {
 	v := &View{
 		services:          opts.Services,
@@ -302,8 +278,6 @@ func NewView(opts Options) *View {
 	return v
 }
 
-// ConnectedAccount returns the connected account only when the account is ready
-// for Workspace Mail and Calendar navigation.
 func (v *View) ConnectedAccount() (appaccount.ConnectedAccount, bool) {
 	if v.status.Kind != StatusConnected || v.status.Account == nil {
 		return appaccount.ConnectedAccount{}, false
@@ -311,12 +285,10 @@ func (v *View) ConnectedAccount() (appaccount.ConnectedAccount, bool) {
 	return *v.status.Account, true
 }
 
-// NavigationProfile returns the active profile for display in the workspace navigation header.
 func (v *View) NavigationProfile() (domainaccount.Profile, bool) {
 	return v.status.connectedProfile()
 }
 
-// NavigationDisabledReason returns a non-empty reason if Mail/Calendar cannot be opened.
 func (v *View) NavigationDisabledReason() string {
 	if v.services.Workflow == nil {
 		if msg := v.services.Microsoft365SetupIssue.Message(); msg != "" {
@@ -334,7 +306,6 @@ func (v *View) NavigationDisabledReason() string {
 	}
 }
 
-// CalendarIsAvailable reports whether the connected account supports viewing calendar events.
 func (v *View) CalendarIsAvailable() bool {
 	profile, ok := v.status.connectedProfile()
 	if !ok {
@@ -343,34 +314,29 @@ func (v *View) CalendarIsAvailable() bool {
 	return profile.Capabilities().Calendar().Supports(domainaccount.CalendarActionViewEvents)
 }
 
-// IsConnectedTo reports whether accountID is the currently connected account.
 func (v *View) IsConnectedTo(accountID domainshared.AccountID) bool {
 	acc, ok := v.ConnectedAccount()
 	return ok && acc.Profile.ID() == accountID
 }
 
-// Status returns the current account lifecycle status snapshot.
 func (v *View) Status() Status { return v.status }
 
-// CacheRemovalError returns any error from the last cache removal during sign-out.
 func (v *View) CacheRemovalError() error { return v.cacheRemovalError }
 
-// SetWorkspaceOpening marks whether the Workspace is currently opening a Mail/Calendar session.
 func (v *View) SetWorkspaceOpening(opening bool) {
 	if v.workspaceOpening != opening {
 		v.commit(func() { v.workspaceOpening = opening })
 	}
 }
 
-// ClearCacheRemovalError clears the last sign-out cache removal error.
 func (v *View) ClearCacheRemovalError() {
 	if v.cacheRemovalError != nil {
 		v.commit(func() { v.cacheRemovalError = nil })
 	}
 }
 
-// SetConnectedAccountForPreview transitions the view to StatusConnected without
-// running a network restore, used by offline previews and tests.
+// SetConnectedAccountForPreview skips the network restore, for offline
+// previews and tests.
 func (v *View) SetConnectedAccountForPreview(account appaccount.ConnectedAccount) {
 	v.commit(func() {
 		v.status = Status{Kind: StatusConnected, Account: &account}
@@ -380,12 +346,10 @@ func (v *View) SetConnectedAccountForPreview(account appaccount.ConnectedAccount
 	})
 }
 
-// OpenExchangeFormForPreview opens the Exchange Server form immediately.
 func (v *View) OpenExchangeFormForPreview() {
 	v.OpenEwsForm()
 }
 
-// PendingPermissionReview returns the pending permission review request, if any.
 func (v *View) PendingPermissionReview() (appaccount.PermissionRequest, bool) {
 	if v.pendingPermissionReview == nil {
 		return 0, false
