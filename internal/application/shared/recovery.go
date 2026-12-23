@@ -7,13 +7,11 @@ import (
 	"einfach-mail/internal/domain/calendar"
 )
 
-// CalendarWriteReadiness is whether a cached calendar view can accept an event write.
 type CalendarWriteReadiness int
 
 const (
 	// CalendarWriteReady means the view completed a sync in this process.
 	CalendarWriteReady CalendarWriteReadiness = iota + 1
-	// CalendarViewSyncRequired means the view must sync before it accepts an event write.
 	CalendarViewSyncRequired
 	// CalendarAccountSyncRequired means a persisted account view needs recovery
 	// or has an active replacement scan.
@@ -33,13 +31,12 @@ func (r CalendarWriteReadiness) String() string {
 	}
 }
 
-// AccountRecovery is the in-memory recovery state that every session of one
-// account shares.
+// AccountRecovery is the in-memory recovery state shared by every session of one
+// account. It is safe for concurrent use.
 //
-// Mail writes need a successful account sync since the last uncertain
-// write, and calendar writes need a successful sync of their view in this
-// process. Durable markers live in the encrypted cache; this state adds the
-// process-local requirement on top of them. It is safe for concurrent use.
+// Mail writes need a successful account sync since the last uncertain write, and
+// calendar writes need a successful sync of their view in this process. This
+// adds to the durable markers in the encrypted cache.
 type AccountRecovery struct {
 	mailSyncReady atomic.Bool
 
@@ -53,19 +50,14 @@ func NewAccountRecovery() *AccountRecovery {
 	return &AccountRecovery{syncedViews: make(map[viewKey]struct{})}
 }
 
-// MailSyncReady reports whether a mail account sync completed since the last
-// uncertain write.
 func (r *AccountRecovery) MailSyncReady() bool { return r.mailSyncReady.Load() }
 
-// MarkMailSyncRequired blocks mail writes until the next successful account sync.
 func (r *AccountRecovery) MarkMailSyncRequired() { r.mailSyncReady.Store(false) }
 
-// MarkMailSyncReady allows mail writes after a successful account sync.
 func (r *AccountRecovery) MarkMailSyncReady() { r.mailSyncReady.Store(true) }
 
-// CalendarWriteReadiness reports whether view synced in this process.
-// It returns CalendarWriteReady or CalendarViewSyncRequired; the calendar
-// workflow adds CalendarAccountSyncRequired from the cache.
+// CalendarWriteReadiness never returns CalendarAccountSyncRequired; the calendar
+// workflow adds it from the cache.
 func (r *AccountRecovery) CalendarWriteReadiness(view calendar.ViewReference) CalendarWriteReadiness {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -75,7 +67,6 @@ func (r *AccountRecovery) CalendarWriteReadiness(view calendar.ViewReference) Ca
 	return CalendarViewSyncRequired
 }
 
-// MarkCalendarViewSynchronized records a successful sync of view.
 func (r *AccountRecovery) MarkCalendarViewSynchronized(view calendar.ViewReference) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
