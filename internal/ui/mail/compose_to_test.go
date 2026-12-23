@@ -95,6 +95,25 @@ func TestInitialComposeToOpensOnceAFailedSyncSettles(t *testing.T) {
 	}
 }
 
+func TestInitialComposeToOpensWhenTheCacheReadFails(t *testing.T) {
+	h := newMailTestHarness(t, allMailCapabilities())
+	h.cache.Fail("ListFolders", errors.New("cache unreadable"))
+	view := h.viewComposingTo(false)
+	t.Cleanup(view.Close)
+
+	tt := newTester(t, h.renderShell, 1280, 800)
+	waitMailUntil(t, tt, func() bool { return view.listState == listFailed && !view.syncTaskActive }, "failed cache read")
+	if view.composer == nil || !view.composer.open {
+		t.Fatal("no composer opened once the cache read failed")
+	}
+	if got := view.composer.to.Peek(); got != composeToAddress {
+		t.Errorf("To = %q, want %q", got, composeToAddress)
+	}
+	if view.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after it opened", view.pendingComposeTo)
+	}
+}
+
 func TestInitialComposeToDoesNothingWithoutSendAccess(t *testing.T) {
 	for name, skipLoad := range map[string]bool{"at once": true, "after the sync": false} {
 		t.Run(name, func(t *testing.T) {

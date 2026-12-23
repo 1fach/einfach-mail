@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -118,6 +119,38 @@ func TestComposeToIsDroppedWhenTheWorkspaceLetsGo(t *testing.T) {
 				t.Errorf("pendingComposeTo = %q after %s", f.w.pendingComposeTo, name)
 			}
 		})
+	}
+}
+
+func TestComposeToIsDroppedWhenOpeningTheSectionFails(t *testing.T) {
+	f := newAddressBookFixture(t)
+	acc, ok := f.w.Account().ConnectedAccount()
+	if !ok {
+		t.Fatal("expected a connected account")
+	}
+	f.w.commit(func() {
+		f.w.opening = true
+		f.w.openingTarget = DestinationMail
+		f.w.pendingComposeTo = "claire@example.test"
+	})
+	f.w.finishOpenContent(f.w.openGen, DestinationMail, acc, nil, errors.New("open failed"))
+	if f.w.pendingComposeTo != "" {
+		t.Errorf("pendingComposeTo = %q after the section failed to open", f.w.pendingComposeTo)
+	}
+}
+
+func TestComposeToWaitsOutAPaneThatCannotBeLeft(t *testing.T) {
+	f := newAddressBookFixture(t)
+	f.w.contactsFactory = func(args FeatureViewArgs) FeaturePane {
+		p := &testFeaturePane{name: "Address Book", args: args}
+		f.bookPanes = append(f.bookPanes, p)
+		return busyPane{testFeaturePane: p}
+	}
+	f.openAddressBook(t)
+	f.bookPanes[len(f.bookPanes)-1].args.ComposeTo("claire@example.test")
+	if f.w.pendingComposeTo != "" || f.w.Destination() != DestinationAddressBook || len(f.mailPanes) != 1 {
+		t.Errorf("ComposeTo over a busy pane left pending %q in %v with %d Mail panes",
+			f.w.pendingComposeTo, f.w.Destination(), len(f.mailPanes))
 	}
 }
 
