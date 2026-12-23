@@ -46,6 +46,21 @@ func TestArchiveFromTheReaderWindowLeavesTheOtherMessageInTheMainPane(t *testing
 	requireMainKeepsB(t, h)
 }
 
+func TestMarkAsUnreadFromTheReaderWindowChangesOnlyItsOwnMessage(t *testing.T) {
+	h := newPopoutHarness(t)
+	w := popoutAB(t, h)
+	messageA, messageB := h.view.popped.msgID, h.view.mainReader.detail.messageID
+	clickCommandBarAction(t, w.tester(), "Mark as unread")
+	waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the update to finish")
+	if state, ok := h.view.cachedReadState(messageA); !ok || state != domainmail.ReadStateUnread {
+		t.Errorf("message A read state = %v (cached %v), want unread", state, ok)
+	}
+	if state, ok := h.view.cachedReadState(messageB); !ok || state != domainmail.ReadStateRead {
+		t.Errorf("message B read state = %v (cached %v), want it left read", state, ok)
+	}
+	requireMainKeepsB(t, h)
+}
+
 func TestJunkWithUnknownOutcomeFromTheReaderWindowLeavesTheMainPaneAlone(t *testing.T) {
 	h := newPopoutHarness(t)
 	h.provider.JunkFn = func(domainshared.MessageID) (domainshared.MessageID, error) {

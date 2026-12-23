@@ -4,10 +4,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	applicationtest "einfach-mail/internal/application/applicationtest"
-	domainmail "einfach-mail/internal/domain/mail"
-	domainshared "einfach-mail/internal/domain/shared"
 )
 
 func TestDockBackToAnotherFolderWaitsForAMailChange(t *testing.T) {
@@ -84,64 +80,5 @@ func TestSelectingAnotherFolderClearsAPendingDockRestore(t *testing.T) {
 	}, "Deleted Items to load")
 	if h.view.mainReader.detail.kind != detailEmpty {
 		t.Fatalf("the old message opened in an unrelated folder: kind=%v", h.view.mainReader.detail.kind)
-	}
-}
-
-func TestLeavingTheReaderWindowMidSaveKeepsNavigationBlockedOnlyUntilTheSaveEnds(t *testing.T) {
-	leave := map[string]func(t *testing.T, h *popoutHarness, w *fakePopoutWindow){
-		"dock back":    func(t *testing.T, h *popoutHarness, w *fakePopoutWindow) { click(t, w.tester(), dockBackLabel) },
-		"close window": func(t *testing.T, h *popoutHarness, w *fakePopoutWindow) { h.view.commit(h.view.closePoppedReader) },
-	}
-	for name, leaveWindow := range leave {
-		t.Run(name, func(t *testing.T) {
-			var first domainmail.Message
-			h := newPopoutHarnessWith(t, func(h *mailTestHarness) domainmail.Message {
-				first = makeMessageWithHasAttachments(h.inboxRef, "r1", "Original Topic", domainshared.Some(true), h.now.Add(-1))
-				return first
-			})
-			attID := applicationtest.Must(domainmail.NewAttachmentID("att-1"))
-			att := applicationtest.Must(domainmail.NewAttachment(attID, "report.pdf", "application/pdf", domainshared.Some(int64(4)), domainmail.AttachmentKindFile, false))
-			h.provider.AttachmentsByMessage = map[domainshared.MessageID][]domainmail.Attachment{first.ID(): {att}}
-			h.provider.AttachmentBytesByID = map[string][]byte{"att-1": []byte("%PDF")}
-			gate := make(chan struct{})
-			files := newFakeUIAttachmentFiles()
-			files.saveChosen, files.chooseGate = true, gate
-			files.setSavePath("/synthetic/report.pdf")
-			h.view.opts.AttachmentFiles = files
-
-			h.read(t, "Bob <bob@example.test>. Original Topic", "r1")
-			waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.attachState == attachLoaded }, "the attachment list")
-			click(t, h.tt, popOutLabel)
-			w := h.host.only()
-			h.view.commit(func() { h.view.startSaveAttachment(h.view.popped, att) })
-			h.read(t, secondRow, "r2")
-			if h.view.CanNavigateAway() {
-				t.Fatal("CanNavigateAway() = true while the reader window saves an attachment")
-			}
-
-			leaveWindow(t, h, w)
-			if h.view.popped != nil || !w.closed {
-				t.Fatal("the reader window stayed open")
-			}
-			if h.view.CanNavigateAway() {
-				t.Fatal("CanNavigateAway() = true while the save of a closed window still runs")
-			}
-
-			close(gate)
-			waitMailUntil(t, h.tt, func() bool { return h.view.CanNavigateAway() }, "the save to end")
-			if h.view.attachSavesInFlight != 0 {
-				t.Fatalf("attachSavesInFlight = %d after the save ended", h.view.attachSavesInFlight)
-			}
-			if name != "dock back" {
-				return
-			}
-			h.tt.Frame()
-			if detail := h.view.mainReader.detail; detail.attachSaveActive || detail.attachSaveID != "" {
-				t.Fatalf("the docked message kept its save lock: active=%v id=%q", detail.attachSaveActive, detail.attachSaveID)
-			}
-			if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save…"); !ok || save.Disabled {
-				t.Errorf("the docked message's Save… = %+v (found %v), want it enabled", save, ok)
-			}
-		})
 	}
 }

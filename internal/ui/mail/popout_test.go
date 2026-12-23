@@ -131,19 +131,20 @@ const (
 
 func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	t.Helper()
-	return newPopoutHarnessWith(t, func(h *mailTestHarness) domainmail.Message {
-		return makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
+	return newPopoutHarnessWith(t, func(h *mailTestHarness) (domainmail.Message, domainmail.MessageBody) {
+		first := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-1),
 			domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
+		return first, domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")
 	}, aliases...)
 }
 
-// newPopoutHarnessWith lets a test choose the first message, "r1".
-func newPopoutHarnessWith(t *testing.T, firstMessage func(h *mailTestHarness) domainmail.Message, aliases ...string) *popoutHarness {
+// newPopoutHarnessWith lets a test choose the first message, "r1", and its body.
+func newPopoutHarnessWith(t *testing.T, firstMessage func(h *mailTestHarness) (domainmail.Message, domainmail.MessageBody), aliases ...string) *popoutHarness {
 	t.Helper()
 	h := newMailTestHarness(t, popoutCapabilities(), aliases...)
 	h.restartView(h.workflow)
-	first := firstMessage(h)
-	h.cache.SeedMessage(first, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello first")))
+	first, firstBody := firstMessage(h)
+	h.cache.SeedMessage(first, domainshared.Some(firstBody))
 	second := makeTestMessage(h.inboxRef, "r2", "Bob", "bob@example.test", "Second Topic", "Preview", h.now.Add(-2),
 		domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(second, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello second")))
@@ -224,7 +225,7 @@ func popoutCapabilities() domainaccount.Capabilities {
 		actions = append(actions, a)
 	}
 	actions = append(actions, domainaccount.MailActionSaveDraft, domainaccount.MailActionSendAttachments,
-		domainaccount.MailActionSendHTML, domainaccount.MailActionPermanentDelete)
+		domainaccount.MailActionSendHTML, domainaccount.MailActionPermanentDelete, domainaccount.MailActionSetCategories)
 	return domainaccount.NewCapabilities(
 		domainaccount.NewMailCapabilities(actions...),
 		domainaccount.ViewOnlyCalendarCapabilities(),
