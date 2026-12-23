@@ -508,6 +508,14 @@ func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) 
 			}
 			waitMailUntil(t, tt, func() bool { return h.view.folderWriteSyncReq }, "the marker on the selected folder")
 
+			// Options picks its folder, so with Deleted Items on screen the refusal is
+			// the gate itself: the menu of Alpha would leave Deleted Items first.
+			if tc.selected == "Deleted Items" {
+				if h.view.emptyFolderAllowed(h.nestedRef) {
+					t.Fatal("Empty folder was allowed with an unreconciled write on Deleted Items")
+				}
+				return
+			}
 			openFolderMenu(t, tt, "Alpha")
 			if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
 				t.Fatal("Empty folder was offered with an unreconciled write on screen")
