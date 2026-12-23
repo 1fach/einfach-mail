@@ -20,9 +20,6 @@ const (
 	moreOnTheNinth = "2 more events on Wednesday, January 9"
 )
 
-// monthHarness syncs the week, then seeds the events of the month and shows
-// it: four events on Wednesday the 9th, three on Wednesday the 16th, one on
-// Monday the 7th and one on Monday the 21st.
 func monthHarness(t *testing.T, region i18n.Region) *harness {
 	t.Helper()
 	h := newHarnessInRegion(t, region, domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(),
@@ -101,7 +98,6 @@ func TestMonthGridShowsWeekRowsDayHeadersChipsAndOverflow(t *testing.T) {
 	if !h.tt.HasText("+2 more") {
 		t.Fatalf("missing +2 more; texts=%q", h.tt.Texts())
 	}
-	// Three events fit without an overflow control.
 	h.mustHave(ui.RoleButton, "Wednesday, January 16, 3 events")
 	for _, name := range []string{"Trio one", "Trio two", "Trio three"} {
 		h.mustHave(ui.RoleButton, "Wednesday, January 16, "+map[string]string{
@@ -115,8 +111,6 @@ func TestMonthGridShowsWeekRowsDayHeadersChipsAndOverflow(t *testing.T) {
 	h.mustHave(ui.RoleButton, "Monday, January 21, 09:00 UTC–10:00 UTC, Late review")
 }
 
-// Tab enters the grid at the anchor's day header and then walks that day's
-// chips and its +N more control, not 42 day headers.
 func TestMonthGridTabVisitsTheAnchorDayThenLeaves(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	h.focusDay(utcMidnight(2030, 1, 9))
@@ -136,8 +130,6 @@ func TestMonthGridTabVisitsTheAnchorDayThenLeaves(t *testing.T) {
 	h.requireNoGridControlFocused()
 }
 
-// monthDayHeaderName matches the name of a month grid day header, such as
-// "Thursday, January 10" or "Wednesday, January 9, today, 4 events".
 var monthDayHeaderName = regexp.MustCompile(`^[A-Z][a-z]+day, [A-Z][a-z]+ \d+(,|$)`)
 
 // requireNoGridControlFocused fails when a day header, event chip or "+N more"
@@ -155,9 +147,6 @@ func (h *harness) requireNoGridControlFocused() {
 	}
 }
 
-// The anchor's day is the grid's one tab stop, whichever other days overflow:
-// Tab leaves the grid after the anchor's last control instead of visiting
-// another day's "+N more".
 func TestMonthGridTabSkipsTheMoreControlOfOtherDays(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	h.cal.ShowDate(date(2030, time.January, 7))
@@ -173,8 +162,6 @@ func TestMonthGridTabSkipsTheMoreControlOfOtherDays(t *testing.T) {
 	h.requireNoGridControlFocused()
 }
 
-// Only the anchor's day header takes the movement keys: another day's header,
-// given the focus, leaves the anchor where it is.
 func TestMonthGridKeysMoveOnlyFromTheAnchorsDay(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	before := h.cal.anchor
@@ -186,8 +173,6 @@ func TestMonthGridKeysMoveOnlyFromTheAnchorsDay(t *testing.T) {
 	}
 }
 
-// A day that drops to three events or fewer needs no "+N more" list, and does
-// not reopen one when it grows again.
 func TestMonthDayClosesItsMoreListWhenItFits(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	ninth := date(2030, time.January, 9)
@@ -222,7 +207,6 @@ func TestMonthGridArrowsMoveTheFocusedDayByDaysAndWeeks(t *testing.T) {
 	h.requireAnchorFocused(utcMidnight(2030, 1, 16), "Wednesday, January 16, 3 events")
 	h.pressAndSettle(ui.KeyUp)
 	h.pressAndSettle(ui.KeyUp)
-	// Up from the 9th is the 2nd, in the first week.
 	h.requireAnchorFocused(utcMidnight(2030, 1, 2), "Wednesday, January 2")
 	if h.cal.Period().Kind() != PeriodMonth || h.cal.Period().Start() != date(2030, time.January, 1) {
 		t.Fatalf("moving inside the month changed the period to %v %v", h.cal.Period().Kind(), h.cal.Period().Start())
@@ -370,8 +354,6 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 	}
 }
 
-// A creation saved while the week was shown stays recoverable after the
-// person moves to a day and to the month, and its event shows in the month.
 func TestSavedCreationIsRecoverableAfterSwitchingPeriods(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.provider.CreateFn = func(domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
@@ -441,8 +423,6 @@ func hasExactText(h *harness, s string) bool {
 	return slices.Contains(h.tt.Texts(), s)
 }
 
-// Only a day with a "+N more" control keeps an open/closed state; the days that
-// fit have nothing to remember.
 func TestMonthGridRemembersTheMoreListOfOverflowingDaysOnly(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	h.tt.Frame()

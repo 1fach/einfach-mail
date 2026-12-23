@@ -182,9 +182,6 @@ func TestGridDrawsMultiDayTimedEventInAllDayRowAndOvernightInHours(t *testing.T)
 	h.mustHave(ui.RoleButton, "Tuesday, January 8, Jan 7 09:00 UTC–Jan 9 17:00 UTC, Synthetic offsite")
 }
 
-// A week with nothing cached shows an empty grid while the first sync runs.
-// The hours open on the working day only once the events are known, so a
-// block before it that the sync brings in is still in view.
 func TestHoursOpenAtTheSyncedEventsNotTheEmptyCache(t *testing.T) {
 	syncGate := make(chan struct{})
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {

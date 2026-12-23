@@ -14,20 +14,15 @@ import (
 )
 
 const (
-	// detailsWidth is the width of the selected event's panel.
-	detailsWidth float32 = 296
-	// agendaTimeWidth is the width of the time column of an agenda row.
+	detailsWidth    float32 = 296
 	agendaTimeWidth float32 = 120
 )
 
-// agendaDay is a day as the agenda heads it.
 type agendaDay struct {
 	date           components.Date
 	isToday, empty bool
 }
 
-// agendaDays returns the days the agenda lists. A month leaves out the days
-// with nothing on them.
 func (v *View) agendaDays(agenda periodAgenda) []agendaDay {
 	days := make([]agendaDay, 0, len(agenda.days))
 	for _, day := range agenda.days {
@@ -40,8 +35,8 @@ func (v *View) agendaDays(agenda periodAgenda) []agendaDay {
 	return days
 }
 
-// buildAgenda builds the period as one listbox of day-grouped events, moved
-// through with Up, Down, Home and End; Enter opens the selected event.
+// buildAgenda is one listbox: Up, Down, Home and End move through the events
+// and Enter opens the selected one.
 func (v *View) buildAgenda(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	ui.ScrollView().Key("calendar-agenda").Style(s.Grow(1), s.Basis(0)).Children(func() {
@@ -73,7 +68,6 @@ func (v *View) buildAgendaDay(agenda *ui.Memo[periodAgenda], day *ui.Store[agend
 	})
 }
 
-// buildAgendaOption builds one event's option of the list.
 func (v *View) buildAgendaOption(agenda *ui.Memo[periodAgenda], item *ui.Store[displayEvent], p theme.Palette) {
 	drawn := item.Peek().drawn()
 	key := drawn.agendaKey
@@ -126,7 +120,6 @@ func (v *View) emptyPeriodMessage() string {
 	}
 }
 
-// selectedIndex returns the selected event's flat index, or NoSelection.
 func (v *View) selectedIndex(agenda periodAgenda) int {
 	if key, ok := v.selected.Get(); ok {
 		return agenda.positionOf(key)
@@ -139,7 +132,6 @@ func (v *View) isSelected(key agendaKey) bool {
 	return ok && selected == key
 }
 
-// activateEvent selects an event, or opens it when it is already selected.
 func (v *View) activateEvent(key agendaKey) {
 	v.commit(func() {
 		if v.isSelected(key) {
@@ -150,7 +142,6 @@ func (v *View) activateEvent(key agendaKey) {
 	})
 }
 
-// eventFacts is everything the details panel says about the selected event.
 type eventFacts struct {
 	shown           displayEvent
 	calendarName    string // empty when calendars are not named
@@ -165,7 +156,6 @@ func (v *View) factsOf(shown displayEvent) eventFacts {
 	return facts
 }
 
-// detailActions is which actions the details panel pins under the facts.
 type detailActions struct {
 	key                                            agendaKey
 	secondary, invitation, cancelled, hasAttendees bool
@@ -180,9 +170,7 @@ func actionsFor(shown displayEvent) detailActions {
 	}
 }
 
-// buildEventDetails shows the selected event: its title, local time range,
-// location and zone, with the actions the account supports. Every value is
-// shown as plain text.
+// buildEventDetails shows every value as plain text.
 func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	current := func() (displayEvent, bool) {
@@ -193,9 +181,8 @@ func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 		_, ok := current()
 		return ok
 	})
-	// A card with a hairline on its left. The facts scroll and the actions are
-	// pinned under them, so Accept, Edit and Delete stay reachable at large
-	// text sizes and in short windows however many attendees the event has.
+	// The facts scroll and the actions are pinned under them, so Accept, Edit and
+	// Delete stay reachable at large text sizes and in short windows.
 	ui.Show(isShown, func() {
 		ui.Column().Key("event-details-panel").Style(s.Width(detailsWidth), s.NoShrink(true), s.MinHeight(0), s.Background(p.Card), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 			ui.ScrollView().Key("event-details-scroll").Style(s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
@@ -249,9 +236,7 @@ func (v *View) buildEventFacts(facts eventFacts, p theme.Palette) {
 	v.buildMeetingDetails(event)
 }
 
-// hasDetailActions reports whether buildDetailActions draws anything for
-// event: a secondary calendar's note, an open invitation's answers or note,
-// or an own event's actions and notes.
+// hasDetailActions reports whether buildDetailActions draws anything for event.
 func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
 	switch {
 	case !event.Reference().IsPrimaryCalendar():
@@ -263,8 +248,6 @@ func (v *View) hasDetailActions(event domaincalendar.Occurrence) bool {
 		v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent)
 }
 
-// buildRecurrenceDetail says an event repeats, and that this account cannot
-// change it when it lacks the recurring capability.
 func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 	if !event.IsRecurring() {
 		return
@@ -279,8 +262,8 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence) {
 	}
 }
 
-// buildDetailActions builds the actions of the selected event, which current
-// returns. A click acts on the event as it is then.
+// buildDetailActions reads the event through current, so a click acts on it as
+// it is then.
 func (v *View) buildDetailActions(actions detailActions, current func() (displayEvent, bool)) {
 	if actions.secondary {
 		buildFieldNote("event-calendar-readonly", secondaryReadOnlyNote)
@@ -314,8 +297,8 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 	}
 }
 
-// openEventForDeletion opens the event and asks to confirm its deletion
-// once its provider version has loaded.
+// openEventForDeletion asks to confirm only after the provider version has
+// loaded.
 func (v *View) openEventForDeletion(selected displayEvent) {
 	v.commit(func() {
 		if !v.canOpenEvent(selected.event) {
@@ -328,12 +311,10 @@ func (v *View) openEventForDeletion(selected displayEvent) {
 	})
 }
 
-// eventTimeRange writes the event's local time range in the period's zone.
 func (v *View) eventTimeRange(selected displayEvent) string {
 	return v.timeRange(selected.event.Time())
 }
 
-// timeRange writes a time range in the period's zone.
 func (v *View) timeRange(occurrenceTime domaincalendar.OccurrenceTime) string {
 	if startDate, endDate, ok := occurrenceTime.AllDay(); ok {
 		start, last := fromDomainDate(startDate), fromDomainDate(endDate).AddDays(-1)
@@ -346,8 +327,6 @@ func (v *View) timeRange(occurrenceTime domaincalendar.OccurrenceTime) string {
 	return formatLocalRange(start.In(v.period.Zone()), end.In(v.period.Zone()), v.hourCycle)
 }
 
-// formatLocalRange writes a timed range, with the end's date only when it
-// differs from the start's.
 func formatLocalRange(start, end time.Time, hourCycle int) string {
 	day, clock := "Mon, Jan 2", components.ClockLayout(hourCycle)
 	if components.DateOf(start) == components.DateOf(end) {

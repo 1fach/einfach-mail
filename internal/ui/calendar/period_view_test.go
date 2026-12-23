@@ -19,8 +19,8 @@ func utcMidnight(year int, month time.Month, day int) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
-// chooseRadio picks a segment of a switcher, which assistive technology reads
-// as a radio button.
+// chooseRadio picks a switcher segment, which assistive technology reads as a
+// radio button.
 func (h *harness) chooseRadio(name string) {
 	h.t.Helper()
 	b := h.mustHave(ui.RoleRadio, name).Bounds
@@ -28,7 +28,6 @@ func (h *harness) chooseRadio(name string) {
 	h.tt.Frame()
 }
 
-// switchTo picks a period and waits for it to sync.
 func (h *harness) switchTo(label string, kind PeriodKind) {
 	h.t.Helper()
 	h.chooseRadio(label)
@@ -102,7 +101,6 @@ func TestToolbarCommandsAndTitlesNameThePeriod(t *testing.T) {
 			t.Fatalf("%s: title %q missing; texts=%q", tc.label, tc.title, h.tt.Texts())
 		}
 	}
-	// The mini month keeps its own month buttons.
 	h.mustHave(ui.RoleButton, "Previous month")
 	h.mustHave(ui.RoleButton, "Next month")
 }
@@ -194,8 +192,6 @@ func TestMiniMonthDayShowsThePeriodOfTheShownKind(t *testing.T) {
 	h.requirePeriod(PeriodDay, utcMidnight(2030, 2, 23), utcMidnight(2030, 2, 24))
 }
 
-// On a weekend the work week just ended is the one that holds today, so Today
-// is disabled there and moving by weeks and back lands on it.
 func TestTodayOnAWeekendIsTheWorkWeekJustEnded(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	saturday := components.ClockAt(time.UTC, time.Date(2030, time.January, 12, 10, 0, 0, 0, time.UTC))
@@ -249,8 +245,6 @@ func TestSwitchingPeriodDropsSelectionAndOpenListsAndIgnoresStaleLoads(t *testin
 	}
 }
 
-// The rebuild command and the explanation of a rejected sync position name the
-// period they belong to.
 func TestRebuildNamesTheShownPeriod(t *testing.T) {
 	for _, tc := range []struct{ label, noun string }{
 		{"Day", "day"}, {"Work week", "work week"}, {"Week", "week"}, {"Month", "month"},
@@ -339,8 +333,6 @@ func TestNewEventOnAWeekendOfAWorkWeekStartsOnItsFirstDay(t *testing.T) {
 	}
 }
 
-// A period that cannot be represented leaves the shown one, and the switcher
-// shows the shown one rather than the choice that failed.
 func TestSetPeriodThatCannotBeShownKeepsTheSwitcherOnTheShownPeriod(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	v := viewAt(t, h, time.Date(2030, time.January, 2, 10, 0, 0, 0, time.UTC))

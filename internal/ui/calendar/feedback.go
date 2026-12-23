@@ -8,12 +8,10 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// What the person needs only to see goes to the window's status toast: one
-// frosted pill that goes by itself, offers no Undo and never retries anything.
-// A write that may or may not have happened, a failed sync and the rest of
-// notices.go stay inline.
+// A status toast goes away by itself, offers no Undo and never retries. A write
+// that may or may not have happened, a failed sync and the rest of notices.go
+// stay inline.
 
-// Messages of the status toasts.
 const (
 	syncedToast        = "Calendar is up to date."
 	eventCreatedToast  = "Event created."
@@ -23,14 +21,12 @@ const (
 	loadingEventsLabel = "Loading events…"
 )
 
-// notify queues a status toast. A later one replaces it, because the window
-// shows one at a time.
+// notify replaces a queued toast, as the window shows one at a time.
 func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
 }
 
-// showToasts shows the newest queued toast, for as long as the view it is made
-// in lasts.
+// showToasts shows queued toasts only while the view it is made in lasts.
 func (v *View) showToasts() {
 	ui.Watch(func() *components.StatusToastSpec {
 		v.rev.Follow()
@@ -44,8 +40,7 @@ func (v *View) showToasts() {
 	})
 }
 
-// syncOnRequest syncs because the person asked to, which is the one sync whose
-// result is worth a toast: the automatic ones say nothing while they work out.
+// syncOnRequest marks the sync as asked for. Only such a sync is worth a toast.
 func (v *View) syncOnRequest() {
 	v.commit(func() {
 		v.Refresh()
@@ -53,8 +48,8 @@ func (v *View) syncOnRequest() {
 	})
 }
 
-// announceFeedback turns what finished since the last commit into toasts, each
-// once. A failed sync keeps its inline banner, and so does a partial refresh.
+// announceFeedback leaves a failed sync and a partial refresh to their inline
+// banners.
 func (v *View) announceFeedback() {
 	if v.syncRequested && !v.status.active() {
 		v.syncRequested = false
@@ -65,10 +60,10 @@ func (v *View) announceFeedback() {
 	v.announceDialogResults()
 }
 
-// announceDialogResults reports a confirmed write when its dialog closes, which
-// takes the dialog's own outcome text with it. A write whose outcome is unknown,
-// or that the cache does not show yet, never closes into a toast: its dialog and
-// the banner that follows say so until the calendar syncs.
+// announceDialogResults reports a confirmed write when its dialog closes. A
+// write whose outcome is unknown, or that the cache does not show yet, never
+// closes into a toast: its dialog and then the banner say so until the calendar
+// syncs.
 func (v *View) announceDialogResults() {
 	if closed := v.watchedComposer; closed != nil && closed != v.composer {
 		switch closed.phase {
@@ -87,12 +82,10 @@ func (v *View) announceDialogResults() {
 	v.watchedResponder = v.responder
 }
 
-// loadingInPlace reports whether the period has nothing to show yet and is
-// loading, which gets a spinner where its events will appear.
 func (v *View) loadingInPlace() bool { return v.status.active() && len(v.events) == 0 }
 
-// buildLoadingSpinner is the quiet spinner over an empty grid that is loading.
-// It lets the pointer through, so the slots under it keep their menus.
+// buildLoadingSpinner lets the pointer through, so the slots under it keep
+// their menus.
 func (v *View) buildLoadingSpinner(top func() float32) {
 	ui.Show(components.Derive(&v.rev, v.loadingInPlace), func() {
 		p := theme.Of()

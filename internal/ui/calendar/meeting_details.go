@@ -12,13 +12,10 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// maxDetailAttendees is how many attendees the details pane lists before it
-// counts the rest, so a large meeting stays one screen of text.
+// maxDetailAttendees keeps a large meeting to one screen of text.
 const maxDetailAttendees = 8
 
-// buildMeetingDetails shows the meeting facts of the selected event: whether
-// it was cancelled, who organizes it, the user's response and the attendees.
-// Every value is plain text.
+// buildMeetingDetails shows every value as plain text.
 func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
 	p := theme.Of()
 	if event.IsCancelled() {
@@ -47,8 +44,6 @@ func (v *View) buildMeetingDetails(event domaincalendar.Occurrence) {
 	}
 }
 
-// buildResponseActions builds the answer buttons of an invitation, or says
-// why there are none. An invitation cannot be edited or deleted here.
 func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent, bool)) {
 	switch {
 	case cancelled:
@@ -71,8 +66,6 @@ func (v *View) buildResponseActions(cancelled bool, current func() (displayEvent
 	}
 }
 
-// participantLabel names a participant for the person reading the pane: the
-// display name with the address, or the address alone.
 func participantLabel(participant domaincalendar.Participant) string {
 	address := participant.Address().Value()
 	if name, ok := participant.Name().Get(); ok && name != "" && name != address {
@@ -81,7 +74,6 @@ func participantLabel(participant domaincalendar.Participant) string {
 	return address
 }
 
-// attendeeLine is one attendee's row: who, in what role, and their answer.
 func attendeeLine(attendee domaincalendar.Attendee) string {
 	line := attendee.Address().Value()
 	if name, ok := attendee.Name().Get(); ok && name != "" && name != line {

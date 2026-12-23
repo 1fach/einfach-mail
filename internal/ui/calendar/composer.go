@@ -15,13 +15,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// composerPhase is where the composer is in creating, recovering, editing or
-// deleting one event. Phases that carry an error keep it in composer.err; the
-// pending phases keep their creation in composer.creation.
 type composerPhase int
 
 const (
-	// Creation of a new event.
 	phaseDraft composerPhase = iota
 	phaseInvalidDraft
 	phaseDraftFailed // the workflow refused before dispatch
@@ -41,7 +37,6 @@ const (
 	phaseRejectedCleanupFailed
 	phaseDiscarding
 
-	// An existing event, loaded with its provider version.
 	phaseLoading
 	phaseLoadFailed
 	phaseEditing
@@ -57,12 +52,9 @@ const (
 	phaseDeleteUnknown
 	phaseDeleteFailed
 
-	// A repeating event waits for the choice of what to edit.
 	phaseChooseScope
 )
 
-// composerScope is what the dialog changes of an event: a single event, one
-// occurrence of a repeating event, or the whole series.
 type composerScope int
 
 const (
@@ -71,7 +63,6 @@ const (
 	scopeSeries
 )
 
-// draftError is a form value the composer cannot turn into a write.
 type draftError int
 
 const (
@@ -92,14 +83,11 @@ const (
 	draftAttendeesInvalid
 )
 
-// defaultStartMinute and defaultEndMinute are the times a new event starts
-// with on the week's first day.
 const (
 	defaultStartMinute = 9 * 60
 	defaultEndMinute   = 9*60 + 30
 )
 
-// composer is the event dialog's model: one create, recovery or edit session.
 type composer struct {
 	edit     bool
 	phase    composerPhase
@@ -110,64 +98,50 @@ type composer struct {
 	creation  domaincalendar.EventCreation
 	versioned domaincalendar.VersionedEvent
 
-	// Form values, which the dialog's inputs show. start and end are wall
-	// times in the week's zone. For an all-day event only their dates count:
-	// start is the first day and end the last day, inclusive.
+	// start and end are wall times in the period's zone. An all-day event uses
+	// only their dates, and end is its inclusive last day.
 	subject    string
 	allDay     bool
 	start, end time.Time
 
-	// reminderChoice is the picker's selection, one of reminderOptions.
-	// reminderInitial is what the form started with, so a picker the person
-	// left alone sends nothing. reminderLoaded is the loaded event's lead
-	// time in minutes, or noReminder, which keeps an unusual lead time
-	// selectable.
+	// reminderInitial is what the form started with, so an untouched picker sends
+	// nothing. reminderLoaded is the loaded lead time in minutes, or noReminder,
+	// and keeps an unusual one selectable.
 	reminderChoice, reminderInitial string
 	reminderLoaded                  int
-	// meetingOn is the Online meeting box; meetingInitial is what the form
-	// started with. meetingSupport and meetingProvider are the organization's
-	// answer, read when the dialog opens.
-	meetingOn, meetingInitial bool
-	meetingSupport            meetingAvailability
-	meetingProvider           domaincalendar.OnlineMeetingProvider
+	meetingOn, meetingInitial       bool
+	meetingSupport                  meetingAvailability
+	meetingProvider                 domaincalendar.OnlineMeetingProvider
 	// meetingNotEnabled says the server saved the event without the online
 	// meeting that was asked for.
 	meetingNotEnabled bool
 
-	// scope is what an edit changes. source is the occurrence of a repeating
-	// event the dialog was opened for, and master the loaded series.
 	scope  composerScope
 	source domaincalendar.Occurrence
 	master domaincalendar.VersionedSeriesMaster
-	// repeat is the Repeat controls' form. A series whose time zone or repeat
-	// pattern the form cannot express keeps its schedule: scheduleLocked.
+	// scheduleLocked keeps the schedule of a series whose time zone or repeat
+	// pattern the form cannot express.
 	repeat         repeatForm
 	scheduleLocked bool
-	// seriesZone is the zone a loaded series keeps its local time in.
-	// seriesZoneName is the zone exactly as the provider stored it, an IANA
-	// name or a Windows time zone ID, and is what an update sends back.
-	// seriesZoneLabel is what the form shows for it.
+	// seriesZoneName is the zone exactly as the provider stored it, an IANA name or
+	// a Windows time zone ID, and an update sends it back.
 	seriesZone      *time.Location
 	seriesZoneName  string
 	seriesZoneLabel string
 
-	// attendees is the invited people. confirmInvites asks, in an alert,
-	// whether to send the email a save causes, and invitesConfirmed is the
-	// answer for the one save that follows.
+	// invitesConfirmed answers only the one save that follows.
 	attendees        attendeeForm
 	confirmInvites   bool
 	invitesConfirmed bool
 
 	confirmDelete bool
-	// confirmOnLoad asks to confirm deletion as soon as the event loads.
 	confirmOnLoad bool
 
-	// inputs are the signals of the dialog's controls, made by form.
 	inputs *composerInputs
 }
 
-// newCreateComposer opens a draft, or the account's saved creation, which is
-// only checked or cleared and never sent again.
+// newCreateComposer opens a draft, or the saved creation, which is only checked
+// or cleared and never sent again.
 func newCreateComposer(
 	period CalendarPeriod,
 	day components.Date,
@@ -195,18 +169,16 @@ func newCreateComposer(
 	return c
 }
 
-// newEditComposer opens an existing event while its versioned copy loads.
 func newEditComposer(title string) *composer {
 	return &composer{edit: true, phase: phaseLoading, title: title, reminderLoaded: noReminder}
 }
 
-// isPending reports whether the composer holds a saved creation.
 func (c *composer) isPending() bool {
 	return c.phase >= phasePendingUnresolved && c.phase <= phaseDiscarding
 }
 
-// writeInFlight reports whether a provider or cache write is running, which
-// the dialog and the workspace must not abandon.
+// writeInFlight reports a running provider or cache write, which the dialog and
+// the workspace must not abandon.
 func (c *composer) writeInFlight() bool {
 	switch c.phase {
 	case phaseCreating, phaseChecking, phaseDiscarding, phaseSubmitting, phaseDeleting:
@@ -223,9 +195,8 @@ func (c *composer) requiredAction() domainaccount.CalendarAction {
 	return domainaccount.CalendarActionCreateEvent
 }
 
-// canSubmit reports whether the primary action is enabled. A saved creation
-// is checked or cleared without the create capability, as recovery never
-// creates.
+// canSubmit lets a saved creation be checked or cleared without the create
+// capability, as recovery never creates.
 func (c *composer) canSubmit(caps domainaccount.CalendarCapabilities) bool {
 	switch {
 	case c.isPending():
@@ -238,13 +209,10 @@ func (c *composer) canSubmit(caps domainaccount.CalendarCapabilities) bool {
 	}
 }
 
-// supportsScope reports whether the account may write what the dialog edits:
-// anything of a repeating event needs the recurring capability.
 func (c *composer) supportsScope(caps domainaccount.CalendarCapabilities) bool {
 	return c.scope == scopeSingle || caps.Supports(domainaccount.CalendarActionWriteRecurringEvents)
 }
 
-// editReady reports whether the loaded event accepts another write.
 func (c *composer) editReady() bool {
 	switch c.phase {
 	case phaseEditing, phaseEditInvalid:
@@ -279,14 +247,10 @@ func (c *composer) canDelete(caps domainaccount.CalendarCapabilities) bool {
 	return c.edit && c.editReady() && caps.Supports(domainaccount.CalendarActionDeleteEvent) && c.supportsScope(caps)
 }
 
-// showSchedule reports whether the date and time fields are shown: not for a
-// series whose schedule the form cannot express.
 func (c *composer) showSchedule() bool {
 	return c.scope != scopeSeries || !c.scheduleLocked
 }
 
-// showFields reports whether the form fields are shown: for a draft, and for
-// a loaded event that can still be changed.
 func (c *composer) showFields(caps domainaccount.CalendarCapabilities) bool {
 	if !caps.Supports(c.requiredAction()) {
 		return false
@@ -297,7 +261,6 @@ func (c *composer) showFields(caps domainaccount.CalendarCapabilities) bool {
 	return !c.isPending()
 }
 
-// submitLabel returns the primary button text, or false for no button.
 func (c *composer) submitLabel() (string, bool) {
 	switch c.phase {
 	case phaseDraft, phaseInvalidDraft, phaseDraftFailed:
@@ -321,7 +284,6 @@ func (c *composer) submitLabel() (string, bool) {
 	}
 }
 
-// pendingNote explains a saved creation above its status.
 func (c *composer) pendingNote() string {
 	switch c.phase {
 	case phaseCreating:
@@ -342,7 +304,6 @@ func (c *composer) pendingNote() string {
 	}
 }
 
-// statusText returns the outcome or failure message of the last action.
 func (c *composer) statusText() string {
 	switch c.phase {
 	case phaseDraftFailed:
@@ -411,7 +372,6 @@ func (c *composer) statusTone() theme.Tone {
 	}
 }
 
-// needsPermissionReview reports a failure caused by missing write consent.
 func (c *composer) needsPermissionReview() bool {
 	switch c.phase {
 	case phaseDraftFailed, phaseRecoveryFailed, phaseLoadFailed, phaseUpdateFailed, phaseDeleteFailed:
@@ -421,13 +381,11 @@ func (c *composer) needsPermissionReview() bool {
 	}
 }
 
-// setFailure moves to phase with err.
 func (c *composer) setFailure(phase composerPhase, err error) {
 	c.phase, c.err = phase, err
 }
 
-// loadEvent fills the form from a loaded versioned event. An all-day event
-// shows its first and last day, and keeps the default times a person gets
+// loadEvent keeps the default times of an all-day event, which a person gets
 // when turning All day off.
 func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time.Location) {
 	c.versioned = versioned
@@ -448,15 +406,14 @@ func (c *composer) loadEvent(versioned domaincalendar.VersionedEvent, zone *time
 	c.confirmDelete = c.confirmOnLoad
 }
 
-// wallTime is the wall-clock minute of the day minutes after midnight on
-// date in zone, even on a day a clock change moves the hours.
+// wallTime counts wall-clock minutes, so it holds on a day a clock change moves
+// the hours.
 func wallTime(date components.Date, minutes int, zone *time.Location) time.Time {
 	return time.Date(date.Year, date.Month, date.Day, minutes/60, minutes%60, 0, 0, zone)
 }
 
-// confirmedToEmail reports whether a save may proceed. A save that emails
-// attendees first asks, in an alert, whether to send; the answer covers that
-// one save, so a retry asks again.
+// confirmedToEmail asks before a save that emails attendees. The answer covers
+// that one save, so a retry asks again.
 func (c *composer) confirmedToEmail() bool {
 	if !c.attendees.emailsPeople() {
 		return true
@@ -469,9 +426,6 @@ func (c *composer) confirmedToEmail() bool {
 	return false
 }
 
-// inviteWording returns the confirmation alert's title and send button: a new
-// meeting sends invitations, and a change to one that has attendees sends
-// updates.
 func (c *composer) inviteWording() (title, send string) {
 	if c.edit && len(c.attendees.loaded) > 0 {
 		return "Send updates to attendees?", "Send updates"
@@ -479,7 +433,6 @@ func (c *composer) inviteWording() (title, send string) {
 	return "Send invitations?", "Send invitations"
 }
 
-// buildCreation turns the form into a creation in period.
 func (c *composer) buildCreation(period CalendarPeriod, own []domainmail.Recipient) (domaincalendar.EventCreation, draftError) {
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
@@ -575,8 +528,7 @@ func (c *composer) allDayDraft(subject string, period CalendarPeriod) (domaincal
 	return draft, draftOK
 }
 
-// allDayDates returns the form's first day and, as an exclusive bound, the
-// day after its last day. Only the dates matter: no time or zone converts them.
+// allDayDates returns an exclusive end. No time or zone converts the dates.
 func (c *composer) allDayDates() (start, endExclusive domaincalendar.Date, draftErr draftError) {
 	first, last := components.DateOf(c.start), components.DateOf(c.end)
 	if compareDates(last, first) < 0 {
@@ -590,8 +542,6 @@ func (c *composer) allDayDates() (start, endExclusive domaincalendar.Date, draft
 	return start, endExclusive, draftOK
 }
 
-// buildUpdate turns the form into an update of the loaded event. A time the
-// person left as it was keeps its exact original instant.
 func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate, draftError) {
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
@@ -642,8 +592,8 @@ func (c *composer) buildUpdate(zone *time.Location) (domaincalendar.EventUpdate,
 	return update, draftOK
 }
 
-// selectedTimedRange resolves the form's wall times. A time the person left
-// as it was on a timed event keeps its exact original instant.
+// selectedTimedRange keeps the exact original instant of a time the person left
+// as it was on a timed event.
 func (c *composer) selectedTimedRange(zone *time.Location) (start, end time.Time, ok bool) {
 	sourceStart, sourceEnd, sourceTimed := c.versioned.Occurrence().Time().Timed()
 	if !sourceTimed {
@@ -656,8 +606,6 @@ func (c *composer) selectedTimedRange(zone *time.Location) (start, end time.Time
 	return start, end, okStart && okEnd
 }
 
-// selectedInstant returns original when the wall-clock minute shown for it is
-// unchanged, and the newly resolved instant otherwise.
 func selectedInstant(selected, original time.Time, zone *time.Location) (time.Time, bool) {
 	if sameWallMinute(selected, original.In(zone)) {
 		return original.UTC(), true
@@ -669,9 +617,8 @@ func sameWallMinute(a, b time.Time) bool {
 	return components.DateOf(a) == components.DateOf(b) && a.Hour() == b.Hour() && a.Minute() == b.Minute()
 }
 
-// resolveLocal returns the one UTC instant whose wall clock in zone is the
-// minute wall shows. A minute a clock change skips or repeats has no single
-// instant and is refused instead of guessed.
+// resolveLocal refuses a minute that a clock change skips or repeats instead of
+// guessing its instant.
 func resolveLocal(wall time.Time, zone *time.Location) (time.Time, bool) {
 	asUTC := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), 0, 0, time.UTC)
 	var found []time.Time
@@ -697,7 +644,6 @@ func containsInstant(instants []time.Time, t time.Time) bool {
 	return false
 }
 
-// localDateTime is the wall-clock minute of t as the domain records it.
 func localDateTime(t time.Time) (domaincalendar.LocalDateTime, bool) {
 	date, err := toDomainDate(components.DateOf(t))
 	if err != nil {

@@ -37,17 +37,13 @@ func installTheme() {
 	theme.Install(components.Fixed(theme.AppearanceSystem), components.Fixed(false))
 }
 
-// expanded is the navigation mode of a window wide enough for the sidebar.
 var expanded = components.Fixed(components.NavExpanded)
 
-// change edits the view's state as a handler does, and draws the result.
 func (h *harness) change(edit func()) {
 	h.cal.commit(edit)
 	h.tt.Frame()
 }
 
-// mustHaveSelectable fails unless a list of selectable items, or one of its
-// items, named name is shown, as a listbox and its options are read.
 func (h *harness) mustHaveSelectable(role ui.AccessRole, name string) ui.AccessInfo {
 	h.t.Helper()
 	info := h.mustHave(role, name)

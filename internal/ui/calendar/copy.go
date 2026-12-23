@@ -23,8 +23,6 @@ const (
 	permissionUnavailableNote = "Check that this account is allowed to change events on this calendar."
 )
 
-// creationAction is the label and title of the creation entry point, which
-// resumes a saved creation before it allows a new one.
 func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
 	switch {
 	case !hasPending:
@@ -36,8 +34,6 @@ func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool
 	}
 }
 
-// writeReadinessMessage explains why event writes are blocked in the shown
-// period, or "" when they are allowed.
 func writeReadinessMessage(readiness appshared.CalendarWriteReadiness, kind PeriodKind) string {
 	switch readiness {
 	case appshared.CalendarWriteReady:
@@ -49,11 +45,9 @@ func writeReadinessMessage(readiness appshared.CalendarWriteReadiness, kind Peri
 	}
 }
 
-// rebuildLabel names the command that downloads the shown period again.
 func rebuildLabel(kind PeriodKind) string { return "Rebuild this " + kind.noun() }
 
-// stepLabel names the command that moves one period back ("Previous") or
-// forward ("Next"). A month view says so, to stay apart from the mini month's
+// stepLabel says "month view" for a month, to stay apart from the mini month's
 // own "Previous month" and "Next month".
 func stepLabel(direction string, kind PeriodKind) string {
 	if kind == PeriodMonth {
@@ -62,8 +56,6 @@ func stepLabel(direction string, kind PeriodKind) string {
 	return direction + " " + kind.noun()
 }
 
-// shownLabel says, after a day of the mini month, how it relates to the shown
-// period.
 func shownLabel(kind PeriodKind) string {
 	if kind == PeriodDay {
 		return ", the shown day"
@@ -71,8 +63,6 @@ func shownLabel(kind PeriodKind) string {
 	return ", in the shown " + kind.noun()
 }
 
-// periodTitle names the period: a day by its date, a month by its name, and a
-// week by its month or the two months it spans.
 func periodTitle(p CalendarPeriod) string {
 	start, last := p.Start(), p.Last()
 	s, e := noonUTC(start), noonUTC(last)
@@ -88,7 +78,6 @@ func periodTitle(p CalendarPeriod) string {
 	}
 }
 
-// periodRangeLabel names the period's dates, such as "Jan 7 – 13, 2030".
 func periodRangeLabel(p CalendarPeriod) string {
 	start, last := p.Start(), p.Last()
 	s, e := noonUTC(start), noonUTC(last)
@@ -108,9 +97,8 @@ func weekdayAbbreviation(date components.Date) string { return noonUTC(date).For
 
 func dateLabel(date components.Date) string { return noonUTC(date).Format("Monday, January 2") }
 
-// moreLabel names the control that opens the events of a day that the view
-// does not draw, such as "2 more events on Wednesday, January 9". It says when
-// the selected event is among them, since nothing in the view shows it.
+// moreLabel says when the selected event is among the hidden ones, since
+// nothing in the view shows it.
 func moreLabel(hidden int, what string, date components.Date, holdsSelected bool) string {
 	label := strconv.Itoa(hidden) + " more " + what + " on " + dateLabel(date)
 	if holdsSelected {
@@ -119,8 +107,6 @@ func moreLabel(hidden int, what string, date components.Date, holdsSelected bool
 	return label
 }
 
-// monthDayLabel names a day cell of the month grid with how many events it
-// holds, and says when the grid pads it in from a neighboring month.
 func monthDayLabel(date components.Date, isToday bool, events int, inMonth bool) string {
 	label := dateLabel(date)
 	if isToday {
@@ -141,8 +127,7 @@ func fullDateLabel(date components.Date) string {
 	return noonUTC(date).Format("Monday, January 2, 2006")
 }
 
-// dayHeaderLabel names a day column. Today is named so it does not rely on
-// its highlight.
+// dayHeaderLabel names today so that it does not rely on its highlight.
 func dayHeaderLabel(date components.Date, isToday bool) string {
 	if isToday {
 		return dateLabel(date) + ", today"
@@ -150,7 +135,6 @@ func dayHeaderLabel(date components.Date, isToday bool) string {
 	return dateLabel(date)
 }
 
-// eventSubject returns the event's title, or a placeholder for none.
 func eventSubject(event domaincalendar.Occurrence) string {
 	if subject, ok := event.Subject().Get(); ok && subject != "" {
 		return subject
@@ -158,7 +142,6 @@ func eventSubject(event domaincalendar.Occurrence) string {
 	return untitledEvent
 }
 
-// eventAccessibleLabel is the spoken name of an event on one day.
 func eventAccessibleLabel(event displayEvent) string {
 	label := dateLabel(event.key.date) + ", " + event.spokenTimeLabel + ", " + eventSubject(event.event)
 	if location, ok := event.event.Location().Get(); ok && location != "" {
@@ -170,8 +153,6 @@ func eventAccessibleLabel(event displayEvent) string {
 	return label
 }
 
-// calendarErrorMessage explains a failed load or sync. Cached events stay
-// visible, which the message says.
 func calendarErrorMessage(err error, hasCachedEvents, canReviewPermission bool, kind PeriodKind) string {
 	message := calendarErrorText(err, canReviewPermission, kind)
 	if hasCachedEvents {
@@ -213,8 +194,6 @@ func calendarErrorText(err error, canReviewPermission bool, kind PeriodKind) str
 	}
 }
 
-// commonWriteErrorText maps the provider errors that every write explains
-// the same way; retry is the sentence that tells what to do after waiting.
 func commonWriteErrorText(err error, retry string) (string, bool) {
 	switch {
 	case errors.Is(err, appshared.ErrSignInRequired):
@@ -360,7 +339,6 @@ const (
 	reminderNoneLabel    = "No reminder"
 )
 
-// reminderLeadLabel names a reminder lead time, such as "15 minutes before".
 func reminderLeadLabel(minutes int) string {
 	switch {
 	case minutes == 0:
@@ -383,7 +361,6 @@ func pluralBefore(count int, unit string) string {
 	return strconv.Itoa(count) + " " + unit + "s before"
 }
 
-// meetingProviderLabel names an online meeting provider.
 func meetingProviderLabel(provider domaincalendar.OnlineMeetingProvider) string {
 	switch provider {
 	case domaincalendar.OnlineMeetingProviderTeamsForBusiness:
@@ -397,8 +374,6 @@ func meetingProviderLabel(provider domaincalendar.OnlineMeetingProvider) string 
 	}
 }
 
-// onlineMeetingDetail names the online meeting of an event, with its provider
-// when the server named one.
 func onlineMeetingDetail(event domaincalendar.Occurrence) string {
 	if provider, ok := event.OnlineMeetingProvider().Get(); ok {
 		return "Online meeting: " + meetingProviderLabel(provider)
@@ -452,7 +427,6 @@ func draftErrorText(err draftError) string {
 	}
 }
 
-// isCacheError reports whether err is one of the shared cache categories.
 func isCacheError(err error) bool {
 	return errors.Is(err, appshared.ErrCacheUnavailable) ||
 		errors.Is(err, appshared.ErrCacheInUse) ||
@@ -462,7 +436,7 @@ func isCacheError(err error) bool {
 		errors.Is(err, appcalendar.ErrCreationAlreadyPending)
 }
 
-// Copy of meeting invitations, attendees and responses. It names no provider.
+// The meeting copy names no provider.
 const (
 	invitationUnsupportedNote = "This account cannot answer meeting invitations here."
 	attendeesUnavailableNote  = "Attendees cannot be invited from this account."
@@ -474,7 +448,6 @@ const (
 	inviteConfirmMessage      = "Everyone invited is notified by email. Emails that were sent cannot be recalled."
 )
 
-// responseValidationText explains a response the form cannot send.
 func responseValidationText(err error) string {
 	if errors.Is(err, domaincalendar.ErrInvalidResponseComment) {
 		return "The comment must be plain text of at most 1000 characters."
@@ -482,7 +455,6 @@ func responseValidationText(err error) string {
 	return "This response cannot be sent. Check your choices and try again."
 }
 
-// outcomeText returns the message and tone of a finished or failed answer.
 func (r *responder) outcomeText() (string, theme.Tone) {
 	switch r.phase {
 	case responseSent:
@@ -500,7 +472,6 @@ func (r *responder) outcomeText() (string, theme.Tone) {
 	}
 }
 
-// responseErrorText explains a response that was not applied.
 func responseErrorText(err error) string {
 	if text, ok := commonWriteErrorText(err, "try again"); ok {
 		return text
@@ -525,7 +496,6 @@ func responseErrorText(err error) string {
 	}
 }
 
-// Notes of the dialog of a repeating event.
 const (
 	occurrenceScopeNote      = "Only this occurrence changes. Edit the series to change the others."
 	seriesScopeNote          = "Changes apply to every occurrence of the series, and the first occurrence sets its start and end."

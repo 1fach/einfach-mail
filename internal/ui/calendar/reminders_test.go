@@ -21,8 +21,6 @@ func syntheticReminder(t *testing.T, minutes int) domaincalendar.Reminder {
 	return applicationtest.Must(domaincalendar.NewReminder(minutes))
 }
 
-// seedDeltaWithDetails makes the first sync return one event that has a
-// reminder and an online meeting.
 func (h *harness) seedDeltaWithDetails(id, subject string, minutes int, provider domaincalendar.OnlineMeetingProvider) domaincalendar.Occurrence {
 	h.t.Helper()
 	event := h.event(id, subject, 9*time.Hour)

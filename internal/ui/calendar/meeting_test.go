@@ -18,9 +18,8 @@ import (
 )
 
 const (
-	meetingRow    = "Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic meeting"
-	invitationRow = "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic invitation"
-	// mondayMeetingRow is a meeting seeded on its own, on the week's first day.
+	meetingRow       = "Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic meeting"
+	invitationRow    = "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic invitation"
 	mondayMeetingRow = "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic meeting"
 )
 
@@ -38,7 +37,6 @@ func syntheticAttendee(t *testing.T, address string, kind domaincalendar.Attende
 	return attendee
 }
 
-// seedMeetings makes the first sync return events with the meeting fields apply sets.
 func (h *harness) seedMeetings(events map[string]func(*domaincalendar.OccurrencePatch), order ...domaincalendar.Occurrence) {
 	changes := make([]domaincalendar.DeltaChange, 0, len(order))
 	for _, event := range order {
@@ -62,8 +60,6 @@ func (h *harness) seedMeetings(events map[string]func(*domaincalendar.Occurrence
 	})
 }
 
-// seedInvitation seeds one invitation from somebody else, and one meeting the
-// user organizes with two attendees.
 func (h *harness) seedInvitationAndMeeting(t *testing.T) {
 	t.Helper()
 	organizer := domaincalendar.NewParticipant(
@@ -356,7 +352,6 @@ func TestRecurringInvitationAsksWhichPartToAnswer(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
-	// Make the cached invitation an instance of a series.
 	masterID := applicationtest.Must(domainshared.NewEventID("series-1"))
 	for i, event := range h.cal.events {
 		if event.ID().Value() == "event-invite" {

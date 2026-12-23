@@ -13,14 +13,11 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// miniMonthDayHeight is the height of a day of the month picker at the usual
-// text size.
 const miniMonthDayHeight float32 = 28
 
-// calendarNavigationLabel names the navigation pane's scrolling region.
 const calendarNavigationLabel = "Calendar navigation"
 
-// prepare runs before either half of the pane is made: it has background
+// prepare must run before either half of the pane is made: it has background
 // results posted to this window and follows the window's region.
 func (v *View) prepare() {
 	v.attach()
@@ -29,9 +26,8 @@ func (v *View) prepare() {
 	})
 }
 
-// BuildNavigation builds the calendar's navigation pane: the creation entry
-// point, the mini month and the calendar list. Today, the layout and Sync live
-// in the header strip, so each appears once.
+// BuildNavigation leaves Today, the layout and Sync to the header strip, so
+// each appears once.
 func (v *View) BuildNavigation() {
 	v.prepare()
 	clock := components.ClockOf(v.period.Zone())
@@ -67,13 +63,12 @@ func (v *View) createFromNavigation() {
 	v.OpenCreateComposer()
 }
 
-// miniMonthGrid is the grid of the month the picker shows.
 func (v *View) miniMonthGrid() monthGrid {
 	return monthGridOf(v.miniMonth, v.period.FirstWeekday())
 }
 
-// buildMiniMonth builds the month a person picks a day from. Its days are kept
-// by date, so a day that stays keeps the keyboard focus.
+// buildMiniMonth keeps its days by date, so a day that stays keeps the keyboard
+// focus.
 func (v *View) buildMiniMonth(clock func() components.LocalClock) {
 	p := theme.Of()
 	ui.Column().Key("calendar-mini-month").Style(s.Gap(theme.SpaceXXS)).Role(ui.RoleGroup).Label("Mini calendar").Children(func() {
@@ -176,8 +171,6 @@ func (v *View) bodyShape() bodyShape {
 	}
 }
 
-// BuildContent builds the period: its header strip, the status bars, the grid
-// or agenda, the selected event's details and the event dialog.
 func (v *View) BuildContent(_ func() components.NavigationMode) {
 	v.prepare()
 	v.showToasts()

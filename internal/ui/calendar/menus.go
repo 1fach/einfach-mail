@@ -10,8 +10,8 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// Labels of the right-click menus. A destructive item is red, comes last and
-// always opens a confirmation.
+// In the right-click menus a destructive item is red, comes last and always
+// opens a confirmation.
 const (
 	openDetailsLabel    = "Open details"
 	editEventLabel      = "Edit event…"
@@ -21,19 +21,11 @@ const (
 	syncCalendarsLabel  = "Sync calendars"
 )
 
-// newEventDuration is how long an event started from an empty time slot lasts:
-// the default a new event has on the week's first day.
 const newEventDuration = (defaultEndMinute - defaultStartMinute) * time.Minute
 
-// buildEventMenu fills the menu of an event, which acts on that event and never
-// on the selection, so a right-click changes nothing until an item is chosen:
-//
-//	own event on the primary calendar   Open details · Edit event… — Delete event…
-//	invitation on the primary calendar  Open details — Accept · Tentative · Decline
-//	event on a secondary calendar       Open details
-//
-// Editing, deleting and answering follow the same gates as the details panel,
-// and an event that repeats asks which part to change before deleting.
+// buildEventMenu acts on its event and never on the selection, so a right-click
+// changes nothing until an item is chosen. Editing, deleting and answering
+// follow the same gates as the details panel.
 func (v *View) buildEventMenu(m *ui.Menu, event displayEvent) {
 	occurrence := event.event
 	m.Item(openDetailsLabel).ID("open-details").OnClick(func() {
@@ -49,9 +41,6 @@ func (v *View) buildEventMenu(m *ui.Menu, event displayEvent) {
 	}
 }
 
-// buildOwnEventMenuItems adds Edit event… and Delete event… for an event of the
-// primary calendar that is not an invitation, each shown only when the account
-// can do it and enabled while the view may write.
 func (v *View) buildOwnEventMenuItems(m *ui.Menu, event displayEvent) {
 	enabled := v.canOpenEvent(event.event)
 	canEdit := v.supports(domainaccount.CalendarActionUpdateEvent)
@@ -69,10 +58,8 @@ func (v *View) buildOwnEventMenuItems(m *ui.Menu, event displayEvent) {
 	}
 }
 
-// buildInvitationMenuItems adds the answers to an open invitation. A cancelled
-// invitation, and an account that cannot answer, has none. Choosing an answer
-// opens the response dialog with it selected, which sends nothing until
-// confirmed.
+// buildInvitationMenuItems sends nothing: choosing an answer opens the response
+// dialog with it selected.
 func (v *View) buildInvitationMenuItems(m *ui.Menu, event domaincalendar.Occurrence) {
 	if event.IsCancelled() || !v.supports(domainaccount.CalendarActionWriteMeetingInvites) {
 		return
@@ -86,14 +73,9 @@ func (v *View) buildInvitationMenuItems(m *ui.Menu, event domaincalendar.Occurre
 	}
 }
 
-// buildSlotMenu fills the menu of an empty time slot or day area. minute is the
-// minute of day a timed event starts at, or noSlotMinute for an area with no
-// hour, which starts at the usual time:
-//
-//	New event… · New all-day event… — Go to Today · Sync calendars
-//
-// A saved creation blocks new events, so the first item resolves it and the
-// all-day item is left out.
+// buildSlotMenu takes noSlotMinute for an area with no hour. A saved creation
+// blocks new events, so the first item resolves it and the all-day item is left
+// out.
 func (v *View) buildSlotMenu(m *ui.Menu, day components.Date, minute int) {
 	pending, hasPending := v.pendingCreation.Get()
 	label, _ := creationAction(pending, hasPending)
@@ -115,12 +97,10 @@ func (v *View) buildSlotMenu(m *ui.Menu, day components.Date, minute int) {
 	})
 }
 
-// noSlotMinute marks an empty area that has a day but no hour.
 const noSlotMinute = -1
 
-// openCreateComposerAt opens a new event on day. A timed event starts at the
-// slot's minute and lasts the default time, an all-day one covers the day. A
-// saved creation opens as it does from the sidebar, with nothing filled in.
+// openCreateComposerAt opens a saved creation with nothing filled in, as the
+// sidebar does.
 func (v *View) openCreateComposerAt(day components.Date, minute int, allDay bool) {
 	v.commit(func() {
 		opened := v.composerID
@@ -143,8 +123,7 @@ func (v *View) openCreateComposerAt(day components.Date, minute int, allDay bool
 	})
 }
 
-// eventMenu gives an event's block, chip or row its right-click menu, drawn as
-// frosted glass. event returns the event as it is now.
+// eventMenu takes event as a function that returns the event as it is now.
 func (v *View) eventMenu(target ui.Element, event func() displayEvent) {
 	target.PopoverMenu(components.GlassMenu(func(m *ui.Menu) {
 		v.rev.Follow()
@@ -152,7 +131,6 @@ func (v *View) eventMenu(target ui.Element, event func() displayEvent) {
 	}))
 }
 
-// slotMenu gives an empty time slot or day area its right-click menu.
 func (v *View) slotMenu(target ui.Element, day components.Date, minute int) {
 	target.PopoverMenu(components.GlassMenu(func(m *ui.Menu) {
 		v.rev.Follow()

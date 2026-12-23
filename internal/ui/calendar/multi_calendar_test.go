@@ -27,8 +27,6 @@ func mustCalendarID(t *testing.T, id string) domaincalendar.CalendarID {
 	return applicationtest.Must(domaincalendar.NewCalendarID(id))
 }
 
-// seedCalendars lists a primary, an editable team and a read-only holiday
-// calendar, and makes each calendar's sync return its own events.
 func (h *harness) seedCalendars(visible map[string]bool, events map[string][]domaincalendar.Occurrence) {
 	h.t.Helper()
 	account := h.view.AccountID()
@@ -54,7 +52,6 @@ func (h *harness) seedCalendars(visible map[string]bool, events map[string][]dom
 	}
 }
 
-// deltaOf is a completed delta round that adds events.
 func deltaOf(events ...domaincalendar.Occurrence) appcalendar.DeltaResponse {
 	changes := make([]domaincalendar.DeltaChange, 0, len(events))
 	for _, event := range events {
@@ -99,7 +96,6 @@ func TestCalendarListShowsEveryCalendarWithAColorAndAToggle(t *testing.T) {
 		}
 	}
 	h.mustHave(ui.RoleGroup, "Calendars")
-	// Each event names its calendar once more than one is listed.
 	h.mustHave(ui.RoleButton, "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup, Calendar")
 	h.mustHave(ui.RoleButton, "Tuesday, January 8, 09:00 UTC–10:00 UTC, Synthetic release, Team Releases")
 	h.mustHave(ui.RoleButton, "Wednesday, January 9, 09:00 UTC–10:00 UTC, Synthetic holiday, Company Holidays")

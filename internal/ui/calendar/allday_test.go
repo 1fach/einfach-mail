@@ -23,9 +23,8 @@ func domainDateOf(t *testing.T, year int, month time.Month, day int) domaincalen
 }
 
 // allDayZoneCases are dates where converting the picked wall time to UTC, or
-// adding 24 hours of elapsed time, lands on the wrong day: clock changes,
-// month and year ends and a leap day. last is the last day, inclusive, as the
-// person picks it; the draft must carry the next day as its exclusive end.
+// adding 24 hours of elapsed time, lands on the wrong day. last is the
+// inclusive last day; the draft carries the next day as its exclusive end.
 var allDayZoneCases = []struct {
 	name        string
 	start, last [3]int
@@ -132,7 +131,7 @@ func TestEditingAnAllDayEventShowsAndWritesInclusiveDatesInEveryZone(t *testing.
 				t.Fatalf("%s %s: an untouched all-day form = %v, want draftNoChanges", zoneName, tc.name, got)
 			}
 
-			c.end = c.start // shrink to the first day
+			c.end = c.start
 			update, got := c.buildUpdate(zone)
 			if tc.start == tc.last {
 				if got != draftNoChanges {
@@ -188,7 +187,6 @@ func TestEditingTogglesBetweenTimedAndAllDay(t *testing.T) {
 	}
 }
 
-// seedAllDayDelta makes the first sync return an all-day event.
 func (h *harness) seedAllDayDelta(id, subject string, start, endExclusive domaincalendar.Date) domaincalendar.Occurrence {
 	event := applicationtest.AllDayOccurrence(h.view, id, subject, start, endExclusive)
 	var timePatch domaincalendar.OccurrenceTimePatch
