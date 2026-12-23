@@ -12,30 +12,34 @@ import (
 )
 
 type infoApp struct {
+	revision
 	spec    InfoBarSpec
 	visible bool
 	actions int
 }
 
 func (a *infoApp) view() {
-	theme.Install(false)
 	ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
-		// TODO(mygo 1.0): this handler changes a.visible, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		ui.Button("Show").Key("show").OnClick(func() {
 			a.visible = true
+			a.bump()
 		})
-		// TODO(mygo 1.0): this handler changes a.spec.Message, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		ui.Button("Change").Key("change").OnClick(func() {
 			a.spec.Message = "Sync failed"
+			a.bump()
 		})
-		if a.visible {
-			spec := a.spec
-			if spec.ActionLabel != "" {
-				spec.OnAction = func() { a.actions++ }
-			}
-			InfoBar(spec)
-		}
+		ui.Show(following(&a.revision, func() bool { return a.visible }), func() {
+			InfoBar(following(&a.revision, a.bar))
+		})
 	})
+}
+
+func (a *infoApp) bar() InfoBarSpec {
+	spec := a.spec
+	if spec.ActionLabel != "" {
+		spec.OnAction = func() { a.actions++ }
+	}
+	return spec
 }
 
 func TestInfoBarSeverityStylesKeepTheirContrast(t *testing.T) {
@@ -49,7 +53,7 @@ func TestInfoBarSeverityStylesKeepTheirContrast(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Tone: tone, Message: "Something happened"}}
-				tt := ui.NewTesterWith(app.view, 500, 300, ui.TesterOptions{Dark: dark})
+				tt := newTester(t, app.view, 500, 300, ui.TesterOptions{Dark: dark})
 				colors := p.StatusColors(tone)
 				bar, ok := tt.AccessByRole(ui.RoleStatus, "")
 				if !ok {
@@ -80,7 +84,7 @@ func TestInfoBarTonesDifferFromEachOther(t *testing.T) {
 	seen := map[string]theme.Tone{}
 	for _, tone := range []theme.Tone{theme.ToneInfo, theme.ToneSuccess, theme.ToneWarning, theme.ToneError} {
 		app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Tone: tone, Message: "Message"}}
-		tt := ui.NewTester(app.view, 500, 300)
+		tt := newTester(t, app.view, 500, 300)
 		bar, _ := tt.AccessByRole(ui.RoleStatus, "")
 		px := pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y)
 		key := string([]byte{px.R, px.G, px.B})
@@ -103,7 +107,7 @@ func TestInfoBarRoleDecidesPoliteOrAssertive(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Saved", Alert: tc.alert}}
-			tt := ui.NewTester(app.view, 500, 300)
+			tt := newTester(t, app.view, 500, 300)
 			if _, ok := tt.AccessByRole(tc.wantRole, ""); !ok {
 				t.Errorf("no %v element; %d elements in the tree", tc.wantRole, len(tt.AccessAll()))
 			}
@@ -115,7 +119,7 @@ func TestInfoBarStatusReadsPolitelyWhenItsMessageChanges(t *testing.T) {
 	// A live region is announced when its text changes, not when it first
 	// appears, so the status bar is on screen before the change.
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Syncing"}}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	tt.UseScreenReader()
 	if got := tt.Announcements(); len(got) != 0 {
 		t.Fatalf("read %q before anything changed", got)
@@ -133,7 +137,7 @@ func TestInfoBarStatusReadsPolitelyWhenItsMessageChanges(t *testing.T) {
 
 func TestInfoBarAlertIsReadAtOnceWhenItAppears(t *testing.T) {
 	app := &infoApp{spec: InfoBarSpec{ID: "bar", Tone: theme.ToneError, Message: "Sync failed", Alert: true}}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	tt.UseScreenReader()
 	if got := tt.Alerts(); len(got) != 0 {
 		t.Fatalf("read %q before the bar appeared", got)
@@ -148,7 +152,7 @@ func TestInfoBarAlertIsReadAtOnceWhenItAppears(t *testing.T) {
 
 func TestInfoBarAccessibleLabelReplacesTheMessageAsName(t *testing.T) {
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "3 messages could not be moved", AccessibleLabel: "Move failed"}}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	if _, ok := tt.AccessByRole(ui.RoleStatus, "Move failed"); !ok {
 		t.Errorf("the bar is not named by its accessible label; texts %q", tt.Texts())
 	}
@@ -159,7 +163,7 @@ func TestInfoBarAccessibleLabelReplacesTheMessageAsName(t *testing.T) {
 
 func TestInfoBarActionResolvesTheNotice(t *testing.T) {
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Offline", ActionLabel: "Retry"}}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +175,11 @@ func TestInfoBarActionResolvesTheNotice(t *testing.T) {
 
 func TestInfoBarActionNeedsBothLabelAndHandler(t *testing.T) {
 	view := func() {
-		theme.Install(false)
-		InfoBar(InfoBarSpec{ID: "a", Message: "No handler", ActionLabel: "Retry"})
-		InfoBar(InfoBarSpec{ID: "b", Message: "No label", OnAction: func() {}})
+		InfoBar(Fixed(InfoBarSpec{ID: "a", Message: "No handler", ActionLabel: "Retry"}))
+		InfoBar(Fixed(InfoBarSpec{ID: "b", Message: "No label", OnAction: func() {}}))
 	}
-	tt := ui.NewTester(view, 500, 300)
-	if _, ok := tt.Access("Retry"); ok {
+	tt := newTester(t, view, 500, 300)
+	if _, ok := tt.AccessNamed("Retry"); ok {
 		t.Error("an action without a handler would be a dead button")
 	}
 }
@@ -184,7 +187,7 @@ func TestInfoBarActionNeedsBothLabelAndHandler(t *testing.T) {
 func TestInfoBarWrapsALongMessageInsteadOfOverflowing(t *testing.T) {
 	long := "This is a long message that keeps going so that it has to wrap onto several lines in a narrow window. "
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: long + long, ActionLabel: "Retry"}}
-	tt := ui.NewTester(app.view, 320, 400)
+	tt := newTester(t, app.view, 320, 400)
 	bar, _ := tt.AccessByRole(ui.RoleStatus, "")
 	retry := mustAccess(t, tt, "Retry").Bounds
 	if bar.Bounds.X+bar.Bounds.W > 320 || retry.X+retry.W > 320 {
@@ -194,7 +197,7 @@ func TestInfoBarWrapsALongMessageInsteadOfOverflowing(t *testing.T) {
 
 func TestInfoBarUnknownToneReadsAsInfo(t *testing.T) {
 	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Tone: theme.Tone(99), Message: "Odd"}}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	bar := mustRole(t, tt, ui.RoleStatus, "")
 	info := theme.Light().StatusColors(theme.ToneInfo)
 	assertColor(t, "border", pixelAt(tt, bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y), info.Border)
@@ -214,5 +217,25 @@ func TestInfoBarGlyphsNameTheirTone(t *testing.T) {
 		if got := glyphFor(tc.tone); got != tc.want {
 			t.Errorf("glyphFor(%v) is not the expected icon", tc.tone)
 		}
+	}
+}
+
+func TestInfoBarFollowsItsSpecInPlace(t *testing.T) {
+	app := &infoApp{visible: true, spec: InfoBarSpec{ID: "bar", Message: "Syncing", ActionLabel: "Stop"}}
+	tt := newTester(t, app.view, 500, 300)
+	if err := tt.Click("Stop"); err != nil {
+		t.Fatal(err)
+	}
+	app.spec = InfoBarSpec{ID: "bar", Tone: theme.ToneError, Message: "Sync failed", Alert: true, ActionLabel: "Retry"}
+	app.commit(tt)
+	bar := mustRole(t, tt, ui.RoleAlert, "").Bounds
+	assertColor(t, "border", pixelAt(tt, bar.X+bar.W/2, bar.Y), theme.Light().StatusColors(theme.ToneError).Border)
+	if !tt.Focused("Retry") {
+		t.Error("the action lost the focus as the notice changed")
+	}
+	app.spec.ActionLabel = ""
+	app.commit(tt)
+	if _, ok := tt.AccessNamed("Retry"); ok {
+		t.Error("the action stayed after the notice dropped it")
 	}
 }

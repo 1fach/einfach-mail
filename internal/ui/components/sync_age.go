@@ -45,22 +45,25 @@ func nextAgeChange(now, lastSync time.Time) time.Duration {
 	return unit - elapsed%unit
 }
 
-// ScheduleSyncAge schedules the next UI redraw when the relative age text for
-// lastSync changes, using the view's clock, without building a label.
-func ScheduleSyncAge(lastSync time.Time) {
+// SyncAgeText returns a function giving [RelativeAge] of lastSync now. Call
+// SyncAgeText once in a view and the function it returns in bindings, which then
+// run again at the moment the text changes, so a window left open stays right
+// without polling. lastSync is followed.
+func SyncAgeText(lastSync func() time.Time) func() string {
 	c := ui.Current()
-	if !lastSync.IsZero() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(nextAgeChange(c.Now(), lastSync))
+	follow := wakeAfter(func() time.Duration {
+		if at := lastSync(); !at.IsZero() {
+			return nextAgeChange(c.Now(), at)
+		}
+		return 0
+	})
+	return func() string {
+		follow()
+		return RelativeAge(c.Now(), lastSync())
 	}
 }
 
-// SyncAge builds text that tells how long ago lastSync was, and refreshes
-// itself at the moment the text would change, using the view's clock, so a
-// window left open stays right without polling.
-func SyncAge(lastSync time.Time) ui.Element {
-	c := ui.Current()
-	now := c.Now()
-	ScheduleSyncAge(lastSync)
-	return ui.Text(RelativeAge(now, lastSync))
+// SyncAge builds text that tells how long ago lastSync was, and keeps it right.
+func SyncAge(lastSync func() time.Time) ui.Element {
+	return ui.Text(SyncAgeText(lastSync))
 }

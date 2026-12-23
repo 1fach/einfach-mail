@@ -22,15 +22,13 @@ type pillMenuApp struct {
 }
 
 func (a *pillMenuApp) view() {
-	theme.Install(false)
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL)).Children(func() {
 		ui.Row().Key("row").Children(func() {
-			GlassPillGroup("more", "More actions",
-				GlassPillAction{
+			GlassPillGroup("more", "More actions", Fixed([]GlassPillAction{
+				{
 					ID: "more", Label: "More", Icon: icons.More, Disabled: a.disabled,
 					OnClick: func() { a.clicks++ },
 					Menu: func(m *ui.Menu) {
-						// TODO(mygo 1.0): this handler changes a.chosen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						m.Item("Copy to…").OnClick(func() {
 							a.chosen = append(a.chosen, "copy")
 						})
@@ -40,22 +38,22 @@ func (a *pillMenuApp) view() {
 						})
 					},
 				},
-			)
-			GlassIconButton(GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin})
+			}))
+			GlassIconButton(Fixed(GlassPillAction{ID: "sync", Label: "Sync", Icon: icons.Sync, Spin: a.spin}))
 		})
 	})
 }
 
 func TestGlassPillMenuActionOpensItsMenuAndRunsTheChosenItemNotOnClick(t *testing.T) {
 	app := &pillMenuApp{}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
-	if got := tt.Menu(); !slices.Equal(got, []string{"Copy to…", "-", "Remove"}) {
+	if got := menuLabels(tt); !slices.Equal(got, []string{"Copy to…", "-", "Remove"}) {
 		t.Fatalf("menu = %q", got)
 	}
-	if err := tt.ChooseMenuItem("Remove"); err != nil {
+	if err := tt.Click("Remove"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(app.chosen, []string{"remove"}) {
@@ -68,9 +66,9 @@ func TestGlassPillMenuActionOpensItsMenuAndRunsTheChosenItemNotOnClick(t *testin
 
 func TestGlassPillDisabledMenuActionDoesNotOpen(t *testing.T) {
 	app := &pillMenuApp{disabled: true}
-	tt := ui.NewTester(app.view, 500, 300)
+	tt := newTester(t, app.view, 500, 300)
 	_ = tt.Click("More")
-	if got := tt.Menu(); got != nil {
+	if got := menuLabels(tt); got != nil {
 		t.Errorf("a disabled menu button opened %q", got)
 	}
 }
@@ -87,7 +85,7 @@ func crop(img *image.RGBA, r image.Rectangle) []byte {
 func TestGlassIconButtonTurnsItsGlyphOnlyWhileSpinning(t *testing.T) {
 	for _, spin := range []bool{false, true} {
 		app := &pillMenuApp{spin: spin}
-		tt := ui.NewTester(app.view, 500, 300)
+		tt := newTester(t, app.view, 500, 300)
 		info := mustRole(t, tt, ui.RoleButton, "Sync")
 		b := info.Bounds
 		area := image.Rect(int(b.X), int(b.Y), int(b.X+b.W), int(b.Y+b.H))
@@ -102,30 +100,26 @@ func TestGlassIconButtonTurnsItsGlyphOnlyWhileSpinning(t *testing.T) {
 }
 
 type toastCloseApp struct {
-	pending []func()
-	closed  int
+	window *ui.Context
+	closed int
 }
 
 func (a *toastCloseApp) view() {
-	theme.Install(false)
-	for _, fn := range a.pending {
-		fn()
-	}
-	a.pending = nil
+	a.window = ui.Current()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.Text("Workspace") })
 	FeedbackHost()
 }
 
 func (a *toastCloseApp) show(tt *ui.Tester, spec StatusToastSpec) {
 	spec.OnClose = func() { a.closed++ }
-	a.pending = append(a.pending, func() { ShowStatusToast(spec) })
+	a.window.Post(func() { ShowStatusToast(spec) })
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 }
 
 func TestStatusToastOnCloseRunsOnceWhenTheToastTimesOutOrIsDismissed(t *testing.T) {
 	app := &toastCloseApp{}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	app.show(tt, StatusToastSpec{Kind: StatusSuccess, Message: "Done"})
 	if app.closed != 0 {
 		t.Fatalf("OnClose ran %d times while the toast is up", app.closed)

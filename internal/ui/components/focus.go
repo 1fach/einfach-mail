@@ -2,50 +2,70 @@ package components
 
 import "github.com/egoist/mygo/ui"
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// FocusGroup keeps one persistent [ui.Handle] for each key of a set of
-// controls, so app code can move focus to a control, or ask whether it has
-// focus, without storing an element. Keep a FocusGroup in app state, never
-// in a view function: a handle's identity must last across builds. The zero
-// value is ready to use.
+// FocusTarget lets app code move the keyboard focus to one control, or ask
+// whether it has the focus, without storing an element. Keep it in app state:
+// it outlives the control, which may be built anew. The zero value is ready to
+// use. Do not copy a FocusTarget after its first use.
+type FocusTarget struct {
+	focused *ui.Signal[bool]
+}
+
+func (t *FocusTarget) signal() *ui.Signal[bool] {
+	if t.focused == nil {
+		t.focused = ui.NewSignal(false)
+	}
+	return t.focused
+}
+
+// Bind makes e the control of the target and returns it. A nil target binds
+// nothing. Only one control of a window is bound to a target at a time.
+func (t *FocusTarget) Bind(e ui.Element) ui.Element {
+	if t == nil {
+		return e
+	}
+	return e.FocusBind(t.signal(), true)
+}
+
+// Focus moves the keyboard focus to the control. The request waits while the
+// control is not built, hidden or disabled. Call it from a handler.
+func (t *FocusTarget) Focus() { t.signal().Set(true) }
+
+// Focused reports whether the control, or something inside it, has the keyboard
+// focus or is about to get it, as [FocusTarget.Focus] asked. A binding that
+// reads it follows it.
+func (t *FocusTarget) Focused() bool { return t.signal().Get() }
+
+// FocusGroup keeps one [FocusTarget] for each key of a set of controls, such as
+// the rows of a list. Keep it in app state. The zero value is ready to use.
 type FocusGroup[K comparable] struct {
-	handles map[K]*ui.Handle
+	targets map[K]*FocusTarget
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// Handle returns the handle for key, creating it on first use. Pass it to a
-// widget's Focus field, or bind it with [ui.Element.Bind].
-func (g *FocusGroup[K]) Handle(key K) *ui.Handle {
-	if h, ok := g.handles[key]; ok {
-		return h
+// Target returns the target for key, creating it on first use. Pass it to a
+// widget's Focus field, or bind it with [FocusTarget.Bind].
+func (g *FocusGroup[K]) Target(key K) *FocusTarget {
+	if t, ok := g.targets[key]; ok {
+		return t
 	}
-	if g.handles == nil {
-		g.handles = map[K]*ui.Handle{}
+	if g.targets == nil {
+		g.targets = map[K]*FocusTarget{}
 	}
-	h := &ui.Handle{}
-	g.handles[key] = h
-	return h
+	t := &FocusTarget{}
+	g.targets[key] = t
+	return t
 }
 
-// Focus requests keyboard focus for the control bound to key. The request
-// waits while the control is not built. It is safe to call from an input
-// callback; the window must be the group's only open window.
-func (g *FocusGroup[K]) Focus(key K) {
-	g.Handle(key).Focus()
-}
+// Focus moves the keyboard focus to the control of key, as [FocusTarget.Focus]
+// does.
+func (g *FocusGroup[K]) Focus(key K) { g.Target(key).Focus() }
 
-// Focused reports whether the control bound to key has keyboard focus in the
-// window of c.
-func (g *FocusGroup[K]) Focused(key K) bool {
-	h, ok := g.handles[key]
-	return ok && h.Focused()
-}
+// Focused reports whether the control of key has the keyboard focus, as
+// [FocusTarget.Focused] does.
+func (g *FocusGroup[K]) Focused(key K) bool { return g.Target(key).Focused() }
 
-// Forget drops the handle of a key whose control is gone for good, such as a
-// removed folder. A key that comes back gets a new handle.
-func (g *FocusGroup[K]) Forget(key K) {
-	delete(g.handles, key)
-}
+// Forget drops the target of a key whose control is gone for good, such as a
+// removed folder. A key that comes back gets a new target.
+func (g *FocusGroup[K]) Forget(key K) { delete(g.targets, key) }
 
 // Shortcut is a key pressed with exactly the given modifiers. The zero value
 // means no shortcut.
@@ -54,41 +74,47 @@ type Shortcut struct {
 	Key  ui.Key
 }
 
-// IsZero reports whether s is no shortcut.
-func (s Shortcut) IsZero() bool { return s.Key == ui.KeyUnknown }
+// IsZero reports whether k is no shortcut.
+func (k Shortcut) IsZero() bool { return k.Key == ui.KeyUnknown }
 
 // Text writes the shortcut as a menu draws it, such as "Ctrl+K", or "" for no
 // shortcut.
-func (s Shortcut) Text() string { return ui.ShortcutText(s.Mods, s.Key) }
+func (k Shortcut) Text() string {
+	if k.IsZero() {
+		return ""
+	}
+	return ui.ShortcutText(k.Mods, k.Key)
+}
 
 // Describe tells assistive technology which key activates e. It returns e
 // unchanged for no shortcut.
-func (s Shortcut) Describe(e ui.Element) ui.Element {
-	if s.IsZero() {
+func (k Shortcut) Describe(e ui.Element) ui.Element {
+	if k.IsZero() {
 		return e
 	}
-	return e.KeyShortcuts(s.Mods, s.Key)
+	return e.KeyShortcuts(k.Mods, k.Key)
 }
 
-// OnWindow runs fn when the shortcut is pressed while focus is anywhere in
-// the window, or nowhere. Call it from the view that builds the control the
-// shortcut stands for.
-func (s Shortcut) OnWindow(fn func()) {
-	c := ui.Current()
-	if s.IsZero() || fn == nil {
+// OnWindow runs fn when the shortcut is pressed while focus is anywhere in the
+// window, or nowhere, for as long as the view calling it lasts.
+func (k Shortcut) OnWindow(fn func()) {
+	if k.IsZero() || fn == nil {
 		return
 	}
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-	c.OnWindowShortcut(s.Mods, s.Key, fn)
+	ui.Shortcut(k.Mods, k.Key, fn)
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// OnHandle runs fn when the shortcut is pressed while the control bound to h,
-// or something inside it, has focus. The control must be built and enabled in
-// the current pass.
-func (s Shortcut) OnHandle(h *ui.Handle, fn func()) {
-	if s.IsZero() || h == nil || fn == nil {
+// OnElement runs fn when the shortcut is pressed while e, or something inside
+// it, has the focus.
+func (k Shortcut) OnElement(e ui.Element, fn func()) {
+	if k.IsZero() || fn == nil {
 		return
 	}
-	h.OnShortcut(s.Mods, s.Key, fn)
+	e.OnShortcut(k.Mods, k.Key, fn)
+}
+
+// whileEnabled is OnWindow while enabled holds. Otherwise the key is left to
+// whatever else wants it.
+func (k Shortcut) whileEnabled(enabled func() bool, fn func()) {
+	ui.Show(ui.NewMemo(enabled), func() { k.OnWindow(fn) })
 }

@@ -12,16 +12,18 @@ import (
 )
 
 type titleBarApp struct {
-	spec    TitleBarSpec
-	actions []string
+	revision
+	maximized bool
+	spec      TitleBarSpec
+	actions   []string
 }
 
 func newTitleBarApp(maximized bool) *titleBarApp {
-	a := &titleBarApp{}
+	a := &titleBarApp{maximized: maximized}
 	a.spec = TitleBarSpec{
 		ID:         "title",
-		Title:      "Mail",
-		Maximized:  maximized,
+		Title:      Fixed("Mail"),
+		Maximized:  following(&a.revision, func() bool { return a.maximized }),
 		OnMinimize: func() { a.actions = append(a.actions, "minimize") },
 		OnMaximize: func() { a.actions = append(a.actions, "maximize") },
 		OnRestore:  func() { a.actions = append(a.actions, "restore") },
@@ -31,7 +33,6 @@ func newTitleBarApp(maximized bool) *titleBarApp {
 }
 
 func (a *titleBarApp) view() {
-	theme.Install(false)
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		TitleBar(a.spec)
 		ui.Text("Workspace")
@@ -42,7 +43,7 @@ func TestTitleBarIsAChromeStripWithCaptionButtonsAtTheTopRight(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := newTitleBarApp(false)
-		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
+		tt := newTester(t, app.view, 900, 300, a.options())
 
 		bar := mustRole(t, tt, ui.RoleBanner, "Window title bar").Bounds
 		if !approx(bar.H, a.scaled(theme.TitleBarHeight), 1) {
@@ -74,7 +75,7 @@ func TestTitleBarIsAChromeStripWithCaptionButtonsAtTheTopRight(t *testing.T) {
 
 func TestTitleBarButtonsHaveNamesAndTooltips(t *testing.T) {
 	app := newTitleBarApp(false)
-	tt := ui.NewTester(app.view, 900, 300)
+	tt := newTester(t, app.view, 900, 300)
 	for _, name := range []string{"Minimize", "Maximize", "Close"} {
 		info := mustRole(t, tt, ui.RoleButton, name)
 		if info.Description != name {
@@ -102,7 +103,7 @@ func TestTitleBarButtonsRunTheWindowActions(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newTitleBarApp(tc.maximized)
-			tt := ui.NewTester(app.view, 900, 300)
+			tt := newTester(t, app.view, 900, 300)
 			if err := tt.Click(tc.click); err != nil {
 				t.Fatal(err)
 			}
@@ -115,22 +116,22 @@ func TestTitleBarButtonsRunTheWindowActions(t *testing.T) {
 
 func TestTitleBarMaximizeButtonBecomesRestoreWhileMaximized(t *testing.T) {
 	app := newTitleBarApp(false)
-	tt := ui.NewTester(app.view, 900, 300)
-	if _, ok := tt.Access("Restore"); ok {
+	tt := newTester(t, app.view, 900, 300)
+	if _, ok := tt.AccessNamed("Restore"); ok {
 		t.Fatal("a restored window offers Restore")
 	}
-	app.spec.Maximized = true
-	tt.Frame()
-	if _, ok := tt.Access("Maximize"); ok {
+	app.maximized = true
+	app.commit(tt)
+	if _, ok := tt.AccessNamed("Maximize"); ok {
 		t.Error("a maximized window still offers Maximize")
 	}
 	restore := mustRole(t, tt, ui.RoleButton, "Restore")
 	if restore.Description != "Restore" {
 		t.Errorf("Restore tooltip = %q", restore.Description)
 	}
-	app.spec.Maximized = false
-	tt.Frame()
-	if _, ok := tt.Access("Maximize"); !ok {
+	app.maximized = false
+	app.commit(tt)
+	if _, ok := tt.AccessNamed("Maximize"); !ok {
 		t.Error("Maximize did not come back")
 	}
 }
@@ -151,19 +152,19 @@ func glyphPixels(tt *ui.Tester, r ui.Rect) []color.RGBA {
 func TestTitleBarMaximizeButtonDrawsTheRestoreGlyphWhileMaximized(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		app := newTitleBarApp(false)
-		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
+		tt := newTester(t, app.view, 900, 300, a.options())
 		button := mustRole(t, tt, ui.RoleButton, "Maximize").Bounds
 		maximize := glyphPixels(tt, button)
 
-		app.spec.Maximized = true
-		tt.Frame()
+		app.maximized = true
+		app.commit(tt)
 		restore := glyphPixels(tt, mustRole(t, tt, ui.RoleButton, "Restore").Bounds)
 		if slices.Equal(maximize, restore) {
 			t.Error("a maximized window draws the same glyph as a restored one, want the Restore glyph")
 		}
 
-		app.spec.Maximized = false
-		tt.Frame()
+		app.maximized = false
+		app.commit(tt)
 		if !slices.Equal(maximize, glyphPixels(tt, button)) {
 			t.Error("restoring the window did not bring the Maximize glyph back")
 		}
@@ -174,7 +175,7 @@ func TestTitleBarCloseAloneTurnsRedOnHover(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := newTitleBarApp(false)
-		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
+		tt := newTester(t, app.view, 900, 300, a.options())
 
 		closeBtn := mustRole(t, tt, ui.RoleButton, "Close").Bounds
 		minimize := mustRole(t, tt, ui.RoleButton, "Minimize").Bounds
@@ -183,11 +184,11 @@ func TestTitleBarCloseAloneTurnsRedOnHover(t *testing.T) {
 		x, y := cornerOf(closeBtn)
 		assertColor(t, "close at rest", pixelAt(tt, x, y), p.Chrome)
 
-		tt.Move(center(closeBtn))
+		tt.MoveTo(center(closeBtn))
 		tt.Frame()
 		assertColor(t, "close on hover", pixelAt(tt, x, y), p.CaptionClose)
 
-		tt.Move(center(minimize))
+		tt.MoveTo(center(minimize))
 		tt.Frame()
 		mx, my := cornerOf(minimize)
 		assertColor(t, "minimize on hover is a neutral wash", pixelAt(tt, mx, my), p.Active.Over(p.Chrome))
@@ -199,9 +200,9 @@ func TestTitleBarCloseGlyphIsWhiteOnTheRedHover(t *testing.T) {
 	forEachAppearance(t, func(t *testing.T, a appearance) {
 		p := a.palette()
 		app := newTitleBarApp(false)
-		tt := ui.NewTesterWith(app.view, 900, 300, a.options())
+		tt := newTester(t, app.view, 900, 300, a.options())
 		closeBtn := mustRole(t, tt, ui.RoleButton, "Close").Bounds
-		tt.Move(center(closeBtn))
+		tt.MoveTo(center(closeBtn))
 		tt.Frame()
 		if got := lighterPixels(tt, closeBtn, p.CaptionClose); got == 0 {
 			t.Error("the close glyph draws no lighter pixel on the red hover")
@@ -211,7 +212,7 @@ func TestTitleBarCloseGlyphIsWhiteOnTheRedHover(t *testing.T) {
 
 func TestTitleBarIsReachableByKeyboardInOrder(t *testing.T) {
 	app := newTitleBarApp(false)
-	tt := ui.NewTester(app.view, 900, 300)
+	tt := newTester(t, app.view, 900, 300)
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Minimize") {
 		t.Fatalf("first Tab should reach Minimize")
@@ -234,16 +235,15 @@ func TestTitleBarIsReachableByKeyboardInOrder(t *testing.T) {
 func TestTitleBarLeadingControlSitsBeforeTheTitleAndRuns(t *testing.T) {
 	var toggled int
 	view := func() {
-		theme.Install(false)
 		TitleBar(TitleBarSpec{
 			ID:    "title",
-			Title: "Mail",
+			Title: Fixed("Mail"),
 			Leading: func() {
-				GlassIconButton(GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon, OnClick: func() { toggled++ }})
+				GlassIconButton(Fixed(GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon, OnClick: func() { toggled++ }}))
 			},
 		})
 	}
-	tt := ui.NewTester(view, 900, 300)
+	tt := newTester(t, view, 900, 300)
 	toggle := mustRole(t, tt, ui.RoleButton, "Hide sidebar").Bounds
 	title, ok := tt.Find("Mail")
 	if !ok || title.X < toggle.X+toggle.W {
@@ -251,5 +251,57 @@ func TestTitleBarLeadingControlSitsBeforeTheTitleAndRuns(t *testing.T) {
 	}
 	if err := tt.Click("Hide sidebar"); err != nil || toggled != 1 {
 		t.Fatalf("click leading control: err=%v, ran %d times", err, toggled)
+	}
+}
+
+func TestTitleBarAsksAgainWhetherTheWindowIsMaximizedAsItIsResized(t *testing.T) {
+	maximized := false
+	tt := newTester(t, func() {
+		TitleBar(TitleBarSpec{ID: "title", Title: Fixed("Mail"), Maximized: func() bool { return maximized }})
+	}, 900, 300)
+	mustRole(t, tt, ui.RoleButton, "Maximize")
+	maximized = true
+	tt.Resize(1280, 800)
+	mustRole(t, tt, ui.RoleButton, "Restore")
+}
+
+func TestTitleBarDragsTheWindowByItsEmptySpaceOnly(t *testing.T) {
+	tt := newTester(t, newTitleBarApp(false).view, 900, 300)
+	maximize := mustRole(t, tt, ui.RoleButton, "Maximize").Bounds
+	if !tt.DragRegionAt(ui.Point{X: 450, Y: 20}) {
+		t.Error("the empty bar does not drag the window")
+	}
+	if tt.DragRegionAt(center(maximize)) {
+		t.Error("a caption button drags the window")
+	}
+	tt.ClickCount(ui.Point{X: 450, Y: 20}, 2)
+	if tt.TitleBarDoubleClicks() != 1 {
+		t.Errorf("a double click on the bar reached the window %d times, want 1", tt.TitleBarDoubleClicks())
+	}
+	if got := tt.MaximizeButton(); got != maximize {
+		t.Errorf("the window's maximize button is at %v, want %v", got, maximize)
+	}
+}
+
+func TestTitleBarTitleTakesTheRoomOfALeadingControlThatGoes(t *testing.T) {
+	hide := ui.NewSignal(false)
+	tt := newTester(t, func() {
+		TitleBar(TitleBarSpec{
+			ID: "title", Title: Fixed("Mail"),
+			Leading:     func() { GlassIconButton(Fixed(GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon})) },
+			HideLeading: hide.Get,
+		})
+	}, 900, 300)
+	leading := mustRole(t, tt, ui.RoleButton, "Hide sidebar").Bounds
+	if title := mustRole(t, tt, ui.RoleText, "Mail").Bounds; !approx(title.X-(leading.X+leading.W), theme.SpaceS, 1) {
+		t.Errorf("the title is at %v beside a control at %v, want %v px between them", title, leading, theme.SpaceS)
+	}
+	hide.Set(true)
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Hide sidebar"); ok {
+		t.Error("the leading control stayed")
+	}
+	if title := mustRole(t, tt, ui.RoleText, "Mail").Bounds; !approx(title.X, theme.SpaceXL-theme.SpaceXS, 1) {
+		t.Errorf("the title is at x=%v, want it back at the window's edge", title.X)
 	}
 }

@@ -7,8 +7,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
@@ -167,43 +168,49 @@ func truncateStart(s string, limit int) string {
 // bottom left of the pane it is built in: a glyph, the quiet scheme, the host
 // in strong text and the quiet path. Build it as the last child of a pane while
 // a link is hovered or focused, so it floats over the content.
-func LinkStatusPill(id string, link LinkPreview) ui.Element {
+func LinkStatusPill(id string, link func() LinkPreview) ui.Element {
 	p := theme.Of()
-	glyph := icons.Link
-	if link.Scheme == "mailto:" {
-		glyph = icons.Envelope
-	}
-	quiet := func(s string, shrink float32) {
-		if s != "" {
-			// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s).Style(style.SingleLine(true), style.Shrink(shrink), style.MinWidth(0), style.FontSize(theme.Caption()), style.TextColor(p.TextSubtle))
-		}
-	}
-	// TODO(mygo 1.0): .Background(p.Glass.Menu) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Glass.Edge) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Shadow(p.ShadowKey) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return ui.Row().Key(id).
-		Style(style.Position(style.Absolute), style.Left(linkPillInset), style.Bottom(linkPillInset), style.Height(theme.Scaled(linkPillHeight)), style.MaxWidth(theme.Scaled(linkPillMaxWidth)), style.Align(style.Center), style.Gap(theme.SpaceS), style.PaddingStart(theme.SpaceS+theme.SpaceXXS), style.PaddingEnd(14), style.Background(p.Glass.Menu), style.BorderWidth(1), style.BorderColor(p.Glass.Edge), style.Radius(theme.RadiusPill), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: -4, Color: p.ShadowKey})).
 		Role(ui.RoleGroup).
-		Label("Link destination " + link.String()).
+		Label(func() string { return "Link destination " + link().String() }).
+		Style(
+			s.Position(s.Absolute), s.Left(linkPillInset), s.Bottom(linkPillInset),
+			s.Height(theme.Length(linkPillHeight)), s.MaxWidth(theme.Length(linkPillMaxWidth)),
+			s.Align(s.Center), s.Gap(theme.SpaceS),
+			s.PaddingStart(theme.SpaceS+theme.SpaceXXS), s.PaddingEnd(14),
+			s.Background(p.Glass.Menu), s.BorderWidth(1), s.BorderColor(p.Glass.Edge),
+			s.Radius(theme.RadiusPill), s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -4, Color: p.ShadowKey}),
+		).
 		Children(func() {
-			// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(glyph).Style(style.FontSize(theme.Scaled(linkPillGlyphSize)), style.TextColor(p.TextSubtle))
-			ui.Row().Key("url").Style(style.MinWidth(0)).Children(func() {
-				// The scheme keeps its width and the path yields first, so a
-				// long link never pushes the real host out of view. The host
-				// and the path share a row that takes whatever the scheme
-				// leaves. The host never shrinks, so the path gives up all the
-				// room it has before the host loses any. It is capped at the
-				// row's width, though, so a host too wide even with no path
-				// is cut at its start, never at its end, and its registrable
-				// domain stays visible.
-				quiet(link.Scheme, 0)
-				ui.Row().Key("host-and-path").Style(style.MinWidth(0), style.Shrink(1)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(link.Host).Style(style.SingleLine(true), style.NoShrink(true), style.MaxWidth(style.Percent(100)), style.FontSize(theme.Caption()), style.TextColor(p.Text), style.FontWeight(style.Bold)).TruncateStart()
-					quiet(link.Path, 1)
-				})
-			})
+			ui.Icon(func() *ui.SVG { return link().glyph() }).
+				Style(s.FontSize(theme.Length(linkPillGlyphSize)), s.TextColor(p.TextSubtle))
+			ui.Row().Style(s.MinWidth(0)).Children(func() { linkDestination(link) })
 		})
+}
+
+func (l LinkPreview) glyph() *ui.SVG {
+	if l.Scheme == "mailto:" {
+		return icons.Envelope
+	}
+	return icons.Link
+}
+
+// linkDestination builds the text of a link. The scheme keeps its width and the
+// path yields first, so a long link never pushes the real host out of view. The
+// host and the path share a row that takes whatever the scheme leaves. The host
+// never shrinks, so the path gives up all the room it has before the host loses
+// any. It is capped at the row's width, though, so a host too wide even with no
+// path is cut at its start, never at its end, and its registrable domain stays
+// visible.
+func linkDestination(link func() LinkPreview) {
+	p := theme.Of()
+	line := s.Of(s.SingleLine(true), s.FontSize(theme.Caption))
+	quiet := s.Of(line, s.MinWidth(0), s.TextColor(p.TextSubtle))
+	optionalText(func() string { return link().Scheme }, quiet, s.NoShrink(true))
+	ui.Row().Style(s.MinWidth(0), s.Shrink(1)).Children(func() {
+		ui.Text(func() string { return link().Host }).
+			TruncateStart().
+			Style(line, s.NoShrink(true), s.MaxWidth(s.Fill), s.TextColor(p.Text), s.FontWeight(s.Bold))
+		optionalText(func() string { return link().Path }, quiet, s.Shrink(1))
+	})
 }

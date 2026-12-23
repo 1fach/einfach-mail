@@ -1,8 +1,9 @@
 package components
 
 import (
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/theme"
 )
@@ -79,14 +80,14 @@ type ListBoxSpec struct {
 // ListBox builds a listbox container. Build its options inside options with
 // [ListOption]. Exactly one option, the selected one, should be a tab stop, so
 // that Tab enters and leaves the list once and the arrows move within it.
-func ListBox(s ListBoxSpec, options func()) ui.Element {
-	box := ui.Column().Key(s.ID).
-		Style(style.Gap(theme.SpaceXXS)).
+func ListBox(spec ListBoxSpec, options func()) ui.Element {
+	box := ui.Column().Key(spec.ID).
 		Role(ui.RoleListBox).
-		Label(s.Label)
-	if s.OnNavigate != nil {
+		Label(spec.Label).
+		Style(s.Gap(theme.SpaceXXS))
+	if spec.OnNavigate != nil {
 		for _, binding := range listKeys {
-			box.OnShortcut(0, binding.key, func() { s.OnNavigate(binding.move) })
+			box.OnShortcut(0, binding.key, func() { spec.OnNavigate(binding.move) })
 		}
 	}
 	return box.Children(options)
@@ -96,72 +97,71 @@ func ListBox(s ListBoxSpec, options func()) ui.Element {
 // options that carry a tint of their own, such as the bars of a calendar.
 type OptionFill struct {
 	// Rest is the fill at rest and Hover the fill under the pointer.
-	Rest, Hover style.Color
+	Rest, Hover s.Color
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // ListOptionSpec describes one option of a listbox.
 type ListOptionSpec struct {
 	// ID is unique among the options and keys their state, so it must
 	// follow the item, not its position.
 	ID any
-	// Label names the option. Leave it empty to name the option by the text
+	// Label names the option. Leave it nil to name the option by the text
 	// its content shows.
-	Label string
+	Label func() string
 	// Index is the zero-based position of the option and Count the number
 	// of options in the listbox, as assistive technology reads them.
-	Index, Count int
+	Index, Count func() int
 	// Selected marks the chosen option.
-	Selected bool
+	Selected func() bool
 	// TabStop makes the option a stop of Tab. Set it on the selected
 	// option, or on the first when nothing is selected.
-	TabStop bool
+	TabStop func() bool
 	// Fill overrides the unselected fills. Nil uses the theme's list fills.
 	Fill *OptionFill
-	// Focus is an optional handle owned by the caller.
-	Focus *ui.Handle
+	// Focus is an optional target owned by the caller.
+	Focus *FocusTarget
 	// OnActivate runs on a click, Enter or Space.
 	OnActivate func()
+}
+
+func (o ListOptionSpec) fill(p theme.Palette) OptionFill {
+	if o.Fill != nil {
+		return *o.Fill
+	}
+	return OptionFill{Rest: s.Transparent, Hover: p.ListHover}
 }
 
 // ListOption builds a full-width, rounded option row with the option role, its
 // place in the set and its selected state. The selected option has the list's
 // active fill; an unselected one has its rest fill and a hover fill. Focus
 // rings sit inside the row, so a list that clips its rows still shows them.
-func ListOption(s ListOptionSpec, content func()) ui.Element {
+func ListOption(spec ListOptionSpec, content func()) ui.Element {
 	p := theme.Of()
-	row := ui.ButtonBase().Key(s.ID).
+	fill := spec.fill(p)
+	row := ui.ButtonBase().Key(spec.ID).
 		Role(ui.RoleOption).
-		PositionInSet(s.Index+1, s.Count).
-		AccessSelected(s.Selected).
-		TabStop(s.TabStop).
-		Style(style.Radius(theme.RadiusControl), style.Padding(theme.SpaceS, theme.SpaceM), style.Gap(theme.SpaceM)).
-		FocusRingOffset(-theme.FocusRingWidth)
-	if s.Label != "" {
-		row.Label(s.Label)
+		AccessSelected(orZero(spec.Selected)).
+		FocusRingOffset(-theme.FocusRingWidth).
+		Style(
+			s.Radius(theme.RadiusControl), s.Padding(theme.SpaceS, theme.SpaceM), s.Gap(theme.SpaceM),
+			s.Background(fill.Rest), s.Hover(s.Background(fill.Hover)),
+			s.When(orZero(spec.Selected), steady(s.Background(p.ListActive))),
+		)
+	if spec.Label != nil {
+		row.Label(spec.Label)
 	}
-	if s.Focus != nil {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		row.Bind(s.Focus)
+	if spec.OnActivate != nil {
+		row.OnClick(spec.OnActivate)
 	}
-	rest, hover := style.Transparent, p.ListHover
-	if s.Fill != nil {
-		rest, hover = s.Fill.Rest, s.Fill.Hover
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case s.Selected:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.ListActive)
-	case row.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(hover)
-	default:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(rest)
-	}
-	if s.OnActivate != nil {
-		row.OnClick(s.OnActivate)
-	}
+	spec.Focus.Bind(row)
+	follow(orZero(spec.TabStop), func(stop bool) { row.TabStop(stop) })
+	follow(spec.place, func(at optionPlace) { row.PositionInSet(at.position, at.count) })
 	return row.Children(content)
+}
+
+// optionPlace is the place of an option in its set, counting from 1.
+type optionPlace struct{ position, count int }
+
+func (o ListOptionSpec) place() optionPlace {
+	return optionPlace{position: get(o.Index) + 1, count: get(o.Count)}
 }

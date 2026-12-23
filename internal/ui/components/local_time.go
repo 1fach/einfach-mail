@@ -32,9 +32,9 @@ func (d Date) weekday() time.Weekday {
 }
 
 // LocalClock is the local calendar a person reads dates in: a time zone and
-// the moment that counts as now in it. Build one for each frame and pass it to
-// the code that formats dates, so labels such as "Today" are right in a window
-// that stays open past midnight and tests need no real clock.
+// the moment that counts as now in it. Read one in each binding that formats
+// dates ([ClockOf]), so labels such as "Today" are right in a window that stays
+// open past midnight and tests need no real clock.
 type LocalClock struct {
 	zone   *time.Location
 	pinned time.Time
@@ -54,15 +54,38 @@ func ClockAt(zone *time.Location, now time.Time) LocalClock {
 	return LocalClock{zone: zone, pinned: now}
 }
 
-// ClockOf returns a clock in zone pinned to the view's current time
-// (Context.Now), which a headless tester moves with Advance, and writing times
-// in the region's hour cycle (RegionOf). It keeps the time and the cycle, not
-// the context.
-func ClockOf(zone *time.Location) LocalClock {
+// ClockOf returns the clock of the window in zone: its current time
+// (Context.Now), which a headless tester moves with Advance, and the hour cycle
+// of its region ([RegionOf]). Call ClockOf once in a view and the function it
+// returns in bindings, which then run again at midnight and when the region
+// changes, for as long as the view lasts.
+func ClockOf(zone *time.Location) func() LocalClock {
 	c := ui.Current()
-	clock := ClockAt(zone, c.Now())
-	clock.hourCycle = RegionOf().HourCycle
-	return clock
+	follow := wakeAfter(func() time.Duration { return ClockAt(zone, c.Now()).UntilNextDay() })
+	return func() LocalClock {
+		follow()
+		clock := ClockAt(zone, c.Now())
+		clock.hourCycle = RegionOf().HourCycle
+		return clock
+	}
+}
+
+// wakeAfter returns a function that a binding calls to run again once the time
+// that wait gives has passed, and then again each time. wait is followed, and 0
+// or less stops the wait. The timer goes with the view that made it.
+func wakeAfter(wait func() time.Duration) (follow func()) {
+	c := ui.Current()
+	woken := ui.NewSignal(0)
+	remaining := func() time.Duration {
+		woken.Get()
+		return wait()
+	}
+	ui.WatchFunc(remaining, func(d, _ time.Duration) {
+		if d > 0 {
+			ui.OnCleanup(c.After(d, func() { woken.Set(woken.Peek() + 1) }))
+		}
+	}, nil)
+	return func() { woken.Get() }
 }
 
 // Zone returns the clock's time zone.
@@ -85,8 +108,6 @@ func (k LocalClock) Now() time.Time {
 func (k LocalClock) Today() Date { return DateOf(k.Now()) }
 
 // UntilNextDay returns how long until the date that counts as today changes.
-// A view that shows day labels passes it to Context.After, so the labels are
-// rebuilt at midnight.
 func (k LocalClock) UntilNextDay() time.Duration {
 	now := k.Now()
 	next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, k.Zone())

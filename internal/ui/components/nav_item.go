@@ -3,8 +3,9 @@ package components
 import (
 	"fmt"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/theme"
 )
@@ -18,19 +19,18 @@ const (
 	maxShownUnread = 999
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // NavItemSpec describes one destination or action in the navigation pane.
 type NavItemSpec struct {
 	// ID is unique among the items of a pane. It keys the item's state.
 	ID string
 	// Label names the item. It is its text, and for an icon-only item its
 	// accessible name and tooltip.
-	Label string
+	Label func() string
 	// Icon leads the label. It is optional for a labeled item.
 	Icon *ui.SVG
 	// IconColor tints the icon, such as a folder's hue. The zero color keeps
 	// the text color.
-	IconColor style.Color
+	IconColor s.Color
 	// IconOnly shows only the icon, for the rail. The unread count is not
 	// shown, because an icon-only item has no room for it.
 	IconOnly bool
@@ -38,39 +38,57 @@ type NavItemSpec struct {
 	// it is the current one. An item that is not a destination is a plain
 	// action, such as the pane toggle.
 	Destination bool
-	Selected    bool
+	Selected    func() bool
 	// UnreadCount is shown after the label when above 0. The accessible
 	// name carries the exact number, as in "Inbox, 12 unread".
-	UnreadCount int
+	UnreadCount func() int
 	// Unavailable, when not empty, disables the item and is its tooltip.
-	Unavailable string
-	// Focus is an optional handle owned by the caller, so it can focus the
+	Unavailable func() string
+	// Focus is an optional target owned by the caller, so it can focus the
 	// item and read whether the item has focus.
-	Focus *ui.Handle
+	Focus *FocusTarget
 	// OnClick runs when the item is activated by pointer or keyboard.
 	OnClick func()
 }
 
 // accessibleLabel returns the name assistive technology reads: the label, plus
 // the exact unread count when the item shows one.
-func (s NavItemSpec) accessibleLabel() string {
-	if s.shownUnread() == 0 {
-		return s.Label
+func (n NavItemSpec) accessibleLabel() string {
+	if unread := n.shownUnread(); unread > 0 {
+		return fmt.Sprintf("%s, %d unread", get(n.Label), unread)
 	}
-	return fmt.Sprintf("%s, %d unread", s.Label, s.UnreadCount)
+	return get(n.Label)
 }
 
 // shownUnread is the unread count when the item shows one.
-func (s NavItemSpec) shownUnread() int {
-	if s.IconOnly || s.UnreadCount <= 0 {
+func (n NavItemSpec) shownUnread() int {
+	if n.IconOnly {
 		return 0
 	}
-	return s.UnreadCount
+	return max(get(n.UnreadCount), 0)
 }
 
-// unreadText returns the unread count as an item shows it: the number, or
-// "999+" above 999.
+// tooltip says why the item is unavailable, or names an icon-only one.
+func (n NavItemSpec) tooltip() string {
+	if why := get(n.Unavailable); why != "" {
+		return why
+	}
+	if n.IconOnly {
+		return get(n.Label)
+	}
+	return ""
+}
+
+func (n NavItemSpec) current() bool { return n.Destination && get(n.Selected) }
+
+func (n NavItemSpec) unavailable() bool { return get(n.Unavailable) != "" }
+
+// unreadText returns the unread count as an item shows it: the number, "999+"
+// above 999, or "" for none.
 func unreadText(count int) string {
+	if count <= 0 {
+		return ""
+	}
 	if count > maxShownUnread {
 		return "999+"
 	}
@@ -82,64 +100,55 @@ func unreadText(count int) string {
 // with the fill alone. The pill ignores the pointer, so clicks reach the
 // button beneath it. A selected destination reports itself as the current
 // page to assistive technology.
-func NavItem(s NavItemSpec) ui.Element {
+func NavItem(spec NavItemSpec) ui.Element {
 	p := theme.Of()
-	btn := ui.ButtonBase().Key(s.ID).
-		Label(s.accessibleLabel()).
-		Style(style.Height(theme.Scaled(navItemHeight)), style.Radius(theme.RadiusControl), style.Padding(0, theme.SpaceS, 0, theme.SpaceS), style.Gap(theme.SpaceM)).
-		Disabled(s.Unavailable != "")
-	if s.Focus != nil {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		btn.Bind(s.Focus)
+	btn := ui.ButtonBase().Key(spec.ID).
+		Label(spec.accessibleLabel).
+		Tooltip(spec.tooltip).
+		Disabled(spec.unavailable).
+		Style(
+			s.Height(theme.Length(navItemHeight)), s.Radius(theme.RadiusControl),
+			s.Padding(0, theme.SpaceS), s.Gap(theme.SpaceM),
+			s.Hover(s.Background(p.ListHover)),
+			s.When(spec.current, steady(s.Background(p.ListActive))),
+		)
+	if spec.OnClick != nil {
+		btn.OnClick(spec.OnClick)
 	}
-	if s.Destination && s.Selected {
-		btn.Current(ui.CurrentPage)
-	}
-	switch {
-	case s.Unavailable != "":
-		btn.Tooltip(s.Unavailable)
-	case s.IconOnly:
-		btn.Tooltip(s.Label)
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case s.Destination && s.Selected:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(p.ListActive)
-	case btn.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(p.ListHover)
-	}
-	if s.OnClick != nil {
-		btn.OnClick(s.OnClick)
-	}
-	return btn.Children(func() { navItemContent(s, p) })
+	spec.Focus.Bind(btn)
+	currentPage(btn, spec.current)
+	return btn.Children(func() {
+		if spec.IconOnly {
+			navItemIcon(spec, s.Margin(0, s.AutoMargin))
+			return
+		}
+		ui.Show(spec.current, navItemPill)
+		navItemIcon(spec, navIconTint(spec.IconColor))
+		ui.Text(orZero(spec.Label)).Style(s.SingleLine(true), s.Grow(1))
+		optionalText(func() string { return unreadText(spec.shownUnread()) },
+			s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+	})
 }
 
-func navItemContent(s NavItemSpec, p theme.Palette) {
-	current := s.Destination && s.Selected
-	if current && !s.IconOnly {
-		// TODO(mygo 1.0): .Background(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().
-			Style(style.Position(style.Absolute), style.Left(0), style.Top(theme.Scaled(navItemHeight-navPillHeight)/2), style.Width(navPillWidth), style.Height(theme.Scaled(navPillHeight)), style.Radius(theme.RadiusPill), style.Background(p.Primary)).
-			PassThrough(true)
+func navItemIcon(spec NavItemSpec, look s.Attr) {
+	if spec.Icon != nil {
+		ui.Icon(spec.Icon).Style(s.FontSize(theme.Subtitle), look)
 	}
-	if s.IconOnly {
-		if s.Icon != nil {
-			ui.Icon(s.Icon).Style(style.FontSize(theme.Subtitle()), style.Margin(0, style.AutoMargin))
-		}
-		return
+}
+
+// navIconTint colors an icon, or keeps the text color for the zero color.
+func navIconTint(tint s.Color) s.Attr {
+	if !tint.IsSet() {
+		return s.Of()
 	}
-	if s.Icon != nil {
-		icon := ui.Icon(s.Icon).Style(style.FontSize(theme.Subtitle()))
-		if s.IconColor != (style.Color{}) {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			icon.TextColor(s.IconColor)
-		}
-	}
-	ui.Text(s.Label).Style(style.SingleLine(true), style.Grow(1))
-	if n := s.shownUnread(); n > 0 {
-		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(unreadText(n)).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-	}
+	return s.TextColor(tint)
+}
+
+// navItemPill draws the accent pill at the start of the current item.
+func navItemPill() {
+	ui.Box().PassThrough(true).Style(
+		s.Position(s.Absolute), s.Left(0), s.Top(theme.Length((navItemHeight-navPillHeight)/2)),
+		s.Width(navPillWidth), s.Height(theme.Length(navPillHeight)),
+		s.Radius(theme.RadiusPill), s.Background(theme.Of().Primary),
+	)
 }

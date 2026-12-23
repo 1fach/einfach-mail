@@ -1,11 +1,14 @@
 package components
 
 import (
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/theme"
 )
+
+const categoryDotSize float32 = 8
 
 // CategoryChipSpec describes one category label.
 type CategoryChipSpec struct {
@@ -18,16 +21,19 @@ type CategoryChipSpec struct {
 // CategoryChip builds a small pill with a color dot and the category name. The
 // name is the chip's accessible text, and the dot is a decoration, so color is
 // never the only carrier of the category.
-func CategoryChip(s CategoryChipSpec) ui.Element {
-	// TODO(mygo 1.0): .Background(s.Colors.Fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(s.Colors.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func CategoryChip(spec CategoryChipSpec) ui.Element {
 	return ui.Row().
-		Style(style.Align(style.Center), style.Gap(theme.SpaceXS), style.Padding(theme.SpaceXXS, theme.SpaceS), style.Radius(theme.RadiusPill), style.Background(s.Colors.Fill), style.BorderWidth(1), style.BorderColor(s.Colors.Border), style.NoShrink(true)).
+		Style(
+			s.Align(s.Center), s.NoShrink(true),
+			s.Gap(theme.SpaceXS), s.Padding(theme.SpaceXXS, theme.SpaceS),
+			s.Radius(theme.RadiusPill), s.Background(spec.Colors.Fill),
+			s.BorderWidth(1), s.BorderColor(spec.Colors.Border),
+		).
 		Children(func() {
-			// TODO(mygo 1.0): .Background(s.Colors.Dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(8), style.Height(8), style.Radius(theme.RadiusPill), style.Background(s.Colors.Dot), style.NoShrink(true))
-			// TODO(mygo 1.0): .TextColor(s.Colors.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s.Label).
-				Style(style.FontSize(theme.Caption()), style.TextColor(s.Colors.Text), style.SingleLine(true))
+			ui.Box().Style(
+				s.Width(categoryDotSize), s.Height(categoryDotSize), s.NoShrink(true),
+				s.Radius(theme.RadiusPill), s.Background(spec.Colors.Dot),
+			)
+			ui.Text(spec.Label).Style(s.FontSize(theme.Caption), s.TextColor(spec.Colors.Text), s.SingleLine(true))
 		})
 }

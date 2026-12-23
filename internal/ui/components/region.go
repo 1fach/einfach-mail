@@ -8,11 +8,10 @@ import (
 // RegionOf returns the regional formats the window writes dates and times in,
 // as MyGo's own date and time pickers read them: the user's first weekday and
 // hour cycle, or those CLDR gives the window's language where the system names
-// none. Read it each frame, so a change in the system's settings shows.
+// none. Read it in a binding, which follows the system's settings.
 func RegionOf() i18n.Region {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Region() returns a ui.Reader[i18n.Region] in 1.0: read it with Get in a binding to follow it
-	region := c.Region()
+	region := c.Region().Get()
 	if region.HourCycle == 12 || region.HourCycle == 24 {
 		return region
 	}

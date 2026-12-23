@@ -17,22 +17,20 @@ type cardApp struct {
 }
 
 func (a *cardApp) view() {
-	theme.Install(false)
 	ui.Column().Style(s.Padding(theme.SpaceL)).Children(func() {
 		spec := SettingsCardSpec{
 			ID:          "motion",
 			Title:       "Reduce motion",
-			Description: a.description,
+			Description: Fixed(a.description),
 			Trailing: func() {
-				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep a.reduceMotion in a *ui.Signal and pass it
-				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-				ui.Switch(&a.reduceMotion).Key("switch").Label("Reduce motion switch")
+				on := ui.NewSignal(a.reduceMotion)
+				ui.Watch(on.Get, func(now, _ bool) { a.reduceMotion = now })
+				ui.Switch(on, "").Key("switch").Label("Reduce motion switch")
 			},
 			Rows: a.body,
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.leading {
-			spec.Leading = func() { ui.Icon(testIcon).Style(s.FontSize(theme.Subtitle())) }
+			spec.Leading = func() { ui.Icon(testIcon).Style(s.FontSize(theme.Subtitle)) }
 		}
 		SettingsCard(spec)
 	})
@@ -40,7 +38,7 @@ func (a *cardApp) view() {
 
 func TestSettingsCardGroupsItsTitleDescriptionAndControl(t *testing.T) {
 	app := &cardApp{description: "Turns off animation", leading: true}
-	tt := ui.NewTester(app.view, 800, 400)
+	tt := newTester(t, app.view, 800, 400)
 	card, ok := tt.AccessByRole(ui.RoleGroup, "Reduce motion")
 	if !ok {
 		t.Fatalf("no group named by the card title; texts %q", tt.Texts())
@@ -69,7 +67,7 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 	app := &cardApp{description: "Turns off animation"}
 	tests := []struct {
 		name      string
-		width     int
+		width     float32
 		wantBelow bool
 	}{
 		{name: "wide", width: 800, wantBelow: false},
@@ -77,15 +75,15 @@ func TestSettingsCardWrapsTheTrailingControlBelowTheTextWhenNarrow(t *testing.T)
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(app.view, tc.width, 400)
+			tt := newTester(t, app.view, tc.width, 400)
 			title := mustRole(t, tt, ui.RoleText, "Reduce motion").Bounds
 			toggle := mustAccess(t, tt, "Reduce motion switch").Bounds
 			below := toggle.Y >= title.Y+title.H
 			if below != tc.wantBelow {
 				t.Errorf("control %v relative to title %v: below = %v, want %v", toggle, title, below, tc.wantBelow)
 			}
-			if toggle.X+toggle.W > float32(tc.width) {
-				t.Errorf("the control overflows a %d px window: %v", tc.width, toggle)
+			if toggle.X+toggle.W > tc.width {
+				t.Errorf("the control overflows a %v px window: %v", tc.width, toggle)
 			}
 		})
 	}
@@ -95,13 +93,12 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
 		view := func() {
-			theme.Install(false)
 			SettingsCard(SettingsCardSpec{ID: "card", Title: "Account", Rows: []func(){
 				func() { ui.Text("First row") },
 				func() { ui.Text("Second row") },
 			}})
 		}
-		tt := ui.NewTesterWith(view, 600, 400, ui.TesterOptions{Dark: dark})
+		tt := newTester(t, view, 600, 400, ui.TesterOptions{Dark: dark})
 		first, ok1 := tt.Find("First row")
 		second, ok2 := tt.Find("Second row")
 		title := mustRole(t, tt, ui.RoleText, "Account").Bounds
@@ -128,10 +125,9 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 
 func TestSettingsCardWithoutRowsIsJustAHeader(t *testing.T) {
 	view := func() {
-		theme.Install(false)
 		SettingsCard(SettingsCardSpec{ID: "card", Title: "Server"})
 	}
-	tt := ui.NewTester(view, 600, 400)
+	tt := newTester(t, view, 600, 400)
 	card, ok := tt.AccessByRole(ui.RoleGroup, "Server")
 	if !ok || card.Bounds.H > 80 {
 		t.Errorf("card %+v found %v, want a single header row", card.Bounds, ok)

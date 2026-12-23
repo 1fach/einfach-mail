@@ -1,8 +1,9 @@
 package components
 
 import (
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
@@ -29,7 +30,7 @@ func glyphFor(tone theme.Tone) *ui.SVG {
 // InfoBarSpec describes a tinted message bar that reports the state of an
 // operation or a setting.
 type InfoBarSpec struct {
-	// ID is unique among siblings and keys the bar.
+	// ID is unique among siblings and keys the bar. It never changes.
 	ID string
 	// Tone sets the colors and the icon.
 	Tone theme.Tone
@@ -46,35 +47,67 @@ type InfoBarSpec struct {
 	OnAction    func()
 }
 
+func (b InfoBarSpec) hasAction() bool { return b.ActionLabel != "" && b.OnAction != nil }
+
+func (b InfoBarSpec) role() ui.AccessRole {
+	if b.Alert {
+		return ui.RoleAlert
+	}
+	return ui.RoleStatus
+}
+
 // InfoBar builds a message with a tone icon on a tinted surface and a border
 // of the tone. The bar cannot be dismissed. The message keeps the text color
 // of the theme, so it has the contrast of ordinary text on the tint.
-func InfoBar(s InfoBarSpec) ui.Element {
-	p := theme.Of()
-	colors := p.StatusColors(s.Tone)
-	role := ui.RoleStatus
-	if s.Alert {
-		role = ui.RoleAlert
-	}
-	// The tint is translucent; composite it so it reads the same over any
-	// surface a page puts the bar on.
-	fill := colors.Background.Over(p.Content)
-
-	// TODO(mygo 1.0): .Background(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(colors.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bar := ui.Row().Key(s.ID).
-		Style(style.Padding(theme.SpaceM, theme.SpaceL), style.Gap(theme.SpaceM), style.Align(style.Center), style.Background(fill), style.BorderWidth(1), style.BorderColor(colors.Border), style.Radius(theme.RadiusCard)).
-		Role(role)
-	if s.AccessibleLabel != "" {
-		bar.Label(s.AccessibleLabel)
-	}
+//
+// The bar stays in place while what spec returns changes, so a screen reader
+// hears the new message. Show an optional notice with [ui.Show].
+func InfoBar(spec func() InfoBarSpec) ui.Element {
+	tone := func() theme.Tone { return spec().Tone }
+	bar := ui.Row().Key(ui.Untrack(spec).ID).
+		Label(func() string { return spec().AccessibleLabel }).
+		Style(
+			s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceM), s.Align(s.Center),
+			s.BorderWidth(1), s.Radius(theme.RadiusCard),
+			s.Background(func() s.Color { return infoBarFill(tone()) }),
+			s.BorderColor(func() s.Color { return theme.Of().StatusColors(tone()).Border }),
+		)
+	follow(func() ui.AccessRole { return spec().role() }, func(role ui.AccessRole) { bar.Role(role) })
 	return bar.Children(func() {
-		// TODO(mygo 1.0): .TextColor(colors.Icon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(glyphFor(s.Tone)).Style(style.FontSize(theme.Subtitle()), style.TextColor(colors.Icon))
-		// TODO(mygo 1.0): .TextColor(colors.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(s.Message).Style(style.Grow(1), style.TextColor(colors.Text))
-		if s.ActionLabel != "" && s.OnAction != nil {
-			ui.Button(s.ActionLabel).Key(s.ID + "-action").OnClick(s.OnAction)
-		}
+		ui.Icon(func() *ui.SVG { return glyphFor(tone()) }).Style(
+			s.FontSize(theme.Subtitle),
+			s.TextColor(func() s.Color { return theme.Of().StatusColors(tone()).Icon }),
+		)
+		ui.Text(func() string { return spec().Message }).Style(
+			s.Grow(1),
+			s.TextColor(func() s.Color { return theme.Of().StatusColors(tone()).Text }),
+		)
+		ui.Show(func() bool { return spec().hasAction() }, func() {
+			ui.Button(func() string { return spec().ActionLabel }).
+				Key(ui.Untrack(spec).ID + "-action").
+				OnClick(func() {
+					if now := spec(); now.hasAction() {
+						now.OnAction()
+					}
+				})
+		})
 	})
+}
+
+// infoBarFills holds the fill of each tone. The tint is translucent; it is
+// composited so it reads the same over any surface a page puts the bar on.
+var infoBarFills = func() map[theme.Tone]s.Color {
+	p := theme.Of()
+	fills := map[theme.Tone]s.Color{}
+	for tone := range toneGlyphs {
+		fills[tone] = p.StatusColors(tone).Background.Over(p.Content)
+	}
+	return fills
+}()
+
+func infoBarFill(tone theme.Tone) s.Color {
+	if fill, ok := infoBarFills[tone]; ok {
+		return fill
+	}
+	return infoBarFills[theme.ToneInfo]
 }

@@ -10,8 +10,7 @@ import (
 )
 
 func TestCategoryChipShowsItsLabel(t *testing.T) {
-	tt := ui.NewTester(func() {
-		theme.Install(false)
+	tt := newTester(t, func() {
 		ui.Row().Style(s.Padding(theme.SpaceL)).Children(func() {
 			CategoryChip(CategoryChipSpec{Label: "Urgent", Colors: theme.Light().CategoryColors(0)})
 			CategoryChip(CategoryChipSpec{Label: "Plain", Colors: theme.Light().CategoryColors(-1)})

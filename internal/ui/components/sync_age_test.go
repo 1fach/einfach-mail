@@ -77,8 +77,8 @@ func TestNextAgeChangeLandsOnTheNextLabelBoundary(t *testing.T) {
 
 func TestSyncAgeRefreshesItselfAsTheClockAdvances(t *testing.T) {
 	last := epoch
-	view := func() { SyncAge(last) }
-	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
+	view := func() { SyncAge(Fixed(last)) }
+	tt := newTester(t, view, 300, 100, ui.TesterOptions{Now: epoch})
 
 	steps := []struct {
 		name    string
@@ -105,12 +105,12 @@ func TestSyncAgeRefreshesItselfAsTheClockAdvances(t *testing.T) {
 }
 
 func TestSyncAgeWithNoSyncShowsNeverAndNeedsNoTimer(t *testing.T) {
-	view := func() { SyncAge(time.Time{}) }
-	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
+	view := func() { SyncAge(Fixed(time.Time{})) }
+	tt := newTester(t, view, 300, 100, ui.TesterOptions{Now: epoch})
 	if !tt.HasText("never") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	if tt.FramePending() {
+	if tt.Timers() != 0 || tt.FrameRequested() {
 		t.Error("a label that never changes should not keep asking for frames")
 	}
 	tt.Advance(48 * time.Hour)
@@ -120,15 +120,55 @@ func TestSyncAgeWithNoSyncShowsNeverAndNeedsNoTimer(t *testing.T) {
 }
 
 func TestSyncAgeFollowsANewSyncTime(t *testing.T) {
-	last := epoch.Add(-2 * time.Hour)
-	view := func() { SyncAge(last) }
-	tt := ui.NewTesterWith(view, 300, 100, ui.TesterOptions{Now: epoch})
+	last := ui.NewSignal(epoch.Add(-2 * time.Hour))
+	view := func() { SyncAge(last.Get) }
+	tt := newTester(t, view, 300, 100, ui.TesterOptions{Now: epoch})
 	if !tt.HasText("2 hr ago") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	last = tt.Now()
+	last.Set(tt.Now())
 	tt.Frame()
 	if !tt.HasText("less than a minute ago") {
 		t.Errorf("texts %q after a sync", tt.Texts())
+	}
+}
+
+func TestClocksStopWithTheirView(t *testing.T) {
+	views := map[string]func(){
+		"sync age": func() { SyncAge(Fixed(epoch)) },
+		"clock": func() {
+			clock := ClockOf(time.UTC)
+			ui.Text(func() string { return clock().FormatInstant(epoch) })
+		},
+	}
+	for name, view := range views {
+		t.Run(name, func(t *testing.T) {
+			show := ui.NewSignal(true)
+			tt := newTester(t, func() { ui.Show(show, view) }, 300, 100, ui.TesterOptions{Now: epoch})
+			if tt.Timers() != 1 {
+				t.Fatalf("%d timers wait while the label shows, want 1", tt.Timers())
+			}
+			show.Set(false)
+			tt.Frame()
+			if tt.Timers() != 0 {
+				t.Errorf("%d timers wait after the label went", tt.Timers())
+			}
+		})
+	}
+}
+
+func TestSyncAgeKeepsOneTimerAsTheSyncTimeChanges(t *testing.T) {
+	last := ui.NewSignal(time.Time{})
+	tt := newTester(t, func() { SyncAge(last.Get) }, 300, 100, ui.TesterOptions{Now: epoch})
+	for range 3 {
+		last.Set(tt.Now())
+		tt.Advance(10 * time.Second)
+	}
+	if tt.Timers() != 1 {
+		t.Errorf("%d timers wait after three syncs, want 1", tt.Timers())
+	}
+	tt.Advance(50 * time.Second)
+	if !tt.HasText("1 min ago") {
+		t.Errorf("texts %q a minute after the last sync", tt.Texts())
 	}
 }

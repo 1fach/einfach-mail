@@ -3,8 +3,9 @@ package components
 import (
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/theme"
 )
@@ -25,10 +26,11 @@ const (
 	glassSpinPeriod = time.Second
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // GlassPillAction is one icon button of a [GlassPillGroup].
 type GlassPillAction struct {
-	// ID is unique among the group's actions and keys the button.
+	// ID is unique among the group's actions and keys the button. The
+	// Shortcut, Toggle, Focus and KeepFocus of an ID, and whether it has a
+	// Menu, never change.
 	ID string
 	// Label is the button's accessible name, and its tooltip unless Tooltip
 	// is set.
@@ -46,8 +48,8 @@ type GlassPillAction struct {
 	// Toggle makes the action a toggle button, so assistive technology hears
 	// whether it is on: Active is its state.
 	Toggle bool
-	// Focus is an optional handle owned by the caller.
-	Focus *ui.Handle
+	// Focus is an optional target owned by the caller.
+	Focus *FocusTarget
 	// OnClick runs when the button is activated.
 	OnClick func()
 	// KeepFocus leaves the keyboard focus, and a text field's selection, where
@@ -62,98 +64,114 @@ type GlassPillAction struct {
 	Menu func(m *ui.Menu)
 }
 
+func (a GlassPillAction) id() string { return a.ID }
+
+func (a GlassPillAction) tooltip() string {
+	if a.Tooltip == "" {
+		return tooltipText(a.Label, a.Shortcut)
+	}
+	return tooltipText(a.Tooltip, a.Shortcut)
+}
+
 // GlassPillGroup builds a frosted capsule of icon buttons split by hairlines,
 // with a soft shadow and a 1 px inner highlight. The capsule is a toolbar named
-// label, so assistive technology reads its buttons as a group.
+// label, so assistive technology reads its buttons as a group. It is hidden
+// while it has no actions.
 //
 // The fill is the palette's translucent Glass.Pill over whatever is behind it.
 // MyGo's own glass material paints a fixed lightened surface that ignores the
 // palette, so it could not keep the design's colors or its contrast.
-func GlassPillGroup(id, label string, actions ...GlassPillAction) ui.Element {
+func GlassPillGroup(id, label string, actions func() []GlassPillAction) ui.Element {
 	p := theme.Of()
-	// TODO(mygo 1.0): .Background(p.Glass.Pill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Glass.PillRim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Shadow(p.ShadowAmbient) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .InsetShadow(p.Glass.Rim) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	first := firstID(actions, GlassPillAction.id)
 	return ui.Toolbar(func() {
-		for i, a := range actions {
-			if i > 0 {
-				// TODO(mygo 1.0): .Background(p.HairlineStrong) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Key("divider-"+a.ID).
-					Style(s.Width(1), s.Height(theme.Scaled(glassDividerHeight)), s.NoShrink(true), s.Background(p.HairlineStrong))
-			}
-			GlassIconButton(a)
-		}
-	}).Key(id).
+		eachItem(actions, GlassPillAction.id, func(action func() GlassPillAction) {
+			id := ui.Untrack(action).ID
+			ui.Show(func() bool { return first.Get() != id }, glassDivider)
+			GlassIconButton(action)
+		})
+	}).
+		Key(id).
 		Label(label).
-		Style(s.Height(theme.Scaled(glassPillHeight)), s.Align(s.Center), s.Gap(1), s.Padding(0, glassPillPadding, 0, glassPillPadding), s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim), s.Radius(theme.RadiusPill), s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: p.ShadowAmbient}, s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: p.Glass.Rim, Inset: true}))
+		Hidden(func() bool { return len(get(actions)) == 0 }).
+		Style(
+			s.Height(theme.Length(glassPillHeight)), s.Align(s.Center),
+			s.Gap(1), s.Padding(0, glassPillPadding), s.Radius(theme.RadiusPill),
+			s.Background(p.Glass.Pill), s.BorderWidth(1), s.BorderColor(p.Glass.PillRim),
+			s.Shadow(
+				s.BoxShadow{Y: 2, Blur: 8, Color: p.ShadowAmbient},
+				s.BoxShadow{Y: 1, Color: p.Glass.Rim, Inset: true},
+			),
+		)
+}
+
+func glassDivider() {
+	ui.Box().Style(
+		s.Width(1), s.Height(theme.Length(glassDividerHeight)), s.NoShrink(true),
+		s.Background(theme.Of().HairlineStrong),
+	)
 }
 
 // GlassIconButton builds one icon button of a glass capsule: a pill-shaped
 // target with a glyph, a tooltip and an accessible name. An active action keeps
 // a wash behind its glyph, and a disabled one dims it.
-func GlassIconButton(a GlassPillAction) ui.Element {
+func GlassIconButton(action func() GlassPillAction) ui.Element {
 	p := theme.Of()
-	btn := ui.ButtonBase().Key(a.ID).
-		Label(a.Label).
-		Style(s.Width(theme.Scaled(glassButtonWidth)), s.Height(theme.Scaled(glassButtonHeight)), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill)).
-		Disabled(a.Disabled)
-	if a.Focus != nil {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		btn.Bind(a.Focus)
+	fixed := ui.Untrack(action)
+	active := func() bool { return action().Active }
+	click := func() {
+		if fn := action().OnClick; fn != nil {
+			fn()
+		}
 	}
-	if a.KeepFocus {
+	btn := ui.ButtonBase().Key(fixed.ID).
+		Label(func() string { return action().Label }).
+		Tooltip(func() string { return action().tooltip() }).
+		Disabled(func() bool { return action().Disabled }).
+		OnClick(click).
+		Style(
+			s.Width(theme.Length(glassButtonWidth)), s.Height(theme.Length(glassButtonHeight)),
+			s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+			s.TextColor(p.TextMuted),
+			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+			s.When(active, activeGlass(p)),
+			s.Pressed(s.Background(p.Active), s.TextColor(p.Text)),
+			s.Disabled(s.Background(s.Transparent), s.TextColor(p.TextDisabled)),
+		).
+		Children(func() { glassGlyph(action) })
+	if fixed.KeepFocus {
 		btn.KeepFocus()
 	}
-	tooltip := a.Tooltip
-	if tooltip == "" {
-		tooltip = a.Label
+	if fixed.Toggle {
+		btn.Role(ui.RoleToggleButton).Checked(active)
 	}
-	if text := a.Shortcut.Text(); text != "" {
-		tooltip += " (" + text + ")"
-	}
-	btn.Tooltip(tooltip)
-	if a.Toggle {
-		btn.Role(ui.RoleToggleButton).Checked(a.Active)
-	}
-	a.Shortcut.Describe(btn)
-
-	glyph := p.TextMuted
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	switch {
-	case a.Disabled:
-		glyph = p.TextDisabled
-	case btn.Pressed():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(p.Active)
-		glyph = p.Text
-	case a.Active:
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(p.ListActive)
-		glyph = p.TextAccent
-	case btn.Hovered():
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		btn.Background(p.ListHover)
-		glyph = p.Text
-	}
-	if a.OnClick != nil {
-		btn.OnClick(a.OnClick)
-		if !a.Disabled {
-			a.Shortcut.OnWindow(a.OnClick)
-		}
-	}
-	btn.Children(func() {
-		// TODO(mygo 1.0): .TextColor(glyph) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		icon := ui.Icon(a.Icon).Style(s.FontSize(theme.Scaled(glassGlyphSize)), s.TextColor(glyph), s.Margin(0, s.AutoMargin))
-		if a.Spin {
-			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
-			// TODO(mygo 1.0): animations keyed on an element are gone: ui.Loop(period, ease), made once (see docs/ui/migration.md#animation)
-			icon.Rotate(icon.Loop("spin", glassSpinPeriod, ui.Linear) * 360)
-		}
-	})
-	if a.Menu != nil && !a.Disabled {
-		btn.PopoverMenuButton(a.Menu, GlassMenuButtonOptions())
+	fixed.Focus.Bind(btn)
+	fixed.Shortcut.Describe(btn)
+	fixed.Shortcut.whileEnabled(func() bool { return !action().Disabled && action().OnClick != nil }, click)
+	if fixed.Menu != nil {
+		btn.PopoverMenuButton(GlassMenu(func(m *ui.Menu) {
+			if fill := action().Menu; fill != nil {
+				fill(m)
+			}
+		}))
 	}
 	return btn
+}
+
+func activeGlass(p theme.Palette) s.Attr {
+	wash := s.Of(s.Background(p.ListActive), s.TextColor(p.TextAccent))
+	return s.Of(wash, s.Hover(wash))
+}
+
+// glassGlyph draws the action's icon, turning it while the action spins.
+func glassGlyph(action func() GlassPillAction) {
+	icon := func(more ...s.Attr) {
+		ui.Icon(func() *ui.SVG { return action().Icon }).
+			Style(s.FontSize(theme.Length(glassGlyphSize)), s.Margin(0, s.AutoMargin)).
+			Style(more...)
+	}
+	ui.Show(func() bool { return action().Spin }, func() {
+		turn := ui.Loop(glassSpinPeriod, ui.Linear)
+		icon(s.Rotate(func() float32 { return turn.Get() * 360 }))
+	}, func() { icon() })
 }

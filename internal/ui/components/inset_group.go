@@ -1,8 +1,11 @@
 package components
 
 import (
-	"github.com/egoist/mygo/style"
+	"strconv"
+
 	"github.com/egoist/mygo/ui"
+
+	s "github.com/egoist/mygo/style"
 
 	"einfach-mail/internal/ui/theme"
 )
@@ -22,7 +25,7 @@ type InsetGroupSpec struct {
 	Elevated bool
 	// Rows are the rows, in order. A 1 px divider sits between two rows,
 	// never before the first or after the last.
-	Rows []InsetRow
+	Rows func() []InsetRow
 }
 
 // InsetRow is one row of an [InsetGroup].
@@ -31,45 +34,52 @@ type InsetRow struct {
 	// removed before it does not move its focus or state. A row without an
 	// ID is keyed by its position.
 	ID string
-	// Build builds the row, usually with [PreferenceRow].
+	// Build builds the row once, usually with [PreferenceRow].
 	Build func()
 }
+
+func (r InsetRow) id() string { return r.ID }
 
 // InsetGroup builds a 12 px rounded card that holds preference rows. It is a
 // labeled group, so assistive technology reads its label with the controls it
 // holds.
-func InsetGroup(s InsetGroupSpec) ui.Element {
+func InsetGroup(spec InsetGroupSpec) ui.Element {
 	p := theme.Of()
 	surface := p.Card
-	if s.Elevated {
+	if spec.Elevated {
 		surface = p.Elevated
 	}
-	// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Column().Key(s.ID).
-		Style(style.Background(surface), style.BorderWidth(1), style.BorderColor(p.Divider), style.Radius(theme.RadiusCard)).
+	rows := func() []InsetRow { return keyedRows(get(spec.Rows)) }
+	first := firstID(rows, InsetRow.id)
+	return ui.Column().Key(spec.ID).
 		Role(ui.RoleGroup).
-		Label(s.Label).
+		Label(spec.Label).
+		Style(
+			s.Background(surface), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard),
+		).
 		Children(func() {
-			for i, row := range s.Rows {
-				var key any = row.ID
-				if row.ID == "" {
-					key = i
-				}
-				// TODO(mygo 1.0): .BorderWidth(boolToWidth(i > 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Key(key).
-					Style(style.BorderColor(p.Divider), style.BorderWidth(boolToWidth(i > 0), 0, 0, 0)).
-					Children(row.Build)
-			}
+			eachItem(rows, InsetRow.id, func(row func() InsetRow) {
+				fixed := ui.Untrack(row)
+				ui.Column().Key(fixed.ID).
+					Style(
+						s.BorderColor(p.Divider),
+						s.When(func() bool { return first.Get() != fixed.ID }, s.BorderWidth(1, 0, 0, 0)),
+					).
+					Children(fixed.Build)
+			})
 		})
 }
 
-func boolToWidth(on bool) float32 {
-	if on {
-		return 1
+// keyedRows returns rows with the position of each row without an ID as its ID.
+func keyedRows(rows []InsetRow) []InsetRow {
+	keyed := make([]InsetRow, len(rows))
+	for i, row := range rows {
+		if row.ID == "" {
+			row.ID = "row-" + strconv.Itoa(i)
+		}
+		keyed[i] = row
 	}
-	return 0
+	return keyed
 }
 
 // PreferenceRowSpec describes one preference: what it is, and the control that
@@ -80,7 +90,7 @@ type PreferenceRowSpec struct {
 	// Title names the preference.
 	Title string
 	// Description is secondary text under the title.
-	Description string
+	Description func() string
 	// Leading builds an icon or a swatch before the text.
 	Leading func()
 	// Trailing builds the control at the end of the row, such as a switch or
@@ -91,28 +101,39 @@ type PreferenceRowSpec struct {
 // PreferenceRow builds a row of leading content, a title with its description
 // and a trailing control, vertically centered. The title and description wrap
 // at larger text sizes instead of pushing the control out of the row.
-func PreferenceRow(s PreferenceRowSpec) ui.Element {
+func PreferenceRow(spec PreferenceRowSpec) ui.Element {
 	p := theme.Of()
-	return ui.Row().Key(s.ID).
-		Style(style.Align(style.Center), style.Gap(theme.SpaceM), style.Padding(theme.SpaceM, theme.SpaceL)).
+	return ui.Row().Key(spec.ID).
+		Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceM, theme.SpaceL)).
 		Children(func() {
-			if s.Leading != nil {
-				ui.Row().Key("leading").Style(style.NoShrink(true), style.Align(style.Center)).Children(s.Leading)
-			}
-			ui.Column().Key("text").
-				Style(style.Grow(1), style.Shrink(1), style.MinWidth(theme.Scaled(preferenceMinTextWidth)), style.Gap(theme.SpaceXXS)).
+			rowEnd(spec.Leading)
+			ui.Column().
+				Style(
+					s.Grow(1), s.Shrink(1), s.Gap(theme.SpaceXXS),
+					s.MinWidth(theme.Length(preferenceMinTextWidth)),
+				).
 				Children(func() {
-					if s.Title != "" {
-						// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(s.Title).Style(style.FontSize(theme.Body()), style.TextColor(p.Text))
+					if spec.Title != "" {
+						ui.Text(spec.Title).Style(s.FontSize(theme.Body), s.TextColor(p.Text))
 					}
-					if s.Description != "" {
-						// TODO(mygo 1.0): .TextColor(p.TextSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(s.Description).Style(style.FontSize(theme.Caption()), style.TextColor(p.TextSubtle))
-					}
+					optionalText(spec.Description, s.FontSize(theme.Caption), s.TextColor(p.TextSubtle))
 				})
-			if s.Trailing != nil {
-				ui.Row().Key("trailing").Style(style.NoShrink(true), style.Align(style.Center)).Children(s.Trailing)
-			}
+			rowEnd(spec.Trailing)
 		})
+}
+
+// rowEnd builds the content before or after the text of a row, which keeps its
+// size.
+func rowEnd(content func()) {
+	if content != nil {
+		ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(content)
+	}
+}
+
+// optionalText builds a text that is there only while it has something to say.
+func optionalText(text func() string, look ...s.Attr) {
+	if text == nil {
+		return
+	}
+	ui.Show(func() bool { return text() != "" }, func() { ui.Text(text).Style(look...) })
 }
