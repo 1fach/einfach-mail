@@ -355,6 +355,14 @@ func (v *View) buildMessageRow(row messageRow) {
 		}
 		v.buildMessageRowMenu(m, id.Value())
 	}))
+	// An element keeps its menu for good, and a right-click on one moves the
+	// focus to the list even when the menu is empty. MyGo opens none through a
+	// disabled element, while a click passes through it to the row.
+	v.show(v.inlineComposerOpen, func() {
+		ui.Box().Key("message-row-menu-shield").
+			Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).
+			Disabled(true)
+	})
 }
 
 // messageRowSummary follows what the row of a message shows. A row that is going

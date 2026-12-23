@@ -212,6 +212,9 @@ func TestClickingAListRowDoesNotReplaceTheInlineComposer(t *testing.T) {
 	h.tt.Frame()
 
 	click(t, h.tt, secondRow)
+	if !h.tt.Focused(secondRow) {
+		t.Error("the clicked row does not have the focus")
+	}
 	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.body.Peek() != "Synthetic body" {
 		t.Fatal("clicking a row destroyed or replaced the inline composer")
 	}
@@ -259,14 +262,37 @@ func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
 		}
 	})
 	t.Run("row menu", func(t *testing.T) {
-		if err := h.tt.RightClick(secondRow); err == nil && len(shownMenu(h.tt)) > 0 {
-			t.Errorf("a row menu opened over the inline composer: %q", shownMenu(h.tt))
+		click(t, h.tt, "Subject")
+		h.tt.Key(0, ui.KeyEnd)
+		// By its place: RightClick by name refuses a row that opens no menu.
+		row, ok := h.tt.Find(secondRow)
+		if !ok {
+			t.Fatal("the second row is not shown")
+		}
+		h.tt.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+		h.tt.Frame()
+		if menu := shownMenu(h.tt); len(menu) != 0 {
+			t.Errorf("a row menu opened over the inline composer: %q", menu)
 			closeMenu(h.tt)
 		}
+		if !h.tt.Focused("Subject") {
+			t.Error("right-clicking a row took the focus from Subject")
+		}
+		h.tt.Type(" two")
+		if got, want := cs.subject.Peek(), "Synthetic plan two"; got != want {
+			t.Errorf("subject = %q, want %q", got, want)
+		}
 	})
-	if cs.subject.Peek() != "Synthetic plan" {
-		t.Error("the draft changed")
-	}
+	t.Run("row menu after the composer closes", func(t *testing.T) {
+		h.view.commit(h.view.closeComposer)
+		h.tt.Frame()
+		if err := h.tt.RightClick(secondRow); err != nil {
+			t.Fatal(err)
+		}
+		if len(shownMenu(h.tt)) == 0 {
+			t.Error("the row menu did not come back")
+		}
+	})
 }
 
 func TestOpeningAnotherComposerKeepsTheDraftBeingWritten(t *testing.T) {
