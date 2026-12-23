@@ -180,7 +180,8 @@ Phase 2 should implement it that way.
 ## Left for Phase 2
 
 - Wire `WindowOptions.TitleBarStyle`, `c.TitleBar()` and `MaximizeButton()` in
-  MyGo `v0.11.1` to the title bar, and use the empty bar for window dragging.
+  MyGo `v0.11.1` (the version at the time) to the title bar, and use the empty
+  bar for window dragging.
 - Add the app rail, the collapsible sidebar and the context menus to
   `internal/ui/components`.
 - The Address Book and the composer pop-out window are new UI; they need

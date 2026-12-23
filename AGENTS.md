@@ -1,6 +1,6 @@
 # Instructions for contributors and coding agents
 
-This repository contains **Einfach Mail**, a native Linux desktop mail and calendar client built in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v0.11.1`).
+This repository contains **Einfach Mail**, a native Linux desktop mail and calendar client built in pure Go (`CGO_ENABLED=0`) using [`github.com/egoist/mygo`](https://github.com/egoist/mygo) (`v1.0.0-beta.15`).
 
 Read `docs/architecture.md` and `docs/ews-design.md` before changing code.
 
@@ -18,15 +18,18 @@ Preserve every domain invariant, capability gate, write-safety/no-replay contrac
    - Never use `import "C"`. Never add CGO-dependent libraries or native bridge modules; keep production desktop builds 100% pure Go.
    - Always verify with `CGO_ENABLED=0 go build ./...`, `CGO_ENABLED=0 go vet ./...`, and `CGO_ENABLED=0 go test ./...`.
    - Note: `go test -race ./...` requires CGO on Linux to link the Go race detector runtime; run `go test -race ./...` *without* `CGO_ENABLED=0` for race detection, while keeping all production code CGO-free.
+   - These rules cover the desktop app. A phone build through MyGo would need cgo to link and is not set up.
 2. **Architecture and layout are already decided.**
    - Follow `docs/architecture.md` strictly: `internal/domain` → `internal/application` ← `internal/persistence` & `internal/providers`, and `internal/ui` → `internal/application` & `internal/domain`.
    - Keep `main.go` at the repository root as expected by `mygo` CLI (`mygo.json`, `go tool mygo vet .`). Do not move `main.go` under `cmd/` and do not ask the user to re-pick layout or DI frameworks — use manual constructor dependency injection.
 3. **MyGo native UI (`package ui`) rules.**
    - Locate MyGo's pinned source and docs with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`, then read `ui/doc.go` and the relevant `docs/ui/*.md` guides before implementing UI code.
-   - Follow `.agents/skills/mygo-maintenance/SKILL.md`:
-     - Never store `ui.Element` or custom parts across build passes; store app model state and `ui.Handle`.
-     - Keep `*ui.Context` out of app state and background workers; use `c.Services()` and `Window.Update` from goroutines.
-     - Assign stable, unique `c.Key(key)` before building controls and configure fluent lists before `.Rows` with `.ItemKey`.
+   - Follow `.agents/skills/mygo-skills/SKILL.md`; for UI work read `go tool mygo skills get maintenance`.
+     - A view runs once. Keep its state in plain fields, change them only in the view's one commit function, which bumps a `components.Revision`, and read them in bindings that `Follow` it (or through `components.Derive`). Text inputs and open flags are signals. Pattern: `internal/ui/account/commit.go`.
+     - Background results reach a view through its post path (`postUI` or the `PostUI` option, then `c.Post`). `Invalidate` only repaints.
+     - No untracked reads: never read a signal or followed state in a view body outside a binding.
+     - Use `ui.Dynamic` only around small subtrees: it remounts them and loses focus, scroll and text.
+     - A parallel test using a Tester calls `ui.TakeTurn(t)` right after `t.Parallel()`.
      - Run `go tool mygo vet .` whenever changing `main.go` or `internal/ui/...`.
 4. **Strict package dependency direction.**
    - `internal/domain/{shared,account,mail,calendar}`: **Go stdlib only**. Zero third-party imports, zero `mygo`, zero `database/sql`, zero `net/http`.
@@ -60,7 +63,7 @@ Preserve every domain invariant, capability gate, write-safety/no-replay contrac
 ## Installed project skills
 
 Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as appropriate:
-- `mygo-maintenance` — MyGo `package ui` lifetime, handles, threading, and `ui.NewTester` testing.
+- `mygo-skills` — loads MyGo's own guides from the pinned CLI (`go tool mygo skills`): maintenance, automation, native modules.
 - `golang-code-style` — idiomatic Go formatting, naming, small cohesive packages/functions.
 - `golang-project-layout` — package boundaries (respecting `docs/architecture.md` decisions).
 - `golang-error-handling` — explicit error wrapping (`%w`), sentinel/typed domain errors, no swallowed errors.
@@ -68,7 +71,7 @@ Apply these skills in `.agents/skills/` (also linked in `.claude/skills/`) as ap
 - `golang-security` — input validation, TLS/crypto hygiene, secret handling.
 - `golang-testing` — table-driven tests, fakes, subtests, race-safe assertions.
 - `clean-code-guard` — review every non-trivial change before finishing/reporting.
-- `verify-einfach-mail` — build, launch in isolation, drive the native Linux MyGo desktop app via AT-SPI, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
+- `verify-einfach-mail` — build, launch in isolation, drive an offline preview through MyGo's automation socket, read its AT-SPI tree, capture proof, and run headless `ui.NewTester` + `mygo vet` checks (keep synced via `/maintain-verification-skill`).
 - `formal-verify-cache-lifecycle` — TLA+/TLC model check (`formal/CacheLifecycle.*`, `scripts/check-cache-lifecycle.sh`) and `--check-sync` guard for encrypted cache lifecycle, locking, and safe cache removal in `internal/persistence/store` and `internal/persistence/crypto` (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 - `formal-verify-write-safety` — pinned `everystate` TLA+ models (`formal/*.tla`, `scripts/check-everystate.sh`) and `--check-sync` guard for mail/calendar write safety (reservations, sync readiness, durable recovery markers, no automatic retry, crash/restart) and the account lifecycle (single active account, sign-in cancellation, challenge-first Autodiscover origin approval); also re-runs the cache-lifecycle model (read results with `/statechart`; keep synced via `/maintain-formal-verification-skill`).
 
