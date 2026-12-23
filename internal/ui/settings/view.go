@@ -37,6 +37,7 @@ type View struct {
 	sectionFocus components.FocusGroup[Section]
 	dialog       dialogFrame
 	frame        rect
+	top          float32
 }
 
 // NewView creates a Settings view backed by state.

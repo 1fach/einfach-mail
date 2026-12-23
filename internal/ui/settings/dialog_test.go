@@ -1,11 +1,13 @@
 package settings
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
 )
 
 func newDialogTester(t *testing.T, w, h int) (*settingsHarness, *ui.Tester) {
@@ -188,6 +190,11 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	if w3 != dialogMinWidth || x3+w3 != 1280 {
 		t.Fatalf("after shrinking the width is %v at x=%v, want %v anchored at the right edge", w3, x3, dialogMinWidth)
 	}
+	// The frame the drag stored, not only the one the next build fits, keeps
+	// the right edge still.
+	if d := h.view.dialog; d.x+d.w != 1280 || d.w != dialogMinWidth {
+		t.Fatalf("the left drag stored x=%v w=%v, want the right edge still at 1280 and %v wide", d.x, d.w, dialogMinWidth)
+	}
 
 	// Drag the top edge far down: it stops at the least height.
 	_, ty, _, th := h.view.Frame()
@@ -200,6 +207,9 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	_, y4, _, h4 := h.view.Frame()
 	if h4 != dialogMinHeight || y4+h4 != ty+th {
 		t.Fatalf("after shrinking the height is %v at y=%v, want %v anchored at the bottom edge", h4, y4, dialogMinHeight)
+	}
+	if d := h.view.dialog; d.y+d.h != ty+th || d.h != dialogMinHeight {
+		t.Fatalf("the top drag stored y=%v h=%v, want the bottom edge still at %v and %v tall", d.y, d.h, ty+th, dialogMinHeight)
 	}
 }
 
@@ -217,6 +227,164 @@ func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 	x, y, w, hgt := h.view.Frame()
 	if x < 0 || y < 0 || x+w > 900 || y+hgt > 700 {
 		t.Fatalf("dialog %v,%v %vx%v leaves the 900x700 window", x, y, w, hgt)
+	}
+}
+
+// titleBarCaptions returns where a title bar's Minimize, Maximize and Close
+// buttons sit in a window of the given size, read with no dialog over them.
+func titleBarCaptions(t *testing.T, w, h int, scale float32) [][2]float32 {
+	t.Helper()
+	ref := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	ref.titleBar, ref.noDialog = true, true
+	tt := ui.NewTesterWith(ref.build, w, h, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+	var centers [][2]float32
+	for _, name := range []string{"Minimize", "Maximize", "Close"} {
+		btn, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("no %s button in the title bar", name)
+		}
+		centers = append(centers, [2]float32{btn.Bounds.X + btn.Bounds.W/2, btn.Bounds.Y + btn.Bounds.H/2})
+	}
+	return centers
+}
+
+func TestDialogLeavesTheTitleBarWithinOneClickEvenWhenItCannotClose(t *testing.T) {
+	for _, blocked := range []bool{true, false} {
+		for _, scale := range []float32{1, 1.5} {
+			for _, size := range [][2]int{{1280, 800}, {640, 720}} {
+				centers := titleBarCaptions(t, size[0], size[1], scale)
+				h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+				h.titleBar, h.blocked = true, blocked
+				tt := ui.NewTesterWith(h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+				for _, at := range centers {
+					tt.ClickAt(at[0], at[1])
+				}
+				want := []string{"minimize", "maximize", "close"}
+				if !slices.Equal(h.titleClicks, want) {
+					t.Errorf("blocked=%t %vx %v: title bar ran %v, want one click each to run %v", blocked, scale, size, h.titleClicks, want)
+				}
+				if h.closes != 0 {
+					t.Errorf("blocked=%t %vx %v: a click on the title bar closed the dialog %d times", blocked, scale, size, h.closes)
+				}
+			}
+		}
+	}
+}
+
+func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5} {
+		for _, size := range [][2]int{{640, 720}, {1280, 800}} {
+			h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+			h.titleBar = true
+			tt := ui.NewTesterWith(h.build, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+			inset := theme.TitleBarHeight * scale
+			below := func(step string) {
+				t.Helper()
+				dialog, ok := tt.AccessByRole(ui.RoleDialog, "Settings")
+				if !ok {
+					t.Fatalf("%vx %v %s: no dialog", scale, size, step)
+				}
+				if _, y, _, _ := h.view.Frame(); y < inset-0.5 || dialog.Bounds.Y < inset-0.5 {
+					t.Errorf("%vx %v %s: dialog top is %v (frame %v), want at least the title bar's %v", scale, size, step, dialog.Bounds.Y, y, inset)
+				}
+			}
+			below("opened")
+
+			head, ok := tt.AccessByRole(ui.RoleHeading, "Appearance")
+			if !ok {
+				t.Fatalf("%vx %v: no section heading", scale, size)
+			}
+			px, py := head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
+			tt.Press(px, py)
+			tt.Move(px, py-200)
+			tt.Move(px, py-3000)
+			tt.Release(px, py-3000)
+			tt.Frame()
+			below("dragged up")
+
+			x, y, w, _ := h.view.Frame()
+			tx := x + w/2
+			tt.Press(tx, y+3)
+			tt.Move(tx, y-200)
+			tt.Move(tx, y-3000)
+			tt.Release(tx, y-3000)
+			tt.Frame()
+			below("top edge pulled up")
+		}
+	}
+}
+
+// nestedModalHarness has a closable dialog whose Accounts section can open a
+// modal of its own, as the Exchange form does for Autodiscover approval.
+func nestedModalHarness(t *testing.T) (*settingsHarness, *ui.Tester, *bool) {
+	t.Helper()
+	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
+	nested := new(bool)
+	h.view.SetAccountsSection(AccountsSection{
+		BuildBody: func(c *ui.Context) {
+			ui.Text(c, "Embedded accounts body")
+			if !*nested {
+				return
+			}
+			open := true
+			modal := ui.Modal(c.Key("nested-modal"), &open, func() {
+				ui.Text(c, "Nested prompt")
+			})
+			if modal.Dismissed() || !open {
+				*nested = false
+			}
+		},
+	})
+	h.view.State().SetSection(SectionAccounts)
+	return h, ui.NewTester(h.build, 1280, 800), nested
+}
+
+func TestNestedModalInTheDialogNeverClosesTheDialogBehindIt(t *testing.T) {
+	h, tt, nested := nestedModalHarness(t)
+	open := func() {
+		t.Helper()
+		*nested = true
+		tt.Frame()
+		if !tt.HasText("Nested prompt") {
+			t.Fatalf("the nested modal did not open; texts %q", tt.Texts())
+		}
+	}
+
+	open()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if *nested || h.closes != 0 {
+		t.Fatalf("Escape left nested=%t closes=%d, want only the inner modal closed", *nested, h.closes)
+	}
+
+	open()
+	var prompt ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Name == "Nested prompt" {
+			prompt = info
+		}
+	}
+	if prompt.Bounds.W == 0 {
+		t.Fatalf("the nested prompt has no bounds; texts %q", tt.Texts())
+	}
+	tt.ClickAt(prompt.Bounds.X+prompt.Bounds.W/2, prompt.Bounds.Y+prompt.Bounds.H/2)
+	tt.Frame()
+	if !*nested || h.closes != 0 {
+		t.Fatalf("a click inside the nested modal left nested=%t closes=%d, want it open and Settings open", *nested, h.closes)
+	}
+
+	// A click on the inner modal's own backdrop is the inner modal's to take.
+	tt.ClickAt(5, 400)
+	tt.Frame()
+	if h.closes != 0 {
+		t.Fatalf("a click outside the nested modal closed Settings %d times", h.closes)
+	}
+
+	*nested = false
+	tt.Frame()
+	tt.ClickAt(5, 400)
+	if h.closes != 1 {
+		t.Fatalf("a click on the Settings scrim closed it %d times, want 1", h.closes)
 	}
 }
 

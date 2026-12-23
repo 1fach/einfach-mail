@@ -204,6 +204,9 @@ func (w *Workspace) SidebarCollapsed() bool { return w.sidebarCollapsed }
 // ToggleSidebar collapses or expands the sidebar in a wide window, and opens
 // or closes its drawer in a narrow one.
 func (w *Workspace) ToggleSidebar() {
+	if w.destination == DestinationSettings {
+		return
+	}
 	if w.mode == components.NavRail {
 		if w.drawerOpen {
 			w.closeDrawer()
@@ -488,6 +491,7 @@ func (w *Workspace) Build(c *ui.Context) {
 			CanClose:  w.canCloseSettings(),
 			OnClose:   w.CloseSettings,
 			Shortcuts: w.shortcuts(),
+			TopInset:  theme.Scaled(c, theme.TitleBarHeight),
 		})
 	}
 	components.FeedbackHost(c)
@@ -527,7 +531,9 @@ func (w *Workspace) buildTitleBar(c *ui.Context, mode components.NavigationMode)
 	if w.controls.IsMaximized != nil {
 		spec.Maximized = w.controls.IsMaximized()
 	}
-	if w.hasSidebar() {
+	// The title bar stays reachable over the Settings dialog, but the sidebar
+	// toggle would change the pane behind it, so it waits until Settings closes.
+	if w.hasSidebar() && w.destination != DestinationSettings {
 		spec.Leading = func() { w.buildSidebarToggle(c, mode) }
 	}
 	components.TitleBar(c, spec)

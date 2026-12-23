@@ -47,6 +47,10 @@ type DialogSpec struct {
 	// it shows: a modal dialog keeps the keyboard, so shortcuts built outside
 	// it wait.
 	Shortcuts []DialogShortcut
+	// TopInset is the height, in pixels, of the window's own title bar. The
+	// scrim and the dialog start below it, so its caption buttons and drag
+	// area stay in reach while the dialog shows, even when it cannot close.
+	TopInset float32
 }
 
 // DialogShortcut is a window shortcut that still works over the dialog.
@@ -136,13 +140,17 @@ func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
 	p := theme.Of(c)
 	ww, wh := c.Size()
 	scale := theme.Scale(c)
-	frame := v.dialog.fit(ww, wh, scale)
-	v.frame = frame
+	// The dialog lives below the title bar. Its frame is kept relative to the
+	// backdrop, which starts at the inset; Frame reports it in window
+	// coordinates.
+	v.top = min(max(s.TopInset, 0), wh)
+	frame := v.dialog.fit(ww, wh-v.top, scale)
+	v.frame = rect{frame.x, frame.y + v.top, frame.w, frame.h}
 
 	ui.Overlay(c, func() {
 		backdrop := ui.Row(c.Key("settings-backdrop")).
 			Absolute().
-			Top(0).Left(0).Right(0).Bottom(0).
+			Top(v.top).Left(0).Right(0).Bottom(0).
 			Background(p.Overlay).
 			Modal()
 		backdrop.Children(func() {
@@ -151,8 +159,12 @@ func (v *View) BuildDialog(c *ui.Context, s DialogSpec) {
 					sc.Run()
 				}
 			}
-			panel := v.buildDialogPanel(c, p, s, frame, scale)
-			if s.CanClose && (panel.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape)) && s.OnClose != nil {
+			// The scrim is its own element behind the panel, so a click on
+			// anything drawn above it, such as a nested modal or a toast, is
+			// not a click on the scrim.
+			scrim := ui.Box(c.Key("settings-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			v.buildDialogPanel(c, p, s, frame, scale)
+			if s.CanClose && (scrim.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape)) && s.OnClose != nil {
 				s.OnClose()
 			}
 		})
@@ -337,6 +349,7 @@ func (v *View) buildSectionStrip(c *ui.Context, p theme.Palette) {
 // dragFrom makes header move the dialog while the pointer drags it.
 func (v *View) dragFrom(c *ui.Context, header ui.Element, frame rect, scale float32) {
 	ww, wh := c.Size()
+	wh -= v.top
 	if dx, dy, ok := header.Dragged(); ok && (dx != 0 || dy != 0) {
 		v.dialog.move(frame, dx, dy, ww, wh, scale)
 	}
@@ -346,6 +359,7 @@ func (v *View) dragFrom(c *ui.Context, header ui.Element, frame rect, scale floa
 // corner. The corner handles come last, so they sit over the edges' ends.
 func (v *View) buildResizeHandles(c *ui.Context, frame rect, scale float32) {
 	ww, wh := c.Size()
+	wh -= v.top
 	edge, corner := dialogEdge, dialogCorner
 	handles := []struct {
 		key    string
