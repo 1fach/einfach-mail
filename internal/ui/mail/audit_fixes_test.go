@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/application/applicationtest"
 	appmail "einfach-mail/internal/application/mail"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
@@ -137,19 +138,32 @@ func TestCompactReaderKeepsTheSidebarToggleBesideBack(t *testing.T) {
 
 // Nit 3: sign-in and needs-sync notices stay as inline banners.
 func TestFolderNoticesThatNeedTheUserStayInlineBanners(t *testing.T) {
-	for name, err := range map[string]error{
-		"sign-in required":         errors.Join(errors.New("rejected"), appshared.ErrSignInRequired),
-		"access denied no review":  errors.Join(errors.New("rejected"), appshared.ErrAccessDenied),
-		"folder list changed":      appmail.ErrFolderHierarchyChanged,
-		"outcome unknown on write": appmail.ErrMessageUpdateOutcomeUnknown,
+	withReview := allMailCapabilities()
+	// Without the permission review, only persistentFailure keeps an access
+	// denied notice inline.
+	noReview := domainaccount.NewCapabilities(
+		domainaccount.NewMailCapabilities(domainaccount.MailActionMoveFolder),
+		domainaccount.ViewOnlyCalendarCapabilities(),
+	)
+	for name, tc := range map[string]struct {
+		caps domainaccount.Capabilities
+		err  error
+	}{
+		"sign-in required":         {withReview, errors.Join(errors.New("rejected"), appshared.ErrSignInRequired)},
+		"access denied no review":  {noReview, errors.Join(errors.New("rejected"), appshared.ErrAccessDenied)},
+		"folder list changed":      {withReview, appmail.ErrFolderHierarchyChanged},
+		"outcome unknown on write": {withReview, appmail.ErrMessageUpdateOutcomeUnknown},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newMailTestHarness(t, allMailCapabilities())
+			h := newMailTestHarness(t, tc.caps)
 			tt := ui.NewTester(h.renderShell, 1600, 900)
 			t.Cleanup(h.view.Close)
 			h.waitSynced(t, tt)
-			h.view.setFolderBannerFromErr(err)
+			h.view.setFolderBannerFromErr(tc.err)
 			tt.Frame()
+			if name == "access denied no review" && h.view.folderFeedbackPerm {
+				t.Fatal("the harness offers a permission review, so it proves nothing about the inline rule")
+			}
 			msg := h.view.folderFeedbackMsg
 			if msg == "" {
 				t.Fatal("no folder notice was set")
@@ -160,6 +174,89 @@ func TestFolderNoticesThatNeedTheUserStayInlineBanners(t *testing.T) {
 			}
 			if statusToastShown(tt) {
 				t.Error("the notice is a toast")
+			}
+		})
+	}
+}
+
+// N2: a folder change the server confirms replaces an earlier notice that
+// stayed inline, so its success is a toast and not a stuck banner.
+func TestAConfirmedFolderChangeAfterAPersistentFolderErrorIsAToast(t *testing.T) {
+	serveAlphaAsBeta := func(h *mailTestHarness, ref domainmail.FolderReference, parent *domainmail.FolderReference) {
+		h.provider.FolderWriteFn = func(domainshared.AccountID) (domainmail.FolderReference, error) {
+			for i, f := range h.provider.Folders {
+				if f.Reference() == ref {
+					h.provider.Folders[i] = makeTestFolder(ref, parent, "Beta", domainshared.None[domainmail.FolderKind](), 0)
+				}
+			}
+			return ref, nil
+		}
+	}
+	for _, tc := range []struct {
+		name, notice string
+		run          func(*testing.T, *mailTestHarness, *ui.Tester)
+		done         func(*mailTestHarness) bool
+	}{
+		{"create", "Folder created.", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
+			created := applicationtest.FolderRef(h.accountID, "work")
+			work := makeTestFolder(created, nil, "Work", domainshared.None[domainmail.FolderKind](), 0)
+			h.provider.FolderWriteFn = func(domainshared.AccountID) (domainmail.FolderReference, error) {
+				h.provider.Folders = append(h.provider.Folders, work)
+				return created, nil
+			}
+			if err := tt.Click("New folder…"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("Folder name"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("Work")
+			if err := tt.Click("Create"); err != nil {
+				t.Fatal(err)
+			}
+		}, func(h *mailTestHarness) bool { return !h.view.folderCreate.open }},
+		{"rename", "Folder renamed.", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
+			serveAlphaAsBeta(h, h.nestedRef, &h.customRef)
+			if err := tt.Click("Options for Alpha"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem("Rename…"); err != nil {
+				t.Fatal(err)
+			}
+			h.view.folderRename.name = "Beta"
+			tt.Frame()
+			if err := tt.Click("Rename"); err != nil {
+				t.Fatal(err)
+			}
+		}, func(h *mailTestHarness) bool { return !h.view.folderRename.open }},
+		{"move", "Folder moved.", func(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
+			serveAlphaAsBeta(h, h.nestedRef, &h.inboxRef)
+			chooseFolderMenuItem(t, tt, "Alpha", "Move…")
+			waitMailUntil(t, tt, func() bool { return h.view.folderMove.status == folderMutReady }, "the move candidates")
+			if err := tt.Click("Move"); err != nil {
+				t.Fatal(err)
+			}
+		}, func(h *mailTestHarness) bool { return !h.view.folderMove.open }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMailTestHarness(t, allMailCapabilities())
+			tt := ui.NewTester(h.renderShell, 1280, 800)
+			t.Cleanup(h.view.Close)
+			h.waitSynced(t, tt)
+			h.view.setFolderBannerFromErr(errors.Join(errors.New("rejected"), appshared.ErrSignInRequired))
+			tt.Frame()
+			if !h.view.folderFeedbackPersist {
+				t.Fatal("the earlier folder error is not persistent")
+			}
+			tc.run(t, h, tt)
+			waitMailUntil(t, tt, func() bool { return tc.done(h) && tt.HasText(tc.notice) }, tc.notice)
+			if h.view.folderFeedbackPersist {
+				t.Error("the success kept the earlier notice persistent")
+			}
+			waitMailUntil(t, tt, statusToastShownFn(tt), "the success toast")
+			tt.Advance(60 * time.Second)
+			if tt.HasText(tc.notice) {
+				t.Errorf("the success %q is stuck on the screen", tc.notice)
 			}
 		})
 	}
