@@ -6,17 +6,13 @@ import s "github.com/egoist/mygo/style"
 // CalendarColorCount-1 names a hue; any other index is the neutral token.
 const CalendarColorCount = 9
 
-// CalendarColors are the colors one calendar gives its events. An unselected
-// event bar uses Fill as its background, Border as its outline, Accent as its
-// leading stripe, and Text for its label. A selected bar uses SelectedFill and
-// SelectedText. Dot is the solid swatch beside a calendar or event name.
+// CalendarColors are the colors of one calendar's events. Accent is the leading
+// stripe of an unselected bar, and Dot the solid swatch beside a name.
 type CalendarColors struct {
 	Fill, SelectedFill, Border, Accent, Text, SelectedText, Dot s.Color
 }
 
-// calendarHue is the Oklch hue and chroma of a token. The token order is the
-// order of the domain's color presets: blue, green, orange, gray, yellow,
-// teal, pink, brown, red.
+// The tokens are in the order of the domain's color presets.
 type calendarHue struct{ hue, chroma float32 }
 
 var calendarHues = [CalendarColorCount]calendarHue{
@@ -31,9 +27,8 @@ var calendarHues = [CalendarColorCount]calendarHue{
 	{27, 0.19},  // 8 red
 }
 
-// CalendarColors returns the event colors for a calendar color token. A token
-// outside 0 through CalendarColorCount-1, which includes -1 for an automatic
-// color, gets the palette's own accent. The neutral dot and stripe use
+// CalendarColors gives a token outside the range, such as -1 for an automatic
+// color, the palette's own accent. The neutral dot and stripe use
 // CalendarPrimary, which stays 3:1 over the selected row tint in dark mode.
 func (p Palette) CalendarColors(token int) CalendarColors {
 	if token < 0 || token >= CalendarColorCount {
@@ -57,9 +52,6 @@ func (p Palette) CalendarColors(token int) CalendarColors {
 	return calendarColorsFrom(family, 0.54, 0.16, 0.48, 0.32, 0.46, 0.99)
 }
 
-// calendarColorsFrom builds a token from the lightness of its dot, the alpha of
-// its fill wash, the lightness of its accent stripe, the lightness of its text,
-// and the lightness of its selected fill and of the text on that fill.
 func calendarColorsFrom(family calendarHue, dotL, fillAlpha, accentL, textL, selectedL, onSelectedL float32) CalendarColors {
 	dot := s.Oklch(dotL, family.chroma, family.hue).SRGB()
 	return CalendarColors{

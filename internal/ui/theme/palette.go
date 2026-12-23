@@ -1,121 +1,91 @@
-// Package theme holds the Hybrid design tokens of the application, in a light
-// and a dark palette, and turns them into a MyGo [ui.Theme].
-//
-// The Hybrid look is crisp neutral surfaces split by 1 px hairlines, with
-// translucent glass only on toolbar groups, banners, menus and modals. Tokens
-// use 8 px control corners, 12 px card corners and strong control outlines so
-// that unselected inputs keep a 3:1 contrast. The package is domain-agnostic
-// and imports nothing but MyGo and the standard library.
+// Package theme holds the Hybrid design tokens in a light and a dark palette
+// and turns them into a MyGo [ui.Theme]. Control outlines are strong enough
+// that unselected inputs keep a 3:1 contrast. The package imports nothing but
+// MyGo and the standard library.
 package theme
 
 import s "github.com/egoist/mygo/style"
 
-// Status is the pair of colors a status tone is drawn with: Base is the
-// full-strength tone, for icons and borders, and OnBase is the text color that
-// stands out on a Base fill.
+// Status is a tone's Base, for icons and borders, and OnBase, for text on a
+// Base fill.
 type Status struct {
 	Base, OnBase s.Color
 }
 
-// Glass holds the translucent fills and strokes of the frosted surfaces. Each
-// fill is meant to sit over whatever is behind it, so composite it with
-// [ui.Color.Over] when a contrast or an exact color matters.
+// Glass fills are translucent: composite one with [ui.Color.Over] when a
+// contrast or an exact color matters.
 type Glass struct {
-	// Toolbar fills a toolbar group, Banner a notice bar, Modal a dialog and
-	// Menu a menu, a link preview and a toast.
+	// Menu also fills a link preview and a toast.
 	Toolbar, Banner, Modal, Menu s.Color
-	// Rim is the inner highlight of a glass surface and Edge its outer
-	// stroke.
+	// Rim is the inner highlight of a glass surface and Edge its outer stroke.
 	Rim, Edge s.Color
-	// Pill fills the capsule that groups toolbar actions and PillRim
-	// outlines it.
+	// Pill fills the capsule that groups toolbar actions.
 	Pill, PillRim s.Color
 }
 
-// FolderHues are the hues of the folder icons in the navigation pane.
 type FolderHues struct {
 	Inbox, Drafts, Sent, Archive, Junk, Deleted, Custom s.Color
 }
 
-// AvatarTone is a tinted avatar: Ink is the initials or glyph and Fill the
-// disc behind it.
+// AvatarTone's Ink colors the initials or glyph, and Fill the disc behind it.
 type AvatarTone struct {
 	Fill, Ink s.Color
 }
 
-// AvatarToneCount is the number of avatar tones in a palette.
 const AvatarToneCount = 4
 
-// Palette is one complete set of color tokens, light or dark.
-//
-// Surfaces from back to front: Window (also called Chrome) is the shell behind
-// everything, Navigation the pane beside the content, List the message list,
-// Content the opaque panes that hold mail and calendar data, Card a grouped
-// surface inside a page and Elevated a popover or a raised control.
+// Palette is one complete set of color tokens. Surfaces from back to front:
+// Window, also called Chrome, is the shell; then Navigation, List, Content,
+// Card (a grouped surface in a page) and Elevated (a popover or raised
+// control).
 type Palette struct {
 	// dark reports whether this is the dark palette. It means nothing in the
 	// tokens [Of] returns, which hold both; ask [IsDark] in a binding instead.
-	dark bool
-	// adaptive marks the tokens of Of.
+	dark     bool
 	adaptive bool
 
-	// Window is the shell behind every pane. Chrome is the title bar and the
-	// app rail, which read as the same surface.
+	// Chrome, the title bar and app rail, reads as the same surface as Window.
 	Window s.Color
 	Chrome s.Color
 
-	Navigation s.Color
-	List       s.Color
-	Content    s.Color
-	Card       s.Color
-	Elevated   s.Color
-	// SegmentThumb is the raised thumb of a segmented control.
+	Navigation   s.Color
+	List         s.Color
+	Content      s.Color
+	Card         s.Color
+	Elevated     s.Color
 	SegmentThumb s.Color
-	// Muted fills quiet regions such as a tag or a disabled field.
-	Muted s.Color
-	// Input fills a text input.
-	Input s.Color
-	// ListHead, ListHover and ListActive fill the header, the hovered row
-	// and the selected row of a list. ListHover and ListActive are
-	// translucent, and ListActive is a tint of the primary color so the row
-	// text keeps its contrast.
+	Muted        s.Color
+	Input        s.Color
+	// ListHover and ListActive are translucent, and ListActive is a tint of the
+	// primary color so that row text keeps its contrast.
 	ListHead   s.Color
 	ListHover  s.Color
 	ListActive s.Color
 	// Active is the pressed wash of a quiet control.
-	Active s.Color
-	// Overlay dims the content behind a dialog.
+	Active  s.Color
 	Overlay s.Color
 
-	// Divider is a hairline between regions and HairlineStrong a firmer one.
-	// ControlBorder outlines controls and is strong enough for 3:1 against
-	// the surfaces.
+	// ControlBorder is strong enough for 3:1 against the surfaces, and
+	// HairlineStrong is a firmer hairline than Divider.
 	Divider        s.Color
 	HairlineStrong s.Color
 	ControlBorder  s.Color
 
-	// ShadowKey and ShadowAmbient are the colors of a raised surface's sharp
-	// and soft shadows.
 	ShadowKey     s.Color
 	ShadowAmbient s.Color
 
-	// Text is the primary text color, TextMuted the secondary one,
-	// TextSubtle the tertiary one (still 4.5:1), TextDisabled the color of
-	// text that cannot be used and TextAccent the color of text that stands
-	// for the primary accent.
+	// TextSubtle is the tertiary text color and still 4.5:1. TextAccent is for text
+	// that stands for the primary accent.
 	Text         s.Color
 	TextMuted    s.Color
 	TextSubtle   s.Color
 	TextDisabled s.Color
 	TextAccent   s.Color
 
-	// Secondary* fill neutral buttons and their hovered and pressed states.
 	Secondary        s.Color
 	SecondaryHover   s.Color
 	SecondaryPressed s.Color
 
-	// Primary is the accent: primary buttons, selection pills and the
-	// checked state. OnPrimary is the text color on it.
 	Primary        s.Color
 	PrimaryHover   s.Color
 	PrimaryPressed s.Color
@@ -125,8 +95,8 @@ type Palette struct {
 	// not tuned against primary-colored controls.
 	Ring s.Color
 
-	// CaptionClose is the fill of the window's close button while it is
-	// hovered, and OnCaptionClose its glyph.
+	// CaptionClose fills the window's close button while it is hovered, and
+	// OnCaptionClose is its glyph.
 	CaptionClose   s.Color
 	OnCaptionClose s.Color
 
@@ -139,8 +109,7 @@ type Palette struct {
 	Success Status
 	Warning Status
 	Danger  Status
-	// InfoSoft, SuccessSoft, WarningSoft and DangerSoft are the translucent
-	// tints of a tone, for a badge or a banner behind text.
+	// The Soft colors are translucent tints for behind text.
 	InfoSoft    s.Color
 	SuccessSoft s.Color
 	WarningSoft s.Color
@@ -148,11 +117,10 @@ type Palette struct {
 
 	Glass  Glass
 	Folder FolderHues
-	// Avatar holds the tinted avatar pairs: blue, violet, amber and teal.
+	// Avatar holds the blue, violet, amber and teal pairs.
 	Avatar [AvatarToneCount]AvatarTone
 }
 
-// Light returns the Hybrid light palette.
 func Light() Palette {
 	return Palette{
 		Window:       s.Hex("#ECEEF1"),
@@ -236,7 +204,6 @@ func Light() Palette {
 	}
 }
 
-// Dark returns the Hybrid dark palette.
 func Dark() Palette {
 	return Palette{
 		dark:         true,
@@ -323,7 +290,6 @@ func Dark() Palette {
 	}
 }
 
-// For returns the dark palette when dark is true and the light one otherwise.
 func For(dark bool) Palette {
 	if dark {
 		return Dark()

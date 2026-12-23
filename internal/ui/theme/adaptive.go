@@ -21,7 +21,6 @@ var adaptiveTokens = sync.OnceValue(func() Palette {
 	return p
 })
 
-// adaptive returns light with each of its colors paired with dark's.
 func adaptive[T any](light, dark T) T {
 	pairColors(reflect.ValueOf(&light).Elem(), reflect.ValueOf(dark))
 	return light
