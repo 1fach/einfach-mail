@@ -52,6 +52,16 @@ type displayEvent struct {
 	sortKey      eventSortKey
 }
 
+// drawnKey names one drawn event: its row and its focus. The all-day bit keeps
+// the chip and the block of one event apart while a sync turns one into the
+// other.
+type drawnKey struct {
+	agendaKey
+	allDay bool
+}
+
+func (e displayEvent) drawn() drawnKey { return drawnKey{agendaKey: e.key, allDay: e.span.allDay} }
+
 // eventSortKey orders a day's events: all-day first, then by start, then by
 // their order in the cache.
 type eventSortKey struct {
@@ -116,6 +126,17 @@ func (a periodAgenda) positionOf(key agendaKey) int {
 		}
 	}
 	return components.NoSelection
+}
+
+// column returns the day of date, or an empty one for a date outside the
+// period.
+func (a periodAgenda) column(date components.Date) dayColumn {
+	for _, day := range a.days {
+		if day.date == date {
+			return day
+		}
+	}
+	return dayColumn{date: date}
 }
 
 // dayEvents returns the events of one day.

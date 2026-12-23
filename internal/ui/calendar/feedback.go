@@ -23,32 +23,37 @@ const (
 	loadingEventsLabel = "Loading events…"
 )
 
-// notify queues a status toast for the next build. A later one replaces it,
-// because the window shows one at a time.
+// notify queues a status toast. A later one replaces it, because the window
+// shows one at a time.
 func (v *View) notify(spec components.StatusToastSpec) {
 	v.pendingToast = &spec
 }
 
-// flushToast announces the results that finished since the last build and shows
-// the newest status toast. It runs at the start of a build, on the UI thread.
-func (v *View) flushToast() {
-	v.announceFeedback()
-	spec := v.pendingToast
-	if spec == nil {
-		return
-	}
-	v.pendingToast = nil
-	components.ShowStatusToast(*spec)
+// showToasts shows the newest queued toast, for as long as the view it is made
+// in lasts.
+func (v *View) showToasts() {
+	ui.Watch(func() *components.StatusToastSpec {
+		v.rev.Follow()
+		return v.pendingToast
+	}, func(spec, _ *components.StatusToastSpec) {
+		if spec == nil {
+			return
+		}
+		v.pendingToast = nil
+		components.ShowStatusToast(*spec)
+	})
 }
 
 // syncOnRequest syncs because the person asked to, which is the one sync whose
 // result is worth a toast: the automatic ones say nothing while they work out.
 func (v *View) syncOnRequest() {
-	v.Refresh()
-	v.syncRequested = v.status.active()
+	v.commit(func() {
+		v.Refresh()
+		v.syncRequested = v.status.active()
+	})
 }
 
-// announceFeedback turns what finished since the last build into toasts, each
+// announceFeedback turns what finished since the last commit into toasts, each
 // once. A failed sync keeps its inline banner, and so does a partial refresh.
 func (v *View) announceFeedback() {
 	if v.syncRequested && !v.status.active() {
@@ -88,15 +93,13 @@ func (v *View) loadingInPlace() bool { return v.status.active() && len(v.events)
 
 // buildLoadingSpinner is the quiet spinner over an empty grid that is loading.
 // It lets the pointer through, so the slots under it keep their menus.
-func (v *View) buildLoadingSpinner(top float32) {
-	if !v.loadingInPlace() {
-		return
-	}
-	p := theme.Of()
-	ui.Row().Key("calendar-loading").Style(s.Position(s.Absolute), s.Top(top), s.Left(0), s.Right(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(theme.SpaceS)).PassThrough(true).
-		Role(ui.RoleStatus).Label(loadingEventsLabel).Children(func() {
-		ui.Spinner().Label(loadingEventsLabel).PassThrough(true)
-		// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(loadingEventsLabel).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted)).PassThrough(true)
+func (v *View) buildLoadingSpinner(top func() float32) {
+	ui.Show(components.Derive(&v.rev, v.loadingInPlace), func() {
+		p := theme.Of()
+		ui.Row().Key("calendar-loading").Style(s.Position(s.Absolute), s.Top(top), s.Left(0), s.Right(0), s.Justify(s.Center), s.Align(s.Center), s.Gap(theme.SpaceS)).PassThrough(true).
+			Role(ui.RoleStatus).Label(loadingEventsLabel).Children(func() {
+			ui.Spinner().Label(loadingEventsLabel).PassThrough(true)
+			ui.Text(loadingEventsLabel).Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted)).PassThrough(true)
+		})
 	})
 }

@@ -9,31 +9,53 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// responderInputs are the signals the response dialog's controls hold, kept in
+// line with the responder's fields as composerInputs are.
+type responderInputs struct {
+	action  *ui.Signal[int]
+	send    *ui.Signal[bool]
+	comment *ui.Signal[string]
+}
+
+func (r *responder) form() *responderInputs {
+	if r.inputs == nil {
+		r.inputs = &responderInputs{
+			action: ui.NewSignal(r.action), send: ui.NewSignal(r.send), comment: ui.NewSignal(r.comment),
+		}
+	}
+	return r.inputs
+}
+
+func (v *View) syncResponder() {
+	if r := v.responder; r != nil {
+		inputs := r.form()
+		inputs.action.Set(r.action)
+		inputs.send.Set(r.send)
+		inputs.comment.Set(r.comment)
+	}
+	v.responderShown.Set(v.responder)
+}
+
 // buildResponder builds the response dialog. It cannot be dismissed while an
 // answer is in flight, as its outcome must be shown.
 func (v *View) buildResponder() {
-	r := v.responder
-	if r == nil {
-		return
-	}
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep r.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	modal := ui.Modal(&r.open, func() {
+	// Made before the dialog, so that a refused dismissal puts the dialog back
+	// before it is taken away.
+	ui.Watch(v.responderShown.Get, func(shown, _ *responder) {
+		if shown == nil && v.responder != nil {
+			v.CloseResponder()
+		}
+	})
+	ui.DialogFor(v.responderShown, func(r *responder, panel ui.Element) {
+		panel.Key("event-responder")
 		v.buildResponderBody(r)
-	}).Key("event-responder")
-
-	// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
-	if modal.Dismissed() && r.inFlight() {
-		r.open = true
-	}
-	if !r.open {
-		v.CloseResponder()
-	}
+	})
 }
 
 func (v *View) buildResponderBody(r *responder) {
-	ui.Column().Key("responder-body").Style(s.Width(420), s.MaxHeight(composerMaxHeight()), s.Gap(theme.SpaceM)).Children(func() {
-		ui.Text("Respond to invitation").Style(s.FontSize(theme.Subtitle()), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
+	maxHeight := composerMaxHeight()
+	ui.Column().Key("responder-body").Style(s.Width(420), s.MaxHeight(maxHeight), s.Gap(theme.SpaceM)).Children(func() {
+		ui.Text("Respond to invitation").Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
 		ui.ScrollView().Key("responder-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Key("responder-form").Style(s.NoShrink(true), s.Gap(theme.SpaceM)).Children(func() {
 				v.buildResponderForm(r)
@@ -43,43 +65,52 @@ func (v *View) buildResponderBody(r *responder) {
 	})
 }
 
+// status is the bar under the dialog's form: the send in flight, or its
+// outcome. The text is empty when there is neither.
+func (r *responder) status() (string, theme.Tone) {
+	if r.phase == responseSending {
+		return "Sending your response once…", theme.ToneInfo
+	}
+	return r.outcomeText()
+}
+
 func (v *View) buildResponderForm(r *responder) {
 	p := theme.Of()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch r.phase {
-	case responseChooseScope:
+	ui.Show(v.when(func() bool { return r.phase == responseChooseScope }), func() {
 		ui.Text("This is a repeating invitation. Which part do you want to answer?")
 		ui.Row().Key("response-scope").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
 			ui.Button("This occurrence").Key("response-scope-occurrence").OnClick(func() { v.chooseResponseScope(scopeOccurrence) })
 			ui.Button("Entire series").Key("response-scope-series").OnClick(func() { v.chooseResponseScope(scopeSeries) })
 		})
-	case responseLoading:
+	})
+	ui.Show(v.when(func() bool { return r.phase == responseLoading }), func() {
 		ui.Row().Key("responder-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
 			ui.Spinner().Label("Checking the invitation…")
 			ui.Text("Checking the invitation…")
 		})
-	case responseChoosing, responseInvalid, responseSending:
+	})
+	ui.Show(v.when(func() bool { return r.canSend() || r.inFlight() }), func() {
 		v.buildResponseFields(r)
-		if r.phase == responseInvalid {
-			// TODO(mygo 1.0): .TextColor(p.Danger.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(responseValidationText(r.err)).Key("responder-validation").Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
-		}
-		if r.phase == responseSending {
-			components.InfoBar(components.InfoBarSpec{
-				ID: "responder-status", Tone: theme.ToneInfo, Message: "Sending your response once…",
-			})
-		}
-	}
-	if text, tone := r.outcomeText(); text != "" {
-		components.InfoBar(components.InfoBarSpec{
-			ID: "responder-status", Tone: tone, Message: text, Alert: tone == theme.ToneError,
+		ui.Show(v.when(func() bool { return r.phase == responseInvalid }), func() {
+			ui.Text(live(v, func() string { return responseValidationText(r.err) })).Key("responder-validation").
+				Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
 		})
-	}
+	})
+	ui.Show(v.when(func() bool {
+		text, _ := r.status()
+		return text != ""
+	}), func() {
+		components.InfoBar(live(v, func() components.InfoBarSpec {
+			text, tone := r.status()
+			return components.InfoBarSpec{ID: "responder-status", Tone: tone, Message: text, Alert: tone == theme.ToneError}
+		}))
+	})
 }
 
 // buildResponseFields builds the answer, the organizer notice and the comment.
 func (v *View) buildResponseFields(r *responder) {
-	locked := r.inFlight()
+	inputs := r.form()
+	locked := v.when(r.inFlight)
 	invitation := r.invitation
 	subject, _ := invitation.Subject().Get()
 	if subject == "" {
@@ -87,7 +118,6 @@ func (v *View) buildResponseFields(r *responder) {
 	}
 	ui.Text(subject).Key("responder-subject").Style(s.FontWeight(s.Bold))
 	ui.Text(v.invitationTimeRange(invitation)).Key("responder-time")
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if organizer, ok := invitation.Organizer().Get(); ok {
 		ui.Text("Organizer: " + participantLabel(organizer)).Key("responder-organizer")
 	}
@@ -95,55 +125,59 @@ func (v *View) buildResponseFields(r *responder) {
 		buildFieldNote("responder-series-note", "Your answer applies to every occurrence of the series.")
 	}
 	ui.Field("Your response", func() {
-		segments := make([]components.PillSegment, len(responseLabels))
-		for i, label := range responseLabels {
-			segments[i] = components.PillSegment{Label: label, Disabled: locked}
-		}
-		components.PillSegmented(components.PillSegmentedSpec{
-			ID: "responder-action", Label: "Your response", Selected: &r.action, Segments: segments,
+		segments := live(v, func() []components.PillSegment {
+			segments := make([]components.PillSegment, len(responseLabels))
+			for i, label := range responseLabels {
+				segments[i] = components.PillSegment{Label: label, Disabled: r.inFlight()}
+			}
+			return segments
 		})
+		components.PillSegmented(components.PillSegmentedSpec{
+			ID: "responder-action", Label: "Your response", Selected: inputs.action, Segments: segments,
+		}).OnChange(store(v, inputs.action, &r.action))
 	})
-	// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep r.send in a *ui.Signal and pass it
-	ui.Checkbox(&r.send, "Send response to organizer").Key("responder-send").Disabled(locked)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if r.send {
+	ui.Checkbox(inputs.send, "Send response to organizer").Key("responder-send").Disabled(locked).
+		OnChange(store(v, inputs.send, &r.send))
+	ui.Show(v.when(func() bool { return r.send }), func() {
 		buildFieldNote("responder-send-note", sendResponseNote)
 		ui.Field("Comment (optional)", func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep r.comment in a *ui.Signal and pass it
-			ui.TextInput(&r.comment).
-				Placeholder("Add a note for the organizer").Key("responder-comment").Label("Response comment").
-				Disabled(locked)
+			comment := ui.TextInput(inputs.comment).Placeholder("Add a note for the organizer")
+			comment.Key("responder-comment").Label("Response comment").Disabled(locked)
+			comment.OnChange(store(v, inputs.comment, &r.comment))
 		})
-	} else {
+	}, func() {
 		buildFieldNote("responder-silent-note", silentResponseNote)
-	}
-	if r.decline() {
+	})
+	ui.Show(v.when(r.decline), func() {
 		buildFieldNote("responder-decline-note", declineNote)
-	}
+	})
 }
 
 func (v *View) buildResponderButtons(r *responder) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if r.phase == responseChooseScope {
+	ui.Show(v.when(func() bool { return r.phase == responseChooseScope }), func() {
 		ui.Row().Key("responder-buttons").Style(s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").Key("responder-close").OnClick(v.CloseResponder)
 		})
-		return
-	}
-	ui.Row().Key("responder-buttons").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
-		closeLabel := "Cancel"
-		if r.finished() {
-			closeLabel = "Done"
-		}
-		ui.Button(closeLabel).Key("responder-close").Disabled(r.inFlight()).OnClick(v.CloseResponder)
-		if r.phase == responseLoading || r.finished() {
-			return
-		}
-		label := "Send response"
-		if r.inFlight() {
-			label = "Sending response…"
-		}
-		ui.PrimaryButton(label).Key("responder-submit").Disabled(!r.canSend()).OnClick(v.SubmitResponse)
+	}, func() {
+		ui.Row().Key("responder-buttons").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+			closeLabel := live(v, func() string {
+				if r.finished() {
+					return "Done"
+				}
+				return "Cancel"
+			})
+			ui.Button(closeLabel).Key("responder-close").Disabled(v.when(r.inFlight)).OnClick(v.CloseResponder)
+			ui.Show(v.when(func() bool { return r.phase != responseLoading && !r.finished() }), func() {
+				label := live(v, func() string {
+					if r.inFlight() {
+						return "Sending response…"
+					}
+					return "Send response"
+				})
+				ui.PrimaryButton(label).Key("responder-submit").
+					Disabled(v.when(func() bool { return !r.canSend() })).OnClick(v.SubmitResponse)
+			})
+		})
 	})
 }
 

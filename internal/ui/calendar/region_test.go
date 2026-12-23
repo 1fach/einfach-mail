@@ -118,7 +118,7 @@ func (h *harness) clickNamed(name string) {
 	h.t.Helper()
 	for _, info := range h.tt.AccessAll() {
 		if info.Name == name && info.Role != ui.RoleGroup {
-			h.tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			h.tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			h.tt.Frame()
 			return
 		}
@@ -217,7 +217,7 @@ func TestClockLabelsFollowTheRegionsHourCycle(t *testing.T) {
 			}
 
 			h.click("Agenda")
-			h.mustHave(ui.RoleOption, tc.standupSpoken)
+			h.mustHaveSelectable(ui.RoleListItem, tc.standupSpoken)
 			if !h.hasLabel(tc.standupTime) {
 				t.Errorf("agenda row has no %q; texts=%q", tc.standupTime, h.tt.Texts())
 			}

@@ -192,20 +192,20 @@ func TestMonthDayClosesItsMoreListWhenItFits(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	ninth := date(2030, time.January, 9)
 	h.clickButton(moreOnTheNinth)
-	if !*h.cal.moreOpen(ninth) {
+	if !h.cal.moreOpen(ninth).Peek() {
 		t.Fatal("the list did not open")
 	}
 	all := slices.Clone(h.cal.events)
-	h.cal.events = slices.DeleteFunc(slices.Clone(all), func(event domaincalendar.Occurrence) bool {
-		return event.ID().Value() == "event-e4"
+	h.change(func() {
+		h.cal.events = slices.DeleteFunc(slices.Clone(all), func(event domaincalendar.Occurrence) bool {
+			return event.ID().Value() == "event-e4"
+		})
 	})
-	h.tt.Frame()
-	if *h.cal.moreOpen(ninth) {
+	if h.cal.moreOpen(ninth).Peek() {
 		t.Fatal("a day that fits kept its list open")
 	}
-	h.cal.events = all
-	h.tt.Frame()
-	if *h.cal.moreOpen(ninth) {
+	h.change(func() { h.cal.events = all })
+	if h.cal.moreOpen(ninth).Peek() {
 		t.Fatal("the list reopened when the day grew again")
 	}
 }
@@ -304,14 +304,14 @@ func TestMonthChipSelectsTheEventAndSecondClickOpensIt(t *testing.T) {
 func TestMonthOverflowListSelectsHiddenEventsAndEscapeRestoresFocus(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	h.clickButton(moreOnTheNinth)
-	if !*h.cal.moreOpen(date(2030, time.January, 9)) {
+	if !h.cal.moreOpen(date(2030, time.January, 9)).Peek() {
 		t.Fatal("the +N more control did not open the day's list")
 	}
 	h.mustHave(ui.RoleButton, "Wednesday, January 9, 12:00 UTC–13:00 UTC, Fourth")
 
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()
-	if *h.cal.moreOpen(date(2030, time.January, 9)) {
+	if h.cal.moreOpen(date(2030, time.January, 9)).Peek() {
 		t.Fatal("Escape did not close the list")
 	}
 	if !h.mustHave(ui.RoleButton, moreOnTheNinth).Focused {
@@ -331,10 +331,10 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 	h := monthHarness(t, regionDE)
 	h.cal.SetLayout(LayoutAgenda)
 	h.tt.Frame()
-	h.mustHave(ui.RoleListBox, "Events this month")
+	h.mustHaveSelectable(ui.RoleList, "Events this month")
 	listboxes := 0
 	for _, info := range h.tt.AccessAll() {
-		if info.Role == ui.RoleListBox {
+		if info.Role == ui.RoleList && info.Selectable {
 			listboxes++
 		}
 	}
@@ -343,7 +343,7 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 	}
 	options := 0
 	for _, info := range h.tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem && info.Selectable {
 			options++
 		}
 	}

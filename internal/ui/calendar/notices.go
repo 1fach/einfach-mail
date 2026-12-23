@@ -42,14 +42,13 @@ func (v *View) notices() []components.InfoBarSpec {
 
 // buildNotices builds the banners above the period, or nothing at all.
 func (v *View) buildNotices() {
-	specs := v.notices()
-	if len(specs) == 0 {
-		return
-	}
-	ui.Column().Key("calendar-notices").Style(s.NoShrink(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceL)).Children(func() {
-		for _, spec := range specs {
-			components.InfoBar(spec)
-		}
+	specs := live(v, v.notices)
+	ui.Show(components.Derive(&v.rev, func() bool { return len(v.notices()) > 0 }), func() {
+		ui.Column().Key("calendar-notices").Style(s.NoShrink(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceL)).Children(func() {
+			ui.ForStore(specs, func(spec components.InfoBarSpec) string { return spec.ID }, func(spec *ui.Store[components.InfoBarSpec]) {
+				components.InfoBar(spec.Get)
+			})
+		})
 	})
 }
 

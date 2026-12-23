@@ -113,8 +113,7 @@ func TestComposerSendsTheReminderAndOnlineMeetingTheFormSpecifies(t *testing.T) 
 			h.waitSynced()
 			h.click("New event…")
 			h.waitMeetingSupport(meetingSupportAllowed)
-			// TODO(mygo 1.0): prepare reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			tc.prepare()
+			tc.prepare(h)
 			h.cal.composer.subject = "Synthetic planning"
 			h.click("Create event")
 			h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
@@ -297,8 +296,7 @@ func TestEditingAReminderAndOnlineMeetingSendsOnlyWhatChanged(t *testing.T) {
 			if !h.cal.composer.meetingOn {
 				t.Fatal("the Online meeting box does not start checked for an event with a meeting")
 			}
-			// TODO(mygo 1.0): prepare reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			tc.prepare()
+			tc.prepare(h)
 			h.click("Save changes")
 			h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
 			if len(sent) != 1 {

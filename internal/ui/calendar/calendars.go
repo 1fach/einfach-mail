@@ -10,6 +10,7 @@ import (
 	appcalendar "einfach-mail/internal/application/calendar"
 	appshared "einfach-mail/internal/application/shared"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -43,7 +44,7 @@ type calendarStyle struct {
 }
 
 // applyCalendars keeps the calendar list of a snapshot: the styles of the
-// events, the calendars that have synced, and each checkbox's flag.
+// events, the calendars that have synced, and which of them show.
 func (v *View) applyCalendars(snapshot appcalendar.Snapshot) {
 	v.calendars = snapshot.Calendars
 	v.syncedCalendars = snapshot.SyncedCalendars
@@ -55,17 +56,29 @@ func (v *View) applyCalendars(snapshot appcalendar.Snapshot) {
 			key = calendar.ID().Value()
 		}
 		v.styles[key] = calendarStyle{name: calendar.Name(), token: calendar.EffectiveColor().ThemeIndex()}
-		flag, ok := v.calendarVisible[calendar.ID()]
-		if !ok {
-			flag = new(bool)
-			v.calendarVisible[calendar.ID()] = flag
-		}
-		*flag, live[calendar.ID()] = calendar.Visible(), true
+		v.calendarVisible[calendar.ID()], live[calendar.ID()] = calendar.Visible(), true
 	}
 	for id := range v.calendarVisible {
 		if !live[id] {
 			delete(v.calendarVisible, id)
+			delete(v.calendarBoxes, id)
 		}
+	}
+}
+
+// calendarBox returns the checkbox signal of a listed calendar.
+func (v *View) calendarBox(id domaincalendar.CalendarID) *ui.Signal[bool] {
+	box, ok := v.calendarBoxes[id]
+	if !ok {
+		box = ui.NewSignal(v.calendarVisible[id])
+		v.calendarBoxes[id] = box
+	}
+	return box
+}
+
+func (v *View) syncCalendarBoxes() {
+	for id, box := range v.calendarBoxes {
+		box.Set(v.calendarVisible[id])
 	}
 }
 
@@ -120,11 +133,19 @@ func (v *View) noteCalendarFailure(id uint64, err error) {
 // read after the choice is stored, so the checkbox keeps its new state while
 // the sync runs, and a warning another calendar raised stays.
 func (v *View) SetCalendarVisible(id domaincalendar.CalendarID, visible bool) {
+	v.commit(func() { v.setCalendarVisible(id, visible) })
+}
+
+func (v *View) setCalendarVisible(id domaincalendar.CalendarID, visible bool) {
+	_, listed := v.calendarVisible[id]
 	if v.status.active() || v.closed || v.workflow == nil {
-		if flag, ok := v.calendarVisible[id]; ok {
-			*flag = !visible
+		if listed {
+			v.calendarVisible[id] = !visible
 		}
 		return
+	}
+	if listed {
+		v.calendarVisible[id] = visible
 	}
 	needsSync := visible && !v.isPrimaryCalendar(id) && !v.syncedCalendars[id]
 	ctx, requestID, view, workflow := v.beginRefresh()
@@ -163,54 +184,52 @@ func (v *View) isPrimaryCalendar(id domaincalendar.CalendarID) bool {
 // buildCalendarList builds the navigation pane's calendar group: each calendar
 // with its color and a checkbox that shows or hides its events.
 func (v *View) buildCalendarList() {
-	if len(v.calendars) == 0 {
-		return
-	}
 	p := theme.Of()
-	ui.Column().Key("calendar-list").Style(s.Gap(theme.SpaceXS)).Role(ui.RoleGroup).Label("Calendars").Children(func() {
-		ui.Text("Calendars").Key("calendar-list-title").Style(s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(3)
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, calendar := range v.calendars {
-			id := calendar.ID()
-			flag := v.calendarVisible[id]
-			colors := p.CalendarColors(calendar.EffectiveColor().ThemeIndex())
-			row := ui.CheckboxBase(flag).Key("calendar-vis-"+id.Value()).
-				Label(calendarVisibilityLabel(calendar)).
-				Disabled(v.status.active()).
-				Style(s.Gap(theme.SpaceS), s.Align(s.Center), s.MinHeight(theme.Scaled(calendarRowHeight)), s.Radius(theme.RadiusControl)).
-				OnChange(func() { v.SetCalendarVisible(id, *flag) })
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if row.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(p.ListHover)
-			}
-			row.Children(func() {
-				v.buildCalendarSwatch(colors, *flag, p)
-				ui.Text(calendar.Name()).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true))
-				if !calendar.IsPrimary() {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(readOnlyTag).Key("calendar-read-only").
-						Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.SingleLine(true), s.NoShrink(true))
-				}
+	ui.Show(components.Derive(&v.rev, func() bool { return len(v.calendars) > 0 }), func() {
+		ui.Column().Key("calendar-list").Style(s.Gap(theme.SpaceXS)).Role(ui.RoleGroup).Label("Calendars").Children(func() {
+			ui.Text("Calendars").Key("calendar-list-title").Style(s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(3)
+			calendars := live(v, func() []domaincalendar.Calendar { return v.calendars })
+			ui.ForStore(calendars, domaincalendar.Calendar.ID, func(item *ui.Store[domaincalendar.Calendar]) {
+				v.buildCalendarRow(item, p)
 			})
-		}
+		})
 	})
+}
+
+func (v *View) buildCalendarRow(item *ui.Store[domaincalendar.Calendar], p theme.Palette) {
+	id := item.Peek().ID()
+	box := v.calendarBox(id)
+	colors := func() theme.CalendarColors { return p.CalendarColors(item.Get().EffectiveColor().ThemeIndex()) }
+	ui.CheckboxBase(box).Key("calendar-vis-"+id.Value()).
+		Label(func() string { return calendarVisibilityLabel(item.Get()) }).
+		Disabled(live(v, func() bool { return v.status.active() })).
+		Style(s.Gap(theme.SpaceS), s.Align(s.Center), s.MinHeight(theme.Length(calendarRowHeight)), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover))).
+		OnChange(func() { v.SetCalendarVisible(id, box.Peek()) }).
+		Children(func() {
+			buildCalendarSwatch(colors, box.Get, p)
+			ui.Text(func() string { return item.Get().Name() }).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true))
+			ui.Show(func() bool { return !item.Get().IsPrimary() }, func() {
+				ui.Text(readOnlyTag).Key("calendar-read-only").
+					Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.SingleLine(true), s.NoShrink(true))
+			})
+		})
 }
 
 // buildCalendarSwatch draws a calendar's color as its check box: a solid square
 // while the calendar is shown and an outlined one while it is hidden, so the
 // state does not rest on color alone.
-func (v *View) buildCalendarSwatch(colors theme.CalendarColors, shown bool, p theme.Palette) {
-	size := theme.Scaled(calendarSwatchSize)
-	// TODO(mygo 1.0): .Border(colors.Dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	swatch := ui.Box().Key("calendar-swatch").Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusControl/2), s.BorderWidth(2), s.BorderColor(colors.Dot))
-	if shown {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		swatch.Background(colors.Dot)
-	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		swatch.Background(p.Card)
-	}
+func buildCalendarSwatch(colors func() theme.CalendarColors, shown func() bool, p theme.Palette) {
+	size := theme.Length(calendarSwatchSize)
+	dot := func() s.Color { return colors().Dot }
+	ui.Box().Key("calendar-swatch").Style(
+		s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusControl/2), s.BorderWidth(2), s.BorderColor(dot),
+		s.Background(func() s.Color {
+			if shown() {
+				return dot()
+			}
+			return p.Card
+		}),
+	)
 }
 
 // calendarVisibilityLabel is the accessible name of a calendar's checkbox.
@@ -224,29 +243,17 @@ func calendarVisibilityLabel(calendar domaincalendar.Calendar) string {
 	return label
 }
 
-// buildCalendarDot draws the swatch of an event's calendar. On a selected row it
-// takes the selected text color, which contrasts with the selected fill.
-func (v *View) buildCalendarDot(event displayEvent, selected bool, p theme.Palette) {
-	colors := v.colorsOf(event, p)
-	dot := colors.Dot
-	if selected {
-		dot = colors.SelectedText
-	}
-	size := theme.Scaled(calendarDotSize)
-	// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Key("event-dot").Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(size/2), s.Background(dot))
+// buildCalendarDot draws the swatch of an event's calendar.
+func buildCalendarDot(color func() s.Color) {
+	size := theme.Length(calendarDotSize)
+	ui.Box().Key("event-dot").Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(color))
 }
 
-// buildEventCalendar names the calendar of the selected event, with its color,
-// when more than one calendar is listed.
-func (v *View) buildEventCalendar(selected displayEvent, p theme.Palette) {
-	name := v.styles[selected.key.calendarID].name
-	if !v.showsCalendarNames() || name == "" {
-		return
-	}
-	// TODO(mygo 1.0): .Background(v.colorsOf(selected, p).Fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("event-calendar").Style(s.AlignSelf(s.Start), s.Gap(theme.SpaceS), s.Align(s.Center), s.Padding(theme.SpaceXXS, theme.SpaceS, theme.SpaceXXS, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(v.colorsOf(selected, p).Fill)).Children(func() {
-		v.buildCalendarDot(selected, false, p)
-		ui.Text(name).Style(s.FontSize(theme.Caption()), s.SingleLine(true))
+// buildEventCalendar names the calendar of the selected event, with its color.
+func buildEventCalendar(name string, colors func() theme.CalendarColors) {
+	fill := func() s.Color { return colors().Fill }
+	ui.Row().Key("event-calendar").Style(s.AlignSelf(s.Start), s.Gap(theme.SpaceS), s.Align(s.Center), s.Padding(theme.SpaceXXS, theme.SpaceS, theme.SpaceXXS, theme.SpaceS), s.Radius(theme.RadiusPill), s.Background(fill)).Children(func() {
+		buildCalendarDot(func() s.Color { return colors().Dot })
+		ui.Text(name).Style(s.FontSize(theme.Caption), s.SingleLine(true))
 	})
 }

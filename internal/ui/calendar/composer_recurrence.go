@@ -283,60 +283,75 @@ func (f repeatForm) summary(start time.Time) string {
 
 // buildRepeatFields builds the Repeat controls of the event dialog.
 func (v *View) buildRepeatFields(comp *composer) {
-	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) || !comp.repeatEditable() {
+	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
 		return
 	}
-	form := &comp.repeat
-	ui.Field("Repeat", func() {
-		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.choice in a *ui.Signal and pass it
-		ui.Select(&form.choice, comp.repeatChoices()).Key("event-repeat").Label("Repeat")
+	form, inputs := &comp.repeat, comp.form()
+	ui.Show(v.when(comp.repeatEditable), func() {
+		ui.Field("Repeat", func() {
+			picker := ui.Select(inputs.choice, live(v, comp.repeatChoices))
+			picker.Key("event-repeat").Label("Repeat")
+			picker.OnChange(store(v, inputs.choice, &form.choice))
+		})
+		ui.Show(v.when(func() bool { return form.repeats() }), func() { v.buildRepeatRule(comp) })
 	})
-	if !form.repeats() {
-		return
-	}
+}
+
+// buildRepeatRule builds how often a repeating event repeats and when it ends.
+func (v *View) buildRepeatRule(comp *composer) {
+	form, inputs := &comp.repeat, comp.form()
 	ui.Field("Repeat every", func() {
 		ui.Row().Key("event-repeat-every").Style(s.Gap(theme.SpaceS)).Children(func() {
-			// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep form.interval in a *ui.Signal and pass it
-			ui.NumberInput(&form.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1).Key("event-repeat-interval").Label("Repeat every")
-			ui.Text(repeatUnits(form.choice))
+			interval := ui.NumberInput(inputs.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1)
+			interval.Key("event-repeat-interval").Label("Repeat every")
+			interval.OnChange(store(v, inputs.interval, &form.interval))
+			ui.Text(live(v, func() string { return repeatUnits(form.choice) }))
 		})
 	})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch form.choice {
-	case repeatWeekly:
-		ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
-			for day, name := range weekdayAbbreviations {
-				// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep form.days[day] in a *ui.Signal and pass it
-				ui.Checkbox(&form.days[day], name).Key("event-repeat-day-" + strings.ToLower(name))
-			}
-		})
-	case repeatMonthly:
-		ui.Field("Repeat on", func() {
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.monthly in a *ui.Signal and pass it
-			ui.Select(&form.monthly, repeatDayModes).Key("event-repeat-monthly-mode").Label("Repeat on")
-		})
-	case repeatYearly:
-		ui.Field("Repeat on", func() {
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.yearly in a *ui.Signal and pass it
-			ui.Select(&form.yearly, repeatDayModes).Key("event-repeat-yearly-mode").Label("Repeat on")
-		})
-	}
+	choice := components.Derive(&v.rev, func() string { return form.choice })
+	ui.DynamicOn(choice.Get, func(choice string) {
+		switch choice {
+		case repeatWeekly:
+			ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
+				for day, name := range weekdayAbbreviations {
+					ui.Checkbox(inputs.days[day], name).Key("event-repeat-day-" + strings.ToLower(name)).
+						OnChange(store(v, inputs.days[day], &form.days[day]))
+				}
+			})
+		case repeatMonthly:
+			v.buildDayMode("event-repeat-monthly-mode", inputs.monthly, &form.monthly)
+		case repeatYearly:
+			v.buildDayMode("event-repeat-yearly-mode", inputs.yearly, &form.yearly)
+		}
+	})
 	ui.Field("Ends", func() {
-		// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep form.ends in a *ui.Signal and pass it
-		ui.Select(&form.ends, repeatEnds).Key("event-repeat-ends").Label("Ends")
+		ends := ui.Select(inputs.ends, repeatEnds)
+		ends.Key("event-repeat-ends").Label("Ends")
+		ends.OnChange(store(v, inputs.ends, &form.ends))
 	})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch form.ends {
-	case endsOnDay:
-		buildDateField("event-repeat-end", "End date", &form.endDate)
-	case endsAfter:
-		ui.Field("Number of times", func() {
-			// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep form.count in a *ui.Signal and pass it
-			ui.NumberInput(&form.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1).Key("event-repeat-count").
-				Label("Number of times")
-		})
-	}
-	buildFieldNote("event-repeat-summary", form.summary(comp.start))
+	ends := components.Derive(&v.rev, func() string { return form.ends })
+	ui.DynamicOn(ends.Get, func(ends string) {
+		switch ends {
+		case endsOnDay:
+			buildDateField("event-repeat-end", "End date", inputs.endDate, store(v, inputs.endDate, &form.endDate))
+		case endsAfter:
+			ui.Field("Number of times", func() {
+				count := ui.NumberInput(inputs.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1)
+				count.Key("event-repeat-count").Label("Number of times")
+				count.OnChange(store(v, inputs.count, &form.count))
+			})
+		}
+	})
+	buildFieldNote("event-repeat-summary", live(v, func() string { return form.summary(comp.start) }))
+}
+
+// buildDayMode chooses which day of a month or year an event repeats on.
+func (v *View) buildDayMode(key string, value *ui.Signal[string], field *string) {
+	ui.Field("Repeat on", func() {
+		picker := ui.Select(value, repeatDayModes)
+		picker.Key(key).Label("Repeat on")
+		picker.OnChange(store(v, value, field))
+	})
 }
 
 func repeatUnits(choice string) string {
