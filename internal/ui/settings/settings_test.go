@@ -15,6 +15,13 @@ import (
 type settingsHarness struct {
 	view     *View
 	vibrancy []bool
+	closes   int
+	// blocked keeps the dialog from closing.
+	blocked bool
+	// titleBar draws a window title bar above the dialog, which then starts
+	// below it. noDialog leaves the dialog out, to read the bar's layout.
+	titleBar, noDialog bool
+	titleClicks        []string
 }
 
 func newSettingsHarness(store SettingsStore) *settingsHarness {
@@ -26,20 +33,41 @@ func newSettingsHarness(store SettingsStore) *settingsHarness {
 	return h
 }
 
+// build is a shell of a sidebar and a content pane under the Settings dialog.
 func (h *settingsHarness) build(c *ui.Context) {
 	h.view.State().Apply(c)
-	components.Shell(c, components.ShellSpec{
+	spec := components.ShellSpec{
 		TranslucentNav: h.view.State().Settings().TranslucentNav,
-		Navigation: func(mode components.NavigationMode) {
-			if mode == components.NavExpanded {
-				h.view.BuildSidebar(c, nil)
-			}
-		},
-		Content: func(mode components.NavigationMode) {
-			h.view.Build(c, mode)
-		},
+		Navigation:     func(components.NavigationMode) { ui.Text(c, "Workspace sidebar") },
+		Content:        func(components.NavigationMode) { ui.Text(c, "Workspace content") },
+	}
+	var inset float32
+	if h.titleBar {
+		inset = theme.Scaled(c, theme.TitleBarHeight)
+		spec.TitleBar = func(components.NavigationMode) {
+			components.TitleBar(c, components.TitleBarSpec{
+				ID:         "test-title-bar",
+				Title:      "Einfach Mail",
+				OnMinimize: func() { h.titleClicks = append(h.titleClicks, "minimize") },
+				OnMaximize: func() { h.titleClicks = append(h.titleClicks, "maximize") },
+				OnClose:    func() { h.titleClicks = append(h.titleClicks, "close") },
+			})
+		}
+	}
+	components.Shell(c, spec)
+	if h.noDialog {
+		return
+	}
+	h.view.BuildDialog(c, DialogSpec{
+		CanClose: !h.blocked,
+		OnClose:  func() { h.closes++ },
+		TopInset: inset,
 	})
 }
+
+// cardPixel is a point inside the dialog's panel that no control covers at
+// 1280x800, below the last section's content.
+const cardPixelX, cardPixelY = 1040, 700
 
 func TestAppearanceStateDefaultsAndLoadFallback(t *testing.T) {
 	t.Parallel()
@@ -123,8 +151,8 @@ func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	if h.view.State().Settings().Theme != ThemeDark {
 		t.Fatalf("theme = %v, want Dark", h.view.State().Settings().Theme)
 	}
-	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Dark().Content) {
-		t.Fatalf("content pixel in Dark = %+v, want %+v", got, theme.Dark().Content)
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Dark().Card) {
+		t.Fatalf("dialog pixel in Dark = %+v, want %+v", got, theme.Dark().Card)
 	}
 
 	if err := tt.Click("Light"); err != nil {
@@ -133,19 +161,19 @@ func TestThemeSelectorSwitchesLiveAndFollowsSystemWhenSelected(t *testing.T) {
 	if h.view.State().Settings().Theme != ThemeLight {
 		t.Fatalf("theme = %v, want Light", h.view.State().Settings().Theme)
 	}
-	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Light().Content) {
-		t.Fatalf("content pixel in Light = %+v, want %+v", got, theme.Light().Content)
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Light().Card) {
+		t.Fatalf("dialog pixel in Light = %+v, want %+v", got, theme.Light().Card)
 	}
 
 	if err := tt.Click("System"); err != nil {
 		t.Fatalf("click System: %v", err)
 	}
 	tt.SetDark(true)
-	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Dark().Content) {
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Dark().Card) {
 		t.Fatalf("System theme did not follow SetDark(true): %+v", got)
 	}
 	tt.SetDark(false)
-	if got := tt.Image().RGBAAt(800, 600); !sameRGB(got, theme.Light().Content) {
+	if got := tt.Image().RGBAAt(cardPixelX, cardPixelY); !sameRGB(got, theme.Light().Card) {
 		t.Fatalf("System theme did not follow SetDark(false): %+v", got)
 	}
 }
@@ -182,7 +210,7 @@ func TestTranslucentNavToggleIsOffByDefaultAndAppliesLive(t *testing.T) {
 	if navAlpha := tt.Image().RGBAAt(10, 600).A; navAlpha >= 255 {
 		t.Fatalf("nav pixel alpha when translucent = %d, want < 255", navAlpha)
 	}
-	if contentAlpha := tt.Image().RGBAAt(800, 600).A; contentAlpha != 255 {
+	if contentAlpha := tt.Image().RGBAAt(1250, 600).A; contentAlpha != 255 {
 		t.Fatalf("content pixel alpha = %d, want opaque 255", contentAlpha)
 	}
 
@@ -287,14 +315,14 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 
 func newAccountsHarness(store SettingsStore) *settingsHarness {
 	h := newSettingsHarness(store)
-	description := "Accounts status one"
+	clicks := 0
 	h.view.SetAccountsSection(AccountsSection{
-		Description: func() string { return description },
 		BuildBody: func(c *ui.Context) {
 			ui.Text(c, "Embedded accounts body")
-			if ui.Button(c.Key("accounts-test-action"), "Change description").Clicked() {
-				description = "Accounts status two"
+			if ui.Button(c.Key("accounts-test-action"), "Count click").Clicked() {
+				clicks++
 			}
+			ui.Text(c, fmt.Sprintf("Accounts clicks %d", clicks))
 		},
 	})
 	return h
@@ -308,12 +336,12 @@ func TestAccountsSectionIsHiddenUntilMounted(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Accounts"); ok {
 		t.Fatal("Accounts section must not be listed before SetAccountsSection")
 	}
-	if !tt.HasText("Choose how Einfach Mail displays its workspace.") {
+	if _, ok := tt.AccessByRole(ui.RoleHeading, "Appearance"); !ok {
 		t.Fatalf("unmounted Accounts selection should fall back to Appearance; texts %q", tt.Texts())
 	}
 }
 
-func TestAccountsSectionEmbedsBodyAndDynamicDescription(t *testing.T) {
+func TestAccountsSectionEmbedsTheHostBody(t *testing.T) {
 	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
 	h.view.State().SetSection(SectionAccounts)
 	tt := ui.NewTester(h.build, 1280, 800)
@@ -330,19 +358,19 @@ func TestAccountsSectionEmbedsBodyAndDynamicDescription(t *testing.T) {
 	if got := fmt.Sprint(order); got != "[Accounts Appearance Notifications Experimental]" {
 		t.Fatalf("sidebar order = %v, want [Accounts Appearance Notifications Experimental]", order)
 	}
-	if !tt.HasText("Embedded accounts body") || !tt.HasText("Accounts status one") {
-		t.Fatalf("missing embedded body or description; texts %q", tt.Texts())
+	if !tt.HasText("Embedded accounts body") || !tt.HasText("Accounts clicks 0") {
+		t.Fatalf("missing embedded body; texts %q", tt.Texts())
 	}
 	if tt.HasText(NoticeLoadFailed.Message()) || tt.HasText(NoticeSaveFailed.Message()) {
 		t.Fatalf("appearance notices must not appear in Accounts; texts %q", tt.Texts())
 	}
 
-	if err := tt.Click("Change description"); err != nil {
+	if err := tt.Click("Count click"); err != nil {
 		t.Fatalf("click embedded action: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Accounts status two") {
-		t.Fatalf("description did not follow the host callback; texts %q", tt.Texts())
+	if !tt.HasText("Accounts clicks 1") {
+		t.Fatalf("embedded body did not follow its own state; texts %q", tt.Texts())
 	}
 }
 
@@ -361,7 +389,7 @@ func TestAccountsSectionKeepsAppearanceNoticeOutOfAccountsPage(t *testing.T) {
 	}
 }
 
-func TestCompactRailSwitchesAcrossAllSections(t *testing.T) {
+func TestNarrowDialogSwitchesAcrossAllSectionsWithTheSectionStrip(t *testing.T) {
 	h := newAccountsHarness(NewMemoryStore(AppearanceSettings{}))
 	h.view.State().SetSection(SectionAccounts)
 	tt := ui.NewTester(h.build, 640, 720)
@@ -371,7 +399,7 @@ func TestCompactRailSwitchesAcrossAllSections(t *testing.T) {
 		want Section
 		text string
 	}{
-		{"Appearance", SectionAppearance, "Follow the desktop theme or choose light or dark."},
+		{"Appearance", SectionAppearance, "Light"},
 		{"Experimental", SectionExperimental, "Translucent navigation pane"},
 		{"Accounts", SectionAccounts, "Embedded accounts body"},
 	} {

@@ -157,7 +157,7 @@ type EwsFormState struct {
 
 func newEwsFormState(session uint64) *EwsFormState {
 	return &EwsFormState{
-		AuthScheme:     appaccount.EwsAuthNTLM,
+		AuthScheme:     appaccount.EwsAuthBasic,
 		secretSession:  session,
 		usernameSynced: true,
 	}

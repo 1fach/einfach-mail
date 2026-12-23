@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
@@ -22,18 +24,20 @@ var notificationOptions = []NotificationPreference{
 
 // AccountsSection lets the host embed the Accounts page as a Settings section.
 // Settings stays independent of the account feature: the host supplies the
-// dynamic description and the body builder.
+// body builder.
 type AccountsSection struct {
-	Description func() string
-	BuildBody   func(c *ui.Context)
+	BuildBody func(c *ui.Context)
 }
 
-// View renders the Settings page and section navigation using persistent focus
+// View renders the Settings dialog and its sections using persistent focus
 // handles across builds.
 type View struct {
 	state        *State
 	accounts     AccountsSection
 	sectionFocus components.FocusGroup[Section]
+	dialog       dialogFrame
+	frame        rect
+	top          float32
 }
 
 // NewView creates a Settings view backed by state.
@@ -58,157 +62,138 @@ func (v *View) sections() []Section {
 	return []Section{SectionAccounts, SectionAppearance, SectionNotifications, SectionExperimental}
 }
 
-// BuildSidebar renders the Settings section list for the expanded navigation
-// pane or navigation drawer.
-func (v *View) BuildSidebar(c *ui.Context, onChoose func()) {
-	p := theme.Of(c)
-	ui.Column(c.Key("settings-sections")).
-		Role(ui.RoleGroup).
-		Label("Settings sections").
-		Grow(1).
-		Gap(theme.SpaceXXS).
-		Padding(theme.SpaceS).
-		Children(func() {
-			ui.Text(c, "Settings").
-				FontSize(theme.Caption(c)).
-				Bold().
-				TextColor(p.TextMuted).
-				PaddingX(theme.SpaceS).
-				PaddingY(theme.SpaceXS)
-			for _, sec := range v.sections() {
-				target := sec
-				components.NavItem(c, components.NavItemSpec{
-					ID:          sectionNavID(target),
-					Label:       target.Title(),
-					Icon:        sectionIcon(target),
-					Destination: true,
-					Selected:    v.state.Section() == target,
-					Focus:       v.sectionFocus.Handle(target),
-					OnClick: func() {
-						v.state.SetSection(target)
-						if onChoose != nil {
-							onChoose()
-						}
-					},
-				})
-			}
-		})
-}
-
-// Build renders the active Settings section page. In compact rail mode, an
-// inline section switcher lets users reach every section without opening the
-// navigation drawer.
-func (v *View) Build(c *ui.Context, mode components.NavigationMode) {
-	sec := v.state.Section()
-	if sec == SectionAccounts && v.accounts.BuildBody == nil {
-		sec = SectionAppearance
+// buildSection builds the body of sec: the host's Accounts content, or one of
+// the preference groups, with the save notice under the preferences.
+func (v *View) buildSection(c *ui.Context, sec Section) {
+	switch sec {
+	case SectionAccounts:
+		v.accounts.BuildBody(c)
+		return
+	case SectionAppearance:
+		v.buildAppearance(c)
+	case SectionNotifications:
+		v.buildNotifications(c)
+	case SectionExperimental:
+		v.buildExperimental(c)
 	}
-	desc := sec.Description()
-	if sec == SectionAccounts && v.accounts.Description != nil {
-		desc = v.accounts.Description()
-	}
-	components.Page(c, components.PageSpec{
-		ID:          sectionPageID(sec),
-		Title:       sec.Title(),
-		Description: desc,
-	}, func() {
-		if mode == components.NavRail {
-			v.buildCompactSectionBar(c)
-		}
-		switch sec {
-		case SectionAccounts:
-			v.accounts.BuildBody(c)
-		case SectionAppearance:
-			v.buildAppearanceCard(c)
-		case SectionNotifications:
-			v.buildNotificationsCard(c)
-		case SectionExperimental:
-			v.buildExperimentalCard(c)
-		}
-		if sec == SectionAccounts {
-			return
-		}
-		if notice := v.state.Notice(); notice != NoticeNone {
-			components.InfoBar(c, components.InfoBarSpec{
-				ID:              "settings-appearance-notice",
-				Tone:            notice.Tone(),
-				Message:         notice.Message(),
-				Alert:           notice == NoticeSaveFailed,
-				AccessibleLabel: notice.Message(),
-			})
-		}
-	})
-}
-
-func (v *View) buildCompactSectionBar(c *ui.Context) {
-	p := theme.Of(c)
-	ui.Row(c.Key("settings-compact-sections")).
-		Role(ui.RoleTabList).
-		Label("Settings sections").
-		Wrap().
-		Gap(theme.SpaceS).
-		Children(func() {
-			for _, sec := range v.sections() {
-				target := sec
-				selected := v.state.Section() == target
-				btn := ui.ButtonBase(c.Key(sectionNavID(target)+"-compact")).
-					Role(ui.RoleTab).
-					Label(target.Title()).
-					AccessSelected(selected).
-					Padding(theme.SpaceXS, theme.SpaceM).
-					Radius(theme.RadiusControl).
-					Border(1, p.Divider)
-				if selected {
-					btn.Background(p.ListActive).BorderColor(p.Primary)
-				} else if btn.Hovered() {
-					btn.Background(p.ListHover)
-				}
-				btn.OnClick(func() { v.state.SetSection(target) })
-				btn.Children(func() {
-					label := ui.Text(c, target.Title()).FontSize(theme.Body(c))
-					if selected {
-						label.Bold()
-					}
-				})
-			}
+	if notice := v.state.Notice(); notice != NoticeNone {
+		components.InfoBar(c, components.InfoBarSpec{
+			ID:              "settings-appearance-notice",
+			Tone:            notice.Tone(),
+			Message:         notice.Message(),
+			Alert:           notice == NoticeSaveFailed,
+			AccessibleLabel: notice.Message(),
 		})
+	}
 }
 
-func (v *View) buildAppearanceCard(c *ui.Context) {
+// Thumbnail geometry of an appearance card, in device-independent pixels.
+const (
+	previewWidth  float32 = 132
+	previewHeight float32 = 84
+)
+
+func (v *View) buildAppearance(c *ui.Context) {
 	chosen := v.state.Settings().Theme
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "settings-appearance-group",
-		Title:       "Appearance",
-		Description: "Follow the desktop theme or choose light or dark.",
-		Leading:     func() { ui.Icon(c, icons.Sun).FontSize(theme.Subtitle(c)) },
-		Trailing: func() {
-			ui.RadioGroup(c.Key("appearance-preference"), func() {
-				for _, opt := range themeOptions {
-					ui.Radio(c.Key(opt.String()), &chosen, opt, opt.String())
-				}
-			}).Row().Gap(theme.SpaceM).Label("Appearance")
-		},
-	})
+	ui.RadioGroup(c.Key("appearance-preference"), func() {
+		for _, opt := range themeOptions {
+			buildAppearanceCard(c, &chosen, opt)
+		}
+	}).Row().Wrap().Gap(theme.SpaceM).Label("Appearance")
 	if chosen != v.state.Settings().Theme {
 		v.state.ChangeTheme(chosen)
 	}
 }
 
-func (v *View) buildNotificationsCard(c *ui.Context) {
-	chosen := v.state.NotificationPreference()
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "settings-notifications-group",
-		Title:       "New mail notifications",
-		Description: "Message bodies are never shown. Private hides sender and subject from the lock screen.",
-		Leading:     func() { ui.Icon(c, icons.Bell).FontSize(theme.Subtitle(c)) },
-		Trailing: func() {
-			ui.RadioGroup(c.Key("notification-preference"), func() {
-				for _, opt := range notificationOptions {
-					ui.Radio(c.Key(opt.String()), &chosen, opt, opt.String())
-				}
-			}).Row().Gap(theme.SpaceM).Label("New mail notifications")
-		},
+// buildAppearanceCard builds one window-preview card: a radio button that
+// shows how the workspace looks in opt above its name.
+func buildAppearanceCard(c *ui.Context, chosen *ThemePreference, opt ThemePreference) {
+	p := theme.Of(c)
+	selected := *chosen == opt
+	card := ui.RadioBase(c.Key(opt.String()), chosen, opt).
+		Label(opt.String()).
+		Column().
+		Gap(theme.SpaceS).
+		Padding(theme.SpaceS).
+		Radius(theme.RadiusCard).
+		Border(2, p.Divider)
+	switch {
+	case selected:
+		card.BorderColor(p.Primary).Background(p.ListActive)
+	case card.Hovered():
+		card.Background(p.ListHover)
+	}
+	card.Children(func() {
+		buildWindowPreview(c, opt)
+		ui.Text(c, opt.String()).
+			FontSize(theme.Body(c)).
+			TextColor(p.Text).
+			SingleLine().
+			AlignSelf(ui.Center)
 	})
+}
+
+// buildWindowPreview draws a small window in the look opt chooses: the title
+// bar, the rail, the sidebar and a pane of lines. System shows the light look
+// beside the dark one, because it follows the desktop.
+func buildWindowPreview(c *ui.Context, opt ThemePreference) {
+	w, h := theme.Scaled(c, previewWidth), theme.Scaled(c, previewHeight)
+	ui.Row(c.Key("preview")).
+		Size(w, h).
+		Radius(theme.RadiusXS).
+		Clip().
+		Children(func() {
+			switch opt {
+			case ThemeLight:
+				miniWindow(c, theme.Light(), "preview-light")
+			case ThemeDark:
+				miniWindow(c, theme.Dark(), "preview-dark")
+			default:
+				miniWindow(c, theme.Light(), "preview-light")
+				miniWindow(c, theme.Dark(), "preview-dark")
+			}
+		})
+}
+
+// miniWindow is one themed mini window. Two of them share the preview's width
+// for System, each clipped to its half.
+func miniWindow(c *ui.Context, pal theme.Palette, key string) {
+	themed := ui.Themed(c.Key(key), pal.UITheme()).Grow(1).Basis(0).MinWidth(0)
+	themed.Children(func() {
+		ui.Box(c).Height(theme.Scaled(c, 10)).Shrink(0).Background(pal.Chrome).
+			BorderWidth(0, 0, 1, 0).BorderColor(pal.Divider)
+		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			ui.Box(c).Width(theme.Scaled(c, 12)).Shrink(0).Background(pal.Chrome)
+			ui.Box(c).Width(theme.Scaled(c, 24)).Shrink(0).Background(pal.Navigation).
+				BorderWidth(0, 1, 0, 0).BorderColor(pal.Divider)
+			ui.Column(c).Grow(1).MinWidth(0).Background(pal.Content).Padding(theme.SpaceS).Gap(theme.SpaceXS).Children(func() {
+				for i := range 4 {
+					line := ui.Box(c.Key(i)).Height(theme.Scaled(c, 4)).Radius(theme.RadiusPill).Background(pal.Divider)
+					if i == 0 {
+						line.Background(pal.Primary).Width(theme.Scaled(c, 28))
+					}
+				}
+			})
+		})
+	})
+}
+
+func (v *View) buildNotifications(c *ui.Context) {
+	chosen := v.state.NotificationPreference()
+	ui.RadioGroup(c.Key("notification-preference"), func() {
+		rows := make([]components.InsetRow, 0, len(notificationOptions))
+		for _, opt := range notificationOptions {
+			rows = append(rows, components.InsetRow{
+				ID:    notificationRowID(opt),
+				Build: func() { buildNotificationChoice(c, &chosen, opt) },
+			})
+		}
+		components.InsetGroup(c, components.InsetGroupSpec{
+			ID:    "settings-notifications-group",
+			Label: "New mail notifications",
+			Rows:  rows,
+		})
+	}).Label("New mail notifications")
 	if chosen != v.state.NotificationPreference() {
 		v.state.ChangeNotifications(chosen)
 	}
@@ -223,18 +208,62 @@ func (v *View) buildNotificationsCard(c *ui.Context) {
 	}
 }
 
-func (v *View) buildExperimentalCard(c *ui.Context) {
+// buildNotificationChoice builds one notification row as a radio button, so
+// the whole row chooses it.
+func buildNotificationChoice(c *ui.Context, chosen *NotificationPreference, opt NotificationPreference) {
+	p := theme.Of(c)
+	row := ui.RadioBase(c.Key("choice"), chosen, opt).Label(opt.String())
+	if row.Hovered() {
+		row.Background(p.ListHover)
+	}
+	row.Children(func() {
+		components.PreferenceRow(c, components.PreferenceRowSpec{
+			ID:          "row",
+			Title:       opt.String(),
+			Description: notificationDescription(opt),
+			Trailing: func() {
+				if *chosen == opt {
+					ui.Icon(c, icons.Check).FontSize(theme.Subtitle(c)).TextColor(p.TextAccent)
+				}
+			},
+		})
+	})
+}
+
+func notificationDescription(opt NotificationPreference) string {
+	switch opt {
+	case NotificationSenderAndSubject:
+		return "Show who sent the message and its subject."
+	case NotificationOff:
+		return "Show no notification."
+	default:
+		return "Say only that new mail arrived."
+	}
+}
+
+func notificationRowID(opt NotificationPreference) string {
+	return strings.ReplaceAll(strings.ToLower(opt.String()), " ", "-")
+}
+
+func (v *View) buildExperimental(c *ui.Context) {
 	translucent := v.state.Settings().TranslucentNav
-	components.SettingsCard(c, components.SettingsCardSpec{
+	components.InsetGroup(c, components.InsetGroupSpec{
 		ID:    "settings-translucency-group",
-		Title: "Translucent navigation pane",
-		Description: "Lets the desktop show through the navigation pane and rail. " +
-			"Mail, the reader and Calendar stay opaque. On X11 without a compositor, the pane may look dark.",
-		Leading: func() { ui.Icon(c, icons.Flask).FontSize(theme.Subtitle(c)) },
-		Trailing: func() {
-			ui.Switch(c.Key("settings-translucent-navigation"), &translucent).
-				Label("Translucent navigation pane")
-		},
+		Label: "Experimental",
+		Rows: []components.InsetRow{{
+			ID: "translucent-navigation",
+			Build: func() {
+				components.PreferenceRow(c, components.PreferenceRowSpec{
+					ID:          "row",
+					Title:       "Translucent navigation pane",
+					Description: "Let the desktop show through the navigation pane and rail.",
+					Trailing: func() {
+						ui.Switch(c.Key("settings-translucent-navigation"), &translucent).
+							Label("Translucent navigation pane")
+					},
+				})
+			},
+		}},
 	})
 	if translucent != v.state.Settings().TranslucentNav {
 		v.state.ChangeTranslucentNav(translucent)
@@ -264,6 +293,21 @@ func sectionIcon(s Section) *ui.SVG {
 		return icons.Flask
 	default:
 		return icons.Sun
+	}
+}
+
+// sectionHue is the folder hue a section reuses: Accounts blue, Appearance
+// amber, Notifications coral and Experimental indigo.
+func sectionHue(p theme.Palette, s Section) ui.Color {
+	switch s {
+	case SectionAccounts:
+		return p.Folder.Inbox
+	case SectionNotifications:
+		return p.Folder.Deleted
+	case SectionExperimental:
+		return p.Folder.Archive
+	default:
+		return p.Folder.Junk
 	}
 }
 

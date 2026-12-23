@@ -70,6 +70,29 @@ type FeatureViewArgs struct {
 	// NotificationMode returns how much a new-mail notification may show,
 	// following the Settings choice live.
 	NotificationMode func() appmail.NotificationDetail
+	// SidebarCollapsed reports whether the pane's sidebar is hidden, because
+	// the user collapsed it or the window is too narrow to show it.
+	SidebarCollapsed func() bool
+	// ToggleSidebar hides or shows the sidebar: it collapses it in a wide
+	// window and opens the drawer in a narrow one.
+	ToggleSidebar func()
+}
+
+// FolderTitler is an optional interface of a FeaturePane. The window title
+// adds the name it returns, such as the open folder, while the sidebar that
+// would show it is hidden.
+type FolderTitler interface {
+	FolderTitle() string
+}
+
+// WindowControls are the window actions the title bar's caption buttons run.
+// The app wires them to its window, so the workspace never touches the window
+// itself. A nil action does nothing.
+type WindowControls struct {
+	Minimize       func()
+	ToggleMaximize func()
+	IsMaximized    func() bool
+	Close          func()
 }
 
 // MailViewFactory constructs the Mail feature pane for a connected session.
@@ -99,6 +122,8 @@ type Options struct {
 	OnClearNotifications func()
 	PostUI               func(func())
 	SkipInitialRestore   bool
+	// WindowControls run the title bar's Minimize, Maximize and Close.
+	WindowControls WindowControls
 }
 
 type placeholderPane struct {

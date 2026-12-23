@@ -20,6 +20,9 @@ type TitleBarSpec struct {
 	ID string
 	// Title is the window title.
 	Title string
+	// Leading builds an optional control before the title, such as the
+	// sidebar toggle.
+	Leading func()
 	// Maximized says the window is maximized, so the middle caption button
 	// restores it instead of maximizing it.
 	Maximized bool
@@ -53,11 +56,16 @@ func TitleBar(c *ui.Context, s TitleBarSpec) ui.Element {
 		Label("Window title bar").
 		DragWindow().
 		Children(func() {
+			titleInset := theme.SpaceXL - theme.SpaceXS
+			if s.Leading != nil {
+				ui.Row(c.Key("leading")).Shrink(0).AlignItems(ui.Center).PaddingStart(theme.SpaceS).Children(s.Leading)
+				titleInset = theme.SpaceS
+			}
 			ui.Text(c, s.Title).
 				Grow(1).
 				MinWidth(0).
 				SingleLine().
-				MarginStart(theme.SpaceXL - theme.SpaceXS).
+				MarginStart(titleInset).
 				FontSize(theme.Body(c)).
 				Bold().
 				TextColor(p.Text)

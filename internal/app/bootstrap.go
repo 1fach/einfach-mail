@@ -49,6 +49,8 @@ type productionOptions struct {
 	Notifier uimail.DesktopNotifier
 	// AttachmentFiles bridges native attachment dialogs and file I/O. Nil disables file operations.
 	AttachmentFiles uimail.AttachmentFiles
+	// WindowControls run the title bar's caption buttons.
+	WindowControls workspace.WindowControls
 }
 
 func configureGraphProvider(
@@ -157,6 +159,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		OnVibrancyChange:       opts.OnVibrancyChange,
 		SkipInitialRestore:     opts.SkipInitialRestore,
 		OnClearNotifications:   clearNotificationsOf(opts.Notifier),
+		WindowControls:         opts.WindowControls,
 	})
 
 	cleanup := func() {
@@ -169,8 +172,10 @@ func buildPreviewWorkspace(
 	cfg previewConfig,
 	onVibrancyChange func(bool),
 	htmlRenderer uimail.HTMLRenderer,
+	controls workspace.WindowControls,
 ) *workspace.Workspace {
 	return workspace.NewPreviewWorkspace(workspace.PreviewOptions{
+		WindowControls:      controls,
 		Scenario:            cfg.Scenario,
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
