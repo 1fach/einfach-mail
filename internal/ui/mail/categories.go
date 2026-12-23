@@ -229,7 +229,7 @@ func (v *View) categoriesCommands(msgID domainshared.MessageID) []components.Com
 	}
 	return []components.Command{{
 		ID:        "message-categories",
-		Label:     "Categories",
+		Label:     "Categories…",
 		Icon:      icons.Tag,
 		Tooltip:   tooltip,
 		Secondary: true,
@@ -375,6 +375,7 @@ func (v *View) finishCategories(
 			message:   categoriesFailureMessage(err),
 			isAlert:   true,
 			allowPerm: errors.Is(err, appshared.ErrAccessDenied),
+			persist:   persistentFailure(err),
 		}
 		return
 	}

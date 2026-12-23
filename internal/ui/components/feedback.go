@@ -72,15 +72,20 @@ type StatusToastSpec struct {
 	// set. A loading toast takes no action.
 	ActionLabel string
 	OnAction    func()
+	// OnClose runs when the toast closes for any reason: its time ran out, the
+	// user closed it, its action ran or [DismissStatusToast] closed it. A toast
+	// that a later one replaces does not run it.
+	OnClose func()
 }
 
 // ShowStatusToast shows spec in the window's single status slot. A toast that is
 // showing is replaced. Build [FeedbackHost] once in the same window's view.
 func ShowStatusToast(c *ui.Context, spec StatusToastSpec) {
 	toast := ui.Toast{
-		ID:    statusToastID,
-		Title: spec.Message,
-		Type:  spec.Kind.String(),
+		ID:      statusToastID,
+		Title:   spec.Message,
+		Type:    spec.Kind.String(),
+		OnClose: spec.OnClose,
 	}
 	switch spec.Kind {
 	case StatusLoading, StatusError:

@@ -15,6 +15,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
 )
 
 const (
@@ -88,6 +89,17 @@ func (h *classificationHarness) open(t *testing.T, row, bodyID string) {
 func (h *classificationHarness) clickButton(t *testing.T, label string) {
 	t.Helper()
 	clickCommandBarAction(t, h.tt, label)
+}
+
+// viewCommand finds the reader command called label in the view's own command
+// list, which drives the glass capsules, the More menu and the row menu alike.
+func viewCommand(v *View, label string) (components.Command, bool) {
+	for _, cmd := range v.messageCommands() {
+		if cmd.Label == label {
+			return cmd, true
+		}
+	}
+	return components.Command{}, false
 }
 
 // requireCommandDisabled checks a reader command is shown disabled, whether it
@@ -391,8 +403,8 @@ func TestAlwaysMoveNeedsASenderAddress(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for anon") }, "message opened")
 
-	if info, ok := readerButton(tt, "Move to Other"); !ok || info.Disabled {
-		t.Errorf("Move to Other = %+v, ok=%v, want enabled without a sender address", info, ok)
+	if cmd, ok := viewCommand(h.view, "Move to Other"); !ok || cmd.Disabled {
+		t.Errorf("Move to Other = %+v, ok=%v, want enabled without a sender address", cmd, ok)
 	}
 	requireCommandDisabled(t, tt, "Always move to Other")
 }

@@ -47,6 +47,12 @@ type Options struct {
 	// AttachmentFiles bridges native file dialogs, safe reads, atomic saves,
 	// and reveal/open actions. Nil disables attachment file operations.
 	AttachmentFiles AttachmentFiles
+	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
+	// message list's header strip hosts it. Nil leaves the strip without one.
+	BuildSidebarToggle func(c *ui.Context)
+	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
+	// app rail can show its quiet dot. Nil does nothing.
+	SetUnread func(has bool)
 }
 
 type compactMailPane int
@@ -85,9 +91,6 @@ const (
 	detailEmpty messageDetailKind = iota
 	detailLoading
 	detailOpened
-	detailMoveCompleted
-	detailDeleteCompleted
-	detailPermanentDeleteCompleted
 	detailClassificationCompleted
 	detailFailed
 )
@@ -110,9 +113,7 @@ type messageDetailState struct {
 	// cache lacks it. The opt-in HTML view fetches the body through it.
 	serverHit        *appmail.SearchHit
 	err              error
-	destination      domainmail.FolderReference
 	destinationLabel string
-	openActionLabel  string
 	// completionText, completionAlert and completionPerm describe a finished
 	// Focused or Other move: what to say, whether it is a warning, and whether
 	// to offer the permission review.
@@ -125,14 +126,15 @@ type messageDetailState struct {
 	htmlDark  bool
 	htmlErr   string
 
-	attachState       attachmentListState
-	attachments       []domainmail.Attachment
-	attachErr         string
-	attachSaveActive  bool
-	attachSaveID      string
-	savedAttachments  map[string]savedAttachmentInfo
-	attachNotice      string
-	attachNoticeAlert bool
+	attachState      attachmentListState
+	attachments      []domainmail.Attachment
+	attachErr        string
+	attachSaveActive bool
+	attachSaveID     string
+	// attachSignInMsg is the notice that stays until the message changes, for a
+	// download refused because the account must sign in again.
+	attachSignInMsg  string
+	savedAttachments map[string]savedAttachmentInfo
 }
 
 type writeRecoveryReason int
@@ -173,6 +175,11 @@ type messageWriteStatus struct {
 	isAlert    bool
 	allowPerm  bool
 	actionKind string
+	// persist keeps a failure in its inline notice: its outcome may be unknown or
+	// it needs the user to sign in or review permissions, so it is not a status
+	// toast. announced is set once a result went to the status toast.
+	persist   bool
+	announced bool
 }
 
 type folderReadState struct {
@@ -295,19 +302,19 @@ type View struct {
 	signature       domainmail.Signature
 	signatureLoaded bool
 
-	listState           messageListState
-	listErr             error
-	listWidth           float32
-	compactPane         compactMailPane
-	folderWriteSyncReq  bool
-	writeRecovery       writeRecoveryReason
-	detail              messageDetailState
-	openMessageGen      uint64
-	openHTMLGen         uint64
-	openAttachGen       uint64
+	listState             messageListState
+	listErr               error
+	listWidth             float32
+	compactPane           compactMailPane
+	folderWriteSyncReq    bool
+	writeRecovery         writeRecoveryReason
+	detail                messageDetailState
+	openMessageGen        uint64
+	openHTMLGen           uint64
+	openAttachGen         uint64
 	confirmOpenAttach     bool
 	confirmOpenAttachPath string
-	messageUpdateActive bool
+	messageUpdateActive   bool
 
 	readStateFeedback      messageWriteStatus
 	flagFeedback           messageWriteStatus
@@ -331,19 +338,37 @@ type View struct {
 	folderFeedbackMsg      string
 	folderFeedbackAlert    bool
 	folderFeedbackPerm     bool
-	messagePicker          messagePickerDialogState
-	categoryPicker         categoryPickerState
-	categories             []domainmail.MasterCategory
-	categoriesNotice       categoriesNoticeKind
-	contactSuggestions     []components.RecipientSuggestion
-	contactsAccessDenied   bool
-	composer               *composerState
+	// folderFeedbackPersist keeps the folder notice inline: a sign-in problem, a
+	// denied change or a folder list that needs a sync before the next write.
+	folderFeedbackPersist bool
+	messagePicker         messagePickerDialogState
+	categoryPicker        categoryPickerState
+	categories            []domainmail.MasterCategory
+	categoriesNotice      categoriesNoticeKind
+	contactSuggestions    []components.RecipientSuggestion
+	contactsAccessDenied  bool
+	composer              *composerState
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
 	messageFocus components.FocusGroup[domainshared.MessageID]
 	listFocus    ui.Handle
 	newMailFocus ui.Handle
 	backFocus    ui.Handle
+
+	// linksOpen is whether the Links menu shows, and hoveredLink the destination of
+	// the body link under the pointer or the keyboard focus in the build that
+	// is running. Neither is kept across builds.
+	linksOpen bool
+	// linksButtonBuilt is whether the build that is running built the Links
+	// button. toastShowing is whether a status toast is on screen.
+	linksButtonBuilt bool
+	toastShowing     bool
+	hoveredLink      string
+
+	// unreadPublished is the Inbox unread state the workspace was last told.
+	unreadPublished *bool
+	// pendingToast is the status toast the next build shows.
+	pendingToast *components.StatusToastSpec
 
 	mu             sync.Mutex
 	closed         bool
@@ -388,6 +413,40 @@ func NewView(opts Options) *View {
 		v.loadCacheAndSync()
 	}
 	return v
+}
+
+// FolderTitle names the open folder, for the window title while the sidebar
+// that would show it is hidden. It is empty until a folder is selected.
+func (v *View) FolderTitle() string {
+	if v.selectedFolder == nil {
+		return ""
+	}
+	return v.selectedFolderName()
+}
+
+// OwnsSidebarToggle reports that the message list's header strip builds the
+// sidebar toggle, so the title bar leaves it out.
+func (v *View) OwnsSidebarToggle() bool { return v.opts.BuildSidebarToggle != nil }
+
+// publishUnread tells the workspace whether the Inbox holds unread mail. It
+// reports a change only, so an unchanged Inbox costs nothing.
+func (v *View) publishUnread() {
+	if v.opts.SetUnread == nil {
+		return
+	}
+	has := false
+	for _, f := range v.folders {
+		if kind, ok := f.Kind().Get(); ok && kind == domainmail.FolderKindInbox {
+			if count, known := f.UnreadCount().Get(); known && count > 0 {
+				has = true
+			}
+		}
+	}
+	if v.unreadPublished != nil && *v.unreadPublished == has {
+		return
+	}
+	v.unreadPublished = &has
+	v.opts.SetUnread(has)
 }
 
 // CanNavigateAway reports whether leaving the Mail view is safe right now.
@@ -508,6 +567,7 @@ func (v *View) postUI(fn func()) {
 			return
 		}
 		fn()
+		v.publishUnread()
 	}
 	if v.opts.PostUI != nil {
 		v.opts.PostUI(wrapped)

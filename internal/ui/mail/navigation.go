@@ -255,6 +255,7 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 	}
 
 	actions := v.folderMenuActions(folder)
+	p := theme.Of(c)
 
 	row := ui.Row(c.Key("folder-row-" + idStr)).AlignItems(ui.Center).Gap(theme.SpaceXXS)
 	if node.depth > 0 {
@@ -265,6 +266,7 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 			ID:          "folder-" + idStr,
 			Label:       folder.DisplayName(),
 			Icon:        iconForFolder(folder.Kind()),
+			IconColor:   folderHue(p, folder.Kind()),
 			Destination: true,
 			Selected:    selected,
 			UnreadCount: unread,
@@ -278,6 +280,37 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 			v.buildFolderOptionsButton(c, folder, actions)
 		}
 	})
+	if actions.any() {
+		// The menu's commands that act on the folder on screen need it picked,
+		// so the right-click menu picks the folder as it opens, then lists the
+		// same items as Options.
+		row.PopoverMenu(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuOptions(c))
+	}
+}
+
+// folderHue is the folder's icon color: a built-in folder has its own hue and a
+// custom folder the neutral one.
+func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind]) ui.Color {
+	k, ok := kind.Get()
+	if !ok {
+		return p.Folder.Custom
+	}
+	switch k {
+	case domainmail.FolderKindInbox:
+		return p.Folder.Inbox
+	case domainmail.FolderKindDrafts:
+		return p.Folder.Drafts
+	case domainmail.FolderKindSentItems:
+		return p.Folder.Sent
+	case domainmail.FolderKindArchive:
+		return p.Folder.Archive
+	case domainmail.FolderKindJunkEmail:
+		return p.Folder.Junk
+	case domainmail.FolderKindDeletedItems:
+		return p.Folder.Deleted
+	default:
+		return p.Folder.Custom
+	}
 }
 
 // folderMenuActions is what a folder's Options menu offers. The account's
@@ -285,19 +318,23 @@ func (v *View) buildFolderRow(c *ui.Context, node folderNode) {
 // names and places and cannot be deleted, a folder inside Deleted Items is
 // already deleted, and Deleted Items is emptied by its own command.
 type folderMenuActions struct {
-	rename, move, empty, delete bool
+	rename, move, empty, emptyDeleted, markRead, delete bool
 }
 
-func (a folderMenuActions) any() bool { return a.rename || a.move || a.empty || a.delete }
+func (a folderMenuActions) any() bool {
+	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete
+}
 
 func (v *View) folderMenuActions(folder domainmail.Folder) folderMenuActions {
 	caps := v.mailCaps()
 	kind, wellKnown := folder.Kind().Get()
 	return folderMenuActions{
-		rename: !wellKnown && caps.Supports(domainaccount.MailActionRenameFolder),
-		move:   !wellKnown && caps.Supports(domainaccount.MailActionMoveFolder),
-		empty:  kind != domainmail.FolderKindDeletedItems && caps.Supports(domainaccount.MailActionEmptyFolder),
-		delete: !wellKnown && !v.folderInsideDeletedItems(folder) && caps.Supports(domainaccount.MailActionDeleteFolder),
+		rename:       !wellKnown && caps.Supports(domainaccount.MailActionRenameFolder),
+		move:         !wellKnown && caps.Supports(domainaccount.MailActionMoveFolder),
+		empty:        kind != domainmail.FolderKindDeletedItems && caps.Supports(domainaccount.MailActionEmptyFolder),
+		emptyDeleted: wellKnown && kind == domainmail.FolderKindDeletedItems && caps.Supports(domainaccount.MailActionEmptyDeletedItems),
+		markRead:     caps.Supports(domainaccount.MailActionMarkFolderRead),
+		delete:       !wellKnown && !v.folderInsideDeletedItems(folder) && caps.Supports(domainaccount.MailActionDeleteFolder),
 	}
 }
 
@@ -349,15 +386,37 @@ func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
 	return *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems()
 }
 
-func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder, actions folderMenuActions) {
-	ref := folder.Reference()
-	idStr := ref.FolderID().Value()
-	renameAllowed := actions.rename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder)
-	moveAllowed := actions.move && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder)
-	emptyAllowed := actions.empty && v.emptyFolderAllowed(ref)
-	deleteAllowed := actions.delete && v.accountWriteAllowed(domainaccount.MailActionDeleteFolder)
-	disabled := v.messageUpdateInProgress() || (!renameAllowed && !moveAllowed && !emptyAllowed && !deleteAllowed)
+// folderMenuState says which items of a folder's menu can run now.
+type folderMenuState struct {
+	rename, move, empty, emptyDeleted, markRead, delete bool
+}
 
+func (s folderMenuState) any() bool {
+	return s.rename || s.move || s.empty || s.emptyDeleted || s.markRead || s.delete
+}
+
+// folderMenuState gates each item the folder offers by the account's write
+// safety. Mark all as read and Empty Deleted Items act on the folder on screen,
+// so they wait until the folder is picked; picked treats it as picked already.
+func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActions, picked bool) folderMenuState {
+	ref := folder.Reference()
+	onScreen := picked || (v.selectedFolder != nil && *v.selectedFolder == ref)
+	return folderMenuState{
+		rename:       actions.rename && v.accountWriteAllowed(domainaccount.MailActionRenameFolder),
+		move:         actions.move && !v.folderMove.needsSync && v.accountWriteAllowed(domainaccount.MailActionMoveFolder),
+		empty:        actions.empty && v.emptyFolderAllowed(ref),
+		emptyDeleted: actions.emptyDeleted && onScreen && v.emptyDeletedAllowed(),
+		markRead: actions.markRead && onScreen && !v.folderReadPending() &&
+			v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead),
+		delete: actions.delete && v.accountWriteAllowed(domainaccount.MailActionDeleteFolder),
+	}
+}
+
+func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder, actions folderMenuActions) {
+	idStr := folder.Reference().FolderID().Value()
+	// The button is disabled while no item could run, but a folder that is
+	// not on screen still opens its menu, which picks the folder as it opens.
+	disabled := v.messageUpdateInProgress() || !v.folderMenuState(folder, actions, true).any()
 	btn := ui.Button(c.Key("mail-folder-options-"+idStr), "").
 		Label("Options for " + folder.DisplayName()).
 		Tooltip("Options for " + folder.DisplayName()).
@@ -369,23 +428,53 @@ func (v *View) buildFolderOptionsButton(c *ui.Context, folder domainmail.Folder,
 	if disabled {
 		return
 	}
-	btn.PopoverMenuButton(func(m *ui.Menu) {
-		if actions.rename && m.Item("Rename…").Disabled(!renameAllowed).Chosen() {
-			v.openFolderRenameDialog(folder)
+	btn.PopoverMenuButton(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuButtonOptions(c))
+}
+
+// buildPickingFolderMenu picks the folder as its menu opens, the right-click
+// menu's and the Options button's alike, because Mark all as read and Empty
+// Deleted Items act on the folder on screen. Picking is a no-op while a mail
+// update runs, and the items then wait, with the reason, as they always do.
+func (v *View) buildPickingFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
+	if ref := folder.Reference(); v.selectedFolder == nil || *v.selectedFolder != ref {
+		v.selectFolder(ref)
+	}
+	v.buildFolderMenu(m, folder, actions)
+}
+
+// buildFolderMenu fills the menu of a folder, the Options button's and the
+// right-click one. It lists only what can ever apply to the folder, in the
+// order the design gives, and disables an item that cannot run right now.
+func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
+	allowed := v.folderMenuState(folder, actions, false)
+
+	if actions.rename && m.Item("Rename…").Disabled(!allowed.rename).Chosen() {
+		v.openFolderRenameDialog(folder)
+	}
+	if actions.move && m.Item("Move…").Disabled(!allowed.move).Chosen() {
+		v.openFolderMoveDialog(folder)
+	}
+	if actions.markRead {
+		v.addMarkAllReadItem(m, allowed.markRead)
+	}
+	if (actions.rename || actions.move || actions.markRead) && (actions.empty || actions.emptyDeleted || actions.delete) {
+		m.Separator()
+	}
+	if actions.empty && m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).Chosen() {
+		v.openEmptyFolderDialog(folder)
+	}
+	if actions.emptyDeleted {
+		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted)
+		if !allowed.emptyDeleted {
+			item.Tooltip(v.emptyDeletedUnavailableReason())
 		}
-		if actions.move && m.Item("Move…").Disabled(!moveAllowed).Chosen() {
-			v.openFolderMoveDialog(folder)
+		if item.Chosen() {
+			v.emptyDeleted.confirmOpen = true
 		}
-		if (actions.rename || actions.move) && (actions.empty || actions.delete) {
-			m.Separator()
-		}
-		if actions.empty && m.Item(emptyFolderMenuLabel).Disabled(!emptyAllowed).Chosen() {
-			v.openEmptyFolderDialog(folder)
-		}
-		if actions.delete && m.Item(folderDeleteMenuLabel).Disabled(!deleteAllowed).Chosen() {
-			v.openFolderDeleteDialog(folder)
-		}
-	})
+	}
+	if actions.delete && m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).Chosen() {
+		v.openFolderDeleteDialog(folder)
+	}
 }
 
 func (v *View) openFolderCreateDialog() {
@@ -442,6 +531,7 @@ func (v *View) openFolderMoveDialog(folder domainmail.Folder) {
 					v.folderFeedbackMsg = mailErrorMessage(err)
 					v.folderFeedbackAlert = true
 					v.folderFeedbackPerm = false
+					v.folderFeedbackPersist = true
 					return
 				}
 				v.folderMove.status = folderMutFailed
@@ -510,9 +600,7 @@ func (v *View) finishFolderCreate(outcome appmail.FolderMutationOutcome, refresh
 			v.folders = refreshed
 			v.folderCreate.status = folderMutConfirmed
 			v.folderCreate.open = false
-			v.folderFeedbackMsg = "Folder created."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder created.")
 		} else {
 			v.folderCreate.status = folderMutNeedsSync
 			v.folderCreate.errMessage = folderChangeRefreshMsg
@@ -576,9 +664,7 @@ func (v *View) finishFolderRename(outcome appmail.FolderMutationOutcome, refresh
 			v.folders = refreshed
 			v.folderRename.status = folderMutConfirmed
 			v.folderRename.open = false
-			v.folderFeedbackMsg = "Folder renamed."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder renamed.")
 		} else {
 			v.folderRename.status = folderMutNeedsSync
 			v.folderRename.errMessage = folderChangeRefreshMsg
@@ -638,9 +724,7 @@ func (v *View) finishFolderMove(outcome appmail.FolderMutationOutcome, refreshed
 			v.folders = refreshed
 			v.folderMove.status = folderMutConfirmed
 			v.folderMove.open = false
-			v.folderFeedbackMsg = "Folder moved."
-			v.folderFeedbackAlert = false
-			v.folderFeedbackPerm = false
+			v.confirmFolderChange("Folder moved.")
 		} else {
 			v.folderMove.status = folderMutNeedsSync
 			v.folderMove.errMessage = folderChangeRefreshMsg
@@ -661,6 +745,7 @@ func (v *View) setFolderBannerFromErr(err error) {
 	v.folderFeedbackMsg = mailErrorMessage(err)
 	v.folderFeedbackAlert = true
 	v.folderFeedbackPerm = errors.Is(err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission()
+	v.folderFeedbackPersist = persistentFailure(err)
 }
 
 func (v *View) buildFolderDialogs(c *ui.Context) {

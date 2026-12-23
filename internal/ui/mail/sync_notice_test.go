@@ -74,8 +74,8 @@ func TestSyncFailureShowsWarningInfoBarWithSyncAction(t *testing.T) {
 			if got := len(alertNames(tt)); got != 1 {
 				t.Fatalf("want exactly one alert for a sync failure, got %d: %q", got, alertNames(tt))
 			}
-			if !tt.HasText("Sync failed") {
-				t.Fatalf("header should read the short state %q; texts=%q", "Sync failed", tt.Texts())
+			if tt.HasText("Sync failed") {
+				t.Fatalf("the failure shows once, in the InfoBar, not again as a header caption; texts=%q", tt.Texts())
 			}
 			for _, text := range tt.Texts() {
 				if strings.Contains(text, "Couldn't complete") && text != bar.Name && !strings.Contains(bar.Name, text) {

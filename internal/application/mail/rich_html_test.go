@@ -175,8 +175,8 @@ func TestRichHTMLDocumentWrapsFragmentUnderStrictCSP(t *testing.T) {
 		outer      string
 		other      string
 	}{
-		{appmail.RichHTMLLight, "#F9F9F9", "#282828"},
-		{appmail.RichHTMLDark, "#282828", "#F9F9F9"},
+		{appmail.RichHTMLLight, "#FFFFFF", "#1F2125"},
+		{appmail.RichHTMLDark, "#1F2125", "#FFFFFF"},
 	}
 	for _, test := range tests {
 		doc := rich.Document(test.appearance)
@@ -184,13 +184,14 @@ func TestRichHTMLDocumentWrapsFragmentUnderStrictCSP(t *testing.T) {
 			`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none';`,
 			"img-src 'none'", "style-src 'unsafe-inline'",
 			`<div class="einfach-email-canvas"><p>synthetic body</p></div>`,
-			"background: " + test.outer,
+			"html, body { margin: 0; padding: 0; background: " + test.outer + "; }",
+			".einfach-email-canvas a { color: #1559C4; text-decoration: underline; }",
 		} {
 			if !strings.Contains(doc, want) {
 				t.Errorf("Document(%v) lacks %q", test.appearance, want)
 			}
 		}
-		if strings.Contains(doc, test.other) {
+		if strings.Contains(doc, "padding: 0; background: "+test.other+"; }") {
 			t.Errorf("Document(%v) uses the other palette %q", test.appearance, test.other)
 		}
 	}

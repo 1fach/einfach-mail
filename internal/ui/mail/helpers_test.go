@@ -234,6 +234,7 @@ func (h *mailTestHarness) renderShell(c *ui.Context) {
 			h.view.BuildContent(c, mode)
 		})
 	})
+	components.FeedbackHost(c)
 }
 
 func (h *mailTestHarness) permissionRequests() []appaccount.PermissionRequest {

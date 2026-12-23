@@ -101,6 +101,12 @@ var textScreens = []textScreen{
 		clicks: []string{"Experimental"}, ready: "Translucent navigation pane", dialog: true},
 	{name: "mail-inbox-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other"}, ready: "Monthly product newsletter"},
+	{name: "mail-reader-more-menu", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Q4 release checklist", "More"}, ready: "Mark all as read", layer: true,
+		pageReady: "Load HTML"},
+	{name: "mail-folder-menu", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Options for Inbox"}, ready: "Mark all as read", layer: true,
+		pageReady: "Q4 release checklist"},
 	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
 }
@@ -192,6 +198,15 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		// changed what the destination shows.
 		if loaded := cmp.Or(s.loaded, destinationLoaded[s.dest]); i == 0 {
 			waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
+		}
+		// The last click of a layer screen acts on the page under the layer,
+		// which loads asynchronously after the click before it. Until it has,
+		// "not found" says the page is still loading, so wait rather than
+		// reach for the drawer, whose controls would then cover the target.
+		// The rule labels are read from a run that stops before the last
+		// click, so that run has no page to wait for at its own last click.
+		if s.layer && s.pageReady != "" && i > 0 && i == len(s.clicks)-1 {
+			waitUntil(t, tt, func() bool { return tt.HasText(s.pageReady) }, s.name+" page ready: "+s.pageReady)
 		}
 		// The compact layout keeps the navigation actions in the drawer.
 		if _, ok := tt.Find(click); !ok && tt.HasText("Open navigation") {

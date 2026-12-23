@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	emptyDeletedLabel        = "Empty Deleted Items"
+	emptyDeletedMenuLabel    = "Empty Deleted Items…"
 	emptyDeletedConfirmLabel = "Empty permanently"
 	emptyDeletedTitle        = "Empty Deleted Items permanently?"
 	emptyDeletedWarning      = "Every message in Deleted Items is deleted permanently, including older ones this device has not downloaded. " +
@@ -44,6 +44,8 @@ type emptyDeletedNotice struct {
 	syncGen uint64
 	// canReview offers the permission review after an access denial.
 	canReview bool
+	// announced is set once a full success went to the status toast.
+	announced bool
 }
 
 // emptyDeletedAvailable reports whether the command exists: the account can
@@ -57,28 +59,6 @@ func (v *View) emptyDeletedAvailable() bool {
 // emptyDeletedAllowed reports whether the command may run now.
 func (v *View) emptyDeletedAllowed() bool {
 	return v.emptyDeletedAvailable() && v.mailWriteAllowed(domainaccount.MailActionEmptyDeletedItems)
-}
-
-func (v *View) buildEmptyDeletedButton(c *ui.Context) {
-	if !v.emptyDeletedAvailable() {
-		return
-	}
-	pending := v.emptyDeleted.notice.kind == writePending
-	label := emptyDeletedLabel
-	if pending {
-		label = "Emptying…"
-	}
-	allowed := v.emptyDeletedAllowed()
-	btn := ui.Button(c.Key("mail-empty-deleted"), label).
-		Disabled(pending || !allowed).
-		OnClick(func() {
-			if v.emptyDeletedAllowed() {
-				v.emptyDeleted.confirmOpen = true
-			}
-		})
-	if !pending && !allowed {
-		btn.Tooltip(v.emptyDeletedUnavailableReason())
-	}
 }
 
 func (v *View) emptyDeletedUnavailableReason() string {
@@ -233,7 +213,7 @@ func emptyDeletedFailureMessage(err error) string {
 
 // emptyDeletedNoticeVisible reports whether the notice shows for the folder on screen.
 func (v *View) emptyDeletedNoticeVisible() bool {
-	return v.emptyDeleted.notice.kind != writeIdle && v.selectedFolder != nil && v.emptyDeleted.notice.folder == *v.selectedFolder
+	return v.emptyDeleted.notice.kind != writeIdle && !v.emptyDeleted.notice.announced && v.selectedFolder != nil && v.emptyDeleted.notice.folder == *v.selectedFolder
 }
 
 func (v *View) buildEmptyDeletedNotice(c *ui.Context) {

@@ -76,6 +76,11 @@ type FeatureViewArgs struct {
 	// ToggleSidebar hides or shows the sidebar: it collapses it in a wide
 	// window and opens the drawer in a narrow one.
 	ToggleSidebar func()
+	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
+	// header strip hosts it (see [SidebarToggleOwner]).
+	BuildSidebarToggle func(c *ui.Context)
+	// SetUnread shows or hides the unread dot on the pane's rail item.
+	SetUnread func(has bool)
 }
 
 // FolderTitler is an optional interface of a FeaturePane. The window title
@@ -83,6 +88,13 @@ type FeatureViewArgs struct {
 // would show it is hidden.
 type FolderTitler interface {
 	FolderTitle() string
+}
+
+// SidebarToggleOwner is an optional interface of a FeaturePane. A pane that
+// returns true builds the sidebar toggle in its own header strip, from
+// [FeatureViewArgs.BuildSidebarToggle], so the title bar leaves it out.
+type SidebarToggleOwner interface {
+	OwnsSidebarToggle() bool
 }
 
 // WindowControls are the window actions the title bar's caption buttons run.

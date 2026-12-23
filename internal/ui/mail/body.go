@@ -10,6 +10,7 @@ import (
 
 	appmail "einfach-mail/internal/application/mail"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -110,9 +111,9 @@ func buildPlainTextFallbackBody(c *ui.Context, sanitized appmail.SanitizedEmailH
 	})
 }
 
-// buildHTMLTools renders the row above an HTML body: the view notice, the
-// view toggle button, and the message links menu.
-func buildHTMLTools(
+// buildHTMLTools renders the calm tinted banner above an HTML body: the view
+// notice, the view toggle button and the message links menu.
+func (v *View) buildHTMLTools(
 	c *ui.Context,
 	p theme.Palette,
 	notice string,
@@ -121,20 +122,23 @@ func buildHTMLTools(
 ) {
 	links := sanitized.ExternalLinks()
 	ui.Row(c.Key("mail-message-html-tools")).
-		Padding(theme.SpaceS, theme.SpaceL).
+		Margin(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM).
+		Padding(theme.SpaceS, theme.SpaceM).
 		Gap(theme.SpaceM).
 		AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).
-		BorderColor(p.Divider).
+		Background(p.InfoSoft).
+		Radius(theme.RadiusControl).
 		Children(func() {
+			ui.Icon(c, icons.Info).FontSize(theme.Body(c)).TextColor(p.Info.Base).Shrink(0)
 			ui.Text(c, notice).
 				Role(ui.RoleStatus).
 				FontSize(theme.Caption(c)).
-				TextColor(p.TextMuted).
-				Grow(1)
+				TextColor(p.Text).
+				Grow(1).
+				MinWidth(0)
 			toggle()
 			if len(links) > 0 {
-				buildMessageLinksButton(c, links, sanitized.ExternalLinksOmitted(), c.Services())
+				v.buildMessageLinksButton(c, links, sanitized.ExternalLinksOmitted(), c.Services())
 			}
 		})
 }
@@ -144,7 +148,7 @@ func (v *View) buildTextFirstHTMLBody(c *ui.Context, sanitized appmail.Sanitized
 	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
 
 	ui.Column(c.Key("mail-message-html-body")).Grow(1).MinHeight(0).Children(func() {
-		buildHTMLTools(c, p, textOnlyBlockedNotice, sanitized, func() {
+		v.buildHTMLTools(c, p, textOnlyBlockedNotice, sanitized, func() {
 			loading := v.detail.htmlState == htmlViewLoading
 			label, tooltip := "Load HTML", "Render sanitized HTML (scripts and remote images stay blocked)"
 			if loading {
@@ -177,7 +181,7 @@ func (v *View) buildTextFirstHTMLBody(c *ui.Context, sanitized appmail.Sanitized
 					ui.Text(c, "").TextColor(p.TextMuted)
 					return
 				}
-				renderBodyBlocks(c, blocks, p, svc, "root")
+				renderBodyBlocks(c, blocks, p, svc, &v.hoveredLink, "root")
 			})
 		})
 	})
@@ -188,7 +192,7 @@ func (v *View) buildRenderedHTMLBody(c *ui.Context, sanitized appmail.SanitizedE
 		v.syncOpenedHTMLTheme(p.Dark)
 	}
 	ui.Column(c.Key("mail-message-html-body")).Grow(1).MinHeight(0).Children(func() {
-		buildHTMLTools(c, p, sanitizedHTMLActiveNotice, sanitized, func() {
+		v.buildHTMLTools(c, p, sanitizedHTMLActiveNotice, sanitized, func() {
 			ui.Button(c.Key("mail-message-toggle-html"), "Show text").
 				Tooltip("Return to text-only view").
 				OnClick(v.showOpenedMessageText)
@@ -209,36 +213,58 @@ func (v *View) buildRenderedHTMLBody(c *ui.Context, sanitized appmail.SanitizedE
 	})
 }
 
-func buildMessageLinksButton(
+// maxLinkMenuLinks is how many links the menu lists; the application already
+// caps them, so this only keeps the menu bounded if that ever changes.
+const maxLinkMenuLinks = 100
+
+// buildMessageLinksButton is the Links menu: each distinct destination in body
+// order, the host above the path cut in the middle. A choice opens the system
+// browser after the app's own link policy and ui.SafeToOpen allow it again.
+func (v *View) buildMessageLinksButton(
 	c *ui.Context,
 	links []appmail.ExternalMessageLink,
 	omitted bool,
 	svc ui.Services,
 ) {
+	v.linksButtonBuilt = true
+	opts := components.GlassMenuButtonOptions(c)
+	opts.Open = &v.linksOpen
 	ui.Button(c.Key("mail-message-links"), "Links").
 		Label("Message links").
 		Tooltip("Message links").
 		PopoverMenuButton(func(m *ui.Menu) {
 			for i, link := range links {
-				label := formatMessageLinkLabel(i, link)
-				destination := link.URL()
-				if m.Item(label).ID(fmt.Sprintf("link-%d", i)).Chosen() {
-					openSafeMessageURL(svc, destination)
+				if i >= maxLinkMenuLinks {
+					omitted = true
+					break
+				}
+				host, rest := linkMenuLabels(link)
+				item := m.Item(host).ID(fmt.Sprintf("link-%d", i))
+				if rest != "" {
+					item.Subtitle(rest)
+				}
+				if item.Chosen() {
+					openSafeMessageURL(svc, link.URL())
 				}
 			}
 			if omitted {
 				m.Separator()
 				m.Item("Additional links omitted.").Disabled(true)
 			}
-		})
+		}, opts)
 }
 
-func formatMessageLinkLabel(index int, link appmail.ExternalMessageLink) string {
-	host := link.Host()
-	if host == "" {
-		return fmt.Sprintf("Link %d — mailto", index+1)
+// linkMenuLabels splits a link for its menu row: the host or address on top,
+// and below it the path cut in the middle, or "Email address" for a mailto.
+func linkMenuLabels(link appmail.ExternalMessageLink) (host, rest string) {
+	preview, ok := components.FormatLinkPreview(link.URL())
+	if !ok {
+		return link.Host(), ""
 	}
-	return fmt.Sprintf("Link %d — %s", index+1, host)
+	if preview.Scheme == "mailto:" {
+		return preview.Host, "Email address"
+	}
+	return preview.Host, preview.Path
 }
 
 func openSafeMessageURL(svc ui.Services, rawURL string) {
@@ -254,6 +280,7 @@ func renderBodyBlocks(
 	blocks []bodyBlock,
 	p theme.Palette,
 	svc ui.Services,
+	hover *string,
 	prefix string,
 ) {
 	for i, blk := range blocks {
@@ -276,25 +303,25 @@ func renderBodyBlocks(
 				BorderColor(p.Divider).
 				Gap(theme.SpaceXS).
 				Children(func() {
-					renderBodyBlocks(c, blk.children, p, svc, key)
+					renderBodyBlocks(c, blk.children, p, svc, hover, key)
 				})
 		case blockListItem:
 			ui.Row(c.Key(key)).Gap(theme.SpaceS).AlignItems(ui.Start).Children(func() {
 				ui.Text(c, blk.prefix).TextColor(p.TextMuted).Shrink(0)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXS).Children(func() {
 					if len(blk.runs) > 0 {
-						renderInlineRuns(c, key+"-text", blk.runs, p, svc)
+						renderInlineRuns(c, key+"-text", blk.runs, p, svc, hover)
 					}
 					if len(blk.children) > 0 {
-						renderBodyBlocks(c, blk.children, p, svc, key+"-sub")
+						renderBodyBlocks(c, blk.children, p, svc, hover, key+"-sub")
 					}
 				})
 			})
 		case blockHeading:
-			rt := renderInlineRuns(c, key, blk.runs, p, svc)
+			rt := renderInlineRuns(c, key, blk.runs, p, svc, hover)
 			rt.Bold().FontSize(headingFontSize(c, blk.level)).Role(ui.RoleHeading).Level(blk.level)
 		case blockParagraph:
-			renderInlineRuns(c, key, blk.runs, p, svc)
+			renderInlineRuns(c, key, blk.runs, p, svc, hover)
 		}
 	}
 }
@@ -318,6 +345,7 @@ func renderInlineRuns(
 	runs []inlineRun,
 	p theme.Palette,
 	svc ui.Services,
+	hover *string,
 ) ui.Element {
 	return ui.RichText(c.Key(key)).Children(func() {
 		for i, run := range runs {
@@ -326,6 +354,9 @@ func renderInlineRuns(
 				lnk := ui.Link(c.Key(fmt.Sprintf("%s-l-%d", key, i)), run.text, "").
 					OnClick(func() { openSafeMessageURL(svc, href) })
 				applyInlineStyle(lnk, run.style, p)
+				if hover != nil && (lnk.Hovered() || lnk.Focused()) {
+					*hover = href
+				}
 				continue
 			}
 			txt := ui.Text(c, run.text)

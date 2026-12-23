@@ -203,6 +203,9 @@ func newMailViewFactory(
 			Notifier:          notifier,
 			NotificationMode:  args.NotificationMode,
 			AttachmentFiles:   attachmentFiles,
+
+			BuildSidebarToggle: args.BuildSidebarToggle,
+			SetUnread:          args.SetUnread,
 		})
 	}
 }
