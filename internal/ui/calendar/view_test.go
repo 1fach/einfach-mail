@@ -19,6 +19,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
+	"einfach-mail/internal/ui/theme"
 )
 
 // now is Wednesday of the synthetic fixture week, which starts 2030-01-07.
@@ -761,5 +762,48 @@ func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
 				t.Fatal("copy names Microsoft for a " + tc.name + " account")
 			}
 		})
+	}
+}
+
+func TestAShortEventPutsItsTimeBesideItsTitleAndALongerOneBelow(t *testing.T) {
+	account := domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.FullCalendarCapabilities())
+	for _, scale := range []float32{1, 1.5} {
+		h := newHarnessSized(t, regionDE, account, 1600, 900,
+			ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}}, func(h *harness) {
+				start := h.view.Range().Start().Add(9 * time.Hour)
+				h.seedDelta(
+					applicationtest.Occurrence(h.view, "short", "Call", start, start.Add(15*time.Minute)),
+					applicationtest.Occurrence(h.view, "long", "Plan", start.Add(time.Hour), start.Add(2*time.Hour)),
+				)
+			})
+		h.waitSynced()
+		h.waitFor("event cards", func() bool { return h.tt.HasText("Call") })
+		find := func(text string) ui.Rect {
+			r, ok := h.tt.Find(text)
+			if !ok {
+				t.Fatalf("%vx: nothing shows %q; texts=%q", scale, text, h.tt.Texts())
+			}
+			return r
+		}
+
+		card := find("Monday, January 7, 09:00 UTC–09:15 UTC, Call")
+		title, when := find("Call"), find("09:00–09:15")
+		if when.Y != title.Y || when.X < title.X+title.W {
+			t.Errorf("%vx: the short event's time %+v is not beside its title %+v", scale, when, title)
+		}
+		for name, r := range map[string]ui.Rect{"title": title, "time": when} {
+			if above, below := r.Y-card.Y, card.Y+card.H-(r.Y+r.H); above < theme.SpaceXXS || below < theme.SpaceXXS {
+				t.Errorf("%vx: the short event's %s has %v above and %v below in its block", scale, name, above, below)
+			}
+		}
+
+		card = find("Monday, January 7, 10:00 UTC–11:00 UTC, Plan")
+		title, when = find("Plan"), find("10:00–11:00")
+		if when.Y < title.Y+title.H || when.X != title.X {
+			t.Errorf("%vx: the hour-long event's time %+v is not below its title %+v", scale, when, title)
+		}
+		if above, below := title.Y-card.Y, card.Y+card.H-(when.Y+when.H); above < below-1 || above > below+1 {
+			t.Errorf("%vx: the hour-long event's text has %v above and %v below in its block", scale, above, below)
+		}
 	}
 }
