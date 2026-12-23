@@ -8,10 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	notificationsDescription = "Message bodies are never shown. Private hides sender and subject from the lock screen."
-	notificationsUnavailable = "Desktop notifications are unavailable in this session."
-)
+const notificationsUnavailable = "Desktop notifications are unavailable in this session."
 
 func openNotifications(t *testing.T, h *settingsHarness, width, height int) *ui.Tester {
 	t.Helper()
@@ -125,8 +122,11 @@ func TestNotificationsSectionSelectsPrivateByDefaultAndSwitchesModes(t *testing.
 	h := newSettingsHarness(store)
 	tt := openNotifications(t, h, 1280, 800)
 
-	if !tt.HasText("New mail notifications") || !tt.HasText(notificationsDescription) {
-		t.Fatalf("missing card title or privacy description; texts %q", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "New mail notifications"); !ok {
+		t.Fatalf("missing notifications group; texts %q", tt.Texts())
+	}
+	if !tt.HasText(notificationDescription(NotificationPrivate)) {
+		t.Fatalf("missing the Private description; texts %q", tt.Texts())
 	}
 	if tt.HasText(notificationsUnavailable) {
 		t.Fatal("unavailable note shown while notifications are supported")
@@ -201,7 +201,7 @@ func TestNotificationsSectionFitsCompactRail(t *testing.T) {
 	if err := tt.Click("Notifications"); err != nil {
 		t.Fatalf("click compact Notifications tab: %v", err)
 	}
-	if h.view.State().Section() != SectionNotifications || !tt.HasText(notificationsDescription) {
+	if h.view.State().Section() != SectionNotifications || !tt.HasText(notificationDescription(NotificationOff)) {
 		t.Fatalf("compact switch failed; texts %q", tt.Texts())
 	}
 	for _, label := range []string{"Private", "Sender and subject", "Off"} {
