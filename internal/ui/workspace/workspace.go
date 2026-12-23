@@ -372,6 +372,7 @@ func (w *Workspace) mountAccountPane(
 		BuildSidebarToggle: w.buildSidebarToggle,
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
 		PopoutHost:         w.popoutHost,
+		ModalTitleBar:      func() { w.buildTitleBar(nil) },
 	}
 	w.pageDest = target
 	switch target {
@@ -529,8 +530,8 @@ func (w *Workspace) buildSettingsDialog() {
 	})
 }
 
-func (w *Workspace) shortcuts() []uisettings.DialogShortcut {
-	return []uisettings.DialogShortcut{
+func (w *Workspace) shortcuts() []components.ModalShortcut {
+	return []components.ModalShortcut{
 		{Mods: ui.Cmd, Key: ui.Key1, Run: func() { w.NavigateTo(DestinationMail) }},
 		{Mods: ui.Cmd, Key: ui.Key2, Run: func() { w.NavigateTo(DestinationCalendar) }},
 		{Mods: ui.Cmd, Key: ui.Key3, Run: func() { w.NavigateTo(DestinationSettings) }},

@@ -29,6 +29,8 @@ type readerPane struct {
 	previewedLinks []string
 	// renderer is the pane's own web view, nil when the pane has none.
 	renderer HTMLRenderer
+	// viewer previews the pane's attachments. It closes with the message.
+	viewer attachmentViewer
 
 	// isPopout, msgID, window and closed describe a pop-out reader window.
 	isPopout bool
@@ -38,7 +40,12 @@ type readerPane struct {
 }
 
 func newReaderPane(renderer HTMLRenderer, isPopout bool) *readerPane {
-	return &readerPane{linksOpen: ui.NewSignal(false), renderer: renderer, isPopout: isPopout}
+	return &readerPane{
+		linksOpen: ui.NewSignal(false),
+		renderer:  renderer,
+		viewer:    attachmentViewer{modeIndex: ui.NewSignal(0)},
+		isPopout:  isPopout,
+	}
 }
 
 // selectedMessageID is the message the pane shows or is opening.
@@ -62,6 +69,7 @@ func (p *readerPane) reset(next messageDetailState) {
 	p.confirmOpenAttachPath = ""
 	p.clearRenderer()
 	p.forgetLinks()
+	p.viewer.close()
 	p.detail = next
 }
 

@@ -201,8 +201,8 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	tt.Release(ui.Point{X: rx - 2000, Y: ry})
 	tt.Frame()
 	x2b, _, w2b, _ := h.view.Frame()
-	if w2b != dialogMinWidth || x2b != x2 {
-		t.Fatalf("after pulling the right edge in the width is %v at x=%v, want %v anchored at the left edge %v", w2b, x2b, dialogMinWidth, x2)
+	if w2b != components.ModalMinWidth || x2b != x2 {
+		t.Fatalf("after pulling the right edge in the width is %v at x=%v, want %v anchored at the left edge %v", w2b, x2b, components.ModalMinWidth, x2)
 	}
 
 	// Widen it again to the window's edge so the left edge has room to shrink.
@@ -224,15 +224,9 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	tt.Release(ui.Point{X: lx + 2000, Y: ly})
 	tt.Frame()
 	x3, _, w3, _ := h.view.Frame()
-	if w3 != dialogMinWidth || x3+w3 != 1280 {
-		t.Fatalf("after shrinking the width is %v at x=%v, want %v anchored at the right edge", w3, x3, dialogMinWidth)
+	if w3 != components.ModalMinWidth || x3+w3 != 1280 {
+		t.Fatalf("after shrinking the width is %v at x=%v, want %v anchored at the right edge", w3, x3, components.ModalMinWidth)
 	}
-	// The frame the drag stored, not only the one the next build fits, keeps
-	// the right edge still.
-	if d := h.view.dialog; d.x+d.w != 1280 || d.w != dialogMinWidth {
-		t.Fatalf("the left drag stored x=%v w=%v, want the right edge still at 1280 and %v wide", d.x, d.w, dialogMinWidth)
-	}
-
 	_, ty, _, th := h.view.Frame()
 	tx := x3 + w3/2
 	tt.Press(ui.Point{X: tx, Y: ty + 3}, 0)
@@ -241,11 +235,8 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	tt.Release(ui.Point{X: tx, Y: ty + 3000})
 	tt.Frame()
 	_, y4, _, h4 := h.view.Frame()
-	if h4 != dialogMinHeight || y4+h4 != ty+th {
-		t.Fatalf("after shrinking the height is %v at y=%v, want %v anchored at the bottom edge", h4, y4, dialogMinHeight)
-	}
-	if d := h.view.dialog; d.y+d.h != ty+th || d.h != dialogMinHeight {
-		t.Fatalf("the top drag stored y=%v h=%v, want the bottom edge still at %v and %v tall", d.y, d.h, ty+th, dialogMinHeight)
+	if h4 != components.ModalMinHeight || y4+h4 != ty+th {
+		t.Fatalf("after shrinking the height is %v at y=%v, want %v anchored at the bottom edge", h4, y4, components.ModalMinHeight)
 	}
 }
 
@@ -354,8 +345,7 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			tt.Frame()
 			below("top edge pulled up")
 
-			// The drag stored a frame that already ends at the window's bottom edge.
-			avail := size[1] - inset
+			// The drag leaves a frame that already ends at the window's bottom edge.
 			head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
 			px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 			tt.Press(ui.Point{X: px, Y: py}, 0)
@@ -363,8 +353,8 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			tt.MoveTo(ui.Point{X: px, Y: py + 3000})
 			tt.Release(ui.Point{X: px, Y: py + 3000})
 			tt.Frame()
-			if d := h.view.dialog; d.y+d.h > avail+0.5 || d.y < 0 {
-				t.Errorf("%vx %v: a drag down stored y=%v h=%v, want inside the %v below the title bar", scale, size, d.y, d.h, avail)
+			if _, dy, _, dh := h.view.Frame(); dy+dh > size[1]+0.5 || dy < inset {
+				t.Errorf("%vx %v: a drag down left y=%v h=%v, want inside the window below the title bar", scale, size, dy, dh)
 			}
 			x, y, w, fh := h.view.Frame()
 			bx, by := x+w/2, y+fh-3
@@ -373,8 +363,8 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			tt.MoveTo(ui.Point{X: bx, Y: by + 3000})
 			tt.Release(ui.Point{X: bx, Y: by + 3000})
 			tt.Frame()
-			if d := h.view.dialog; d.y+d.h > avail+0.5 {
-				t.Errorf("%vx %v: pulling the bottom edge down stored y=%v h=%v, want it to end inside %v", scale, size, d.y, d.h, avail)
+			if _, dy, _, dh := h.view.Frame(); dy+dh > size[1]+0.5 {
+				t.Errorf("%vx %v: pulling the bottom edge down left y=%v h=%v, want it to end inside the window", scale, size, dy, dh)
 			}
 		}
 	}
@@ -445,35 +435,6 @@ func TestNestedModalInTheDialogNeverClosesTheDialogBehindIt(t *testing.T) {
 	}
 }
 
-func TestFrameStoresOnlyPlacementsInsideTheWindowAtLeastTheMinimumSize(t *testing.T) {
-	from := rect{200, 100, 600, 400}
-	var moved dialogFrame
-	moved.move(from, 5000, 5000, 1280, 800, 1)
-	if got := (rect{moved.x, moved.y, moved.w, moved.h}); got != (rect{680, 400, 600, 400}) {
-		t.Errorf("move past the corner stored %+v, want the dialog flush with the window's bottom right", got)
-	}
-	var shrunk dialogFrame
-	shrunk.resize(from, resizeEdges{right: true}, -5000, 0, 1280, 800, 1)
-	if shrunk.w != dialogMinWidth || shrunk.x != from.x {
-		t.Errorf("right edge pulled in stored x=%v w=%v, want x=%v w=%v", shrunk.x, shrunk.w, from.x, float32(dialogMinWidth))
-	}
-}
-
-func TestFrameFitClampsEveryWayItCanBePlaced(t *testing.T) {
-	var f dialogFrame
-	if r := f.fit(300, 200, 1); r.w != 300 || r.h != 200 || r.x != 0 || r.y != 0 {
-		t.Fatalf("a window below the least size holds the dialog at its own size: %+v", r)
-	}
-	f.set(rect{x: -50, y: -50, w: 5000, h: 5000})
-	if r := f.fit(1000, 700, 1); r != (rect{0, 0, 1000, 700}) {
-		t.Fatalf("an oversized frame fits the window: %+v", r)
-	}
-	f.set(rect{x: 900, y: 600, w: 600, h: 400})
-	if r := f.fit(1000, 700, 1); r.x != 400 || r.y != 300 {
-		t.Fatalf("an off screen frame is pulled in: %+v", r)
-	}
-}
-
 func TestAppearanceCardsAreWindowPreviewsInARadioGroup(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
 	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Appearance"); !ok {
@@ -535,7 +496,7 @@ func TestDialogPassesWindowShortcutsOn(t *testing.T) {
 		components.Shell(components.ShellSpec{Content: func(func() components.NavigationMode) { ui.Text("Workspace content") }})
 		h.view.BuildDialog(DialogSpec{
 			CanClose:  components.Fixed(true),
-			Shortcuts: []DialogShortcut{{Mods: ui.Cmd, Key: ui.Key1, Run: func() { ran++ }}},
+			Shortcuts: []components.ModalShortcut{{Mods: ui.Cmd, Key: ui.Key1, Run: func() { ran++ }}},
 		})
 	}
 	tt := newTester(t, build, 1280, 800)

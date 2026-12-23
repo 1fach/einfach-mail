@@ -57,6 +57,9 @@ type Options struct {
 	// PopoutHost, when nil, leaves the composer and the open message in the
 	// main window, without Pop out.
 	PopoutHost PopoutWindowHost
+	// ModalTitleBar builds the main window's title bar again over a modal's
+	// scrim, which starts below it. Nil means the window has none.
+	ModalTitleBar func()
 }
 
 type compactMailPane int
@@ -138,6 +141,9 @@ type messageDetailState struct {
 	// refused because the account must sign in again.
 	attachSignInMsg  string
 	savedAttachments map[string]savedAttachmentInfo
+	// previewMismatches are the attachments whose bytes did not match their
+	// type in the viewer. Saving one never offers Open….
+	previewMismatches map[string]bool
 }
 
 type writeRecoveryReason int
@@ -495,6 +501,7 @@ func (v *View) Close() {
 
 	v.commit(func() {
 		v.closePopouts()
+		v.mainReader.viewer.close()
 		v.syncGen++
 		v.openMessageGen++
 		main := v.mainReader

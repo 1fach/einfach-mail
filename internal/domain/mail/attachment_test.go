@@ -392,6 +392,8 @@ func TestEvaluateAttachmentOpenPolicy(t *testing.T) {
 		{"script sniffing", "notes.txt", "text/plain", []byte("hello <script>alert(1)</script>")},
 		{"zip disguised as pdf", "doc.pdf", "application/pdf", []byte{'P', 'K', 0x03, 0x04, 0x14, 0x00}},
 		{"gzip disguised as txt", "notes.txt", "text/plain", []byte{0x1f, 0x8b, 0x08, 0x00}},
+		{"xml declaration", "notes.txt", "text/plain", []byte("<?xml version=\"1.0\"?><feed/>")},
+		{"php sniffing", "notes.txt", "text/plain", []byte("<?php echo 1;")},
 	}
 	for _, tc := range blocked {
 		t.Run(tc.label, func(t *testing.T) {

@@ -27,6 +27,10 @@ func TestIconsUseTheirChosenPhosphorFiles(t *testing.T) {
 		"ListNumbers":       "list-numbers.svg",
 		"Quotes":            "quotes.svg",
 		"Link":              "link.svg",
+		"Image":             "image.svg",
+		"Table":             "table.svg",
+		"CornersOut":        "corners-out.svg",
+		"Rotate":            "arrow-clockwise.svg",
 	}
 	got := map[string]string{}
 	for _, e := range catalog {
