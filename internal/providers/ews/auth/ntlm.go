@@ -58,16 +58,15 @@ const (
 
 var (
 	ntlmSignature = []byte("NTLMSSP\x00")
-	// clientVersion reports Windows 10.0, NTLM revision 15; it is informational.
-	clientVersion = []byte{10, 0, 0, 0, 0, 0, 0, 15}
-	// ErrMalformedChallenge reports an unusable NTLM CHALLENGE_MESSAGE.
+	// clientVersion reports Windows 10.0, NTLM revision 15. It is informational.
+	clientVersion         = []byte{10, 0, 0, 0, 0, 0, 0, 15}
 	ErrMalformedChallenge = errors.New("malformed ntlm challenge message")
 )
 
 // NTLM authenticates with NTLMv2 and Extended Protection: every
 // AUTHENTICATE_MESSAGE carries MsvAvTargetName, MsvAvChannelBindings,
-// MsvAvFlags (MIC provided), and the MIC. Only the NTOWFv2 key is retained;
-// the plaintext password is not kept.
+// MsvAvFlags (MIC provided), and the MIC. Only the NTOWFv2 key is retained.
+// The plaintext password is not kept.
 type NTLM struct {
 	user    string
 	domain  string
@@ -86,8 +85,6 @@ func NewNTLM(username string, password []byte) (*NTLM, error) {
 	return &NTLM{user: user, domain: domain, ntowfv2: ntowfv2Key(user, domain, password)}, nil
 }
 
-// splitUsername splits `DOMAIN\user` into (user, DOMAIN). A UPN or bare name
-// is returned unchanged with an empty domain.
 func splitUsername(username string) (user, domain string) {
 	username = strings.TrimSpace(username)
 	if d, u, ok := strings.Cut(username, `\`); ok {
@@ -108,11 +105,10 @@ func ntowfv2Key(user, domain string, password []byte) []byte {
 	return key
 }
 
-// Scheme implements [Authenticator].
 func (*NTLM) Scheme() Scheme { return SchemeNTLM }
 
-// NewHandshake implements [ConnectionAuthenticator]. It requires TLS so that
-// the channel binding can be computed from the pinned connection.
+// NewHandshake requires TLS so that the channel binding can be computed from
+// the pinned connection.
 func (n *NTLM) NewHandshake(target Target) (Handshake, error) {
 	if target.TLS == nil || len(target.TLS.PeerCertificates) == 0 {
 		return nil, ErrInsecureTransport
@@ -138,7 +134,6 @@ type ntlmHandshake struct {
 	negotiate       []byte
 }
 
-// Initial returns the NEGOTIATE_MESSAGE.
 func (h *ntlmHandshake) Initial() ([]byte, error) {
 	msg := make([]byte, negotiateLen)
 	copy(msg, ntlmSignature)
@@ -151,7 +146,6 @@ func (h *ntlmHandshake) Initial() ([]byte, error) {
 	return msg, nil
 }
 
-// Respond consumes the CHALLENGE_MESSAGE and returns the AUTHENTICATE_MESSAGE.
 func (h *ntlmHandshake) Respond(serverToken []byte) ([]byte, error) {
 	if h.negotiate == nil {
 		return nil, errors.New("ntlm: challenge before negotiate")
@@ -169,7 +163,6 @@ type ntlmChallenge struct {
 	pairs           []avPair
 }
 
-// avPair is one MS-NLMP AV_PAIR.
 type avPair struct {
 	ID    uint16
 	Value []byte
@@ -195,7 +188,6 @@ func parseChallenge(msg []byte) (ntlmChallenge, error) {
 	return c, err
 }
 
-// parseAvPairs decodes an AV_PAIR list up to MsvAvEOL.
 func parseAvPairs(data []byte) ([]avPair, error) {
 	pairs := []avPair{}
 	for len(data) >= 4 {
@@ -254,7 +246,6 @@ func (h *ntlmHandshake) authenticate(challengeMsg []byte, c ntlmChallenge) ([]by
 	return msg, nil
 }
 
-// timestamp returns the server MsvAvTimestamp when present, else now.
 func (h *ntlmHandshake) timestamp(pairs []avPair) ([]byte, bool) {
 	for _, p := range pairs {
 		if p.ID == avIDTimestamp && len(p.Value) == 8 {
@@ -291,7 +282,6 @@ func (h *ntlmHandshake) epaPairs(server []avPair) []avPair {
 	)
 }
 
-// marshalAvPairs encodes pairs followed by MsvAvEOL.
 func marshalAvPairs(pairs []avPair) []byte {
 	out := []byte{}
 	for _, p := range pairs {

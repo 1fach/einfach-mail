@@ -15,22 +15,18 @@ type TokenSource interface {
 	Refresh(ctx context.Context) (string, error)
 }
 
-// Bearer authenticates with an OAuth2 access token.
 type Bearer struct {
 	tokens TokenSource
 }
 
 var _ HeaderAuthenticator = (*Bearer)(nil)
 
-// NewBearer builds a Bearer authenticator backed by tokens.
 func NewBearer(tokens TokenSource) *Bearer {
 	return &Bearer{tokens: tokens}
 }
 
-// Scheme implements [Authenticator].
 func (*Bearer) Scheme() Scheme { return SchemeBearer }
 
-// Authorize implements [HeaderAuthenticator].
 func (b *Bearer) Authorize(ctx context.Context, req *http.Request) error {
 	if req.URL.Scheme != "https" {
 		return ErrInsecureTransport
@@ -46,8 +42,7 @@ func (b *Bearer) Authorize(ctx context.Context, req *http.Request) error {
 	return nil
 }
 
-// Renew implements [HeaderAuthenticator]: it refreshes the token once unless
-// the server reports a revoked grant.
+// Renew refreshes the token once unless the server reports a revoked grant.
 func (b *Bearer) Renew(ctx context.Context, resp *http.Response) (bool, error) {
 	if err := ParseDiagnostics(resp.Header).Err(); errors.Is(err, ErrGrantRevoked) || errors.Is(err, ErrPasswordExpired) {
 		return false, err

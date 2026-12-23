@@ -24,7 +24,6 @@ func ParseChallenges(h http.Header) []Challenge {
 	return challenges
 }
 
-// Strongest returns the strongest challenge whose scheme is in supported.
 func Strongest(challenges []Challenge, supported ...Scheme) (Challenge, bool) {
 	var best Challenge
 	found := false
@@ -39,7 +38,6 @@ func Strongest(challenges []Challenge, supported ...Scheme) (Challenge, bool) {
 	return best, found
 }
 
-// Find returns the first challenge for scheme.
 func Find(challenges []Challenge, scheme Scheme) (Challenge, bool) {
 	for _, ch := range challenges {
 		if ch.Scheme == scheme {
@@ -59,8 +57,8 @@ func containsScheme(schemes []Scheme, s Scheme) bool {
 }
 
 // parseChallengeLine splits one header value on top-level commas. An element
-// that begins with a bare token (not followed by "=") starts a new challenge;
-// any other element is an auth-param of the current challenge.
+// that begins with a bare token (not followed by "=") starts a new challenge.
+// Any other element is an auth-param of the current challenge.
 func parseChallengeLine(line string) []Challenge {
 	challenges := []Challenge{}
 	for _, element := range splitTopLevel(line) {
@@ -82,7 +80,6 @@ func parseChallengeLine(line string) []Challenge {
 	return challenges
 }
 
-// cutScheme reports whether element starts with an auth-scheme token.
 func cutScheme(element string) (scheme, rest string, ok bool) {
 	end := strings.IndexFunc(element, func(r rune) bool { return !isTokenChar(r) })
 	if end == 0 {

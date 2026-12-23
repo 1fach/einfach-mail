@@ -18,7 +18,7 @@ import (
 )
 
 // craftedCert builds certificate DER whose outer signatureAlgorithm is
-// algorithm; crypto/x509 cannot create these (PSS defaults, SHA-224).
+// algorithm. The crypto/x509 package cannot create these (PSS defaults, SHA-224).
 func craftedCert(t *testing.T, algorithm pkix.AlgorithmIdentifier) *x509.Certificate {
 	t.Helper()
 	der, err := asn1.Marshal(struct {

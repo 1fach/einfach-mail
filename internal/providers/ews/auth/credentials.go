@@ -8,10 +8,8 @@ import (
 	"einfach-mail/internal/persistence/crypto"
 )
 
-// MaxPasswordBytes bounds a stored EWS password.
 const MaxPasswordBytes = 4096
 
-// ErrInvalidPassword reports an empty or oversized password.
 var ErrInvalidPassword = errors.New("ews password must be 1..4096 bytes")
 
 // CredentialStore keeps one EWS password per account in a [crypto.SecretStore].
@@ -20,12 +18,10 @@ type CredentialStore struct {
 	secrets crypto.SecretStore
 }
 
-// NewCredentialStore wraps secrets.
 func NewCredentialStore(secrets crypto.SecretStore) CredentialStore {
 	return CredentialStore{secrets: secrets}
 }
 
-// SavePassword stores password for account.
 func (s CredentialStore) SavePassword(account shared.AccountID, password []byte) error {
 	if len(password) == 0 || len(password) > MaxPasswordBytes {
 		return ErrInvalidPassword
@@ -40,7 +36,7 @@ func (s CredentialStore) SavePassword(account shared.AccountID, password []byte)
 	return nil
 }
 
-// LoadPassword returns the stored password; the caller zeroes it after use.
+// LoadPassword returns the stored password. The caller zeroes it after use.
 // A missing secret wraps [crypto.ErrSecretNotFound].
 func (s CredentialStore) LoadPassword(account shared.AccountID) ([]byte, error) {
 	key, err := passwordKey(account)
@@ -58,7 +54,7 @@ func (s CredentialStore) LoadPassword(account shared.AccountID) ([]byte, error) 
 	return password, nil
 }
 
-// DeletePassword removes the stored password; an absent secret is success.
+// DeletePassword removes the stored password. An absent secret is success.
 func (s CredentialStore) DeletePassword(account shared.AccountID) error {
 	key, err := passwordKey(account)
 	if err != nil {
