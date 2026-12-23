@@ -11,7 +11,8 @@ import (
 )
 
 // preferenceMinTextWidth is the narrowest the title and description of a row
-// may get before they wrap, at the usual text size.
+// may get. It keeps this width at larger text sizes, where the control beside
+// them grows and needs the room.
 const preferenceMinTextWidth float32 = 160
 
 // InsetGroupSpec describes a card of preference rows split by hairlines.
@@ -110,7 +111,7 @@ func PreferenceRow(spec PreferenceRowSpec) ui.Element {
 			ui.Column().
 				Style(
 					s.Grow(1), s.Shrink(1), s.Gap(theme.SpaceXXS),
-					s.MinWidth(theme.Length(preferenceMinTextWidth)),
+					s.MinWidth(preferenceMinTextWidth),
 				).
 				Children(func() {
 					if spec.Title != "" {
