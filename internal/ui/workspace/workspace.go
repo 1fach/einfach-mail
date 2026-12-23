@@ -342,6 +342,10 @@ func (w *Workspace) mountAccountPane(
 		NotificationMode: w.notificationDetail,
 		SidebarCollapsed: func() bool { return w.mode != components.NavExpanded },
 		ToggleSidebar:    w.ToggleSidebar,
+		BuildSidebarToggle: func(c *ui.Context) {
+			w.buildSidebarToggle(c, w.mode)
+		},
+		SetUnread: func(has bool) { w.SetUnread(target, has) },
 	}
 	w.pageDest = target
 	switch target {
@@ -421,6 +425,8 @@ func (w *Workspace) onSignOutFinished(disposition uiaccount.SignOutDisposition) 
 // ErrCacheInUse. Closing deletes nothing, and it is harmless after sign-out
 // removed the cache through the session.
 func (w *Workspace) releaseSession() {
+	// The unread dots describe the account being dropped.
+	clear(w.unread)
 	if w.session == nil {
 		return
 	}
@@ -514,6 +520,13 @@ func (w *Workspace) bindShortcuts(c *ui.Context) {
 	}
 }
 
+// paneOwnsSidebarToggle reports whether the mounted pane builds the sidebar
+// toggle in its own header strip, so the title bar must not show a second one.
+func (w *Workspace) paneOwnsSidebarToggle() bool {
+	owner, ok := w.activePane.(SidebarToggleOwner)
+	return ok && owner.OwnsSidebarToggle()
+}
+
 // hasSidebar reports whether the mounted pane has a sidebar to show.
 func (w *Workspace) hasSidebar() bool { return w.activePane != nil }
 
@@ -533,7 +546,7 @@ func (w *Workspace) buildTitleBar(c *ui.Context, mode components.NavigationMode)
 	}
 	// The title bar stays reachable over the Settings dialog, but the sidebar
 	// toggle would change the pane behind it, so it waits until Settings closes.
-	if w.hasSidebar() && w.destination != DestinationSettings {
+	if w.hasSidebar() && w.destination != DestinationSettings && !w.paneOwnsSidebarToggle() {
 		spec.Leading = func() { w.buildSidebarToggle(c, mode) }
 	}
 	components.TitleBar(c, spec)

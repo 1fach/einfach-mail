@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,10 +62,10 @@ func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
 		t.Fatalf("open Message links menu: %v", err)
 	}
 	menu := tt.Menu()
-	if len(menu) != 1 || menu[0] != "Link 1 — mail.example.test" {
-		t.Fatalf("Message links menu = %v, want [Link 1 — mail.example.test]", menu)
+	if len(menu) != 1 || menu[0] != "mail.example.test" {
+		t.Fatalf("Message links menu = %v, want the host on its own row", menu)
 	}
-	if err := tt.ChooseMenuItem("Link 1 — mail.example.test"); err != nil {
+	if err := tt.ChooseMenuItem("mail.example.test"); err != nil {
 		t.Fatalf("choose safe link: %v", err)
 	}
 	urls := tt.OpenedURLs()
@@ -102,10 +103,10 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Body for message-m1") }, "m1 opened")
 
 	// Toggle Read -> Mark read.
-	if err := tt.Click("Mark read"); err != nil {
-		t.Fatalf("click Mark read: %v", err)
+	if err := tt.Click("Mark as read"); err != nil {
+		t.Fatalf("click Mark as read: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked read") && tt.HasText("Mark unread") }, "marked read")
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked read") && tt.HasText("Mark as unread") }, "marked read")
 
 	// Toggle Follow-up Flag: Flag -> Complete flag -> Clear flag (may sit in More overflow).
 	clickCommandBarAction(t, tt, "Flag")
@@ -122,9 +123,7 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Follow-up flag cleared") }, "flag cleared")
 
 	// Copy to Projects.
-	if err := tt.Click("Copy to…"); err != nil {
-		t.Fatalf("open Copy picker: %v", err)
-	}
+	clickCommandBarAction(t, tt, "Copy to…")
 	if err := tt.Click("Projects"); err != nil {
 		t.Fatalf("select Projects in Copy picker: %v", err)
 	}
@@ -137,8 +136,8 @@ func TestCommandBarActionsAndAccessDeniedPermissionReview(t *testing.T) {
 	h.provider.SetReadStateFn = func(domainmail.ReadState) (domainmail.ReadState, error) {
 		return 0, appshared.ErrAccessDenied
 	}
-	if err := tt.Click("Mark unread"); err != nil {
-		t.Fatalf("click Mark unread (denied): %v", err)
+	if err := tt.Click("Mark as unread"); err != nil {
+		t.Fatalf("click Mark as unread (denied): %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Review mail permissions…") }, "permission review on AccessDenied")
 	if err := tt.Click("Review mail permissions…"); err != nil {
@@ -203,19 +202,19 @@ func TestFolderWriteSyncRequiredDisablesMessageWritesUntilSync(t *testing.T) {
 	if err := tt.Click("Alice <alice@example.test>. Blocked write"); err != nil {
 		t.Fatalf("select m1: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("Mark read") }, "m1 opened")
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Mark as read") }, "m1 opened")
 
-	if err := tt.Click("Mark read"); err != nil {
-		t.Fatalf("click Mark read (unknown outcome): %v", err)
+	if err := tt.Click("Mark as read"); err != nil {
+		t.Fatalf("click Mark as read (unknown outcome): %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
 		return h.view.folderWriteSyncReq && tt.HasText("A message change in this folder needs syncing.")
 	}, "folderWriteSyncReq notice")
 
-	// Mark read button is now disabled.
-	info, ok := tt.AccessByRole(ui.RoleButton, "Mark read")
+	// Mark as read button is now disabled.
+	info, ok := tt.AccessByRole(ui.RoleButton, "Mark as read")
 	if !ok || !info.Disabled {
-		t.Fatalf("Mark read should be disabled when FolderWriteSyncRequired=true: %+v, ok=%v", info, ok)
+		t.Fatalf("Mark as read should be disabled when FolderWriteSyncRequired=true: %+v, ok=%v", info, ok)
 	}
 }
 
@@ -223,7 +222,7 @@ func clickCommandBarAction(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	var match *ui.AccessInfo
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleButton && info.Name == label && !info.Offscreen && info.Bounds.W > 0 && info.Bounds.H > 0 {
+		if (info.Role == ui.RoleButton || info.Role == ui.RoleToggleButton) && info.Name == label && !info.Offscreen && info.Bounds.W > 0 && info.Bounds.H > 0 {
 			candidate := info
 			if match == nil || candidate.Bounds.X > match.Bounds.X {
 				match = &candidate
@@ -299,32 +298,23 @@ func TestHeaderRendersSyncButtonAndSyncAgeOnce(t *testing.T) {
 	h.view.syncState = &state
 	tt.Frame()
 
-	// ui.Button's accessible Label("Sync") plus its single child Text("Sync")
-	// yields 2 "Sync" entries in tt.Texts() (before the fix it yielded 3 because
-	// ui.Button(key, syncLabel) + Children(...) rendered duplicate inner text).
+	// The header strip names Sync once, by its label: the button is icon-only, and
+	// no caption repeats when the folder was last synced.
 	var syncTexts int
-	var standaloneAgeTexts int
-	var statusAgeTexts int
 	for _, text := range tt.Texts() {
 		if text == "Sync" {
 			syncTexts++
 		}
-		if text == "less than a minute ago" {
-			standaloneAgeTexts++
-		}
-		if strings.Contains(text, "less than a minute ago") {
-			statusAgeTexts++
+		if strings.Contains(text, "ago") || strings.HasPrefix(text, "Synced") {
+			t.Fatalf("the header repeats the sync age in %q", text)
 		}
 	}
-	if syncTexts != 2 {
-		t.Fatalf("expected exactly 2 Sync strings (Label + single child Text), got %d; texts=%q", syncTexts, tt.Texts())
-	}
-	if standaloneAgeTexts != 0 || statusAgeTexts != 1 {
-		t.Fatalf("expected sync-age only inside header status once (standalone=%d, total=%d); texts=%q", standaloneAgeTexts, statusAgeTexts, tt.Texts())
+	if syncTexts != 1 {
+		t.Fatalf("expected the icon-only Sync button to name itself once, got %d; texts=%q", syncTexts, tt.Texts())
 	}
 }
 
-func TestReaderOverflowMenuMarksMessageUnread(t *testing.T) {
+func TestReaderMoreMenuHoldsTheSecondaryActionsAndMarkAllAsRead(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
 	msg := makeTestMessage(h.inboxRef, "m1", "Alice", "alice@example.test", "Overflow", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Body for overflow")))
@@ -341,8 +331,18 @@ func TestReaderOverflowMenuMarksMessageUnread(t *testing.T) {
 	if err := tt.Click("More"); err != nil {
 		t.Fatalf("open reader overflow: %v", err)
 	}
-	if err := tt.ChooseMenuItem("Mark unread"); err != nil {
-		t.Fatalf("choose Mark unread from overflow: %v; menu=%q", err, tt.Menu())
+	menu := tt.Menu()
+	tt.CloseMenu()
+	if want := []string{"Copy to…", "-", markAllReadLabel}; !slices.Equal(menu, want) {
+		t.Errorf("More menu = %q, want %q", menu, want)
+	}
+	for _, shown := range []string{"Reply", "Archive", "Delete", "Mark as unread"} {
+		if slices.Contains(menu, shown) {
+			t.Errorf("More menu repeats %q, which the capsules already show", shown)
+		}
+	}
+	if err := tt.Click("Mark as unread"); err != nil {
+		t.Fatalf("mark unread from the capsule: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked unread") }, "marked unread")
 }

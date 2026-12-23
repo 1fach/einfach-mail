@@ -109,7 +109,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 	if !h.tt.HasText(syncFirstReason) {
 		t.Fatalf("the reason %q is not on screen; texts=%q", syncFirstReason, h.tt.Texts())
 	}
-	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete", "Archive"} {
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark as read", "Flag", "Move to…", "Delete", "Archive", "Mark as junk"} {
 		info, ok := readerButton(h.tt, label)
 		if !ok {
 			t.Errorf("%q is not shown on the uncached result", label)
@@ -120,7 +120,7 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 		}
 	}
 	// A disabled button ignores a click: try each one anyway.
-	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark read", "Flag", "Move to…", "Copy to…", "Delete"} {
+	for _, label := range []string{"Reply", "Reply all", "Forward", "Mark as read", "Flag", "Move to…", "Delete"} {
 		clickIfPresent(h.tt, label)
 	}
 	for _, call := range h.provider.Calls() {
@@ -154,7 +154,7 @@ func readerButton(tt *ui.Tester, label string) (ui.AccessInfo, bool) {
 	var found ui.AccessInfo
 	ok := false
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleButton && info.Name == label && !info.Offscreen && (!ok || info.Bounds.X > found.Bounds.X) {
+		if (info.Role == ui.RoleButton || info.Role == ui.RoleToggleButton) && info.Name == label && !info.Offscreen && (!ok || info.Bounds.X > found.Bounds.X) {
 			found, ok = info, true
 		}
 	}
@@ -330,7 +330,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 		t.Fatalf("open the overflow menu: %v", err)
 	}
 	writes := []string{
-		"Reply", "Reply all", "Forward", "Mark read", "Mark unread", "Flag", "Clear flag",
+		"Reply", "Reply all", "Forward", "Mark as read", "Mark as unread", "Flag", "Clear flag",
 		"Move to…", "Copy to…", "Archive", "Delete", "Mark as junk", "Not junk",
 	}
 	disabled := map[string]bool{}
@@ -347,7 +347,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 			t.Errorf("choosing %q: unexpected error %v", label, err)
 		}
 	}
-	for _, label := range []string{"Mark as junk", "Move to…", "Delete", "Flag", "Mark read"} {
+	for _, label := range []string{"Copy to…"} {
 		if !disabled[label] {
 			t.Errorf("%q is not shown disabled in the overflow menu", label)
 		}

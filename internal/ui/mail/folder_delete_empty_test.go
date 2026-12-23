@@ -35,6 +35,18 @@ func openFolderMenu(t *testing.T, tt *ui.Tester, folder string) []string {
 	return tt.Menu()
 }
 
+// folderMenuOffers reports whether the folder's Options menu lists item. A folder
+// without an Options button offers nothing.
+func folderMenuOffers(t *testing.T, tt *ui.Tester, folder, item string) bool {
+	t.Helper()
+	if _, ok := accessNamed(tt, "Options for "+folder); !ok {
+		return false
+	}
+	items := openFolderMenu(t, tt, folder)
+	tt.CloseMenu()
+	return slices.Contains(items, item)
+}
+
 func chooseFolderMenuItem(t *testing.T, tt *ui.Tester, folder, item string) {
 	t.Helper()
 	openFolderMenu(t, tt, folder)
@@ -59,12 +71,13 @@ func TestFolderOptionsMenuOffersOnlyWhatTheFolderAndAccountAllow(t *testing.T) {
 		want   []string // nil: no Options button
 	}{
 		{"custom folder, every capability", allMailCapabilities(), "Alpha",
-			[]string{"Rename…", "Move…", "-", emptyFolderMenuLabel, folderDeleteMenuLabel}},
+			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel, folderDeleteMenuLabel}},
 		{"built-in folder keeps its name and place and cannot be deleted", allMailCapabilities(), "Inbox",
-			[]string{emptyFolderMenuLabel}},
-		{"Deleted Items has its own Empty command", allMailCapabilities(), "Deleted Items", nil},
+			[]string{markAllReadLabel, "-", emptyFolderMenuLabel}},
+		{"Deleted Items has its own Empty command", fullCaps(), "Deleted Items",
+			[]string{markAllReadLabel, "-", emptyDeletedMenuLabel}},
 		{"folder inside Deleted Items is already deleted", allMailCapabilities(), "Old",
-			[]string{"Rename…", "Move…", "-", emptyFolderMenuLabel}},
+			[]string{"Rename…", "Move…", markAllReadLabel, "-", emptyFolderMenuLabel}},
 		{"account without the new capabilities", capsWithoutFolderDeleteAndEmpty(), "Alpha",
 			[]string{"Rename…", "Move…"}},
 		{"account that cannot rename or move", capsOnly(domainaccount.MailActionDeleteFolder), "Alpha",
@@ -495,6 +508,14 @@ func TestEmptyFolderIsRefusedWhileTheListShowsAnUnreconciledWrite(t *testing.T) 
 			}
 			waitMailUntil(t, tt, func() bool { return h.view.folderWriteSyncReq }, "the marker on the selected folder")
 
+			// Options picks its folder, so with Deleted Items on screen the refusal is
+			// the gate itself: the menu of Alpha would leave Deleted Items first.
+			if tc.selected == "Deleted Items" {
+				if h.view.emptyFolderAllowed(h.nestedRef) {
+					t.Fatal("Empty folder was allowed with an unreconciled write on Deleted Items")
+				}
+				return
+			}
 			openFolderMenu(t, tt, "Alpha")
 			if err := tt.ChooseMenuItem(emptyFolderMenuLabel); err == nil {
 				t.Fatal("Empty folder was offered with an unreconciled write on screen")

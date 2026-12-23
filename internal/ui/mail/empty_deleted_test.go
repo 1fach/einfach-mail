@@ -31,9 +31,7 @@ func (h *mailTestHarness) seedExtraDeleted(n int) {
 func openEmptyConfirmation(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 	t.Helper()
 	h.seedAndOpen(t, tt, h.deletedRef, "Deleted Items", "m1")
-	if err := tt.Click(emptyDeletedLabel); err != nil {
-		t.Fatalf("click %q: %v", emptyDeletedLabel, err)
-	}
+	chooseFolderMenuItem(t, tt, "Deleted Items", emptyDeletedMenuLabel)
 	waitMailUntil(t, tt, func() bool { return tt.HasText("This cannot be undone.") }, "confirmation dialog")
 }
 
@@ -55,8 +53,8 @@ func TestEmptyDeletedItemsIsOfferedOnlyInDeletedItemsWithTheCapability(t *testin
 			ref := map[string]domainmail.FolderReference{"Deleted Items": h.deletedRef, "Inbox": h.inboxRef, "Archive": h.archiveRef}[tc.folder]
 			h.seedAndOpen(t, tt, ref, tc.folder, "m1")
 
-			if got := hasCommand(tt, emptyDeletedLabel); got != tc.wantOffered {
-				t.Fatalf("%q offered = %t, want %t", emptyDeletedLabel, got, tc.wantOffered)
+			if got := folderMenuOffers(t, tt, tc.folder, emptyDeletedMenuLabel); got != tc.wantOffered {
+				t.Fatalf("%q offered = %t, want %t", emptyDeletedMenuLabel, got, tc.wantOffered)
 			}
 		})
 	}
@@ -78,7 +76,7 @@ func TestEmptyDeletedItemsDoesNotNeedASelectedMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Synthetic m1") }, "list")
-	if !hasCommand(tt, emptyDeletedLabel) {
+	if !folderMenuOffers(t, tt, "Deleted Items", emptyDeletedMenuLabel) {
 		t.Fatal("Empty Deleted Items must be offered without a selected message")
 	}
 }
@@ -125,10 +123,8 @@ func TestEmptyDeletedItemsConfirmationOmitsACountItDoesNotKnow(t *testing.T) {
 	if err := tt.Click("Deleted Items"); err != nil {
 		t.Fatal(err)
 	}
-	waitMailUntil(t, tt, func() bool { return hasCommand(tt, emptyDeletedLabel) }, "the command")
-	if err := tt.Click(emptyDeletedLabel); err != nil {
-		t.Fatal(err)
-	}
+	waitMailUntil(t, tt, func() bool { return folderMenuOffers(t, tt, "Deleted Items", emptyDeletedMenuLabel) }, "the command")
+	chooseFolderMenuItem(t, tt, "Deleted Items", emptyDeletedMenuLabel)
 	waitMailUntil(t, tt, func() bool { return tt.HasText("This cannot be undone.") }, "confirmation dialog")
 	if tt.HasText("This device lists") {
 		t.Fatal("the dialog invented a count for a folder the cache holds nothing of")
@@ -220,7 +216,9 @@ func TestEmptyDeletedItemsUncertainOutcomeKeepsMessagesAndSaysSo(t *testing.T) {
 		t.Fatal("an uncertain empty cleared the recovery marker")
 	}
 	// No second dispatch is possible until a sync decides: the command is blocked.
-	_ = tt.Click(emptyDeletedLabel)
+	if info, ok := accessNamed(tt, "Options for Deleted Items"); !ok || !info.Disabled {
+		t.Fatal("the Deleted Items menu must stay disabled until a sync decides the first empty")
+	}
 	tt.Frame()
 	if tt.HasText("This cannot be undone.") || h.provider.Count("EmptyFolder") != 1 {
 		t.Fatal("the folder accepted another empty before a sync decided the first")

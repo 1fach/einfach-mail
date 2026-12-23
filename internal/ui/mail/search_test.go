@@ -158,8 +158,8 @@ func TestSearchFieldIsALabelledSearchLandmark(t *testing.T) {
 	if !ok {
 		t.Fatalf("no control is named %q; texts=%q", searchField, h.tt.Texts())
 	}
-	if info.Placeholder != searchField {
-		t.Errorf("placeholder = %q, want %q", info.Placeholder, searchField)
+	if info.Placeholder != "Search mail" {
+		t.Errorf("placeholder = %q, want %q", info.Placeholder, "Search mail")
 	}
 	if _, ok := h.tt.AccessByRole(ui.RoleSearch, "Message search"); !ok {
 		t.Errorf("the field is not inside a search landmark named %q", "Message search")

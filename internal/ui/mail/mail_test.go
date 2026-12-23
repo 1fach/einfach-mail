@@ -161,7 +161,7 @@ func TestMessageListDayGroupingKeyboardNavigationAndDarkTheme(t *testing.T) {
 		return view.syncStatus == syncUpToDate && tt.HasText("Today mail")
 	}, "messages loaded")
 
-	for _, want := range []string{"Today", "Yesterday", "Fri 20 Nov", "14:15", "09:45", "08:05", "Unread", "Today preview"} {
+	for _, want := range []string{"Today", "Yesterday", "Fri 20 Nov", "14:15", "09:45", "08:05", "Today preview"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing expected list text %q in %q", want, tt.Texts())
 		}
