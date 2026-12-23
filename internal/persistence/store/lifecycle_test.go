@@ -118,8 +118,8 @@ func TestLifecycleGate_FailedRestoreIrreversiblySealsAccount(t *testing.T) {
 		t.Fatalf("AcquireRemovalGate failed: %v", err)
 	}
 
-	// Closing the underlying account-lock file descriptor forces flock(LOCK_UN/LOCK_SH)
-	// inside RestoreShared to fail with EBADF through the real production code path.
+	// Closing the descriptor makes flock in RestoreShared fail with EBADF through
+	// the production path.
 	if err := lease.accountLock.file.Close(); err != nil {
 		t.Fatalf("closing synthetic account lock fd failed: %v", err)
 	}
@@ -131,7 +131,6 @@ func TestLifecycleGate_FailedRestoreIrreversiblySealsAccount(t *testing.T) {
 		t.Fatal("account was not marked sealed after failed RestoreShared")
 	}
 
-	// Ensure the retained OS lifecycle lock is cleaned up after assertions finish.
 	t.Cleanup(func() {
 		registry.mu.Lock()
 		state := registry.accounts[paths.AccountDir]
@@ -152,7 +151,7 @@ func TestLifecycleGate_FailedRestoreIrreversiblySealsAccount(t *testing.T) {
 	if _, err := registry.AcquireUnopenedRemoval(paths); !errors.Is(err, ErrInUse) {
 		t.Fatalf("AcquireUnopenedRemoval on sealed account error = %v, want ErrInUse", err)
 	}
-	// Cross-process check: an independent OS flock on lifecycle.lock must also see ErrInUse.
+	// A separate flock stands in for another process.
 	if _, err := lockFileShared(paths.LifecycleLockPath); !errors.Is(err, ErrInUse) {
 		t.Fatalf("OS lockFileShared on sealed lifecycle lock error = %v, want ErrInUse", err)
 	}

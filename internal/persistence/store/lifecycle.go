@@ -5,8 +5,8 @@ import (
 	"sync"
 )
 
-// LifecycleRegistry coordinates per-account shared cache opens, exclusive
-// initialization, and exclusive removal across goroutines and OS processes.
+// LifecycleRegistry coordinates shared opens, initialization, and removal of
+// account caches across goroutines and processes.
 type LifecycleRegistry struct {
 	mu       sync.Mutex
 	accounts map[string]*accountLifecycle
@@ -19,7 +19,6 @@ type accountLifecycle struct {
 	retainedLifecycleLock *fileLock
 }
 
-// NewLifecycleRegistry returns an empty per-account lifecycle registry.
 func NewLifecycleRegistry() *LifecycleRegistry {
 	return &LifecycleRegistry{
 		accounts: map[string]*accountLifecycle{},
@@ -35,8 +34,6 @@ func (r *LifecycleRegistry) stateLocked(key string) *accountLifecycle {
 	return state
 }
 
-// IsSealed reports whether an account's lifecycle gate was irreversibly sealed
-// after failing to restore shared lock ownership during an aborted removal.
 func (r *LifecycleRegistry) IsSealed(accountDir string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -44,7 +41,6 @@ func (r *LifecycleRegistry) IsSealed(accountDir string) bool {
 	return ok && state.sealed
 }
 
-// SharedLease represents an open handle's shared ownership of an account cache.
 type SharedLease struct {
 	registry    *LifecycleRegistry
 	key         string
@@ -55,7 +51,6 @@ type SharedLease struct {
 	released bool
 }
 
-// Release relinquishes the shared account lock and decrements the active handle count.
 func (l *SharedLease) Release() error {
 	if l == nil {
 		return nil
@@ -74,13 +69,12 @@ func (l *SharedLease) Release() error {
 	return err
 }
 
-// InitLock serializes first-time key creation, database open, and schema migration.
+// InitLock serializes key creation, database open, and schema migration.
 type InitLock struct {
 	mu   sync.Mutex
 	lock *fileLock
 }
 
-// Release frees the exclusive initialization lock.
 func (l *InitLock) Release() error {
 	if l == nil {
 		return nil
@@ -96,11 +90,8 @@ func (l *InitLock) Release() error {
 	return lock.unlock()
 }
 
-// LifecycleGate holds exclusive removal rights for an account cache.
-//
-// If shared lock ownership cannot be restored when aborting removal, the gate
-// seals the account irreversibly and retains the OS lifecycle lock until
-// process exit.
+// LifecycleGate seals the account and keeps the OS lifecycle lock until process
+// exit if aborting a removal cannot restore the shared lock.
 type LifecycleGate struct {
 	registry            *LifecycleRegistry
 	key                 string
@@ -112,8 +103,6 @@ type LifecycleGate struct {
 	active bool
 }
 
-// AcquireShared acquires a shared lifecycle lease for an open account handle.
-// Multiple handles for the same account can hold shared leases concurrently.
 func (r *LifecycleRegistry) AcquireShared(paths AccountPaths) (*SharedLease, error) {
 	if err := r.ensureCanOpen(paths.AccountDir); err != nil {
 		return nil, err
@@ -146,7 +135,6 @@ func (r *LifecycleRegistry) AcquireShared(paths AccountPaths) (*SharedLease, err
 	}, nil
 }
 
-// AcquireInit acquires the short-lived exclusive initialization lock for an account.
 func (r *LifecycleRegistry) AcquireInit(paths AccountPaths) (*InitLock, error) {
 	lock, err := lockFileExclusive(paths.InitLockPath)
 	if err != nil {
@@ -155,7 +143,7 @@ func (r *LifecycleRegistry) AcquireInit(paths AccountPaths) (*InitLock, error) {
 	return &InitLock{lock: lock}, nil
 }
 
-// AcquireRemovalGate upgrades an open handle's shared lease to exclusive removal ownership.
+// AcquireRemovalGate upgrades the lease's shared lock to exclusive.
 func (r *LifecycleRegistry) AcquireRemovalGate(lease *SharedLease) (*LifecycleGate, error) {
 	if lease == nil {
 		return nil, fmt.Errorf("nil shared lease: %w", ErrUnavailable)
@@ -183,7 +171,6 @@ func (r *LifecycleRegistry) AcquireRemovalGate(lease *SharedLease) (*LifecycleGa
 	}, nil
 }
 
-// AcquireUnopenedRemoval acquires exclusive removal ownership when no handle is open.
 func (r *LifecycleRegistry) AcquireUnopenedRemoval(paths AccountPaths) (*LifecycleGate, error) {
 	if err := r.beginRemoval(paths.AccountDir, 0); err != nil {
 		return nil, err
@@ -210,8 +197,6 @@ func (r *LifecycleRegistry) AcquireUnopenedRemoval(paths AccountPaths) (*Lifecyc
 	}, nil
 }
 
-// RestoreShared restores shared lock ownership on an open lease and releases
-// the lifecycle gate. If restoration fails, the account is sealed irreversibly.
 func (g *LifecycleGate) RestoreShared() error {
 	lease, unopenedLock, lifecycleLock, active := g.deactivate()
 	if !active {
@@ -219,7 +204,6 @@ func (g *LifecycleGate) RestoreShared() error {
 	}
 	if lease != nil {
 		if err := lease.accountLock.restoreShared(); err != nil {
-			// Block all future opens and removals until process exit if shared ownership is lost.
 			g.registry.sealAccount(g.key, lifecycleLock)
 			return err
 		}
@@ -231,7 +215,7 @@ func (g *LifecycleGate) RestoreShared() error {
 	return lifecycleLock.unlock()
 }
 
-// CompleteRemoval releases the exclusive locks after the database handle has closed.
+// CompleteRemoval releases the locks after the database handle has closed.
 func (g *LifecycleGate) CompleteRemoval() error {
 	lease, unopenedLock, lifecycleLock, active := g.deactivate()
 	if !active {
@@ -266,8 +250,8 @@ func (g *LifecycleGate) deactivate() (*SharedLease, *fileLock, *fileLock, bool) 
 	return g.lease, g.unopenedAccountLock, g.lifecycleLock, true
 }
 
-// Close ensures an abandoned gate either restores shared ownership (sealing on
-// failure) or releases unopened locks.
+// Close restores an abandoned gate's shared lease, or releases the locks if no
+// handle was open.
 func (g *LifecycleGate) Close() {
 	if g == nil {
 		return

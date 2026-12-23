@@ -33,9 +33,6 @@ func upsertClassified(id domainshared.MessageID, hours int, value domainmail.Inf
 	return domainmail.NewUpsertChange(id, patch)
 }
 
-// Migration 25 must start a real replacement scan from every earlier schema:
-// the scan prunes a message the server dropped, and a migrated row shows no
-// classification until the scan reaches it.
 func TestClassificationMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{24, 22, 21, 20} {
@@ -79,8 +76,6 @@ func TestClassificationMigrationStartsAReplacementScanThatPrunesDroppedMessages(
 	}
 }
 
-// An interrupted scan prunes nothing and resumes where it stopped, even after
-// the cache is reopened.
 func TestInterruptedClassificationScanPrunesNothingAndResumes(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{24, 22} {

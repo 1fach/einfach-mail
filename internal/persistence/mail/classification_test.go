@@ -23,8 +23,6 @@ func classificationUnknown() classificationOption {
 	return domainshared.None[domainmail.InferenceClassification]()
 }
 
-// upsertWithClassification builds a complete upsert whose classification is
-// set to value, or left unset when value is nil.
 func upsertWithClassification(id domainshared.MessageID, received time.Time, value *classificationOption) domainmail.DeltaChange {
 	change := makeUpsert(id, "Synthetic subject", received, domainmail.ReadStateUnread, "")
 	patch, _ := change.Upsert()
@@ -86,8 +84,6 @@ func TestInferenceClassificationRoundTripsThroughTheEncryptedCache(t *testing.T)
 	env.reopen(t)
 	check("after reopening the encrypted cache")
 
-	// A sparse update without the field keeps the cached value, a value
-	// replaces it, and an explicit unknown clears it.
 	state = commitPage(t, env, inbox, state, []domainmail.DeltaChange{
 		upsertWithClassification(focusedID, cutoff.Add(3*time.Hour), nil),
 		upsertWithClassification(otherID, cutoff.Add(2*time.Hour), optionalClassification(classificationOf(domainmail.InferenceClassificationFocused))),

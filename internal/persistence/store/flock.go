@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// fileLock holds a Linux advisory flock(2) on an open lock file descriptor.
+// fileLock is a Linux advisory flock(2).
 type fileLock struct {
 	mu   sync.Mutex
 	file *os.File
@@ -82,8 +82,8 @@ func (l *fileLock) unlock() error {
 	if file == nil {
 		return nil
 	}
-	// Explicitly unlock before Close so a forked child that briefly inherits the
-	// descriptor cannot keep holding the flock after this caller releases it.
+	// Unlock before Close: a forked child that briefly inherits the descriptor
+	// would otherwise keep holding the flock.
 	unlockErr := flockNoIntr(int(file.Fd()), unix.LOCK_UN)
 	closeErr := file.Close()
 	if unlockErr != nil {

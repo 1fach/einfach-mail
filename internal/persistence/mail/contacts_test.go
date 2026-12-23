@@ -222,7 +222,6 @@ func TestContactsAreInvisibleToAnAccountsOtherRows(t *testing.T) {
 	if err := env.cache.ReplaceContacts(ctx, env.accountID, []domainmail.Contact{contact(t, "id", "Mine", "mine@example.test")}); err != nil {
 		t.Fatal(err)
 	}
-	// A row another account id left in the same file never reaches this account.
 	if _, err := env.accountDB.DB().ExecContext(ctx, `
 		INSERT INTO mail_contacts (account_id, contact_id, display_name, email_addresses_json, sort_order)
 		VALUES ('someone-else', 'id-2', 'Theirs', '["theirs@example.test"]', 0)`); err != nil {

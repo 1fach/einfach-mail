@@ -8,10 +8,6 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan
-// upgrades a populated schema 20 cache. Its rows must survive with an unknown
-// flag, and every folder must restart as a replacement scan so the flag fills
-// in without user action.
 func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *testing.T) {
 	t.Parallel()
 
@@ -104,9 +100,8 @@ func TestMigrations_AttachmentFlagKeepsPopulatedCacheReadableAndForcesRescan(t *
 		generation, act  int64
 		checkpointRevise int64
 	}
-	// A folder with cached messages restarts as a replacement scan with a fresh
-	// generation, awaiting its initial query. A folder with none has nothing to
-	// prune and restarts as a plain initial sync.
+	// A folder without cached messages has nothing to prune, so it restarts as a
+	// plain initial sync.
 	type want struct {
 		revision, generation, active int64
 	}

@@ -12,8 +12,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// periodViews are the four periods of January 2030 that share Wednesday the
-// 9th: a day, the Monday–Friday work week, the seven-day week and the month.
+// periodViews all share Wednesday 9 January 2030.
 type periodViews struct {
 	day, workWeek, week, month domaincalendar.ViewReference
 }
@@ -61,8 +60,6 @@ func requireIDs(t *testing.T, name string, got []string, want ...string) {
 	}
 }
 
-// Each period caches its own events: syncing one must not evict, replace or
-// widen another, whether the period syncs by delta or by snapshot.
 func TestPeriodViewsCoexistInTheCache(t *testing.T) {
 	t.Parallel()
 
@@ -94,7 +91,6 @@ func TestPeriodViewsCoexistInTheCache(t *testing.T) {
 	requireIDs(t, "week", listIDs(t, env, views.week), "event-wed", "event-fri", "event-sat")
 	requireIDs(t, "month", listIDs(t, env, views.month), "event-wed", "event-late")
 
-	// Replacing the week with an empty snapshot leaves the others alone.
 	if _, err := env.cache.ReplaceCalendarSnapshot(ctx, views.week, nil, at(7, 13)); err != nil {
 		t.Fatalf("ReplaceCalendarSnapshot(empty week) failed: %v", err)
 	}
@@ -103,7 +99,6 @@ func TestPeriodViewsCoexistInTheCache(t *testing.T) {
 	requireIDs(t, "work week after week replacement", listIDs(t, env, views.workWeek), "event-wed", "event-fri")
 	requireIDs(t, "month after week replacement", listIDs(t, env, views.month), "event-wed", "event-late")
 
-	// The periods are still distinct after a reopen.
 	reopened := env.reopen(t)
 	events, err := reopened.ListEvents(ctx, views.month)
 	if err != nil || len(events) != 2 {
@@ -111,8 +106,6 @@ func TestPeriodViewsCoexistInTheCache(t *testing.T) {
 	}
 }
 
-// An edit or deletion reaches every cached period that overlaps the event,
-// and clears the account's write marker that any of them raised.
 func TestEventWritesReachEveryOverlappingPeriod(t *testing.T) {
 	t.Parallel()
 
@@ -161,9 +154,7 @@ func TestEventWritesReachEveryOverlappingPeriod(t *testing.T) {
 	}
 }
 
-// An uncertain write marks the whole account: the marker raised from one
-// period is visible while another period is shown, until every period that
-// had synced has synced again.
+// An uncertain write marks every synced period until each has synced again.
 func TestWriteMarkerIsAccountWideAcrossPeriods(t *testing.T) {
 	t.Parallel()
 
@@ -180,7 +171,6 @@ func TestWriteMarkerIsAccountWideAcrossPeriods(t *testing.T) {
 	if err != nil || !marked {
 		t.Fatalf("marker after week write = (%v, %v), want (true, nil)", marked, err)
 	}
-	// Syncing the day clears only the day's own marker.
 	syncViewDelta(t, env, views.day)
 	if marked, err = env.cache.AccountHasCalendarWriteSyncRequired(ctx, env.accountID); err != nil || !marked {
 		t.Fatalf("marker after syncing only the day = (%v, %v), want (true, nil)", marked, err)
@@ -193,9 +183,6 @@ func TestWriteMarkerIsAccountWideAcrossPeriods(t *testing.T) {
 	}
 }
 
-// A creation saved while the week was shown stays the account's one saved
-// creation, whichever period is shown when it is recovered, and its confirmed
-// event lands in every cached period it overlaps.
 func TestPendingCreationSurvivesPeriodSwitch(t *testing.T) {
 	t.Parallel()
 
@@ -210,8 +197,6 @@ func TestPendingCreationSurvivesPeriodSwitch(t *testing.T) {
 		t.Fatalf("StageEventCreation = (%v, %v), want NewlyStaged", stage, err)
 	}
 
-	// Reading from any period's point of view finds the same saved creation,
-	// and a second creation from another period is refused.
 	reopened := env.reopen(t)
 	pending, found, err := reopened.PendingEventCreation(ctx, env.accountID)
 	if err != nil || !found || pending.Creation().ID() != creation.ID() || pending.Creation().View() != views.week {

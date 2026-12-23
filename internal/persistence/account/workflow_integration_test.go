@@ -168,7 +168,7 @@ func TestEndToEndMailCalendarAndAccountWorkflowsWithEncryptedPersistence(t *test
 		t.Fatalf("SetMessageReadState failed: %v", err)
 	}
 
-	// Uncertain send leaves a durable pending send marker that blocks RemoveCacheAndSignOut.
+	// An uncertain send leaves a durable marker that blocks RemoveCacheAndSignOut.
 	mailProv.SendFn = func() error { return appmail.ErrSendOutcomeUnknown }
 	recipient, _ := domainmail.ParseRecipient("grace@example.test")
 	subject, _ := domainmail.ParseSubject("E2E Synthetic")
@@ -177,7 +177,6 @@ func TestEndToEndMailCalendarAndAccountWorkflowsWithEncryptedPersistence(t *test
 		t.Fatalf("SendMessage = (%v, %v), want SendOutcomeUnknown", sendOutcome.Kind, err)
 	}
 
-	// Calendar workflow: sync view, create event, update event.
 	view := applicationtest.View(accountID)
 	if _, err := session.Calendar().SyncView(ctx, view); err != nil {
 		t.Fatalf("Calendar SyncView failed: %v", err)
@@ -188,7 +187,6 @@ func TestEndToEndMailCalendarAndAccountWorkflowsWithEncryptedPersistence(t *test
 		t.Fatalf("Calendar CreateEvent = (%v, %v), want CreationCached", createOutcome.Kind, err)
 	}
 
-	// Attempt RemoveCacheAndSignOut while pending mail send remains: must fail and retain credential!
 	if err := accountWorkflow.RemoveCacheAndSignOut(ctx, session); !errors.Is(err, appaccount.ErrPendingMailSend) {
 		t.Fatalf("RemoveCacheAndSignOut with pending send = %v, want ErrPendingMailSend", err)
 	}
@@ -196,7 +194,6 @@ func TestEndToEndMailCalendarAndAccountWorkflowsWithEncryptedPersistence(t *test
 		t.Fatal("account signed out despite blocked cache removal")
 	}
 
-	// Resolve pending send, then RemoveCacheAndSignOut succeeds cleanly.
 	if err := session.Mail().ResolvePendingSend(ctx, sendOutcome.Pending.OperationID()); err != nil {
 		t.Fatalf("ResolvePendingSend failed: %v", err)
 	}

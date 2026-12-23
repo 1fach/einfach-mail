@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// A FIFO named like a safe document must be refused without ever being opened,
-// because opening a FIFO with no writer blocks forever.
+// Opening a FIFO with no writer blocks forever, so it must be refused without
+// being opened.
 func TestOpenSavedFileRefusesFIFOWithoutBlocking(t *testing.T) {
 	t.Parallel()
 	fifo := filepath.Join(t.TempDir(), "pipe.pdf")

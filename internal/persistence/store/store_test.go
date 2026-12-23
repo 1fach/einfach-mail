@@ -81,7 +81,6 @@ func TestStore_EncryptionAtRestMainDBAndWALAndPermissions(t *testing.T) {
 	}
 	paths := handle.Paths()
 
-	// Verify strict 0700 directory and 0600 database file permissions.
 	for _, dir := range []string{filepath.Dir(paths.AccountDir), paths.AccountDir} {
 		info, err := os.Stat(dir)
 		if err != nil {
@@ -99,7 +98,6 @@ func TestStore_EncryptionAtRestMainDBAndWALAndPermissions(t *testing.T) {
 		t.Fatalf("db perm = %04o, want 0600", perm)
 	}
 
-	// Verify SQLite PRAGMAs and latest schema version.
 	var journalMode string
 	if err := handle.DB().QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journalMode); err != nil || journalMode != "wal" {
 		t.Fatalf("PRAGMA journal_mode = (%q, %v), want (wal, nil)", journalMode, err)
@@ -117,8 +115,8 @@ func TestStore_EncryptionAtRestMainDBAndWALAndPermissions(t *testing.T) {
 		t.Fatalf("SchemaVersion = (%d, %v), want (%d, nil)", version, err, store.LatestSchemaVersion)
 	}
 
-	// Hold a read transaction on a second handle so WAL frames stay in the -wal
-	// file rather than auto-checkpointing immediately, allowing raw -wal inspection.
+	// A read transaction on a second handle keeps frames in -wal, so it can be
+	// inspected.
 	readerHandle, err := mgr.Open(ctx, accountID)
 	if err != nil {
 		t.Fatalf("second Open failed: %v", err)
@@ -170,7 +168,7 @@ func TestStore_EncryptionAtRestMainDBAndWALAndPermissions(t *testing.T) {
 		t.Fatalf("handle.Close failed: %v", err)
 	}
 
-	// After close (checkpoint), main DB must still be encrypted and leak no plaintext.
+	// Close checkpoints the WAL into the main database, which must stay encrypted.
 	checkpointedBytes, err := os.ReadFile(paths.DatabasePath)
 	if err != nil {
 		t.Fatalf("ReadFile after close failed: %v", err)
@@ -184,7 +182,6 @@ func TestStore_EncryptionAtRestMainDBAndWALAndPermissions(t *testing.T) {
 		}
 	}
 
-	// Reopen and confirm persistence across close/open.
 	reopened, err := mgr.Open(ctx, accountID)
 	if err != nil {
 		t.Fatalf("reopen failed: %v", err)
@@ -230,7 +227,6 @@ func TestStore_KeyFailureModes(t *testing.T) {
 		t.Fatalf("ReadFile before key tests failed: %v", err)
 	}
 
-	// 1. Wrong 32-byte key must fail without modifying DB bytes.
 	wrongKey := make([]byte, len(originalKey))
 	for i, b := range originalKey {
 		wrongKey[i] = ^b
@@ -246,7 +242,6 @@ func TestStore_KeyFailureModes(t *testing.T) {
 		t.Fatalf("wrong-key open altered database bytes (err=%v)", err)
 	}
 
-	// 2. Malformed key length must fail with ErrMissingEncryptionKey without overwriting key or DB.
 	malformed := bytes.Repeat([]byte{0x31}, crypto.KeyBytes-1)
 	if err := secrets.Set(paths.CredentialKey, malformed); err != nil {
 		t.Fatalf("Set malformed key failed: %v", err)
@@ -259,7 +254,6 @@ func TestStore_KeyFailureModes(t *testing.T) {
 		t.Fatalf("malformed key was modified: %v, err=%v", storedMalformed, err)
 	}
 
-	// 3. Missing key for existing DB must fail with ErrMissingEncryptionKey and NEVER recreate a key.
 	if err := secrets.Delete(paths.CredentialKey); err != nil {
 		t.Fatalf("Delete key failed: %v", err)
 	}
@@ -274,8 +268,6 @@ func TestStore_KeyFailureModes(t *testing.T) {
 		t.Fatalf("missing-key open altered database bytes (err=%v)", err)
 	}
 
-	// 4. Unavailable SecretStore must return ErrUnavailable (NOT ErrMissingEncryptionKey)
-	// and neither create a new DB nor alter an existing DB.
 	secrets.SetGetError(errors.New("synthetic locked keyring"))
 	if _, err := mgr.Open(ctx, accountID); !errors.Is(err, store.ErrUnavailable) || errors.Is(err, store.ErrMissingEncryptionKey) {
 		t.Fatalf("Open with locked keyring error = %v, want ErrUnavailable only", err)
@@ -292,7 +284,6 @@ func TestStore_KeyFailureModes(t *testing.T) {
 	}
 	secrets.SetGetError(nil)
 
-	// 5. Restoring original key reopens and reads previously stored data.
 	if err := secrets.Set(paths.CredentialKey, originalKey); err != nil {
 		t.Fatalf("restore original key failed: %v", err)
 	}
@@ -422,7 +413,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		t.Fatalf("second Open failed: %v", err)
 	}
 
-	// Removal while another handle is open must return ErrInUse without touching DB or key.
 	if err := first.Remove(ctx); !errors.Is(err, store.ErrInUse) {
 		t.Fatalf("first.Remove while second open error = %v, want ErrInUse", err)
 	}
@@ -436,7 +426,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		t.Fatalf("second.Close failed: %v", err)
 	}
 
-	// Pending mail send marker blocks removal and keeps DB open.
 	if _, err := first.DB().ExecContext(
 		ctx,
 		`INSERT INTO mail_pending_send (
@@ -455,7 +444,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		t.Fatalf("clear pending send failed: %v", err)
 	}
 
-	// Unresolved calendar creation blocks removal; rejected creation does not.
 	if _, err := first.DB().ExecContext(
 		ctx,
 		`INSERT INTO calendar_view_sync_state (
@@ -493,7 +481,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		t.Fatalf("mark calendar creation rejected failed: %v", err)
 	}
 
-	// Insert data, close, then simulate sidecar unlink failure for both -wal and -shm.
 	insertSyntheticMessage(t, ctx, first, "inbox", "retry-msg", "Retry Subject", "Retry Body")
 	if err := first.Close(); err != nil {
 		t.Fatalf("first.Close failed: %v", err)
@@ -508,12 +495,9 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 			t.Fatalf("WriteFile inside blocking %s failed: %v", suffix, err)
 		}
 
-		// Open-free removal through Manager opens the DB, sees blocking sidecar on remove,
-		// fails with ErrUnavailable, and MUST retain main DB and secret key.
 		handleForRetry, err := mgr.Open(ctx, accountID)
 		if err != nil {
-			// When -wal or -shm is an unreadable directory, SQLite open itself may fail
-			// with ErrUnavailable; test direct handle removal after clearing only if needed.
+			// SQLite may fail to open at all when a sidecar path is a directory.
 			if !errors.Is(err, store.ErrUnavailable) {
 				t.Fatalf("Open with blocking %s unexpected error: %v", suffix, err)
 			}
@@ -530,7 +514,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 			t.Fatalf("secret key was deleted despite blocking %s failure: %v", suffix, err)
 		}
 
-		// Clear filesystem condition and verify DB still reopens with intact data.
 		if err := os.RemoveAll(blockingSidecar); err != nil {
 			t.Fatalf("RemoveAll blocking %s failed: %v", suffix, err)
 		}
@@ -547,7 +530,6 @@ func TestStore_RemovalContentionPendingMarkersAndADR0029Retry(t *testing.T) {
 		}
 	}
 
-	// Final clean removal deletes DB, sidecars, and secret key, and is idempotent.
 	if err := mgr.Remove(ctx, accountID); err != nil {
 		t.Fatalf("final mgr.Remove failed: %v", err)
 	}
@@ -584,9 +566,8 @@ func TestStore_OpenHandleRemovalKeepsKeyWhenSidecarUnlinkFails(t *testing.T) {
 				t.Fatalf("wal_checkpoint failed: %v", err)
 			}
 
-			// Replace the sidecar path with a non-empty directory while the handle
-			// stays open so SQLite closes cleanly, then removeDatabaseFiles fails on
-			// the sidecar and leaves both mail.db and the encryption key intact.
+			// Block the sidecar while the handle is open, so SQLite closes cleanly and only
+			// the unlink fails.
 			blockingSidecar := paths.DatabasePath + suffix
 			_ = os.Remove(blockingSidecar)
 			if err := os.Mkdir(blockingSidecar, 0o700); err != nil {
@@ -606,7 +587,6 @@ func TestStore_OpenHandleRemovalKeepsKeyWhenSidecarUnlinkFails(t *testing.T) {
 				t.Fatalf("secret key was deleted after %s unlink failure: %v", suffix, err)
 			}
 
-			// Clear the filesystem fault and verify both reopen and retry removal succeed.
 			if err := os.RemoveAll(blockingSidecar); err != nil {
 				t.Fatalf("RemoveAll blocking %s failed: %v", suffix, err)
 			}

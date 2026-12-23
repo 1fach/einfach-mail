@@ -32,8 +32,6 @@ func TestSeriesWritesRejectSecondaryViews(t *testing.T) {
 	}
 }
 
-// A primary write must read and change primary rows only, even when a
-// secondary calendar's rows carry the same ids or markers.
 func TestPrimaryWritesIgnoreSecondaryRows(t *testing.T) {
 	t.Parallel()
 	env := newCalendarTestEnv(t)
@@ -59,7 +57,6 @@ func TestPrimaryWritesIgnoreSecondaryRows(t *testing.T) {
 		t.Fatalf("CalendarWriteSyncRequiredViews = (%d, %v); want none", len(views), err)
 	}
 
-	// Confirming a primary write clears primary markers and keeps the secondary ones.
 	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, primary); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +75,6 @@ func TestPrimaryWritesIgnoreSecondaryRows(t *testing.T) {
 	requireShown(t, listShown(t, env, team), shownEvent{"same-id", "Team series"})
 	requireTeamSeriesMembership(t, env)
 
-	// A primary deletion keeps the team series membership of the same id.
 	if err := env.cache.CommitEventDeletion(ctx, versioned); err != nil {
 		t.Fatal(err)
 	}
@@ -96,8 +92,8 @@ func requireTeamSeriesMembership(t *testing.T, env *calendarTestEnv) {
 	}
 }
 
-// The calendars table refuses the values the cache decoder validates again, so
-// a damaged row can only come from outside the application.
+// The table refuses what the decoder validates again, so a damaged row can only
+// come from outside the application.
 func TestCalendarsTableRefusesInvalidValues(t *testing.T) {
 	t.Parallel()
 	env := newCalendarTestEnv(t)

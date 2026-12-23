@@ -7,9 +7,8 @@ import (
 )
 
 const (
-	// MessageQueryVersion tracks the current mail delta query/projection version.
+	// MessageQueryVersion versions the mail delta query and projection.
 	MessageQueryVersion = 8
-	// LatestSchemaVersion is the final PRAGMA user_version applied by ApplySchema.
 	LatestSchemaVersion = 32
 )
 
@@ -18,9 +17,8 @@ type schemaMigration struct {
 	sql     string
 }
 
-// schemaMigrations defines the ordered SQLite schema migrations
-// (versions 1..25). Each entry runs inside its own transaction and advances
-// PRAGMA user_version atomically.
+// schemaMigrations is ordered by version. Each entry runs in its own
+// transaction.
 var schemaMigrations = []schemaMigration{
 	{
 		version: 1,
@@ -1980,7 +1978,6 @@ DROP TABLE calendar_pending_event_creation_v31_bak;
 	},
 }
 
-// SchemaVersion reads SQLite's PRAGMA user_version.
 func SchemaVersion(ctx context.Context, db *sql.DB) (int, error) {
 	var version int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
@@ -1989,7 +1986,6 @@ func SchemaVersion(ctx context.Context, db *sql.DB) (int, error) {
 	return version, nil
 }
 
-// ApplySchema runs parallel-schema compatibility repairs and upgrades db to LatestSchemaVersion.
 func ApplySchema(ctx context.Context, db *sql.DB) error {
 	if err := ApplyParallelSchemaCompatibility(ctx, db); err != nil {
 		return err
@@ -1997,8 +1993,8 @@ func ApplySchema(ctx context.Context, db *sql.DB) error {
 	return MigrateToVersion(ctx, db, LatestSchemaVersion)
 }
 
-// MigrateToVersion applies forward schema migrations atomically until PRAGMA user_version
-// reaches targetVersion. Already-applied versions are a safe no-op.
+// MigrateToVersion skips applied migrations and fails if targetVersion is below
+// the current version.
 func MigrateToVersion(ctx context.Context, db *sql.DB, targetVersion int) error {
 	if targetVersion < 0 || targetVersion > len(schemaMigrations) {
 		return fmt.Errorf("target schema version %d out of range: %w", targetVersion, ErrInvalidData)

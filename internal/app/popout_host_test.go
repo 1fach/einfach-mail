@@ -12,7 +12,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// fakeNative stands in for a MyGo window, which needs a desktop to exist.
 type fakeNative struct {
 	focused, minimized, toggled int
 	closes                      int
@@ -36,8 +35,6 @@ func (n *fakeNative) OnMaximize(fn func()) func()   { n.onMaximize = fn; return 
 func (n *fakeNative) OnUnmaximize(fn func()) func() { n.onUnmaximize = fn; return func() {} }
 func (n *fakeNative) OnRestore(fn func()) func()    { n.onRestore = fn; return func() {} }
 
-// ToggleMaximize changes the window and tells its listeners, as the desktop
-// does.
 func (n *fakeNative) ToggleMaximize() {
 	n.toggled++
 	n.maximized = !n.maximized
@@ -58,8 +55,8 @@ func (n *fakeNative) OnClosed(fn func()) func() {
 	return func() {}
 }
 
-// Close is the native close: the close listener may veto it, as the toolkit's
-// window does, and a close that goes through ends in OnClosed.
+// Close is the native close: as in the toolkit, the close listener may veto it,
+// and a close that goes through ends in OnClosed.
 func (n *fakeNative) Close() {
 	n.closes++
 	ev := &mygo.CloseEvent{}
@@ -180,8 +177,6 @@ func TestPopoutCaptionCloseAsksTheViewAndHonoursTheVeto(t *testing.T) {
 	}
 }
 
-// captureControls builds the window's content once, so a test can use the
-// caption controls the host hands the view.
 func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOptions) func() uimail.PopoutWindowControls {
 	t.Helper()
 	var controls uimail.PopoutWindowControls
@@ -198,7 +193,6 @@ func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOpti
 	}
 }
 
-// contentOf is the build function of the nth window.
 func (r *popoutRig) contentOf(t *testing.T, n int) func() {
 	t.Helper()
 	if n < 0 || n >= len(r.host.snapshot())+len(r.natives) {
@@ -380,8 +374,7 @@ func TestPopoutBuildAppliesTheAppearanceAndMenusAroundTheContent(t *testing.T) {
 	}
 }
 
-// The window can be maximized, restored or unminimized by the desktop, not only
-// by its own title bar, and it can open maximized.
+// The desktop can maximize or restore the window too, and it can open maximized.
 func TestTheTitleBarFollowsTheMaximizedWindow(t *testing.T) {
 	native := &fakeNative{maximized: true}
 	state := newMaximizeState()

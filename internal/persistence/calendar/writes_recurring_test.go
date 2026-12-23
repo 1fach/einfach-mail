@@ -510,7 +510,6 @@ func TestCalendarWriteSyncRequiredViewsListsOnlyMarkedViewsChronologically(t *te
 	}
 	requireViews("after the write", want)
 
-	// Each sync clears only its own view.
 	syncViewDelta(t, env, views.month)
 	requireViews("after the month", want[1:])
 	syncViewDelta(t, env, views.workWeek)
@@ -520,7 +519,6 @@ func TestCalendarWriteSyncRequiredViewsListsOnlyMarkedViewsChronologically(t *te
 	syncViewDelta(t, env, views.week)
 	requireViews("after every view", nil)
 
-	// A view that never synced is not marked by a write.
 	unsynced := applicationtest.ViewBetween(env.accountID, time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2031, 1, 2, 0, 0, 0, 0, time.UTC))
 	if _, err := env.cache.EnsureView(ctx, unsynced); err != nil {
 		t.Fatalf("EnsureView: %v", err)

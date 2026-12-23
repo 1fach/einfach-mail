@@ -14,10 +14,6 @@ func TestMigrations_ServerDraftsAreVersionThirtyOneAndQueryVersionEight(t *testi
 	}
 }
 
-// TestMigrations_DraftsFromSchema30KeepRowsAndForceRescan upgrades a populated
-// schema 30 cache that holds one pending send of every kind. Messages keep
-// their values with an unknown draft flag, the sends are copied unchanged, and
-// every folder that caches a message restarts as a replacement scan.
 func TestMigrations_DraftsFromSchema30KeepRowsAndForceRescan(t *testing.T) {
 	t.Parallel()
 

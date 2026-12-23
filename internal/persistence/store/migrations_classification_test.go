@@ -64,10 +64,6 @@ func requireQueryVersionIsLatest(t *testing.T, db *sql.DB) {
 	}
 }
 
-// TestMigrations_ClassificationKeepsPopulatedSchema24CacheReadableAndForcesRescan
-// upgrades a populated schema 24 cache. Its rows survive with an unknown
-// classification and every folder restarts as a replacement scan, so Focused
-// and Other fill in without user action.
 func TestMigrations_ClassificationKeepsPopulatedSchema24CacheReadableAndForcesRescan(t *testing.T) {
 	t.Parallel()
 
@@ -96,8 +92,6 @@ func TestMigrations_ClassificationKeepsPopulatedSchema24CacheReadableAndForcesRe
 	}
 }
 
-// Migrations 22 and 25 both restart the scan; a cache that runs both ends in
-// the one restarted scan with the revision bumped by each.
 func TestMigrations_ClassificationFromSchema22RestartsTheScanOnce(t *testing.T) {
 	t.Parallel()
 

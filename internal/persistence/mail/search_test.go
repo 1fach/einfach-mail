@@ -18,12 +18,11 @@ import (
 )
 
 type searchRow struct {
-	id       string
-	subject  string
-	from     string // "Name <address>" parts: display name then address
-	fromAddr string
-	sender   string
-	// senderName is the display name of the sender mailbox.
+	id         string
+	subject    string
+	from       string
+	fromAddr   string
+	sender     string
 	senderName string
 	preview    string
 	age        time.Duration
@@ -165,7 +164,6 @@ func TestSearchMessagesIsScopedToTheFolderNewestFirstAndLimited(t *testing.T) {
 		searchRow{id: "c", subject: "Report three", age: 2 * time.Hour},
 		searchRow{id: "d", subject: "Report four", age: 4 * time.Hour},
 	)
-	// A second folder in the same account holds a match that must not appear.
 	archive := applicationtest.FolderRef(env.accountID, "archive")
 	if err := env.cache.ReplaceFolders(ctx, env.accountID, []domainmail.Folder{
 		applicationtest.Folder(inbox, domainshared.None[domainmail.FolderKind]()),
@@ -242,9 +240,8 @@ func TestSearchMessagesHonoursCancellationAndNeverEchoesTheQuery(t *testing.T) {
 	}
 }
 
-// TestSearchMessagesChangesNothingInTheCache is the persistence half of the
-// #670 isolation guard: a search is a read, so rows, bodies and the folder
-// checkpoint are identical afterwards.
+// TestSearchMessagesChangesNothingInTheCache is the persistence half of the #670
+// isolation guard.
 func TestSearchMessagesChangesNothingInTheCache(t *testing.T) {
 	t.Parallel()
 	env := newMailTestEnv(t)
@@ -278,8 +275,8 @@ func TestSearchMessagesChangesNothingInTheCache(t *testing.T) {
 	}
 }
 
-// dumpEveryTable reads every column of every row of every table as stored, so
-// a comparison does not depend on any redacted formatting.
+// dumpEveryTable reads stored values, so a comparison does not depend on any
+// redacted formatting.
 func dumpEveryTable(t *testing.T, env *mailTestEnv) map[string][][]any {
 	t.Helper()
 	ctx := context.Background()
@@ -377,8 +374,6 @@ func TestSearchMessagesFoldsUnicodeCase(t *testing.T) {
 
 func noSpaces(text string) string { return strings.ReplaceAll(text, " ", "") }
 
-// Every searched column goes through the same LIKE ESCAPE, so a wildcard or the
-// escape character typed in a query is literal text in each of them.
 func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"subject", "from-name", "from-address", "sender-name", "sender", "preview"} {
@@ -424,9 +419,7 @@ func TestSearchMessagesEscapesWildcardsInEveryField(t *testing.T) {
 }
 
 // TestOpeningAServerSearchHitChangesNothingInTheCache is the #670 guard for
-// slice (b): a search run through the workflow returns ids the cache has never
-// seen, one of them is opened as plain text and as rich HTML, and every column
-// of every table is identical afterwards, bodies and checkpoint included.
+// server search results.
 func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 	t.Parallel()
 	env := newMailTestEnv(t)
@@ -443,9 +436,8 @@ func TestOpeningAServerSearchHitChangesNothingInTheCache(t *testing.T) {
 	provider := applicationtest.NewMailProvider()
 	provider.Capabilities = domainaccount.NewMailCapabilities(domainaccount.MailActionSearchServer)
 	provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeHTML, `<p>server body</p><script>x()</script>`)
-	// One remote id of each provider's shape: a Graph immutable id and an EWS
-	// ItemId, which is opaque base64 with padding and a separate ChangeKey that
-	// the id never includes.
+	// One id of each provider's shape: a Graph immutable id, and an EWS ItemId,
+	// which is opaque base64 with padding and never includes the ChangeKey.
 	var remoteHits []appmail.SearchHit
 	for _, id := range []string{"remote-only", "AAMkAGI2synthetic+/id=="} {
 		remote := searchUpsert(t, searchRow{id: id, subject: "Report from 2019", age: -9000 * time.Hour})

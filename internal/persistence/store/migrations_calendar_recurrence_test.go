@@ -8,9 +8,6 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_CalendarRecurrenceAddsANullableColumnAndKeepsViewsSynced
-// upgrades a populated schema 27 cache. A pending creation keeps its row with
-// no recurrence, and no view loses its sync checkpoint or cached event.
 func TestMigrations_CalendarRecurrenceAddsANullableColumnAndKeepsViewsSynced(t *testing.T) {
 	t.Parallel()
 

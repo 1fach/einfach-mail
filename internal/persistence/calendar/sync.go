@@ -86,7 +86,6 @@ ON CONFLICT (
 	completed_seconds = excluded.completed_seconds,
 	completed_nanoseconds = excluded.completed_nanoseconds`
 
-// EnsureView returns the view's sync state, creating an empty one when needed.
 func (c *Cache) EnsureView(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -188,7 +187,8 @@ func (c *Cache) CommitCalendarDeltaPage(
 	return updated, nil
 }
 
-// ReplaceCalendarSnapshot atomically replaces the view's events with a complete snapshot.
+// ReplaceCalendarSnapshot needs a complete snapshot and replaces the view's
+// events atomically.
 func (c *Cache) ReplaceCalendarSnapshot(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -508,8 +508,6 @@ func removeCalendarEvent(
 	return nil
 }
 
-// storeCalendarOccurrence writes a resolved occurrence to table. The active
-// table keeps only occurrences that overlap the view.
 func storeCalendarOccurrence(
 	ctx context.Context,
 	tx *sql.Tx,

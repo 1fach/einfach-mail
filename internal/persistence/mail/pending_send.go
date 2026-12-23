@@ -145,7 +145,6 @@ func (c *Cache) AdvancePendingSend(ctx context.Context, expected, next domainmai
 	})
 }
 
-// ClearPendingSend removes the pending send marker matching operationID.
 func (c *Cache) ClearPendingSend(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -448,8 +447,8 @@ func decodeForwardRecipients(raw storedPendingSend) (domainmail.Recipients, erro
 	return recipients, nil
 }
 
-// decodeRecipientList re-parses the JSON address list of a forward or a saved
-// draft. The cache is untrusted, so every address is validated again.
+// decodeRecipientList validates every address again because the cache is
+// untrusted.
 func decodeRecipientList(raw storedPendingSend) ([]domainmail.Recipient, error) {
 	if raw.recipient.Valid || !raw.recipientsJSON.Valid {
 		return nil, appshared.ErrCacheInvalidData

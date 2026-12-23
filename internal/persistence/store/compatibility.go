@@ -42,9 +42,8 @@ CREATE TABLE mail_folder_write_sync_requirement (
 );
 `
 
-// ApplyParallelSchemaCompatibility normalizes historical parallel-branch
-// schema layouts (v5 send-only branch and v7 reply branch) before running
-// forward migrations.
+// ApplyParallelSchemaCompatibility repairs the v5 send-only and v7 reply
+// layouts from parallel branches before the forward migrations run.
 func ApplyParallelSchemaCompatibility(ctx context.Context, db *sql.DB) error {
 	version, err := SchemaVersion(ctx, db)
 	if err != nil {

@@ -38,15 +38,13 @@ type storedExchangeEwsSettings struct {
 	Username       string `json:"username"`
 }
 
-// ExchangeEwsAccountSettingsStore persists non-secret Exchange EWS connection
-// settings under private XDG config storage.
+// ExchangeEwsAccountSettingsStore persists only non-secret EWS connection
+// settings.
 type ExchangeEwsAccountSettingsStore struct {
 	mu   sync.Mutex
 	path string
 }
 
-// NewExchangeEwsAccountSettingsStore resolves the default XDG config file path
-// for non-secret Exchange EWS connection settings.
 func NewExchangeEwsAccountSettingsStore() (*ExchangeEwsAccountSettingsStore, error) {
 	path, err := resolveEwsSettingsPath()
 	if err != nil {
@@ -55,7 +53,6 @@ func NewExchangeEwsAccountSettingsStore() (*ExchangeEwsAccountSettingsStore, err
 	return &ExchangeEwsAccountSettingsStore{path: path}, nil
 }
 
-// NewExchangeEwsAccountSettingsStoreAtPath creates a store targeting path.
 func NewExchangeEwsAccountSettingsStoreAtPath(path string) (*ExchangeEwsAccountSettingsStore, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" || filepath.Base(trimmed) == "." || filepath.Dir(trimmed) == "" {
@@ -64,7 +61,6 @@ func NewExchangeEwsAccountSettingsStoreAtPath(path string) (*ExchangeEwsAccountS
 	return &ExchangeEwsAccountSettingsStore{path: trimmed}, nil
 }
 
-// LoadEwsSettings reads and validates the saved non-secret EWS connection settings.
 func (s *ExchangeEwsAccountSettingsStore) LoadEwsSettings(
 	ctx context.Context,
 ) (appaccount.ExchangeEwsAccountSettings, bool, error) {
@@ -112,7 +108,7 @@ func readBoundedSettingsFile(path string, maxBytes int64) ([]byte, error) {
 	return raw, nil
 }
 
-// SaveEwsSettings atomically persists validated non-secret EWS settings with 0700/0600 permissions.
+// SaveEwsSettings writes atomically with 0700/0600 permissions.
 func (s *ExchangeEwsAccountSettingsStore) SaveEwsSettings(
 	ctx context.Context,
 	settings appaccount.ExchangeEwsAccountSettings,
@@ -138,7 +134,7 @@ func (s *ExchangeEwsAccountSettingsStore) SaveEwsSettings(
 	return syncDirectory(parent)
 }
 
-// DeleteEwsSettings removes the saved EWS settings file; removing absent settings succeeds.
+// DeleteEwsSettings succeeds when no settings exist.
 func (s *ExchangeEwsAccountSettingsStore) DeleteEwsSettings(ctx context.Context) error {
 	if ctx != nil && ctx.Err() != nil {
 		return fmt.Errorf("delete ews settings cancelled: %w", appaccount.ErrEwsSettingsUnavailable)
@@ -161,7 +157,6 @@ func (s *ExchangeEwsAccountSettingsStore) String() string {
 	return "ExchangeEwsAccountSettingsStore(" + domainshared.Redacted + ")"
 }
 
-// Format prints the redacted form for every verb.
 func (s *ExchangeEwsAccountSettingsStore) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, s.String())
 }

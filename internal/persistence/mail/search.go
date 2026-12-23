@@ -12,15 +12,14 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
-// foldFunction is the SQL name of domainmail.FoldSearchText. It is registered
-// on the connection a search runs on: SQLite's own case folding covers ASCII
-// only, and one Go function keeps the cache, the preview and the fakes agreeing.
+// foldFunction is the SQL name of domainmail.FoldSearchText, registered on the
+// connection a search runs on. SQLite folds case for ASCII only, and one Go
+// function keeps the cache, the preview, and the fakes agreeing.
 const foldFunction = "fold_search"
 
-// searchMessagesSQL matches the text fields the list shows. The pattern is
-// always a bound parameter: the query text is never part of the SQL text, so a
-// storage error cannot echo it. Bodies are not searched, because only opened
-// messages have one cached.
+// searchMessagesSQL takes the query only as a bound parameter, so a storage
+// error cannot echo it. Bodies are not searched, because only opened messages
+// have one cached.
 var searchMessagesSQL = fmt.Sprintf(
 	`SELECT message_id, %s
 	 FROM mail_messages
@@ -36,7 +35,6 @@ var searchMessagesSQL = fmt.Sprintf(
 	allMessageColumns,
 )
 
-// foldSearchSQL is foldFunction for SQLite: NULL stays NULL, text is folded.
 func foldSearchSQL(ctx sqlite3.Context, arg ...sqlite3.Value) {
 	if arg[0].Type() == sqlite3.NULL {
 		ctx.ResultNull()
@@ -45,7 +43,6 @@ func foldSearchSQL(ctx sqlite3.Context, arg ...sqlite3.Value) {
 	ctx.ResultText(domainmail.FoldSearchText(arg[0].Text()))
 }
 
-// withFoldFunction registers foldFunction on conn's SQLite connection.
 func withFoldFunction(conn *sql.Conn) error {
 	return conn.Raw(func(driverConn any) error {
 		raw, ok := driverConn.(interface{ Raw() *sqlite3.Conn })
@@ -56,18 +53,16 @@ func withFoldFunction(conn *sql.Conn) error {
 	})
 }
 
-// likeContains turns text into a LIKE pattern that matches its case folding
-// literally anywhere: the pattern characters %, _ and the escape character are
-// escaped after the folding.
+// likeContains escapes after folding, so %, _ and the escape character match
+// literally.
 func likeContains(text string) string {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(domainmail.FoldSearchText(text))
 	return "%" + escaped + "%"
 }
 
-// SearchMessages returns the folder's cached messages whose subject, sender
-// names, sender addresses or preview contain query, newest first. Letters
-// match in any Unicode case (see domainmail.FoldSearchText). It reads rows and
-// changes nothing.
+// SearchMessages matches subject, sender names, sender addresses, and preview in
+// any Unicode case (see domainmail.FoldSearchText), newest first. It changes
+// nothing.
 func (c *Cache) SearchMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,

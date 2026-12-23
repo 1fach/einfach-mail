@@ -11,9 +11,8 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// recurrenceDocument is the JSON stored with a pending recurring creation.
-// Every field is explicit, so decoding can reject anything the domain would not
-// write itself.
+// recurrenceDocument makes every field explicit, so decoding can reject
+// anything the domain would not write.
 type recurrenceDocument struct {
 	Pattern patternDocument `json:"pattern"`
 	Range   rangeDocument   `json:"range"`
@@ -77,9 +76,8 @@ func documentOfRecurrence(recurrence domaincalendar.Recurrence) recurrenceDocume
 	return document
 }
 
-// decodeRecurrence rebuilds a recurrence through the domain constructors and
-// accepts the document only when encoding the result reproduces it, so unused
-// fields, unsorted weekdays, and unknown keys all fail as invalid cache data.
+// decodeRecurrence accepts only a document that re-encoding reproduces, so
+// unused fields, unsorted weekdays, and unknown keys fail.
 func decodeRecurrence(encoded string) (domaincalendar.Recurrence, error) {
 	var document recurrenceDocument
 	decoder := json.NewDecoder(bytes.NewReader([]byte(encoded)))
@@ -167,7 +165,6 @@ func parseRecurrenceDate(value string) (domaincalendar.Date, error) {
 	return domaincalendar.DateOf(parsed), nil
 }
 
-// draftRecurrenceColumn is the recurrence_json value of a draft: NULL for a one-off event.
 func draftRecurrenceColumn(draft domaincalendar.EventDraft) (sql.NullString, error) {
 	recurrence, ok := draft.Recurrence().Get()
 	if !ok {

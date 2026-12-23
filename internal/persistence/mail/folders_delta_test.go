@@ -324,13 +324,12 @@ func TestIdleFolderKeepsItsUncachedUnreadWhenARoundCompletesAfterAFolderDelta(t 
 	env.commitRound(t, "busy", applicationtest.UpsertChange(applicationtest.MessageID("b1")))
 	wantUnread(t, "idle", env.displayedUnread(t, "idle"), 4)
 
-	// The user reads the cached message, so the cached part drops while the provider report stays at 4.
 	if err := env.cache.SetMessageReadState(ctx, idleRef, applicationtest.MessageID("i1"), domainmail.ReadStateRead); err != nil {
 		t.Fatal(err)
 	}
 	wantUnread(t, "idle after the local read", env.displayedUnread(t, "idle"), 3)
 
-	// The folder delta refreshes only busy; idle's reported 4 is now stale.
+	// The folder delta refreshes only busy, so idle's reported 4 is now stale.
 	if err := env.cache.ApplyFolderDelta(ctx, env.accountID,
 		env.folders(t, folderSpec{name: "busy", unread: someUnread(2)}), nil, testCursor("link-2")); err != nil {
 		t.Fatal(err)

@@ -9,11 +9,6 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// TestMigrations_CalendarMeetingColumnsKeepEventsAndRestartDeltaViews upgrades
-// a populated schema 29 cache. Cached events keep their rows with unknown
-// organizers and no attendees, a saved creation keeps no attendees, and every
-// Graph (delta-backed) view restarts as a replacement scan so the meeting state
-// fills in from the server.
 func TestMigrations_CalendarMeetingColumnsKeepEventsAndRestartDeltaViews(t *testing.T) {
 	t.Parallel()
 

@@ -70,8 +70,6 @@ func TestIsDraftFlagRoundTripsThroughTheEncryptedCache(t *testing.T) {
 	env.reopen(t)
 	check("after reopening the encrypted cache")
 
-	// A sparse update without the field keeps the cached value, a value
-	// replaces it, and an explicit unknown clears it.
 	some := func(v bool) *domainshared.Option[bool] { o := domainshared.Some(v); return &o }
 	state = commitPage(t, env, drafts, state, []domainmail.DeltaChange{
 		upsertWithIsDraft(yes, cutoff.Add(3*time.Hour), nil),
@@ -90,8 +88,8 @@ func TestIsDraftFlagRoundTripsThroughTheEncryptedCache(t *testing.T) {
 	check("after explicit unknown")
 }
 
-// draftUpsert builds the patch Graph delta yields for a saved draft: it omits from and
-// sender, and omits the subject when it is empty.
+// draftUpsert mirrors Graph delta for a saved draft, which omits from and
+// sender, and omits an empty subject.
 func draftUpsert(id domainshared.MessageID, subject domainshared.Option[string], received time.Time) domainmail.DeltaChange {
 	var patch domainmail.MessageMetadataPatch
 	if value, ok := subject.Get(); ok {

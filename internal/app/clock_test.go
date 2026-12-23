@@ -7,13 +7,11 @@ import (
 	_ "time/tzdata"
 )
 
-// testZone is the local time zone every root test runs in, so what the views
-// show does not depend on the machine's TZ.
+// testZone keeps what the views show independent of the machine's TZ.
 var testZone = mustLoadZone("Europe/Berlin")
 
-// testNow is the instant every root test treats as now, both for seeding the
-// preview mail and for the tester's clock. It is midday so the seeded "Today"
-// messages stay on the same local day.
+// testNow seeds the preview mail and drives the tester's clock. Midday keeps the
+// seeded "Today" messages on one local day.
 var testNow = time.Date(2026, time.December, 5, 12, 0, 0, 0, testZone)
 
 func mustLoadZone(name string) *time.Location {

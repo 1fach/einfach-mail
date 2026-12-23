@@ -38,12 +38,10 @@ func waitUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
-// clickWhenReady clicks the control showing text once it is the input target at
-// its point. Tester.Click checks that before sending any input and sends none
-// when it fails, so a control still moving under an async layout pass is
-// retried, never clicked at a stale point. A disabled control is waited out
-// too: Click reaches it, but its handler does nothing, as a New mail button
-// does while the mail view still syncs.
+// clickWhenReady retries until the click lands. Tester.Click sends no input
+// while the control is not the target at its point, as during an async layout
+// pass. A disabled control is waited out too, because Click reaches it but its
+// handler does nothing, as with New mail while the view syncs.
 func clickWhenReady(t *testing.T, tt *ui.Tester, text string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -359,21 +357,18 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		t.Fatalf("expected connected preview account on Settings > Accounts; texts=%q", tt.Texts())
 	}
 
-	// Closing the Settings dialog that covers the launch screen opens Mail, and
-	// the real MailView mounts with seeded messages & safe HTML reader.
 	clickWhenReady(t, tt, "Close settings")
 	waitUntil(t, tt, func() bool {
 		return ws.Destination() == workspace.DestinationMail && tt.HasText("Q4 release checklist")
 	}, "Mail preview messages rendered")
 
 	clickWhenReady(t, tt, "Q4 release checklist")
-	// The list row shows the same preview text, so the body text alone does
-	// not prove the reader opened; the text-first reader offers Load HTML.
+	// The list row shows the same preview text, so only Load HTML proves the reader
+	// opened.
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.") && tt.HasText("Load HTML")
 	}, "Mail reader opened message body")
 
-	// The message opens text-first; HTML renders only on request.
 	clickWhenReady(t, tt, "Load HTML")
 	waitUntil(t, tt, func() bool {
 		return tt.HasText("Showing sanitized HTML. Scripts and remote images are blocked.")
@@ -383,7 +378,6 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		return tt.HasText("Please review the pure-Go Linux build checklist before Friday.")
 	}, "Mail reader returned to text")
 
-	// Navigate to Calendar and verify real CalendarView mounts with seeded current-week events.
 	clickWhenReady(t, tt, "Calendar")
 	waitUntil(t, tt, func() bool {
 		return ws.Destination() == workspace.DestinationCalendar && tt.HasText("Weekly Team Standup")
@@ -394,7 +388,6 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		t.Fatalf("expected Design Review in Calendar Agenda; texts=%q", tt.Texts())
 	}
 
-	// Navigate to Settings and verify theme + translucent navigation toggle work live.
 	clickWhenReady(t, tt, "Settings")
 	if ws.Destination() != workspace.DestinationSettings {
 		t.Fatalf("destination = %v, want Settings", ws.Destination())
@@ -510,7 +503,6 @@ func TestOpenMailIgnoresMissingWindow(t *testing.T) {
 	openMail(nil, nil)
 }
 
-// previewHTMLRenderer accepts every document without a native web view.
 type previewHTMLRenderer struct{}
 
 func (*previewHTMLRenderer) Available() bool              { return true }
@@ -518,8 +510,6 @@ func (*previewHTMLRenderer) LoadHTML(string, bool) error  { return nil }
 func (*previewHTMLRenderer) Clear()                       {}
 func (*previewHTMLRenderer) NativeView() ui.NativeWebView { return nil }
 
-// With the System appearance the window follows the desktop between light and
-// dark while it runs, and an explicit choice does not.
 func TestWorkspaceFollowsTheDesktopsDarkMode(t *testing.T) {
 	ws := buildPreviewWorkspace(previewConfig{
 		Enabled:            true,

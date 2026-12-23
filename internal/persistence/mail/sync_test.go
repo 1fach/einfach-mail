@@ -58,7 +58,7 @@ func TestSyncDeltaPagesCutoffPreviewAndOptimisticCheckpoint(t *testing.T) {
 	if err := env.cache.EnsureAccountSyncScope(ctx, env.accountID, cutoff); err != nil {
 		t.Fatalf("EnsureAccountSyncScope failed: %v", err)
 	}
-	// Second EnsureAccountSyncScope with a different cutoff must keep the original cutoff.
+	// A later cutoff must not replace the first.
 	if err := env.cache.EnsureAccountSyncScope(ctx, env.accountID, cutoff.Add(48*time.Hour)); err != nil {
 		t.Fatalf("second EnsureAccountSyncScope failed: %v", err)
 	}
@@ -91,12 +91,10 @@ func TestSyncDeltaPagesCutoffPreviewAndOptimisticCheckpoint(t *testing.T) {
 		t.Fatalf("state1 = %v, want unsynchronized revision 1", state1)
 	}
 
-	// Using stale expected state must fail with ErrSyncStateChanged.
 	if _, err := env.cache.CommitMessageDeltaPage(ctx, inbox, state, page1, cutoff.Add(time.Minute)); !errors.Is(err, appmail.ErrSyncStateChanged) {
 		t.Fatalf("stale CommitMessageDeltaPage error = %v, want ErrSyncStateChanged", err)
 	}
 
-	// Page 2 adds newest message and completes the round.
 	page2 := domainmail.NewDeltaPage(
 		[]domainmail.DeltaChange{
 			makeUpsert(newID, "Newest", cutoff.Add(time.Hour), domainmail.ReadStateUnread, "short preview"),
@@ -111,7 +109,6 @@ func TestSyncDeltaPagesCutoffPreviewAndOptimisticCheckpoint(t *testing.T) {
 		t.Fatalf("state2 = %v, want synchronized revision 2", state2)
 	}
 
-	// Verify 90-day cutoff dropped oldID, kept edgeID and newID newest first, and bounded preview <= 256 chars.
 	msgs, err := env.cache.ListMessages(ctx, inbox)
 	if err != nil {
 		t.Fatalf("ListMessages failed: %v", err)
@@ -168,7 +165,6 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 		t.Fatalf("StoreMessageBody failed: %v", err)
 	}
 
-	// Begin replacement scan; old messages remain visible until final page commits.
 	resyncState, err := env.cache.BeginMessageFullResync(
 		ctx,
 		inbox,
@@ -182,7 +178,6 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 		t.Fatal("expected IsRebuilding() == true")
 	}
 
-	// Page 1 of replacement scan marks idKeep in new generation and defers idDrop removal.
 	resyncPage1 := domainmail.NewDeltaPage(
 		[]domainmail.DeltaChange{
 			makeUpsert(idKeep, "Keep Updated", cutoff.Add(time.Hour), domainmail.ReadStateRead, "keep2"),
@@ -194,7 +189,6 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 	if err != nil {
 		t.Fatalf("resync page1 failed: %v", err)
 	}
-	// idDrop must still be visible until completion!
 	midMsgs, err := env.cache.ListMessages(ctx, inbox)
 	if err != nil {
 		t.Fatalf("ListMessages mid-resync failed: %v", err)
@@ -203,7 +197,6 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 		t.Fatalf("mid-resync messages = %d, want 2", len(midMsgs))
 	}
 
-	// Final page adds idNew and completes replacement scan.
 	resyncPage2 := domainmail.NewDeltaPage(
 		[]domainmail.DeltaChange{
 			makeUpsert(idNew, "Fresh", cutoff.Add(5*time.Hour), domainmail.ReadStateUnread, "fresh"),
@@ -226,7 +219,6 @@ func TestFullResyncPreservesVisibilityUntilCompletionAndInvalidatesBodies(t *tes
 		t.Fatalf("finalMsgs = %v, want [idNew, idKeep]", finalMsgs)
 	}
 
-	// Cached body of idKeep must be invalidated on replacement scan completion.
 	cachedKeep, found, err := env.cache.ReadMessage(ctx, inbox, idKeep)
 	if err != nil || !found {
 		t.Fatalf("ReadMessage(idKeep) = (%v, %v), want found", found, err)

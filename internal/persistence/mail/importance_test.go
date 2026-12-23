@@ -16,8 +16,6 @@ func importanceLevel(level domainmail.Importance) importanceOption { return doma
 
 func importanceUnknown() importanceOption { return domainshared.None[domainmail.Importance]() }
 
-// upsertWithImportance builds a complete upsert whose importance is set to
-// level, or left unset when level is nil.
 func upsertWithImportance(id domainshared.MessageID, received time.Time, level *importanceOption) domainmail.DeltaChange {
 	change := makeUpsert(id, "Synthetic subject", received, domainmail.ReadStateUnread, "")
 	patch, _ := change.Upsert()
@@ -82,8 +80,6 @@ func TestImportanceRoundTripsThroughTheEncryptedCache(t *testing.T) {
 	env.reopen(t)
 	check("after reopening the encrypted cache")
 
-	// A sparse update without the field keeps the cached value, a value
-	// replaces it, and an explicit unknown clears it.
 	state = commitPage(t, env, inbox, state, []domainmail.DeltaChange{
 		upsertWithImportance(highID, cutoff.Add(4*time.Hour), nil),
 		upsertWithImportance(normalID, cutoff.Add(3*time.Hour), optionalImportance(importanceLevel(domainmail.ImportanceHigh))),
@@ -137,8 +133,8 @@ func TestDamagedImportanceColumnIsInvalidCacheData(t *testing.T) {
 	ctx := context.Background()
 	id := applicationtest.MessageID("damaged")
 	inbox := seedFolderWithMessage(t, env, "inbox", id, false)
-	// The CHECK constraint refuses a bad value, so rebuild the column without it
-	// the way a damaged or foreign cache could hold one.
+	// The CHECK constraint refuses a bad value, so rebuild the column without it, as
+	// a damaged or foreign cache could hold one.
 	db := env.accountDB.DB()
 	for _, statement := range []string{
 		`PRAGMA ignore_check_constraints = ON`,

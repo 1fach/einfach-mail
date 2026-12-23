@@ -28,7 +28,6 @@ func TestExchangeEwsSettingsStoreSaveLoadDeleteAndPermissions(t *testing.T) {
 		t.Fatalf("NewExchangeEwsAccountSettingsStoreAtPath failed: %v", err)
 	}
 
-	// Absent file returns (zero, false, nil) without creating file.
 	if _, found, err := store.LoadEwsSettings(ctx); err != nil || found {
 		t.Fatalf("initial LoadEwsSettings = (%v, %v), want (false, nil)", found, err)
 	}
@@ -69,7 +68,6 @@ func TestExchangeEwsSettingsStoreSaveLoadDeleteAndPermissions(t *testing.T) {
 			t.Fatalf("loaded mismatch for %v", tc.scheme)
 		}
 
-		// Verify 0700 directory, 0600 file, and zero secrets in persisted JSON.
 		dirInfo, err := os.Stat(filepath.Dir(settingsPath))
 		if err != nil || dirInfo.Mode().Perm() != 0o700 {
 			t.Fatalf("dir perm = %v, err = %v; want 0700", dirInfo.Mode().Perm(), err)
@@ -90,7 +88,6 @@ func TestExchangeEwsSettingsStoreSaveLoadDeleteAndPermissions(t *testing.T) {
 
 	redacttest.AssertHides(t, store, "exchange-ews.json", dir)
 
-	// Delete is idempotent.
 	if err := store.DeleteEwsSettings(ctx); err != nil {
 		t.Fatalf("DeleteEwsSettings failed: %v", err)
 	}

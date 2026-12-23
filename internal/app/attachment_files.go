@@ -22,9 +22,8 @@ var (
 	errAttachmentOpenBlocked      = errors.New("saved attachment is not eligible for direct open")
 )
 
-// attachmentReadFile is the subset of *os.File that ReadAttachment needs. It is
-// an interface so tests can prove the read stays bounded when a file grows or
-// misreports its size after the initial Stat.
+// attachmentReadFile lets tests prove that the read stays bounded when a file
+// grows or misreports its size after Stat.
 type attachmentReadFile interface {
 	io.ReadCloser
 	Stat() (os.FileInfo, error)
@@ -38,7 +37,6 @@ func openAttachmentReadFile(path string) (attachmentReadFile, error) {
 	return f, nil
 }
 
-// openPolicySniffBytes is how much of a saved file is re-sniffed before open.
 const openPolicySniffBytes = 512
 
 type attachmentFilesBackend interface {
@@ -48,15 +46,12 @@ type attachmentFilesBackend interface {
 	OpenPath(path string) error
 }
 
-// desktopAttachmentFiles bridges uimail.AttachmentFiles to MyGo native dialogs,
-// Shell actions, and hardened local file I/O.
-//
-// Like desktopNotifier, MyGo dialog and shell calls are guarded by markReady
-// (called in App.WhenReady) and close (called in App.OnWillQuit).
+// desktopAttachmentFiles refuses MyGo dialog and shell calls before markReady
+// and after close, as desktopNotifier does.
 type desktopAttachmentFiles struct {
 	backend attachmentFilesBackend
-	// openRead and rename are indirections over os.Open/os.Rename so tests can
-	// exercise failure paths that cannot be provoked deterministically on disk.
+	// openRead and rename let tests reach failure paths that a disk cannot produce
+	// deterministically.
 	openRead func(path string) (attachmentReadFile, error)
 	rename   func(oldpath, newpath string) error
 
@@ -97,7 +92,6 @@ func (d *desktopAttachmentFiles) usable() bool {
 	return d.ready && !d.closed && d.backend != nil
 }
 
-// PickAttachments opens a multi-select native file dialog and returns regular file metadata.
 func (d *desktopAttachmentFiles) PickAttachments(ctx context.Context) ([]uimail.SelectedLocalFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -133,7 +127,7 @@ func (d *desktopAttachmentFiles) PickAttachments(ctx context.Context) ([]uimail.
 	return out, nil
 }
 
-// ReadAttachment validates a regular local file without reading oversized files into RAM.
+// ReadAttachment does not read oversized files into memory.
 func (d *desktopAttachmentFiles) ReadAttachment(
 	ctx context.Context,
 	path string,
@@ -195,7 +189,6 @@ func (d *desktopAttachmentFiles) ReadAttachment(
 	return domainmail.NewOutgoingAttachment(baseName, ct, buf)
 }
 
-// ChooseSavePath opens a native save dialog with a sanitized default filename.
 func (d *desktopAttachmentFiles) ChooseSavePath(ctx context.Context, suggestedName string) (string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err
@@ -214,9 +207,8 @@ func (d *desktopAttachmentFiles) ChooseSavePath(ctx context.Context, suggestedNa
 	return chosen, true, nil
 }
 
-// WriteAttachmentFile writes data atomically to destPath with 0o600 non-executable
-// permissions, refusing directory or symlink destinations and cleaning up temporary
-// files on any error.
+// WriteAttachmentFile writes atomically with non-executable 0o600 permissions
+// and refuses directory or symlink destinations.
 func (d *desktopAttachmentFiles) WriteAttachmentFile(ctx context.Context, destPath string, data []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -283,7 +275,6 @@ func checkSafeSaveDestination(destPath string) error {
 	return nil
 }
 
-// ShowInFolder reveals path in the system file manager when the desktop loop is active.
 func (d *desktopAttachmentFiles) ShowInFolder(path string) {
 	if !d.usable() || path == "" {
 		return
@@ -291,7 +282,6 @@ func (d *desktopAttachmentFiles) ShowInFolder(path string) {
 	d.backend.ShowItemInFolder(path)
 }
 
-// OpenSavedFile launches the system handler for path when the desktop loop is active.
 func (d *desktopAttachmentFiles) OpenSavedFile(path string) error {
 	if !d.usable() {
 		return errAttachmentFilesUnavailable
@@ -306,8 +296,7 @@ func (d *desktopAttachmentFiles) OpenSavedFile(path string) error {
 }
 
 // verifySavedFileOpenable is defense in depth before launching an external
-// application: path must still be a regular, non-symlink file whose basename and
-// leading bytes pass the domain open policy. Errors never carry the path.
+// application. Errors never carry the path.
 func verifySavedFileOpenable(path string) error {
 	linfo, err := os.Lstat(path)
 	if err != nil || !linfo.Mode().IsRegular() {

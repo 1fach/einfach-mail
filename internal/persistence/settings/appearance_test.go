@@ -26,7 +26,6 @@ func TestAppearanceSettingsStoreMissingDefaultsAndRoundTrip(t *testing.T) {
 		t.Fatalf("NewAppearanceSettingsStoreAtPath failed: %v", err)
 	}
 
-	// Missing file returns defaults without creating a file.
 	loaded, err := store.Load(ctx)
 	if err != nil {
 		t.Fatalf("Load missing failed: %v", err)
@@ -38,7 +37,6 @@ func TestAppearanceSettingsStoreMissingDefaultsAndRoundTrip(t *testing.T) {
 		t.Fatalf("Load created missing preferences file: err=%v", err)
 	}
 
-	// Round-trip every ThemeMode and TranslucentNavPane combination with 0700/0600 permissions.
 	for _, theme := range []settings.ThemeMode{settings.ThemeSystem, settings.ThemeLight, settings.ThemeDark} {
 		for _, translucent := range []bool{false, true} {
 			want := settings.AppearanceSettings{
@@ -72,7 +70,6 @@ func TestAppearanceSettingsStorePartialAndInvalidFiles(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Partial JSON omitting translucent_nav_pane defaults it to false.
 	partialPath := filepath.Join(t.TempDir(), "preferences.json")
 	if err := os.WriteFile(partialPath, []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -114,7 +111,7 @@ func TestAppearanceSettingsStorePartialAndInvalidFiles(t *testing.T) {
 			if _, err := s.Load(ctx); !errors.Is(err, settings.ErrInvalidSettings) {
 				t.Fatalf("Load(%s) = %v, want ErrInvalidSettings", tc.name, err)
 			}
-			// Existing invalid file must remain untouched for manual recovery.
+			// The invalid file must stay untouched for manual recovery.
 			preserved, err := os.ReadFile(path)
 			if err != nil || string(preserved) != string(tc.content) {
 				t.Fatalf("invalid file was modified or unreadable: err=%v", err)

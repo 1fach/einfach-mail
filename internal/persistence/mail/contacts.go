@@ -11,10 +11,9 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListContacts returns the account's cached contacts in the order the provider
-// returned them. Stored rows are untrusted: one that no longer parses, or a
-// snapshot longer than domainmail.MaxContacts, is appshared.ErrCacheInvalidData
-// and never reaches the interface.
+// ListContacts keeps the provider's order. Stored rows are untrusted: one that
+// no longer parses, or a snapshot longer than domainmail.MaxContacts, is
+// appshared.ErrCacheInvalidData.
 func (c *Cache) ListContacts(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Contact, error) {
 	if err := c.checkAccount(accountID); err != nil {
 		return nil, err
@@ -57,10 +56,9 @@ func (c *Cache) ListContacts(ctx context.Context, accountID domainshared.Account
 	return contacts, nil
 }
 
-// ReplaceContacts replaces the account's contact snapshot in one transaction,
-// keeping the order of contacts. A list that repeats an identifier, holds a zero
-// value, or is longer than domainmail.MaxContacts is appshared.ErrCacheInvalidData
-// and leaves the stored snapshot alone.
+// ReplaceContacts returns appshared.ErrCacheInvalidData and leaves the stored
+// snapshot alone for a repeated identifier, a zero value, or more than
+// domainmail.MaxContacts entries.
 func (c *Cache) ReplaceContacts(ctx context.Context, accountID domainshared.AccountID, contacts []domainmail.Contact) error {
 	if err := c.checkAccount(accountID); err != nil {
 		return err
@@ -91,8 +89,8 @@ func (c *Cache) ReplaceContacts(ctx context.Context, accountID domainshared.Acco
 	})
 }
 
-// encodeContacts validates the snapshot and returns each contact's address
-// column. The cache never stores what decodeContact would refuse to read.
+// encodeContacts validates the snapshot, so the cache never stores what
+// decodeContact would refuse to read.
 func encodeContacts(contacts []domainmail.Contact) ([]string, error) {
 	if len(contacts) > domainmail.MaxContacts {
 		return nil, appshared.ErrCacheInvalidData
@@ -128,9 +126,8 @@ func marshalAddresses(addresses []domainmail.Recipient) (string, error) {
 	return string(column), nil
 }
 
-// decodeContact rebuilds a contact from stored text. Every value must already
-// be in the form this package wrote, so a row another writer padded, recased,
-// reformatted or damaged is refused rather than repaired.
+// decodeContact refuses, rather than repairs, a row that is not in the form
+// this package wrote.
 func decodeContact(id, displayName, addresses string) (domainmail.Contact, error) {
 	var stored []string
 	if err := json.Unmarshal([]byte(addresses), &stored); err != nil {

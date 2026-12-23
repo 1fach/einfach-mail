@@ -132,7 +132,6 @@ func TestReplaceCalendarsKeepsVisibilityAndPrunesRemovedSecondaryViews(t *testin
 		t.Fatalf("rows of the removed calendar: views %d events %d", viewRows, eventRows)
 	}
 
-	// With no secondary calendar listed every secondary view goes; the primary stays.
 	if err := env.cache.ReplaceCalendars(ctx, env.accountID, []domaincalendar.Calendar{primary}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +198,6 @@ func TestSetCalendarVisibleUpdatesOneCalendar(t *testing.T) {
 	if got, _ = env.cache.ListCalendars(ctx, env.accountID); !got[1].Visible() {
 		t.Fatal("calendar not shown again")
 	}
-	// Setting the stored value again still finds the calendar.
 	if err := env.cache.SetCalendarVisible(ctx, env.accountID, team.ID(), true); err != nil {
 		t.Fatalf("SetCalendarVisible(unchanged) = %v", err)
 	}
@@ -271,7 +269,6 @@ func TestSecondaryViewsAreIsolatedFromThePrimaryView(t *testing.T) {
 		t.Fatal("a secondary event must carry its secondary view reference")
 	}
 
-	// A delta page for one calendar removes only that calendar's event.
 	page := domaincalendar.NewDeltaPage(
 		[]domaincalendar.DeltaChange{domaincalendar.NewRemovedChange(eventIDOf(t, "same-id"))},
 		domaincalendar.CompletedDeltaRound(domaincalendar.NewDeltaLink("https://example.test/cal/d2")),
@@ -282,7 +279,6 @@ func TestSecondaryViewsAreIsolatedFromThePrimaryView(t *testing.T) {
 	requireShown(t, listShown(t, env, primary), shownEvent{"same-id", "Primary event"})
 	requireShown(t, listShown(t, env, team))
 
-	// A snapshot replacement of a secondary view leaves the primary view's cursor alone.
 	state, err := env.cache.ReplaceCalendarSnapshot(ctx, holidays, nil, start)
 	if err != nil || state.Mode() != appcalendar.SyncSnapshot {
 		t.Fatalf("ReplaceCalendarSnapshot(holidays) = (%v, %v)", state, err)
@@ -319,7 +315,6 @@ func TestSecondaryReplacementScanDoesNotBlockPrimaryWrites(t *testing.T) {
 		t.Fatal("scan finished but the account reports a replacement")
 	}
 
-	// A primary scan still blocks.
 	if _, err := env.cache.BeginCalendarFullResync(ctx, primary, domainshared.None[domaincalendar.DeltaLink]()); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +333,6 @@ func TestWriteMarkersAndCreationsBelongToThePrimaryCalendarOnly(t *testing.T) {
 	syncViewDelta(t, env, primary, timedUpsert(t, "same-id", "Primary event", start, start.Add(time.Hour)))
 	syncViewDelta(t, env, team, timedUpsert(t, "same-id", "Team event", start, start.Add(time.Hour)))
 
-	// Secondary views reject every write path.
 	creation := applicationtest.Creation(team, "Nope")
 	teamEvent, _ := env.cache.ListEvents(ctx, team)
 	versioned := applicationtest.Versioned(teamEvent[0])
@@ -361,7 +355,6 @@ func TestWriteMarkersAndCreationsBelongToThePrimaryCalendarOnly(t *testing.T) {
 	}
 	requireShown(t, listShown(t, env, team), shownEvent{"same-id", "Team event"})
 
-	// Marking from the primary view marks primary views only.
 	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, primary); err != nil {
 		t.Fatal(err)
 	}
@@ -374,12 +367,11 @@ func TestWriteMarkersAndCreationsBelongToThePrimaryCalendarOnly(t *testing.T) {
 	if secondaryMarked != 0 {
 		t.Fatalf("%d secondary views were marked by a primary write", secondaryMarked)
 	}
-	syncViewDelta(t, env, team) // A secondary sync does not clear the primary marker.
+	syncViewDelta(t, env, team)
 	if required, _ := env.cache.AccountHasCalendarWriteSyncRequired(ctx, env.accountID); !required {
 		t.Fatal("a secondary sync cleared the primary write marker")
 	}
 
-	// A confirmed primary update and deletion leave a same-id event of another calendar alone.
 	primaryEvents, _ := env.cache.ListEvents(ctx, primary)
 	primaryVersioned := applicationtest.Versioned(primaryEvents[0])
 	primaryUpdate := applicationtest.Update(primaryVersioned, "Moved")
@@ -405,7 +397,6 @@ func TestSeriesWithTheSameIDsStayIsolatedPerCalendar(t *testing.T) {
 	team := secondaryView(env, "team")
 	start := primary.Range().Start().Add(9 * time.Hour)
 
-	// Both calendars hold a master, an instance, and an exception under the same ids.
 	series := func(subject string) []domaincalendar.DeltaChange {
 		return []domaincalendar.DeltaChange{
 			masterChange(t, "master-1", subject, false),
@@ -420,15 +411,12 @@ func TestSeriesWithTheSameIDsStayIsolatedPerCalendar(t *testing.T) {
 	requireShown(t, listShown(t, env, team),
 		shownEvent{"exc-1", "Team sync (moved)"}, shownEvent{"occ-2", "Team sync"})
 
-	// Renaming the team master changes only the team's occurrences.
 	commitPages(t, env, team, finalPage("t2", masterChange(t, "master-1", "Team renamed", false)))
 	requireShown(t, listShown(t, env, primary),
 		shownEvent{"exc-1", "Primary sync (moved)"}, shownEvent{"occ-2", "Primary sync"})
 	requireShown(t, listShown(t, env, team),
 		shownEvent{"exc-1", "Team sync (moved)"}, shownEvent{"occ-2", "Team renamed"})
 
-	// A replacement scan of the team calendar that drops the master removes the
-	// team series and its exception, and leaves the primary series whole.
 	if _, err := env.cache.BeginCalendarFullResync(ctx, team,
 		domainshared.Some(domaincalendar.NewDeltaLink("https://example.test/cal/reset-team"))); err != nil {
 		t.Fatal(err)
@@ -438,8 +426,6 @@ func TestSeriesWithTheSameIDsStayIsolatedPerCalendar(t *testing.T) {
 	requireShown(t, listShown(t, env, primary),
 		shownEvent{"exc-1", "Primary sync (moved)"}, shownEvent{"occ-2", "Primary sync"})
 
-	// Removing the primary master afterwards leaves the team calendar's series gone and empty,
-	// and a later team sync still cannot resurrect primary rows.
 	commitPages(t, env, primary, finalPage("p2", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))))
 	requireShown(t, listShown(t, env, primary))
 	requireShown(t, listShown(t, env, team))

@@ -22,7 +22,7 @@ func eventIDOf(t *testing.T, id string) domainshared.EventID {
 	return eid
 }
 
-// masterChange mirrors Graph's seriesMaster record: the full property set.
+// masterChange mirrors Graph's seriesMaster record, which has every property.
 func masterChange(t *testing.T, id, subject string, allDay bool) domaincalendar.DeltaChange {
 	t.Helper()
 	var patch domaincalendar.SeriesTemplatePatch
@@ -34,7 +34,7 @@ func masterChange(t *testing.T, id, subject string, allDay bool) domaincalendar.
 	return domaincalendar.NewSeriesMasterChange(eventIDOf(t, id), patch)
 }
 
-// instanceChange mirrors Graph's sparse occurrence record: id, series id, start and end only.
+// instanceChange mirrors Graph's sparse occurrence record.
 func instanceChange(t *testing.T, id, master string, start, end time.Time) domaincalendar.DeltaChange {
 	t.Helper()
 	instance, err := domaincalendar.NewSeriesInstance(eventIDOf(t, master), start, end)
@@ -220,7 +220,6 @@ func TestSeriesMasterRenameUpdatesCachedOccurrences(t *testing.T) {
 		instanceChange(t, "occ-2", "master-1", start.Add(24*time.Hour), start.Add(24*time.Hour+30*time.Minute)),
 	))
 
-	// Later round: only the master changes.
 	var rename domaincalendar.SeriesTemplatePatch
 	rename.SetSubject(domainshared.Some("Weekly planning"))
 	commitPages(t, env, view, finalPage("2", domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master-1"), rename)))
@@ -243,7 +242,6 @@ func TestSeriesOccurrenceChangeUsesCachedMaster(t *testing.T) {
 		instanceChange(t, "occ-1", "master-1", start, start.Add(30*time.Minute)),
 	))
 
-	// Later round: a new occurrence and a moved occurrence arrive without the master.
 	commitPages(t, env, view, finalPage("2",
 		instanceChange(t, "occ-1", "master-1", start.Add(time.Hour), start.Add(90*time.Minute)),
 		instanceChange(t, "occ-2", "master-1", start.Add(24*time.Hour), start.Add(24*time.Hour+30*time.Minute)),
@@ -280,7 +278,6 @@ func TestSeriesMasterRemovalRemovesOccurrences(t *testing.T) {
 
 	requireShown(t, listShown(t, env, view), shownEvent{"single-1", "One-off"})
 
-	// A new occurrence of the removed series is an orphan again.
 	_, err := env.cache.CommitCalendarDeltaPage(
 		context.Background(),
 		view,
@@ -300,11 +297,9 @@ func TestSeriesOccurrenceWithoutMasterFailsTheRound(t *testing.T) {
 	start := view.Range().Start().Add(9 * time.Hour)
 	ctx := context.Background()
 
-	// Mid-round the orphan is held back, never shown with invented fields.
 	commitPages(t, env, view, nextPage("1", instanceChange(t, "occ-1", "master-1", start, start.Add(30*time.Minute))))
 	requireShown(t, listShown(t, env, view))
 
-	// The round cannot complete while a series is missing.
 	_, err := env.cache.CommitCalendarDeltaPage(ctx, view, finalPage("1"), start)
 	if !errors.Is(err, appcalendar.ErrSeriesMasterMissing) {
 		t.Fatalf("completing a round with an orphan occurrence error = %v, want ErrSeriesMasterMissing", err)
@@ -318,7 +313,6 @@ func TestSeriesOccurrenceWithoutMasterFailsTheRound(t *testing.T) {
 	}
 	requireShown(t, listShown(t, env, view))
 
-	// Retrying with the master delivered completes the round.
 	commitPages(t, env, view, finalPage("1", masterChange(t, "master-1", "Weekly sync", false)))
 	requireShown(t, listShown(t, env, view), shownEvent{"occ-1", "Weekly sync"})
 }
@@ -344,14 +338,12 @@ func TestSeriesReplacementScanRebuildsTemplatesAndOccurrences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The rescan delivers the occurrence before the renamed master.
 	commitPages(t, env, view, nextPage("2", instanceChange(t, "occ-1", "master-1", start, start.Add(30*time.Minute))))
 	requireShown(t, listShown(t, env, view), shownEvent{"occ-1", "Weekly sync"})
 
 	commitPages(t, env, view, finalPage("2", masterChange(t, "master-1", "Weekly planning", false)))
 	requireShown(t, listShown(t, env, view), shownEvent{"occ-1", "Weekly planning"})
 
-	// A scan that never delivers the master fails instead of reusing the stale template.
 	if _, err := env.cache.BeginCalendarFullResync(
 		ctx,
 		view,
@@ -371,8 +363,7 @@ func TestSeriesReplacementScanRebuildsTemplatesAndOccurrences(t *testing.T) {
 	requireShown(t, listShown(t, env, view), shownEvent{"occ-1", "Weekly planning"})
 }
 
-// exceptionChange mirrors Graph's exception record: every field of its own
-// plus the id of the series master it belongs to.
+// exceptionChange mirrors Graph's exception record.
 func exceptionChange(
 	t *testing.T,
 	id, master, subject string,
@@ -383,7 +374,6 @@ func exceptionChange(
 	return domaincalendar.NewSeriesExceptionChange(eventIDOf(t, id), eventIDOf(t, master), patch)
 }
 
-// seriesWithException is a master with an occurrence and a moved first occurrence.
 func seriesWithException(t *testing.T, start time.Time) []domaincalendar.DeltaChange {
 	t.Helper()
 	return []domaincalendar.DeltaChange{
@@ -408,7 +398,6 @@ func TestSeriesMasterRemovalRemovesItsExceptions(t *testing.T) {
 		shownEvent{"single-1", "One-off"},
 	)
 
-	// Graph deletes the series: one removal for the master id, nothing for the exception.
 	commitPages(t, env, view, finalPage("2", domaincalendar.NewRemovedChange(eventIDOf(t, "master-1"))))
 
 	requireShown(t, listShown(t, env, view), shownEvent{"single-1", "One-off"})
@@ -453,7 +442,6 @@ func TestSeriesExceptionRemovalKeepsTheRestOfTheSeries(t *testing.T) {
 		shownEvent{"single-1", "One-off"},
 	)
 
-	// The removed exception no longer ties to the master, and the series stays intact.
 	var rename domaincalendar.SeriesTemplatePatch
 	rename.SetSubject(domainshared.Some("Weekly planning"))
 	commitPages(t, env, view, finalPage("3", domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master-1"), rename)))
@@ -482,12 +470,10 @@ func TestSeriesExceptionKeepsItsOwnFieldsWhenTheMasterChanges(t *testing.T) {
 	)
 }
 
-// TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions covers a
-// cache written before exceptions were linked to their series. Its exception
-// has no link, so a master removal Graph sent while the app was closed cannot
-// reach it. The upgrade must mark the view for a fresh replacement scan: the
-// stale snapshot stays visible until the scan completes, and the scan then
-// replaces it with what Graph still holds.
+// TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions: an
+// exception cached without a series link cannot be reached by a master removal
+// Graph sent while the app was closed. The upgrade must force a replacement
+// scan, and the stale snapshot stays visible until it completes.
 func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *testing.T) {
 	t.Parallel()
 
@@ -498,9 +484,7 @@ func TestSeriesCacheUpgradedFromBeforeExceptionLinksDropsGhostExceptions(t *test
 
 	commitPages(t, env, view, finalPage("1", seriesWithException(t, start)...))
 
-	// Rewind the cache to schema version 18: no link table, no links, no all-day
-	// marker column, no attachment flag, importance column, signature table, or reminder and
-	// online meeting columns.
+	// Rewind the cache to schema version 18.
 	db := env.accountDB.DB()
 	if _, err := db.ExecContext(ctx, rewindToSchema31SQL); err != nil {
 		t.Fatalf("rewind to schema 31: %v", err)
