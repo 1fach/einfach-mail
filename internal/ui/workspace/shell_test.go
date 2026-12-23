@@ -87,7 +87,7 @@ func TestTitleBarNamesTheDestination(t *testing.T) {
 	if got := f.title(t); got != "Calendar" {
 		t.Fatalf("Calendar title = %q", got)
 	}
-	f.tt.Key(ui.Cmd, ui.Key3)
+	f.tt.Key(ui.Cmd, ui.Key4)
 	if got := f.title(t); got != "Settings" {
 		t.Fatalf("title with the Settings dialog open = %q, want Settings", got)
 	}
@@ -381,9 +381,9 @@ func TestSettingsShortcutsWorkOverTheOpenDialog(t *testing.T) {
 	if len(f.mailPanes) != 1 {
 		t.Fatalf("toggling Settings rebuilt the Mail pane (%d built)", len(f.mailPanes))
 	}
-	f.tt.Key(ui.Cmd, ui.Key3)
+	f.tt.Key(ui.Cmd, ui.Key4)
 	if f.w.Destination() != DestinationSettings {
-		t.Fatal("Cmd+3 did not open Settings")
+		t.Fatal("Cmd+4 did not open Settings")
 	}
 	f.tt.Key(ui.Cmd, ui.Key1)
 	if f.w.Destination() != DestinationMail || len(f.mailPanes) != 1 || f.opener.openCalls.Load() != 1 {

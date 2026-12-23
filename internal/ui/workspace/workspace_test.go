@@ -218,7 +218,7 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	if !ok || nav.Bounds.W != components.ExpandedPaneWidth || nav.Bounds.X != components.RailWidth {
 		t.Fatalf("sidebar = %+v (ok=%t), want %v wide beside the rail", nav.Bounds, ok, components.ExpandedPaneWidth)
 	}
-	for _, label := range []string{"Mail", "Calendar", "Settings"} {
+	for _, label := range []string{"Mail", "Calendar", "Address Book", "Settings"} {
 		if _, found := tt.AccessByRole(ui.RoleButton, label); !found {
 			t.Fatalf("missing destination button %q", label)
 		}
@@ -305,9 +305,9 @@ func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 	waitLaunchSession(t, tt)
 	tt.Key(ui.Cmd, ui.Key1)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
-	tt.Key(ui.Cmd, ui.Key3)
+	tt.Key(ui.Cmd, ui.Key4)
 	if w.Destination() != DestinationSettings {
-		t.Fatalf("Cmd+3 destination = %v, want Settings", w.Destination())
+		t.Fatalf("Cmd+4 destination = %v, want Settings", w.Destination())
 	}
 	if err := tt.Click("Appearance"); err != nil {
 		t.Fatalf("open Appearance section: %v", err)
@@ -325,9 +325,9 @@ func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 	if w.Destination() != DestinationCalendar {
 		t.Fatalf("Cmd+2 destination = %v, want Calendar", w.Destination())
 	}
-	tt.Key(ui.Cmd, ui.Key4)
+	tt.Key(ui.Cmd, ui.Key5)
 	if w.Destination() != DestinationCalendar {
-		t.Fatalf("Cmd+4 destination = %v, want unchanged Calendar", w.Destination())
+		t.Fatalf("Cmd+5 destination = %v, want unchanged Calendar", w.Destination())
 	}
 }
 

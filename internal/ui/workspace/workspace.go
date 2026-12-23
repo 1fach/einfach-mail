@@ -21,6 +21,7 @@ import (
 var allDestinations = []Destination{
 	DestinationMail,
 	DestinationCalendar,
+	DestinationAddressBook,
 	DestinationSettings,
 }
 
@@ -38,7 +39,13 @@ type Workspace struct {
 	activePane         FeaturePane
 	mailFactory        MailViewFactory
 	calendarFactory    CalendarViewFactory
+	contactsFactory    ContactsViewFactory
 	clearNotifications func()
+
+	// pendingComposeTo is the address the Address Book asked Mail to open a
+	// new message for. Mounting Mail takes it, and sign-out, a restore and
+	// Close drop it.
+	pendingComposeTo string
 
 	// pageDest is the destination of activePane, which stays mounted under
 	// the Settings dialog.
@@ -82,6 +89,7 @@ func NewWorkspace(opts Options) *Workspace {
 		destination:     DestinationSettings,
 		mailFactory:     opts.MailViewFactory,
 		calendarFactory: opts.CalendarViewFactory,
+		contactsFactory: opts.ContactsViewFactory,
 		postUIFn:        opts.PostUI,
 		controls:        opts.WindowControls,
 		popoutHost:      opts.PopoutHost,
@@ -136,6 +144,18 @@ func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 	return ""
 }
 
+// ComposeTo opens Mail with a new message to address. It is the Address Book's
+// New mail, and does nothing while Mail cannot be opened.
+func (w *Workspace) ComposeTo(address string) {
+	w.commit(func() {
+		if w.isClosed() || w.pageDest == DestinationMail || w.NavigationDisabledReason(DestinationMail) != "" {
+			return
+		}
+		w.pendingComposeTo = address
+		w.navigateTo(DestinationMail)
+	})
+}
+
 // NavigateTo keeps the shared AccountSession across destinations. Settings
 // opens as a dialog over the mounted pane, and choosing that pane's
 // destination closes it without reloading.
@@ -157,7 +177,7 @@ func (w *Workspace) navigateTo(dest Destination) {
 	switch dest {
 	case DestinationSettings:
 		w.destination = dest
-	case DestinationMail, DestinationCalendar:
+	case DestinationMail, DestinationCalendar, DestinationAddressBook:
 		if w.activePane != nil && w.pageDest == dest && !w.opening {
 			w.destination = dest
 			return
@@ -339,6 +359,7 @@ func (w *Workspace) finishOpenContent(
 		w.accountView.SetWorkspaceOpening(false)
 		if err != nil {
 			w.sessionOpenErr = err
+			w.pendingComposeTo = ""
 			w.showAccountsSection()
 			return
 		}
@@ -370,14 +391,18 @@ func (w *Workspace) mountAccountPane(
 		Covered:          w.paneCovered,
 
 		BuildSidebarToggle: w.buildSidebarToggle,
+		ComposeTo:          w.ComposeTo,
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
 		PopoutHost:         w.popoutHost,
 		ModalTitleBar:      func() { w.buildTitleBar(nil) },
 		ModalShortcuts:     w.shortcuts(),
 	}
+	initialComposeTo := w.pendingComposeTo
+	w.pendingComposeTo = ""
 	w.pageDest = target
 	switch target {
 	case DestinationMail:
+		args.InitialComposeTo = initialComposeTo
 		if w.mailFactory != nil {
 			w.activePane = w.mailFactory(args)
 			return
@@ -385,6 +410,11 @@ func (w *Workspace) mountAccountPane(
 	case DestinationCalendar:
 		if w.calendarFactory != nil {
 			w.activePane = w.calendarFactory(args)
+			return
+		}
+	case DestinationAddressBook:
+		if w.contactsFactory != nil {
+			w.activePane = w.contactsFactory(args)
 			return
 		}
 	}
@@ -421,6 +451,7 @@ func (w *Workspace) clearShownNotifications() {
 
 func (w *Workspace) onRestoreStarted() {
 	w.commit(func() {
+		w.pendingComposeTo = ""
 		w.clearShownNotifications()
 		w.closeActivePane()
 		w.releaseSession()
@@ -433,6 +464,7 @@ func (w *Workspace) onSignOutRequested() {
 		return
 	}
 	w.commit(func() {
+		w.pendingComposeTo = ""
 		w.clearShownNotifications()
 		w.closeActivePane()
 		w.showAccountsSection()
@@ -480,6 +512,7 @@ func closeDiscardedSession(session *appaccount.AccountSession) {
 // window has closed.
 func (w *Workspace) Close() {
 	w.commit(func() {
+		w.pendingComposeTo = ""
 		w.discardResults()
 		w.clearShownNotifications()
 		w.closeActivePane()
@@ -535,7 +568,8 @@ func (w *Workspace) shortcuts() []components.ModalShortcut {
 	return []components.ModalShortcut{
 		{Mods: ui.Cmd, Key: ui.Key1, Run: func() { w.NavigateTo(DestinationMail) }},
 		{Mods: ui.Cmd, Key: ui.Key2, Run: func() { w.NavigateTo(DestinationCalendar) }},
-		{Mods: ui.Cmd, Key: ui.Key3, Run: func() { w.NavigateTo(DestinationSettings) }},
+		{Mods: ui.Cmd, Key: ui.Key3, Run: func() { w.NavigateTo(DestinationAddressBook) }},
+		{Mods: ui.Cmd, Key: ui.Key4, Run: func() { w.NavigateTo(DestinationSettings) }},
 		{Mods: ui.Cmd, Key: ui.KeyComma, Run: w.toggleSettings},
 	}
 }
@@ -620,7 +654,7 @@ func (w *Workspace) buildRail() {
 	components.AppRail(components.AppRailSpec{
 		ID:     "workspace-rail",
 		Label:  "Destinations",
-		Top:    items(DestinationMail, DestinationCalendar),
+		Top:    items(DestinationMail, DestinationCalendar, DestinationAddressBook),
 		Bottom: items(DestinationSettings),
 	})
 }
@@ -791,6 +825,8 @@ func (w *Workspace) openingLabel() string {
 		return ""
 	case w.openingTarget == DestinationCalendar:
 		return "Opening calendar…"
+	case w.openingTarget == DestinationAddressBook:
+		return "Opening address book…"
 	case w.openingTarget == DestinationSettings:
 		return "Opening account…"
 	default:
@@ -853,6 +889,8 @@ func destinationIcon(dest Destination) *ui.SVG {
 		return icons.Envelope
 	case DestinationCalendar:
 		return icons.Calendar
+	case DestinationAddressBook:
+		return icons.AddressBook
 	default:
 		return icons.Settings
 	}
