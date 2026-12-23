@@ -44,6 +44,10 @@ type textScreen struct {
 	// over the rest. The text under it overlaps it by design, so only the
 	// layer's own text is checked for overlap.
 	layer bool
+	// dialog is set for a screen the Settings dialog covers from the start,
+	// with nothing to click first. The workspace under the dialog overlaps it
+	// by design, so only the texts inside the dialog are checked for overlap.
+	dialog bool
 	// pageReady is the text that shows once the screen under a layer has
 	// loaded, when it is not the destination's usual text.
 	pageReady string
@@ -86,15 +90,15 @@ var textScreens = []textScreen{
 		clicks: []string{"Agenda", "Budget Review", "Accept"}, ready: "Send response to organizer", layer: true,
 		pageReady: "Budget Review", footer: "Cancel"},
 	{name: "accounts", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
-		ready: "Einfach Mail Preview"},
+		ready: "Einfach Mail Preview", dialog: true},
 	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
-		ready: "Mail server (optional)"},
+		ready: "Mail server (optional)", dialog: true},
 	{name: "account-setup-advanced", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
-		clicks: []string{"Advanced"}, ready: "EWS endpoint (optional)", loaded: "Mail server (optional)"},
+		clicks: []string{"Advanced"}, ready: "EWS endpoint (optional)", loaded: "Mail server (optional)", dialog: true},
 	{name: "appearance", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
-		clicks: []string{"Appearance"}, ready: "Dark"},
+		clicks: []string{"Appearance"}, ready: "Dark", dialog: true},
 	{name: "experimental", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
-		clicks: []string{"Experimental"}, ready: "Translucent navigation pane"},
+		clicks: []string{"Experimental"}, ready: "Translucent navigation pane", dialog: true},
 	{name: "mail-inbox-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other"}, ready: "Monthly product newsletter"},
 	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
@@ -120,6 +124,8 @@ type textScreenView struct {
 	rules map[string]bool
 	// footer is the label of the button under the layer's form, if any.
 	footer string
+	// dialog says the Settings dialog covers the screen.
+	dialog bool
 }
 
 // openTextScreen lays the screen out in a window of size under the desktop's
@@ -131,12 +137,12 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		Scenario:           s.scenario,
 		InitialDestination: s.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
 		Now:         testNow,
 	})
-	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s), footer: s.footer}
+	return &textScreenView{Tester: tt, under: driveTextScreen(t, tt, s), rules: ruleLabels(t, s), footer: s.footer, dialog: s.dialog}
 }
 
 // ruleLabels returns the labels of the screen's rules: elements with the
@@ -159,7 +165,7 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 		Scenario:           page.scenario,
 		InitialDestination: page.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
 	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{Now: testNow})
 	driveTextScreen(t, tt, page)
 
@@ -218,7 +224,8 @@ func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 		if err == nil {
 			return
 		}
-		if !strings.Contains(err.Error(), "outside the window") {
+		if msg := err.Error(); !strings.Contains(msg, "outside the window") &&
+			!strings.Contains(msg, "no visible area") && !strings.Contains(msg, "not the input target") {
 			break
 		}
 		tt.Scroll(max(r.X, 0), 500, 0, 300)
@@ -257,22 +264,21 @@ func TestTextScaleEnlargesBodyAndCaptionText(t *testing.T) {
 	}
 }
 
-// The expanded navigation pane keeps its width so that the content beside it
-// keeps its room; the icon rail grows with its icons.
+// The sidebar keeps its width so that the content beside it keeps its room;
+// the app rail grows with its icons.
 func TestTextScaleNavigationWidth(t *testing.T) {
 	mail := textScreens[0]
 	for _, scale := range append([]float32{1}, textScales...) {
-		for _, tc := range []struct {
-			size windowSize
-			want float32
-		}{
-			{textScaleWindows[0], components.ExpandedPaneWidth},
-			{textScaleWindows[1], components.RailWidth * scale},
-		} {
-			tt := openTextScreen(t, mail, tc.size, scale)
-			nav, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation")
-			if !ok || nav.Bounds.W != tc.want {
-				t.Errorf("navigation is %vpx wide in the %s window at %vx text, want %vpx", nav.Bounds.W, tc.size.name, scale, tc.want)
+		for _, size := range textScaleWindows {
+			tt := openTextScreen(t, mail, size, scale)
+			rail, ok := tt.AccessByRole(ui.RoleNavigation, "Destinations")
+			if want := components.RailWidth * scale; !ok || rail.Bounds.W != want {
+				t.Errorf("rail is %vpx wide in the %s window at %vx text, want %vpx", rail.Bounds.W, size.name, scale, want)
+			}
+			nav, hasNav := tt.AccessByRole(ui.RoleNavigation, "Navigation")
+			if wide := size.width >= int(components.ExpandedMinWindowWidth); hasNav != wide || (wide && nav.Bounds.W != components.ExpandedPaneWidth) {
+				t.Errorf("sidebar is %vpx wide (shown %v) in the %s window at %vx text, want %vpx when the window is wide",
+					nav.Bounds.W, hasNav, size.name, scale, components.ExpandedPaneWidth)
 			}
 		}
 	}
@@ -367,7 +373,7 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 		Scenario:           mail.scenario,
 		InitialDestination: mail.dest,
 		Now:                testNow,
-	}, nil, &previewHTMLRenderer{})
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{})
 	tt := &textScreenView{Tester: ui.NewTesterWith(ws.Build, 1280, 800, ui.TesterOptions{Now: testNow})}
 	driveTextScreen(t, tt.Tester, mail)
 	usual, _ := textHeight(tt, "Q4 release checklist")
@@ -437,7 +443,7 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
 		// box.
-		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) {
+		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) || cutByDialogScroll(tt, got) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -496,6 +502,9 @@ func (v *textScreenView) Texts() []string {
 // dialog opened from the compact navigation drawer is drawn over the drawer,
 // whose text it covers by design.
 func (v *textScreenView) layerTexts() []string {
+	if v.dialog {
+		return v.dialogTexts()
+	}
 	var texts []string
 	for _, text := range v.Texts() {
 		if !v.under[text] {
@@ -504,6 +513,29 @@ func (v *textScreenView) layerTexts() []string {
 	}
 	if v.under == nil {
 		return v.Texts()
+	}
+	return texts
+}
+
+// dialogTexts returns the texts drawn inside the Settings dialog, without the
+// workspace behind it.
+func (v *textScreenView) dialogTexts() []string {
+	dialog, ok := v.AccessByRole(ui.RoleDialog, "Settings")
+	if !ok {
+		return nil
+	}
+	// Assistive technology reads only the dialog, so a text it does not list
+	// is drawn behind the dialog, even where the dialog's box covers it.
+	listed := map[string]bool{}
+	for _, node := range v.AccessAll() {
+		listed[node.Name] = true
+		listed[node.Value] = true
+	}
+	var texts []string
+	for _, text := range v.Texts() {
+		if r, ok := textBox(v, text); ok && listed[text] && contains(dialog.Bounds, r) {
+			texts = append(texts, text)
+		}
 	}
 	return texts
 }
@@ -536,6 +568,14 @@ func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
 	return ok &&
 		r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
 		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
+}
+
+// cutByDialogScroll reports whether the box ends where the Settings dialog's
+// pane stops scrolling, which cuts a text at larger sizes instead of sizing it.
+func cutByDialogScroll(tt *textScreenView, r ui.Rect) bool {
+	const slack = 2
+	dialog, ok := tt.AccessByRole(ui.RoleDialog, "Settings")
+	return ok && contains(dialog.Bounds, r) && r.Y+r.H >= dialog.Bounds.Y+dialog.Bounds.H-slack
 }
 
 func overlapArea(a, b ui.Rect) float32 {

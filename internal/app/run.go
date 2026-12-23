@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"einfach-mail/internal/ui/theme"
 	"einfach-mail/internal/ui/workspace"
 )
 
@@ -22,6 +23,58 @@ func windowDimensions(cfg previewConfig) (width, height int, stateKey string) {
 		return cfg.WindowWidth, cfg.WindowHeight, ""
 	}
 	return defaultWindowWidth, defaultWindowHeight, "main"
+}
+
+// windowControls wires the title bar's caption buttons to the main window,
+// which exists only once the desktop is ready.
+func windowControls(getWin func() *mygo.Window) workspace.WindowControls {
+	return workspace.WindowControls{
+		Minimize: func() {
+			if win := getWin(); win != nil {
+				win.Minimize()
+			}
+		},
+		ToggleMaximize: func() {
+			if win := getWin(); win != nil {
+				win.ToggleMaximize()
+			}
+		},
+		IsMaximized: func() bool {
+			win := getWin()
+			return win != nil && win.IsMaximized()
+		},
+		Close: func() {
+			if win := getWin(); win != nil {
+				win.Close()
+			}
+		},
+	}
+}
+
+// mainWindowOptions describes the main window: the workspace draws its own
+// title bar and caption buttons, so the window hides the system's.
+func mainWindowOptions(width, height int, stateKey string, translucent bool, content mygo.Content) mygo.WindowOptions {
+	return mygo.WindowOptions{
+		Title:             "Einfach Mail",
+		Width:             width,
+		Height:            height,
+		MinWidth:          minWindowWidth,
+		MinHeight:         minWindowHeight,
+		StateKey:          stateKey,
+		Vibrancy:          vibrancyFor(translucent),
+		TitleBarStyle:     mygo.TitleBarHidden,
+		HideWindowButtons: true,
+		TitleBarHeight:    int(theme.TitleBarHeight),
+		Content:           content,
+	}
+}
+
+// redrawOnMaximize redraws win when it is maximized, restored or unminimized,
+// so the title bar's Maximize and Restore glyph follows the window.
+func redrawOnMaximize(win *mygo.Window) {
+	win.OnMaximize(win.Invalidate)
+	win.OnUnmaximize(win.Invalidate)
+	win.OnRestore(win.Invalidate)
 }
 
 // openMail brings win forward and shows Mail, for a click on a notification.
@@ -72,7 +125,7 @@ func Run() error {
 		attachmentFiles *desktopAttachmentFiles
 	)
 	if previewCfg.Enabled {
-		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer)
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin))
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
 		attachmentFiles = newDesktopAttachmentFiles(getWin)
@@ -82,6 +135,7 @@ func Run() error {
 			HTMLRenderer:     htmlRenderer,
 			Notifier:         notifier,
 			AttachmentFiles:  attachmentFiles,
+			WindowControls:   windowControls(getWin),
 		})
 		if err != nil {
 			return err
@@ -118,16 +172,8 @@ func Run() error {
 		if attachmentFiles != nil {
 			attachmentFiles.markReady()
 		}
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Einfach Mail",
-			Width:     width,
-			Height:    height,
-			MinWidth:  minWindowWidth,
-			MinHeight: minWindowHeight,
-			StateKey:  stateKey,
-			Vibrancy:  vibrancyFor(initialTranslucent),
-			Content:   ui.View(ws.Build),
-		})
+		win := mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
+		redrawOnMaximize(win)
 		winMu.Lock()
 		mainWin = win
 		winMu.Unlock()
