@@ -218,168 +218,171 @@ func (v *View) confirmOpenSavedAttachment() {
 }
 
 func (v *View) buildOpenAttachmentConfirmDialog() {
-	if !v.confirmOpenAttach {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.confirmOpenAttach in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialogWith(
-
-		&v.confirmOpenAttach,
-		"Open saved attachment?",
-		"Only open attachments from senders you trust. Opening a saved file launches an external application.",
+	v.alert(
+		func() bool { return v.confirmOpenAttach },
+		func() { v.confirmOpenAttach, v.confirmOpenAttachPath = false, "" },
+		components.Fixed("Open saved attachment?"),
+		components.Fixed("Only open attachments from senders you trust. Opening a saved file launches an external application."),
 		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Open"},
-	) {
-	case 1:
-		v.confirmOpenSavedAttachment()
-	case 0:
-		v.confirmOpenAttachPath = ""
-	}
+		ui.AlertButton{Label: "Open", OnClick: v.act(func() {
+			v.confirmOpenAttach = false
+			v.confirmOpenSavedAttachment()
+		})},
+	)
 }
 
-func (v *View) buildMessageAttachmentsStrip(p theme.Palette) {
+func (v *View) attachmentsStripVisible() bool {
 	if v.detail.kind != detailOpened || v.detail.attachState == attachIdle {
-		return
+		return false
 	}
-	if v.detail.attachState == attachLoaded && len(v.detail.attachments) == 0 {
-		return
-	}
-
-	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(p.Content) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("mail-attachments-strip").
-		Style(s.Padding(theme.SpaceS, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(p.Divider), s.Background(p.Content), s.BorderWidth(0, 0, 1, 0)).
-		Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			switch v.detail.attachState {
-			case attachLoading:
-				ui.Row().Key("mail-attachments-loading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Role(ui.RoleStatus).Children(func() {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icons.Paperclip).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Loading attachments…").Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-				})
-			case attachFailed:
-				components.InfoBar(components.InfoBarSpec{
-					ID:              "mail-attachments-error",
-					Tone:            theme.ToneError,
-					Message:         v.detail.attachErr,
-					Alert:           true,
-					AccessibleLabel: v.detail.attachErr,
-					ActionLabel:     "Retry",
-					OnAction:        v.loadOpenedMessageAttachments,
-				})
-			case attachLoaded:
-				if v.detail.attachSignInMsg != "" {
-					components.InfoBar(components.InfoBarSpec{
-						ID:              "mail-attachments-signin",
-						Tone:            theme.ToneError,
-						Message:         v.detail.attachSignInMsg,
-						Alert:           true,
-						AccessibleLabel: v.detail.attachSignInMsg,
-					})
-				}
-				ui.Row().Key("mail-attachments-heading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icons.Paperclip).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Textf("Attachments (%d)", len(v.detail.attachments)).
-						Style(s.FontSize(theme.Caption()), s.FontWeight(s.Bold), s.TextColor(p.TextMuted))
-				})
-				ui.ScrollView().Key("mail-attachments-list").Style(s.MaxHeight(180)).Children(func() {
-					ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
-						for i, att := range v.detail.attachments {
-							v.buildAttachmentRow(i, att, p)
-						}
-					})
-				})
-			}
-		})
+	return v.detail.attachState != attachLoaded || len(v.detail.attachments) > 0
 }
 
-func (v *View) buildAttachmentRow(idx int, att domainmail.Attachment, p theme.Palette) {
-	attID := att.ID().Value()
-	saved, isSaved := v.detail.savedAttachments[attID]
-	savingThis := v.detail.attachSaveActive && v.detail.attachSaveID == attID
-	keyPrefix := "mail-att-" + strconv.Itoa(idx)
+func (v *View) buildMessageAttachmentsStrip() {
+	p := theme.Of()
+	v.show(v.attachmentsStripVisible, func() {
+		ui.Column().Key("mail-attachments-strip").
+			Style(s.Padding(theme.SpaceS, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(p.Divider), s.Background(p.Content), s.BorderWidth(0, 0, 1, 0)).
+			Children(func() {
+				switchOn(v, func() attachmentListState { return v.detail.attachState }, v.buildAttachmentsState)
+			})
+	})
+}
 
-	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func (v *View) buildAttachmentsState(state attachmentListState) {
+	p := theme.Of()
+	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+	switch state {
+	case attachLoading:
+		ui.Row().Key("mail-attachments-loading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Role(ui.RoleStatus).Children(func() {
+			ui.Icon(icons.Paperclip).Style(caption)
+			ui.Text("Loading attachments…").Style(caption)
+		})
+	case attachFailed:
+		v.notice(func() (components.InfoBarSpec, bool) {
+			return components.InfoBarSpec{
+				ID:              "mail-attachments-error",
+				Tone:            theme.ToneError,
+				Message:         v.detail.attachErr,
+				Alert:           true,
+				AccessibleLabel: v.detail.attachErr,
+				ActionLabel:     "Retry",
+				OnAction:        v.loadOpenedMessageAttachments,
+			}, v.detail.attachState == attachFailed
+		})
+	case attachLoaded:
+		v.notice(func() (components.InfoBarSpec, bool) {
+			return components.InfoBarSpec{
+				ID:              "mail-attachments-signin",
+				Tone:            theme.ToneError,
+				Message:         v.detail.attachSignInMsg,
+				Alert:           true,
+				AccessibleLabel: v.detail.attachSignInMsg,
+			}, v.detail.attachSignInMsg != ""
+		})
+		attachments := v.detail.attachments
+		ui.Row().Key("mail-attachments-heading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons.Paperclip).Style(caption)
+			ui.Text(fmt.Sprintf("Attachments (%d)", len(attachments))).Style(caption, s.FontWeight(s.Bold))
+		})
+		ui.ScrollView().Key("mail-attachments-list").Style(s.MaxHeight(180)).Children(func() {
+			ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
+				for i, att := range attachments {
+					v.buildAttachmentRow(i, att)
+				}
+			})
+		})
+	}
+}
+
+// savedAttachment returns where the attachment with the given ID was saved.
+func (v *View) savedAttachment(id string) (savedAttachmentInfo, bool) {
+	saved, ok := v.detail.savedAttachments[id]
+	return saved, ok
+}
+
+func (v *View) savedAttachmentHasPolicy(id string, policy domainmail.AttachmentOpenPolicy) func() bool {
+	return func() bool {
+		saved, ok := v.savedAttachment(id)
+		return ok && saved.policy == policy
+	}
+}
+
+func (v *View) buildAttachmentRow(idx int, att domainmail.Attachment) {
+	p := theme.Of()
+	attID := att.ID().Value()
+	keyPrefix := "mail-att-" + strconv.Itoa(idx)
+	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+
 	row := ui.Row().Key(keyPrefix).
 		Style(s.Padding(theme.SpaceXS, theme.SpaceS), s.Gap(theme.SpaceS), s.Align(s.Center), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard), s.Wrap(true)).
 		Children(func() {
 			ui.Column().Key(keyPrefix+"-meta").Style(s.Grow(1), s.MinWidth(160), s.Gap(theme.SpaceXXS)).Children(func() {
-				ui.Text(att.Name()).Style(s.FontSize(theme.Body()), s.SingleLine(true))
-				meta := formatAttachmentMeta(att)
-				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(meta).Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted), s.SingleLine(true))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if isSaved && saved.policy == domainmail.OpenPolicyBlocked {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("Direct open blocked for safety — use Show in folder.").
-						Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
-				}
+				ui.Text(att.Name()).Style(s.FontSize(theme.Body), s.SingleLine(true))
+				ui.Text(formatAttachmentMeta(att)).Style(caption, s.SingleLine(true))
+				v.show(v.savedAttachmentHasPolicy(attID, domainmail.OpenPolicyBlocked), func() {
+					ui.Text("Direct open blocked for safety — use Show in folder.").Style(caption)
+				})
 			})
 
 			switch {
 			case att.Kind() != domainmail.AttachmentKindFile:
-				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("Not downloadable").Style(s.FontSize(theme.Caption()), s.TextColor(p.TextMuted))
+				ui.Text("Not downloadable").Style(caption)
 			case att.IsTooLargeToDownload():
-				// TODO(mygo 1.0): .TextColor(p.Warning.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("Too large (25 MiB limit)").Style(s.FontSize(theme.Caption()), s.TextColor(p.Warning.Base))
+				ui.Text("Too large (25 MiB limit)").Style(s.FontSize(theme.Caption), s.TextColor(p.Warning.Base))
 			default:
-				saveLabel := "Save…"
-				if savingThis {
-					saveLabel = "Saving…"
-				}
-				attCopy := att
-				ui.Button(saveLabel).Key(keyPrefix + "-save").
-					Disabled(v.opts.AttachmentFiles == nil || v.detail.attachSaveActive).
-					OnClick(v.bind(func() { v.startSaveAttachment(attCopy) }))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if isSaved {
-					savedCopy := saved
-					ui.Button("Show in folder").Key(keyPrefix + "-reveal").
-						Disabled(v.opts.AttachmentFiles == nil).
-						OnClick(v.bind(func() { v.showSavedAttachmentInFolder(savedCopy.path) }))
-					if savedCopy.policy == domainmail.OpenPolicyConfirm {
-						ui.Button("Open…").Key(keyPrefix + "-open").
-							Disabled(v.opts.AttachmentFiles == nil).
-							OnClick(v.bind(func() { v.askOpenSavedAttachment(savedCopy) }))
-					}
-				}
+				v.buildAttachmentActions(keyPrefix, att)
 			}
 		})
 	if att.Kind() == domainmail.AttachmentKindFile && !att.IsTooLargeToDownload() {
-		row.PopoverMenu(func(m *ui.Menu) { v.buildAttachmentMenu(m, att, saved, isSaved) }, components.GlassMenuOptions())
+		row.PopoverMenu(components.GlassMenu(v.surfaceMenu(func(m *ui.Menu) { v.buildAttachmentMenu(m, att) })))
 	}
+}
+
+func (v *View) buildAttachmentActions(keyPrefix string, att domainmail.Attachment) {
+	attID := att.ID().Value()
+	noFiles := v.opts.AttachmentFiles == nil
+	saved := func(use func(savedAttachmentInfo)) func() {
+		return v.act(func() {
+			if info, ok := v.savedAttachment(attID); ok {
+				use(info)
+			}
+		})
+	}
+	ui.Button(live(v, func() string {
+		return pendingLabel(v.detail.attachSaveActive && v.detail.attachSaveID == attID, "Saving…", "Save…")
+	})).Key(keyPrefix + "-save").
+		Disabled(live(v, func() bool { return noFiles || v.detail.attachSaveActive })).
+		OnClick(v.act(func() { v.startSaveAttachment(att) }))
+	v.show(func() bool { _, ok := v.savedAttachment(attID); return ok }, func() {
+		ui.Button("Show in folder").Key(keyPrefix + "-reveal").
+			Disabled(noFiles).
+			OnClick(saved(func(info savedAttachmentInfo) { v.showSavedAttachmentInFolder(info.path) }))
+	})
+	v.show(v.savedAttachmentHasPolicy(attID, domainmail.OpenPolicyConfirm), func() {
+		ui.Button("Open…").Key(keyPrefix + "-open").
+			Disabled(noFiles).
+			OnClick(saved(v.askOpenSavedAttachment))
+	})
 }
 
 // buildAttachmentMenu fills the right-click menu of an attachment: Save as…,
 // then Open… and Show in folder once the file is saved. Open… appears only when
 // the saved file's open policy asks first, so a blocked type never offers it,
 // and choosing it asks for confirmation like the button does.
-func (v *View) buildAttachmentMenu(m *ui.Menu, att domainmail.Attachment, saved savedAttachmentInfo, isSaved bool) {
+func (v *View) buildAttachmentMenu(m *ui.Menu, att domainmail.Attachment) {
 	filesReady := v.opts.AttachmentFiles != nil
-	canSave := filesReady && !v.detail.attachSaveActive
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if m.Item("Save as…").Disabled(!canSave).Chosen() && canSave {
-		v.startSaveAttachment(att)
-	}
+	m.Item("Save as…").
+		Disabled(!filesReady || v.detail.attachSaveActive).
+		OnClick(v.act(func() { v.startSaveAttachment(att) }))
+	saved, isSaved := v.savedAttachment(att.ID().Value())
 	if !isSaved {
 		return
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if saved.policy == domainmail.OpenPolicyConfirm && m.Item("Open…").Disabled(!filesReady).Chosen() && filesReady {
-		v.askOpenSavedAttachment(saved)
+	if saved.policy == domainmail.OpenPolicyConfirm {
+		m.Item("Open…").Disabled(!filesReady).OnClick(v.act(func() { v.askOpenSavedAttachment(saved) }))
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if m.Item("Show in folder").Disabled(!filesReady).Chosen() && filesReady {
-		v.showSavedAttachmentInFolder(saved.path)
-	}
+	m.Item("Show in folder").Disabled(!filesReady).OnClick(v.act(func() { v.showSavedAttachmentInFolder(saved.path) }))
 }
 
 func formatAttachmentMeta(att domainmail.Attachment) string {

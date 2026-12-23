@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	mygostyle "github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	nethtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -54,207 +54,217 @@ type bodyBlock struct {
 	preText  string
 }
 
-func (v *View) buildMessageBody(p theme.Palette) {
-	body := v.detail.opened.Body()
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+func (v *View) buildMessageBody(body appmail.MessageBodyForDisplay) {
 	switch body.Kind() {
 	case appmail.DisplayPlainText:
 		text, _ := body.PlainText()
 		buildPlainTextBody(text)
 	case appmail.DisplaySanitizedHTML:
 		sanitized, _ := body.HTML()
-		if v.detail.htmlState == htmlViewLoaded && v.detail.richHTML != nil && v.opts.HTMLRenderer != nil {
-			v.buildRenderedHTMLBody(sanitized, p)
-		} else {
-			v.buildTextFirstHTMLBody(sanitized, p)
-		}
+		v.buildHTMLBody(sanitized)
 	case appmail.DisplayPlainTextFallback:
 		sanitized, _ := body.HTML()
-		buildPlainTextFallbackBody(sanitized, p)
+		buildPlainTextFallbackBody(sanitized)
 	case appmail.DisplayHTMLTooLarge:
+		const message = "This message is too large to display safely."
 		ui.Column().Key("mail-message-body-too-large").
-			Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(theme.SpaceL)).
+			Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL)).
 			Children(func() {
-				components.InfoBar(components.InfoBarSpec{
+				components.InfoBar(components.Fixed(components.InfoBarSpec{
 					ID:              "mail-body-too-large-status",
 					Tone:            theme.ToneWarning,
-					Message:         "This message is too large to display safely.",
-					AccessibleLabel: "This message is too large to display safely.",
-				})
+					Message:         message,
+					AccessibleLabel: message,
+				}))
 			})
 	}
 }
 
 func buildPlainTextBody(text string) {
-	ui.ScrollView().Key("mail-message-plain-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-		ui.Column().Style(mygostyle.Padding(theme.SpaceL)).Selectable().Children(func() {
+	ui.ScrollView().Key("mail-message-plain-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(theme.SpaceL)).Selectable().Children(func() {
 			ui.Text(text)
 		})
 	})
 }
 
-func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
+func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 	const notice = "Rich formatting was removed. Only the beginning of this message is shown as plain text."
 	text := extractPreText(sanitized.HTML())
-	ui.Column().Key("mail-message-html-fallback").Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(theme.SpaceL), mygostyle.Gap(theme.SpaceM)).Children(func() {
-		components.InfoBar(components.InfoBarSpec{
+	ui.Column().Key("mail-message-html-fallback").Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+		components.InfoBar(components.Fixed(components.InfoBarSpec{
 			ID:              "mail-message-html-fallback-status",
 			Tone:            theme.ToneInfo,
 			Message:         notice,
 			AccessibleLabel: notice,
-		})
-		ui.ScrollView().Key("mail-message-html-fallback-scroll").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-			// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Selectable().Style(mygostyle.Padding(theme.SpaceM), mygostyle.Background(p.Muted), mygostyle.Radius(theme.RadiusControl)).Children(func() {
-				ui.Text(text).Style(mygostyle.Font("monospace"))
+		}))
+		ui.ScrollView().Key("mail-message-html-fallback-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Selectable().Style(s.Padding(theme.SpaceM), s.Background(theme.Of().Muted), s.Radius(theme.RadiusControl)).Children(func() {
+				ui.Text(text).Style(s.Font("monospace"))
 			})
 		})
 	})
 }
 
+// buildHTMLBody builds an HTML body: the tools above it, and its text or, once
+// the user has loaded it, the rendered document.
+func (v *View) buildHTMLBody(sanitized appmail.SanitizedEmailHTML) {
+	ui.Column().Key("mail-message-html-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		v.buildHTMLTools(sanitized)
+		v.show(v.htmlRendered, v.buildRenderedHTML, func() {
+			v.buildHTMLError()
+			v.buildHTMLText(sanitized)
+		})
+	})
+}
+
+// htmlRendered reports whether the reader shows the rendered document.
+func (v *View) htmlRendered() bool {
+	return v.detail.htmlState == htmlViewLoaded && v.detail.richHTML != nil && v.htmlRenderer() != nil
+}
+
 // buildHTMLTools renders the calm tinted banner above an HTML body: the view
 // notice, the view toggle button and the message links menu.
-func (v *View) buildHTMLTools(
-
-	p theme.Palette,
-	notice string,
-	sanitized appmail.SanitizedEmailHTML,
-	toggle func(),
-) {
-	c := ui.Current()
-	links := sanitized.ExternalLinks()
-	// TODO(mygo 1.0): .Background(p.InfoSoft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func (v *View) buildHTMLTools(sanitized appmail.SanitizedEmailHTML) {
+	p := theme.Of()
 	ui.Row().Key("mail-message-html-tools").
-		Style(mygostyle.Margin(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), mygostyle.Padding(theme.SpaceS, theme.SpaceM), mygostyle.Gap(theme.SpaceM), mygostyle.Align(mygostyle.Center), mygostyle.Background(p.InfoSoft), mygostyle.Radius(theme.RadiusControl)).
+		Style(s.Margin(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), s.Padding(theme.SpaceS, theme.SpaceM), s.Gap(theme.SpaceM), s.Align(s.Center), s.Background(p.InfoSoft), s.Radius(theme.RadiusControl)).
 		Children(func() {
-			// TODO(mygo 1.0): .TextColor(p.Info.Base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icons.Info).Style(mygostyle.FontSize(theme.Body()), mygostyle.TextColor(p.Info.Base), mygostyle.NoShrink(true))
-			// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(notice).
+			ui.Icon(icons.Info).Style(s.FontSize(theme.Body), s.TextColor(p.Info.Base), s.NoShrink(true))
+			ui.Text(live(v, func() string {
+				if v.htmlRendered() {
+					return sanitizedHTMLActiveNotice
+				}
+				return textOnlyBlockedNotice
+			})).
 				Role(ui.RoleStatus).
-				Style(mygostyle.FontSize(theme.Caption()), mygostyle.TextColor(p.Text), mygostyle.Grow(1), mygostyle.MinWidth(0))
-			toggle()
-			if len(links) > 0 {
-				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				v.buildMessageLinksButton(links, sanitized.ExternalLinksOmitted(), c.Services())
+				Style(s.FontSize(theme.Caption), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+			v.buildHTMLToggle()
+			if links := sanitized.ExternalLinks(); len(links) > 0 {
+				v.buildMessageLinksButton(links, sanitized.ExternalLinksOmitted())
 			}
 		})
 }
 
-func (v *View) buildTextFirstHTMLBody(sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	svc := c.Services()
-	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
+// buildHTMLToggle is the button between the text and the rendered document.
+func (v *View) buildHTMLToggle() {
+	ui.Button(live(v, func() string {
+		switch {
+		case v.htmlRendered():
+			return "Show text"
+		case v.detail.htmlState == htmlViewLoading:
+			return "Loading HTML…"
+		default:
+			return "Load HTML"
+		}
+	})).Key("mail-message-toggle-html").
+		Disabled(live(v, func() bool {
+			return !v.htmlRendered() && (v.detail.htmlState == htmlViewLoading || !v.canLoadHTML())
+		})).
+		Tooltip(live(v, func() string {
+			switch {
+			case v.htmlRendered():
+				return "Return to text-only view"
+			case !v.canLoadHTML():
+				return "HTML rendering is unavailable on this system."
+			default:
+				return "Render sanitized HTML (scripts and remote images stay blocked)"
+			}
+		})).
+		OnClick(v.act(func() {
+			if v.htmlRendered() {
+				v.showOpenedMessageText()
+				return
+			}
+			v.loadOpenedMessageHTML(theme.IsDark())
+		}))
+}
 
-	ui.Column().Key("mail-message-html-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-		v.buildHTMLTools(p, textOnlyBlockedNotice, sanitized, func() {
-			loading := v.detail.htmlState == htmlViewLoading
-			label, tooltip := "Load HTML", "Render sanitized HTML (scripts and remote images stay blocked)"
-			if loading {
-				label = "Loading HTML…"
-			}
-			if !v.canLoadHTML() {
-				tooltip = "HTML rendering is unavailable on this system."
-			}
-			dark := p.Dark
-			ui.Button(label).Key("mail-message-toggle-html").
-				Disabled(loading || !v.canLoadHTML()).
-				Tooltip(tooltip).
-				OnClick(v.bind(func() { v.loadOpenedMessageHTML(dark) }))
-		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if v.detail.htmlState == htmlViewFailed && v.detail.htmlErr != "" {
-			ui.Column().Key("mail-message-html-error-host").Style(mygostyle.Padding(theme.SpaceS, theme.SpaceL)).Children(func() {
-				components.InfoBar(components.InfoBarSpec{
+func (v *View) buildHTMLError() {
+	failed := func() bool { return v.detail.htmlState == htmlViewFailed && v.detail.htmlErr != "" }
+	v.show(failed, func() {
+		ui.Column().Key("mail-message-html-error-host").Style(s.Padding(theme.SpaceS, theme.SpaceL)).Children(func() {
+			v.notice(func() (components.InfoBarSpec, bool) {
+				return components.InfoBarSpec{
 					ID:              "mail-message-html-error",
 					Tone:            theme.ToneWarning,
 					Message:         v.detail.htmlErr,
 					Alert:           true,
 					AccessibleLabel: v.detail.htmlErr,
-				})
-			})
-		}
-
-		ui.ScrollView().Key("mail-message-html-content-region").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-			ui.Column().Style(mygostyle.Padding(theme.SpaceL), mygostyle.Gap(theme.SpaceS)).Selectable().Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if len(blocks) == 0 {
-					// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("").Style(mygostyle.TextColor(p.TextMuted))
-					return
-				}
-				renderBodyBlocks(blocks, p, svc, &v.hoveredLink, "root")
+				}, failed()
 			})
 		})
 	})
 }
 
-func (v *View) buildRenderedHTMLBody(sanitized appmail.SanitizedEmailHTML, p theme.Palette) {
-	if v.detail.htmlDark != p.Dark {
-		v.syncOpenedHTMLTheme(p.Dark)
-	}
-	ui.Column().Key("mail-message-html-body").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
-		v.buildHTMLTools(p, sanitizedHTMLActiveNotice, sanitized, func() {
-			ui.Button("Show text").Key("mail-message-toggle-html").
-				Tooltip("Return to text-only view").
-				OnClick(v.bind(v.showOpenedMessageText))
+func (v *View) buildHTMLText(sanitized appmail.SanitizedEmailHTML) {
+	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
+	ui.ScrollView().Key("mail-message-html-content-region").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Selectable().Children(func() {
+			if len(blocks) == 0 {
+				ui.Text("").Style(mutedText)
+				return
+			}
+			v.renderBodyBlocks(blocks, "root")
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if nv := v.opts.HTMLRenderer.NativeView(); nv != nil {
-			ui.WebView(nv).Key("mail-message-html-webview").Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Label("Rendered HTML message")
-			return
-		}
-		ui.Column().Key("mail-message-html-webview-fallback").
-			Style(mygostyle.Grow(1), mygostyle.MinHeight(0), mygostyle.Padding(theme.SpaceL)).Role(ui.RoleGroup).
-			Label("Rendered HTML message").
-			Children(func() {
-				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("HTML view active").Style(mygostyle.TextColor(p.TextMuted))
-			})
 	})
+}
+
+// buildRenderedHTML shows the web view the document was loaded into, and loads
+// the document again for each change between the light and the dark theme.
+func (v *View) buildRenderedHTML() {
+	reload := v.act(func() {
+		if v.htmlRendered() {
+			v.syncOpenedHTMLTheme(theme.IsDark())
+		}
+	})
+	outdated := live(v, func() bool { return v.htmlRendered() && v.detail.htmlDark != theme.IsDark() })
+	ui.Watch(outdated, func(now, _ bool) {
+		if now {
+			reload()
+		}
+	})
+	if nv := v.htmlRenderer().NativeView(); nv != nil {
+		ui.WebView(nv).Key("mail-message-html-webview").Style(s.Grow(1), s.MinHeight(0)).Label("Rendered HTML message")
+		return
+	}
+	ui.Column().Key("mail-message-html-webview-fallback").
+		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL)).Role(ui.RoleGroup).
+		Label("Rendered HTML message").
+		Children(func() {
+			ui.Text("HTML view active").Style(mutedText)
+		})
 }
 
 // maxLinkMenuLinks is how many links the menu lists; the application already
 // caps them, so this only keeps the menu bounded if that ever changes.
 const maxLinkMenuLinks = 100
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // buildMessageLinksButton is the Links menu: each distinct destination in body
 // order, the host above the path cut in the middle. A choice opens the system
 // browser after the app's own link policy and ui.SafeToOpen allow it again.
-func (v *View) buildMessageLinksButton(
-
-	links []appmail.ExternalMessageLink,
-	omitted bool,
-	svc ui.Services,
-) {
-	v.linksButtonBuilt = true
-	opts := components.GlassMenuButtonOptions()
-	opts.Open = &v.linksOpen
+func (v *View) buildMessageLinksButton(links []appmail.ExternalMessageLink, omitted bool) {
+	if len(links) > maxLinkMenuLinks {
+		links, omitted = links[:maxLinkMenuLinks], true
+	}
+	window := ui.Current()
 	ui.Button("Links").Key("mail-message-links").
 		Label("Message links").
 		Tooltip("Message links").
-		PopoverMenuButton(func(m *ui.Menu) {
+		PopoverMenuButton(components.GlassMenu(func(m *ui.Menu) {
 			for i, link := range links {
-				if i >= maxLinkMenuLinks {
-					omitted = true
-					break
-				}
 				host, rest := linkMenuLabels(link)
-				item := m.Item(host).ID(fmt.Sprintf("link-%d", i))
+				item := m.Item(host).ID(fmt.Sprintf("link-%d", i)).
+					OnClick(func() { openSafeMessageURL(window, link.URL()) })
 				if rest != "" {
 					item.Subtitle(rest)
-				}
-				if item.Chosen() {
-					openSafeMessageURL(svc, link.URL())
 				}
 			}
 			if omitted {
 				m.Separator()
 				m.Item("Additional links omitted.").Disabled(true)
 			}
-		}, opts)
+		}), ui.PopoverMenuButtonOptions{Open: v.linksOpen})
 }
 
 // linkMenuLabels splits a link for its menu row: the host or address on top,
@@ -270,129 +280,121 @@ func linkMenuLabels(link appmail.ExternalMessageLink) (host, rest string) {
 	return preview.Host, preview.Path
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func openSafeMessageURL(svc ui.Services, rawURL string) {
+func openSafeMessageURL(window *ui.Context, rawURL string) {
 	link, allowed := appmail.AllowedExternalMessageURL(rawURL)
 	if !allowed || !ui.SafeToOpen(link.URL()) {
 		return
 	}
-	svc.OpenURL(link.URL())
+	window.OpenURL(link.URL())
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func renderBodyBlocks(
-
-	blocks []bodyBlock,
-	p theme.Palette,
-	svc ui.Services,
-	hover *string,
-	prefix string,
-) {
+func (v *View) renderBodyBlocks(blocks []bodyBlock, prefix string) {
+	p := theme.Of()
 	for i, blk := range blocks {
 		key := fmt.Sprintf("%s-%d", prefix, i)
 		switch blk.kind {
 		case blockRule:
 			ui.Divider().Key(key)
 		case blockPreformatted:
-			// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Key(key).
-				Style(mygostyle.Padding(theme.SpaceM), mygostyle.Background(p.Muted), mygostyle.Radius(theme.RadiusControl)).
+				Style(s.Padding(theme.SpaceM), s.Background(p.Muted), s.Radius(theme.RadiusControl)).
 				Children(func() {
-					ui.Text(blk.preText).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.Caption()))
+					ui.Text(blk.preText).Style(s.Font("monospace"), s.FontSize(theme.Caption))
 				})
 		case blockQuote:
-			// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Key(key).
-				Style(mygostyle.Padding(0, 0, 0, theme.SpaceM), mygostyle.BorderColor(p.Divider), mygostyle.Gap(theme.SpaceXS), mygostyle.BorderWidth(0, 0, 0, 2)).
+				Style(s.Padding(0, 0, 0, theme.SpaceM), s.BorderColor(p.Divider), s.Gap(theme.SpaceXS), s.BorderWidth(0, 0, 0, 2)).
 				Children(func() {
-					renderBodyBlocks(blk.children, p, svc, hover, key)
+					v.renderBodyBlocks(blk.children, key)
 				})
 		case blockListItem:
-			ui.Row().Key(key).Style(mygostyle.Gap(theme.SpaceS), mygostyle.Align(mygostyle.Start)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(blk.prefix).Style(mygostyle.TextColor(p.TextMuted), mygostyle.NoShrink(true))
-				ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(theme.SpaceXS)).Children(func() {
+			ui.Row().Key(key).Style(s.Gap(theme.SpaceS), s.Align(s.Start)).Children(func() {
+				ui.Text(blk.prefix).Style(mutedText, s.NoShrink(true))
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXS)).Children(func() {
 					if len(blk.runs) > 0 {
-						renderInlineRuns(key+"-text", blk.runs, p, svc, hover)
+						v.renderInlineRuns(key+"-text", blk.runs)
 					}
 					if len(blk.children) > 0 {
-						renderBodyBlocks(blk.children, p, svc, hover, key+"-sub")
+						v.renderBodyBlocks(blk.children, key+"-sub")
 					}
 				})
 			})
 		case blockHeading:
-			rt := renderInlineRuns(key, blk.runs, p, svc, hover)
-			// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
-			rt.Bold().FontSize(headingFontSize(blk.level)).Role(ui.RoleHeading).Level(blk.level)
+			v.renderInlineRuns(key, blk.runs).
+				Style(s.FontWeight(s.Bold), s.FontSize(headingFontSize(blk.level))).
+				Role(ui.RoleHeading).Level(blk.level)
 		case blockParagraph:
-			renderInlineRuns(key, blk.runs, p, svc, hover)
+			v.renderInlineRuns(key, blk.runs)
 		}
 	}
 }
 
-func headingFontSize(level int) float32 {
+func headingFontSize(level int) func() float32 {
 	switch level {
 	case 1:
-		return theme.Title()
+		return theme.Title
 	case 2:
-		return theme.Subtitle()
+		return theme.Subtitle
 	case 3:
-		return theme.Scaled(17)
+		return theme.Length(17)
 	default:
-		return theme.Body()
+		return theme.Body
 	}
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func renderInlineRuns(
-
-	key string,
-	runs []inlineRun,
-	p theme.Palette,
-	svc ui.Services,
-	hover *string,
-) ui.Element {
+func (v *View) renderInlineRuns(key string, runs []inlineRun) ui.Element {
+	window := ui.Current()
 	return ui.RichText(func() {
 		for i, run := range runs {
-			if run.style.href != "" {
-				href := run.style.href
-				lnk := ui.Link(run.text, "").Key(fmt.Sprintf("%s-l-%d", key, i)).
-					OnClick(func() { openSafeMessageURL(svc, href) })
-				applyInlineStyle(lnk, run.style, p)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if hover != nil && (lnk.Hovered() || lnk.Focused()) {
-					*hover = href
-				}
+			if href := run.style.href; href != "" {
+				link := ui.Link(run.text, "").Key(fmt.Sprintf("%s-l-%d", key, i)).
+					OnClick(func() { openSafeMessageURL(window, href) })
+				applyInlineStyle(link, run.style)
+				v.previewLink(link, href)
 				continue
 			}
-			txt := ui.Text(run.text)
-			applyInlineStyle(txt, run.style, p)
+			applyInlineStyle(ui.Text(run.text), run.style)
 		}
 	}).Key(key)
 }
 
-func applyInlineStyle(el ui.Element, st inlineStyle, p theme.Palette) {
+// previewLink names the link's destination while the pointer or the keyboard
+// focus is on it.
+func (v *View) previewLink(link ui.Element, href string) {
+	follow := func(target func() *string) func(on bool) {
+		enter := v.act(func() { *target() = href })
+		leave := v.act(func() {
+			if *target() == href {
+				*target() = ""
+			}
+		})
+		return func(on bool) {
+			if on {
+				enter()
+				return
+			}
+			leave()
+		}
+	}
+	link.OnHover(follow(func() *string { return &v.hoveredLink }))
+	link.OnFocus(follow(func() *string { return &v.focusedLink }))
+}
+
+func applyInlineStyle(el ui.Element, st inlineStyle) {
 	if st.bold {
-		// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
-		el.Bold()
+		el.Style(s.FontWeight(s.Bold))
 	}
 	if st.italic {
-		// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
-		el.Italic()
+		el.Style(s.Italic(true))
 	}
 	if st.underline {
-		// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-		el.Underline()
+		el.Style(s.Underline(true))
 	}
 	if st.strikethrough {
-		// TODO(mygo 1.0): .Strikethrough is an attribute now: put s.Strikethrough(true) in the element's Style, given a signal or a function of the state
-		el.Strikethrough()
+		el.Style(s.Strikethrough(true))
 	}
 	if st.code {
-		// TODO(mygo 1.0): .TextBackground is an attribute now: put s.TextBackground(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Font is an attribute now: put s.Font(…) in the element's Style, given a signal or a function of the state
-		el.Font("monospace").TextBackground(p.Muted)
+		el.Style(s.Font("monospace"), s.TextBackground(theme.Of().Muted))
 	}
 }
 
@@ -686,10 +688,10 @@ func trimInlineRuns(runs []inlineRun) []inlineRun {
 	return final
 }
 
-func collapseInlineSpaces(s string) string {
+func collapseInlineSpaces(text string) string {
 	var b strings.Builder
 	prevSpace := false
-	for _, r := range s {
+	for _, r := range text {
 		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
 			if !prevSpace {
 				b.WriteByte(' ')

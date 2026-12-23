@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
+	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
@@ -119,14 +120,15 @@ func commandsByID(cmds []components.Command, ids []string) []components.Command 
 	return out
 }
 
-func glassActionOf(cmd components.Command) components.GlassPillAction {
+// glassActionOf returns the icon button of a command. The flag button toggles.
+func (v *View) glassActionOf(cmd components.Command) components.GlassPillAction {
 	action := components.GlassPillAction{
 		ID:       cmd.ID,
 		Label:    cmd.Label,
 		Tooltip:  cmd.Tooltip,
 		Icon:     cmd.Icon,
 		Disabled: cmd.Disabled,
-		OnClick:  cmd.OnClick,
+		OnClick:  v.commandAction(cmd.ID),
 	}
 	if cmd.ID == cmdFlag || cmd.ID == cmdFlagComplete {
 		// A message waiting on follow-up shows the flag lit.
@@ -138,22 +140,32 @@ func glassActionOf(cmd components.Command) components.GlassPillAction {
 
 // addCommandItem adds cmd to a menu. It is shown disabled, with its reason,
 // when the command cannot run now, and in red when it deletes.
-func addCommandItem(m *ui.Menu, cmd components.Command) {
-	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled)
+func (v *View) addCommandItem(m *ui.Menu, cmd components.Command) {
+	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled).OnClick(v.commandAction(cmd.ID))
 	if cmd.Tooltip != "" {
 		item.Tooltip(cmd.Tooltip)
 	}
 	if slices.Contains(dangerCommands, cmd.ID) {
 		item.Danger()
 	}
-	if item.Chosen() && cmd.OnClick != nil && !cmd.Disabled {
-		cmd.OnClick()
-	}
+}
+
+// commandAction returns the handler of a command. It looks the command up as it
+// is when the user acts, so one that was disabled meanwhile does not run.
+func (v *View) commandAction(id string) func() {
+	return v.act(func() {
+		for _, cmd := range v.messageCommands() {
+			if cmd.ID == id && !cmd.Disabled && cmd.OnClick != nil {
+				cmd.OnClick()
+				return
+			}
+		}
+	})
 }
 
 // addCommandSections adds the commands of each section that exist, with a
 // separator between sections that are not empty.
-func addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]string) {
+func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]string) {
 	first := true
 	for _, ids := range sections {
 		section := commandsByID(cmds, ids)
@@ -165,7 +177,7 @@ func addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]stri
 		}
 		first = false
 		for _, cmd := range section {
-			addCommandItem(m, cmd)
+			v.addCommandItem(m, cmd)
 		}
 	}
 }
@@ -183,12 +195,13 @@ func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
 		m.Item("Opening…").Disabled(true).Tooltip(openingTooltip)
 		return
 	}
-	addCommandSections(m, v.messageCommands(), rowMenuSections)
+	v.addCommandSections(m, v.messageCommands(), rowMenuSections)
 }
 
 // buildMoreMenu fills the More menu: every command the capsules do not show,
 // then the folder's Mark all as read, so no command is lost.
-func (v *View) buildMoreMenu(m *ui.Menu, cmds []components.Command) {
+func (v *View) buildMoreMenu(m *ui.Menu) {
+	cmds := v.messageCommands()
 	shown := make([]string, 0, len(cmds))
 	for _, g := range readerGroups {
 		shown = append(shown, g.ids...)
@@ -200,25 +213,28 @@ func (v *View) buildMoreMenu(m *ui.Menu, cmds []components.Command) {
 		}
 	}
 	for _, cmd := range rest {
-		addCommandItem(m, cmd)
+		v.addCommandItem(m, cmd)
 	}
 	// A pop-out reader shows one message, so it leaves the folder's command out.
 	if v.surface == nil && v.selectedFolder != nil && v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
 		if len(rest) > 0 {
 			m.Separator()
 		}
-		v.addMarkAllReadItem(m, v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending())
+		v.addMarkAllReadItem(m, *v.selectedFolder, v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending())
 	}
 }
 
-// addMarkAllReadItem adds the folder's Mark all as read, which asks first.
-func (v *View) addMarkAllReadItem(m *ui.Menu, allowed bool) {
-	item := m.Item(markAllReadLabel).Disabled(!allowed)
+// addMarkAllReadItem adds Mark all as read for folder, the one on screen, which
+// asks first.
+func (v *View) addMarkAllReadItem(m *ui.Menu, folder domainmail.FolderReference, allowed bool) {
+	item := m.Item(markAllReadLabel).Disabled(!allowed).OnClick(v.act(func() {
+		if v.selectedFolder != nil && *v.selectedFolder == folder &&
+			v.mailWriteAllowed(domainaccount.MailActionMarkFolderRead) && !v.folderReadPending() {
+			v.confirmFolderRead = true
+		}
+	}))
 	if !allowed {
 		item.Tooltip(v.folderReadUnavailableReason())
-	}
-	if item.Chosen() && allowed {
-		v.confirmFolderRead = true
 	}
 }
 
@@ -230,39 +246,52 @@ func (v *View) folderReadPending() bool {
 // opened message's commands and the More menu. leading builds what stands
 // before them, such as the compact window's Back button. The strip is not built
 // when it would be empty.
-func (v *View) buildReaderStrip(p theme.Palette, leading func()) {
-	cmds := v.messageCommands()
-	window := v.readerWindowAction()
-	cmds = v.bindCommands(cmds)
-	if leading == nil && len(cmds) == 0 && window == nil {
-		return
+func (v *View) buildReaderStrip(leading func()) {
+	p := theme.Of()
+	commands := func() []components.Command { return v.messageCommands() }
+	v.show(func() bool { return leading != nil || len(commands()) > 0 || v.readerWindowAction() != nil }, func() {
+		ui.Row().Key("mail-reader-strip").
+			Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+			Children(func() {
+				if leading != nil {
+					leading()
+				}
+				for _, g := range readerGroups {
+					components.GlassPillGroup(g.id, g.label, live(v, func() []components.GlassPillAction {
+						var actions []components.GlassPillAction
+						for _, cmd := range commandsByID(commands(), g.ids) {
+							actions = append(actions, v.glassActionOf(cmd))
+						}
+						return actions
+					}))
+				}
+				components.GlassPillGroup("reader-window", "Window actions", live(v, func() []components.GlassPillAction {
+					if action := v.readerWindowAction(); action != nil {
+						return []components.GlassPillAction{*action}
+					}
+					return nil
+				}))
+				components.GlassPillGroup("reader-more", "More actions", live(v, func() []components.GlassPillAction {
+					if len(commands()) == 0 {
+						return nil
+					}
+					return []components.GlassPillAction{{
+						ID:    "message-more",
+						Label: moreLabel,
+						Icon:  icons.More,
+						Menu:  v.surfaceMenu(v.buildMoreMenu),
+					}}
+				}))
+			})
+	})
+}
+
+// surfaceMenu makes build a menu that follows the view, on the surface that is
+// building now.
+func (v *View) surfaceMenu(build func(m *ui.Menu)) func(m *ui.Menu) {
+	pr := v.surface
+	return func(m *ui.Menu) {
+		v.rev.Follow()
+		v.at(pr, func() { build(m) })
 	}
-	// TODO(mygo 1.0): .BorderColor(p.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("mail-reader-strip").
-		Style(s.MinHeight(theme.Scaled(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
-		Children(func() {
-			if leading != nil {
-				leading()
-			}
-			for _, g := range readerGroups {
-				var actions []components.GlassPillAction
-				for _, cmd := range commandsByID(cmds, g.ids) {
-					actions = append(actions, glassActionOf(cmd))
-				}
-				if len(actions) > 0 {
-					components.GlassPillGroup(g.id, g.label, actions...)
-				}
-			}
-			if window != nil {
-				components.GlassPillGroup("reader-window", "Window actions", *window)
-			}
-			if len(cmds) > 0 {
-				components.GlassPillGroup("reader-more", "More actions", components.GlassPillAction{
-					ID:    "message-more",
-					Label: moreLabel,
-					Icon:  icons.More,
-					Menu:  func(m *ui.Menu) { v.buildMoreMenu(m, cmds) },
-				})
-			}
-		})
 }
