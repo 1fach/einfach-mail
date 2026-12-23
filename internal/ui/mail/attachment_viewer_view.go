@@ -115,6 +115,7 @@ func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windo
 		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill)).
 		Children(func() {
 			v.buildViewerHeader(pane, drag, windowButtons)
+			v.signInNotice(pane, "attachment-viewer-signin", func() bool { return true })
 			ui.Column().Key("attachment-viewer-body").
 				Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Content)).
 				Children(func() {

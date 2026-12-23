@@ -277,14 +277,9 @@ func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState
 			}, pane.detail.attachState == attachFailed
 		})
 	case attachLoaded:
-		v.notice(func() (components.InfoBarSpec, bool) {
-			return components.InfoBarSpec{
-				ID:              "mail-attachments-signin",
-				Tone:            theme.ToneError,
-				Message:         pane.detail.attachSignInMsg,
-				Alert:           true,
-				AccessibleLabel: pane.detail.attachSignInMsg,
-			}, pane.detail.attachSignInMsg != ""
+		// The viewer's overlay covers this list, so it shows the notice itself.
+		v.signInNotice(pane, "mail-attachments-signin", func() bool {
+			return !pane.viewer.open() || pane.viewer.window != nil
 		})
 		attachments := pane.detail.attachments
 		ui.Row().Key("mail-attachments-heading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Children(func() {
@@ -455,4 +450,18 @@ func attachmentDownloadErrorMessage(err error) string {
 	default:
 		return "The attachment could not be downloaded right now."
 	}
+}
+
+// signInNotice shows the sign-in notice of a refused save while where also
+// holds.
+func (v *View) signInNotice(pane *readerPane, id string, where func() bool) {
+	v.notice(func() (components.InfoBarSpec, bool) {
+		return components.InfoBarSpec{
+			ID:              id,
+			Tone:            theme.ToneError,
+			Message:         pane.detail.attachSignInMsg,
+			Alert:           true,
+			AccessibleLabel: pane.detail.attachSignInMsg,
+		}, pane.detail.attachSignInMsg != "" && where()
+	})
 }
