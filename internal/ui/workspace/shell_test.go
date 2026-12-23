@@ -354,6 +354,10 @@ func TestSettingsDialogCannotBeClosedWhileASessionIsOpening(t *testing.T) {
 	if !w.opening {
 		t.Fatal("expected the launch session open to be in flight")
 	}
+	tt.Frame()
+	if btn, ok := tt.AccessByRole(ui.RoleButton, "Close settings"); !ok || !btn.Disabled {
+		t.Fatalf("close button = %+v (ok=%t), want disabled while the session opens", btn, ok)
+	}
 	tt.Key(0, ui.KeyEscape)
 	w.CloseSettings()
 	if w.Destination() != DestinationSettings {
@@ -423,6 +427,9 @@ func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 	f.tt.Frame()
 	if !f.tt.HasText("Synthetic result") {
 		t.Fatalf("the feedback host did not show the toast; texts %q", f.tt.Texts())
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "Dismiss"); !ok {
+		t.Fatal("the toast is not drawn by the workspace's feedback host, which owns its Dismiss button")
 	}
 }
 
