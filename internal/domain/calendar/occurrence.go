@@ -9,30 +9,24 @@ import (
 )
 
 var (
-	// ErrInvalidViewRange reports an empty, reversed, or non-UTC calendar view range.
-	ErrInvalidViewRange = errors.New("calendar view bounds must be non-empty and ordered")
-	// ErrInvalidOccurrenceTime reports an empty, reversed, or non-UTC occurrence range.
-	ErrInvalidOccurrenceTime = errors.New("calendar occurrence bounds must be non-empty and ordered")
-	// ErrIncompleteNewOccurrence reports a new occurrence without a start, end, or all-day flag.
+	ErrInvalidViewRange        = errors.New("calendar view bounds must be non-empty and ordered")
+	ErrInvalidOccurrenceTime   = errors.New("calendar occurrence bounds must be non-empty and ordered")
 	ErrIncompleteNewOccurrence = errors.New("a new calendar occurrence is missing required time fields")
-	// ErrInvalidSeriesMembership reports an occurrence whose kind and series master disagree.
 	ErrInvalidSeriesMembership = errors.New("a recurring occurrence needs a series master and a single event has none")
 )
 
-// OccurrenceKind is how an occurrence relates to a recurring series.
 type OccurrenceKind int
 
 const (
-	// OccurrenceSingle is a one-off event that belongs to no series.
 	OccurrenceSingle OccurrenceKind = iota
-	// OccurrenceSeriesInstance is an occurrence that inherits from its series template.
+	// OccurrenceSeriesInstance inherits from its series template.
 	OccurrenceSeriesInstance
-	// OccurrenceSeriesException is an occurrence of a series that carries its own values.
+	// OccurrenceSeriesException is part of a series but carries its own values.
 	OccurrenceSeriesException
 )
 
-// seriesMembership is the kind and series master of an occurrence. A single
-// event has no master; every series occurrence has one.
+// seriesMembership is an occurrence's kind and series master. A single event has
+// no master, and every series occurrence has one.
 type seriesMembership struct {
 	kind     OccurrenceKind
 	masterID shared.Option[shared.EventID]
@@ -46,19 +40,16 @@ func newSeriesMembership(kind OccurrenceKind, masterID shared.Option[shared.Even
 	return seriesMembership{kind: kind, masterID: masterID}, nil
 }
 
-// ViewRange is a fixed calendar view's UTC instant bounds and local date bounds.
+// ViewRange is a fixed view's half-open bounds, as UTC instants and local dates.
 //
-// The instant bounds are sent to the provider and scope its delta cursor. The
-// date bounds keep the user's local week for all-day event filtering.
+// The instants are sent to the provider and scope its delta cursor. The dates
+// keep the user's local week for filtering all-day events.
 type ViewRange struct {
 	start, end                  time.Time
 	startDate, endDateExclusive Date
 }
 
-// NewViewRange creates an ordered, non-empty view range.
-//
-// It returns ErrInvalidViewRange when either range is empty or reversed, or
-// when either instant does not use the UTC offset. Instants are stored in UTC.
+// NewViewRange requires non-empty bounds and instants with the UTC offset.
 func NewViewRange(start, end time.Time, startDate, endDateExclusive Date) (ViewRange, error) {
 	ordered := start.Before(end) && startDate.Compare(endDateExclusive) < 0
 	if !ordered || !hasUTCOffset(start) || !hasUTCOffset(end) {
@@ -72,19 +63,14 @@ func NewViewRange(start, end time.Time, startDate, endDateExclusive Date) (ViewR
 	}, nil
 }
 
-// Start returns the inclusive UTC start instant sent to the provider.
 func (r ViewRange) Start() time.Time { return r.start }
 
-// End returns the exclusive UTC end instant sent to the provider.
 func (r ViewRange) End() time.Time { return r.end }
 
-// StartDate returns the first local calendar date included in the view.
 func (r ViewRange) StartDate() Date { return r.startDate }
 
-// EndDateExclusive returns the first local calendar date excluded from the view.
 func (r ViewRange) EndDateExclusive() Date { return r.endDateExclusive }
 
-// Equal reports whether both ranges have the same instant and date bounds.
 func (r ViewRange) Equal(other ViewRange) bool {
 	return r.start.Equal(other.start) &&
 		r.end.Equal(other.end) &&
@@ -94,11 +80,10 @@ func (r ViewRange) Equal(other ViewRange) bool {
 
 func (ViewRange) String() string { return "ViewRange(" + shared.Redacted + ")" }
 
-// Format prints the redacted form for every verb.
 func (r ViewRange) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, r.String()) }
 
 // ViewReference is an account-scoped view of one calendar over a fixed range.
-// The zero calendar identifier means the account's primary calendar.
+// No calendar identifier means the account's primary calendar.
 type ViewReference struct {
 	accountID  shared.AccountID
 	viewRange  ViewRange
@@ -110,51 +95,40 @@ func NewViewReference(accountID shared.AccountID, viewRange ViewRange) ViewRefer
 	return ViewReference{accountID: accountID, viewRange: viewRange}
 }
 
-// NewCalendarViewReference creates a view of one secondary calendar.
 func NewCalendarViewReference(accountID shared.AccountID, calendarID CalendarID, viewRange ViewRange) ViewReference {
 	return ViewReference{accountID: accountID, viewRange: viewRange, calendarID: shared.Some(calendarID)}
 }
 
-// CalendarID returns the secondary calendar, or None for the primary calendar.
 func (r ViewReference) CalendarID() shared.Option[CalendarID] { return r.calendarID }
 
-// IsPrimaryCalendar reports whether the view is of the account's primary calendar.
 func (r ViewReference) IsPrimaryCalendar() bool { return !r.calendarID.IsSome() }
 
-// ForCalendar returns the same account and range for a secondary calendar.
 func (r ViewReference) ForCalendar(id CalendarID) ViewReference {
 	r.calendarID = shared.Some(id)
 	return r
 }
 
-// AccountID returns the account that scopes this view.
 func (r ViewReference) AccountID() shared.AccountID { return r.accountID }
 
-// Range returns the fixed instant and local date bounds of this view.
 func (r ViewReference) Range() ViewRange { return r.viewRange }
 
-// Equal reports whether both references name the same account, calendar, and range.
 func (r ViewReference) Equal(other ViewReference) bool {
 	return r.accountID == other.accountID && r.calendarID == other.calendarID && r.viewRange.Equal(other.viewRange)
 }
 
 func (ViewReference) String() string { return "ViewReference(" + shared.Redacted + ")" }
 
-// Format prints the redacted form for every verb.
 func (r ViewReference) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, r.String()) }
 
-// OccurrenceTime is either a half-open range of UTC instants or a half-open
-// range of all-day calendar dates.
+// OccurrenceTime is a half-open range of either UTC instants or all-day dates.
 type OccurrenceTime struct {
 	allDay                      bool
 	start, end                  time.Time
 	startDate, endDateExclusive Date
 }
 
-// NewTimedOccurrence creates a non-empty timed range stored in UTC.
-//
-// It returns ErrInvalidOccurrenceTime when start is not before end or either
-// instant does not use the UTC offset.
+// NewTimedOccurrence returns ErrInvalidOccurrenceTime unless start is before end
+// and both use the UTC offset.
 func NewTimedOccurrence(start, end time.Time) (OccurrenceTime, error) {
 	if !start.Before(end) || !hasUTCOffset(start) || !hasUTCOffset(end) {
 		return OccurrenceTime{}, ErrInvalidOccurrenceTime
@@ -162,9 +136,6 @@ func NewTimedOccurrence(start, end time.Time) (OccurrenceTime, error) {
 	return OccurrenceTime{start: start.UTC(), end: end.UTC()}, nil
 }
 
-// NewAllDayOccurrence creates a non-empty all-day date range.
-//
-// It returns ErrInvalidOccurrenceTime when start is not before endExclusive.
 func NewAllDayOccurrence(start, endExclusive Date) (OccurrenceTime, error) {
 	if start.Compare(endExclusive) >= 0 {
 		return OccurrenceTime{}, ErrInvalidOccurrenceTime
@@ -172,20 +143,16 @@ func NewAllDayOccurrence(start, endExclusive Date) (OccurrenceTime, error) {
 	return OccurrenceTime{allDay: true, startDate: start, endDateExclusive: endExclusive}, nil
 }
 
-// IsAllDay reports whether the occurrence is a date range.
 func (t OccurrenceTime) IsAllDay() bool { return t.allDay }
 
-// Timed returns the inclusive start and exclusive end instants of a timed occurrence.
 func (t OccurrenceTime) Timed() (start, end time.Time, ok bool) {
 	return t.start, t.end, !t.allDay
 }
 
-// AllDay returns the first occupied and first unoccupied dates of an all-day occurrence.
 func (t OccurrenceTime) AllDay() (start, endExclusive Date, ok bool) {
 	return t.startDate, t.endDateExclusive, t.allDay
 }
 
-// Overlaps reports whether the occurrence overlaps the exact instant or date bounds of viewRange.
 func (t OccurrenceTime) Overlaps(viewRange ViewRange) bool {
 	if t.allDay {
 		return t.startDate.Compare(viewRange.endDateExclusive) < 0 &&
@@ -194,7 +161,6 @@ func (t OccurrenceTime) Overlaps(viewRange ViewRange) bool {
 	return t.start.Before(viewRange.end) && t.end.After(viewRange.start)
 }
 
-// Equal reports whether both values are the same timed or all-day range.
 func (t OccurrenceTime) Equal(other OccurrenceTime) bool {
 	if t.allDay != other.allDay {
 		return false
@@ -212,11 +178,10 @@ func (t OccurrenceTime) String() string {
 	return "Timed(" + shared.Redacted + ")"
 }
 
-// Format prints the redacted form for every verb.
 func (t OccurrenceTime) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, t.String()) }
 
-// hasUTCOffset reports a zero offset by checking the offset value rather than
-// the location name, so any zero-offset zone counts as UTC.
+// hasUTCOffset checks the offset rather than the location name, so any
+// zero-offset zone counts as UTC.
 func hasUTCOffset(t time.Time) bool {
 	_, offset := t.Zone()
 	return offset == 0
@@ -240,8 +205,7 @@ func isMidnight(t time.Time) bool {
 	return t.Equal(DateOf(t).MidnightUTC())
 }
 
-// optionalValue is one optional field of a sparse provider update: unchanged,
-// set to a value, or cleared.
+// optionalValue is a sparse update field: unchanged, set, or cleared.
 type optionalValue[T any] struct {
 	value shared.Option[T]
 	set   bool
@@ -268,8 +232,6 @@ func (f optionalValue[T]) String() string {
 	}
 }
 
-// eventDetailsPatch is the reminder and online meeting part of a sparse
-// provider update, shared by occurrences and series templates.
 type eventDetailsPatch struct {
 	reminder optionalValue[Reminder]
 	// reminderOnlyIfOn limits reminder to replacing the lead time of a
@@ -288,7 +250,7 @@ func (p *eventDetailsPatch) setReminderMinutesIfOn(reminder Reminder) {
 	p.reminder, p.reminderOnlyIfOn = setOptional(shared.Some(reminder)), true
 }
 
-// applyTo applies the changed fields. A meeting turned off drops its provider
+// applyTo applies the changed fields. Turning a meeting off drops its provider
 // unless the patch sets one, and a provider never outlives its meeting.
 func (p eventDetailsPatch) applyTo(
 	reminder *shared.Option[Reminder],
@@ -310,8 +272,8 @@ func (p eventDetailsPatch) applyTo(
 	}
 }
 
-// newValues returns the fields of a new record: a reminder lead time alone
-// does not turn a reminder on.
+// newValues returns the fields of a new record. A reminder lead time alone does
+// not turn a reminder on.
 func (p eventDetailsPatch) newValues() (shared.Option[Reminder], bool, shared.Option[OnlineMeetingProvider]) {
 	var (
 		reminder      shared.Option[Reminder]
@@ -331,9 +293,8 @@ func (p eventDetailsPatch) String() string {
 	)
 }
 
-// OccurrencePatch is a sparse provider update to one calendar occurrence.
-//
-// The zero value changes nothing. Setting a field to None clears it.
+// OccurrencePatch is a sparse update to one occurrence. The zero value changes
+// nothing. Setting a field to None clears it.
 type OccurrencePatch struct {
 	subject               optionalValue[string]
 	location              optionalValue[string]
@@ -345,72 +306,58 @@ type OccurrencePatch struct {
 	series shared.Option[seriesMembership]
 }
 
-// SetSeriesInstance marks the occurrence as an instance of the series masterID.
 func (p *OccurrencePatch) SetSeriesInstance(masterID shared.EventID) {
 	p.series = shared.Some(seriesMembership{kind: OccurrenceSeriesInstance, masterID: shared.Some(masterID)})
 }
 
-// SetSeriesException marks the occurrence as an exception of the series masterID.
 func (p *OccurrencePatch) SetSeriesException(masterID shared.EventID) {
 	p.series = shared.Some(seriesMembership{kind: OccurrenceSeriesException, masterID: shared.Some(masterID)})
 }
 
-// ClearSeriesMembership marks the occurrence as a single event.
 func (p *OccurrencePatch) ClearSeriesMembership() {
 	p.series = shared.Some(seriesMembership{})
 }
 
-// SetSubject sets or clears the occurrence subject.
 func (p *OccurrencePatch) SetSubject(subject shared.Option[string]) {
 	p.subject = setOptional(subject)
 }
 
-// SetLocation sets or clears the occurrence location.
 func (p *OccurrencePatch) SetLocation(location shared.Option[string]) {
 	p.location = setOptional(location)
 }
 
-// SetTime replaces the occurrence's changed time fields.
 func (p *OccurrencePatch) SetTime(timePatch OccurrenceTimePatch) {
 	p.time = shared.Some(timePatch)
 }
 
-// SetOriginalStartTimeZone sets or clears the original start time-zone identifier.
 func (p *OccurrencePatch) SetOriginalStartTimeZone(timeZone shared.Option[string]) {
 	p.originalStartTimeZone = setOptional(timeZone)
 }
 
-// SetOriginalEndTimeZone sets or clears the original end time-zone identifier.
 func (p *OccurrencePatch) SetOriginalEndTimeZone(timeZone shared.Option[string]) {
 	p.originalEndTimeZone = setOptional(timeZone)
 }
 
-// SetReminder sets or clears the occurrence reminder.
 func (p *OccurrencePatch) SetReminder(reminder shared.Option[Reminder]) {
 	p.details.setReminder(reminder)
 }
 
-// SetReminderMinutesIfOn replaces the reminder lead time only when the
-// occurrence already has a reminder, and leaves a missing reminder unchanged.
 func (p *OccurrencePatch) SetReminderMinutesIfOn(reminder Reminder) {
 	p.details.setReminderMinutesIfOn(reminder)
 }
 
-// SetOnlineMeeting sets whether the occurrence is an online meeting. Turning
-// it off clears the provider unless SetOnlineMeetingProvider also sets one.
+// SetOnlineMeeting with false also clears the provider, unless
+// SetOnlineMeetingProvider sets one.
 func (p *OccurrencePatch) SetOnlineMeeting(onlineMeeting bool) {
 	p.details.onlineMeeting = shared.Some(onlineMeeting)
 }
 
-// SetOnlineMeetingProvider sets or clears the online meeting provider.
 func (p *OccurrencePatch) SetOnlineMeetingProvider(provider shared.Option[OnlineMeetingProvider]) {
 	p.details.onlineMeetingProvider = setOptional(provider)
 }
 
-// ApplyTo applies the changed fields to a cached occurrence.
-//
-// It returns ErrInvalidOccurrenceTime, and leaves occurrence unchanged, when
-// the changed time fields do not form a non-empty UTC range. All-day bounds
+// ApplyTo returns ErrInvalidOccurrenceTime, and leaves occurrence unchanged,
+// when the changed time fields do not form a non-empty UTC range. All-day bounds
 // must be UTC midnight.
 func (p OccurrencePatch) ApplyTo(occurrence *Occurrence) error {
 	if timePatch, ok := p.time.Get(); ok {
@@ -432,11 +379,9 @@ func (p OccurrencePatch) ApplyTo(occurrence *Occurrence) error {
 	return nil
 }
 
-// NewOccurrence creates an occurrence from a patch returned for a new event.
-//
-// It returns ErrIncompleteNewOccurrence when the patch omits the start, end,
-// or all-day flag, and ErrInvalidOccurrenceTime when those fields do not form
-// a non-empty UTC range. All-day bounds must be UTC midnight.
+// NewOccurrence returns ErrIncompleteNewOccurrence when the patch omits the
+// start, end, or all-day flag. It returns ErrInvalidOccurrenceTime when those do
+// not form a non-empty UTC range. All-day bounds must be UTC midnight.
 func (p OccurrencePatch) NewOccurrence(reference ViewReference, id shared.EventID) (Occurrence, error) {
 	timePatch, ok := p.time.Get()
 	if !ok {
@@ -485,23 +430,19 @@ func (p OccurrencePatch) String() string {
 	)
 }
 
-// Format prints the redacted form for every verb.
 func (p OccurrencePatch) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, p.String()) }
 
-// OccurrenceTimePatch is the changed fields of a provider's occurrence time update.
-// The zero value changes nothing.
+// OccurrenceTimePatch holds changed time fields. The zero value changes nothing,
+// and instants must use the UTC offset.
 type OccurrenceTimePatch struct {
 	start, end shared.Option[time.Time]
 	allDay     shared.Option[bool]
 }
 
-// SetStart sets a changed start instant, which must use the UTC offset.
 func (p *OccurrenceTimePatch) SetStart(start time.Time) { p.start = shared.Some(start) }
 
-// SetEnd sets a changed end instant, which must use the UTC offset.
 func (p *OccurrenceTimePatch) SetEnd(end time.Time) { p.end = shared.Some(end) }
 
-// SetIsAllDay sets whether the changed range represents all-day dates.
 func (p *OccurrenceTimePatch) SetIsAllDay(allDay bool) { p.allDay = shared.Some(allDay) }
 
 func (p OccurrenceTimePatch) complete() (OccurrenceTime, error) {
@@ -550,13 +491,11 @@ func (p OccurrenceTimePatch) String() string {
 	)
 }
 
-// Format prints the redacted form for every verb.
 func (p OccurrenceTimePatch) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, p.String())
 }
 
-// Occurrence is one provider-independent occurrence in an account's primary
-// calendar view. OccurrencePatch.NewOccurrence creates one.
+// Occurrence is created by OccurrencePatch.NewOccurrence.
 type Occurrence struct {
 	kind                  OccurrenceKind
 	seriesMasterID        shared.Option[shared.EventID]
@@ -573,19 +512,12 @@ type Occurrence struct {
 	meetingFields
 }
 
-// Kind returns whether the occurrence is a single event or part of a recurring series.
 func (o Occurrence) Kind() OccurrenceKind { return o.kind }
 
-// SeriesMasterID returns the series master of a recurring occurrence, or None for a single event.
 func (o Occurrence) SeriesMasterID() shared.Option[shared.EventID] { return o.seriesMasterID }
 
-// IsRecurring reports whether the occurrence belongs to a recurring series.
 func (o Occurrence) IsRecurring() bool { return o.kind != OccurrenceSingle }
 
-// WithSeriesMembership returns a copy of the occurrence in the given series role.
-//
-// It returns ErrInvalidSeriesMembership unless a single event has no series
-// master and every series occurrence has one.
 func (o Occurrence) WithSeriesMembership(
 	kind OccurrenceKind,
 	masterID shared.Option[shared.EventID],
@@ -598,40 +530,31 @@ func (o Occurrence) WithSeriesMembership(
 	return o, nil
 }
 
-// Reference returns the account and fixed view range that scope this occurrence.
 func (o Occurrence) Reference() ViewReference { return o.reference }
 
-// ID returns the provider-issued event identifier.
 func (o Occurrence) ID() shared.EventID { return o.id }
 
-// Subject returns the optional subject supplied by the provider.
 func (o Occurrence) Subject() shared.Option[string] { return o.subject }
 
-// Location returns the optional location supplied by the provider.
 func (o Occurrence) Location() shared.Option[string] { return o.location }
 
-// Time returns the timed instant range or all-day date range.
 func (o Occurrence) Time() OccurrenceTime { return o.time }
 
-// OriginalStartTimeZone returns the original start time-zone identifier without mapping it.
+// OriginalStartTimeZone and OriginalEndTimeZone return the provider's
+// identifiers unmapped.
 func (o Occurrence) OriginalStartTimeZone() shared.Option[string] { return o.originalStartTimeZone }
 
-// OriginalEndTimeZone returns the original end time-zone identifier without mapping it.
 func (o Occurrence) OriginalEndTimeZone() shared.Option[string] { return o.originalEndTimeZone }
 
-// Reminder returns the reminder lead time, or None when the event has no reminder.
 func (o Occurrence) Reminder() shared.Option[Reminder] { return o.reminder }
 
-// IsOnlineMeeting reports whether the event has an online meeting.
 func (o Occurrence) IsOnlineMeeting() bool { return o.onlineMeeting }
 
-// OnlineMeetingProvider returns the online meeting's provider when the server
-// reported a recognized one.
+// OnlineMeetingProvider is none unless the server reported a recognized one.
 func (o Occurrence) OnlineMeetingProvider() shared.Option[OnlineMeetingProvider] {
 	return o.onlineMeetingProvider
 }
 
-// OverlapsView reports whether this occurrence intersects its referenced view range.
 func (o Occurrence) OverlapsView() bool { return o.time.Overlaps(o.reference.viewRange) }
 
 func (o Occurrence) String() string {
@@ -654,5 +577,4 @@ func redactedIfSome[T any](value shared.Option[T]) string {
 	return "None"
 }
 
-// Format prints the redacted form for every verb.
 func (o Occurrence) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, o.String()) }

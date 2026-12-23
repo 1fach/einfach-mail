@@ -13,24 +13,16 @@ import (
 )
 
 const (
-	// MaxCalendarNameRunes caps a sanitized calendar display name.
 	MaxCalendarNameRunes = 255
-	// MaxCalendarIDBytes caps a provider calendar identifier.
-	MaxCalendarIDBytes = 512
-	// MaxCalendars caps the calendars one account may list.
-	MaxCalendars = 200
+	MaxCalendarIDBytes   = 512
+	MaxCalendars         = 200
 )
 
 var (
-	// ErrInvalidCalendarID reports an empty, oversized, or control-character calendar identifier.
-	ErrInvalidCalendarID = errors.New("calendar identifier is invalid")
-	// ErrInvalidCalendarName reports a calendar name that is empty after sanitizing or too long.
-	ErrInvalidCalendarName = errors.New("calendar name is invalid")
-	// ErrInvalidCalendarColor reports a color outside the closed calendar color set.
-	ErrInvalidCalendarColor = errors.New("calendar color is invalid")
-	// ErrDuplicateCalendarID reports two calendars of one account sharing an identifier.
-	ErrDuplicateCalendarID = errors.New("calendar identifiers must be unique")
-	// ErrMultiplePrimaryCalendars reports more than one primary calendar in one account.
+	ErrInvalidCalendarID        = errors.New("calendar identifier is invalid")
+	ErrInvalidCalendarName      = errors.New("calendar name is invalid")
+	ErrInvalidCalendarColor     = errors.New("calendar color is invalid")
+	ErrDuplicateCalendarID      = errors.New("calendar identifiers must be unique")
 	ErrMultiplePrimaryCalendars = errors.New("an account has at most one primary calendar")
 
 	errNegativeSortOrder       = errors.New("calendar sort order must not be negative")
@@ -38,13 +30,10 @@ var (
 	errCalendarAccountMismatch = errors.New("calendar belongs to another account")
 )
 
-// CalendarID identifies one calendar of an account. It is a provider value
-// stored verbatim and never printed.
+// CalendarID is a provider value, stored verbatim and never printed.
 type CalendarID struct{ value string }
 
-// NewCalendarID validates a provider calendar identifier. It rejects an empty
-// value, a value over MaxCalendarIDBytes, and any ASCII control character. The
-// value is stored as given, without trimming or normalizing.
+// NewCalendarID validates value without trimming or normalizing it.
 func NewCalendarID(value string) (CalendarID, error) {
 	if value == "" || len(value) > MaxCalendarIDBytes {
 		return CalendarID{}, ErrInvalidCalendarID
@@ -57,20 +46,17 @@ func NewCalendarID(value string) (CalendarID, error) {
 	return CalendarID{value: value}, nil
 }
 
-// Value returns the provider identifier.
 func (id CalendarID) Value() string { return id.value }
 
 func (CalendarID) String() string { return "CalendarID(" + shared.Redacted + ")" }
 
-// GoString prints the redacted form for %#v.
 func (id CalendarID) GoString() string { return id.String() }
 
-// Format prints the redacted form for every verb.
 func (id CalendarID) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, id.String()) }
 
-// CalendarColor is the closed set of calendar color tokens. Provider colors
-// are untrusted: they are mapped into this set at the wire boundary and never
-// stored or rendered as raw values.
+// CalendarColor is the closed set of calendar color tokens. Provider colors are
+// untrusted: they are mapped into this set at the wire boundary and never stored
+// or rendered raw.
 type CalendarColor int
 
 const (
@@ -100,7 +86,6 @@ var calendarColorNames = [...]string{
 	CalendarColorLightRed:    "lightRed",
 }
 
-// Valid reports whether c is one of the ten canonical colors.
 func (c CalendarColor) Valid() bool {
 	return c >= CalendarColorAuto && int(c) < len(calendarColorNames)
 }
@@ -113,7 +98,7 @@ func (c CalendarColor) String() string {
 	return calendarColorNames[c]
 }
 
-// ThemeIndex returns the theme token index 0..8, or -1 for auto and invalid values.
+// ThemeIndex returns 0 to 8, or -1 for auto and invalid values.
 func (c CalendarColor) ThemeIndex() int {
 	if c <= CalendarColorAuto || !c.Valid() {
 		return -1
@@ -121,8 +106,8 @@ func (c CalendarColor) ThemeIndex() int {
 	return int(c) - 1
 }
 
-// ParseCalendarColor maps a canonical color name, ignoring case, to its color.
-// It does not trim; "maxColor" and any other name report false.
+// ParseCalendarColor reads a canonical color name, ignoring case and without
+// trimming. "maxColor" and any other name report false.
 func ParseCalendarColor(raw string) (CalendarColor, bool) {
 	for color, name := range calendarColorNames {
 		if strings.EqualFold(raw, name) {
@@ -133,8 +118,8 @@ func ParseCalendarColor(raw string) (CalendarColor, bool) {
 }
 
 // CalendarColorFromHex maps a strict #RRGGBB color to the nearest of the nine
-// explicit tokens. Any other form, including #RGB, #RRGGBBAA, and padded
-// text, reports false. The raw value is not kept.
+// explicit tokens. Any other form, including #RGB, #RRGGBBAA, and padded text,
+// reports false. The raw value is not kept.
 func CalendarColorFromHex(raw string) (CalendarColor, bool) {
 	if len(raw) != 7 || raw[0] != '#' {
 		return 0, false
@@ -170,7 +155,6 @@ const (
 	brownMaxLightness = 0.40
 )
 
-// nearestCalendarColor buckets an RGB color by HSL saturation, lightness, and hue.
 func nearestCalendarColor(r, g, b float64) CalendarColor {
 	maxC, minC := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
 	lightness := (maxC + minC) / 2
@@ -215,7 +199,7 @@ func nearestCalendarColor(r, g, b float64) CalendarColor {
 	}
 }
 
-// CalendarInput holds the fields of a calendar. Name is sanitized by NewCalendar.
+// CalendarInput holds a calendar's fields. NewCalendar sanitizes Name.
 type CalendarInput struct {
 	AccountID shared.AccountID
 	ID        CalendarID
@@ -227,8 +211,6 @@ type CalendarInput struct {
 	SortOrder int
 }
 
-// Calendar is one calendar of an account: a stable identity, a sanitized
-// name, a color token, and the user's visibility choice.
 type Calendar struct {
 	accountID shared.AccountID
 	id        CalendarID
@@ -240,9 +222,9 @@ type Calendar struct {
 	sortOrder int
 }
 
-// NewCalendar validates a calendar. The name has invalid UTF-8, controls, and
-// bidirectional marks removed and whitespace collapsed; it must then be
-// non-empty and at most MaxCalendarNameRunes.
+// NewCalendar removes invalid UTF-8, controls, and bidirectional marks from the
+// name and collapses whitespace. The result must be non-empty and at most
+// MaxCalendarNameRunes long.
 func NewCalendar(in CalendarInput) (Calendar, error) {
 	if in.AccountID == (shared.AccountID{}) {
 		return Calendar{}, shared.ErrEmptyIdentifier
@@ -281,38 +263,30 @@ func sanitizeCalendarName(raw string) string {
 	return strings.Join(strings.Fields(raw), " ")
 }
 
-// AccountID returns the owning account.
 func (c Calendar) AccountID() shared.AccountID { return c.accountID }
 
-// ID returns the provider calendar identifier.
 func (c Calendar) ID() CalendarID { return c.id }
 
-// Name returns the sanitized display name.
 func (c Calendar) Name() string { return c.name }
 
-// Color returns the stored color token, which may be CalendarColorAuto.
 func (c Calendar) Color() CalendarColor { return c.color }
 
-// IsPrimary reports whether this is the account's primary calendar.
 func (c Calendar) IsPrimary() bool { return c.isPrimary }
 
-// CanEdit reports the provider's edit permission. It is false when unknown.
+// CanEdit is false when the provider's edit permission is unknown.
 func (c Calendar) CanEdit() bool { return c.canEdit }
 
-// Visible reports whether the user shows this calendar.
 func (c Calendar) Visible() bool { return c.visible }
 
-// SortOrder returns the provider order among secondary calendars.
+// SortOrder is the provider order among secondary calendars.
 func (c Calendar) SortOrder() int { return c.sortOrder }
 
-// WithVisible returns a copy with the visibility set.
 func (c Calendar) WithVisible(visible bool) Calendar {
 	c.visible = visible
 	return c
 }
 
-// secondaryAutoPalette is the rotation an auto-colored secondary calendar
-// hashes into. It excludes gray so a calendar never looks disabled.
+// secondaryAutoPalette excludes gray so a calendar never looks disabled.
 var secondaryAutoPalette = [...]CalendarColor{
 	CalendarColorLightGreen, CalendarColorLightOrange, CalendarColorLightTeal, CalendarColorLightPink,
 	CalendarColorLightRed, CalendarColorLightYellow, CalendarColorLightBrown, CalendarColorLightBlue,
@@ -320,8 +294,8 @@ var secondaryAutoPalette = [...]CalendarColor{
 
 // EffectiveColor returns the color to draw. An explicit color wins. A primary
 // calendar on auto stays auto, which the theme draws with its accent. A
-// secondary calendar on auto hashes its identifier (FNV-1a) into a fixed
-// palette so it stays distinct and stable across restarts.
+// secondary one hashes its identifier (FNV-1a) into a fixed palette, so its
+// color stays distinct and stable across restarts.
 func (c Calendar) EffectiveColor() CalendarColor {
 	if c.color != CalendarColorAuto {
 		return c.color
@@ -339,15 +313,10 @@ func (c Calendar) String() string {
 		c.isPrimary, c.canEdit, c.visible, c.color, c.sortOrder)
 }
 
-// GoString prints the redacted form for %#v.
 func (c Calendar) GoString() string { return c.String() }
 
-// Format prints the redacted form for every verb.
 func (c Calendar) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, c.String()) }
 
-// ValidateCalendarList checks an account's calendar list: at most
-// MaxCalendars, every calendar owned by accountID, unique identifiers, and at
-// most one primary calendar.
 func ValidateCalendarList(accountID shared.AccountID, calendars []Calendar) error {
 	if len(calendars) > MaxCalendars {
 		return errTooManyCalendars

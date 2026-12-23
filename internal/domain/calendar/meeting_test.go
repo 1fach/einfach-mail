@@ -336,7 +336,6 @@ func TestOccurrencePatchCarriesMeetingState(t *testing.T) {
 		t.Error("an explicit empty list or None did not clear")
 	}
 
-	// Attendees() is a copy.
 	copied := occurrence.Attendees()
 	if copied != nil {
 		t.Errorf("attendees = %v", copied)
