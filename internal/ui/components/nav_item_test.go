@@ -282,3 +282,24 @@ func TestNavItemTintsItsIconWithTheGivenColor(t *testing.T) {
 		t.Error("an item without IconColor drew a tinted icon")
 	}
 }
+
+func TestNavItemTotalCountIsNotReadAsUnread(t *testing.T) {
+	view := func() {
+		ui.Column().Style(s.Width(280)).Children(func() {
+			NavItem(NavItemSpec{
+				ID:           "all",
+				Label:        Fixed("All contacts"),
+				Icon:         testIcon,
+				Destination:  true,
+				Selected:     Fixed(true),
+				UnreadCount:  Fixed(214),
+				CountIsTotal: true,
+			})
+		})
+	}
+	tt := newTester(t, view, 320, 240)
+	if !tt.HasText("214") {
+		t.Errorf("total missing, texts %q", tt.Texts())
+	}
+	mustAccess(t, tt, "All contacts, 214")
+}

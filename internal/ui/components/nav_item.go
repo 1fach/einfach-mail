@@ -30,6 +30,9 @@ type NavItemSpec struct {
 	Destination bool
 	Selected    func() bool
 	UnreadCount func() int
+	// CountIsTotal makes UnreadCount a plain total, such as the contacts of the
+	// address book. Assistive technology reads it without "unread".
+	CountIsTotal bool
 	// Unavailable, when not empty, disables the item and is its tooltip.
 	Unavailable func() string
 	Focus       *FocusTarget
@@ -37,8 +40,11 @@ type NavItemSpec struct {
 }
 
 func (n NavItemSpec) accessibleLabel() string {
-	if unread := n.shownUnread(); unread > 0 {
-		return fmt.Sprintf("%s, %d unread", get(n.Label), unread)
+	if count := n.shownUnread(); count > 0 {
+		if n.CountIsTotal {
+			return fmt.Sprintf("%s, %d", get(n.Label), count)
+		}
+		return fmt.Sprintf("%s, %d unread", get(n.Label), count)
 	}
 	return get(n.Label)
 }
