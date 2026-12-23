@@ -257,6 +257,7 @@ func twoDeletedMessages(t *testing.T) *popoutHarness {
 	}
 	h.waitSynced(t, h.tt)
 	click(t, h.tt, "Deleted Items")
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Synthetic d1") && h.tt.HasText("Synthetic d2") }, "Deleted Items to list")
 	h.read(t, "Alice <alice@example.test>. Synthetic d1", "d1")
 	click(t, h.tt, popOutLabel)
 	h.read(t, "Alice <alice@example.test>. Synthetic d2", "d2")
