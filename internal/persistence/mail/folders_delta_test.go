@@ -329,7 +329,7 @@ func TestIdleFolderKeepsItsUncachedUnreadWhenARoundCompletesAfterAFolderDelta(t 
 	}
 	wantUnread(t, "idle after the local read", env.displayedUnread(t, "idle"), 3)
 
-	// The folder delta refreshes only busy; idle's reported 4 is now stale.
+	// The folder delta refreshes only busy, so idle's reported 4 is now stale.
 	if err := env.cache.ApplyFolderDelta(ctx, env.accountID,
 		env.folders(t, folderSpec{name: "busy", unread: someUnread(2)}), nil, testCursor("link-2")); err != nil {
 		t.Fatal(err)

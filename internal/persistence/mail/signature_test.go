@@ -120,7 +120,7 @@ func TestSignatureDamagedRowIsInvalidData(t *testing.T) {
 		if _, err := env.accountDB.DB().ExecContext(ctx, `DELETE FROM mail_signature`); err != nil {
 			t.Fatalf("%s: clear failed: %v", name, err)
 		}
-		// The column check may refuse the row itself; either refusal or a load
+		// The column check may refuse the row itself. Either refusal or a load
 		// error keeps damaged text out of the composer.
 		if _, err := env.accountDB.DB().ExecContext(ctx,
 			`INSERT INTO mail_signature (account_id, body) VALUES (?1, ?2)`, env.accountID.Value(), body); err != nil {
