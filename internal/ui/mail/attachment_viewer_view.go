@@ -67,13 +67,14 @@ func (v *View) buildAttachmentViewer(pane *readerPane, titleBar func()) {
 	}
 	v.show(func() bool { return pane.viewer.open() && pane.viewer.window == nil }, func() {
 		components.Modal(&pane.viewer.frame, components.ModalSpec{
-			ID:       "attachment-viewer",
-			Label:    "Attachment preview",
-			Width:    viewerWidth,
-			Height:   viewerHeight,
-			OnClose:  v.actIn(pane, pane.viewer.close),
-			TopInset: topInset,
-			TitleBar: titleBar,
+			ID:        "attachment-viewer",
+			Label:     "Attachment preview",
+			Width:     viewerWidth,
+			Height:    viewerHeight,
+			OnClose:   v.actIn(pane, pane.viewer.close),
+			TopInset:  topInset,
+			TitleBar:  titleBar,
+			Shortcuts: v.viewerShortcuts(pane),
 			Content: func(panel components.ModalPanel) {
 				v.buildViewerContent(pane, panel.DragFrom, func() { v.buildOverlayButtons(pane) })
 			},
@@ -88,6 +89,9 @@ func (v *View) buildViewerWindow(controls PopoutWindowControls, pane *readerPane
 		return
 	}
 	v.attach()
+	for _, sc := range v.viewerShortcuts(pane) {
+		ui.Shortcut(sc.Mods, sc.Key, sc.Run)
+	}
 	ui.Column().Key("attachment-viewer-window").Style(paneStyle, s.Background(theme.Of().Card)).Children(func() {
 		components.TitleBar(popoutTitleBar("attachment-viewer-title-bar", controls))
 		v.show(pane.viewer.open, func() {
@@ -108,14 +112,6 @@ type viewerBodyKey struct {
 func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windowButtons func()) {
 	ui.Column().Key("attachment-viewer-content").
 		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill)).
-		OnKey(func(ev ui.KeyEvent) bool {
-			action := v.viewerKeyAction(pane, ev)
-			if action == nil {
-				return false
-			}
-			v.actIn(pane, action)()
-			return true
-		}).
 		Children(func() {
 			v.buildViewerHeader(pane, drag, windowButtons)
 			ui.Column().Key("attachment-viewer-body").
@@ -128,19 +124,14 @@ func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windo
 		})
 }
 
-// viewerKeyAction leaves the keys a focused editor or table uses to them, which
-// take the arrows before they reach the viewer.
-func (v *View) viewerKeyAction(pane *readerPane, ev ui.KeyEvent) func() {
-	sp := pane.viewer.preview
-	switch {
-	case ev.Mods == 0 && ev.Key == ui.KeyLeft:
-		return func() { v.stepViewer(pane, -1) }
-	case ev.Mods == 0 && ev.Key == ui.KeyRight:
-		return func() { v.stepViewer(pane, 1) }
-	case ev.Mods == ui.Cmd && ev.Key == ui.KeyF && sp != nil && sp.source != nil:
-		return func() { v.findInViewerSource(pane) }
+// viewerShortcuts work wherever the focus is in the viewer. A focused editor
+// or table uses the arrows first.
+func (v *View) viewerShortcuts(pane *readerPane) []components.ModalShortcut {
+	return []components.ModalShortcut{
+		{Key: ui.KeyLeft, Run: v.actIn(pane, func() { v.stepViewer(pane, -1) })},
+		{Key: ui.KeyRight, Run: v.actIn(pane, func() { v.stepViewer(pane, 1) })},
+		{Mods: ui.Cmd, Key: ui.KeyF, Run: v.actIn(pane, func() { v.findInViewerSource(pane) })},
 	}
-	return nil
 }
 
 func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), windowButtons func()) {

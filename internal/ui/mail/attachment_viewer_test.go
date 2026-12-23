@@ -146,20 +146,22 @@ func TestViewerPagerStepsOntoAnUnsupportedFileWithoutFetchingIt(t *testing.T) {
 	if h.view.mainReader.viewer.index != 1 {
 		t.Fatalf("index = %d, want 1", h.view.mainReader.viewer.index)
 	}
+	tt.Key(0, ui.KeyLeft)
+	waitViewerPhase(t, h, tt, viewerReady)
+	if h.view.mainReader.viewer.index != 0 {
+		t.Fatalf("index after the left arrow = %d, want 0", h.view.mainReader.viewer.index)
+	}
+
+	if err := tt.Click("Next attachment"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Previous attachment"); err != nil {
 		t.Fatal(err)
 	}
 	waitViewerPhase(t, h, tt, viewerReady)
 	if !tt.HasText("1 / 2") {
 		t.Fatalf("Previous did not step back; texts=%q", tt.Texts())
-	}
-
-	tt.Key(0, ui.KeyRight)
-	tt.Frame()
-	tt.Key(0, ui.KeyLeft)
-	waitViewerPhase(t, h, tt, viewerReady)
-	if h.view.mainReader.viewer.index != 0 {
-		t.Fatalf("index after the left arrow = %d, want 0", h.view.mainReader.viewer.index)
 	}
 }
 
