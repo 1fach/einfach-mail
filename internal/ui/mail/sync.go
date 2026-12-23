@@ -64,6 +64,7 @@ func (v *View) loadCacheAndSync() {
 				v.syncErr = err
 				v.listState = listFailed
 				v.listErr = err
+				v.openPendingComposeTo()
 			})
 			return
 		}
@@ -121,6 +122,7 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 		v.applyCategoriesReport(report, syncErr)
 		v.applyContactsReport(report, syncErr, snapshot)
 		reopenID := v.finishSync(gen, syncErr, snapshot, snapErr, pref)
+		v.openPendingComposeTo()
 		if reopenID != nil {
 			v.openMessage(*reopenID)
 		}

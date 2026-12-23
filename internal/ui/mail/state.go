@@ -30,6 +30,9 @@ type Options struct {
 	PostUI            func(func())
 	Clock             *components.LocalClock
 	SkipInitialLoad   bool
+	// InitialComposeTo opens a new message to this address once the first load
+	// and sync have settled. It does nothing where the account cannot send.
+	InitialComposeTo string
 	// HTMLRenderer, when nil, leaves every HTML message in the text view.
 	HTMLRenderer HTMLRenderer
 	// SearchDebounce is the pause after the last keystroke. Zero means the
@@ -377,6 +380,8 @@ type View struct {
 	contactSuggestions    []components.RecipientSuggestion
 	contactsAccessDenied  bool
 	composer              *composerState
+	// pendingComposeTo waits for the first load and sync to settle.
+	pendingComposeTo string
 
 	folderFocus  components.FocusGroup[domainshared.FolderID]
 	messageFocus components.FocusGroup[domainshared.MessageID]
@@ -432,6 +437,7 @@ func NewView(opts Options) *View {
 	v.search.input = ui.NewSignal("")
 	v.folderCreate.input = ui.NewSignal("")
 	v.folderRename.input = ui.NewSignal("")
+	v.pendingComposeTo = opts.InitialComposeTo
 	if opts.Workflow != nil {
 		v.loadSignature()
 	}
@@ -443,6 +449,7 @@ func NewView(opts Options) *View {
 	} else {
 		v.loadCacheAndSync()
 	}
+	v.openPendingComposeTo()
 	return v
 }
 
@@ -503,6 +510,7 @@ func (v *View) Close() {
 	v.mu.Unlock()
 
 	v.commit(func() {
+		v.pendingComposeTo = ""
 		v.closePopouts()
 		v.mainReader.viewer.close()
 		v.syncGen++
