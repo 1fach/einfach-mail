@@ -282,7 +282,7 @@ func TestAnUncertainCategoryWriteBlocksFurtherWritesUntilSync(t *testing.T) {
 	h.openPicker(t, categorizedRow, "message-a1")
 	h.toggle(t, "Work")
 	h.press(t, "Apply")
-	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("may have changed the categories") }, "unknown-outcome notice")
+	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("The categories may have changed.") }, "unknown-outcome notice")
 	requireCommandDisabled(t, h.tt, "Categories…")
 	if len(h.provider.CategoryWrites()) != 1 {
 		t.Errorf("writes = %d, want 1", len(h.provider.CategoryWrites()))

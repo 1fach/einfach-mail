@@ -397,14 +397,20 @@ func TestSaveDraftIsOnlyForPlainText(t *testing.T) {
 	}
 }
 
-func TestRichDisclaimerExplainsSanitizedHTML(t *testing.T) {
-	h, tt := newRichHarness(t, "")
-	openComposer(t, h, tt, "New mail", composerNewMessage)
-	switchToRich(t, h, tt)
-	for _, want := range []string{"sanitized HTML", "no images or other remote content", "https or mailto"} {
-		if !hasTextContaining(tt, want) {
-			t.Errorf("rich disclaimer lacks %q; texts=%q", want, tt.Texts())
-		}
+func TestOnlyARichForwardSaysTheOriginalIsPlainText(t *testing.T) {
+	const note = "The forwarded message is added as plain text."
+	for _, tc := range composerModes {
+		t.Run(tc.name, func(t *testing.T) {
+			h, tt := newRichHarness(t, "")
+			openComposer(t, h, tt, tc.open, tc.mode)
+			if tt.HasText(note) {
+				t.Error("the note shows in Plain text mode")
+			}
+			switchToRich(t, h, tt)
+			if got, want := tt.HasText(note), tc.mode == composerForward; got != want {
+				t.Errorf("note shown = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

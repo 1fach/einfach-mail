@@ -239,7 +239,7 @@ func TestEwsManualEndpointConnectsWithPrefilledUsernameAfterFailedDiscovery(t *t
 	}
 
 	settleAdvanced(tt)
-	typeInto(t, tt, "EWS endpoint (optional)", "https://manual.example.test/EWS/Exchange.asmx")
+	typeInto(t, tt, "Server URL (optional)", "https://manual.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}

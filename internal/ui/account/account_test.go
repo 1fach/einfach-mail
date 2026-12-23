@@ -494,7 +494,7 @@ func TestEwsBearerAllowsEmptyPasswordAndCancelWipesPassword(t *testing.T) {
 		t.Fatalf("expand Advanced: %v", err)
 	}
 	settleAdvanced(tt)
-	typeInto(t, tt, "EWS endpoint (optional)", "https://ews.example.test/EWS/Exchange.asmx")
+	typeInto(t, tt, "Server URL (optional)", "https://ews.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatalf("submit Bearer EWS: %v", err)
 	}
@@ -694,7 +694,7 @@ func TestExchangeEwsAutodiscoverAuthRequiredOpensAdvancedWithGuidance(t *testing
 		t.Fatalf("start discovery without credentials: %v", err)
 	}
 	waitUntil(t, tt, func() bool {
-		return tt.HasText("This server requires your username and password for Autodiscover. Check them above and try again, or enter the HTTPS EWS endpoint under Advanced.")
+		return tt.HasText("This server needs your username and password to find your account. Check them, or enter the server URL under Advanced.")
 	}, "auth-required guidance message")
 	if !view.ewsForm.AdvancedOpen {
 		t.Fatal("an authentication-required failure must open Advanced")
@@ -702,7 +702,7 @@ func TestExchangeEwsAutodiscoverAuthRequiredOpensAdvancedWithGuidance(t *testing
 }
 
 func TestPendingCalendarCreationSignOutCopyIsProviderNeutral(t *testing.T) {
-	const want = "A calendar event may already exist on the calendar server. Open Calendar and resolve the saved operation before signing out."
+	const want = "A new event may already exist. Open Calendar and check its status before signing out."
 	if got := CacheRemovalErrorMessage(appaccount.ErrPendingCalendarEventCreation); got != want {
 		t.Fatalf("message = %q, want %q", got, want)
 	}

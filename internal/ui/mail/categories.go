@@ -396,7 +396,7 @@ func (v *View) finishCategories(
 	status := messageWriteStatus{kind: writeConfirmed, messageID: msgID, message: "Categories updated."}
 	if outcome.CacheErr != nil {
 		status.kind = writeConfirmedNeedsSync
-		status.message += " Sync this folder to update the encrypted cache."
+		status.message += " Sync this folder to update the list."
 	}
 	v.categoryFeedback = status
 }
@@ -411,7 +411,7 @@ func categoriesFailureMessage(err error) string {
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
-		return "The mail server may have changed the categories, but Einfach Mail could not confirm it. Sync this folder before trying again."
+		return "The categories may have changed. Sync this folder before trying again."
 	case errors.Is(err, domainmail.ErrTooManyCategories):
 		return fmt.Sprintf("A message can have at most %d categories.", domainmail.MaxMessageCategories)
 	case errors.Is(err, appmail.ErrFolderSyncRequired):

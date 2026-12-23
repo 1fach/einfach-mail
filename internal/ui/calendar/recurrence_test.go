@@ -454,7 +454,7 @@ func TestSeriesInAWindowsZoneEditsItsScheduleInTheMappedZone(t *testing.T) {
 	}
 }
 
-const writeBlockedNote = "Sync every calendar view already synced for this account before writing calendar changes."
+const writeBlockedNote = "Sync your calendar before making changes."
 
 // Browsing other periods and then creating a series marks every synced period.
 // The creation's own sync clears them all.

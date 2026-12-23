@@ -71,7 +71,7 @@ func TestReplyAllComposerShowsTheRecipientsThatWillBeSent(t *testing.T) {
 	if err := tt.Click("Send reply all"); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("The mail service accepted the message for processing.") }, "accepted")
+	waitMailUntil(t, tt, func() bool { return tt.HasText("Message sent.") }, "accepted")
 	var to, cc []string
 	for _, r := range sent.To() {
 		to = append(to, r.Value())
@@ -149,8 +149,8 @@ func TestReplyAllReportsASavedDraftThatWasNotSent(t *testing.T) {
 	if err := tt.Click("Send reply all"); err != nil {
 		t.Fatalf("submit: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return containsText(tt, "saved as a draft but not sent") }, "draft not sent message")
-	if !containsText(tt, "may still list recipients that were not shown") {
+	waitMailUntil(t, tt, func() bool { return containsText(tt, "Reply all was not sent") }, "draft not sent message")
+	if !containsText(tt, "may list other recipients") {
 		t.Error("the message must warn that the saved draft may list recipients the composer did not show")
 	}
 	if h.provider.Count("SendDraft") != 0 {

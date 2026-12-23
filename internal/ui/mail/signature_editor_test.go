@@ -81,7 +81,7 @@ func TestSignatureEditorExplainsWhereTheSignatureLives(t *testing.T) {
 			t.Errorf("editor is missing %q; texts=%q", want, h.tt.Texts())
 		}
 	}
-	for _, phrase := range []string{"never", "mail server", "signing out", "encrypted"} {
+	for _, phrase := range []string{"only on this device", "signing out"} {
 		if !strings.Contains(strings.ToLower(signatureHelpText), phrase) {
 			t.Errorf("help text must mention %q: %q", phrase, signatureHelpText)
 		}

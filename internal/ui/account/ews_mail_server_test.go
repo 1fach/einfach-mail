@@ -126,7 +126,7 @@ func TestEwsManualEndpointSkipsAutodiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleAdvanced(tt)
-	typeInto(t, tt, "EWS endpoint (optional)", "https://manual.example.test/EWS/Exchange.asmx")
+	typeInto(t, tt, "Server URL (optional)", "https://manual.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestEwsInvalidIdentityBlocksAutodiscover(t *testing.T) {
 
 func TestEwsEditingInputsClearsTheDiscoveredEndpoint(t *testing.T) {
 	const endpoint = "https://other.example.test/EWS/Exchange.asmx"
-	for _, field := range []string{"Mailbox address", "Mail server (optional)", "EWS endpoint (optional)"} {
+	for _, field := range []string{"Mailbox address", "Mail server (optional)", "Server URL (optional)"} {
 		t.Run(field, func(t *testing.T) {
 			view, tt, _ := discoverEndpoint(t, "", endpoint)
 			waitUntil(t, tt, func() bool { return tt.HasText(endpointConfirmTitle) }, "endpoint confirmation")
@@ -186,13 +186,13 @@ func TestEwsEditingInputsClearsTheDiscoveredEndpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			settleAdvanced(tt)
-			if !tt.HasText("Last discovered EWS endpoint: " + endpoint) {
+			if !tt.HasText("Server found: " + endpoint) {
 				t.Fatalf("missing discovered endpoint caption, texts=%q", tt.Texts())
 			}
 
 			typeInto(t, tt, field, "x")
 			tt.Frame()
-			if view.ewsForm.DiscoveredEndpoint != "" || tt.HasText("Last discovered EWS endpoint: "+endpoint) {
+			if view.ewsForm.DiscoveredEndpoint != "" || tt.HasText("Server found: "+endpoint) {
 				t.Fatalf("editing %q left a stale discovered endpoint %q", field, view.ewsForm.DiscoveredEndpoint)
 			}
 		})

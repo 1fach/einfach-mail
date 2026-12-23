@@ -94,7 +94,7 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 
 	close(gate)
 	waitMailUntil(t, tt, func() bool {
-		return h.view.CanNavigateAway() && tt.HasText("The mail service accepted the message for processing.")
+		return h.view.CanNavigateAway() && tt.HasText("Message sent.")
 	}, "send accepted")
 
 	mu.Lock()
@@ -141,7 +141,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		t.Fatalf("resolve pending draft send: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
-		return h.view.pendingSend == nil && tt.HasText("The unresolved operation was cleared after manual review.")
+		return h.view.pendingSend == nil && tt.HasText("The earlier send was cleared.")
 	}, "pending send resolved")
 
 	if err := tt.Click("Discard"); err != nil {
@@ -164,7 +164,7 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		t.Fatalf("submit Forward: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
-		return tt.HasText("The mail service accepted the message for processing.")
+		return tt.HasText("Message sent.")
 	}, "forward accepted")
 	if err := tt.Click("Discard"); err != nil {
 		t.Fatalf("close forward composer: %v", err)

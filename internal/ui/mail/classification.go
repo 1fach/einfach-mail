@@ -353,7 +353,7 @@ func (v *View) finishInferenceClassification(
 		alert = true
 	}
 	if r.cacheErr != nil {
-		text += " Sync this folder to update the encrypted cache."
+		text += " Sync this folder to update the list."
 	}
 	allowPerm := senderRule && errors.Is(r.err, appshared.ErrAccessDenied)
 
@@ -408,7 +408,7 @@ func classificationFailureMessage(name string, err error) string {
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
-		return "The mail server may have moved this message to " + name + ", but Einfach Mail could not confirm it. Sync this folder before trying again."
+		return "This message may have moved to " + name + ". Sync this folder before trying again."
 	case errors.Is(err, appmail.ErrSenderNotReclassifiable):
 		return "This message has no sender address to build a rule from."
 	case errors.Is(err, appmail.ErrFolderSyncRequired):

@@ -291,8 +291,8 @@ func TestUncertainResponseWarnsAndIsNeverResent(t *testing.T) {
 	h.waitFor("dialog", func() bool { return h.cal.responder != nil && h.cal.responder.phase == responseChoosing })
 	h.click("Send response")
 	h.waitFor("warning", func() bool { return h.cal.responder.phase == responseUnknown })
-	if !h.tt.HasText("The calendar server may have applied your response. It will not be sent again. " +
-		"Sync every calendar view already synced for this account, then check your response.") {
+	if !h.tt.HasText("Your response may have been sent. " +
+		"Sync your calendar to check.") {
 		t.Fatalf("no replay warning; texts=%q", h.tt.Texts())
 	}
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Send response"); ok {

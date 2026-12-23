@@ -49,9 +49,9 @@ func OperationErrorMessage(err error) string {
 	case errors.Is(err, appaccount.ErrInvalidDiscoverySeed):
 		return "Enter a valid mail server hostname or HTTPS URL, or leave it blank."
 	case errors.Is(err, appaccount.ErrAutodiscoverAuthRequired):
-		return "This server requires your username and password for Autodiscover. Check them above and try again, or enter the HTTPS EWS endpoint under Advanced."
+		return "This server needs your username and password to find your account. Check them, or enter the server URL under Advanced."
 	case errors.Is(err, appaccount.ErrAutodiscoverFailed):
-		return "Autodiscover could not find an EWS endpoint. Expand Advanced to enter the HTTPS EWS endpoint manually."
+		return "Your Exchange server could not be found. Enter its URL under Advanced."
 	case errors.Is(err, appaccount.ErrAccessTokenRejected):
 		return "The server rejected the saved sign-in. Connect your account again."
 	case errors.Is(err, appaccount.ErrSignInExpired):
@@ -71,7 +71,7 @@ func OperationErrorMessage(err error) string {
 	case errors.Is(err, appshared.ErrAccountMismatch):
 		return "The server returned a different account. Restore the expected account before replacing this saved sign-in."
 	case errors.Is(err, appaccount.ErrSavedAccountIdentityUnavailable):
-		return "The saved sign-in has no verified account identity. Retry restore before removing it or signing in with another account."
+		return "The saved sign-in could not be verified. Retry before removing it or using another account."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "An account operation is already running. Wait for it to finish and try again."
 	default:
@@ -93,11 +93,11 @@ func ReauthorizationErrorMessage(err error) string {
 func CacheOpenErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrCacheInUse):
-		return "Another Einfach Mail operation is opening or using this account cache. Wait for it to finish, or close the other account view and try again."
+		return "This account is busy. Wait a moment and try again."
 	case errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
 		return "The encrypted account cache key is missing. Remove the local cache before syncing again."
 	case errors.Is(err, appshared.ErrCacheUnavailable):
-		return "The encrypted account cache could not be opened. Check that the cache files are accessible and your Linux keyring is unlocked, then try again."
+		return "The saved mail could not be opened. Unlock your keyring and try again."
 	default:
 		return "The account cache could not be opened. Try again."
 	}
@@ -106,42 +106,33 @@ func CacheOpenErrorMessage(err error) string {
 func CacheRemovalErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrCacheInUse):
-		return "Another Einfach Mail operation is opening or using this account cache. Wait for it to finish, or close the other account view and try again."
+		return "This account is busy. Wait a moment and try again."
 	case errors.Is(err, appshared.ErrOperationInProgress):
 		return "A mail or calendar operation is still active. Wait for it to finish, then try signing out again."
 	case errors.Is(err, appaccount.ErrPendingMailSend):
 		return "A previous send needs review. Open Mail, check Sent Items, and resolve it before signing out."
 	case errors.Is(err, appaccount.ErrPendingCalendarEventCreation):
-		return "A calendar event may already exist on the calendar server. Open Calendar and resolve the saved operation before signing out."
+		return "A new event may already exist. Open Calendar and check its status before signing out."
 	case errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
 		return "The encrypted account cache key is missing. Remove the local cache before syncing again."
 	case errors.Is(err, appshared.ErrCacheInvalidData), errors.Is(err, appshared.ErrCacheAccountMismatch):
 		return "The account cache could not be verified for removal. Your account is still signed in."
 	case errors.Is(err, appshared.ErrCacheUnavailable):
-		return "The encrypted cache could not be read or removed. Check that the cache files are accessible and your Linux keyring is unlocked, then try again."
+		return "The saved mail could not be removed. Unlock your keyring and try again."
 	default:
 		return "The account cache could not be removed. Your account is still signed in."
 	}
 }
 
 func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
-	const fullScopeSummary = "Microsoft will review the delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access."
+	const review = "Microsoft will ask you to review this app's access in your browser."
 	switch request {
-	case appaccount.PermissionCurrent:
-		return fullScopeSummary + " MailboxSettings.Read is used to read your mail category names and colors. " +
-			"Contacts.Read is used to suggest email addresses while composing messages. " +
-			"Continue opens Microsoft in your system browser."
-	case appaccount.PermissionMailReadWrite:
-		return fullScopeSummary + " Mail.ReadWrite is used to set read state, update or clear follow-up flags, move messages between folders, manage mail folders, and delete selected messages. " +
-			"This permission review does not repeat the failed action. Continue opens Microsoft in your system browser."
-	case appaccount.PermissionCalendarReadWrite:
-		return fullScopeSummary + " Calendars.ReadWrite is used to create, read, update, and delete supported calendar events. " +
-			"This permission review does not repeat the failed action. Continue opens Microsoft in your system browser. Reopen Calendar and retry the event after review."
+	case appaccount.PermissionMailReadWrite, appaccount.PermissionCalendarReadWrite:
+		return review + " Then try your change again."
 	case appaccount.PermissionSendMail:
-		return fullScopeSummary + " Mail.Send is used to send mail, replies, reply-alls, and forwards as this account. " +
-			"This permission review does not send the message automatically. Continue opens Microsoft in your system browser."
+		return review + " Your message is not sent until you press Send again."
 	default:
-		return "Review the requested Microsoft account permissions in your system browser."
+		return review
 	}
 }
 

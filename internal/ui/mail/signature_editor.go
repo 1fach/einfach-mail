@@ -18,8 +18,7 @@ import (
 
 const (
 	signatureHelpText = "Added to the message when you write a new message, reply, reply all or forward, " +
-		"where you can edit or delete it. It is stored only in this account's encrypted cache on this device, " +
-		"never on the mail server. Signing out removes it with the cache."
+		"where you can edit or delete it. It is kept only on this device, and signing out removes it."
 	signatureSavedMessage      = "Signature saved."
 	signatureRemovedMessage    = "Signature removed."
 	signatureSaveFailedMessage = "The signature could not be saved. Nothing was changed."

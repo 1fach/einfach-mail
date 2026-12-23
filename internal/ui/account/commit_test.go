@@ -112,7 +112,7 @@ func TestEwsFormReturnsAsTypedAfterACancelledSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleAdvanced(tt)
-	typeInto(t, tt, "EWS endpoint (optional)", "https://manual.example.test/EWS/Exchange.asmx")
+	typeInto(t, tt, "Server URL (optional)", "https://manual.example.test/EWS/Exchange.asmx")
 	if err := tt.Click("Connect"); err != nil {
 		t.Fatal(err)
 	}

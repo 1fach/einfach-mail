@@ -143,7 +143,7 @@ func emptyFolderFailureMessage(name string, err error) string {
 	case errors.As(err, &tooLarge):
 		return fmt.Sprintf("“%s” has more than %d messages, which is too many to empty at once. Nothing moved.", name, tooLarge.Limit)
 	case errors.Is(err, appmail.ErrReadReceiptRisk):
-		return "Nothing moved. At least one unread message asks for a read receipt, or its receipt setting could not be verified. Mark the messages as read first."
+		return "Nothing moved, because an unread message may send a read receipt. Mark the messages as read first."
 	}
 	return deleteFailureMessage("Couldn't empty the folder.", err)
 }

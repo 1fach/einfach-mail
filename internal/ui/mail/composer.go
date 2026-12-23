@@ -405,7 +405,7 @@ func (v *View) buildComposerPane(compact bool) {
 						v.buildPendingDraftBanner("mail-composer-pending-draft")
 						v.buildComposerFormFields(cs)
 						v.notice(func() (components.InfoBarSpec, bool) { return v.composerStatusNotice(cs) })
-						v.buildComposerDisclaimer(cs)
+						v.buildRichForwardNote(cs)
 					})
 				})
 				v.buildComposerActions(cs)
@@ -604,7 +604,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 // saved draft keeps any number.
 func ccBccPlaceholder(draftsEnabled bool) string {
 	if draftsEnabled {
-		return "Optional (saved with the draft; sending needs a saved draft)"
+		return "Optional (sending needs a saved draft)"
 	}
 	return "Optional (single-recipient To only)"
 }
@@ -702,42 +702,10 @@ func composerBodyLabels(mode composerMode) (string, string, string) {
 	}
 }
 
-func (v *View) buildComposerDisclaimer(cs *composerState) {
-	ui.Text(live(v, func() string {
-		if cs.richMode {
-			return richDisclaimer(cs.mode)
-		}
-		return plainDisclaimer(cs.mode, v.draftWritesSupported())
-	})).Style(mutedCaption)
-}
-
-func plainDisclaimer(mode composerMode, draftsEnabled bool) string {
-	switch {
-	case mode == composerReply:
-		return "Replies use plain text. The app keeps reply content in memory and saves no body in its local send status."
-	case mode == composerReplyAll:
-		return "Reply all uses plain text. The app keeps reply content in memory and saves no body in its local send status."
-	case mode == composerForward:
-		return "Your note uses plain text. The app saves no message body in its local send status."
-	case draftsEnabled:
-		return "Messages use plain text. Save draft keeps the message on the mail server, where it is not encrypted by this app. The app saves no message body in its local send status."
-	default:
-		return "Messages use plain text and one recipient. The app saves no message body in its local send status."
-	}
-}
-
-func richDisclaimer(mode composerMode) string {
-	const policy = " Rich text is sent as sanitized HTML with no images or other remote content, and links must use https or mailto. The app saves no message body in its local send status."
-	switch mode {
-	case composerReply:
-		return "Your reply uses rich text." + policy
-	case composerReplyAll:
-		return "Your reply to all uses rich text." + policy
-	case composerForward:
-		return "Your note uses rich text; the forwarded message is added as plain text." + policy
-	default:
-		return "Your message uses rich text." + policy
-	}
+func (v *View) buildRichForwardNote(cs *composerState) {
+	v.show(func() bool { return cs.richMode && cs.mode == composerForward }, func() {
+		ui.Text("The forwarded message is added as plain text.").Style(mutedCaption)
+	})
 }
 
 func (v *View) composerStatusNotice(cs *composerState) (components.InfoBarSpec, bool) {
@@ -784,24 +752,24 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 	case composerSending:
 		return "Sending message…", theme.ToneInfo, false, ""
 	case composerAccepted:
-		return "The mail service accepted the message for processing. This does not confirm delivery.", theme.ToneSuccess, false, ""
+		return "Message sent.", theme.ToneSuccess, false, ""
 	case composerAcceptedNeedsResolution:
-		return "The mail service accepted the message, but the local send marker remains. Clear it before sending another message.", theme.ToneWarning, false, ""
+		return "Message sent. Clear its status before sending another.", theme.ToneWarning, false, ""
 	case composerRejectedNeedsResolution:
-		return "The mail service rejected this message, but the local send marker could not be cleared. " + sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
+		return "The message was not sent, and its status could not be cleared. " + sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
 	case composerOutcomeUnknown:
 		if v.pendingSend != nil && isDraftSendTarget(v.pendingSend.Target().Kind()) {
 			m, _ := pendingSendCopy(*v.pendingSend, certaintyUnknown, nil)
 			return m, theme.ToneWarning, true, ""
 		}
-		return "The send outcome is unknown. The app will not resend this message automatically. Check Sent Items.", theme.ToneWarning, true, ""
+		return "This message may have been sent. Check Sent Items before sending it again.", theme.ToneWarning, true, ""
 	case composerPermissionRequired:
 		if !v.canReviewMailWritePermission() {
 			return sendErrorMessage(appmail.ErrSendPermissionRequired) +
 				" Check that this account is allowed to send mail.", theme.ToneError, true, ""
 		}
 		return sendErrorMessage(appmail.ErrSendPermissionRequired) +
-			" Review the delegated Mail.Send request to continue. Approval grants permission but does not send this message. Return here and press Send to submit it.", theme.ToneError, true, "permission"
+			" Review the permission, then press Send again.", theme.ToneError, true, "permission"
 	case composerProviderFailed:
 		text := sendErrorMessage(cs.statusErr)
 		if cs.mode == composerForward {
@@ -824,13 +792,13 @@ func (v *View) composerStatusDetails(cs *composerState) (msg string, tone theme.
 			return "The original message is no longer in the local cache.", theme.ToneError, true, ""
 		}
 	case composerResolvedUnknown:
-		return "The unresolved operation was cleared after manual review. This composer will not submit it again.", theme.ToneInfo, true, ""
+		return "The earlier send was cleared.", theme.ToneInfo, true, ""
 	case composerCacheFailed:
 		return sendCacheErrorMessage(cs.statusCacheErr), theme.ToneError, true, ""
 	case composerDraftNotSent:
-		return "The reply all was saved as a draft but not sent: its recipients could not be confirmed. The draft may still list recipients that were not shown here, so check them in Drafts before sending it from another app. The app will not retry or resend it automatically.", theme.ToneWarning, true, ""
+		return "Reply all was not sent, because its recipients could not be confirmed. It was saved as a draft that may list other recipients. Check them before sending it.", theme.ToneWarning, true, ""
 	case composerCacheUnavailable:
-		return "The local encrypted cache could not confirm send status. Resolve cache access before another send.", theme.ToneError, true, ""
+		return "The send status could not be checked. Unlock your keyring before sending again.", theme.ToneError, true, ""
 	case composerDuplicateConfirmation:
 		return "The earlier message may still arrive later. Sending again could create a duplicate.", theme.ToneWarning, true, "duplicate"
 	default:
@@ -1250,27 +1218,27 @@ func pendingOperationLabel(target domainmail.SendTarget) string {
 func pendingSendCopy(pending domainmail.PendingSend, certainty pendingCertainty, rejectedErr error) (string, string) {
 	switch certainty {
 	case certaintyAccepted:
-		return "The mail service accepted this message for processing. The local send marker could not be cleared.", "Clear accepted send marker"
+		return "Message sent, but its status could not be cleared.", "Clear status"
 	case certaintyRejected:
-		return sendErrorMessage(rejectedErr) + " The local send marker could not be cleared.", "Clear rejected send marker"
+		return sendErrorMessage(rejectedErr) + " Its status could not be cleared.", "Clear status"
 	default:
 		if isDraftSendTarget(pending.Target().Kind()) {
 			return draftUnknownSendCopy(pending.Phase()), "I checked Drafts and Sent Items"
 		}
-		return "The mail service may have accepted this message. Check Sent Items before deciding whether to send another copy.", "I checked Sent Items"
+		return "This message may have been sent. Check Sent Items before sending it again.", "I checked Sent Items"
 	}
 }
 
 func draftUnknownSendCopy(phase domainmail.SendPhase) string {
 	switch phase.Kind() {
 	case domainmail.PhaseCreateMayHaveDispatched:
-		return "The mail service may have created a draft. Check Drafts and Sent Items. The app will not retry this operation."
+		return "A draft may have been created. Check Drafts and Sent Items."
 	case domainmail.PhaseDraftReady:
-		return "A draft was created, but sending was not confirmed. Check Drafts and Sent Items. The app will not resend it automatically."
+		return "A draft was created, but it may not have been sent. Check Drafts and Sent Items."
 	case domainmail.PhaseSendMayHaveDispatched:
-		return "Sending may have succeeded. Check Drafts and Sent Items. The app will not resend this operation automatically."
+		return "This message may have been sent. Check Drafts and Sent Items."
 	default:
-		return "The mail service may have accepted this message. Check Sent Items before deciding whether to send another copy."
+		return "This message may have been sent. Check Sent Items before sending it again."
 	}
 }
 

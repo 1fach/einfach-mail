@@ -72,7 +72,7 @@ func (v *View) emptyDeletedUnavailableReason() string {
 func (v *View) emptyDeletedConfirmText() string {
 	text := emptyDeletedWarning
 	if v.listState == listReady && len(v.messages) > 0 {
-		text += fmt.Sprintf(" This device lists %s as of the last sync; the server may hold more.", messageCount(len(v.messages)))
+		text += fmt.Sprintf(" This device lists %s, but the server may hold more.", messageCount(len(v.messages)))
 	}
 	return text
 }

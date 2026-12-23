@@ -365,10 +365,10 @@ func TestSavedCreationIsRecoverableAfterSwitchingPeriods(t *testing.T) {
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
-		return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
+		return h.tt.HasText("It's still unclear whether this event exists. Check again later.")
 	})
 	h.click("Cancel")
-	notice := "Saved event draft: Synthetic retry. This event may already exist; check its status before creating another."
+	notice := "Saved event draft: Synthetic retry. This event may already exist. Check its status first."
 
 	for _, step := range []struct {
 		label string

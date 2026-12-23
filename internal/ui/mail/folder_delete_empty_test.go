@@ -259,7 +259,7 @@ func TestEmptyFolderFailuresAreNamedAndNeverRetried(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"read receipt risk", appmail.ErrReadReceiptRisk, "Nothing moved. At least one unread message asks for a read receipt"},
+		{"read receipt risk", appmail.ErrReadReceiptRisk, "Nothing moved, because an unread message may send a read receipt"},
 		{"too large", &appmail.EmptyFolderTooLargeError{Limit: 5000}, "more than 5000 messages"},
 		{"uncertain", appmail.ErrEmptyFolderOutcomeUnknown, emptyFolderUnknown},
 		{"access denied offers review", appshared.ErrAccessDenied, "Review permissions…"},

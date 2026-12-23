@@ -90,9 +90,9 @@ func (v *View) pendingCreationNotice() (components.InfoBarSpec, bool) {
 	}
 	label, _ := creationAction(pending, true)
 	subject := pending.Creation().Draft().Subject()
-	message := "Saved event draft: " + subject + ". This event may already exist; check its status before creating another."
+	message := "Saved event draft: " + subject + ". This event may already exist. Check its status first."
 	if pending.IsRejected() {
-		message = "Saved event draft: " + subject + ". The calendar server rejected it; clear the draft before creating another."
+		message = "Saved event draft: " + subject + ". The calendar server rejected it. Clear the draft before creating another."
 	}
 	spec := components.InfoBarSpec{ID: "calendar-pending-creation", Tone: theme.ToneWarning, Message: message}
 	if v.canCreate() {

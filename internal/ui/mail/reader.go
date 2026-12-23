@@ -1019,9 +1019,9 @@ func (v *View) toggleSelectedReadState() {
 			}
 			v.patchCachedReadState(msgID, outcome.State)
 			if outcome.CacheErr != nil {
-				msg := "The mail server marked this message read. Sync mail to update the encrypted cache."
+				msg := "The mail server marked this message read. Sync mail to update the list."
 				if outcome.State == domainmail.ReadStateUnread {
-					msg = "The mail server marked this message unread. Sync mail to update the encrypted cache."
+					msg = "The mail server marked this message unread. Sync mail to update the list."
 				}
 				v.readStateFeedback = messageWriteStatus{kind: writeConfirmedNeedsSync, messageID: msgID, message: msg}
 				return
@@ -1097,11 +1097,11 @@ func (v *View) updateSelectedFollowUpFlag(requested domainmail.FollowUpFlagStatu
 func followUpFlagOutcomeMessages(status domainmail.FollowUpFlagStatus) (string, string) {
 	switch status {
 	case domainmail.FollowUpNotFlagged:
-		return "Follow-up flag cleared", "The mail server cleared the follow-up flag. Sync this folder to update the encrypted cache."
+		return "Follow-up flag cleared", "The mail server cleared the follow-up flag. Sync this folder to update the list."
 	case domainmail.FollowUpComplete:
-		return "Follow-up marked complete", "The mail server marked follow-up complete. Sync this folder to update the encrypted cache."
+		return "Follow-up marked complete", "The mail server marked follow-up complete. Sync this folder to update the list."
 	default:
-		return "Flagged for follow-up", "The mail server flagged this message. Sync this folder to update the encrypted cache."
+		return "Flagged for follow-up", "The mail server flagged this message. Sync this folder to update the list."
 	}
 }
 

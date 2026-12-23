@@ -328,7 +328,7 @@ func TestSlotMenuOfASavedCreationResolvesItInsteadOfStartingAnother(t *testing.T
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
-		return h.tt.HasText("The saved draft remains unresolved.") || h.cal.composer.phase == phaseStillUnresolved || h.cal.composer.phase == phasePendingUnresolved
+		return h.tt.HasText("It's still unclear whether this event exists.") || h.cal.composer.phase == phaseStillUnresolved || h.cal.composer.phase == phasePendingUnresolved
 	})
 	h.click("Cancel")
 	h.waitFor("pending", func() bool { return h.cal.pendingCreation.IsSome() })

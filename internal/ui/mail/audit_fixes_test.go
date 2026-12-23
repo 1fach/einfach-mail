@@ -71,7 +71,7 @@ func TestAClassificationMoveWithAFailedCacheUpdateStaysAnInlineBanner(t *testing
 	h.cache.Fail("SetMessageInferenceClassification", errors.New("cache unavailable"))
 	h.open(t, focusedRow, "message-f1")
 	h.clickButton(t, "Move to Other")
-	const want = "Moved to Other. Sync this folder to update the encrypted cache."
+	const want = "Moved to Other. Sync this folder to update the list."
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(want) }, "the needs-sync notice")
 	if h.view.detail.kind != detailClassificationCompleted {
 		t.Errorf("detail = %v, want the inline completed notice", h.view.detail.kind)

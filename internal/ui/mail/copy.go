@@ -19,7 +19,7 @@ import (
 const (
 	accountSyncRequiredMessage = "Complete a successful mail sync for this account before changing messages."
 	unsupportedItemKindMessage = "Einfach Mail can't change this meeting message on this server yet. Use Outlook or Outlook on the web."
-	folderChangeRefreshMsg     = "The folder change was accepted, but the folder list could not be refreshed. Sync before changing folders again."
+	folderChangeRefreshMsg     = "The folder was changed, but the list is out of date. Sync before changing folders again."
 	folderCreateUnknownMsg     = "The folder change may have been applied. Sync mail before trying again."
 	folderRenameUnknownMsg     = "The folder name may have changed. Sync mail before trying again."
 	folderMoveUnknownMsg       = "The folder may have moved. Sync mail before trying again."
@@ -109,12 +109,10 @@ func mailErrorMessage(err error) string {
 		return "Sync this folder before changing messages."
 	case errors.Is(err, appshared.ErrRepeatedCursor):
 		return "Sync stopped because the service repeated a page. Try syncing again."
-	case errors.Is(err, appshared.ErrRepeatedDeltaReset):
-		return "The mail service reset the rebuild again. Choose Sync to resume from its saved checkpoint."
-	case errors.Is(err, appshared.ErrPageLimitExceeded):
-		return "Sync paused after many pages. Choose Sync to continue from its saved checkpoint."
-	case errors.Is(err, appshared.ErrResponseLimitExceeded):
-		return "Sync paused after receiving a large amount of mail data. Choose Sync to continue from its saved checkpoint."
+	case errors.Is(err, appshared.ErrRepeatedDeltaReset),
+		errors.Is(err, appshared.ErrPageLimitExceeded),
+		errors.Is(err, appshared.ErrResponseLimitExceeded):
+		return "Sync paused. Choose Sync to continue."
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return "This account does not support that operation."
 	default:
@@ -158,7 +156,7 @@ func readStateFailureMessage(requested domainmail.ReadState, err error) string {
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
-		return "The mail server may have changed this message's read state, but Einfach Mail could not confirm it. Sync mail before trying again."
+		return "This message's read state may have changed. Sync mail before trying again."
 	case errors.Is(err, appmail.ErrUnsupportedItemKind):
 		return unsupportedItemKindMessage
 	case errors.Is(err, appmail.ErrAccountSyncRequired):
@@ -177,7 +175,7 @@ func followUpFlagFailureMessage(requested domainmail.FollowUpFlagStatus, err err
 	case errors.Is(err, appshared.ErrRateLimited):
 		return "The mail server asked Einfach Mail to wait before retrying. Try again later."
 	case errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown):
-		return "The mail server may have changed this message's follow-up flag, but Einfach Mail could not confirm it. Sync this folder before trying again."
+		return "This message's flag may have changed. Sync this folder before trying again."
 	case errors.Is(err, appmail.ErrUnsupportedItemKind):
 		return unsupportedItemKindMessage
 	case errors.Is(err, appmail.ErrFolderSyncRequired):
@@ -287,7 +285,7 @@ func folderLevelReadFeedback(
 ) (string, bool) {
 	switch status {
 	case appmail.MarkFolderReadConfirmed:
-		return fmt.Sprintf("The server confirmed the request for %s. Sync this folder to update cached unread counts.", folderName), false
+		return fmt.Sprintf("The server confirmed the request for %s. Sync this folder to update its count.", folderName), false
 	case appmail.MarkFolderReadFailed:
 		if provider == appaccount.ProviderExchangeEws {
 			return fmt.Sprintf("The server reported a failure for %s. Some messages may have changed. Sync this folder before trying again.", folderName), true
@@ -303,7 +301,7 @@ func folderLevelReadFeedback(
 func folderReadCountsFeedback(folderName string, counts appmail.MarkFolderReadCounts) (string, bool) {
 	b := counts.Breakdown()
 	if b.Confirmed == counts.Total() {
-		return fmt.Sprintf("The server confirmed the request for %s. Sync this folder to update cached unread counts.", folderName), false
+		return fmt.Sprintf("The server confirmed the request for %s. Sync this folder to update its count.", folderName), false
 	}
 	var summary, recovery string
 	switch {
@@ -316,21 +314,21 @@ func folderReadCountsFeedback(folderName string, counts appmail.MarkFolderReadCo
 		summary = fmt.Sprintf("Some messages in %s may have changed.", folderName)
 		recovery = " Sync this folder before trying again."
 	}
-	countsText := fmt.Sprintf("Total: %d; confirmed: %d; failed: %d; uncertain: %d; not attempted: %d.",
+	countsText := fmt.Sprintf("Total: %d, confirmed: %d, failed: %d, uncertain: %d, not attempted: %d.",
 		counts.Total(), b.Confirmed, b.Failed, b.Uncertain, b.NotAttempted)
 	return fmt.Sprintf("%s %s%s", summary, countsText, recovery), true
 }
 
 func folderReadErrorFeedback(provider appaccount.ProviderKind, folderName string, err error) string {
 	if errors.Is(err, appmail.ErrReadReceiptRisk) {
-		return "Nothing changed. At least one unread message requested a read receipt or its receipt setting could not be verified."
+		return "Nothing changed, because an unread message may send a read receipt."
 	}
 	if provider == appaccount.ProviderMicrosoftGraph &&
 		(errors.Is(err, appshared.ErrServiceUnavailable) ||
 			errors.Is(err, appshared.ErrRateLimited) ||
 			errors.Is(err, appshared.ErrAccessDenied) ||
 			errors.Is(err, appshared.ErrSignInRequired)) {
-		return fmt.Sprintf("The unread messages in %s could not be read. Nothing changed through this action, and you can retry without syncing.", folderName)
+		return fmt.Sprintf("The unread messages in %s could not be loaded. Nothing changed. Try again.", folderName)
 	}
 	return mailErrorMessage(err)
 }
@@ -362,7 +360,7 @@ func sendErrorMessage(err error) string {
 	case errors.Is(err, appshared.ErrServiceUnavailable):
 		return "The mail service is unavailable. Your message remains in this composer."
 	case errors.Is(err, appmail.ErrSendOutcomeUnknown):
-		return "The send outcome is unknown. Check Sent Items before deciding whether to send another copy."
+		return "This message may have been sent. Check Sent Items before sending it again."
 	default:
 		return "The mail send failed. Your message remains in this composer."
 	}
@@ -387,7 +385,7 @@ func sendCacheErrorMessage(err error) string {
 	case errors.Is(err, appshared.ErrCacheInvalidData), errors.Is(err, appmail.ErrMessageNotCached):
 		return "The local send status is invalid. Reload mail before sending."
 	default:
-		return "The encrypted mail cache could not confirm send status. Resolve cache access before another send."
+		return "The send status could not be checked. Unlock your keyring before sending again."
 	}
 }
 

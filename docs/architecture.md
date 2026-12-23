@@ -914,7 +914,7 @@ Every domain, application, wire, and transport type holding attachment names, ID
 
 ## Exchange Server Setup: Mail Server Field and Automatic Discovery
 
-**Decision (issue #705).** The Exchange Server sign-in form asks for the mailbox, auth scheme, username and password, plus one optional **Mail server** field. `Connect` runs POX Autodiscover automatically and connects to the endpoint it finds. The manual `EWS endpoint (optional)` override moves into a collapsed **Advanced** disclosure.
+**Decision (issue #705).** The Exchange Server sign-in form asks for the mailbox, auth scheme, username and password, plus one optional **Mail server** field. `Connect` runs POX Autodiscover automatically and connects to the endpoint it finds. The manual `Server URL (optional)` override moves into a collapsed **Advanced** disclosure.
 
 ### Options considered
 
