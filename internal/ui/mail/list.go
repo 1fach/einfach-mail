@@ -2,19 +2,21 @@ package mail
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
-// messageAvatarSize is the size of a message row's sender avatar at the usual
-// text size. Its initials are text, so it grows with the desktop's text size.
-const messageAvatarSize float32 = 28
+// unreadDotSize is the diameter of the unread dot at the start of a message row.
+const unreadDotSize float32 = 8
 
 func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, p theme.Palette) {
 	ui.Column(c.Key("mail-message-list")).
@@ -23,10 +25,12 @@ func (v *View) buildMessageListPane(c *ui.Context, clock components.LocalClock, 
 		Fill().
 		MinWidth(0).
 		MinHeight(0).
+		Background(p.List).
 		BorderWidth(0, 1, 0, 0).
 		BorderColor(p.Divider).
 		Children(func() {
-			v.buildSearchHeader(c, p)
+			v.buildListHeader(c, p)
+			v.buildSearchStatus(c, p)
 			v.buildInboxTabs(c, p)
 			switch v.listState {
 			case listLoading:
@@ -191,29 +195,50 @@ func (v *View) buildMessageRow(
 		v.buildMessageRowBody(c, summary, p)
 	})
 	opt.Description(summary.accessibleDetails)
+	if !v.mailCaps().IsReadOnly() {
+		// The menu's commands act on the open message, so the menu opening on a
+		// row picks that row first. (A menu takes the right-click, so the row's
+		// own RightClicked never reports it.)
+		opt.PopoverMenu(func(m *ui.Menu) {
+			if !updatePending {
+				v.openMessageFromRow(id, expectedFolder)
+			}
+			v.buildMessageRowMenu(m, id.Value())
+		}, components.GlassMenuOptions(c))
+	}
+}
+
+// openMessageFromRow opens the message of a row the user picked, unless it is
+// the message that is already open or the folder changed under the row.
+func (v *View) openMessageFromRow(id domainshared.MessageID, expectedFolder domainmail.FolderReference) {
+	if v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
+		return
+	}
+	v.messageFocus.Focus(id)
+	if current, ok := v.selectedMessageID(); ok && current == id {
+		return
+	}
+	v.compactPane = compactPaneReader
+	v.openMessage(id)
 }
 
 func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.Palette) {
 	timeColor := p.TextMuted
 	if s.unread {
-		timeColor = p.Primary
+		timeColor = p.TextAccent
 	}
 	ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.SpaceS).Children(func() {
 		if s.unread {
-			ui.Box(c).Size(8, 8).Radius(theme.RadiusPill).Background(p.Primary).Shrink(0)
+			ui.Box(c).Size(unreadDotSize, unreadDotSize).Radius(theme.RadiusPill).Background(p.Primary).Shrink(0)
 		} else {
-			ui.Box(c).Size(8, 8).Shrink(0)
+			ui.Box(c).Size(unreadDotSize, unreadDotSize).Shrink(0)
 		}
-		avatar := theme.Scaled(c, messageAvatarSize)
-		ui.Avatar(c, s.senderName, nil).Size(avatar, avatar)
+		buildSenderAvatar(c, p, s)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.SpaceXXS).Children(func() {
 			ui.Row(c).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
 				senderText := ui.Text(c, s.senderName).SingleLine().Grow(1).MinWidth(0)
 				if s.unread {
 					senderText.Bold()
-				}
-				if s.unread {
-					ui.Badge(c, "Unread").Background(p.Primary).TextColor(p.OnPrimary)
 				}
 				if s.isDraft {
 					ui.Badge(c, draftBadgeLabel).TextColor(p.TextMuted)
@@ -244,18 +269,74 @@ func (v *View) buildMessageRowBody(c *ui.Context, s messageRowSummary, p theme.P
 					ui.Icon(c, icons.Flag).FontSize(theme.Caption(c)).TextColor(p.Success.Base)
 				}
 			})
-			v.buildRowCategories(c, p, s.categories)
-			if s.preview != "" {
-				ui.Text(c, s.preview).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
-			} else {
-				ui.Text(c, " ").FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+			preview := s.preview
+			if preview == "" {
+				preview = " "
 			}
+			ui.Text(c, preview).FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine()
+			v.buildRowCategories(c, p, s.categories)
 		})
 	})
 }
 
+// buildSenderAvatar draws the sender's initials on a tinted disc. The tint is
+// one of the palette's four pairs, picked from the sender's address, so the same
+// sender always has the same color.
+func buildSenderAvatar(c *ui.Context, p theme.Palette, s messageRowSummary) {
+	tone := p.Avatar[avatarToneIndex(s.senderKey)]
+	size := theme.Scaled(c, theme.AvatarMedium)
+	ui.Row(c).
+		Size(size, size).
+		Shrink(0).
+		Radius(theme.RadiusPill).
+		Background(tone.Fill).
+		AlignItems(ui.Center).
+		Justify(ui.Center).
+		Children(func() {
+			ui.Text(c, senderInitials(s.senderName)).
+				SingleLine().
+				Bold().
+				FontSize(theme.Caption(c)).
+				TextColor(tone.Ink)
+		})
+}
+
+// avatarToneIndex picks one of the palette's avatar tones from key, the same
+// one every time.
+func avatarToneIndex(key string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(key)))
+	return int(h.Sum32() % uint32(theme.AvatarToneCount))
+}
+
+// senderInitials is the first letter of the first and the last word of name,
+// in capitals, or the first letter of a single word.
+func senderInitials(name string) string {
+	words := strings.Fields(name)
+	if len(words) == 0 {
+		return "?"
+	}
+	first := firstLetter(words[0])
+	if len(words) == 1 {
+		return first
+	}
+	return first + firstLetter(words[len(words)-1])
+}
+
+func firstLetter(word string) string {
+	for _, r := range word {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return strings.ToUpper(string(r))
+		}
+	}
+	return "?"
+}
+
 type messageRowSummary struct {
-	senderName        string
+	senderName string
+	// senderKey picks the avatar tone: the sender's address, or the name when
+	// the message has none.
+	senderKey         string
 	senderFull        string
 	subject           string
 	dayLabel          string
@@ -279,6 +360,10 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 	tm := clock.FormatTime(meta.ReceivedAt())
 	senderName := messageSenderName(msg)
 	senderFull := messageSenderFull(msg)
+	senderKey := senderName
+	if mb, ok := senderMailbox(msg); ok {
+		senderKey = mb.Address()
+	}
 	subject := "(No subject)"
 	if s, ok := meta.Subject().Get(); ok && strings.TrimSpace(s) != "" {
 		subject = s
@@ -324,6 +409,7 @@ func summarizeMessageRow(msg domainmail.Message, clock components.LocalClock) me
 
 	return messageRowSummary{
 		senderName:        senderName,
+		senderKey:         senderKey,
 		senderFull:        senderFull,
 		subject:           subject,
 		dayLabel:          day,

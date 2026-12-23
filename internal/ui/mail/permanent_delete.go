@@ -153,12 +153,14 @@ func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appma
 			message:    permanentDeleteFailureMessage(err),
 			isAlert:    true,
 			allowPerm:  errors.Is(err, appshared.ErrAccessDenied),
+			persist:    persistentFailure(err),
 			actionKind: "permanent-delete",
 		}
 	default:
 		v.permanentFeedback = messageWriteStatus{}
 		v.removeMessageFromList(target.messageID)
-		v.resetDetail(messageDetailState{kind: detailPermanentDeleteCompleted})
+		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Message deleted permanently."})
 		if outcome.CacheErr != nil {
 			v.writeRecovery = recoveryPermanentDeleteCacheNeedsSync
 		}

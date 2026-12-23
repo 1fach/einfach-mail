@@ -147,7 +147,7 @@ func emptyFolderFailureMessage(name string, err error) string {
 }
 
 func (v *View) emptyFolderNoticeVisible() bool {
-	return v.emptyFolder.notice.kind != writeIdle
+	return v.emptyFolder.notice.kind != writeIdle && !v.emptyFolder.notice.announced
 }
 
 func (v *View) buildEmptyFolderNotice(c *ui.Context) {

@@ -15,7 +15,6 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
-	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -425,42 +424,26 @@ func (v *View) searchStatusText() string {
 	return ""
 }
 
-// buildSearchHeader is the search field, its clear button and the status line.
-func (v *View) buildSearchHeader(c *ui.Context, p theme.Palette) {
-	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS).Gap(theme.SpaceXS).Children(func() {
-		ui.Row(c.Key("mail-search")).Role(ui.RoleSearch).Label(searchLandmark).AlignItems(ui.Center).Gap(theme.SpaceXS).Children(func() {
-			ui.Icon(c, icons.Search).FontSize(theme.Body(c)).TextColor(p.TextMuted)
-			field := ui.TextInput(c.Key("mail-search-field"), &v.search.text).
-				Placeholder(searchFieldLabel).
-				Label(searchFieldLabel).
-				Grow(1).
-				MinWidth(0).
-				Bind(&v.search.field).
-				OnChange(v.searchTextChanged).
-				OnSubmit(v.runSearch)
-			searchShortcut.Describe(field)
-			v.search.field.OnShortcut(c, 0, ui.KeyEscape, v.escapeSearch)
-			if v.search.text != "" {
-				ui.Button(c.Key("mail-search-clear"), "").
-					Label(searchClearLabel).
-					Tooltip(searchClearLabel).
-					OnClick(v.clearSearch).
-					Children(func() {
-						ui.Icon(c, icons.Close).FontSize(theme.Body(c))
-					})
-			}
-		})
-		if status := v.searchStatusText(); status != "" {
+// buildSearchStatus says where the shown results come from, under the header
+// strip, and says when the results are capped. It builds nothing without a
+// search to describe.
+func (v *View) buildSearchStatus(c *ui.Context, p theme.Palette) {
+	status := v.searchStatusText()
+	capped := len(v.search.hits) >= appmail.MaxSearchHits
+	if status == "" && !capped {
+		return
+	}
+	ui.Column(c.Key("mail-search-header")).Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM).Gap(theme.SpaceXS).Children(func() {
+		if status != "" {
 			ui.Text(c.Key("mail-search-status"), status).
 				Role(ui.RoleStatus).
 				FontSize(theme.Caption(c)).
 				TextColor(p.TextMuted)
 		}
-		if len(v.search.hits) >= appmail.MaxSearchHits {
+		if capped {
 			ui.Text(c.Key("mail-search-capped"), searchCappedText).FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		}
 	})
-	searchShortcut.OnWindow(c, v.focusSearch)
 }
 
 var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}

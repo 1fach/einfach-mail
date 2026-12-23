@@ -1,0 +1,129 @@
+package mail
+
+import (
+	"errors"
+
+	"github.com/egoist/mygo/ui"
+
+	appmail "einfach-mail/internal/application/mail"
+	appshared "einfach-mail/internal/application/shared"
+	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/theme"
+)
+
+// Feedback comes in two tiers. A result the user needs only to see, and a
+// failure that definitely changed nothing, go to the window's status toast: one
+// frosted pill that goes by itself, offers at most one real follow-up and never
+// an Undo. Whatever the user must act on stays in an inline banner that has no
+// close button and no timeout: an uncertain write, a first sync, a sign-in or
+// permission problem. Nothing is ever retried for the user.
+
+// notify queues a status toast for the next build. A later one replaces it,
+// because the window shows one at a time.
+func (v *View) notify(spec components.StatusToastSpec) {
+	v.pendingToast = &spec
+}
+
+// notifyMoved says a message moved, with the one follow-up that is real: showing
+// the folder it went to.
+func (v *View) notifyMoved(label string, dest domainmail.FolderReference) {
+	v.notify(components.StatusToastSpec{
+		Kind:        components.StatusSuccess,
+		Message:     "Moved to " + label + ".",
+		ActionLabel: showInFolderLabel,
+		OnAction:    func() { v.selectFolder(dest) },
+	})
+}
+
+// showInFolderLabel is the follow-up of a toast that says where something went.
+const showInFolderLabel = "Show in folder"
+
+// flushToast announces the results that finished since the last build and shows
+// the newest status toast. It runs at the start of a build, on the UI thread.
+func (v *View) flushToast(c *ui.Context) {
+	v.announceFeedback()
+	spec := v.pendingToast
+	if spec == nil {
+		return
+	}
+	v.pendingToast = nil
+	spec.OnClose = func() { v.toastShowing = false }
+	v.toastShowing = true
+	components.ShowStatusToast(c, *spec)
+}
+
+// announceFeedback turns each finished message result into a toast, once. A
+// pending or doubtful result keeps its inline notice.
+func (v *View) announceFeedback() {
+	for _, st := range []*messageWriteStatus{
+		&v.readStateFeedback, &v.flagFeedback, &v.classificationFeedback, &v.categoryFeedback,
+		&v.junkFeedback, &v.moveFeedback, &v.copyFeedback, &v.wellKnownFeedback, &v.permanentFeedback,
+	} {
+		v.announceWrite(st)
+	}
+	v.announceFolderFeedback()
+	v.announceEmptied(&v.emptyDeleted.notice, v.emptyDeletedNoticeVisible())
+	v.announceEmptied(&v.emptyFolder.notice, v.emptyFolderNoticeVisible())
+}
+
+func (v *View) announceWrite(st *messageWriteStatus) {
+	if st.announced || st.message == "" {
+		return
+	}
+	kind := components.StatusSuccess
+	switch {
+	case st.kind == writeConfirmed && !st.isAlert:
+	case st.kind == writeFailed && !st.persist && !st.allowPerm:
+		kind = components.StatusError
+	default:
+		return
+	}
+	st.announced = true
+	v.notify(components.StatusToastSpec{Kind: kind, Message: st.message})
+}
+
+// announceFolderFeedback moves a finished folder change to the toast. A change
+// that needs a permission review stays inline.
+func (v *View) announceFolderFeedback() {
+	if v.folderFeedbackMsg == "" || v.folderCreate.open || v.folderRename.open || v.folderMove.open || v.folderFeedbackPerm {
+		return
+	}
+	kind := components.StatusSuccess
+	if v.folderFeedbackAlert {
+		kind = components.StatusError
+	}
+	v.notify(components.StatusToastSpec{Kind: kind, Message: v.folderFeedbackMsg})
+	v.folderFeedbackMsg, v.folderFeedbackAlert = "", false
+}
+
+// announceEmptied moves a folder that was emptied with nothing left to
+// reconcile to the toast. A partial or unreconciled empty stays inline, since it
+// blocks further writes until a sync.
+func (v *View) announceEmptied(n *emptyDeletedNotice, visible bool) {
+	if n.announced || !visible || n.kind != writeConfirmed || n.alert || n.message == "" {
+		return
+	}
+	if n.tone != theme.ToneSuccess {
+		return
+	}
+	n.announced = true
+	v.notify(components.StatusToastSpec{Kind: components.StatusSuccess, Message: n.message})
+}
+
+// persistentFailure reports whether a failed write must stay in an inline
+// notice: the server may or may not have applied it, or the user has to sign in
+// or review permissions before another try can work.
+func persistentFailure(err error) bool {
+	return errors.Is(err, appmail.ErrMessageUpdateOutcomeUnknown) ||
+		errors.Is(err, appshared.ErrSignInRequired) ||
+		errors.Is(err, appshared.ErrAccessDenied)
+}
+
+// tabFor is the Inbox tab a classification belongs to.
+func tabFor(target domainmail.InferenceClassification) inboxTab {
+	if target == domainmail.InferenceClassificationOther {
+		return inboxTabOther
+	}
+	return inboxTabFocused
+}
