@@ -15,3 +15,11 @@
 They use a 256 viewBox with black strokes, so an Elyx `fill` tints them like
 the Phosphor glyphs. The caption glyphs use a 20 unit stroke, so they draw
 crisp at 11 px.
+
+`logo/app-icon.svg` is the source of the app icon. To regenerate
+`resources/icon.png`, which keeps a transparent margin around the tile:
+
+```sh
+magick -background none -density 309 design/assets/logo/app-icon.svg \
+  -resize 824x824 -gravity center -extent 1024x1024 PNG32:resources/icon.png
+```
