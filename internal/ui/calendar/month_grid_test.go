@@ -379,7 +379,7 @@ func TestSavedCreationIsRecoverableAfterSwitchingPeriods(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
@@ -394,7 +394,7 @@ func TestSavedCreationIsRecoverableAfterSwitchingPeriods(t *testing.T) {
 	}{{"Day", PeriodDay}, {"Work week", PeriodWorkWeek}, {"Month", PeriodMonth}} {
 		h.switchTo(step.label, step.kind)
 		h.waitFor(step.label+" banner", func() bool { return h.tt.HasText(notice) })
-		if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
+		if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event…"); ok {
 			t.Fatalf("%s offers a second event while one is saved", step.label)
 		}
 	}
@@ -427,7 +427,7 @@ func TestNewEventStartsOnTheAnchorInEveryPeriodButTheWeek(t *testing.T) {
 		{"Month", PeriodMonth, utcMidnight(2030, 1, 10).Add(9 * time.Hour)},
 	} {
 		h.switchTo(tc.label, tc.kind)
-		h.click("New event")
+		h.click("New event…")
 		if got := h.cal.composer.start; !got.Equal(tc.want) {
 			t.Fatalf("%s: new event starts %v, want %v", tc.label, got, tc.want)
 		}

@@ -3,7 +3,6 @@ package calendar
 import (
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -20,9 +19,6 @@ const miniMonthDayHeight float32 = 28
 // calendarNavigationLabel names the navigation pane's scrolling region.
 const calendarNavigationLabel = "Calendar navigation"
 
-// layoutLabels are the switcher segments, in Layout order.
-var layoutLabels = []string{"Grid", "Agenda"}
-
 // prepare runs before either half of the pane builds: it keeps the window's
 // services for background redraws and applies finished background work.
 func (v *View) prepare(c *ui.Context) {
@@ -32,8 +28,8 @@ func (v *View) prepare(c *ui.Context) {
 }
 
 // BuildNavigation builds the calendar's navigation pane: the creation entry
-// point, the mini month, Today, Sync and the layout switcher. The rail keeps
-// only the icon actions.
+// point, the mini month and the calendar list. Today, the layout and Sync live
+// in the header strip, so each appears once.
 func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 	v.prepare(c)
 	rail := mode == components.NavRail
@@ -48,40 +44,18 @@ func (v *View) BuildNavigation(c *ui.Context, mode components.NavigationMode) {
 			OnClick:  v.OpenCreateComposer,
 		})
 		if rail {
-			ui.Button(c.Key("calendar-nav-sync"), "").Label("Sync calendar").Tooltip("Sync calendar").
-				Disabled(v.status.active()).OnClick(v.Refresh).
-				Children(func() { ui.Icon(c, icons.Sync).FontSize(theme.Subtitle(c)) })
 			return
 		}
-		// The month, the commands and the calendar list scroll together, so a
-		// long list of calendars never pushes the layout switcher out of reach.
+		// The month and the calendar list scroll together, so a long list of
+		// calendars never pushes the month out of reach.
 		ui.Scroll(c.Key("calendar-nav-scroll")).Grow(1).Basis(0).MinHeight(0).
 			Role(ui.RoleRegion).Label(calendarNavigationLabel).Children(func() {
-			ui.Column(c.Key("calendar-nav-body")).Gap(theme.SpaceM).Children(func() {
+			ui.Column(c.Key("calendar-nav-body")).Gap(theme.SpaceL).Children(func() {
 				v.buildMiniMonth(c)
-				ui.Row(c.Key("calendar-nav-actions")).Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-					ui.Button(c.Key("calendar-nav-today"), "Today").Label("Go to today").
-						Disabled(v.showsToday()).OnClick(v.ShowToday)
-					ui.Button(c.Key("calendar-nav-sync"), "Sync").Label("Sync calendar").
-						Disabled(v.status.active()).OnClick(v.Refresh)
-				})
-				v.buildSyncAge(c)
-				ui.Segmented(c.Key("calendar-nav-layout"), &v.layout, layoutLabels...).FillEqually().Label("Calendar layout")
 				v.buildCalendarList(c)
 			})
 		})
 	})
-}
-
-// buildSyncAge says when the period last synced.
-func (v *View) buildSyncAge(c *ui.Context) {
-	if v.lastSync.IsZero() {
-		return
-	}
-	components.ScheduleSyncAge(c, v.lastSync)
-	// One text, so a narrow pane wraps the phrase, not a column of its parts.
-	ui.Text(c.Key("calendar-sync-age"), "Updated "+components.RelativeAge(c.Now(), v.lastSync)).
-		FontSize(theme.Caption(c)).TextColor(theme.Of(c).TextMuted)
 }
 
 // buildMiniMonth builds the month a person picks a day from.
@@ -153,21 +127,14 @@ func iconButton(c *ui.Context, key, label string, svg *ui.SVG, onClick func()) u
 		Children(func() { ui.Icon(c, svg).FontSize(theme.Body(c) + 2) })
 }
 
-// BuildContent builds the period: its header and commands, the status bars,
-// the grid or agenda, the selected event's details and the event dialog.
+// BuildContent builds the period: its header strip, the status bars, the grid
+// or agenda, the selected event's details and the event dialog.
 func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	v.prepare(c)
+	p := theme.Of(c)
 	agenda := v.periodAgenda()
 	ui.Column(c.Key("calendar-content")).Fill().Children(func() {
-		components.PaneHeader(c, components.PaneHeaderSpec{
-			ID:     "calendar-header",
-			Title:  periodTitle(v.period),
-			Status: periodRangeLabel(v.period) + " · Times in " + v.period.ZoneLabel(),
-		})
-		ui.Row(c.Key("calendar-toolbar")).Shrink(0).Gap(theme.SpaceS).PaddingX(theme.SpaceL).PaddingY(theme.SpaceXS).
-			AlignItems(ui.Center).Children(func() { v.buildCommands(c) })
-		ui.Row(c.Key("calendar-switchers")).Shrink(0).Wrap().Gap(theme.SpaceS).PaddingX(theme.SpaceL).PaddingY(theme.SpaceXS).
-			AlignItems(ui.Center).Children(func() { v.buildSwitchers(c) })
+		v.buildHeader(c, p)
 		ui.Column(c.Key("calendar-notices")).Shrink(0).Gap(theme.SpaceS).Padding(theme.SpaceS, theme.SpaceL).Children(func() {
 			v.buildNotices(c)
 		})
@@ -185,34 +152,6 @@ func (v *View) BuildContent(c *ui.Context, mode components.NavigationMode) {
 	})
 	v.buildComposer(c)
 	v.buildResponder(c)
-}
-
-// buildCommands builds the period's commands.
-func (v *View) buildCommands(c *ui.Context) {
-	label, _ := creationAction(v.pendingCreation.Get())
-	kind := v.period.Kind()
-	components.CommandBar(c, components.CommandBarSpec{
-		ID:    "calendar-commands",
-		Label: "Calendar commands",
-		Commands: []components.Command{
-			{ID: "previous-period", Label: stepLabel("Previous", kind), Icon: icons.ChevronLeft, OnClick: func() { v.ChangePeriod(-1) }},
-			{ID: "today", Label: "Today", Disabled: v.showsToday(), OnClick: v.ShowToday},
-			{ID: "next-period", Label: stepLabel("Next", kind), Icon: icons.ChevronRight, OnClick: func() { v.ChangePeriod(1) }},
-			{ID: "refresh", Label: "Refresh", Icon: icons.Sync, Disabled: v.status.active(), OnClick: v.Refresh, Secondary: true},
-			{
-				ID: "new-event", Label: strings.TrimSuffix(label, "…"), Icon: icons.Plus,
-				Disabled: !v.canCreate(), OnClick: v.OpenCreateComposer, Secondary: true,
-			},
-		},
-	})
-}
-
-// buildSwitchers builds the period switcher and the layout switcher, on a line
-// of their own that wraps when the pane is narrow or the text large.
-func (v *View) buildSwitchers(c *ui.Context) {
-	ui.Segmented(c.Key("calendar-period"), &v.periodChoice, periodLabels...).Label("Calendar period").
-		OnChange(func() { v.SetPeriod(PeriodKind(v.periodChoice)) })
-	ui.Segmented(c.Key("calendar-layout"), &v.layout, layoutLabels...).Label(v.period.Kind().String() + " layout")
 }
 
 // buildNotices builds the status, time zone, write readiness and saved

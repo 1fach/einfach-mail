@@ -346,7 +346,7 @@ func requireNotEllipsized(t *testing.T, tt *textScreenView, text string, style t
 	}
 }
 
-func TestTextScaleCalendarNavigationShowsTheMonthAndSyncStatusWhole(t *testing.T) {
+func TestTextScaleCalendarNavigationShowsTheMonthWhole(t *testing.T) {
 	grid := textScreens[3]
 	for _, scale := range append([]float32{1}, textScales...) {
 		t.Run(fmt.Sprintf("%vx", scale), func(t *testing.T) {
@@ -362,21 +362,13 @@ func TestTextScaleCalendarNavigationShowsTheMonthAndSyncStatusWhole(t *testing.T
 			}
 			requireNotEllipsized(t, tt, month, textStyle{bold: true}, scale)
 
-			// The sync status is one phrase that wraps, not a label beside a
-			// column of its own.
-			var status string
+			// The header strip names the sync age nowhere: the sidebar no
+			// longer repeats it.
 			for _, text := range tt.Texts() {
-				if text == "Updated" {
-					t.Errorf("the sync status is split: %q is a text of its own", text)
-				}
-				if strings.HasPrefix(text, "Updated ") {
-					status = text
+				if strings.HasPrefix(text, "Updated") {
+					t.Errorf("the sidebar still shows a sync age: %q", text)
 				}
 			}
-			if status == "" {
-				t.Fatalf("want the sync status as one text starting with Updated, got texts %q", tt.Texts())
-			}
-			requireNotEllipsized(t, tt, status, textStyle{caption: true}, scale)
 		})
 	}
 }
@@ -458,7 +450,8 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		got, ok := textBox(tt, text)
 		// A text at the edge of the window is cut by scrolling, not by its
 		// box.
-		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) || cutByDialogScroll(tt, got) {
+		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) ||
+			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -583,6 +576,23 @@ func cutByNavigationScroll(tt *textScreenView, r ui.Rect) bool {
 	return ok &&
 		r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
 		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
+}
+
+// cutByAgendaScroll reports whether the box starts where the calendar's agenda
+// scrolls, which shows the row at its top edge in part instead of sizing it.
+func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
+	const slack = 0.5
+	for _, node := range tt.AccessAll() {
+		if node.Role != ui.RoleListBox || !strings.HasPrefix(node.Name, "Events this ") {
+			continue
+		}
+		region := node.Bounds
+		if r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
+			r.Y <= region.Y+slack && r.Y+r.H > region.Y {
+			return true
+		}
+	}
+	return false
 }
 
 // cutByDialogScroll reports whether the box ends where the Settings dialog's

@@ -142,8 +142,9 @@ func TestWeekGridAndRangeStartOnTheRegionsFirstWeekday(t *testing.T) {
 			if got, want := len(h.cal.Period().Days()), 7; got != want {
 				t.Fatalf("week has %d days, want %d", got, want)
 			}
-			if want := tc.weekRange + " · Times in UTC"; !h.hasLabel(want) {
-				t.Errorf("missing week range %q; texts=%q", want, h.tt.Texts())
+			title := h.mustHave(ui.RoleHeading, tc.weekRange)
+			if title.Description != "Times in UTC" {
+				t.Errorf("week range %q describes %q, want the zone its times are in", tc.weekRange, title.Description)
 			}
 			if !h.leftOf(tc.firstDay, tc.lastDay) {
 				t.Errorf("grid does not run from %q to %q", tc.firstDay, tc.lastDay)
@@ -228,7 +229,7 @@ func TestComposerPickersAgreeWithTheGrid(t *testing.T) {
 	for _, tc := range regionCases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := regionHarness(t, tc)
-			h.click("New event")
+			h.click("New event…")
 			if got := h.hasLabel("AM/PM"); got != tc.timeInputHasPeriod {
 				t.Errorf("time input shows AM/PM = %v, but the grid writes %q", got, tc.hourLabel)
 			}
