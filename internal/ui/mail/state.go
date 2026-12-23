@@ -54,6 +54,9 @@ type Options struct {
 	// CloseDrawer closes the drawer that may hold the navigation, before an
 	// action there opens something that takes the focus. Nil does nothing.
 	CloseDrawer func()
+	// Covered reports whether a dialog or drawer of the host covers the view in
+	// its main window. Nil means never.
+	Covered func() bool
 	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
 	// app rail can show its quiet dot. Nil does nothing.
 	SetUnread func(has bool)

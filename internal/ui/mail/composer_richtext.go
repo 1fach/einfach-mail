@@ -178,7 +178,7 @@ func (v *View) buildPlainBody(cs *composerState, label, placeholder string, disa
 		Label(label).
 		Style(s.Height(180)).
 		Disabled(disabled)
-	if cs.mode == composerReply || cs.mode == composerReplyAll {
+	if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
 		area.AutoFocus()
 	}
 	v.keepCaretAboveSignature(cs, area)
@@ -278,14 +278,16 @@ func (v *View) buildRichLinkRow(cs *composerState, doc *richtext.Document, disab
 	v.show(func() bool { return cs.linkOpen }, func() {
 		ui.Column().Key(fmt.Sprintf("mail-rich-link-row-%d", cs.session)).Style(s.Gap(theme.SpaceXXS)).Children(func() {
 			ui.Row().Style(s.Gap(theme.SpaceXS), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				ui.TextInput(cs.linkURL).
+				input := ui.TextInput(cs.linkURL).
 					Placeholder("https://example.com").
 					OnSubmit(apply).
 					Key(fmt.Sprintf("mail-rich-link-input-%d", cs.session)).
 					Label("Link address").
 					Style(s.Width(280)).
-					AutoFocus().
 					Disabled(disabled)
+				if v.composerMayFocus() {
+					input.AutoFocus()
+				}
 				ui.PrimaryButton("Apply").Key(fmt.Sprintf("mail-rich-link-apply-%d", cs.session)).
 					Disabled(disabled).
 					OnClick(apply)

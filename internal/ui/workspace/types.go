@@ -91,6 +91,9 @@ type FeatureViewArgs struct {
 	// to the caller. An action of the pane's navigation calls it before it
 	// opens something that takes the focus.
 	CloseDrawer func()
+	// Covered reports whether the Settings dialog or the drawer covers the
+	// pane, which then must not take the focus.
+	Covered func() bool
 	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
 	// header strip hosts it (see [SidebarToggleOwner]).
 	BuildSidebarToggle func()

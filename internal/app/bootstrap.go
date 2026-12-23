@@ -211,6 +211,7 @@ func newMailViewFactory(
 
 			BuildSidebarToggle: args.BuildSidebarToggle,
 			CloseDrawer:        args.CloseDrawer,
+			Covered:            args.Covered,
 			SetUnread:          args.SetUnread,
 			PopoutHost:         args.PopoutHost,
 		})

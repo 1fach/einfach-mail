@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	appaccount "einfach-mail/internal/application/account"
 	"einfach-mail/internal/application/applicationtest"
 	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	uicalendar "einfach-mail/internal/ui/calendar"
@@ -17,9 +19,31 @@ import (
 	uisettings "einfach-mail/internal/ui/settings"
 )
 
+// heldProvider serves one server draft and the provider version of an event,
+// once release is closed.
+type heldProvider struct {
+	*previewProvider
+	draft   domainmail.VersionedServerDraft
+	release chan struct{}
+}
+
+func (p heldProvider) LoadVersionedEvent(_ context.Context, event domaincalendar.Occurrence) (domaincalendar.VersionedEvent, error) {
+	<-p.release
+	version, err := domaincalendar.NewEventVersion("v1")
+	return domaincalendar.NewVersionedEvent(event, version), err
+}
+
+func (p heldProvider) LoadServerDraft(context.Context, domainshared.AccountID, domainshared.MessageID) (domainmail.VersionedServerDraft, error) {
+	<-p.release
+	return p.draft, nil
+}
+
+const heldDraftRow = "Ada Example <ada@example.test>. Held draft"
+
 // newPaneWorkspace shows the production Mail or Calendar view, over synthetic
-// mail that has a folder of its own, for an account that may manage folders.
-func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*Workspace, *ui.Tester) {
+// mail that has a folder and a draft of its own, for an account that may manage
+// folders. The draft and an event's version load once release is called.
+func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*Workspace, *ui.Tester, func()) {
 	t.Helper()
 	actions := []domainaccount.MailAction{
 		domainaccount.MailActionSend, domainaccount.MailActionSaveDraft,
@@ -41,8 +65,24 @@ func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*W
 	now := time.Now().UTC()
 	folders, messages, bodies := previewSeedMail(id, now)
 	folders = append(folders, applicationtest.Must(domainmail.NewFolder(
-		applicationtest.FolderRef(id, "folder-projects"), domainshared.None[domainmail.FolderReference](), "Projects")))
-	provider := &previewProvider{account: account, restores: true, seededAt: now, folders: folders, bodies: bodies}
+		applicationtest.FolderRef(id, "projects"), domainshared.None[domainmail.FolderReference](), "Projects")))
+	draftsFolder := applicationtest.FolderRef(id, "drafts")
+	draft := mustPreviewMessage(draftsFolder, "held-draft", "ada@example.test", "Ada Example", now,
+		domainmail.ReadStateRead, false, "Held draft", "Synthetic draft")
+	draft = domainmail.NewMessage(draft.Folder(), draft.ID(), draft.Metadata().WithIsDraft(domainshared.Some(true)))
+	messages[draftsFolder] = []domainmail.Message{draft}
+	content := applicationtest.Must(domainmail.NewDraftContent(
+		[]domainmail.Recipient{applicationtest.Must(domainmail.ParseRecipient("bob@example.test"))}, nil, nil,
+		"Held draft", domainmail.NewPlainTextBody("Synthetic draft"), domainshared.None[domainmail.Recipient]()))
+	release := make(chan struct{})
+	releaseDraft := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseDraft)
+	provider := heldProvider{
+		previewProvider: &previewProvider{account: account, restores: true, seededAt: now, folders: folders, bodies: bodies},
+		draft: applicationtest.Must(domainmail.NewVersionedServerDraft(
+			id, draft.ID(), applicationtest.Must(domainmail.NewDraftVersion("v1")), content)),
+		release: release,
+	}
 	sessions := appaccount.NewAccountSessionFactory(provider, &previewCacheFactory{
 		accountID: id,
 		cache:     newPreviewSessionCache(id, now, folders, messages, bodies),
@@ -63,6 +103,7 @@ func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*W
 				PostUI:             args.PostUI,
 				BuildSidebarToggle: args.BuildSidebarToggle,
 				CloseDrawer:        args.CloseDrawer,
+				Covered:            args.Covered,
 			})
 		},
 		CalendarViewFactory: func(args FeatureViewArgs) FeaturePane {
@@ -87,14 +128,19 @@ func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*W
 		ready = "Week grid"
 	}
 	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(ready) }, ready)
-	return w, tt
+	return w, tt, releaseDraft
 }
 
-// openDrawerAt opens the compact drawer and clicks each control in it, waiting
-// for a control that the pane is still loading.
+// openDrawerAt opens the compact drawer and clicks each control in it.
 func openDrawerAt(t *testing.T, tt *ui.Tester, clicks ...string) {
 	t.Helper()
-	for _, label := range append([]string{"Open navigation"}, clicks...) {
+	clickEach(t, tt, append([]string{"Open navigation"}, clicks...)...)
+}
+
+// clickEach clicks each control, waiting for one the pane is still loading.
+func clickEach(t *testing.T, tt *ui.Tester, labels ...string) {
+	t.Helper()
+	for _, label := range labels {
 		var err error
 		waitWorkspaceUntil(t, tt, func() bool {
 			err = tt.Click(label)
@@ -130,7 +176,7 @@ func requireFieldValue(t *testing.T, tt *ui.Tester, label, want string) {
 func TestNewMailFromTheDrawerClosesItAndTypesIntoTo(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
-	_, tt := newPaneWorkspace(t, DestinationMail, 640, 720)
+	_, tt, _ := newPaneWorkspace(t, DestinationMail, 640, 720)
 
 	openDrawerAt(t, tt, "New mail")
 
@@ -158,7 +204,7 @@ func TestDialogFromTheDrawerKeepsTheKeyboardWhenPressed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ui.TakeTurn(t)
-			_, tt := newPaneWorkspace(t, tc.dest, 640, 720)
+			_, tt, _ := newPaneWorkspace(t, tc.dest, 640, 720)
 
 			openDrawerAt(t, tt, tc.clicks...)
 
@@ -172,5 +218,47 @@ func TestDialogFromTheDrawerKeepsTheKeyboardWhenPressed(t *testing.T) {
 			tt.Type("typed")
 			requireFieldValue(t, tt, tc.field, "typed")
 		})
+	}
+}
+
+// MyGo's AutoFocus ignores an open modal, so a composer that is made while the
+// dialog or the drawer covers it must not ask for the focus. Resizing the
+// window makes it anew under the Settings dialog.
+func TestComposerRemadeUnderSettingsLeavesTheKeyboardThere(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt, _ := newPaneWorkspace(t, DestinationMail, 1280, 800)
+	clickEach(t, tt, "New mail", "Subject")
+	tt.Key(ui.Cmd, ui.KeyComma)
+	clickEach(t, tt, "Close settings")
+	tt.Frame()
+	if !tt.Focused("Subject") {
+		t.Fatal("closing Settings did not return the focus to Subject")
+	}
+	tt.Key(ui.Cmd, ui.KeyComma)
+	typeSignature(t, tt, "Synthetic ")
+
+	tt.Resize(640, 800)
+	tt.Frame()
+	tt.Type("Sender")
+
+	requireFieldValue(t, tt, "Signature", "Synthetic Sender")
+}
+
+func TestDraftArrivingUnderTheDrawerLeavesTheKeyboardThere(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt, releaseDraft := newPaneWorkspace(t, DestinationMail, 640, 720)
+	openDrawerAt(t, tt, "Drafts")
+	tt.Key(0, ui.KeyEscape)
+	clickEach(t, tt, heldDraftRow, "Edit draft")
+	openDrawerAt(t, tt)
+
+	releaseDraft()
+	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText("Discard draft") }, "the draft's composer")
+	tt.Frame()
+
+	if !tt.Focused("Close navigation") {
+		t.Error("the drawer lost the focus to the composer it covers")
 	}
 }

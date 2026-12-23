@@ -547,9 +547,17 @@ func pendingSendLines(pending domainmail.PendingSend) []pendingSendLine {
 	return lines
 }
 
+// composerMayFocus reports whether the composer may ask for the focus as it is
+// made. MyGo's AutoFocus ignores an open modal, so a composer made under one
+// would take the keyboard from it. A pop-out window is never covered.
+func (v *View) composerMayFocus() bool {
+	return v.composerWindow != nil || v.opts.Covered == nil || !ui.Untrack(v.opts.Covered)
+}
+
 func (v *View) buildComposerFormFields(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
+	autoFocus := v.composerMayFocus()
 	recipients := func(id, label string, multi bool) {
 		ui.Field(label, func() {
 			components.RecipientInput(components.RecipientInputSpec{
@@ -560,7 +568,7 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 				Suggestions: live(v, func() []components.RecipientSuggestion { return v.contactSuggestions }),
 				Multi:       multi,
 				Disabled:    disabled,
-				AutoFocus:   true,
+				AutoFocus:   autoFocus,
 			})
 		})
 		v.buildContactsNotice()

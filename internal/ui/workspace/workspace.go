@@ -401,6 +401,7 @@ func (w *Workspace) mountAccountPane(
 		SidebarCollapsed: func() bool { return w.mode() != components.NavExpanded },
 		ToggleSidebar:    w.ToggleSidebar,
 		CloseDrawer:      w.dismissDrawer,
+		Covered:          w.paneCovered,
 
 		BuildSidebarToggle: w.buildSidebarToggle,
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
@@ -714,6 +715,8 @@ func (w *Workspace) closeDrawerInWideWindow() {
 		}
 	})
 }
+
+func (w *Workspace) paneCovered() bool { return w.settingsShows() || w.drawerShows() }
 
 func (w *Workspace) drawerShows() bool {
 	return w.mode() == components.NavRail && w.drawerOpen && w.hasSidebar()
