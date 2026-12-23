@@ -317,7 +317,7 @@ func TestOccurrencePatchCarriesMeetingState(t *testing.T) {
 	redacttest.AssertHides(t, occurrence, "ada@example.test", "boss@example.test", "Boss")
 	redacttest.AssertHides(t, patch, "ada@example.test", "boss@example.test", "Boss")
 
-	// An omitted attendees key leaves the list; an empty list clears it.
+	// An omitted attendees key leaves the list. An empty list clears it.
 	var untouched calendar.OccurrencePatch
 	untouched.SetIsCancelled(true)
 	if err := untouched.ApplyTo(&occurrence); err != nil {
