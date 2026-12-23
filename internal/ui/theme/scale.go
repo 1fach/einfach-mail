@@ -24,6 +24,12 @@ func Scaled(px float32) float32 {
 	return px * Scale()
 }
 
+// Length returns [Scaled] of px as a function, for a style attribute that
+// follows the text size: s.Height(theme.Length(36)).
+func Length(px float32) func() float32 {
+	return func() float32 { return Scaled(px) }
+}
+
 // Caption is the size of secondary text: times, hints, previews.
 func Caption() float32 { return Scaled(fontCaption) }
 
