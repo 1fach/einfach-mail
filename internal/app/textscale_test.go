@@ -101,6 +101,12 @@ var textScreens = []textScreen{
 		clicks: []string{"Experimental"}, ready: "Translucent navigation pane", dialog: true},
 	{name: "mail-inbox-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other"}, ready: "Monthly product newsletter"},
+	{name: "mail-reader-more-menu", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Q4 release checklist", "More"}, ready: "Mark all as read", layer: true,
+		pageReady: "Load HTML"},
+	{name: "mail-folder-menu", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
+		clicks: []string{"Options for Inbox"}, ready: "Mark all as read", layer: true,
+		pageReady: "Q4 release checklist"},
 	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
 }

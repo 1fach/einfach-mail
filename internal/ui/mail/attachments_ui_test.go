@@ -179,9 +179,13 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 
 	// Opening msgNoAtt and msgUnknownAtt must NOT call ListMessageAttachments.
 	h.view.openMessage(msgNoAtt.ID())
-	waitMailUntil(t, tt, func() bool { return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgNoAtt.ID() }, "msgNoAtt opened")
+	waitMailUntil(t, tt, func() bool {
+		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgNoAtt.ID()
+	}, "msgNoAtt opened")
 	h.view.openMessage(msgUnknownAtt.ID())
-	waitMailUntil(t, tt, func() bool { return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgUnknownAtt.ID() }, "msgUnknownAtt opened")
+	waitMailUntil(t, tt, func() bool {
+		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgUnknownAtt.ID()
+	}, "msgUnknownAtt opened")
 	if countCalls(h, "ListMessageAttachments") != 0 {
 		t.Fatalf("ListMessageAttachments called %d times for non-true HasAttachments, want 0", countCalls(h, "ListMessageAttachments"))
 	}
@@ -291,7 +295,9 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 
 	// Pick attachment.
 	h.view.pickComposerAttachments()
-	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && len(h.view.composer.attachments) == 1 && !h.view.composer.attachPicking }, "file attached")
+	waitMailUntil(t, tt, func() bool {
+		return h.view.composer != nil && len(h.view.composer.attachments) == 1 && !h.view.composer.attachPicking
+	}, "file attached")
 	tt.Frame()
 
 	if h.view.canSaveDraft() {
@@ -308,7 +314,9 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	files.readErr = errors.New("permission denied")
 
 	h.view.submitComposer()
-	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && !h.view.composer.inFlight && h.view.composer.status == composerInvalidDraft }, "local read failure settled")
+	waitMailUntil(t, tt, func() bool {
+		return h.view.composer != nil && !h.view.composer.inFlight && h.view.composer.status == composerInvalidDraft
+	}, "local read failure settled")
 	if h.view.composer.validationErr != "An attached file could not be read. Nothing was sent. Remove or re-attach the file and try again." {
 		t.Fatalf("validationErr = %q, want local read failure message", h.view.composer.validationErr)
 	}
@@ -322,7 +330,9 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	// Fix local read and send -> succeeds with attachment.
 	files.readErr = nil
 	h.view.submitComposer()
-	waitMailUntil(t, tt, func() bool { return h.view.composer != nil && !h.view.composer.inFlight && h.view.composer.status == composerAccepted }, "send with attachment accepted")
+	waitMailUntil(t, tt, func() bool {
+		return h.view.composer != nil && !h.view.composer.inFlight && h.view.composer.status == composerAccepted
+	}, "send with attachment accepted")
 	sent := h.provider.SentAttachments()
 	if len(sent) != 1 || len(sent[0]) != 1 || sent[0][0].Name() != "doc.txt" {
 		t.Fatalf("unexpected sent attachments: %+v", sent)
