@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -134,6 +135,16 @@ func TestNotificationsSectionSelectsPrivateByDefaultAndSwitchesModes(t *testing.
 	private, ok := tt.AccessByRole(ui.RoleRadio, "Private")
 	if !ok || !private.Checked {
 		t.Fatalf("Private radio missing or unchecked (ok=%t); texts %q", ok, tt.Texts())
+	}
+
+	var order []string
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleRadio {
+			order = append(order, node.Name)
+		}
+	}
+	if want := []string{"Private", "Sender and subject", "Off"}; !slices.Equal(order, want) {
+		t.Fatalf("notification choices %q, want %q", order, want)
 	}
 
 	for _, step := range []struct {

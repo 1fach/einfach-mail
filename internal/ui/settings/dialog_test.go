@@ -153,6 +153,30 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 		t.Fatalf("right edge at %v, want the window's edge 1280", x2+w2)
 	}
 
+	// Drag the right edge far to the left: it stops at the least width.
+	rx, ry := x2+w2-3, y1+h1/2
+	tt.Press(rx, ry)
+	tt.Move(rx-400, ry)
+	tt.Move(rx-2000, ry)
+	tt.Release(rx-2000, ry)
+	tt.Frame()
+	x2b, _, w2b, _ := h.view.Frame()
+	if w2b != dialogMinWidth || x2b != x2 {
+		t.Fatalf("after pulling the right edge in the width is %v at x=%v, want %v anchored at the left edge %v", w2b, x2b, dialogMinWidth, x2)
+	}
+
+	// Widen it again to the window's edge so the left edge has room to shrink.
+	wx := x2b + w2b - 3
+	tt.Press(wx, ry)
+	tt.Move(wx+400, ry)
+	tt.Move(wx+2000, ry)
+	tt.Release(wx+2000, ry)
+	tt.Frame()
+	x2, _, w2, _ = h.view.Frame()
+	if x2+w2 != 1280 {
+		t.Fatalf("right edge at %v after widening, want the window's edge 1280", x2+w2)
+	}
+
 	// Drag the left edge far to the right: it stops at the least width.
 	lx, ly := x2+3, y1+h1/2
 	tt.Press(lx, ly)
@@ -193,6 +217,20 @@ func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 	x, y, w, hgt := h.view.Frame()
 	if x < 0 || y < 0 || x+w > 900 || y+hgt > 700 {
 		t.Fatalf("dialog %v,%v %vx%v leaves the 900x700 window", x, y, w, hgt)
+	}
+}
+
+func TestFrameStoresOnlyPlacementsInsideTheWindowAtLeastTheMinimumSize(t *testing.T) {
+	from := rect{200, 100, 600, 400}
+	var moved dialogFrame
+	moved.move(from, 5000, 5000, 1280, 800, 1)
+	if got := (rect{moved.x, moved.y, moved.w, moved.h}); got != (rect{680, 400, 600, 400}) {
+		t.Errorf("move past the corner stored %+v, want the dialog flush with the window's bottom right", got)
+	}
+	var shrunk dialogFrame
+	shrunk.resize(from, resizeEdges{right: true}, -5000, 0, 1280, 800, 1)
+	if shrunk.w != dialogMinWidth || shrunk.x != from.x {
+		t.Errorf("right edge pulled in stored x=%v w=%v, want x=%v w=%v", shrunk.x, shrunk.w, from.x, float32(dialogMinWidth))
 	}
 }
 

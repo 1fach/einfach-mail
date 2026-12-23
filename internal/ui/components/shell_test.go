@@ -243,6 +243,19 @@ func TestShellPaintsOpaqueContentOverATranslucentNavigation(t *testing.T) {
 	}
 }
 
+func TestShellSeparatesTheSidebarFromTheContentWithAHairline(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		p := theme.For(dark)
+		tt := ui.NewTesterWith((&shellApp{}).view, 1280, 800, ui.TesterOptions{Dark: dark})
+		img := tt.Image()
+		edge := int(RailWidth+ExpandedPaneWidth) - 1
+		line, inside := img.RGBAAt(edge, 600), img.RGBAAt(edge-12, 600)
+		if line == inside {
+			t.Errorf("dark=%v the sidebar's last column %+v matches its interior, want a hairline of %+v", dark, line, p.Divider)
+		}
+	}
+}
+
 func TestShellUsesTheThemesSurfaces(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := theme.For(dark)
