@@ -52,7 +52,6 @@ var (
 	Envelope          = register("Envelope", "envelope-simple.svg")
 	EnvelopeOpen      = register("EnvelopeOpen", "envelope-open.svg")
 	Exclamation       = register("Exclamation", "exclamation-mark.svg")
-	Eye               = register("Eye", "eye.svg")
 	Flag              = register("Flag", "flag.svg")
 	Flask             = register("Flask", "flask.svg")
 	Folder            = register("Folder", "folder.svg")

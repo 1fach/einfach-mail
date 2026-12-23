@@ -10,6 +10,8 @@
 // folder of https://phosphoricons.com/assets/phosphor-icons.zip, whose SHA-256
 // is d4dabb1e4c5aeb67ed67d9dc3f47d8b9e7c57cff37d9c35da75a1fc17eaa11ea. The
 // flat files of the two sources are byte-identical for every icon both ship.
+// The attachment viewer's image, table, corners-out and arrow-clockwise icons
+// came from the 2.1.1 tarball.
 // Phosphor has no folder-move glyph, so FolderMove is "folders.svg". Phosphor
 // Icons is MIT licensed, and assets/LICENSE is its license text. Only the icons the
 // interface uses are vendored.
