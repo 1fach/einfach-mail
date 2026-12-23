@@ -11,9 +11,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// newTester shows view in a window. When the test ends it checks that nothing
-// the window ran read a signal untracked, made an effect that follows nothing or
-// wrote a signal in a binding.
+// newTester also checks, when the test ends, that nothing the window ran read a
+// signal untracked, made an effect that follows nothing or wrote a signal in a
+// binding.
 func newTester(t *testing.T, view func(), width, height float32, options ...ui.TesterOptions) *ui.Tester {
 	t.Helper()
 	var chosen ui.TesterOptions
@@ -39,8 +39,7 @@ func installTheme() {
 	theme.Install(components.Fixed(theme.AppearanceSystem), components.Fixed(false))
 }
 
-// menuEntries returns the items and the separators of the menu shown. The
-// window draws its menus.
+// menuEntries reads the menu the window draws itself.
 func menuEntries(tt *ui.Tester) []ui.AccessInfo {
 	var panel ui.Rect
 	var entries []ui.AccessInfo
@@ -59,8 +58,7 @@ func menuEntries(tt *ui.Tester) []ui.AccessInfo {
 	return entries
 }
 
-// shownMenu returns the labels of the items of the menu shown, "-" for a
-// separator, or nil while none shows.
+// shownMenu writes a separator as "-" and returns nil while no menu shows.
 func shownMenu(tt *ui.Tester) []string {
 	var labels []string
 	for _, item := range menuEntries(tt) {
@@ -73,8 +71,6 @@ func shownMenu(tt *ui.Tester) []string {
 	return labels
 }
 
-// chooseMenuItem clicks the item labeled label of the menu shown. It returns an
-// error when there is no such item, or it is disabled.
 func chooseMenuItem(tt *ui.Tester, label string) error {
 	tt.Frame()
 	for _, item := range menuEntries(tt) {

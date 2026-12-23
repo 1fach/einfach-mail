@@ -8,8 +8,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SelectedLocalFile is a local file chosen by the user for attaching to an outgoing message.
-// Every fmt verb prints a redacted placeholder so file paths and names never reach logs.
+// SelectedLocalFile is a file the user chose to attach. Every fmt verb prints
+// it redacted, so file paths and names never reach logs.
 type SelectedLocalFile struct {
 	Path        string
 	Name        string
@@ -23,8 +23,8 @@ func (SelectedLocalFile) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "SelectedLocalFile("+domainshared.Redacted+")")
 }
 
-// AttachmentFiles bridges the Mail UI to native OS file pickers, safe local file
-// reads, atomic 0o600 writes, and file-manager/open-path actions.
+// AttachmentFiles is the Mail UI's native file access. Its writes are atomic,
+// with mode 0o600.
 type AttachmentFiles interface {
 	PickAttachments(ctx context.Context) ([]SelectedLocalFile, error)
 	ReadAttachment(ctx context.Context, path string, maxBytes int64) (domainmail.OutgoingAttachment, error)

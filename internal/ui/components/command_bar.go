@@ -8,28 +8,23 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// Command is one action on a [CommandBar].
 type Command struct {
-	// ID is unique among the bar's commands and keys the button. The
-	// Shortcut, Secondary and Focus of an ID never change.
-	ID string
-	// Label is the button text and its accessible name.
+	// ID is unique among the bar's commands. The Shortcut, Secondary and Focus
+	// of an ID never change.
+	ID    string
 	Label string
 	Icon  *ui.SVG
-	// Tooltip replaces the label as the tooltip. When the command has a
-	// Shortcut its text is added.
+	// Tooltip replaces the label as the tooltip. The Shortcut text is still
+	// added.
 	Tooltip string
-	// Shortcut runs OnClick from anywhere in the window while the command
-	// is enabled, and is announced to assistive technology.
+	// Shortcut runs OnClick from anywhere in the window while the command is
+	// enabled.
 	Shortcut Shortcut
 	Disabled bool
-	// Secondary commands move to the bar's overflow menu before primary
-	// ones when the bar is short of room.
+	// Secondary commands move to the overflow menu before primary ones.
 	Secondary bool
-	// Focus is an optional target owned by the caller.
-	Focus *FocusTarget
-	// OnClick runs when the command is activated.
-	OnClick func()
+	Focus     *FocusTarget
+	OnClick   func()
 }
 
 func (c Command) id() string { return c.ID }
@@ -41,27 +36,20 @@ func (c Command) tooltip() string {
 	return tooltipText(c.Tooltip, c.Shortcut)
 }
 
-// CommandBarSpec describes the actions of the open item as one row of ghost
-// buttons.
 type CommandBarSpec struct {
-	// ID keys the bar.
-	ID string
-	// Label names the toolbar for assistive technology.
+	ID       string
 	Label    string
 	Commands func() []Command
 }
 
-// CommandBar builds the commands as a toolbar: one tab stop, with Left, Right,
-// Home and End moving among the buttons. Commands that do not fit move into
-// an overflow menu from the end of the bar, so secondary commands are placed
-// last and leave first.
+// CommandBar is a MyGo toolbar: one tab stop with arrow-key movement. Commands
+// that do not fit leave from the end into an overflow menu.
 func CommandBar(spec CommandBarSpec) ui.Element {
 	return ui.Toolbar(func() {
 		eachItem(func() []Command { return primaryFirst(get(spec.Commands)) }, Command.id, commandButton)
 	}).Key(spec.ID).Label(spec.Label)
 }
 
-// primaryFirst returns the commands with the secondary ones after the others.
 func primaryFirst(commands []Command) []Command {
 	ordered := make([]Command, 0, len(commands))
 	for _, secondary := range []bool{false, true} {

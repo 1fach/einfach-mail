@@ -42,7 +42,6 @@ func TestListNavigationTarget(t *testing.T) {
 	}
 }
 
-// listApp is a listbox whose selection, focus and items live here.
 type listApp struct {
 	revision
 	items     []string
@@ -127,10 +126,10 @@ func TestListBoxArrowKeysMoveSelectionAndFocus(t *testing.T) {
 	}{
 		{ui.KeyDown, "Gamma"},
 		{ui.KeyDown, "Delta"},
-		{ui.KeyDown, "Delta"}, // stops at the end
+		{ui.KeyDown, "Delta"},
 		{ui.KeyUp, "Gamma"},
 		{ui.KeyHome, "Alpha"},
-		{ui.KeyUp, "Alpha"}, // stops at the start
+		{ui.KeyUp, "Alpha"},
 		{ui.KeyEnd, "Delta"},
 	}
 	for _, step := range steps {
@@ -251,7 +250,6 @@ func TestListOptionCustomFillReplacesTheUnselectedFills(t *testing.T) {
 	assertColor(t, "custom rest fill", pixelAt(tt, x, y), rest)
 	tt.MoveTo(ui.Point{X: x, Y: y})
 	assertColor(t, "custom hover fill", pixelAt(tt, x, y), hover)
-	// The selected option still uses the list's own active fill.
 	sb := mustRole(t, tt, ui.RoleListItem, "Beta").Bounds
 	assertColor(t, "selected fill", pixelAt(tt, sb.X+sb.W-8, sb.Y+sb.H/2), theme.Light().ListActive.Over(theme.Light().Content))
 }
@@ -262,8 +260,8 @@ func TestListOptionFocusRingStaysInsideTheRow(t *testing.T) {
 	_ = tt.Click("Before")
 	tt.Key(0, ui.KeyTab)
 	b := mustRole(t, tt, ui.RoleListItem, "Beta").Bounds
-	// The ring is drawn on the keyboard-focused row's inner edge, not outside
-	// it, where a clipping list would cut it off.
+	// The ring is drawn inside the row, where a clipping list cannot cut it
+	// off.
 	inside := pixelAt(tt, b.X+b.W/2, b.Y+1)
 	outside := pixelAt(tt, b.X+b.W/2, b.Y-2)
 	if !near(inside, theme.Light().Ring) {

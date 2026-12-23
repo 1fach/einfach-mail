@@ -19,7 +19,6 @@ import (
 const syncFailureWant = "Couldn't complete this mail request. Check your connection and try again. " +
 	"Cached mail from less than a minute ago."
 
-// alertNames returns the accessible names of the visible alerts.
 func alertNames(tt *ui.Tester) []string {
 	var names []string
 	for _, info := range tt.AccessAll() {
@@ -30,8 +29,8 @@ func alertNames(tt *ui.Tester) []string {
 	return names
 }
 
-// failSync puts the view in the state a failed sync leaves it in, with a
-// completed checkpoint so the cached-mail age is known.
+// failSync leaves a completed checkpoint, so the age of the cached mail is
+// known.
 func failSync(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 	t.Helper()
 	state, err := appmail.RestoreSyncState(appmail.SyncCheckpoint{
@@ -207,7 +206,6 @@ func countButtons(tt *ui.Tester, name string) int {
 	return n
 }
 
-// failFolderList makes the next folder switch fail to read its cached messages.
 func failFolderList(t *testing.T, h *mailTestHarness, tt *ui.Tester, err error) {
 	t.Helper()
 	h.cache.Fail("ListMessages", err)

@@ -32,8 +32,6 @@ type savedAttachmentInfo struct {
 	policy domainmail.AttachmentOpenPolicy
 }
 
-// loadOpenedMessageAttachments fetches attachment metadata on demand when the opened
-// message has HasAttachments() == Some(true). Results are guarded by openAttachGen.
 func (v *View) loadOpenedMessageAttachments() {
 	post := v.surfacePoster()
 	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil {
@@ -146,8 +144,9 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 			return
 		}
 
-		// Both the server-provided name and the user-chosen destination name must
-		// pass: renaming report.txt to report.sh at save time must not enable Open.
+		// Both the server-provided name and the user-chosen destination name
+		// must pass: renaming report.txt to report.sh at save time must not
+		// enable Open.
 		policy := domainmail.OpenPolicyBlocked
 		if domainmail.EvaluateAttachmentOpenPolicy(att.Name(), att.ContentType(), rawBytes) == domainmail.OpenPolicyConfirm &&
 			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
@@ -295,7 +294,6 @@ func (v *View) buildAttachmentsState(state attachmentListState) {
 	}
 }
 
-// savedAttachment returns where the attachment with the given ID was saved.
 func (v *View) savedAttachment(id string) (savedAttachmentInfo, bool) {
 	saved, ok := v.detail.savedAttachments[id]
 	return saved, ok
@@ -366,10 +364,9 @@ func (v *View) buildAttachmentActions(keyPrefix string, att domainmail.Attachmen
 	})
 }
 
-// buildAttachmentMenu fills the right-click menu of an attachment: Save as…,
-// then Open… and Show in folder once the file is saved. Open… appears only when
-// the saved file's open policy asks first, so a blocked type never offers it,
-// and choosing it asks for confirmation like the button does.
+// buildAttachmentMenu offers Open… only when the saved file's open policy asks
+// first, so a blocked type never offers it. Open… asks for confirmation, as the
+// button does.
 func (v *View) buildAttachmentMenu(m *ui.Menu, att domainmail.Attachment) {
 	filesReady := v.opts.AttachmentFiles != nil
 	m.Item("Save as…").

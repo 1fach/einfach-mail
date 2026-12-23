@@ -8,7 +8,6 @@ import (
 	s "github.com/egoist/mygo/style"
 )
 
-// eachColor calls fn with the matching colors of three values of one type.
 func eachColor(path string, got, light, dark reflect.Value, fn func(path string, got, light, dark s.Color)) {
 	if c, ok := got.Interface().(s.Color); ok {
 		fn(path, c, light.Interface().(s.Color), dark.Interface().(s.Color))

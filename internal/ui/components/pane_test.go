@@ -60,7 +60,6 @@ func TestPaneHeaderReadsTitleTagStatusAndActions(t *testing.T) {
 		t.Fatal("the status caption is not a status")
 	}
 	refresh := mustAccess(t, tt, "Refresh").Bounds
-	// Left to right: title, tag, status caption, actions.
 	if !(title.Bounds.X < tag.Bounds.X && tag.Bounds.X < caption.Bounds.X && caption.Bounds.X < refresh.X) {
 		t.Errorf("order wrong: title %v tag %v caption %v action %v",
 			title.Bounds.X, tag.Bounds.X, caption.Bounds.X, refresh.X)
@@ -107,7 +106,6 @@ func TestPaneHeaderIsOneRowHighAndSeparatedByAHairline(t *testing.T) {
 		p := theme.For(dark)
 		app := &paneApp{}
 		tt := newTester(t, app.view, 1000, 400, ui.TesterOptions{Dark: dark})
-		// The hairline is the header's bottom border.
 		assertColor(t, "hairline", pixelAt(tt, 500, paneHeaderHeight-1), p.Divider.Over(p.Content))
 		assertColor(t, "pane surface", pixelAt(tt, 500, paneHeaderHeight-10), p.Content)
 	}

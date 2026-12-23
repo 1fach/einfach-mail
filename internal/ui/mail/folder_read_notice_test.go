@@ -13,7 +13,6 @@ import (
 
 const folderReadConfirmedNotice = "The server confirmed the request for Inbox."
 
-// confirmFolderRead runs Mark all as read to a confirmed folder-level outcome.
 func confirmFolderRead(t *testing.T, h *mailTestHarness, tt *ui.Tester) {
 	t.Helper()
 	h.provider.MarkFolderFn = func() (appmail.MarkFolderReadReport, error) {

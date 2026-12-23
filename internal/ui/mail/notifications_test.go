@@ -59,7 +59,6 @@ func (f *fakeDesktopNotifier) last() appmail.NewMailNotification {
 	return f.notified[len(f.notified)-1]
 }
 
-// liveMode is a notification mode the test changes while the view runs.
 type liveMode struct {
 	mu   sync.Mutex
 	mode appmail.NotificationDetail
@@ -77,7 +76,6 @@ func (m *liveMode) set(mode appmail.NotificationDetail) {
 	m.mode = mode
 }
 
-// queueArrival queues one unread Inbox message from a named sender.
 func (h *mailTestHarness) queueArrival(link, idName, sender, subject string) {
 	from := applicationtest.Must(domainmail.NewMailbox(sender+"@example.test", domainshared.Some(sender)))
 	var patch domainmail.MessageMetadataPatch
@@ -95,7 +93,6 @@ func (h *mailTestHarness) queueArrival(link, idName, sender, subject string) {
 	}
 }
 
-// notifyHarness is a synced mail view wired to a fake notifier.
 func notifyHarness(t *testing.T, mode appmail.NotificationDetail) (*mailTestHarness, *ui.Tester, *fakeDesktopNotifier, *liveMode) {
 	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())
@@ -217,7 +214,8 @@ func TestNotificationDeliveryFailureAndSlowDesktopDoNotAffectSync(t *testing.T) 
 
 func TestPartialSyncFailureStillNotifiesCommittedInboxMail(t *testing.T) {
 	h, tt, notifier, _ := notifyHarness(t, appmail.NotificationPrivate)
-	// The harness lists the Inbox last; sync it first so a later folder can fail.
+	// The harness lists the Inbox last. Sync it first so a later folder can
+	// fail.
 	slices.Reverse(h.provider.Folders)
 	h.queueArrival("d2", "fresh", "Grace", "Hello")
 	h.provider.Deltas[h.deletedRef] = []applicationtest.DeltaStep{{Err: appshared.ErrServiceUnavailable}}

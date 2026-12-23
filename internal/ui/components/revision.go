@@ -14,11 +14,10 @@ type Revision struct {
 // a posted function, after the state changed.
 func (r *Revision) Bump() { r.n.Update(func(n uint64) uint64 { return n + 1 }) }
 
-// Follow makes the binding that calls it run again at each [Revision.Bump].
 func (r *Revision) Follow() { r.n.Get() }
 
-// Derive returns a value read from the state r stands for. What reads it runs
-// again only when the value differs, not at every bump. Make it once, in a view.
+// Derive's result reruns its readers only when the value differs, not at every
+// bump. Make it once, in a view.
 func Derive[T comparable](r *Revision, read func() T) *ui.Memo[T] {
 	return ui.NewMemo(func() T {
 		r.Follow()

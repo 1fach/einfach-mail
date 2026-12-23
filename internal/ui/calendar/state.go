@@ -17,7 +17,6 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// Options configures a Calendar view.
 type Options struct {
 	Account  appaccount.ConnectedAccount
 	Workflow *appcalendar.CalendarWorkflow
@@ -27,28 +26,24 @@ type Options struct {
 	// PostUI runs a function on the UI thread. When nil, the view queues
 	// updates and posts them to the window that shows it.
 	PostUI func(func())
-	// Clock is the local calendar; nil uses components.SystemClock.
-	Clock *components.LocalClock
-	// SkipInitialLoad starts idle without loading the period, for tests.
+	// Clock is the local calendar. Nil uses components.SystemClock.
+	Clock           *components.LocalClock
 	SkipInitialLoad bool
-	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
-	// header strip hosts it, so the title bar leaves its own out.
+	// BuildSidebarToggle builds the sidebar button. The header strip hosts it, so
+	// the title bar leaves its own out.
 	BuildSidebarToggle func()
 	// CloseDrawer closes the drawer that may hold the navigation, before an
 	// action there opens something that takes the focus. Nil does nothing.
 	CloseDrawer func()
 }
 
-// Layout is how the period is laid out.
 type Layout int
 
-// Period layouts, in switcher order.
 const (
 	LayoutGrid Layout = iota
 	LayoutAgenda
 )
 
-// loadStatus is the phase of loading and syncing the shown period.
 type loadStatus int
 
 const (
@@ -61,15 +56,14 @@ const (
 
 func (s loadStatus) active() bool { return s == statusLoadingCache || s == statusSyncing }
 
-// View is the Calendar feature pane. Its fields are owned by the UI thread and
-// change in commit, which rev tells the bindings about.
+// View is the Calendar feature pane. The UI thread owns its fields, which
+// change in commit, and rev tells the bindings.
 type View struct {
 	account           appaccount.ConnectedAccount
 	workflow          *appcalendar.CalendarWorkflow
 	requestPermission func(appaccount.PermissionRequest)
 	clock             components.LocalClock
-	// ownClock says Options gave the clock; without it the window's time
-	// counts, which a headless tester moves.
+	// Without ownClock the window's time counts, which a headless tester moves.
 	ownClock      bool
 	sidebarToggle func()
 	closeDrawer   func()
@@ -77,10 +71,9 @@ type View struct {
 	rev        components.Revision
 	committing int
 
-	// pendingToast is the status toast to show next. watchedComposer and
-	// watchedResponder are the dialogs the last commit saw, so one that
-	// closed after a confirmed write can say so. syncRequested says the sync
-	// that runs is one the person asked for.
+	// watchedComposer and watchedResponder are the dialogs the last commit saw, so
+	// one that closed after a confirmed write can say so. syncRequested marks a
+	// sync the person asked for.
 	pendingToast     *components.StatusToastSpec
 	watchedComposer  *composer
 	watchedResponder *responder
@@ -89,34 +82,29 @@ type View struct {
 	period    CalendarPeriod
 	miniMonth components.Date
 	layout    int // a Layout
-	// periodChoice is the PeriodKind of the shown period, bound to the period
-	// switcher.
+	// periodChoice is a PeriodKind.
 	periodChoice *ui.Signal[int]
 
-	// anchor is the date the person last chose, which the shown period
-	// contains. The period is derived from it, so switching between day,
-	// work week, week and month, or a change of the region's first weekday,
-	// shows the matching period without losing the date.
+	// anchor is the date the person last chose. The period derives from it, so a
+	// change of period kind or of first weekday keeps the date.
 	anchor components.Date
-	// hourCycle is the region's. regionRead says a build has read the region,
-	// and loadPending that the initial load waits for it, so the period that loads starts on the region's first weekday.
+	// loadPending holds the initial load until a build has read the region
+	// (regionRead), so that the period starts on the region's first weekday.
 	hourCycle   int
 	regionRead  bool
 	loadPending bool
 
 	events []domaincalendar.Occurrence
-	// calendars is the cached calendar list, primary first, and styles what
-	// each one's events show, by calendar key. syncedCalendars says which
-	// secondary calendars have synced this period. calendarVisible says which
-	// calendars show, and calendarBoxes holds their checkboxes.
+	// calendars is primary first. styles is keyed by calendar key. syncedCalendars
+	// holds the secondary calendars that have synced this period.
 	calendars       []domaincalendar.Calendar
 	styles          map[string]calendarStyle
 	syncedCalendars map[domaincalendar.CalendarID]bool
 	calendarVisible map[domaincalendar.CalendarID]bool
 	calendarBoxes   map[domaincalendar.CalendarID]*ui.Signal[bool]
-	// calendarWarn says a calendar did not refresh: the list, or a secondary
-	// calendar. cursorRejected says a secondary calendar's saved sync position
-	// was rejected, which a rebuild repairs.
+	// calendarWarn says the calendar list or a secondary calendar did not refresh.
+	// cursorRejected says a saved sync position was rejected, which a rebuild
+	// repairs.
 	calendarWarn    bool
 	cursorRejected  bool
 	pendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
@@ -127,11 +115,10 @@ type View struct {
 	selected        domainshared.Option[agendaKey]
 	composer        *composer
 	responder       *responder
-	// composerShown and responderShown are the dialogs that show.
-	composerShown  *ui.Signal[*composer]
-	responderShown *ui.Signal[*responder]
+	composerShown   *ui.Signal[*composer]
+	responderShown  *ui.Signal[*responder]
 
-	// requestID rejects results of loads the view no longer waits for;
+	// requestID rejects results of loads the view no longer waits for.
 	// composerID does the same for a dialog that was closed and reopened.
 	requestID   uint64
 	composerID  uint64
@@ -144,16 +131,14 @@ type View struct {
 	closed        bool
 
 	eventFocus components.FocusGroup[drawnKey]
-	// dayFocus holds the focus of the month grid's day headers.
-	dayFocus components.FocusGroup[components.Date]
-	// hoursScroll is the grid's hour scroll; hoursOpened says it was
-	// scrolled to the working day for the shown period.
+	dayFocus   components.FocusGroup[components.Date]
+	// hoursOpened says hoursScroll was scrolled to the working day for the shown
+	// period.
 	hoursScroll *ui.ScrollState
 	hoursOpened bool
 	// monthScroll keeps the month grid's scroll while its month changes.
 	monthScroll *ui.ScrollState
-	// moreListOpen holds, by day, whether that day's "+N more" list is open,
-	// which its popover also writes.
+	// moreListOpen is by day. Each day's popover also writes its signal.
 	moreListOpen map[components.Date]*ui.Signal[bool]
 
 	postUIFn func(func())
@@ -162,9 +147,8 @@ type View struct {
 	results  []func()
 }
 
-// NewView creates a Calendar view for the week containing today. Unless
-// SkipInitialLoad is set it loads that week on its first build, which is the
-// first time it can read the region's first weekday.
+// NewView loads the week containing today on its first build, the first time it
+// can read the region's first weekday, unless SkipInitialLoad is set.
 func NewView(opts Options) *View {
 	clock := components.SystemClock()
 	if opts.Clock != nil {
@@ -201,17 +185,12 @@ func NewView(opts Options) *View {
 	return v
 }
 
-// Period returns the shown period.
 func (v *View) Period() CalendarPeriod { return v.period }
 
-// Layout returns the layout of the period.
 func (v *View) Layout() Layout { return Layout(v.layout) }
 
-// SetLayout switches between the time grid and the agenda.
 func (v *View) SetLayout(layout Layout) { v.commit(func() { v.layout = int(layout) }) }
 
-// OwnsSidebarToggle reports that the header strip builds the sidebar toggle,
-// so the title bar leaves out its own.
 func (v *View) OwnsSidebarToggle() bool { return true }
 
 // CanNavigateAway reports whether the workspace may leave the calendar: not
@@ -220,7 +199,6 @@ func (v *View) CanNavigateAway() bool {
 	return (v.composer == nil || !v.composer.writeInFlight()) && (v.responder == nil || !v.responder.inFlight())
 }
 
-// Close cancels every workflow call the view started and drops their results.
 func (v *View) Close() {
 	if v.closed {
 		return
@@ -233,14 +211,12 @@ func (v *View) Close() {
 	v.mu.Unlock()
 }
 
-// capabilities returns the account's calendar capabilities.
 func (v *View) capabilities() domainaccount.CalendarCapabilities {
 	return v.account.Profile.Capabilities().Calendar()
 }
 
-// canReviewWritePermission reports whether the account has a permission review
-// flow to offer. The capability is the Graph incremental-consent review shared
-// with mail: one account-level reauthorization covers both scopes.
+// canReviewWritePermission relies on the Graph incremental-consent review
+// shared with mail: one account-level reauthorization covers both scopes.
 func (v *View) canReviewWritePermission() bool {
 	return v.account.Profile.Capabilities().CanReviewWritePermission() && v.requestPermission != nil
 }
@@ -249,7 +225,6 @@ func (v *View) supports(action domainaccount.CalendarAction) bool {
 	return v.capabilities().Supports(action)
 }
 
-// now is the current time: the clock of Options, or else the window's.
 func (v *View) now() time.Time {
 	if !v.ownClock && v.window != nil {
 		return v.window.Now()
@@ -257,12 +232,10 @@ func (v *View) now() time.Time {
 	return v.clock.Now()
 }
 
-// today returns the date that counts as today in the period's zone.
 func (v *View) today() components.Date {
 	return components.DateOf(v.now().In(v.period.Zone()))
 }
 
-// periodAgenda returns the shown period's events as the views show them.
 func (v *View) periodAgenda() periodAgenda {
 	agenda := buildPeriodAgenda(v.events, v.period, v.today(), v.hourCycle)
 	if v.showsCalendarNames() {
@@ -292,8 +265,6 @@ func (v *View) spawnIn(ctx context.Context, work func(ctx context.Context) func(
 	}()
 }
 
-// Refresh shows the cached period, then syncs it and shows the result. While
-// a write blocks every synced period, it syncs all of them.
 func (v *View) Refresh() {
 	if v.writeReadiness == appshared.CalendarAccountSyncRequired {
 		v.SyncWriteRequired()
@@ -302,15 +273,14 @@ func (v *View) Refresh() {
 	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).SyncView) })
 }
 
-// SyncWriteRequired shows the cached period, then syncs it and every other
-// synced period a write left marked, so event writes become available again.
+// SyncWriteRequired also syncs every other synced period a write left marked,
+// so event writes become available again.
 func (v *View) SyncWriteRequired() {
 	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).SyncWriteRequiredViews) })
 }
 
-// RebuildPeriod shows the cached period, then replaces it from a fresh server
-// scan. It is offered when the server rejected the period's saved sync
-// position.
+// RebuildPeriod replaces the cached period from a fresh server scan. It is
+// offered when the server rejected the period's saved sync position.
 func (v *View) RebuildPeriod() {
 	v.commit(func() { v.refresh((*appcalendar.CalendarWorkflow).RebuildView) })
 }
@@ -337,8 +307,6 @@ func (v *View) refresh(
 	})
 }
 
-// beginRefresh marks the view as loading and returns what the request needs: a
-// context that stopRefresh cancels, the request id, and the period's view.
 func (v *View) beginRefresh() (context.Context, uint64, domaincalendar.ViewReference, *appcalendar.CalendarWorkflow) {
 	v.status, v.statusErr = statusLoadingCache, nil
 	v.requestID++
@@ -347,7 +315,6 @@ func (v *View) beginRefresh() (context.Context, uint64, domaincalendar.ViewRefer
 	return ctx, v.requestID, v.period.View(), v.workflow
 }
 
-// showCached shows the saved events while the sync runs.
 func (v *View) showCached(id uint64, snapshot appcalendar.Snapshot) {
 	if v.closed || id != v.requestID {
 		return
@@ -356,8 +323,6 @@ func (v *View) showCached(id uint64, snapshot appcalendar.Snapshot) {
 	v.status = statusSyncing
 }
 
-// finishRefresh applies the snapshot read after the sync. A failed sync still
-// shows the cached events with its error.
 func (v *View) finishRefresh(id uint64, snapshot appcalendar.Snapshot, loadErr, syncErr error) {
 	if id != v.requestID {
 		return
@@ -375,7 +340,6 @@ func (v *View) finishRefresh(id uint64, snapshot appcalendar.Snapshot, loadErr, 
 	}
 }
 
-// reloadCachedView rereads the cache after an event write, without syncing.
 func (v *View) reloadCachedView() {
 	if v.status.active() || v.closed || v.workflow == nil {
 		return
@@ -397,7 +361,6 @@ func (v *View) reloadCachedView() {
 	})
 }
 
-// applySnapshot shows a snapshot and drops a selection whose event is gone.
 func (v *View) applySnapshot(snapshot appcalendar.Snapshot) {
 	v.events = snapshot.Events
 	v.applyCalendars(snapshot)
@@ -419,9 +382,6 @@ func (v *View) requireAccountSync() {
 	v.writeReadiness = appshared.CalendarAccountSyncRequired
 }
 
-// followRegion applies the window's region. A period whose weeks
-// start on another weekday than the region's is replaced by the period that
-// contains the anchor, which loads as any other period does.
 func (v *View) followRegion(region i18n.Region) {
 	v.hourCycle = region.HourCycle
 	first := !v.regionRead
@@ -444,8 +404,6 @@ func (v *View) followRegion(region i18n.Region) {
 	}
 }
 
-// showDate moves to the period of the shown kind that contains date and loads
-// it.
 func (v *View) showDate(date components.Date) {
 	period, ok := v.period.Containing(date, v.period.FirstWeekday())
 	if !ok {
@@ -455,7 +413,6 @@ func (v *View) showDate(date components.Date) {
 	v.showPeriod(period)
 }
 
-// SetPeriod shows the period of kind that contains the anchor date.
 func (v *View) SetPeriod(kind PeriodKind) {
 	v.commit(func() {
 		if period, ok := v.period.OfKind(kind, v.anchor); ok {
@@ -464,9 +421,8 @@ func (v *View) SetPeriod(kind PeriodKind) {
 	})
 }
 
-// showPeriod moves to period and loads it. Its events are not known yet, so
-// the shown ones, the selection and the open lists go, and writes wait for the
-// period's own sync.
+// showPeriod drops the shown events, selection and open lists, and writes wait
+// for the new period's own sync.
 func (v *View) showPeriod(period CalendarPeriod) {
 	if period.Kind() == v.period.Kind() && period.Start() == v.period.Start() {
 		return
@@ -486,7 +442,6 @@ func (v *View) showPeriod(period CalendarPeriod) {
 	v.Refresh()
 }
 
-// moreOpen returns the open state of date's "+N more" list.
 func (v *View) moreOpen(date components.Date) *ui.Signal[bool] {
 	open, ok := v.moreListOpen[date]
 	if !ok {
@@ -496,14 +451,12 @@ func (v *View) moreOpen(date components.Date) *ui.Signal[bool] {
 	return open
 }
 
-// closeMore closes date's "+N more" list, which a day that fits has none of.
 func (v *View) closeMore(date components.Date) {
 	if open, ok := v.moreListOpen[date]; ok {
 		open.Set(false)
 	}
 }
 
-// stopRefresh cancels the running refresh, if any.
 func (v *View) stopRefresh() {
 	if v.refreshCancel != nil {
 		v.refreshCancel()
@@ -511,7 +464,6 @@ func (v *View) stopRefresh() {
 	}
 }
 
-// showDay opens the day: the month grid's way to drill down to a date.
 func (v *View) showDay(day components.Date) {
 	v.commit(func() {
 		v.anchor = day
@@ -519,8 +471,6 @@ func (v *View) showDay(day components.Date) {
 	})
 }
 
-// moveToDay moves the month grid's anchor, and its focus, to day. A day the
-// grid pads in from a neighboring month shows that month.
 func (v *View) moveToDay(day components.Date) {
 	if !v.period.Contains(day) {
 		// The grid that shows day is about to be made: it takes a new target,
@@ -537,17 +487,13 @@ func (v *View) moveToDay(day components.Date) {
 	v.dayFocus.Focus(day)
 }
 
-// ShowDate shows the period containing date.
 func (v *View) ShowDate(date components.Date) { v.commit(func() { v.showDate(date) }) }
 
-// ShowToday shows the period containing today.
 func (v *View) ShowToday() { v.ShowDate(v.today()) }
 
-// ChangePeriod moves by periods of the shown kind, back for a negative count.
 func (v *View) ChangePeriod(count int) { v.ShowDate(v.period.Kind().shift(v.anchor, count)) }
 
-// showsToday reports whether the shown period is the one that contains today.
-// A work week on a weekend is the one just ended, so it shows today.
+// showsToday is true on a weekend for the work week just ended.
 func (v *View) showsToday() bool {
 	current, ok := v.period.Containing(v.today(), v.period.FirstWeekday())
 	return ok && current.Start() == v.period.Start()

@@ -16,12 +16,10 @@ import (
 )
 
 const (
-	// linkPreviewMaxPath is the most characters of a path, query and fragment
-	// the preview shows before it cuts the middle out.
+	// linkPreviewMaxPath is in characters, over the path, query and fragment.
 	linkPreviewMaxPath = 48
-	// linkPreviewMaxHost is the most characters of a host or address the
-	// preview shows. A longer one is cut at its start, so the registrable
-	// domain at its end stays whole.
+	// linkPreviewMaxHost is in characters. A longer host is cut at its start,
+	// so the registrable domain stays whole.
 	linkPreviewMaxHost = 48
 	linkPillHeight     = 30
 	linkPillMaxWidth   = 600
@@ -29,35 +27,29 @@ const (
 	linkPillInset      = 16
 )
 
-// LinkPreview is a link's destination split for display, as a browser's status
-// line shows it. The host is the part a reader must be able to trust, so it is
-// shown strong and its end is never cut; the rest is quiet and may be
-// shortened.
+// LinkPreview is a link's destination split for display. The host is what a
+// reader must be able to trust, so it is shown strong and its end is never cut.
 type LinkPreview struct {
-	// Scheme is "https://" or "mailto:".
 	Scheme string
-	// Host is the lower-case host and port of an https link, or the address
-	// of a mailto link. Past linkPreviewMaxHost characters it is cut at its
-	// start, behind an ellipsis, so its end stays whole.
+	// Host is the lower-case host and port, or the mailto address, cut at its
+	// start past linkPreviewMaxHost.
 	Host string
-	// Path is the path, query and fragment, cut in the middle past
-	// linkPreviewMaxPath characters so its last segment stays readable.
+	// Path includes the query and fragment. It is cut in the middle, so its
+	// last segment stays readable.
 	Path string
 }
 
-// String returns the preview as one line, as it reads.
 func (l LinkPreview) String() string {
 	return l.Scheme + l.Host + l.Path
 }
 
-// FormatLinkPreview splits a link for display. It reports false for anything
-// but an https or a mailto destination, and for a link whose host or address
-// holds a character that could disguise it: a control character, a space, an
-// invisible or bidirectional formatting character, or a non-ASCII host, which
-// would need to show as punycode to be told apart from a look-alike. It also
-// refuses an https link with user info, an empty host or a bad port, as the
-// app's own link policy does, so the preview never shows a destination the
-// app will not open.
+// FormatLinkPreview reports false for anything but an https or mailto
+// destination, and for a host or address that could disguise itself with a
+// control character, a space, an invisible or bidirectional formatting
+// character, or a non-ASCII host, which would need to show as punycode to be
+// told apart from a look-alike. It also refuses an https link with user info,
+// an empty host or a bad port, as the app's link policy does, so a preview
+// never shows a destination the app will not open.
 func FormatLinkPreview(raw string) (LinkPreview, bool) {
 	if raw == "" || !isPlainLink(raw) {
 		return LinkPreview{}, false
@@ -94,8 +86,6 @@ func formatHTTPS(u *url.URL) (LinkPreview, bool) {
 	}, true
 }
 
-// validHTTPSHost reports whether u names a host the preview can show: a
-// non-empty ASCII host, with no port or a port from 1 to 65535.
 func validHTTPSHost(u *url.URL) bool {
 	if u.Hostname() == "" || !isASCII(u.Host) || strings.HasSuffix(u.Host, ":") {
 		return false
@@ -121,8 +111,6 @@ func formatMailto(raw string) (LinkPreview, bool) {
 	return link, true
 }
 
-// isPlainLink reports whether s holds no space, control or invisible
-// formatting character.
 func isPlainLink(s string) bool {
 	for _, r := range s {
 		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
@@ -141,9 +129,8 @@ func isASCII(s string) bool {
 	return true
 }
 
-// truncateMiddle cuts the middle of s to an ellipsis when it is longer than
-// limit characters, keeping about a third of the rest at its start and the
-// remainder at its end, where the file name or the last query value sits.
+// truncateMiddle keeps more of the end, where the file name or last query value
+// sits.
 func truncateMiddle(s string, limit int) string {
 	runes := []rune(s)
 	if len(runes) <= limit {
@@ -154,8 +141,7 @@ func truncateMiddle(s string, limit int) string {
 	return string(runes[:head]) + "…" + string(runes[len(runes)-(keep-head):])
 }
 
-// truncateStart cuts the start of s to an ellipsis when it is longer than limit
-// characters, keeping the end, where a host's registrable domain sits.
+// truncateStart keeps the end, where a host's registrable domain sits.
 func truncateStart(s string, limit int) string {
 	runes := []rune(s)
 	if len(runes) <= limit {
@@ -164,10 +150,8 @@ func truncateStart(s string, limit int) string {
 	return "…" + string(runes[len(runes)-(limit-1):])
 }
 
-// LinkStatusPill builds the frosted pill that shows where a link goes, at the
-// bottom left of the pane it is built in: a glyph, the quiet scheme, the host
-// in strong text and the quiet path. Build it as the last child of a pane while
-// a link is hovered or focused, so it floats over the content.
+// LinkStatusPill floats at the bottom left of its pane. Build it as the pane's
+// last child while a link is hovered or focused.
 func LinkStatusPill(id string, link func() LinkPreview) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(id).
@@ -195,13 +179,9 @@ func (l LinkPreview) glyph() *ui.SVG {
 	return icons.Link
 }
 
-// linkDestination builds the text of a link. The scheme keeps its width and the
-// path yields first, so a long link never pushes the real host out of view. The
-// host and the path share a row that takes whatever the scheme leaves. The host
-// never shrinks, so the path gives up all the room it has before the host loses
-// any. It is capped at the row's width, though, so a host too wide even with no
-// path is cut at its start, never at its end, and its registrable domain stays
-// visible.
+// linkDestination never lets a long link push the real host out of view. The
+// path yields first. Only then is a host too wide for the row cut at its start,
+// so its registrable domain stays visible.
 func linkDestination(link func() LinkPreview) {
 	p := theme.Of()
 	line := s.Of(s.SingleLine(true), s.FontSize(theme.Caption))

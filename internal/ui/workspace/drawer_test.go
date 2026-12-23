@@ -19,8 +19,6 @@ import (
 	uisettings "einfach-mail/internal/ui/settings"
 )
 
-// heldProvider serves one server draft and the provider version of an event,
-// once release is closed.
 type heldProvider struct {
 	*previewProvider
 	draft   domainmail.VersionedServerDraft
@@ -40,9 +38,8 @@ func (p heldProvider) LoadServerDraft(context.Context, domainshared.AccountID, d
 
 const heldDraftRow = "Ada Example <ada@example.test>. Held draft"
 
-// newPaneWorkspace shows the production Mail or Calendar view, over synthetic
-// mail that has a folder and a draft of its own, for an account that may manage
-// folders. The draft and an event's version load once release is called.
+// newPaneWorkspace holds back the draft and the event's version until release
+// is called.
 func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*Workspace, *ui.Tester, func()) {
 	t.Helper()
 	actions := []domainaccount.MailAction{
@@ -131,13 +128,12 @@ func newPaneWorkspace(t *testing.T, dest Destination, width, height float32) (*W
 	return w, tt, releaseDraft
 }
 
-// openDrawerAt opens the compact drawer and clicks each control in it.
 func openDrawerAt(t *testing.T, tt *ui.Tester, clicks ...string) {
 	t.Helper()
 	clickEach(t, tt, append([]string{"Open navigation"}, clicks...)...)
 }
 
-// clickEach clicks each control, waiting for one the pane is still loading.
+// clickEach waits for a control the pane is still loading.
 func clickEach(t *testing.T, tt *ui.Tester, labels ...string) {
 	t.Helper()
 	for _, label := range labels {

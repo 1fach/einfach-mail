@@ -106,8 +106,6 @@ func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 	})
 }
 
-// buildHTMLBody builds an HTML body: the tools above it, and its text or, once
-// the user has loaded it, the rendered document.
 func (v *View) buildHTMLBody(sanitized appmail.SanitizedEmailHTML) {
 	ui.Column().Key("mail-message-html-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		v.buildHTMLTools(sanitized)
@@ -118,13 +116,10 @@ func (v *View) buildHTMLBody(sanitized appmail.SanitizedEmailHTML) {
 	})
 }
 
-// htmlRendered reports whether the reader shows the rendered document.
 func (v *View) htmlRendered() bool {
 	return v.detail.htmlState == htmlViewLoaded && v.detail.richHTML != nil && v.htmlRenderer() != nil
 }
 
-// buildHTMLTools renders the calm tinted banner above an HTML body: the view
-// notice, the view toggle button and the message links menu.
 func (v *View) buildHTMLTools(sanitized appmail.SanitizedEmailHTML) {
 	p := theme.Of()
 	ui.Row().Key("mail-message-html-tools").
@@ -146,7 +141,6 @@ func (v *View) buildHTMLTools(sanitized appmail.SanitizedEmailHTML) {
 		})
 }
 
-// buildHTMLToggle is the button between the text and the rendered document.
 func (v *View) buildHTMLToggle() {
 	ui.Button(live(v, func() string {
 		switch {
@@ -210,8 +204,6 @@ func (v *View) buildHTMLText(sanitized appmail.SanitizedEmailHTML) {
 	})
 }
 
-// buildRenderedHTML shows the web view the document was loaded into, and loads
-// the document again for each change between the light and the dark theme.
 func (v *View) buildRenderedHTML() {
 	reload := v.act(func() {
 		if v.htmlRendered() {
@@ -236,13 +228,12 @@ func (v *View) buildRenderedHTML() {
 		})
 }
 
-// maxLinkMenuLinks is how many links the menu lists; the application already
-// caps them, so this only keeps the menu bounded if that ever changes.
+// maxLinkMenuLinks only bounds the menu if the application's own link cap ever
+// changes.
 const maxLinkMenuLinks = 100
 
-// buildMessageLinksButton is the Links menu: each distinct destination in body
-// order, the host above the path cut in the middle. A choice opens the system
-// browser after the app's own link policy and ui.SafeToOpen allow it again.
+// buildMessageLinksButton checks a chosen link against the app's link policy
+// and ui.SafeToOpen again before it opens the system browser.
 func (v *View) buildMessageLinksButton(links []appmail.ExternalMessageLink, omitted bool) {
 	if len(links) > maxLinkMenuLinks {
 		links, omitted = links[:maxLinkMenuLinks], true
@@ -267,8 +258,6 @@ func (v *View) buildMessageLinksButton(links []appmail.ExternalMessageLink, omit
 		}), ui.PopoverMenuButtonOptions{Open: v.linksOpen})
 }
 
-// linkMenuLabels splits a link for its menu row: the host or address on top,
-// and below it the path cut in the middle, or "Email address" for a mailto.
 func linkMenuLabels(link appmail.ExternalMessageLink) (host, rest string) {
 	preview, ok := components.FormatLinkPreview(link.URL())
 	if !ok {
@@ -549,9 +538,8 @@ func parseListNode(n *nethtml.Node, ordered bool) []bodyBlock {
 	return items
 }
 
-// parseTableRow joins short cells into one "a  |  b" line. A row whose
-// cells hold block content is a layout row, so each cell renders as its
-// own vertical blocks instead.
+// parseTableRow joins short cells into one line. A row whose cells hold block
+// content is a layout row, so each cell renders as its own blocks.
 func parseTableRow(tr *nethtml.Node) []bodyBlock {
 	if nodeContainsBlockElement(tr) {
 		var blocks []bodyBlock
@@ -589,8 +577,6 @@ func parseTableRow(tr *nethtml.Node) []bodyBlock {
 	return []bodyBlock{{kind: blockParagraph, runs: runs}}
 }
 
-// nodeContainsBlockElement reports whether n has a block element at any
-// depth.
 func nodeContainsBlockElement(n *nethtml.Node) bool {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type != nethtml.ElementNode {

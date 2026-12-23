@@ -17,8 +17,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// inboxTab is the Inbox view the user chose: the server sorts Inbox mail into
-// Focused or Other, and a message it has not classified stays in Focused.
 type inboxTab int
 
 const (
@@ -47,8 +45,7 @@ func (t inboxTab) opposite() inboxTab {
 	return inboxTabOther
 }
 
-// holds reports whether a message with the given classification belongs to
-// the tab. An unclassified message is never hidden, so it counts as Focused.
+// holds counts an unclassified message as Focused, so it is never hidden.
 func (t inboxTab) holds(classification domainshared.Option[domainmail.InferenceClassification]) bool {
 	c, known := classification.Get()
 	if !known {
@@ -75,10 +72,8 @@ func (v *View) selectedFolderIsInbox() bool {
 	return false
 }
 
-// showingInboxTabs reports whether the list is split into Focused and Other.
-// The tabs need the capability, the Inbox, and at least one Inbox message the
-// server classified: Graph has no switch that says Focused Inbox is on, so a
-// classification is the only sign. Search results are never split.
+// showingInboxTabs needs a classified message, because Graph has no switch that
+// says Focused Inbox is on. Search results are never split.
 func (v *View) showingInboxTabs() bool {
 	if v.search.shown || !v.mailCaps().Supports(domainaccount.MailActionSetInferenceClassification) || !v.selectedFolderIsInbox() {
 		return false
@@ -86,8 +81,6 @@ func (v *View) showingInboxTabs() bool {
 	return v.inboxHasClassification()
 }
 
-// inboxHasClassification reports whether the server classified any cached
-// message of the folder on screen.
 func (v *View) inboxHasClassification() bool {
 	for _, m := range v.messages {
 		if m.Metadata().InferenceClassification().IsSome() {
@@ -159,8 +152,7 @@ func (v *View) inboxTabSpecs() []components.UnderlineTab {
 		messages := v.inboxTabMessages(tab)
 		unread := countUnread(messages)
 		specs = append(specs, components.UnderlineTab{
-			Label: tab.label(),
-			// A tab the user is not on says it holds mail they have not read.
+			Label:       tab.label(),
 			HasUnread:   tab != v.inboxTab && unread > 0,
 			Description: fmt.Sprintf("%s, %d unread", pluralMessages(len(messages)), unread),
 		})
@@ -168,8 +160,8 @@ func (v *View) inboxTabSpecs() []components.UnderlineTab {
 	return specs
 }
 
-// buildEmptyInboxTab says an Inbox tab is empty and offers the other one,
-// which always holds the mail, since the tabs show only when mail is classified.
+// buildEmptyInboxTab offers the other tab, which always holds the mail, since
+// the tabs show only when mail is classified.
 func (v *View) buildEmptyInboxTab(tab inboxTab) {
 	other := tab.opposite()
 	ui.Column().Key("mail-list-empty").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Children(func() {
@@ -194,7 +186,6 @@ func (v *View) patchCachedInferenceClassification(id domainshared.MessageID, cla
 	v.patchCachedMessage(id, patch)
 }
 
-// inferenceClassificationOf is the Focused or Other view a message sits in.
 func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.InferenceClassification {
 	if c, ok := v.cachedInferenceClassification(id); ok {
 		return c
@@ -202,7 +193,6 @@ func (v *View) inferenceClassificationOf(id domainshared.MessageID) domainmail.I
 	return domainmail.InferenceClassificationFocused
 }
 
-// buildInferenceClassificationBadge names the Inbox view of the opened message.
 func (v *View) buildInferenceClassificationBadge(id domainshared.MessageID) {
 	p := theme.Of()
 	v.show(func() bool {
@@ -219,8 +209,6 @@ func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
 		v.selectedFolderIsInbox() && v.selectedMessageIsCached(id)
 }
 
-// classificationCommands are the commands that move the opened message to the
-// other Inbox view, once or for every future message from its sender.
 func (v *View) classificationCommands(msgID domainshared.MessageID) []components.Command {
 	if !v.showsClassificationFor(msgID) {
 		return nil
@@ -273,9 +261,8 @@ func (v *View) senderCanBeReclassified() bool {
 	return err == nil
 }
 
-// updateSelectedInferenceClassification moves the opened Inbox message to
-// target, and with senderRule also saves a rule for its sender. It sends each
-// request once.
+// updateSelectedInferenceClassification sends each request once. With
+// senderRule it also saves a rule for the sender.
 func (v *View) updateSelectedInferenceClassification(target domainmail.InferenceClassification, senderRule bool) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() || v.selectedFolder == nil || v.workflow == nil {
 		return
@@ -314,8 +301,8 @@ func (v *View) updateSelectedInferenceClassification(target domainmail.Inference
 	}()
 }
 
-// classificationResult is what a Focused or Other write reported. moved is
-// true once the provider confirmed the message write.
+// classificationResult's moved is true once the provider confirmed the message
+// write.
 type classificationResult struct {
 	err       error
 	moved     bool
@@ -435,8 +422,6 @@ func classificationFailureMessage(name string, err error) string {
 	}
 }
 
-// buildClassificationCompleted replaces the reader once the opened message
-// left the tab the user is on.
 func (v *View) buildClassificationCompleted() {
 	done := v.detail
 	ui.Column().Key("message-classification-completed").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Role(ui.RoleStatus).Children(func() {

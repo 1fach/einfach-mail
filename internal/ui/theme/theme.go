@@ -5,9 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// UITheme returns a MyGo theme built from the light or the dark palette.
-// Widgets take their colors, corner radius, spacing unit, font size and focus
-// ring from it.
 func (p Palette) UITheme() *ui.Theme {
 	t := ui.LightTheme()
 	if p.dark {
@@ -41,10 +38,8 @@ func (p Palette) UITheme() *ui.Theme {
 	return t
 }
 
-// Appearance is whether the interface is light or dark.
 type Appearance int
 
-// Appearances of the interface. The zero value follows the system.
 const (
 	AppearanceSystem Appearance = iota
 	AppearanceLight
@@ -56,12 +51,9 @@ const (
 func IsDark() bool { return ui.Current().Theme().Dark }
 
 // Install gives the window the Hybrid theme and returns its tokens. Call it
-// once, at the top of the root view. The window then follows appearance, the
-// system's light or dark setting, the desktop's text size and translucent.
-//
-// While translucent is true and the window shows a vibrancy material, the root
-// is transparent so that the material shows behind the navigation surface.
-// Content panes stay opaque.
+// once, at the top of the root view. While translucent is true and the window
+// shows a vibrancy material, the root is transparent so the material shows
+// behind the navigation surface. Content panes stay opaque.
 func Install(appearance func() Appearance, translucent func() bool) Palette {
 	c := ui.Current()
 	ui.Effect(func() {
@@ -86,25 +78,21 @@ func Install(appearance func() Appearance, translucent func() bool) Palette {
 	return Of()
 }
 
-// Translucent reports whether the navigation surface should let the window's
-// vibrancy material show: the user enabled it and the window has a material.
-// Read it in a binding, which follows the material.
+// Translucent is true only when the user enabled it and the window has a
+// vibrancy material. Read it in a binding, which follows the material.
 func Translucent(enabled bool) bool {
 	return enabled && ui.Current().Vibrancy().Get()
 }
 
-// NavigationTint returns the navigation fill for a window that shows a vibrancy
-// material: the Navigation color at [NavigationTintOpacity], so the material
-// shows through while the text stays readable. Without a material use the
-// opaque Navigation field.
+// NavigationTint is the navigation fill over a vibrancy material: translucent
+// enough to show it while the text stays readable. Without a material use the
+// opaque Navigation.
 func (p Palette) NavigationTint() s.Color {
 	return p.Navigation.Alpha(NavigationTintOpacity)
 }
 
-// Tone is the meaning a status message carries.
 type Tone int
 
-// Tones of a status message.
 const (
 	ToneInfo Tone = iota
 	ToneSuccess
@@ -112,7 +100,6 @@ const (
 	ToneError
 )
 
-// String returns the lower-case name of the tone.
 func (t Tone) String() string {
 	switch t {
 	case ToneInfo:
@@ -128,20 +115,16 @@ func (t Tone) String() string {
 	}
 }
 
-// StatusColors are the colors of one status message.
 type StatusColors struct {
 	// Background is a light tint of the tone, drawn behind the message.
-	// It is translucent; composite it over the surface it sits on.
+	// It is translucent, so composite it over the surface it sits on.
 	Background s.Color
-	// Border and Icon are the full-strength tone.
-	Border s.Color
-	Icon   s.Color
+	Border     s.Color
+	Icon       s.Color
 	// Text is the primary text color, which keeps its contrast on the tint.
 	Text s.Color
 }
 
-// StatusColors returns the colors for tone. An unknown tone reads as
-// informational.
 func (p Palette) StatusColors(tone Tone) StatusColors {
 	status := p.Info
 	switch tone {

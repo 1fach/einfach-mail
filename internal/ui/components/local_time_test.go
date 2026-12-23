@@ -9,8 +9,8 @@ import (
 )
 
 var (
-	// zoneNewYork is UTC-5 in December, zoneKiritimati UTC+14, with no
-	// database lookup so the tests run on any machine.
+	// zoneNewYork is UTC-5 in December and zoneKiritimati UTC+14. Both are
+	// fixed, so the tests need no time zone database.
 	zoneNewYork    = time.FixedZone("EST", -5*3600)
 	zoneKiritimati = time.FixedZone("LINT", 14*3600)
 )
@@ -43,8 +43,6 @@ func TestClockTodayCrossesMidnightInItsOwnZone(t *testing.T) {
 }
 
 func TestInstantsFormatInTheLocalZone(t *testing.T) {
-	// 02:30 UTC on 4 December is the evening of 3 December in New York and
-	// the afternoon of 4 December in Kiritimati.
 	instant := utc(2026, 12, 4, 2, 30)
 	now := utc(2026, 12, 3, 20, 0)
 	tests := []struct {
@@ -92,9 +90,8 @@ func TestAllDayDatesNeverShiftWithTheZone(t *testing.T) {
 }
 
 func TestAllDayLabelsAreRelativeToTheClocksToday(t *testing.T) {
-	// 02:30 UTC on 4 December: today is 3 December in New York, but 4
-	// December in UTC, so the same all-day date reads differently by clock
-	// while the date itself stays the same.
+	// At this instant New York is still on 3 December while UTC is on 4
+	// December.
 	now := utc(2026, 12, 4, 2, 30)
 	dec3 := Date{2026, 12, 3}
 	if got := ClockAt(zoneNewYork, now).FormatAllDay(dec3); got != "Today" {

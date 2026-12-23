@@ -14,22 +14,21 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// canOpenComposer reports whether the dialog may open: writes need a synced
-// week, and a sync must not hold the view's reservation.
+// canOpenComposer requires a synced week, and no sync may hold the view's
+// reservation.
 func (v *View) canOpenComposer() bool {
 	return v.composer == nil && v.responder == nil && !v.status.active() && v.workflow != nil &&
 		v.writeReadiness == appshared.CalendarWriteReady
 }
 
-// canCreate reports whether the creation entry point is enabled. A saved
-// creation is resolved even without the create capability.
+// canCreate lets a saved creation be resolved even without the create
+// capability.
 func (v *View) canCreate() bool {
 	return (v.pendingCreation.IsSome() || v.supports(domainaccount.CalendarActionCreateEvent)) && v.canOpenComposer()
 }
 
-// newEventDay is the day a new event starts on: the first day of a week, as
-// the week always had, and the anchor in any other period, or the period's
-// first day when the anchor lies outside it, as a weekend does in a work week.
+// newEventDay falls back to the period's first day when the anchor lies
+// outside it, as a weekend does in a work week.
 func (v *View) newEventDay() components.Date {
 	if v.period.Kind() == PeriodWeek || !v.period.Contains(v.anchor) {
 		return v.period.Start()
@@ -37,7 +36,6 @@ func (v *View) newEventDay() components.Date {
 	return v.anchor
 }
 
-// OpenCreateComposer opens a new event, or the account's saved creation.
 func (v *View) OpenCreateComposer() {
 	v.commit(func() {
 		if !v.canCreate() {
@@ -52,12 +50,8 @@ func (v *View) OpenCreateComposer() {
 	})
 }
 
-// canOpenEvent reports whether the selected event action is available for
-// event: editing or deleting needs a capability, an all-day event also needs
-// the all-day capability, an event of a repeating series needs the
-// recurring capability, and an event with attendees needs the meeting
-// capability. An invitation from somebody else and a cancelled event are
-// answered or read, not edited.
+// canOpenEvent refuses an invitation from somebody else and a cancelled event:
+// they are answered or read, not edited.
 func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 	allDayOK := !event.Time().IsAllDay() || v.supports(domainaccount.CalendarActionWriteAllDayEvents)
 	recurringOK := !event.IsRecurring() || v.supports(domainaccount.CalendarActionWriteRecurringEvents)
@@ -67,9 +61,8 @@ func (v *View) canOpenEvent(event domaincalendar.Occurrence) bool {
 		(v.supports(domainaccount.CalendarActionUpdateEvent) || v.supports(domainaccount.CalendarActionDeleteEvent))
 }
 
-// OpenEventComposer loads event's provider version before showing, changing
-// or deleting it. An event of a repeating series first asks whether to change
-// only that occurrence or the whole series.
+// OpenEventComposer loads the provider version before showing, changing or
+// deleting an event.
 func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 	v.commit(func() {
 		if !v.canOpenEvent(event) {
@@ -90,8 +83,6 @@ func (v *View) OpenEventComposer(event domaincalendar.Occurrence) {
 	})
 }
 
-// chooseScope continues a repeating event's dialog with the part of the
-// series the person chose to change.
 func (v *View) chooseScope(scope composerScope) {
 	v.commit(func() {
 		c := v.composer
@@ -109,7 +100,6 @@ func (v *View) chooseScope(scope composerScope) {
 	})
 }
 
-// loadOccurrence loads event's provider version into the open dialog.
 func (v *View) loadOccurrence(event domaincalendar.Occurrence) {
 	v.checkOnlineMeetingSupport()
 	id, workflow, zone := v.composerID, v.workflow, v.period.Zone()
@@ -129,7 +119,6 @@ func (v *View) loadOccurrence(event domaincalendar.Occurrence) {
 	})
 }
 
-// loadSeries loads the provider version of the series c.source belongs to.
 func (v *View) loadSeries(c *composer) {
 	masterID, ok := c.source.SeriesMasterID().Get()
 	if !ok {
@@ -154,9 +143,7 @@ func (v *View) loadSeries(c *composer) {
 	})
 }
 
-// checkOnlineMeetingSupport asks whether the organization lets the person add
-// an online meeting. It runs only for an account that can write them, and it
-// changes nothing on the server.
+// checkOnlineMeetingSupport changes nothing on the server.
 func (v *View) checkOnlineMeetingSupport() {
 	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
 		return
@@ -177,7 +164,6 @@ func (v *View) openComposer(c *composer) {
 	v.composer = c
 }
 
-// composerFor returns the open composer when it is the one with id.
 func (v *View) composerFor(id uint64) *composer {
 	if v.composer == nil || v.composerID != id {
 		return nil
@@ -185,7 +171,6 @@ func (v *View) composerFor(id uint64) *composer {
 	return v.composer
 }
 
-// CloseComposer closes the dialog unless a write is in flight.
 func (v *View) CloseComposer() {
 	v.commit(func() {
 		if v.composer == nil || v.composer.writeInFlight() {
@@ -195,7 +180,6 @@ func (v *View) CloseComposer() {
 	})
 }
 
-// SubmitComposer runs the dialog's primary action.
 func (v *View) SubmitComposer() {
 	v.commit(func() {
 		c := v.composer
@@ -240,8 +224,8 @@ func (v *View) submitCreation(c *composer) {
 	})
 }
 
-// afterCreation shows what a creation left in the cache. A new series is
-// not in the cache until the period syncs, so it syncs instead.
+// afterCreation syncs after a new series, which is not in the cache until the
+// period syncs.
 func (v *View) afterCreation(outcome appcalendar.CreationOutcome) {
 	if outcome.NeedsSync {
 		v.SyncWriteRequired()
@@ -250,13 +234,11 @@ func (v *View) afterCreation(outcome appcalendar.CreationOutcome) {
 	v.reloadCachedView()
 }
 
-// pendingLookup is the account's saved creation read after a conflict.
 type pendingLookup struct {
 	pending domainshared.Option[domaincalendar.PendingEventCreation]
 	err     error
 }
 
-// loadConflictingCreation reads the saved creation that blocked a new one.
 func loadConflictingCreation(
 	ctx context.Context,
 	workflow *appcalendar.CalendarWorkflow,
@@ -270,7 +252,6 @@ func loadConflictingCreation(
 	return pendingLookup{pending: snapshot.PendingCreation, err: loadErr}
 }
 
-// applyCreation shows the outcome of a creation request.
 func (c *composer) applyCreation(outcome appcalendar.CreationOutcome, err error, conflict pendingLookup) {
 	switch {
 	case errors.Is(err, appcalendar.ErrCreationAlreadyPending):
@@ -283,8 +264,6 @@ func (c *composer) applyCreation(outcome appcalendar.CreationOutcome, err error,
 	}
 }
 
-// applyCreationOutcome shows the outcome of creating or recovering the
-// composer's saved creation.
 func (c *composer) applyCreationOutcome(outcome appcalendar.CreationOutcome, err error) {
 	switch {
 	case errors.Is(err, appcalendar.ErrCreationOutcomeUnknown):
@@ -302,8 +281,8 @@ func (c *composer) applyCreationOutcome(outcome appcalendar.CreationOutcome, err
 	}
 }
 
-// resolveConflict switches the dialog to the saved creation that blocked a
-// new one, so it is resolved before any other.
+// resolveConflict makes the blocking saved creation be resolved before any
+// other.
 func (c *composer) resolveConflict(conflict pendingLookup) {
 	pending, ok := conflict.pending.Get()
 	switch {
@@ -318,8 +297,8 @@ func (c *composer) resolveConflict(conflict pendingLookup) {
 	}
 }
 
-// creationWasNotDispatched reports a refusal before the creation was staged
-// or sent, which leaves the draft editable.
+// creationWasNotDispatched reports a refusal before the creation was staged or
+// sent, which leaves the draft editable.
 func creationWasNotDispatched(err error) bool {
 	return isCacheError(err) ||
 		errors.Is(err, appshared.ErrAccountMismatch) ||
@@ -328,8 +307,8 @@ func creationWasNotDispatched(err error) bool {
 		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
 }
 
-// checkPendingCreation asks the provider for the saved creation's outcome
-// without creating it again.
+// checkPendingCreation asks for the saved creation's outcome without creating
+// it again.
 func (v *View) checkPendingCreation(c *composer) {
 	c.phase, c.err = phaseChecking, nil
 	id, workflow, creation := v.composerID, v.workflow, c.creation
@@ -344,7 +323,6 @@ func (v *View) checkPendingCreation(c *composer) {
 	})
 }
 
-// discardRejectedCreation removes a creation the provider rejected.
 func (v *View) discardRejectedCreation(c *composer) {
 	c.phase, c.err = phaseDiscarding, nil
 	id, workflow, creation := v.composerID, v.workflow, c.creation
@@ -399,7 +377,6 @@ func (c *composer) applyUpdate(outcome appcalendar.UpdateOutcome, err error) {
 	}
 }
 
-// updateNeedsSync reports an update whose outcome the cache may not reflect.
 func updateNeedsSync(outcome appcalendar.UpdateOutcome, err error) bool {
 	if err == nil {
 		return outcome.CacheErr != nil
@@ -436,11 +413,10 @@ func (v *View) submitSeriesUpdate(c *composer) {
 	})
 }
 
-// ownAddresses returns the addresses the account's user is, which an event
-// cannot invite.
+// ownAddresses are the account user's addresses, which an event cannot invite.
 func (v *View) ownAddresses() []domainmail.Recipient { return v.account.Profile.VerifiedSenders() }
 
-// ConfirmInvites sends the invitations or updates the person confirmed, once.
+// ConfirmInvites sends the confirmed invitations or updates once.
 func (v *View) ConfirmInvites() {
 	v.commit(func() {
 		c := v.composer
@@ -453,7 +429,6 @@ func (v *View) ConfirmInvites() {
 	})
 }
 
-// RequestDelete asks to confirm deleting the loaded event.
 func (v *View) RequestDelete() {
 	v.commit(func() {
 		if c := v.composer; c != nil && c.canDelete(v.capabilities()) {
@@ -509,7 +484,6 @@ func (c *composer) applyDeletion(outcome appcalendar.DeletionOutcome, err error)
 	}
 }
 
-// deletionNeedsSync reports a deletion whose outcome the cache may not reflect.
 func deletionNeedsSync(outcome appcalendar.DeletionOutcome, err error) bool {
 	if err == nil {
 		return outcome.CacheErr != nil
@@ -519,8 +493,7 @@ func deletionNeedsSync(outcome appcalendar.DeletionOutcome, err error) bool {
 		errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired)
 }
 
-// afterEventWrite rereads the cache after an update or deletion and blocks
-// further writes when the outcome is uncertain.
+// afterEventWrite blocks further writes when the outcome is uncertain.
 func (v *View) afterEventWrite(syncRequired bool) {
 	v.reloadCachedView()
 	if syncRequired {
@@ -528,14 +501,12 @@ func (v *View) afterEventWrite(syncRequired bool) {
 	}
 }
 
-// ReviewWritePermission opens the account's calendar write permission review.
 func (v *View) ReviewWritePermission() {
 	if v.requestPermission != nil {
 		v.requestPermission(appaccount.PermissionCalendarReadWrite)
 	}
 }
 
-// selectedEvent returns the selected event's occurrence, if it is shown.
 func (v *View) selectedEvent(agenda periodAgenda) (displayEvent, bool) {
 	key, ok := v.selected.Get()
 	if !ok {
@@ -548,7 +519,6 @@ func (v *View) selectedEvent(agenda periodAgenda) (displayEvent, bool) {
 	return agenda.events[index], true
 }
 
-// drawnOf returns the name of the control that draws the event under key.
 func (v *View) drawnOf(key agendaKey) drawnKey {
 	agenda := v.periodAgenda()
 	if index := agenda.positionOf(key); index != components.NoSelection {
@@ -557,7 +527,6 @@ func (v *View) drawnOf(key agendaKey) drawnKey {
 	return drawnKey{agendaKey: key}
 }
 
-// selectEvent selects the event shown under key and moves focus to it.
 func (v *View) selectEvent(key agendaKey) {
 	v.commit(func() {
 		v.selected = domainshared.Some(key)
@@ -566,7 +535,6 @@ func (v *View) selectEvent(key agendaKey) {
 	})
 }
 
-// navigateEvents moves the selection through the period's flat order.
 func (v *View) navigateEvents(move components.ListNavigation) {
 	v.commit(func() {
 		agenda := v.periodAgenda()
@@ -582,7 +550,6 @@ func (v *View) navigateEvents(move components.ListNavigation) {
 	})
 }
 
-// openSelectedEvent opens the dialog for the selected event.
 func (v *View) openSelectedEvent() {
 	v.commit(func() {
 		selected, ok := v.selectedEvent(v.periodAgenda())

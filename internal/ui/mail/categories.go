@@ -21,8 +21,6 @@ import (
 )
 
 const (
-	// maxRowCategoryChips is how many category chips a list row shows before
-	// the rest fold into a +N badge.
 	maxRowCategoryChips = 2
 
 	categoriesDeniedNotice = "Category names and colors could not be read because mailbox settings access was not granted. " +
@@ -30,7 +28,6 @@ const (
 	categoriesFailedNotice = "Category names and colors could not be refreshed. Messages still show their categories."
 )
 
-// categoriesNoticeKind is what the last sync said about the category catalog.
 type categoriesNoticeKind int
 
 const (
@@ -39,7 +36,6 @@ const (
 	categoriesNoticeFailed
 )
 
-// categoryChoice is one line of the category picker.
 type categoryChoice struct {
 	name    domainmail.CategoryName
 	checked bool
@@ -47,7 +43,6 @@ type categoryChoice struct {
 	was bool
 }
 
-// categoryPickerState is the Categories dialog of one message.
 type categoryPickerState struct {
 	open      bool
 	folder    domainmail.FolderReference
@@ -74,9 +69,8 @@ func (s categoryPickerState) selected() []domainmail.CategoryName {
 	return names
 }
 
-// applyCategoriesReport records what a finished sync said about the catalog.
-// A sync that failed before it reached the catalog says nothing, so the last
-// note stays.
+// applyCategoriesReport keeps the last note when a sync failed before it
+// reached the catalog, because that sync says nothing about it.
 func (v *View) applyCategoriesReport(report appmail.SyncReport, syncErr error) {
 	if syncErr != nil {
 		return
@@ -95,8 +89,6 @@ func (v *View) categoriesNoticeVisible() bool {
 	return v.categoriesNotice != categoriesNoticeNone && v.mailCaps().Supports(domainaccount.MailActionSetCategories)
 }
 
-// categoriesNoticeBar says, without blocking anything, that category names and
-// colors could not be read.
 func (v *View) categoriesNoticeBar(id string) (components.InfoBarSpec, bool) {
 	message := categoriesFailedNotice
 	if v.categoriesNotice == categoriesNoticeDenied {
@@ -115,8 +107,8 @@ func (v *View) categoriesNoticeBar(id string) (components.InfoBarSpec, bool) {
 	return spec, v.categoriesNoticeVisible()
 }
 
-// categoriesOf returns the categories a message is known to have. It reports
-// false when they are not known, as for a message cached before categories.
+// categoriesOf reports false when the categories are not known, as for a
+// message cached before categories.
 func categoriesOf(msg domainmail.Message) ([]domainmail.CategoryName, bool) {
 	return msg.Metadata().Categories().Get()
 }
@@ -139,8 +131,6 @@ func (v *View) patchCachedCategories(id domainshared.MessageID, categories []dom
 	v.patchCachedMessage(id, patch)
 }
 
-// categoryColors returns the chip colors of a category: its catalog color, or
-// neutral colors when the catalog lacks it or gives it none.
 func (v *View) categoryColors(p theme.Palette, name domainmail.CategoryName) theme.CategoryColors {
 	for _, master := range v.categories {
 		if master.DisplayName().EqualFold(name) {
@@ -169,7 +159,6 @@ func categoryNames(names []domainmail.CategoryName) string {
 	return strings.Join(values, ", ")
 }
 
-// chipSet is the category chips a message shows, and how many more it has.
 type chipSet struct {
 	chips []components.CategoryChipSpec
 	more  int
@@ -179,7 +168,7 @@ func (c chipSet) equal(other chipSet) bool {
 	return c.more == other.more && slices.Equal(c.chips, other.chips)
 }
 
-// chips returns the chips for names, at most limit of them, or all for 0.
+// chips returns at most limit chips, or all of them for 0.
 func (v *View) chips(names []domainmail.CategoryName, limit int) chipSet {
 	shown := names
 	if limit > 0 && len(shown) > limit {
@@ -188,8 +177,6 @@ func (v *View) chips(names []domainmail.CategoryName, limit int) chipSet {
 	return chipSet{chips: v.categoryChipSpecs(theme.Of(), shown), more: len(names) - len(shown)}
 }
 
-// buildCategoryChips shows the chips, in a row of its own look, while there are
-// any. Chips are remade only when the categories or their colors change.
 func (v *View) buildCategoryChips(chips func() chipSet, row func() ui.Element) {
 	shown := ui.NewMemoFunc(live(v, chips), chipSet.equal)
 	ui.Show(func() bool { return len(shown.Get().chips) > 0 }, func() {
@@ -210,14 +197,12 @@ func (v *View) buildCategoryChips(chips func() chipSet, row func() ui.Element) {
 	})
 }
 
-// buildRowCategories shows up to two chips and a +N badge for the rest.
 func (v *View) buildRowCategories(names func() []domainmail.CategoryName) {
 	v.buildCategoryChips(func() chipSet { return v.chips(names(), maxRowCategoryChips) }, func() ui.Element {
 		return ui.Row().Style(s.Gap(theme.SpaceXS), s.Align(s.Center), s.Wrap(true), s.MinWidth(0))
 	})
 }
 
-// buildReaderCategories shows every category of the opened message.
 func (v *View) buildReaderCategories(id domainshared.MessageID) {
 	names := func() []domainmail.CategoryName {
 		known, _ := v.cachedCategories(id)
@@ -231,9 +216,9 @@ func (v *View) buildReaderCategories(id domainshared.MessageID) {
 	})
 }
 
-// categoriesCommands is the command that opens the category picker. The
-// command is disabled for a message whose categories are not known, because
-// applying a list would then replace categories the app never saw.
+// categoriesCommands disables the picker for a message whose categories are not
+// known, because applying a list would then replace categories the app never
+// saw.
 func (v *View) categoriesCommands(msgID domainshared.MessageID) []components.Command {
 	pending := v.categoryFeedback.kind == writePending && v.categoryFeedback.messageID == msgID
 	_, known := v.cachedCategories(msgID)
@@ -254,8 +239,8 @@ func (v *View) categoriesCommands(msgID domainshared.MessageID) []components.Com
 	}}
 }
 
-// openCategoryPicker lists the catalog, then the categories the message has
-// that the catalog lacks, so none of them is dropped by accident.
+// openCategoryPicker also lists the message's categories that the catalog
+// lacks, so none of them is dropped by accident.
 func (v *View) openCategoryPicker(msgID domainshared.MessageID) {
 	if v.selectedFolder == nil || v.messageUpdateInProgress() ||
 		!v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetCategories) {
@@ -337,8 +322,8 @@ func (v *View) buildCategoryPickerModal() {
 	})
 }
 
-// buildCategoryChoices builds a check box for each choice. The choices are fixed
-// while the picker is open.
+// buildCategoryChoices relies on the choices being fixed while the picker is
+// open.
 func (v *View) buildCategoryChoices(picker *categoryPickerState) {
 	p := theme.Of()
 	ui.ScrollView().Key("mail-category-picker-scroll").Style(s.MaxHeight(280)).Children(func() {
@@ -362,8 +347,8 @@ func (v *View) buildCategoryChoices(picker *categoryPickerState) {
 	})
 }
 
-// updateCategories replaces the categories of one cached message. The request
-// is sent once, and the folder's durable write marker is committed first.
+// updateCategories sends the request once, after the folder's durable write
+// marker is committed.
 func (v *View) updateCategories(folder domainmail.FolderReference, msgID domainshared.MessageID, names []domainmail.CategoryName) {
 	if v.workflow == nil || v.messageUpdateInProgress() || v.selectedFolder == nil || *v.selectedFolder != folder ||
 		!v.canUpdateMessageIn(folder, domainaccount.MailActionSetCategories) || !v.selectedMessageIsCached(msgID) {

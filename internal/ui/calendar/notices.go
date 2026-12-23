@@ -11,15 +11,9 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// Feedback comes in two tiers. What the person needs only to see goes to the
-// window's status toast (feedback.go). Whatever they must act on stays in a
-// banner here, with no close button and no timeout: a failed sync, a calendar
-// that did not refresh, the system time zone falling back to UTC, a write that
-// waits for a sync and a saved creation whose outcome is unknown. Loading is
-// quiet: the Sync glyph turns, and an empty period shows a spinner in place.
+// A banner here has no close button and no timeout, as the person must act on
+// what it says.
 
-// notices returns the persistent banners to show, in order. No banner is
-// returned while everything is fine, so the calendar draws no row for them.
 func (v *View) notices() []components.InfoBarSpec {
 	var specs []components.InfoBarSpec
 	if spec, ok := v.statusNotice(); ok {
@@ -40,7 +34,6 @@ func (v *View) notices() []components.InfoBarSpec {
 	return specs
 }
 
-// buildNotices builds the banners above the period, or nothing at all.
 func (v *View) buildNotices() {
 	specs := live(v, v.notices)
 	ui.Show(components.Derive(&v.rev, func() bool { return len(v.notices()) > 0 }), func() {
@@ -52,11 +45,8 @@ func (v *View) buildNotices() {
 	})
 }
 
-// hasWriteCapability reports whether the account can change events at all.
 func (v *View) hasWriteCapability() bool { return !v.capabilities().IsReadOnly() }
 
-// statusNotice is the failed sync. A rejected sync position offers a rebuild of
-// the period. A period that loads or is up to date has no banner.
 func (v *View) statusNotice() (components.InfoBarSpec, bool) {
 	if v.status != statusFailed {
 		return components.InfoBarSpec{}, false
@@ -71,8 +61,6 @@ func (v *View) statusNotice() (components.InfoBarSpec, bool) {
 	return spec, true
 }
 
-// calendarNotice says a calendar did not refresh, and offers a rebuild when a
-// saved sync position was rejected.
 func (v *View) calendarNotice() (components.InfoBarSpec, bool) {
 	if !v.calendarWarn || v.status.active() {
 		return components.InfoBarSpec{}, false
@@ -84,8 +72,6 @@ func (v *View) calendarNotice() (components.InfoBarSpec, bool) {
 	return spec, true
 }
 
-// writeReadinessNotice says writes wait for a sync, with the sync as its one
-// action. It stays while the account can write and no sync runs.
 func (v *View) writeReadinessNotice() (components.InfoBarSpec, bool) {
 	msg := writeReadinessMessage(v.writeReadiness, v.period.Kind())
 	if msg == "" || v.status.active() || !v.hasWriteCapability() {
@@ -97,8 +83,6 @@ func (v *View) writeReadinessNotice() (components.InfoBarSpec, bool) {
 	}, true
 }
 
-// pendingCreationNotice offers to resolve the account's saved creation, which
-// blocks new events until it is checked or cleared.
 func (v *View) pendingCreationNotice() (components.InfoBarSpec, bool) {
 	pending, ok := v.pendingCreation.Get()
 	if !ok {

@@ -14,8 +14,6 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// windowRenderer is the web view a fake pop-out window owns. It records that
-// the window destroyed it.
 type windowRenderer struct {
 	*fakeHTMLRenderer
 	mu     sync.Mutex
@@ -45,7 +43,6 @@ func (h *fakePopoutHost) OpenWindow(opts PopoutWindowOptions) (PopoutWindow, HTM
 	return w, w.renderer, nil
 }
 
-// open returns the windows that are still open.
 func (h *fakePopoutHost) open() []*fakePopoutWindow {
 	var open []*fakePopoutWindow
 	for _, w := range h.windows {
@@ -56,7 +53,6 @@ func (h *fakePopoutHost) open() []*fakePopoutWindow {
 	return open
 }
 
-// only returns the one open window, and fails when there is not exactly one.
 func (h *fakePopoutHost) only() *fakePopoutWindow {
 	h.t.Helper()
 	open := h.open()
@@ -94,7 +90,6 @@ func (w *fakePopoutWindow) finish() {
 	}
 }
 
-// userClose is the user closing the window: the view may veto it.
 func (w *fakePopoutWindow) userClose() {
 	if w.opts.OnCloseRequest != nil && !w.opts.OnCloseRequest() {
 		return
@@ -102,7 +97,6 @@ func (w *fakePopoutWindow) userClose() {
 	w.finish()
 }
 
-// fakeControls are the caption buttons of a fake window.
 type fakeControls struct{ w *fakePopoutWindow }
 
 func (c fakeControls) Minimize()         {}
@@ -110,8 +104,6 @@ func (c fakeControls) ToggleMaximize()   { c.w.maximized.Set(!c.w.maximized.Peek
 func (c fakeControls) IsMaximized() bool { return c.w.maximized.Get() }
 func (c fakeControls) Close()            { c.w.userClose() }
 
-// tester draws the window, as the desktop host does: the app's theme around the
-// view's content.
 func (w *fakePopoutWindow) tester() *ui.Tester {
 	if w.tt == nil {
 		controls := fakeControls{w}
@@ -125,7 +117,6 @@ func (w *fakePopoutWindow) tester() *ui.Tester {
 	return w.tt
 }
 
-// popoutHarness is a Mail view with a fake pop-out host and two messages.
 type popoutHarness struct {
 	*mailTestHarness
 	tt       *ui.Tester
@@ -138,8 +129,6 @@ const (
 	secondRow = "Bob <bob@example.test>. Second Topic"
 )
 
-// newPopoutHarness opens the first message of a rich-capable account, with a
-// pop-out host and an HTML renderer for the main window.
 func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	t.Helper()
 	h := newMailTestHarness(t, popoutCapabilities(), aliases...)
@@ -161,7 +150,6 @@ func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	return &popoutHarness{mailTestHarness: h, tt: tt, host: host, renderer: renderer}
 }
 
-// read opens the message of the row in the main window.
 func (h *popoutHarness) read(t *testing.T, row, id string) {
 	t.Helper()
 	if err := h.tt.Click(row); err != nil {
@@ -172,7 +160,6 @@ func (h *popoutHarness) read(t *testing.T, row, id string) {
 	}, "message "+id+" opened")
 }
 
-// click clicks a control of the window and runs the frames after it.
 func click(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	if err := tt.Click(label); err != nil {
@@ -186,7 +173,6 @@ func roleOf(tt *ui.Tester, role ui.AccessRole, name string) bool {
 	return ok
 }
 
-// fillComposer gives the open composer every kind of state a pop-out must keep.
 func fillComposer(t *testing.T, h *popoutHarness) *composerState {
 	t.Helper()
 	cs := h.view.composer
@@ -206,7 +192,6 @@ func fillComposer(t *testing.T, h *popoutHarness) *composerState {
 	return cs
 }
 
-// composerTexts is what the user can type or choose in a composer.
 type composerTexts struct{ to, cc, bcc, subject, body, from string }
 
 func composerTextsOf(cs *composerState) composerTexts {
@@ -225,8 +210,6 @@ func newOpenedDraft(t *testing.T, h *popoutHarness) domainmail.VersionedServerDr
 
 var errSyntheticWindow = errors.New("synthetic window failure")
 
-// popoutCapabilities is an account that writes everything the pop-out windows
-// act on: messages, rich drafts and permanent deletes.
 func popoutCapabilities() domainaccount.Capabilities {
 	var actions []domainaccount.MailAction
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {

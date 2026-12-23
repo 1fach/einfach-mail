@@ -19,7 +19,8 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// featurePaneContract mirrors workspace.FeaturePane structurally without importing workspace.
+// featurePaneContract mirrors workspace.FeaturePane without importing
+// workspace.
 type featurePaneContract interface {
 	BuildContent(mode func() components.NavigationMode)
 	BuildNavigation()
@@ -49,8 +50,6 @@ type mailTestHarness struct {
 	now        time.Time
 }
 
-// newMailTestHarness builds a view for ada@example.test. aliases are extra
-// addresses the account may send from.
 func newMailTestHarness(t *testing.T, caps domainaccount.Capabilities, aliases ...string) *mailTestHarness {
 	t.Helper()
 	accID := applicationtest.AccountID("mail-ui")
@@ -220,8 +219,6 @@ func makeTestMessage(
 	return domainmail.NewMessage(folder, id, meta)
 }
 
-// renderShell shows the view as the workspace does: the navigation beside the
-// content where the window is wide enough.
 func (h *mailTestHarness) renderShell() {
 	installTheme()
 	size := ui.Current().Size()
@@ -250,8 +247,7 @@ func waitMailUntil(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	waitMailUntilWithin(t, tt, 3*time.Second, cond, desc)
 }
 
-// waitMailUntilWithin is waitMailUntil with a caller-chosen deadline, for
-// waits that cover intrinsically slow background work such as sanitizing a
+// waitMailUntilWithin is for slow background work, such as sanitizing a
 // multi-megabyte body under the race detector.
 func waitMailUntilWithin(t *testing.T, tt *ui.Tester, timeout time.Duration, cond func() bool, desc string) {
 	t.Helper()
@@ -266,7 +262,7 @@ func waitMailUntilWithin(t *testing.T, tt *ui.Tester, timeout time.Duration, con
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
-// waitSynced starts the initial load when skipped and waits for sync to settle.
+// waitSynced also starts the initial load when it was skipped.
 func (h *mailTestHarness) waitSynced(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	if h.view.syncStatus == syncIdle && !h.view.syncTaskActive {
@@ -277,15 +273,14 @@ func (h *mailTestHarness) waitSynced(t *testing.T, tt *ui.Tester) {
 	}, "initial mail sync to finish")
 }
 
-// waitFolderOpened waits for the folder that was just picked to list its
-// messages. Until then its commands are disabled.
+// waitFolderOpened is needed because a picked folder's commands are disabled
+// until its messages are listed.
 func (h *mailTestHarness) waitFolderOpened(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	waitMailUntil(t, tt, func() bool { return h.view.listState == listReady }, "the picked folder to open")
 	tt.Frame()
 }
 
-// blockingMailCache wraps MailCache for testing in-flight cancellations or failures.
 type blockingMailProvider struct {
 	*applicationtest.MailProvider
 	syncStarted chan struct{}

@@ -19,10 +19,8 @@ import (
 	uisettings "einfach-mail/internal/ui/settings"
 )
 
-// PreviewScenario selects an offline synthetic workspace configuration.
 type PreviewScenario int
 
-// Supported offline preview scenarios.
 const (
 	PreviewStandard PreviewScenario = iota
 	PreviewFullAccess
@@ -31,7 +29,6 @@ const (
 	PreviewMailSyncRecovery
 )
 
-// PreviewOptions configures NewPreviewWorkspace.
 type PreviewOptions struct {
 	Scenario            PreviewScenario
 	InitialDestination  Destination
@@ -42,17 +39,15 @@ type PreviewOptions struct {
 	OnVibrancyChange    func(enabled bool)
 	PostUI              func(func())
 	// PopoutHost opens the Mail pane's pop-out windows. Nil leaves Pop out out.
-	PopoutHost uimail.PopoutWindowHost
-	// WindowControls run the title bar's caption buttons.
+	PopoutHost     uimail.PopoutWindowHost
 	WindowControls WindowControls
 	// Now is the instant the synthetic mail is seeded relative to. The zero
 	// value means the current time.
 	Now time.Time
 }
 
-// NewPreviewWorkspace constructs a self-contained offline Workspace backed by
-// synthetic in-memory domain/application fixtures for smoke tests and visual
-// previews without touching network, OS keychain, or persistence packages.
+// NewPreviewWorkspace is offline: it uses synthetic data and touches no
+// network, OS keychain or persistence package.
 func NewPreviewWorkspace(opts PreviewOptions) *Workspace {
 	account := previewAccount(opts.Scenario)
 	restores := opts.Scenario != PreviewDisconnected && opts.Scenario != PreviewExchangeForm
@@ -142,7 +137,6 @@ type previewProvider struct {
 	account  appaccount.ConnectedAccount
 	restores bool
 	failSync bool
-	// seededAt is the instant the synthetic calendar is built around.
 	seededAt time.Time
 	folders  []domainmail.Folder
 	bodies   map[domainshared.MessageID]domainmail.MessageBody
@@ -424,8 +418,8 @@ func (p *previewProvider) CalendarDeltaPage(context.Context, domaincalendar.View
 	return appcalendar.NewDeltaPageResponse(domaincalendar.NewDeltaPage(nil, domaincalendar.CompletedDeltaRound(link)), 0), nil
 }
 
-// CalendarOnlineMeetingSupport reports no online meetings: the preview account
-// cannot write events.
+// CalendarOnlineMeetingSupport is unsupported, as the preview account cannot
+// write events.
 func (p *previewProvider) CalendarOnlineMeetingSupport(context.Context, domainshared.AccountID) (domaincalendar.OnlineMeetingSupport, error) {
 	return domaincalendar.OnlineMeetingSupport{}, appshared.ErrUnsupportedOperation
 }
@@ -753,8 +747,8 @@ func (c *previewSessionCache) ListMessages(_ context.Context, folder domainmail.
 	return out, nil
 }
 
-// SearchMessages matches the subject, the sender and the preview of the
-// synthetic messages, ignoring case as the SQLite cache does (FoldSearchText), in the order they are seeded (newest first).
+// SearchMessages matches the subject, sender and preview, ignoring case as the
+// SQLite cache does (FoldSearchText), in seeded order, newest first.
 func (c *previewSessionCache) SearchMessages(_ context.Context, folder domainmail.FolderReference, query domainmail.SearchQuery, limit int) ([]domainmail.Message, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1166,8 +1160,6 @@ func withPreviewCategories(msg domainmail.Message, names ...string) domainmail.M
 	return domainmail.NewMessage(msg.Folder(), msg.ID(), msg.Metadata().WithCategories(domainshared.Some(categories)))
 }
 
-// previewMasterCategories is the synthetic category catalog the preview mailbox
-// has, in four of the preset colors.
 func previewMasterCategories() []domainmail.MasterCategory {
 	entry := func(id, name string, color domainmail.CategoryColor) domainmail.MasterCategory {
 		displayName, err := domainmail.ParseCategoryName(name)
@@ -1188,8 +1180,7 @@ func previewMasterCategories() []domainmail.MasterCategory {
 	}
 }
 
-// previewContacts is the synthetic address book the preview mailbox has. Every
-// address is on the reserved example.test domain.
+// previewContacts uses only the reserved example.test domain.
 func previewContacts() []domainmail.Contact {
 	entry := func(id, name string, addresses ...string) domainmail.Contact {
 		recipients := make([]domainmail.Recipient, 0, len(addresses))
@@ -1230,9 +1221,8 @@ func previewSeedMail(
 	deleted := mustPreviewFolder(accountID, "folder-deleted", "Deleted Items", domainmail.FolderKindDeletedItems, 0)
 	folders := []domainmail.Folder{inbox, drafts, sent, archive, junk, deleted}
 
-	// The messages sit on the local day they are named for, whatever the time
-	// of day: the "Today" ones between local midnight and now, "Yesterday"
-	// ones before it.
+	// The messages sit on the local day they are named for, whatever the time of
+	// day.
 	local := now.In(time.Local)
 	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.Local)
 	elapsed := local.Sub(midnight)
@@ -1296,29 +1286,23 @@ func previewSeedMail(
 		"Synthetic sent message for preview validation.",
 	)
 
-	// Show every attachment state: attachments with a follow-up flag, a known
-	// absence, attachments alone, and an unknown value (the sent message).
+	// The sent message keeps an unknown attachment value, so every state shows.
 	m1 = withPreviewAttachments(m1, domainshared.Some(true))
 	m2 = withPreviewAttachments(m2, domainshared.Some(false))
 	m3 = withPreviewAttachments(m3, domainshared.Some(true))
 
-	// Show importance beside the other indicators: high alone (no attachments or
-	// flag), high with attachments, and a normal message that shows no icon. The
-	// sent message keeps an unknown importance.
+	// Every importance state shows. The sent message keeps an unknown one.
 	m1 = withPreviewImportance(m1, domainmail.ImportanceNormal)
 	m2 = withPreviewImportance(m2, domainmail.ImportanceHigh)
 	m3 = withPreviewImportance(m3, domainmail.ImportanceHigh)
 
-	// The Inbox is split into Focused and Other: the first three messages are
-	// Focused and the newsletter is Other. It is read, so the Inbox unread count
-	// stays 2.
+	// The newsletter is the one message in Other. It is read, so the Inbox unread
+	// count stays 2.
 	m1 = withPreviewClassification(m1, domainmail.InferenceClassificationFocused)
 	m2 = withPreviewClassification(m2, domainmail.InferenceClassificationFocused)
 	m3 = withPreviewClassification(m3, domainmail.InferenceClassificationFocused)
 	m4Other = withPreviewClassification(m4Other, domainmail.InferenceClassificationOther)
 
-	// Two Inbox messages carry categories, so the list shows chips and the
-	// second one shows a +N badge beside them.
 	m1 = withPreviewCategories(m1, "Urgent", "Work", "Follow up")
 	m2 = withPreviewCategories(m2, "Finance")
 
@@ -1367,15 +1351,13 @@ func previewSeedMail(
 	return folders, messages, bodies
 }
 
-// previewWeekStart returns the Monday that starts the week containing seededAt.
 func previewWeekStart(seededAt time.Time) time.Time {
 	day := time.Date(seededAt.Year(), seededAt.Month(), seededAt.Day(), 0, 0, 0, 0, time.UTC)
 	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
 }
 
-// previewCalendarEventsForView returns the synthetic events that overlap view:
-// a busy week around seededAt, and a few events in the weeks before and after
-// it, so a day, work week, week or month each has something to show.
+// previewCalendarEventsForView also has events in the weeks around seededAt, so
+// a day, work week, week or month each has something to show.
 func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt time.Time) []domaincalendar.Occurrence {
 	start := previewWeekStart(seededAt)
 	tueStart := start.Add(24 * time.Hour)
@@ -1386,7 +1368,7 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 	}
 
 	// Tuesday holds five all-day events, past the grid's cap of three, so the
-	// preview shows the "+N more" control: these four and the offsite chip.
+	// preview shows "+N more".
 	events := []domaincalendar.Occurrence{
 		mustPreviewOccurrence(
 			view,
@@ -1493,8 +1475,6 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 	events = slices.DeleteFunc(events, func(event domaincalendar.Occurrence) bool {
 		return !event.Time().Overlaps(view.Range())
 	})
-	// Two events carry a reminder and an online meeting, so the details pane
-	// shows both.
 	for i, event := range events {
 		switch event.ID().Value() {
 		case "evt-preview-1":
@@ -1506,8 +1486,6 @@ func previewCalendarEventsForView(view domaincalendar.ViewReference, seededAt ti
 	return events
 }
 
-// previewStandup is one occurrence of the preview's repeating standup series,
-// so the details pane shows an event that repeats.
 func previewStandup(view domaincalendar.ViewReference, id string, start time.Time) domaincalendar.Occurrence {
 	occurrence := mustPreviewOccurrence(view, id, "Daily Sync", start, start.Add(15*time.Minute), false, domainshared.None[string]())
 	masterID, err := domainshared.NewEventID("preview-series-standup")
@@ -1521,7 +1499,6 @@ func previewStandup(view domaincalendar.ViewReference, id string, start time.Tim
 	return occurrence
 }
 
-// previewParticipant is a synthetic person at the reserved example.test domain.
 func previewParticipant(local, name string) domaincalendar.Participant {
 	address, err := domainmail.ParseRecipient(local + "@example.test")
 	if err != nil {
@@ -1530,7 +1507,6 @@ func previewParticipant(local, name string) domaincalendar.Participant {
 	return domaincalendar.NewParticipant(address, domainshared.Some(name))
 }
 
-// previewAttendee is a synthetic attendee who answered with status.
 func previewAttendee(
 	local, name string,
 	kind domaincalendar.AttendeeType,
@@ -1546,8 +1522,6 @@ func previewAttendee(
 	return attendee
 }
 
-// previewOrganizedMeeting is a meeting the signed-in user organizes, so the
-// details pane lists its attendees and their answers.
 func previewOrganizedMeeting(
 	view domaincalendar.ViewReference,
 	id, subject string,
@@ -1569,8 +1543,6 @@ func previewOrganizedMeeting(
 	return occurrence
 }
 
-// previewInvitation is a meeting someone else organizes and the signed-in user
-// has not answered, so the details pane offers the three answers.
 func previewInvitation(
 	view domaincalendar.ViewReference,
 	id, subject string,
@@ -1592,8 +1564,6 @@ func previewInvitation(
 	return occurrence
 }
 
-// withPreviewDetails gives event a reminder, and an online meeting when
-// provider is a defined provider.
 func withPreviewDetails(event domaincalendar.Occurrence, reminderMinutes int, provider domaincalendar.OnlineMeetingProvider) domaincalendar.Occurrence {
 	reminder, err := domaincalendar.NewReminder(reminderMinutes)
 	if err != nil {
@@ -1640,8 +1610,6 @@ func mustPreviewOccurrence(
 	return occ
 }
 
-// previewCalendars is the preview account's synthetic calendar list: its own
-// calendar, a team calendar it may edit, and a read-only holiday calendar.
 func previewCalendars(accountID domainshared.AccountID) []domaincalendar.Calendar {
 	newCalendar := func(id, name string, color domaincalendar.CalendarColor, primary, canEdit bool, order int) domaincalendar.Calendar {
 		calendarID, err := domaincalendar.NewCalendarID(id)
@@ -1664,7 +1632,6 @@ func previewCalendars(accountID domainshared.AccountID) []domaincalendar.Calenda
 	}
 }
 
-// previewEventsOfCalendar returns the events of the view's calendar.
 func previewEventsOfCalendar(view domaincalendar.ViewReference, seededAt time.Time) []domaincalendar.Occurrence {
 	id, secondary := view.CalendarID().Get()
 	if !secondary {
@@ -1694,12 +1661,10 @@ func previewEventsOfCalendar(view domaincalendar.ViewReference, seededAt time.Ti
 	})
 }
 
-// DeleteFolder implements [appmail.MailProvider]. The preview account cannot change folders.
 func (p *previewProvider) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
 	return appshared.ErrUnsupportedOperation
 }
 
-// EmptyFolderToDeletedItems implements [appmail.MailProvider]. The preview account cannot change folders.
 func (p *previewProvider) EmptyFolderToDeletedItems(
 	context.Context,
 	domainmail.FolderReference,

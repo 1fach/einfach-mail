@@ -15,9 +15,8 @@ import (
 	"einfach-mail/internal/ui/components"
 )
 
-// statusToastShown reports whether the window's status toast is up: it is the
-// only feedback with a Dismiss button. The inline banners of an uncertain write
-// have none.
+// statusToastShown relies on the status toast being the only feedback with a
+// Dismiss button. The inline banners of an uncertain write have none.
 func statusToastShown(tt *ui.Tester) bool {
 	_, ok := tt.AccessByRole(ui.RoleButton, "Dismiss")
 	return ok
@@ -115,8 +114,6 @@ func TestAnAttachmentErrorIsAnErrorToast(t *testing.T) {
 	waitMailUntil(t, tt, statusToastShownFn(tt), "an error toast after the download failed")
 }
 
-// The attachment row's menu offers only what can run: Open… waits for a saved
-// file whose policy allows it, and a blocked one offers only Show in folder.
 func TestAttachmentRowMenuOffersSaveThenOpenAndShowOnlyWhenTheySafelyApply(t *testing.T) {
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	rightClickRow := func() []string {
@@ -176,7 +173,6 @@ func TestAttachmentRowMenuOpenAsksForConfirmationBeforeAnythingOpens(t *testing.
 	}
 }
 
-// htmlLinksHarness opens a message whose body links to n distinct https hosts.
 func htmlLinksHarness(t *testing.T, n int) (*mailTestHarness, *ui.Tester) {
 	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())
@@ -246,7 +242,6 @@ func TestChoosingALinkOpensItOnlyThroughTheLinkPolicy(t *testing.T) {
 	}
 }
 
-// linkPillShown reports whether the status pill names the hovered link.
 func linkPillShown(tt *ui.Tester, host string) bool {
 	_, ok := tt.AccessByRole(ui.RoleGroup, "Link destination https://"+host+"/docs/page001")
 	return ok

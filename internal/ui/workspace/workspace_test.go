@@ -61,13 +61,10 @@ type testFeaturePane struct {
 	name   string
 	args   FeatureViewArgs
 	closed atomic.Bool
-	// folder is the open folder FolderTitle reports.
 	folder string
-	// extra builds more content in the pane.
-	extra func()
+	extra  func()
 }
 
-// FolderTitle reports the open folder, as a Mail pane does.
 func (p *testFeaturePane) FolderTitle() string { return p.folder }
 
 func (p *testFeaturePane) BuildNavigation() {
@@ -166,8 +163,8 @@ func newConnectedTestWorkspace(t *testing.T, failSignOut bool) (*Workspace, *cou
 	return w, opener, cacheFactory, provider
 }
 
-// waitLaunchSession waits until the session that Settings opens at launch is
-// there. The dialog that covers the launch screen cannot close before.
+// waitLaunchSession is needed because the dialog over the launch screen cannot
+// close before its session is there.
 func waitLaunchSession(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	waitWorkspaceUntil(t, tt, func() bool {
@@ -186,8 +183,6 @@ func closeSettingsToMail(t *testing.T, tt *ui.Tester) {
 	}
 }
 
-// clickScrolling clicks label, scrolling the Settings dialog's pane when the
-// control is below its visible part.
 func clickScrolling(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	var err error
@@ -201,8 +196,6 @@ func clickScrolling(t *testing.T, tt *ui.Tester, label string) {
 	t.Fatalf("click %q: %v", label, err)
 }
 
-// newMailWorkspace returns a connected workspace whose Mail pane is the test
-// pane, with the pane open in a tester of the given size.
 func newMailWorkspace(t *testing.T, width, height float32) (*Workspace, *ui.Tester) {
 	t.Helper()
 	w, _, _, _ := newConnectedTestWorkspace(t, false)
@@ -235,7 +228,6 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 		t.Fatalf("Mail current = %v, want CurrentPage", mail.Current)
 	}
 
-	// Switch to compact size: only the rail stays, and the toggle opens a drawer.
 	tt.Resize(640, 720)
 	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation"); ok {
 		t.Fatal("a compact window must not show the sidebar beside the content")
@@ -254,7 +246,6 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	if !tt.HasText("Mail sidebar") {
 		t.Fatalf("the drawer must hold the pane's navigation; texts %q", tt.Texts())
 	}
-	// Escape closes drawer and returns focus to toggle.
 	tt.Key(0, ui.KeyEscape)
 	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); ok {
 		t.Fatal("Escape should close navigation drawer")
@@ -262,7 +253,6 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	if !tt.Focused("Open navigation") {
 		t.Fatal("closing drawer should restore focus to Open navigation toggle")
 	}
-	// Widening the window closes a drawer left open.
 	if err := tt.Click("Open navigation"); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +303,6 @@ func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 	tt := newTester(t, w.Build, 1280, 800)
 
 	waitLaunchSession(t, tt)
-	// Cmd+3 switches to Settings.
 	tt.Key(ui.Cmd, ui.Key1)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
 	tt.Key(ui.Cmd, ui.Key3)
@@ -330,7 +319,6 @@ func TestWorkspaceDestinationShortcutsAndLiveSettingsTheme(t *testing.T) {
 		t.Fatalf("theme = %v, want Dark", w.Settings().State().Settings().Theme)
 	}
 
-	// Cmd+1 switches to Mail, Cmd+2 to Calendar; Cmd+4 is unbound.
 	tt.Key(ui.Cmd, ui.Key1)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail }, "Cmd+1 Mail")
 	tt.Key(ui.Cmd, ui.Key2)
@@ -372,7 +360,6 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("openCalls = %d, want 1", opener.openCalls.Load())
 	}
 
-	// Switch Mail -> Calendar -> Mail: same session pointer reused, old pane closed.
 	if err := tt.Click("Calendar"); err != nil {
 		t.Fatalf("open Calendar: %v", err)
 	}
@@ -386,8 +373,7 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("expected shared session reused without reopening (openCalls=%d)", opener.openCalls.Load())
 	}
 
-	// Request permission from Calendar -> switches to Settings > Accounts with
-	// pending review, even when Settings was last left on another section.
+	// Settings was last left on another section.
 	w.Settings().State().SetSection(uisettings.SectionExperimental)
 	if err := tt.Click("Request write permission"); err != nil {
 		t.Fatalf("click request permission: %v", err)
@@ -403,7 +389,6 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("cancel permission review: %v", err)
 	}
 
-	// Sign-out fails on pending mail send -> session is retained and used (not fallback).
 	if err := tt.Click("Sign out"); err != nil {
 		t.Fatalf("click Sign out: %v", err)
 	}
@@ -417,7 +402,6 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 		t.Fatalf("fallback RemoveAccountCache calls = %d, want 0 while session retained", opener.fallbackCalls.Load())
 	}
 
-	// Resolve pending send and retry sign-out -> succeeds using retained session and releases it.
 	cacheFactory.mu.Lock()
 	cacheFactory.removeErr = nil
 	cacheFactory.mu.Unlock()
@@ -458,7 +442,7 @@ func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
 			w.Destination(), w.Settings().State().Section())
 	}
 
-	// Now test stale open guard: block OpenSession, switch to another connected account, release open -> stale error ignored.
+	// A stale open error must be ignored after the account changes.
 	opener.mu.Lock()
 	opener.openErr = appshared.ErrCacheInvalidData
 	opener.openStarted = make(chan struct{}, 1)

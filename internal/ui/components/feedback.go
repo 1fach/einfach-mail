@@ -11,48 +11,35 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// statusToastID is the one toast the app shows at a time. Showing a toast with
-// the ID of one that is showing replaces it, so a result never stacks under the
-// operation that produced it.
+// statusToastID is shared, so a new toast replaces the one showing and a result
+// never stacks under its operation.
 const statusToastID = "einfach-mail-status"
 
 const (
-	// statusToastBottomGap is the room between the toast and the window's
-	// bottom edge.
-	statusToastBottomGap float32 = 24
-	// statusToastHeight is the capsule's height and statusToastSuccessTime how
-	// long a result stays before it goes by itself.
+	statusToastBottomGap   float32 = 24
 	statusToastHeight      float32 = 40
 	statusToastSuccessTime         = 5 * time.Second
-	// statusToastActionTime is how long a result with an action stays: the
-	// time MyGo gives an action toast, so the user can reach the button.
-	statusToastActionTime = 8 * time.Second
-	// statusToastGlyphSize is the size of the leading glyph, and
-	// statusToastChipHeight the height of the action and close buttons.
+	// statusToastActionTime is the time MyGo gives an action toast, so the user
+	// can reach the button.
+	statusToastActionTime         = 8 * time.Second
 	statusToastGlyphSize  float32 = 16
 	statusToastChipHeight float32 = 26
 	statusToastCloseIcon  float32 = 14
-	// statusToastMotion is how long the toast takes to come and to go.
-	statusToastMotion = 200 * time.Millisecond
+	statusToastMotion             = 200 * time.Millisecond
 )
 
-// StatusToastKind says what a status toast reports.
 type StatusToastKind int
 
-// Kinds of status toast.
 const (
-	// StatusLoading reports work in progress. It shows a spinner, stays until
-	// the work is done and has no close button: dismiss it with
-	// [DismissStatusToast] or replace it with the result.
+	// StatusLoading stays until [DismissStatusToast] or a result replaces it.
+	// It has no close button.
 	StatusLoading StatusToastKind = iota
-	// StatusSuccess reports a finished operation. It goes by itself.
 	StatusSuccess
 	// StatusError reports an operation that definitely failed. It stays until
 	// the user closes it.
 	StatusError
 )
 
-// String returns the name the toast's type carries.
 func (k StatusToastKind) String() string {
 	switch k {
 	case StatusLoading:
@@ -66,25 +53,20 @@ func (k StatusToastKind) String() string {
 	}
 }
 
-// StatusToastSpec describes the toast [ShowStatusToast] shows.
 type StatusToastSpec struct {
-	Kind StatusToastKind
-	// Message is the short sentence the toast says.
+	Kind    StatusToastKind
 	Message string
-	// ActionLabel and OnAction add one real action to a success or an error
-	// toast, such as "Show in folder" or a retry of a safe read. Both must be
-	// set. A loading toast takes no action.
+	// ActionLabel and OnAction add an action to a success or error toast. Both
+	// must be set. A retry action is only for a safe read.
 	ActionLabel string
 	OnAction    func()
-	// OnClose runs when the toast closes for any reason: its time ran out, the
-	// user closed it, its action ran or [DismissStatusToast] closed it. A toast
-	// that a later one replaces does not run it.
+	// OnClose runs when the toast closes for any reason, but not when a later
+	// toast replaces it.
 	OnClose func()
 }
 
-// ShowStatusToast shows spec in the single status slot of the window whose
-// view, handler or effect calls it. A toast that is showing is replaced. Build
-// [FeedbackHost] once in the same window's view.
+// ShowStatusToast replaces any toast showing in the window of the calling view,
+// handler or effect. That window's view must build [FeedbackHost].
 func ShowStatusToast(spec StatusToastSpec) {
 	toast := ui.Toast{
 		ID:      statusToastID,
@@ -107,14 +89,12 @@ func ShowStatusToast(spec StatusToastSpec) {
 	ui.Current().AddToast(toast)
 }
 
-// DismissStatusToast closes the window's status toast, if one is showing.
 func DismissStatusToast() {
 	ui.Current().CloseToast(statusToastID)
 }
 
-// FeedbackHost builds the window's toasts as frosted capsules centered 24 px
-// above the bottom edge. Call it once in the root view, after the content, so
-// the capsule floats over it.
+// FeedbackHost must be called once in the root view, after the content, so
+// toasts float over it.
 func FeedbackHost() {
 	ui.ToastViewportBase(func(viewport ui.Element) {
 		viewport.Style(
@@ -189,10 +169,8 @@ func statusToastClose(t ui.ToastParts) {
 		})
 }
 
-// statusGlyph draws the leading glyph of a toast: a spinner while loading, and
-// the tone's icon for a result. A toast of any other type, such as a plain
-// Context.Toast, gets the neutral info glyph, not a spinner that claims work is
-// going on.
+// statusGlyph gives an unknown toast type, such as a plain Context.Toast, the
+// info glyph, because a spinner would claim work is going on.
 func statusGlyph(kind string) {
 	p := theme.Of()
 	size := s.FontSize(theme.Length(statusToastGlyphSize))

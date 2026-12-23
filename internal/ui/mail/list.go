@@ -18,15 +18,13 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// unreadDotSize is the diameter of the unread dot at the start of a message row.
 const unreadDotSize float32 = 8
 
-// messageRowHeight is about the height of a message row, for the rows that were
-// never in view.
+// messageRowHeight estimates the height of a row that was never in view.
 const messageRowHeight float32 = 76
 
-// buildMessageListPane builds the list pane. Its header and search field stay
-// while the list below them changes.
+// buildMessageListPane keeps its header and search field while the list below
+// them changes.
 func (v *View) buildMessageListPane(clock func() components.LocalClock) {
 	p := theme.Of()
 	ui.Column().Key("mail-message-list").
@@ -41,10 +39,8 @@ func (v *View) buildMessageListPane(clock func() components.LocalClock) {
 		})
 }
 
-// listContent is what the list pane shows below its header.
 type listContent struct {
-	kind listContentKind
-	// notice is the text of an empty list, and tab the Inbox tab that is empty.
+	kind   listContentKind
 	notice string
 	tab    inboxTab
 }
@@ -130,9 +126,8 @@ func (v *View) listErrorNotice() (components.InfoBarSpec, bool) {
 	}, true
 }
 
-// messageListEntry is one row of the list: a message, the header of a day, or
-// the row that loads more results. A change to a message leaves its entry, so
-// its row, with the focus and the scroll position, stays.
+// messageListEntry is one row of the list. A change to a message leaves its
+// entry as it was, so the row keeps its focus and scroll position.
 type messageListEntry struct {
 	kind messageListEntryKind
 	id   domainshared.MessageID
@@ -147,8 +142,6 @@ const (
 	searchMoreEntry
 )
 
-// shownMessages is the list as it is after one commit, with the place of each
-// message in it.
 type shownMessages struct {
 	messages []domainmail.Message
 	places   map[domainshared.MessageID]int
@@ -163,7 +156,6 @@ func (v *View) shownMessages() *shownMessages {
 	return shown
 }
 
-// place returns the index of the message, or components.NoSelection.
 func (m *shownMessages) place(id domainshared.MessageID) int {
 	if i, ok := m.places[id]; ok {
 		return i
@@ -190,8 +182,8 @@ func (v *View) messageListEntries(shown *shownMessages, clock components.LocalCl
 	return entries
 }
 
-// headerID returns no ID for the first header of a day, so that a new message at
-// its top keeps the header, and first for a later one.
+// headerID returns no ID for the first header of a day, so that a new message
+// at its top keeps the header. A later header of that day gets first.
 func headerID(entries []messageListEntry, day components.Date, first domainshared.MessageID) domainshared.MessageID {
 	if slices.Contains(entries, messageListEntry{kind: dayEntry, day: day}) {
 		return first
@@ -199,8 +191,8 @@ func headerID(entries []messageListEntry, day components.Date, first domainshare
 	return domainshared.MessageID{}
 }
 
-// buildReadyMessageList builds the rows in view, so a folder of any length costs
-// the same. The row that is to take the focus is built wherever it is.
+// buildReadyMessageList builds only the rows in view, and the row that is to
+// take the focus wherever it is.
 func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 	shown := derive(v, v.shownMessages)
 	entries := ui.NewMemoFunc(func() []messageListEntry {
@@ -251,8 +243,8 @@ func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 	}).Style(s.Grow(1), s.MinHeight(0))
 }
 
-// revealWantedMessage scrolls to the row that is asked to take the focus. A sync
-// that moves the row asks nothing, so nothing scrolls.
+// revealWantedMessage scrolls only when a row is asked to take the focus, not
+// when a sync moves it.
 func (v *View) revealWantedMessage(list *ui.ListElement[messageListEntry, messageListEntry], wanted func() []int) {
 	ui.Watch(derive(v, func() uint64 { return v.messageFocusAsked }).Get, func(_, _ uint64) {
 		for _, i := range wanted() {
@@ -261,7 +253,6 @@ func (v *View) revealWantedMessage(list *ui.ListElement[messageListEntry, messag
 	})
 }
 
-// focusMessage moves the keyboard focus to the row of a message.
 func (v *View) focusMessage(id domainshared.MessageID) {
 	v.messageFocusWanted = id
 	v.messageFocusAsked++
@@ -290,8 +281,6 @@ func (v *View) navigateMessageList(move components.ListNavigation) {
 	v.openMessage(id)
 }
 
-// messageRow is what a message row reads: the list and its selection, which are
-// the same for every row.
 type messageRow struct {
 	id       domainshared.MessageID
 	shown    *ui.Memo[*shownMessages]
@@ -365,8 +354,7 @@ func (v *View) buildMessageRow(row messageRow) {
 	})
 }
 
-// messageRowSummary follows what the row of a message shows. A row that is going
-// keeps what it showed.
+// messageRowSummary keeps, for a row that is going, what it showed.
 func (v *View) messageRowSummary(row messageRow) *ui.Memo[messageRowSummary] {
 	var last messageRowSummary
 	return ui.NewMemoFunc(live(v, func() messageRowSummary {
@@ -384,8 +372,6 @@ func (v *View) messageRowSummary(row messageRow) *ui.Memo[messageRowSummary] {
 	}), func(a, b messageRowSummary) bool { return reflect.DeepEqual(a, b) })
 }
 
-// canOpenForRowMenu reports whether openMessageForRowMenu would open the
-// message of a row whose menu is showing.
 func (v *View) canOpenForRowMenu(id domainshared.MessageID, expectedFolder domainmail.FolderReference) bool {
 	if v.workflow == nil || v.messageUpdateInProgress() || v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
 		return false
@@ -462,9 +448,8 @@ func (v *View) buildMessageRowBody(summary func() messageRowSummary) {
 	})
 }
 
-// buildSenderAvatar draws the sender's initials on a tinted disc. The tint is
-// one of the palette's four pairs, picked from the sender's address, so the same
-// sender always has the same color.
+// buildSenderAvatar picks the tint from the sender's address, so a sender
+// always has the same color.
 func buildSenderAvatar(summary func() messageRowSummary) {
 	p := theme.Of()
 	tone := func() theme.AvatarTone { return p.Avatar[avatarToneIndex(summary().senderKey)] }
@@ -480,16 +465,12 @@ func buildSenderAvatar(summary func() messageRowSummary) {
 		})
 }
 
-// avatarToneIndex picks one of the palette's avatar tones from key, the same
-// one every time.
 func avatarToneIndex(key string) int {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(strings.ToLower(key)))
 	return int(h.Sum32() % uint32(theme.AvatarToneCount))
 }
 
-// senderInitials is the first letter of the first and the last word of name,
-// in capitals, or the first letter of a single word.
 func senderInitials(name string) string {
 	words := strings.Fields(name)
 	if len(words) == 0 {
@@ -513,8 +494,7 @@ func firstLetter(word string) string {
 
 type messageRowSummary struct {
 	senderName string
-	// senderKey picks the avatar tone: the sender's address, or the name when
-	// the message has none.
+	// senderKey is the sender's address, or the name when the message has none.
 	senderKey         string
 	senderFull        string
 	subject           string

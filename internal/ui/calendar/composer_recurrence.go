@@ -15,7 +15,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// The Repeat picker's choices.
 const (
 	repeatNone    = "Does not repeat"
 	repeatDaily   = "Daily"
@@ -26,7 +25,6 @@ const (
 
 var repeatChoices = []string{repeatNone, repeatDaily, repeatWeekly, repeatMonthly, repeatYearly}
 
-// How a monthly or yearly series picks its day.
 const (
 	repeatByDate    = "On the same date"
 	repeatByWeekday = "On the same weekday"
@@ -34,7 +32,6 @@ const (
 
 var repeatDayModes = []string{repeatByDate, repeatByWeekday}
 
-// How a series ends.
 const (
 	endsNever = "Never"
 	endsOnDay = "On a date"
@@ -43,15 +40,12 @@ const (
 
 var repeatEnds = []string{endsNever, endsOnDay, endsAfter}
 
-// defaultRepeatCount is the number of times a series that ends after a number
-// of times starts with.
 const defaultRepeatCount = 10
 
-// weekdayAbbreviations are the day boxes' labels, indexed by time.Weekday.
+// weekdayAbbreviations are indexed by time.Weekday.
 var weekdayAbbreviations = [...]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 
-// repeatForm is the form values of a recurrence, bound to the Repeat
-// controls. It stays comparable so a form the person left alone is known.
+// repeatForm stays comparable, so a form the person left alone is known.
 type repeatForm struct {
 	choice   string
 	interval float64
@@ -64,8 +58,6 @@ type repeatForm struct {
 	count    float64
 }
 
-// newRepeatForm is the form of an event that does not repeat. Weekly boxes
-// start on the day the event starts, and weeks start on firstDay.
 func newRepeatForm(start time.Time, firstDay time.Weekday) repeatForm {
 	form := repeatForm{
 		choice:   repeatNone,
@@ -81,10 +73,8 @@ func newRepeatForm(start time.Time, firstDay time.Weekday) repeatForm {
 	return form
 }
 
-// repeatFormOf is the form that shows recurrence for a first occurrence at
-// start in zone, with weeks starting on firstDay unless the series sets its
-// own. It reports false when the form cannot express the recurrence exactly,
-// so the recurrence is shown but never rewritten from the form.
+// repeatFormOf reports false when the form cannot express the recurrence
+// exactly, so it is shown but never rewritten from the form.
 func repeatFormOf(
 	recurrence domaincalendar.Recurrence,
 	start time.Time,
@@ -126,7 +116,6 @@ func repeatFormOf(
 
 func (f repeatForm) repeats() bool { return f.choice != repeatNone }
 
-// selectedDays returns the weekly boxes that are checked, in weekday order.
 func (f repeatForm) selectedDays() []time.Weekday {
 	var days []time.Weekday
 	for day, checked := range f.days {
@@ -139,9 +128,8 @@ func (f repeatForm) selectedDays() []time.Weekday {
 
 func (f repeatForm) intervalValue() int { return int(math.Round(f.interval)) }
 
-// recurrence turns the form into a recurrence whose first occurrence starts at
-// start, with its local time fixed in zone. It must only be called for a
-// form that repeats.
+// recurrence fixes the local time in zone. It must only be called for a form
+// that repeats.
 func (f repeatForm) recurrence(start time.Time, zone string) (domaincalendar.Recurrence, draftError) {
 	startDate, err := toDomainDate(components.DateOf(start))
 	if err != nil {
@@ -226,8 +214,8 @@ func (f repeatForm) span(startDate domaincalendar.Date, zone string) (domaincale
 	return span, draftOK
 }
 
-// weekIndexOf names which occurrence of its weekday date is in its month: the
-// fifth, which not every month has, is the last.
+// weekIndexOf calls the fifth occurrence the last, as not every month has a
+// fifth.
 func weekIndexOf(date time.Time) domaincalendar.RecurrenceWeekIndex {
 	switch (date.Day() - 1) / 7 {
 	case 0:
@@ -243,7 +231,6 @@ func weekIndexOf(date time.Time) domaincalendar.RecurrenceWeekIndex {
 	}
 }
 
-// summary says in words how the form repeats an event that starts at start.
 func (f repeatForm) summary(start time.Time) string {
 	if !f.repeats() {
 		return ""
@@ -281,7 +268,6 @@ func (f repeatForm) summary(start time.Time) string {
 	return every + detail + "."
 }
 
-// buildRepeatFields builds the Repeat controls of the event dialog.
 func (v *View) buildRepeatFields(comp *composer) {
 	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
 		return
@@ -297,7 +283,6 @@ func (v *View) buildRepeatFields(comp *composer) {
 	})
 }
 
-// buildRepeatRule builds how often a repeating event repeats and when it ends.
 func (v *View) buildRepeatRule(comp *composer) {
 	form, inputs := &comp.repeat, comp.form()
 	ui.Field("Repeat every", func() {
@@ -345,7 +330,6 @@ func (v *View) buildRepeatRule(comp *composer) {
 	buildFieldNote("event-repeat-summary", live(v, func() string { return form.summary(comp.start) }))
 }
 
-// buildDayMode chooses which day of a month or year an event repeats on.
 func (v *View) buildDayMode(key string, value *ui.Signal[string], field *string) {
 	ui.Field("Repeat on", func() {
 		picker := ui.Select(value, repeatDayModes)

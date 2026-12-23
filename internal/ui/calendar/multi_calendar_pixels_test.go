@@ -14,8 +14,7 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// pixelAt reads the rendered pixel at a point of the window, which the Tester
-// draws at one pixel per DIP.
+// pixelAt relies on the Tester drawing one pixel per DIP.
 func (h *harness) pixelAt(x, y float32) color.RGBA {
 	return h.tt.Image().RGBAAt(int(x), int(y))
 }
@@ -32,7 +31,6 @@ func (h *harness) requirePixel(what string, x, y float32, want s.Color) {
 	}
 }
 
-// hasPixel reports whether the middle line of a row holds a pixel of a color.
 func (h *harness) hasPixel(row ui.Rect, want s.Color) bool {
 	for x := row.X; x < row.X+row.W; x++ {
 		if near(h.pixelAt(x, row.Y+row.H/2), want) {
@@ -63,7 +61,6 @@ func TestEventBarsPaintTheirCalendarsColors(t *testing.T) {
 		h.requirePixel(bar.name+" fill", b.X+b.W-3, midY, colors.Fill.Over(p.Content))
 	}
 
-	// A selected bar is solid in its calendar's selected fill, with a stripe in its text color.
 	h.click(bars[1].name)
 	colors := p.CalendarColors(domaincalendar.CalendarColorLightGreen.ThemeIndex())
 	b := h.mustHave(ui.RoleButton, bars[1].name).Bounds
@@ -89,9 +86,6 @@ func TestCalendarSwatchesAreSolidWhenShownAndHollowWhenHidden(t *testing.T) {
 	_ = team
 }
 
-// newTeamOverflowHarness lists a primary and a team calendar, and gives the
-// team calendar five all-day events on Tuesday, so two of them sit behind the
-// +N more control.
 func newTeamOverflowHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {

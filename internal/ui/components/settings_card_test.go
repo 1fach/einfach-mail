@@ -50,7 +50,6 @@ func TestSettingsCardGroupsItsTitleDescriptionAndControl(t *testing.T) {
 	if toggle.Bounds.X < card.Bounds.X || toggle.Bounds.X+toggle.Bounds.W > card.Bounds.X+card.Bounds.W {
 		t.Errorf("the trailing control %v is outside the card %v", toggle.Bounds, card.Bounds)
 	}
-	// Wide: the control sits at the end of the header row, beside the title.
 	title := mustRole(t, tt, ui.RoleText, "Reduce motion")
 	if toggle.Bounds.X < title.Bounds.X+title.Bounds.W {
 		t.Errorf("control at x=%v should sit after the title ending at %v", toggle.Bounds.X, title.Bounds.X+title.Bounds.W)
@@ -110,7 +109,6 @@ func TestSettingsCardBodyRowsSitUnderHairlines(t *testing.T) {
 		}
 		card, _ := tt.AccessByRole(ui.RoleGroup, "Account")
 		assertColor(t, "card surface", pixelAt(tt, card.Bounds.X+card.Bounds.W-20, second.Y), p.Card)
-		// The hairline lies on the first row's top edge, between title and row.
 		found := false
 		for y := title.Y + title.H; y < first.Y; y++ {
 			if near(pixelAt(tt, card.Bounds.X+card.Bounds.W/2, y), p.Divider.Over(p.Card)) {

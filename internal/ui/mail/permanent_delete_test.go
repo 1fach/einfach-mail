@@ -29,7 +29,6 @@ func fullCaps() domainaccount.Capabilities {
 	return domainaccount.NewCapabilities(domainaccount.FullMailCapabilities(), domainaccount.TimedCalendarCapabilities())
 }
 
-// seedAndOpen caches one message in folder, opens that folder and the message.
 func (h *mailTestHarness) seedAndOpen(t *testing.T, tt *ui.Tester, folder domainmail.FolderReference, folderName, id string) {
 	t.Helper()
 	m := makeTestMessage(folder, id, "Alice", "alice@example.test", "Synthetic "+id, "Preview", h.now.Add(-time.Hour),
@@ -203,8 +202,6 @@ func clickDialogButton(t *testing.T, tt *ui.Tester, label string) {
 	tt.Frame()
 }
 
-// The sync after an unknown outcome decides it: the server still has the
-// message, so it stays listed and the notice says it was not deleted.
 func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }
@@ -226,9 +223,7 @@ func TestPermanentDeleteSyncThatStillListsTheMessageSaysItWasNotDeleted(t *testi
 	}
 }
 
-// The sync that decides an unknown outcome may finish while the user is in
-// another folder. The notice then shows there, and it comes from the cache,
-// not from the list on screen.
+// The notice comes from the cache, not from the list on screen.
 func TestPermanentDeleteNoticeShowsAfterTheUserLeftDeletedItems(t *testing.T) {
 	h := newMailTestHarness(t, fullCaps())
 	h.provider.PermanentDeleteFn = func() error { return appmail.ErrPermanentDeleteOutcomeUnknown }

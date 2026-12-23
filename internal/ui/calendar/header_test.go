@@ -12,7 +12,7 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// headerControls names the controls of the header strip, left to right.
+// headerControls is in left to right order.
 var headerControls = []struct {
 	role ui.AccessRole
 	name string
@@ -196,7 +196,6 @@ func TestPeriodSwitcherIsAPillSegmentedControlOfFourPeriods(t *testing.T) {
 	if !h.mustHave(ui.RoleRadio, "Work week").Checked || h.mustHave(ui.RoleRadio, "Week").Checked {
 		t.Error("the chosen segment did not follow the period")
 	}
-	// The step buttons name the period they move by.
 	h.mustHave(ui.RoleButton, "Previous work week")
 	h.mustHave(ui.RoleButton, "Next work week")
 }
@@ -252,7 +251,6 @@ func TestSyncButtonTurnsAndIsDisabledWhileLoading(t *testing.T) {
 	h.change(func() { h.cal.status = statusUpToDate })
 }
 
-// pixelsOf reads the pixels of r, to see whether a glyph moved.
 func (h *harness) pixelsOf(r ui.Rect) []byte {
 	var out []byte
 	for y := r.Y; y < r.Y+r.H; y += 2 {

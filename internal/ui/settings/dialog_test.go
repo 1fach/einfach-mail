@@ -155,7 +155,6 @@ func TestDialogMovesByItsHeaderAndStaysInTheWindow(t *testing.T) {
 		t.Fatalf("after a drag frame = %v,%v %vx%v, want %v,%v %vx%v", x1, y1, w1, h1, x0+80, y0+60, w, hgt)
 	}
 
-	// Dragged far past the window's edge the dialog stops at the edge.
 	head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
 	px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
 	tt.Press(ui.Point{X: px, Y: py}, 0)
@@ -173,7 +172,6 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 	h, tt := newDialogTester(t, 1280, 800)
 	x0, y0, w0, h0 := h.view.Frame()
 
-	// Drag the bottom right corner out by 40 px each way.
 	cx, cy := x0+w0-8, y0+h0-8
 	tt.Press(ui.Point{X: cx, Y: cy}, 0)
 	tt.MoveTo(ui.Point{X: cx + 20, Y: cy + 20})
@@ -185,7 +183,6 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 		t.Fatalf("after the corner drag frame = %v,%v %vx%v, want %v,%v %vx%v", x1, y1, w1, h1, x0, y0, w0+40, h0+40)
 	}
 
-	// Drag the right edge far past the window: it stops at the window.
 	ex, ey := x1+w1-3, y1+h1/2
 	tt.Press(ui.Point{X: ex, Y: ey}, 0)
 	tt.MoveTo(ui.Point{X: ex + 300, Y: ey})
@@ -197,7 +194,6 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 		t.Fatalf("right edge at %v, want the window's edge 1280", x2+w2)
 	}
 
-	// Drag the right edge far to the left: it stops at the least width.
 	rx, ry := x2+w2-3, y1+h1/2
 	tt.Press(ui.Point{X: rx, Y: ry}, 0)
 	tt.MoveTo(ui.Point{X: rx - 400, Y: ry})
@@ -221,7 +217,6 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 		t.Fatalf("right edge at %v after widening, want the window's edge 1280", x2+w2)
 	}
 
-	// Drag the left edge far to the right: it stops at the least width.
 	lx, ly := x2+3, y1+h1/2
 	tt.Press(ui.Point{X: lx, Y: ly}, 0)
 	tt.MoveTo(ui.Point{X: lx + 400, Y: ly})
@@ -238,7 +233,6 @@ func TestDialogResizesFromItsEdgesAndClampsToTheWindowAndMinimum(t *testing.T) {
 		t.Fatalf("the left drag stored x=%v w=%v, want the right edge still at 1280 and %v wide", d.x, d.w, dialogMinWidth)
 	}
 
-	// Drag the top edge far down: it stops at the least height.
 	_, ty, _, th := h.view.Frame()
 	tx := x3 + w3/2
 	tt.Press(ui.Point{X: tx, Y: ty + 3}, 0)
@@ -272,8 +266,7 @@ func TestDialogKeepsItsPlaceInAShrinkingWindowAndNeverLeavesIt(t *testing.T) {
 	}
 }
 
-// titleBarCaptions returns where a title bar's Minimize, Maximize and Close
-// buttons sit in a window of the given size, read with no dialog over them.
+// titleBarCaptions reads the caption buttons with no dialog over them.
 func titleBarCaptions(t *testing.T, w, h, scale float32) [][2]float32 {
 	t.Helper()
 	ref := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))
@@ -361,8 +354,7 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 			tt.Frame()
 			below("top edge pulled up")
 
-			// Dragged and resized down past the window, what the drag stored
-			// already ends at the window's bottom edge, below the title bar.
+			// The drag stored a frame that already ends at the window's bottom edge.
 			avail := size[1] - inset
 			head, _ = tt.AccessByRole(ui.RoleHeading, "Appearance")
 			px, py = head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2
@@ -388,8 +380,8 @@ func TestDialogNeverCoversTheTitleBarWhenPlacedMovedOrResized(t *testing.T) {
 	}
 }
 
-// nestedModalHarness has a closable dialog whose Accounts section can open a
-// modal of its own, as the Exchange form does for Autodiscover approval.
+// nestedModalHarness opens a modal over the dialog, as the Exchange form does
+// for Autodiscover approval.
 func nestedModalHarness(t *testing.T) (*settingsHarness, *ui.Tester, *ui.Signal[bool]) {
 	t.Helper()
 	h := newSettingsHarness(NewMemoryStore(AppearanceSettings{}))

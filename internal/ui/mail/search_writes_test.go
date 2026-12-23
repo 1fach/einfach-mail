@@ -11,9 +11,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// newSearchWritesHarness searches "report" in the inbox and opens the Quarterly
-// result, so that a write on the open message acts on a row of the search
-// results rather than of the folder list.
+// newSearchWritesHarness opens a search result, so a write acts on a row of the
+// search results, not of the folder list.
 func newSearchWritesHarness(t *testing.T) *searchUIHarness {
 	t.Helper()
 	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce})
@@ -26,8 +25,6 @@ func newSearchWritesHarness(t *testing.T) *searchUIHarness {
 	return h
 }
 
-// shown returns the message the list shows for id, from the list the view
-// builds its rows from.
 func (h *searchUIHarness) shown(t *testing.T, id string) (domainmail.Message, bool) {
 	t.Helper()
 	for _, m := range h.view.listMessages() {
@@ -124,8 +121,6 @@ func TestFlaggingASearchResultUpdatesItsRow(t *testing.T) {
 	}, "the shown row to be flag complete")
 }
 
-// Clearing the search after a write shows the folder list, which must agree
-// with the rows the search showed.
 func TestFolderListAgreesWithTheSearchAfterAWrite(t *testing.T) {
 	h := newSearchWritesHarness(t)
 	clickCommandBarAction(t, h.tt, "Delete")
@@ -148,8 +143,6 @@ func hitIDsShown(s *searchState) []string {
 	return ids
 }
 
-// A hit the server list holds is patched and dropped like one the cache holds,
-// so the two lists never disagree.
 func TestPatchingAndDroppingReachHitsOfTheServerList(t *testing.T) {
 	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
 	s := &searchState{active: true, shown: true}
@@ -180,8 +173,7 @@ func TestPatchingAndDroppingReachHitsOfTheServerList(t *testing.T) {
 	}
 }
 
-// A page that was in flight when a write dropped a message must not bring the
-// message back, and a later search may show it again.
+// A later search may show the dropped message again.
 func TestAServerPageDoesNotReAddADroppedMessage(t *testing.T) {
 	folder := applicationtest.FolderRef(applicationtest.AccountID("search-unit"), "inbox")
 	v := &View{}
@@ -207,8 +199,6 @@ func TestAServerPageDoesNotReAddADroppedMessage(t *testing.T) {
 	}
 }
 
-// The race the unit test above models, end to end: the user deletes a result
-// while the server page is still in flight.
 func TestAWriteWhileTheServerPageIsInFlightKeepsTheMessageOut(t *testing.T) {
 	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce, server: true})
 	gate := make(chan struct{})

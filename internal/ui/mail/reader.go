@@ -18,17 +18,13 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// paneStyle fills the slot a pane is built in.
 var paneStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 
-// mutedText is the look of secondary body text, and mutedCaption that of the
-// small print.
 var (
 	mutedText    = s.TextColor(theme.Of().TextMuted)
 	mutedCaption = s.Of(s.FontSize(theme.Caption), mutedText)
 )
 
-// paneLayout is which panes the Mail page shows.
 type paneLayout int
 
 const (
@@ -38,10 +34,7 @@ const (
 	layoutReader
 )
 
-// BuildContent builds the Mail page: its notices, the message list and the
-// reader, side by side where there is room and one at a time where there is not,
-// and the dialogs. mode is followed, since the navigation takes some of the
-// width.
+// BuildContent follows mode, because the navigation takes some of the width.
 func (v *View) BuildContent(mode func() components.NavigationMode) {
 	v.attach()
 	v.buildToasts()
@@ -89,8 +82,6 @@ func (v *View) folderReadUnavailableReason() string {
 	return "Complete a successful mail sync before marking messages as read."
 }
 
-// buildTopFeedbackBanners shows above the panes what needs the user's attention
-// in the whole page.
 func (v *View) buildTopFeedbackBanners(clock func() components.LocalClock) {
 	const pendingDraftID = "mail-pending-draft-banner"
 	notices := []func() (components.InfoBarSpec, bool){
@@ -202,7 +193,6 @@ func (v *View) buildPanes(layout paneLayout, clock func() components.LocalClock)
 			Key("mail-split").
 			Style(s.Width(s.Fill), s.Height(s.Fill))
 	case layoutComposer:
-		// The composer takes the whole pane, with the sidebar toggle in its strip.
 		v.buildComposerPane(true)
 	case layoutList:
 		v.buildMessageListPane(clock)
@@ -235,7 +225,6 @@ func (v *View) buildCompactReader(clock func() components.LocalClock) {
 	})
 }
 
-// readingSlot is what the reading pane's slot holds.
 type readingSlot int
 
 const (
@@ -258,9 +247,6 @@ func (v *View) readingSlot() readingSlot {
 	}
 }
 
-// buildReadingSlot builds what the reading pane's slot holds: the inline
-// composer, a placeholder that says the draft or the open message is in its own
-// window, or the reader.
 func (v *View) buildReadingSlot(clock func() components.LocalClock, compact bool) {
 	switchOn(v, v.readingSlot, func(slot readingSlot) {
 		switch slot {
@@ -276,14 +262,11 @@ func (v *View) buildReadingSlot(clock func() components.LocalClock, compact bool
 	})
 }
 
-// Placeholders the reading pane shows while a window holds its content.
 const (
 	readerPoppedPlaceholder   = "Open in its own window"
 	composerPoppedPlaceholder = "Draft open in its own window"
 )
 
-// buildReadingPlaceholder lays out the reading pane like the empty reader, with
-// one line that says where its content went.
 func (v *View) buildReadingPlaceholder(text string) {
 	ui.Column().Key("mail-reader-placeholder").
 		Role(ui.RoleGroup).
@@ -380,10 +363,9 @@ func (v *View) buildOpenedMessage(clock func() components.LocalClock, compact bo
 	v.buildMessageBody(opened.Body())
 }
 
-// buildLinkStatusPill shows where the hovered or focused body link goes, at the
-// reading pane's bottom left. It never shows while the Links menu is open,
-// whose rows already name each destination, nor while a status toast is up,
-// which would fight it for the corner.
+// buildLinkStatusPill never shows while the Links menu is open, whose rows
+// already name each destination, nor while a status toast is up, which would
+// fight it for the corner.
 func (v *View) buildLinkStatusPill() {
 	preview := func() (components.LinkPreview, bool) {
 		if v.linkPillSuppressed() {
@@ -399,8 +381,6 @@ func (v *View) buildLinkStatusPill() {
 	})
 }
 
-// linkPillSuppressed reports whether the corner belongs to something else: the
-// open Links menu or a status toast.
 func (v *View) linkPillSuppressed() bool {
 	return v.linksOpen.Get() || v.toastShowing
 }
@@ -421,8 +401,6 @@ func (v *View) buildEmptyReader() {
 	})
 }
 
-// buildNotOnDeviceNotice says why a search result the cache lacks has every
-// action disabled.
 func (v *View) buildNotOnDeviceNotice(id domainshared.MessageID) {
 	v.notice(func() (components.InfoBarSpec, bool) {
 		return components.InfoBarSpec{
@@ -471,8 +449,6 @@ func (v *View) buildOpenedMessageHeader(opened appmail.OpenedMessage, clock func
 		})
 }
 
-// buildOpenedMessageFacts builds the line under the sender: when the message
-// came, where it is, and the badges of its state.
 func (v *View) buildOpenedMessageFacts(msg domainmail.Message, clock func() components.LocalClock) {
 	p := theme.Of()
 	meta, msgID := msg.Metadata(), msg.ID()
@@ -517,8 +493,7 @@ func (v *View) buildOpenedMessageFacts(msg domainmail.Message, clock func() comp
 	})
 }
 
-// buildWriteStatusBar says inline what became of a write to the message, unless
-// a toast says it.
+// buildWriteStatusBar leaves out what a toast says.
 func (v *View) buildWriteStatusBar(id string, msgID domainshared.MessageID, status func() messageWriteStatus) {
 	v.notice(func() (components.InfoBarSpec, bool) {
 		st := status()
@@ -546,9 +521,8 @@ func (v *View) buildWriteStatusBar(id string, msgID domainshared.MessageID, stat
 	})
 }
 
-// writeRecoveryNoticeVisible reports whether a write recovery notice shows. The
-// first-sync requirement stays hidden while a sync runs or has failed, because
-// the sync state already says it and offers the retry.
+// writeRecoveryNoticeVisible hides the first-sync requirement while a sync runs
+// or has failed, because the sync state already says it and offers the retry.
 func (v *View) writeRecoveryNoticeVisible() bool {
 	if v.writeRecovery == recoveryNone {
 		return false
@@ -569,9 +543,8 @@ func (v *View) writeRecoveryNotice() (components.InfoBarSpec, bool) {
 	}, v.writeRecoveryNoticeVisible() && msg != ""
 }
 
-// folderReconciliationNotice explains why message changes are blocked until a
-// sync reconciles the folder. A failed sync has its own notice above the panes,
-// so this one stays out of its way.
+// folderReconciliationNotice stays out of the way of a failed sync, which has
+// its own notice above the panes.
 func (v *View) folderReconciliationNotice() (components.InfoBarSpec, bool) {
 	if v.selectedFolder == nil || !v.folderWriteSyncReq || v.syncStatus == syncFailed {
 		return components.InfoBarSpec{}, false
@@ -593,9 +566,9 @@ func (v *View) folderReconciliationNotice() (components.InfoBarSpec, bool) {
 	return spec, true
 }
 
-// disabledNotOnDevice shows every command of a message the cache lacks as
-// disabled, with the reason. Each action is cache-backed, and writing around
-// the cache is what read-only search results exist to avoid.
+// disabledNotOnDevice disables every command, because each action is
+// cache-backed, and writing around the cache is what read-only search results
+// exist to avoid.
 func disabledNotOnDevice(cmds []components.Command) []components.Command {
 	for i := range cmds {
 		cmds[i].Disabled = true
@@ -874,9 +847,8 @@ func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
 	return appmail.RichHTMLLight
 }
 
-// loadOpenedMessageHTML sanitizes the opened message for the rich view and
-// loads it into the renderer off the UI thread. A result for a message
-// that is no longer shown, or after Show text, is released instead.
+// loadOpenedMessageHTML loads off the UI thread. A result for a message that is
+// no longer shown, or that arrives after Show text, is released.
 func (v *View) loadOpenedMessageHTML(dark bool) {
 	post := v.surfacePoster()
 	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
@@ -947,7 +919,6 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 	}()
 }
 
-// syncOpenedHTMLTheme reloads the rendered message for a new appearance.
 func (v *View) syncOpenedHTMLTheme(dark bool) {
 	post := v.surfacePoster()
 	v.detail.htmlDark = dark
@@ -971,8 +942,8 @@ func (v *View) syncOpenedHTMLTheme(dark bool) {
 	}()
 }
 
-// releaseStaleHTML clears a document a superseded load left behind, unless
-// a newer load or the rendered view now owns the renderer.
+// releaseStaleHTML keeps the renderer's document when a newer load or the
+// rendered view now owns it.
 func (v *View) releaseStaleHTML() {
 	if v.detail.htmlState != htmlViewLoading && v.detail.htmlState != htmlViewLoaded {
 		v.clearHTMLRenderer()
@@ -1304,8 +1275,6 @@ func (v *View) messagePickerDestinations() []folderDestination {
 	return v.moveDestinations()
 }
 
-// submitMessagePicker closes the picker and starts the copy or the move to the
-// folder it has selected.
 func (v *View) submitMessagePicker() {
 	dests, picker := v.messagePickerDestinations(), v.messagePicker
 	if !picker.open || picker.selectedIdx < 0 || picker.selectedIdx >= len(dests) {
@@ -1694,9 +1663,9 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 	}
 }
 
-// requireMoveRecovery blocks writes until a sync after the server confirmed that
-// msgID left the folder but the cache could not follow. Only the pane that shows
-// that message is emptied, and its window has nothing left to show.
+// requireMoveRecovery blocks writes until a sync, for a move the server
+// confirmed but the cache could not follow. Only a pane that shows msgID is
+// emptied.
 func (v *View) requireMoveRecovery(msgID domainshared.MessageID, reason writeRecoveryReason) {
 	v.clearDetailOf(msgID)
 	if v.poppedReaderMatches(msgID) {

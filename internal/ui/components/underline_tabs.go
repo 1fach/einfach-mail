@@ -9,46 +9,33 @@ import (
 )
 
 const (
-	// underlineBarHeight is the thickness of the accent bar under the chosen
-	// tab and underlineTabGap the room between two tabs.
 	underlineBarHeight float32 = 3
 	underlineTabGap    float32 = 20
-	// underlineDotSize is the diameter of the unread dot.
-	underlineDotSize float32 = 6
+	underlineDotSize   float32 = 6
 )
 
-// UnderlineTab is one tab of an [UnderlineTabsSpec].
 type UnderlineTab struct {
-	// Label is the tab's text and its accessible name.
 	Label string
-	// HasUnread shows a quiet dot after the label: something in this tab is
-	// new. Say what in Description.
+	// HasUnread shows a dot. Say what is unread in Description.
 	HasUnread bool
-	// Description is read after the name, such as "3 unread". With an unread
-	// dot and no description, the tab says "Has unread items", so the dot is
-	// never silent.
+	// Without a Description an unread tab says "Has unread items", so the dot
+	// is never silent.
 	Description string
 	Disabled    bool
 }
 
-// UnderlineTabsSpec describes a list filter: text on the pane with an accent
-// underline on the chosen tab. It filters which items a list shows. For a
-// choice of how the same content is drawn, use a [PillSegmented].
+// UnderlineTabsSpec describes a list filter. To switch how the same content is
+// drawn, use [PillSegmented].
 type UnderlineTabsSpec struct {
-	// ID is unique among siblings and keys the tabs.
-	ID string
-	// Label names the tab list for assistive technology.
+	ID    string
 	Label string
-	// Selected is the index of the chosen tab. The control writes a new
-	// choice to it, so keep it in app state.
+	// Selected is written by the control, so keep it in app state.
 	Selected *ui.Signal[int]
 	Tabs     func() []UnderlineTab
 }
 
-// UnderlineTabs builds the tab list and returns it, so its OnChange reports a
-// new choice of the user. A click chooses a tab, and the arrows, Home and End
-// move the choice while one has the keyboard focus. The tabs are one stop of
-// Tab.
+// UnderlineTabs returns the list, so its OnChange reports the user's choice.
+// Arrows, Home and End move the choice, and the tabs are one tab stop.
 func UnderlineTabs(spec UnderlineTabsSpec) ui.Element {
 	chosen := orFirst(spec.Selected)
 	parts := ui.TabsBase(chosen)
@@ -84,7 +71,6 @@ func underlineTab(el ui.Element, tab func() UnderlineTab, selected func() bool) 
 			s.When(disabled, steady(s.TextColor(p.TextDisabled))),
 		).
 		Children(func() {
-			// The label sits above the bar, which runs the full width of the tab.
 			ui.Column().
 				Style(
 					s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Justify(s.SpaceBetween),

@@ -9,8 +9,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// responderInputs are the signals the response dialog's controls hold, kept in
-// line with the responder's fields as composerInputs are.
 type responderInputs struct {
 	action  *ui.Signal[int]
 	send    *ui.Signal[bool]
@@ -65,8 +63,6 @@ func (v *View) buildResponderBody(r *responder) {
 	})
 }
 
-// status is the bar under the dialog's form: the send in flight, or its
-// outcome. The text is empty when there is neither.
 func (r *responder) status() (string, theme.Tone) {
 	if r.phase == responseSending {
 		return "Sending your response once…", theme.ToneInfo
@@ -107,7 +103,6 @@ func (v *View) buildResponderForm(r *responder) {
 	})
 }
 
-// buildResponseFields builds the answer, the organizer notice and the comment.
 func (v *View) buildResponseFields(r *responder) {
 	inputs := r.form()
 	locked := v.when(r.inFlight)
@@ -181,7 +176,6 @@ func (v *View) buildResponderButtons(r *responder) {
 	})
 }
 
-// invitationTimeRange writes the invitation's local time range in the period's zone.
 func (v *View) invitationTimeRange(invitation domaincalendar.VersionedInvitation) string {
 	return v.timeRange(invitation.Time())
 }

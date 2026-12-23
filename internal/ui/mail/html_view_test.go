@@ -13,8 +13,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// fakeHTMLRenderer records what the view asks a native web view to do.
-// NativeView returns nil, so the view shows its headless placeholder.
+// fakeHTMLRenderer's NativeView returns nil, so the view shows its headless
+// placeholder.
 type fakeHTMLRenderer struct {
 	mu          sync.Mutex
 	unavailable bool
@@ -70,8 +70,6 @@ type htmlViewHarness struct {
 	tt       *ui.Tester
 }
 
-// newHTMLViewHarness seeds one HTML message per subject, opens the first,
-// and waits for its text-first body.
 func newHTMLViewHarness(t *testing.T, renderer *fakeHTMLRenderer, subjects ...string) *htmlViewHarness {
 	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())

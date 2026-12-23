@@ -38,8 +38,8 @@ func emptyFolderText(name string) string {
 		"You can recover them from there until Deleted Items is emptied. Subfolders stay where they are."
 }
 
-// buildEmptyFolderDialog asks for confirmation. MyGo focuses the last button
-// that is not destructive, so Enter and Escape both keep the messages.
+// buildEmptyFolderDialog relies on MyGo focusing the last button that is not
+// destructive, so Enter and Escape both keep the messages.
 func (v *View) buildEmptyFolderDialog() {
 	v.alert(
 		func() bool { return v.emptyFolder.confirmOpen },
@@ -168,9 +168,9 @@ func (v *View) emptyFolderFeedback() (components.InfoBarSpec, bool) {
 	return spec, v.emptyFolderNoticeVisible()
 }
 
-// retireEmptyFolderNotice runs after a sync that completed every folder
-// round. That round decides an empty that did not settle, so the notice about
-// it is stale; a failure notice stays until the user acts again.
+// retireEmptyFolderNotice runs after a sync that completed every folder round.
+// That sync decides an empty that did not settle, so its notice is stale. A
+// failure notice stays until the user acts again.
 func (v *View) retireEmptyFolderNotice(gen uint64) {
 	n := v.emptyFolder.notice
 	if (n.kind == writeConfirmed || n.kind == writeConfirmedNeedsSync) && gen > n.syncGen {

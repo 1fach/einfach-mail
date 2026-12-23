@@ -10,8 +10,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// keepFocusApp pairs a text field with one formatting pill, as the composer's
-// rich text bar does.
 type keepFocusApp struct {
 	keep    bool
 	input   FocusTarget

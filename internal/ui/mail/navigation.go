@@ -106,8 +106,6 @@ func orderedFolderTree(folders []domainmail.Folder) []folderNode {
 	return result
 }
 
-// BuildNavigation builds the content of the sidebar: the primary compose action,
-// the folder management controls and the folder tree.
 func (v *View) BuildNavigation() {
 	v.attach()
 	caps := v.mailCaps()
@@ -211,8 +209,8 @@ func (v *View) buildFolderListSection() {
 		})
 }
 
-// folderRow is what a row of the folder tree is made from. What changes about
-// its folder is read in bindings, so the row keeps the focus.
+// folderRow leaves what changes about its folder to bindings, so the row keeps
+// the focus.
 type folderRow struct {
 	ref   domainmail.FolderReference
 	kind  domainshared.Option[domainmail.FolderKind]
@@ -270,14 +268,13 @@ func (v *View) buildFolderRow(row folderRow) {
 		}).Style(s.Grow(1), s.MinWidth(0))
 		v.show(hasActions, func() { v.buildFolderOptionsButton(idStr, folder) })
 	})
-	// The menu's commands that act on the folder on screen need it picked, so the
-	// right-click menu picks the folder as it opens, then lists the same items as
-	// Options.
+	// The menu's commands that act on the folder on screen need it picked, so
+	// the right-click menu picks the folder as it opens.
 	el.PopoverMenu(components.GlassMenu(v.pickingFolderMenu(folder)))
 }
 
-// lastFolder returns a function giving the folder of ref as it is now, or as it
-// was last while its row goes.
+// lastFolder gives the folder of ref as it is now, or as it was last while its
+// row goes.
 func (v *View) lastFolder(ref domainmail.FolderReference) func() domainmail.Folder {
 	var last domainmail.Folder
 	return func() domainmail.Folder {
@@ -288,8 +285,6 @@ func (v *View) lastFolder(ref domainmail.FolderReference) func() domainmail.Fold
 	}
 }
 
-// folderHue is the folder's icon color: a built-in folder has its own hue and a
-// custom folder the neutral one.
 func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind]) s.Color {
 	k, ok := kind.Get()
 	if !ok {
@@ -313,10 +308,10 @@ func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind])
 	}
 }
 
-// folderMenuActions is what a folder's Options menu offers. The account's
-// capabilities and the folder's role decide it: built-in folders keep their
-// names and places and cannot be deleted, a folder inside Deleted Items is
-// already deleted, and Deleted Items is emptied by its own command.
+// folderMenuActions follows the account's capabilities and the folder's role:
+// built-in folders keep their names and places and cannot be deleted, a folder
+// inside Deleted Items is already deleted, and Deleted Items is emptied by its
+// own command.
 type folderMenuActions struct {
 	rename, move, empty, emptyDeleted, markRead, delete bool
 }
@@ -338,8 +333,8 @@ func (v *View) folderMenuActions(folder domainmail.Folder) folderMenuActions {
 	}
 }
 
-// folderInsideDeletedItems reports whether an ancestor of folder is Deleted
-// Items. The walk is bounded so a cycle in a damaged cache cannot loop.
+// folderInsideDeletedItems bounds its walk, so a cycle in a damaged cache
+// cannot loop.
 func (v *View) folderInsideDeletedItems(folder domainmail.Folder) bool {
 	current := folder
 	for range len(v.folders) {
@@ -368,11 +363,10 @@ func (v *View) folderByReference(ref domainmail.FolderReference) (domainmail.Fol
 	return domainmail.Folder{}, false
 }
 
-// emptyFolderAllowed reports whether a folder may be emptied now. Deleted Items
-// takes the moved messages and keeps its write marker until a sync lists them,
-// so another empty waits for that sync, as does an empty on the folder the
-// list shows while it holds an unreconciled write. An empty that moved nothing
-// leaves no marker behind, so it does not block a retry.
+// emptyFolderAllowed waits for a sync after an empty, because Deleted Items
+// takes the moved messages and keeps its write marker until then. The folder
+// the list shows also waits while it holds an unreconciled write. An empty that
+// moved nothing leaves no marker, so it does not block a retry.
 func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
 	if !v.accountWriteAllowed(domainaccount.MailActionEmptyFolder) {
 		return false
@@ -386,7 +380,6 @@ func (v *View) emptyFolderAllowed(folder domainmail.FolderReference) bool {
 	return *v.selectedFolder != folder && !v.selectedFolderIsDeletedItems()
 }
 
-// folderMenuState says which items of a folder's menu can run now.
 type folderMenuState struct {
 	rename, move, empty, emptyDeleted, markRead, delete bool
 }
@@ -395,9 +388,9 @@ func (a folderMenuState) any() bool {
 	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete
 }
 
-// folderMenuState gates each item the folder offers by the account's write
-// safety. Mark all as read and Empty Deleted Items act on the folder on screen,
-// so they wait until the folder is picked; picked treats it as picked already.
+// folderMenuState makes Mark all as read and Empty Deleted Items wait until the
+// folder is picked, because they act on the folder on screen. picked treats it
+// as picked already.
 func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActions, picked bool) folderMenuState {
 	ref := folder.Reference()
 	onScreen := picked || (v.selectedFolder != nil && *v.selectedFolder == ref)
@@ -435,11 +428,10 @@ func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.F
 		PopoverMenuButton(components.GlassMenu(v.pickingFolderMenu(folder)), ui.PopoverMenuButtonOptions{Open: open})
 }
 
-// pickingFolderMenu returns the menu of a folder, which picks the folder as it
-// opens, the right-click menu and the Options button alike, because Mark all as
+// pickingFolderMenu picks the folder as its menu opens, because Mark all as
 // read and Empty Deleted Items act on the folder on screen. No folder is picked
-// while a mail update runs, and the items then wait, with the reason, as they
-// always do. The menu is built in a binding, so it posts the pick.
+// while a mail update runs. The menu is built in a binding, so it posts the
+// pick.
 func (v *View) pickingFolderMenu(folder func() domainmail.Folder) func(m *ui.Menu) {
 	window := ui.Current()
 	return func(m *ui.Menu) {
@@ -456,15 +448,11 @@ func (v *View) pickingFolderMenu(folder func() domainmail.Folder) func(m *ui.Men
 	}
 }
 
-// canPickFolder reports whether selectFolder would show another folder, ref.
 func (v *View) canPickFolder(ref domainmail.FolderReference) bool {
 	return v.workflow != nil && !v.messageUpdateInProgress() &&
 		(v.selectedFolder == nil || *v.selectedFolder != ref)
 }
 
-// buildFolderMenu fills the menu of a folder, the Options button's and the
-// right-click one. It lists only what can ever apply to the folder, in the
-// order the design gives, and disables an item that cannot run right now.
 func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
 	allowed := v.folderMenuState(folder, actions, false)
 
@@ -777,9 +765,8 @@ func (v *View) buildFolderDialogs() {
 	v.buildEmptyFolderDialog()
 }
 
-// closeLabel names the button that leaves a folder dialog. While a request is
-// in flight it cannot cancel it, so it says Close and the outcome appears in
-// the folder feedback or the recovery notice when the request settles.
+// closeLabel says Close while a request is in flight, since the button cannot
+// cancel it. The outcome appears in the folder feedback or the recovery notice.
 func closeLabel(pending bool) string {
 	if pending {
 		return "Close"
@@ -818,7 +805,6 @@ func (v *View) buildFolderCreateModal() {
 	})
 }
 
-// pendingLabel is the label of a button whose request may be in flight.
 func pendingLabel(pending bool, busy, idle string) string {
 	if pending {
 		return busy
@@ -826,8 +812,6 @@ func pendingLabel(pending bool, busy, idle string) string {
 	return idle
 }
 
-// buildFolderNameField builds the name field of a folder dialog. store keeps
-// what the user types.
 func (v *View) buildFolderNameField(id string, input *ui.Signal[string], pending func() bool, submit func(), store func(string)) {
 	ui.Field("Folder name", func() {
 		ui.TextInput(input).
@@ -840,8 +824,7 @@ func (v *View) buildFolderNameField(id string, input *ui.Signal[string], pending
 	})
 }
 
-// buildFolderParentSelect offers the mailbox root and every folder as the parent
-// of a new folder. A choice is kept by its place in v.folders.
+// buildFolderParentSelect keeps a choice by its place in v.folders.
 func (v *View) buildFolderParentSelect(pending func() bool) {
 	options := func() []string {
 		names := make([]string, 0, len(v.folders)+1)
@@ -965,7 +948,6 @@ func (v *View) buildFolderMoveCandidates() {
 	})
 }
 
-// destinationList is a list of folders to choose one from in a dialog.
 type destinationList struct {
 	id, label string
 	options   func() []folderDestination
@@ -974,7 +956,6 @@ type destinationList struct {
 	focus     func() *components.FocusGroup[domainshared.FolderID]
 }
 
-// buildDestinationList builds the list. The arrow keys choose as they move.
 func (v *View) buildDestinationList(list destinationList) {
 	options := ui.NewMemoFunc(live(v, list.options), slices.Equal[[]folderDestination])
 	place := func(ref domainmail.FolderReference) int {
@@ -1018,7 +999,6 @@ func (v *View) buildDestinationList(list destinationList) {
 	})
 }
 
-// folderDialogStatus is what a folder dialog says about its request.
 type folderDialogStatus struct {
 	status                 folderMutationKind
 	errMessage, pendingMsg string

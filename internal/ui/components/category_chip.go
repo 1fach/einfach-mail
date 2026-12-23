@@ -10,16 +10,12 @@ import (
 
 const categoryDotSize float32 = 8
 
-// CategoryChipSpec describes one category label.
 type CategoryChipSpec struct {
-	// Label is the category name.
-	Label string
-	// Colors are the chip colors, from theme.Palette.CategoryColors.
+	Label  string
 	Colors theme.CategoryColors
 }
 
-// CategoryChip builds a small pill with a color dot and the category name. The
-// name is the chip's accessible text, and the dot is a decoration, so color is
+// CategoryChip shows the name as text beside a decorative dot, so color is
 // never the only carrier of the category.
 func CategoryChip(spec CategoryChipSpec) ui.Element {
 	return ui.Row().

@@ -10,8 +10,7 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// repeatChoices returns the Repeat picker's choices. An existing series keeps
-// repeating, so it does not offer to stop repeating.
+// repeatChoices offers no way to stop an existing series from repeating.
 func (c *composer) repeatChoices() []string {
 	if c.scope == scopeSeries {
 		return repeatChoices[1:]
@@ -19,8 +18,6 @@ func (c *composer) repeatChoices() []string {
 	return repeatChoices
 }
 
-// repeatEditable reports whether the Repeat controls are shown: for a new
-// event and for a loaded series whose schedule the form can express.
 func (c *composer) repeatEditable() bool {
 	if c.edit {
 		return c.scope == scopeSeries && !c.scheduleLocked
@@ -28,8 +25,6 @@ func (c *composer) repeatEditable() bool {
 	return true
 }
 
-// recurringDraft makes draft repeat as the Repeat controls say, in the zone
-// the draft's local times are in.
 func (c *composer) recurringDraft(draft domaincalendar.EventDraft) (domaincalendar.EventDraft, draftError) {
 	recurrence, draftErr := c.repeat.recurrence(c.start, draft.TimeZone().Value())
 	if draftErr != draftOK {
@@ -42,10 +37,9 @@ func (c *composer) recurringDraft(draft domaincalendar.EventDraft) (domaincalend
 	return repeating, draftOK
 }
 
-// loadSeriesMaster fills the form from a loaded series. The form shows the
-// series' first occurrence in the zone the series keeps its local time in. A
-// series in a zone Go cannot map to an IANA zone, or one the Repeat controls
-// cannot express, keeps its schedule and offers only the title, reminder, and online meeting.
+// loadSeriesMaster shows the first occurrence in the series' own zone. A series
+// in a zone Go cannot map to an IANA zone, or one the Repeat controls cannot
+// express, keeps its schedule.
 func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMaster, firstDay time.Weekday) {
 	master := versioned.Master()
 	c.master = versioned
@@ -79,9 +73,8 @@ func (c *composer) loadSeriesMaster(versioned domaincalendar.VersionedSeriesMast
 	c.confirmDelete = c.confirmOnLoad
 }
 
-// buildSeriesUpdate turns the form into an update of the loaded series. A
-// schedule and repeat the person left as they were keep the series' own
-// values and send only the changed title, reminder, and online meeting.
+// buildSeriesUpdate keeps the series' own schedule and repeat when the person
+// left them as they were, and sends only what changed.
 func (c *composer) buildSeriesUpdate() (domaincalendar.SeriesMasterUpdate, draftError) {
 	subject := strings.TrimSpace(c.subject)
 	if subject == "" {
@@ -128,7 +121,6 @@ func (c *composer) buildSeriesUpdate() (domaincalendar.SeriesMasterUpdate, draft
 	return update, draftOK
 }
 
-// scheduleDraft is the draft of the schedule and repeat the form shows.
 func (c *composer) scheduleDraft(
 	subject string,
 	master domaincalendar.SeriesMaster,
@@ -175,7 +167,6 @@ func (c *composer) scheduleDraft(
 	return draft, draftOK
 }
 
-// applySeriesUpdate shows the outcome of updating the series.
 func (c *composer) applySeriesUpdate(outcome appcalendar.SeriesUpdateOutcome, err error) {
 	switch {
 	case err == nil && outcome.CacheErr == nil:
@@ -190,12 +181,10 @@ func (c *composer) applySeriesUpdate(outcome appcalendar.SeriesUpdateOutcome, er
 	}
 }
 
-// seriesUpdateNeedsSync reports a series update whose outcome the cache may not reflect.
 func seriesUpdateNeedsSync(outcome appcalendar.SeriesUpdateOutcome, err error) bool {
 	return updateNeedsSync(appcalendar.UpdateOutcome{CacheErr: outcome.CacheErr}, err)
 }
 
-// deleteMessage is the question the deletion dialog asks.
 func (c *composer) deleteMessage() string {
 	var message string
 	switch c.scope {

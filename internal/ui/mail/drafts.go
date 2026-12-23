@@ -42,14 +42,12 @@ func (v *View) draftNoticeBar() (components.InfoBarSpec, bool) {
 	}, v.draftNotice.visible()
 }
 
-// draftWritesSupported reports whether the account can keep drafts on the
-// server and the view can ask it to.
 func (v *View) draftWritesSupported() bool {
 	return v.workflow != nil && v.mailCaps().Supports(domainaccount.MailActionSaveDraft)
 }
 
-// selectedMessageIsDraft is true only when the server says the open message
-// is an unsent draft; an unknown flag keeps the ordinary message commands.
+// selectedMessageIsDraft is true only when the server says so. An unknown flag
+// keeps the ordinary message commands.
 func (v *View) selectedMessageIsDraft() bool {
 	if v.detail.kind != detailOpened {
 		return false
@@ -58,7 +56,6 @@ func (v *View) selectedMessageIsDraft() bool {
 	return known && isDraft
 }
 
-// draftsFolder is the visible Drafts folder, if the folder list has one.
 func (v *View) draftsFolder() (domainmail.FolderReference, bool) {
 	for _, f := range v.folders {
 		if kind, ok := f.Kind().Get(); ok && kind == domainmail.FolderKindDrafts {
@@ -76,9 +73,7 @@ func (v *View) selectedFolderIsDrafts() bool {
 	return ok && drafts == *v.selectedFolder
 }
 
-// draftCommands are the commands of an open draft. A draft has nobody to
-// reply to, so it offers editing, and only in the Drafts folder of an account
-// that can save drafts.
+// draftCommands offers only editing, since a draft has nobody to reply to.
 func (v *View) draftCommands(caps domainaccount.MailCapabilities) []components.Command {
 	if !caps.Supports(domainaccount.MailActionSaveDraft) || !v.selectedFolderIsDrafts() {
 		return nil
@@ -93,8 +88,7 @@ func (v *View) draftCommands(caps domainaccount.MailCapabilities) []components.C
 	}}
 }
 
-// openEditDraft reads the open draft from the server. The read changes
-// nothing; the composer opens only when the provider says the app can keep
+// openEditDraft opens the composer only when the provider says the app can keep
 // the whole draft.
 func (v *View) openEditDraft() {
 	if v.focusOpenComposer() || v.draftBusy || !v.draftWritesSupported() || !v.selectedMessageIsDraft() ||
@@ -131,7 +125,6 @@ func draftLoadMessage(err error) string {
 	return draftErrorMessage(err, "The draft could not be opened. Check your connection and try again.")
 }
 
-// openBoundComposer opens a composer on a draft the server holds.
 func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) {
 	cs := newComposerState(composerNewMessage, v.nextComposerSession())
 	cs.bindDraft(draft)
@@ -140,8 +133,7 @@ func (v *View) openBoundComposer(draft domainmail.VersionedServerDraft) {
 	cs.chooseSenderOf(draft.Content())
 }
 
-// bindDraft ties the composer to a draft on the server. From now on a save
-// updates that draft and a send sends it.
+// bindDraft makes a later save update the server draft and a send send it.
 func (cs *composerState) bindDraft(draft domainmail.VersionedServerDraft) {
 	cs.leaveRichMode()
 	cs.draft = draft
@@ -157,8 +149,6 @@ func (cs *composerState) fillFromDraft(content domainmail.DraftContent) {
 	cs.body.Set(content.Body().Value())
 }
 
-// chooseSenderOf points the From picker at the sender a loaded draft has,
-// when that is an address the account may send from.
 func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
 	from, ok := content.From().Get()
 	if !ok {
@@ -171,10 +161,9 @@ func (cs *composerState) chooseSenderOf(content domainmail.DraftContent) {
 	}
 }
 
-// draftFrom is the sender the draft is saved with. With no alias support the
-// draft keeps the sender it has. For the primary address a draft that already
-// carries a sender keeps one, so that choosing the primary address changes it
-// only when it was an alias.
+// draftFrom keeps the draft's sender when there is no alias support. For the
+// primary address, a draft that already carries a sender keeps one, so that
+// choosing the primary address changes it only when it was an alias.
 func (cs *composerState) draftFrom() domainshared.Option[domainmail.Recipient] {
 	if len(cs.verifiedSenders) == 0 {
 		if cs.bound {
@@ -193,8 +182,8 @@ func (cs *composerState) draftFrom() domainshared.Option[domainmail.Recipient] {
 	return domainshared.None[domainmail.Recipient]()
 }
 
-// draftContentFromForm reads the composer's fields as a draft. A draft may
-// lack recipients, a subject and a body, but what is there must be valid.
+// draftContentFromForm lets a draft lack recipients, a subject and a body, but
+// what is there must be valid.
 func (cs *composerState) draftContentFromForm() (domainmail.DraftContent, string) {
 	to, err := parseOptionalRecipients(cs.to.Peek())
 	if err != nil {
@@ -227,9 +216,8 @@ func parseOptionalRecipients(raw string) ([]domainmail.Recipient, error) {
 	return parseRecipientList(raw)
 }
 
-// canSaveDraft is true when Save draft can run. A server draft is plain text,
-// so it is held back in Rich text mode. Another save of a draft that may exist
-// is held until its creation marker is resolved.
+// canSaveDraft is false in Rich text, since a server draft is plain text, and
+// while a draft that may exist has an unresolved creation marker.
 func (v *View) canSaveDraft() bool {
 	cs := v.composer
 	if cs == nil || cs.mode != composerNewMessage || cs.richMode || len(cs.attachments) > 0 || !v.draftWritesSupported() || !v.canComposerSend() {
@@ -242,7 +230,6 @@ func (v *View) canDiscardDraft() bool {
 	return v.composer != nil && v.composer.bound && v.draftWritesSupported() && v.canComposerSend()
 }
 
-// draftWrite is what one draft request returned.
 type draftWrite struct {
 	draft    domainmail.VersionedServerDraft
 	ok       bool
@@ -250,10 +237,9 @@ type draftWrite struct {
 	err      error
 }
 
-// saveDraft creates the draft on the server, or updates the one the composer
-// is bound to. It sends one request and never repeats it: an uncertain create
-// leaves a marker for Check Drafts, an uncertain update leaves the folder
-// marked for the next sync.
+// saveDraft sends one request and never repeats it: an uncertain create leaves
+// a marker for Check Drafts, and an uncertain update leaves the folder marked
+// for the next sync.
 func (v *View) saveDraft() {
 	if !v.canSaveDraft() {
 		return
@@ -297,7 +283,6 @@ func (v *View) saveDraft() {
 	}()
 }
 
-// finishDraftWrite records the outcome of a save in cs.
 func (v *View) finishDraftWrite(cs *composerState, res draftWrite) {
 	cs.inFlight = false
 	cs.statusErr, cs.statusCacheErr = nil, nil
@@ -310,7 +295,6 @@ func (v *View) finishDraftWrite(cs *composerState, res draftWrite) {
 	cs.status, cs.statusErr = draftFailureStatus(res.err), res.err
 }
 
-// draftFailureStatus maps a failed draft request to the composer's status.
 func draftFailureStatus(err error) composerStatus {
 	switch {
 	case errors.Is(err, appmail.ErrDraftChanged):
@@ -322,8 +306,7 @@ func draftFailureStatus(err error) composerStatus {
 	}
 }
 
-// sendBoundDraft sends the draft the composer is bound to. Edits not yet on
-// the server are saved first, and any failure of that save stops the send.
+// sendBoundDraft saves unsaved edits first, and a failed save stops the send.
 func (v *View) sendBoundDraft() {
 	cs := v.composer
 	content, msg := cs.draftContentFromForm()
@@ -384,9 +367,8 @@ func (v *View) askDiscardDraft() {
 	}
 }
 
-// buildDiscardDraftDialog asks before deleting a draft from the server. MyGo
-// focuses the last button that is not destructive, so Enter and Escape both
-// keep the draft. The title names no subject and no address.
+// buildDiscardDraftDialog names no subject or address. MyGo focuses the last
+// button that is not destructive, so Enter and Escape both keep the draft.
 func (v *View) buildDiscardDraftDialog() {
 	v.alert(
 		func() bool { return v.composer != nil && v.composer.confirmDiscard },
@@ -427,8 +409,8 @@ func (v *View) discardDraft(cs *composerState) {
 	}()
 }
 
-// reloadDraft replaces the composer's content with the draft the server holds
-// now, after the server refused a write because the draft had changed.
+// reloadDraft is for after the server refused a write because the draft had
+// changed.
 func (v *View) reloadDraft() {
 	cs := v.composer
 	if cs == nil || !cs.bound || cs.inFlight || !v.draftWritesSupported() {
@@ -454,8 +436,6 @@ func (v *View) reloadDraft() {
 	}()
 }
 
-// closeComposer closes the composer. A composer that changed the server's
-// drafts asks for a sync, so the lists catch up with what it wrote.
 func (v *View) closeComposer() {
 	cs := v.composer
 	if cs == nil || cs.inFlight {
@@ -477,17 +457,14 @@ func loadPendingDraft(ctx context.Context, workflow *appmail.MailWorkflow) (*dom
 	return &pending, nil
 }
 
-// applyPendingDraft takes a marker read. A failed read decides nothing: the
-// save itself refuses while the cache cannot say no marker is pending.
+// applyPendingDraft lets a failed marker read decide nothing: the save itself
+// refuses while the cache cannot say no marker is pending.
 func (v *View) applyPendingDraft(pending *domainmail.PendingDraftCreation, err error) {
 	if err == nil {
 		v.pendingDraft = pending
 	}
 }
 
-// buildPendingDraftBanner explains an unresolved draft creation and offers its
-// two exits: check Drafts for the draft, or dismiss the notice after checking
-// by hand. id keys the banner, so the composer and the page can both show it.
 func (v *View) buildPendingDraftBanner(id string) {
 	const msg = "A draft save may have created a draft on the server. Check Drafts before saving it again. The app does not retry it."
 	p := theme.Of()
@@ -518,8 +495,7 @@ func (v *View) buildPendingDraftBanner(id string) {
 	})
 }
 
-// recoverPendingDraft looks in Drafts for the draft the uncertain create
-// tagged. Nothing is written to the server.
+// recoverPendingDraft writes nothing to the server.
 func (v *View) recoverPendingDraft() {
 	if v.pendingDraft == nil || v.draftBusy || v.workflow == nil || (v.composer != nil && v.composer.inFlight) {
 		return
@@ -539,8 +515,8 @@ func (v *View) recoverPendingDraft() {
 	}()
 }
 
-// finishRecovery shows what Check Drafts found. A found draft binds to the
-// composer that tried to create it, so the next save updates it in place.
+// finishRecovery binds a found draft to the composer that tried to create it,
+// so the next save updates it in place.
 func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 	cs := v.composer
 	markerNote := ""
@@ -572,7 +548,8 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 	}
 }
 
-// dismissPendingDraft drops the marker after the user checked Drafts by hand.
+// dismissPendingDraft drops the marker on the user's word that they checked
+// Drafts.
 func (v *View) dismissPendingDraft() {
 	if v.pendingDraft == nil || v.draftBusy || v.workflow == nil || (v.composer != nil && v.composer.inFlight) {
 		return
@@ -601,8 +578,6 @@ func (v *View) dismissPendingDraft() {
 	}()
 }
 
-// draftStatusDetails words the composer statuses that draft work adds. ok is
-// false for every other status.
 func (v *View) draftStatusDetails(cs *composerState) (msg string, tone theme.Tone, alert bool, actionKind string, ok bool) {
 	switch cs.status {
 	case composerDraftSaving:
@@ -648,8 +623,8 @@ func draftUnknownMessage(cs *composerState) string {
 	}
 }
 
-// draftErrorMessage words a draft failure without any subject, address or
-// body. fallback words the failures the user cannot act on.
+// draftErrorMessage includes no subject, address or body. fallback words the
+// failures the user cannot act on.
 func draftErrorMessage(err error, fallback string) string {
 	var pendingDraft *appmail.PendingDraftResolutionRequiredError
 	var rejected *appmail.RejectedDraftNeedsResolutionError

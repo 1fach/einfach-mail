@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// loadSignature reads the account's signature off the UI thread. A composer
-// that opened before the read finished gets it when it arrives.
+// loadSignature reads off the UI thread. A composer that opened before the read
+// finished gets the signature when it arrives.
 func (v *View) loadSignature() {
 	workflow, ctx := v.workflow, v.rootCtx
 	go func() {
@@ -25,14 +25,11 @@ func (v *View) loadSignature() {
 	}()
 }
 
-// settleSignature puts the signature into cs's editable body. It runs when a
-// composer opens and when the load finishes, and inserts only into an empty
-// body of an editable composer with no send awaiting resolution, so the
-// signature is never added twice, never over text the user already typed, and
-// never at send time: it stays in the body for the user to edit or delete.
-// Reply, reply all and forward bodies sit above the quoted or forwarded
-// content the provider appends, so the signature follows the user's text and
-// precedes the quote.
+// settleSignature inserts only into the empty body of an editable composer with
+// no send awaiting resolution, so the signature is never added twice, never
+// over typed text, and never at send time: it stays in the body to edit or
+// delete. Reply and forward bodies sit above the content the provider appends,
+// so the signature precedes the quote.
 func (v *View) settleSignature(cs *composerState) {
 	if !v.signatureLoaded {
 		return

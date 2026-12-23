@@ -9,10 +9,8 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 )
 
-// SetupIssue describes a configuration issue that prevents Microsoft 365 sign-in.
 type SetupIssue int
 
-// Supported Microsoft 365 setup issues.
 const (
 	SetupIssueNone SetupIssue = iota
 	SetupIssueMissingClientID
@@ -22,7 +20,6 @@ const (
 	SetupIssueExchangeSettingsUnavailable
 )
 
-// Message returns a user-safe explanation of the setup issue.
 func (i SetupIssue) Message() string {
 	switch i {
 	case SetupIssueMissingClientID:
@@ -40,7 +37,7 @@ func (i SetupIssue) Message() string {
 	}
 }
 
-// OperationErrorMessage maps an account workflow error to user-safe copy.
+// OperationErrorMessage returns copy that is safe to show the user.
 func OperationErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appaccount.ErrSignInCancelled):
@@ -82,7 +79,6 @@ func OperationErrorMessage(err error) string {
 	}
 }
 
-// ReauthorizationErrorMessage maps a permission-review error to user-safe copy.
 func ReauthorizationErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appaccount.ErrSignInCancelled):
@@ -94,7 +90,6 @@ func ReauthorizationErrorMessage(err error) string {
 	}
 }
 
-// CacheOpenErrorMessage maps a session cache-open error to user-safe copy.
 func CacheOpenErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrCacheInUse):
@@ -108,7 +103,6 @@ func CacheOpenErrorMessage(err error) string {
 	}
 }
 
-// CacheRemovalErrorMessage maps a sign-out cache removal error to user-safe copy.
 func CacheRemovalErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, appshared.ErrCacheInUse):
@@ -130,7 +124,6 @@ func CacheRemovalErrorMessage(err error) string {
 	}
 }
 
-// PermissionReviewDisclosure explains the requested Microsoft Graph permission scopes.
 func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
 	const fullScopeSummary = "Microsoft will review the delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access."
 	switch request {
@@ -152,7 +145,6 @@ func PermissionReviewDisclosure(request appaccount.PermissionRequest) string {
 	}
 }
 
-// MailAccessSummary formats the account's declared mail capabilities.
 func MailAccessSummary(capabilities domainaccount.MailCapabilities) string {
 	actions := []string{"read messages"}
 	for _, entry := range []struct {
@@ -175,7 +167,6 @@ func MailAccessSummary(capabilities domainaccount.MailCapabilities) string {
 	return "Mail actions: " + strings.Join(actions, ", ") + "."
 }
 
-// CalendarActionsSummary formats the account's declared calendar capabilities.
 func CalendarActionsSummary(capabilities domainaccount.CalendarCapabilities) string {
 	var actions []string
 	for _, entry := range []struct {
@@ -211,8 +202,6 @@ func providerLabel(kind appaccount.ProviderKind) string {
 	}
 }
 
-// mailServerHint previews where discovery will go first for the entered mail
-// server, or says what the field accepts. It is empty for a blank field.
 func mailServerHint(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""

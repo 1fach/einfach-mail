@@ -67,7 +67,7 @@ func (c *gatedSearchCache) SearchMessages(ctx context.Context, folder domainmail
 type searchOptions struct {
 	debounce time.Duration
 	server   bool
-	// width is the window width; zero means 1600.
+	// width is the window width. Zero means 1600.
 	width int
 	cache func(*applicationtest.MailCache) appmail.MailCache
 }
@@ -317,7 +317,6 @@ func TestStaleSearchAnswersAreDropped(t *testing.T) {
 	h.tt.Key(0, ui.KeyEnter)
 	<-started
 
-	// The user changes their mind while the first answer is still pending.
 	h.tt.Key(ui.Cmd, ui.KeyA)
 	h.tt.Type("lunch")
 	h.tt.Key(0, ui.KeyEnter)
@@ -497,7 +496,7 @@ func TestStaleServerAnswersAreDropped(t *testing.T) {
 			return appmail.SearchPage{}, nil
 		}
 		once.Do(func() { close(started) })
-		<-gate // ignores cancellation: only the view's generation can drop this answer
+		<-gate
 		return serverSearchPage(folder, domainshared.None[appmail.SearchCursor](), "old1"), nil
 	}
 	h.typeQuery(t, "quarterly")
@@ -536,8 +535,8 @@ func TestSyncDuringASearchRerunsItOverTheRefreshedCache(t *testing.T) {
 	}
 }
 
-// pagingSearchProvider serves one first page with a cursor, and holds the next
-// page until its request context ends, which it reports on canceled.
+// pagingSearchProvider holds the second page until its request context ends,
+// and reports that on canceled.
 func pagingSearchProvider(h *searchUIHarness) (started, canceled chan struct{}) {
 	started, canceled = make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -606,8 +605,7 @@ func TestLoadingMoreResultsIsAbortedWhenTheSearchChanges(t *testing.T) {
 	}
 }
 
-// A snapshot of another folder (the selected one vanished in a sync) must not
-// leave the old folder's results on screen.
+// The selected folder can vanish in a sync, which leaves a snapshot of another.
 func TestASnapshotOfAnotherFolderClearsTheSearch(t *testing.T) {
 	h := newSearchUIHarness(t, searchOptions{debounce: shortDebounce})
 	h.typeQuery(t, "quarterly")

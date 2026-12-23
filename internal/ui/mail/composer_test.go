@@ -39,7 +39,6 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 		t.Fatalf("open composer: %v", err)
 	}
 
-	// Empty To validation.
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("submit empty To: %v", err)
 	}
@@ -47,7 +46,6 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 		t.Fatalf("expected invalid recipient error; texts=%q", tt.Texts())
 	}
 
-	// Non-empty Cc validation.
 	if err := tt.Click("To"); err != nil {
 		t.Fatalf("focus To: %v", err)
 	}
@@ -65,7 +63,6 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 	h.view.composer.cc.Set("")
 	tt.Frame()
 
-	// Empty Subject validation.
 	if err := tt.Click("Send"); err != nil {
 		t.Fatalf("submit empty subject: %v", err)
 	}
@@ -87,7 +84,6 @@ func TestComposerValidationSendAndCanNavigateAwayWhileInFlight(t *testing.T) {
 	}
 	<-started
 
-	// While send is in flight, CanNavigateAway must be false.
 	if h.view.CanNavigateAway() {
 		t.Fatal("CanNavigateAway must be false while send is in flight")
 	}
@@ -114,7 +110,6 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 	msg := makeTestMessage(h.inboxRef, "r1", "Alice", "alice@example.test", "Original Topic", "Preview", h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Hello")))
 
-	// 1. Reply All with SendOutcomeUnknown -> persists pending send -> ResolvePendingSend.
 	h.provider.SendDraftFn = func() error {
 		return appmail.ErrSendOutcomeUnknown
 	}
@@ -153,7 +148,6 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		t.Fatalf("close composer after resolution: %v", err)
 	}
 
-	// 2. Forward succeeds when SendDraftFn returns nil.
 	h.provider.SendDraftFn = nil
 	if err := tt.Click("Forward"); err != nil {
 		t.Fatalf("open Forward composer: %v", err)
@@ -176,7 +170,6 @@ func TestComposerReplyReplyAllForwardAndPendingSendRecovery(t *testing.T) {
 		t.Fatalf("close forward composer: %v", err)
 	}
 
-	// 3. Reply permission denied -> Review Microsoft send permission... -> PermissionSendMail.
 	h.provider.SendFn = func() error {
 		return appmail.ErrSendPermissionRequired
 	}

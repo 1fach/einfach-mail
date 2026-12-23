@@ -157,7 +157,6 @@ func TestPillSegmentedDisabledSegmentCannotBeChosen(t *testing.T) {
 	if app.selected != 1 {
 		t.Fatalf("Right from the first segment chose %d, want 1", app.selected)
 	}
-	// The arrows pass over the disabled segment and wrap round to the first.
 	tt.Key(0, ui.KeyRight)
 	if app.selected != 0 {
 		t.Errorf("the arrows reached a disabled segment: chose %d, want 0", app.selected)

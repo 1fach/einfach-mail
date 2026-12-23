@@ -32,7 +32,6 @@ func openEwsForm(t *testing.T, provider *fakeProvider) (*View, *ui.Tester) {
 	return view, tt
 }
 
-// typeInto replaces the text of the named field.
 func typeInto(t *testing.T, tt *ui.Tester, field, text string) {
 	t.Helper()
 	if err := tt.Click(field); err != nil {
@@ -131,8 +130,6 @@ func settleAdvanced(tt *ui.Tester) {
 	tt.Frame()
 }
 
-// fillBearerIdentity completes the identity of a form that connects with a
-// bearer token, which needs no password.
 func fillBearerIdentity(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	typeInto(t, tt, "Mailbox address", "ada@example.test")

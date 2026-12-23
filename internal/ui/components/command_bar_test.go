@@ -70,8 +70,6 @@ func TestCommandBarClickDisabledAndKeyboard(t *testing.T) {
 		t.Error("Delete should be disabled for assistive technology")
 	}
 
-	// The toolbar is one Tab stop; Right and Left move among its buttons, and
-	// Home and End jump to the ends.
 	app.focus.Focus("reply")
 	tt.Frame()
 	if !tt.Focused("Reply") {

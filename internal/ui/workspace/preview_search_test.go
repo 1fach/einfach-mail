@@ -21,9 +21,8 @@ func previewSearchMessage(folder domainmail.FolderReference, id, name, subject s
 	return domainmail.NewMessage(folder, applicationtest.MessageID(id), meta)
 }
 
-// The preview cache answers search from its synthetic messages, inside one
-// folder, and the preview provider keeps the server search unsupported so the
-// view shows its local-only notice.
+// The preview provider keeps server search unsupported, so the view shows its
+// local-only notice.
 func TestPreviewCacheSearchesTheSelectedFolderOnly(t *testing.T) {
 	account := applicationtest.AccountID("preview-search")
 	inbox := applicationtest.FolderRef(account, "inbox")
@@ -58,8 +57,6 @@ func TestPreviewCacheSearchesTheSelectedFolderOnly(t *testing.T) {
 	}
 }
 
-// The preview cache folds case the way the SQLite cache does, so the preview
-// shows what a real account would.
 func TestPreviewCacheSearchFoldsUnicodeCase(t *testing.T) {
 	account := applicationtest.AccountID("preview-fold")
 	inbox := applicationtest.FolderRef(account, "inbox")

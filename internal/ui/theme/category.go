@@ -6,22 +6,19 @@ import s "github.com/egoist/mygo/style"
 // a category, preset0 through preset24.
 const CategoryPresetCount = 25
 
-// CategoryColors are the colors of one category chip: Fill is a translucent
-// wash that sits on the pane, Text is the label on it, Border outlines the chip
-// and Dot is the solid swatch beside the name.
+// CategoryColors' Fill is a translucent wash that sits on the pane.
 type CategoryColors struct {
 	Fill, Text, Border, Dot s.Color
 }
 
-// categoryHue is the Oklch hue and chroma of a preset family, and tone picks
-// how deep its shade is, from 0 (the base color) to 2 (the darkest).
+// categoryHue's tone is the depth of the shade, from 0, the base color, to 2,
+// the darkest.
 type categoryHue struct {
 	hue, chroma float32
 	tone        int
 }
 
-// categoryPresets follows the order Outlook lists its colors: twelve base
-// colors, three grays, then the dark shade of the first ten.
+// categoryPresets follows the order Outlook lists its colors.
 var categoryPresets = [CategoryPresetCount]categoryHue{
 	{27, 0.19, 0},  // 0 red
 	{55, 0.16, 0},  // 1 orange
@@ -57,9 +54,8 @@ var (
 	darkCategoryTextL  = [3]float32{0.88, 0.86, 0.84}
 )
 
-// CategoryColors returns the chip colors for a Graph preset index. An index
-// outside 0 through CategoryPresetCount-1, which includes -1 for a category
-// with no color, gets neutral colors drawn from the palette.
+// CategoryColors gives an index outside the presets, such as -1 for no color,
+// neutral colors.
 func (p Palette) CategoryColors(preset int) CategoryColors {
 	if preset < 0 || preset >= CategoryPresetCount {
 		return CategoryColors{

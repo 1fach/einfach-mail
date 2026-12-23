@@ -23,8 +23,6 @@ const (
 	oldNotice        = "Server results open in a later version."
 )
 
-// newServerHitHarness searches "quarterly" with a provider that finds one
-// message the cache lacks (Erin's 2018 report) and holds its text body.
 func newServerHitHarness(t *testing.T) *searchUIHarness {
 	t.Helper()
 	return newServerHitHarnessWidth(t, 0)
@@ -102,8 +100,6 @@ func TestAnUncachedResultOpensFromTheKeyboardToo(t *testing.T) {
 		"keyboard navigation to open the uncached result")
 }
 
-// Every action is cache-backed, so on an uncached result each one shows
-// disabled, with the reason on screen, and none reaches the provider.
 func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 	h := newServerHitHarness(t)
 	h.openServerHit(t)
@@ -149,9 +145,8 @@ func clickIfPresent(tt *ui.Tester, label string) {
 	}
 }
 
-// readerButton finds the reader's command button called label. A folder in the
-// sidebar can share the name (Archive), so the rightmost button wins: the
-// reader sits to the right of the folder list.
+// readerButton takes the rightmost button, because a sidebar folder can share
+// the name (Archive).
 func readerButton(tt *ui.Tester, label string) (ui.AccessInfo, bool) {
 	var found ui.AccessInfo
 	ok := false
@@ -296,8 +291,6 @@ func TestPagingStopsAtTwoHundredResultsAndSaysSo(t *testing.T) {
 	}
 }
 
-// Nothing lists an uncached result once its search is gone, so its reader
-// closes with it, while a cached message stays open as before.
 func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
 	h := newServerHitHarness(t)
 	h.openServerHit(t)
@@ -322,9 +315,7 @@ func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
 	}
 }
 
-// On a narrow window the reader's commands fold into a "More" menu. Every
-// write in it stays disabled for an uncached result, so the menu cannot be
-// used to reach a write the toolbar refuses.
+// On a narrow window the reader's commands fold into a "More" menu.
 func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 	h := newServerHitHarnessWidth(t, 1000)
 	h.openServerHit(t)
@@ -364,8 +355,7 @@ func TestTheOverflowMenuOfAnUncachedResultOffersNoEnabledWrite(t *testing.T) {
 	}
 }
 
-// The disabled buttons are not the only guard: a handler that reaches an
-// uncached result starts nothing and opens no dialog.
+// The disabled buttons are not the only guard.
 func TestWriteHandlersRefuseAnUncachedResult(t *testing.T) {
 	h := newServerHitHarness(t)
 	h.openServerHit(t)

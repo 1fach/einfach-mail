@@ -161,7 +161,6 @@ func TestAppRailUnreadDotIsQuietAndShownOnlyWhenThereIsUnread(t *testing.T) {
 		dotX, dotY := mail.Bounds.X+mail.Bounds.W-a.scaled(5)-6, mail.Bounds.Y+a.scaled(5)+6
 		assertColor(t, "unread dot", pixelAt(tt, dotX, dotY), p.Primary)
 
-		// A tile that has nothing unread draws no dot at the same place.
 		calendar := mustRole(t, tt, ui.RoleButton, "Calendar").Bounds
 		cx, cy := calendar.X+calendar.W-a.scaled(5)-6, calendar.Y+a.scaled(5)+6
 		assertColor(t, "same place on a tile without unread", pixelAt(tt, cx, cy), p.Chrome)
@@ -233,8 +232,8 @@ func TestAppRailClickSelectsAndKeyboardWalksTheItemsInOrder(t *testing.T) {
 
 	app.reason = "off"
 	app.commit(tt)
-	// Tab stops on the unavailable Address Book, which Enter leaves inert,
-	// then reaches Settings.
+	// The unavailable Address Book keeps its Tab stop, and Enter leaves it
+	// inert.
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Address Book") {
 		t.Fatalf("Tab from Calendar should reach the unavailable item")

@@ -12,8 +12,6 @@ import (
 
 const endpointConfirmTitle = "Confirm Exchange Server endpoint"
 
-// discoverEndpoint submits a bearer form for ada@example.test with mailServer
-// and a provider that discovers endpoint.
 func discoverEndpoint(t *testing.T, mailServer, endpoint string) (*View, *ui.Tester, *fakeProvider) {
 	t.Helper()
 	provider := &fakeProvider{discoveryResults: []appaccount.ExchangeEwsDiscoveryResult{

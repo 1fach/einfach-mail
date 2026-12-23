@@ -12,8 +12,6 @@ import (
 	uimail "einfach-mail/internal/ui/mail"
 )
 
-// realMailFactory builds the production Mail view over the session, as the
-// composition root does.
 func realMailFactory(args FeatureViewArgs) FeaturePane {
 	return uimail.NewView(uimail.Options{
 		Account:           args.Account,
@@ -87,7 +85,6 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 		return err == nil && sig.Text() == "Synthetic Sender"
 	}, "signature stored")
 
-	// Opening Mail reuses the same session and its new composer carries the signature.
 	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && mailPanes == 1 }, "Mail open")
 	if w.Session() != session || opener.openCalls.Load() != 1 {

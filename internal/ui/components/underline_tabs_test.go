@@ -67,7 +67,6 @@ func TestUnderlineTabsDrawTheAccentBarUnderTheChosenTabOnly(t *testing.T) {
 		ox, oy := bottom(other)
 		assertColor(t, "no bar under an unchosen tab", pixelAt(tt, ox, oy), p.Content)
 
-		// The bar is a 3 px strip along the tab's bottom edge.
 		bar := 0
 		for dy := float32(0); dy < 8; dy++ {
 			if near(pixelAt(tt, x, focused.Y+focused.H-1-dy), p.Primary) {
@@ -163,8 +162,8 @@ func TestUnderlineTabsUnreadDotIsQuietAndDescribed(t *testing.T) {
 	})
 }
 
-// dotColumnPixels counts accent pixels in the part of a tab above its bar,
-// where only the label and the unread dot are drawn.
+// dotColumnPixels counts accent pixels above the tab's bar, where only the
+// label and the unread dot are drawn.
 func dotColumnPixels(tt *ui.Tester, r ui.Rect, accent s.Color) int {
 	img := tt.Image()
 	n := 0

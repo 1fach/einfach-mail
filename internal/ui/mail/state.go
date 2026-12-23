@@ -24,7 +24,6 @@ const (
 	splitHandleReserve      float32 = 16
 )
 
-// Options configures a Mail View.
 type Options struct {
 	Account           appaccount.ConnectedAccount
 	Workflow          *appmail.MailWorkflow
@@ -32,24 +31,20 @@ type Options struct {
 	PostUI            func(func())
 	Clock             *components.LocalClock
 	SkipInitialLoad   bool
-	// HTMLRenderer renders sanitized HTML when the user opts in per
-	// message. Nil leaves every HTML message in the text-first view.
+	// HTMLRenderer, when nil, leaves every HTML message in the text view.
 	HTMLRenderer HTMLRenderer
-	// SearchDebounce is the pause after the last keystroke before the search
-	// runs. Zero means the default.
+	// SearchDebounce is the pause after the last keystroke. Zero means the
+	// default.
 	SearchDebounce time.Duration
-	// Notifier shows a desktop notification when a sync adds new Inbox mail.
-	// Nil shows none.
+	// Notifier, when nil, shows no desktop notifications.
 	Notifier DesktopNotifier
-	// NotificationMode returns how much a notification may show, read at
-	// each notification so a Settings change applies at once. Nil means
-	// appmail.NotificationPrivate.
+	// NotificationMode is read at each notification, so a Settings change
+	// applies at once. Nil means appmail.NotificationPrivate.
 	NotificationMode func() appmail.NotificationDetail
-	// AttachmentFiles bridges native file dialogs, safe reads, atomic saves,
-	// and reveal/open actions. Nil disables attachment file operations.
+	// AttachmentFiles, when nil, disables attachment file operations.
 	AttachmentFiles AttachmentFiles
-	// BuildSidebarToggle builds the button that hides or shows the sidebar. The
-	// message list's header strip hosts it. Nil leaves the strip without one.
+	// BuildSidebarToggle's button sits in the message list's header. Nil leaves
+	// the header without one.
 	BuildSidebarToggle func()
 	// CloseDrawer closes the drawer that may hold the navigation, before an
 	// action there opens something that takes the focus. Nil does nothing.
@@ -57,11 +52,11 @@ type Options struct {
 	// Covered reports whether a dialog or drawer of the host covers the view in
 	// its main window. Nil means never.
 	Covered func() bool
-	// SetUnread tells the workspace whether the Inbox holds unread mail, so the
-	// app rail can show its quiet dot. Nil does nothing.
+	// SetUnread tells the workspace whether the Inbox holds unread mail. Nil
+	// does nothing.
 	SetUnread func(has bool)
-	// PopoutHost opens the composer and the open message in windows of their
-	// own. Nil leaves both in the main window, without Pop out.
+	// PopoutHost, when nil, leaves the composer and the open message in the
+	// main window, without Pop out.
 	PopoutHost PopoutWindowHost
 }
 
@@ -105,7 +100,6 @@ const (
 	detailFailed
 )
 
-// htmlViewState is the opt-in rendered HTML view of an opened message.
 type htmlViewState int
 
 const (
@@ -141,8 +135,8 @@ type messageDetailState struct {
 	attachErr        string
 	attachSaveActive bool
 	attachSaveID     string
-	// attachSignInMsg is the notice that stays until the message changes, for a
-	// download refused because the account must sign in again.
+	// attachSignInMsg stays until the message changes, after a download was
+	// refused because the account must sign in again.
 	attachSignInMsg  string
 	savedAttachments map[string]savedAttachmentInfo
 }
@@ -185,9 +179,9 @@ type messageWriteStatus struct {
 	isAlert    bool
 	allowPerm  bool
 	actionKind string
-	// persist keeps a failure in its inline notice: its outcome may be unknown or
-	// it needs the user to sign in or review permissions, so it is not a status
-	// toast. announced is set once a result went to the status toast.
+	// persist keeps a failure in its inline notice, not a status toast: its
+	// outcome may be unknown, or the user must sign in or review permissions.
+	// announced is set once a result went to the status toast.
 	persist   bool
 	announced bool
 }
@@ -229,26 +223,22 @@ type folderCreateDialogState struct {
 }
 
 type folderRenameDialogState struct {
-	open   bool
-	folder domainmail.FolderReference
-	name   string
-	// input is what the name field edits. It follows name.
+	open       bool
+	folder     domainmail.FolderReference
+	name       string
 	input      *ui.Signal[string]
 	status     folderMutationKind
 	errMessage string
 }
 
-// folderDeleteDialogState is the confirmation for deleting one folder. The
-// request itself shows no dialog: its outcome appears in the folder feedback
-// or the write recovery notice.
+// folderDeleteDialogState is only a confirmation. The request's outcome appears
+// in the folder feedback or the write recovery notice.
 type folderDeleteDialogState struct {
 	open   bool
 	folder domainmail.FolderReference
 	name   string
 }
 
-// emptyFolderState holds the confirmation for emptying one folder to Deleted
-// Items and the notice about the last empty.
 type emptyFolderState struct {
 	confirmOpen bool
 	folder      domainmail.FolderReference
@@ -276,50 +266,43 @@ type messagePickerDialogState struct {
 	focus       components.FocusGroup[domainshared.FolderID]
 }
 
-// readerSurface is the state of one place that reads a message: the reading
-// pane, or a pop-out reader window. The View points at the surface that is
-// building or acting, so the reader code reads and writes it through the View
-// and a popped-out reader keeps its own message, rendered HTML and link menu.
+// readerSurface is the state of the reading pane or of a pop-out reader. The
+// View points at the surface that is building or acting, so a popped-out reader
+// keeps its own message, rendered HTML and link menu.
 type readerSurface struct {
 	detail messageDetailState
 	// openHTMLGen and openAttachGen guard the results of HTML and attachment
-	// work for the message the surface shows. confirmOpenAttach is the
-	// confirmation of opening a saved attachment, and confirmOpenAttachPath
-	// the file it would open.
+	// work for the message the surface shows.
 	openHTMLGen           uint64
 	openAttachGen         uint64
 	confirmOpenAttach     bool
 	confirmOpenAttachPath string
-	// linksOpen is whether the Links menu shows. previewedLinks are the
-	// destinations of the body links under the pointer and with the keyboard
-	// focus, the last one reached last. Both end with the body they belong to.
+	// linksOpen and previewedLinks end with the body they belong to.
+	// previewedLinks are the destinations of the body links under the pointer
+	// and with the keyboard focus, the last one reached last.
 	linksOpen      *ui.Signal[bool]
 	previewedLinks []string
 }
 
 func newReaderSurface() readerSurface { return readerSurface{linksOpen: ui.NewSignal(false)} }
 
-// View renders the Mail navigation sidebar, responsive list/reader panes,
-// folder management dialogs, and composer, satisfying workspace.FeaturePane.
 type View struct {
 	*readerSurface
-	// mainSurface is the surface of the reading pane.
 	mainSurface *readerSurface
 
-	// rev tells the bindings of every window that the state changed, and
-	// committing how many commits are on the stack. See commit.
+	// rev tells bindings that the state changed. committing counts the commits
+	// on the stack. See commit.
 	rev        components.Revision
 	committing int
 
-	// composerWindow is the window the composer is popped out into, and nil
-	// while it sits in the reading pane. composerPopGen is the open message
-	// generation when it was popped out: the reading pane shows its
-	// placeholder until another message is opened.
+	// composerWindow is nil while the composer sits in the reading pane.
+	// composerPopGen is the open message generation at pop-out: the pane shows
+	// its placeholder until another message is opened.
 	composerWindow PopoutWindow
 	composerPopGen uint64
-	// popped is the reader window, and surface the surface that is building or
-	// acting for it, nil for the reading pane. dialogSurface is the surface whose
-	// window shows the open message dialogs, nil for the main window.
+	// popped is the reader window. surface is popped while it builds or acts,
+	// and nil for the reading pane. dialogSurface is the surface whose window
+	// shows the open message dialogs, nil for the main window.
 	popped        *poppedReaderState
 	surface       *poppedReaderState
 	dialogSurface *poppedReaderState
@@ -350,15 +333,14 @@ type View struct {
 	pendingSend       *domainmail.PendingSend
 	pendingSendErr    error
 
-	// pendingDraft is the unresolved draft creation marker: a save that may
-	// have created a draft. draftNotice is the last draft outcome that has no
-	// composer to show it; draftBusy covers a draft read or recovery.
+	// pendingDraft marks a save that may have created a draft. draftBusy covers
+	// a draft read or recovery.
 	pendingDraft *domainmail.PendingDraftCreation
 	draftNotice  draftNotice
 	draftBusy    bool
 
-	// signature is the account's signature once signatureLoaded; a failed
-	// load settles as loaded with the empty signature.
+	// signature is valid once signatureLoaded. A failed load settles as loaded
+	// with the empty signature.
 	signature       domainmail.Signature
 	signatureLoaded bool
 
@@ -376,27 +358,26 @@ type View struct {
 	classificationFeedback messageWriteStatus
 	categoryFeedback       messageWriteStatus
 	inboxTab               inboxTab
-	// inboxTabIndex is what the Inbox tabs edit. It follows inboxTab.
-	inboxTabIndex       *ui.Signal[int]
-	junkFeedback        messageWriteStatus
-	moveFeedback        messageWriteStatus
-	copyFeedback        messageWriteStatus
-	wellKnownFeedback   messageWriteStatus
-	permanentFeedback   messageWriteStatus
-	permanentDelete     permanentDeleteState
-	emptyDeleted        emptyDeletedState
-	folderRead          folderReadState
-	confirmFolderRead   bool
-	folderCreate        folderCreateDialogState
-	folderRename        folderRenameDialogState
-	folderMove          folderMoveDialogState
-	folderDelete        folderDeleteDialogState
-	emptyFolder         emptyFolderState
-	folderFeedbackMsg   string
-	folderFeedbackAlert bool
-	folderFeedbackPerm  bool
-	// folderFeedbackPersist keeps the folder notice inline: a sign-in problem, a
-	// denied change or a folder list that needs a sync before the next write.
+	inboxTabIndex          *ui.Signal[int]
+	junkFeedback           messageWriteStatus
+	moveFeedback           messageWriteStatus
+	copyFeedback           messageWriteStatus
+	wellKnownFeedback      messageWriteStatus
+	permanentFeedback      messageWriteStatus
+	permanentDelete        permanentDeleteState
+	emptyDeleted           emptyDeletedState
+	folderRead             folderReadState
+	confirmFolderRead      bool
+	folderCreate           folderCreateDialogState
+	folderRename           folderRenameDialogState
+	folderMove             folderMoveDialogState
+	folderDelete           folderDeleteDialogState
+	emptyFolder            emptyFolderState
+	folderFeedbackMsg      string
+	folderFeedbackAlert    bool
+	folderFeedbackPerm     bool
+	// folderFeedbackPersist keeps the folder notice inline: a sign-in problem,
+	// a denied change or a folder list that needs a sync before the next write.
 	folderFeedbackPersist bool
 	messagePicker         messagePickerDialogState
 	categoryPicker        categoryPickerState
@@ -411,31 +392,26 @@ type View struct {
 	listFocus    components.FocusTarget
 	newMailFocus components.FocusTarget
 	backFocus    components.FocusTarget
-	// messageFocusWanted is the message whose row was last asked to take the
-	// focus. The list builds that row even out of view.
+	// messageFocusWanted's row is built by the list even when out of view.
 	messageFocusWanted domainshared.MessageID
 	// messageFocusAsked counts the requests, so that asking for the same row
 	// again scrolls back to it.
 	messageFocusAsked uint64
 
-	// toastShowing is whether a status toast is on screen.
 	toastShowing bool
 
 	// unreadPublished is the Inbox unread state the workspace was last told.
 	unreadPublished *bool
-	// pendingToast is the status toast the main window shows next.
-	pendingToast *components.StatusToastSpec
+	pendingToast    *components.StatusToastSpec
 
 	mu     sync.Mutex
 	closed bool
-	// results are the background results that wait to run on the main thread, and
-	// windows where the view shows now.
+	// results wait to run on the main thread. windows are where the view shows
+	// now.
 	results []func()
 	windows []*attachedWindow
 }
 
-// NewView constructs a Mail view for opts and starts initial cache load + sync
-// unless SkipInitialLoad is set.
 func NewView(opts Options) *View {
 	clock := components.SystemClock()
 	hasCustomClock := opts.Clock != nil
@@ -479,8 +455,7 @@ func NewView(opts Options) *View {
 	return v
 }
 
-// FolderTitle names the open folder, for the window title while the sidebar
-// that would show it is hidden. It is empty until a folder is selected.
+// FolderTitle is empty until a folder is selected.
 func (v *View) FolderTitle() string {
 	if v.selectedFolder == nil {
 		return ""
@@ -488,12 +463,10 @@ func (v *View) FolderTitle() string {
 	return v.selectedFolderName()
 }
 
-// OwnsSidebarToggle reports that the message list's header strip builds the
-// sidebar toggle, so the title bar leaves it out.
+// OwnsSidebarToggle reports that the list header builds the sidebar toggle, so
+// the title bar leaves it out.
 func (v *View) OwnsSidebarToggle() bool { return v.opts.BuildSidebarToggle != nil }
 
-// publishUnread tells the workspace whether the Inbox holds unread mail. It
-// reports a change only, so an unchanged Inbox costs nothing.
 func (v *View) publishUnread() {
 	if v.opts.SetUnread == nil {
 		return
@@ -513,8 +486,8 @@ func (v *View) publishUnread() {
 	v.opts.SetUnread(has)
 }
 
-// CanNavigateAway reports whether leaving the Mail view is safe right now.
-// It returns false while any message/folder mutation, draft read/recovery, or composer operation is in flight.
+// CanNavigateAway is false while a message or folder change, a draft read or
+// recovery, or a composer operation is in flight.
 func (v *View) CanNavigateAway() bool {
 	if v.messageUpdateActive {
 		return false
@@ -531,7 +504,7 @@ func (v *View) CanNavigateAway() bool {
 	return true
 }
 
-// Close cancels all active background contexts and ignores future async results.
+// Close cancels background work and ignores later results.
 func (v *View) Close() {
 	v.mu.Lock()
 	v.closed = true
@@ -539,7 +512,6 @@ func (v *View) Close() {
 	v.mu.Unlock()
 
 	v.commit(func() {
-		// No pop-out window, and none of the message it holds, outlives the view.
 		v.closePopouts()
 		v.syncGen++
 		v.openMessageGen++
@@ -553,8 +525,8 @@ func (v *View) Close() {
 	v.rootCancel()
 }
 
-// resetDetail replaces the reader detail and drops any rendered HTML and
-// attachment list/save state so neither outlives the message it belongs to.
+// resetDetail drops the rendered HTML and attachment state, so neither outlives
+// the message it belongs to.
 func (v *View) resetDetail(next messageDetailState) {
 	v.openHTMLGen++
 	v.openAttachGen++
@@ -565,14 +537,11 @@ func (v *View) resetDetail(next messageDetailState) {
 	v.detail = next
 }
 
-// forgetLinks closes the Links menu and drops the link preview, for a body that
-// goes away.
 func (v *View) forgetLinks() {
 	v.previewedLinks = nil
 	v.linksOpen.Set(false)
 }
 
-// previewedLink is the destination the reading pane names, or "".
 func (v *View) previewedLink() string {
 	if len(v.previewedLinks) == 0 {
 		return ""
@@ -619,8 +588,7 @@ func (v *View) isClosed() bool {
 	return v.closed
 }
 
-// viewClock is the clock of the view being built, to read in bindings. It
-// follows the change of day.
+// viewClock's function follows the change of day.
 func (v *View) viewClock() func() components.LocalClock {
 	if v.hasCustomClock {
 		return components.Fixed(v.clock)

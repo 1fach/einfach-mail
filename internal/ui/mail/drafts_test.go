@@ -16,8 +16,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// draftCapabilities is the Graph-like account of these tests: everything the
-// mail tests use, plus saving drafts.
 func draftCapabilities() domainaccount.Capabilities {
 	var actions []domainaccount.MailAction
 	for a := domainaccount.MailActionSetReadState; a <= domainaccount.MailActionMoveFolder; a++ {
@@ -55,7 +53,6 @@ func draftContent(t *testing.T, to []string, subject, body string) domainmail.Dr
 		mustRecipients(t, to...), nil, nil, subject, domainmail.NewPlainTextBody(body), domainshared.None[domainmail.Recipient]()))
 }
 
-// seedDraftMessage caches a message of the Drafts folder the server flags as a draft.
 func seedDraftMessage(h *mailTestHarness, idName, subject string, isDraft domainshared.Option[bool]) domainmail.Message {
 	msg := makeTestMessage(h.draftsRef, idName, "Ada Example", "ada@example.test", subject, "Preview",
 		h.now.Add(-time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
@@ -130,7 +127,6 @@ func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
 		t.Fatalf("bound composer must be titled Edit draft; texts=%q", tt.Texts())
 	}
 
-	// Saving unchanged content is not a write.
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save unchanged: %v", err)
 	}
@@ -138,7 +134,6 @@ func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
 		t.Fatalf("unchanged save must not write; texts=%q", tt.Texts())
 	}
 
-	// A later edit updates the draft the server issued, not a new one.
 	h.view.composer.subject.Set("Plan v2")
 	if err := tt.Click("Save draft"); err != nil {
 		t.Fatalf("save edit: %v", err)
@@ -152,7 +147,6 @@ func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
 		t.Fatalf("creates = %d, want 1", got)
 	}
 
-	// Closing a composer that wrote drafts syncs the lists.
 	syncs := countCalls(h, "ListFolders")
 	if err := tt.Click("Close"); err != nil {
 		t.Fatalf("close: %v", err)
@@ -204,7 +198,6 @@ func TestUncertainDraftCreateIsRecoveredWithoutDuplicates(t *testing.T) {
 	if !tt.HasText("Check Drafts") || !tt.HasText("Dismiss notice") {
 		t.Fatalf("missing recovery actions; texts=%q", tt.Texts())
 	}
-	// Saving again is held until the marker is resolved.
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must stay disabled while a creation is unresolved")
 	}
@@ -310,7 +303,6 @@ func TestDraftRowsAndReaderMarkDraftsAndOfferEditNotReply(t *testing.T) {
 		}
 	}
 
-	// A message whose draft flag is unknown keeps the ordinary commands and has no edit.
 	if err := tt.Click("Ada Example <ada@example.test>. Unknown"); err != nil {
 		t.Fatalf("select unknown: %v", err)
 	}
@@ -485,7 +477,6 @@ func TestSendSavedDraftSavesEditsFirstAndStopsOnFailure(t *testing.T) {
 	}
 	waitMailUntil(t, tt, func() bool { return h.view.composer.bound }, "created")
 
-	// A failed save of the pending edit stops the send.
 	h.provider.UpdateServerDraftFn = func(domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error) {
 		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveRejected
 	}
@@ -498,7 +489,6 @@ func TestSendSavedDraftSavesEditsFirstAndStopsOnFailure(t *testing.T) {
 		t.Fatal("a failed save must stop the send")
 	}
 
-	// A save that succeeds is followed by exactly one send of the new version.
 	h.provider.UpdateServerDraftFn = nil
 	var sentVersion string
 	h.provider.SendSavedDraftFn = func(draft domainmail.VersionedServerDraft) error {

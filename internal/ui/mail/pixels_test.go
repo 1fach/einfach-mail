@@ -15,8 +15,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// hasColorIn reports whether any pixel of r is within tol of want on every
-// channel.
 func hasColorIn(tt *ui.Tester, r ui.Rect, want s.Color, tol int) bool {
 	img := tt.Image()
 	near := func(a, b uint8) bool {
@@ -138,14 +136,13 @@ func TestKeyboardFocusOnABodyLinkShowsItsDestinationInThePill(t *testing.T) {
 	}
 }
 
-// contrastAt is the contrast between the drawn pixel at x, y and bg.
 func contrastAt(img *image.RGBA, x, y int, bg color.RGBA) float64 {
 	got := img.RGBAAt(x, y)
 	return theme.ContrastRatio(s.RGB(got.R, got.G, got.B), s.RGB(bg.R, bg.G, bg.B))
 }
 
-// outlineContrast is above what the app's divider colour has against a pane,
-// and well below what the outline of a control has.
+// outlineContrast is above what the divider colour has against a pane, and well
+// below what the outline of a control has.
 const outlineContrast = 1.6
 
 func TestFolderOptionsButtonsAreQuietUntilUsed(t *testing.T) {

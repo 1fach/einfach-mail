@@ -10,7 +10,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// navApp is a navigation pane with a few items whose state lives here.
 type navApp struct {
 	revision
 	focus    FocusGroup[string]
@@ -151,7 +150,6 @@ func TestNavItemClickAndKeyboardActivation(t *testing.T) {
 		t.Error("a click should focus the item")
 	}
 
-	// Tab walks the items in order and Enter and Space activate the focused one.
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("Archive") {
 		t.Fatalf("Tab from Drafts should reach Archive")
@@ -230,7 +228,6 @@ func TestNavItemSurfacesFollowSelectionHoverAndTheme(t *testing.T) {
 			assertColor(t, "hover fill", pixelAt(tt, x, y), p.ListHover.Over(p.Content))
 
 			tt.MoveTo(ui.Point{X: 300, Y: 230})
-			// The accent pill sits on the left edge of the selected labeled item.
 			assertColor(t, "pill", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.Primary)
 			assertColor(t, "no pill on an unselected item", pixelAt(tt, drafts.X+1, drafts.Y+drafts.H/2), p.Content)
 		})
@@ -243,7 +240,6 @@ func TestIconOnlyNavItemShowsSelectionWithFillAlone(t *testing.T) {
 	tt := newTester(t, app.view, 320, 240)
 	inbox := mustAccess(t, tt, "Inbox").Bounds
 	assertColor(t, "selected fill", pixelAt(tt, inbox.X+inbox.W-4, inbox.Y+inbox.H/2), p.ListActive.Over(p.Content))
-	// No pill: the left edge shows the fill, not the accent.
 	assertColor(t, "left edge", pixelAt(tt, inbox.X+1, inbox.Y+inbox.H/2), p.ListActive.Over(p.Content))
 }
 

@@ -6,10 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// composerInputs are the signals the dialog's controls hold. The composer's
-// fields are the truth: a control writes its signal and its handler stores the
-// value, and set writes a signal when its field changed any other way, so a
-// background result never disturbs what the person types.
+// composerInputs are the signals of the dialog's controls. The composer's
+// fields are the truth, and syncing them back never disturbs what the person
+// types.
 type composerInputs struct {
 	subject, reminder, attendee   *ui.Signal[string]
 	choice, monthly, yearly, ends *ui.Signal[string]
@@ -18,12 +17,9 @@ type composerInputs struct {
 	start, end, endDate           *ui.Signal[time.Time]
 	kind                          *ui.Signal[int]
 	interval, count               *ui.Signal[float64]
-	// confirmDelete and confirmInvites hold the alerts open.
 	confirmDelete, confirmInvites *ui.Signal[bool]
 }
 
-// form returns the signals of the dialog's controls, holding the composer's
-// values when they are made.
 func (c *composer) form() *composerInputs {
 	if c.inputs != nil {
 		return c.inputs
@@ -44,7 +40,6 @@ func (c *composer) form() *composerInputs {
 	return in
 }
 
-// sync sets the signals from the composer's fields.
 func (in *composerInputs) sync(c *composer) {
 	in.subject.Set(c.subject)
 	in.reminder.Set(c.reminderChoice)
@@ -75,7 +70,6 @@ func (v *View) syncComposer() {
 	v.composerShown.Set(v.composer)
 }
 
-// store returns a control's handler, which commits the value it wrote.
 func store[T comparable](v *View, value *ui.Signal[T], field *T) func() {
 	return func() { v.commit(func() { *field = value.Peek() }) }
 }

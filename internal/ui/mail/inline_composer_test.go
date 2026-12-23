@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
-// openInline opens the New mail composer in the main window of the harness.
 func openInline(t *testing.T, h *popoutHarness) *composerState {
 	t.Helper()
 	openComposer(t, h.mailTestHarness, h.tt, "New mail", composerNewMessage)

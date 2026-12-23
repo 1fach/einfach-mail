@@ -28,14 +28,12 @@ type mailSnapshot struct {
 	folderWriteSyncReq bool
 	pendingSend        *domainmail.PendingSend
 	pendingSendErr     error
-	// pendingDraft is the unresolved draft creation marker; pendingDraftErr is
-	// why it could not be read.
-	pendingDraft    *domainmail.PendingDraftCreation
-	pendingDraftErr error
-	// categories is the cached category catalog, valid when categoriesLoaded.
+	pendingDraft       *domainmail.PendingDraftCreation
+	pendingDraftErr    error
+	// categories is valid only when categoriesLoaded.
 	categories       []domainmail.MasterCategory
 	categoriesLoaded bool
-	// contacts are the cached contacts, valid when contactsLoaded.
+	// contacts is valid only when contactsLoaded.
 	contacts       []domainmail.Contact
 	contactsLoaded bool
 }
@@ -80,7 +78,6 @@ func (v *View) loadCacheAndSync() {
 	}()
 }
 
-// Refresh starts an account-wide mail synchronization if no sync or write is active.
 func (v *View) Refresh() {
 	if v.workflow == nil || v.syncStatus.isActive() || v.messageUpdateInProgress() {
 		return
@@ -130,13 +127,10 @@ func (v *View) runSynchronization(ctx context.Context, gen uint64, workflow *app
 	})
 }
 
-// notifyTimeout bounds one desktop notification attempt.
 const notifyTimeout = 5 * time.Second
 
-// notifyNewMail shows a desktop notification for the Inbox mail a sync
-// reported, in the mode the user has set now. The notifier runs off the UI
-// thread, and its failure is dropped: a notification the desktop cannot show
-// is not a mail problem. It also covers a failed sync that committed Inbox
+// notifyNewMail drops a notifier failure: a notification the desktop cannot
+// show is not a mail problem. It also covers a failed sync that committed Inbox
 // mail before it failed.
 func (v *View) notifyNewMail(report appmail.SyncReport) {
 	if len(report.NewInboxMessages) == 0 || v.opts.Notifier == nil {
@@ -436,9 +430,6 @@ func (v *View) syncStatusText(now time.Time) string {
 	}
 }
 
-// syncFailureMessage is the full text of the sync failure notice: the failure,
-// how old the cached mail is, and what the account cannot do until a sync
-// succeeds.
 func (v *View) syncFailureMessage(now time.Time) string {
 	msg := mailErrorMessage(v.syncErr)
 	if v.syncState != nil {
@@ -455,8 +446,6 @@ func (v *View) syncFailureMessage(now time.Time) string {
 	return msg + " Mail needs a successful sync. Sync mail retries it."
 }
 
-// syncFailureNotice says a sync failed, above the panes it affects, with the
-// action that retries it.
 func (v *View) syncFailureNotice(now time.Time) (components.InfoBarSpec, bool) {
 	if v.syncStatus != syncFailed {
 		return components.InfoBarSpec{}, false
@@ -473,8 +462,6 @@ func (v *View) syncFailureNotice(now time.Time) (components.InfoBarSpec, bool) {
 	return spec, true
 }
 
-// addSyncAction adds the Sync mail action when a sync can start, as the header
-// Sync button is enabled.
 func (v *View) addSyncAction(spec *components.InfoBarSpec) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() {
 		return

@@ -24,8 +24,6 @@ func TestPageCentersOneTitledColumnAndScrolls(t *testing.T) {
 	if !tt.HasText("Choose how it looks.") {
 		t.Errorf("description missing, texts %q", tt.Texts())
 	}
-	// The column is 704 px wide and centered in the 1280 px window, with the
-	// title at the column's left padding.
 	wantLeft := (1280-pageColumnWidth)/2 + theme.SpaceXXL
 	if heading.Bounds.X < wantLeft-1 || heading.Bounds.X > wantLeft+1 {
 		t.Errorf("title at x=%v, want about %v", heading.Bounds.X, wantLeft)

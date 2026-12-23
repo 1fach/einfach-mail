@@ -20,9 +20,8 @@ const (
 	moreLabel        = "More"
 )
 
-// Command IDs the reader strip and the message menu pick from the opened
-// message's commands. Each command keeps the ID it was built with, so the
-// strip, the More menu and the row menu act through the same checks.
+// These command IDs let the strip, the More menu and the row menu act through
+// the same checks.
 const (
 	cmdEditDraft    = "message-edit-draft"
 	cmdReply        = "message-reply"
@@ -42,23 +41,19 @@ const (
 	cmdPermDelete   = "message-permanent-delete"
 )
 
-// readerGroup is one glass capsule of the reading pane's strip.
 type readerGroup struct {
 	id, label string
 	ids       []string
 }
 
-// readerGroups are the capsules in order: reply, triage and dispose. A command
-// the account lacks, or the message cannot take, is not in the opened
-// message's list, so its button is not built.
+// readerGroups builds no button for a command the account lacks or the message
+// cannot take.
 var readerGroups = []readerGroup{
 	{"reader-reply", "Reply actions", []string{cmdEditDraft, cmdReply, cmdReplyAll, cmdForward}},
 	{"reader-triage", "Triage actions", []string{cmdArchive, cmdFlag, cmdFlagComplete, cmdReadState}},
 	{"reader-dispose", "Dispose actions", []string{cmdJunk, cmdDelete, cmdMove}},
 }
 
-// rowMenuSections are the sections of a message row's menu, in order, as the
-// design lists them. Delete comes last, in its own section.
 var rowMenuSections = [][]string{
 	{cmdEditDraft, cmdReply, cmdReplyAll, cmdForward},
 	{cmdReadState, cmdFlag, cmdFlagComplete, cmdCategories, cmdMoveToOther, cmdMoveToFocus},
@@ -66,12 +61,10 @@ var rowMenuSections = [][]string{
 	{cmdDelete},
 }
 
-// dangerCommands are the commands that delete, shown in red.
 var dangerCommands = []string{cmdDelete, cmdPermDelete}
 
-// messageCommands lists every command of the opened message, or nil while no
-// message is open or the account cannot write. A message the cache lacks gets
-// every command disabled, with the reason.
+// messageCommands is nil while no message is open or the account cannot write.
+// For a message the cache lacks, every command is disabled with the reason.
 func (v *View) messageCommands() []components.Command {
 	if v.detail.kind != detailOpened {
 		return nil
@@ -107,7 +100,6 @@ func (v *View) messageCommands() []components.Command {
 	return cmds
 }
 
-// commandsByID returns the commands with the given IDs, in the order of ids.
 func commandsByID(cmds []components.Command, ids []string) []components.Command {
 	var out []components.Command
 	for _, id := range ids {
@@ -120,7 +112,6 @@ func commandsByID(cmds []components.Command, ids []string) []components.Command 
 	return out
 }
 
-// glassActionOf returns the icon button of a command. The flag button toggles.
 func (v *View) glassActionOf(cmd components.Command) components.GlassPillAction {
 	action := components.GlassPillAction{
 		ID:       cmd.ID,
@@ -138,8 +129,6 @@ func (v *View) glassActionOf(cmd components.Command) components.GlassPillAction 
 	return action
 }
 
-// addCommandItem adds cmd to a menu. It is shown disabled, with its reason,
-// when the command cannot run now, and in red when it deletes.
 func (v *View) addCommandItem(m *ui.Menu, cmd components.Command) {
 	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled).OnClick(v.commandAction(cmd.ID))
 	if cmd.Tooltip != "" {
@@ -150,8 +139,8 @@ func (v *View) addCommandItem(m *ui.Menu, cmd components.Command) {
 	}
 }
 
-// commandAction returns the handler of a command. It looks the command up as it
-// is when the user acts, so one that was disabled meanwhile does not run.
+// commandAction looks the command up when the user acts, so one that was
+// disabled meanwhile does not run.
 func (v *View) commandAction(id string) func() {
 	return v.act(func() {
 		for _, cmd := range v.messageCommands() {
@@ -163,8 +152,6 @@ func (v *View) commandAction(id string) func() {
 	})
 }
 
-// addCommandSections adds the commands of each section that exist, with a
-// separator between sections that are not empty.
 func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]string) {
 	first := true
 	for _, ids := range sections {
@@ -182,10 +169,9 @@ func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, section
 	}
 }
 
-// buildMessageRowMenu fills the menu of a message row. Only the message that is
-// open has commands, because each command acts on the open message; a row that
-// is still opening shows one disabled item, and the menu fills in when the
-// message is open.
+// buildMessageRowMenu gives commands only to the open message, because each
+// command acts on it. A row that is still opening shows one disabled item until
+// the message is open.
 func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
 	if v.detail.kind == detailFailed && v.detail.messageID.Value() == id {
 		m.Item(openFailedLabel).Disabled(true).Tooltip(mailErrorMessage(v.detail.err))
@@ -198,8 +184,8 @@ func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
 	v.addCommandSections(m, v.messageCommands(), rowMenuSections)
 }
 
-// buildMoreMenu fills the More menu: every command the capsules do not show,
-// then the folder's Mark all as read, so no command is lost.
+// buildMoreMenu takes every command the capsules do not show, so no command is
+// lost.
 func (v *View) buildMoreMenu(m *ui.Menu) {
 	cmds := v.messageCommands()
 	shown := make([]string, 0, len(cmds))
@@ -224,8 +210,7 @@ func (v *View) buildMoreMenu(m *ui.Menu) {
 	}
 }
 
-// addMarkAllReadItem adds Mark all as read for folder, the one on screen, which
-// asks first.
+// addMarkAllReadItem takes the folder on screen and asks before marking.
 func (v *View) addMarkAllReadItem(m *ui.Menu, folder domainmail.FolderReference, allowed bool) {
 	item := m.Item(markAllReadLabel).Disabled(!allowed).OnClick(v.act(func() {
 		if v.selectedFolder != nil && *v.selectedFolder == folder &&
@@ -242,10 +227,6 @@ func (v *View) folderReadPending() bool {
 	return v.selectedFolder != nil && v.folderRead.kind == writePending && v.folderRead.folder == *v.selectedFolder
 }
 
-// buildReaderStrip is the reading pane's 52 px strip: the glass capsules of the
-// opened message's commands and the More menu. leading builds what stands
-// before them, such as the compact window's Back button. The strip is not built
-// when it would be empty.
 func (v *View) buildReaderStrip(leading func()) {
 	p := theme.Of()
 	commands := func() []components.Command { return v.messageCommands() }
@@ -286,8 +267,7 @@ func (v *View) buildReaderStrip(leading func()) {
 	})
 }
 
-// surfaceMenu makes build a menu that follows the view, on the surface that is
-// building now.
+// surfaceMenu makes build follow the view on the surface that is building now.
 func (v *View) surfaceMenu(build func(m *ui.Menu)) func(m *ui.Menu) {
 	pr := v.surface
 	return func(m *ui.Menu) {

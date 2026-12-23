@@ -19,7 +19,6 @@ import (
 
 const seriesLabel = "Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic standup"
 
-// seedSeriesEvent makes the first sync return one event of a series.
 func (h *harness) seedSeriesEvent(kind domaincalendar.OccurrenceKind) {
 	h.t.Helper()
 	event := h.event("occurrence-1", "Synthetic standup", 9*time.Hour)
@@ -46,8 +45,6 @@ func (h *harness) seedSeriesEvent(kind domaincalendar.OccurrenceKind) {
 	})
 }
 
-// openSeriesDialog selects the seeded series event and opens its dialog, which
-// asks what to change.
 func (h *harness) openSeriesDialog() {
 	h.t.Helper()
 	h.waitSynced()
@@ -460,7 +457,7 @@ func TestSeriesInAWindowsZoneEditsItsScheduleInTheMappedZone(t *testing.T) {
 const writeBlockedNote = "Sync every calendar view already synced for this account before writing calendar changes."
 
 // Browsing other periods and then creating a series marks every synced period.
-// The creation's own sync clears them all, so the series stays editable.
+// The creation's own sync clears them all.
 func TestCreatingASeriesAfterBrowsingPeriodsLeavesTheSeriesEditable(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
 		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
@@ -500,8 +497,6 @@ func TestCreatingASeriesAfterBrowsingPeriodsLeavesTheSeriesEditable(t *testing.T
 	}
 }
 
-// The Sync action of the write notice syncs every period a write left marked,
-// not only the one on screen.
 func TestSyncActionClearsEveryPeriodAWriteMarked(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()

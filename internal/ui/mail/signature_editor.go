@@ -51,18 +51,16 @@ const (
 	signatureSaveFailed
 )
 
-// SignatureEditorOptions configures a SignatureEditor.
 type SignatureEditorOptions struct {
 	// Workflow stores the signature in the account's encrypted cache.
 	Workflow *appmail.MailWorkflow
-	// PostUI runs fn on the UI thread; background results arrive through it.
+	// PostUI runs fn on the UI thread. Background results arrive through it.
 	PostUI func(fn func())
 }
 
-// SignatureEditor is the Settings card that edits one account's plain-text
-// signature. The text is edited freely and stored only on an explicit save.
-// Its methods run on the UI thread. rev tells the bindings that a plain field
-// changed; draft is what the field edits.
+// SignatureEditor is the Settings card for one account's plain-text signature,
+// stored only on an explicit save. Its methods run on the UI thread. rev tells
+// the bindings that a plain field changed.
 type SignatureEditor struct {
 	opts   SignatureEditorOptions
 	ctx    context.Context
@@ -78,7 +76,6 @@ type SignatureEditor struct {
 	noticeDraft string
 }
 
-// NewSignatureEditor returns an editor and starts reading the saved signature.
 func NewSignatureEditor(opts SignatureEditorOptions) *SignatureEditor {
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &SignatureEditor{opts: opts, ctx: ctx, cancel: cancel, draft: ui.NewSignal("")}
@@ -113,10 +110,8 @@ func (e *SignatureEditor) post(fn func()) {
 	})
 }
 
-// loaded reports whether the saved signature finished loading, or failed to.
 func (e *SignatureEditor) loaded() bool { return e.status != signatureLoading }
 
-// live makes read a function for a binding, which follows the editor.
 func (e *SignatureEditor) live(read func() bool) func() bool {
 	return func() bool {
 		e.rev.Follow()
@@ -124,13 +119,11 @@ func (e *SignatureEditor) live(read func() bool) func() bool {
 	}
 }
 
-// changed reports whether the draft is a valid signature other than the saved one.
 func (e *SignatureEditor) changed() bool {
 	parsed, err := domainmail.ParseSignature(e.draft.Get())
 	return err == nil && parsed.Text() != e.saved.Text()
 }
 
-// Build renders the signature card.
 func (e *SignatureEditor) Build() {
 	pad := func(build func()) func() {
 		return func() {
@@ -181,7 +174,6 @@ func (e *SignatureEditor) buildStatus() {
 	})
 }
 
-// counter says how much of the longest signature the draft takes.
 func (e *SignatureEditor) counter() string {
 	draft := e.draft.Get()
 	if parsed, err := domainmail.ParseSignature(draft); err == nil {
@@ -190,8 +182,6 @@ func (e *SignatureEditor) counter() string {
 	return fmt.Sprintf(signatureCounterFormat, utf8.RuneCountInString(draft), domainmail.MaxSignatureRunes)
 }
 
-// noticeBar is the bar under the field, which has no message when there is
-// nothing to say.
 func (e *SignatureEditor) noticeBar() components.InfoBarSpec {
 	e.rev.Follow()
 	message, tone := e.noticeText()

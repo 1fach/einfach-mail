@@ -11,8 +11,7 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// previewSeed is a Wednesday, the day the preview's current week is built
-// around.
+// previewSeed is a Wednesday.
 var previewSeed = time.Date(2030, time.January, 9, 10, 0, 0, 0, time.UTC)
 
 func previewView(start time.Time, days int) domaincalendar.ViewReference {
@@ -49,8 +48,6 @@ func TestPreviewProviderOffersNoOnlineMeetings(t *testing.T) {
 	}
 }
 
-// Every period the calendar can show gets only the events that overlap it, and
-// the day, work week, week and month around the seed each have some.
 func TestPreviewCalendarEventsOverlapEveryPeriodTheyAreAskedFor(t *testing.T) {
 	t.Parallel()
 
@@ -87,8 +84,6 @@ func TestPreviewCalendarEventsOverlapEveryPeriodTheyAreAskedFor(t *testing.T) {
 	}
 }
 
-// Walking day by day and month by month never panics or returns an event
-// outside the period.
 func TestPreviewCalendarEventsSurviveNavigation(t *testing.T) {
 	t.Parallel()
 

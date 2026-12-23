@@ -113,8 +113,6 @@ func hasInk(img *image.RGBA) bool {
 	return false
 }
 
-// inkBounds returns the bounding box of the pixels that differ from the
-// background, and whether there are any.
 func inkBounds(img *image.RGBA, bg color.RGBA) (image.Rectangle, bool) {
 	var box image.Rectangle
 	found := false
@@ -135,15 +133,12 @@ func inkBounds(img *image.RGBA, bg color.RGBA) (image.Rectangle, bool) {
 	return box, found
 }
 
-// renderIcon draws one icon in the theme at a text scale, as the interface
-// does, and returns the frame and the background it was drawn on.
 func renderIcon(svg *ui.SVG, dark bool, scale float32) (*image.RGBA, color.RGBA) {
 	img, bg, _ := renderIconAt(svg, dark, scale, 0)
 	return img, bg
 }
 
-// renderIconAt is renderIcon at a font size of px; zero means the body size. It
-// also returns the theme's text color, which tints the icon.
+// renderIconAt uses the body size when px is zero.
 func renderIconAt(svg *ui.SVG, dark bool, scale, px float32) (*image.RGBA, color.RGBA, color.RGBA) {
 	p := theme.For(dark)
 	bg, text := p.Content, p.Text
@@ -212,8 +207,7 @@ func TestIconHeightFollowsTextScale(t *testing.T) {
 }
 
 // TestIconsTintWithTheThemeTextColor draws each icon large enough to have solid
-// pixels and checks they take the text color of the light and the dark theme,
-// not a color the file carries.
+// pixels.
 func TestIconsTintWithTheThemeTextColor(t *testing.T) {
 	for _, e := range catalog {
 		for _, dark := range []bool{false, true} {

@@ -47,7 +47,6 @@ func TestPreviewSeedsSyntheticContactsThatAreReadAndReplaced(t *testing.T) {
 	if replaced, err := cache.ListContacts(context.Background(), account); err != nil || len(replaced) != 1 {
 		t.Fatalf("after ReplaceContacts = %d contacts, %v; want 1", len(replaced), err)
 	}
-	// The stored snapshot is a copy.
 	contacts[0] = domainmail.Contact{}
 	if kept, _ := cache.ListContacts(context.Background(), account); kept[0].ID() == "" {
 		t.Fatal("the preview cache aliases the caller's slice")

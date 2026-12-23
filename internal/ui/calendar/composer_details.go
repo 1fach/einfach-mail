@@ -9,27 +9,20 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// noReminder is the lead time of an event without a reminder.
 const noReminder = -1
 
-// reminderLeadTimes are the lead times, in minutes, the picker always offers.
+// reminderLeadTimes are in minutes.
 var reminderLeadTimes = []int{0, 5, 10, 15, 30, 60, 120, 1440, 10080}
 
-// meetingAvailability is what the composer knows about whether the organization
-// lets the signed-in user add an online meeting.
 type meetingAvailability int
 
 const (
-	// meetingSupportChecking is the answer until the calendar server replies.
 	meetingSupportChecking meetingAvailability = iota
 	meetingSupportAllowed
-	// meetingSupportDenied is an organization that does not allow online meetings.
 	meetingSupportDenied
-	// meetingSupportFailed is a check that could not finish.
 	meetingSupportFailed
 )
 
-// applyMeetingSupport records the answer of the support check.
 func (c *composer) applyMeetingSupport(support domaincalendar.OnlineMeetingSupport, err error) {
 	provider, allowed := support.DefaultProvider()
 	switch {
@@ -44,8 +37,6 @@ func (c *composer) applyMeetingSupport(support domaincalendar.OnlineMeetingSuppo
 	}
 }
 
-// loadReminderAndMeeting starts the reminder picker and the Online meeting
-// box from the loaded event or series.
 func (c *composer) loadReminderAndMeeting(reminder domainshared.Option[domaincalendar.Reminder], onlineMeeting bool) {
 	c.reminderLoaded = noReminder
 	c.reminderChoice = reminderNoneLabel
@@ -58,8 +49,6 @@ func (c *composer) loadReminderAndMeeting(reminder domainshared.Option[domaincal
 	c.meetingInitial = c.meetingOn
 }
 
-// reminderLeads returns the lead times the picker offers: the usual ones and
-// the loaded event's own when it is unusual.
 func (c *composer) reminderLeads() []int {
 	leads := slices.Clone(reminderLeadTimes)
 	if c.reminderLoaded != noReminder && !slices.Contains(leads, c.reminderLoaded) {
@@ -69,8 +58,8 @@ func (c *composer) reminderLeads() []int {
 	return leads
 }
 
-// reminderOptions returns the picker's labels. Only a new event offers the
-// calendar's default, which an existing event no longer has.
+// reminderOptions offers the calendar's default only for a new event, as an
+// existing one no longer has it.
 func (c *composer) reminderOptions() []string {
 	var options []string
 	if !c.edit {
@@ -83,8 +72,6 @@ func (c *composer) reminderOptions() []string {
 	return options
 }
 
-// reminderSetting turns the picker into what the draft asks of the reminder.
-// A picker the person left alone asks nothing.
 func (c *composer) reminderSetting() (domaincalendar.ReminderSetting, draftError) {
 	if c.reminderChoice == c.reminderInitial {
 		return domaincalendar.ReminderSetting{}, draftOK
@@ -105,8 +92,6 @@ func (c *composer) reminderSetting() (domaincalendar.ReminderSetting, draftError
 	return domaincalendar.ReminderSetting{}, draftInvalidReminder
 }
 
-// onlineMeetingSetting turns the Online meeting box into what the draft asks
-// of the meeting. A box the person left alone asks nothing.
 func (c *composer) onlineMeetingSetting() (domaincalendar.OnlineMeetingSetting, draftError) {
 	switch {
 	case c.meetingOn == c.meetingInitial:
@@ -121,8 +106,8 @@ func (c *composer) onlineMeetingSetting() (domaincalendar.OnlineMeetingSetting, 
 	return setting, draftOK
 }
 
-// canToggleMeeting reports whether the Online meeting box may change: adding
-// a meeting needs the organization's permission, while removing one never does.
+// canToggleMeeting allows removing a meeting always, but adding one needs the
+// organization's permission.
 func (c *composer) canToggleMeeting() bool {
 	return c.meetingSupport == meetingSupportAllowed || c.meetingInitial
 }

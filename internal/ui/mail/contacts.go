@@ -13,8 +13,6 @@ import (
 const contactsDeniedNotice = "Recipient suggestions need the Contacts.Read permission. " +
 	"Review permissions in Accounts to turn them on. Sending is not affected."
 
-// setContacts replaces the recipient suggestions with the ones the cached
-// contacts offer.
 func (v *View) setContacts(contacts []domainmail.Contact) {
 	suggestions := domainmail.ContactSuggestions(contacts)
 	v.contactSuggestions = make([]components.RecipientSuggestion, 0, len(suggestions))
@@ -26,11 +24,10 @@ func (v *View) setContacts(contacts []domainmail.Contact) {
 	}
 }
 
-// applyContactsReport takes the contacts a finished sync cached and records
-// whether it was denied them. Contacts belong to the account, not to a folder,
-// so they apply even when the folder snapshot is dropped because the user moved
-// to another folder meanwhile. A sync that failed before it reached the contacts
-// says nothing, so the last answer stays.
+// applyContactsReport applies contacts even when the folder snapshot is dropped
+// because the user moved to another folder, since they belong to the account. A
+// sync that failed before it reached the contacts says nothing, so the last
+// answer stays.
 func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, snapshot mailSnapshot) {
 	if snapshot.contactsLoaded {
 		v.setContacts(snapshot.contacts)
@@ -41,8 +38,6 @@ func (v *View) applyContactsReport(report appmail.SyncReport, syncErr error, sna
 	v.contactsAccessDenied = report.ContactsAccessDenied
 }
 
-// buildContactsNotice says, without blocking anything, why a composer has no
-// recipient suggestions, when the account was denied its contacts.
 func (v *View) buildContactsNotice() {
 	v.show(func() bool { return v.contactsAccessDenied && len(v.contactSuggestions) == 0 }, func() {
 		ui.Text(contactsDeniedNotice).Key("mail-contacts-notice").

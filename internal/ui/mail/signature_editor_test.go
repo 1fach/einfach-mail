@@ -15,8 +15,6 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// signatureEditorHarness renders a SignatureEditor over the mail test cache,
-// posting the editor's background updates to the window as the workspace does.
 type signatureEditorHarness struct {
 	*mailTestHarness
 	editor *SignatureEditor

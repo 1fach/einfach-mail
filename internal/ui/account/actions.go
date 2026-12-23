@@ -8,7 +8,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// StartRestore initiates an asynchronous restore of any saved account.
 func (v *View) StartRestore() {
 	if v.services.Workflow == nil || v.busy {
 		return
@@ -43,12 +42,10 @@ func (v *View) StartRestore() {
 	}()
 }
 
-// ConnectMicrosoft365 begins an OAuth PKCE Microsoft 365 sign-in.
 func (v *View) ConnectMicrosoft365() {
 	v.commit(func() { v.beginConnect(appaccount.Microsoft365ConnectionRequest()) })
 }
 
-// CancelConnect requests cancellation of an in-flight sign-in.
 func (v *View) CancelConnect() {
 	if v.status.Kind != StatusConnecting || v.status.Cancellation == nil {
 		return
@@ -62,7 +59,6 @@ func (v *View) CancelConnect() {
 	})
 }
 
-// OpenEwsForm opens the Exchange Server EWS configuration form when disconnected.
 func (v *View) OpenEwsForm() {
 	if v.busy || !v.allowsConnect() {
 		return
@@ -73,8 +69,7 @@ func (v *View) OpenEwsForm() {
 	})
 }
 
-// CancelEwsForm cancels any active connection/discovery and closes the EWS form,
-// wiping the password field from state.
+// CancelEwsForm also wipes the password from state.
 func (v *View) CancelEwsForm() { v.commit(v.cancelEwsForm) }
 
 func (v *View) cancelEwsForm() {
@@ -113,9 +108,8 @@ func (v *View) cancelDiscoveryInFlight() {
 	v.busy = false
 }
 
-// ConnectEws connects with the manual endpoint under Advanced when one is
-// entered, and otherwise discovers the EWS endpoint from the mailbox and the
-// optional mail server before connecting.
+// ConnectEws uses the manual endpoint under Advanced when one is entered, and
+// otherwise runs Autodiscover.
 func (v *View) ConnectEws() { v.commit(v.connectEws) }
 
 func (v *View) connectEws() {
@@ -132,8 +126,8 @@ func (v *View) connectEws() {
 	v.startEwsAutodiscovery()
 }
 
-// startEwsAutodiscovery validates the identity and the mail server without any
-// network call, then starts Autodiscover forwarding challenge-gated credentials.
+// startEwsAutodiscovery validates the identity and the mail server before any
+// network call. The credentials it forwards are challenge-gated.
 func (v *View) startEwsAutodiscovery() {
 	f := v.ewsForm
 	mailbox := strings.TrimSpace(f.MailboxAddress)
@@ -175,7 +169,6 @@ func (v *View) startEwsAutodiscovery() {
 	v.runEwsDiscovery(appaccount.StartEwsDiscovery(mailbox).WithSeedURL(seedURL))
 }
 
-// connectWithEndpoint validates endpoint and the form identity, then connects.
 func (v *View) connectWithEndpoint(endpoint string) {
 	f := v.ewsForm
 	settings, err := appaccount.NewExchangeEwsAccountSettings(endpoint, f.MailboxAddress, f.Username, f.AuthScheme)
@@ -191,12 +184,11 @@ func (v *View) connectWithEndpoint(endpoint string) {
 	v.beginConnect(appaccount.ExchangeEwsConnectionRequest(input))
 }
 
-// failEwsConnect reports input that was refused before any network call.
+// failEwsConnect is for input refused before any network call.
 func (v *View) failEwsConnect(err error) {
 	v.status = Status{Kind: StatusFailed, Error: err, SavedCredentialState: CredentialAbsent}
 }
 
-// ApproveEwsDiscovery continues Autodiscover after the user approves the pending destination URL.
 func (v *View) ApproveEwsDiscovery() {
 	if v.ewsForm == nil || v.ewsForm.DiscoveryStatus != DiscoveryConfirmation || v.ewsForm.Confirmation == nil {
 		return
@@ -209,7 +201,6 @@ func (v *View) ApproveEwsDiscovery() {
 	})
 }
 
-// ApproveEwsEndpointConfirmation connects to the discovered endpoint the user approved.
 func (v *View) ApproveEwsEndpointConfirmation() {
 	f := v.ewsForm
 	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint || f.PendingEndpoint == "" {
@@ -224,7 +215,6 @@ func (v *View) ApproveEwsEndpointConfirmation() {
 	})
 }
 
-// CancelEwsEndpointConfirmation declines the discovered endpoint without connecting.
 func (v *View) CancelEwsEndpointConfirmation() {
 	f := v.ewsForm
 	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint {
@@ -236,7 +226,8 @@ func (v *View) CancelEwsEndpointConfirmation() {
 	})
 }
 
-// CancelEwsDiscovery cancels the pending Autodiscover confirmation without contacting its host.
+// CancelEwsDiscovery declines the pending destination without contacting its
+// host.
 func (v *View) CancelEwsDiscovery() {
 	if v.ewsForm == nil || v.ewsForm.DiscoveryStatus != DiscoveryConfirmation || v.ewsForm.Confirmation == nil {
 		return
@@ -244,8 +235,6 @@ func (v *View) CancelEwsDiscovery() {
 	v.commit(v.cancelConfirmation)
 }
 
-// cancelConfirmation tells the workflow that the destination awaiting approval
-// was declined.
 func (v *View) cancelConfirmation() {
 	conf := *v.ewsForm.Confirmation
 	v.ewsForm.Confirmation = nil
@@ -374,7 +363,6 @@ func (v *View) beginConnect(req appaccount.ConnectionRequest) {
 	}()
 }
 
-// PreparePermissionReview opens the incremental permission review prompt for the active account.
 func (v *View) PreparePermissionReview(request appaccount.PermissionRequest) {
 	profile, ok := v.status.connectedProfile()
 	if v.workspaceOpening || !ok {
@@ -389,7 +377,6 @@ func (v *View) PreparePermissionReview(request appaccount.PermissionRequest) {
 	})
 }
 
-// ContinuePermissionReview starts the browser-based reauthorization flow for the pending permission.
 func (v *View) ContinuePermissionReview() {
 	if v.pendingPermissionReview == nil || v.services.Workflow == nil || v.busy {
 		return
@@ -432,12 +419,10 @@ func (v *View) ContinuePermissionReview() {
 	}()
 }
 
-// CancelPermissionReview dismisses the pending permission review prompt.
 func (v *View) CancelPermissionReview() {
 	v.commit(func() { v.pendingPermissionReview = nil })
 }
 
-// CancelReauthorization requests cancellation of an active permission review.
 func (v *View) CancelReauthorization() {
 	if v.status.Kind != StatusReauthorizing || v.status.Cancellation == nil {
 		return
@@ -452,7 +437,6 @@ func (v *View) CancelReauthorization() {
 	})
 }
 
-// RequestSignOut notifies the owning workspace (if hooked) or runs sign-out directly.
 func (v *View) RequestSignOut() {
 	if v.hooks.OnSignOutRequest != nil {
 		v.hooks.OnSignOutRequest()
@@ -505,8 +489,8 @@ func (t *trackedCacheRemover) RemoveAccountCache(ctx context.Context, accountID 
 	return nil
 }
 
-// SignOut removes the saved credential and encrypted cache using session when
-// available, retaining the session if any step fails.
+// SignOut removes the saved credential and encrypted cache, through session
+// when one is given, and retains the session if any step fails.
 func (v *View) SignOut(session appaccount.AccountCacheRemover) {
 	if v.services.Workflow == nil || !v.canSignOut() {
 		return

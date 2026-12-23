@@ -10,40 +10,27 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// preferenceMinTextWidth is the narrowest the title and description of a row
-// may get. It keeps this width at larger text sizes, where the control beside
-// them grows and needs the room.
+// preferenceMinTextWidth stays the same at larger text sizes, where the control
+// beside the text grows and needs the room.
 const preferenceMinTextWidth float32 = 160
 
-// InsetGroupSpec describes a card of preference rows split by hairlines.
 type InsetGroupSpec struct {
-	// ID is unique among siblings and keys the group.
-	ID string
-	// Label names the group for assistive technology.
+	ID    string
 	Label string
-	// Elevated draws the group on the Elevated surface instead of the Card
-	// one, for a group that sits on a card or a dialog.
+	// Elevated is for a group that sits on a card or a dialog.
 	Elevated bool
-	// Rows are the rows, in order. A 1 px divider sits between two rows,
-	// never before the first or after the last.
-	Rows func() []InsetRow
+	Rows     func() []InsetRow
 }
 
-// InsetRow is one row of an [InsetGroup].
 type InsetRow struct {
-	// ID is unique among the group's rows and keys the row, so a row added or
-	// removed before it does not move its focus or state. A row without an
-	// ID is keyed by its position.
-	ID string
-	// Build builds the row once, usually with [PreferenceRow].
+	// ID keys the row, so rows added or removed before it do not move its focus
+	// or state. Without an ID the row is keyed by position.
+	ID    string
 	Build func()
 }
 
 func (r InsetRow) id() string { return r.ID }
 
-// InsetGroup builds a 12 px rounded card that holds preference rows. It is a
-// labeled group, so assistive technology reads its label with the controls it
-// holds.
 func InsetGroup(spec InsetGroupSpec) ui.Element {
 	p := theme.Of()
 	surface := p.Card
@@ -71,7 +58,6 @@ func InsetGroup(spec InsetGroupSpec) ui.Element {
 		})
 }
 
-// keyedRows returns rows with the position of each row without an ID as its ID.
 func keyedRows(rows []InsetRow) []InsetRow {
 	keyed := make([]InsetRow, len(rows))
 	for i, row := range rows {
@@ -83,25 +69,16 @@ func keyedRows(rows []InsetRow) []InsetRow {
 	return keyed
 }
 
-// PreferenceRowSpec describes one preference: what it is, and the control that
-// sets it at the row's end.
 type PreferenceRowSpec struct {
-	// ID is unique among siblings and keys the row.
-	ID string
-	// Title names the preference.
-	Title string
-	// Description is secondary text under the title.
+	ID          string
+	Title       string
 	Description func() string
-	// Leading builds an icon or a swatch before the text.
-	Leading func()
-	// Trailing builds the control at the end of the row, such as a switch or
-	// a menu button. It keeps its size, and the text wraps beside it.
-	Trailing func()
+	Leading     func()
+	Trailing    func()
 }
 
-// PreferenceRow builds a row of leading content, a title with its description
-// and a trailing control, vertically centered. The title and description wrap
-// at larger text sizes instead of pushing the control out of the row.
+// PreferenceRow wraps its text at larger text sizes instead of pushing the
+// control out of the row.
 func PreferenceRow(spec PreferenceRowSpec) ui.Element {
 	p := theme.Of()
 	return ui.Row().Key(spec.ID).
@@ -123,15 +100,12 @@ func PreferenceRow(spec PreferenceRowSpec) ui.Element {
 		})
 }
 
-// rowEnd builds the content before or after the text of a row, which keeps its
-// size.
 func rowEnd(content func()) {
 	if content != nil {
 		ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(content)
 	}
 }
 
-// optionalText builds a text that is there only while it has something to say.
 func optionalText(text func() string, look ...s.Attr) {
 	if text == nil {
 		return
