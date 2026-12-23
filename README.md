@@ -23,7 +23,7 @@ main (composition root)
 
 ## Running on Linux
 
-The app needs GTK 4.14 or later. **Load HTML** on a message also needs WebKitGTK 6.0, which the packages do not pull in.
+The app needs GTK 4.14 or later. **Load HTML** on a message also needs WebKitGTK 6.0. The packages require both.
 
 ### Offline Preview Mode (No Account Required)
 
