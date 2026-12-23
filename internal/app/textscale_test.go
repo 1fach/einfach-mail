@@ -199,6 +199,15 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		if loaded := cmp.Or(s.loaded, destinationLoaded[s.dest]); i == 0 {
 			waitUntil(t, tt, func() bool { return tt.HasText(loaded) }, s.name+" destination loaded: "+loaded)
 		}
+		// The last click of a layer screen acts on the page under the layer,
+		// which loads asynchronously after the click before it. Until it has,
+		// "not found" says the page is still loading, so wait rather than
+		// reach for the drawer, whose controls would then cover the target.
+		// The rule labels are read from a run that stops before the last
+		// click, so that run has no page to wait for at its own last click.
+		if s.layer && s.pageReady != "" && i > 0 && i == len(s.clicks)-1 {
+			waitUntil(t, tt, func() bool { return tt.HasText(s.pageReady) }, s.name+" page ready: "+s.pageReady)
+		}
 		// The compact layout keeps the navigation actions in the drawer.
 		if _, ok := tt.Find(click); !ok && tt.HasText("Open navigation") {
 			clickWhenReady(t, tt, "Open navigation")
