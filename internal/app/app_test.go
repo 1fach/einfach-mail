@@ -352,7 +352,7 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		Now:                testNow,
 	}, func(enabled bool) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
-	}, &previewHTMLRenderer{}, workspace.WindowControls{})
+	}, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
 
 	tt := ui.NewTesterWith(ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
 	if !tt.HasText("Einfach Mail Preview") {
