@@ -200,7 +200,7 @@ func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 		return live(v, func() []messageListEntry { return v.messageListEntries(messages, now) })()
 	}, slices.Equal[[]messageListEntry])
 	selected := derive(v, func() int {
-		if id, ok := v.selectedMessageID(); ok {
+		if id, ok := v.mainReader.selectedMessageID(); ok {
 			return shown.Get().place(id)
 		}
 		return components.NoSelection
@@ -264,7 +264,7 @@ func (v *View) navigateMessageList(move components.ListNavigation) {
 		return
 	}
 	shown := v.shownMessages()
-	current, hasCurrent := v.selectedMessageID()
+	current, hasCurrent := v.mainReader.selectedMessageID()
 	selectedIdx := components.NoSelection
 	if hasCurrent {
 		selectedIdx = shown.place(current)
@@ -376,7 +376,7 @@ func (v *View) canOpenForRowMenu(id domainshared.MessageID, expectedFolder domai
 	if v.workflow == nil || v.messageUpdateInProgress() || v.selectedFolder == nil || *v.selectedFolder != expectedFolder {
 		return false
 	}
-	if current, ok := v.selectedMessageID(); ok && current == id {
+	if current, ok := v.mainReader.selectedMessageID(); ok && current == id {
 		return false
 	}
 	_, serverOnly := v.uncachedSearchHit(id)

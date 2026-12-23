@@ -968,13 +968,12 @@ func (v *View) buildDestinationList(list destinationList) {
 			list.focus().Focus(dests[target].ref.FolderID())
 		}
 	}
-	pr := v.surface
 	ui.ScrollView().Key(list.id + "-scroll").Style(s.MaxHeight(240)).Children(func() {
 		components.ListBox(components.ListBoxSpec{
 			ID:    list.id,
 			Label: list.label,
 			OnNavigate: func(move components.ListNavigation) {
-				v.commit(func() { v.runOn(pr, func() { navigate(move) }) })
+				v.commit(func() { navigate(move) })
 			},
 		}, func() {
 			ui.For(options, func(d folderDestination) domainmail.FolderReference { return d.ref }, func(d folderDestination) {

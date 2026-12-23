@@ -108,6 +108,7 @@ func Run() error {
 		getWin,
 		func() { ws.Settings().State().Install() },
 		func() bool { return ws.Settings().State().Settings().TranslucentNav },
+		!previewCfg.HasWindowSize,
 	)
 	onVibrancyChange := func(enabled bool) {
 		if win := getWin(); win != nil {

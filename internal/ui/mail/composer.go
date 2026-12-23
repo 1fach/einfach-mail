@@ -170,7 +170,7 @@ func (v *View) openNewComposer() {
 	v.openComposerState(newComposerState(composerNewMessage, v.nextComposerSession()))
 }
 
-func (v *View) openReplyComposer() {
+func (v *View) openReplyComposer(pane *readerPane) {
 	if v.focusOpenComposer() {
 		return
 	}
@@ -180,10 +180,10 @@ func (v *View) openReplyComposer() {
 	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
 		return
 	}
-	if v.detail.kind != detailOpened || v.selectedFolder == nil {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil {
 		return
 	}
-	msg := v.detail.opened.Message()
+	msg := pane.detail.opened.Message()
 	if msg.Folder() != *v.selectedFolder || !v.selectedMessageIsCached(msg.ID()) {
 		return
 	}
@@ -194,15 +194,15 @@ func (v *View) openReplyComposer() {
 	v.openComposerState(cs)
 }
 
-func (v *View) openReplyAllComposer() {
-	v.openDraftReplyOrForward(composerReplyAll, domainaccount.MailActionReplyAll)
+func (v *View) openReplyAllComposer(pane *readerPane) {
+	v.openDraftReplyOrForward(pane, composerReplyAll, domainaccount.MailActionReplyAll)
 }
 
-func (v *View) openForwardComposer() {
-	v.openDraftReplyOrForward(composerForward, domainaccount.MailActionForward)
+func (v *View) openForwardComposer(pane *readerPane) {
+	v.openDraftReplyOrForward(pane, composerForward, domainaccount.MailActionForward)
 }
 
-func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.MailAction) {
+func (v *View) openDraftReplyOrForward(pane *readerPane, mode composerMode, action domainaccount.MailAction) {
 	if v.focusOpenComposer() {
 		return
 	}
@@ -212,10 +212,10 @@ func (v *View) openDraftReplyOrForward(mode composerMode, action domainaccount.M
 	if !v.pendingSendLoaded || v.pendingSend != nil || v.pendingSendErr != nil {
 		return
 	}
-	if v.detail.kind != detailOpened || v.selectedFolder == nil {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil {
 		return
 	}
-	msg := v.detail.opened.Message()
+	msg := pane.detail.opened.Message()
 	if msg.Folder() != *v.selectedFolder || !v.selectedMessageIsCached(msg.ID()) {
 		return
 	}

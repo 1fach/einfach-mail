@@ -74,7 +74,7 @@ func newHTMLViewHarness(t *testing.T, renderer *fakeHTMLRenderer, subjects ...st
 	t.Helper()
 	h := newMailTestHarness(t, allMailCapabilities())
 	if renderer != nil {
-		h.view.opts.HTMLRenderer = renderer
+		h.view.mainReader.renderer = renderer
 	}
 	for i, subject := range subjects {
 		msg := makeTestMessage(h.inboxRef, subject, "Alice", "alice@example.test", subject, "Preview",
@@ -95,7 +95,7 @@ func (h *htmlViewHarness) open(t *testing.T, subject string) {
 		t.Fatalf("open %s: %v", subject, err)
 	}
 	waitMailUntil(t, h.tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.messageID.Value() == "message-"+subject &&
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.messageID.Value() == "message-"+subject &&
 			h.tt.HasText(textOnlyBlockedNotice)
 	}, subject+" opened text-first")
 }
@@ -193,7 +193,7 @@ func TestHTMLViewReloadsOnAppearanceChange(t *testing.T) {
 
 func TestPlainTextMessageHasNoHTMLToggle(t *testing.T) {
 	h := newMailTestHarness(t, allMailCapabilities())
-	h.view.opts.HTMLRenderer = &fakeHTMLRenderer{}
+	h.view.mainReader.renderer = &fakeHTMLRenderer{}
 	msg := makeTestMessage(h.inboxRef, "plain", "Alice", "alice@example.test", "Plain", "Preview",
 		h.now.Add(-time.Minute), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(msg, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Plain synthetic body")))

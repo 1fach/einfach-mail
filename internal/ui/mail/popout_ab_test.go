@@ -13,7 +13,7 @@ import (
 
 // The tests here pop message A (r1) out and leave message B (r2) open in the
 // main window. A write started from the reader window finishes on the main
-// surface, and none of its completions may touch B.
+// pane, and none of its completions may touch B.
 
 func popoutAB(t *testing.T, h *popoutHarness) *fakePopoutWindow {
 	t.Helper()
@@ -25,8 +25,8 @@ func popoutAB(t *testing.T, h *popoutHarness) *fakePopoutWindow {
 func requireMainKeepsB(t *testing.T, h *popoutHarness) {
 	t.Helper()
 	h.tt.Frame()
-	if h.view.detail.kind != detailOpened || h.view.detail.messageID.Value() != "message-r2" || !h.tt.HasText("Hello second") {
-		t.Fatalf("the main pane lost message B: detail kind %d; texts=%q", h.view.detail.kind, h.tt.Texts())
+	if h.view.mainReader.detail.kind != detailOpened || h.view.mainReader.detail.messageID.Value() != "message-r2" || !h.tt.HasText("Hello second") {
+		t.Fatalf("the main pane lost message B: detail kind %d; texts=%q", h.view.mainReader.detail.kind, h.tt.Texts())
 	}
 }
 
@@ -42,6 +42,21 @@ func TestArchiveFromTheReaderWindowLeavesTheOtherMessageInTheMainPane(t *testing
 	waitMailUntil(t, h.tt, func() bool { return w.closed }, "the reader window to close")
 	if len(moved) != 1 || moved[0] != "message-r1" {
 		t.Fatalf("moved %v, want only message A", moved)
+	}
+	requireMainKeepsB(t, h)
+}
+
+func TestMarkAsUnreadFromTheReaderWindowChangesOnlyItsOwnMessage(t *testing.T) {
+	h := newPopoutHarness(t)
+	w := popoutAB(t, h)
+	messageA, messageB := h.view.popped.msgID, h.view.mainReader.detail.messageID
+	clickCommandBarAction(t, w.tester(), "Mark as unread")
+	waitMailUntil(t, h.tt, h.view.CanNavigateAway, "the update to finish")
+	if state, ok := h.view.cachedReadState(messageA); !ok || state != domainmail.ReadStateUnread {
+		t.Errorf("message A read state = %v (cached %v), want unread", state, ok)
+	}
+	if state, ok := h.view.cachedReadState(messageB); !ok || state != domainmail.ReadStateRead {
+		t.Errorf("message B read state = %v (cached %v), want it left read", state, ok)
 	}
 	requireMainKeepsB(t, h)
 }
@@ -94,7 +109,7 @@ func TestPermanentDeleteWithUnknownOutcomeFromTheReaderWindowLeavesTheMainPaneAl
 	click(t, wt, "Delete permanently")
 	waitMailUntil(t, h.tt, func() bool { return h.view.writeRecovery == recoveryPermanentDeleteOutcomeUnknown }, "the recovery state")
 	h.tt.Frame()
-	if !h.tt.HasText("Body for d2") || h.view.detail.kind != detailOpened {
+	if !h.tt.HasText("Body for d2") || h.view.mainReader.detail.kind != detailOpened {
 		t.Fatalf("the main pane lost message B; texts=%q", h.tt.Texts())
 	}
 	if w.closed {
@@ -131,7 +146,7 @@ func TestMoveToOtherFromTheReaderWindowLeavesTheMainPaneAlone(t *testing.T) {
 			h := newClassificationHarness(t, fullCaps())
 			host := &fakePopoutHost{t: t}
 			h.view.opts.PopoutHost = host
-			h.view.opts.HTMLRenderer = &fakeHTMLRenderer{}
+			h.view.mainReader.renderer = &fakeHTMLRenderer{}
 			if tc.override != nil {
 				h.provider.SetSenderOverrideFn = tc.override
 			}
@@ -149,8 +164,8 @@ func TestMoveToOtherFromTheReaderWindowLeavesTheMainPaneAlone(t *testing.T) {
 				return !h.view.messageUpdateActive && h.provider.Count("SetMessageInferenceClassification") == 1
 			}, "the move")
 			h.tt.Frame()
-			if h.view.detail.kind != detailOpened || h.view.detail.messageID.Value() != "message-u1" || !h.tt.HasText("Body for message-u1") {
-				t.Fatalf("the main pane lost message B; detail kind %d; texts=%q", h.view.detail.kind, h.tt.Texts())
+			if h.view.mainReader.detail.kind != detailOpened || h.view.mainReader.detail.messageID.Value() != "message-u1" || !h.tt.HasText("Body for message-u1") {
+				t.Fatalf("the main pane lost message B; detail kind %d; texts=%q", h.view.mainReader.detail.kind, h.tt.Texts())
 			}
 			if h.tt.HasText("Moved to Other") && !h.view.toastShowing {
 				t.Error("the completion card replaced message B")
@@ -173,7 +188,7 @@ func TestDockBackAfterTheMainWindowChangedFolderReturnsToTheMessagesFolder(t *te
 	click(t, w.tester(), "Dock back")
 	waitMailUntil(t, h.tt, func() bool {
 		return h.view.selectedFolder != nil && *h.view.selectedFolder == h.inboxRef &&
-			h.view.detail.kind == detailOpened && h.view.detail.messageID.Value() == "message-r1"
+			h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.messageID.Value() == "message-r1"
 	}, "the message to open in its own folder")
 	if !w.closed || h.view.popped != nil {
 		t.Fatal("Dock back left the reader window open")
@@ -270,7 +285,7 @@ func TestPoppingOutAnHTMLMessageClearsTheMainRenderer(t *testing.T) {
 	if h.renderer.clearCount() <= before {
 		t.Error("the main web view kept the document of the message that moved to its window")
 	}
-	if h.view.detail.htmlState != htmlViewText {
-		t.Errorf("the reading pane stayed on the HTML view: %d", h.view.detail.htmlState)
+	if h.view.mainReader.detail.htmlState != htmlViewText {
+		t.Errorf("the reading pane stayed on the HTML view: %d", h.view.mainReader.detail.htmlState)
 	}
 }

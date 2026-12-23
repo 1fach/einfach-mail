@@ -45,7 +45,7 @@ func (h *searchUIHarness) openServerHit(t *testing.T) {
 	if err := h.tt.Click(rowServerOnly); err != nil {
 		t.Fatalf("click the uncached row: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
 		"the uncached result to open")
 }
 
@@ -64,7 +64,7 @@ func TestAnUncachedResultOpensItsServerBody(t *testing.T) {
 	if h.view.compactPane != compactPaneReader {
 		t.Error("opening an uncached result did not show the reader")
 	}
-	if h.view.detail.opened.LoadedFromCache() {
+	if h.view.mainReader.detail.opened.LoadedFromCache() {
 		t.Error("the uncached result claims its body came from the cache")
 	}
 	if got := h.provider.Count("FetchMessageBody"); got != 1 {
@@ -93,10 +93,10 @@ func TestAnUncachedResultOpensFromTheKeyboardToo(t *testing.T) {
 		t.Fatalf("the uncached hit is at %d in %d rows", target, len(rows))
 	}
 	h.view.commit(func() { h.view.openMessage(rows[target-1].ID()) })
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the row above to open")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the row above to open")
 	h.view.commit(func() { h.view.navigateMessageList(components.ListNext) })
 	h.tt.Frame()
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened && h.tt.HasText(serverBodyMarker) },
 		"keyboard navigation to open the uncached result")
 }
 
@@ -130,9 +130,9 @@ func TestAnOpenedUncachedResultDisablesEveryActionWithTheReason(t *testing.T) {
 		}
 	}
 	// The handlers refuse too, whatever reaches them.
-	h.view.commit(h.view.openReplyComposer)
-	h.view.commit(h.view.openReplyAllComposer)
-	h.view.commit(h.view.openForwardComposer)
+	h.view.commit(func() { h.view.openReplyComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openReplyAllComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openForwardComposer(h.view.mainReader) })
 	if h.view.composer != nil && h.view.composer.open {
 		t.Error("an uncached result opened a composer")
 	}
@@ -163,14 +163,14 @@ func TestACachedResultKeepsItsActionsAndShowsNoReason(t *testing.T) {
 	if err := h.tt.Click(rowQuarterly); err != nil {
 		t.Fatalf("open the cached result: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the cached result to open")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the cached result to open")
 	if h.tt.HasText(syncFirstReason) {
 		t.Error("a cached result shows the not-on-device reason")
 	}
 	if info, ok := h.tt.AccessByRole(ui.RoleButton, "Delete"); !ok || info.Disabled {
 		t.Errorf("Delete on a cached result = %+v, ok=%v, want enabled", info, ok)
 	}
-	if !h.view.detail.opened.LoadedFromCache() && h.provider.Count("FetchMessageBody") == 0 {
+	if !h.view.mainReader.detail.opened.LoadedFromCache() && h.provider.Count("FetchMessageBody") == 0 {
 		t.Error("a cached result did not open through the cache")
 	}
 }
@@ -183,7 +183,7 @@ func TestAnUncachedResultThatCannotBeFetchedShowsAFailureWithoutTheCause(t *test
 	if err := h.tt.Click(rowServerOnly); err != nil {
 		t.Fatalf("click the uncached row: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailFailed }, "the open to fail")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailFailed }, "the open to fail")
 	if !h.tt.HasText(mailErrorMessage(appshared.ErrRateLimited)) {
 		t.Errorf("the failure text is missing; texts=%q", h.tt.Texts())
 	}
@@ -202,7 +202,7 @@ func TestChangingTheSearchWhileAServerBodyLoadsDropsTheLateBody(t *testing.T) {
 	if err := h.tt.Click(rowServerOnly); err != nil {
 		t.Fatalf("click the uncached row: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailLoading }, "the body to be loading")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailLoading }, "the body to be loading")
 	if err := h.tt.Click("Clear search"); err != nil {
 		t.Fatalf("Clear search: %v", err)
 	}
@@ -221,12 +221,14 @@ func TestChangingTheSearchWhileAServerBodyLoadsDropsTheLateBody(t *testing.T) {
 func TestAnUncachedResultCanLoadTheSanitizedHTMLView(t *testing.T) {
 	h := newServerHitHarness(t)
 	renderer := &fakeHTMLRenderer{}
-	h.view.opts.HTMLRenderer = renderer
+	h.view.mainReader.renderer = renderer
 	h.provider.Body = domainmail.NewMessageBody(domainmail.BodyTypeHTML, htmlViewTestBody)
 	if err := h.tt.Click(rowServerOnly); err != nil {
 		t.Fatalf("click the uncached row: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened && h.tt.HasText(textOnlyBlockedNotice) },
+	waitMailUntil(t, h.tt, func() bool {
+		return h.view.mainReader.detail.kind == detailOpened && h.tt.HasText(textOnlyBlockedNotice)
+	},
 		"the uncached HTML result to open text-first")
 	if err := h.tt.Click("Load HTML"); err != nil {
 		t.Fatalf("Load HTML: %v", err)
@@ -297,8 +299,8 @@ func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
 	if err := h.tt.Click("Clear search"); err != nil {
 		t.Fatalf("Clear search: %v", err)
 	}
-	if h.view.detail.kind != detailEmpty || h.tt.HasText(serverBodyMarker) {
-		t.Errorf("the reader of an uncached result stayed open (detail kind %v)", h.view.detail.kind)
+	if h.view.mainReader.detail.kind != detailEmpty || h.tt.HasText(serverBodyMarker) {
+		t.Errorf("the reader of an uncached result stayed open (detail kind %v)", h.view.mainReader.detail.kind)
 	}
 
 	h.typeQuery(t, "quarterly")
@@ -306,12 +308,12 @@ func TestClearingTheSearchClosesTheReaderOfAnUncachedResultOnly(t *testing.T) {
 	if err := h.tt.Click(rowQuarterly); err != nil {
 		t.Fatalf("open the cached result: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the cached result to open")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the cached result to open")
 	if err := h.tt.Click("Clear search"); err != nil {
 		t.Fatalf("Clear search: %v", err)
 	}
-	if h.view.detail.kind != detailOpened {
-		t.Errorf("clearing the search closed the reader of a cached message (detail kind %v)", h.view.detail.kind)
+	if h.view.mainReader.detail.kind != detailOpened {
+		t.Errorf("clearing the search closed the reader of a cached message (detail kind %v)", h.view.mainReader.detail.kind)
 	}
 }
 
@@ -361,21 +363,21 @@ func TestWriteHandlersRefuseAnUncachedResult(t *testing.T) {
 	h.openServerHit(t)
 	v := h.view
 
-	v.toggleSelectedReadState()
-	v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged)
-	v.updateSelectedJunkStatus(domainmail.JunkStatusJunk)
-	v.startWellKnownMove(domainmail.FolderKindArchive)
-	v.startWellKnownMove(domainmail.FolderKindDeletedItems)
-	v.openMessagePicker(false)
-	v.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false)
-	v.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true)
+	v.toggleSelectedReadState(v.mainReader)
+	v.updateSelectedFollowUpFlag(v.mainReader, domainmail.FollowUpFlagged)
+	v.updateSelectedJunkStatus(v.mainReader, domainmail.JunkStatusJunk)
+	v.startWellKnownMove(v.mainReader, domainmail.FolderKindArchive)
+	v.startWellKnownMove(v.mainReader, domainmail.FolderKindDeletedItems)
+	v.openMessagePicker(v.mainReader, false)
+	v.updateSelectedInferenceClassification(v.mainReader, domainmail.InferenceClassificationOther, false)
+	v.updateSelectedInferenceClassification(v.mainReader, domainmail.InferenceClassificationOther, true)
 	if v.messageUpdateActive {
 		t.Error("a write handler started an update on an uncached result")
 	}
 	if v.messagePicker.open {
 		t.Error("the move picker opened for an uncached result")
 	}
-	v.openMessagePicker(true)
+	v.openMessagePicker(v.mainReader, true)
 	if v.messagePicker.open {
 		t.Error("the copy picker opened for an uncached result")
 	}

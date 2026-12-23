@@ -46,16 +46,6 @@ func (v *View) draftWritesSupported() bool {
 	return v.workflow != nil && v.mailCaps().Supports(domainaccount.MailActionSaveDraft)
 }
 
-// selectedMessageIsDraft is true only when the server says so. An unknown flag
-// keeps the ordinary message commands.
-func (v *View) selectedMessageIsDraft() bool {
-	if v.detail.kind != detailOpened {
-		return false
-	}
-	isDraft, known := v.detail.opened.Message().Metadata().IsDraft().Get()
-	return known && isDraft
-}
-
 func (v *View) draftsFolder() (domainmail.FolderReference, bool) {
 	for _, f := range v.folders {
 		if kind, ok := f.Kind().Get(); ok && kind == domainmail.FolderKindDrafts {
@@ -74,7 +64,7 @@ func (v *View) selectedFolderIsDrafts() bool {
 }
 
 // draftCommands offers only editing, since a draft has nobody to reply to.
-func (v *View) draftCommands(caps domainaccount.MailCapabilities) []components.Command {
+func (v *View) draftCommands(pane *readerPane, caps domainaccount.MailCapabilities) []components.Command {
 	if !caps.Supports(domainaccount.MailActionSaveDraft) || !v.selectedFolderIsDrafts() {
 		return nil
 	}
@@ -84,18 +74,18 @@ func (v *View) draftCommands(caps domainaccount.MailCapabilities) []components.C
 		Label:    "Edit draft",
 		Icon:     icons.Compose,
 		Disabled: !v.mailWriteAllowed(domainaccount.MailActionSaveDraft) || !noPendingSend || v.draftBusy,
-		OnClick:  v.openEditDraft,
+		OnClick:  func() { v.openEditDraft(pane) },
 	}}
 }
 
 // openEditDraft opens the composer only when the provider says the app can keep
 // the whole draft.
-func (v *View) openEditDraft() {
-	if v.focusOpenComposer() || v.draftBusy || !v.draftWritesSupported() || !v.selectedMessageIsDraft() ||
+func (v *View) openEditDraft(pane *readerPane) {
+	if v.focusOpenComposer() || v.draftBusy || !v.draftWritesSupported() || !pane.isDraft() ||
 		!v.selectedFolderIsDrafts() || !v.mailWriteAllowed(domainaccount.MailActionSaveDraft) {
 		return
 	}
-	msg := v.detail.opened.Message()
+	msg := pane.detail.opened.Message()
 	if !v.selectedMessageIsCached(msg.ID()) {
 		return
 	}

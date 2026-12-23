@@ -32,98 +32,100 @@ type savedAttachmentInfo struct {
 	policy domainmail.AttachmentOpenPolicy
 }
 
-func (v *View) loadOpenedMessageAttachments() {
-	post := v.surfacePoster()
-	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil {
+func (v *View) loadOpenedMessageAttachments(pane *readerPane) {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
-	hasAtt, known := v.detail.opened.Message().Metadata().HasAttachments().Get()
+	hasAtt, known := pane.detail.opened.Message().Metadata().HasAttachments().Get()
 	if !known || !hasAtt {
 		return
 	}
-	folder := v.readerFolder()
-	msgID := v.detail.opened.Message().ID()
-	v.openAttachGen++
-	gen := v.openAttachGen
-	v.detail.attachState = attachLoading
-	v.detail.attachments = nil
-	v.detail.attachErr = ""
+	folder := v.readerFolder(pane)
+	msgID := pane.detail.opened.Message().ID()
+	pane.openAttachGen++
+	gen := pane.openAttachGen
+	pane.detail.attachState = attachLoading
+	pane.detail.attachments = nil
+	pane.detail.attachErr = ""
 
 	workflow := v.workflow
 	ctx := v.rootCtx
 	go func() {
 		list, err := workflow.ListMessageAttachments(ctx, folder, msgID)
-		post(func() {
-			if gen != v.openAttachGen || v.detail.kind != detailOpened || v.detail.opened.Message().ID() != msgID {
+		v.postFor(pane, func() {
+			if gen != pane.openAttachGen || pane.detail.kind != detailOpened || pane.detail.opened.Message().ID() != msgID {
 				return
 			}
 			if err != nil {
-				v.detail.attachState = attachFailed
-				v.detail.attachErr = attachmentListErrorMessage(err)
+				pane.detail.attachState = attachFailed
+				pane.detail.attachErr = attachmentListErrorMessage(err)
 				return
 			}
-			v.detail.attachState = attachLoaded
-			v.detail.attachments = list
+			pane.detail.attachState = attachLoaded
+			pane.detail.attachments = list
 		})
 	}()
 }
 
-func (v *View) startSaveAttachment(att domainmail.Attachment) {
-	post := v.surfacePoster()
-	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
-		v.opts.AttachmentFiles == nil || v.detail.attachSaveActive {
+func (v *View) startSaveAttachment(pane *readerPane, att domainmail.Attachment) {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
+		v.opts.AttachmentFiles == nil || pane.detail.attachSaveActive {
 		return
 	}
 	if att.Kind() != domainmail.AttachmentKindFile || att.IsTooLargeToDownload() {
 		return
 	}
-	folder := v.readerFolder()
-	msgID := v.detail.opened.Message().ID()
-	gen := v.openAttachGen
+	folder := v.readerFolder(pane)
+	msgID := pane.detail.opened.Message().ID()
+	gen := pane.openAttachGen
 	files := v.opts.AttachmentFiles
 	workflow := v.workflow
 	ctx := v.rootCtx
 
-	v.detail.attachSaveActive = true
-	v.detail.attachSignInMsg = ""
-	v.detail.attachSaveID = att.ID().Value()
+	pane.detail.attachSaveActive = true
+	pane.detail.attachSignInMsg = ""
+	pane.detail.attachSaveID = att.ID().Value()
 
+	v.attachSavesInFlight++
 	go func() {
+		// The count is the view's, so it ends with the save even when the window
+		// closed or docked back and drops the result.
+		defer v.postUI(func() { v.attachSavesInFlight-- })
 		// Pick destination first before downloading untrusted bytes.
 		destPath, chosen, pickErr := files.ChooseSavePath(ctx, att.Name())
 		if pickErr != nil {
-			post(func() {
-				if gen != v.openAttachGen {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
 					return
 				}
-				v.detail.attachSaveActive = false
-				v.detail.attachSaveID = ""
+				pane.detail.attachSaveActive = false
+				pane.detail.attachSaveID = ""
 				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not choose a save location for the attachment."})
 			})
 			return
 		}
 		if !chosen || destPath == "" {
-			post(func() {
-				if gen != v.openAttachGen {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
 					return
 				}
-				v.detail.attachSaveActive = false
-				v.detail.attachSaveID = ""
+				pane.detail.attachSaveActive = false
+				pane.detail.attachSaveID = ""
 			})
 			return
 		}
 
 		data, dlErr := workflow.DownloadMessageAttachment(ctx, folder, msgID, att)
 		if dlErr != nil {
-			post(func() {
-				if gen != v.openAttachGen {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
 					return
 				}
-				v.detail.attachSaveActive = false
-				v.detail.attachSaveID = ""
+				pane.detail.attachSaveActive = false
+				pane.detail.attachSaveID = ""
 				if errors.Is(dlErr, appshared.ErrSignInRequired) {
 					// Signing in again is the user's to do, so the notice stays.
-					v.detail.attachSignInMsg = attachmentDownloadErrorMessage(dlErr)
+					pane.detail.attachSignInMsg = attachmentDownloadErrorMessage(dlErr)
 					return
 				}
 				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: attachmentDownloadErrorMessage(dlErr)})
@@ -133,12 +135,12 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 
 		rawBytes := data.Bytes()
 		if writeErr := files.WriteAttachmentFile(ctx, destPath, rawBytes); writeErr != nil {
-			post(func() {
-				if gen != v.openAttachGen {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
 					return
 				}
-				v.detail.attachSaveActive = false
-				v.detail.attachSaveID = ""
+				pane.detail.attachSaveActive = false
+				pane.detail.attachSaveID = ""
 				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not save the attachment file safely to the chosen location."})
 			})
 			return
@@ -152,16 +154,16 @@ func (v *View) startSaveAttachment(att domainmail.Attachment) {
 			domainmail.EvaluateAttachmentOpenPolicy(filepath.Base(destPath), "", rawBytes) == domainmail.OpenPolicyConfirm {
 			policy = domainmail.OpenPolicyConfirm
 		}
-		post(func() {
-			if gen != v.openAttachGen {
+		v.postFor(pane, func() {
+			if gen != pane.openAttachGen {
 				return
 			}
-			v.detail.attachSaveActive = false
-			v.detail.attachSaveID = ""
-			if v.detail.savedAttachments == nil {
-				v.detail.savedAttachments = make(map[string]savedAttachmentInfo)
+			pane.detail.attachSaveActive = false
+			pane.detail.attachSaveID = ""
+			if pane.detail.savedAttachments == nil {
+				pane.detail.savedAttachments = make(map[string]savedAttachmentInfo)
 			}
-			v.detail.savedAttachments[att.ID().Value()] = savedAttachmentInfo{
+			pane.detail.savedAttachments[att.ID().Value()] = savedAttachmentInfo{
 				path:   destPath,
 				policy: policy,
 			}
@@ -185,29 +187,28 @@ func (v *View) showSavedAttachmentInFolder(path string) {
 	}()
 }
 
-func (v *View) askOpenSavedAttachment(saved savedAttachmentInfo) {
+func (v *View) askOpenSavedAttachment(pane *readerPane, saved savedAttachmentInfo) {
 	// Never allow opening blocked attachments directly.
 	if saved.policy != domainmail.OpenPolicyConfirm || saved.path == "" || v.opts.AttachmentFiles == nil {
 		return
 	}
-	v.confirmOpenAttach = true
-	v.confirmOpenAttachPath = saved.path
+	pane.confirmOpenAttach = true
+	pane.confirmOpenAttachPath = saved.path
 }
 
-func (v *View) confirmOpenSavedAttachment() {
-	post := v.surfacePoster()
-	path := v.confirmOpenAttachPath
-	v.confirmOpenAttachPath = ""
+func (v *View) confirmOpenSavedAttachment(pane *readerPane) {
+	path := pane.confirmOpenAttachPath
+	pane.confirmOpenAttachPath = ""
 	if path == "" || v.opts.AttachmentFiles == nil {
 		return
 	}
-	gen := v.openAttachGen
+	gen := pane.openAttachGen
 	files := v.opts.AttachmentFiles
 	go func() {
 		err := files.OpenSavedFile(path)
 		if err != nil {
-			post(func() {
-				if gen != v.openAttachGen {
+			v.postFor(pane, func() {
+				if gen != pane.openAttachGen {
 					return
 				}
 				v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open the saved attachment with the system application."})
@@ -216,39 +217,39 @@ func (v *View) confirmOpenSavedAttachment() {
 	}()
 }
 
-func (v *View) buildOpenAttachmentConfirmDialog() {
+func (v *View) buildOpenAttachmentConfirmDialog(pane *readerPane) {
 	v.alert(
-		func() bool { return v.confirmOpenAttach },
-		func() { v.confirmOpenAttach, v.confirmOpenAttachPath = false, "" },
+		func() bool { return pane.confirmOpenAttach },
+		func() { pane.confirmOpenAttach, pane.confirmOpenAttachPath = false, "" },
 		components.Fixed("Open saved attachment?"),
 		components.Fixed("Only open attachments from senders you trust. Opening a saved file launches an external application."),
 		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Open", OnClick: v.act(func() {
-			v.confirmOpenAttach = false
-			v.confirmOpenSavedAttachment()
+		ui.AlertButton{Label: "Open", OnClick: v.actIn(pane, func() {
+			pane.confirmOpenAttach = false
+			v.confirmOpenSavedAttachment(pane)
 		})},
 	)
 }
 
-func (v *View) attachmentsStripVisible() bool {
-	if v.detail.kind != detailOpened || v.detail.attachState == attachIdle {
+func (v *View) attachmentsStripVisible(pane *readerPane) bool {
+	if pane.detail.kind != detailOpened || pane.detail.attachState == attachIdle {
 		return false
 	}
-	return v.detail.attachState != attachLoaded || len(v.detail.attachments) > 0
+	return pane.detail.attachState != attachLoaded || len(pane.detail.attachments) > 0
 }
 
-func (v *View) buildMessageAttachmentsStrip() {
+func (v *View) buildMessageAttachmentsStrip(pane *readerPane) {
 	p := theme.Of()
-	v.show(v.attachmentsStripVisible, func() {
+	v.show(func() bool { return v.attachmentsStripVisible(pane) }, func() {
 		ui.Column().Key("mail-attachments-strip").
 			Style(s.Padding(theme.SpaceS, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(p.Divider), s.Background(p.Content), s.BorderWidth(0, 0, 1, 0)).
 			Children(func() {
-				switchOn(v, func() attachmentListState { return v.detail.attachState }, v.buildAttachmentsState)
+				switchOn(v, func() attachmentListState { return pane.detail.attachState }, func(state attachmentListState) { v.buildAttachmentsState(pane, state) })
 			})
 	})
 }
 
-func (v *View) buildAttachmentsState(state attachmentListState) {
+func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState) {
 	p := theme.Of()
 	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
 	switch state {
@@ -262,24 +263,24 @@ func (v *View) buildAttachmentsState(state attachmentListState) {
 			return components.InfoBarSpec{
 				ID:              "mail-attachments-error",
 				Tone:            theme.ToneError,
-				Message:         v.detail.attachErr,
+				Message:         pane.detail.attachErr,
 				Alert:           true,
-				AccessibleLabel: v.detail.attachErr,
+				AccessibleLabel: pane.detail.attachErr,
 				ActionLabel:     "Retry",
-				OnAction:        v.loadOpenedMessageAttachments,
-			}, v.detail.attachState == attachFailed
+				OnAction:        func() { v.loadOpenedMessageAttachments(pane) },
+			}, pane.detail.attachState == attachFailed
 		})
 	case attachLoaded:
 		v.notice(func() (components.InfoBarSpec, bool) {
 			return components.InfoBarSpec{
 				ID:              "mail-attachments-signin",
 				Tone:            theme.ToneError,
-				Message:         v.detail.attachSignInMsg,
+				Message:         pane.detail.attachSignInMsg,
 				Alert:           true,
-				AccessibleLabel: v.detail.attachSignInMsg,
-			}, v.detail.attachSignInMsg != ""
+				AccessibleLabel: pane.detail.attachSignInMsg,
+			}, pane.detail.attachSignInMsg != ""
 		})
-		attachments := v.detail.attachments
+		attachments := pane.detail.attachments
 		ui.Row().Key("mail-attachments-heading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Children(func() {
 			ui.Icon(icons.Paperclip).Style(caption)
 			ui.Text(fmt.Sprintf("Attachments (%d)", len(attachments))).Style(caption, s.FontWeight(s.Bold))
@@ -287,26 +288,26 @@ func (v *View) buildAttachmentsState(state attachmentListState) {
 		ui.ScrollView().Key("mail-attachments-list").Style(s.MaxHeight(180)).Children(func() {
 			ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
 				for i, att := range attachments {
-					v.buildAttachmentRow(i, att)
+					v.buildAttachmentRow(pane, i, att)
 				}
 			})
 		})
 	}
 }
 
-func (v *View) savedAttachment(id string) (savedAttachmentInfo, bool) {
-	saved, ok := v.detail.savedAttachments[id]
+func (v *View) savedAttachment(pane *readerPane, id string) (savedAttachmentInfo, bool) {
+	saved, ok := pane.detail.savedAttachments[id]
 	return saved, ok
 }
 
-func (v *View) savedAttachmentHasPolicy(id string, policy domainmail.AttachmentOpenPolicy) func() bool {
+func (v *View) savedAttachmentHasPolicy(pane *readerPane, id string, policy domainmail.AttachmentOpenPolicy) func() bool {
 	return func() bool {
-		saved, ok := v.savedAttachment(id)
+		saved, ok := v.savedAttachment(pane, id)
 		return ok && saved.policy == policy
 	}
 }
 
-func (v *View) buildAttachmentRow(idx int, att domainmail.Attachment) {
+func (v *View) buildAttachmentRow(pane *readerPane, idx int, att domainmail.Attachment) {
 	p := theme.Of()
 	attID := att.ID().Value()
 	keyPrefix := "mail-att-" + strconv.Itoa(idx)
@@ -318,7 +319,7 @@ func (v *View) buildAttachmentRow(idx int, att domainmail.Attachment) {
 			ui.Column().Key(keyPrefix+"-meta").Style(s.Grow(1), s.MinWidth(160), s.Gap(theme.SpaceXXS)).Children(func() {
 				ui.Text(att.Name()).Style(s.FontSize(theme.Body), s.SingleLine(true))
 				ui.Text(formatAttachmentMeta(att)).Style(caption, s.SingleLine(true))
-				v.show(v.savedAttachmentHasPolicy(attID, domainmail.OpenPolicyBlocked), func() {
+				v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyBlocked), func() {
 					ui.Text("Direct open blocked for safety — use Show in folder.").Style(caption)
 				})
 			})
@@ -329,57 +330,57 @@ func (v *View) buildAttachmentRow(idx int, att domainmail.Attachment) {
 			case att.IsTooLargeToDownload():
 				ui.Text("Too large (25 MiB limit)").Style(s.FontSize(theme.Caption), s.TextColor(p.Warning.Base))
 			default:
-				v.buildAttachmentActions(keyPrefix, att)
+				v.buildAttachmentActions(pane, keyPrefix, att)
 			}
 		})
 	if att.Kind() == domainmail.AttachmentKindFile && !att.IsTooLargeToDownload() {
-		row.PopoverMenu(components.GlassMenu(v.surfaceMenu(func(m *ui.Menu) { v.buildAttachmentMenu(m, att) })))
+		row.PopoverMenu(components.GlassMenu(v.followMenu(func(m *ui.Menu) { v.buildAttachmentMenu(pane, m, att) })))
 	}
 }
 
-func (v *View) buildAttachmentActions(keyPrefix string, att domainmail.Attachment) {
+func (v *View) buildAttachmentActions(pane *readerPane, keyPrefix string, att domainmail.Attachment) {
 	attID := att.ID().Value()
 	noFiles := v.opts.AttachmentFiles == nil
 	saved := func(use func(savedAttachmentInfo)) func() {
-		return v.act(func() {
-			if info, ok := v.savedAttachment(attID); ok {
+		return v.actIn(pane, func() {
+			if info, ok := v.savedAttachment(pane, attID); ok {
 				use(info)
 			}
 		})
 	}
 	ui.Button(live(v, func() string {
-		return pendingLabel(v.detail.attachSaveActive && v.detail.attachSaveID == attID, "Saving…", "Save…")
+		return pendingLabel(pane.detail.attachSaveActive && pane.detail.attachSaveID == attID, "Saving…", "Save…")
 	})).Key(keyPrefix + "-save").
-		Disabled(live(v, func() bool { return noFiles || v.detail.attachSaveActive })).
-		OnClick(v.act(func() { v.startSaveAttachment(att) }))
-	v.show(func() bool { _, ok := v.savedAttachment(attID); return ok }, func() {
+		Disabled(live(v, func() bool { return noFiles || pane.detail.attachSaveActive })).
+		OnClick(v.actIn(pane, func() { v.startSaveAttachment(pane, att) }))
+	v.show(func() bool { _, ok := v.savedAttachment(pane, attID); return ok }, func() {
 		ui.Button("Show in folder").Key(keyPrefix + "-reveal").
 			Disabled(noFiles).
 			OnClick(saved(func(info savedAttachmentInfo) { v.showSavedAttachmentInFolder(info.path) }))
 	})
-	v.show(v.savedAttachmentHasPolicy(attID, domainmail.OpenPolicyConfirm), func() {
+	v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyConfirm), func() {
 		ui.Button("Open…").Key(keyPrefix + "-open").
 			Disabled(noFiles).
-			OnClick(saved(v.askOpenSavedAttachment))
+			OnClick(saved(func(info savedAttachmentInfo) { v.askOpenSavedAttachment(pane, info) }))
 	})
 }
 
 // buildAttachmentMenu offers Open… only when the saved file's open policy asks
 // first, so a blocked type never offers it. Open… asks for confirmation, as the
 // button does.
-func (v *View) buildAttachmentMenu(m *ui.Menu, att domainmail.Attachment) {
+func (v *View) buildAttachmentMenu(pane *readerPane, m *ui.Menu, att domainmail.Attachment) {
 	filesReady := v.opts.AttachmentFiles != nil
 	m.Item("Save as…").
-		Disabled(!filesReady || v.detail.attachSaveActive).
-		OnClick(v.act(func() { v.startSaveAttachment(att) }))
-	saved, isSaved := v.savedAttachment(att.ID().Value())
+		Disabled(!filesReady || pane.detail.attachSaveActive).
+		OnClick(v.actIn(pane, func() { v.startSaveAttachment(pane, att) }))
+	saved, isSaved := v.savedAttachment(pane, att.ID().Value())
 	if !isSaved {
 		return
 	}
 	if saved.policy == domainmail.OpenPolicyConfirm {
-		m.Item("Open…").Disabled(!filesReady).OnClick(v.act(func() { v.askOpenSavedAttachment(saved) }))
+		m.Item("Open…").Disabled(!filesReady).OnClick(v.actIn(pane, func() { v.askOpenSavedAttachment(pane, saved) }))
 	}
-	m.Item("Show in folder").Disabled(!filesReady).OnClick(v.act(func() { v.showSavedAttachmentInFolder(saved.path) }))
+	m.Item("Show in folder").Disabled(!filesReady).OnClick(v.actIn(pane, func() { v.showSavedAttachmentInFolder(saved.path) }))
 }
 
 func formatAttachmentMeta(att domainmail.Attachment) string {

@@ -46,7 +46,7 @@ func TestALongListBuildsTheRowsInViewAndEndFocusesTheLast(t *testing.T) {
 		t.Fatalf("%d rows are built for %d messages, want those in view", n, longListLength)
 	}
 	click(t, tt, longListRow(0))
-	waitMailUntil(t, tt, func() bool { return h.view.detail.kind == detailOpened }, "the first message")
+	waitMailUntil(t, tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the first message")
 	tt.Key(0, ui.KeyEnd)
 	last := longListRow(longListLength - 1)
 	waitMailUntil(t, tt, func() bool { return tt.Focused(last) }, "End to focus the last message")
@@ -70,7 +70,7 @@ func TestAChangeToOneMessageKeepsEveryRow(t *testing.T) {
 		tt.Frame()
 	}
 	click(t, tt, longListRow(at))
-	waitMailUntil(t, tt, func() bool { return h.view.detail.kind == detailOpened }, "the message to open")
+	waitMailUntil(t, tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the message to open")
 	tt.Frame()
 	before, _ := tt.Find(longListRow(at))
 	remakes := len(tt.Remakes())
@@ -85,18 +85,18 @@ func TestAChangeToOneMessageKeepsEveryRow(t *testing.T) {
 		if !tt.Focused(label) {
 			t.Fatalf("%s: the row lost the focus", when)
 		}
-		if id, ok := h.view.selectedMessageID(); !ok || id.Value() != fmt.Sprintf("message-n%03d", at) {
+		if id, ok := h.view.mainReader.selectedMessageID(); !ok || id.Value() != fmt.Sprintf("message-n%03d", at) {
 			t.Fatalf("%s: the selection changed", when)
 		}
 	}
 	idle := func() bool { return !h.view.messageUpdateInProgress() && !h.view.syncTaskActive }
-	h.view.commandAction(cmdReadState)()
+	h.view.commandAction(h.view.mainReader, cmdReadState)()
 	waitMailUntil(t, tt, idle, "the read state")
 	if h.view.messages[at].Metadata().ReadState() != domainmail.ReadStateUnread {
 		t.Fatal("the message is not unread")
 	}
 	requireKept("read state")
-	h.view.commandAction(cmdFlag)()
+	h.view.commandAction(h.view.mainReader, cmdFlag)()
 	waitMailUntil(t, tt, idle, "the flag")
 	requireKept("flag")
 	h.view.Refresh()

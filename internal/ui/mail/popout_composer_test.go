@@ -179,9 +179,9 @@ func TestComposeCommandsFocusThePoppedComposerWithoutLosingTheDraft(t *testing.T
 		t.Errorf("New mail focused the window %d times, want 1", w.focused-before)
 	}
 	h.read(t, secondRow, "r2")
-	h.view.commit(h.view.openReplyComposer)
-	h.view.commit(h.view.openReplyAllComposer)
-	h.view.commit(h.view.openForwardComposer)
+	h.view.commit(func() { h.view.openReplyComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openReplyAllComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openForwardComposer(h.view.mainReader) })
 	if w.focused != before+4 {
 		t.Errorf("window focus count = %d, want %d", w.focused, before+4)
 	}

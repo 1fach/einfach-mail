@@ -67,7 +67,7 @@ func (v *View) selectedFolderIsDeletedItems() bool {
 
 // permanentDeleteCommands marks the command secondary, so a short bar moves it
 // into the overflow menu before the ordinary commands.
-func (v *View) permanentDeleteCommands(msgID domainshared.MessageID) []components.Command {
+func (v *View) permanentDeleteCommands(pane *readerPane, msgID domainshared.MessageID) []components.Command {
 	if !v.mailCaps().Supports(domainaccount.MailActionPermanentDelete) || !v.selectedFolderIsDeletedItems() {
 		return nil
 	}
@@ -81,28 +81,32 @@ func (v *View) permanentDeleteCommands(msgID domainshared.MessageID) []component
 		Icon:      icons.Trash,
 		Secondary: true,
 		Disabled:  !v.mailWriteAllowed(domainaccount.MailActionPermanentDelete),
-		OnClick:   v.askPermanentDelete,
+		OnClick:   func() { v.askPermanentDelete(pane) },
 	}}
 }
 
-func (v *View) askPermanentDelete() {
+func (v *View) askPermanentDelete(pane *readerPane) {
+	if v.messageDialogOpen() {
+		return
+	}
 	if v.selectedFolder == nil || v.workflow == nil || !v.selectedFolderIsDeletedItems() ||
 		!v.mailWriteAllowed(domainaccount.MailActionPermanentDelete) {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
 	v.permanentDelete.target = permanentDeleteTarget{folder: *v.selectedFolder, messageID: msgID}
 	v.permanentDelete.confirmOpen = true
+	v.dialogPane = pane
 }
 
 // buildPermanentDeleteDialog relies on MyGo focusing the last button that is
 // not destructive, so Enter and Escape both keep the message.
-func (v *View) buildPermanentDeleteDialog() {
+func (v *View) buildPermanentDeleteDialog(pane *readerPane) {
 	v.alert(
-		func() bool { return v.permanentDelete.confirmOpen && v.showsDialogs() },
+		func() bool { return v.permanentDelete.confirmOpen && v.dialogPane == pane },
 		func() { v.permanentDelete.confirmOpen = false },
 		components.Fixed("Delete this message permanently?"), components.Fixed(permanentDeleteWarning),
 		ui.AlertButton{Label: "Cancel"},

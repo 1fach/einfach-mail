@@ -278,7 +278,7 @@ func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *t
 	id := applicationtest.MessageID("m1")
 	command := func() components.Command {
 		t.Helper()
-		cmds := h.view.permanentDeleteCommands(id)
+		cmds := h.view.permanentDeleteCommands(h.view.mainReader, id)
 		if len(cmds) != 1 {
 			t.Fatalf("commands = %d, want 1", len(cmds))
 		}
@@ -298,7 +298,7 @@ func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *t
 	h.view.commit(func() { h.view.folderWriteSyncReq = false })
 
 	h.view.commit(func() { h.view.selectedFolder = &h.inboxRef })
-	if got := h.view.permanentDeleteCommands(id); got != nil {
+	if got := h.view.permanentDeleteCommands(h.view.mainReader, id); got != nil {
 		t.Fatal("the command must not exist outside Deleted Items")
 	}
 	h.view.commit(func() { h.view.selectedFolder = &h.deletedRef })
@@ -309,7 +309,7 @@ func TestPermanentDeleteCommandDisabledStateFollowsCapabilityFolderAndCache(t *t
 	defer noCap.view.Close()
 	noCap.view.selectedFolder = &noCap.deletedRef
 	noCap.view.folders = noCap.provider.Folders
-	if got := noCap.view.permanentDeleteCommands(id); got != nil {
+	if got := noCap.view.permanentDeleteCommands(noCap.view.mainReader, id); got != nil {
 		t.Fatal("the command must not exist without the capability")
 	}
 }

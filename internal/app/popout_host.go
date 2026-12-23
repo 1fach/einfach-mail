@@ -35,13 +35,18 @@ type popoutRenderer interface {
 
 // popoutWindowOptions hides the system title bar, because the workspace draws
 // its own.
-func popoutWindowOptions(opts uimail.PopoutWindowOptions, translucent bool, content mygo.Content) mygo.WindowOptions {
+func popoutWindowOptions(opts uimail.PopoutWindowOptions, translucent, rememberState bool, content mygo.Content) mygo.WindowOptions {
+	stateKey := ""
+	if rememberState {
+		stateKey = opts.StateKey
+	}
 	return mygo.WindowOptions{
 		Title:             opts.Title,
 		Width:             opts.Width,
 		Height:            opts.Height,
 		MinWidth:          opts.MinWidth,
 		MinHeight:         opts.MinHeight,
+		StateKey:          stateKey,
 		Vibrancy:          vibrancyFor(translucent),
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
@@ -56,6 +61,9 @@ type desktopPopoutHost struct {
 	main        func() *mygo.Window
 	appearance  func()
 	translucent func() bool
+	// rememberState lets the windows keep their position and size between runs.
+	// A preview with a fixed window size turns it off, as for the main window.
+	rememberState bool
 	// open and newRenderer are fields so tests can open windows without a desktop.
 	open        func(opts mygo.WindowOptions) popoutNative
 	newRenderer func(win func() *mygo.Window) popoutRenderer
@@ -65,14 +73,15 @@ type desktopPopoutHost struct {
 	quitting bool
 }
 
-func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool) *desktopPopoutHost {
+func newDesktopPopoutHost(main func() *mygo.Window, appearance func(), translucent func() bool, rememberState bool) *desktopPopoutHost {
 	return &desktopPopoutHost{
-		main:        main,
-		appearance:  appearance,
-		translucent: translucent,
-		open:        func(opts mygo.WindowOptions) popoutNative { return mygo.NewWindow(opts) },
-		newRenderer: func(win func() *mygo.Window) popoutRenderer { return newDesktopHTMLRenderer(win) },
-		windows:     map[*desktopPopout]struct{}{},
+		main:          main,
+		appearance:    appearance,
+		translucent:   translucent,
+		rememberState: rememberState,
+		open:          func(opts mygo.WindowOptions) popoutNative { return mygo.NewWindow(opts) },
+		newRenderer:   func(win func() *mygo.Window) popoutRenderer { return newDesktopHTMLRenderer(win) },
+		windows:       map[*desktopPopout]struct{}{},
 	}
 }
 
@@ -93,7 +102,7 @@ func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.
 		win, _ := p.win.(*mygo.Window)
 		return win
 	})
-	p.win = h.open(popoutWindowOptions(opts, h.translucent(), ui.View(p.build)))
+	p.win = h.open(popoutWindowOptions(opts, h.translucent(), h.rememberState, ui.View(p.build)))
 	p.maximized.follow(p.win)
 	p.win.OnClose(p.onClose)
 	p.win.OnClosed(p.onClosed)

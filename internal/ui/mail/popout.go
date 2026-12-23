@@ -3,7 +3,6 @@ package mail
 import (
 	"github.com/egoist/mygo/ui"
 
-	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/icons"
@@ -11,31 +10,24 @@ import (
 
 // The view keeps one copy of the composer, so a popped-out composer and an
 // inline one are the same draft. A popped-out reader owns its message, its
-// rendered HTML and its link menu (a readerSurface), because the main window
-// keeps reading other messages.
+// rendered HTML and its link menu (a readerPane), because the main window keeps
+// reading other messages.
 
 const (
 	popOutLabel   = "Pop out"
 	dockBackLabel = "Dock back"
-)
 
-type poppedReaderState struct {
-	readerSurface
-	msgID    domainshared.MessageID
-	window   PopoutWindow
-	renderer HTMLRenderer
-	closed   bool
-}
+	composeWindowStateKey = "compose"
+	readerWindowStateKey  = "reader"
+
+	updateInProgressReason = "Wait for the current mail change to finish."
+)
 
 // closePopouts force-closes every pop-out window, so neither a window nor the
 // message a reader shows outlives the view.
 func (v *View) closePopouts() {
 	v.closeComposerWindow()
 	v.closePoppedReader()
-}
-
-func (v *View) dialogsOpen() bool {
-	return v.messagePicker.open || v.categoryPicker.open || v.permanentDelete.confirmOpen
 }
 
 // popoutTitleBar has the caption controls only, because the composer's header
@@ -51,9 +43,12 @@ func popoutTitleBar(id string, controls PopoutWindowControls) components.TitleBa
 	}
 }
 
-func popoutWindowOptions(title string) PopoutWindowOptions {
+// popoutWindowOptions gives each kind of window one state key, so the host can
+// bring back where the user left it.
+func popoutWindowOptions(title, stateKey string) PopoutWindowOptions {
 	return PopoutWindowOptions{
 		Title:     title,
+		StateKey:  stateKey,
 		Width:     popoutWidth,
 		Height:    popoutHeight,
 		MinWidth:  popoutMinWidth,
@@ -64,7 +59,7 @@ func popoutWindowOptions(title string) PopoutWindowOptions {
 // composerPoppedOut reports whether the reading pane shows the draft's
 // placeholder, which lasts until the user opens another message there.
 func (v *View) composerPoppedOut() bool {
-	return v.surface == nil && v.composerWindow != nil && v.openMessageGen == v.composerPopGen
+	return v.composerWindow != nil && v.openMessageGen == v.composerPopGen
 }
 
 // focusOpenComposer never lets a second composer replace the open one, so the
@@ -86,7 +81,7 @@ func (v *View) popOutComposer() {
 		return
 	}
 	var win PopoutWindow
-	opts := popoutWindowOptions(cs.title(v.pendingSend != nil))
+	opts := popoutWindowOptions(cs.title(v.pendingSend != nil), composeWindowStateKey)
 	opts.Build = v.buildComposerWindow
 	opts.OnCloseRequest = func() bool {
 		allowed := false
@@ -163,72 +158,98 @@ func (v *View) buildComposerWindow(controls PopoutWindowControls) {
 }
 
 func (v *View) readerPoppedOut() bool {
-	return v.surface == nil && v.popped != nil && v.detail.kind == detailOpened &&
-		v.detail.opened.Message().ID() == v.popped.msgID
+	main := v.mainReader
+	return v.popped != nil && main.detail.kind == detailOpened &&
+		main.detail.opened.Message().ID() == v.popped.msgID
 }
 
 // readerWindowAction is nil without an opened message, and in the reading pane
 // without a window host.
-func (v *View) readerWindowAction() *components.GlassPillAction {
-	if v.detail.kind != detailOpened {
+func (v *View) readerWindowAction(pane *readerPane) *components.GlassPillAction {
+	if pane.detail.kind != detailOpened {
 		return nil
 	}
-	if v.surface != nil {
-		return &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.onMain(v.dockReader)}
+	if pane.isPopout {
+		action := &components.GlassPillAction{ID: "reader-dock-back", Label: dockBackLabel, Icon: icons.DockIn, OnClick: v.actIn(pane, v.dockReader)}
+		if v.dockWaitsForUpdate(pane) {
+			action.Disabled, action.Tooltip = true, updateInProgressReason
+		}
+		return action
 	}
 	if v.opts.PopoutHost == nil {
 		return nil
 	}
-	return &components.GlassPillAction{ID: "reader-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.act(v.popOutReader)}
+	return &components.GlassPillAction{ID: "reader-pop-out", Label: popOutLabel, Icon: icons.PopOut, OnClick: v.actIn(pane, v.popOutReader)}
 }
 
 // popOutReader keeps one message out at a time: popping out another closes the
 // first.
 func (v *View) popOutReader() {
-	host := v.opts.PopoutHost
-	if host == nil || v.surface != nil || v.isClosed() || v.detail.kind != detailOpened {
+	host, main := v.opts.PopoutHost, v.mainReader
+	if host == nil || v.isClosed() || main.detail.kind != detailOpened {
 		return
 	}
-	msg := v.detail.opened.Message()
-	pr := &poppedReaderState{readerSurface: newReaderSurface(), msgID: msg.ID()}
+	msg := main.detail.opened.Message()
+	pane := newReaderPane(nil, true)
+	pane.msgID = msg.ID()
 	// The window starts on the text view: its web view is its own and empty.
-	pr.detail = v.detail
-	pr.detail.htmlState = htmlViewText
-	pr.detail.richHTML = nil
-	pr.detail.htmlErr = ""
-	pr.detail.attachSaveActive = false
+	pane.detail = main.detail
+	pane.detail.htmlState = htmlViewText
+	pane.detail.richHTML = nil
+	pane.detail.htmlErr = ""
+	pane.detail.attachSaveActive, pane.detail.attachSaveID = false, ""
 
 	v.closePoppedReader()
 	title, ok := msg.Metadata().Subject().Get()
 	if !ok || title == "" {
 		title = "(No subject)"
 	}
-	opts := popoutWindowOptions(title)
-	opts.Build = func(controls PopoutWindowControls) { v.buildReaderWindow(controls, pr) }
-	opts.OnClosed = func() { v.commit(func() { v.detachPoppedReader(pr) }) }
+	opts := popoutWindowOptions(title, readerWindowStateKey)
+	opts.Build = func(controls PopoutWindowControls) { v.buildReaderWindow(controls, pane) }
+	opts.OnClosed = func() { v.commit(func() { v.detachPoppedReader(pane) }) }
 	win, renderer, err := host.OpenWindow(opts)
 	if err != nil {
 		v.notify(components.StatusToastSpec{Kind: components.StatusError, Message: "Could not open a new window."})
 		return
 	}
-	pr.window, pr.renderer = win, renderer
-	v.popped = pr
+	pane.window, pane.renderer = win, renderer
+	v.popped = pane
 	// The reading pane shows a placeholder now, so it drops its own rendered view.
-	v.showOpenedMessageText()
+	main.showText()
+}
+
+// dockSwitchesFolder is true when docking pane back must first select the
+// folder of its message, because the reading pane shows another message from
+// another folder.
+func (v *View) dockSwitchesFolder(pane *readerPane) bool {
+	if id, ok := v.mainReader.selectedMessageID(); ok && id == pane.msgID {
+		return false
+	}
+	folder := pane.detail.opened.Message().Folder()
+	return v.selectedFolder == nil || *v.selectedFolder != folder
+}
+
+// dockWaitsForUpdate is true while a mail change blocks the folder switch that
+// docking pane back needs. Docking then would close the window and leave the
+// message in neither window.
+func (v *View) dockWaitsForUpdate(pane *readerPane) bool {
+	return v.messageUpdateInProgress() && v.dockSwitchesFolder(pane)
 }
 
 func (v *View) dockReader() {
-	pr := v.popped
-	if pr == nil {
+	pane := v.popped
+	if pane == nil || v.dockWaitsForUpdate(pane) {
 		return
 	}
-	restored := pr.detail
+	restored := pane.detail
 	v.closePoppedReader()
-	if id, ok := v.selectedMessageID(); !ok || id != pr.msgID {
+	if id, ok := v.mainReader.selectedMessageID(); !ok || id != pane.msgID {
 		restored.htmlState, restored.richHTML, restored.htmlErr = htmlViewText, nil, ""
+		// The save, if one is still running, belongs to the window that closed.
+		restored.attachSaveActive, restored.attachSaveID = false, ""
 		folder := restored.opened.Message().Folder()
 		if v.selectedFolder != nil && *v.selectedFolder == folder {
-			v.resetDetail(restored)
+			v.mainReader.reset(restored)
 		} else {
 			// The main window moved to another folder, where this message is not
 			// listed and its commands would all be off. Go back to its folder and
@@ -247,121 +268,43 @@ func (v *View) poppedReaderMatches(id domainshared.MessageID) bool {
 }
 
 func (v *View) closePoppedReader() {
-	pr := v.popped
-	if pr == nil {
+	pane := v.popped
+	if pane == nil {
 		return
 	}
-	v.detachPoppedReader(pr)
-	if pr.window != nil {
-		pr.window.Close()
+	v.detachPoppedReader(pane)
+	if pane.window != nil {
+		pane.window.Close()
 	}
 }
 
-// detachPoppedReader is for a reader window that is closing or gone.
-func (v *View) detachPoppedReader(pr *poppedReaderState) {
-	pr.closed = true
-	if v.popped == pr {
+// detachPoppedReader is for a reader window that is closing or gone. Its
+// dialogs go with it.
+func (v *View) detachPoppedReader(pane *readerPane) {
+	pane.closed = true
+	if v.popped == pane {
 		v.popped = nil
 	}
-	if v.dialogSurface == pr {
-		v.dialogSurface = nil
+	if v.dialogPane == pane {
+		v.dialogPane = v.mainReader
 		v.messagePicker.open = false
 		v.categoryPicker.open = false
 		v.permanentDelete.confirmOpen = false
 	}
 }
 
-func (v *View) buildReaderWindow(controls PopoutWindowControls, pr *poppedReaderState) {
-	if v.isClosed() || pr.closed {
+func (v *View) buildReaderWindow(controls PopoutWindowControls, pane *readerPane) {
+	if v.isClosed() || pane.closed {
 		return
 	}
 	v.attach()
 	clock := v.viewClock()
-	v.at(pr, func() {
-		ui.Column().Key("mail-reader-window").Style(paneStyle).Children(func() {
-			components.TitleBar(popoutTitleBar("reader-title-bar", controls))
-			v.show(func() bool { return !pr.closed }, func() { v.buildMessageReaderPane(clock, false) })
-		})
-		v.buildMessagePickerModal()
-		v.buildCategoryPickerModal()
-		v.buildPermanentDeleteDialog()
-		v.buildOpenAttachmentConfirmDialog()
+	ui.Column().Key("mail-reader-window").Style(paneStyle).Children(func() {
+		components.TitleBar(popoutTitleBar("reader-title-bar", controls))
+		v.show(func() bool { return !pane.closed }, func() { v.buildMessageReaderPane(pane, clock, false) })
 	})
-}
-
-// at runs fn with the view pointed at pr's surface, or for nil at the reading
-// pane's, so the reader code uses the message, HTML and link menu of fn's
-// window.
-func (v *View) at(pr *poppedReaderState, fn func()) {
-	if v.surface == pr {
-		fn()
-		return
-	}
-	surface, state := v.surface, v.readerSurface
-	defer func() { v.surface, v.readerSurface = surface, state }()
-	v.surface, v.readerSurface = pr, v.mainSurface
-	if pr != nil {
-		v.readerSurface = &pr.readerSurface
-	}
-	fn()
-}
-
-// runOn runs fn on pr's surface as at does. A closed reader runs nothing, and a
-// dialog the action opens shows in that reader's window.
-func (v *View) runOn(pr *poppedReaderState, fn func()) {
-	if pr == nil || v.surface == pr {
-		v.at(pr, fn)
-		return
-	}
-	if pr.closed {
-		return
-	}
-	dialogsBefore := v.dialogsOpen()
-	v.at(pr, fn)
-	if !dialogsBefore && v.dialogsOpen() && v.dialogSurface == nil && !pr.closed {
-		v.dialogSurface = pr
-	}
-}
-
-// onMain makes change act on the reading pane, whichever window its control is
-// in.
-func (v *View) onMain(change func()) func() {
-	return func() { v.commit(func() { v.at(nil, change) }) }
-}
-
-func (v *View) showsDialogs() bool { return v.dialogSurface == v.surface }
-
-func (v *View) htmlRenderer() HTMLRenderer {
-	if v.surface != nil {
-		return v.surface.renderer
-	}
-	return v.opts.HTMLRenderer
-}
-
-// surfacePoster posts background results for the surface that is acting now. A
-// result for a window that has closed is dropped.
-func (v *View) surfacePoster() func(func()) {
-	pr := v.surface
-	if pr == nil {
-		return v.postUI
-	}
-	return func(fn func()) { v.postUI(func() { v.runOn(pr, fn) }) }
-}
-
-// readerFolder is, for a pop-out reader, the folder of its own message, because
-// the main window may have moved on.
-func (v *View) readerFolder() domainmail.FolderReference {
-	if v.surface != nil {
-		return v.detail.opened.Message().Folder()
-	}
-	return *v.selectedFolder
-}
-
-// clearDetailOf is for after the server confirmed that id left the folder. It
-// leaves a pane that shows another message alone.
-func (v *View) clearDetailOf(id domainshared.MessageID) {
-	if current, ok := v.selectedMessageID(); ok && current != id {
-		return
-	}
-	v.resetDetail(messageDetailState{kind: detailEmpty})
+	v.buildMessagePickerModal(pane)
+	v.buildCategoryPickerModal(pane)
+	v.buildPermanentDeleteDialog(pane)
+	v.buildOpenAttachmentConfirmDialog(pane)
 }

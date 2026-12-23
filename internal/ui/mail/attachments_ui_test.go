@@ -180,11 +180,11 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 
 	h.view.commit(func() { h.view.openMessage(msgNoAtt.ID()) })
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgNoAtt.ID()
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.opened.Message().ID() == msgNoAtt.ID()
 	}, "msgNoAtt opened")
 	h.view.commit(func() { h.view.openMessage(msgUnknownAtt.ID()) })
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == msgUnknownAtt.ID()
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.opened.Message().ID() == msgUnknownAtt.ID()
 	}, "msgUnknownAtt opened")
 	if countCalls(h, "ListMessageAttachments") != 0 {
 		t.Fatalf("ListMessageAttachments called %d times for non-true HasAttachments, want 0", countCalls(h, "ListMessageAttachments"))
@@ -192,7 +192,7 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 
 	h.view.commit(func() { h.view.openMessage(msgWithAtt.ID()) })
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.attachState == attachLoaded && len(h.view.detail.attachments) == 3
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.attachState == attachLoaded && len(h.view.mainReader.detail.attachments) == 3
 	}, "attachments loaded")
 	tt.Frame()
 
@@ -200,21 +200,23 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 		t.Fatal("expected sanitized attachment names and non-downloadable label")
 	}
 
-	h.view.commit(func() { h.view.startSaveAttachment(safeAtt) })
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, safeAtt) })
 	waitMailUntil(t, tt, func() bool {
-		_, ok := h.view.detail.savedAttachments["att-safe"]
-		return ok && !h.view.detail.attachSaveActive
+		_, ok := h.view.mainReader.detail.savedAttachments["att-safe"]
+		return ok && !h.view.mainReader.detail.attachSaveActive
 	}, "safe attachment saved")
 	tt.Frame()
 	if files.openedCount() != 0 {
 		t.Fatalf("OpenSavedFile called %d times on Save completion, want 0 (never auto-open)", files.openedCount())
 	}
 
-	h.view.commit(func() { h.view.showSavedAttachmentInFolder(h.view.detail.savedAttachments["att-safe"].path) })
+	h.view.commit(func() { h.view.showSavedAttachmentInFolder(h.view.mainReader.detail.savedAttachments["att-safe"].path) })
 	waitMailUntil(t, tt, func() bool { return files.revealedCount() == 1 }, "revealed in folder")
 
 	// The confirmation title carries no file name.
-	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-safe"]) })
+	h.view.commit(func() {
+		h.view.askOpenSavedAttachment(h.view.mainReader, h.view.mainReader.detail.savedAttachments["att-safe"])
+	})
 	tt.Frame()
 	if !tt.HasText("Open saved attachment?") {
 		t.Fatal("expected confirmation modal title 'Open saved attachment?'")
@@ -229,7 +231,9 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	if files.openedCount() != 0 {
 		t.Fatal("OpenSavedFile called after Cancel")
 	}
-	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-safe"]) })
+	h.view.commit(func() {
+		h.view.askOpenSavedAttachment(h.view.mainReader, h.view.mainReader.detail.savedAttachments["att-safe"])
+	})
 	tt.Frame()
 	if err := tt.Click("Open"); err != nil {
 		t.Fatalf("Click Open: %v", err)
@@ -237,22 +241,22 @@ func TestReaderAttachmentsAutoLoadOnlyWhenKnownTrueAndSafeOpenPolicy(t *testing.
 	waitMailUntil(t, tt, func() bool { return files.openedCount() == 1 }, "opened after confirmation")
 
 	files.savePath = "/tmp/saved-script.sh"
-	h.view.commit(func() { h.view.startSaveAttachment(blockedAtt) })
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, blockedAtt) })
 	waitMailUntil(t, tt, func() bool {
-		_, ok := h.view.detail.savedAttachments["att-blocked"]
-		return ok && !h.view.detail.attachSaveActive
+		_, ok := h.view.mainReader.detail.savedAttachments["att-blocked"]
+		return ok && !h.view.mainReader.detail.attachSaveActive
 	}, "blocked attachment saved")
 	tt.Frame()
 
-	savedBlocked := h.view.detail.savedAttachments["att-blocked"]
+	savedBlocked := h.view.mainReader.detail.savedAttachments["att-blocked"]
 	if savedBlocked.policy != domainmail.OpenPolicyBlocked {
 		t.Fatalf("blocked attachment policy = %v, want OpenPolicyBlocked", savedBlocked.policy)
 	}
 	if !tt.HasText("Direct open blocked for safety — use Show in folder.") {
 		t.Fatal("expected blocked open explanation")
 	}
-	h.view.commit(func() { h.view.askOpenSavedAttachment(savedBlocked) })
-	if h.view.confirmOpenAttach {
+	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.mainReader, savedBlocked) })
+	if h.view.mainReader.confirmOpenAttach {
 		t.Fatal("confirmation modal opened for blocked attachment")
 	}
 	if files.openedCount() != 1 {
@@ -372,7 +376,7 @@ func attachmentReaderHarness(
 	tt.Frame()
 	h.view.commit(func() { h.view.openMessage(msg.ID()) })
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.attachState == attachLoaded && len(h.view.detail.attachments) == 1
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.attachState == attachLoaded && len(h.view.mainReader.detail.attachments) == 1
 	}, "attachment loaded")
 	tt.Frame()
 	return h, tt, files, att, msg
@@ -380,11 +384,11 @@ func attachmentReaderHarness(
 
 func saveAttachmentAndWait(t *testing.T, h *mailTestHarness, tt *ui.Tester, att domainmail.Attachment) {
 	t.Helper()
-	delete(h.view.detail.savedAttachments, att.ID().Value())
-	h.view.commit(func() { h.view.startSaveAttachment(att) })
+	delete(h.view.mainReader.detail.savedAttachments, att.ID().Value())
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, att) })
 	waitMailUntil(t, tt, func() bool {
-		_, ok := h.view.detail.savedAttachments[att.ID().Value()]
-		return ok && !h.view.detail.attachSaveActive
+		_, ok := h.view.mainReader.detail.savedAttachments[att.ID().Value()]
+		return ok && !h.view.mainReader.detail.attachSaveActive
 	}, "attachment saved")
 	tt.Frame()
 }
@@ -398,7 +402,7 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 		files.setSavePath(dest)
 		saveAttachmentAndWait(t, h, tt, att)
 
-		saved := h.view.detail.savedAttachments["att-1"]
+		saved := h.view.mainReader.detail.savedAttachments["att-1"]
 		if saved.path != dest || saved.policy != domainmail.OpenPolicyBlocked {
 			t.Fatalf("saved as %s = %+v, want OpenPolicyBlocked", dest, saved)
 		}
@@ -408,8 +412,8 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 		if !tt.HasText("Show in folder") || !tt.HasText("Direct open blocked for safety — use Show in folder.") {
 			t.Fatalf("expected only Show in folder with blocked notice for %s", dest)
 		}
-		h.view.commit(func() { h.view.askOpenSavedAttachment(saved) })
-		if h.view.confirmOpenAttach {
+		h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.mainReader, saved) })
+		if h.view.mainReader.confirmOpenAttach {
 			t.Fatalf("open confirmation shown for %s", dest)
 		}
 	}
@@ -420,7 +424,7 @@ func TestSavedAttachmentRenamedToUnsafeExtensionIsNeverOpenable(t *testing.T) {
 	// Control: keeping a safe name still offers Open….
 	files.setSavePath("/tmp/report.txt")
 	saveAttachmentAndWait(t, h, tt, att)
-	if got := h.view.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyConfirm {
+	if got := h.view.mainReader.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyConfirm {
 		t.Fatalf("safe destination policy = %v, want OpenPolicyConfirm", got)
 	}
 	if !tt.HasText("Open…") {
@@ -435,7 +439,7 @@ func TestSavedAttachmentWithUnsafeServerNameIsNeverOpenableEvenWhenSavedAsText(t
 	files.setSavePath("/tmp/notes.txt")
 	saveAttachmentAndWait(t, h, tt, att)
 
-	if got := h.view.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyBlocked {
+	if got := h.view.mainReader.detail.savedAttachments["att-1"].policy; got != domainmail.OpenPolicyBlocked {
 		t.Fatalf("policy = %v, want OpenPolicyBlocked for a server-named .sh saved as .txt", got)
 	}
 	if tt.HasText("Open…") {
@@ -453,24 +457,26 @@ func TestSwitchingMessagesDropsOpenConfirmation(t *testing.T) {
 
 	files.setSavePath("/tmp/report.pdf")
 	saveAttachmentAndWait(t, h, tt, att)
-	h.view.commit(func() { h.view.askOpenSavedAttachment(h.view.detail.savedAttachments["att-1"]) })
+	h.view.commit(func() {
+		h.view.askOpenSavedAttachment(h.view.mainReader, h.view.mainReader.detail.savedAttachments["att-1"])
+	})
 	tt.Frame()
-	if !h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "/tmp/report.pdf" || !tt.HasText("Open saved attachment?") {
+	if !h.view.mainReader.confirmOpenAttach || h.view.mainReader.confirmOpenAttachPath != "/tmp/report.pdf" || !tt.HasText("Open saved attachment?") {
 		t.Fatal("expected open confirmation to be showing")
 	}
 
-	genBefore := h.view.openAttachGen
+	genBefore := h.view.mainReader.openAttachGen
 	h.view.commit(func() { h.view.openMessage(other.ID()) })
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID() == other.ID()
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.opened.Message().ID() == other.ID()
 	}, "other message opened")
 	tt.Frame()
 
-	if h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "" {
-		t.Fatalf("confirmation survived message switch: open=%v path=%q", h.view.confirmOpenAttach, h.view.confirmOpenAttachPath)
+	if h.view.mainReader.confirmOpenAttach || h.view.mainReader.confirmOpenAttachPath != "" {
+		t.Fatalf("confirmation survived message switch: open=%v path=%q", h.view.mainReader.confirmOpenAttach, h.view.mainReader.confirmOpenAttachPath)
 	}
-	if h.view.openAttachGen <= genBefore {
-		t.Fatalf("openAttachGen = %d, want > %d", h.view.openAttachGen, genBefore)
+	if h.view.mainReader.openAttachGen <= genBefore {
+		t.Fatalf("openAttachGen = %d, want > %d", h.view.mainReader.openAttachGen, genBefore)
 	}
 	if tt.HasText("Open saved attachment?") {
 		t.Fatal("confirmation dialog still rendered for another message")
@@ -479,13 +485,13 @@ func TestSwitchingMessagesDropsOpenConfirmation(t *testing.T) {
 		t.Fatal("OpenSavedFile fired for a previous message")
 	}
 
-	h.view.commit(func() { h.view.confirmOpenAttach = true })
-	h.view.commit(func() { h.view.confirmOpenAttachPath = "/tmp/stale.pdf" })
-	genBefore = h.view.openAttachGen
-	h.view.commit(func() { h.view.resetDetail(messageDetailState{kind: detailEmpty}) })
-	if h.view.confirmOpenAttach || h.view.confirmOpenAttachPath != "" || h.view.openAttachGen != genBefore+1 {
+	h.view.commit(func() { h.view.mainReader.confirmOpenAttach = true })
+	h.view.commit(func() { h.view.mainReader.confirmOpenAttachPath = "/tmp/stale.pdf" })
+	genBefore = h.view.mainReader.openAttachGen
+	h.view.commit(func() { h.view.mainReader.reset(messageDetailState{kind: detailEmpty}) })
+	if h.view.mainReader.confirmOpenAttach || h.view.mainReader.confirmOpenAttachPath != "" || h.view.mainReader.openAttachGen != genBefore+1 {
 		t.Fatalf("resetDetail left confirm=%v path=%q gen=%d (was %d)",
-			h.view.confirmOpenAttach, h.view.confirmOpenAttachPath, h.view.openAttachGen, genBefore)
+			h.view.mainReader.confirmOpenAttach, h.view.mainReader.confirmOpenAttachPath, h.view.mainReader.openAttachGen, genBefore)
 	}
 }
 
@@ -502,14 +508,14 @@ func TestCanNavigateAwayIsBlockedWhileAnAttachmentSaveIsInFlight(t *testing.T) {
 	if !h.view.CanNavigateAway() {
 		t.Fatal("CanNavigateAway = false before any save")
 	}
-	h.view.commit(func() { h.view.startSaveAttachment(att) })
-	if !h.view.detail.attachSaveActive || h.view.CanNavigateAway() {
-		t.Fatalf("CanNavigateAway = true while save in flight (active=%v)", h.view.detail.attachSaveActive)
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, att) })
+	if !h.view.mainReader.detail.attachSaveActive || h.view.CanNavigateAway() {
+		t.Fatalf("CanNavigateAway = true while save in flight (active=%v)", h.view.mainReader.detail.attachSaveActive)
 	}
 	close(gate)
 	waitMailUntil(t, tt, func() bool {
-		_, ok := h.view.detail.savedAttachments["att-1"]
-		return ok && !h.view.detail.attachSaveActive
+		_, ok := h.view.mainReader.detail.savedAttachments["att-1"]
+		return ok && !h.view.mainReader.detail.attachSaveActive
 	}, "save completed")
 	if !h.view.CanNavigateAway() {
 		t.Fatal("CanNavigateAway = false after save completed")

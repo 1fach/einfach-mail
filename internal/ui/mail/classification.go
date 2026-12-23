@@ -111,7 +111,7 @@ func (v *View) selectInboxTab(tab inboxTab) {
 	}
 	v.inboxTab = tab
 	v.openMessageGen++
-	v.resetDetail(messageDetailState{kind: detailEmpty})
+	v.mainReader.reset(messageDetailState{kind: detailEmpty})
 	v.classificationFeedback = messageWriteStatus{}
 }
 
@@ -209,7 +209,7 @@ func (v *View) showsClassificationFor(id domainshared.MessageID) bool {
 		v.selectedFolderIsInbox() && v.selectedMessageIsCached(id)
 }
 
-func (v *View) classificationCommands(msgID domainshared.MessageID) []components.Command {
+func (v *View) classificationCommands(pane *readerPane, msgID domainshared.MessageID) []components.Command {
 	if !v.showsClassificationFor(msgID) {
 		return nil
 	}
@@ -225,7 +225,7 @@ func (v *View) classificationCommands(msgID domainshared.MessageID) []components
 	}
 	disabled := v.selectedFolder == nil || !v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetInferenceClassification)
 	alwaysDisabled, alwaysTip := disabled, ""
-	if !v.senderCanBeReclassified() {
+	if !pane.senderCanBeReclassified() {
 		alwaysDisabled, alwaysTip = true, "This message has no sender address to build a rule from."
 	}
 	return []components.Command{
@@ -235,7 +235,7 @@ func (v *View) classificationCommands(msgID domainshared.MessageID) []components
 			Icon:      icons.Inbox,
 			Secondary: true,
 			Disabled:  disabled,
-			OnClick:   func() { v.updateSelectedInferenceClassification(target, false) },
+			OnClick:   func() { v.updateSelectedInferenceClassification(pane, target, false) },
 		},
 		{
 			ID:        "message-always-" + name,
@@ -244,16 +244,16 @@ func (v *View) classificationCommands(msgID domainshared.MessageID) []components
 			Tooltip:   alwaysTip,
 			Secondary: true,
 			Disabled:  alwaysDisabled,
-			OnClick:   func() { v.updateSelectedInferenceClassification(target, true) },
+			OnClick:   func() { v.updateSelectedInferenceClassification(pane, target, true) },
 		},
 	}
 }
 
-func (v *View) senderCanBeReclassified() bool {
-	if v.detail.kind != detailOpened {
+func (p *readerPane) senderCanBeReclassified() bool {
+	if p.detail.kind != detailOpened {
 		return false
 	}
-	mailbox, ok := v.detail.opened.Message().Metadata().Origin().ClassificationSender()
+	mailbox, ok := p.detail.opened.Message().Metadata().Origin().ClassificationSender()
 	if !ok {
 		return false
 	}
@@ -263,7 +263,7 @@ func (v *View) senderCanBeReclassified() bool {
 
 // updateSelectedInferenceClassification sends each request once. With
 // senderRule it also saves a rule for the sender.
-func (v *View) updateSelectedInferenceClassification(target domainmail.InferenceClassification, senderRule bool) {
+func (v *View) updateSelectedInferenceClassification(pane *readerPane, target domainmail.InferenceClassification, senderRule bool) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -271,8 +271,8 @@ func (v *View) updateSelectedInferenceClassification(target domainmail.Inference
 	if !v.canUpdateMessageIn(folder, domainaccount.MailActionSetInferenceClassification) || !v.selectedFolderIsInbox() {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
-	if !ok || !v.selectedMessageIsCached(msgID) || (senderRule && !v.senderCanBeReclassified()) {
+	msgID, ok := pane.selectedMessageID()
+	if !ok || !v.selectedMessageIsCached(msgID) || (senderRule && !pane.senderCanBeReclassified()) {
 		return
 	}
 
@@ -370,7 +370,7 @@ func (v *View) finishInferenceClassification(
 	}
 	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) {
 		v.classificationFeedback = messageWriteStatus{}
-		if id, ok := v.selectedMessageID(); !ok || id != msgID {
+		if id, ok := v.mainReader.selectedMessageID(); !ok || id != msgID {
 			// Another message is open here, such as when the move started from
 			// the reader window, so its completion card must not replace it.
 			kind := components.StatusSuccess
@@ -380,7 +380,7 @@ func (v *View) finishInferenceClassification(
 			v.notify(components.StatusToastSpec{Kind: kind, Message: text})
 			return
 		}
-		v.resetDetail(messageDetailState{
+		v.mainReader.reset(messageDetailState{
 			kind:             detailClassificationCompleted,
 			destinationLabel: name,
 			completionText:   text,
@@ -422,8 +422,8 @@ func classificationFailureMessage(name string, err error) string {
 	}
 }
 
-func (v *View) buildClassificationCompleted() {
-	done := v.detail
+func (v *View) buildClassificationCompleted(pane *readerPane) {
+	done := pane.detail
 	ui.Column().Key("message-classification-completed").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL)).Role(ui.RoleStatus).Children(func() {
 		text := ui.Text(done.completionText)
 		if done.completionAlert {
@@ -436,7 +436,7 @@ func (v *View) buildClassificationCompleted() {
 			} else {
 				v.selectInboxTab(inboxTabFocused)
 			}
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			pane.reset(messageDetailState{kind: detailEmpty})
 		}))
 		if done.completionPerm && v.canReviewMailWritePermission() {
 			ui.Button("Review mail permissions…").Key("review-classification-permission").OnClick(v.act(v.requestMailWritePermission))

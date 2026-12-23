@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -266,29 +265,13 @@ type messagePickerDialogState struct {
 	focus       components.FocusGroup[domainshared.FolderID]
 }
 
-// readerSurface is the state of the reading pane or of a pop-out reader. The
-// View points at the surface that is building or acting, so a popped-out reader
-// keeps its own message, rendered HTML and link menu.
-type readerSurface struct {
-	detail messageDetailState
-	// openHTMLGen and openAttachGen guard the results of HTML and attachment
-	// work for the message the surface shows.
-	openHTMLGen           uint64
-	openAttachGen         uint64
-	confirmOpenAttach     bool
-	confirmOpenAttachPath string
-	// linksOpen and previewedLinks end with the body they belong to.
-	// previewedLinks are the destinations of the body links under the pointer
-	// and with the keyboard focus, the last one reached last.
-	linksOpen      *ui.Signal[bool]
-	previewedLinks []string
-}
-
-func newReaderSurface() readerSurface { return readerSurface{linksOpen: ui.NewSignal(false)} }
-
 type View struct {
-	*readerSurface
-	mainSurface *readerSurface
+	// mainReader is the reading pane. It is never swapped. popped is the
+	// reader window, nil when none is open. dialogPane is the pane whose window
+	// shows the message dialogs while one is open.
+	mainReader *readerPane
+	popped     *readerPane
+	dialogPane *readerPane
 
 	// rev tells bindings that the state changed. committing counts the commits
 	// on the stack. See commit.
@@ -300,12 +283,6 @@ type View struct {
 	// its placeholder until another message is opened.
 	composerWindow PopoutWindow
 	composerPopGen uint64
-	// popped is the reader window. surface is popped while it builds or acts,
-	// and nil for the reading pane. dialogSurface is the surface whose window
-	// shows the open message dialogs, nil for the main window.
-	popped        *poppedReaderState
-	surface       *poppedReaderState
-	dialogSurface *poppedReaderState
 	// dockRestore is the message a reader window docks back to once the folder
 	// it belongs to has loaded, when the main window had moved to another.
 	dockRestore *messageDetailState
@@ -352,6 +329,11 @@ type View struct {
 	writeRecovery       writeRecoveryReason
 	openMessageGen      uint64
 	messageUpdateActive bool
+	// attachSavesInFlight counts the attachment save goroutines still running.
+	// A reader window that closed or docked back mid-save does not end the
+	// save, so the count is the view's, not a pane's. It tracks saves for a
+	// live view, because postUI drops the decrement after Close.
+	attachSavesInFlight int
 
 	readStateFeedback      messageWriteStatus
 	flagFeedback           messageWriteStatus
@@ -419,10 +401,10 @@ func NewView(opts Options) *View {
 		clock = *opts.Clock
 	}
 	rootCtx, rootCancel := context.WithCancel(context.Background())
-	mainSurface := newReaderSurface()
+	mainReader := newReaderPane(opts.HTMLRenderer, false)
 	v := &View{
-		readerSurface:      &mainSurface,
-		mainSurface:        &mainSurface,
+		mainReader:         mainReader,
+		dialogPane:         mainReader,
 		opts:               opts,
 		account:            opts.Account,
 		workflow:           opts.Workflow,
@@ -487,7 +469,7 @@ func (v *View) publishUnread() {
 }
 
 // CanNavigateAway is false while a message or folder change, a draft read or
-// recovery, or a composer operation is in flight.
+// recovery, an attachment save, or a composer operation is in flight.
 func (v *View) CanNavigateAway() bool {
 	if v.messageUpdateActive {
 		return false
@@ -495,7 +477,7 @@ func (v *View) CanNavigateAway() bool {
 	if v.draftBusy {
 		return false
 	}
-	if v.detail.attachSaveActive || (v.popped != nil && v.popped.detail.attachSaveActive) {
+	if v.attachSavesInFlight > 0 {
 		return false
 	}
 	if v.composer != nil && v.composer.inFlight {
@@ -515,50 +497,15 @@ func (v *View) Close() {
 		v.closePopouts()
 		v.syncGen++
 		v.openMessageGen++
-		v.openHTMLGen++
-		v.openAttachGen++
-		v.confirmOpenAttach = false
-		v.confirmOpenAttachPath = ""
-		v.clearHTMLRenderer()
+		main := v.mainReader
+		main.openHTMLGen++
+		main.openAttachGen++
+		main.confirmOpenAttach = false
+		main.confirmOpenAttachPath = ""
+		main.clearRenderer()
 		v.search.reset()
 	})
 	v.rootCancel()
-}
-
-// resetDetail drops the rendered HTML and attachment state, so neither outlives
-// the message it belongs to.
-func (v *View) resetDetail(next messageDetailState) {
-	v.openHTMLGen++
-	v.openAttachGen++
-	v.confirmOpenAttach = false
-	v.confirmOpenAttachPath = ""
-	v.clearHTMLRenderer()
-	v.forgetLinks()
-	v.detail = next
-}
-
-func (v *View) forgetLinks() {
-	v.previewedLinks = nil
-	v.linksOpen.Set(false)
-}
-
-func (v *View) previewedLink() string {
-	if len(v.previewedLinks) == 0 {
-		return ""
-	}
-	return v.previewedLinks[len(v.previewedLinks)-1]
-}
-
-func (v *View) stopPreviewing(href string) {
-	if i := slices.Index(v.previewedLinks, href); i >= 0 {
-		v.previewedLinks = slices.Delete(v.previewedLinks, i, i+1)
-	}
-}
-
-func (v *View) clearHTMLRenderer() {
-	if renderer := v.htmlRenderer(); renderer != nil {
-		renderer.Clear()
-	}
 }
 
 func (v *View) setSelectedFolder(folder *domainmail.FolderReference) {
@@ -613,17 +560,6 @@ func (v *View) requestMailWritePermission() {
 func (v *View) requestSendPermission() {
 	if v.opts.RequestPermission != nil {
 		v.opts.RequestPermission(appaccount.PermissionSendMail)
-	}
-}
-
-func (v *View) selectedMessageID() (domainshared.MessageID, bool) {
-	switch v.detail.kind {
-	case detailLoading, detailFailed:
-		return v.detail.messageID, true
-	case detailOpened:
-		return v.detail.opened.Message().ID(), true
-	default:
-		return domainshared.MessageID{}, false
 	}
 }
 

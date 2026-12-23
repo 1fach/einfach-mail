@@ -92,7 +92,7 @@ func (h *classificationHarness) clickButton(t *testing.T, label string) {
 // viewCommand reads the view's own command list, which drives the capsules, the
 // More menu and the row menu alike.
 func viewCommand(v *View, label string) (components.Command, bool) {
-	for _, cmd := range v.messageCommands() {
+	for _, cmd := range v.messageCommands(v.mainReader) {
 		if cmd.Label == label {
 			return cmd, true
 		}
@@ -477,8 +477,12 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 		h := newClassificationHarness(t, fullCaps())
 		h.open(t, focusedRow, "message-f1")
 		h.view.commit(func() { h.view.folderWriteSyncReq = true })
-		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false) })
-		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true) })
+		h.view.commit(func() {
+			h.view.updateSelectedInferenceClassification(h.view.mainReader, domainmail.InferenceClassificationOther, false)
+		})
+		h.view.commit(func() {
+			h.view.updateSelectedInferenceClassification(h.view.mainReader, domainmail.InferenceClassificationOther, true)
+		})
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a write started while the folder needed a sync")
 		}
@@ -487,7 +491,9 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 		h := newClassificationHarness(t, fullCaps())
 		h.open(t, focusedRow, "message-f1")
 		h.view.commit(func() { h.view.messages = nil })
-		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, false) })
+		h.view.commit(func() {
+			h.view.updateSelectedInferenceClassification(h.view.mainReader, domainmail.InferenceClassificationOther, false)
+		})
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a write started for a message the cache lacks")
 		}
@@ -506,7 +512,9 @@ func TestClassificationHandlerRefusesWhatTheButtonsRefuse(t *testing.T) {
 			t.Fatalf("select the message: %v", err)
 		}
 		waitMailUntil(t, tt, func() bool { return tt.HasText("Body for anon") }, "message opened")
-		h.view.commit(func() { h.view.updateSelectedInferenceClassification(domainmail.InferenceClassificationOther, true) })
+		h.view.commit(func() {
+			h.view.updateSelectedInferenceClassification(h.view.mainReader, domainmail.InferenceClassificationOther, true)
+		})
 		if h.view.messageUpdateActive || h.provider.Count("SetMessageInferenceClassification") != 0 {
 			t.Error("a rule write started for a message with no sender address")
 		}
@@ -559,7 +567,7 @@ func TestAlwaysMoveReportsTheRuleOutcomeBesideAnUnsavedCache(t *testing.T) {
 			h.open(t, focusedRow, "message-f1")
 			h.clickButton(t, "Always move to Other")
 			waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(tc.want) }, tc.want)
-			if got := h.view.detail.completionAlert; got != tc.alert {
+			if got := h.view.mainReader.detail.completionAlert; got != tc.alert {
 				t.Errorf("completion alert = %v, want %v", got, tc.alert)
 			}
 		})

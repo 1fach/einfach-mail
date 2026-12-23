@@ -95,7 +95,7 @@ func TestMessageRowRightClickOpensThatMessageThenOffersTheCommandMenuInOrder(t *
 		t.Fatalf("right-click the second row: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID().Value() == "message-m2"
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.opened.Message().ID().Value() == "message-m2"
 	}, "the right-clicked message to open")
 	if !tt.HasText("Body for m2") {
 		t.Fatalf("the reader still shows the other message; texts=%q", tt.Texts())

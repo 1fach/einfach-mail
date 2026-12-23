@@ -55,7 +55,7 @@ func TestRowMenuStaysOpenInACompactWindowAndDoesNotJumpToTheReader(t *testing.T)
 		t.Fatalf("right-click: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.opened.Message().ID().Value() == "message-m2"
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.opened.Message().ID().Value() == "message-m2"
 	}, "the right-clicked message to open")
 	if h.view.compactPane != compactPaneList {
 		t.Errorf("compactPane = %v, want the list while the menu shows", h.view.compactPane)
@@ -73,8 +73,8 @@ func TestAClassificationMoveWithAFailedCacheUpdateStaysAnInlineBanner(t *testing
 	h.clickButton(t, "Move to Other")
 	const want = "Moved to Other. Sync this folder to update the list."
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText(want) }, "the needs-sync notice")
-	if h.view.detail.kind != detailClassificationCompleted {
-		t.Errorf("detail = %v, want the inline completed notice", h.view.detail.kind)
+	if h.view.mainReader.detail.kind != detailClassificationCompleted {
+		t.Errorf("detail = %v, want the inline completed notice", h.view.mainReader.detail.kind)
 	}
 	h.tt.Advance(60 * time.Second)
 	if !h.tt.HasText(want) {
@@ -284,7 +284,7 @@ func TestADownloadRefusedForSignInStaysAnInlineBannerWhileOtherFailuresToast(t *
 	h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
 		return nil, appshared.ErrSignInRequired
 	}
-	h.view.commit(func() { h.view.startSaveAttachment(att) })
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, att) })
 	const want = "Sign-in is required before downloading attachments."
 	waitMailUntil(t, tt, func() bool { return tt.HasText(want) }, "the sign-in notice")
 	tt.Advance(60 * time.Second)
@@ -299,7 +299,7 @@ func TestADownloadRefusedForSignInStaysAnInlineBannerWhileOtherFailuresToast(t *
 func TestRowMenuOfAMessageThatFailedToOpenSaysSo(t *testing.T) {
 	h, tt := openedHarness(t, allMailCapabilities())
 	h.view.commit(func() {
-		h.view.resetDetail(messageDetailState{kind: detailFailed, messageID: h.view.detail.opened.Message().ID(), err: errors.New("unavailable")})
+		h.view.mainReader.reset(messageDetailState{kind: detailFailed, messageID: h.view.mainReader.detail.opened.Message().ID(), err: errors.New("unavailable")})
 	})
 	tt.Frame()
 	if err := tt.RightClick(rowFirst); err != nil {
@@ -333,7 +333,7 @@ func TestRowMenuOfAnotherRowOffersNoCommandOfTheStaleOpenMessage(t *testing.T) {
 	if !slices.Equal(menu, []string{"Opening…"}) {
 		t.Errorf("menu = %q, want only the disabled waiting item", menu)
 	}
-	if h.view.detail.opened.Message().ID().Value() != "message-m1" {
+	if h.view.mainReader.detail.opened.Message().ID().Value() != "message-m1" {
 		t.Error("the row menu changed the open message during an update")
 	}
 }
@@ -420,17 +420,17 @@ func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 	plain := makeTestMessage(h.inboxRef, "plain", "Bob", "bob@example.test", "Plain", "Preview", h.now.Add(-2*time.Hour), domainmail.ReadStateRead, domainshared.None[domainmail.FollowUpFlagStatus]())
 	h.cache.SeedMessage(plain, domainshared.Some(domainmail.NewMessageBody(domainmail.BodyTypeText, "Plain body")))
 	h.view.commit(func() { h.view.messages = append(h.view.messages, plain) })
-	linksID := h.view.detail.opened.Message().ID()
+	linksID := h.view.mainReader.detail.opened.Message().ID()
 
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open Links: %v", err)
 	}
-	if !h.view.linksOpen.Peek() {
+	if !h.view.mainReader.linksOpen.Peek() {
 		t.Fatal("the open menu is not recorded")
 	}
 	h.view.commit(func() { h.view.openMessage(plain.ID()) })
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Plain body") }, "the plain message")
-	if h.view.linksOpen.Peek() {
+	if h.view.mainReader.linksOpen.Peek() {
 		t.Error("linksOpen stayed set on a message with no Links button")
 	}
 	closeMenu(tt)
@@ -445,7 +445,7 @@ func TestLinksOpenFlagResetsWhenTheNextMessageHasNoLinksButton(t *testing.T) {
 func TestSavedAttachmentToastOffersShowInFolderAndRunsIt(t *testing.T) {
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	files.setSavePath("/tmp/report.txt")
-	h.view.commit(func() { h.view.startSaveAttachment(att) })
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, att) })
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Attachment saved.") }, "the saved toast")
 	var toast ui.AccessInfo
 	found := false

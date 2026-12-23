@@ -18,9 +18,6 @@ func (v *View) commit(change func()) {
 		return
 	}
 	v.announceFeedback()
-	if v.dialogSurface != nil && !v.dialogsOpen() {
-		v.dialogSurface = nil
-	}
 	v.syncControls()
 	v.rev.Bump()
 }
@@ -40,15 +37,11 @@ func (v *View) syncControls() {
 	v.inboxTabIndex.Set(int(v.inboxTab))
 }
 
-// live makes read a function for a binding, which follows the view and reads
-// the surface that is building now.
+// live makes read a function for a binding, which follows the view.
 func live[T any](v *View, read func() T) func() T {
-	pr := v.surface
 	return func() T {
 		v.rev.Follow()
-		var value T
-		v.at(pr, func() { value = read() })
-		return value
+		return read()
 	}
 }
 
@@ -58,34 +51,21 @@ func derive[T comparable](v *View, read func() T) *ui.Memo[T] {
 	return ui.NewMemo(live(v, read))
 }
 
-// here makes build act on the surface that is building now, for content that is
-// built later, such as that of ui.Show.
-func (v *View) here(build func()) func() {
-	pr := v.surface
-	return func() { v.at(pr, build) }
-}
-
 func (v *View) show(cond func() bool, then func(), otherwise ...func()) {
-	for i, build := range otherwise {
-		otherwise[i] = v.here(build)
-	}
-	ui.Show(derive(v, cond), v.here(then), otherwise...)
+	ui.Show(derive(v, cond), then, otherwise...)
 }
 
 // switchOn builds the content anew each time key changes.
 func switchOn[K comparable](v *View, key func() K, build func(K)) {
-	pr := v.surface
-	ui.DynamicOn(derive(v, key).Get, func(k K) { v.at(pr, func() { build(k) }) })
+	ui.DynamicOn(derive(v, key).Get, build)
 }
 
-// act returns a handler that commits change on the surface that is building
-// now. A nil change stays nil.
+// act returns a handler that commits change. A nil change stays nil.
 func (v *View) act(change func()) func() {
 	if change == nil {
 		return nil
 	}
-	pr := v.surface
-	return func() { v.commit(func() { v.runOn(pr, change) }) }
+	return func() { v.commit(change) }
 }
 
 // postUI commits a background result on the main thread and is safe from any

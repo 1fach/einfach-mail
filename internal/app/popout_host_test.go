@@ -5,10 +5,12 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/ui/components"
 	uimail "einfach-mail/internal/ui/mail"
+	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -88,7 +90,7 @@ type popoutRig struct {
 
 func newPopoutRig() *popoutRig {
 	r := &popoutRig{}
-	r.host = newDesktopPopoutHost(func() *mygo.Window { return nil }, nil, func() bool { return r.translucent })
+	r.host = newDesktopPopoutHost(func() *mygo.Window { return nil }, nil, func() bool { return r.translucent }, true)
 	r.host.open = func(opts mygo.WindowOptions) popoutNative {
 		n := &fakeNative{}
 		r.natives = append(r.natives, n)
@@ -140,6 +142,73 @@ func TestPopoutWindowOptionsMatchTheMainWindowChrome(t *testing.T) {
 	plain.openWindow(t, popoutOptions())
 	if plain.options[0].Vibrancy != vibrancyFor(false) {
 		t.Errorf("opaque vibrancy = %q", plain.options[0].Vibrancy)
+	}
+}
+
+func TestPopoutWindowsKeepTheirStateKeyOnlyWhenTheHostRemembersState(t *testing.T) {
+	keys := []string{"compose", "reader"}
+	for _, tc := range []struct {
+		name          string
+		rememberState bool
+		want          []string
+	}{
+		{"remembered", true, keys},
+		{"fixed window size", false, []string{"", ""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newPopoutRig()
+			rig.host.rememberState = tc.rememberState
+			for _, key := range keys {
+				opts := popoutOptions()
+				opts.StateKey = key
+				rig.openWindow(t, opts)
+			}
+			for i, want := range tc.want {
+				if got := rig.options[i].StateKey; got != want {
+					t.Errorf("window %q: StateKey = %q, want %q", keys[i], got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestPopoutWindowFollowsTheThemeChosenInSettings(t *testing.T) {
+	state := uisettings.NewState(uisettings.NewMemoryStore(uisettings.AppearanceSettings{Theme: uisettings.ThemeLight}))
+	rig := newPopoutRig()
+	rig.host.appearance = state.Install
+	opts := popoutOptions()
+	opts.Build = func(uimail.PopoutWindowControls) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.Of().Card)).Children(func() {
+			ui.Text(func() string {
+				if theme.IsDark() {
+					return "Dark window"
+				}
+				return "Light window"
+			})
+		})
+	}
+	rig.openWindow(t, opts)
+	tt := newTester(t, rig.contentOf(t, 0), 400, 300)
+	surface := func() uint8 { return tt.Image().RGBAAt(395, 295).G }
+
+	if !tt.HasText("Light window") || surface() < 0xC0 {
+		t.Fatalf("the window did not start light: surface=%#x texts=%q", surface(), tt.Texts())
+	}
+	state.ChangeTheme(uisettings.ThemeDark)
+	tt.Frame()
+	if !tt.HasText("Dark window") || surface() > 0x40 {
+		t.Fatalf("the open window did not turn dark: surface=%#x texts=%q", surface(), tt.Texts())
+	}
+	state.ChangeTheme(uisettings.ThemeLight)
+	tt.Frame()
+	if !tt.HasText("Light window") || surface() < 0xC0 {
+		t.Fatalf("the open window did not turn light again: surface=%#x texts=%q", surface(), tt.Texts())
+	}
+	if found := tt.Untracked(); len(found) > 0 {
+		t.Errorf("untracked reads: %q", found)
+	}
+	if found := tt.StaticEffects(); len(found) > 0 {
+		t.Errorf("effects without inputs: %q", found)
 	}
 }
 
