@@ -58,7 +58,6 @@ func TestAuthority_RejectsUnsafeOriginsAndOpaqueLinks(t *testing.T) {
 
 	prod := mustProdAuthority(t)
 
-	// Production constructor must reject non-HTTPS and non-graph.microsoft.com hosts.
 	for _, rawEP := range []string{
 		"http://graph.microsoft.com/v1.0/me",
 		"https://evil.example/v1.0/me",
@@ -72,7 +71,6 @@ func TestAuthority_RejectsUnsafeOriginsAndOpaqueLinks(t *testing.T) {
 		}
 	}
 
-	// OpaqueLink must reject cross-origin, non-HTTPS, userinfo, fragment, and path escape.
 	for _, link := range []string{
 		"https://example.test/v1.0/me/messages",
 		"https://graph.microsoft.com/v1.0.evil/me",
@@ -87,7 +85,6 @@ func TestAuthority_RejectsUnsafeOriginsAndOpaqueLinks(t *testing.T) {
 		}
 	}
 
-	// Valid opaque link is retained verbatim without normalization and redacted in fmt.
 	opaque := "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=A%2FB%3D"
 	got, err := prod.OpaqueLink(opaque)
 	if err != nil {

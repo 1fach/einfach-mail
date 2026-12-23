@@ -13,28 +13,24 @@ import (
 )
 
 const (
-	// MaxResponseBodyBytes caps any single Graph HTTP response body (8 MiB).
-	MaxResponseBodyBytes int64 = 8 * 1024 * 1024
-	// MaxMailPaginationBytes caps cumulative mail/folder pagination response bytes (64 MiB).
+	MaxResponseBodyBytes   int64 = 8 * 1024 * 1024
 	MaxMailPaginationBytes int64 = 64 * 1024 * 1024
-	// MaxErrorBodyBytes caps bounded 4xx Graph error inspection (1 MiB).
-	MaxErrorBodyBytes int64 = 1 * 1024 * 1024
+	MaxErrorBodyBytes      int64 = 1 * 1024 * 1024
 )
 
-// ForwardSourceResponse holds the bounded response body and Preference-Applied headers for ForwardSource.
 type ForwardSourceResponse struct {
 	Body              []byte
 	PreferenceApplied []string
 }
 
-// MessageDeltaTransportResponse holds either a delta page body or a 410 Gone reset Location.
+// MessageDeltaTransportResponse holds a delta page body or a 410 Gone reset
+// Location.
 type MessageDeltaTransportResponse struct {
 	Body          []byte
 	IsReset       bool
 	ResetLocation shared.Option[string]
 }
 
-// CalendarDeltaTransportResponse holds either a delta page body or a continuation reset signal.
 type CalendarDeltaTransportResponse struct {
 	Body          []byte
 	IsReset       bool
@@ -42,7 +38,6 @@ type CalendarDeltaTransportResponse struct {
 	ResponseBytes int
 }
 
-// PreferenceAppliedContains reports whether any Preference-Applied header includes token (case-insensitive).
 func PreferenceAppliedContains(headers []string, token string) bool {
 	for _, header := range headers {
 		for _, part := range strings.Split(header, ",") {
@@ -54,7 +49,6 @@ func PreferenceAppliedContains(headers []string, token string) bool {
 	return false
 }
 
-// ParseCalendarResetLocation validates a single optional Location header for calendar delta resets.
 func ParseCalendarResetLocation(headers http.Header) (shared.Option[string], error) {
 	values := headers.Values("Location")
 	if len(values) == 0 {
@@ -246,7 +240,6 @@ func classifyServerDraftDelete(resp *http.Response, _ int64, now time.Time) erro
 	}
 }
 
-// isUncertainDraftWriteStatus reports the answers that may follow an applied draft write.
 func isUncertainDraftWriteStatus(code int) bool {
 	return code == http.StatusRequestTimeout || code == http.StatusConflict ||
 		isServerErrorStatus(code) || isRedirectionStatus(code)
@@ -352,7 +345,7 @@ func classifyFolderReadBatch(resp *http.Response, maxBytes int64) ([]byte, error
 }
 
 // classifyBatch accepts only a 200 $batch envelope. Any other answer may follow
-// sub-requests that ran, so it is an unknown outcome; a rejected token also
+// sub-requests that ran, so it is an unknown outcome. A rejected token also
 // tells the caller to drop it.
 func classifyBatch(resp *http.Response, maxBytes int64, unknown, unknownInvalidate error) ([]byte, error) {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
@@ -656,7 +649,7 @@ func classifyCalendarDeltaContinuation(resp *http.Response, maxBytes int64) (Cal
 
 // classifyFolderDeltaContinuation reads a folder delta continuation response.
 // HTTP 410, and a client error whose Graph error code says the saved sync state
-// is gone, reject the cursor; any other failure is an ordinary read failure.
+// is gone, reject the cursor. Any other failure is an ordinary read failure.
 func classifyFolderDeltaContinuation(resp *http.Response, maxBytes int64) ([]byte, error) {
 	if resp.StatusCode == http.StatusGone {
 		return nil, ErrDeltaCursorRejected

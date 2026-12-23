@@ -16,12 +16,9 @@ import (
 )
 
 const (
-	// DefaultConnectTimeout is the TCP dial timeout for Graph requests.
 	DefaultConnectTimeout = 10 * time.Second
-	// DefaultRequestTimeout is the end-to-end HTTP request timeout for Graph requests.
 	DefaultRequestTimeout = 120 * time.Second
-	// MaxActiveRequests bounds concurrent in-flight Graph requests.
-	MaxActiveRequests = 16
+	MaxActiveRequests     = 16
 
 	userAgentHeader            = "Einfach Mail/go"
 	preferImmutableID          = `IdType="ImmutableId"`
@@ -43,31 +40,22 @@ const (
 	ReadCalendarEvent
 	ReadReplyContext
 	ReadSearchMessages
-	// ReadFolderMessageIDs lists only the ids of a folder's messages.
 	ReadFolderMessageIDs
-	// ReadCalendarSettings reads the primary calendar's online meeting settings.
 	ReadCalendarSettings
-	// ReadMasterCategories reads the mailbox category catalog.
 	ReadMasterCategories
-	// ReadContacts reads the mailbox contacts that recipient suggestions use.
 	ReadContacts
-	// ReadFolderUnread reads one folder's unread count.
 	ReadFolderUnread
 	// ReadServerDraft reads one draft for editing. A 404 means the draft changed.
 	ReadServerDraft
-	// ReadDraftByOperationID lists the drafts tagged with one operation ID.
 	ReadDraftByOperationID
-	// ReadMessageAttachments lists attachment metadata for one message.
 	ReadMessageAttachments
-	// ReadFolderEmptyMessages lists the id and read-receipt fields of a folder's
-	// direct messages for the empty-folder preflight.
+	// ReadFolderEmptyMessages is the read-receipt preflight of an empty folder.
 	ReadFolderEmptyMessages
-	// ReadCalendars lists the mailbox's calendars. Calendar containers need no
-	// ImmutableId header, so it sends none.
+	// ReadCalendars sends no ImmutableId header because calendar containers need
+	// none.
 	ReadCalendars
 )
 
-// FolderDeltaOperation distinguishes initial vs continuation folder hierarchy delta GETs.
 type FolderDeltaOperation int
 
 const (
@@ -75,7 +63,6 @@ const (
 	FolderDeltaContinuation
 )
 
-// CalendarDeltaOperation distinguishes initial vs continuation calendar view delta GETs.
 type CalendarDeltaOperation int
 
 const (
@@ -89,12 +76,9 @@ type PostJSONOperation int
 const (
 	PostMessageMove PostJSONOperation = iota + 1
 	PostMessageCopy
-	// PostMessagePermanentDelete deletes a message so the user cannot recover it.
 	PostMessagePermanentDelete
 	PostFolderReadBatch
-	// PostMessagePermanentDeleteBatch sends a $batch of permanentDelete sub-requests.
 	PostMessagePermanentDeleteBatch
-	// PostMessageMoveBatch sends a $batch of message move sub-requests.
 	PostMessageMoveBatch
 	PostFolderCreateRoot
 	PostFolderCreateChild
@@ -108,9 +92,7 @@ const (
 	// PostInferenceClassificationOverride creates or updates the rule that
 	// sends a sender's future messages to Focused or Other.
 	PostInferenceClassificationOverride
-	// PostServerDraftCreate creates a draft in the Drafts folder.
 	PostServerDraftCreate
-	// PostAttachmentDraftCreate creates a temporary draft before attaching files and sending.
 	PostAttachmentDraftCreate
 	// PostAttachmentCreate attaches a small (<3 MB) file to a temporary draft.
 	PostAttachmentCreate
@@ -150,7 +132,6 @@ type Client struct {
 	sleep      func(ctx context.Context, d time.Duration) error
 }
 
-// NewClient constructs a hardened Microsoft Graph transport Client.
 func NewClient(cfg ClientConfig) *Client {
 	rt := cfg.HTTPTransport
 	if rt == nil {
@@ -248,8 +229,7 @@ func (c *Client) Get(
 	return classifyStandardRead(resp, c.maxBytes)
 }
 
-// GetAttachmentValue downloads raw attachment bytes via GET .../attachments/{attId}/$value
-// with ImmutableId, redirects disabled, safe 429 retry, and strict maxBytes enforcement.
+// GetAttachmentValue retries a 429 and enforces maxBytes.
 func (c *Client) GetAttachmentValue(
 	ctx context.Context,
 	target URL,
@@ -340,8 +320,6 @@ func (c *Client) GetForwardSource(
 	}
 }
 
-// GetMessageDelta executes an initial or continuation message delta GET with
-// Content-Type: application/json and Prefer: IdType="ImmutableId".
 func (c *Client) GetMessageDelta(
 	ctx context.Context,
 	target URL,
@@ -377,9 +355,8 @@ func (c *Client) GetMessageDelta(
 	return MessageDeltaTransportResponse{Body: body}, nil
 }
 
-// GetFolderDelta executes an initial or continuation folder hierarchy delta GET
-// with bounded 429 Retry-After retry and no redirects. A continuation that Graph
-// no longer accepts returns ErrDeltaCursorRejected.
+// GetFolderDelta returns ErrDeltaCursorRejected for a continuation that Graph no
+// longer accepts.
 func (c *Client) GetFolderDelta(
 	ctx context.Context,
 	op FolderDeltaOperation,
@@ -403,8 +380,6 @@ func (c *Client) GetFolderDelta(
 	return classifyStandardRead(resp, c.maxBytes)
 }
 
-// GetCalendarDelta executes an initial or continuation calendar view delta GET with
-// Content-Type: application/json and Prefer: IdType="ImmutableId".
 func (c *Client) GetCalendarDelta(
 	ctx context.Context,
 	op CalendarDeltaOperation,
@@ -510,14 +485,12 @@ func (c *Client) PostCalendarEventResponse(
 	return classifyCalendarEventResponse(resp, c.maxBytes, c.now())
 }
 
-// PostJSONRequest bundles a JSON POST write operation, validated URL, and JSON payload.
 type PostJSONRequest struct {
 	Operation PostJSONOperation
 	URL       URL
 	Body      []byte
 }
 
-// PatchJSONRequest bundles a JSON PATCH write operation, validated URL, and JSON payload.
 type PatchJSONRequest struct {
 	Operation PatchOperation
 	URL       URL
