@@ -56,7 +56,7 @@ func (r *AccountRecovery) MarkMailSyncRequired() { r.mailSyncReady.Store(false) 
 
 func (r *AccountRecovery) MarkMailSyncReady() { r.mailSyncReady.Store(true) }
 
-// CalendarWriteReadiness never returns CalendarAccountSyncRequired; the calendar
+// CalendarWriteReadiness never returns CalendarAccountSyncRequired. The calendar
 // workflow adds it from the cache.
 func (r *AccountRecovery) CalendarWriteReadiness(view calendar.ViewReference) CalendarWriteReadiness {
 	r.mu.Lock()

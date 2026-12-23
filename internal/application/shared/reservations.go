@@ -14,7 +14,7 @@ import (
 // An account reservation excludes every other reservation for that account.
 // Folder and calendar-view reservations exclude the same folder or view and the
 // account reservation, so different folders or views can run together. The zero
-// value is not ready; use NewReservationRegistry. A registry is safe for
+// value is not ready. Use NewReservationRegistry. A registry is safe for
 // concurrent use.
 type ReservationRegistry struct {
 	mu       sync.Mutex

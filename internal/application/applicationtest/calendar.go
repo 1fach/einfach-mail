@@ -611,7 +611,7 @@ type CalendarProvider struct {
 	// cannot list calendars.
 	Calendars    []domaincalendar.Calendar
 	CalendarsErr error
-	// OnlineMeetingSupport's zero value reports unsupported meetings;
+	// OnlineMeetingSupport's zero value reports unsupported meetings.
 	// NewCalendarProvider allows Teams.
 	OnlineMeetingSupport    domaincalendar.OnlineMeetingSupport
 	OnlineMeetingSupportErr error

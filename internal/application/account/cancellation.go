@@ -5,7 +5,7 @@ import "sync"
 // OperationCancellation cancels one account connection or permission renewal
 // until its provider starts the credential commit. After that point the
 // operation completes and returns its actual result. It is safe for concurrent
-// use. The zero value is not ready; use NewOperationCancellation.
+// use. The zero value is not ready. Use NewOperationCancellation.
 type OperationCancellation struct {
 	mu        sync.Mutex
 	phase     cancellationPhase

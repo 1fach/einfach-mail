@@ -12,7 +12,7 @@ import (
 
 // AccountWorkflow coordinates the application's single active account.
 //
-// One account operation runs at a time; another returns
+// One account operation runs at a time, and another returns
 // appshared.ErrOperationInProgress. A connection or discovery is refused
 // while an account is active. It is safe for concurrent use.
 type AccountWorkflow struct {

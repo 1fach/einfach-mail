@@ -50,7 +50,7 @@ func (s EwsAuthScheme) String() string {
 
 func (s EwsAuthScheme) Valid() bool { return s >= EwsAuthAutomatic && s <= EwsAuthBearer }
 
-// ExchangeEwsAccountSettings never holds a password or token; secrets live in
+// ExchangeEwsAccountSettings never holds a password or token. Secrets live in
 // the per-account credential store.
 type ExchangeEwsAccountSettings struct {
 	endpoint       string
@@ -62,8 +62,9 @@ type ExchangeEwsAccountSettings struct {
 // NewExchangeEwsAccountSettings returns ErrInvalidConnectionDetails unless the
 // endpoint is an absolute https URL of at most 2 KiB with no user information or
 // fragment, and the mailbox address is non-empty without spaces or control
-// characters. The username may be empty only for bearer authentication. The EWS
-// provider still validates the endpoint and identity against the server.
+// characters. The username has no control characters and may be empty only for
+// bearer authentication. The EWS provider still validates the endpoint and
+// identity against the server.
 func NewExchangeEwsAccountSettings(
 	endpoint string,
 	mailboxAddress string,

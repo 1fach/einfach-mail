@@ -35,7 +35,7 @@ type SessionProvider interface {
 
 type AccountCacheFactory interface {
 	// OpenForAccount creates the cache when absent. A missing key for an existing
-	// cache is appshared.ErrCacheMissingEncryptionKey; a replacement key is never
+	// cache is appshared.ErrCacheMissingEncryptionKey. A replacement key is never
 	// generated.
 	OpenForAccount(ctx context.Context, accountID domainshared.AccountID) (SessionCache, error)
 	// RemoveForAccount removes the cache of an account without an open session.
@@ -69,7 +69,7 @@ func (s *AccountSession) Calendar() *appcalendar.CalendarWorkflow { return s.cal
 //
 // Mail and calendar operations still running then fail with
 // appshared.ErrCacheUnavailable. A write already dispatched keeps its durable
-// recovery marker, which the next session of the account reconciles; no write is
+// recovery marker, which the next session of the account reconciles. No write is
 // replayed.
 func (s *AccountSession) Close() error {
 	s.closeOnce.Do(func() {

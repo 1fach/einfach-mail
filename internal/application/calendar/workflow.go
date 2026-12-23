@@ -61,7 +61,7 @@ type CreationOutcomeKind int
 const (
 	CreationCached CreationOutcomeKind = iota + 1
 	// CreationConfirmedButNotCached means the provider created the event but
-	// the cache could not store it; the creation marker stays for recovery.
+	// the cache could not store it, so the creation marker stays for recovery.
 	CreationConfirmedButNotCached
 	// CreationRejected means the provider created nothing and the marker was removed.
 	CreationRejected
@@ -235,7 +235,7 @@ func (w *CalendarWorkflow) SetCalendarVisible(
 // primary calendar and, on success, allows event writes from the view in this
 // process. It then syncs each visible secondary calendar under its own view
 // reservation. A failed discovery or secondary calendar is reported in
-// SyncReport and does not fail the sync; sign-in, account, and cancellation
+// SyncReport and does not fail the sync. Sign-in, account, and cancellation
 // failures stop it. A secondary view syncs alone and never makes writes ready.
 func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
 	return w.refreshView(ctx, view, false)
@@ -570,7 +570,7 @@ func (w *CalendarWorkflow) LoadVersionedSeriesMaster(
 // UpdateEvent updates a versioned event once.
 //
 // Every synced view is marked before dispatch. A definite rejection clears
-// the markers; a changed event or an uncertain outcome keeps them until the
+// the markers. A changed event or an uncertain outcome keeps them until the
 // views sync.
 func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalendar.EventUpdate) (UpdateOutcome, error) {
 	view := update.Source().Occurrence().Reference()
@@ -690,7 +690,7 @@ func (w *CalendarWorkflow) LoadVersionedInvitation(
 // RespondToInvitation answers a versioned invitation once.
 //
 // Every synced view is marked before dispatch. A definite rejection clears the
-// markers; a changed invitation or an uncertain outcome keeps them until the
+// markers. A changed invitation or an uncertain outcome keeps them until the
 // views sync. An accepted response keeps them too, because the server applies
 // it afterwards and an invitation that was declined may leave the calendar:
 // the caller syncs the views, which clears them. The response is never retried.

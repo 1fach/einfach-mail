@@ -24,7 +24,7 @@ const (
 //
 // The seed is a plain https URL or a bare host read as https, such as
 // mail.example.com:8443/owa or [2001:db8::1]. Rejecting userinfo also blocks a
-// pasted email address. The returned URL keeps the input's path and query; it
+// pasted email address. The returned URL keeps the input's path and query. It
 // never names an EWS endpoint.
 func NormalizeExchangeEwsDiscoverySeed(raw string) (*url.URL, string, error) {
 	raw = strings.TrimSpace(raw)
@@ -66,8 +66,9 @@ func ExchangeEwsDiscoverySeedHost(raw string) (string, bool) {
 }
 
 // ExchangeEwsOriginKey returns the exact-origin key of an https URL: the
-// lower-cased host and any port but 443. It reports false for userinfo, a
-// fragment, or an invalid port.
+// lower-cased host, bracketed for IPv6, and any port but 443. It reports false
+// for a URL that is not https, or has userinfo, a fragment, no host, or an
+// invalid port.
 func ExchangeEwsOriginKey(rawHTTPSURL string) (string, bool) {
 	if strings.Contains(rawHTTPSURL, "#") {
 		return "", false

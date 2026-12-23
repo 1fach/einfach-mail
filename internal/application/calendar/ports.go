@@ -196,7 +196,7 @@ type CalendarCache interface {
 	// after a definitive provider outcome.
 	ClearCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) error
 	// CommitCalendarDeltaPage applies one page and advances the checkpoint in
-	// one transaction. Replacement pages stay staged until the final page; a
+	// one transaction. Replacement pages stay staged until the final page. A
 	// completed round clears only this view's write marker.
 	CommitCalendarDeltaPage(
 		ctx context.Context,
@@ -231,10 +231,10 @@ type CalendarCache interface {
 		accountID domainshared.AccountID,
 	) (domaincalendar.PendingEventCreation, bool, error)
 	// MarkEventCreationRejected records a definitive provider rejection of the
-	// matching creation. It is idempotent; another creation is ErrCreationAlreadyPending.
+	// matching creation. It is idempotent. Another creation is ErrCreationAlreadyPending.
 	MarkEventCreationRejected(ctx context.Context, creation domaincalendar.EventCreation) error
 	// DiscardEventCreation removes the matching rejected creation. An absent
-	// marker is already resolved; an unresolved one is left untouched.
+	// marker is already resolved. An unresolved one is left untouched.
 	DiscardEventCreation(ctx context.Context, creation domaincalendar.EventCreation) error
 	// CommitEventCreation stores a confirmed event and removes the matching
 	// creation atomically.
@@ -299,7 +299,7 @@ type CalendarProvider interface {
 	) (domaincalendar.OnlineMeetingSupport, error)
 	CalendarViewSnapshot(ctx context.Context, view domaincalendar.ViewReference) (SnapshotResponse, error)
 	// CreateEvent sends a newly staged creation. ErrEventCreationRejected
-	// means the provider proved it created nothing; ErrCreationOutcomeUnknown
+	// means the provider proved it created nothing. ErrCreationOutcomeUnknown
 	// means the event may exist.
 	CreateEvent(ctx context.Context, creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
 	// RecoverEventCreation resolves a creation the cache already stores,
