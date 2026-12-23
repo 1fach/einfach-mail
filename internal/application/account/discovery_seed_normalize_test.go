@@ -190,6 +190,7 @@ func TestValidateExchangeEwsConnectIdentity(t *testing.T) {
 		{"invalid scheme", "ada@example.test", "ada", "synthetic-secret", appaccount.EwsAuthScheme(0), false},
 		{"empty mailbox", "  ", "ada", "synthetic-secret", appaccount.EwsAuthNTLM, false},
 		{"mailbox with space", "ada @example.test", "ada", "synthetic-secret", appaccount.EwsAuthNTLM, false},
+		{"mailbox with control character", "ada\x00@example.test", "ada", "synthetic-secret", appaccount.EwsAuthNTLM, false},
 		{"empty username", "ada@example.test", " ", "synthetic-secret", appaccount.EwsAuthNTLM, false},
 		{"username with control character", "ada@example.test", "ada\x00", "synthetic-secret", appaccount.EwsAuthNTLM, false},
 		{"bearer username with control character", "ada@example.test", "a\x01da", "", appaccount.EwsAuthBearer, false},
