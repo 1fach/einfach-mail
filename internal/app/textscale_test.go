@@ -25,7 +25,7 @@ var textScales = []float32{1.25, 1.5}
 // windowSize is a window the screens are laid out in.
 type windowSize struct {
 	name          string
-	width, height int
+	width, height float32
 }
 
 var textScaleWindows = []windowSize{
@@ -145,7 +145,7 @@ func openTextScreen(t *testing.T, s textScreen, size windowSize, scale float32) 
 		InitialDestination: s.dest,
 		Now:                testNow,
 	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
-	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{
+	tt := newTester(t, ws.Build, size.width, size.height, ui.TesterOptions{
 		Preferences: ui.Preferences{TextScale: scale},
 		Now:         testNow,
 	})
@@ -173,7 +173,7 @@ func ruleLabels(t *testing.T, s textScreen) map[string]bool {
 		InitialDestination: page.dest,
 		Now:                testNow,
 	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
-	tt := ui.NewTesterWith(ws.Build, size.width, size.height, ui.TesterOptions{Now: testNow})
+	tt := newTester(t, ws.Build, size.width, size.height, ui.TesterOptions{Now: testNow})
 	driveTextScreen(t, tt, page)
 
 	rules := map[string]bool{}
@@ -223,6 +223,12 @@ func driveTextScreen(t *testing.T, tt *ui.Tester, s textScreen) map[string]bool 
 		clickRevealing(t, tt, click)
 	}
 	waitUntil(t, tt, func() bool { return tt.HasText(s.ready) }, s.name+" ready: "+s.ready)
+	// The composer opens in the pane that the compact navigation drawer still
+	// covers. A menu of the drawer itself keeps the drawer open.
+	_, drawer := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation")
+	if _, menu := tt.AccessByRole(ui.RoleMenu, ""); drawer && !menu {
+		tt.Key(0, ui.KeyEscape)
+	}
 	return under
 }
 
@@ -244,7 +250,7 @@ func clickRevealing(t *testing.T, tt *ui.Tester, text string) {
 			!strings.Contains(msg, "no visible area") && !strings.Contains(msg, "not the input target") {
 			break
 		}
-		tt.Scroll(max(r.X, 0), 500, 0, 300)
+		tt.Scroll(ui.Point{X: max(r.X, 0), Y: 500}, 0, 300)
 	}
 	clickWhenReady(t, tt, text)
 }
@@ -292,7 +298,7 @@ func TestTextScaleNavigationWidth(t *testing.T) {
 				t.Errorf("rail is %vpx wide in the %s window at %vx text, want %vpx", rail.Bounds.W, size.name, scale, want)
 			}
 			nav, hasNav := tt.AccessByRole(ui.RoleNavigation, "Navigation")
-			if wide := size.width >= int(components.ExpandedMinWindowWidth); hasNav != wide || (wide && nav.Bounds.W != components.ExpandedPaneWidth) {
+			if wide := size.width >= components.ExpandedMinWindowWidth; hasNav != wide || (wide && nav.Bounds.W != components.ExpandedPaneWidth) {
 				t.Errorf("sidebar is %vpx wide (shown %v) in the %s window at %vx text, want %vpx when the window is wide",
 					nav.Bounds.W, hasNav, size.name, scale, components.ExpandedPaneWidth)
 			}
@@ -311,21 +317,19 @@ type textStyle struct{ bold, caption bool }
 func naturalBox(t *testing.T, text string, style textStyle, scale float32) ui.Rect {
 	t.Helper()
 	view := func() {
-		theme.Install(false)
+		installTheme()
 		// A row sizes the text to its content, where a column stretches it.
 		ui.Row().Children(func() {
 			el := ui.Text(text)
 			if style.bold {
-				// TODO(mygo 1.0): .Bold is an attribute now: put s.FontWeight(s.Bold) in the element's Style, given a signal or a function of the state
-				el.Bold()
+				el.Style(mygostyle.FontWeight(mygostyle.Bold))
 			}
 			if style.caption {
-				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-				el.FontSize(theme.Caption())
+				el.Style(mygostyle.FontSize(theme.Caption))
 			}
 		})
 	}
-	tt := ui.NewTesterWith(view, 1000, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+	tt := newTester(t, view, 1000, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
 	r, ok := textBox(&textScreenView{Tester: tt}, text)
 	if !ok {
 		t.Fatalf("%q is not drawn on its own", text)
@@ -384,7 +388,7 @@ func TestTextScaleFollowsTheDesktopWhileTheAppRuns(t *testing.T) {
 		InitialDestination: mail.dest,
 		Now:                testNow,
 	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
-	tt := &textScreenView{Tester: ui.NewTesterWith(ws.Build, 1280, 800, ui.TesterOptions{Now: testNow})}
+	tt := &textScreenView{Tester: newTester(t, ws.Build, 1280, 800, ui.TesterOptions{Now: testNow})}
 	driveTextScreen(t, tt.Tester, mail)
 	usual, _ := textHeight(tt, "Q4 release checklist")
 
@@ -474,13 +478,19 @@ func checkNoTextOverlap(t *testing.T, base, tt *textScreenView) {
 	crossing := func(tt *textScreenView) map[[2]string]bool {
 		found := map[[2]string]bool{}
 		texts := tt.layerTexts()
+		boxes := map[string]ui.Rect{}
+		for _, text := range texts {
+			if box, ok := textBox(tt, text); ok {
+				boxes[text] = box
+			}
+		}
 		for i, a := range texts {
-			ra, ok := textBox(tt, a)
+			ra, ok := boxes[a]
 			if !ok {
 				continue
 			}
 			for _, b := range texts[i+1:] {
-				rb, ok := textBox(tt, b)
+				rb, ok := boxes[b]
 				if !ok || a == b {
 					continue
 				}
@@ -553,13 +563,49 @@ func (v *textScreenView) dialogTexts() []string {
 	return texts
 }
 
+// textBox returns what shows of the box of text, and whether any of it does. A
+// scroll container cuts the box, as it cuts the text.
 func textBox(tt *textScreenView, text string) (ui.Rect, bool) {
 	r, ok := tt.Find(text)
-	return r, ok && r.W > 0 && r.H > 0
+	if !ok || r.W <= 0 || r.H <= 0 {
+		return ui.Rect{}, false
+	}
+	r = visiblePart(tt.AccessAll(), text, r)
+	return r, r.W > 0 && r.H > 0
 }
 
+// visiblePart cuts box, where text is laid out, to what shows of it: what
+// assistive technology reads of the text itself or, for a text inside a labeled
+// control, of the smallest element around it.
+func visiblePart(nodes []ui.AccessInfo, text string, box ui.Rect) ui.Rect {
+	var around *ui.AccessInfo
+	for i := range nodes {
+		node := &nodes[i]
+		if !contains(node.UnclippedBounds, box) {
+			continue
+		}
+		if (node.Name == text || node.Value == text) && contains(box, node.UnclippedBounds) {
+			return node.Bounds
+		}
+		if around == nil || area(node.UnclippedBounds) < area(around.UnclippedBounds) {
+			around = node
+		}
+	}
+	if around == nil {
+		return box
+	}
+	x, y := max(box.X, around.Bounds.X), max(box.Y, around.Bounds.Y)
+	return ui.Rect{
+		X: x, Y: y,
+		W: max(min(box.X+box.W, around.Bounds.X+around.Bounds.W)-x, 0),
+		H: max(min(box.Y+box.H, around.Bounds.Y+around.Bounds.H)-y, 0),
+	}
+}
+
+func area(r ui.Rect) float32 { return r.W * r.H }
+
 func touchesEdge(r ui.Rect, size windowSize) bool {
-	return r.X <= 0 || r.Y <= 0 || r.X+r.W >= float32(size.width) || r.Y+r.H >= float32(size.height)
+	return r.X <= 0 || r.Y <= 0 || r.X+r.W >= size.width || r.Y+r.H >= size.height
 }
 
 // cutAboveFooter reports whether the box ends at the form that scrolls above
@@ -595,7 +641,7 @@ func cutByAgendaScroll(tt *textScreenView, r ui.Rect) bool {
 	for _, node := range tt.AccessAll() {
 		region := node.Bounds
 		switch {
-		case node.Role == ui.RoleListBox && strings.HasPrefix(node.Name, "Events this "):
+		case node.Role == ui.RoleList && strings.HasPrefix(node.Name, "Events this "):
 			if within(region) && r.Y <= region.Y+slack && r.Y+r.H > region.Y {
 				return true
 			}
@@ -658,13 +704,13 @@ func (r *recorded) Errorf(format string, args ...any) {
 // check exists to catch: it must report it, and not mistake it for a rule.
 func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 	view := func() {
-		theme.Install(false)
+		installTheme()
 		ui.Column().Style(mygostyle.Padding(20)).Children(func() {
 			ui.Text("Tiny label").Style(mygostyle.Height(4))
 		})
 	}
 	open := func(scale float32) *textScreenView {
-		return &textScreenView{Tester: ui.NewTesterWith(view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
+		return &textScreenView{Tester: newTester(t, view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
 	}
 	var got recorded
 	checkTextGrew(&got, open(1), open(1.5), windowSize{"test", 400, 200}, 1.5)
@@ -678,14 +724,14 @@ func TestTextScaleCheckCatchesTinyText(t *testing.T) {
 // still grow with the text size.
 func TestTextScaleNavigationScrollCutIgnoresTextsOutsideThePane(t *testing.T) {
 	view := func() {
-		theme.Install(false)
+		installTheme()
 		ui.Row().Style(mygostyle.Padding(20)).Children(func() {
 			ui.Text("Calendar navigation").Style(mygostyle.Height(4))
 			ui.Text("Main pane label").Style(mygostyle.Height(4))
 		})
 	}
 	open := func(scale float32) *textScreenView {
-		return &textScreenView{Tester: ui.NewTesterWith(view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
+		return &textScreenView{Tester: newTester(t, view, 400, 200, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})}
 	}
 	base, scaled := open(1), open(1.5)
 	region, ok := textBox(scaled, "Calendar navigation")

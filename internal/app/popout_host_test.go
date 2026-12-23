@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -13,20 +14,39 @@ import (
 
 // fakeNative stands in for a MyGo window, which needs a desktop to exist.
 type fakeNative struct {
-	focused, invalidated, minimized, toggled int
-	closes                                   int
-	maximized                                bool
-	vibrancy                                 mygo.Vibrancy
-	onClose                                  func(e *mygo.CloseEvent)
-	onClosed                                 func()
+	focused, minimized, toggled int
+	closes                      int
+	maximized                   bool
+	vibrancy                    mygo.Vibrancy
+	onClose                     func(e *mygo.CloseEvent)
+	onClosed                    func()
+
+	onMaximize, onUnmaximize, onRestore func()
 }
 
 func (n *fakeNative) Focus()                      { n.focused++ }
-func (n *fakeNative) Invalidate()                 { n.invalidated++ }
 func (n *fakeNative) Minimize()                   { n.minimized++ }
-func (n *fakeNative) ToggleMaximize()             { n.toggled++; n.maximized = !n.maximized }
 func (n *fakeNative) IsMaximized() bool           { return n.maximized }
 func (n *fakeNative) SetVibrancy(v mygo.Vibrancy) { n.vibrancy = v }
+
+// Update runs fn at once, as the toolkit's window does on the main thread.
+func (n *fakeNative) Update(fn func()) { fn() }
+
+func (n *fakeNative) OnMaximize(fn func()) func()   { n.onMaximize = fn; return func() {} }
+func (n *fakeNative) OnUnmaximize(fn func()) func() { n.onUnmaximize = fn; return func() {} }
+func (n *fakeNative) OnRestore(fn func()) func()    { n.onRestore = fn; return func() {} }
+
+// ToggleMaximize changes the window and tells its listeners, as the desktop
+// does.
+func (n *fakeNative) ToggleMaximize() {
+	n.toggled++
+	n.maximized = !n.maximized
+	if n.maximized {
+		n.onMaximize()
+	} else {
+		n.onUnmaximize()
+	}
+}
 
 func (n *fakeNative) OnClose(fn func(e *mygo.CloseEvent)) func() {
 	n.onClose = fn
@@ -168,7 +188,7 @@ func captureControls(t *testing.T, rig *popoutRig, opts *uimail.PopoutWindowOpti
 	opts.Build = func(c uimail.PopoutWindowControls) { controls = c }
 	return func() uimail.PopoutWindowControls {
 		if controls == nil {
-			tt := ui.NewTester(rig.contentOf(t, len(rig.natives)-1), 400, 300)
+			tt := newTester(t, rig.contentOf(t, len(rig.natives)-1), 400, 300)
 			tt.Frame()
 		}
 		if controls == nil {
@@ -209,14 +229,12 @@ func TestPopoutProgrammaticCloseSkipsTheVetoAndDestroysTheRenderer(t *testing.T)
 	}
 }
 
-func TestPopoutHandleFocusesAndInvalidatesTheNativeWindow(t *testing.T) {
+func TestPopoutHandleFocusesTheNativeWindow(t *testing.T) {
 	rig := newPopoutRig()
 	win, _ := rig.openWindow(t, popoutOptions())
 	win.Focus()
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-	win.Invalidate()
-	if n := rig.natives[0]; n.focused != 1 || n.invalidated != 1 {
-		t.Errorf("focused=%d invalidated=%d, want 1 and 1", n.focused, n.invalidated)
+	if n := rig.natives[0]; n.focused != 1 {
+		t.Errorf("focused=%d, want 1", n.focused)
 	}
 }
 
@@ -316,16 +334,17 @@ func TestClosingTheMainWindowClosesEveryPopoutWithoutAskingTheView(t *testing.T)
 func TestPopoutWindowShowsStatusToasts(t *testing.T) {
 	rig := newPopoutRig()
 	opts := popoutOptions()
-	shown := false
 	opts.Build = func(_ uimail.PopoutWindowControls) {
-		if !shown {
-			shown = true
+		ui.Button("Report a result").OnClick(func() {
 			components.ShowStatusToast(components.StatusToastSpec{Kind: components.StatusSuccess, Message: "Synthetic toast."})
-		}
+		})
 	}
+	rig.host.appearance = installTheme
 	rig.openWindow(t, opts)
-	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
-	tt.Frame()
+	tt := newTester(t, rig.contentOf(t, 0), 600, 400)
+	if err := tt.Click("Report a result"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss"); !ok || !tt.HasText("Synthetic toast.") {
 		t.Errorf("the window has no toast host; texts=%q", tt.Texts())
@@ -335,20 +354,56 @@ func TestPopoutWindowShowsStatusToasts(t *testing.T) {
 func TestPopoutBuildAppliesTheAppearanceAndMenusAroundTheContent(t *testing.T) {
 	rig := newPopoutRig()
 	applied, built := 0, 0
-	rig.host.appearance = func() { applied++ }
+	rig.host.appearance = func() { applied++; installTheme() }
 	opts := popoutOptions()
 	opts.Build = func(_ uimail.PopoutWindowControls) {
-		c := ui.Current()
 		built++
-		// TODO(mygo 1.0): c.MenuPresentation is gone (SetMenuPresentation stays)
-		if c.MenuPresentation() != ui.PopoverMenus {
-			t.Error("the window content builds without in-window menus")
+		if applied == 0 {
+			t.Error("the content builds before the appearance applies")
 		}
+		ui.TextInput(ui.NewSignal("")).Label("Subject")
 	}
 	rig.openWindow(t, opts)
-	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
+	tt := newTester(t, rig.contentOf(t, 0), 600, 400)
 	tt.Frame()
-	if applied == 0 || built == 0 {
-		t.Errorf("appearance applied %d times, content built %d times", applied, built)
+	if applied != 1 || built != 1 {
+		t.Errorf("appearance applied %d times, content built %d times, want once each", applied, built)
 	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Subject")
+	if !ok {
+		t.Fatalf("missing the field; texts=%q", tt.Texts())
+	}
+	tt.RightClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+	tt.Frame()
+	if !slices.ContainsFunc(tt.AccessAll(), func(info ui.AccessInfo) bool { return info.Role == ui.RoleMenu }) {
+		t.Error("the field's editing menu is not drawn in the window, with the app theme")
+	}
+}
+
+// The window can be maximized, restored or unminimized by the desktop, not only
+// by its own title bar, and it can open maximized.
+func TestTheTitleBarFollowsTheMaximizedWindow(t *testing.T) {
+	native := &fakeNative{maximized: true}
+	state := newMaximizeState()
+	tt := newTester(t, func() {
+		installTheme()
+		components.TitleBar(components.TitleBarSpec{ID: "bar", Title: components.Fixed("Synthetic"), Maximized: state.Get})
+	}, 600, 400)
+	requireOffer := func(want, when string) {
+		t.Helper()
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleButton, want); !ok {
+			t.Fatalf("%s: the title bar does not offer %s; texts=%q", when, want, tt.Texts())
+		}
+	}
+	requireOffer("Maximize", "before the window exists")
+	state.follow(native)
+	requireOffer("Restore", "opened maximized")
+	native.ToggleMaximize()
+	requireOffer("Maximize", "unmaximized")
+	native.ToggleMaximize()
+	requireOffer("Restore", "maximized")
+	native.maximized = false
+	native.onRestore()
+	requireOffer("Maximize", "unminimized at its normal size")
 }

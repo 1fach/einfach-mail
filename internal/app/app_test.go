@@ -50,7 +50,7 @@ func clickWhenReady(t *testing.T, tt *ui.Tester, text string) {
 	for {
 		tt.Frame()
 		var err error
-		if info, ok := tt.Access(text); ok && info.Disabled {
+		if info, ok := tt.AccessNamed(text); ok && info.Disabled {
 			err = fmt.Errorf("ui: %q is disabled", text)
 		} else if err = tt.Click(text); err == nil {
 			return
@@ -304,7 +304,7 @@ func TestBuildProductionWorkspace(t *testing.T) {
 	}
 	defer cleanup()
 
-	tt := ui.NewTester(ws.Build, defaultWindowWidth, defaultWindowHeight)
+	tt := newTester(t, ws.Build, defaultWindowWidth, defaultWindowHeight)
 	if ws.Destination() != workspace.DestinationSettings {
 		t.Fatalf("initial destination = %v, want Settings", ws.Destination())
 	}
@@ -333,7 +333,7 @@ func TestBuildProductionWorkspace(t *testing.T) {
 		}
 		defer overrideCleanup()
 
-		overrideTester := ui.NewTester(overrideWS.Build, defaultWindowWidth, defaultWindowHeight)
+		overrideTester := newTester(t, overrideWS.Build, defaultWindowWidth, defaultWindowHeight)
 		if !overrideTester.HasText(uiaccount.SetupIssueInvalidClientID.Message()) {
 			t.Fatalf("expected InvalidClientID setup notice on Accounts page; texts=%q", overrideTester.Texts())
 		}
@@ -354,7 +354,7 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 		vibrancyEvents = append(vibrancyEvents, enabled)
 	}, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
 
-	tt := ui.NewTesterWith(ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
+	tt := newTester(t, ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
 	if !tt.HasText("Einfach Mail Preview") {
 		t.Fatalf("expected connected preview account on Settings > Accounts; texts=%q", tt.Texts())
 	}
@@ -416,7 +416,7 @@ func TestPreviewWorkspaceEndToEndFlow(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing Translucent navigation pane switch; texts=%q", tt.Texts())
 	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	if !ws.Settings().State().Settings().TranslucentNav {
 		t.Fatal("expected TranslucentNav enabled after clicking switch")
 	}
@@ -447,7 +447,7 @@ func TestMainWindowDrawsItsOwnTitleBar(t *testing.T) {
 }
 
 func TestWindowControlsDoNothingBeforeTheWindowExists(t *testing.T) {
-	controls := windowControls(func() *mygo.Window { return nil })
+	controls := windowControls(func() *mygo.Window { return nil }, newMaximizeState())
 	controls.Minimize()
 	controls.ToggleMaximize()
 	controls.Close()
@@ -517,3 +517,28 @@ func (*previewHTMLRenderer) Available() bool              { return true }
 func (*previewHTMLRenderer) LoadHTML(string, bool) error  { return nil }
 func (*previewHTMLRenderer) Clear()                       {}
 func (*previewHTMLRenderer) NativeView() ui.NativeWebView { return nil }
+
+// With the System appearance the window follows the desktop between light and
+// dark while it runs, and an explicit choice does not.
+func TestWorkspaceFollowsTheDesktopsDarkMode(t *testing.T) {
+	ws := buildPreviewWorkspace(previewConfig{
+		Enabled:            true,
+		Scenario:           workspace.PreviewFullAccess,
+		InitialDestination: workspace.DestinationMail,
+		Now:                testNow,
+	}, nil, &previewHTMLRenderer{}, workspace.WindowControls{}, nil)
+	tt := newTester(t, ws.Build, defaultWindowWidth, defaultWindowHeight, ui.TesterOptions{Now: testNow})
+	content := func() uint8 { return tt.Image().RGBAAt(defaultWindowWidth-5, defaultWindowHeight-5).G }
+	if light := content(); light < 0xC0 {
+		t.Fatalf("content is %#x bright on a light desktop, want a light surface", light)
+	}
+	tt.SetDark(true)
+	if dark := content(); dark > 0x40 {
+		t.Fatalf("content is %#x bright after the desktop turned dark, want a dark surface", dark)
+	}
+	ws.Settings().State().ChangeTheme(uisettings.ThemeLight)
+	tt.Frame()
+	if chosen := content(); chosen < 0xC0 {
+		t.Fatalf("content is %#x bright with Light chosen on a dark desktop, want a light surface", chosen)
+	}
+}

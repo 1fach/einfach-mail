@@ -18,12 +18,11 @@ var _ uimail.PopoutWindowHost = (*desktopPopoutHost)(nil)
 // satisfies it; the tests stand in for it, because a native window needs a
 // desktop.
 type popoutNative interface {
+	maximizeSource
 	Focus()
-	Invalidate()
 	Close()
 	Minimize()
 	ToggleMaximize()
-	IsMaximized() bool
 	SetVibrancy(v mygo.Vibrancy)
 	OnClose(fn func(e *mygo.CloseEvent)) (off func())
 	OnClosed(fn func()) (off func())
@@ -92,6 +91,8 @@ type desktopPopout struct {
 	opts     uimail.PopoutWindowOptions
 	win      popoutNative
 	renderer popoutRenderer
+	// maximized is what the title bar shows, from before win exists.
+	maximized *maximizeState
 	// programmatic is set when the view closes the window itself, which
 	// OnCloseRequest is not asked about.
 	programmatic atomic.Bool
@@ -99,15 +100,13 @@ type desktopPopout struct {
 
 // OpenWindow opens a pop-out window and the web view that belongs to it.
 func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.PopoutWindow, uimail.HTMLRenderer, error) {
-	p := &desktopPopout{host: h, opts: opts}
+	p := &desktopPopout{host: h, opts: opts, maximized: newMaximizeState()}
 	p.renderer = h.newRenderer(func() *mygo.Window {
 		win, _ := p.win.(*mygo.Window)
 		return win
 	})
 	p.win = h.open(popoutWindowOptions(opts, h.translucent(), ui.View(p.build)))
-	if win, ok := p.win.(*mygo.Window); ok {
-		redrawOnMaximize(win)
-	}
+	p.maximized.follow(p.win)
 	p.win.OnClose(p.onClose)
 	p.win.OnClosed(p.onClosed)
 	h.mu.Lock()
@@ -116,14 +115,13 @@ func (h *desktopPopoutHost) OpenWindow(opts uimail.PopoutWindowOptions) (uimail.
 	return &popoutHandle{p: p}, p.renderer, nil
 }
 
-// build draws the window: the shared appearance and text size, in-window menus
+// build builds the window: the shared appearance and text size, in-window menus
 // and the status toasts, around the view's content.
 func (p *desktopPopout) build() {
-	c := ui.Current()
 	if p.host.appearance != nil {
 		p.host.appearance()
 	}
-	c.SetMenuPresentation(ui.PopoverMenus)
+	ui.Current().SetMenuPresentation(ui.PopoverMenus)
 	p.opts.Build(p)
 	components.FeedbackHost()
 }
@@ -159,7 +157,7 @@ func (p *desktopPopout) onClosed() {
 // Close is a user close, which the view may veto.
 func (p *desktopPopout) Minimize()         { p.win.Minimize() }
 func (p *desktopPopout) ToggleMaximize()   { p.win.ToggleMaximize() }
-func (p *desktopPopout) IsMaximized() bool { return p.win.IsMaximized() }
+func (p *desktopPopout) IsMaximized() bool { return p.maximized.Get() }
 func (p *desktopPopout) Close()            { p.win.Close() }
 
 // popoutHandle is the view's hold on a pop-out window. Its Close is the view
@@ -167,12 +165,8 @@ func (p *desktopPopout) Close()            { p.win.Close() }
 // caption Close of the controls.
 type popoutHandle struct{ p *desktopPopout }
 
-// Focus brings the window forward, and Invalidate redraws it.
+// Focus brings the window forward.
 func (h *popoutHandle) Focus() { h.p.win.Focus() }
-func (h *popoutHandle) Invalidate() {
-	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-	h.p.win.Invalidate()
-}
 
 // Close closes the window without asking the view.
 func (h *popoutHandle) Close() { h.p.forceClose() }
