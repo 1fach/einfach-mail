@@ -14,7 +14,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// inDeletedItems caches one message in Deleted Items and returns its id.
 func (f *mailFixture) inDeletedItems() domainshared.MessageID {
 	id := applicationtest.MessageID("trashed")
 	f.cache.SeedMessage(
@@ -204,8 +203,6 @@ func TestPermanentDeleteCacheFailureAfterConfirmationKeepsTheFolderBlocked(t *te
 	}
 }
 
-// The next complete delta round decides an uncertain delete: a removed message
-// means confirmed, a message the round does not remove is still there.
 func TestPermanentDeleteReconcilesOnTheNextSync(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

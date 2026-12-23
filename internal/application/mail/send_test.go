@@ -20,7 +20,6 @@ func syntheticDraft(t *testing.T) domainmail.Draft {
 	return domainmail.NewDraft(recipient, subject, "synthetic body")
 }
 
-// phaseAtWrites records the stored marker phase each time the provider is called.
 func phaseAtWrites(f *mailFixture) *[]domainmail.SendPhaseKind {
 	phases := new([]domainmail.SendPhaseKind)
 	f.provider.OnWrite = func(string) {

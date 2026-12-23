@@ -11,22 +11,19 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// syncedFolders is the folder tree a sync pass reconciled with the provider.
 type syncedFolders struct {
-	// folders are the visible folders, each synced after the tree is stored.
 	folders []domainmail.Folder
-	// incremental reports that the tree came from a folder delta continuation.
-	// Only then can a folder keep an unread report an earlier sync stored.
+	// incremental means the tree came from a folder delta continuation. Only then
+	// can a folder keep an unread report an earlier sync stored.
 	incremental bool
-	// reportedUnread holds the folders whose unread count this pass took from
-	// the provider's folder delta. No other folder has a report from this pass.
+	// reportedUnread holds the folders whose unread count this pass took from the
+	// provider's folder delta.
 	reportedUnread map[domainshared.FolderID]struct{}
 }
 
-// syncFolderTree brings the cached folder tree up to date. It continues a saved
-// folder delta when the provider has one and falls back to listing every
-// folder when the provider has no folder delta, rejects the saved position, or
-// returns a round that does not describe a coherent tree.
+// syncFolderTree falls back to listing every folder when the provider has no
+// folder delta, rejects the saved position, or returns a round that does not
+// describe a coherent tree.
 func (w *MailWorkflow) syncFolderTree(ctx context.Context, cutoff time.Time) (syncedFolders, error) {
 	tree, usedDelta, err := w.syncFolderDelta(ctx, cutoff)
 	if err != nil || usedDelta {
@@ -95,8 +92,6 @@ func (w *MailWorkflow) dropFolderDeltaCursor(ctx context.Context) error {
 	return nil
 }
 
-// storeInitialFolderDelta replaces the cached tree with the visible tree an
-// initial round lists, and saves the round's link with it.
 func (w *MailWorkflow) storeInitialFolderDelta(
 	ctx context.Context,
 	cutoff time.Time,
@@ -119,9 +114,8 @@ func (w *MailWorkflow) storeInitialFolderDelta(
 	return syncedFolders{folders: folders}, true, nil
 }
 
-// applyFolderDeltaRound applies a continuation round to the cached tree. A round
-// the cache refuses as a broken tree drops the cursor, so the caller lists
-// every folder and rebuilds the tree.
+// applyFolderDeltaRound drops the cursor when the cache refuses the round as a
+// broken tree, so the caller lists every folder and rebuilds it.
 func (w *MailWorkflow) applyFolderDeltaRound(
 	ctx context.Context,
 	cutoff time.Time,
@@ -153,8 +147,7 @@ func (w *MailWorkflow) applyFolderDeltaRound(
 	return syncedFolders{folders: folders, incremental: true, reportedUnread: reported}, true, nil
 }
 
-// lastFolderChanges keeps the final change for each folder, in the order the
-// folders first appeared.
+// lastFolderChanges keeps each folder's final change, in first-appearance order.
 func lastFolderChanges(changes []domainmail.FolderDeltaChange) []domainmail.FolderDeltaChange {
 	index := make(map[domainshared.FolderID]int, len(changes))
 	last := make([]domainmail.FolderDeltaChange, 0, len(changes))
@@ -169,13 +162,10 @@ func lastFolderChanges(changes []domainmail.FolderDeltaChange) []domainmail.Fold
 	return last
 }
 
-// visibleFolderTree builds the folders an initial round lists. Removed and
-// hidden folders, and every folder below a hidden one, are left out.
-//
-// It reports false unless the visible folders form one coherent tree: there is
-// at least one, every folder names a parent, all top-level folders share one
-// parent that is not itself listed (the mailbox root), and every folder reaches
-// that root.
+// visibleFolderTree leaves out removed folders, hidden ones, and every folder
+// below a hidden one. It reports false unless there is at least one folder,
+// every folder names a parent, all top-level folders share one unlisted parent
+// (the mailbox root), and every folder reaches it.
 func visibleFolderTree(
 	accountID domainshared.AccountID,
 	changes []domainmail.FolderDeltaChange,
@@ -236,7 +226,6 @@ func visibleFolderTree(
 	return folders, root, true
 }
 
-// hiddenFolders returns the hidden folders and every folder below one.
 func hiddenFolders(upserts map[domainshared.FolderID]domainmail.FolderDeltaChange) map[domainshared.FolderID]struct{} {
 	children := make(map[domainshared.FolderID][]domainshared.FolderID, len(upserts))
 	var queue []domainshared.FolderID
@@ -263,7 +252,6 @@ func hiddenFolders(upserts map[domainshared.FolderID]domainmail.FolderDeltaChang
 	return hidden
 }
 
-// reachesRoot reports whether every folder's parent chain ends at a top-level folder.
 func reachesRoot(folders []domainmail.Folder) bool {
 	parents := make(map[domainshared.FolderID]domainshared.Option[domainmail.FolderReference], len(folders))
 	for _, folder := range folders {
@@ -306,10 +294,9 @@ func newDeltaFolder(
 	return folder.WithUnreadCount(change.UnreadCount()), nil
 }
 
-// folderDeltaWrites splits a continuation round into the folders to upsert and
-// the folder IDs to remove, and lists the upserts that carry an unread count.
-// A hidden folder is removed, since the cache holds only visible folders. It
-// reports false for an upsert that names no parent or builds no valid folder.
+// folderDeltaWrites removes hidden folders, since the cache holds only visible
+// ones. It reports false for an upsert that names no parent or builds no valid
+// folder.
 func folderDeltaWrites(
 	accountID domainshared.AccountID,
 	root domainshared.FolderID,

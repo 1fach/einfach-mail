@@ -374,8 +374,6 @@ func TestRequiredRecurringActions(t *testing.T) {
 	}
 }
 
-// syncedPeriods syncs a day, a work week, a week, and a month of the fixture's
-// account, as browsing every period does.
 func (f *calendarFixture) syncedPeriods(t *testing.T) (day, workWeek, week, month domaincalendar.ViewReference) {
 	t.Helper()
 	utc := func(m time.Month, d int) time.Time { return time.Date(2030, m, d, 0, 0, 0, 0, time.UTC) }
@@ -400,9 +398,6 @@ func (f *calendarFixture) dirtyViews(t *testing.T) []domaincalendar.ViewReferenc
 	return views
 }
 
-// Creating a series from one period marks every synced period. Syncing only
-// that period leaves the others blocking writes; SyncWriteRequiredViews syncs
-// them all.
 func TestSyncWriteRequiredViewsClearsTheMarkerOfEveryPeriodAfterACreation(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)
@@ -475,8 +470,6 @@ func TestSyncWriteRequiredViewsClearsTheMarkerOfEveryPeriodAfterAScheduleUpdate(
 	}
 }
 
-// A period that fails to sync keeps its marker, so writes stay blocked and the
-// next Sync tries it again.
 func TestSyncWriteRequiredViewsStopsAtAFailingViewAndKeepsItMarked(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)

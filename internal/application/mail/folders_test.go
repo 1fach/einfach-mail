@@ -235,7 +235,6 @@ func TestFolderHierarchySnapshotValidation(t *testing.T) {
 	}
 }
 
-// baseEntries lists the fixture folders as ordinary hierarchy entries.
 func (f *mailFixture) baseEntries() []appmail.FolderHierarchyEntry {
 	var entries []appmail.FolderHierarchyEntry
 	for _, folder := range f.provider.Folders {
@@ -246,8 +245,8 @@ func (f *mailFixture) baseEntries() []appmail.FolderHierarchyEntry {
 	return entries
 }
 
-// setHierarchy serves the fixture entries plus extra from FreshFolderHierarchy.
-// An extra entry whose reference is already listed replaces it.
+// setHierarchy lets an extra entry replace a fixture entry with the same
+// reference.
 func (f *mailFixture) setHierarchy(t *testing.T, extra ...appmail.FolderHierarchyEntry) {
 	t.Helper()
 	f.provider.Hierarchy = func() (appmail.FolderHierarchySnapshot, error) {
@@ -548,8 +547,6 @@ func TestFolderRequestsAreRedacted(t *testing.T) {
 	}
 }
 
-// ListFolderMoveDestinations reads the cache once for display labels and never
-// changes it (#500, reviewer note on PR #613).
 func TestListFolderMoveDestinationsReadsTheCacheOnceAndNeverMutatesIt(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).synced(t)

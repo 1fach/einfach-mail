@@ -26,8 +26,6 @@ func uncachedHit(f *mailFixture, name string) appmail.SearchHit {
 	return appmail.SearchHit{Message: searchMessage(f.inbox, name, "Old quarterly report", -9000*time.Hour), Folder: f.inbox}
 }
 
-// OpenSearchHit prepares a body the server holds with the policy OpenMessage
-// uses, and keeps nothing: no body, no row, no reservation.
 func TestOpenSearchHitFetchesOnceSanitizesAndStoresNothing(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).withServerSearch().synced(t)
@@ -170,8 +168,6 @@ func TestOpenSearchHitReportsFetchFailuresAndCancellation(t *testing.T) {
 	}
 }
 
-// The opt-in HTML view of an uncached hit sanitizes on demand with the rich
-// policy and stores nothing either.
 func TestLoadSearchHitHTMLSanitizesWithTheRichPolicyAndStoresNothing(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).withServerSearch().synced(t)
@@ -196,8 +192,6 @@ func TestLoadSearchHitHTMLSanitizesWithTheRichPolicyAndStoresNothing(t *testing.
 	}
 }
 
-// Nothing a hit carries may reach a log, an error or a formatted value: the
-// canary sits in the subject and in the body.
 func TestOpenSearchHitLeavesNoMessageTextInLogsErrorsOrFormatting(t *testing.T) {
 	const canary = "canary-9c1d-message-text"
 	var logs bytes.Buffer

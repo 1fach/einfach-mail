@@ -8,15 +8,14 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ReservationRegistry serializes conflicting operations across every
-// workflow that shares it.
+// ReservationRegistry serializes conflicting operations across every workflow
+// that shares it.
 //
 // An account reservation excludes every other reservation for that account.
-// Folder reservations exclude the same folder and the account reservation,
-// and calendar-view reservations exclude the same view and the account
-// reservation. Operations on different folders or views of one account can
-// run together. The zero value is not ready; use NewReservationRegistry.
-// A registry is safe for concurrent use.
+// Folder and calendar-view reservations exclude the same folder or view and the
+// account reservation, so different folders or views can run together. The zero
+// value is not ready. Use NewReservationRegistry. A registry is safe for
+// concurrent use.
 type ReservationRegistry struct {
 	mu       sync.Mutex
 	accounts map[domainshared.AccountID]struct{}
@@ -24,7 +23,6 @@ type ReservationRegistry struct {
 	views    map[viewKey]domainshared.AccountID
 }
 
-// NewReservationRegistry returns an empty registry.
 func NewReservationRegistry() *ReservationRegistry {
 	return &ReservationRegistry{
 		accounts: make(map[domainshared.AccountID]struct{}),
@@ -33,15 +31,13 @@ func NewReservationRegistry() *ReservationRegistry {
 	}
 }
 
-// Reservation is one held reservation. Release it exactly when the
-// operation that acquired it finishes; extra calls do nothing.
+// Reservation is released when the operation that acquired it finishes.
 type Reservation struct {
 	once    sync.Once
 	release func()
 }
 
-// Release frees the reservation. It is safe to call more than once and on a
-// nil reservation.
+// Release is safe to call more than once and on a nil reservation.
 func (r *Reservation) Release() {
 	if r == nil {
 		return
@@ -49,10 +45,6 @@ func (r *Reservation) Release() {
 	r.once.Do(r.release)
 }
 
-// ReserveAccount reserves every operation of account.
-//
-// It returns ErrOperationInProgress while the account, any of its folders,
-// or any of its calendar views is reserved.
 func (r *ReservationRegistry) ReserveAccount(account domainshared.AccountID) (*Reservation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -63,11 +55,7 @@ func (r *ReservationRegistry) ReserveAccount(account domainshared.AccountID) (*R
 	return r.newReservation(func() { delete(r.accounts, account) }), nil
 }
 
-// ReserveFolders reserves every listed folder atomically. Duplicates are
-// reserved once.
-//
-// It returns ErrOperationInProgress, and reserves nothing, while any folder
-// or its account is reserved.
+// ReserveFolders reserves all the folders or, on error, none of them.
 func (r *ReservationRegistry) ReserveFolders(folders ...mail.FolderReference) (*Reservation, error) {
 	unique := make(map[mail.FolderReference]struct{}, len(folders))
 	for _, folder := range folders {
@@ -92,9 +80,6 @@ func (r *ReservationRegistry) ReserveFolders(folders ...mail.FolderReference) (*
 	}), nil
 }
 
-// ReserveCalendarView reserves one calendar view.
-//
-// It returns ErrOperationInProgress while the view or its account is reserved.
 func (r *ReservationRegistry) ReserveCalendarView(view calendar.ViewReference) (*Reservation, error) {
 	key := newViewKey(view)
 	r.mu.Lock()
@@ -133,8 +118,8 @@ func (r *ReservationRegistry) newReservation(free func()) *Reservation {
 	}}
 }
 
-// viewKey is a comparable identity for a calendar view reference. It uses
-// the exact instant and date bounds that calendar.ViewReference.Equal compares.
+// viewKey uses the exact instant and date bounds that
+// calendar.ViewReference.Equal compares.
 type viewKey struct {
 	account          domainshared.AccountID
 	calendarID       string // empty for the primary calendar

@@ -293,8 +293,6 @@ var forbiddenStyleProperties = map[string]bool{
 	"transform": true, "filter": true, "cursor": true, "pointer-events": true,
 }
 
-// assertOnlyRichMarkup fails on any forbidden tag, event handler,
-// disallowed link, or style declaration that could load or run content.
 func assertOnlyRichMarkup(t *testing.T, fragment string) {
 	t.Helper()
 	tokenizer := html.NewTokenizer(strings.NewReader(fragment))

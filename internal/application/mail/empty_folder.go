@@ -10,39 +10,35 @@ import (
 	domainmail "einfach-mail/internal/domain/mail"
 )
 
-// EmptyFolderOutcome is what an empty of Deleted Items, or of a folder into
-// Deleted Items, left behind.
 type EmptyFolderOutcome struct {
 	Report EmptyFolderReport
-	// CacheCleared means every cached message of the folder was removed and the
-	// folder is writable again: the server confirmed the whole folder gone.
+	// CacheCleared means the server confirmed the whole folder gone: every cached
+	// message of it was removed and it is writable again.
 	CacheCleared bool
-	// SyncRequired means the run did not settle every message, or a cache
-	// write after it failed. The folder stays blocked until a complete delta
-	// round decides each message.
+	// SyncRequired means the run did not settle every message, or a cache write
+	// after it failed. The folder stays blocked until a complete delta round decides
+	// each message.
 	SyncRequired bool
-	// DestinationSyncRequired is set by EmptyFolder when messages moved into
-	// Deleted Items, or may have: Deleted Items keeps its durable write marker
-	// until a sync lists them, and stays blocked meanwhile.
+	// DestinationSyncRequired is set by EmptyFolder when messages moved, or may have
+	// moved, into Deleted Items, which stays blocked until a sync lists them.
 	DestinationSyncRequired bool
-	// CacheErr is non-nil when the server confirmed the empty but the cache
-	// could not drop the rows or clear a marker; the folder then stays blocked
-	// until the next sync.
+	// CacheErr means the server confirmed the empty but the cache could not drop the
+	// rows or clear a marker. The folder then stays blocked until the next sync.
 	CacheErr error
 }
 
-// EmptyDeletedItems deletes every message of the Deleted Items folder so the
-// user cannot recover it, including messages older than the cache holds.
+// EmptyDeletedItems deletes every message of Deleted Items so the user cannot
+// recover it, including messages older than the cache holds.
 //
 // The folder's durable write marker is committed before dispatch, the
 // reservation is held until the provider returns, and the request is never
-// retried. Nothing is required of the cache: this is a folder operation, so
-// the per-message guard against uncached messages does not apply.
+// retried. This is a folder operation, so the per-message guard against uncached
+// messages does not apply.
 //
 // A definite failure clears the marker. An uncertain outcome keeps the marker
-// and the cached rows, and the next complete delta round decides each message.
-// A report that settled every message clears the folder's cached rows with the
-// marker; a report that settled only some leaves the cache to that round.
+// and the cached rows, and the next complete delta round decides each message. A
+// report that settled every message clears the cached rows with the marker. One
+// that settled only some leaves the cache to that round.
 func (w *MailWorkflow) EmptyDeletedItems(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -78,9 +74,6 @@ func (w *MailWorkflow) EmptyDeletedItems(
 	return w.settleEmptyFolder(ctx, folder, report)
 }
 
-// settleEmptyFolder applies a provider report: a settled folder drops its
-// cached rows, an untouched one only its marker, and anything in between keeps
-// both for the next delta round.
 func (w *MailWorkflow) settleEmptyFolder(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -112,20 +105,21 @@ func (r EmptyFolderReport) emptiedEverything() bool {
 	}
 }
 
-// changedNothing is true for a report whose every message was definitely
-// refused or never tried, so the server folder is as it was.
+// changedNothing is true when every message was definitely refused or never
+// tried, so the server folder is as it was.
 func (r EmptyFolderReport) changedNothing() bool {
 	return r.kind == EmptyFolderItems && r.counts.deleted == 0 && r.counts.uncertain == 0
 }
 
-// EmptyFolder moves the direct messages of a folder to Deleted Items so the
-// user can recover them. Subfolders and their messages stay where they are.
+// EmptyFolder moves the direct messages of a folder to Deleted Items so the user
+// can recover them. Subfolders and their messages stay where they are.
 //
-// The folder must be a visible ordinary folder or a well-known folder other
-// than Deleted Items, and Deleted Items must resolve. Both folders are
-// reserved together and both get a durable write marker before dispatch; if the
-// second marker cannot be committed the first is cleared and nothing is sent.
-// The request is never retried.
+// The folder must be a visible ordinary folder or a well-known folder other than
+// Deleted Items, and Deleted Items must resolve.
+//
+// Both folders are reserved together and both get a durable write marker before
+// dispatch. If the second marker cannot be committed, the first is cleared and
+// nothing is sent. The request is never retried.
 //
 // An uncertain outcome keeps both markers. A definite failure clears both. A
 // report that moved every message removes the source's cached rows and marker
@@ -166,8 +160,6 @@ func (w *MailWorkflow) EmptyFolder(
 	return w.settleEmptyFolderToDeletedItems(ctx, folder, deletedItems, report), nil
 }
 
-// checkEmptyFolderTarget validates the account, the folder against a fresh
-// hierarchy, and the Deleted Items role, and returns Deleted Items.
 func (w *MailWorkflow) checkEmptyFolderTarget(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -196,8 +188,8 @@ func (w *MailWorkflow) checkEmptyFolderTarget(
 	return domainmail.NewFolderReference(w.accountID, deletedItemsID), nil
 }
 
-// stageEmptyFolder repeats the checks under the reservation and commits the
-// durable write marker of the folder, then of Deleted Items.
+// stageEmptyFolder repeats the checks under the reservation before committing
+// the durable write markers.
 func (w *MailWorkflow) stageEmptyFolder(
 	ctx context.Context,
 	folder, deletedItems domainmail.FolderReference,
@@ -235,8 +227,7 @@ func deletedItemsUnavailable() error {
 	return &WellKnownFolderError{Kind: domainmail.FolderKindDeletedItems, Err: ErrWellKnownFolderUnavailable}
 }
 
-// settleEmptyFolderToDeletedItems applies a provider report to the two markers
-// and the source's cached rows. Deleted Items keeps its marker whenever
+// settleEmptyFolderToDeletedItems keeps the Deleted Items marker whenever
 // messages moved into it, because its cache does not list them yet.
 func (w *MailWorkflow) settleEmptyFolderToDeletedItems(
 	ctx context.Context,
@@ -277,9 +268,7 @@ func (w *MailWorkflow) clearDestinationMarker(ctx context.Context, deletedItems 
 	}
 }
 
-// clearFolderMarkersAfter removes the write markers of folders after a
-// definite provider failure and returns that failure, joined with any cache
-// failure.
+// clearFolderMarkersAfter is only for a definite provider failure.
 func (w *MailWorkflow) clearFolderMarkersAfter(ctx context.Context, cause error, folders ...domainmail.FolderReference) error {
 	for _, folder := range folders {
 		cause = w.clearFolderMarkerAfter(ctx, folder, cause)

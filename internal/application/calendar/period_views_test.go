@@ -13,8 +13,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// localPeriodView is the view of the days local days that start on the given
-// date in zone, as a calendar period of that length is synced.
 func localPeriodView(
 	t *testing.T,
 	account domainshared.AccountID,
@@ -46,8 +44,6 @@ func newYork(t *testing.T) *time.Location {
 	return zone
 }
 
-// Every period syncs, rebuilds and loads on its own exact range: a period that
-// has not synced does not become writable because another one did.
 func TestPeriodViewsSyncAndLoadIndependently(t *testing.T) {
 	t.Parallel()
 	zone := newYork(t)
@@ -55,8 +51,8 @@ func TestPeriodViewsSyncAndLoadIndependently(t *testing.T) {
 		name  string
 		start [3]int
 		days  int
-		// hours is the length of the period: a daylight-saving change makes
-		// a period an hour shorter or longer than whole days.
+		// A daylight-saving change makes a period an hour shorter or longer than whole
+		// days.
 		hours int
 	}{
 		{"day", [3]int{2030, 1, 9}, 1, 24},
@@ -80,7 +76,6 @@ func TestPeriodViewsSyncAndLoadIndependently(t *testing.T) {
 			}
 			f.view = view
 
-			// Nothing synced: loading shows the cache and keeps writes blocked.
 			snapshot, err := f.workflow.LoadCachedView(context.Background(), view)
 			if err != nil || len(snapshot.Events) != 0 {
 				t.Fatalf("LoadCachedView() = %d events, %v", len(snapshot.Events), err)
@@ -108,8 +103,6 @@ func TestPeriodViewsSyncAndLoadIndependently(t *testing.T) {
 	}
 }
 
-// Syncing one period leaves a different period of the same account unsynced,
-// and an event write needs its own period's sync.
 func TestSyncingOnePeriodDoesNotReadyAnother(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)
@@ -130,9 +123,8 @@ func TestSyncingOnePeriodDoesNotReadyAnother(t *testing.T) {
 	}
 }
 
-// A creation whose outcome is unknown stays the account's saved creation
-// while other periods load, refuses a second creation from any of them, and
-// is recovered once, never resent, after the person switches period.
+// An unknown creation blocks a second one from any period and is recovered
+// once, never resent.
 func TestSavedCreationSurvivesSwitchingPeriod(t *testing.T) {
 	t.Parallel()
 	f := newCalendarFixture(t)

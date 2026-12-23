@@ -15,8 +15,7 @@ import (
 
 var _ appaccount.AccountProvider = (*fakeAccountProvider)(nil)
 
-// fakeAccountProvider is a scriptable AccountProvider. Its function fields
-// are set before use; the call log is safe for concurrent use.
+// fakeAccountProvider's function fields are set before use.
 type fakeAccountProvider struct {
 	applicationtest.CallLog
 
@@ -236,7 +235,6 @@ func TestReauthorizeAccountKeepsIdentity(t *testing.T) {
 	}
 }
 
-// recordingRemover is an AccountCacheRemover that logs into a shared call log.
 type recordingRemover struct {
 	log *applicationtest.CallLog
 	id  domainshared.AccountID

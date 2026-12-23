@@ -38,7 +38,6 @@ func master(t *testing.T, id, name string, color domainmail.CategoryColor) domai
 	return applicationtest.Must(domainmail.NewMasterCategory(id, applicationtest.Must(domainmail.ParseCategoryName(name)), color))
 }
 
-// categorized caches a message in folder that carries current categories.
 func (f *mailFixture) categorized(
 	folder domainmail.FolderReference,
 	id string,

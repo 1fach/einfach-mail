@@ -11,11 +11,9 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SetMessageReadState sets one cached message's read state.
-//
-// The folder's durable write marker is committed before dispatch. A
-// definite provider failure clears it; an uncertain outcome keeps the folder
-// blocked until a complete delta round reconciles it.
+// SetMessageReadState commits the folder's durable write marker before
+// dispatch. A definite provider failure clears it. An uncertain outcome keeps
+// the folder blocked until a complete delta round reconciles it.
 func (w *MailWorkflow) SetMessageReadState(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -44,9 +42,7 @@ func (w *MailWorkflow) SetMessageReadState(
 	}, nil
 }
 
-// SetMessageFollowUpFlagStatus sets a cached message's follow-up flag to
-// Flagged, Complete, or NotFlagged, with the same marker rules as
-// SetMessageReadState.
+// SetMessageFollowUpFlagStatus follows the marker rules of SetMessageReadState.
 func (w *MailWorkflow) SetMessageFollowUpFlagStatus(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -75,10 +71,9 @@ func (w *MailWorkflow) SetMessageFollowUpFlagStatus(
 	}, nil
 }
 
-// MarkFolderRead marks every unread message of a folder read.
-//
-// Cached read states stay unchanged; unless the provider changed nothing,
-// the folder stays blocked until a complete delta round reconciles it.
+// MarkFolderRead leaves cached read states unchanged. Unless the provider
+// changed nothing, the folder stays blocked until a complete delta round
+// reconciles it.
 func (w *MailWorkflow) MarkFolderRead(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -116,10 +111,8 @@ func (w *MailWorkflow) MarkFolderRead(
 	return MarkFolderReadOutcome{Report: report, Reconciliation: reconciliation}, nil
 }
 
-// MoveMessage moves a cached message to another visible folder of the account.
-//
-// A move into Deleted Items needs the delete capability. An uncertain
-// outcome blocks mail writes until the next account sync.
+// MoveMessage needs the delete capability for a move into Deleted Items. An
+// uncertain outcome blocks mail writes until the next account sync.
 func (w *MailWorkflow) MoveMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -162,11 +155,9 @@ func (w *MailWorkflow) MoveMessage(
 	})
 }
 
-// CopyMessage copies a cached message to another visible folder of the account.
-//
-// The folders and message are checked before the reservation so an invalid
-// request fails without contending for it, and again under the reservation
-// because a sync may have changed them in between.
+// CopyMessage checks the folders and message before the reservation, so an
+// invalid request fails without contending for it, and again under it because a
+// sync may have changed them in between.
 func (w *MailWorkflow) CopyMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -208,8 +199,6 @@ func (w *MailWorkflow) CopyMessage(
 	return w.confirmAndCacheCopy(ctx, source, messageID, destination)
 }
 
-// MoveMessageToWellKnownFolder moves a cached message into the folder the
-// mailbox uses for kind, such as Archive or Deleted Items.
 func (w *MailWorkflow) MoveMessageToWellKnownFolder(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -219,7 +208,6 @@ func (w *MailWorkflow) MoveMessageToWellKnownFolder(
 	return w.moveToWellKnownFolder(ctx, source, messageID, wellKnownMove{kind: kind})
 }
 
-// SetJunkStatus moves a cached message to Junk Email, or back to Inbox.
 func (w *MailWorkflow) SetJunkStatus(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -233,7 +221,6 @@ func (w *MailWorkflow) SetJunkStatus(
 	return w.moveToWellKnownFolder(ctx, source, messageID, wellKnownMove{kind: kind, junk: domainshared.Some(status)})
 }
 
-// wellKnownMove is a move into a role folder, optionally as a junk change.
 type wellKnownMove struct {
 	kind domainmail.FolderKind
 	junk domainshared.Option[domainmail.JunkStatus]
@@ -357,9 +344,8 @@ func (w *MailWorkflow) validateWellKnownDestination(
 	return w.ensureFoldersWritable(ctx, source, destination)
 }
 
-// ensureMoveDestinationAction checks the action a move into destination
-// needs. A destination whose kind is unknown could still be Deleted Items,
-// so an account without the delete capability asks the provider.
+// ensureMoveDestinationAction asks the provider about a destination of unknown
+// kind when the account cannot delete, because it could still be Deleted Items.
 func (w *MailWorkflow) ensureMoveDestinationAction(ctx context.Context, destination domainmail.Folder) error {
 	capabilities, err := w.capabilities(ctx)
 	if err != nil {
@@ -408,9 +394,8 @@ func (w *MailWorkflow) ensureFoldersWritable(ctx context.Context, folders ...dom
 	return nil
 }
 
-// confirmAndCacheMove dispatches one move and applies the confirmed result
-// to the cache. Only an uncertain or uncached outcome leaves mail writes
-// blocked until the next account sync.
+// confirmAndCacheMove leaves mail writes blocked until the next account sync
+// only for an uncertain or uncached outcome.
 func (w *MailWorkflow) confirmAndCacheMove(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -459,8 +444,7 @@ func (w *MailWorkflow) confirmAndCacheCopy(
 	return ConfirmedAndCached, nil
 }
 
-// prepareMessageWrite reserves folder, checks the message is cached, and
-// commits the folder's durable write marker before dispatch.
+// prepareMessageWrite commits the folder's durable write marker before dispatch.
 func (w *MailWorkflow) prepareMessageWrite(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -514,9 +498,9 @@ func (w *MailWorkflow) reserveFolderForWrite(
 	return reservation, nil
 }
 
-// confirmMessageUpdate interprets a message write result. An uncertain
-// result keeps the folder marker; a definite failure clears it; a success
-// must confirm exactly the requested value.
+// confirmMessageUpdate keeps the folder marker for an uncertain result and
+// clears it for a definite failure. A success must confirm exactly the
+// requested value.
 func (w *MailWorkflow) confirmMessageUpdate(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -535,8 +519,7 @@ func (w *MailWorkflow) confirmMessageUpdate(
 	}
 }
 
-// clearFolderMarkerAfter removes the folder's write marker after a definite
-// provider failure and returns that failure, joined with any cache failure.
+// clearFolderMarkerAfter is only for a definite provider failure.
 func (w *MailWorkflow) clearFolderMarkerAfter(ctx context.Context, folder domainmail.FolderReference, cause error) error {
 	if err := w.cache.ClearFolderWriteSyncRequirement(ctx, folder); err != nil {
 		return errors.Join(cause, fmt.Errorf("clear folder write marker: %w", err))

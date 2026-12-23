@@ -14,7 +14,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// sessionCache is one account's mail and calendar cache with removal.
 type sessionCache struct {
 	*applicationtest.MailCache
 	*applicationtest.CalendarCache
@@ -43,7 +42,6 @@ type sessionProvider struct {
 	*applicationtest.CalendarProvider
 }
 
-// cacheFactory opens one sessionCache per account.
 type cacheFactory struct {
 	mu        sync.Mutex
 	caches    map[domainshared.AccountID]*sessionCache

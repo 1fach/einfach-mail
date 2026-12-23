@@ -12,7 +12,7 @@ import (
 
 // AccountWorkflow coordinates the application's single active account.
 //
-// One account operation runs at a time; another returns
+// One account operation runs at a time, and another returns
 // appshared.ErrOperationInProgress. A connection or discovery is refused
 // while an account is active. It is safe for concurrent use.
 type AccountWorkflow struct {
@@ -23,20 +23,16 @@ type AccountWorkflow struct {
 	active domainshared.Option[domainaccount.Profile]
 }
 
-// NewAccountWorkflow returns a workflow backed by provider, with no active account.
 func NewAccountWorkflow(provider AccountProvider) *AccountWorkflow {
 	return &AccountWorkflow{provider: provider}
 }
 
-// ActiveAccount returns the active account's profile, if one is connected.
 func (w *AccountWorkflow) ActiveAccount() (domainaccount.Profile, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.active.Get()
 }
 
-// RestoreAccount restores the saved account and makes it active. found is
-// false when the provider has no saved account.
 func (w *AccountWorkflow) RestoreAccount(ctx context.Context) (account ConnectedAccount, found bool, err error) {
 	if err := w.begin(false); err != nil {
 		return ConnectedAccount{}, false, err
@@ -64,8 +60,7 @@ func (w *AccountWorkflow) SavedCredentialAccountID(ctx context.Context) (domains
 	return id, found, nil
 }
 
-// ConnectAccount connects a new account when none is active and makes it
-// active. cancellation may be nil; cancelling it before the provider's
+// ConnectAccount accepts a nil cancellation. Cancelling before the provider's
 // credential commit returns ErrSignInCancelled.
 func (w *AccountWorkflow) ConnectAccount(
 	ctx context.Context,
@@ -87,9 +82,8 @@ func (w *AccountWorkflow) ConnectAccount(
 	return account, nil
 }
 
-// DiscoverExchangeEwsEndpoint runs Autodiscover while no account is active.
-// The provider receives a mailbox address, optional challenge-gated
-// credentials, and confirmation answers, without persisting any secret.
+// DiscoverExchangeEwsEndpoint runs Autodiscover while no account is active. It
+// does not persist any secret.
 func (w *AccountWorkflow) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request ExchangeEwsDiscoveryRequest,
@@ -105,9 +99,9 @@ func (w *AccountWorkflow) DiscoverExchangeEwsEndpoint(
 	return result, nil
 }
 
-// ReauthorizeAccount reviews permissions while expected stays the active
-// account. A provider result for another account is appshared.ErrAccountMismatch
-// and leaves the active account unchanged. cancellation may be nil.
+// ReauthorizeAccount returns appshared.ErrAccountMismatch for a provider result
+// for another account and leaves the active account unchanged. cancellation may
+// be nil.
 func (w *AccountWorkflow) ReauthorizeAccount(
 	ctx context.Context,
 	expected domainshared.AccountID,
@@ -135,7 +129,6 @@ func (w *AccountWorkflow) ReauthorizeAccount(
 	return account, nil
 }
 
-// SignOut removes the provider's saved credential and clears the active account.
 func (w *AccountWorkflow) SignOut(ctx context.Context) error {
 	if err := w.begin(false); err != nil {
 		return err
@@ -148,17 +141,14 @@ func (w *AccountWorkflow) SignOut(ctx context.Context) error {
 	return nil
 }
 
-// AccountCacheRemover removes one account's encrypted cache. Both
-// AccountSession and AccountSessionFactory implement it.
 type AccountCacheRemover interface {
 	RemoveAccountCache(ctx context.Context, accountID domainshared.AccountID) error
 }
 
-// RemoveCacheAndSignOut signs out in the only safe order: it reads the
-// verified saved identity, removes that account's cache, and only then
-// removes the credential. A failure at any step leaves the later steps
-// undone, so the user can retry without losing the identity that
-// authorizes the cache removal.
+// RemoveCacheAndSignOut signs out in the only safe order: it reads the verified
+// saved identity, removes that account's cache, and only then removes the
+// credential. A failure leaves the later steps undone, so the user can retry
+// without losing the identity that authorizes the cache removal.
 func (w *AccountWorkflow) RemoveCacheAndSignOut(ctx context.Context, remover AccountCacheRemover) error {
 	accountID, found, err := w.SavedCredentialAccountID(ctx)
 	if err != nil {
@@ -173,8 +163,6 @@ func (w *AccountWorkflow) RemoveCacheAndSignOut(ctx context.Context, remover Acc
 	return w.SignOut(ctx)
 }
 
-// begin reserves the workflow for one operation. A connecting operation
-// also requires that no account is active.
 func (w *AccountWorkflow) begin(connecting bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

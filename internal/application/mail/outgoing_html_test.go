@@ -128,7 +128,7 @@ func TestSanitizeOutgoingHTMLBounds(t *testing.T) {
 	if _, err := appmail.SanitizeOutgoingHTML(atLimit, atLimit); err != nil {
 		t.Fatalf("a body at the limit err = %v", err)
 	}
-	// An escaped character grows when sanitized: 400k "&" fit raw and overflow as "&amp;".
+	// "&" grows to "&amp;" when sanitized, so the input fits raw and overflows after.
 	growing := strings.Repeat("&", 500_000)
 	if len(growing) > domainmail.MaxOutgoingHTMLBytes {
 		t.Fatal("test input must fit the raw bound")

@@ -13,7 +13,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// upsertState creates a complete synthetic message with the given read state.
 func upsertState(id domainshared.MessageID, state domainmail.ReadState) domainmail.DeltaChange {
 	from := applicationtest.Must(domainmail.NewMailbox("sender@example.test", domainshared.Some("Sender")))
 	var patch domainmail.MessageMetadataPatch
@@ -29,7 +28,6 @@ func (f *mailFixture) deltas(folder domainmail.FolderReference, steps ...applica
 	f.provider.Deltas = map[domainmail.FolderReference][]applicationtest.DeltaStep{folder: steps}
 }
 
-// syncOnce runs one account sync and fails on error.
 func (f *mailFixture) syncOnce(t *testing.T) appmail.SyncReport {
 	t.Helper()
 	report, err := f.workflow.SynchronizeAccount(context.Background(), syncStart, nil)

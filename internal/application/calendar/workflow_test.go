@@ -45,7 +45,6 @@ func newCalendarFixture(t *testing.T) *calendarFixture {
 	return f
 }
 
-// synced syncs the view so it accepts event writes.
 func (f *calendarFixture) synced(t *testing.T) *calendarFixture {
 	t.Helper()
 	if _, err := f.workflow.SyncView(context.Background(), f.view); err != nil {
@@ -159,8 +158,6 @@ func TestSyncViewReplacementScan(t *testing.T) {
 	}
 }
 
-// rejectedCursorFixture returns a view synced with one event, "old", whose
-// next continuation sync the provider rejects.
 func rejectedCursorFixture(t *testing.T) *calendarFixture {
 	t.Helper()
 	f := newCalendarFixture(t)

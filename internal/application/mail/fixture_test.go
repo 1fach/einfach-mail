@@ -12,7 +12,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// Compile-time checks that the fakes implement the ports.
 var (
 	_ appmail.MailCache    = (*applicationtest.MailCache)(nil)
 	_ appmail.MailProvider = (*applicationtest.MailProvider)(nil)
@@ -20,8 +19,6 @@ var (
 
 var syncStart = time.Date(2030, 4, 1, 12, 0, 0, 0, time.UTC)
 
-// mailFixture is one account with Inbox, Archive, Deleted Items, Junk Email,
-// an ordinary folder "custom", and its child "child".
 type mailFixture struct {
 	account                                     domainshared.AccountID
 	root, inbox, archive, deleted, junk, custom domainmail.FolderReference
@@ -109,7 +106,6 @@ func (f *mailFixture) hierarchy(t *testing.T, omit ...domainmail.FolderReference
 	return snapshot
 }
 
-// synced runs a successful account sync and caches an unread inbox message.
 func (f *mailFixture) synced(t *testing.T) *mailFixture {
 	t.Helper()
 	if _, err := f.workflow.SynchronizeAccount(context.Background(), syncStart, nil); err != nil {
@@ -122,7 +118,6 @@ func (f *mailFixture) synced(t *testing.T) *mailFixture {
 	return f
 }
 
-// writes returns how many provider writes ran.
 func (f *mailFixture) writes() int {
 	count := 0
 	for _, call := range f.provider.Calls() {

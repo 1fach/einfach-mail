@@ -11,22 +11,20 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// PermanentDeleteOutcome is a provider-confirmed permanent delete. CacheErr is
-// non-nil when the cache could not drop the row; the folder then stays blocked
-// until the next sync removes it.
+// PermanentDeleteOutcome's CacheErr leaves the folder blocked until the next
+// sync removes the row.
 type PermanentDeleteOutcome struct {
 	CacheErr error
 }
 
-// PermanentlyDeleteMessage deletes one cached message of Deleted Items so the
-// user cannot recover it.
+// PermanentlyDeleteMessage deletes a message of Deleted Items so the user cannot
+// recover it.
 //
-// The folder's durable write marker is committed before dispatch and the
+// The folder's durable write marker is committed before dispatch, and the
 // request is sent once, never retried. A definite provider failure clears the
-// marker. An uncertain outcome keeps the marker and the cached row, and the
-// next complete delta round of the folder decides it: a removed message was
-// deleted, any other stays listed. The row is removed only after the provider
-// confirms.
+// marker. An uncertain outcome keeps the marker and the cached row until the
+// folder's next complete delta round decides it: a removed message was deleted,
+// any other stays listed.
 func (w *MailWorkflow) PermanentlyDeleteMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -62,14 +60,11 @@ func (w *MailWorkflow) PermanentlyDeleteMessage(
 	return PermanentDeleteOutcome{CacheErr: w.cache.RemoveCachedMessage(ctx, folder, messageID)}, nil
 }
 
-// ensureDeletedItems returns scopeErr for a folder the cache does not know as
-// Deleted Items.
 func (w *MailWorkflow) ensureDeletedItems(ctx context.Context, folder domainmail.FolderReference, scopeErr error) error {
 	return w.ensureFolderKind(ctx, folder, domainmail.FolderKindDeletedItems, scopeErr)
 }
 
-// ensureFolderKind returns scopeErr for a folder the cache does not know as
-// kind. A folder whose kind is unresolved is not any kind.
+// ensureFolderKind also returns scopeErr for a folder of unresolved kind.
 func (w *MailWorkflow) ensureFolderKind(
 	ctx context.Context,
 	folder domainmail.FolderReference,

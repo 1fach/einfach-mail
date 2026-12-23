@@ -27,7 +27,6 @@ func searchQuery(t *testing.T, text string) domainmail.SearchQuery {
 	return applicationtest.Must(domainmail.ParseSearchQuery(text))
 }
 
-// searchMessage is a synthetic cached message received at searchBase+age.
 func searchMessage(
 	folder domainmail.FolderReference,
 	name, subject string,
@@ -44,7 +43,6 @@ func (f *mailFixture) seedSearch(m domainmail.Message) {
 	f.cache.SeedMessage(m, domainshared.None[domainmail.MessageBody]())
 }
 
-// withServerSearch declares the server-search capability on the fixture's provider.
 func (f *mailFixture) withServerSearch() *mailFixture {
 	f.provider.Capabilities = domainaccount.NewMailCapabilities(
 		domainaccount.MailActionSetReadState,
@@ -325,8 +323,6 @@ func TestMergeSearchHitsCapsTheList(t *testing.T) {
 	}
 }
 
-// TestSearchNeverWritesTheCache is the sync-state isolation guard of #670:
-// neither search path may add a row, a body, or touch a checkpoint.
 func TestSearchNeverWritesTheCache(t *testing.T) {
 	t.Parallel()
 	f := newMailFixture(t).withServerSearch().synced(t)
@@ -370,9 +366,8 @@ func TestSearchNeverWritesTheCache(t *testing.T) {
 	}
 }
 
-// TestSearchLeavesNoQueryTextInLogsErrorsOrFormatting runs every search path,
-// failing ones included, with a canary query and scans everything it could
-// leak into. It is not parallel: it swaps the process-wide loggers.
+// TestSearchLeavesNoQueryTextInLogsErrorsOrFormatting is not parallel, because
+// it swaps the process-wide loggers.
 func TestSearchLeavesNoQueryTextInLogsErrorsOrFormatting(t *testing.T) {
 	const canary = "canary-7f3a-query"
 	var logs bytes.Buffer
