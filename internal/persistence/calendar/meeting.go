@@ -12,18 +12,18 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// meetingColumnNames are the stored organizer, attendee and response columns of
-// calendar_events, calendar_event_rebuild and calendar_series_template.
+// meetingColumnNames are shared by calendar_events, calendar_event_rebuild and
+// calendar_series_template.
 const meetingColumnNames = `is_organizer, organizer_json, attendees_json, my_response, response_requested, is_cancelled`
 
-// participantDocument is the JSON of an organizer. An empty name is no name,
-// because a stored name is never empty.
+// participantDocument uses an empty name for no name, as a stored name is never
+// empty.
 type participantDocument struct {
 	Address string `json:"address"`
 	Name    string `json:"name"`
 }
 
-// attendeeDocument is the JSON of one attendee. An empty status is no status.
+// attendeeDocument uses an empty status for no status.
 type attendeeDocument struct {
 	Address string `json:"address"`
 	Name    string `json:"name"`
@@ -60,8 +60,6 @@ func optionalString(value string) domainshared.Option[string] {
 	return domainshared.Some(value)
 }
 
-// decodeStrictJSON decodes one JSON document and rejects unknown fields and
-// trailing data.
 func decodeStrictJSON(encoded string, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader([]byte(encoded)))
 	decoder.DisallowUnknownFields()
@@ -71,8 +69,7 @@ func decodeStrictJSON(encoded string, target any) error {
 	return nil
 }
 
-// decodeParticipant rebuilds an organizer through the domain constructors and
-// accepts the document only when encoding the result reproduces it.
+// decodeParticipant accepts only a document that re-encoding reproduces.
 func decodeParticipant(encoded string) (domaincalendar.Participant, error) {
 	var document participantDocument
 	if err := decodeStrictJSON(encoded, &document); err != nil {
@@ -89,10 +86,8 @@ func decodeParticipant(encoded string) (domaincalendar.Participant, error) {
 	return participant, nil
 }
 
-// decodeAttendees rebuilds the attendees through the domain constructors and
-// accepts the document only when encoding the result reproduces it, so a
-// duplicate, an unknown type, an empty list and unknown keys all fail as
-// invalid cache data.
+// decodeAttendees accepts only a document that re-encoding reproduces, so
+// duplicates, unknown types, empty lists, and unknown keys fail.
 func decodeAttendees(encoded string) ([]domaincalendar.Attendee, error) {
 	var documents []attendeeDocument
 	if err := decodeStrictJSON(encoded, &documents); err != nil {
@@ -127,7 +122,6 @@ func decodeAttendees(encoded string) ([]domaincalendar.Attendee, error) {
 	return normalized, nil
 }
 
-// meetingSource is what an occurrence and a series template both report.
 type meetingSource interface {
 	IsOrganizer() domainshared.Option[bool]
 	Organizer() domainshared.Option[domaincalendar.Participant]
@@ -137,8 +131,6 @@ type meetingSource interface {
 	IsCancelled() bool
 }
 
-// meetingPatchSetter is what an occurrence patch and a series template patch
-// both accept.
 type meetingPatchSetter interface {
 	SetIsOrganizer(domainshared.Option[bool])
 	SetOrganizer(domainshared.Option[domaincalendar.Participant])
@@ -148,9 +140,7 @@ type meetingPatchSetter interface {
 	SetIsCancelled(bool)
 }
 
-// meetingColumns are the stored organizer, attendees and responses of an event
-// or a series template. A NULL flag is unknown and a NULL attendees document is
-// no attendees.
+// meetingColumns holds NULL for an unknown flag and for no attendees.
 type meetingColumns struct {
 	isOrganizer       sql.NullInt64
 	organizerJSON     sql.NullString
@@ -200,13 +190,12 @@ func meetingColumnsOf(source meetingSource) (meetingColumns, error) {
 	return columns, nil
 }
 
-// args lists the columns in the order of meetingColumnNames.
+// args follows the order of meetingColumnNames.
 func (c meetingColumns) args() []any {
 	return []any{c.isOrganizer, c.organizerJSON, c.attendeesJSON, c.myResponse, c.responseRequested, c.isCancelled}
 }
 
-// scanTargets lists where a row's meeting columns are scanned, in the order of
-// meetingColumnNames.
+// scanTargets follows the order of meetingColumnNames.
 func (c *meetingColumns) scanTargets() []any {
 	return []any{
 		&c.isOrganizer, &c.organizerJSON, &c.attendeesJSON, &c.myResponse, &c.responseRequested, &c.isCancelled,
@@ -224,9 +213,6 @@ func decodeNullBool(value sql.NullInt64) (domainshared.Option[bool], error) {
 	}
 }
 
-// applyTo decodes the columns into patch. It fails closed with
-// appshared.ErrCacheInvalidData for a flag that is not 0 or 1, an unknown
-// response, or a damaged organizer or attendees document.
 func (c meetingColumns) applyTo(patch meetingPatchSetter) error {
 	isOrganizer, err := decodeNullBool(c.isOrganizer)
 	if err != nil {
@@ -270,7 +256,6 @@ func (c meetingColumns) applyTo(patch meetingPatchSetter) error {
 	return nil
 }
 
-// draftAttendeesColumn is the attendees_json value of a draft: NULL for no attendees.
 func draftAttendeesColumn(draft domaincalendar.EventDraft) (sql.NullString, error) {
 	attendees := draft.Attendees()
 	if len(attendees) == 0 {
@@ -283,7 +268,6 @@ func draftAttendeesColumn(draft domaincalendar.EventDraft) (sql.NullString, erro
 	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
-// decodeDraftAttendees reads a pending creation's attendees_json.
 func decodeDraftAttendees(column sql.NullString) ([]domaincalendar.Attendee, error) {
 	if !column.Valid {
 		return nil, nil

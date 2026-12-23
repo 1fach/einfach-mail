@@ -22,7 +22,6 @@ func teamsProvider() domainshared.Option[domaincalendar.OnlineMeetingProvider] {
 	return domainshared.Some(domaincalendar.OnlineMeetingProviderTeamsForBusiness)
 }
 
-// detailedUpsert is a timed event with a reminder and a Teams meeting.
 func detailedUpsert(t *testing.T, id string, minutes int, start time.Time) domaincalendar.DeltaChange {
 	t.Helper()
 	change := timedUpsert(t, id, "Synthetic detailed", start, start.Add(time.Hour))
@@ -74,8 +73,6 @@ func TestEventReminderAndOnlineMeetingSurviveSyncAndReopen(t *testing.T) {
 		detailedUpsert(t, "detailed", 15, start),
 		timedUpsert(t, "plain", "Synthetic plain", start.Add(2*time.Hour), start.Add(3*time.Hour)),
 	))
-	// A sparse delta moves only the lead time of an event that has a reminder, and
-	// leaves an event without a reminder alone.
 	var minutesOnly domaincalendar.OccurrencePatch
 	minutesOnly.SetReminderMinutesIfOn(reminderMinutes(t, 60))
 	commitPages(t, env, view, finalPage("2",
@@ -129,7 +126,6 @@ func TestReplacementScanPromotesRemindersAndMeetings(t *testing.T) {
 	if _, err := env.cache.BeginCalendarFullResync(ctx, view, domainshared.None[domaincalendar.DeltaLink]()); err != nil {
 		t.Fatalf("BeginCalendarFullResync: %v", err)
 	}
-	// The visible snapshot keeps the old values until the scan completes.
 	events, err := env.cache.ListEvents(ctx, view)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +157,6 @@ func TestSeriesTemplateReminderAndMeetingReachItsInstances(t *testing.T) {
 		domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master"), template),
 		instanceChange(t, "occ-1", "master", start, start.Add(time.Hour)),
 	))
-	// The master's later sparse update turns the meeting off for every instance.
 	var off domaincalendar.SeriesTemplatePatch
 	off.SetOnlineMeeting(false)
 	off.SetReminderMinutesIfOn(reminderMinutes(t, 20))
@@ -214,7 +209,6 @@ func TestPendingCreationKeepsItsReminderAndOnlineMeetingAcrossReopen(t *testing.
 		t.Fatalf("restaging the same creation = (%v, %v)", stage, err)
 	}
 
-	// A creation that differs only in its reminder or meeting is another operation.
 	restore := func(draft domaincalendar.EventDraft) domaincalendar.EventCreation {
 		return applicationtest.Must(domaincalendar.RestoreEventCreation(creation.ID(), view, draft))
 	}
@@ -346,7 +340,6 @@ func TestCommitEventUpdateStoresReminderAndMeetingInEveryCachedView(t *testing.T
 	}
 	requireDetails(t, eventByID(t, events, "event-1"), 45, true)
 
-	// A server that declined the meeting still commits the rest of the update.
 	declined := applicationtest.WithoutOnlineMeeting(applicationtest.UpdatedOccurrence(update))
 	if err := env.cache.CommitEventUpdate(ctx, update, declined); err != nil {
 		t.Fatalf("CommitEventUpdate(declined meeting): %v", err)
@@ -354,7 +347,6 @@ func TestCommitEventUpdateStoresReminderAndMeetingInEveryCachedView(t *testing.T
 	events, _ = env.cache.ListEvents(ctx, view)
 	requireDetails(t, eventByID(t, events, "event-1"), 45, false)
 
-	// An event without the requested reminder is not the confirmed update.
 	other := applicationtest.Must(domaincalendar.NewEventUpdate(source, draft.WithReminder(domaincalendar.SetReminder(reminderMinutes(t, 5)))))
 	if err := env.cache.CommitEventUpdate(ctx, other, applicationtest.UpdatedOccurrence(update)); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("CommitEventUpdate(other reminder) error = %v, want ErrCacheInvalidData", err)

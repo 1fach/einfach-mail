@@ -34,7 +34,6 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 	nextRange, _ := domaincalendar.NewViewRange(nextStart, nextEnd, domaincalendar.DateOf(nextStart), domaincalendar.DateOf(nextEnd))
 	view2 := domaincalendar.NewViewReference(env.accountID, nextRange)
 
-	// Unsynced view rejects MarkCalendarWriteSyncRequired.
 	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, view1); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("MarkCalendarWriteSyncRequired on unsynced view = %v, want ErrCacheInvalidData", err)
 	}
@@ -44,7 +43,6 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 		t.Fatalf("ReplaceCalendarSnapshot(view2) failed: %v", err)
 	}
 
-	// MarkCalendarWriteSyncRequired marks both delta-synced view1 and snapshot-synced view2.
 	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, view1); err != nil {
 		t.Fatalf("MarkCalendarWriteSyncRequired failed: %v", err)
 	}
@@ -53,7 +51,6 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 		t.Fatalf("AccountHasCalendarWriteSyncRequired = (%v, %v), want (true, nil)", hasReq, err)
 	}
 
-	// Syncing only view1 clears view1's marker, leaving view2 marked.
 	syncViewDelta(t, env, view1)
 	hasReq, err = env.cache.AccountHasCalendarWriteSyncRequired(ctx, env.accountID)
 	if err != nil || !hasReq {
@@ -67,7 +64,6 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 		t.Fatalf("AccountHasCalendarWriteSyncRequired after clear = (%v, %v), want (false, nil)", hasReq, err)
 	}
 
-	// EventCreation staging, idempotency, rejection, discard, and commit across reopen.
 	c1 := applicationtest.Creation(view1, "Design Review")
 	c2 := applicationtest.Creation(view1, "Other Review")
 
@@ -89,12 +85,10 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 		t.Fatalf("PendingEventCreation after reopen = (%v, %v, %v)", pending, found, err)
 	}
 
-	// Unresolved creation cannot be discarded directly.
 	if err := reopened.DiscardEventCreation(ctx, c1); !errors.Is(err, appcalendar.ErrCreationAlreadyPending) {
 		t.Fatalf("DiscardEventCreation(unresolved) = %v, want ErrCreationAlreadyPending", err)
 	}
 
-	// Mark rejected -> idempotent -> discard.
 	if err := reopened.MarkEventCreationRejected(ctx, c1); err != nil {
 		t.Fatalf("MarkEventCreationRejected failed: %v", err)
 	}
@@ -111,7 +105,6 @@ func TestWriteMarkersAndEventCreationLifecycle(t *testing.T) {
 		t.Fatalf("PendingEventCreation after discard = (%v, %v), want absent", found, err)
 	}
 
-	// Stage c2 and commit confirmed occurrence.
 	if _, err := reopened.StageEventCreation(ctx, c2); err != nil {
 		t.Fatalf("StageEventCreation(c2) failed: %v", err)
 	}
@@ -134,13 +127,12 @@ func TestCommitEventUpdateAndDeletionAcrossMultipleViews(t *testing.T) {
 	env := newCalendarTestEnv(t)
 	ctx := context.Background()
 	view1 := applicationtest.View(env.accountID)
-	// view2 overlaps the end of view1 by 2 days.
 	v2Start := view1.Range().Start().AddDate(0, 0, 5)
 	v2End := v2Start.AddDate(0, 0, 7)
 	v2Range, _ := domaincalendar.NewViewRange(v2Start, v2End, domaincalendar.DateOf(v2Start), domaincalendar.DateOf(v2End))
 	view2 := domaincalendar.NewViewReference(env.accountID, v2Range)
 
-	// Event starts in view1 only (day 1), then gets updated to day 6 (which is in BOTH view1 and view2).
+	// Day 1 is only in view1. Day 6 is in both views.
 	evStart := view1.Range().Start().AddDate(0, 0, 1).Add(10 * time.Hour)
 	evEnd := evStart.Add(time.Hour)
 	syncViewDelta(t, env, view1, timedUpsert(t, "ev-multi", "Day 1", evStart, evEnd))
@@ -166,7 +158,6 @@ func TestCommitEventUpdateAndDeletionAcrossMultipleViews(t *testing.T) {
 		t.Fatalf("CommitEventUpdate failed: %v", err)
 	}
 
-	// Both view1 and view2 must now contain the updated event, and write markers must be cleared.
 	for _, v := range []domaincalendar.ViewReference{view1, view2} {
 		list, err := env.cache.ListEvents(ctx, v)
 		if err != nil || len(list) != 1 {
@@ -180,7 +171,6 @@ func TestCommitEventUpdateAndDeletionAcrossMultipleViews(t *testing.T) {
 		t.Fatalf("AccountHasCalendarWriteSyncRequired after CommitEventUpdate = (%v, %v), want (false, nil)", marked, err)
 	}
 
-	// Delete event and verify both views remove it and clear write markers.
 	if err := env.cache.MarkCalendarWriteSyncRequired(ctx, view1); err != nil {
 		t.Fatalf("MarkCalendarWriteSyncRequired before delete failed: %v", err)
 	}

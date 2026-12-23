@@ -25,12 +25,10 @@ const (
 	maxJulianDay int64 = 5373484
 )
 
-// Cache implements appcalendar.CalendarCache over a single account's encrypted SQLite handle.
 type Cache struct {
 	accountDB *store.AccountDB
 }
 
-// NewCache constructs a CalendarCache bound to accountDB.
 func NewCache(accountDB *store.AccountDB) (*Cache, error) {
 	if accountDB == nil {
 		return nil, fmt.Errorf("nil account database: %w", appshared.ErrCacheUnavailable)
@@ -119,9 +117,8 @@ func (c *Cache) checkView(view domaincalendar.ViewReference) (calendarScope, err
 	return scopeFromView(view), nil
 }
 
-// checkPrimaryView is checkView for writes. Event writes, recovery markers,
-// and the pending creation belong to the primary calendar alone, so a view of
-// a secondary calendar never reaches them.
+// checkPrimaryView is checkView for writes. Event writes, recovery markers, and
+// the pending creation belong to the primary calendar alone.
 func (c *Cache) checkPrimaryView(view domaincalendar.ViewReference) (calendarScope, error) {
 	scope, err := c.checkView(view)
 	if err != nil {

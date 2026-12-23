@@ -8,9 +8,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// detailColumns are the stored reminder and online meeting of an event or a
-// series template. A NULL reminder is no reminder, and the provider is NULL
-// unless the event is an online meeting.
+// detailColumns holds NULL for no reminder, and a NULL provider unless the
+// event is an online meeting.
 type detailColumns struct {
 	reminderMinutes sql.NullInt64
 	isOnlineMeeting int64
@@ -35,16 +34,13 @@ func detailColumnsOf(
 	return columns
 }
 
-// decodedDetails is the validated domain form of detailColumns.
 type decodedDetails struct {
 	reminder      domainshared.Option[domaincalendar.Reminder]
 	onlineMeeting bool
 	provider      domainshared.Option[domaincalendar.OnlineMeetingProvider]
 }
 
-// decode fails closed with appshared.ErrCacheInvalidData for a lead time out
-// of range, a meeting flag that is not 0 or 1, an unrecognized provider, or a
-// provider on an event that is not an online meeting.
+// decode fails closed with appshared.ErrCacheInvalidData.
 func (c detailColumns) decode() (decodedDetails, error) {
 	var details decodedDetails
 	if c.reminderMinutes.Valid {
@@ -77,7 +73,6 @@ const (
 	settingOn          = "on"
 )
 
-// reminderSettingColumns encodes what a pending creation asked of the reminder.
 func reminderSettingColumns(setting domaincalendar.ReminderSetting) (string, sql.NullInt64) {
 	switch reminder, on := setting.Reminder(); {
 	case on:
@@ -89,8 +84,6 @@ func reminderSettingColumns(setting domaincalendar.ReminderSetting) (string, sql
 	}
 }
 
-// decodeReminderSetting fails closed with appshared.ErrCacheInvalidData for an
-// unknown mode, a lead time on a mode other than "on", or "on" without one.
 func decodeReminderSetting(mode string, minutes sql.NullInt64) (domaincalendar.ReminderSetting, error) {
 	switch {
 	case mode == settingUnspecified && !minutes.Valid:
@@ -108,7 +101,6 @@ func decodeReminderSetting(mode string, minutes sql.NullInt64) (domaincalendar.R
 	}
 }
 
-// onlineMeetingSettingColumns encodes what a pending creation asked of the online meeting.
 func onlineMeetingSettingColumns(setting domaincalendar.OnlineMeetingSetting) (string, sql.NullString) {
 	switch provider, on := setting.Provider(); {
 	case on:
@@ -120,9 +112,6 @@ func onlineMeetingSettingColumns(setting domaincalendar.OnlineMeetingSetting) (s
 	}
 }
 
-// decodeOnlineMeetingSetting fails closed with appshared.ErrCacheInvalidData
-// for an unknown mode, a provider on a mode other than "on", or "on" without
-// a recognized provider.
 func decodeOnlineMeetingSetting(mode string, provider sql.NullString) (domaincalendar.OnlineMeetingSetting, error) {
 	switch {
 	case mode == settingUnspecified && !provider.Valid:

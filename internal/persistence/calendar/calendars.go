@@ -12,9 +12,9 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListCalendars returns the account's cached calendars, primary first and then
-// by provider order. Every row is validated again: a damaged row, an invalid
-// color, or too many calendars returns appshared.ErrCacheInvalidData.
+// ListCalendars returns the primary calendar first, then provider order. A
+// damaged row, an invalid color, or too many calendars returns
+// appshared.ErrCacheInvalidData.
 func (c *Cache) ListCalendars(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -104,10 +104,9 @@ func boolToInt(value bool) int64 {
 	return 0
 }
 
-// ReplaceCalendars stores a discovered calendar list atomically. A calendar
-// that is already cached keeps the user's visibility; a new one is shown. The
-// cached views of secondary calendars that are no longer listed are deleted
-// with their events and series. Primary views are never pruned.
+// ReplaceCalendars keeps the user's visibility for cached calendars and shows
+// new ones. It deletes the views of secondary calendars that are no longer
+// listed. Primary views are never pruned.
 func (c *Cache) ReplaceCalendars(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -178,9 +177,8 @@ func cachedCalendarVisibility(ctx context.Context, exec sqlExecutor, account str
 	return visible, nil
 }
 
-// pruneSecondaryViews deletes the cached views of secondary calendars outside
-// keep. The foreign keys of the child tables cascade to events, series, and
-// snapshots. The primary calendar's views have an empty calendar_id and stay.
+// pruneSecondaryViews relies on foreign keys to cascade to events, series, and
+// snapshots.
 func pruneSecondaryViews(ctx context.Context, exec sqlExecutor, account string, keep []any) error {
 	query := `DELETE FROM calendar_view_sync_state WHERE account_id = ?1 AND calendar_id <> ''`
 	args := append([]any{account}, keep...)
@@ -197,8 +195,8 @@ func pruneSecondaryViews(ctx context.Context, exec sqlExecutor, account string, 
 	return nil
 }
 
-// SetCalendarVisible stores the user's visibility choice. It returns
-// appcalendar.ErrCalendarNotFound when the calendar is not cached.
+// SetCalendarVisible returns appcalendar.ErrCalendarNotFound for an uncached
+// calendar.
 func (c *Cache) SetCalendarVisible(
 	ctx context.Context,
 	accountID domainshared.AccountID,

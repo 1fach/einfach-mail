@@ -80,7 +80,6 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("initial state = %v, want unsynchronized incremental", initial)
 	}
 
-	// Page 1: add ev-keep and ev-remove, plus an out-of-view event that must not appear in active table.
 	page1 := domaincalendar.NewDeltaPage(
 		[]domaincalendar.DeltaChange{
 			timedUpsert(t, "ev-keep", "Keep Me", viewStart.Add(9*time.Hour), viewStart.Add(10*time.Hour)),
@@ -97,7 +96,6 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("state1 = %v, want next link without completion", state1)
 	}
 
-	// Complete delta round.
 	page2 := domaincalendar.NewDeltaPage(
 		nil,
 		domaincalendar.CompletedDeltaRound(domaincalendar.NewDeltaLink("https://example.test/cal/delta-1")),
@@ -118,7 +116,6 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("events = %d, want 2 (excluding ev-outside)", len(events))
 	}
 
-	// Begin replacement scan: active snapshot remains visible until final page commits.
 	resync1, err := env.cache.BeginCalendarFullResync(
 		ctx,
 		view,
@@ -135,8 +132,8 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("AccountHasActiveReplacement = (%v, %v), want (true, nil)", replacing, err)
 	}
 
-	// Replacement page 1: partial subject patch on ev-keep (must inherit times from active snapshot!),
-	// remove ev-remove (deferred until completion).
+	// The patch must inherit times from the active snapshot, and the removal waits
+	// for completion.
 	var partialPatch domaincalendar.OccurrencePatch
 	partialPatch.SetSubject(domainshared.Some("Keep Me Patched"))
 	keepID, _ := domainshared.NewEventID("ev-keep")
@@ -152,13 +149,11 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("rebuildPage1 failed: %v", err)
 	}
 
-	// Mid-resync, active snapshot still shows original 2 events.
 	midEvents, err := env.cache.ListEvents(ctx, view)
 	if err != nil || len(midEvents) != 2 {
 		t.Fatalf("midEvents = (%d, %v), want 2", len(midEvents), err)
 	}
 
-	// Complete replacement scan.
 	rebuildPage2 := domaincalendar.NewDeltaPage(
 		[]domaincalendar.DeltaChange{
 			timedUpsert(t, "ev-fresh", "Fresh Event", viewStart.Add(14*time.Hour), viewStart.Add(15*time.Hour)),
@@ -189,7 +184,6 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("afterEvents[0].Subject() = %q, want Keep Me Patched", subj)
 	}
 
-	// Now test ReplaceCalendarSnapshot with an all-day event + timed event.
 	allDay := allDayOccurrence(
 		t,
 		view,
@@ -219,7 +213,6 @@ func TestSyncDeltaReplacementSnapshotAndReopen(t *testing.T) {
 		t.Fatal("expected all-day event ordered first")
 	}
 
-	// Duplicate event IDs in snapshot must fail with ErrCacheInvalidData.
 	if _, err := reopened.ReplaceCalendarSnapshot(
 		ctx,
 		view,

@@ -12,24 +12,21 @@ import (
 	"einfach-mail/internal/persistence/store"
 )
 
-// Recurring series. Graph sends a series master with every field and one
-// sparse record per occurrence in the view, in any page order and, in later
-// delta rounds, often only one of the two. The cache therefore keeps both
-// halves per view: calendar_series_template holds the master's fields and
-// calendar_series_instance holds each occurrence's series and instants. An
-// occurrence is written to the event tables only while its template is known,
-// and every master change rewrites the occurrences of its series, so
-// calendar_events never holds an occurrence with invented fields.
+// Graph sends a series master with every field and one sparse record per
+// occurrence, in any page order, and later delta rounds often send only one of
+// the two. Each view therefore keeps the master's fields in
+// calendar_series_template and each occurrence's series and instants in
+// calendar_series_instance. An occurrence reaches the event tables only while
+// its template is known, so calendar_events never holds invented fields, and
+// every master change rewrites the series' occurrences.
 //
-// An exception is a complete event of its own and never inherits from the
-// template. calendar_series_exception only remembers which master it belongs
-// to, because deleting a series sends one removal for the master and nothing
-// for its exceptions: the link, taken from the exception's own record, is how
-// that removal reaches them.
+// An exception is a complete event and never inherits from the template.
+// calendar_series_exception records its master, because deleting a series sends
+// one removal for the master and nothing for its exceptions.
 //
-// All three tables carry is_rebuild. A replacement scan fills the is_rebuild = 1
-// rows alone and promotes them with the event rows, so a scan never resolves
-// against a template from the snapshot it replaces.
+// A replacement scan writes only the is_rebuild = 1 rows and promotes them with
+// the event rows, so it never resolves against the replaced snapshot's
+// templates.
 
 const seriesGenerationFilterSQL = calendarScopeFilterSQL + ` AND is_rebuild = ?9`
 
@@ -149,7 +146,6 @@ ON CONFLICT (
 
 var seriesTables = []string{"calendar_series_template", "calendar_series_instance", "calendar_series_exception"}
 
-// isRebuild is the is_rebuild value of the series rows that belong to t.
 func (t eventTable) isRebuild() int64 {
 	if t == eventTableRebuild {
 		return 1
@@ -162,8 +158,6 @@ type seriesInstanceRow struct {
 	instance domaincalendar.SeriesInstance
 }
 
-// applySeriesMasterChange stores the series template and rewrites every
-// occurrence of the series that is already known.
 func applySeriesMasterChange(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -197,8 +191,6 @@ func applySeriesMasterChange(
 	return nil
 }
 
-// applySeriesInstanceChange records the occurrence and shows it when its
-// series template is known. Otherwise it stays hidden until the master arrives.
 func applySeriesInstanceChange(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -217,9 +209,6 @@ func applySeriesInstanceChange(
 	return storeSeriesOccurrence(ctx, tx, target, table, template, seriesInstanceRow{eventID: id, instance: instance})
 }
 
-// removeSeriesRecords drops what id owns as a series master, series occurrence
-// or series exception, and removes the occurrences and exceptions of the series
-// it was the master of.
 func removeSeriesRecords(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -245,7 +234,6 @@ func removeSeriesRecords(
 	return nil
 }
 
-// removeSeriesEvents removes the occurrences and exceptions of the series masterID.
 func removeSeriesEvents(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -273,7 +261,6 @@ func removeSeriesEvents(
 	return nil
 }
 
-// requireSeriesResolved fails when an occurrence of the generation has no series template.
 func requireSeriesResolved(ctx context.Context, tx *sql.Tx, target calendarTarget, table eventTable) error {
 	var orphaned bool
 	if err := tx.QueryRowContext(
@@ -294,7 +281,6 @@ func requireSeriesResolved(ctx context.Context, tx *sql.Tx, target calendarTarge
 	return nil
 }
 
-// promoteSeriesReplacement replaces the active series rows with the scan's rows.
 func promoteSeriesReplacement(ctx context.Context, tx *sql.Tx, target calendarTarget) error {
 	for _, table := range seriesTables {
 		if _, err := tx.ExecContext(
@@ -315,7 +301,6 @@ func promoteSeriesReplacement(ctx context.Context, tx *sql.Tx, target calendarTa
 	return nil
 }
 
-// clearSeriesRebuild discards a replacement scan's series rows.
 func clearSeriesRebuild(ctx context.Context, exec sqlExecutor, target calendarTarget) error {
 	for _, table := range seriesTables {
 		if _, err := exec.ExecContext(
@@ -462,9 +447,8 @@ func writeSeriesInstance(
 	return nil
 }
 
-// writeSeriesException remembers that the event id is an exception of the
-// series masterID, and drops the instance row of the occurrence it replaced so
-// a later change of the series template cannot overwrite the exception.
+// writeSeriesException drops the replaced occurrence's instance row, so a later
+// template change cannot overwrite the exception.
 func writeSeriesException(
 	ctx context.Context,
 	exec sqlExecutor,

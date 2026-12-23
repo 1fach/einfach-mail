@@ -1,10 +1,8 @@
 package calendar_test
 
-// rewindToSchema31SQL undoes migration 32: it rebuilds every calendar view
-// table without calendar_id, keeping the primary calendar's rows, and drops the
-// calendars table. Tests that rewind a cache to an older schema run it first,
-// because the older migrations create tables whose foreign keys name the view
-// key without calendar_id.
+// rewindToSchema31SQL undoes migration 32. Tests run it before rewinding
+// further, because older migrations create tables whose foreign keys name the
+// view key without calendar_id.
 const rewindToSchema31SQL = `
 CREATE TABLE calendar_view_sync_state_v32_bak AS SELECT account_id, range_start_seconds, range_start_nanoseconds, range_end_seconds, range_end_nanoseconds, local_start_julian_day, local_end_julian_day, delta_link, next_link, last_sync_seconds, last_sync_nanoseconds, replacement_active, write_sync_required FROM calendar_view_sync_state WHERE calendar_id = '';
 

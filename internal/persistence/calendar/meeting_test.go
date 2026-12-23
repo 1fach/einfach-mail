@@ -40,7 +40,6 @@ func notResponded() domainshared.Option[domaincalendar.ResponseStatus] {
 	return domainshared.Some(domaincalendar.ResponseNotResponded)
 }
 
-// invitationUpsert is a timed event organized by somebody else, with two attendees.
 func invitationUpsert(t *testing.T, id string, start time.Time) domaincalendar.DeltaChange {
 	t.Helper()
 	change := timedUpsert(t, id, "Synthetic invitation", start, start.Add(time.Hour))
@@ -94,8 +93,6 @@ func TestMeetingStateSurvivesSyncSparseDeltasAndReopen(t *testing.T) {
 		invitationUpsert(t, "invite", start),
 		timedUpsert(t, "plain", "Synthetic plain", start.Add(2*time.Hour), start.Add(3*time.Hour)),
 	))
-	// A sparse delta without the attendees key keeps them and the response; it
-	// only flips the cancellation.
 	var cancel domaincalendar.OccurrencePatch
 	cancel.SetIsCancelled(true)
 	commitPages(t, env, view, nextPage("2", domaincalendar.NewUpsertChange(eventIDOf(t, "invite"), cancel)))
@@ -126,7 +123,6 @@ func TestMeetingStateSurvivesSyncSparseDeltasAndReopen(t *testing.T) {
 	check(env.cache, true)
 	check(env.reopen(t), true)
 
-	// An explicit empty list clears the attendees and None clears the response.
 	var clear domaincalendar.OccurrencePatch
 	clear.SetAttendees(nil)
 	clear.SetMyResponse(domainshared.None[domaincalendar.ResponseStatus]())
@@ -170,7 +166,6 @@ func TestSeriesTemplateMeetingStateReachesItsInstancesButNotExceptions(t *testin
 		instanceChange(t, "occ-1", "master", start, start.Add(time.Hour)),
 		domaincalendar.NewUpsertChange(exception.ID(), excPatch),
 	))
-	// The master is cancelled later, which reaches the instance and not the exception.
 	var cancel domaincalendar.SeriesTemplatePatch
 	cancel.SetIsCancelled(true)
 	commitPages(t, env, view, finalPage("2", domaincalendar.NewSeriesMasterChange(eventIDOf(t, "master"), cancel)))
@@ -253,14 +248,13 @@ func TestPendingCreationKeepsItsAttendeesAcrossReopenAndConfirmsThem(t *testing.
 	if stage, err := reopened.StageEventCreation(ctx, creation); err != nil || stage != appcalendar.CreationExistingUnresolved {
 		t.Fatalf("restaging the same creation = (%v, %v)", stage, err)
 	}
-	// Another set of attendees is another operation.
 	other := applicationtest.Must(domaincalendar.RestoreEventCreation(creation.ID(), view,
 		applicationtest.Must(creation.Draft().WithAttendees([]domaincalendar.Attendee{ada}))))
 	if _, err := reopened.StageEventCreation(ctx, other); !errors.Is(err, appcalendar.ErrCreationAlreadyPending) {
 		t.Errorf("StageEventCreation(other attendees) error = %v, want ErrCreationAlreadyPending", err)
 	}
 
-	// The server reorders and enriches attendees; an event without them is not the creation.
+	// The server reorders and enriches attendees.
 	if err := reopened.CommitEventCreation(ctx, creation,
 		applicationtest.CreatedOccurrence(attendeeCreation(t, view, ada), "created")); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("CommitEventCreation(missing attendee) error = %v, want ErrCacheInvalidData", err)

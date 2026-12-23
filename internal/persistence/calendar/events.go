@@ -180,7 +180,6 @@ ON CONFLICT (
 	response_requested = excluded.response_requested,
 	is_cancelled = excluded.is_cancelled`
 
-// ListEvents returns cached events that overlap view.
 func (c *Cache) ListEvents(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -402,9 +401,8 @@ func deleteCalendarEventFrom(
 	return nil
 }
 
-// seriesMembershipColumnsSQL selects the series master of the event in table,
-// as an instance and as an exception. Both come from correlated subqueries on
-// the outer event row, whose generation is the one table holds.
+// seriesMembershipColumnsSQL correlates with the outer event row of table, so it
+// reads the same generation.
 func seriesMembershipColumnsSQL(table eventTable) string {
 	owner := func(seriesTable string) string {
 		return fmt.Sprintf(`(SELECT series.master_id FROM %[1]s AS series
@@ -517,9 +515,8 @@ func decodeCalendarEvent(raw rawCalendarEvent, view domaincalendar.ViewReference
 	return occ, nil
 }
 
-// setCachedSeriesMembership marks the patch with the series the cache links the
-// event to. An exception wins over a stale instance row of the same event,
-// because an exception is only ever recorded after the occurrence it replaced.
+// setCachedSeriesMembership lets an exception win over a stale instance row,
+// because an exception is only recorded after the occurrence it replaced.
 func setCachedSeriesMembership(patch *domaincalendar.OccurrencePatch, raw rawCalendarEvent) error {
 	switch {
 	case raw.exceptionMasterID.Valid:

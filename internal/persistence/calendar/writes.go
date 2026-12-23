@@ -29,7 +29,6 @@ const synchronizedViewPredicate = `(
 	)
 )`
 
-// AccountHasActiveReplacement reports whether any view of accountID has an incomplete replacement scan.
 func (c *Cache) AccountHasActiveReplacement(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -81,7 +80,6 @@ func (c *Cache) MarkCalendarWriteSyncRequired(ctx context.Context, view domainca
 	})
 }
 
-// markWriteSyncRequiredForAccount marks every synchronized view of the account for a sync.
 func markWriteSyncRequiredForAccount(ctx context.Context, exec sqlExecutor, accountID string) error {
 	if _, err := exec.ExecContext(
 		ctx,
@@ -95,7 +93,6 @@ func markWriteSyncRequiredForAccount(ctx context.Context, exec sqlExecutor, acco
 	return nil
 }
 
-// AccountHasCalendarWriteSyncRequired reports whether any view of accountID requires a sync after a write.
 func (c *Cache) AccountHasCalendarWriteSyncRequired(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -122,7 +119,6 @@ func (c *Cache) AccountHasCalendarWriteSyncRequired(
 	return required, nil
 }
 
-// CalendarWriteSyncRequiredViews lists every view of accountID that still needs a sync after an event write.
 func (c *Cache) CalendarWriteSyncRequiredViews(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -149,7 +145,6 @@ func (c *Cache) CalendarWriteSyncRequiredViews(
 	return views, nil
 }
 
-// ClearCalendarWriteSyncRequired clears every write recovery marker for accountID.
 func (c *Cache) ClearCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) error {
 	if err := c.checkAccount(accountID); err != nil {
 		return err
@@ -216,7 +211,7 @@ func (c *Cache) PendingEventCreation(
 	return readPendingEventCreation(ctx, db, accountID.Value())
 }
 
-// MarkEventCreationRejected records a definitive provider rejection of creation.
+// MarkEventCreationRejected is only for a definitive provider rejection.
 func (c *Cache) MarkEventCreationRejected(ctx context.Context, creation domaincalendar.EventCreation) error {
 	if _, err := c.checkPrimaryView(creation.View()); err != nil {
 		return err
@@ -252,7 +247,7 @@ func (c *Cache) MarkEventCreationRejected(ctx context.Context, creation domainca
 	})
 }
 
-// DiscardEventCreation removes the matching rejected creation.
+// DiscardEventCreation removes creation only once it is rejected.
 func (c *Cache) DiscardEventCreation(ctx context.Context, creation domaincalendar.EventCreation) error {
 	if _, err := c.checkPrimaryView(creation.View()); err != nil {
 		return err
@@ -330,10 +325,9 @@ func (c *Cache) CommitEventCreation(
 	})
 }
 
-// CommitRecurringEventCreation clears the matching creation marker and marks
-// every synchronized view for a sync, atomically. It stores no occurrence: the
-// provider's next delta round delivers the series' occurrences, so the cache
-// never holds an invented copy of the series master.
+// CommitRecurringEventCreation stores no occurrence, so the cache never holds an
+// invented copy of the series master. The next delta round delivers the
+// occurrences.
 func (c *Cache) CommitRecurringEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -391,7 +385,6 @@ func deletePendingCreation(
 	return nil
 }
 
-// CommitEventUpdate replaces every cached copy of a confirmed updated event and clears write markers.
 func (c *Cache) CommitEventUpdate(
 	ctx context.Context,
 	update domaincalendar.EventUpdate,
@@ -441,9 +434,8 @@ func (c *Cache) CommitEventUpdate(
 	})
 }
 
-// keepsSeriesMembership reports whether an update leaves the event in its series.
-// An edited occurrence of a series becomes an exception of the same series; a
-// one-off event stays one.
+// keepsSeriesMembership expects an edited series occurrence to become an
+// exception of the same series.
 func keepsSeriesMembership(source, updated domaincalendar.Occurrence) bool {
 	if !source.IsRecurring() {
 		return !updated.IsRecurring()
@@ -452,9 +444,6 @@ func keepsSeriesMembership(source, updated domaincalendar.Occurrence) bool {
 		updated.SeriesMasterID() == source.SeriesMasterID()
 }
 
-// deleteSeriesMembership drops the instance and exception rows of the event in
-// every cached view, so the event is no longer part of a series until a caller
-// links it again.
 func deleteSeriesMembership(
 	ctx context.Context,
 	exec sqlExecutor,
@@ -474,7 +463,7 @@ func deleteSeriesMembership(
 	return nil
 }
 
-// CommitEventDeletion removes every cached copy of a confirmed deleted event and clears write markers.
+// CommitEventDeletion must only run once the provider confirmed the deletion.
 func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.VersionedEvent) error {
 	sourceView := event.Occurrence().Reference()
 	sourceScope, err := c.checkPrimaryView(sourceView)
@@ -502,10 +491,8 @@ func (c *Cache) CommitEventDeletion(ctx context.Context, event domaincalendar.Ve
 	})
 }
 
-// CommitSeriesMasterUpdate stores a confirmed series update. A template update
-// rewrites the series' occurrences that are not exceptions in every cached view
-// that knows the series, and clears the write markers. A schedule update keeps
-// every synchronized view marked, so the next sync replaces the occurrences.
+// CommitSeriesMasterUpdate leaves exceptions untouched. A schedule update keeps
+// the views marked, so the next sync replaces the occurrences.
 func (c *Cache) CommitSeriesMasterUpdate(
 	ctx context.Context,
 	update domaincalendar.SeriesMasterUpdate,
@@ -538,9 +525,6 @@ func (c *Cache) CommitSeriesMasterUpdate(
 	})
 }
 
-// rewriteSeriesTemplates applies the master's subject and details to the
-// series template of every cached view that has one, which rewrites the
-// series' occurrences and leaves its exceptions untouched.
 func rewriteSeriesTemplates(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -572,8 +556,8 @@ func rewriteSeriesTemplates(
 	return nil
 }
 
-// CommitSeriesMasterDeletion removes the occurrences, exceptions, and template
-// of a confirmed deleted series from every cached view and clears write markers.
+// CommitSeriesMasterDeletion must only run once the provider confirmed the
+// deletion.
 func (c *Cache) CommitSeriesMasterDeletion(ctx context.Context, master domaincalendar.VersionedSeriesMaster) error {
 	sourceView := master.Master().Reference()
 	sourceScope, err := c.checkPrimaryView(sourceView)
@@ -599,7 +583,6 @@ func (c *Cache) CommitSeriesMasterDeletion(ctx context.Context, master domaincal
 	})
 }
 
-// cachedCalendarTargets returns a target for every cached view of the account.
 func cachedCalendarTargets(
 	ctx context.Context,
 	exec sqlExecutor,
@@ -866,7 +849,6 @@ func decodePendingDraft(
 	return draft, nil
 }
 
-// withStoredRecurrence restores the repeat rule of a pending recurring draft.
 func withStoredRecurrence(draft domaincalendar.EventDraft, encoded string) (domaincalendar.EventDraft, error) {
 	recurrence, err := decodeRecurrence(encoded)
 	if err != nil {
@@ -1011,8 +993,6 @@ func cachedCalendarScopes(
 	return calendarScopesWhere(ctx, exec, accountID, "")
 }
 
-// calendarScopesWhere lists the account's view scopes that satisfy the extra
-// SQL predicate, in chronological order.
 func calendarScopesWhere(
 	ctx context.Context,
 	exec sqlExecutor,
