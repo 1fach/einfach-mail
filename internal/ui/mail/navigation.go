@@ -2,10 +2,10 @@ package mail
 
 import (
 	"errors"
-	"fmt"
+	"slices"
 	"sort"
 
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -106,63 +106,36 @@ func orderedFolderTree(folders []domainmail.Folder) []folderNode {
 	return result
 }
 
-// BuildNavigation renders the Mail folder tree, primary compose action, and
-// folder management controls for the active navigation mode.
-func (v *View) BuildNavigation(mode components.NavigationMode) {
-	v.captureServices()
-	v.flushUpdates()
-
-	if mode == components.NavRail {
-		v.buildRailNavigation()
-		return
-	}
-	v.buildExpandedNavigation()
-}
-
-func (v *View) buildRailNavigation() {
-	ui.Column().Key("mail-rail-navigation").Style(style.Grow(1), style.Padding(theme.SpaceS, 0, theme.SpaceS, 0), style.Gap(theme.SpaceS)).Children(func() {
-		if v.mailCaps().Supports(domainaccount.MailActionSend) {
-			label := v.newMailLabel()
-			components.PaneAction(components.PaneActionSpec{
-				ID:       "new-mail-message",
-				Label:    label,
-				Icon:     icons.Compose,
-				IconOnly: true,
-				Disabled: v.syncStatus.isActive(),
-				Focus:    &v.newMailFocus,
-				OnClick:  v.openNewComposer,
-			})
-		}
-		ui.Spacer()
-	})
-}
-
-func (v *View) buildExpandedNavigation() {
-	p := theme.Of()
+// BuildNavigation builds the content of the sidebar: the primary compose action,
+// the folder management controls and the folder tree.
+func (v *View) BuildNavigation() {
+	v.attach()
+	caps := v.mailCaps()
 	ui.Column().Key("mail-folder-navigation").
-		Style(style.Grow(1), style.MinHeight(0), style.Padding(theme.SpaceS), style.Gap(theme.SpaceM)).
+		Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceS), s.Gap(theme.SpaceM)).
 		Children(func() {
-			if v.mailCaps().Supports(domainaccount.MailActionSend) {
+			if caps.Supports(domainaccount.MailActionSend) {
 				components.PaneAction(components.PaneActionSpec{
 					ID:       "new-mail-message",
-					Label:    v.newMailLabel(),
+					Label:    live(v, v.newMailLabel),
 					Icon:     icons.Compose,
-					Disabled: v.syncStatus.isActive(),
+					Disabled: live(v, v.syncStatusActive),
 					Focus:    &v.newMailFocus,
-					OnClick:  v.openNewComposer,
+					OnClick:  v.act(v.openNewComposer),
 				})
 			}
-			if v.mailCaps().Supports(domainaccount.MailActionCreateFolder) {
+			if caps.Supports(domainaccount.MailActionCreateFolder) {
 				v.buildCreateFolderButton()
 			}
-			v.buildFolderListSection(p)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if v.mailCaps().IsReadOnly() && v.canReviewMailWritePermission() {
+			v.buildFolderListSection()
+			if caps.IsReadOnly() && v.canReviewMailWritePermission() {
 				ui.Button("Review mail permissions…").Key("mail-review-permissions-nav").
-					OnClick(v.requestMailWritePermission)
+					OnClick(v.act(v.requestMailWritePermission))
 			}
 		})
 }
+
+func (v *View) syncStatusActive() bool { return v.syncStatus.isActive() }
 
 func (v *View) newMailLabel() string {
 	if v.pendingSend != nil {
@@ -172,18 +145,24 @@ func (v *View) newMailLabel() string {
 }
 
 func (v *View) buildCreateFolderButton() {
-	loading := v.folderCreate.status == folderMutPending
-	label := "New folder…"
-	if loading {
-		label = "Creating folder…"
+	creating := func() bool { return v.folderCreate.status == folderMutPending }
+	disabled := func() bool {
+		return creating() || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder)
 	}
-	disabled := loading || !v.accountWriteAllowed(domainaccount.MailActionCreateFolder)
-	btn := ui.Button(label).Key("mail-folder-create").
-		Disabled(disabled).
-		OnClick(v.openFolderCreateDialog)
-	if disabled && !loading {
-		btn.Tooltip(v.folderWriteUnavailableReason())
-	}
+	ui.Button(live(v, func() string {
+		if creating() {
+			return "Creating folder…"
+		}
+		return "New folder…"
+	})).Key("mail-folder-create").
+		Disabled(live(v, disabled)).
+		Tooltip(live(v, func() string {
+			if disabled() && !creating() {
+				return v.folderWriteUnavailableReason()
+			}
+			return ""
+		})).
+		OnClick(v.act(v.openFolderCreateDialog))
 }
 
 func (v *View) folderWriteUnavailableReason() string {
@@ -196,32 +175,44 @@ func (v *View) folderWriteUnavailableReason() string {
 	return "Folder changes are unavailable."
 }
 
-func (v *View) buildFolderListSection(p theme.Palette) {
+func (v *View) buildFolderListSection() {
+	p := theme.Of()
+	rows := ui.NewMemoFunc(live(v, v.folderRows), slices.Equal[[]folderRow])
 	ui.Column().Key("mail-folders").
 		Role(ui.RoleGroup).
 		Label("Mail folders").
-		Style(style.Grow(1), style.MinHeight(0), style.Gap(theme.SpaceXS)).
+		Style(s.Grow(1), s.MinHeight(0), s.Gap(theme.SpaceXS)).
 		Children(func() {
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text("Folders").
-				Style(style.FontSize(theme.Caption()), style.FontWeight(style.Bold), style.TextColor(p.TextMuted), style.Padding(0, theme.SpaceS, 0, theme.SpaceS))
-			ui.ScrollView().Key("mail-folder-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-				ui.Column().Key("mail-folder-list").Style(style.Gap(theme.SpaceXXS)).Children(func() {
-					nodes := orderedFolderTree(v.folders)
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if len(nodes) == 0 {
-						// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(v.emptyFoldersStatusText()).
+				Style(s.FontSize(theme.Caption), s.FontWeight(s.Bold), s.TextColor(p.TextMuted), s.Padding(0, theme.SpaceS, 0, theme.SpaceS))
+			ui.ScrollView().Key("mail-folder-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Key("mail-folder-list").Style(s.Gap(theme.SpaceXXS)).Children(func() {
+					ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+						ui.Text(live(v, v.emptyFoldersStatusText)).
 							Role(ui.RoleStatus).
-							Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted), style.Padding(theme.SpaceS, theme.SpaceM))
-						return
-					}
-					for _, node := range nodes {
-						v.buildFolderRow(node)
-					}
+							Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceM))
+					})
+					ui.For(rows, func(row folderRow) domainmail.FolderReference { return row.ref }, v.buildFolderRow)
 				})
 			})
 		})
+}
+
+// folderRow is what a row of the folder tree is made from. What changes about
+// its folder is read in bindings, so the row keeps the focus.
+type folderRow struct {
+	ref   domainmail.FolderReference
+	kind  domainshared.Option[domainmail.FolderKind]
+	depth int
+}
+
+func (v *View) folderRows() []folderRow {
+	nodes := orderedFolderTree(v.folders)
+	rows := make([]folderRow, len(nodes))
+	for i, node := range nodes {
+		rows[i] = folderRow{ref: node.folder.Reference(), kind: node.folder.Kind(), depth: node.depth}
+	}
+	return rows
 }
 
 func (v *View) emptyFoldersStatusText() string {
@@ -235,60 +226,58 @@ func (v *View) emptyFoldersStatusText() string {
 	}
 }
 
-func (v *View) buildFolderRow(node folderNode) {
-	folder := node.folder
-	ref := folder.Reference()
+func (v *View) buildFolderRow(row folderRow) {
+	ref := row.ref
 	idStr := ref.FolderID().Value()
-	selected := v.selectedFolder != nil && *v.selectedFolder == ref
-	unread := 0
-	if count, ok := folder.UnreadCount().Get(); ok {
-		unread = int(count)
-	}
-	unavailable := ""
-	if v.messageUpdateInProgress() {
-		unavailable = "Wait for the current mail update to finish."
-	}
+	folder := v.lastFolder(ref)
+	hasActions := func() bool { return v.folderMenuActions(folder()).any() }
 
-	actions := v.folderMenuActions(folder)
-	p := theme.Of()
-
-	row := ui.Row().Key("folder-row-"+idStr).Style(style.Align(style.Center), style.Gap(theme.SpaceXXS))
-	if node.depth > 0 {
-		// TODO(mygo 1.0): .PaddingLeft is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		row.PaddingLeft(float32(node.depth) * theme.SpaceM)
-	}
-	row.Children(func() {
-		item := components.NavItem(components.NavItemSpec{
+	el := ui.Row().Key("folder-row-"+idStr).
+		Style(s.Align(s.Center), s.Gap(theme.SpaceXXS), s.Padding(0, 0, 0, float32(row.depth)*theme.SpaceM))
+	el.Children(func() {
+		components.NavItem(components.NavItemSpec{
 			ID:          "folder-" + idStr,
-			Label:       folder.DisplayName(),
-			Icon:        iconForFolder(folder.Kind()),
-			IconColor:   folderHue(p, folder.Kind()),
+			Label:       live(v, func() string { return folder().DisplayName() }),
+			Icon:        iconForFolder(row.kind),
+			IconColor:   folderHue(theme.Of(), row.kind),
 			Destination: true,
-			Selected:    selected,
-			UnreadCount: unread,
-			Unavailable: unavailable,
-			Focus:       v.folderFocus.Handle(ref.FolderID()),
-			OnClick:     func() { v.selectFolder(ref) },
-		})
-		// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-		item.Grow(1).MinWidth(0)
-
-		if actions.any() {
-			v.buildFolderOptionsButton(folder, actions)
-		}
+			Selected:    live(v, func() bool { return v.selectedFolder != nil && *v.selectedFolder == ref }),
+			UnreadCount: live(v, func() int {
+				count, _ := folder().UnreadCount().Get()
+				return int(count)
+			}),
+			Unavailable: live(v, func() string {
+				if v.messageUpdateInProgress() {
+					return "Wait for the current mail update to finish."
+				}
+				return ""
+			}),
+			Focus:   v.folderFocus.Target(ref.FolderID()),
+			OnClick: v.act(func() { v.selectFolder(ref) }),
+		}).Style(s.Grow(1), s.MinWidth(0))
+		v.show(hasActions, func() { v.buildFolderOptionsButton(idStr, folder) })
 	})
-	if actions.any() {
-		// The menu's commands that act on the folder on screen need it picked,
-		// so the right-click menu picks the folder as it opens, then lists the
-		// same items as Options.
-		row.PopoverMenu(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuOptions())
+	// The menu's commands that act on the folder on screen need it picked, so the
+	// right-click menu picks the folder as it opens, then lists the same items as
+	// Options.
+	el.PopoverMenu(components.GlassMenu(v.pickingFolderMenu(folder)))
+}
+
+// lastFolder returns a function giving the folder of ref as it is now, or as it
+// was last while its row goes.
+func (v *View) lastFolder(ref domainmail.FolderReference) func() domainmail.Folder {
+	var last domainmail.Folder
+	return func() domainmail.Folder {
+		if folder, ok := v.folderByReference(ref); ok {
+			last = folder
+		}
+		return last
 	}
 }
 
 // folderHue is the folder's icon color: a built-in folder has its own hue and a
 // custom folder the neutral one.
-func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind]) style.Color {
+func folderHue(p theme.Palette, kind domainshared.Option[domainmail.FolderKind]) s.Color {
 	k, ok := kind.Get()
 	if !ok {
 		return p.Folder.Custom
@@ -389,8 +378,8 @@ type folderMenuState struct {
 	rename, move, empty, emptyDeleted, markRead, delete bool
 }
 
-func (s folderMenuState) any() bool {
-	return s.rename || s.move || s.empty || s.emptyDeleted || s.markRead || s.delete
+func (a folderMenuState) any() bool {
+	return a.rename || a.move || a.empty || a.emptyDeleted || a.markRead || a.delete
 }
 
 // folderMenuState gates each item the folder offers by the account's write
@@ -410,34 +399,45 @@ func (v *View) folderMenuState(folder domainmail.Folder, actions folderMenuActio
 	}
 }
 
-func (v *View) buildFolderOptionsButton(folder domainmail.Folder, actions folderMenuActions) {
-	idStr := folder.Reference().FolderID().Value()
-	// The button is disabled while no item could run, but a folder that is
-	// not on screen still opens its menu, which picks the folder as it opens.
-	disabled := v.messageUpdateInProgress() || !v.folderMenuState(folder, actions, true).any()
-	btn := ui.Button("").Key("mail-folder-options-" + idStr).
-		Label("Options for " + folder.DisplayName()).
-		Tooltip("Options for " + folder.DisplayName()).
-		Disabled(disabled).
-		Style(style.Padding(0, theme.SpaceXS, 0, theme.SpaceXS)).
+func (v *View) buildFolderOptionsButton(idStr string, folder func() domainmail.Folder) {
+	label := live(v, func() string { return "Options for " + folder().DisplayName() })
+	ui.Button("").Key("mail-folder-options-" + idStr).
+		Label(label).
+		Tooltip(label).
+		// The button is disabled while no item could run, but a folder that is
+		// not on screen still opens its menu, which picks the folder as it opens.
+		Disabled(live(v, func() bool {
+			f := folder()
+			return v.messageUpdateInProgress() || !v.folderMenuState(f, v.folderMenuActions(f), true).any()
+		})).
+		Style(s.Padding(0, theme.SpaceXS, 0, theme.SpaceXS)).
 		Children(func() {
-			ui.Icon(icons.More).Style(style.FontSize(theme.Body()))
-		})
-	if disabled {
-		return
-	}
-	btn.PopoverMenuButton(func(m *ui.Menu) { v.buildPickingFolderMenu(m, folder, actions) }, components.GlassMenuButtonOptions())
+			ui.Icon(icons.More).Style(s.FontSize(theme.Body))
+		}).
+		PopoverMenuButton(components.GlassMenu(v.pickingFolderMenu(folder)))
 }
 
-// buildPickingFolderMenu picks the folder as its menu opens, the right-click
-// menu's and the Options button's alike, because Mark all as read and Empty
-// Deleted Items act on the folder on screen. Picking is a no-op while a mail
-// update runs, and the items then wait, with the reason, as they always do.
-func (v *View) buildPickingFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
-	if ref := folder.Reference(); v.selectedFolder == nil || *v.selectedFolder != ref {
-		v.selectFolder(ref)
+// pickingFolderMenu returns the menu of a folder, which picks the folder as it
+// opens, the right-click menu and the Options button alike, because Mark all as
+// read and Empty Deleted Items act on the folder on screen. No folder is picked
+// while a mail update runs, and the items then wait, with the reason, as they
+// always do. The menu is built in a binding, so it posts the pick.
+func (v *View) pickingFolderMenu(folder func() domainmail.Folder) func(m *ui.Menu) {
+	window := ui.Current()
+	return func(m *ui.Menu) {
+		v.rev.Follow()
+		f := folder()
+		if ref := f.Reference(); v.canPickFolder(ref) {
+			window.Post(v.act(func() { v.selectFolder(ref) }))
+		}
+		v.buildFolderMenu(m, f, v.folderMenuActions(f))
 	}
-	v.buildFolderMenu(m, folder, actions)
+}
+
+// canPickFolder reports whether selectFolder would show another folder, ref.
+func (v *View) canPickFolder(ref domainmail.FolderReference) bool {
+	return v.workflow != nil && !v.messageUpdateInProgress() &&
+		(v.selectedFolder == nil || *v.selectedFolder != ref)
 }
 
 // buildFolderMenu fills the menu of a folder, the Options button's and the
@@ -446,36 +446,33 @@ func (v *View) buildPickingFolderMenu(m *ui.Menu, folder domainmail.Folder, acti
 func (v *View) buildFolderMenu(m *ui.Menu, folder domainmail.Folder, actions folderMenuActions) {
 	allowed := v.folderMenuState(folder, actions, false)
 
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if actions.rename && m.Item("Rename…").Disabled(!allowed.rename).Chosen() {
-		v.openFolderRenameDialog(folder)
+	if actions.rename {
+		m.Item("Rename…").Disabled(!allowed.rename).OnClick(v.act(func() { v.openFolderRenameDialog(folder) }))
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if actions.move && m.Item("Move…").Disabled(!allowed.move).Chosen() {
-		v.openFolderMoveDialog(folder)
+	if actions.move {
+		m.Item("Move…").Disabled(!allowed.move).OnClick(v.act(func() { v.openFolderMoveDialog(folder) }))
 	}
 	if actions.markRead {
-		v.addMarkAllReadItem(m, allowed.markRead)
+		v.addMarkAllReadItem(m, folder.Reference(), allowed.markRead)
 	}
 	if (actions.rename || actions.move || actions.markRead) && (actions.empty || actions.emptyDeleted || actions.delete) {
 		m.Separator()
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if actions.empty && m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).Chosen() {
-		v.openEmptyFolderDialog(folder)
+	if actions.empty {
+		m.Item(emptyFolderMenuLabel).Disabled(!allowed.empty).OnClick(v.act(func() { v.openEmptyFolderDialog(folder) }))
 	}
 	if actions.emptyDeleted {
-		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted)
+		item := m.Item(emptyDeletedMenuLabel).Danger().Disabled(!allowed.emptyDeleted).OnClick(v.act(func() {
+			if v.emptyDeletedAllowed() {
+				v.emptyDeleted.confirmOpen = true
+			}
+		}))
 		if !allowed.emptyDeleted {
 			item.Tooltip(v.emptyDeletedUnavailableReason())
 		}
-		if item.Chosen() {
-			v.emptyDeleted.confirmOpen = true
-		}
 	}
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if actions.delete && m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).Chosen() {
-		v.openFolderDeleteDialog(folder)
+	if actions.delete {
+		m.Item(folderDeleteMenuLabel).Danger().Disabled(!allowed.delete).OnClick(v.act(func() { v.openFolderDeleteDialog(folder) }))
 	}
 }
 
@@ -485,6 +482,7 @@ func (v *View) openFolderCreateDialog() {
 	}
 	v.folderCreate = folderCreateDialogState{
 		open:        true,
+		input:       v.folderCreate.input,
 		parentIndex: 0,
 		status:      folderMutReady,
 		session:     v.folderCreate.session + 1,
@@ -499,6 +497,7 @@ func (v *View) openFolderRenameDialog(folder domainmail.Folder) {
 		open:    true,
 		folder:  folder.Reference(),
 		name:    folder.DisplayName(),
+		input:   v.folderRename.input,
 		status:  folderMutReady,
 		session: v.folderRename.session + 1,
 	}
@@ -768,227 +767,264 @@ func closeLabel(pending bool) string {
 	return "Cancel"
 }
 
+func (v *View) folderCreatePending() bool { return v.folderCreate.status == folderMutPending }
+
 func (v *View) buildFolderCreateModal() {
-	if !v.folderCreate.open {
-		return
-	}
-	parentOptions := make([]string, 0, len(v.folders)+1)
-	parentOptions = append(parentOptions, "Mailbox root")
-	for _, f := range v.folders {
-		parentOptions = append(parentOptions, f.DisplayName())
-	}
-	if v.folderCreate.parentIndex < 0 || v.folderCreate.parentIndex >= len(parentOptions) {
-		v.folderCreate.parentIndex = 0
-	}
-	selectedParent := parentOptions[v.folderCreate.parentIndex]
-	pending := v.folderCreate.status == folderMutPending
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep v.folderCreate.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	modal := ui.Modal(&v.folderCreate.open, func() {
-		ui.Text("Create folder").Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(2)
+	v.dialog("mail-folder-create-modal", func() bool { return v.folderCreate.open }, func() {
+		// A request in flight keeps the dialog open.
+		v.folderCreate.open = v.folderCreatePending()
+	}, func() {
+		pending := live(v, v.folderCreatePending)
+		dialogHeading("Create folder")
 		ui.Form(func() {
-			ui.Field("Folder name", func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.folderCreate.name in a *ui.Signal and pass it
-				ui.TextInput(&v.folderCreate.name).
-					OnSubmit(func() {
-						v.submitFolderCreate()
-					}).Key(fmt.Sprintf("mail-folder-create-name-%d", v.folderCreate.session)).
-					Label("Folder name").
-					AutoFocus().
-					Disabled(pending)
-
+			v.buildFolderNameField("mail-folder-create-name", v.folderCreate.input, pending, v.submitFolderCreate, func(name string) {
+				v.folderCreate.name = name
 			})
-			ui.Field("Parent folder", func() {
-				// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep selectedParent in a *ui.Signal and pass it
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Select(&selectedParent, parentOptions).Key("mail-folder-create-parent").
-					Label("Parent folder").
-					Disabled(pending).
-					Changed() {
-					for i, opt := range parentOptions {
-						if opt == selectedParent {
-							v.folderCreate.parentIndex = i
-							break
-						}
-					}
-				}
-			})
+			ui.Field("Parent folder", func() { v.buildFolderParentSelect(pending) })
 		}).Key("mail-folder-create-form")
 
-		v.buildFolderDialogStatus("mail-folder-create-feedback", v.folderCreate.status, v.folderCreate.errMessage, "Creating folder…")
-		ui.Row().Style(style.Gap(theme.SpaceS), style.Justify(style.End)).Children(func() {
+		v.buildFolderDialogStatus("mail-folder-create-feedback", func() folderDialogStatus {
+			return folderDialogStatus{v.folderCreate.status, v.folderCreate.errMessage, "Creating folder…"}
+		})
+		dialogButtons(func() {
 			ui.Button("Cancel").Key("mail-folder-create-cancel").
 				Disabled(pending).
-				OnClick(func() { v.folderCreate.open = false })
-			submitLabel := "Create"
-			if pending {
-				submitLabel = "Creating…"
-			}
-			ui.PrimaryButton(submitLabel).Key("mail-folder-create-submit").
+				OnClick(v.act(func() { v.folderCreate.open = false }))
+			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Creating…", "Create") }).
+				Key("mail-folder-create-submit").
 				Disabled(pending).
-				OnClick(v.submitFolderCreate)
+				OnClick(v.act(v.submitFolderCreate))
 		})
-	}).Key("mail-folder-create-modal")
+	})
+}
 
-	// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
-	if modal.Dismissed() && pending {
-		v.folderCreate.open = true
+// pendingLabel is the label of a button whose request may be in flight.
+func pendingLabel(pending bool, busy, idle string) string {
+	if pending {
+		return busy
 	}
+	return idle
+}
+
+// buildFolderNameField builds the name field of a folder dialog. store keeps
+// what the user types.
+func (v *View) buildFolderNameField(id string, input *ui.Signal[string], pending func() bool, submit func(), store func(string)) {
+	ui.Field("Folder name", func() {
+		ui.TextInput(input).
+			OnChange(v.act(func() { store(input.Peek()) })).
+			OnSubmit(v.act(submit)).
+			Key(id).
+			Label("Folder name").
+			AutoFocus().
+			Disabled(pending)
+	})
+}
+
+// buildFolderParentSelect offers the mailbox root and every folder as the parent
+// of a new folder. A choice is kept by its place in v.folders.
+func (v *View) buildFolderParentSelect(pending func() bool) {
+	options := func() []string {
+		names := make([]string, 0, len(v.folders)+1)
+		names = append(names, "Mailbox root")
+		for _, f := range v.folders {
+			names = append(names, f.DisplayName())
+		}
+		return names
+	}
+	current := func() string {
+		names := options()
+		if i := v.folderCreate.parentIndex; i >= 0 && i < len(names) {
+			return names[i]
+		}
+		return names[0]
+	}
+	selected := ui.NewSignal("")
+	ui.Watch(live(v, current), func(name, _ string) { selected.Set(name) })
+	ui.Select(selected, live(v, options)).Key("mail-folder-create-parent").
+		Label("Parent folder").
+		Disabled(pending).
+		OnChange(v.act(func() {
+			v.folderCreate.parentIndex = max(slices.Index(options(), selected.Peek()), 0)
+		}))
 }
 
 func (v *View) buildFolderRenameModal() {
-	if !v.folderRename.open {
-		return
-	}
-	pending := v.folderRename.status == folderMutPending
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep v.folderRename.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	ui.Modal(&v.folderRename.open, func() {
-		ui.Text("Rename folder").Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(2)
+	closeDialog := func() { v.folderRename.open = false }
+	v.dialog("mail-folder-rename-modal", func() bool { return v.folderRename.open }, closeDialog, func() {
+		pending := live(v, func() bool { return v.folderRename.status == folderMutPending })
+		dialogHeading("Rename folder")
 		ui.Form(func() {
-			ui.Field("Folder name", func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v.folderRename.name in a *ui.Signal and pass it
-				ui.TextInput(&v.folderRename.name).
-					OnSubmit(func() {
-						v.submitFolderRename()
-					}).Key(fmt.Sprintf("mail-folder-rename-name-%d", v.folderRename.session)).
-					Label("Folder name").
-					AutoFocus().
-					Disabled(pending)
-
+			v.buildFolderNameField("mail-folder-rename-name", v.folderRename.input, pending, v.submitFolderRename, func(name string) {
+				v.folderRename.name = name
 			})
 		}).Key("mail-folder-rename-form")
 
-		v.buildFolderDialogStatus("mail-folder-rename-feedback", v.folderRename.status, v.folderRename.errMessage,
-			"Renaming folder… Closing this dialog will not cancel the request.")
-		ui.Row().Style(style.Gap(theme.SpaceS), style.Justify(style.End)).Children(func() {
-			ui.Button(closeLabel(pending)).Key("mail-folder-rename-cancel").
-				OnClick(func() { v.folderRename.open = false })
-			submitLabel := "Rename"
-			if pending {
-				submitLabel = "Renaming…"
+		v.buildFolderDialogStatus("mail-folder-rename-feedback", func() folderDialogStatus {
+			return folderDialogStatus{
+				v.folderRename.status, v.folderRename.errMessage,
+				"Renaming folder… Closing this dialog will not cancel the request.",
 			}
-			ui.PrimaryButton(submitLabel).Key("mail-folder-rename-submit").
-				Disabled(pending).
-				OnClick(v.submitFolderRename)
 		})
-	}).Key("mail-folder-rename-modal")
-
+		dialogButtons(func() {
+			ui.Button(func() string { return closeLabel(pending()) }).Key("mail-folder-rename-cancel").
+				OnClick(v.act(closeDialog))
+			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Renaming…", "Rename") }).
+				Key("mail-folder-rename-submit").
+				Disabled(pending).
+				OnClick(v.act(v.submitFolderRename))
+		})
+	})
 }
 
 func (v *View) buildFolderMoveModal() {
-	if !v.folderMove.open {
-		return
-	}
-	pending := v.folderMove.status == folderMutPending
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep v.folderMove.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	ui.Modal(&v.folderMove.open, func() {
-		ui.Text("Move folder").Style(style.FontSize(theme.Subtitle()), style.FontWeight(style.Bold)).Role(ui.RoleHeading).Level(2)
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch v.folderMove.status {
-		case folderMutLoading:
-			components.InfoBar(components.InfoBarSpec{
+	closeDialog := func() { v.folderMove.open = false }
+	v.dialog("mail-folder-move-modal", func() bool { return v.folderMove.open }, closeDialog, func() {
+		pending := live(v, func() bool { return v.folderMove.status == folderMutPending })
+		dialogHeading("Move folder")
+		v.notice(func() (components.InfoBarSpec, bool) {
+			return components.InfoBarSpec{
 				ID:      "mail-folder-move-loading",
 				Tone:    theme.ToneInfo,
 				Message: "Loading available folders…",
-			})
-		case folderMutEmpty:
-			components.InfoBar(components.InfoBarSpec{
+			}, v.folderMove.status == folderMutLoading
+		})
+		v.notice(func() (components.InfoBarSpec, bool) {
+			return components.InfoBarSpec{
 				ID:      "mail-folder-move-empty",
 				Tone:    theme.ToneWarning,
 				Message: "No available destination folders.",
 				Alert:   true,
-			})
-		case folderMutReady, folderMutPending, folderMutFailed:
-			if len(v.folderMove.candidates) > 0 {
-				ui.Text("Destination folder").Style(style.FontWeight(style.Bold))
-				ui.ScrollView().Key("mail-folder-move-scroll").Style(style.MaxHeight(240)).Children(func() {
-					components.ListBox(components.ListBoxSpec{
-						ID:    "mail-folder-move-destinations",
-						Label: "Destination folder",
-						OnNavigate: func(move components.ListNavigation) {
-							if target, ok := move.Target(v.folderMove.selectedIdx, len(v.folderMove.candidates)); ok {
-								v.folderMove.selectedIdx = target
-								v.folderMove.destinationFocus.Focus(v.folderMove.candidates[target].Reference().FolderID())
-							}
-						},
-					}, func() {
-						for i, cand := range v.folderMove.candidates {
-							idx := i
-							fID := cand.Reference().FolderID()
-							components.ListOption(components.ListOptionSpec{
-								ID:       fID.Value(),
-								Label:    cand.DisplayName(),
-								Index:    idx,
-								Count:    len(v.folderMove.candidates),
-								Selected: idx == v.folderMove.selectedIdx,
-								TabStop:  idx == v.folderMove.selectedIdx || (v.folderMove.selectedIdx == components.NoSelection && idx == 0),
-								Focus:    v.folderMove.destinationFocus.Handle(fID),
-								OnActivate: func() {
-									v.folderMove.selectedIdx = idx
-								},
-							}, func() {
-								ui.Text(cand.DisplayName()).Style(style.SingleLine(true))
-							})
-						}
-					})
-				})
-			}
-			v.buildFolderDialogStatus("mail-folder-move-feedback", v.folderMove.status, v.folderMove.errMessage,
-				"Moving folder… Closing this dialog will not cancel the request.")
-		default:
-			v.buildFolderDialogStatus("mail-folder-move-feedback", v.folderMove.status, v.folderMove.errMessage, "")
-		}
-		ui.Row().Style(style.Gap(theme.SpaceS), style.Justify(style.End)).Children(func() {
-			ui.Button(closeLabel(pending)).Key("mail-folder-move-cancel").
-				OnClick(func() { v.folderMove.open = false })
-			submitLabel := "Move"
-			if pending {
-				submitLabel = "Moving…"
-			}
-			canSubmit := v.folderMove.status == folderMutReady &&
-				v.folderMove.selectedIdx >= 0 &&
-				v.folderMove.selectedIdx < len(v.folderMove.candidates)
-			ui.PrimaryButton(submitLabel).Key("mail-folder-move-submit").
-				Disabled(!canSubmit).
-				OnClick(v.submitFolderMove)
+			}, v.folderMove.status == folderMutEmpty
 		})
-	}).Key("mail-folder-move-modal")
-
+		v.show(v.folderMoveCandidatesVisible, v.buildFolderMoveCandidates)
+		v.buildFolderDialogStatus("mail-folder-move-feedback", func() folderDialogStatus {
+			return folderDialogStatus{
+				v.folderMove.status, v.folderMove.errMessage,
+				"Moving folder… Closing this dialog will not cancel the request.",
+			}
+		})
+		dialogButtons(func() {
+			ui.Button(func() string { return closeLabel(pending()) }).Key("mail-folder-move-cancel").
+				OnClick(v.act(closeDialog))
+			ui.PrimaryButton(func() string { return pendingLabel(pending(), "Moving…", "Move") }).
+				Key("mail-folder-move-submit").
+				Disabled(live(v, func() bool {
+					return v.folderMove.status != folderMutReady ||
+						v.folderMove.selectedIdx < 0 ||
+						v.folderMove.selectedIdx >= len(v.folderMove.candidates)
+				})).
+				OnClick(v.act(v.submitFolderMove))
+		})
+	})
 }
 
-func (v *View) buildFolderDialogStatus(
+func (v *View) folderMoveCandidatesVisible() bool {
+	switch v.folderMove.status {
+	case folderMutReady, folderMutPending, folderMutFailed:
+		return len(v.folderMove.candidates) > 0
+	default:
+		return false
+	}
+}
 
-	id string,
-	status folderMutationKind,
-	errMessage, pendingMsg string,
-) {
-	switch status {
-	case folderMutPending:
-		components.InfoBar(components.InfoBarSpec{
-			ID:      id,
-			Tone:    theme.ToneInfo,
-			Message: pendingMsg,
+func (v *View) buildFolderMoveCandidates() {
+	ui.Text("Destination folder").Style(s.FontWeight(s.Bold))
+	v.buildDestinationList(destinationList{
+		id:    "mail-folder-move-destinations",
+		label: "Destination folder",
+		options: func() []folderDestination {
+			dests := make([]folderDestination, len(v.folderMove.candidates))
+			for i, c := range v.folderMove.candidates {
+				dests[i] = folderDestination{ref: c.Reference(), label: c.DisplayName()}
+			}
+			return dests
+		},
+		selected: func() int { return v.folderMove.selectedIdx },
+		choose:   func(i int) { v.folderMove.selectedIdx = i },
+		focus:    func() *components.FocusGroup[domainshared.FolderID] { return &v.folderMove.destinationFocus },
+	})
+}
+
+// destinationList is a list of folders to choose one from in a dialog.
+type destinationList struct {
+	id, label string
+	options   func() []folderDestination
+	selected  func() int
+	choose    func(i int)
+	focus     func() *components.FocusGroup[domainshared.FolderID]
+}
+
+// buildDestinationList builds the list. The arrow keys choose as they move.
+func (v *View) buildDestinationList(list destinationList) {
+	options := ui.NewMemoFunc(live(v, list.options), slices.Equal[[]folderDestination])
+	place := func(ref domainmail.FolderReference) int {
+		return slices.IndexFunc(options.Get(), func(d folderDestination) bool { return d.ref == ref })
+	}
+	navigate := func(move components.ListNavigation) {
+		dests := options.Peek()
+		if target, ok := move.Target(list.selected(), len(dests)); ok {
+			list.choose(target)
+			list.focus().Focus(dests[target].ref.FolderID())
+		}
+	}
+	pr := v.surface
+	ui.ScrollView().Key(list.id + "-scroll").Style(s.MaxHeight(240)).Children(func() {
+		components.ListBox(components.ListBoxSpec{
+			ID:    list.id,
+			Label: list.label,
+			OnNavigate: func(move components.ListNavigation) {
+				v.commit(func() { v.runOn(pr, func() { navigate(move) }) })
+			},
+		}, func() {
+			ui.For(options, func(d folderDestination) domainmail.FolderReference { return d.ref }, func(d folderDestination) {
+				index := func() int { return place(d.ref) }
+				selected := live(v, func() bool { return index() == list.selected() })
+				components.ListOption(components.ListOptionSpec{
+					ID:       d.ref.FolderID().Value(),
+					Label:    components.Fixed(d.label),
+					Index:    index,
+					Count:    func() int { return len(options.Get()) },
+					Selected: selected,
+					TabStop: live(v, func() bool {
+						return selected() || (list.selected() == components.NoSelection && index() == 0)
+					}),
+					Focus:      list.focus().Target(d.ref.FolderID()),
+					OnActivate: v.act(func() { list.choose(place(d.ref)) }),
+				}, func() {
+					ui.Text(d.label).Style(s.SingleLine(true))
+				})
+			})
 		})
-	case folderMutFailed, folderMutNeedsSync, folderMutOutcomeUnknown, folderMutStaleHierarchy:
-		if errMessage != "" {
+	})
+}
+
+// folderDialogStatus is what a folder dialog says about its request.
+type folderDialogStatus struct {
+	status                 folderMutationKind
+	errMessage, pendingMsg string
+}
+
+func (v *View) buildFolderDialogStatus(id string, read func() folderDialogStatus) {
+	v.notice(func() (components.InfoBarSpec, bool) {
+		st := read()
+		switch st.status {
+		case folderMutPending:
+			return components.InfoBarSpec{ID: id, Tone: theme.ToneInfo, Message: st.pendingMsg}, true
+		case folderMutFailed, folderMutNeedsSync, folderMutOutcomeUnknown, folderMutStaleHierarchy:
 			spec := components.InfoBarSpec{
 				ID:              id,
 				Tone:            theme.ToneError,
-				Message:         errMessage,
+				Message:         st.errMessage,
 				Alert:           true,
-				AccessibleLabel: errMessage,
+				AccessibleLabel: st.errMessage,
 			}
 			if v.folderFeedbackPerm {
 				spec.ActionLabel = "Review permissions…"
 				spec.OnAction = v.requestMailWritePermission
 			}
-			components.InfoBar(spec)
+			return spec, st.errMessage != ""
+		default:
+			return components.InfoBarSpec{}, false
 		}
-	}
+	})
 }

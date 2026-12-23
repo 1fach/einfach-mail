@@ -91,19 +91,18 @@ func messageCount(n int) string {
 // buildEmptyDeletedDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the messages.
 func (v *View) buildEmptyDeletedDialog() {
-	if !v.emptyDeleted.confirmOpen {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.emptyDeleted.confirmOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialogWith(&v.emptyDeleted.confirmOpen, emptyDeletedTitle, v.emptyDeletedConfirmText(),
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: emptyDeletedConfirmLabel, Destructive: true}) {
-	case 1:
-		if v.selectedFolder != nil {
-			v.startEmptyDeleted(*v.selectedFolder)
-		}
-	}
+	v.alert(
+		func() bool { return v.emptyDeleted.confirmOpen },
+		func() { v.emptyDeleted.confirmOpen = false },
+		components.Fixed(emptyDeletedTitle), v.emptyDeletedConfirmText,
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: emptyDeletedConfirmLabel, Destructive: true, OnClick: v.act(func() {
+			v.emptyDeleted.confirmOpen = false
+			if v.selectedFolder != nil {
+				v.startEmptyDeleted(*v.selectedFolder)
+			}
+		})},
+	)
 }
 
 func (v *View) startEmptyDeleted(folder domainmail.FolderReference) {
@@ -219,18 +218,15 @@ func (v *View) emptyDeletedNoticeVisible() bool {
 	return v.emptyDeleted.notice.kind != writeIdle && !v.emptyDeleted.notice.announced && v.selectedFolder != nil && v.emptyDeleted.notice.folder == *v.selectedFolder
 }
 
-func (v *View) buildEmptyDeletedNotice() {
-	if !v.emptyDeletedNoticeVisible() {
-		return
-	}
+func (v *View) emptyDeletedFeedback() (components.InfoBarSpec, bool) {
 	n := v.emptyDeleted.notice
-	components.InfoBar(components.InfoBarSpec{
+	return components.InfoBarSpec{
 		ID:              "mail-empty-deleted-feedback",
 		Tone:            n.tone,
 		Message:         n.message,
 		Alert:           n.alert,
 		AccessibleLabel: n.message,
-	})
+	}, v.emptyDeletedNoticeVisible()
 }
 
 // retireEmptyDeletedNotice runs after a sync that completed every folder

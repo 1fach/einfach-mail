@@ -6,6 +6,7 @@ import (
 	appmail "einfach-mail/internal/application/mail"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
+	"einfach-mail/internal/ui/components"
 )
 
 const (
@@ -30,17 +31,16 @@ func folderDeleteText(name string) string {
 // buildFolderDeleteDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the folder.
 func (v *View) buildFolderDeleteDialog() {
-	if !v.folderDelete.open {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.folderDelete.open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialogWith(&v.folderDelete.open, folderDeleteTitle, folderDeleteText(v.folderDelete.name),
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true}) {
-	case 1:
-		v.submitFolderDelete()
-	}
+	v.alert(
+		func() bool { return v.folderDelete.open },
+		func() { v.folderDelete.open = false },
+		components.Fixed(folderDeleteTitle), func() string { return folderDeleteText(v.folderDelete.name) },
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: folderDeleteConfirmLabel, Destructive: true, OnClick: v.act(func() {
+			v.folderDelete.open = false
+			v.submitFolderDelete()
+		})},
+	)
 }
 
 func (v *View) submitFolderDelete() {

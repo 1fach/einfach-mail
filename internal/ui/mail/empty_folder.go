@@ -41,17 +41,16 @@ func emptyFolderText(name string) string {
 // buildEmptyFolderDialog asks for confirmation. MyGo focuses the last button
 // that is not destructive, so Enter and Escape both keep the messages.
 func (v *View) buildEmptyFolderDialog() {
-	if !v.emptyFolder.confirmOpen {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep v.emptyFolder.confirmOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialogWith(&v.emptyFolder.confirmOpen, emptyFolderTitle, emptyFolderText(v.emptyFolder.name),
-		ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true}) {
-	case 1:
-		v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
-	}
+	v.alert(
+		func() bool { return v.emptyFolder.confirmOpen },
+		func() { v.emptyFolder.confirmOpen = false },
+		components.Fixed(emptyFolderTitle), func() string { return emptyFolderText(v.emptyFolder.name) },
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: emptyFolderConfirmLabel, Destructive: true, OnClick: v.act(func() {
+			v.emptyFolder.confirmOpen = false
+			v.startEmptyFolder(v.emptyFolder.folder, v.emptyFolder.name)
+		})},
+	)
 }
 
 func (v *View) startEmptyFolder(folder domainmail.FolderReference, name string) {
@@ -153,10 +152,7 @@ func (v *View) emptyFolderNoticeVisible() bool {
 	return v.emptyFolder.notice.kind != writeIdle && !v.emptyFolder.notice.announced
 }
 
-func (v *View) buildEmptyFolderNotice() {
-	if !v.emptyFolderNoticeVisible() {
-		return
-	}
+func (v *View) emptyFolderFeedback() (components.InfoBarSpec, bool) {
 	n := v.emptyFolder.notice
 	spec := components.InfoBarSpec{
 		ID:              "mail-empty-folder-feedback",
@@ -169,7 +165,7 @@ func (v *View) buildEmptyFolderNotice() {
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
-	components.InfoBar(spec)
+	return spec, v.emptyFolderNoticeVisible()
 }
 
 // retireEmptyFolderNotice runs after a sync that completed every folder
