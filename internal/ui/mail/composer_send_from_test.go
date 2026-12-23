@@ -126,7 +126,7 @@ func TestSendingFromTheChosenAliasReachesTheProvider(t *testing.T) {
 				if err := tt.Click(label); err != nil {
 					t.Fatalf("submit: %v", err)
 				}
-				waitMailUntil(t, tt, func() bool { return tt.HasText("The mail service accepted the message for processing.") }, "send accepted")
+				waitMailUntil(t, tt, func() bool { return tt.HasText("Message sent.") }, "send accepted")
 				froms := h.provider.SentFroms()
 				if len(froms) != 1 || froms[0] != tc.want {
 					t.Errorf("provider received From = %v, want %v", froms, tc.want)

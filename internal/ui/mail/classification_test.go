@@ -536,7 +536,7 @@ func TestShowOtherAfterAMoveReturnsToTheListInACompactWindow(t *testing.T) {
 }
 
 func TestAlwaysMoveReportsTheRuleOutcomeBesideAnUnsavedCache(t *testing.T) {
-	const sync = " Sync this folder to update the encrypted cache."
+	const sync = " Sync this folder to update the list."
 	cases := map[string]struct {
 		ruleErr error
 		want    string

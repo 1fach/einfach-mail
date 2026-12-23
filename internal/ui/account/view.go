@@ -416,10 +416,7 @@ func (v *View) buildMicrosoft365Card() {
 			}},
 			{ID: "scopes", Build: func() {
 				ui.Column().Key("scopes").Style(s.Padding(theme.SpaceM, theme.SpaceL)).Children(func() {
-					ui.Text("Sign-in requests User.Read, Mail.ReadWrite, Mail.Send, MailboxSettings.Read, Contacts.Read, Calendars.ReadWrite, and offline_access " +
-						"so reading, sending, deleting, and managing mail and calendar events work right away. " +
-						"MailboxSettings.Read only reads your mail category names and colors. " +
-						"Contacts.Read is used to suggest email addresses while composing messages, and reads only contact names and email addresses.")
+					ui.Text("Lets the app read, send and manage your mail and calendar, and suggest contacts.")
 				})
 			}},
 		}),
@@ -434,7 +431,7 @@ func (v *View) buildExchangeEwsCard() {
 			components.PreferenceRow(components.PreferenceRowSpec{
 				ID:          "row",
 				Title:       "Exchange Server",
-				Description: components.Fixed("Connect to an on-premises Exchange Server with EWS. Enter your mailbox and, optionally, your mail server; the EWS endpoint is discovered for you."),
+				Description: components.Fixed("Connect to your organization's own Exchange server."),
 				Leading:     func() { ui.Icon(icons.Server).Style(s.FontSize(theme.Subtitle)) },
 				Trailing: func() {
 					ui.Button("Connect Exchange Server…").Key("connect-exchange-ews").
@@ -464,7 +461,7 @@ func (v *View) buildEwsFormCard(f *EwsFormState) {
 			components.PreferenceRow(components.PreferenceRowSpec{
 				ID:          "row",
 				Title:       "Exchange Server",
-				Description: components.Fixed("Enter your mailbox details and, if you know it, your mail server hostname, such as mail.example.com. Discovery only sends your sign-in credentials if the HTTPS server requests authentication, and asks before contacting or connecting to another host."),
+				Description: components.Fixed("Leave the mail server empty to find it automatically."),
 				Leading:     func() { ui.Icon(icons.Server).Style(s.FontSize(theme.Subtitle)) },
 			})
 		}},
@@ -584,21 +581,21 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 	ui.Collapsible("Advanced", f.inputs.advancedOpen, func() {
 		ui.Column().Style(s.Gap(theme.SpaceS)).Children(func() {
 			ui.Show(live(v, func() bool { return f.DiscoveredEndpoint != "" }), func() {
-				ui.Text(live(v, func() string { return "Last discovered EWS endpoint: " + f.DiscoveredEndpoint })).
+				ui.Text(live(v, func() string { return "Server found: " + f.DiscoveredEndpoint })).
 					Key("ews-discovered-endpoint").
 					Style(muted)
 			})
-			ui.Field("EWS endpoint (optional)", func() {
+			ui.Field("Server URL (optional)", func() {
 				v.ewsTextInput(f.inputs.manualEndpoint, func(text string) {
 					f.ManualEndpoint = text
 					f.discoveryInputEdited()
 				}).
 					Placeholder("https://mail.example.com/EWS/Exchange.asmx").
 					Key("ews-endpoint").
-					Label("EWS endpoint (optional)").
+					Label("Server URL (optional)").
 					Disabled(disabled)
 			})
-			ui.Text("Leave this blank for automatic discovery. Enter a full HTTPS EWS URL only when Autodiscover is unavailable.").Key("ews-endpoint-help").
+			ui.Text("Only needed if your server can't be found automatically, such as https://mail.example.com/EWS/Exchange.asmx.").Key("ews-endpoint-help").
 				Style(muted)
 		})
 	}).Key("ews-advanced").OnChange(func() {
@@ -630,7 +627,7 @@ func discoveryNotice(f *EwsFormState) components.InfoBarSpec {
 	}
 	switch f.DiscoveryStatus {
 	case DiscoverySearching:
-		return notice(theme.ToneInfo, "Searching for an EWS endpoint…")
+		return notice(theme.ToneInfo, "Looking for your server…")
 	case DiscoveryCancelling:
 		return notice(theme.ToneInfo, "Cancelling discovery…")
 	case DiscoveryFailed:

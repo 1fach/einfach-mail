@@ -466,7 +466,7 @@ func (v *View) applyPendingDraft(pending *domainmail.PendingDraftCreation, err e
 }
 
 func (v *View) buildPendingDraftBanner(id string) {
-	const msg = "A draft save may have created a draft on the server. Check Drafts before saving it again. The app does not retry it."
+	const msg = "This draft may already be saved. Check Drafts before saving it again."
 	p := theme.Of()
 	busy := func() bool { return v.draftBusy || (v.composer != nil && v.composer.inFlight) }
 	started := func() string {
@@ -519,14 +519,14 @@ func (v *View) recoverPendingDraft() {
 // so the next save updates it in place.
 func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 	cs := v.composer
-	markerNote := ""
+	retryNote := ""
 	if err == nil && recovery.MarkerErr != nil {
-		markerNote = " The local marker could not be cleared and will be checked again."
+		retryNote = " It will be checked again."
 	}
 	switch {
 	case err != nil:
 		v.draftNotice = draftNotice{
-			msg:   draftErrorMessage(err, "Drafts could not be checked. The marker is kept, so you can try again."),
+			msg:   draftErrorMessage(err, "Drafts could not be checked. Try again."),
 			tone:  theme.ToneError,
 			alert: true,
 		}
@@ -539,12 +539,12 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 		cs.serverDirty = true
 		cs.status, cs.statusCacheErr = composerDraftSaved, recovery.MarkerErr
 	case recovery.Kind == appmail.DraftRecoveryFound:
-		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + markerNote, tone: theme.ToneSuccess}
+		v.draftNotice = draftNotice{msg: "The draft was found in Drafts. Sync mail to list it." + retryNote, tone: theme.ToneSuccess}
 	default:
 		if cs != nil && !cs.bound {
 			cs.status = composerDraftNotCreated
 		}
-		v.draftNotice = draftNotice{msg: "No draft was created. You can save it again." + markerNote, tone: theme.ToneInfo}
+		v.draftNotice = draftNotice{msg: "No draft was created. You can save it again." + retryNote, tone: theme.ToneInfo}
 	}
 }
 
@@ -597,7 +597,7 @@ func (v *View) draftStatusDetails(cs *composerState) (msg string, tone theme.Ton
 		return draftErrorMessage(cs.statusErr, "The draft change failed. Your edits remain in this composer."),
 			theme.ToneError, true, "", true
 	case composerDraftConflict:
-		return "This draft changed on the server since it was opened here. Nothing was changed. Reload it to continue; your edits in this window will be replaced.",
+		return "This draft was changed somewhere else. Reload it to continue. Your edits here will be replaced.",
 			theme.ToneWarning, true, "reload", true
 	case composerDraftOutcomeUnknown:
 		return draftUnknownMessage(cs), theme.ToneWarning, true, "", true
@@ -615,11 +615,11 @@ func (v *View) draftStatusDetails(cs *composerState) (msg string, tone theme.Ton
 func draftUnknownMessage(cs *composerState) string {
 	switch {
 	case errors.Is(cs.statusErr, appmail.ErrDraftDiscardOutcomeUnknown):
-		return "The draft discard outcome is unknown. The app will not retry it. Sync mail, then check Drafts."
+		return "This draft may have been discarded. Sync mail, then check Drafts."
 	case cs.bound:
-		return "The draft change outcome is unknown. The app will not retry it. Sync mail, then open the draft from Drafts to check it."
+		return "Your changes may have been saved. Sync mail, then open the draft to check."
 	default:
-		return "The draft save outcome is unknown. A draft may exist in Drafts. Use Check Drafts before saving it again. The app will not retry it."
+		return "This draft may already be saved. Use Check Drafts before saving it again."
 	}
 }
 
@@ -630,7 +630,7 @@ func draftErrorMessage(err error, fallback string) string {
 	var rejected *appmail.RejectedDraftNeedsResolutionError
 	switch {
 	case errors.As(err, &rejected):
-		return "The mail service rejected the draft, but the local save marker could not be cleared. Use Check Drafts to clear it."
+		return "The draft was not saved. Use Check Drafts before trying again."
 	case errors.As(err, &pendingDraft), errors.Is(err, appmail.ErrDraftCreationAlreadyPending):
 		return "An earlier draft save needs review. Use Check Drafts before saving again."
 	case errors.Is(err, appmail.ErrDraftNotEditable):

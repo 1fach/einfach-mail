@@ -333,12 +333,12 @@ func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
-		return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
+		return h.tt.HasText("It's still unclear whether this event exists. Check again later.")
 	})
 	h.click("Cancel")
 	h.waitFor("pending banner", func() bool { return h.cal.pendingCreation.IsSome() })
 	h.waitFor("pending banner text", func() bool {
-		return h.tt.HasText("Saved event draft: Synthetic retry. This event may already exist; check its status before creating another.")
+		return h.tt.HasText("Saved event draft: Synthetic retry. This event may already exist. Check its status first.")
 	})
 
 	h.click("Check event status…")
@@ -412,7 +412,7 @@ func TestEditAndChangedEventRequireAccountSync(t *testing.T) {
 	}
 	h.click("Cancel")
 	h.waitFor("sync notice", func() bool {
-		return h.tt.HasText("Sync every calendar view already synced for this account before writing calendar changes.")
+		return h.tt.HasText("Sync your calendar before making changes.")
 	})
 	if h.cal.canCreate() {
 		t.Fatal("writes stay blocked until the account syncs")
@@ -749,7 +749,7 @@ func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
 			h.cal.composer.subject = "Synthetic neutral"
 			h.click("Create event")
 			h.waitFor("neutral unresolved copy", func() bool {
-				return h.tt.HasText("The calendar server could not confirm whether this event exists. The saved draft remains unresolved.")
+				return h.tt.HasText("It's still unclear whether this event exists. Check again later.")
 			})
 			if h.tt.HasText("Microsoft") {
 				t.Fatal("copy names Microsoft for a " + tc.name + " account")

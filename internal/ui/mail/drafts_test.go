@@ -502,7 +502,7 @@ func TestSendSavedDraftSavesEditsFirstAndStopsOnFailure(t *testing.T) {
 	if got := countCalls(h, "SendSavedDraft"); got != 1 || sentVersion != "v2" {
 		t.Fatalf("sends = %d at version %q, want 1 at v2", got, sentVersion)
 	}
-	if !tt.HasText("The mail service accepted the message for processing. This does not confirm delivery.") {
+	if !tt.HasText("Message sent.") {
 		t.Fatalf("missing accepted status; texts=%q", tt.Texts())
 	}
 }

@@ -90,7 +90,7 @@ var textScreens = []textScreen{
 	{name: "account-setup", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
 		ready: "Mail server (optional)", dialog: true},
 	{name: "account-setup-advanced", scenario: workspace.PreviewExchangeForm, dest: workspace.DestinationSettings,
-		clicks: []string{"Advanced"}, ready: "EWS endpoint (optional)", loaded: "Mail server (optional)", dialog: true},
+		clicks: []string{"Advanced"}, ready: "Server URL (optional)", loaded: "Mail server (optional)", dialog: true},
 	{name: "appearance", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,
 		clicks: []string{"Appearance"}, ready: "Dark", dialog: true},
 	{name: "experimental", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationSettings,

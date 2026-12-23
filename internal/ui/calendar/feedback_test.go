@@ -91,7 +91,7 @@ func TestBannersThatNeedActionStayInlineAndHaveNoDismissButton(t *testing.T) {
 			return domaincalendar.Occurrence{}, appcalendar.ErrCreationOutcomeUnknown
 		}
 		h.click("Create event")
-		h.waitFor("unresolved", func() bool { return h.tt.HasText("The saved draft remains unresolved.") })
+		h.waitFor("unresolved", func() bool { return h.tt.HasText("It's still unclear whether this event exists.") })
 		h.click("Cancel")
 		h.waitFor("banner", func() bool { return h.cal.pendingCreation.IsSome() })
 		h.requirePersistent()
@@ -218,7 +218,7 @@ func TestUncertainWriteNeverAnnouncesSuccess(t *testing.T) {
 	h.click("New event…")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
-	h.waitFor("unresolved", func() bool { return h.tt.HasText("The saved draft remains unresolved.") })
+	h.waitFor("unresolved", func() bool { return h.tt.HasText("It's still unclear whether this event exists.") })
 	h.click("Cancel")
 	h.waitFor("banner", func() bool { return h.cal.pendingCreation.IsSome() })
 	h.tt.Advance(time.Second)

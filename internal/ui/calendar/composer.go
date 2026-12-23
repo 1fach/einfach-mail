@@ -287,18 +287,18 @@ func (c *composer) submitLabel() (string, bool) {
 func (c *composer) pendingNote() string {
 	switch c.phase {
 	case phaseCreating:
-		return "The event is being sent once. If the result is unclear, checking its status will not send it again."
+		return "Creating the event…"
 	case phaseConfirmedNotCached:
-		return "The calendar server confirmed this event, but the local calendar could not save it. Checking its status can recover it without creating another event."
+		return "The event was created, but doesn't show here yet. Check its status to load it."
 	case phaseRejectedPending:
-		return "The calendar server rejected this event. Clear the saved draft locally before submitting a corrected event."
+		return "The calendar server rejected this event. Clear the draft before creating a corrected one."
 	case phaseRejectedCleanupFailed:
-		return "The rejected event stays saved until local cleanup succeeds."
+		return "The draft could not be cleared. Try again."
 	case phaseDiscarding:
-		return "Clearing the rejected draft locally…"
+		return "Clearing the draft…"
 	default:
 		if c.isPending() {
-			return "This event may already exist. Checking its status never creates it again. An inconclusive result keeps this draft saved and blocks another event and account removal."
+			return "This event may already exist. Check its status first."
 		}
 		return ""
 	}
@@ -311,7 +311,7 @@ func (c *composer) statusText() string {
 	case phaseRecoveryFailed:
 		return pendingRecoveryErrorText(c.err)
 	case phaseStillUnresolved:
-		return "The calendar server could not confirm whether this event exists. The saved draft remains unresolved."
+		return "It's still unclear whether this event exists. Check again later."
 	case phaseCreated:
 		if c.meetingNotEnabled {
 			return "Event created and saved to the calendar. " + meetingNotEnabledNote
@@ -325,7 +325,7 @@ func (c *composer) statusText() string {
 	case phaseRejectedCleanupFailed:
 		return "The calendar server rejected this event, but its saved draft could not be cleared: " + rejectedCleanupErrorText(c.err)
 	case phaseResolutionRequired:
-		return "Another event operation needs attention. Close this dialog, refresh the calendar, and resolve the saved operation."
+		return "Another event needs attention first. Close this dialog and check the notice in the calendar."
 	case phaseResolutionFailed:
 		return pendingResolutionErrorText(c.err)
 	case phaseLoadFailed, phaseUpdateFailed:
@@ -336,17 +336,17 @@ func (c *composer) statusText() string {
 		}
 		return "Event changes were saved to the calendar."
 	case phaseUpdatedNotCached:
-		return "The calendar server confirmed the changes, but they could not be saved locally. Sync every calendar view already synced for this account before editing another event."
+		return "Your changes were saved, but don't show here yet. Sync your calendar before editing again."
 	case phaseUpdateUnknown:
-		return "The calendar server may have applied these changes. Sync every calendar view already synced for this account before editing another event."
+		return "These changes may have been saved. Sync your calendar before editing again."
 	case phaseDeleting:
 		return "Deleting the appointment…"
 	case phaseDeleted:
 		return "Appointment deleted from the calendar."
 	case phaseDeletedNotCached:
-		return "The calendar server confirmed the deletion, but the local calendar could not be updated. Sync every calendar view already synced for this account before making another calendar change."
+		return "The appointment was deleted, but still shows here. Sync your calendar before making another change."
 	case phaseDeleteUnknown:
-		return "The calendar server may have deleted this appointment. Sync every calendar view already synced for this account before making another calendar change."
+		return "This appointment may have been deleted. Sync your calendar before making another change."
 	case phaseDeleteFailed:
 		return deletionErrorText(c.err)
 	default:

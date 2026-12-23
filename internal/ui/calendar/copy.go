@@ -13,13 +13,11 @@ import (
 )
 
 const (
-	utcFallbackMessage = "The system time zone is unavailable. Timed events are shown in UTC."
-	untitledEvent      = "(No title)"
-	newEventLabel      = "New event…"
-	permissionReview   = "Review Calendars.ReadWrite…"
-	permissionNote     = "Calendars.ReadWrite lets Einfach Mail create, read, update, and delete calendar " +
-		"events. Reviewing it does not repeat the failed event action. Your organization's consent " +
-		"policy may restrict it."
+	utcFallbackMessage        = "The system time zone is unavailable. Timed events are shown in UTC."
+	untitledEvent             = "(No title)"
+	newEventLabel             = "New event…"
+	permissionReview          = "Review calendar access…"
+	permissionNote            = "Einfach Mail needs permission to change your calendar. Try again after the review."
 	permissionUnavailableNote = "Check that this account is allowed to change events on this calendar."
 )
 
@@ -39,7 +37,7 @@ func writeReadinessMessage(readiness appshared.CalendarWriteReadiness, kind Peri
 	case appshared.CalendarWriteReady:
 		return ""
 	case appshared.CalendarAccountSyncRequired:
-		return "Sync every calendar view already synced for this account before writing calendar changes."
+		return "Sync your calendar before making changes."
 	default:
 		return "Sync this calendar " + kind.noun() + " before creating, editing, or deleting appointments."
 	}
@@ -222,17 +220,17 @@ func creationErrorText(err error) string {
 	case errors.Is(err, appshared.ErrUnsupportedOperation):
 		return "This account cannot create calendar events. The draft has not been sent."
 	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
-		return "The calendar server returned an event that did not match this draft. Retry the saved operation to check the same event."
+		return "The created event doesn't match this draft. Check its status."
 	case errors.Is(err, appshared.ErrCacheInUse):
-		return "The calendar cache is in use by another operation. This event was not sent to the calendar server. Wait for it to finish, then retry."
+		return "The calendar is busy, so the event was not created. Try again in a moment."
 	case errors.Is(err, appshared.ErrCacheUnavailable), errors.Is(err, appshared.ErrCacheMissingEncryptionKey):
-		return "The encrypted calendar cache is unavailable. This event was not sent to the calendar server. Restore cache access, then retry."
+		return "The event was not created because the local calendar is unavailable. Unlock your keyring, then try again."
 	case errors.Is(err, appshared.ErrCacheAccountMismatch):
 		return "This calendar cache belongs to another account. Return to the matching account before retrying."
 	case errors.Is(err, appshared.ErrCacheInvalidData):
-		return "The event draft could not be saved safely. The calendar server has not received it. Check the event details and retry."
+		return "The event was not created. Check its details and try again."
 	default:
-		return "The event could not be confirmed. Retry the saved operation to check the same event."
+		return "The event could not be confirmed. Check its status."
 	}
 }
 
@@ -250,11 +248,11 @@ func pendingRecoveryErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrPendingCreationNotFound):
 		return "The saved event is no longer marked for recovery. Refresh the calendar before taking another action."
 	case isCacheError(err):
-		return "The saved event status could not be checked. The draft remains saved; check again when the calendar cache is available."
+		return "The event's status could not be checked. Try again later."
 	case errors.Is(err, appcalendar.ErrInvalidConfirmation):
-		return "The calendar server returned an event that did not match this saved draft. The draft remains pending; check its status again."
+		return "The event on the server doesn't match this draft. Check its status again."
 	default:
-		return "The event status could not be confirmed. The saved draft remains pending; check again later."
+		return "The event's status is still unclear. Check again later."
 	}
 }
 
@@ -288,13 +286,13 @@ func updateErrorText(err error) string {
 	}
 	switch {
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
-		return "Return to the calendar and sync every calendar view already synced for this account before editing this event."
+		return "Sync your calendar before editing this event."
 	case errors.Is(err, appcalendar.ErrEventNotEditable):
 		return "The calendar server did not confirm that this event is a standalone appointment that can be edited here."
 	case errors.Is(err, appcalendar.ErrEventChanged):
-		return "This event changed while the editor was open. Close this dialog, sync every calendar view already synced for this account, and open Edit again."
+		return "This event changed while you were editing it. Close this dialog, sync your calendar and open it again."
 	case errors.Is(err, appcalendar.ErrUpdateOutcomeUnknown):
-		return "The calendar server may have applied these changes. Sync every calendar view already synced for this account before editing another event."
+		return "These changes may have been saved. Sync your calendar before editing again."
 	case errors.Is(err, appcalendar.ErrOnlineMeetingRejected):
 		return meetingRefusedUpdate
 	case errors.Is(err, appcalendar.ErrEventUpdateRejected):
@@ -306,7 +304,7 @@ func updateErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar service returned event details that cannot be edited safely."
 	case errors.Is(err, appcalendar.ErrInvalidUpdateConfirmation):
-		return "The calendar server returned an update that did not match the requested changes. Sync every calendar view already synced for this account before editing another event."
+		return "The saved event doesn't match your changes. Sync your calendar before editing again."
 	default:
 		return "The event could not be updated. Check the calendar and try again."
 	}
@@ -320,11 +318,11 @@ func deletionErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrEventDeletionRejected):
 		return "The calendar server rejected the deletion. The appointment was not removed."
 	case errors.Is(err, appcalendar.ErrEventChanged):
-		return "This appointment changed while the editor was open. Sync every calendar view already synced for this account, then review it again."
+		return "This appointment changed in the meantime. Sync your calendar, then check it again."
 	case errors.Is(err, appcalendar.ErrEventNotEditable), errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar server did not confirm that this appointment can be deleted here."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
-		return "Return to the calendar and sync every calendar view already synced for this account before deleting this appointment."
+		return "Sync your calendar before deleting this appointment."
 	case errors.Is(err, appshared.ErrAccessDenied):
 		return "The calendar server denied access to delete this appointment."
 	case errors.Is(err, appshared.ErrOperationInProgress):
@@ -460,11 +458,11 @@ func (r *responder) outcomeText() (string, theme.Tone) {
 	case responseSent:
 		return "Your response was accepted. The calendar is syncing to show it.", theme.ToneSuccess
 	case responseUnknown:
-		return "The calendar server may have applied your response. It will not be sent again. " +
-			"Sync every calendar view already synced for this account, then check your response.", theme.ToneWarning
+		return "Your response may have been sent. " +
+			"Sync your calendar to check.", theme.ToneWarning
 	case responseChanged:
-		return "This invitation changed while the dialog was open, so nothing was sent. " +
-			"Sync every calendar view already synced for this account, then answer again.", theme.ToneWarning
+		return "This invitation changed, so nothing was sent. " +
+			"Sync your calendar, then answer again.", theme.ToneWarning
 	case responseLoadFailed, responseRefused:
 		return responseErrorText(r.err), theme.ToneError
 	default:
@@ -482,7 +480,7 @@ func responseErrorText(err error) string {
 	case errors.Is(err, appcalendar.ErrEventResponseRejected):
 		return "The calendar server rejected this response. Nothing was sent."
 	case errors.Is(err, appcalendar.ErrCalendarWriteSyncRequired):
-		return "Sync every calendar view already synced for this account before answering this invitation."
+		return "Sync your calendar before answering this invitation."
 	case errors.Is(err, appcalendar.ErrInvalidVersionedEvent):
 		return "The calendar service returned invitation details that cannot be answered safely."
 	case errors.Is(err, appshared.ErrAccessDenied):
