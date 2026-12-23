@@ -104,8 +104,12 @@ func (v *View) buildAllDayRow(c *ui.Context, agenda periodAgenda, p theme.Palett
 			ui.Text(c, "All day").FontSize(theme.Caption(c)).TextColor(p.TextMuted)
 		})
 		for d, day := range agenda.days {
-			ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).AlignSelf(ui.Start).
-				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0).Children(func() {
+			// The column fills the row, so the room under and beside the chips
+			// is an empty day area with the menu of the day.
+			column := ui.Column(c.Key("all-day-"+dateKey(day.date))).Grow(1).Basis(0).AlignSelf(ui.Stretch).
+				Padding(theme.SpaceXS, theme.SpaceXXS).Gap(0)
+			v.slotMenu(c, column, day.date, noSlotMinute)
+			column.Children(func() {
 				for i := day.start; i < day.end; i++ {
 					if placed := agenda.time.placements[i]; placed.allDay && !placed.hidden {
 						v.buildEventCard(c, agenda.events[i], p).Height(theme.Scaled(c, allDayChipHeight) - theme.SpaceXXS)
@@ -141,8 +145,16 @@ func hourLabel(hour, hourCycle int) string {
 func (v *View) buildDayColumn(c *ui.Context, agenda periodAgenda, day dayColumn, p theme.Palette) {
 	ui.Box(c.Key("column-"+dateKey(day.date))).Grow(1).Basis(0).FillHeight().
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Divider).Children(func() {
-		for hour := 1; hour < 24; hour++ {
-			ui.Box(c.Key(hour)).Absolute().Top(minuteOffset(c, hour*60)).Left(0).Right(0).Height(1).Background(p.Divider)
+		// Each hour is a slot of its own: its top edge is the hour line, and
+		// its menu starts an event at that hour. An event drawn over it has
+		// the menu of its own, so a right-click on an event never reaches it.
+		for hour := range 24 {
+			slot := ui.Box(c.Key(hour)).Absolute().Top(minuteOffset(c, hour*60)).Left(0).Right(0).
+				Height(minuteOffset(c, 60))
+			if hour > 0 {
+				slot.BorderWidth(1, 0, 0, 0).BorderColor(p.Divider)
+			}
+			v.slotMenu(c, slot, day.date, hour*60)
 		}
 		for i := day.start; i < day.end; i++ {
 			placed := agenda.time.placements[i]
@@ -165,9 +177,10 @@ func (v *View) buildNowLine(c *ui.Context, p theme.Palette) {
 	now := v.clock.Now().In(v.period.Zone())
 	c.After(timeUntilNextMinute(now.Second(), now.Nanosecond()))
 	top := minuteOffset(c, minuteOfDay(now))
-	ui.Box(c.Key("now-line")).Absolute().Top(top).Left(0).Right(0).Height(2).
+	// The line and its dot let the pointer through to the slot under them.
+	ui.Box(c.Key("now-line")).Absolute().Top(top).Left(0).Right(0).Height(2).PassThrough().
 		Background(p.Danger.Base).Role(ui.RoleSeparator).Label("Current time " + now.Format(components.ClockLayout(v.hourCycle)))
-	ui.Box(c.Key("now-dot")).Absolute().Top(top-nowDotSize/2+1).Left(0).Size(nowDotSize, nowDotSize).
+	ui.Box(c.Key("now-dot")).Absolute().Top(top-nowDotSize/2+1).Left(0).Size(nowDotSize, nowDotSize).PassThrough().
 		Radius(theme.RadiusPill).Background(p.Danger.Base)
 }
 
@@ -185,6 +198,7 @@ func (v *View) eventButton(c *ui.Context, event displayEvent, p theme.Palette) (
 		Margin(0, 1).
 		ClipY().
 		OnClick(func() { v.activateEvent(key) })
+	v.eventMenu(c, card, event)
 	colors := v.colorsOf(event, p)
 	if selected {
 		card.Background(colors.SelectedFill).Border(1, colors.SelectedFill)

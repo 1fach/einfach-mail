@@ -66,7 +66,7 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 	place.Label = eventAccessibleLabel(event)
 	place.Focus = v.eventFocus.Handle(key)
 	place.OnActivate = func() { v.activateEvent(key) }
-	components.ListOption(c, place, func() {
+	row := components.ListOption(c, place, func() {
 		v.buildCalendarDot(c, event, false, p)
 		ui.Text(c, event.timeLabel).Width(theme.Scaled(c, agendaTimeWidth)).Shrink(0).TextColor(p.TextMuted).SingleLine()
 		ui.Column(c).Grow(1).Children(func() {
@@ -76,6 +76,7 @@ func (v *View) buildAgendaOption(c *ui.Context, event displayEvent, place compon
 			}
 		})
 	})
+	v.eventMenu(c, row, event)
 }
 
 func (v *View) emptyPeriodMessage() string {
