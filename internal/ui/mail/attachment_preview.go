@@ -47,8 +47,9 @@ type previewTableRow struct {
 	cells []string
 }
 
-// decodePreview makes checked bytes ready to draw. The bytes go out of reach
-// as it returns.
+// decodePreview makes checked bytes ready to draw. Text and tables keep only
+// what they decode. A bitmap keeps the image's bytes to decode it again, so
+// they go with the bitmap as the viewer drops the preview.
 func decodePreview(loaded appmail.AttachmentPreview, name string) (decodedPreview, error) {
 	data := loaded.Bytes()
 	switch kind := loaded.Kind(); kind {

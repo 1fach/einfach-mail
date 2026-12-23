@@ -520,6 +520,8 @@ var (
 		s.Background(theme.Of().Primary), s.TextColor(theme.Of().OnPrimary), s.BorderColor(theme.Of().Primary),
 		s.Hover(s.Background(theme.Of().PrimaryHover)),
 		s.Pressed(s.Background(theme.Of().PrimaryPressed)),
+		// Disabled, it reads as the plain button does: muted text on the card.
+		s.Disabled(s.Background(theme.Of().Card), s.BorderColor(theme.Of().ControlBorder), s.TextColor(theme.Of().TextDisabled)),
 	)
 )
 
