@@ -96,6 +96,7 @@ func (v *View) buildSearch() {
 					Label(clearSearchLabel).
 					Tooltip(clearSearchLabel).
 					OnClick(v.act(v.clearSearch)).
+					Style(s.BorderWidth(0), s.Background(s.Transparent), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover))).
 					Children(func() {
 						ui.Icon(icons.Close).Style(s.FontSize(theme.Body))
 					})

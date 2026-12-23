@@ -132,7 +132,10 @@ func (v *View) buildAddressRow(index int, address string) {
 				Label(copyLabel).
 				Tooltip(copyLabel).
 				OnClick(func() { v.copyAddress(address) }).
-				Style(s.Width(size), s.Height(size), s.NoShrink(true)).
+				Style(
+					s.Width(size), s.Height(size), s.NoShrink(true), s.BorderWidth(0),
+					s.Background(s.Transparent), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover)),
+				).
 				Children(func() {
 					ui.Icon(icons.Copy).Style(s.FontSize(theme.Length(addressIconSize)))
 				})
