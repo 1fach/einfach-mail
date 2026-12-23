@@ -227,7 +227,7 @@ func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 			v.commit(func() { v.navigateMessageList(move) })
 		},
 	}, func() {
-		ui.List(entries, func(e messageListEntry) messageListEntry { return e }, func(e messageListEntry, r ui.ListRow) {
+		list := ui.List(entries, func(e messageListEntry) messageListEntry { return e }, func(e messageListEntry, r ui.ListRow) {
 			r.Element().Role(ui.RoleGroup)
 			switch e.kind {
 			case dayEntry:
@@ -247,12 +247,24 @@ func (v *View) buildReadyMessageList(clock func() components.LocalClock) {
 			Keep(focusWanted.Peek).
 			Role(ui.RoleGroup).
 			Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceXS), s.Gap(theme.SpaceXXS))
+		v.revealWantedMessage(list, focusWanted.Peek)
 	}).Style(s.Grow(1), s.MinHeight(0))
+}
+
+// revealWantedMessage scrolls to the row that is asked to take the focus. A sync
+// that moves the row asks nothing, so nothing scrolls.
+func (v *View) revealWantedMessage(list *ui.ListElement[messageListEntry, messageListEntry], wanted func() []int) {
+	ui.Watch(derive(v, func() uint64 { return v.messageFocusAsked }).Get, func(_, _ uint64) {
+		for _, i := range wanted() {
+			list.ScrollTo(i, 0)
+		}
+	})
 }
 
 // focusMessage moves the keyboard focus to the row of a message.
 func (v *View) focusMessage(id domainshared.MessageID) {
 	v.messageFocusWanted = id
+	v.messageFocusAsked++
 	v.messageFocus.Focus(id)
 }
 

@@ -1,7 +1,8 @@
 package mail
 
 // PopoutWindowControls are the actions a pop-out window's caption buttons run.
-// Close is a user close: the window's OnCloseRequest may veto it.
+// Close is a user close: the window's OnCloseRequest may veto it. A binding
+// reads IsMaximized, so it must follow a signal that changes with the window.
 type PopoutWindowControls interface {
 	Minimize()
 	ToggleMaximize()

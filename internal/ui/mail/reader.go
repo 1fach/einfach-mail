@@ -938,7 +938,8 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 			v.detail.richHTML = &rich
 			v.detail.htmlDark = dark
 			v.detail.htmlErr = ""
-			v.forgetLinks()
+			// The links of the text go with it, but the Links menu stays.
+			v.previewedLinks = nil
 		})
 	}()
 }

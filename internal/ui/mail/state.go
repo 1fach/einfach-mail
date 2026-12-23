@@ -408,6 +408,9 @@ type View struct {
 	// messageFocusWanted is the message whose row was last asked to take the
 	// focus. The list builds that row even out of view.
 	messageFocusWanted domainshared.MessageID
+	// messageFocusAsked counts the requests, so that asking for the same row
+	// again scrolls back to it.
+	messageFocusAsked uint64
 
 	// toastShowing is whether a status toast is on screen.
 	toastShowing bool
