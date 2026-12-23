@@ -48,6 +48,10 @@ type GlassPillAction struct {
 	Focus *ui.Handle
 	// OnClick runs when the button is activated.
 	OnClick func()
+	// KeepFocus leaves the keyboard focus, and a text field's selection, where
+	// they are while the button is pressed: a formatting pill that acts on the
+	// text the user is editing.
+	KeepFocus bool
 	// Spin turns the glyph smoothly, once a second, while true: the action is
 	// busy, as Sync is while a sync runs.
 	Spin bool
@@ -102,6 +106,9 @@ func GlassIconButton(c *ui.Context, a GlassPillAction) ui.Element {
 		Disabled(a.Disabled)
 	if a.Focus != nil {
 		btn.Bind(a.Focus)
+	}
+	if a.KeepFocus {
+		btn.KeepFocus()
 	}
 	tooltip := a.Tooltip
 	if tooltip == "" {
