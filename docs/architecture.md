@@ -60,11 +60,12 @@
         ├── theme/                # Fluent light & dark palette, spacing, typography, translucent nav support
         ├── icons/                # `//go:embed` Phosphor Icons `regular` (`@phosphor-icons/core@2.1.1`, MIT), parsed once as `*ui.SVG`; imports no `einfach-mail/*` package
         ├── components/           # Reusable domain-agnostic MyGo widgets & keyboard/accessibility helpers
-        ├── workspace/            # Persistent shell, Mail/Calendar/Settings destinations (Cmd+1..3), single AccountSession lifecycle, preview harness
+        ├── workspace/            # Persistent shell, Mail/Calendar/Address Book/Settings destinations (Cmd+1..4), single AccountSession lifecycle, preview harness
         ├── settings/             # Settings sections (Accounts host slot, Appearance, Experimental), theme and translucent nav preferences, persisted appearance
         ├── account/              # Account setup (Microsoft 365 + EWS Autodiscover/manual), permission review, sign-out
         ├── mail/                 # Three-pane / compact Mail view, folder create/rename/move, sanitized reader, composer
-        └── calendar/             # Week grid & agenda, mini-month, calendar list with colors and visibility, event details, guarded create/edit/delete & recovery UI
+        ├── calendar/             # Week grid & agenda, mini-month, calendar list with colors and visibility, event details, guarded create/edit/delete & recovery UI
+        └── contacts/             # Read-only Address Book: searchable A-Z contact list, A-Z jump index, detail with New mail and Copy address
 ```
 
 ---
