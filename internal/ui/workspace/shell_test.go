@@ -433,6 +433,127 @@ func TestStatusToastsShowOverTheWorkspace(t *testing.T) {
 	}
 }
 
+// captionCenters returns where the title bar's caption buttons sit in a window
+// of the given size, read from a workspace with no dialog over it.
+func captionCenters(t *testing.T, width, height int) map[string][2]float32 {
+	t.Helper()
+	f := newShellFixture(t, width, height)
+	f.openMail(t)
+	f.tt.Frame()
+	centers := map[string][2]float32{}
+	for _, name := range []string{"Minimize", "Maximize", "Close", "Hide sidebar", "Open navigation"} {
+		if btn, ok := f.tt.AccessByRole(ui.RoleButton, name); ok {
+			centers[name] = [2]float32{btn.Bounds.X + btn.Bounds.W/2, btn.Bounds.Y + btn.Bounds.H/2}
+		}
+	}
+	return centers
+}
+
+// clickCaptionButtons clicks Minimize, Maximize and Close once each, with the
+// pointer, and returns the window actions the title bar ran.
+func clickCaptionButtons(t *testing.T, tt *ui.Tester, centers map[string][2]float32, actions *[]string) []string {
+	t.Helper()
+	for _, name := range []string{"Minimize", "Maximize", "Close"} {
+		at, ok := centers[name]
+		if !ok {
+			t.Fatalf("no %s button in the reference title bar", name)
+		}
+		tt.ClickAt(at[0], at[1])
+	}
+	return *actions
+}
+
+func TestTitleBarCaptionButtonsStayReachableOverADialogThatCannotClose(t *testing.T) {
+	want := []string{"minimize", "toggle-maximize", "close"}
+	centers := captionCenters(t, 1280, 800)
+
+	t.Run("no account", func(t *testing.T) {
+		var actions []string
+		w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewDisconnected, WindowControls: WindowControls{
+			Minimize:       func() { actions = append(actions, "minimize") },
+			ToggleMaximize: func() { actions = append(actions, "toggle-maximize") },
+			Close:          func() { actions = append(actions, "close") },
+		}})
+		tt := ui.NewTester(w.Build, 1280, 800)
+		if btn, ok := tt.AccessByRole(ui.RoleButton, "Close settings"); !ok || !btn.Disabled {
+			t.Fatalf("close button = %+v (ok=%t), want the dialog unable to close", btn, ok)
+		}
+		if got := clickCaptionButtons(t, tt, centers, &actions); !slices.Equal(got, want) {
+			t.Fatalf("window actions = %v, want one click each to run %v", got, want)
+		}
+		if w.Destination() != DestinationSettings {
+			t.Fatalf("destination = %v, want Settings to stay", w.Destination())
+		}
+	})
+
+	t.Run("session opening", func(t *testing.T) {
+		w, opener, _, _ := newConnectedTestWorkspace(t, false)
+		opener.mu.Lock()
+		opener.openStarted = make(chan struct{}, 1)
+		opener.openGate = make(chan struct{})
+		opener.mu.Unlock()
+		var actions []string
+		w.controls = WindowControls{
+			Minimize:       func() { actions = append(actions, "minimize") },
+			ToggleMaximize: func() { actions = append(actions, "toggle-maximize") },
+			Close:          func() { actions = append(actions, "close") },
+		}
+		tt := ui.NewTester(w.Build, 1280, 800)
+		<-opener.openStarted
+		tt.Frame()
+		if got := clickCaptionButtons(t, tt, centers, &actions); !slices.Equal(got, want) {
+			t.Fatalf("window actions = %v, want one click each to run %v", got, want)
+		}
+		close(opener.openGate)
+		waitWorkspaceUntil(t, tt, func() bool { return !w.opening && w.Session() != nil }, "session open")
+	})
+}
+
+func TestTitleBarCloseQuitsTheWindowInOneClickOverADialogThatCanClose(t *testing.T) {
+	centers := captionCenters(t, 1280, 800)
+	f := newShellFixture(t, 1280, 800)
+	f.openMail(t)
+	f.tt.Key(ui.Cmd, ui.KeyComma)
+	f.tt.Frame()
+	if f.w.Destination() != DestinationSettings || !f.w.canCloseSettings() {
+		t.Fatalf("want a closable Settings dialog, destination = %v", f.w.Destination())
+	}
+	at := centers["Close"]
+	f.tt.ClickAt(at[0], at[1])
+	if !slices.Equal(f.actions, []string{"close"}) {
+		t.Fatalf("window actions = %v, want the window's Close in one click", f.actions)
+	}
+	if f.w.Destination() != DestinationSettings {
+		t.Fatalf("destination = %v, the click must not merely dismiss Settings", f.w.Destination())
+	}
+}
+
+func TestSidebarToggleDoesNothingWhileSettingsIsOpen(t *testing.T) {
+	centers := captionCenters(t, 1280, 800)
+	f := newShellFixture(t, 1280, 800)
+	f.openMail(t)
+	f.tt.Key(ui.Cmd, ui.KeyComma)
+	f.tt.Frame()
+	if at, ok := centers["Hide sidebar"]; ok {
+		f.tt.ClickAt(at[0], at[1])
+	} else {
+		t.Fatal("no sidebar toggle in the reference title bar")
+	}
+	f.w.ToggleSidebar()
+	if f.w.SidebarCollapsed() {
+		t.Fatal("the sidebar toggled behind the Settings dialog")
+	}
+
+	compact := newShellFixture(t, 800, 700)
+	compact.openMail(t)
+	compact.tt.Key(ui.Cmd, ui.KeyComma)
+	compact.tt.Frame()
+	compact.w.ToggleSidebar()
+	if compact.w.drawerOpen {
+		t.Fatal("the navigation drawer opened behind the Settings dialog")
+	}
+}
+
 func TestPermissionReviewStillSurfacesAccountsInTheDialog(t *testing.T) {
 	f := newShellFixture(t, 1280, 800)
 	f.openMail(t)

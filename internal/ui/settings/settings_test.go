@@ -18,6 +18,10 @@ type settingsHarness struct {
 	closes   int
 	// blocked keeps the dialog from closing.
 	blocked bool
+	// titleBar draws a window title bar above the dialog, which then starts
+	// below it. noDialog leaves the dialog out, to read the bar's layout.
+	titleBar, noDialog bool
+	titleClicks        []string
 }
 
 func newSettingsHarness(store SettingsStore) *settingsHarness {
@@ -32,14 +36,32 @@ func newSettingsHarness(store SettingsStore) *settingsHarness {
 // build is a shell of a sidebar and a content pane under the Settings dialog.
 func (h *settingsHarness) build(c *ui.Context) {
 	h.view.State().Apply(c)
-	components.Shell(c, components.ShellSpec{
+	spec := components.ShellSpec{
 		TranslucentNav: h.view.State().Settings().TranslucentNav,
 		Navigation:     func(components.NavigationMode) { ui.Text(c, "Workspace sidebar") },
 		Content:        func(components.NavigationMode) { ui.Text(c, "Workspace content") },
-	})
+	}
+	var inset float32
+	if h.titleBar {
+		inset = theme.Scaled(c, theme.TitleBarHeight)
+		spec.TitleBar = func(components.NavigationMode) {
+			components.TitleBar(c, components.TitleBarSpec{
+				ID:         "test-title-bar",
+				Title:      "Einfach Mail",
+				OnMinimize: func() { h.titleClicks = append(h.titleClicks, "minimize") },
+				OnMaximize: func() { h.titleClicks = append(h.titleClicks, "maximize") },
+				OnClose:    func() { h.titleClicks = append(h.titleClicks, "close") },
+			})
+		}
+	}
+	components.Shell(c, spec)
+	if h.noDialog {
+		return
+	}
 	h.view.BuildDialog(c, DialogSpec{
 		CanClose: !h.blocked,
 		OnClose:  func() { h.closes++ },
+		TopInset: inset,
 	})
 }
 
