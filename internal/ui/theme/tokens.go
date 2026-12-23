@@ -12,7 +12,7 @@ const (
 )
 
 // Corner radii. RadiusXS rounds a small chip or a segment thumb and RadiusL a
-// dialog. Controls, rows and navigation items use RadiusControl; cards, notices
+// dialog. Controls, rows and navigation items use RadiusControl. Cards, notices
 // and popovers use RadiusCard.
 const (
 	RadiusXS float32 = 6
@@ -69,6 +69,6 @@ const (
 
 const StatusTintOpacity float32 = 0.12
 
-// NavigationTintOpacity applies only over a vibrancy material; content panes
+// NavigationTintOpacity applies only over a vibrancy material. Content panes
 // never use it.
 const NavigationTintOpacity float32 = 0.72

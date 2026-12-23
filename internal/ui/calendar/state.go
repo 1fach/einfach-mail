@@ -26,7 +26,7 @@ type Options struct {
 	// PostUI runs a function on the UI thread. When nil, the view queues
 	// updates and posts them to the window that shows it.
 	PostUI func(func())
-	// Clock is the local calendar; nil uses components.SystemClock.
+	// Clock is the local calendar. Nil uses components.SystemClock.
 	Clock           *components.LocalClock
 	SkipInitialLoad bool
 	// BuildSidebarToggle builds the sidebar button. The header strip hosts it, so
@@ -57,7 +57,7 @@ const (
 func (s loadStatus) active() bool { return s == statusLoadingCache || s == statusSyncing }
 
 // View is the Calendar feature pane. The UI thread owns its fields, which
-// change in commit; rev tells the bindings.
+// change in commit, and rev tells the bindings.
 type View struct {
 	account           appaccount.ConnectedAccount
 	workflow          *appcalendar.CalendarWorkflow
@@ -118,7 +118,7 @@ type View struct {
 	composerShown   *ui.Signal[*composer]
 	responderShown  *ui.Signal[*responder]
 
-	// requestID rejects results of loads the view no longer waits for;
+	// requestID rejects results of loads the view no longer waits for.
 	// composerID does the same for a dialog that was closed and reopened.
 	requestID   uint64
 	composerID  uint64

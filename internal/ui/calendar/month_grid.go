@@ -25,8 +25,8 @@ func monthDayEvents(events []displayEvent) (chips []displayEvent, hidden int) {
 
 // buildMonthGrid gives the days one tab stop, the anchor's, and moves among
 // them with the arrow keys. Events of other days are reached through the
-// agenda. The grid is made for one month and first weekday; its cells follow
-// the view.
+// agenda. The grid is made for one month and first weekday, and its cells
+// follow the view.
 func (v *View) buildMonthGrid(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	grid := fittedMonthGrid(v.period.Start(), v.period.FirstWeekday())

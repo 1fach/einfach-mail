@@ -3,7 +3,7 @@ package theme
 import s "github.com/egoist/mygo/style"
 
 // CalendarColorCount is the number of calendar color tokens. Index 0 through
-// CalendarColorCount-1 names a hue; any other index is the neutral token.
+// CalendarColorCount-1 names a hue, and any other index is the neutral token.
 const CalendarColorCount = 9
 
 // CalendarColors are the colors of one calendar's events. Accent is the leading

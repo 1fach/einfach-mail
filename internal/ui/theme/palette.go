@@ -35,12 +35,11 @@ type AvatarTone struct {
 const AvatarToneCount = 4
 
 // Palette is one complete set of color tokens. Surfaces from back to front:
-// Window, also called Chrome, is the shell; then Navigation, List, Content,
-// Card (a grouped surface in a page) and Elevated (a popover or raised
-// control).
+// Window (also called Chrome, the shell), Navigation, List, Content, Card (a
+// grouped surface in a page) and Elevated (a popover or raised control).
 type Palette struct {
 	// dark reports whether this is the dark palette. It means nothing in the
-	// tokens [Of] returns, which hold both; ask [IsDark] in a binding instead.
+	// tokens [Of] returns, which hold both. Ask [IsDark] in a binding instead.
 	dark     bool
 	adaptive bool
 
@@ -91,7 +90,7 @@ type Palette struct {
 	PrimaryPressed s.Color
 	OnPrimary      s.Color
 	// Ring is the keyboard focus ring. It keeps at least 3:1 contrast against
-	// the surfaces it is drawn over, which is what an offset ring needs; it is
+	// the surfaces it is drawn over, which is what an offset ring needs. It is
 	// not tuned against primary-colored controls.
 	Ring s.Color
 

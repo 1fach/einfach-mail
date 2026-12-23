@@ -143,7 +143,7 @@ type EwsFormState struct {
 	// usernameSynced keeps Username equal to MailboxAddress until the user
 	// edits Username, so a custom UPN or DOMAIN\user is never overwritten.
 	usernameSynced bool
-	// The controls edit inputs; the fields above are what is submitted.
+	// The controls edit inputs. The fields above are what is submitted.
 	inputs ewsInputs
 }
 
@@ -253,8 +253,8 @@ type View struct {
 
 	rev components.Revision
 	// destinationPrompt and endpointPrompt are zero while there is nothing to
-	// confirm. commit sets them; a dialog the user dismisses sets its own back to
-	// zero.
+	// confirm. commit sets them, and a dialog the user dismisses sets its own back
+	// to zero.
 	destinationPrompt *ui.Signal[*appaccount.ExchangeEwsDiscoveryConfirmation]
 	endpointPrompt    *ui.Signal[string]
 

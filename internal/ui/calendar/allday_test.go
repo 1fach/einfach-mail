@@ -24,7 +24,7 @@ func domainDateOf(t *testing.T, year int, month time.Month, day int) domaincalen
 
 // allDayZoneCases are dates where converting the picked wall time to UTC, or
 // adding 24 hours of elapsed time, lands on the wrong day. last is the
-// inclusive last day; the draft carries the next day as its exclusive end.
+// inclusive last day, and the draft carries the next day as its exclusive end.
 var allDayZoneCases = []struct {
 	name        string
 	start, last [3]int
@@ -46,7 +46,7 @@ func TestAllDayCreationCarriesThePickedDatesInEveryZone(t *testing.T) {
 	for _, zoneName := range []string{"Europe/Berlin", "America/Los_Angeles"} {
 		zone := mustZone(t, zoneName)
 		for _, tc := range allDayZoneCases {
-			// The wall time is ignored; 23:30 is already the next day in UTC west of Greenwich.
+			// The wall time is ignored, though 23:30 is already the next day in UTC west of Greenwich.
 			for _, hour := range []int{0, 23} {
 				start := date(tc.start[0], time.Month(tc.start[1]), tc.start[2])
 				last := date(tc.last[0], time.Month(tc.last[1]), tc.last[2])

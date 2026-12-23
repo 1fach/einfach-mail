@@ -117,7 +117,7 @@ func (t Tone) String() string {
 
 type StatusColors struct {
 	// Background is a light tint of the tone, drawn behind the message.
-	// It is translucent; composite it over the surface it sits on.
+	// It is translucent, so composite it over the surface it sits on.
 	Background s.Color
 	Border     s.Color
 	Icon       s.Color

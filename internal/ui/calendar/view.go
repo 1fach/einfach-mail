@@ -151,7 +151,7 @@ func iconButton(key, label string, svg *ui.SVG, onClick func()) ui.Element {
 }
 
 // bodyShape says which view of the period is made. The month grid is made anew
-// for another month or first weekday; the time grid and the agenda follow
+// for another month or first weekday, while the time grid and the agenda follow
 // their period in place.
 type bodyShape struct {
 	agenda, month bool
