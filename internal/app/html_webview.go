@@ -10,6 +10,7 @@ import (
 
 	appmail "einfach-mail/internal/application/mail"
 	uimail "einfach-mail/internal/ui/mail"
+	"einfach-mail/internal/ui/theme"
 )
 
 var _ uimail.HTMLRenderer = (*desktopHTMLRenderer)(nil)
@@ -190,11 +191,10 @@ func openMessageLinkExternally(rawURL string) {
 	go func() { _ = mygo.Shell.OpenExternal(link.URL()) }()
 }
 
-// htmlOuterBackgroundHex matches the outer background of
-// SanitizedRichHTML.Document so the web view does not flash while loading.
+// htmlOuterBackgroundHex is the background the web view shows before and while
+// a message loads. It is the theme's Card color, the surface the web view sits
+// on, so the pane does not flash a different shade.
 func htmlOuterBackgroundHex(dark bool) string {
-	if dark {
-		return "#282828"
-	}
-	return "#F9F9F9"
+	card := theme.For(dark).Card
+	return fmt.Sprintf("#%02X%02X%02X", card.R, card.G, card.B)
 }
