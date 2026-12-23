@@ -20,36 +20,25 @@ const (
 	// CallbackPath is the fixed callback path registered for Entra desktop redirects.
 	CallbackPath = "/callback"
 
-	// DefaultAuthorizationEndpoint is the Microsoft Entra common v2.0 authorization URL for Microsoft 365 and personal Microsoft accounts.
+	// The common v2.0 endpoints serve both Microsoft 365 and personal Microsoft
+	// accounts.
 	DefaultAuthorizationEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-	// DefaultTokenEndpoint is the Microsoft Entra common v2.0 token URL for Microsoft 365 and personal Microsoft accounts.
-	DefaultTokenEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
-	// DefaultGraphMeEndpoint is the Microsoft Graph v1.0 profile endpoint.
-	DefaultGraphMeEndpoint = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,proxyAddresses"
-	// DefaultGraphBaseURL is the Microsoft Graph v1.0 API root URL.
-	DefaultGraphBaseURL = "https://graph.microsoft.com/v1.0/"
+	DefaultTokenEndpoint         = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+	DefaultGraphMeEndpoint       = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,proxyAddresses"
+	DefaultGraphBaseURL          = "https://graph.microsoft.com/v1.0/"
 
-	// DefaultCredentialAccountKey is the SecretStore key for the Microsoft 365 refresh record.
 	DefaultCredentialAccountKey = "microsoft-365-refresh-token"
 
-	// EnvEntraClientID is the environment variable naming the Entra application client UUID.
-	EnvEntraClientID = "EINFACH_MAIL_ENTRA_CLIENT_ID"
-	// EnvEntraCallbackPort is the environment variable naming the registered loopback port.
+	EnvEntraClientID     = "EINFACH_MAIL_ENTRA_CLIENT_ID"
 	EnvEntraCallbackPort = "EINFACH_MAIL_ENTRA_CALLBACK_PORT"
 )
 
 var (
-	// ErrInvalidCallbackPort reports a callback port outside 0..65535 or non-numeric input.
-	ErrInvalidCallbackPort = errors.New("callback port must be an integer from 0 through 65535")
-	// ErrCallbackPortRequired reports a missing or zero registered loopback port.
-	ErrCallbackPortRequired = errors.New("registered loopback callback port must be non-zero")
-	// ErrInvalidRedirectURI reports a redirect URI that violates IPv4 loopback callback rules.
-	ErrInvalidRedirectURI = errors.New("redirect URI must use http://127.0.0.1:<port>/callback")
-	// ErrInvalidClientID reports a zero or malformed Entra client UUID.
-	ErrInvalidClientID = errors.New("entra client ID must be a non-zero UUID")
-	// ErrInvalidEndpoint reports a missing, non-HTTPS, or malformed Entra/Graph endpoint URL.
-	ErrInvalidEndpoint = errors.New("invalid Microsoft Entra or Graph endpoint URL")
-	// ErrInvalidPermissionScope reports an unknown delegated permission scope request.
+	ErrInvalidCallbackPort    = errors.New("callback port must be an integer from 0 through 65535")
+	ErrCallbackPortRequired   = errors.New("registered loopback callback port must be non-zero")
+	ErrInvalidRedirectURI     = errors.New("redirect URI must use http://127.0.0.1:<port>/callback")
+	ErrInvalidClientID        = errors.New("entra client ID must be a non-zero UUID")
+	ErrInvalidEndpoint        = errors.New("invalid Microsoft Entra or Graph endpoint URL")
 	ErrInvalidPermissionScope = errors.New("invalid Graph delegated permission scope request")
 )
 
@@ -59,12 +48,10 @@ type CallbackPort struct {
 	port uint16
 }
 
-// EphemeralCallbackPort returns a port value that asks the OS to assign a free loopback port.
 func EphemeralCallbackPort() CallbackPort {
 	return CallbackPort{port: 0}
 }
 
-// FixedCallbackPort constructs a registered non-zero loopback port.
 func FixedCallbackPort(port uint16) (CallbackPort, error) {
 	if port == 0 {
 		return CallbackPort{}, ErrCallbackPortRequired
@@ -72,8 +59,7 @@ func FixedCallbackPort(port uint16) (CallbackPort, error) {
 	return CallbackPort{port: port}, nil
 }
 
-// ParseCallbackPortEnv parses an optional callback-port environment value.
-// Missing or "0" values select an ephemeral OS-assigned port.
+// ParseCallbackPortEnv selects an ephemeral port for a missing or "0" value.
 func ParseCallbackPortEnv(value string, present bool) (CallbackPort, error) {
 	if !present {
 		return EphemeralCallbackPort(), nil
@@ -114,12 +100,10 @@ func parseStrictUint16(value string) (uint16, error) {
 	return uint16(parsed), nil
 }
 
-// Number returns the TCP port to bind, where 0 requests an OS-assigned port.
 func (p CallbackPort) Number() uint16 {
 	return p.port
 }
 
-// IsFixed reports whether p requires a specific non-zero registered loopback port.
 func (p CallbackPort) IsFixed() bool {
 	return p.port != 0
 }
@@ -132,7 +116,6 @@ func (p CallbackPort) RedirectURI() string {
 	return FormatLoopbackRedirectURI(p.port)
 }
 
-// FormatLoopbackRedirectURI formats the canonical IPv4 loopback callback URI for port.
 func FormatLoopbackRedirectURI(port uint16) string {
 	return fmt.Sprintf("http://%s:%d%s", CallbackHost, port, CallbackPath)
 }
@@ -140,8 +123,6 @@ func FormatLoopbackRedirectURI(port uint16) string {
 // ValidateLoopbackRedirectURI verifies that rawURI is an exact IPv4 loopback callback URI
 // matching expectedPort (when fixed), rejecting localhost, IPv6, userinfo, queries, and fragments.
 func ValidateLoopbackRedirectURI(rawURI string, expectedPort CallbackPort) error {
-	// Boundary cases: empty URI, wrong scheme (https), localhost hostname, IPv6 ::1,
-	// missing or zero port, port mismatch against fixed port, userinfo, query, fragment, wrong path.
 	parsed, err := url.Parse(rawURI)
 	if err != nil {
 		return ErrInvalidRedirectURI
@@ -166,17 +147,14 @@ func ValidateLoopbackRedirectURI(rawURI string, expectedPort CallbackPort) error
 	return nil
 }
 
-// PermissionScope identifies a delegated Microsoft Graph permission request.
 type PermissionScope int
 
 const (
-	// PermissionCurrent requests full delegated mail, calendar, profile, and refresh scopes.
 	PermissionCurrent PermissionScope = iota + 1
-	// PermissionMailReadWrite requests the full delegated mail and calendar scope set.
+	// PermissionMailReadWrite, PermissionCalendarReadWrite, and PermissionSendMail
+	// all request the full mail and calendar scope set.
 	PermissionMailReadWrite
-	// PermissionCalendarReadWrite requests the full delegated mail and calendar scope set.
 	PermissionCalendarReadWrite
-	// PermissionSendMail requests the full delegated mail and calendar scope set.
 	PermissionSendMail
 )
 
@@ -211,12 +189,10 @@ var legacyScopes = []string{
 	"offline_access",
 }
 
-// Valid reports whether s is one of the defined permission scopes.
 func (s PermissionScope) Valid() bool {
 	return s >= PermissionCurrent && s <= PermissionSendMail
 }
 
-// String returns a safe symbolic name for s.
 func (s PermissionScope) String() string {
 	switch s {
 	case PermissionCurrent:
@@ -261,14 +237,12 @@ func FallbackScopeSets() [][]string {
 	return [][]string{slices.Clone(scopesWithoutContacts), LegacyScopes()}
 }
 
-// Endpoints holds the Microsoft Entra authorization/token endpoints and Graph /me endpoint.
 type Endpoints struct {
 	Authorization *url.URL
 	Token         *url.URL
 	GraphMe       *url.URL
 }
 
-// MicrosoftEndpoints returns the production Microsoft Entra organizations and Graph v1.0 endpoints.
 func MicrosoftEndpoints() Endpoints {
 	return Endpoints{
 		Authorization: mustParseStaticURL(DefaultAuthorizationEndpoint),
@@ -348,7 +322,6 @@ func isLoopbackIPHost(host string) bool {
 	return err == nil && addr.IsLoopback()
 }
 
-// ClientConfig holds validated configuration for a Microsoft Graph OAuth/API client.
 type ClientConfig struct {
 	ClientID     shared.UUID
 	CallbackPort CallbackPort
