@@ -28,8 +28,6 @@ func (f *calendarFixture) calendar(t *testing.T, id string, primary, visible boo
 	}))
 }
 
-// withCalendars scripts discovery: primary plus the named secondaries, and a
-// DeltaFn that completes every view with one event named after its calendar.
 func (f *calendarFixture) withCalendars(t *testing.T, secondary ...string) {
 	t.Helper()
 	list := []domaincalendar.Calendar{f.calendar(t, "primary", true, true)}

@@ -13,7 +13,6 @@ import (
 	domaincalendar "einfach-mail/internal/domain/calendar"
 )
 
-// allDayEvent returns a synthetic all-day event on the view's second day.
 func (f *calendarFixture) allDayEvent() domaincalendar.Occurrence {
 	day := domaincalendar.DateOf(f.view.Range().Start().AddDate(0, 0, 1))
 	return applicationtest.AllDayOccurrence(f.view, "all-day", "Synthetic offsite", day, domaincalendar.DateOf(day.MidnightUTC().AddDate(0, 0, 1)))
@@ -94,7 +93,6 @@ func TestAllDayWritesNeedTheAllDayCapabilityAndDispatchNothingWithoutIt(t *testi
 		t.Fatal("an unsupported all-day write left a marker or reached the provider")
 	}
 
-	// Timed writes stay available without the all-day capability.
 	if _, err := f.workflow.CreateEvent(context.Background(), applicationtest.Creation(f.view, "Timed")); err != nil {
 		t.Fatalf("timed CreateEvent() error = %v", err)
 	}

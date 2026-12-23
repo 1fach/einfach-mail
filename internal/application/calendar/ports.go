@@ -11,11 +11,9 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SyncMode is the kind of sync state stored for a fixed view.
 type SyncMode int
 
 const (
-	// SyncIncremental continues delta updates against the active snapshot.
 	SyncIncremental SyncMode = iota + 1
 	// SyncReplacement rebuilds a delta-backed snapshot while the active one stays visible.
 	SyncReplacement
@@ -23,7 +21,6 @@ const (
 	SyncSnapshot
 )
 
-// SyncState is one view's completion and cursor state. Format redacts its links.
 type SyncState struct {
 	deltaLink          domainshared.Option[domaincalendar.DeltaLink]
 	nextLink           domainshared.Option[domaincalendar.DeltaLink]
@@ -31,7 +28,6 @@ type SyncState struct {
 	mode               SyncMode
 }
 
-// SyncCheckpoint is a persisted view checkpoint to restore.
 type SyncCheckpoint struct {
 	DeltaLink          domainshared.Option[domaincalendar.DeltaLink]
 	NextLink           domainshared.Option[domaincalendar.DeltaLink]
@@ -39,19 +35,14 @@ type SyncCheckpoint struct {
 	Mode               SyncMode
 }
 
-// InitialSyncState returns the state of a view whose first delta request has not started.
 func InitialSyncState() SyncState { return SyncState{mode: SyncIncremental} }
 
-// SnapshotSyncState returns the state of a complete snapshot committed at completedAt.
 func SnapshotSyncState(completedAt time.Time) SyncState {
 	return SyncState{lastSynchronizedAt: domainshared.Some(completedAt.UTC()), mode: SyncSnapshot}
 }
 
-// RestoreSyncState restores a checkpoint read by the persistence boundary.
-//
-// It returns appshared.ErrCacheInvalidData for an unknown mode, a completed
-// delta state without a delta link, or a snapshot state with a link or
-// without a completion time.
+// RestoreSyncState returns appshared.ErrCacheInvalidData for a checkpoint whose
+// mode and values disagree.
 func RestoreSyncState(checkpoint SyncCheckpoint) (SyncState, error) {
 	var invalid bool
 	switch checkpoint.Mode {
@@ -74,7 +65,6 @@ func RestoreSyncState(checkpoint SyncCheckpoint) (SyncState, error) {
 	}, nil
 }
 
-// Checkpoint returns the values the persistence boundary stores.
 func (s SyncState) Checkpoint() SyncCheckpoint {
 	return SyncCheckpoint{
 		DeltaLink:          s.deltaLink,
@@ -90,18 +80,15 @@ func (s SyncState) DeltaLink() domainshared.Option[domaincalendar.DeltaLink] { r
 // NextLink returns the next-page link of an interrupted round, if one exists.
 func (s SyncState) NextLink() domainshared.Option[domaincalendar.DeltaLink] { return s.nextLink }
 
-// LastSynchronizedAt returns when the last complete view sync committed.
 func (s SyncState) LastSynchronizedAt() domainshared.Option[time.Time] { return s.lastSynchronizedAt }
 
-// Mode returns the kind of stored state.
 func (s SyncState) Mode() SyncMode { return s.mode }
 
-// ReplacementActive reports whether the cursor belongs to an active replacement scan.
 func (s SyncState) ReplacementActive() bool { return s.mode == SyncReplacement }
 
-// Request returns the link the next delta request resumes from, preferring
-// an interrupted page. None means the view's initial query. A replacement
-// scan never resumes from the old delta link.
+// Request returns the link the next delta request resumes from. None means the
+// view's initial query. A replacement scan never resumes from the old delta
+// link.
 func (s SyncState) Request() domainshared.Option[domaincalendar.DeltaLink] {
 	if s.nextLink.IsSome() || s.ReplacementActive() {
 		return s.nextLink
@@ -113,30 +100,23 @@ func (s SyncState) String() string {
 	return fmt.Sprintf("SyncState{delta_link: %v, next_link: %v, mode: %d}", s.deltaLink, s.nextLink, s.mode)
 }
 
-// Format prints the redacted form for every verb.
 func (s SyncState) Format(state fmt.State, _ rune) { domainshared.WriteFormatted(state, s.String()) }
 
-// CreationStage is whether the cache inserted or found an unresolved creation.
 type CreationStage int
 
 const (
-	// CreationNewlyStaged means this call stored the creation as the account's unresolved operation.
 	CreationNewlyStaged CreationStage = iota + 1
-	// CreationExistingUnresolved means the cache already held this exact unresolved creation.
 	CreationExistingUnresolved
 )
 
-// SyncStrategy is the synchronization protocol of a calendar provider.
 type SyncStrategy int
 
 const (
-	// SyncByDelta synchronizes changes with resumable delta pages.
 	SyncByDelta SyncStrategy = iota + 1
-	// SyncBySnapshot replaces the view with one complete provider snapshot.
 	SyncBySnapshot
 )
 
-// DeltaResponse is one calendar delta page, or a provider-confirmed expired cursor.
+// DeltaResponse is a delta page or a provider-confirmed expired cursor.
 type DeltaResponse struct {
 	page          domaincalendar.DeltaPage
 	responseBytes int
@@ -144,28 +124,24 @@ type DeltaResponse struct {
 	resetLink     domainshared.Option[domaincalendar.DeltaLink]
 }
 
-// NewDeltaPageResponse returns a page with the size of its response body.
 func NewDeltaPageResponse(page domaincalendar.DeltaPage, responseBytes int) DeltaResponse {
 	return DeltaResponse{page: page, responseBytes: responseBytes}
 }
 
-// NewDeltaResetResponse reports an expired cursor. A None link restarts
-// from the view's initial query; responseBytes counts the bytes read.
+// NewDeltaResetResponse takes a None link to restart from the view's initial
+// query.
 func NewDeltaResetResponse(resetLink domainshared.Option[domaincalendar.DeltaLink], responseBytes int) DeltaResponse {
 	return DeltaResponse{isReset: true, resetLink: resetLink, responseBytes: responseBytes}
 }
 
-// Page returns the page and its response size when the response is a page.
 func (r DeltaResponse) Page() (domaincalendar.DeltaPage, int, bool) {
 	return r.page, r.responseBytes, !r.isReset
 }
 
-// Reset returns the replacement link and response size when the response is a reset.
 func (r DeltaResponse) Reset() (domainshared.Option[domaincalendar.DeltaLink], int, bool) {
 	return r.resetLink, r.responseBytes, r.isReset
 }
 
-// Format prints the redacted form for every verb.
 func (r DeltaResponse) Format(state fmt.State, _ rune) {
 	if r.isReset {
 		domainshared.WriteFormatted(state, "DeltaResponse::Reset(<redacted>)")
@@ -174,13 +150,11 @@ func (r DeltaResponse) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, "DeltaResponse::Page(<redacted>)")
 }
 
-// SnapshotResponse is a complete fixed-range snapshot and its response size.
 type SnapshotResponse struct {
 	Occurrences   []domaincalendar.Occurrence
 	ResponseBytes int
 }
 
-// Format prints the redacted form for every verb.
 func (r SnapshotResponse) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, fmt.Sprintf("SnapshotResponse{occurrences: %d}", len(r.Occurrences)))
 }
@@ -192,38 +166,31 @@ func (r SnapshotResponse) Format(state fmt.State, _ rune) {
 // appshared.ErrCacheInvalidData, and storage failures with
 // appshared.ErrCacheUnavailable. Implementations are safe for concurrent use.
 type CalendarCache interface {
-	// EnsureView returns the view's sync state, creating an empty one when needed.
 	EnsureView(ctx context.Context, view domaincalendar.ViewReference) (SyncState, error)
 
 	// ListCalendars returns the account's cached calendars, primary first.
-	// It returns appshared.ErrCacheInvalidData for a damaged row.
 	ListCalendars(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.Calendar, error)
 	// ReplaceCalendars stores a validated discovery result atomically. It keeps
 	// the user's visibility for calendars that already exist, shows new ones,
 	// and removes the cached views of secondary calendars that disappeared.
 	ReplaceCalendars(ctx context.Context, accountID domainshared.AccountID, calendars []domaincalendar.Calendar) error
-	// SetCalendarVisible stores the user's visibility choice. It returns
-	// ErrCalendarNotFound when the calendar is not cached.
+	// SetCalendarVisible returns ErrCalendarNotFound when the calendar is not
+	// cached.
 	SetCalendarVisible(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 		calendarID domaincalendar.CalendarID,
 		visible bool,
 	) error
-	// AccountHasActiveReplacement reports whether any view of the account has
-	// an incomplete replacement scan.
 	AccountHasActiveReplacement(ctx context.Context, accountID domainshared.AccountID) (bool, error)
 	// MarkCalendarWriteSyncRequired durably marks every previously synced view
 	// of the account before an event write. The source view must have
 	// completed a sync. Each marker stays until its view syncs or the write is
 	// reconciled.
 	MarkCalendarWriteSyncRequired(ctx context.Context, view domaincalendar.ViewReference) error
-	// AccountHasCalendarWriteSyncRequired reports whether any view still needs
-	// a sync after an event write.
 	AccountHasCalendarWriteSyncRequired(ctx context.Context, accountID domainshared.AccountID) (bool, error)
-	// CalendarWriteSyncRequiredViews returns every view of the account
-	// currently marked as needing a sync after an event write, in
-	// chronological order.
+	// CalendarWriteSyncRequiredViews returns the marked views in chronological
+	// order.
 	CalendarWriteSyncRequiredViews(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.ViewReference, error)
 	// ClearCalendarWriteSyncRequired clears every write marker of the account
 	// after a definitive provider outcome.
@@ -259,7 +226,6 @@ type CalendarCache interface {
 	// same unresolved one. A rejected or different pending creation is
 	// ErrCreationAlreadyPending.
 	StageEventCreation(ctx context.Context, creation domaincalendar.EventCreation) (CreationStage, error)
-	// PendingEventCreation returns the account's pending creation, if present.
 	PendingEventCreation(
 		ctx context.Context,
 		accountID domainshared.AccountID,
@@ -313,31 +279,24 @@ type CalendarCache interface {
 // method the provider does not implement returns
 // appshared.ErrUnsupportedOperation. Implementations are safe for concurrent use.
 type CalendarProvider interface {
-	// CalendarCapabilities returns the calendar actions the account supports.
 	CalendarCapabilities(ctx context.Context) (domainaccount.CalendarCapabilities, error)
-	// CalendarSyncStrategy returns the synchronization protocol of the account's provider.
 	CalendarSyncStrategy(ctx context.Context) (SyncStrategy, error)
 
-	// ListCalendars discovers the account's calendars. The primary calendar is
-	// first. It returns appshared.ErrUnsupportedOperation when the provider
-	// cannot list calendars.
+	// ListCalendars returns the primary calendar first, or
+	// appshared.ErrUnsupportedOperation when the provider cannot list calendars.
 	ListCalendars(ctx context.Context, accountID domainshared.AccountID) ([]domaincalendar.Calendar, error)
-	// CalendarDeltaPage loads one delta page, or a reset for an expired
-	// continuation cursor. continuation is None for the initial query.
+	// CalendarDeltaPage returns a reset for an expired continuation cursor.
+	// continuation is None for the initial query.
 	CalendarDeltaPage(
 		ctx context.Context,
 		view domaincalendar.ViewReference,
 		continuation domainshared.Option[domaincalendar.DeltaLink],
 	) (DeltaResponse, error)
-	// CalendarOnlineMeetingSupport reports whether the account's organization
-	// lets the user add online meetings, and with which default provider. It
-	// is a read-only query. A provider without online meetings returns
-	// appshared.ErrUnsupportedOperation.
+	// CalendarOnlineMeetingSupport is a read-only query.
 	CalendarOnlineMeetingSupport(
 		ctx context.Context,
 		accountID domainshared.AccountID,
 	) (domaincalendar.OnlineMeetingSupport, error)
-	// CalendarViewSnapshot loads a complete snapshot of one view.
 	CalendarViewSnapshot(ctx context.Context, view domaincalendar.ViewReference) (SnapshotResponse, error)
 	// CreateEvent sends a newly staged creation. ErrEventCreationRejected
 	// means the provider proved it created nothing; ErrCreationOutcomeUnknown
@@ -346,8 +305,8 @@ type CalendarProvider interface {
 	// RecoverEventCreation resolves a creation the cache already stores,
 	// using the provider's recovery policy with the same ID and draft.
 	RecoverEventCreation(ctx context.Context, creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
-	// LoadVersionedEvent loads an event's current values and provider version,
-	// or ErrEventNotEditable.
+	// LoadVersionedEvent returns ErrEventNotEditable for an event that cannot be
+	// edited.
 	LoadVersionedEvent(ctx context.Context, event domaincalendar.Occurrence) (domaincalendar.VersionedEvent, error)
 	// UpdateEvent rechecks the captured version and updates the event, or
 	// returns ErrEventChanged or ErrUpdateOutcomeUnknown.
@@ -365,8 +324,8 @@ type CalendarProvider interface {
 		ctx context.Context,
 		creation domaincalendar.EventCreation,
 	) (domaincalendar.SeriesMaster, error)
-	// LoadVersionedSeriesMaster loads a series master's current values and
-	// provider version, or ErrEventNotEditable.
+	// LoadVersionedSeriesMaster returns ErrEventNotEditable for a series that cannot
+	// be edited.
 	LoadVersionedSeriesMaster(
 		ctx context.Context,
 		view domaincalendar.ViewReference,

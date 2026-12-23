@@ -23,14 +23,12 @@ func teamsMeeting() domaincalendar.OnlineMeetingSetting {
 	return applicationtest.Must(domaincalendar.EnableOnlineMeeting(domaincalendar.OnlineMeetingProviderTeamsForBusiness))
 }
 
-// detailedCreation is a timed creation that requests a reminder and an online meeting.
 func (f *calendarFixture) detailedCreation(subject string) domaincalendar.EventCreation {
 	base := applicationtest.Creation(f.view, subject)
 	draft := base.Draft().WithReminder(reminderOf(15)).WithOnlineMeeting(teamsMeeting())
 	return applicationtest.Must(domaincalendar.NewEventCreation(f.view, draft))
 }
 
-// sourceWithDetails is an existing event with a 15-minute reminder and no online meeting.
 func (f *calendarFixture) sourceWithDetails(t *testing.T) domaincalendar.VersionedEvent {
 	var patch domaincalendar.OccurrencePatch
 	patch.SetReminder(domaincalendarSome(15))
@@ -109,7 +107,6 @@ func TestReminderAndOnlineMeetingWritesNeedTheirCapabilitiesAndDispatchNothingWi
 	if _, found := f.cache.Pending(); found || f.cache.Marked(f.view) || f.writes() != 0 || f.provider.Count("CalendarOnlineMeetingSupport") != 0 {
 		t.Fatal("an unsupported write left a marker or reached the provider")
 	}
-	// A reminder-free creation stays available without either capability.
 	if _, err := f.workflow.CreateEvent(context.Background(), applicationtest.Creation(f.view, "Synthetic plain")); err != nil {
 		t.Fatalf("plain CreateEvent() error = %v", err)
 	}

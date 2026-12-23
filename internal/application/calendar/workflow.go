@@ -12,17 +12,14 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// SyncReport summarizes a completed view sync.
 type SyncReport struct {
-	// ResponseCount is the number of committed provider responses.
 	ResponseCount int
-	// CalendarListErr is the failure of the calendar discovery that preceded a
-	// primary-view sync. The cached calendar list is unchanged, and the
-	// view's events synced anyway. It is nil when discovery succeeded or the
-	// provider does not list calendars.
+	// CalendarListErr is the failed calendar discovery before a primary-view sync.
+	// The cached list is unchanged and the view's events synced anyway. It is nil
+	// when discovery succeeded or the provider does not list calendars.
 	CalendarListErr error
-	// SecondaryFailures holds the sync failure of each visible secondary
-	// calendar that did not sync. The other calendars synced.
+	// SecondaryFailures holds the visible secondary calendars that failed to sync.
+	// The other calendars synced.
 	SecondaryFailures map[domaincalendar.CalendarID]error
 }
 
@@ -31,13 +28,11 @@ func (r SyncReport) String() string {
 		r.ResponseCount, r.CalendarListErr != nil, len(r.SecondaryFailures))
 }
 
-// Format prints counts only for every verb, never calendar identifiers.
+// Format never prints calendar identifiers.
 func (r SyncReport) Format(state fmt.State, _ rune) { domainshared.WriteFormatted(state, r.String()) }
 
-// Snapshot is a cached view with the state the calendar UI needs.
 type Snapshot struct {
-	// Events holds the primary calendar's events and those of every visible
-	// secondary calendar, when the primary calendar is shown.
+	// Events holds the events of the visible calendars.
 	Events          []domaincalendar.Occurrence
 	SyncState       SyncState
 	PendingCreation domainshared.Option[domaincalendar.PendingEventCreation]
@@ -49,7 +44,6 @@ type Snapshot struct {
 	SyncedCalendars map[domaincalendar.CalendarID]bool
 }
 
-// Format prints the redacted form for every verb.
 func (s Snapshot) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, fmt.Sprintf(
 		"Snapshot{events: %d, sync_state: %v, pending_creation: %t, write_readiness: %v, calendars: %d, synced_calendars: %d}",
@@ -62,11 +56,9 @@ func (s Snapshot) Format(state fmt.State, _ rune) {
 	))
 }
 
-// CreationOutcomeKind is the result of an event creation the provider answered.
 type CreationOutcomeKind int
 
 const (
-	// CreationCached means the provider created the event and the cache stored it.
 	CreationCached CreationOutcomeKind = iota + 1
 	// CreationConfirmedButNotCached means the provider created the event but
 	// the cache could not store it; the creation marker stays for recovery.
@@ -78,30 +70,25 @@ const (
 	CreationRejectedButPending
 )
 
-// CreationOutcome is the result of creating or recovering an event.
 type CreationOutcome struct {
 	Kind CreationOutcomeKind
-	// Event is the confirmed event of a Cached or ConfirmedButNotCached outcome.
+	// Event is set for Cached and ConfirmedButNotCached outcomes.
 	Event domaincalendar.Occurrence
-	// CacheErr is the cache failure of a ConfirmedButNotCached or RejectedButPending outcome.
+	// CacheErr is set for ConfirmedButNotCached and RejectedButPending outcomes.
 	CacheErr error
-	// RejectionErr is the provider's rejection of a Rejected or
-	// RejectedButPending outcome. It matches ErrOnlineMeetingRejected when the
-	// request asked for an online meeting the server refused.
+	// RejectionErr is set for Rejected and RejectedButPending outcomes. It matches
+	// ErrOnlineMeetingRejected when the server refused a requested online meeting.
 	RejectionErr error
 	// OnlineMeetingNotEnabled reports that the server created the event without
-	// the requested online meeting, as an organization policy can do. Event is
-	// the event the server created.
+	// the requested online meeting, as an organization policy can do.
 	OnlineMeetingNotEnabled bool
-	// SeriesMaster is the confirmed series of a recurring creation. Event is
-	// then the zero value, because the provider supplies the occurrences.
+	// SeriesMaster is the confirmed series of a recurring creation. Event is then
+	// the zero value, because the provider supplies the occurrences.
 	SeriesMaster domainshared.Option[domaincalendar.SeriesMaster]
 	// NeedsSync reports that the views must sync to show the created series' occurrences.
 	NeedsSync bool
 }
 
-// UpdateOutcome is a provider-confirmed update. CacheErr is non-nil when the
-// cache could not store it.
 type UpdateOutcome struct {
 	Event    domaincalendar.Occurrence
 	CacheErr error
@@ -110,30 +97,22 @@ type UpdateOutcome struct {
 	OnlineMeetingNotEnabled bool
 }
 
-// SeriesUpdateOutcome is a provider-confirmed series update. CacheErr is
-// non-nil when the cache could not store it.
 type SeriesUpdateOutcome struct {
-	Master   domaincalendar.SeriesMaster
-	CacheErr error
-	// OnlineMeetingNotEnabled reports that the server applied the update
-	// without the requested online meeting, as an organization policy can do.
+	Master                  domaincalendar.SeriesMaster
+	CacheErr                error
 	OnlineMeetingNotEnabled bool
 	// NeedsSync reports that the update changed the schedule or recurrence, so
 	// the views must sync to show the series' new occurrences.
 	NeedsSync bool
 }
 
-// DeletionOutcome is a provider-confirmed deletion. CacheErr is non-nil when
-// the cache could not remove the event.
 type DeletionOutcome struct {
 	CacheErr error
 }
 
-// ResponseOutcome is a provider-accepted meeting response. The response is
-// processed by the server after it is accepted, so the views must sync to show
-// the new state of the event.
+// ResponseOutcome is a provider-accepted meeting response. The server processes
+// it after accepting it, so the views must sync to show the event's new state.
 type ResponseOutcome struct {
-	// NeedsSync reports that the views must sync before they show the response.
 	NeedsSync bool
 }
 
@@ -150,8 +129,8 @@ type CalendarWorkflow struct {
 	recovery     *appshared.AccountRecovery
 }
 
-// NewCalendarWorkflow returns a workflow for accountID sharing reservations
-// and recovery state with the account's other workflows.
+// NewCalendarWorkflow takes the reservations and recovery state shared with the
+// account's other workflows.
 func NewCalendarWorkflow(
 	accountID domainshared.AccountID,
 	provider CalendarProvider,
@@ -168,14 +147,10 @@ func NewCalendarWorkflow(
 	}
 }
 
-// AccountID returns the account this workflow is bound to.
 func (w *CalendarWorkflow) AccountID() domainshared.AccountID { return w.accountID }
 
-// LoadCachedView returns the primary view's cached events, the visible
-// secondary calendars' events for the same range, the sync state, pending
-// creation, and write readiness. It rejects a secondary view with
-// appshared.ErrUnsupportedOperation, because secondary calendars load as part
-// of the primary view.
+// LoadCachedView takes a primary view. Secondary calendars load as part of it,
+// so a secondary view is appshared.ErrUnsupportedOperation.
 func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalendar.ViewReference) (Snapshot, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return Snapshot{}, err
@@ -241,9 +216,8 @@ func (w *CalendarWorkflow) LoadCachedView(ctx context.Context, view domaincalend
 	return snapshot, nil
 }
 
-// SetCalendarVisible stores whether the user shows a calendar. It does not
-// sync; the caller loads the cached view again and syncs a calendar that has
-// not synced yet.
+// SetCalendarVisible does not sync. The caller loads the cached view again and
+// syncs a calendar that has not synced yet.
 func (w *CalendarWorkflow) SetCalendarVisible(
 	ctx context.Context,
 	calendarID domaincalendar.CalendarID,
@@ -257,19 +231,16 @@ func (w *CalendarWorkflow) SetCalendarVisible(
 
 // SyncView synchronizes a view with the provider's strategy.
 //
-// For the primary view it first discovers the account's calendars, then syncs
-// the primary calendar and, on success, allows event writes from the view in
-// this process. It then syncs each visible secondary calendar for the same
-// range under its own view reservation. A failed discovery or a failed
-// secondary calendar is reported in SyncReport and does not fail the sync;
-// sign-in, account, and cancellation failures stop it. A secondary view syncs
-// alone and never makes writes ready.
+// For the primary view it discovers the account's calendars, then syncs the
+// primary calendar and, on success, allows event writes from the view in this
+// process. It then syncs each visible secondary calendar under its own view
+// reservation. A failed discovery or secondary calendar is reported in
+// SyncReport and does not fail the sync; sign-in, account, and cancellation
+// failures stop it. A secondary view syncs alone and never makes writes ready.
 func (w *CalendarWorkflow) SyncView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
 	return w.refreshView(ctx, view, false)
 }
 
-// SyncCalendarView synchronizes one secondary calendar's view. It returns
-// appshared.ErrUnsupportedOperation for the primary view.
 func (w *CalendarWorkflow) SyncCalendarView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
 	if err := w.ensureAccount(view.AccountID()); err != nil {
 		return SyncReport{}, err
@@ -337,9 +308,9 @@ func stopsSync(err error) bool {
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// discoverCalendars refreshes the cached calendar list. A failure other than
-// one that stops the sync leaves the cached list intact and is returned as
-// listErr. A provider without calendar discovery is not a failure.
+// discoverCalendars returns a failure that does not stop the sync as listErr and
+// leaves the cached list intact. A provider without calendar discovery is not a
+// failure.
 func (w *CalendarWorkflow) discoverCalendars(ctx context.Context) (listErr, err error) {
 	found, err := w.provider.ListCalendars(ctx, w.accountID)
 	switch {
@@ -363,7 +334,6 @@ func (w *CalendarWorkflow) discoverCalendars(ctx context.Context) (listErr, err 
 	return nil, nil
 }
 
-// syncSecondary syncs one secondary view under its own reservation.
 func (w *CalendarWorkflow) syncSecondary(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -377,8 +347,7 @@ func (w *CalendarWorkflow) syncSecondary(
 	return w.syncReservedView(ctx, view, rebuild)
 }
 
-// syncReservedView runs one view's sync or rebuild. The caller holds the
-// view's reservation.
+// syncReservedView needs the caller to hold the view's reservation.
 func (w *CalendarWorkflow) syncReservedView(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -407,10 +376,9 @@ func (w *CalendarWorkflow) syncReservedView(
 	}
 }
 
-// SyncWriteRequiredViews synchronizes current, then every other view of the
-// account still marked as needing a sync after an event write, so one call
-// clears the account-wide write marker. It stops at the first failing view and
-// leaves that view and the remaining ones marked.
+// SyncWriteRequiredViews syncs current, then every other view still marked after
+// an event write, so one call clears the account-wide write marker. It stops at
+// the first failing view and leaves that view and the remaining ones marked.
 func (w *CalendarWorkflow) SyncWriteRequiredViews(
 	ctx context.Context,
 	current domaincalendar.ViewReference,
@@ -440,19 +408,16 @@ func (w *CalendarWorkflow) SyncWriteRequiredViews(
 }
 
 // RebuildView replaces a delta-backed view from a fresh initial request, for a
-// saved cursor the provider rejected. It starts the same replacement scan as a
-// provider reset, so the cached events stay visible until the final page
-// commits, and it never retries: each call is one user-requested attempt. For
+// saved cursor the provider rejected. Cached events stay visible until the final
+// page commits. It never retries: each call is one user-requested attempt. For
 // the primary view it also rebuilds each visible secondary calendar's view.
 func (w *CalendarWorkflow) RebuildView(ctx context.Context, view domaincalendar.ViewReference) (SyncReport, error) {
 	return w.refreshView(ctx, view, true)
 }
 
-// OnlineMeetingSupport reports whether the account's organization lets the
-// user add online meetings. It is a read-only query that reserves nothing.
-//
-// It returns appshared.ErrUnsupportedOperation when the account cannot write
-// online meetings.
+// OnlineMeetingSupport is a read-only query that reserves nothing. It returns
+// appshared.ErrUnsupportedOperation when the account cannot write online
+// meetings.
 func (w *CalendarWorkflow) OnlineMeetingSupport(ctx context.Context) (domaincalendar.OnlineMeetingSupport, error) {
 	err := w.ensureCalendarActions(ctx, []domainaccount.CalendarAction{domainaccount.CalendarActionWriteOnlineMeetings})
 	if err != nil {
@@ -561,7 +526,6 @@ func (w *CalendarWorkflow) DiscardRejectedEventCreation(
 	return nil
 }
 
-// LoadVersionedEvent loads the provider version of an event before an edit.
 func (w *CalendarWorkflow) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
@@ -583,8 +547,6 @@ func (w *CalendarWorkflow) LoadVersionedEvent(
 	return versioned, nil
 }
 
-// LoadVersionedSeriesMaster loads the provider version of a recurring series
-// before an edit of the whole series.
 func (w *CalendarWorkflow) LoadVersionedSeriesMaster(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -632,7 +594,7 @@ func (w *CalendarWorkflow) UpdateEvent(ctx context.Context, update domaincalenda
 	}, nil
 }
 
-// DeleteEvent deletes a versioned event once, with the marker rules of UpdateEvent.
+// DeleteEvent follows the marker rules of UpdateEvent.
 func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar.VersionedEvent) (DeletionOutcome, error) {
 	view := event.Occurrence().Reference()
 	reservation, err := w.reserveMarkedWrite(ctx, view, RequiredDeleteActions(event.Occurrence())...)
@@ -646,8 +608,7 @@ func (w *CalendarWorkflow) DeleteEvent(ctx context.Context, event domaincalendar
 	return DeletionOutcome{CacheErr: w.cache.CommitEventDeletion(ctx, event)}, nil
 }
 
-// UpdateSeriesMaster updates a versioned series master once, with the marker
-// rules of UpdateEvent.
+// UpdateSeriesMaster follows the marker rules of UpdateEvent.
 func (w *CalendarWorkflow) UpdateSeriesMaster(
 	ctx context.Context,
 	update domaincalendar.SeriesMasterUpdate,
@@ -674,8 +635,7 @@ func (w *CalendarWorkflow) UpdateSeriesMaster(
 	}, nil
 }
 
-// DeleteSeriesMaster deletes a whole recurring series once, with the marker
-// rules of UpdateEvent.
+// DeleteSeriesMaster follows the marker rules of UpdateEvent.
 func (w *CalendarWorkflow) DeleteSeriesMaster(
 	ctx context.Context,
 	master domaincalendar.VersionedSeriesMaster,
@@ -692,12 +652,9 @@ func (w *CalendarWorkflow) DeleteSeriesMaster(
 	return DeletionOutcome{CacheErr: w.cache.CommitSeriesMasterDeletion(ctx, master)}, nil
 }
 
-// LoadVersionedInvitation loads the provider version of a meeting invitation
-// before the user answers it. With wholeSeries it loads the series master of a
-// recurring invitation, otherwise the event itself.
-//
-// It returns ErrEventNotRespondable for an event that is not an invitation, or
-// is cancelled, and for a whole-series load of a one-off event.
+// LoadVersionedInvitation returns ErrEventNotRespondable for an event that is
+// not an invitation or is cancelled, and for a whole-series load of a one-off
+// event.
 func (w *CalendarWorkflow) LoadVersionedInvitation(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
@@ -754,24 +711,18 @@ func (w *CalendarWorkflow) RespondToInvitation(
 	return ResponseOutcome{NeedsSync: true}, nil
 }
 
-// RequiredLoadActions returns the calendar actions loading an event for an
-// edit needs: the view action, plus the recurring action for a series occurrence.
 func RequiredLoadActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
 	return append([]domainaccount.CalendarAction{domainaccount.CalendarActionViewEvents},
 		recurringAction(event.IsRecurring())...)
 }
 
-// RequiredDeleteActions returns the calendar actions deleting an event needs:
-// the delete action, plus the recurring action for a series occurrence and the
-// meeting action for an event with attendees, who are told it is cancelled.
+// RequiredDeleteActions includes the meeting action for an event with attendees,
+// who are told it is cancelled.
 func RequiredDeleteActions(event domaincalendar.Occurrence) []domainaccount.CalendarAction {
 	return append(append([]domainaccount.CalendarAction{domainaccount.CalendarActionDeleteEvent},
 		recurringAction(event.IsRecurring())...), meetingAction(event.HasAttendees())...)
 }
 
-// RequiredDeleteSeriesMasterActions returns the calendar actions deleting a
-// whole series needs: the delete and recurring actions, plus the meeting action
-// for a series with attendees.
 func RequiredDeleteSeriesMasterActions(master domaincalendar.SeriesMaster) []domainaccount.CalendarAction {
 	return append([]domainaccount.CalendarAction{
 		domainaccount.CalendarActionDeleteEvent,
@@ -779,10 +730,6 @@ func RequiredDeleteSeriesMasterActions(master domaincalendar.SeriesMaster) []dom
 	}, meetingAction(len(master.Attendees()) > 0)...)
 }
 
-// RequiredCreateActions returns the calendar actions a creation needs: the
-// create action, the all-day action for an all-day event, and the reminder
-// and online meeting actions for a draft that specifies either, and the
-// meeting action for a draft with attendees.
 func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccount.CalendarAction {
 	draft := creation.Draft()
 	return append(append(requiredWriteActions(
@@ -793,11 +740,8 @@ func RequiredCreateActions(creation domaincalendar.EventCreation) []domainaccoun
 	), recurringAction(draft.IsRecurring())...), meetingAction(len(draft.Attendees()) > 0)...)
 }
 
-// RequiredUpdateActions returns the calendar actions an update needs: the
-// update action, the all-day action when the event is or becomes all-day, and
-// the reminder and online meeting actions for a draft that specifies either,
-// and the meeting action when the event has or will have attendees, who are
-// emailed every change.
+// RequiredUpdateActions includes the meeting action when the event has or will
+// have attendees, who are emailed every change.
 func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.CalendarAction {
 	draft := update.Draft()
 	source := update.Source().Occurrence()
@@ -811,11 +755,6 @@ func RequiredUpdateActions(update domaincalendar.EventUpdate) []domainaccount.Ca
 	), recurringAction(source.IsRecurring())...), meetingAction(involvesAttendees)...)
 }
 
-// RequiredSeriesMasterUpdateActions returns the calendar actions a series
-// update needs: the update and recurring actions, the all-day action when the
-// series is or becomes all-day, and the reminder and online meeting actions
-// for a draft that specifies either, and the meeting action when the series
-// has or will have attendees.
 func RequiredSeriesMasterUpdateActions(update domaincalendar.SeriesMasterUpdate) []domainaccount.CalendarAction {
 	draft := update.Draft()
 	source := update.Source().Master()
@@ -829,7 +768,6 @@ func RequiredSeriesMasterUpdateActions(update domaincalendar.SeriesMasterUpdate)
 	), domainaccount.CalendarActionWriteRecurringEvents), meetingAction(involvesAttendees)...)
 }
 
-// meetingAction returns the meeting-invites action when the write involves attendees.
 func meetingAction(attendees bool) []domainaccount.CalendarAction {
 	if !attendees {
 		return nil
@@ -837,7 +775,6 @@ func meetingAction(attendees bool) []domainaccount.CalendarAction {
 	return []domainaccount.CalendarAction{domainaccount.CalendarActionWriteMeetingInvites}
 }
 
-// recurringAction returns the recurring-events action when the write involves a series.
 func recurringAction(recurring bool) []domainaccount.CalendarAction {
 	if !recurring {
 		return nil
@@ -864,8 +801,6 @@ func requiredWriteActions(
 	return actions
 }
 
-// reserveWrite checks the account and the capabilities, reserves the
-// account, and requires the view to be write-ready.
 func (w *CalendarWorkflow) reserveWrite(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -895,7 +830,6 @@ func (w *CalendarWorkflow) reserveWrite(
 	return reservation, nil
 }
 
-// reserveMarkedWrite is reserveWrite followed by the durable write marker.
 func (w *CalendarWorkflow) reserveMarkedWrite(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -931,8 +865,6 @@ func (w *CalendarWorkflow) ensureCalendarActions(
 	return nil
 }
 
-// writeReadiness combines the durable account markers with this process's
-// view sync state.
 func (w *CalendarWorkflow) writeReadiness(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -1099,14 +1031,11 @@ func (w *CalendarWorkflow) ensureAccount(accountID domainshared.AccountID) error
 	return nil
 }
 
-// confirmsCreation reports whether event is the requested creation in its view.
 func confirmsCreation(creation domaincalendar.EventCreation, event domaincalendar.Occurrence) bool {
 	return confirmsCreationExceptOnlineMeeting(creation, event) &&
 		creation.Draft().OnlineMeeting().Matches(event.IsOnlineMeeting())
 }
 
-// confirmsCreationWithoutOnlineMeeting reports whether event is the requested
-// creation except for an online meeting the server declined to add.
 func confirmsCreationWithoutOnlineMeeting(
 	creation domaincalendar.EventCreation,
 	event domaincalendar.Occurrence,
@@ -1129,14 +1058,11 @@ func confirmsCreationExceptOnlineMeeting(
 		event.OverlapsView()
 }
 
-// confirmsRecurringCreation reports whether master is the requested recurring creation in its view.
 func confirmsRecurringCreation(creation domaincalendar.EventCreation, master domaincalendar.SeriesMaster) bool {
 	return confirmsRecurringCreationExceptOnlineMeeting(creation, master) &&
 		creation.Draft().OnlineMeeting().Matches(master.IsOnlineMeeting())
 }
 
-// confirmsRecurringCreationWithoutOnlineMeeting reports whether master is the
-// requested recurring creation except for an online meeting the server declined to add.
 func confirmsRecurringCreationWithoutOnlineMeeting(
 	creation domaincalendar.EventCreation,
 	master domaincalendar.SeriesMaster,
@@ -1162,7 +1088,6 @@ func confirmsRecurringCreationExceptOnlineMeeting(
 		domaincalendar.AttendeesMatch(draft.Attendees(), master.Attendees())
 }
 
-// sameCreation reports whether two creations are the same operation.
 func sameCreation(a, b domaincalendar.EventCreation) bool {
 	return a.ID() == b.ID() &&
 		a.View().Equal(b.View()) &&
