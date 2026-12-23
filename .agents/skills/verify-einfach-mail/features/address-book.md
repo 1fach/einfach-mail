@@ -29,7 +29,7 @@ Preconditions:
 - **Capture the list.** Run `... capture --run-id <run-id> --name 01-address-book --feature contacts-list --entry nav-address-book`. Confirm `Search contacts`, `All contacts`, the `Jump to` letters and the four contacts in `01-address-book.snapshot.txt`.
 - **Pick a contact.** Run `... ui --run-id <run-id> press key=preview-contact-elena --settle`. The diff shows `elena@example.test`, `elena.alt@example.test`, `Primary` and two `Copy address` buttons.
 - **Jump to a letter.** Run `... ui --run-id <run-id> press key=contacts-jump-F --settle`. The `Finance Team` row becomes selected. `key=contacts-jump-Q` is disabled.
-- **Search.** Run `... ui --run-id <run-id> press key=contacts-search-field --settle`, type `alt@` into it, and see only `Elena Example` remain. Press `key=contacts-search-clear` to clear it.
+- **Search.** Run `... ui --run-id <run-id> fill key=contacts-search-field alt --settle` and see only `Elena Example` remain, matched by her second address, with only the letter `E` still enabled. Press `key=contacts-search-clear` to clear it.
 - **Open a message to the contact.** Run `... ui --run-id <run-id> press key=contact-new-mail --settle`. The destination changes to `Mail` and the inline composer opens with the contact's address in `To`. Capture it with `--name 02-compose --feature contacts-compose --entry contact-new-mail`.
 - **Unsupported account.** Launch `--preview standard --destination address-book` with a new run ID and capture `Contacts aren't available for this account` with `--feature contacts-unsupported --entry nav-address-book`. `All contacts` shows no count and the jump index is absent.
 - **Clean shutdown.** Run `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh cleanup --run-id <run-id>` and verify `"windowStateSavedBeforeCleanup": true`.
@@ -37,6 +37,7 @@ Preconditions:
 ## Gotchas
 
 - `... ui` above stands for `.agents/skills/verify-einfach-mail/scripts/control-einfach-mail.sh ui --run-id <run-id>`.
+- A preview follows the system theme. For a Light capture on a dark desktop, launch with `EINFACH_MAIL_UI_PREVIEW_APPEARANCE=light` in the environment, or `dark` for Dark.
 - The preview data is the only data: it is read from the cache, so there is no Sync button here and nothing refreshes while the pane is open.
 - The preview has no `Q` or `Y` contact, so `Jump to Q` and `Jump to Y` stay disabled.
 - Right-click menus cannot be opened through the automation socket. Cover them with the headless tests in `internal/ui/contacts`.
