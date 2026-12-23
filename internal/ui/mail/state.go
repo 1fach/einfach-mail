@@ -60,6 +60,9 @@ type Options struct {
 	// ModalTitleBar builds the main window's title bar again over a modal's
 	// scrim, which starts below it. Nil means the window has none.
 	ModalTitleBar func()
+	// ModalShortcuts are the main window's shortcuts, which a modal there
+	// passes on while it keeps the keyboard.
+	ModalShortcuts []components.ModalShortcut
 }
 
 type compactMailPane int

@@ -59,8 +59,9 @@ func buildTintTile(key string, tint previewTint, size float32) {
 
 // buildAttachmentViewer shows pane's viewer over the window that builds it,
 // until it pops out into its own window. titleBar builds that window's title
-// bar again over the scrim, nil when it has none.
-func (v *View) buildAttachmentViewer(pane *readerPane, titleBar func()) {
+// bar again over the scrim, nil when it has none, and windowShortcuts are the
+// window's shortcuts, which the viewer passes on.
+func (v *View) buildAttachmentViewer(pane *readerPane, titleBar func(), windowShortcuts []components.ModalShortcut) {
 	var topInset func() float32
 	if titleBar != nil {
 		topInset = theme.Length(theme.TitleBarHeight)
@@ -74,7 +75,7 @@ func (v *View) buildAttachmentViewer(pane *readerPane, titleBar func()) {
 			OnClose:   v.actIn(pane, pane.viewer.close),
 			TopInset:  topInset,
 			TitleBar:  titleBar,
-			Shortcuts: v.viewerShortcuts(pane),
+			Shortcuts: append(v.viewerShortcuts(pane), windowShortcuts...),
 			Content: func(panel components.ModalPanel) {
 				v.buildViewerContent(pane, panel.DragFrom, func() { v.buildOverlayButtons(pane) })
 			},

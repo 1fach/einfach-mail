@@ -91,6 +91,9 @@ type FeatureViewArgs struct {
 	// ModalTitleBar builds the window's title bar again over a modal's scrim,
 	// as the Settings dialog does.
 	ModalTitleBar func()
+	// ModalShortcuts are the window's shortcuts, which a modal passes on while
+	// it keeps the keyboard.
+	ModalShortcuts []components.ModalShortcut
 }
 
 // FolderTitler is optional. The window title adds its name, such as the open

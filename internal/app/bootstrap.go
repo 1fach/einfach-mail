@@ -212,6 +212,7 @@ func newMailViewFactory(
 			SetUnread:          args.SetUnread,
 			PopoutHost:         args.PopoutHost,
 			ModalTitleBar:      args.ModalTitleBar,
+			ModalShortcuts:     args.ModalShortcuts,
 		})
 	}
 }
