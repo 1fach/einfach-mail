@@ -185,6 +185,7 @@ func TestRichHTMLDocumentWrapsFragmentUnderStrictCSP(t *testing.T) {
 			"img-src 'none'", "style-src 'unsafe-inline'",
 			`<div class="einfach-email-canvas"><p>synthetic body</p></div>`,
 			"html, body { margin: 0; padding: 0; background: " + test.outer + "; }",
+			".einfach-email-canvas a { color: #1559C4; text-decoration: underline; }",
 		} {
 			if !strings.Contains(doc, want) {
 				t.Errorf("Document(%v) lacks %q", test.appearance, want)
