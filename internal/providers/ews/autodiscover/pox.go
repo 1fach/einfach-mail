@@ -10,14 +10,13 @@ import (
 	"strings"
 )
 
-// POX (MS-OXDSCLI "plain old XML") namespaces.
+// POX namespaces (MS-OXDSCLI).
 const (
 	requestNS  = "http://schemas.microsoft.com/exchange/autodiscover/outlook/requestschema/2006"
 	responseNS = "http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006"
 	outlookNS  = "http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a"
 )
 
-// Response limits.
 const (
 	MaxResponseBytes = 1 << 20
 	maxDepth         = 32
@@ -27,7 +26,6 @@ const (
 // as an HTML page served with 200 OK.
 var errMalformed = errors.New("not an autodiscover response")
 
-// errNoEWSURL reports a settings response without a usable EWS URL.
 var errNoEWSURL = errors.New("autodiscover settings carry no ews url")
 
 // POXError is an <Error> returned by the Autodiscover service.
@@ -59,14 +57,12 @@ func encodeRequest(email string) ([]byte, error) {
 	return append([]byte(xml.Header), out...), nil
 }
 
-// Actions of an <Account>.
 const (
 	actionSettings     = "settings"
 	actionRedirectAddr = "redirectaddr"
 	actionRedirectURL  = "redirecturl"
 )
 
-// poxResponse is the decoded, validated part of a POX response.
 type poxResponse struct {
 	action       string
 	redirectAddr string
@@ -91,7 +87,7 @@ type poxDocument struct {
 	} `xml:"Response"`
 }
 
-// protocol is one <Protocol>; its type is a <Type> child or a Type
+// protocol is one <Protocol>. Its type is a <Type> child or a Type
 // attribute depending on the server generation.
 type protocol struct {
 	Type     string `xml:"Type"`
@@ -100,7 +96,7 @@ type protocol struct {
 	ASURL    string `xml:"ASUrl"`
 }
 
-// protocolPriority orders protocol types; lower wins.
+// protocolPriority orders protocol types. The lower value wins.
 var protocolPriority = map[string]int{"EXPR": 0, "EXHTTP": 1, "EXCH": 2, "WEB": 3}
 
 func parseResponse(data []byte) (poxResponse, error) {

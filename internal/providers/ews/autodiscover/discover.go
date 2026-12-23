@@ -1,7 +1,6 @@
-// Package autodiscover finds the EWS endpoint of a mailbox with POX
-// Autodiscover (MS-OXDSCLI): concurrent prioritized probing, per-candidate
-// error isolation, and explicit confirmation before credentials reach any
-// origin outside the mailbox domain.
+// Package autodiscover finds a mailbox's EWS endpoint with POX Autodiscover
+// (MS-OXDSCLI). It asks for confirmation before credentials reach any origin
+// outside the mailbox domain.
 package autodiscover
 
 import (
@@ -30,33 +29,25 @@ const (
 	maxProbeBodyBytes = 64 << 10
 )
 
-// Discovery errors.
 var (
 	// ErrNotFound wraps the most informative candidate failure.
-	ErrNotFound = errors.New("autodiscover found no ews endpoint")
-	// ErrAuthRequired reports that the server rejected unauthenticated discovery.
-	ErrAuthRequired = errors.New("autodiscover requires authentication")
-	// ErrOriginDeclined reports that the user refused an origin.
+	ErrNotFound       = errors.New("autodiscover found no ews endpoint")
+	ErrAuthRequired   = errors.New("autodiscover requires authentication")
 	ErrOriginDeclined = errors.New("autodiscover origin not confirmed")
-	// errSuperseded stops a candidate once a higher-priority one succeeded.
-	errSuperseded = errors.New("autodiscover candidate superseded")
+	errSuperseded     = errors.New("autodiscover candidate superseded")
 )
 
-// Poster sends authenticated requests to one origin; *transport.Client
-// satisfies it.
+// Poster sends authenticated requests to one origin.
 type Poster interface {
 	Do(ctx context.Context, req transport.Request) (*transport.Response, error)
 	Close()
 }
 
-// Resolver looks up DNS SRV records; *net.Resolver satisfies it.
 type Resolver interface {
 	LookupSRV(ctx context.Context, service, proto, name string) (string, []*net.SRV, error)
 }
 
-// Config configures [Discover].
 type Config struct {
-	// Email is the mailbox SMTP address.
 	Email string
 	// NewPoster builds an authenticated client bound to endpoint's origin. It
 	// is called only for approved https origins.
@@ -68,14 +59,13 @@ type Config struct {
 	// Resolver defaults to net.DefaultResolver.
 	Resolver Resolver
 	// HTTP sends the unauthenticated plain-HTTP redirect probes. It must not
-	// follow redirects; a default client is built when nil.
+	// follow redirects. When nil, a default client is built.
 	HTTP *http.Client
 	// SeedURL is an optional HTTPS Exchange homepage or Autodiscover URL that
-	// is tried before the mailbox-domain candidates; see [NormalizeSeedURL].
+	// is tried before the mailbox-domain candidates. See [NormalizeSeedURL].
 	SeedURL string
 }
 
-// Result is a discovered endpoint.
 type Result struct {
 	EWSURL *url.URL
 	// Email is the mailbox address after any <RedirectAddr>.
@@ -95,7 +85,7 @@ type Result struct {
 // seed fails with [ErrInvalidSeed] before any network activity.
 //
 // Credentials go only to the origins of the mailbox domain and of the seed
-// unless Confirm approves another origin; confirmation prompts for the
+// unless Confirm approves another origin. Confirmation prompts for the
 // mailbox-domain candidates are only shown once every higher-priority
 // candidate has failed.
 func Discover(ctx context.Context, cfg Config) (Result, error) {
@@ -189,9 +179,8 @@ type discoverer struct {
 	http     *http.Client
 	// trusted holds the origin keys that receive credentials without a prompt.
 	trusted map[string]bool
-	// seedErr is the failure of the explicit seed candidate, if one was tried.
 	seedErr error
-	// done[i] closes once candidate i stored its outcome in errs[i]; a
+	// done[i] closes once candidate i stored its outcome in errs[i]. A
 	// candidate prompts only after every earlier candidate failed.
 	done []chan struct{}
 	errs []error
@@ -324,9 +313,9 @@ func (d *discoverer) closePosters() {
 	}
 }
 
-// approve allows the mailbox domain's own https origins and the user's seed
-// origin, and asks the user, once per host, for any other origin after all
-// earlier turns failed.
+// approve allows the mailbox domain's https origins and the seed origin. It asks
+// the user, once per host, about any other origin, and only after all earlier
+// turns failed.
 func (d *discoverer) approve(ctx context.Context, turn int, target *url.URL) error {
 	host := strings.ToLower(target.Host)
 	if d.trusted[originKey(target)] {
@@ -418,7 +407,7 @@ func (d *discoverer) srv(ctx context.Context, turn int, domain, email string) (R
 	return Result{}, mostInformative(errs)
 }
 
-// Error signal ranks; higher is more informative.
+// Error signal ranks. Higher is more informative.
 const (
 	rankNetwork = iota
 	rankDeclined
@@ -445,8 +434,8 @@ func signal(err error) int {
 	}
 }
 
-// mostInformative returns the highest-signal error, preferring earlier
-// (higher-priority) candidates on ties.
+// mostInformative returns the highest-signal error. Ties go to the
+// higher-priority candidate.
 func mostInformative(errs []error) error {
 	var best error
 	for _, err := range errs {

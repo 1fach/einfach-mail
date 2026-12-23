@@ -136,7 +136,6 @@ func (r fakeResolver) LookupSRV(_ context.Context, service, proto, name string) 
 	return "_autodiscover._tcp." + name + ".", r, nil
 }
 
-// tlsClient trusts the shared TLS server and never follows redirects.
 func (w *world) tlsClient() *http.Client {
 	pool := x509.NewCertPool()
 	pool.AddCert(w.tlsSrv.Certificate())

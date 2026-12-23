@@ -23,7 +23,6 @@ func discoverSeed(t *testing.T, w *world, seed string) (Result, error) {
 	return Discover(t.Context(), cfg)
 }
 
-// countingResolver counts SRV lookups.
 type countingResolver struct{ calls atomic.Int32 }
 
 func (r *countingResolver) LookupSRV(context.Context, string, string, string) (string, []*net.SRV, error) {
