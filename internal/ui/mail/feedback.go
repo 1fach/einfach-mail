@@ -97,6 +97,16 @@ func (v *View) announceFolderFeedback() {
 	v.folderFeedbackMsg, v.folderFeedbackAlert = "", false
 }
 
+// confirmFolderChange records a folder change the server confirmed. It
+// replaces any earlier notice, including one that stayed inline, so the
+// success reaches the toast.
+func (v *View) confirmFolderChange(message string) {
+	v.folderFeedbackMsg = message
+	v.folderFeedbackAlert = false
+	v.folderFeedbackPerm = false
+	v.folderFeedbackPersist = false
+}
+
 // announceEmptied moves a folder that was emptied with nothing left to
 // reconcile to the toast. A partial or unreconciled empty stays inline, since it
 // blocks further writes until a sync.
