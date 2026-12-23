@@ -423,7 +423,7 @@ func checkTextGrew(t problemReporter, base, tt *textScreenView, size windowSize,
 		// Scrolling, not its box, cuts a text at the window's edge. So it does
 		// behind a modal dialog, where the page scrolls to its own choice.
 		if !ok || touchesEdge(got, size) || cutAboveFooter(tt, got) || cutByNavigationScroll(tt, got) ||
-			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) || behindModal(tt, text) {
+			cutByDialogScroll(tt, got) || cutByAgendaScroll(tt, got) || cutByAttachmentScroll(tt, got) || behindModal(tt, text) {
 			continue
 		}
 		want := usual.H * (1 + minGrowth*(scale-1))
@@ -626,6 +626,16 @@ func cutByDialogScroll(tt *textScreenView, r ui.Rect) bool {
 	const slack = 2
 	dialog, ok := tt.AccessByRole(ui.RoleDialog, "Settings")
 	return ok && contains(dialog.Bounds, r) && r.Y+r.H >= dialog.Bounds.Y+dialog.Bounds.H-slack
+}
+
+// cutByAttachmentScroll reports whether the reader's attachment list, which
+// scrolls past a few rows, cuts the box at its bottom edge.
+func cutByAttachmentScroll(tt *textScreenView, r ui.Rect) bool {
+	const slack = 0.5
+	list, ok := tt.AccessByRole(ui.RoleRegion, "Attachments")
+	region := list.Bounds
+	return ok && r.X >= region.X-slack && r.X+r.W <= region.X+region.W+slack &&
+		r.Y < region.Y+region.H && r.Y+r.H >= region.Y+region.H-slack
 }
 
 func overlapArea(a, b ui.Rect) float32 {

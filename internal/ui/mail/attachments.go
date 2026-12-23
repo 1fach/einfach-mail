@@ -288,7 +288,7 @@ func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState
 			ui.Icon(icons.Paperclip).Style(caption)
 			ui.Text(fmt.Sprintf("Attachments (%d)", len(attachments))).Style(caption, s.FontWeight(s.Bold))
 		})
-		ui.ScrollView().Key("mail-attachments-list").Style(s.MaxHeight(180)).Children(func() {
+		ui.ScrollView().Key("mail-attachments-list").Role(ui.RoleRegion).Label("Attachments").Style(s.MaxHeight(180)).Children(func() {
 			ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
 				for i, att := range attachments {
 					v.buildAttachmentRow(pane, i, att)
