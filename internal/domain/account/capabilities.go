@@ -1,5 +1,5 @@
-// Package account holds provider-independent identity and capability values
-// for one connected account.
+// Package account holds the provider-independent identity and capabilities of
+// one connected account.
 package account
 
 import (
@@ -13,82 +13,56 @@ import (
 type MailAction int
 
 const (
-	// MailActionSetReadState sets a message's read or unread state.
 	MailActionSetReadState MailAction = iota + 1
-	// MailActionSetFollowUpFlagStatus sets or clears a message's follow-up flag.
 	MailActionSetFollowUpFlagStatus
-	// MailActionSend sends a new message.
 	MailActionSend
-	// MailActionReply replies to a message.
 	MailActionReply
-	// MailActionReplyAll replies to the sender and the other recipients of a message.
 	MailActionReplyAll
-	// MailActionForward forwards a message to validated recipients.
 	MailActionForward
-	// MailActionMove moves or archives a message.
 	MailActionMove
 	// MailActionDelete moves a message to Deleted Items.
 	MailActionDelete
-	// MailActionSetJunkStatus sets whether a message is considered junk.
 	MailActionSetJunkStatus
-	// MailActionCopy copies a message to another folder.
 	MailActionCopy
-	// MailActionMarkFolderRead marks every currently unread message in one folder as read.
 	MailActionMarkFolderRead
-	// MailActionCreateFolder creates a mail folder.
 	MailActionCreateFolder
-	// MailActionRenameFolder renames a mail folder.
 	MailActionRenameFolder
-	// MailActionMoveFolder moves a mail folder within its account.
 	MailActionMoveFolder
-	// MailActionSearchServer searches the server for mail the local cache
-	// does not hold. It is a read, so it does not make an account writable.
+	// MailActionSearchServer searches the server for mail the local cache does not
+	// hold.
 	MailActionSearchServer
-	// MailActionPermanentDelete deletes a message from Deleted Items so the
-	// user cannot recover it. It is separate from MailActionDelete, which
-	// only moves a message to Deleted Items.
+	// MailActionPermanentDelete deletes a message from Deleted Items beyond
+	// recovery.
 	MailActionPermanentDelete
-	// MailActionEmptyDeletedItems deletes every message of Deleted Items so the
-	// user cannot recover them. It is separate from MailActionPermanentDelete,
-	// which acts on one message, because a provider can support one and not the other.
+	// MailActionEmptyDeletedItems deletes every message of Deleted Items beyond
+	// recovery. A provider may support it without MailActionPermanentDelete, or the
+	// reverse.
 	MailActionEmptyDeletedItems
-	// MailActionSetInferenceClassification moves a message between the Focused
-	// and Other views of the Inbox, and sets how a sender's future messages are
-	// classified. It is a write, so it makes an account writable.
+	// MailActionSetInferenceClassification moves a message between the Focused and
+	// Other Inbox views, and sets how the sender's future messages are classified.
 	MailActionSetInferenceClassification
-	// MailActionSetCategories replaces the categories on a message. It is a
-	// write, so it makes an account writable. Reading the category catalog is a
-	// read that rides on the same capability.
+	// MailActionSetCategories replaces the categories on a message. It also covers
+	// reading the category catalog.
 	MailActionSetCategories
-	// MailActionSendFromAlias sends, replies, replies to all, or forwards from
-	// one of the account's own verified alias addresses instead of its primary
-	// address. It adds to, and never replaces, the send, reply, reply-all and
-	// forward actions.
+	// MailActionSendFromAlias sends from one of the account's verified aliases. It
+	// adds to the send, reply, reply-all, and forward actions and replaces none.
 	MailActionSendFromAlias
-	// MailActionReadContacts reads the mailbox's contacts so the composer can
-	// suggest recipients. It is a read, so it does not make an account writable.
+	// MailActionReadContacts reads contacts for recipient suggestions.
 	MailActionReadContacts
-	// MailActionSaveDraft saves, edits, discards and sends a draft that lives in
-	// the server's Drafts folder. It is a write, so it makes an account writable.
-	// Sending a saved draft also needs MailActionSend.
+	// MailActionSaveDraft saves, edits, discards, and sends a draft in the server's
+	// Drafts folder. Sending it also needs MailActionSend.
 	MailActionSaveDraft
-	// MailActionSendAttachments attaches files to an outgoing new message. It is
-	// a write, so it makes an account writable. Sending with attachments also
+	// MailActionSendAttachments attaches files to a new message. Sending it also
 	// needs MailActionSend.
 	MailActionSendAttachments
-	// MailActionSendHTML sends a sanitized rich text (HTML) body in place of the
-	// default plain text, for a new message, a reply, a reply-all and a forward.
-	// It is a write, so it makes an account writable. Sending HTML also needs
-	// the action that sends the message kind.
+	// MailActionSendHTML sends a sanitized HTML body instead of plain text. Sending
+	// it also needs the action for the message kind.
 	MailActionSendHTML
-	// MailActionDeleteFolder deletes a mail folder, with its messages and
-	// subfolders, by moving it to Deleted Items. It is a write, so it makes an
-	// account writable, and it is separate from MailActionEmptyDeletedItems.
+	// MailActionDeleteFolder moves a folder, with its messages and subfolders, to
+	// Deleted Items.
 	MailActionDeleteFolder
-	// MailActionEmptyFolder moves the direct messages of a folder to Deleted
-	// Items and leaves its subfolders. It is a write, so it makes an account
-	// writable, and it is separate from MailActionEmptyDeletedItems, which
-	// deletes the messages of Deleted Items for good.
+	// MailActionEmptyFolder moves a folder's direct messages to Deleted Items and
+	// leaves its subfolders.
 	MailActionEmptyFolder
 )
 
@@ -135,9 +109,8 @@ func (a MailAction) valid() bool {
 
 // MailActionForMoveTo returns the action a move into a folder of kind needs.
 //
-// A move into Deleted Items is the delete write, so it needs MailActionDelete.
-// Every other destination, Archive included, needs MailActionMove. None is a
-// folder whose kind is unresolved or ordinary, and it needs MailActionMove too.
+// A move into Deleted Items is the delete write. Every other move, Archive
+// included, needs MailActionMove. None means an unresolved or ordinary folder.
 func MailActionForMoveTo(kind shared.Option[mail.FolderKind]) MailAction {
 	if value, ok := kind.Get(); ok && value == mail.FolderKindDeletedItems {
 		return MailActionDelete
@@ -145,13 +118,10 @@ func MailActionForMoveTo(kind shared.Option[mail.FolderKind]) MailAction {
 	return MailActionMove
 }
 
-// MailCapabilities is the set of mail operations an account's provider supports.
-//
-// The zero value supports no mail write actions: it is read-only.
+// MailCapabilities is a set of mail actions. The zero value is read-only.
 type MailCapabilities struct{ actions uint32 }
 
-// NewMailCapabilities creates a set from the actions a provider supports.
-// Actions outside the defined set are ignored.
+// NewMailCapabilities ignores undefined actions.
 func NewMailCapabilities(actions ...MailAction) MailCapabilities {
 	var capabilities MailCapabilities
 	for _, action := range actions {
@@ -162,7 +132,7 @@ func NewMailCapabilities(actions ...MailAction) MailCapabilities {
 	return capabilities
 }
 
-// FullMailCapabilities returns the mail actions the app currently implements.
+// FullMailCapabilities returns the mail actions the app implements.
 //
 // Reply-all, forward, and folder create, rename, move, delete, and empty stay
 // disabled until a provider declares them.
@@ -189,13 +159,12 @@ func FullMailCapabilities() MailCapabilities {
 	)
 }
 
-// Supports reports whether the provider supports action.
 func (c MailCapabilities) Supports(action MailAction) bool {
 	return action.valid() && c.actions&(1<<action) != 0
 }
 
-// IsReadOnly reports whether the account has no mail write actions. Server
-// search and reading contacts are reads and do not count.
+// IsReadOnly reports whether the set has no write actions. Server search and
+// reading contacts are reads.
 func (c MailCapabilities) IsReadOnly() bool {
 	return c.actions&^(1<<MailActionSearchServer|1<<MailActionReadContacts) == 0
 }
@@ -214,34 +183,19 @@ func (c MailCapabilities) String() string {
 type CalendarAction int
 
 const (
-	// CalendarActionViewEvents views calendar events.
 	CalendarActionViewEvents CalendarAction = iota + 1
-	// CalendarActionCreateEvent creates calendar events.
 	CalendarActionCreateEvent
-	// CalendarActionUpdateEvent updates calendar events.
 	CalendarActionUpdateEvent
-	// CalendarActionDeleteEvent deletes calendar events.
 	CalendarActionDeleteEvent
-	// CalendarActionWriteAllDayEvents creates and edits all-day events, and
-	// converts events between timed and all-day. It adds to, and never
-	// replaces, the create and update actions.
+	// CalendarActionWriteAllDayEvents also covers converting between timed and
+	// all-day events. It and the other Write actions below add to the create,
+	// update, and delete actions and replace none.
 	CalendarActionWriteAllDayEvents
-	// CalendarActionWriteEventReminders sets and clears an event's reminder
-	// when creating or editing it. It adds to, and never replaces, the create
-	// and update actions.
 	CalendarActionWriteEventReminders
-	// CalendarActionWriteOnlineMeetings turns an event's online meeting on and
-	// off when creating or editing it. It adds to, and never replaces, the
-	// create and update actions.
 	CalendarActionWriteOnlineMeetings
-	// CalendarActionWriteRecurringEvents creates recurring events and edits or
-	// deletes a recurring series or one of its occurrences. It adds to, and
-	// never replaces, the create, update, and delete actions.
 	CalendarActionWriteRecurringEvents
-	// CalendarActionWriteMeetingInvites adds attendees to events, which sends
-	// invitations and updates to other people, and reads and answers meeting
-	// invitations. It adds to, and never replaces, the create, update, and
-	// delete actions.
+	// CalendarActionWriteMeetingInvites adds attendees, which sends invitations and
+	// updates to other people. It also reads and answers meeting invitations.
 	CalendarActionWriteMeetingInvites
 )
 
@@ -281,16 +235,12 @@ func (a CalendarAction) isWrite() bool {
 		a == CalendarActionWriteRecurringEvents || a == CalendarActionWriteMeetingInvites
 }
 
-// CalendarCapabilities is the set of calendar operations an account's provider supports.
-//
-// The zero value is empty: calendar data is unavailable. Any write action also
-// includes CalendarActionViewEvents.
+// CalendarCapabilities is a set of calendar actions. The zero value means
+// calendar data is unavailable.
 type CalendarCapabilities struct{ actions uint16 }
 
-// NewCalendarCapabilities creates a set from the actions a provider supports.
-//
-// A write action also adds CalendarActionViewEvents. Actions outside the
-// defined set are ignored.
+// NewCalendarCapabilities adds CalendarActionViewEvents to any write action and
+// ignores undefined actions.
 func NewCalendarCapabilities(actions ...CalendarAction) CalendarCapabilities {
 	var capabilities CalendarCapabilities
 	for _, action := range actions {
@@ -305,12 +255,10 @@ func NewCalendarCapabilities(actions ...CalendarAction) CalendarCapabilities {
 	return capabilities
 }
 
-// ViewOnlyCalendarCapabilities returns a set that can view events without changing them.
 func ViewOnlyCalendarCapabilities() CalendarCapabilities {
 	return NewCalendarCapabilities(CalendarActionViewEvents)
 }
 
-// FullCalendarCapabilities returns every calendar action.
 func FullCalendarCapabilities() CalendarCapabilities {
 	return NewCalendarCapabilities(
 		CalendarActionViewEvents,
@@ -325,10 +273,7 @@ func FullCalendarCapabilities() CalendarCapabilities {
 	)
 }
 
-// TimedCalendarCapabilities returns every calendar action except writing
-// all-day events, reminders, online meetings, recurring events, and meeting
-// invites, for providers that only
-// write timed events.
+// TimedCalendarCapabilities is for providers that only write timed events.
 func TimedCalendarCapabilities() CalendarCapabilities {
 	return NewCalendarCapabilities(
 		CalendarActionViewEvents,
@@ -338,12 +283,11 @@ func TimedCalendarCapabilities() CalendarCapabilities {
 	)
 }
 
-// Supports reports whether the provider supports action.
 func (c CalendarCapabilities) Supports(action CalendarAction) bool {
 	return action.valid() && c.actions&(1<<action) != 0
 }
 
-// IsReadOnly reports whether the provider supports viewing events without any writes.
+// IsReadOnly is false for the empty set: read-only means events are visible.
 func (c CalendarCapabilities) IsReadOnly() bool {
 	return c.actions == 1<<CalendarActionViewEvents
 }
@@ -358,47 +302,36 @@ func (c CalendarCapabilities) String() string {
 	return fmt.Sprintf("CalendarCapabilities%v", supported)
 }
 
-// Capabilities is the mail and calendar actions a connected account supports.
 type Capabilities struct {
 	mail                  MailCapabilities
 	calendar              CalendarCapabilities
 	writePermissionReview bool
 }
 
-// NewCapabilities creates capabilities for the supported mail and calendar actions,
-// without the write permission review.
+// NewCapabilities leaves the write permission review off.
 func NewCapabilities(mail MailCapabilities, calendar CalendarCapabilities) Capabilities {
 	return Capabilities{mail: mail, calendar: calendar}
 }
 
-// ReadOnlyMailCapabilities returns read-only mail capabilities with no calendar access.
 func ReadOnlyMailCapabilities() Capabilities {
 	return NewCapabilities(MailCapabilities{}, CalendarCapabilities{})
 }
 
-// FullAccessCapabilities returns every current mail and calendar action and
-// enables the write permission review.
 func FullAccessCapabilities() Capabilities {
 	return NewCapabilities(FullMailCapabilities(), FullCalendarCapabilities()).WithWritePermissionReview()
 }
 
-// WithWritePermissionReview returns a copy that enables the Microsoft Graph
-// incremental-consent review flow, which covers both the mail and the calendar
-// write scopes.
+// WithWritePermissionReview enables Microsoft Graph's incremental-consent
+// review. One review covers the mail and calendar write scopes.
 func (c Capabilities) WithWritePermissionReview() Capabilities {
 	c.writePermissionReview = true
 	return c
 }
 
-// CanReviewWritePermission reports whether the account can review Microsoft
-// Graph write permission through incremental consent. One account-level review
-// covers the mail and the calendar write scopes.
 func (c Capabilities) CanReviewWritePermission() bool { return c.writePermissionReview }
 
-// Mail returns the supported mail actions.
 func (c Capabilities) Mail() MailCapabilities { return c.mail }
 
-// Calendar returns the supported calendar actions.
 func (c Capabilities) Calendar() CalendarCapabilities { return c.calendar }
 
 func (c Capabilities) String() string {

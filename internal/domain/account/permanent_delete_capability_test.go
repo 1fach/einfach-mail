@@ -30,7 +30,6 @@ func TestPermanentDeleteIsItsOwnWriteAction(t *testing.T) {
 	if !account.FullMailCapabilities().Supports(account.MailActionPermanentDelete) {
 		t.Fatal("FullMailCapabilities omits permanent delete")
 	}
-	// A move into Deleted Items is still only the delete write.
 	if got := account.MailActionForMoveTo(shared.Some(mail.FolderKindDeletedItems)); got != account.MailActionDelete {
 		t.Fatalf("move to Deleted Items needs %v", got)
 	}
