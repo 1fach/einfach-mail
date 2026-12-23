@@ -26,7 +26,7 @@ func TestLoadAttachmentPreviewReturnsCheckedBytes(t *testing.T) {
 	if preview.Kind() != domainmail.PreviewTable || !bytes.Equal(preview.Bytes(), []byte("a,b\n1,2\n")) {
 		t.Fatalf("preview = kind %v, %d bytes", preview.Kind(), len(preview.Bytes()))
 	}
-	if got := fmt.Sprintf("%v %+v %#v %s", preview, preview, preview, preview); bytes.Contains([]byte(got), []byte("1,2")) {
+	if got := fmt.Sprintf("%v %+v %#v %s", preview, preview, preview, preview) + preview.String() + preview.GoString(); bytes.Contains([]byte(got), []byte("1,2")) {
 		t.Fatalf("formatted preview leaks its bytes: %q", got)
 	}
 }

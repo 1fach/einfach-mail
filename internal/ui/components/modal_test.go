@@ -23,6 +23,17 @@ func TestModalFrameStoresOnlyPlacementsInsideTheWindowAtLeastTheMinimumSize(t *t
 	if left.x+left.w != from.right() || left.w != ModalMinWidth {
 		t.Errorf("left edge pushed in stored x=%v w=%v, want the right edge still at %v", left.x, left.w, from.right())
 	}
+	bottom := from.y + from.h
+	var raised ModalFrame
+	raised.resize(from, modalEdges{top: true}, 0, -5000, 1280, 800, 1)
+	if raised.y != 0 || raised.y+raised.h != bottom {
+		t.Errorf("top edge pulled past the window stored y=%v h=%v, want y=0 and the bottom still at %v", raised.y, raised.h, bottom)
+	}
+	var lowered ModalFrame
+	lowered.resize(from, modalEdges{top: true}, 0, 5000, 1280, 800, 1)
+	if lowered.y+lowered.h != bottom || lowered.h != ModalMinHeight {
+		t.Errorf("top edge pushed down stored y=%v h=%v, want the bottom still at %v", lowered.y, lowered.h, bottom)
+	}
 }
 
 func TestModalFrameFitClampsEveryWayItCanBePlaced(t *testing.T) {

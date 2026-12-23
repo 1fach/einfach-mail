@@ -153,6 +153,14 @@ func TestViewerPagerStepsOntoAnUnsupportedFileWithoutFetchingIt(t *testing.T) {
 	if !tt.HasText("1 / 2") {
 		t.Fatalf("Previous did not step back; texts=%q", tt.Texts())
 	}
+
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	tt.Key(0, ui.KeyLeft)
+	waitViewerPhase(t, h, tt, viewerReady)
+	if h.view.mainReader.viewer.index != 0 {
+		t.Fatalf("index after the left arrow = %d, want 0", h.view.mainReader.viewer.index)
+	}
 }
 
 func TestViewerHidesThePagerForOneAttachment(t *testing.T) {
@@ -428,6 +436,49 @@ func TestFitScaleShrinksButNeverEnlarges(t *testing.T) {
 		if got := fitScale(tt.stageW, tt.stageH, tt.w, tt.h, tt.turns); got != tt.want {
 			t.Errorf("%s: fitScale = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// Signing out or quitting closes the viewer, and the window it popped out to.
+func TestViewerClosesWithTheView(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("closing notes")})
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if err := tt.Click(popOutLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	win := host.only()
+
+	h.view.Close()
+	if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil || !win.closed {
+		t.Fatal("closing the view left the viewer or its window open")
+	}
+}
+
+func TestViewerClosesWithItsPoppedOutReader(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("popped reader notes")})
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	h.view.commit(h.view.popOutReader)
+	tt.Frame()
+	reader := host.only()
+	rt := reader.tester()
+	rt.Frame()
+	pane := h.view.popped
+	openViewerOn(t, rt, "notes.txt")
+	waitMailUntil(t, tt, func() bool { return pane.viewer.phase == viewerReady }, "the popped reader's viewer")
+
+	reader.userClose()
+	tt.Frame()
+	if pane.viewer.open() || pane.viewer.preview != nil {
+		t.Fatal("closing the reader window left its viewer open")
 	}
 }
 
