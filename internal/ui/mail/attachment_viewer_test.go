@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"strconv"
@@ -12,9 +13,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"einfach-mail/internal/application/applicationtest"
+	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/components"
 )
 
 type viewerFile struct {
@@ -26,7 +29,16 @@ type viewerFile struct {
 // att-<index>.
 func viewerHarness(t *testing.T, files ...viewerFile) (*mailTestHarness, *ui.Tester, *fakeUIAttachmentFiles) {
 	t.Helper()
+	return viewerHarnessWith(t, nil, files...)
+}
+
+// viewerHarnessWith sets the view's options with configure before it mounts.
+func viewerHarnessWith(t *testing.T, configure func(*Options), files ...viewerFile) (*mailTestHarness, *ui.Tester, *fakeUIAttachmentFiles) {
+	t.Helper()
 	h := newMailTestHarness(t, domainaccount.ReadOnlyMailCapabilities())
+	if configure != nil {
+		configure(&h.view.opts)
+	}
 	saver := newFakeUIAttachmentFiles()
 	saver.saveChosen = true
 	h.view.opts.AttachmentFiles = saver
@@ -500,6 +512,9 @@ func TestViewerPopsOutWithoutFetchingAgainAndDocksBack(t *testing.T) {
 	}
 	tt.Frame()
 	win := host.only()
+	if win.opts.StateKey != "attachment-viewer" {
+		t.Errorf("viewer window StateKey = %q, want %q", win.opts.StateKey, "attachment-viewer")
+	}
 	wt := win.tester()
 	wt.Frame()
 	if _, ok := tt.AccessNamed("Attachment preview"); ok {
@@ -670,5 +685,115 @@ func TestViewerMarkdownScrollsToAHeadingInTheDocument(t *testing.T) {
 	}
 	if got := tt.OpenedURLs(); len(got) != 0 {
 		t.Fatalf("an in-document link opened %q", got)
+	}
+}
+
+func TestAttachmentTypeLabelReadsTheSanitizedName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"report.pdf":  "PDF",
+		"report.pdf.": "PDF",
+		"README":      "",
+	} {
+		if got := attachmentTypeLabel(name); got != want {
+			t.Errorf("attachmentTypeLabel(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A mismatch seen in the reader window keeps the reading pane from opening
+// the file: a copy saved before it, and one saved after the window closed.
+func TestViewerMismatchBlocksOpenInEveryWindowOfTheMessage(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, saver := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte{'o', 'k', 0xff, 0xfe}})
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	main := h.view.mainReader
+	saver.setSavePath("/tmp/notes.txt")
+	saveInMain := func() {
+		t.Helper()
+		h.view.commit(func() { delete(main.detail.savedAttachments, "att-0") })
+		if err := tt.Click("Save…"); err != nil {
+			t.Fatal(err)
+		}
+		waitMailUntil(t, tt, func() bool {
+			_, ok := main.detail.savedAttachments["att-0"]
+			return ok && !main.detail.attachSaveActive
+		}, "the save")
+	}
+	saveInMain()
+	if main.detail.savedAttachments["att-0"].policy == domainmail.OpenPolicyBlocked {
+		t.Fatal("a text file saved before any preview is already blocked")
+	}
+
+	h.view.commit(h.view.popOutReader)
+	tt.Frame()
+	rt := host.only().tester()
+	rt.Frame()
+	popped := h.view.popped
+	openViewerOn(t, rt, "notes.txt")
+	waitMailUntil(t, tt, func() bool { return popped.viewer.phase == viewerMismatch }, "the mismatch in the reader window")
+
+	if got := main.detail.savedAttachments["att-0"].policy; got != domainmail.OpenPolicyBlocked {
+		t.Fatalf("policy of the copy saved before the mismatch = %v, want blocked", got)
+	}
+	host.only().userClose()
+	tt.Frame()
+	saveInMain()
+	if got := main.detail.savedAttachments["att-0"].policy; got != domainmail.OpenPolicyBlocked {
+		t.Fatalf("policy of the copy saved after the mismatch = %v, want blocked", got)
+	}
+}
+
+// The viewer covers the reader's attachment list, so a save refused there for
+// sign-in shows its notice in the viewer, and in the reader once it closes.
+func TestViewerShowsTheSignInNoticeOfASaveItRefused(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, saver := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("signed out notes")})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	h.provider.DownloadAttachmentFn = func(domainmail.FolderReference, domainshared.MessageID, domainmail.AttachmentID) ([]byte, error) {
+		return nil, errors.Join(errors.New("rejected"), appshared.ErrSignInRequired)
+	}
+	saver.setSavePath("/tmp/notes.txt")
+	if err := tt.Click("Save as…"); err != nil {
+		t.Fatal(err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.mainReader.detail.attachSignInMsg != "" }, "the refused save")
+	tt.Frame()
+
+	const msg = "Sign-in is required before downloading attachments."
+	viewer, _ := tt.AccessNamed("Attachment preview")
+	notice, ok := tt.AccessNamed(msg)
+	if !ok || !viewer.Bounds.Contains(ui.Point{X: notice.Bounds.X + 1, Y: notice.Bounds.Y + 1}) {
+		t.Fatalf("the viewer does not show the sign-in notice (shown=%v at %v, viewer at %v)", ok, notice.Bounds, viewer.Bounds)
+	}
+	if n := countText(tt, msg); n != 1 {
+		t.Fatalf("the sign-in notice shows %d times with the viewer open, want once", n)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if n := countText(tt, msg); n != 1 {
+		t.Fatalf("the sign-in notice shows %d times after the viewer closed, want once", n)
+	}
+}
+
+// The viewer keeps the main window's shortcuts working while it holds the
+// keyboard.
+func TestViewerRunsTheWindowShortcuts(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	ran := 0
+	h, tt, _ := viewerHarnessWith(t, func(o *Options) {
+		o.ModalShortcuts = []components.ModalShortcut{{Mods: ui.Cmd, Key: ui.Key1, Run: func() { ran++ }}}
+	}, viewerFile{"notes.txt", "text/plain", []byte("shortcut notes")})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Frame()
+	if ran != 1 {
+		t.Fatalf("Cmd+1 ran %d times with the viewer open, want once", ran)
 	}
 }

@@ -373,6 +373,7 @@ func (w *Workspace) mountAccountPane(
 		SetUnread:          func(has bool) { w.SetUnread(target, has) },
 		PopoutHost:         w.popoutHost,
 		ModalTitleBar:      func() { w.buildTitleBar(nil) },
+		ModalShortcuts:     w.shortcuts(),
 	}
 	w.pageDest = target
 	switch target {

@@ -11,6 +11,7 @@ import (
 
 	appmail "einfach-mail/internal/application/mail"
 	domainmail "einfach-mail/internal/domain/mail"
+	domainshared "einfach-mail/internal/domain/shared"
 	"einfach-mail/internal/ui/components"
 )
 
@@ -168,9 +169,11 @@ func unsupportedNote(att domainmail.Attachment) string {
 	return "This file isn't previewed in the app."
 }
 
-// attachmentTypeLabel is the upper-case extension, such as PDF, or "".
+// attachmentTypeLabel is the upper-case extension, such as PDF, or "". It
+// reads the sanitized name, as PreviewKindFor does, so a trailing dot or space
+// doesn't hide the extension.
 func attachmentTypeLabel(name string) string {
-	return strings.ToUpper(strings.TrimPrefix(path.Ext(name), "."))
+	return strings.ToUpper(strings.TrimPrefix(path.Ext(domainmail.SanitizeAttachmentName(name)), "."))
 }
 
 func (v *View) startViewerFetch(pane *readerPane, att domainmail.Attachment) {
@@ -195,28 +198,52 @@ func (v *View) startViewerFetch(pane *readerPane, att domainmail.Attachment) {
 				return
 			}
 			pane.viewer.stopFetch()
-			showLoadedPreview(pane, att, decoded, err)
+			v.showLoadedPreview(pane, msgID, att, decoded, err)
 		})
 	}()
 }
 
-func showLoadedPreview(pane *readerPane, att domainmail.Attachment, decoded decodedPreview, err error) {
+func (v *View) showLoadedPreview(pane *readerPane, msgID domainshared.MessageID, att domainmail.Attachment, decoded decodedPreview, err error) {
 	vw := &pane.viewer
 	switch {
 	case err == nil:
 		vw.phase, vw.preview = viewerReady, newShownPreview(decoded, att.Name())
 	case errors.Is(err, domainmail.ErrAttachmentPreviewMismatch):
 		vw.phase = viewerMismatch
-		if pane.detail.previewMismatches == nil {
-			pane.detail.previewMismatches = make(map[string]bool)
-		}
-		pane.detail.previewMismatches[att.ID().Value()] = true
+		v.recordPreviewMismatch(msgID, att.ID().Value())
 	case errors.Is(err, appmail.ErrAttachmentNotPreviewable):
 		vw.phase, vw.note = viewerUnsupported, unsupportedNote(att)
 	case errors.Is(err, domainmail.ErrAttachmentPreviewTooLarge):
 		vw.phase, vw.note = viewerFailed, "This file is too large to preview."
 	default:
 		vw.phase, vw.note = viewerFailed, attachmentDownloadErrorMessage(err)
+	}
+}
+
+// previewMismatchKey is an attachment of one message.
+type previewMismatchKey struct {
+	message    domainshared.MessageID
+	attachment string
+}
+
+// recordPreviewMismatch keeps Open… away from the attachment in both windows,
+// for a save still running and for one that already finished.
+func (v *View) recordPreviewMismatch(msgID domainshared.MessageID, attID string) {
+	if v.previewMismatches == nil {
+		v.previewMismatches = make(map[previewMismatchKey]bool)
+	}
+	v.previewMismatches[previewMismatchKey{msgID, attID}] = true
+	for _, pane := range []*readerPane{v.mainReader, v.popped} {
+		if pane == nil {
+			continue
+		}
+		if id, ok := pane.selectedMessageID(); !ok || id != msgID {
+			continue
+		}
+		if saved, ok := pane.detail.savedAttachments[attID]; ok {
+			saved.policy = domainmail.OpenPolicyBlocked
+			pane.detail.savedAttachments[attID] = saved
+		}
 	}
 }
 
@@ -249,6 +276,7 @@ func (v *View) popOutViewer(pane *readerPane) {
 	var win PopoutWindow
 	opts := PopoutWindowOptions{
 		Title:     att.Name(),
+		StateKey:  viewerWindowStateKey,
 		Width:     viewerWindowWidth,
 		Height:    viewerWindowHeight,
 		MinWidth:  popoutMinWidth,

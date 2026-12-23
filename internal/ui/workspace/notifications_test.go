@@ -4,6 +4,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	appmail "einfach-mail/internal/application/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 )
@@ -63,4 +65,30 @@ func TestWorkspaceWithoutNotificationHooksIsSafe(t *testing.T) {
 	w.clearNotifications = nil
 	w.onRestoreStarted()
 	w.Close()
+}
+
+// The mail pane's modals hold the keyboard, so the workspace hands them its
+// shortcuts.
+func TestMailPaneGetsTheWindowShortcuts(t *testing.T) {
+	w, _, _, _ := newConnectedTestWorkspace(t, false)
+	var got FeatureViewArgs
+	w.mailFactory = func(args FeatureViewArgs) FeaturePane {
+		got = args
+		return &testFeaturePane{name: "mail", args: args}
+	}
+	tt := newTester(t, w.Build, 1280, 800)
+	closeSettingsToMail(t, tt)
+	waitWorkspaceUntil(t, tt, func() bool { return got.ModalShortcuts != nil }, "Mail pane open")
+
+	for _, sc := range got.ModalShortcuts {
+		if sc.Mods == ui.Cmd && sc.Key == ui.Key2 {
+			sc.Run()
+			tt.Frame()
+			if dest := w.Destination(); dest != DestinationCalendar {
+				t.Fatalf("Cmd+2 from the mail pane's modal went to %v, want Calendar", dest)
+			}
+			return
+		}
+	}
+	t.Fatalf("the mail pane's modal shortcuts lack Cmd+2: %d given", len(got.ModalShortcuts))
 }
