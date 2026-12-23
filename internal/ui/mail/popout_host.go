@@ -17,8 +17,10 @@ type PopoutWindowOptions struct {
 	// Width, Height, MinWidth and MinHeight size the window in pixels.
 	Width, Height       int
 	MinWidth, MinHeight int
-	// Build draws the window's content. The host applies the window's
-	// appearance, menu presentation and status toasts around it.
+	// Build builds the window's content, once, as the window's view does: the
+	// content follows the Mail view by itself. The host applies the window's
+	// appearance, menu presentation and status toasts around it. It may run
+	// before OpenWindow returns.
 	Build func(controls PopoutWindowControls)
 	// OnCloseRequest runs when the user closes the window. Returning false
 	// keeps it open. A close the view asks for through PopoutWindow.Close does
@@ -32,8 +34,6 @@ type PopoutWindowOptions struct {
 type PopoutWindow interface {
 	// Focus brings the window forward.
 	Focus()
-	// Invalidate asks the window to redraw.
-	Invalidate()
 	// Close closes the window without asking OnCloseRequest, and destroys the
 	// HTML renderer it was opened with.
 	Close()
