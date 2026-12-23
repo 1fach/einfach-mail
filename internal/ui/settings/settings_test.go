@@ -18,10 +18,8 @@ type settingsHarness struct {
 	view     *View
 	vibrancy []bool
 	closes   int
-	// blocked keeps the dialog from closing.
-	blocked ui.Signal[bool]
-	// titleBar draws a window title bar above the dialog, which then starts
-	// below it. noDialog leaves the dialog out, to read the bar's layout.
+	blocked  ui.Signal[bool]
+	// noDialog leaves the dialog out, to read the title bar's layout.
 	titleBar, noDialog bool
 	titleClicks        []string
 }
@@ -59,7 +57,6 @@ func newTester(t *testing.T, view func(), width, height float32, options ...ui.T
 	return tt
 }
 
-// build is a shell of a sidebar and a content pane under the Settings dialog.
 func (h *settingsHarness) build() {
 	h.view.State().Install()
 	spec := components.ShellSpec{
@@ -164,7 +161,6 @@ func TestAppearanceStateChangeAndSaveFailureRetention(t *testing.T) {
 		t.Fatalf("save failure notice = %v, want NoticeSaveFailed", state.Notice())
 	}
 
-	// Clearing the error and changing again clears the notice and persists.
 	store.SetSaveError(nil)
 	if !state.ChangeTranslucentNav(true) {
 		t.Fatal("translucent change should report state changed")
@@ -313,7 +309,6 @@ func TestTranslucentNavToggleIsOffByDefaultAndAppliesLive(t *testing.T) {
 		t.Fatalf("content pixel alpha = %d, want opaque 255", contentAlpha)
 	}
 
-	// Space toggles the focused switch back off.
 	tt.Key(0, ui.KeySpace)
 	sw, _ = tt.AccessByRole(ui.RoleSwitch, "Translucent navigation pane")
 	if sw.Checked {
@@ -376,7 +371,6 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 	h := newSettingsHarness(store)
 	tt := newTester(t, h.build, 1280, 800)
 
-	// Switch to compact width and switch to Experimental via compact tab bar.
 	tt.Resize(640, 720)
 	if err := tt.Click("Experimental"); err != nil {
 		t.Fatalf("click compact Experimental tab: %v", err)
@@ -389,7 +383,6 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 		t.Fatalf("switch overflows 640px viewport: %+v", sw.Bounds)
 	}
 
-	// Keyboard Space toggles the focused switch.
 	if err := tt.Click("Appearance"); err != nil {
 		t.Fatalf("click compact Appearance tab: %v", err)
 	}
@@ -400,7 +393,6 @@ func TestSettingsResponsiveLayoutsAndKeyboardNavigation(t *testing.T) {
 		t.Fatalf("section list %+v (ok=%t) must come back left of the pane %+v", list.Bounds, ok, heading.Bounds)
 	}
 
-	// Tab to the radio group and change selection with Right arrow.
 	reached := false
 	for range 12 {
 		tt.Key(0, ui.KeyTab)

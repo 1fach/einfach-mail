@@ -24,27 +24,24 @@ var notificationOptions = []NotificationPreference{
 	NotificationOff,
 }
 
-// AccountsSection lets the host embed the Accounts page as a Settings section.
-// Settings stays independent of the account feature: the host supplies the
-// body builder, which runs each time the section is shown and then binds to
-// its own state.
+// AccountsSection embeds the host's Accounts page, so Settings stays
+// independent of the account feature. BuildBody runs each time the section is
+// shown and then binds to its own state.
 type AccountsSection struct {
 	BuildBody func()
 }
 
-// View renders the Settings dialog and its sections. It keeps what outlasts
-// one showing of the dialog: focus targets and the placement the user chose.
+// View keeps what outlasts one showing of the dialog: focus targets and the
+// placement the user chose.
 type View struct {
 	state        *State
 	accounts     AccountsSection
 	sectionFocus components.FocusGroup[Section]
 	dialog       dialogFrame
-	// placed tells the dialog's bindings that the user moved or resized it.
-	placed components.Revision
-	frame  rect
+	placed       components.Revision
+	frame        rect
 }
 
-// NewView creates a Settings view backed by state.
 func NewView(state *State) *View {
 	if state == nil {
 		state = NewState(nil)
@@ -52,11 +49,10 @@ func NewView(state *State) *View {
 	return &View{state: state}
 }
 
-// State returns the underlying settings state.
 func (v *View) State() *State { return v.state }
 
-// SetAccountsSection mounts the Accounts section, which is hidden until a
-// body builder is provided. Call it before the dialog is built.
+// SetAccountsSection must be called before the dialog is built. The section is
+// hidden without a body builder.
 func (v *View) SetAccountsSection(sec AccountsSection) { v.accounts = sec }
 
 func (v *View) sections() []Section {
@@ -66,8 +62,6 @@ func (v *View) sections() []Section {
 	return []Section{SectionAccounts, SectionAppearance, SectionNotifications, SectionExperimental}
 }
 
-// buildSection builds the body of sec: the host's Accounts content, or one of
-// the preference groups, with the save notice under the preferences.
 func (v *View) buildSection(sec Section) {
 	switch sec {
 	case SectionAccounts:
@@ -98,16 +92,14 @@ func (v *View) buildNotice() {
 	})
 }
 
-// mirror returns a signal holding what read gives of the settings, for a
-// control to edit. It follows read; the user's edits are reported by the
-// control's OnChange.
+// mirror returns a signal that follows read, for a control to edit. The
+// control's OnChange reports the user's edits.
 func mirror[T comparable](read func() T) *ui.Signal[T] {
 	value := ui.NewSignal(ui.Untrack(read))
 	ui.Watch(read, func(now, _ T) { value.Set(now) })
 	return value
 }
 
-// Thumbnail geometry of an appearance card, in device-independent pixels.
 const (
 	previewWidth  float32 = 132
 	previewHeight float32 = 84
@@ -124,8 +116,6 @@ func (v *View) buildAppearance() {
 		Label("Appearance")
 }
 
-// buildAppearanceCard builds one window-preview card: a radio button that
-// shows how the workspace looks in opt above its name.
 func buildAppearanceCard(chosen *ui.Signal[ThemePreference], opt ThemePreference) ui.Element {
 	p := theme.Of()
 	return ui.RadioBase(chosen, opt).Key(opt.String()).
@@ -143,9 +133,8 @@ func buildAppearanceCard(chosen *ui.Signal[ThemePreference], opt ThemePreference
 		})
 }
 
-// buildWindowPreview draws a small window in the look opt chooses: the title
-// bar, the rail, the sidebar and a pane of lines. System shows the light look
-// beside the dark one, because it follows the desktop.
+// buildWindowPreview shows System as the light look beside the dark one,
+// because it follows the desktop.
 func buildWindowPreview(opt ThemePreference) {
 	ui.Row().Key("preview").
 		Style(
@@ -165,8 +154,6 @@ func buildWindowPreview(opt ThemePreference) {
 		})
 }
 
-// miniWindow is one themed mini window. Two of them share the preview's width
-// for System, each clipped to its half.
 func miniWindow(pal theme.Palette, key string) {
 	ui.Themed(pal.UITheme()).Key(key).Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 		ui.Box().Style(
@@ -184,8 +171,6 @@ func miniWindow(pal theme.Palette, key string) {
 	})
 }
 
-// miniContent is the pane of lines of a mini window, the first one in the
-// accent color.
 func miniContent(pal theme.Palette) {
 	ui.Column().
 		Style(s.Grow(1), s.MinWidth(0), s.Background(pal.Content), s.Padding(theme.SpaceS), s.Gap(theme.SpaceXS)).
@@ -324,8 +309,7 @@ func sectionIcon(sec Section) *ui.SVG {
 	}
 }
 
-// sectionHue is the folder hue a section reuses: Accounts blue, Appearance
-// amber, Notifications coral and Experimental indigo.
+// sectionHue reuses the folder hues.
 func sectionHue(p theme.Palette, sec Section) s.Color {
 	switch sec {
 	case SectionAccounts:
