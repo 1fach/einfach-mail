@@ -25,6 +25,9 @@ func (p Palette) UITheme() *ui.Theme {
 	t.AccentHover = p.PrimaryHover
 	t.AccentPressed = p.PrimaryPressed
 	t.AccentText = p.OnPrimary
+	// MyGo fades the accent to gray in an unfocused window. Here it stays:
+	// beside a tiled window, faded buttons and links would look disabled.
+	t.InactiveAccent = p.Primary
 	t.Danger = p.Danger.Base
 	t.Warning = p.Warning.Base
 	t.Success = p.Success.Base
