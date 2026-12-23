@@ -9,27 +9,20 @@ import (
 	"einfach-mail/internal/domain/shared"
 )
 
-// ErrInvalidInferenceClassification reports a classification that is neither
-// Focused nor Other.
 var ErrInvalidInferenceClassification = errors.New("inference classification must be focused or other")
 
-// InferenceClassification is the Focused or Other view of the Inbox a message
-// belongs to.
-//
-// The zero value is neither. A message whose classification is not known has
-// no InferenceClassification at all, so absence is never read as Focused.
+// InferenceClassification is the Focused or Other view of the Inbox. The zero
+// value is neither. A message whose classification is unknown has none at all,
+// so absence is never read as Focused.
 type InferenceClassification int
 
 const (
-	// InferenceClassificationFocused marks a message in the Focused view.
 	InferenceClassificationFocused InferenceClassification = iota + 1
-	// InferenceClassificationOther marks a message in the Other view.
 	InferenceClassificationOther
 )
 
-// ParseInferenceClassification reads the names Microsoft Graph sends and
-// accepts (focused, other). The match ignores case and does not trim, so
-// anything else, including an empty string, reports false.
+// ParseInferenceClassification reads Microsoft Graph's names. It ignores case
+// and does not trim. Anything else, including "", reports false.
 func ParseInferenceClassification(raw string) (InferenceClassification, bool) {
 	switch {
 	case strings.EqualFold(raw, "focused"):
@@ -41,12 +34,10 @@ func ParseInferenceClassification(raw string) (InferenceClassification, bool) {
 	}
 }
 
-// Valid reports whether c is Focused or Other.
 func (c InferenceClassification) Valid() bool {
 	return c == InferenceClassificationFocused || c == InferenceClassificationOther
 }
 
-// Opposite returns the other view, and false when c is not Focused or Other.
 func (c InferenceClassification) Opposite() (InferenceClassification, bool) {
 	switch c {
 	case InferenceClassificationFocused:
@@ -77,12 +68,10 @@ type SenderClassificationOverride struct {
 	classifyAs  InferenceClassification
 }
 
-// NewSenderClassificationOverride creates a rule for sender.
-//
-// It returns ErrInvalidRecipient when sender is the zero Recipient and
-// ErrInvalidInferenceClassification when classifyAs is neither Focused nor
-// Other. A display name is trimmed, and dropped when it is empty, is not valid
-// UTF-8, or contains a control character, because the server echoes it back.
+// NewSenderClassificationOverride returns ErrInvalidRecipient for a zero sender
+// and ErrInvalidInferenceClassification for an invalid classifyAs. The server
+// echoes the display name back, so it is trimmed, and dropped if it is empty,
+// not valid UTF-8, or holds a control character.
 func NewSenderClassificationOverride(
 	sender Recipient,
 	displayName shared.Option[string],
@@ -118,13 +107,10 @@ func cleanOverrideDisplayName(name shared.Option[string]) shared.Option[string] 
 	return shared.Some(trimmed)
 }
 
-// Sender returns the sender the rule applies to.
 func (o SenderClassificationOverride) Sender() Recipient { return o.sender }
 
-// DisplayName returns the sender's cleaned display name, when there is one.
 func (o SenderClassificationOverride) DisplayName() shared.Option[string] { return o.displayName }
 
-// ClassifyAs returns the view the sender's future messages go to.
 func (o SenderClassificationOverride) ClassifyAs() InferenceClassification { return o.classifyAs }
 
 func (o SenderClassificationOverride) String() string {
@@ -134,7 +120,6 @@ func (o SenderClassificationOverride) String() string {
 	)
 }
 
-// Format prints the redacted form for every verb.
 func (o SenderClassificationOverride) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, o.String())
 }

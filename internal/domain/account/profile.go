@@ -10,23 +10,19 @@ import (
 	"einfach-mail/internal/domain/shared"
 )
 
-// ErrMissingAccountLabel reports a profile with no non-empty value that can
-// identify the account to a user.
 var ErrMissingAccountLabel = errors.New("account profile has no display name or address")
 
-// Identity is the user-facing identity values a provider reports for an account.
-// Any of them may be empty.
+// Identity holds what a provider reports for an account. Any field may be empty.
 type Identity struct {
 	DisplayName       string
 	MailboxAddress    string
 	UserPrincipalName string
-	// Aliases are the extra SMTP addresses the account may send from. Values
-	// that are not one bare address, or repeat the mailbox or an earlier alias
+	// Aliases are extra SMTP addresses the account may send from. Values that
+	// are not one bare address, or that repeat the mailbox or an earlier alias
 	// ignoring case, are discarded.
 	Aliases []string
 }
 
-// Profile is the provider-independent identity of one connected account.
 type Profile struct {
 	id                shared.AccountID
 	displayName       string
@@ -36,12 +32,10 @@ type Profile struct {
 	capabilities      Capabilities
 }
 
-// NewProfile creates a profile with provider-selected capabilities and at
-// least one user-facing identity value.
+// NewProfile trims the identity values. It returns ErrMissingAccountLabel when
+// all of them are empty.
 //
-// Identity values are trimmed and empty values are discarded. The mailbox
-// address stays separate from the sign-in user principal name. It returns
-// ErrMissingAccountLabel when every identity value is empty.
+// The mailbox address stays separate from the sign-in user principal name.
 func NewProfile(id shared.AccountID, identity Identity, capabilities Capabilities) (Profile, error) {
 	profile := Profile{
 		id:                id,
@@ -63,8 +57,6 @@ func NewProfile(id shared.AccountID, identity Identity, capabilities Capabilitie
 	return profile, nil
 }
 
-// distinctAliases parses aliases, dropping invalid values and values equal,
-// ignoring case, to the mailbox or an earlier alias.
 func distinctAliases(values []string, mailbox shared.Option[mail.Mailbox]) []mail.Recipient {
 	var kept []mail.Recipient
 	taken := func(address string) bool {
@@ -83,26 +75,22 @@ func distinctAliases(values []string, mailbox shared.Option[mail.Mailbox]) []mai
 	return kept
 }
 
-// ID returns the provider-issued account ID.
 func (p Profile) ID() shared.AccountID { return p.id }
 
-// DisplayName returns the trimmed display name, or "" when the provider supplied none.
+// DisplayName may be empty.
 func (p Profile) DisplayName() string { return p.displayName }
 
-// Mailbox returns the mailbox, when the provider supplied an address.
 func (p Profile) Mailbox() shared.Option[mail.Mailbox] { return p.mailbox }
 
-// UserPrincipalName returns the trimmed sign-in name, or "" when the provider supplied none.
+// UserPrincipalName may be empty.
 func (p Profile) UserPrincipalName() string { return p.userPrincipalName }
 
-// SenderAliases returns a copy of the account's alias addresses, in the order
-// the provider reported them and without the mailbox address.
+// SenderAliases returns a copy, in provider order, without the mailbox address.
 func (p Profile) SenderAliases() []mail.Recipient { return slices.Clone(p.aliases) }
 
-// VerifiedSenders returns the addresses the account may send from: its mailbox
-// address first, then its aliases. It is empty when the provider reported no
-// mailbox address, because the composer's default sender is the mailbox and an
-// alias list without it would misname that default. The result is a copy.
+// VerifiedSenders returns a copy of the addresses the account may send from,
+// mailbox first. It is empty without a mailbox address: the composer defaults to
+// the mailbox, and a list of aliases alone would misname that default.
 func (p Profile) VerifiedSenders() []mail.Recipient {
 	box, ok := p.mailbox.Get()
 	if !ok {
@@ -115,11 +103,8 @@ func (p Profile) VerifiedSenders() []mail.Recipient {
 	return slices.Concat([]mail.Recipient{primary}, p.aliases)
 }
 
-// Capabilities returns the actions this account's provider supports.
 func (p Profile) Capabilities() Capabilities { return p.capabilities }
 
-// Label returns the best available label: the display name, then the mailbox
-// address, then the user principal name.
 func (p Profile) Label() string {
 	if p.displayName != "" {
 		return p.displayName
@@ -141,5 +126,4 @@ func (p Profile) String() string {
 	)
 }
 
-// Format prints the redacted form for every verb.
 func (p Profile) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, p.String()) }

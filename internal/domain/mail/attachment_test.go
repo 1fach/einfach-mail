@@ -223,7 +223,6 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		t.Fatalf("oversized AttachmentData err = %v, want ErrAttachmentTooLarge", err)
 	}
 
-	// OutgoingAttachment limits and Draft.WithAttachments
 	if _, err := mail.NewOutgoingAttachment("empty.txt", "text/plain", nil); !errors.Is(err, mail.ErrEmptyAttachment) {
 		t.Fatalf("empty outgoing err = %v, want ErrEmptyAttachment", err)
 	}
@@ -244,7 +243,6 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		t.Fatalf("out.Name() = %q", out.Name())
 	}
 
-	// Count limit
 	tooMany := make([]mail.OutgoingAttachment, mail.MaxOutgoingAttachments+1)
 	for i := range tooMany {
 		tooMany[i] = out
@@ -253,7 +251,6 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		t.Fatalf("too many err = %v, want ErrTooManyAttachments", err)
 	}
 
-	// Cumulative size limit
 	chunk13MiB, err := mail.NewOutgoingAttachment("a.bin", "application/octet-stream", bytes.Repeat([]byte("a"), 13*1024*1024))
 	if err != nil {
 		t.Fatalf("chunk13MiB: %v", err)
@@ -262,7 +259,6 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		t.Fatalf("total over 25MiB err = %v, want ErrAttachmentTooLarge", err)
 	}
 
-	// Draft.WithAttachments
 	rec, _ := mail.ParseRecipient("alice@example.test")
 	subj, _ := mail.ParseSubject("Budget")
 	draft, err := mail.NewDraft(rec, subj, "body").WithAttachments([]mail.OutgoingAttachment{out})
@@ -298,7 +294,6 @@ func TestAttachmentTypesLimitsAndRedaction(t *testing.T) {
 		}
 	}
 
-	// Redaction checks
 	secrets := []string{"att-1", "secret-plan.pdf", "secret-file-payload", "secret-outgoing.txt", "hello-outgoing", "alice@example.test", "Budget"}
 	values := []any{att, data, out, draft}
 	for _, val := range values {

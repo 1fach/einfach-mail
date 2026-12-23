@@ -8,25 +8,19 @@ import (
 	"einfach-mail/internal/domain/shared"
 )
 
-// MaxPreviewChars is the most characters a Preview holds.
 const MaxPreviewChars = 256
 
-// Preview is the plain-text opening of a message body, normalized for a list row.
-//
-// Every value holds 1 to MaxPreviewChars characters, has no control,
-// bidirectional control, or invisible padding characters, separates words with
-// single spaces, and has no leading or trailing space.
+// Preview is a message body's opening, normalized for a list row. It holds 1 to
+// MaxPreviewChars characters, words separated by single spaces, with no space
+// at either end and no control, bidirectional control, or invisible padding
+// characters.
 type Preview struct{ text string }
 
-// PreviewFromUntrusted normalizes untrusted provider or cached text into a preview.
-//
-// Control characters, line and paragraph separators, and Unicode whitespace
-// become one space, and runs of them collapse. Bidirectional controls and
-// invisible padding characters are dropped. The result is trimmed, and reading
-// stops once MaxPreviewChars characters are produced. It reports false when no
-// printable character remains.
-//
-// Normalizing a preview's own text returns an equal preview.
+// PreviewFromUntrusted normalizes untrusted provider or cached text. Runs of
+// control characters, line and paragraph separators, and whitespace become one
+// space. Bidirectional controls and invisible padding are dropped. It stops at
+// MaxPreviewChars and reports false when nothing printable remains. A preview's
+// own text normalizes to an equal preview.
 func PreviewFromUntrusted(text string) (Preview, bool) {
 	var normalized strings.Builder
 	length := 0
@@ -62,12 +56,10 @@ func previewOf(text string) (Preview, bool) {
 	return Preview{text: text}, true
 }
 
-// Value returns the normalized text.
 func (p Preview) Value() string { return p.text }
 
 func (Preview) String() string { return "Preview(" + shared.Redacted + ")" }
 
-// Format prints the redacted form for every verb.
 func (p Preview) Format(state fmt.State, _ rune) { shared.WriteFormatted(state, p.String()) }
 
 type previewCharacterClass int

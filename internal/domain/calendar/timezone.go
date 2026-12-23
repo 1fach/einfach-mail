@@ -153,7 +153,7 @@ var windowsToIANA = map[string]string{
 }
 
 // ianaToWindowsExtra adds common IANA zones that CLDR maps to a Windows zone
-// outside territory 001, and settles zones shared by two Windows names.
+// outside territory 001, and settles zones that two Windows names share.
 var ianaToWindowsExtra = map[string]string{
 	"UTC": "UTC", "Etc/GMT": "UTC", "Etc/UCT": "UTC", "Etc/Zulu": "UTC",
 	"Etc/GMT+2": "UTC-02", "Asia/Kamchatka": "Russia Time Zone 11",
@@ -190,22 +190,19 @@ func buildIANAToWindows() map[string]string {
 	return out
 }
 
-// IANAForWindowsTimeZone maps a Windows time zone ID to its IANA name.
 func IANAForWindowsTimeZone(windowsID string) (string, bool) {
 	iana, ok := windowsToIANA[strings.TrimSpace(windowsID)]
 	return iana, ok
 }
 
-// WindowsTimeZoneForIANA maps an IANA zone name to a Windows time zone ID.
 func WindowsTimeZoneForIANA(iana string) (string, bool) {
 	windows, ok := ianaToWindows[strings.TrimSpace(iana)]
 	return windows, ok
 }
 
-// LoadTimeZoneLocation resolves an IANA name or a Windows time zone ID to a
-// location. displayIANA is the IANA name the location was loaded from. Empty,
-// "Local", control-character, and unmapped zones such as "Customized Time
-// Zone" report ok=false.
+// LoadTimeZoneLocation resolves an IANA name or a Windows time zone ID.
+// displayIANA is the IANA name loaded. ok is false for empty, "Local",
+// control-character, and unmapped zones such as "Customized Time Zone".
 func LoadTimeZoneLocation(zone string) (loc *time.Location, displayIANA string, ok bool) {
 	trimmed := strings.TrimSpace(zone)
 	if trimmed == "" || trimmed == "Local" || strings.ContainsFunc(trimmed, unicode.IsControl) {
@@ -222,9 +219,8 @@ func LoadTimeZoneLocation(zone string) (loc *time.Location, displayIANA string, 
 	return nil, "", false
 }
 
-// SameTimeZone reports whether a and b name the same zone, treating an IANA
-// name and its Windows time zone ID as equal. Microsoft Graph returns Windows
-// IDs for zones that were written as IANA names.
+// SameTimeZone treats an IANA name and its Windows time zone ID as equal,
+// because Microsoft Graph returns Windows IDs for zones written as IANA names.
 func SameTimeZone(a, b string) bool {
 	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
 	if a == "" || b == "" {

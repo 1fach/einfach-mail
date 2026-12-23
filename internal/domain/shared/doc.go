@@ -1,7 +1,5 @@
-// Package shared holds provider-independent values used by every domain package:
-// opaque provider identifiers, local operation UUIDs, optional values, and the
-// formatting helper that keeps private values out of fmt output.
+// Package shared holds the provider-independent values every domain package uses.
 //
-// Keep Graph payloads, database rows, UI framework types, and operating-system
-// APIs out of the domain packages. They import only the Go standard library.
+// Domain packages import only the Go standard library. Keep Graph payloads,
+// database rows, UI types, and operating-system APIs out of them.
 package shared

@@ -14,34 +14,24 @@ import (
 )
 
 const (
-	// MaxListedAttachments caps the number of attachments listed for one message.
-	MaxListedAttachments = 100
-	// MaxAttachmentDownloadBytes caps a single downloaded attachment (25 MiB).
+	MaxListedAttachments             = 100
 	MaxAttachmentDownloadBytes int64 = 25 * 1024 * 1024
-	// MaxOutgoingAttachments caps the number of files attached to one outgoing message.
-	MaxOutgoingAttachments = 20
-	// MaxOutgoingAttachmentBytes caps one outgoing attachment (25 MiB).
+	MaxOutgoingAttachments           = 20
 	MaxOutgoingAttachmentBytes int64 = 25 * 1024 * 1024
-	// MaxOutgoingTotalAttachmentBytes caps cumulative raw bytes across all attachments
-	// on one outgoing message (25 MiB).
+	// MaxOutgoingTotalAttachmentBytes counts the raw bytes of all attachments on
+	// one message.
 	MaxOutgoingTotalAttachmentBytes int64 = 25 * 1024 * 1024
-	// GraphSimpleAttachmentLimitBytes is the threshold below which Graph uses
-	// POST /v1.0/me/messages/{draftId}/attachments (base64 stays under 4 MB).
+	// GraphSimpleAttachmentLimitBytes is the size below which Graph takes one POST
+	// to /v1.0/me/messages/{draftId}/attachments, as base64 stays under 4 MB.
 	GraphSimpleAttachmentLimitBytes int64 = 3_000_000
-	// GraphUploadChunkUnitBytes is Graph's required 320 KiB upload-session chunk granularity.
+	// GraphUploadChunkUnitBytes is Graph's upload-session chunk granularity.
 	GraphUploadChunkUnitBytes int64 = 320 * 1024
-	// GraphUploadChunkBytes is the chunk size sent per upload-session PUT (10 * 320 KiB).
-	GraphUploadChunkBytes int64 = 10 * GraphUploadChunkUnitBytes
+	GraphUploadChunkBytes     int64 = 10 * GraphUploadChunkUnitBytes
 
-	// MaxAttachmentIDBytes caps a provider attachment identifier.
-	MaxAttachmentIDBytes = 2048
-	// MaxAttachmentNameBytes caps a sanitized attachment filename in UTF-8 bytes.
-	MaxAttachmentNameBytes = 180
-	// MaxAttachmentExtensionBytes caps the preserved extension length when truncating.
-	MaxAttachmentExtensionBytes = 32
-	// DefaultAttachmentName is used when a filename sanitizes to empty.
-	DefaultAttachmentName = "attachment"
-	// DefaultAttachmentContentType is used when a MIME type is missing or malformed.
+	MaxAttachmentIDBytes         = 2048
+	MaxAttachmentNameBytes       = 180
+	MaxAttachmentExtensionBytes  = 32
+	DefaultAttachmentName        = "attachment"
 	DefaultAttachmentContentType = "application/octet-stream"
 
 	redactedAttachmentID       = "AttachmentID(" + shared.Redacted + ")"
@@ -51,23 +41,18 @@ const (
 )
 
 var (
-	// ErrEmptyAttachment reports a zero-byte outgoing attachment.
 	ErrEmptyAttachment = errors.New("attachment must not be empty")
-	// ErrAttachmentTooLarge reports an attachment or total payload exceeding size limits.
-	ErrAttachmentTooLarge = errors.New("attachment exceeds maximum allowed size")
-	// ErrTooManyAttachments reports more outgoing attachments than MaxOutgoingAttachments.
-	ErrTooManyAttachments = errors.New("too many attachments")
-	// ErrInvalidAttachmentID reports an empty, oversized, or malformed attachment identifier.
+	// ErrAttachmentTooLarge also reports a total over the limit.
+	ErrAttachmentTooLarge  = errors.New("attachment exceeds maximum allowed size")
+	ErrTooManyAttachments  = errors.New("too many attachments")
 	ErrInvalidAttachmentID = errors.New("invalid attachment identifier")
 )
 
-// AttachmentID is a validated provider-issued attachment identifier.
-// Every fmt verb prints a redacted placeholder.
 type AttachmentID struct {
 	value string
 }
 
-// NewAttachmentID validates a provider-issued attachment identifier without normalizing it.
+// NewAttachmentID validates raw and does not normalize it.
 func NewAttachmentID(raw string) (AttachmentID, error) {
 	if strings.TrimSpace(raw) == "" || len(raw) > MaxAttachmentIDBytes || !utf8.ValidString(raw) {
 		return AttachmentID{}, ErrInvalidAttachmentID
@@ -80,10 +65,8 @@ func NewAttachmentID(raw string) (AttachmentID, error) {
 	return AttachmentID{value: raw}, nil
 }
 
-// Value returns the exact provider-issued identifier.
 func (id AttachmentID) Value() string { return id.value }
 
-// IsZero reports whether id is unset.
 func (id AttachmentID) IsZero() bool { return id.value == "" }
 
 func (AttachmentID) String() string   { return redactedAttachmentID }
@@ -92,17 +75,14 @@ func (AttachmentID) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, redactedAttachmentID)
 }
 
-// AttachmentKind classifies the kind of attachment reported by a mail provider.
 type AttachmentKind int
 
 const (
-	// AttachmentKindFile is a downloadable file attachment.
 	AttachmentKindFile AttachmentKind = iota + 1
-	// AttachmentKindItem is an embedded mail/calendar/contact item attachment.
+	// AttachmentKindItem is an embedded mail, calendar, or contact item.
 	AttachmentKindItem
-	// AttachmentKindReference is a cloud/link reference attachment.
+	// AttachmentKindReference is a cloud link.
 	AttachmentKindReference
-	// AttachmentKindOther is an unrecognized attachment type.
 	AttachmentKindOther
 )
 
@@ -131,7 +111,6 @@ func normalizeAttachmentKind(k AttachmentKind) AttachmentKind {
 }
 
 // Attachment is the sanitized metadata of one attachment on a server message.
-// Every fmt verb prints a redacted placeholder.
 type Attachment struct {
 	id          AttachmentID
 	name        string
@@ -141,7 +120,6 @@ type Attachment struct {
 	isInline    bool
 }
 
-// NewAttachment constructs sanitized attachment metadata.
 func NewAttachment(
 	id AttachmentID,
 	rawName string,
@@ -163,25 +141,18 @@ func NewAttachment(
 	}, nil
 }
 
-// ID returns the provider-issued attachment identifier.
 func (a Attachment) ID() AttachmentID { return a.id }
 
-// Name returns the sanitized attachment filename.
 func (a Attachment) Name() string { return a.name }
 
-// ContentType returns the sanitized attachment MIME type.
 func (a Attachment) ContentType() string { return a.contentType }
 
-// Size returns the reported attachment size in bytes when known.
 func (a Attachment) Size() shared.Option[int64] { return a.size }
 
-// Kind returns the attachment kind.
 func (a Attachment) Kind() AttachmentKind { return a.kind }
 
-// IsInline reports whether the sender marked the attachment inline.
 func (a Attachment) IsInline() bool { return a.isInline }
 
-// IsTooLargeToDownload reports whether the attachment's reported size exceeds MaxAttachmentDownloadBytes.
 func (a Attachment) IsTooLargeToDownload() bool {
 	size, ok := a.size.Get()
 	return ok && size > MaxAttachmentDownloadBytes
@@ -193,15 +164,13 @@ func (Attachment) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, redactedAttachment)
 }
 
-// AttachmentData holds downloaded untrusted attachment bytes alongside its metadata.
-// Every fmt verb prints a redacted placeholder.
+// AttachmentData holds downloaded attachment bytes, which are untrusted.
 type AttachmentData struct {
 	attachment Attachment
 	data       []byte
 }
 
-// NewAttachmentData wraps downloaded attachment bytes, enforcing MaxAttachmentDownloadBytes
-// and storing a defensive copy.
+// NewAttachmentData copies data and enforces MaxAttachmentDownloadBytes.
 func NewAttachmentData(attachment Attachment, data []byte) (AttachmentData, error) {
 	if attachment.id.IsZero() {
 		return AttachmentData{}, ErrInvalidAttachmentID
@@ -215,13 +184,10 @@ func NewAttachmentData(attachment Attachment, data []byte) (AttachmentData, erro
 	}, nil
 }
 
-// Attachment returns the attachment metadata.
 func (d AttachmentData) Attachment() Attachment { return d.attachment }
 
-// Bytes returns a defensive copy of the attachment bytes.
 func (d AttachmentData) Bytes() []byte { return bytes.Clone(d.data) }
 
-// Size returns the exact downloaded byte count.
 func (d AttachmentData) Size() int64 { return int64(len(d.data)) }
 
 func (AttachmentData) String() string   { return redactedAttachmentData }
@@ -230,15 +196,13 @@ func (AttachmentData) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, redactedAttachmentData)
 }
 
-// OutgoingAttachment is a validated, non-empty file attachment ready to send with a new message.
-// Every fmt verb prints a redacted placeholder.
+// OutgoingAttachment is a validated, non-empty file to send with a new message.
 type OutgoingAttachment struct {
 	name        string
 	contentType string
 	data        []byte
 }
 
-// NewOutgoingAttachment validates an outgoing file attachment and stores a defensive copy.
 func NewOutgoingAttachment(rawName, rawContentType string, data []byte) (OutgoingAttachment, error) {
 	if len(data) == 0 {
 		return OutgoingAttachment{}, ErrEmptyAttachment
@@ -253,16 +217,12 @@ func NewOutgoingAttachment(rawName, rawContentType string, data []byte) (Outgoin
 	}, nil
 }
 
-// Name returns the sanitized filename.
 func (a OutgoingAttachment) Name() string { return a.name }
 
-// ContentType returns the sanitized MIME type.
 func (a OutgoingAttachment) ContentType() string { return a.contentType }
 
-// Bytes returns a defensive copy of the raw file bytes.
 func (a OutgoingAttachment) Bytes() []byte { return bytes.Clone(a.data) }
 
-// Size returns the raw byte length.
 func (a OutgoingAttachment) Size() int64 { return int64(len(a.data)) }
 
 func (OutgoingAttachment) String() string   { return redactedOutgoingAttachment }
@@ -271,7 +231,6 @@ func (OutgoingAttachment) Format(state fmt.State, _ rune) {
 	shared.WriteFormatted(state, redactedOutgoingAttachment)
 }
 
-// ValidateOutgoingAttachments enforces per-file, count, and cumulative size limits on outgoing attachments.
 func ValidateOutgoingAttachments(list []OutgoingAttachment) error {
 	if len(list) > MaxOutgoingAttachments {
 		return ErrTooManyAttachments
@@ -293,17 +252,14 @@ func ValidateOutgoingAttachments(list []OutgoingAttachment) error {
 	return nil
 }
 
-// SanitizeAttachmentName normalizes an untrusted attachment filename into a safe
-// single path component suitable for display and saving.
+// SanitizeAttachmentName turns an untrusted filename into a single path
+// component that is safe to display and save.
 func SanitizeAttachmentName(raw string) string {
-	// 1. Strip directory/path prefixes on both / and \.
 	if idx := strings.LastIndexAny(raw, "/\\"); idx >= 0 {
 		raw = raw[idx+1:]
 	}
-	// 2. Ensure valid UTF-8.
 	raw = strings.ToValidUTF8(raw, "")
 
-	// 3 & 4. Strip NUL, control chars, bidi overrides/isolates/Cf, and replace unsafe path chars.
 	var b strings.Builder
 	b.Grow(len(raw))
 	for _, r := range raw {
@@ -317,7 +273,6 @@ func SanitizeAttachmentName(raw string) string {
 		b.WriteRune(r)
 	}
 
-	// 5. Strip leading/trailing dots and whitespace.
 	clean := strings.TrimFunc(b.String(), func(r rune) bool {
 		return r == '.' || unicode.IsSpace(r)
 	})
@@ -325,17 +280,14 @@ func SanitizeAttachmentName(raw string) string {
 		return DefaultAttachmentName
 	}
 
-	// 6. Prefix reserved Windows device names (matching base name case-insensitively).
 	if isReservedWindowsDeviceName(clean) {
 		clean = "_" + clean
 	}
 
-	// 7. Cap UTF-8 byte length at 180 bytes while preserving a safe extension up to 32 bytes.
 	if len(clean) > MaxAttachmentNameBytes {
 		clean = capAttachmentNameBytes(clean, MaxAttachmentNameBytes, MaxAttachmentExtensionBytes)
 	}
 
-	// 8. Final safety trim & fallback.
 	clean = strings.TrimFunc(clean, func(r rune) bool {
 		return r == '.' || unicode.IsSpace(r)
 	})
@@ -423,8 +375,8 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 	return s[:cut]
 }
 
-// SanitizeAttachmentContentType validates and normalizes an untrusted MIME content type,
-// falling back to application/octet-stream when missing or malformed.
+// SanitizeAttachmentContentType returns the bare media type of an untrusted
+// value, or DefaultAttachmentContentType when it is missing or malformed.
 func SanitizeAttachmentContentType(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || len(trimmed) > 256 || !utf8.ValidString(trimmed) {
@@ -442,14 +394,12 @@ func SanitizeAttachmentContentType(raw string) string {
 	return mediaType
 }
 
-// AttachmentOpenPolicy classifies whether an explicitly saved attachment may be opened
-// after user confirmation or must remain blocked from direct launch.
 type AttachmentOpenPolicy int
 
 const (
 	// OpenPolicyBlocked refuses direct open and leaves only Show in folder.
 	OpenPolicyBlocked AttachmentOpenPolicy = iota
-	// OpenPolicyConfirm allows direct open only after an explicit user confirmation modal.
+	// OpenPolicyConfirm allows direct open only after the user confirms it.
 	OpenPolicyConfirm
 )
 
@@ -568,13 +518,9 @@ var dangerousOpenMIMEs = map[string]struct{}{
 	"application/vnd.ms-cab-compressed":             {},
 }
 
-// EvaluateAttachmentOpenPolicy determines whether a saved attachment may be opened
-// after user confirmation or must remain blocked (Show in folder only).
-//
-// It requires:
-//  1. A strict safe filename extension from the allowlist.
-//  2. A non-dangerous MIME type (when provided).
-//  3. No executable, script, desktop-entry, markup, or mismatched archive magic bytes.
+// EvaluateAttachmentOpenPolicy returns OpenPolicyConfirm only for a saved file
+// with an allowlisted extension, no dangerous MIME type, and no executable,
+// script, desktop-entry, markup, or mismatched archive content.
 func EvaluateAttachmentOpenPolicy(name, contentType string, data []byte) AttachmentOpenPolicy {
 	cleanName := SanitizeAttachmentName(name)
 	ext := strings.ToLower(path.Ext(cleanName))
@@ -615,7 +561,7 @@ func hasDangerousAttachmentContent(ext string, data []byte) bool {
 		return false
 	}
 
-	// Raw binary magic signatures (executables, Mach-O, shortcuts, archives).
+	// Executable, shortcut, and archive magic numbers.
 	if bytes.HasPrefix(data, []byte{0x7f, 'E', 'L', 'F'}) ||
 		bytes.HasPrefix(data, []byte{'M', 'Z'}) ||
 		bytes.HasPrefix(data, []byte{0xfe, 0xed, 0xfa, 0xce}) ||
@@ -635,12 +581,12 @@ func hasDangerousAttachmentContent(ext string, data []byte) bool {
 		return true
 	}
 
-	// POSIX tar header ("ustar" at offset 257).
+	// POSIX tar header.
 	if len(data) >= 262 && bytes.Equal(data[257:262], []byte("ustar")) {
 		return true
 	}
 
-	// ZIP headers are only expected for OOXML/ODF document extensions.
+	// ZIP headers are expected only in OOXML and ODF documents.
 	if bytes.HasPrefix(data, []byte{'P', 'K', 0x03, 0x04}) ||
 		bytes.HasPrefix(data, []byte{'P', 'K', 0x05, 0x06}) ||
 		bytes.HasPrefix(data, []byte{'P', 'K', 0x07, 0x08}) {
@@ -649,7 +595,6 @@ func hasDangerousAttachmentContent(ext string, data []byte) bool {
 		}
 	}
 
-	// Text/markup/shebang/desktop-entry sniffing after stripping UTF-8 BOM and leading whitespace.
 	sample := data
 	if len(sample) > 512 {
 		sample = sample[:512]

@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// ErrInvalidUUID reports text that is not a UUID.
 var ErrInvalidUUID = errors.New("value must be a UUID")
 
 // UUID is a 128-bit identifier for one local operation, such as a send or an
@@ -16,20 +15,17 @@ type UUID [16]byte
 
 const urnPrefix = "urn:uuid:"
 
-// NewRandomUUID returns a random version 4 UUID.
 func NewRandomUUID() UUID {
 	var id UUID
-	// crypto/rand.Read never returns an error; it aborts the program if the
-	// operating system cannot supply randomness.
+	// rand.Read never returns an error. It aborts the program instead.
 	_, _ = rand.Read(id[:])
 	id[6] = id[6]&0x0f | 0x40
 	id[8] = id[8]&0x3f | 0x80
 	return id
 }
 
-// ParseUUID parses the simple, hyphenated, braced, and URN text forms.
-//
-// Hex digits may use either case. Any other shape returns ErrInvalidUUID.
+// ParseUUID parses the simple, hyphenated, braced, and URN forms, in either
+// letter case. Other input returns ErrInvalidUUID.
 func ParseUUID(text string) (UUID, error) {
 	switch {
 	case len(text) == 32:
@@ -62,7 +58,6 @@ func decodeUUIDHex(text string) (UUID, error) {
 	return id, nil
 }
 
-// String returns the lowercase hyphenated form.
 func (id UUID) String() string {
 	var buffer [36]byte
 	hex.Encode(buffer[0:8], id[0:4])
