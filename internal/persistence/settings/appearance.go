@@ -23,30 +23,22 @@ const (
 )
 
 var (
-	// ErrSettingsUnavailable reports that appearance settings storage could not be accessed.
 	ErrSettingsUnavailable = errors.New("appearance settings storage unavailable")
-	// ErrInvalidSettings reports malformed, unknown, or oversized appearance settings.
-	ErrInvalidSettings = errors.New("invalid appearance settings")
+	ErrInvalidSettings     = errors.New("invalid appearance settings")
 )
 
-// ThemeMode selects the desktop color theme.
 type ThemeMode int
 
 const (
-	// ThemeSystem follows the desktop environment's light or dark preference.
 	ThemeSystem ThemeMode = iota + 1
-	// ThemeLight forces the light Fluent palette.
 	ThemeLight
-	// ThemeDark forces the dark Fluent palette.
 	ThemeDark
 )
 
-// Valid reports whether m is a defined ThemeMode.
 func (m ThemeMode) Valid() bool {
 	return m == ThemeSystem || m == ThemeLight || m == ThemeDark
 }
 
-// String returns the canonical lowercase name of m.
 func (m ThemeMode) String() string {
 	switch m {
 	case ThemeSystem:
@@ -60,7 +52,6 @@ func (m ThemeMode) String() string {
 	}
 }
 
-// MarshalJSON encodes m as a lowercase JSON string.
 func (m ThemeMode) MarshalJSON() ([]byte, error) {
 	if !m.Valid() {
 		return nil, ErrInvalidSettings
@@ -68,7 +59,6 @@ func (m ThemeMode) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m.String())
 }
 
-// UnmarshalJSON decodes a lowercase JSON string into ThemeMode.
 func (m *ThemeMode) UnmarshalJSON(data []byte) error {
 	var raw string
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -87,24 +77,20 @@ func (m *ThemeMode) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// NotificationMode selects what a new-mail desktop notification shows. Its
-// zero value is the private one, so a settings file that predates the field
-// keeps the lock-screen-safe default.
+// NotificationMode selects what a new-mail notification shows. Its zero value is
+// the private one, so a settings file that predates the field keeps the
+// lock-screen-safe default.
 type NotificationMode int
 
 const (
 	// NotificationPrivate shows only that new mail arrived.
 	NotificationPrivate NotificationMode = iota
-	// NotificationSenderAndSubject shows the sender and subject of one new message.
 	NotificationSenderAndSubject
-	// NotificationOff shows no notification.
 	NotificationOff
 )
 
-// Valid reports whether m is a defined NotificationMode.
 func (m NotificationMode) Valid() bool { return m >= NotificationPrivate && m <= NotificationOff }
 
-// String returns the canonical name of m.
 func (m NotificationMode) String() string {
 	switch m {
 	case NotificationPrivate:
@@ -118,7 +104,6 @@ func (m NotificationMode) String() string {
 	}
 }
 
-// MarshalJSON encodes m as its canonical JSON string.
 func (m NotificationMode) MarshalJSON() ([]byte, error) {
 	if !m.Valid() {
 		return nil, ErrInvalidSettings
@@ -126,7 +111,6 @@ func (m NotificationMode) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m.String())
 }
 
-// UnmarshalJSON decodes a canonical JSON string into NotificationMode.
 func (m *NotificationMode) UnmarshalJSON(data []byte) error {
 	var raw string
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -145,15 +129,12 @@ func (m *NotificationMode) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// AppearanceSettings holds the persisted desktop UI theme, navigation pane,
-// and new-mail notification preferences.
 type AppearanceSettings struct {
 	Theme              ThemeMode        `json:"theme"`
 	TranslucentNavPane bool             `json:"translucent_nav_pane"`
 	Notifications      NotificationMode `json:"new_mail_notifications"`
 }
 
-// DefaultAppearanceSettings returns the default appearance settings (System theme, opaque nav pane).
 func DefaultAppearanceSettings() AppearanceSettings {
 	return AppearanceSettings{
 		Theme:              ThemeSystem,
@@ -161,13 +142,11 @@ func DefaultAppearanceSettings() AppearanceSettings {
 	}
 }
 
-// AppearanceSettingsStore persists AppearanceSettings as JSON under private 0700/0600 permissions.
 type AppearanceSettingsStore struct {
 	mu   sync.Mutex
 	path string
 }
 
-// NewAppearanceSettingsStore resolves the default XDG config path for preferences.json.
 func NewAppearanceSettingsStore() (*AppearanceSettingsStore, error) {
 	path, err := resolvePreferencesPath()
 	if err != nil {
@@ -176,7 +155,6 @@ func NewAppearanceSettingsStore() (*AppearanceSettingsStore, error) {
 	return &AppearanceSettingsStore{path: path}, nil
 }
 
-// NewAppearanceSettingsStoreAtPath creates a store targeting path.
 func NewAppearanceSettingsStoreAtPath(path string) (*AppearanceSettingsStore, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" || filepath.Base(trimmed) == "." || filepath.Dir(trimmed) == "" {
@@ -185,7 +163,7 @@ func NewAppearanceSettingsStoreAtPath(path string) (*AppearanceSettingsStore, er
 	return &AppearanceSettingsStore{path: trimmed}, nil
 }
 
-// Load reads the saved preferences. A missing file returns defaults without creating a file.
+// Load returns defaults for a missing file, without creating one.
 func (s *AppearanceSettingsStore) Load(ctx context.Context) (AppearanceSettings, error) {
 	if ctx != nil && ctx.Err() != nil {
 		return AppearanceSettings{}, fmt.Errorf("load appearance settings cancelled: %w", ErrSettingsUnavailable)
@@ -213,7 +191,7 @@ func (s *AppearanceSettingsStore) Load(ctx context.Context) (AppearanceSettings,
 	return decodeAppearanceSettings(raw)
 }
 
-// Save atomically persists settings with private 0700/0600 directory and file permissions.
+// Save writes atomically with 0700/0600 directory and file permissions.
 func (s *AppearanceSettingsStore) Save(ctx context.Context, settings AppearanceSettings) error {
 	if ctx != nil && ctx.Err() != nil {
 		return fmt.Errorf("save appearance settings cancelled: %w", ErrSettingsUnavailable)
