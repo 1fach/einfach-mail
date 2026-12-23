@@ -143,7 +143,7 @@ func (v *View) finishPermanentDelete(target permanentDeleteTarget, outcome appma
 	switch {
 	case errors.Is(err, appmail.ErrPermanentDeleteOutcomeUnknown):
 		v.permanentFeedback = messageWriteStatus{}
-		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.clearDetailOf(target.messageID)
 		v.permanentDelete.unresolved = &target
 		v.writeRecovery = recoveryPermanentDeleteOutcomeUnknown
 	case err != nil:

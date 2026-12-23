@@ -187,6 +187,7 @@ func Run() error {
 		}
 		win := mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
 		redrawOnMaximize(win)
+		popouts.closeWithMain(win)
 		winMu.Lock()
 		mainWin = win
 		winMu.Unlock()

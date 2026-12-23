@@ -1082,7 +1082,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 			}
 			if err != nil {
 				if errors.Is(err, appmail.ErrMoveOutcomeUnknown) {
-					v.resetDetail(messageDetailState{kind: detailEmpty})
+					v.clearDetailOf(msgID)
 					v.junkFeedback = messageWriteStatus{}
 					v.writeRecovery = recoveryMoveOutcomeUnknown
 					return
@@ -1098,7 +1098,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
-				v.requireMoveRecovery(recoveryMoveCacheNeedsSync)
+				v.requireMoveRecovery(msgID, recoveryMoveCacheNeedsSync)
 				return
 			}
 			v.removeMessageFromList(msgID)
@@ -1167,7 +1167,7 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 				return
 			}
 			if outcome.Cache == appmail.ConfirmedNeedsSync {
-				v.requireMoveRecovery(recoveryMoveCacheNeedsSync)
+				v.requireMoveRecovery(msgID, recoveryMoveCacheNeedsSync)
 				return
 			}
 			v.removeMessageFromList(msgID)
@@ -1335,7 +1335,7 @@ func (v *View) executeMessageMove(
 				return
 			}
 			if outcome == appmail.ConfirmedNeedsSync {
-				v.requireMoveRecovery(recoveryMoveCacheNeedsSync)
+				v.requireMoveRecovery(msgID, recoveryMoveCacheNeedsSync)
 				return
 			}
 			v.removeMessageFromList(msgID)
@@ -1619,7 +1619,7 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 	}
 	v.messages = kept
 	v.search.drop(id)
-	if v.popped != nil && v.popped.msgID == id {
+	if v.poppedReaderMatches(id) {
 		// The server confirmed the message left the folder, so its window has
 		// nothing left to show.
 		v.closePoppedReader()
@@ -1630,8 +1630,14 @@ func (v *View) removeMessageFromList(id domainshared.MessageID) {
 	}
 }
 
-func (v *View) requireMoveRecovery(reason writeRecoveryReason) {
-	v.resetDetail(messageDetailState{kind: detailEmpty})
+// requireMoveRecovery blocks writes until a sync after the server confirmed that
+// msgID left the folder but the cache could not follow. Only the pane that shows
+// that message is emptied, and its window has nothing left to show.
+func (v *View) requireMoveRecovery(msgID domainshared.MessageID, reason writeRecoveryReason) {
+	v.clearDetailOf(msgID)
+	if v.poppedReaderMatches(msgID) {
+		v.closePoppedReader()
+	}
 	v.moveFeedback = messageWriteStatus{}
 	v.wellKnownFeedback = messageWriteStatus{}
 	v.junkFeedback = messageWriteStatus{}

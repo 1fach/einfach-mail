@@ -216,6 +216,16 @@ func (h *desktopPopoutHost) quit() {
 	h.mu.Unlock()
 }
 
+// closeWithMain closes every pop-out window when the main window closes, so no
+// window outlives the workspace it belongs to. The main window is gone, so no
+// window vetoes the close or looks for it to focus.
+func (h *desktopPopoutHost) closeWithMain(main popoutNative) {
+	main.OnClosed(func() {
+		h.quit()
+		h.closeAll()
+	})
+}
+
 // closeAll closes every open pop-out window, which destroys its web view.
 func (h *desktopPopoutHost) closeAll() {
 	for _, p := range h.snapshot() {

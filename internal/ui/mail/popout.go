@@ -41,6 +41,11 @@ type popoutSnapshot struct {
 	sync                                                syncStatusKind
 	detail                                              messageDetailKind
 	popped                                              bool
+	// The reader window's commands follow the folder the main window shows and
+	// whether it still needs a sync before it takes a write.
+	folder        domainmail.FolderReference
+	hasFolder     bool
+	folderSyncReq bool
 }
 
 func (v *View) popoutState() popoutSnapshot {
@@ -52,6 +57,11 @@ func (v *View) popoutState() popoutSnapshot {
 		pendingDraft: v.pendingDraft != nil,
 		sync:         v.syncStatus,
 		popped:       v.popped != nil,
+
+		folderSyncReq: v.folderWriteSyncReq,
+	}
+	if v.selectedFolder != nil {
+		s.folder, s.hasFolder = *v.selectedFolder, true
 	}
 	if v.composer != nil {
 		s.composerOpen = true
@@ -310,10 +320,26 @@ func (v *View) dockReader() {
 	v.closePoppedReader()
 	if id, ok := v.selectedMessageID(); !ok || id != pr.msgID {
 		restored.htmlState, restored.richHTML, restored.htmlErr = htmlViewText, nil, ""
-		v.resetDetail(restored)
+		folder := restored.opened.Message().Folder()
+		if v.selectedFolder != nil && *v.selectedFolder == folder {
+			v.resetDetail(restored)
+		} else {
+			// The main window moved to another folder, where this message is not
+			// listed and its commands would all be off. Go back to its folder and
+			// open it once that list has loaded.
+			v.selectFolder(folder)
+			if v.selectedFolder != nil && *v.selectedFolder == folder {
+				v.dockRestore = &restored
+			}
+		}
 	}
 	v.compactPane = compactPaneReader
 	v.invalidateMain()
+}
+
+// poppedReaderMatches reports whether the reader window shows message id.
+func (v *View) poppedReaderMatches(id domainshared.MessageID) bool {
+	return v.popped != nil && v.popped.msgID == id
 }
 
 // closePoppedReader closes the reader window, which destroys its web view, and
