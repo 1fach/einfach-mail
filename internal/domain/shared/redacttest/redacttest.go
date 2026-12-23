@@ -9,7 +9,6 @@ import (
 
 var verbs = []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"}
 
-// Format returns value formatted with every verb that callers commonly use.
 func Format(value any) string {
 	var builder strings.Builder
 	for _, verb := range verbs {
@@ -19,7 +18,6 @@ func Format(value any) string {
 	return builder.String()
 }
 
-// AssertHides fails the test when any marker appears in value's fmt output.
 func AssertHides(t *testing.T, value any, markers ...string) {
 	t.Helper()
 	output := Format(value)
