@@ -105,6 +105,8 @@ func parsePreviewDestination(raw string) (workspace.Destination, error) {
 		return workspace.DestinationMail, nil
 	case "calendar":
 		return workspace.DestinationCalendar, nil
+	case "address-book", "contacts":
+		return workspace.DestinationAddressBook, nil
 	default:
 		return 0, fmt.Errorf("unsupported %s value %q", envPreviewDestination, raw)
 	}

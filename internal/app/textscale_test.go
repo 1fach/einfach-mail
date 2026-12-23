@@ -105,12 +105,17 @@ var textScreens = []textScreen{
 		pageReady: "Q4 release checklist"},
 	{name: "mail-reader-other", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationMail,
 		clicks: []string{"Other", "Monthly product newsletter"}, ready: "In Other"},
+	{name: "address-book", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationAddressBook,
+		ready: "Elena Example"},
+	{name: "address-book-unsupported", scenario: workspace.PreviewStandard, dest: workspace.DestinationAddressBook,
+		ready: "Contacts aren't available for this account"},
 }
 
 var destinationLoaded = map[workspace.Destination]string{
-	workspace.DestinationMail:     "Q4 release checklist",
-	workspace.DestinationCalendar: "Weekly Team Standup",
-	workspace.DestinationSettings: "Einfach Mail Preview",
+	workspace.DestinationMail:        "Q4 release checklist",
+	workspace.DestinationCalendar:    "Weekly Team Standup",
+	workspace.DestinationAddressBook: "Elena Example",
+	workspace.DestinationSettings:    "Einfach Mail Preview",
 }
 
 type textScreenView struct {

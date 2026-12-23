@@ -168,6 +168,13 @@ func TestParsePreviewConfig(t *testing.T) {
 		}
 	}
 
+	for _, raw := range []string{"address-book", "contacts"} {
+		dest, err := parsePreviewDestination(raw)
+		if err != nil || dest != workspace.DestinationAddressBook {
+			t.Fatalf("parsePreviewDestination(%q) = %v, %v; want Address Book", raw, dest, err)
+		}
+	}
+
 	for _, badEnv := range []map[string]string{
 		{envPreviewScenario: "unknown-scenario"},
 		{envPreviewScenario: "standard", envPreviewDestination: "bogus"},
