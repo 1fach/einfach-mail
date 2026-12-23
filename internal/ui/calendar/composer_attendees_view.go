@@ -8,6 +8,7 @@ import (
 
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
+	"einfach-mail/internal/ui/components"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -27,7 +28,10 @@ func (v *View) buildAttendeeFields(c *ui.Context, comp *composer) {
 			ui.TextInput(c.Key("composer-attendee-input"), &form.input).Label("Attendee email address").
 				Placeholder("name@example.com").OnSubmit(add)
 			ui.Row(c.Key("composer-attendee-add")).Wrap().Gap(theme.SpaceS).AlignItems(ui.Center).Children(func() {
-				ui.Segmented(c.Key("composer-attendee-kind"), &form.kind, attendeeLabels...).Label("Attendee type")
+				components.PillSegmented(c, components.PillSegmentedSpec{
+					ID: "composer-attendee-kind", Label: "Attendee type", Selected: &form.kind,
+					Segments: []components.PillSegment{{Label: attendeeLabels[0]}, {Label: attendeeLabels[1]}},
+				})
 				ui.Button(c.Key("composer-attendee-add-button"), "Add attendee").OnClick(add)
 			})
 			if form.err != attendeeOK {

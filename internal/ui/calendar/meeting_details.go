@@ -36,6 +36,7 @@ func (v *View) buildMeetingDetails(c *ui.Context, event domaincalendar.Occurrenc
 	if len(attendees) == 0 {
 		return
 	}
+	ui.Box(c.Key("event-attendees-rule")).FillWidth().Height(1).Shrink(0).Background(p.Divider)
 	ui.Text(c.Key("event-attendees-title"), "Attendees ("+strconv.Itoa(len(attendees))+")").Bold()
 	for i, attendee := range attendees[:min(len(attendees), maxDetailAttendees)] {
 		ui.Text(c.Key("event-attendee-"+strconv.Itoa(i)), attendeeLine(attendee)).FontSize(theme.Caption(c))
