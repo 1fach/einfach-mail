@@ -128,13 +128,14 @@ func (v *View) buildAddressRow(index int, address string) {
 				v.buildPrimaryPill()
 			}
 			size := theme.Length(copyButtonSize)
-			ui.Button("").Key("contact-copy-"+strconv.Itoa(index)).
+			ui.ButtonBase().Key("contact-copy-"+strconv.Itoa(index)).
 				Label(copyLabel).
 				Tooltip(copyLabel).
 				OnClick(func() { v.copyAddress(address) }).
 				Style(
-					s.Width(size), s.Height(size), s.NoShrink(true), s.BorderWidth(0),
-					s.Background(s.Transparent), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover)),
+					s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
+					s.Radius(theme.RadiusControl), s.TextColor(p.TextMuted),
+					s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
 				).
 				Children(func() {
 					ui.Icon(icons.Copy).Style(s.FontSize(theme.Length(addressIconSize)))

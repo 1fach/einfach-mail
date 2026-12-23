@@ -15,6 +15,7 @@ import (
 const (
 	contactRowHeight float32 = 56
 	searchHeight     float32 = 32
+	clearButtonSize  float32 = 24
 )
 
 // buildListPane is the list of contacts under its search header. It has its own
@@ -92,11 +93,15 @@ func (v *View) buildSearch() {
 				Style(s.Grow(1), s.MinWidth(0))
 			field.OnShortcut(0, ui.KeyEscape, v.act(v.clearSearch))
 			ui.Show(hasText, func() {
-				ui.Button("").Key("contacts-search-clear").
+				ui.ButtonBase().Key("contacts-search-clear").
 					Label(clearSearchLabel).
 					Tooltip(clearSearchLabel).
 					OnClick(v.act(v.clearSearch)).
-					Style(s.BorderWidth(0), s.Background(s.Transparent), s.Radius(theme.RadiusControl), s.Hover(s.Background(p.ListHover))).
+					Style(
+						s.Width(theme.Length(clearButtonSize)), s.Height(theme.Length(clearButtonSize)), s.NoShrink(true),
+						s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusControl),
+						s.TextColor(p.TextMuted), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+					).
 					Children(func() {
 						ui.Icon(icons.Close).Style(s.FontSize(theme.Body))
 					})
