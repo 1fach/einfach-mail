@@ -224,6 +224,49 @@ func TestClickingAListRowDoesNotReplaceTheInlineComposer(t *testing.T) {
 	h.read(t, secondRow, "r2")
 }
 
+func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
+	h := newPopoutHarness(t)
+	h.read(t, firstRow, "r1")
+	cs := openInline(t, h)
+	cs.subject = "Synthetic plan"
+	h.tt.Frame()
+
+	opened := func() string {
+		if h.view.detail.kind != detailOpened {
+			return ""
+		}
+		return h.view.detail.messageID.Value()
+	}
+	before := opened()
+	t.Run("keyboard navigation", func(t *testing.T) {
+		if err := h.tt.Click(firstRow); err != nil {
+			t.Fatal(err)
+		}
+		h.tt.Key(0, ui.KeyDown)
+		h.tt.Key(0, ui.KeyEnter)
+		h.tt.Frame()
+		if opened() != before || h.view.composer != cs {
+			t.Fatalf("the keyboard opened %q under the composer", opened())
+		}
+	})
+	t.Run("direct open", func(t *testing.T) {
+		h.view.openMessage(h.view.listMessages()[1].ID())
+		h.tt.Frame()
+		if opened() != before || h.view.composer != cs {
+			t.Fatalf("openMessage replaced the reading pane with %q", opened())
+		}
+	})
+	t.Run("row menu", func(t *testing.T) {
+		if err := h.tt.RightClick(secondRow); err == nil && len(h.tt.Menu()) > 0 {
+			t.Errorf("a row menu opened over the inline composer: %q", h.tt.Menu())
+			h.tt.CloseMenu()
+		}
+	})
+	if cs.subject != "Synthetic plan" {
+		t.Error("the draft changed")
+	}
+}
+
 func TestOpeningAnotherComposerKeepsTheDraftBeingWritten(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
