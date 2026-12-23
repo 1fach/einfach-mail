@@ -17,7 +17,7 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-const wantIcons = 62
+const wantIcons = 67
 
 func TestLicenseExists(t *testing.T) {
 	data, err := os.ReadFile("assets/LICENSE")
