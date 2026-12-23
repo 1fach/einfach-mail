@@ -369,7 +369,7 @@ func (v *View) finishInferenceClassification(
 
 	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) && !alert && !allowPerm && r.cacheErr == nil {
 		v.classificationFeedback = messageWriteStatus{}
-		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.clearDetailOf(msgID)
 		v.notify(components.StatusToastSpec{
 			Kind:        components.StatusSuccess,
 			Message:     text,
@@ -380,6 +380,16 @@ func (v *View) finishInferenceClassification(
 	}
 	if v.showingInboxTabs() && !v.inboxTab.holds(domainshared.Some(target)) {
 		v.classificationFeedback = messageWriteStatus{}
+		if id, ok := v.selectedMessageID(); !ok || id != msgID {
+			// Another message is open here, such as when the move started from
+			// the reader window, so its completion card must not replace it.
+			kind := components.StatusSuccess
+			if alert || allowPerm {
+				kind = components.StatusError
+			}
+			v.notify(components.StatusToastSpec{Kind: kind, Message: text})
+			return
+		}
 		v.resetDetail(messageDetailState{
 			kind:             detailClassificationCompleted,
 			destinationLabel: name,

@@ -310,6 +310,9 @@ type View struct {
 	// popoutSeen is the state the pop-out windows last drew, so a change made in
 	// one window redraws the others.
 	popoutSeen popoutSnapshot
+	// dockRestore is the message a reader window docks back to once the folder
+	// it belongs to has loaded, when the main window had moved to another.
+	dockRestore *messageDetailState
 
 	opts           Options
 	account        appaccount.ConnectedAccount
