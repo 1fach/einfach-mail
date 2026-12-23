@@ -32,7 +32,7 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		t.Fatalf("ReplaceFolders failed: %v", err)
 	}
 
-	// ReplaceFolders ignores folder kinds from the input slice until StoreFolderKinds sets them.
+	// ReplaceFolders ignores the folder kinds of its input.
 	listed, err := env.cache.ListFolders(ctx, env.accountID)
 	if err != nil {
 		t.Fatalf("ListFolders failed: %v", err)
@@ -49,7 +49,6 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		}
 	}
 
-	// Store partial resolution: inbox assigned, archive absent, others unresolved.
 	var partial domainmail.FolderKindResolution
 	partial.Assign(domainmail.FolderKindInbox, inboxRef.FolderID())
 	partial.ConfirmAbsent(domainmail.FolderKindArchive)
@@ -61,7 +60,6 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		t.Fatalf("HasUnresolvedFolderKinds after partial = (%v, %v), want (true, nil)", unresolved, err)
 	}
 
-	// Store complete resolution: marks unmatched folders ordinary and clears retry row.
 	var complete domainmail.FolderKindResolution
 	for _, k := range domainmail.FolderKinds() {
 		if k == domainmail.FolderKindInbox {
@@ -78,14 +76,13 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		t.Fatalf("HasUnresolvedFolderKinds after complete = (%v, %v), want (false, nil)", unresolved, err)
 	}
 
-	// ReplaceFolders removing stale folder must preserve inbox's stored kind.
 	updatedInbox, _ := domainmail.NewFolder(inboxRef, domainshared.None[domainmail.FolderReference](), "Inbox Renamed")
 	updatedInbox = updatedInbox.WithUnreadCount(domainshared.Some(domainmail.UnreadCount(4)))
 	if err := env.cache.ReplaceFolders(ctx, env.accountID, []domainmail.Folder{updatedInbox, child}); err != nil {
 		t.Fatalf("second ReplaceFolders failed: %v", err)
 	}
 
-	// Complete delta sync on inbox with 1 cached unread message => unread_uncached = 3, total displayed = 4.
+	// One cached unread message leaves 3 of the 4 uncached.
 	cutoff := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	state, err := env.cache.EnsureFolderSyncState(ctx, inboxRef, cutoff)
 	if err != nil {
@@ -99,7 +96,6 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		t.Fatalf("CommitMessageDeltaPage failed: %v", err)
 	}
 
-	// Reopen DB and verify persisted folders, kind, and unread counts.
 	reopened := env.reopen(t)
 	after, err := reopened.ListFolders(ctx, env.accountID)
 	if err != nil {
@@ -121,7 +117,6 @@ func TestReplaceFoldersPreservesKindsAndRebaselinesUnreadOnSync(t *testing.T) {
 		t.Fatalf("inbox unread = (%v, %v), want 4", unread, ok)
 	}
 
-	// Marking the single cached unread message read decrements displayed unread count to 3.
 	if err := reopened.SetMessageReadState(
 		ctx,
 		inboxRef,

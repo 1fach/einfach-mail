@@ -16,12 +16,10 @@ import (
 
 var _ appmail.MailCache = (*Cache)(nil)
 
-// Cache implements appmail.MailCache over a single account's encrypted SQLite handle.
 type Cache struct {
 	accountDB *store.AccountDB
 }
 
-// NewCache constructs a MailCache bound to accountDB.
 func NewCache(accountDB *store.AccountDB) (*Cache, error) {
 	if accountDB == nil {
 		return nil, fmt.Errorf("nil account database: %w", appshared.ErrCacheUnavailable)

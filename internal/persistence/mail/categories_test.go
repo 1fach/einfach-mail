@@ -39,7 +39,6 @@ func someCategories(t *testing.T, raws ...string) categoriesOption {
 
 func unknownCategories() categoriesOption { return domainshared.None[[]domainmail.CategoryName]() }
 
-// describeCategories renders an option for comparison: "unknown" or "[a,b]".
 func describeCategories(option categoriesOption) string {
 	list, known := option.Get()
 	if !known {
@@ -69,8 +68,6 @@ func describeCatalog(categories []domainmail.MasterCategory) string {
 	return strings.Join(parts, "|")
 }
 
-// upsertWithCategories builds a complete upsert whose categories are set to
-// value, or left unset when value is nil.
 func upsertWithCategories(id domainshared.MessageID, received time.Time, value *categoriesOption) domainmail.DeltaChange {
 	change := makeUpsert(id, "Synthetic subject", received, domainmail.ReadStateUnread, "")
 	patch, _ := change.Upsert()
@@ -261,8 +258,6 @@ func TestMessageCategoriesRoundTripThroughTheEncryptedCache(t *testing.T) {
 	env.reopen(t)
 	check("after reopening the encrypted cache")
 
-	// A sparse update without the field keeps the cached value, a value
-	// replaces it, and an explicit unknown clears it.
 	state = commitPage(t, env, inbox, state, []domainmail.DeltaChange{
 		upsertWithCategories(multi, cutoff.Add(3*time.Hour), nil),
 		upsertWithCategories(none, cutoff.Add(2*time.Hour), optionalCategories(someCategories(t, "Home"))),
@@ -479,7 +474,6 @@ func TestCategoriesAreInvisibleToAnAccountsOtherCaches(t *testing.T) {
 	if err := env.cache.ReplaceMasterCategories(ctx, env.accountID, []domainmail.MasterCategory{masterCategory(t, "id", "Mine", domainmail.CategoryColorNone)}); err != nil {
 		t.Fatal(err)
 	}
-	// A row another account id left in the same file never reaches this account.
 	if _, err := env.accountDB.DB().ExecContext(ctx, `
 		INSERT INTO mail_master_categories (account_id, category_id, display_name, color, sort_order)
 		VALUES ('someone-else', 'id-2', 'Theirs', 'none', 0)`); err != nil {

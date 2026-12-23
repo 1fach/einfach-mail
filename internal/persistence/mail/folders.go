@@ -24,10 +24,9 @@ FROM mail_folders f
 WHERE f.account_id = ?1
 ORDER BY f.display_name, f.folder_id`
 
-// rebaselineUnreadSQL derives the uncached unread count from the provider's
-// report only while that report is fresh, so a folder the current sync never
-// refreshed keeps the count it had. Either way the report is spent: the next
-// derivation needs a new report.
+// rebaselineUnreadSQL derives the uncached count only from a fresh report, so a
+// folder the current sync did not refresh keeps its count. Either way the report
+// is spent.
 const rebaselineUnreadSQL = `UPDATE mail_folders AS f
 SET unread_uncached = CASE WHEN f.unread_reported_fresh = 1
 		THEN MAX(0, f.unread_reported - ` + cachedUnreadSubquery + `)
@@ -35,10 +34,9 @@ SET unread_uncached = CASE WHEN f.unread_reported_fresh = 1
 	unread_reported_fresh = 0
 WHERE f.account_id = ?1 AND f.folder_id = ?2`
 
-// ReplaceFolders replaces the visible folder tree and preserves stored folder kinds.
-//
-// Every row's unread report becomes fresh, and a saved folder delta cursor is
-// dropped because the snapshot did not come from that delta.
+// ReplaceFolders preserves stored folder kinds, makes every unread report
+// fresh, and drops the folder delta cursor, because this snapshot did not come
+// from that delta.
 func (c *Cache) ReplaceFolders(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -59,9 +57,8 @@ func (c *Cache) ReplaceFolders(
 	})
 }
 
-// ReplaceFoldersWithCursor replaces the visible folder tree as ReplaceFolders
-// does and saves cursor in the same transaction, so the tree and the position
-// that continues it never disagree.
+// ReplaceFoldersWithCursor saves cursor in the same transaction as the tree, so
+// the two never disagree.
 func (c *Cache) ReplaceFoldersWithCursor(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -119,8 +116,8 @@ func replaceFolderRows(
 	return nil
 }
 
-// HasUnresolvedFolderKinds reports whether any cached folder has an unknown kind
-// or an account-level folder-kind retry is pending.
+// HasUnresolvedFolderKinds is also true while an account-level folder-kind retry
+// is pending.
 func (c *Cache) HasUnresolvedFolderKinds(ctx context.Context, accountID domainshared.AccountID) (bool, error) {
 	if err := c.checkAccount(accountID); err != nil {
 		return false, err
@@ -145,7 +142,6 @@ func (c *Cache) HasUnresolvedFolderKinds(ctx context.Context, accountID domainsh
 	return unresolved, nil
 }
 
-// StoreFolderKinds stores assigned, absent, and unresolved folder-kind outcomes.
 func (c *Cache) StoreFolderKinds(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -169,7 +165,6 @@ func (c *Cache) StoreFolderKinds(
 	})
 }
 
-// ListFolders returns visible cached folders with their stored kinds and displayed unread counts.
 func (c *Cache) ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error) {
 	if err := c.checkAccount(accountID); err != nil {
 		return nil, err
@@ -234,9 +229,8 @@ func resetSeenFoldersTable(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// upsertFolderRow writes a folder's tree position, name, and provider-reported
-// unread count. It keeps the stored kind and uncached unread count. fresh marks
-// the report as one the next completed message round may trust.
+// upsertFolderRow keeps the stored kind and uncached unread count. fresh lets
+// the next completed message round trust the unread report.
 func upsertFolderRow(ctx context.Context, tx *sql.Tx, accountID string, folder domainmail.Folder, fresh bool) error {
 	folderID := folder.Reference().FolderID().Value()
 	var parentID sql.NullString

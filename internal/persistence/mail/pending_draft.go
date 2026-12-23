@@ -69,7 +69,6 @@ func (c *Cache) StagePendingDraftCreation(ctx context.Context, pending domainmai
 	return nil
 }
 
-// ClearPendingDraftCreation removes the marker matching operationID.
 func (c *Cache) ClearPendingDraftCreation(
 	ctx context.Context,
 	accountID domainshared.AccountID,

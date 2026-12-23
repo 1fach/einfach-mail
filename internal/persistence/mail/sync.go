@@ -94,7 +94,6 @@ func (c *Cache) EnsureFolderSyncState(
 	return state, nil
 }
 
-// LoadFolderSyncState returns the folder's checkpoint without creating one.
 func (c *Cache) LoadFolderSyncState(
 	ctx context.Context,
 	folder domainmail.FolderReference,

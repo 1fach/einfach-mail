@@ -14,9 +14,6 @@ import (
 
 var rescanCutoff = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// rescanFixture is a cache that was last synchronized under an older schema
-// and then upgraded: three cached messages with no attachment flag,
-// importance, or inference classification, a folder write marker, and a pending send.
 type rescanFixture struct {
 	env     *mailTestEnv
 	inbox   domainmail.FolderReference
@@ -25,8 +22,8 @@ type rescanFixture struct {
 	pending domainmail.PendingSend
 }
 
-// newUpgradedRescanFixture rewinds a synchronized cache to schema fromSchema
-// (20, 21, 22, 24 or 25) and reopens it, so every later migration runs once.
+// newUpgradedRescanFixture rewinds a synchronized cache to fromSchema and
+// reopens it, so every later migration runs once.
 func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -62,7 +59,6 @@ func newUpgradedRescanFixture(t *testing.T, fromSchema int) *rescanFixture {
 		t.Fatalf("StagePendingSend failed: %v", err)
 	}
 
-	// Rewind to what an older cache held, then reopen so the migrations run.
 	rewind := []string{
 		`DROP TABLE mail_pending_draft_creation`,
 		`ALTER TABLE mail_messages DROP COLUMN is_draft`,
@@ -154,9 +150,8 @@ func (f *rescanFixture) requireMarkersSurvive(t *testing.T, label string) {
 	}
 }
 
-// Migration 21 must start a real replacement scan, not just discard the delta
-// link: a message the server dropped before the upgrade is pruned by the first
-// complete round, and a migrated row shows no paperclip until the scan reaches it.
+// Migration 21 must start a replacement scan: discarding only the delta link
+// would never prune a message the server dropped before the upgrade.
 func TestMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
 	t.Parallel()
 	f := newUpgradedRescanFixture(t, 20)
@@ -197,8 +192,6 @@ func TestMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) 
 	}
 }
 
-// An interrupted scan prunes nothing and resumes where it stopped, even after
-// the cache is reopened.
 func TestInterruptedMigrationScanPrunesNothingAndResumes(t *testing.T) {
 	t.Parallel()
 	f := newUpgradedRescanFixture(t, 20)
@@ -246,8 +239,7 @@ func TestInterruptedMigrationScanPrunesNothingAndResumes(t *testing.T) {
 	})
 }
 
-// dropCalendarReminderColumns undoes the calendar columns migration 24 adds, so
-// a rewound cache re-runs that migration when it reopens.
+// dropCalendarReminderColumns undoes the calendar columns migration 24 adds.
 var dropCalendarReminderColumns = []string{
 	`ALTER TABLE calendar_events DROP COLUMN reminder_minutes`,
 	`ALTER TABLE calendar_events DROP COLUMN is_online_meeting`,

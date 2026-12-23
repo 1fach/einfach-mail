@@ -12,9 +12,8 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// ListMasterCategories returns the account's cached category catalog in the
-// order the provider returned it. Stored rows are untrusted: one that no longer
-// parses is appshared.ErrCacheInvalidData and never reaches the interface.
+// ListMasterCategories keeps the provider's order. Stored rows are untrusted:
+// one that no longer parses is appshared.ErrCacheInvalidData.
 func (c *Cache) ListMasterCategories(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.MasterCategory, error) {
 	if err := c.checkAccount(accountID); err != nil {
 		return nil, err
@@ -54,11 +53,9 @@ func (c *Cache) ListMasterCategories(ctx context.Context, accountID domainshared
 	return categories, nil
 }
 
-// ReplaceMasterCategories replaces the account's category catalog in one
-// transaction, keeping the order of categories. A list that repeats an
-// identifier, holds a zero value, or is longer than
-// domainmail.MaxMasterCategories is appshared.ErrCacheInvalidData and leaves the
-// stored catalog alone.
+// ReplaceMasterCategories returns appshared.ErrCacheInvalidData and leaves the
+// stored catalog alone for a repeated identifier, a zero value, or more than
+// domainmail.MaxMasterCategories entries.
 func (c *Cache) ReplaceMasterCategories(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -109,9 +106,8 @@ func validateMasterCategories(categories []domainmail.MasterCategory) error {
 	return nil
 }
 
-// decodeMasterCategory rebuilds a catalog entry from stored text. The name and
-// color must already be in the form this package wrote, so a row another
-// writer padded, recased, or damaged is refused rather than repaired.
+// decodeMasterCategory refuses, rather than repairs, a row that is not in the
+// form this package wrote.
 func decodeMasterCategory(id, displayName, color string) (domainmail.MasterCategory, error) {
 	name, err := domainmail.ParseCategoryName(displayName)
 	if err != nil || name.Value() != displayName {
@@ -128,9 +124,8 @@ func decodeMasterCategory(id, displayName, color string) (domainmail.MasterCateg
 	return category, nil
 }
 
-// SetMessageCategories stores a confirmed category list and clears the folder
-// write marker atomically. An empty list is stored as "[]", never NULL, so a
-// message known to have no categories stays distinct from an unknown one.
+// SetMessageCategories stores a confirmed list and clears the folder write
+// marker atomically.
 func (c *Cache) SetMessageCategories(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -169,10 +164,8 @@ func (c *Cache) SetMessageCategories(
 	})
 }
 
-// encodeCategories returns the column value for categories: NULL for unknown,
-// otherwise a JSON array of names. A list that is not already normalized is
-// appshared.ErrCacheInvalidData, so the cache never stores what it would refuse
-// to read.
+// encodeCategories rejects a list that is not normalized, so the cache never
+// stores what it would refuse to read.
 func encodeCategories(categories domainshared.Option[[]domainmail.CategoryName]) (sql.NullString, error) {
 	list, known := categories.Get()
 	if !known {
@@ -193,9 +186,7 @@ func encodeCategories(categories domainshared.Option[[]domainmail.CategoryName])
 	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
-// decodeCategories reads the nullable category list. NULL is unknown and "[]"
-// is known to be empty. Anything that is not a JSON array of distinct,
-// valid, already trimmed names is a damaged cache.
+// decodeCategories reads NULL as unknown and "[]" as known to be empty.
 func decodeCategories(col sql.NullString) (domainshared.Option[[]domainmail.CategoryName], error) {
 	invalid := domainshared.None[[]domainmail.CategoryName]()
 	if !col.Valid {

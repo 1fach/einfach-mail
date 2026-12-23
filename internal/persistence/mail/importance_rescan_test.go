@@ -28,8 +28,6 @@ func (f *rescanFixture) requireImportance(t *testing.T, label string, want map[d
 	}
 }
 
-// upsertWithBoth sets both migrated fields, as a replacement scan does for
-// every message it returns.
 func upsertWithBoth(id domainshared.MessageID, hours int, attachments bool, level domainmail.Importance) domainmail.DeltaChange {
 	change := upsertWithAttachments(id, rescanCutoff.Add(timeHours(hours)), optionalFlag(domainshared.Some(attachments)))
 	patch, _ := change.Upsert()
@@ -37,10 +35,6 @@ func upsertWithBoth(id domainshared.MessageID, hours int, attachments bool, leve
 	return domainmail.NewUpsertChange(id, patch)
 }
 
-// Migration 22 must start a real replacement scan, from a cache that finished
-// schema 21's scan (21) and from one that never ran it (20): both end in one
-// scan that prunes a message the server dropped, and a migrated row shows no
-// importance until the scan reaches it.
 func TestImportanceMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{21, 20} {
@@ -86,8 +80,6 @@ func TestImportanceMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *t
 	}
 }
 
-// An interrupted scan prunes nothing and resumes where it stopped, even after
-// the cache is reopened.
 func TestInterruptedImportanceScanPrunesNothingAndResumes(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{21, 20} {

@@ -29,7 +29,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 	)
 	draftID := applicationtest.MessageID("draft-1")
 
-	// 1. NewMessage + ClearPendingSend.
 	newMsg := domainmail.NewPendingNewMessage(
 		env.accountID,
 		domainmail.SendAttempt{OperationID: domainmail.NewSendOperationID(), CreatedAt: now},
@@ -52,7 +51,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 		t.Fatalf("ClearPendingSend when absent = %v, want ErrPendingSendNotFound", err)
 	}
 
-	// 2. Reply.
 	reply := domainmail.NewPendingReply(
 		source,
 		domainmail.SendAttempt{OperationID: domainmail.NewSendOperationID(), CreatedAt: now},
@@ -69,7 +67,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 		t.Fatalf("ClearPendingSend(reply) failed: %v", err)
 	}
 
-	// 3. Forward with phase transitions + reopen persistence.
 	recipients, _ := domainmail.NewRecipients([]domainmail.Recipient{r1, r2})
 	fwd := domainmail.NewPendingForward(
 		source,
@@ -87,7 +84,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 	if err := env.cache.AdvancePendingSend(ctx, fwd, ready); err != nil {
 		t.Fatalf("AdvancePendingSend(create->draftReady) failed: %v", err)
 	}
-	// Stale expected must fail with ErrPendingSendMismatch.
 	if err := env.cache.AdvancePendingSend(ctx, fwd, ready); !errors.Is(err, appmail.ErrPendingSendMismatch) {
 		t.Fatalf("stale AdvancePendingSend = %v, want ErrPendingSendMismatch", err)
 	}
@@ -114,7 +110,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 		t.Fatalf("recovered forward recipients = %d, want 2", len(recovered.Target().Recipients()))
 	}
 
-	// Rejected draft send transitions back to DraftReady.
 	rejectedReady, err := recovered.AfterRejectedDraftSend()
 	if err != nil {
 		t.Fatalf("AfterRejectedDraftSend failed: %v", err)
@@ -122,7 +117,6 @@ func TestPendingSendLifecycleAllTargetsAndReopen(t *testing.T) {
 	if err := reopened.AdvancePendingSend(ctx, recovered, rejectedReady); err != nil {
 		t.Fatalf("AdvancePendingSend(sending->draftReady) failed: %v", err)
 	}
-	// Invalid transition (skipping DraftReady -> CreateMayHaveDispatched) fails with ErrCacheInvalidData.
 	if err := reopened.AdvancePendingSend(ctx, rejectedReady, fwd); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("invalid phase transition error = %v, want ErrCacheInvalidData", err)
 	}

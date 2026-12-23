@@ -60,7 +60,6 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 	msgID := applicationtest.MessageID("m1")
 	inbox := seedFolderWithMessage(t, env, "inbox", msgID, true)
 
-	// RequireFolderWriteSync and clear via SetMessageReadState atomically.
 	if err := env.cache.RequireFolderWriteSync(ctx, inbox); err != nil {
 		t.Fatalf("RequireFolderWriteSync failed: %v", err)
 	}
@@ -76,7 +75,6 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 		t.Fatalf("FolderWriteSyncRequired after SetMessageReadState = (%v, %v), want (false, nil)", req, err)
 	}
 
-	// Follow-up flag clears folder write sync requirement atomically too.
 	if err := env.cache.RequireFolderWriteSync(ctx, inbox); err != nil {
 		t.Fatalf("RequireFolderWriteSync failed: %v", err)
 	}
@@ -87,7 +85,6 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 		t.Fatalf("FolderWriteSyncRequired after flag = (%v, %v), want (false, nil)", req, err)
 	}
 
-	// Store body, reopen, and verify everything persisted.
 	body := domainmail.NewMessageBody(domainmail.BodyTypeHTML, "<p>Body content</p>")
 	if err := env.cache.StoreMessageBody(ctx, inbox, msgID, body); err != nil {
 		t.Fatalf("StoreMessageBody failed: %v", err)
@@ -109,7 +106,6 @@ func TestMessageWriteMarkersReadStateFlagAndBodyPersistence(t *testing.T) {
 		t.Fatalf("body = (%v, %v), want HTML body", gotBody, ok)
 	}
 
-	// Absent message returns ErrMessageNotCached.
 	missingID := applicationtest.MessageID("absent")
 	if err := reopened.SetMessageReadState(ctx, inbox, missingID, domainmail.ReadStateRead); !errors.Is(err, appmail.ErrMessageNotCached) {
 		t.Fatalf("SetMessageReadState(absent) = %v, want ErrMessageNotCached", err)
@@ -135,7 +131,6 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 		t.Fatalf("StoreMessageBody failed: %v", err)
 	}
 
-	// Copy validation errors.
 	if err := env.cache.CopyCachedMessage(ctx, inbox, inbox, srcID, dstID); !errors.Is(err, appshared.ErrCacheInvalidData) {
 		t.Fatalf("Copy same folder error = %v, want ErrCacheInvalidData", err)
 	}
@@ -146,7 +141,6 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 		t.Fatalf("Copy missing dest error = %v, want ErrCacheInvalidData", err)
 	}
 
-	// Copy succeeds and retains source + copies body.
 	if err := env.cache.CopyCachedMessage(ctx, inbox, dest, srcID, dstID); err != nil {
 		t.Fatalf("CopyCachedMessage failed: %v", err)
 	}
@@ -158,8 +152,8 @@ func TestMoveAndCopyCachedMessageMergeAndValidation(t *testing.T) {
 		t.Fatalf("copied message missing or body lost: %v, %v", found, err)
 	}
 
-	// Seed destination row with a different subject and NULL preview/body, then move srcID -> dstID:
-	// destination subject must win while NULL preview and body are filled from source.
+	// The destination subject wins, and its NULL preview and body are filled from
+	// the source.
 	destState, err := env.cache.EnsureFolderSyncState(ctx, dest, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("EnsureFolderSyncState(dest) failed: %v", err)

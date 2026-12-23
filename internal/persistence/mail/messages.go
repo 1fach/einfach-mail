@@ -179,7 +179,6 @@ func (c *Cache) ReadMessage(
 	return appmail.CachedMessage{Message: msg, Body: body}, true, nil
 }
 
-// MessageReadState returns the cached read state of a message in folder.
 func (c *Cache) MessageReadState(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -402,8 +401,8 @@ func (c *Cache) SetMessageInferenceClassification(
 	})
 }
 
-// RemoveCachedMessage deletes a message the provider confirmed deleted
-// permanently, with its body, and clears the folder write marker atomically.
+// RemoveCachedMessage is for a message the provider confirmed permanently
+// deleted. It clears the folder write marker atomically.
 func (c *Cache) RemoveCachedMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -435,9 +434,9 @@ func (c *Cache) RemoveCachedMessage(
 	})
 }
 
-// RemoveCachedFolderMessages deletes every cached message of folder, bodies
-// included, and clears the folder write marker atomically. Deleting zero rows
-// is not an error: the server may have held messages the cache never did.
+// RemoveCachedFolderMessages clears the folder write marker atomically. Zero
+// deleted rows is not an error: the server may have held messages the cache
+// never did.
 func (c *Cache) RemoveCachedFolderMessages(ctx context.Context, folder domainmail.FolderReference) error {
 	if err := c.checkFolder(folder); err != nil {
 		return err
@@ -455,7 +454,6 @@ func (c *Cache) RemoveCachedFolderMessages(ctx context.Context, folder domainmai
 	})
 }
 
-// MoveCachedMessage moves a cached message and its body to destination under destinationID.
 func (c *Cache) MoveCachedMessage(
 	ctx context.Context,
 	source, destination domainmail.FolderReference,
@@ -503,7 +501,6 @@ func (c *Cache) MoveCachedMessage(
 	})
 }
 
-// CopyCachedMessage copies a cached message and its body to destination under destinationID.
 func (c *Cache) CopyCachedMessage(
 	ctx context.Context,
 	source, destination domainmail.FolderReference,
@@ -777,14 +774,12 @@ func decodeMessage(folder domainmail.FolderReference, raw rawMessage) (domainmai
 	return domainmail.NewMessage(folder, msgID, metadata), nil
 }
 
-// decodeHasAttachments reads the nullable attachment flag. NULL is unknown. The
-// column's CHECK allows only 0 and 1, so another value means a damaged cache.
 func decodeHasAttachments(col sql.NullInt64) (domainshared.Option[bool], error) {
 	return decodeNullableBool(col)
 }
 
-// decodeNullableBool reads a nullable 0 or 1 column. NULL is unknown. The
-// column's CHECK allows only 0 and 1, so another value means a damaged cache.
+// decodeNullableBool reads NULL as unknown. The column's CHECK allows only 0 and
+// 1, so another value means a damaged cache.
 func decodeNullableBool(col sql.NullInt64) (domainshared.Option[bool], error) {
 	if !col.Valid {
 		return domainshared.None[bool](), nil
@@ -799,8 +794,6 @@ func decodeNullableBool(col sql.NullInt64) (domainshared.Option[bool], error) {
 	}
 }
 
-// decodeImportance reads the nullable importance. NULL is unknown. The column's
-// CHECK allows only the three level names, so another value means a damaged cache.
 func decodeImportance(col sql.NullString) (domainshared.Option[domainmail.Importance], error) {
 	if !col.Valid {
 		return domainshared.None[domainmail.Importance](), nil
@@ -817,9 +810,6 @@ func decodeImportance(col sql.NullString) (domainshared.Option[domainmail.Import
 	}
 }
 
-// decodeInferenceClassification reads the nullable Focused or Other value. NULL
-// is unknown. The column's CHECK allows only the two names, so another value
-// means a damaged cache.
 func decodeInferenceClassification(col sql.NullString) (domainshared.Option[domainmail.InferenceClassification], error) {
 	if !col.Valid {
 		return domainshared.None[domainmail.InferenceClassification](), nil

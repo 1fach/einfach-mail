@@ -45,8 +45,8 @@ func requireReadState(
 	}
 }
 
-// A confirmed read write must survive later delta pages that leave isRead
-// unset (Outlook.com sends "isRead": null), while a non-null value still wins.
+// Outlook.com sends "isRead": null on later delta pages, so a confirmed read
+// write must survive them. A non-null value still wins.
 func TestConfirmedReadStateSurvivesSparseDeltaAndYieldsToExplicitValue(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +84,6 @@ func TestConfirmedReadStateSurvivesSparseDeltaAndYieldsToExplicitValue(t *testin
 	requireReadState(t, env, archive, id, domainmail.ReadStateUnread)
 }
 
-// A move keeps the confirmed read state in the destination row.
 func TestMovedMessageKeepsConfirmedReadState(t *testing.T) {
 	t.Parallel()
 

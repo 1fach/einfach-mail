@@ -33,9 +33,6 @@ func upsertCategorized(id domainshared.MessageID, hours int, value categoriesOpt
 	return domainmail.NewUpsertChange(id, patch)
 }
 
-// Migration 26 must start a real replacement scan from every earlier schema:
-// the scan prunes a message the server dropped, rows stay readable meanwhile
-// with unknown categories, and the catalog table starts empty.
 func TestCategoriesMigrationStartsAReplacementScanThatPrunesDroppedMessages(t *testing.T) {
 	t.Parallel()
 	for _, from := range []int{25, 24, 22, 21, 20} {

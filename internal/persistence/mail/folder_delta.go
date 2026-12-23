@@ -10,8 +10,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// LoadFolderDeltaCursor returns the saved folder delta cursor, if the cached
-// folder tree came from one.
 func (c *Cache) LoadFolderDeltaCursor(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -42,8 +40,7 @@ func (c *Cache) LoadFolderDeltaCursor(
 	return domainmail.NewFolderDeltaCursor(domainmail.NewDeltaLink(link), root), true, nil
 }
 
-// ClearFolderDeltaCursor forgets the saved folder delta cursor, so the next
-// sync lists the whole tree again.
+// ClearFolderDeltaCursor makes the next sync list the whole tree again.
 func (c *Cache) ClearFolderDeltaCursor(ctx context.Context, accountID domainshared.AccountID) error {
 	if err := c.checkAccount(accountID); err != nil {
 		return err
@@ -57,11 +54,10 @@ func (c *Cache) ClearFolderDeltaCursor(ctx context.Context, accountID domainshar
 // transaction.
 //
 // Upserts keep a folder's stored kind and uncached unread count and may reparent
-// it; a folder an upsert carries an unread count for gets a fresh report.
-// Upserts run before removals, so a folder moved out of a removed parent is
-// reparented before the removal cascades. The round must leave every cached
-// folder with a cached parent and no parent cycle, or nothing is applied and
-// the call returns appshared.ErrCacheInvalidData.
+// it. An upsert with an unread count gives the folder a fresh report. Upserts
+// run before removals, so a folder moved out of a removed parent is reparented
+// before the removal cascades. If the round leaves a missing parent or a parent
+// cycle, nothing is applied and the call returns appshared.ErrCacheInvalidData.
 func (c *Cache) ApplyFolderDelta(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -105,9 +101,7 @@ func (c *Cache) ApplyFolderDelta(
 	})
 }
 
-// RebaselineFolderUnread stores a provider-reported unread count for one folder
-// and derives its uncached unread count from it now. None leaves the displayed
-// count unknown, as a folder list with no count does.
+// RebaselineFolderUnread leaves the displayed count unknown for None.
 func (c *Cache) RebaselineFolderUnread(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -164,9 +158,8 @@ func validateFolderDelta(
 	return nil
 }
 
-// checkFolderTree rejects a cached folder set with a missing parent or a
-// parent cycle. The foreign key that guards parents is deferred and cannot see
-// a cycle, and a missing parent would only surface at commit as a storage error.
+// checkFolderTree is needed because the deferred parent foreign key cannot see a
+// cycle, and a missing parent would only surface at commit as a storage error.
 func checkFolderTree(ctx context.Context, tx *sql.Tx, accountID domainshared.AccountID) error {
 	rows, err := tx.QueryContext(
 		ctx,

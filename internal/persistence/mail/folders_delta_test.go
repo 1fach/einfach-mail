@@ -324,7 +324,6 @@ func TestIdleFolderKeepsItsUncachedUnreadWhenARoundCompletesAfterAFolderDelta(t 
 	env.commitRound(t, "busy", applicationtest.UpsertChange(applicationtest.MessageID("b1")))
 	wantUnread(t, "idle", env.displayedUnread(t, "idle"), 4)
 
-	// The user reads the cached message, so the cached part drops while the provider report stays at 4.
 	if err := env.cache.SetMessageReadState(ctx, idleRef, applicationtest.MessageID("i1"), domainmail.ReadStateRead); err != nil {
 		t.Fatal(err)
 	}

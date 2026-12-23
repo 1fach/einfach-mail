@@ -11,8 +11,6 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// upsertWithAttachments builds a complete upsert whose attachment flag is set
-// to flag, or left unset when flag is nil.
 func upsertWithAttachments(id domainshared.MessageID, received time.Time, flag *domainshared.Option[bool]) domainmail.DeltaChange {
 	change := makeUpsert(id, "Synthetic subject", received, domainmail.ReadStateUnread, "")
 	patch, _ := change.Upsert()
@@ -91,8 +89,6 @@ func TestAttachmentFlagRoundTripsThroughTheEncryptedCache(t *testing.T) {
 	env.reopen(t)
 	check("after reopening the encrypted cache")
 
-	// A sparse update without the field keeps the cached value, a value
-	// replaces it, and an explicit unknown clears it.
 	state = commitPage(t, env, inbox, state, []domainmail.DeltaChange{
 		upsertWithAttachments(withID, cutoff.Add(3*time.Hour), nil),
 		upsertWithAttachments(withoutID, cutoff.Add(2*time.Hour), optionalFlag(domainshared.Some(true))),
