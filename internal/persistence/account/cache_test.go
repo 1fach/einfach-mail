@@ -61,7 +61,6 @@ func TestAccountCacheFactoryErrorsAndScopeChecks(t *testing.T) {
 		t.Fatalf("Close failed: %v", err)
 	}
 
-	// Missing encryption key on existing DB returns ErrCacheMissingEncryptionKey without regenerating key.
 	paths, err := mgr.PathsForAccount(accountID.Value())
 	if err != nil {
 		t.Fatalf("PathsForAccount failed: %v", err)
@@ -97,7 +96,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("second OpenCache failed: %v", err)
 	}
 
-	// Open second handle blocks both handle removal and unopened factory removal with ErrCacheInUse.
 	if err := first.RemoveAccount(ctx, accountID); !errors.Is(err, appshared.ErrCacheInUse) {
 		t.Fatalf("first.RemoveAccount while second open = %v, want ErrCacheInUse", err)
 	}
@@ -108,7 +106,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("second.Close failed: %v", err)
 	}
 
-	// Pending mail send blocks removal with appaccount.ErrPendingMailSend.
 	recipient, _ := domainmail.ParseRecipient("ada@example.test")
 	subject, _ := domainmail.ParseSubject("Synthetic")
 	pendingSend := domainmail.NewPendingNewMessage(
@@ -130,8 +127,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("ClearPendingSend failed: %v", err)
 	}
 
-	// Unresolved calendar creation blocks removal with appaccount.ErrPendingCalendarEventCreation;
-	// rejected creation does NOT block removal.
 	view := applicationtest.View(accountID)
 	creation := applicationtest.Creation(view, "Pending Event")
 	if _, err := first.StageEventCreation(ctx, creation); err != nil {
@@ -144,7 +139,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("MarkEventCreationRejected failed: %v", err)
 	}
 
-	// Safe removal: sidecar unlink failure retains main DB and encryption key.
 	inbox := applicationtest.FolderRef(accountID, "inbox")
 	if err := first.ReplaceFolders(ctx, accountID, []domainmail.Folder{
 		applicationtest.Folder(inbox, domainshared.None[domainmail.FolderKind]()),
@@ -152,7 +146,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("ReplaceFolders failed: %v", err)
 	}
 
-	// Checkpoint and replace -wal with a non-empty directory while handle is open.
 	rawDB, err := mgr.Open(ctx, accountID.Value())
 	if err != nil {
 		t.Fatalf("raw mgr.Open failed: %v", err)
@@ -183,7 +176,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("secret key deleted despite failed sidecar unlink: %v", err)
 	}
 
-	// Clear fault and verify data survived and removal succeeds on retry.
 	if err := os.RemoveAll(blockingWal); err != nil {
 		t.Fatalf("RemoveAll blocking -wal failed: %v", err)
 	}
@@ -199,7 +191,6 @@ func TestAccountCacheRemovalContentionPendingMarkersAndADR0029(t *testing.T) {
 		t.Fatalf("reopened.Close failed: %v", err)
 	}
 
-	// Unopened removal via AccountCacheRemover succeeds and removes DB and key.
 	if err := factory.RemoveAccountCache(ctx, accountID); err != nil {
 		t.Fatalf("RemoveAccountCache failed: %v", err)
 	}

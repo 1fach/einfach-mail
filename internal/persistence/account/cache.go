@@ -26,8 +26,6 @@ var (
 type mailStore struct{ *persistmail.Cache }
 type calendarStore struct{ *persistcalendar.Cache }
 
-// Cache composes the per-account mail, calendar, and lifecycle repositories over
-// a single open encrypted store.AccountDB handle.
 type Cache struct {
 	mailStore
 	calendarStore
@@ -36,7 +34,6 @@ type Cache struct {
 	accountDB *store.AccountDB
 }
 
-// NewCache wraps accountDB in a combined SessionCache for accountID.
 func NewCache(accountID domainshared.AccountID, accountDB *store.AccountDB) (*Cache, error) {
 	if accountDB == nil {
 		return nil, fmt.Errorf("nil account database: %w", appshared.ErrCacheUnavailable)
@@ -60,7 +57,6 @@ func NewCache(accountID domainshared.AccountID, accountDB *store.AccountDB) (*Ca
 	}, nil
 }
 
-// Close closes the underlying encrypted SQLite handle and releases its shared lease.
 func (c *Cache) Close() error {
 	if err := c.accountDB.Close(); err != nil {
 		return mapStoreError("close account cache", err)
@@ -68,7 +64,7 @@ func (c *Cache) Close() error {
 	return nil
 }
 
-// RemoveAccount removes the account's encrypted cache files and then its key.
+// RemoveAccount deletes the cache files before their key.
 func (c *Cache) RemoveAccount(ctx context.Context, accountID domainshared.AccountID) error {
 	if accountID != c.accountID {
 		return appshared.ErrCacheAccountMismatch
@@ -79,17 +75,14 @@ func (c *Cache) RemoveAccount(ctx context.Context, accountID domainshared.Accoun
 	return nil
 }
 
-// RemoveAccountCache implements appaccount.AccountCacheRemover.
 func (c *Cache) RemoveAccountCache(ctx context.Context, accountID domainshared.AccountID) error {
 	return c.RemoveAccount(ctx, accountID)
 }
 
-// Factory opens and removes per-account encrypted SQLite caches via store.Manager.
 type Factory struct {
 	manager *store.Manager
 }
 
-// NewFactory constructs an AccountCacheFactory over an existing store.Manager.
 func NewFactory(manager *store.Manager) (*Factory, error) {
 	if manager == nil {
 		return nil, fmt.Errorf("nil store manager: %w", appshared.ErrCacheUnavailable)
@@ -97,7 +90,6 @@ func NewFactory(manager *store.Manager) (*Factory, error) {
 	return &Factory{manager: manager}, nil
 }
 
-// NewFactoryWithOptions constructs a store.Manager and wraps it in a Factory.
 func NewFactoryWithOptions(opts store.Options) (*Factory, error) {
 	manager, err := store.NewManager(opts)
 	if err != nil {
@@ -106,7 +98,6 @@ func NewFactoryWithOptions(opts store.Options) (*Factory, error) {
 	return &Factory{manager: manager}, nil
 }
 
-// OpenCache opens or creates accountID's encrypted cache and returns the concrete Cache handle.
 func (f *Factory) OpenCache(ctx context.Context, accountID domainshared.AccountID) (*Cache, error) {
 	accountDB, err := f.manager.Open(ctx, accountID.Value())
 	if err != nil {
@@ -120,7 +111,6 @@ func (f *Factory) OpenCache(ctx context.Context, accountID domainshared.AccountI
 	return cache, nil
 }
 
-// OpenForAccount implements appaccount.AccountCacheFactory.
 func (f *Factory) OpenForAccount(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -128,7 +118,6 @@ func (f *Factory) OpenForAccount(
 	return f.OpenCache(ctx, accountID)
 }
 
-// RemoveForAccount implements appaccount.AccountCacheFactory.
 func (f *Factory) RemoveForAccount(ctx context.Context, accountID domainshared.AccountID) error {
 	if err := f.manager.Remove(ctx, accountID.Value()); err != nil {
 		return mapStoreError("remove unopened account cache", err)
@@ -136,7 +125,6 @@ func (f *Factory) RemoveForAccount(ctx context.Context, accountID domainshared.A
 	return nil
 }
 
-// RemoveAccountCache implements appaccount.AccountCacheRemover.
 func (f *Factory) RemoveAccountCache(ctx context.Context, accountID domainshared.AccountID) error {
 	return f.RemoveForAccount(ctx, accountID)
 }
