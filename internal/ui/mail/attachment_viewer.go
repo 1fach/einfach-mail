@@ -168,9 +168,11 @@ func unsupportedNote(att domainmail.Attachment) string {
 	return "This file isn't previewed in the app."
 }
 
-// attachmentTypeLabel is the upper-case extension, such as PDF, or "".
+// attachmentTypeLabel is the upper-case extension, such as PDF, or "". It
+// reads the sanitized name, as PreviewKindFor does, so a trailing dot or space
+// doesn't hide the extension.
 func attachmentTypeLabel(name string) string {
-	return strings.ToUpper(strings.TrimPrefix(path.Ext(name), "."))
+	return strings.ToUpper(strings.TrimPrefix(path.Ext(domainmail.SanitizeAttachmentName(name)), "."))
 }
 
 func (v *View) startViewerFetch(pane *readerPane, att domainmail.Attachment) {
