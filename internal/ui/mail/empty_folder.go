@@ -94,7 +94,7 @@ func (v *View) finishEmptyFolder(folder domainmail.FolderReference, name string,
 		notice.message, notice.tone = emptyFolderOutcomeMessage(outcome)
 		if outcome.CacheCleared && v.selectedFolder != nil && *v.selectedFolder == folder {
 			v.removeAllMessagesFromList()
-			v.resetDetail(messageDetailState{kind: detailEmpty})
+			v.mainReader.reset(messageDetailState{kind: detailEmpty})
 		}
 		if outcome.SyncRequired || outcome.DestinationSyncRequired || outcome.CacheErr != nil {
 			notice.kind = writeConfirmedNeedsSync

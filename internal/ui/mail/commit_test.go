@@ -115,9 +115,8 @@ func TestAResultHeldByThePostUIHookIsDroppedAfterClose(t *testing.T) {
 func TestAResultForAClosedReaderWindowIsDropped(t *testing.T) {
 	h := newPopoutHarness(t)
 	h.read(t, firstRow, "r1")
-	pr := func() *poppedReaderState { poppedReader(t, h); return h.view.popped }()
-	var post func(func())
-	h.view.at(pr, func() { post = h.view.surfacePoster() })
+	pane := func() *readerPane { poppedReader(t, h); return h.view.popped }()
+	post := func(fn func()) { h.view.postFor(pane, fn) }
 	runs := 0
 
 	post(func() { runs++ })

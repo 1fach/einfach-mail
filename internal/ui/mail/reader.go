@@ -62,11 +62,11 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 	})
 
 	v.buildMarkFolderReadAlert()
-	v.buildMessagePickerModal()
-	v.buildCategoryPickerModal()
-	v.buildPermanentDeleteDialog()
+	v.buildMessagePickerModal(v.mainReader)
+	v.buildCategoryPickerModal(v.mainReader)
+	v.buildPermanentDeleteDialog(v.mainReader)
 	v.buildEmptyDeletedDialog()
-	v.buildOpenAttachmentConfirmDialog()
+	v.buildOpenAttachmentConfirmDialog(v.mainReader)
 	v.buildFolderDialogs()
 	// A popped-out composer shows its dialogs in its own window.
 	v.show(func() bool { return v.composerWindow == nil }, v.buildComposerDialogs)
@@ -206,7 +206,7 @@ func (v *View) buildCompactReader(clock func() components.LocalClock) {
 	reader := ui.Column().Key("mail-compact-reader").Style(paneStyle)
 	reader.OnShortcut(0, ui.KeyEscape, back)
 	reader.Children(func() {
-		v.buildReaderStrip(func() {
+		v.buildReaderStrip(v.mainReader, func() {
 			if v.opts.BuildSidebarToggle != nil {
 				v.opts.BuildSidebarToggle()
 			}
@@ -257,7 +257,7 @@ func (v *View) buildReadingSlot(clock func() components.LocalClock, compact bool
 		case slotComposerPopped:
 			v.buildReadingPlaceholder(composerPoppedPlaceholder)
 		default:
-			v.buildMessageReaderPane(clock, compact)
+			v.buildMessageReaderPane(v.mainReader, clock, compact)
 		}
 	})
 }
@@ -285,8 +285,8 @@ func (v *View) buildReadingPlaceholder(text string) {
 
 func (v *View) returnToMessageList() {
 	v.compactPane = compactPaneList
-	v.forgetLinks()
-	if id, ok := v.selectedMessageID(); ok {
+	v.mainReader.forgetLinks()
+	if id, ok := v.mainReader.selectedMessageID(); ok {
 		v.focusMessage(id)
 		return
 	}
@@ -300,10 +300,10 @@ type readerContent struct {
 	id   domainshared.MessageID
 }
 
-func (v *View) buildMessageReaderPane(clock func() components.LocalClock, compact bool) {
+func (v *View) buildMessageReaderPane(pane *readerPane, clock func() components.LocalClock, compact bool) {
 	content := func() readerContent {
-		id, _ := v.selectedMessageID()
-		return readerContent{kind: v.detail.kind, id: id}
+		id, _ := pane.selectedMessageID()
+		return readerContent{kind: pane.detail.kind, id: id}
 	}
 	ui.Column().Key("mail-reader").
 		Role(ui.RoleGroup).
@@ -317,14 +317,14 @@ func (v *View) buildMessageReaderPane(clock func() components.LocalClock, compac
 				case detailLoading:
 					buildLoadingReader()
 				case detailFailed:
-					v.buildFailedReader()
+					v.buildFailedReader(pane)
 				case detailClassificationCompleted:
-					v.buildClassificationCompleted()
+					v.buildClassificationCompleted(pane)
 				case detailOpened:
-					v.buildOpenedMessage(clock, compact)
+					v.buildOpenedMessage(pane, clock, compact)
 				}
 			})
-			v.buildLinkStatusPill()
+			v.buildLinkStatusPill(pane)
 		})
 }
 
@@ -338,8 +338,8 @@ func buildLoadingReader() {
 	})
 }
 
-func (v *View) buildFailedReader() {
-	msg := mailErrorMessage(v.detail.err)
+func (v *View) buildFailedReader(pane *readerPane) {
+	msg := mailErrorMessage(pane.detail.err)
 	ui.Column().Key("mail-reader-failed").Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
 		components.InfoBar(components.Fixed(components.InfoBarSpec{
 			ID:              "mail-message-error",
@@ -352,26 +352,26 @@ func (v *View) buildFailedReader() {
 	})
 }
 
-func (v *View) buildOpenedMessage(clock func() components.LocalClock, compact bool) {
+func (v *View) buildOpenedMessage(pane *readerPane, clock func() components.LocalClock, compact bool) {
 	if !compact {
-		v.buildReaderStrip(nil)
+		v.buildReaderStrip(pane, nil)
 	}
-	opened := v.detail.opened
+	opened := pane.detail.opened
 	v.buildNotOnDeviceNotice(opened.Message().ID())
-	v.buildOpenedMessageHeader(opened, clock)
-	v.buildMessageAttachmentsStrip()
-	v.buildMessageBody(opened.Body())
+	v.buildOpenedMessageHeader(pane, opened, clock)
+	v.buildMessageAttachmentsStrip(pane)
+	v.buildMessageBody(pane, opened.Body())
 }
 
 // buildLinkStatusPill never shows while the Links menu is open, whose rows
 // already name each destination, nor while a status toast is up, which would
 // fight it for the corner.
-func (v *View) buildLinkStatusPill() {
+func (v *View) buildLinkStatusPill(pane *readerPane) {
 	preview := func() (components.LinkPreview, bool) {
-		if v.linkPillSuppressed() {
+		if v.linkPillSuppressed(pane) {
 			return components.LinkPreview{}, false
 		}
-		return components.FormatLinkPreview(v.previewedLink())
+		return components.FormatLinkPreview(pane.previewedLink())
 	}
 	v.show(func() bool { _, ok := preview(); return ok }, func() {
 		components.LinkStatusPill("mail-link-status", live(v, func() components.LinkPreview {
@@ -381,8 +381,8 @@ func (v *View) buildLinkStatusPill() {
 	})
 }
 
-func (v *View) linkPillSuppressed() bool {
-	return v.linksOpen.Get() || v.toastShowing
+func (v *View) linkPillSuppressed(pane *readerPane) bool {
+	return pane.linksOpen.Get() || v.toastShowing
 }
 
 func (v *View) buildEmptyReader() {
@@ -412,7 +412,7 @@ func (v *View) buildNotOnDeviceNotice(id domainshared.MessageID) {
 	})
 }
 
-func (v *View) buildOpenedMessageHeader(opened appmail.OpenedMessage, clock func() components.LocalClock) {
+func (v *View) buildOpenedMessageHeader(pane *readerPane, opened appmail.OpenedMessage, clock func() components.LocalClock) {
 	msg := opened.Message()
 	meta := msg.Metadata()
 	msgID := msg.ID()
@@ -435,7 +435,7 @@ func (v *View) buildOpenedMessageHeader(opened appmail.OpenedMessage, clock func
 			v.buildOpenedMessageFacts(msg, clock)
 			v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
 			v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
-			v.buildReaderCategories(msgID)
+			v.buildReaderCategories(pane, msgID)
 			v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
 			v.buildWriteStatusBar("message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
 			v.buildWriteStatusBar("message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
@@ -577,9 +577,9 @@ func disabledNotOnDevice(cmds []components.Command) []components.Command {
 	return cmds
 }
 
-func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.Command {
-	if v.selectedMessageIsDraft() {
-		return v.draftCommands(caps)
+func (v *View) replyCommands(pane *readerPane, caps domainaccount.MailCapabilities) []components.Command {
+	if pane.isDraft() {
+		return v.draftCommands(pane, caps)
 	}
 	noPendingSend := v.pendingSendLoaded && v.pendingSend == nil && v.pendingSendErr == nil
 	disabled := v.syncStatus.isActive() || v.messageUpdateInProgress() || !noPendingSend
@@ -590,9 +590,9 @@ func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.C
 		icon    *ui.SVG
 		onClick func()
 	}{
-		{domainaccount.MailActionReply, "message-reply", "Reply", icons.Reply, v.openReplyComposer},
-		{domainaccount.MailActionReplyAll, "message-reply-all", "Reply all", icons.ReplyAll, v.openReplyAllComposer},
-		{domainaccount.MailActionForward, "message-forward", "Forward", icons.Forward, v.openForwardComposer},
+		{domainaccount.MailActionReply, "message-reply", "Reply", icons.Reply, func() { v.openReplyComposer(pane) }},
+		{domainaccount.MailActionReplyAll, "message-reply-all", "Reply all", icons.ReplyAll, func() { v.openReplyAllComposer(pane) }},
+		{domainaccount.MailActionForward, "message-forward", "Forward", icons.Forward, func() { v.openForwardComposer(pane) }},
 	}
 	var cmds []components.Command
 	for _, s := range specs {
@@ -611,6 +611,7 @@ func (v *View) replyCommands(caps domainaccount.MailCapabilities) []components.C
 }
 
 func (v *View) folderTransferCommands(
+	pane *readerPane,
 	msgID domainshared.MessageID,
 	caps domainaccount.MailCapabilities,
 ) []components.Command {
@@ -631,7 +632,7 @@ func (v *View) folderTransferCommands(
 			Icon:     icons.Copy,
 			Tooltip:  tooltip,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionCopy) || len(dests) == 0,
-			OnClick:  func() { v.openMessagePicker(true) },
+			OnClick:  func() { v.openMessagePicker(pane, true) },
 		})
 	}
 	if caps.Supports(domainaccount.MailActionMove) {
@@ -645,7 +646,7 @@ func (v *View) folderTransferCommands(
 				Label:    label,
 				Icon:     icons.Archive,
 				Disabled: !v.mailWriteAllowed(domainaccount.MailActionMove),
-				OnClick:  func() { v.startWellKnownMove(domainmail.FolderKindArchive) },
+				OnClick:  func() { v.startWellKnownMove(pane, domainmail.FolderKindArchive) },
 			})
 		}
 		moveDests := v.moveDestinations()
@@ -658,7 +659,7 @@ func (v *View) folderTransferCommands(
 			Label:    moveLabel,
 			Icon:     icons.FolderMove,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionMove) || len(moveDests) == 0,
-			OnClick:  func() { v.openMessagePicker(false) },
+			OnClick:  func() { v.openMessagePicker(pane, false) },
 		})
 	}
 	if caps.Supports(domainaccount.MailActionDelete) {
@@ -671,14 +672,14 @@ func (v *View) folderTransferCommands(
 			Label:    label,
 			Icon:     icons.Trash,
 			Disabled: !v.mailWriteAllowed(domainaccount.MailActionDelete),
-			OnClick:  func() { v.startWellKnownMove(domainmail.FolderKindDeletedItems) },
+			OnClick:  func() { v.startWellKnownMove(pane, domainmail.FolderKindDeletedItems) },
 		})
 	}
-	cmds = append(cmds, v.permanentDeleteCommands(msgID)...)
+	cmds = append(cmds, v.permanentDeleteCommands(pane, msgID)...)
 	return cmds
 }
 
-func (v *View) readStateCommand(msgID domainshared.MessageID) components.Command {
+func (v *View) readStateCommand(pane *readerPane, msgID domainshared.MessageID) components.Command {
 	current, ok := v.cachedReadState(msgID)
 	label := "Mark as read"
 	icon := icons.EnvelopeOpen
@@ -696,11 +697,11 @@ func (v *View) readStateCommand(msgID domainshared.MessageID) components.Command
 		Icon:      icon,
 		Secondary: true,
 		Disabled:  disabled,
-		OnClick:   v.toggleSelectedReadState,
+		OnClick:   func() { v.toggleSelectedReadState(pane) },
 	}
 }
 
-func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.Command {
+func (v *View) followUpFlagCommands(pane *readerPane, msgID domainshared.MessageID) []components.Command {
 	status, _ := v.cachedFollowUpFlag(msgID)
 	disabled := v.selectedFolder == nil || !v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetFollowUpFlagStatus)
 	pending := v.flagFeedback.kind == writePending && v.flagFeedback.messageID == msgID
@@ -718,7 +719,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
-				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpComplete) },
+				OnClick:   func() { v.updateSelectedFollowUpFlag(pane, domainmail.FollowUpComplete) },
 			},
 			{
 				ID:        "message-follow-up-clear",
@@ -726,7 +727,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
-				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpNotFlagged) },
+				OnClick:   func() { v.updateSelectedFollowUpFlag(pane, domainmail.FollowUpNotFlagged) },
 			},
 		}
 	case domainmail.FollowUpComplete:
@@ -737,7 +738,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
-				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged) },
+				OnClick:   func() { v.updateSelectedFollowUpFlag(pane, domainmail.FollowUpFlagged) },
 			},
 			{
 				ID:        "message-follow-up-clear",
@@ -745,7 +746,7 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
-				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpNotFlagged) },
+				OnClick:   func() { v.updateSelectedFollowUpFlag(pane, domainmail.FollowUpNotFlagged) },
 			},
 		}
 	default:
@@ -760,13 +761,13 @@ func (v *View) followUpFlagCommands(msgID domainshared.MessageID) []components.C
 				Icon:      icons.Flag,
 				Secondary: true,
 				Disabled:  disabled,
-				OnClick:   func() { v.updateSelectedFollowUpFlag(domainmail.FollowUpFlagged) },
+				OnClick:   func() { v.updateSelectedFollowUpFlag(pane, domainmail.FollowUpFlagged) },
 			},
 		}
 	}
 }
 
-func (v *View) junkStatusCommand(msgID domainshared.MessageID, status domainmail.JunkStatus) components.Command {
+func (v *View) junkStatusCommand(pane *readerPane, msgID domainshared.MessageID, status domainmail.JunkStatus) components.Command {
 	label := "Mark as junk"
 	pendingLabel := "Moving to Junk Email…"
 	if status == domainmail.JunkStatusNotJunk {
@@ -784,7 +785,7 @@ func (v *View) junkStatusCommand(msgID domainshared.MessageID, status domainmail
 		Tooltip:   junkStatusExplanation(v.account.ProviderKind, status),
 		Secondary: true,
 		Disabled:  disabled,
-		OnClick:   func() { v.updateSelectedJunkStatus(status) },
+		OnClick:   func() { v.updateSelectedJunkStatus(pane, status) },
 	}
 }
 
@@ -802,7 +803,7 @@ func (v *View) openMessage(id domainshared.MessageID) {
 	folder := *v.selectedFolder
 	v.openMessageGen++
 	gen := v.openMessageGen
-	v.resetDetail(messageDetailState{kind: detailLoading, messageID: id})
+	v.mainReader.reset(messageDetailState{kind: detailLoading, messageID: id})
 
 	workflow := v.workflow
 	ctx := v.rootCtx
@@ -818,26 +819,21 @@ func (v *View) openMessage(id domainshared.MessageID) {
 			if gen != v.openMessageGen {
 				return
 			}
-			if curID, ok := v.selectedMessageID(); !ok || curID != id {
+			if curID, ok := v.mainReader.selectedMessageID(); !ok || curID != id {
 				return
 			}
 			if err != nil {
-				v.resetDetail(messageDetailState{kind: detailFailed, messageID: id, err: err})
+				v.mainReader.reset(messageDetailState{kind: detailFailed, messageID: id, err: err})
 				return
 			}
 			state := messageDetailState{kind: detailOpened, messageID: id, opened: opened}
 			if serverOnly {
 				state.serverHit = &hit
 			}
-			v.resetDetail(state)
-			v.loadOpenedMessageAttachments()
+			v.mainReader.reset(state)
+			v.loadOpenedMessageAttachments(v.mainReader)
 		})
 	}()
-}
-
-func (v *View) canLoadHTML() bool {
-	renderer := v.htmlRenderer()
-	return renderer != nil && renderer.Available()
 }
 
 func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
@@ -849,34 +845,33 @@ func appearanceForDark(dark bool) appmail.RichHTMLAppearance {
 
 // loadOpenedMessageHTML loads off the UI thread. A result for a message that is
 // no longer shown, or that arrives after Show text, is released.
-func (v *View) loadOpenedMessageHTML(dark bool) {
-	post := v.surfacePoster()
-	if v.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
-		!v.canLoadHTML() || v.detail.htmlState == htmlViewLoading {
+func (v *View) loadOpenedMessageHTML(pane *readerPane, dark bool) {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil || v.workflow == nil ||
+		!pane.canLoadHTML() || pane.detail.htmlState == htmlViewLoading {
 		return
 	}
-	folder := v.readerFolder()
-	msgID := v.detail.opened.Message().ID()
-	serverHit := v.detail.serverHit
+	folder := v.readerFolder(pane)
+	msgID := pane.detail.opened.Message().ID()
+	serverHit := pane.detail.serverHit
 	workflow := v.workflow
-	renderer := v.htmlRenderer()
+	renderer := pane.renderer
 	ctx := v.rootCtx
-	v.openHTMLGen++
-	gen := v.openHTMLGen
-	v.detail.htmlState = htmlViewLoading
-	v.detail.htmlErr = ""
+	pane.openHTMLGen++
+	gen := pane.openHTMLGen
+	pane.detail.htmlState = htmlViewLoading
+	pane.detail.htmlErr = ""
 
 	isCurrent := func() bool {
-		return !v.isClosed() && gen == v.openHTMLGen && v.detail.kind == detailOpened &&
-			v.detail.opened.Message().ID() == msgID
+		return !v.isClosed() && gen == pane.openHTMLGen && pane.detail.kind == detailOpened &&
+			pane.detail.opened.Message().ID() == msgID
 	}
 	fail := func(message string) {
-		post(func() {
+		v.postFor(pane, func() {
 			if !isCurrent() {
 				return
 			}
-			v.detail.htmlState = htmlViewFailed
-			v.detail.htmlErr = message
+			pane.detail.htmlState = htmlViewFailed
+			pane.detail.htmlErr = message
 		})
 	}
 	go func() {
@@ -904,61 +899,44 @@ func (v *View) loadOpenedMessageHTML(dark bool) {
 			fail("HTML rendering failed on this system.")
 			return
 		}
-		post(func() {
+		v.postFor(pane, func() {
 			if !isCurrent() {
-				v.releaseStaleHTML()
+				pane.releaseStaleHTML()
 				return
 			}
-			v.detail.htmlState = htmlViewLoaded
-			v.detail.richHTML = &rich
-			v.detail.htmlDark = dark
-			v.detail.htmlErr = ""
+			pane.detail.htmlState = htmlViewLoaded
+			pane.detail.richHTML = &rich
+			pane.detail.htmlDark = dark
+			pane.detail.htmlErr = ""
 			// The links of the text go with it, but the Links menu stays.
-			v.previewedLinks = nil
+			pane.previewedLinks = nil
 		})
 	}()
 }
 
-func (v *View) syncOpenedHTMLTheme(dark bool) {
-	post := v.surfacePoster()
-	v.detail.htmlDark = dark
-	doc := v.detail.richHTML.Document(appearanceForDark(dark))
-	renderer := v.htmlRenderer()
-	v.openHTMLGen++
-	gen := v.openHTMLGen
+func (v *View) syncOpenedHTMLTheme(pane *readerPane, dark bool) {
+	pane.detail.htmlDark = dark
+	doc := pane.detail.richHTML.Document(appearanceForDark(dark))
+	renderer := pane.renderer
+	pane.openHTMLGen++
+	gen := pane.openHTMLGen
 	go func() {
 		err := renderer.LoadHTML(doc, dark)
-		post(func() {
-			if v.isClosed() || gen != v.openHTMLGen {
-				v.releaseStaleHTML()
+		v.postFor(pane, func() {
+			if v.isClosed() || gen != pane.openHTMLGen {
+				pane.releaseStaleHTML()
 				return
 			}
 			if err != nil {
-				v.showOpenedMessageText()
-				v.detail.htmlState = htmlViewFailed
-				v.detail.htmlErr = "HTML rendering failed on this system."
+				pane.showText()
+				pane.detail.htmlState = htmlViewFailed
+				pane.detail.htmlErr = "HTML rendering failed on this system."
 			}
 		})
 	}()
 }
 
-// releaseStaleHTML keeps the renderer's document when a newer load or the
-// rendered view now owns it.
-func (v *View) releaseStaleHTML() {
-	if v.detail.htmlState != htmlViewLoading && v.detail.htmlState != htmlViewLoaded {
-		v.clearHTMLRenderer()
-	}
-}
-
-func (v *View) showOpenedMessageText() {
-	v.openHTMLGen++
-	v.clearHTMLRenderer()
-	v.detail.htmlState = htmlViewText
-	v.detail.richHTML = nil
-	v.detail.htmlErr = ""
-}
-
-func (v *View) toggleSelectedReadState() {
+func (v *View) toggleSelectedReadState(pane *readerPane) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -966,7 +944,7 @@ func (v *View) toggleSelectedReadState() {
 	if !v.canUpdateMessageIn(folder, domainaccount.MailActionSetReadState) {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok {
 		return
 	}
@@ -1035,7 +1013,7 @@ func (v *View) toggleSelectedReadState() {
 	}()
 }
 
-func (v *View) updateSelectedFollowUpFlag(requested domainmail.FollowUpFlagStatus) {
+func (v *View) updateSelectedFollowUpFlag(pane *readerPane, requested domainmail.FollowUpFlagStatus) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -1043,7 +1021,7 @@ func (v *View) updateSelectedFollowUpFlag(requested domainmail.FollowUpFlagStatu
 	if !v.canUpdateMessageIn(folder, domainaccount.MailActionSetFollowUpFlagStatus) {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
@@ -1105,7 +1083,7 @@ func followUpFlagOutcomeMessages(status domainmail.FollowUpFlagStatus) (string, 
 	}
 }
 
-func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
+func (v *View) updateSelectedJunkStatus(pane *readerPane, requested domainmail.JunkStatus) {
 	if v.syncStatus.isActive() || v.messageUpdateInProgress() || v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -1113,7 +1091,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 	if !v.canUpdateMessageIn(folder, domainaccount.MailActionSetJunkStatus) {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
@@ -1169,7 +1147,7 @@ func (v *View) updateSelectedJunkStatus(requested domainmail.JunkStatus) {
 	}()
 }
 
-func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
+func (v *View) startWellKnownMove(pane *readerPane, kind domainmail.FolderKind) {
 	if v.selectedFolder == nil || v.workflow == nil {
 		return
 	}
@@ -1180,7 +1158,7 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 	if !v.mailWriteAllowed(action) {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
@@ -1245,11 +1223,11 @@ func (v *View) startWellKnownMove(kind domainmail.FolderKind) {
 	}()
 }
 
-func (v *View) openMessagePicker(isCopy bool) {
+func (v *View) openMessagePicker(pane *readerPane, isCopy bool) {
 	if v.selectedFolder == nil {
 		return
 	}
-	msgID, ok := v.selectedMessageID()
+	msgID, ok := pane.selectedMessageID()
 	if !ok || !v.selectedMessageIsCached(msgID) {
 		return
 	}
@@ -1266,6 +1244,7 @@ func (v *View) openMessagePicker(isCopy bool) {
 		source:      *v.selectedFolder,
 		selectedIdx: 0,
 	}
+	v.dialogPane = pane
 }
 
 func (v *View) messagePickerDestinations() []folderDestination {
@@ -1289,9 +1268,9 @@ func (v *View) submitMessagePicker() {
 	}
 }
 
-func (v *View) buildMessagePickerModal() {
+func (v *View) buildMessagePickerModal(pane *readerPane) {
 	closePicker := func() { v.messagePicker.open = false }
-	v.dialog("mail-message-picker-modal", func() bool { return v.messagePicker.open && v.showsDialogs() }, closePicker, func() {
+	v.dialog("mail-message-picker-modal", func() bool { return v.messagePicker.open && v.dialogPane == pane }, closePicker, func() {
 		title, actionLabel := "Move message to", "Move"
 		if v.messagePicker.isCopy {
 			title, actionLabel = "Copy message to", "Copy"
@@ -1577,11 +1556,11 @@ func (v *View) moveDestinationAction(dest domainmail.FolderReference) domainacco
 	return domainaccount.MailActionMove
 }
 
-func (v *View) selectedJunkStatus() (domainmail.JunkStatus, bool) {
-	if v.detail.kind != detailOpened || v.selectedFolder == nil {
+func (v *View) selectedJunkStatus(pane *readerPane) (domainmail.JunkStatus, bool) {
+	if pane.detail.kind != detailOpened || v.selectedFolder == nil {
 		return 0, false
 	}
-	if v.detail.opened.Message().Folder() != *v.selectedFolder {
+	if pane.detail.opened.Message().Folder() != *v.selectedFolder {
 		return 0, false
 	}
 	for _, f := range v.folders {

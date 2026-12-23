@@ -49,7 +49,7 @@ func TestARepeatedMessageCommandDispatchesOnce(t *testing.T) {
 			h.provider.SetFlagFn = func(f domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error) { block(); return f, nil }
 			h.provider.SetReadStateFn = func(r domainmail.ReadState) (domainmail.ReadState, error) { block(); return r, nil }
 
-			run := h.view.commandAction(id)
+			run := h.view.commandAction(h.view.mainReader, id)
 			run()
 			run()
 			<-started
@@ -101,7 +101,7 @@ func TestACommandDisabledMeanwhileDoesNotRun(t *testing.T) {
 	h := newPopoutHarness(t)
 	h.read(t, firstRow, "r1")
 	log := logWrites(h.mailTestHarness)
-	archive := h.view.commandAction(cmdArchive)
+	archive := h.view.commandAction(h.view.mainReader, cmdArchive)
 	h.view.commit(func() { h.view.folderWriteSyncReq = true })
 	archive()
 	if h.view.messageUpdateInProgress() || len(log.all()) != 0 {

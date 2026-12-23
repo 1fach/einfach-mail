@@ -65,33 +65,33 @@ var dangerCommands = []string{cmdDelete, cmdPermDelete}
 
 // messageCommands is nil while no message is open or the account cannot write.
 // For a message the cache lacks, every command is disabled with the reason.
-func (v *View) messageCommands() []components.Command {
-	if v.detail.kind != detailOpened {
+func (v *View) messageCommands(pane *readerPane) []components.Command {
+	if pane.detail.kind != detailOpened {
 		return nil
 	}
 	caps := v.mailCaps()
 	if caps.IsReadOnly() {
 		return nil
 	}
-	msgID := v.detail.opened.Message().ID()
+	msgID := pane.detail.opened.Message().ID()
 	var cmds []components.Command
-	cmds = append(cmds, v.replyCommands(caps)...)
-	cmds = append(cmds, v.folderTransferCommands(msgID, caps)...)
+	cmds = append(cmds, v.replyCommands(pane, caps)...)
+	cmds = append(cmds, v.folderTransferCommands(pane, msgID, caps)...)
 	if caps.Supports(domainaccount.MailActionSetReadState) {
-		cmds = append(cmds, v.readStateCommand(msgID))
+		cmds = append(cmds, v.readStateCommand(pane, msgID))
 	}
 	if caps.Supports(domainaccount.MailActionSetFollowUpFlagStatus) {
-		cmds = append(cmds, v.followUpFlagCommands(msgID)...)
+		cmds = append(cmds, v.followUpFlagCommands(pane, msgID)...)
 	}
 	if caps.Supports(domainaccount.MailActionSetInferenceClassification) {
-		cmds = append(cmds, v.classificationCommands(msgID)...)
+		cmds = append(cmds, v.classificationCommands(pane, msgID)...)
 	}
 	if caps.Supports(domainaccount.MailActionSetCategories) {
-		cmds = append(cmds, v.categoriesCommands(msgID)...)
+		cmds = append(cmds, v.categoriesCommands(pane, msgID)...)
 	}
 	if caps.Supports(domainaccount.MailActionSetJunkStatus) {
-		if status, ok := v.selectedJunkStatus(); ok {
-			cmds = append(cmds, v.junkStatusCommand(msgID, status))
+		if status, ok := v.selectedJunkStatus(pane); ok {
+			cmds = append(cmds, v.junkStatusCommand(pane, msgID, status))
 		}
 	}
 	if !v.selectedMessageIsCached(msgID) {
@@ -112,14 +112,14 @@ func commandsByID(cmds []components.Command, ids []string) []components.Command 
 	return out
 }
 
-func (v *View) glassActionOf(cmd components.Command) components.GlassPillAction {
+func (v *View) glassActionOf(pane *readerPane, cmd components.Command) components.GlassPillAction {
 	action := components.GlassPillAction{
 		ID:       cmd.ID,
 		Label:    cmd.Label,
 		Tooltip:  cmd.Tooltip,
 		Icon:     cmd.Icon,
 		Disabled: cmd.Disabled,
-		OnClick:  v.commandAction(cmd.ID),
+		OnClick:  v.commandAction(pane, cmd.ID),
 	}
 	if cmd.ID == cmdFlag || cmd.ID == cmdFlagComplete {
 		// A message waiting on follow-up shows the flag lit.
@@ -129,8 +129,8 @@ func (v *View) glassActionOf(cmd components.Command) components.GlassPillAction 
 	return action
 }
 
-func (v *View) addCommandItem(m *ui.Menu, cmd components.Command) {
-	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled).OnClick(v.commandAction(cmd.ID))
+func (v *View) addCommandItem(pane *readerPane, m *ui.Menu, cmd components.Command) {
+	item := m.Item(cmd.Label).ID(cmd.ID).Disabled(cmd.Disabled).OnClick(v.commandAction(pane, cmd.ID))
 	if cmd.Tooltip != "" {
 		item.Tooltip(cmd.Tooltip)
 	}
@@ -141,9 +141,9 @@ func (v *View) addCommandItem(m *ui.Menu, cmd components.Command) {
 
 // commandAction looks the command up when the user acts, so one that was
 // disabled meanwhile does not run.
-func (v *View) commandAction(id string) func() {
-	return v.act(func() {
-		for _, cmd := range v.messageCommands() {
+func (v *View) commandAction(pane *readerPane, id string) func() {
+	return v.actIn(pane, func() {
+		for _, cmd := range v.messageCommands(pane) {
 			if cmd.ID == id && !cmd.Disabled && cmd.OnClick != nil {
 				cmd.OnClick()
 				return
@@ -152,7 +152,7 @@ func (v *View) commandAction(id string) func() {
 	})
 }
 
-func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, sections [][]string) {
+func (v *View) addCommandSections(pane *readerPane, m *ui.Menu, cmds []components.Command, sections [][]string) {
 	first := true
 	for _, ids := range sections {
 		section := commandsByID(cmds, ids)
@@ -164,7 +164,7 @@ func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, section
 		}
 		first = false
 		for _, cmd := range section {
-			v.addCommandItem(m, cmd)
+			v.addCommandItem(pane, m, cmd)
 		}
 	}
 }
@@ -173,21 +173,21 @@ func (v *View) addCommandSections(m *ui.Menu, cmds []components.Command, section
 // command acts on it. A row that is still opening shows one disabled item until
 // the message is open.
 func (v *View) buildMessageRowMenu(m *ui.Menu, id string) {
-	if v.detail.kind == detailFailed && v.detail.messageID.Value() == id {
-		m.Item(openFailedLabel).Disabled(true).Tooltip(mailErrorMessage(v.detail.err))
+	if v.mainReader.detail.kind == detailFailed && v.mainReader.detail.messageID.Value() == id {
+		m.Item(openFailedLabel).Disabled(true).Tooltip(mailErrorMessage(v.mainReader.detail.err))
 		return
 	}
-	if v.detail.kind != detailOpened || v.detail.opened.Message().ID().Value() != id {
+	if v.mainReader.detail.kind != detailOpened || v.mainReader.detail.opened.Message().ID().Value() != id {
 		m.Item("Opening…").Disabled(true).Tooltip(openingTooltip)
 		return
 	}
-	v.addCommandSections(m, v.messageCommands(), rowMenuSections)
+	v.addCommandSections(v.mainReader, m, v.messageCommands(v.mainReader), rowMenuSections)
 }
 
 // buildMoreMenu takes every command the capsules do not show, so no command is
 // lost.
-func (v *View) buildMoreMenu(m *ui.Menu) {
-	cmds := v.messageCommands()
+func (v *View) buildMoreMenu(pane *readerPane, m *ui.Menu) {
+	cmds := v.messageCommands(pane)
 	shown := make([]string, 0, len(cmds))
 	for _, g := range readerGroups {
 		shown = append(shown, g.ids...)
@@ -199,10 +199,10 @@ func (v *View) buildMoreMenu(m *ui.Menu) {
 		}
 	}
 	for _, cmd := range rest {
-		v.addCommandItem(m, cmd)
+		v.addCommandItem(pane, m, cmd)
 	}
 	// A pop-out reader shows one message, so it leaves the folder's command out.
-	if v.surface == nil && v.selectedFolder != nil && v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
+	if !pane.isPopout && v.selectedFolder != nil && v.mailCaps().Supports(domainaccount.MailActionMarkFolderRead) {
 		if len(rest) > 0 {
 			m.Separator()
 		}
@@ -227,10 +227,10 @@ func (v *View) folderReadPending() bool {
 	return v.selectedFolder != nil && v.folderRead.kind == writePending && v.folderRead.folder == *v.selectedFolder
 }
 
-func (v *View) buildReaderStrip(leading func()) {
+func (v *View) buildReaderStrip(pane *readerPane, leading func()) {
 	p := theme.Of()
-	commands := func() []components.Command { return v.messageCommands() }
-	v.show(func() bool { return leading != nil || len(commands()) > 0 || v.readerWindowAction() != nil }, func() {
+	commands := func() []components.Command { return v.messageCommands(pane) }
+	v.show(func() bool { return leading != nil || len(commands()) > 0 || v.readerWindowAction(pane) != nil }, func() {
 		ui.Row().Key("mail-reader-strip").
 			Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 			Children(func() {
@@ -241,13 +241,13 @@ func (v *View) buildReaderStrip(leading func()) {
 					components.GlassPillGroup(g.id, g.label, live(v, func() []components.GlassPillAction {
 						var actions []components.GlassPillAction
 						for _, cmd := range commandsByID(commands(), g.ids) {
-							actions = append(actions, v.glassActionOf(cmd))
+							actions = append(actions, v.glassActionOf(pane, cmd))
 						}
 						return actions
 					}))
 				}
 				components.GlassPillGroup("reader-window", "Window actions", live(v, func() []components.GlassPillAction {
-					if action := v.readerWindowAction(); action != nil {
+					if action := v.readerWindowAction(pane); action != nil {
 						return []components.GlassPillAction{*action}
 					}
 					return nil
@@ -260,18 +260,17 @@ func (v *View) buildReaderStrip(leading func()) {
 						ID:    "message-more",
 						Label: moreLabel,
 						Icon:  icons.More,
-						Menu:  v.surfaceMenu(v.buildMoreMenu),
+						Menu:  v.followMenu(func(m *ui.Menu) { v.buildMoreMenu(pane, m) }),
 					}}
 				}))
 			})
 	})
 }
 
-// surfaceMenu makes build follow the view on the surface that is building now.
-func (v *View) surfaceMenu(build func(m *ui.Menu)) func(m *ui.Menu) {
-	pr := v.surface
+// followMenu makes build follow the view each time the menu opens.
+func (v *View) followMenu(build func(m *ui.Menu)) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		v.rev.Follow()
-		v.at(pr, func() { build(m) })
+		build(m)
 	}
 }

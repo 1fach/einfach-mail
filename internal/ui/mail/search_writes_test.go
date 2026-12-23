@@ -21,7 +21,7 @@ func newSearchWritesHarness(t *testing.T) *searchUIHarness {
 	if err := h.tt.Click(rowQuarterly); err != nil {
 		t.Fatalf("open the search result: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the search result to open")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the search result to open")
 	return h
 }
 
@@ -216,7 +216,7 @@ func TestAWriteWhileTheServerPageIsInFlightKeepsTheMessageOut(t *testing.T) {
 	if err := h.tt.Click(rowQuarterly); err != nil {
 		t.Fatalf("open the result: %v", err)
 	}
-	waitMailUntil(t, h.tt, func() bool { return h.view.detail.kind == detailOpened }, "the result to open")
+	waitMailUntil(t, h.tt, func() bool { return h.view.mainReader.detail.kind == detailOpened }, "the result to open")
 	clickCommandBarAction(t, h.tt, "Delete")
 	waitMailUntil(t, h.tt, func() bool { return h.tt.HasText("Moved to Deleted Items.") }, "the delete to finish")
 

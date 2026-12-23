@@ -27,7 +27,6 @@ func (v *View) dialogSignal(open func() bool, dismissed func()) *ui.Signal[bool]
 
 // dialog builds its content anew each time it opens.
 func (v *View) dialog(id string, open func() bool, dismissed, build func()) {
-	build = v.here(build)
 	ui.Dialog(v.dialogSignal(open, dismissed), func(panel ui.Element) {
 		panel.Key(id)
 		build()

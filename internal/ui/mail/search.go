@@ -331,14 +331,14 @@ func (v *View) refreshSearch(folderChanged bool) {
 // nothing lists that message any more.
 func (v *View) dropSearch() {
 	v.search.reset()
-	id, ok := v.selectedMessageID()
+	id, ok := v.mainReader.selectedMessageID()
 	if !ok || v.selectedMessageIsCached(id) {
 		return
 	}
-	switch v.detail.kind {
+	switch v.mainReader.detail.kind {
 	case detailLoading, detailOpened, detailFailed:
 		v.openMessageGen++
-		v.resetDetail(messageDetailState{kind: detailEmpty})
+		v.mainReader.reset(messageDetailState{kind: detailEmpty})
 	}
 }
 

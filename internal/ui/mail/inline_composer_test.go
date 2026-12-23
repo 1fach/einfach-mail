@@ -220,7 +220,7 @@ func TestClickingAListRowDoesNotReplaceTheInlineComposer(t *testing.T) {
 	if !h.tt.HasText("New message") {
 		t.Error("the composer left the reading pane")
 	}
-	if h.view.detail.kind == detailOpened && h.view.detail.messageID.Value() == "message-r2" {
+	if h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.messageID.Value() == "message-r2" {
 		t.Error("a row opened a message under the composer")
 	}
 
@@ -236,10 +236,10 @@ func TestNoPathOpensAMessageUnderTheInlineComposer(t *testing.T) {
 	h.tt.Frame()
 
 	opened := func() string {
-		if h.view.detail.kind != detailOpened {
+		if h.view.mainReader.detail.kind != detailOpened {
 			return ""
 		}
-		return h.view.detail.messageID.Value()
+		return h.view.mainReader.detail.messageID.Value()
 	}
 	before := opened()
 	t.Run("keyboard navigation", func(t *testing.T) {
@@ -299,9 +299,9 @@ func TestOpeningAnotherComposerKeepsTheDraftBeingWritten(t *testing.T) {
 	cs := openInline(t, h)
 	cs.subject.Set("Synthetic plan")
 	h.view.commit(h.view.openNewComposer)
-	h.view.commit(h.view.openReplyComposer)
-	h.view.commit(h.view.openReplyAllComposer)
-	h.view.commit(h.view.openForwardComposer)
+	h.view.commit(func() { h.view.openReplyComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openReplyAllComposer(h.view.mainReader) })
+	h.view.commit(func() { h.view.openForwardComposer(h.view.mainReader) })
 	if h.view.composer != cs || cs.subject.Peek() != "Synthetic plan" || cs.mode != composerNewMessage {
 		t.Fatal("a second composer replaced the draft being written")
 	}

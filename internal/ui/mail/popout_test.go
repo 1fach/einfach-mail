@@ -142,7 +142,7 @@ func newPopoutHarness(t *testing.T, aliases ...string) *popoutHarness {
 	host := &fakePopoutHost{t: t}
 	renderer := &fakeHTMLRenderer{}
 	h.view.opts.PopoutHost = host
-	h.view.opts.HTMLRenderer = renderer
+	h.view.mainReader.renderer = renderer
 	tt := newTester(t, h.renderShell, 1280, 900)
 	t.Cleanup(h.view.Close)
 	h.waitSynced(t, tt)
@@ -156,7 +156,7 @@ func (h *popoutHarness) read(t *testing.T, row, id string) {
 		t.Fatalf("select %s: %v", row, err)
 	}
 	waitMailUntil(t, h.tt, func() bool {
-		return h.view.detail.kind == detailOpened && h.view.detail.messageID.Value() == "message-"+id
+		return h.view.mainReader.detail.kind == detailOpened && h.view.mainReader.detail.messageID.Value() == "message-"+id
 	}, "message "+id+" opened")
 }
 

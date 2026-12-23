@@ -33,8 +33,8 @@ func TestAMoveFinishesAsAToastThatOffersShowInFolderAndGoesByItself(t *testing.T
 	if _, ok := tt.AccessByRole(ui.RoleButton, showInFolderLabel); !ok {
 		t.Errorf("the move toast has no %q action; texts=%q", showInFolderLabel, tt.Texts())
 	}
-	if h.view.detail.kind != detailEmpty {
-		t.Errorf("the reader still holds the moved message (detail %v), not an empty pane", h.view.detail.kind)
+	if h.view.mainReader.detail.kind != detailEmpty {
+		t.Errorf("the reader still holds the moved message (detail %v), not an empty pane", h.view.mainReader.detail.kind)
 	}
 	tt.Advance(10 * time.Second)
 	if tt.HasText("Moved to Archive.") || statusToastShown(tt) {
@@ -109,8 +109,8 @@ func TestAnAttachmentErrorIsAnErrorToast(t *testing.T) {
 	h, tt, files, att, _ := attachmentReaderHarness(t, "report.txt", "text/plain", []byte("harmless notes"))
 	files.setSavePath("/tmp/report.txt")
 	h.provider.AttachmentBytesByID = map[string][]byte{}
-	delete(h.view.detail.savedAttachments, att.ID().Value())
-	h.view.commit(func() { h.view.startSaveAttachment(att) })
+	delete(h.view.mainReader.detail.savedAttachments, att.ID().Value())
+	h.view.commit(func() { h.view.startSaveAttachment(h.view.mainReader, att) })
 	waitMailUntil(t, tt, statusToastShownFn(tt), "an error toast after the download failed")
 }
 
@@ -303,7 +303,7 @@ func TestTheLinkPillStaysHiddenWhileTheLinksMenuIsOpen(t *testing.T) {
 	if err := tt.Click("Message links"); err != nil {
 		t.Fatalf("open the Links menu: %v", err)
 	}
-	if !h.view.linksOpen.Peek() {
+	if !h.view.mainReader.linksOpen.Peek() {
 		t.Error("opening the Links menu did not record it as open")
 	}
 	if linkPillShown(tt, "site001.example.test") {
@@ -311,21 +311,21 @@ func TestTheLinkPillStaysHiddenWhileTheLinksMenuIsOpen(t *testing.T) {
 	}
 	closeMenu(tt)
 	tt.Frame()
-	if h.view.linksOpen.Peek() {
+	if h.view.mainReader.linksOpen.Peek() {
 		t.Error("the Links menu is recorded open after it closed")
 	}
-	h.view.linksOpen.Set(true)
-	h.view.commit(func() { h.view.previewedLinks = []string{"https://site001.example.test/docs/page001"} })
-	if !h.view.linkPillSuppressed() {
+	h.view.mainReader.linksOpen.Set(true)
+	h.view.commit(func() { h.view.mainReader.previewedLinks = []string{"https://site001.example.test/docs/page001"} })
+	if !h.view.linkPillSuppressed(h.view.mainReader) {
 		t.Error("an open Links menu does not suppress the pill")
 	}
-	h.view.linksOpen.Set(false)
+	h.view.mainReader.linksOpen.Set(false)
 	h.view.commit(func() { h.view.toastShowing = true })
-	if !h.view.linkPillSuppressed() {
+	if !h.view.linkPillSuppressed(h.view.mainReader) {
 		t.Error("a showing toast does not suppress the pill")
 	}
 	h.view.commit(func() { h.view.toastShowing = false })
-	if h.view.linkPillSuppressed() {
+	if h.view.linkPillSuppressed(h.view.mainReader) {
 		t.Error("the pill is suppressed with no menu and no toast")
 	}
 }

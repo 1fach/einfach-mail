@@ -212,7 +212,7 @@ func TestPoppedReaderLoadsHTMLInItsOwnRenderer(t *testing.T) {
 		t.Errorf("the window did not switch to the HTML view; buttons=%v", buttonNames(wt))
 	}
 	h.tt.Frame()
-	if h.view.detail.htmlState != htmlViewText {
+	if h.view.mainReader.detail.htmlState != htmlViewText {
 		t.Error("loading HTML in the window switched the main pane's view")
 	}
 }
@@ -221,13 +221,13 @@ func TestMainAndPoppedReadersKeepTheirOwnLinkMenus(t *testing.T) {
 	h := newPopoutHarness(t)
 	w := poppedReader(t, h)
 	_ = w
-	if &h.view.popped.linksOpen == &h.view.readerSurface.linksOpen ||
-		&h.view.popped.previewedLinks == &h.view.readerSurface.previewedLinks ||
-		&h.view.popped.confirmOpenAttach == &h.view.readerSurface.confirmOpenAttach {
+	if &h.view.popped.linksOpen == &h.view.mainReader.linksOpen ||
+		&h.view.popped.previewedLinks == &h.view.mainReader.previewedLinks ||
+		&h.view.popped.confirmOpenAttach == &h.view.mainReader.confirmOpenAttach {
 		t.Fatal("the reading pane shares the popped reader's link and attachment state")
 	}
 	h.view.popped.linksOpen.Set(true)
-	if h.view.linksOpen.Peek() {
+	if h.view.mainReader.linksOpen.Peek() {
 		t.Fatal("opening the reader window's link menu opened the reading pane's")
 	}
 }

@@ -113,14 +113,14 @@ func categoriesOf(msg domainmail.Message) ([]domainmail.CategoryName, bool) {
 	return msg.Metadata().Categories().Get()
 }
 
-func (v *View) cachedCategories(id domainshared.MessageID) ([]domainmail.CategoryName, bool) {
+func (v *View) cachedCategories(pane *readerPane, id domainshared.MessageID) ([]domainmail.CategoryName, bool) {
 	for _, m := range v.messages {
 		if m.ID() == id {
 			return categoriesOf(m)
 		}
 	}
-	if v.detail.kind == detailOpened && v.detail.opened.Message().ID() == id {
-		return categoriesOf(v.detail.opened.Message())
+	if pane.detail.kind == detailOpened && pane.detail.opened.Message().ID() == id {
+		return categoriesOf(pane.detail.opened.Message())
 	}
 	return nil, false
 }
@@ -203,9 +203,9 @@ func (v *View) buildRowCategories(names func() []domainmail.CategoryName) {
 	})
 }
 
-func (v *View) buildReaderCategories(id domainshared.MessageID) {
+func (v *View) buildReaderCategories(pane *readerPane, id domainshared.MessageID) {
 	names := func() []domainmail.CategoryName {
-		known, _ := v.cachedCategories(id)
+		known, _ := v.cachedCategories(pane, id)
 		return known
 	}
 	v.buildCategoryChips(func() chipSet { return v.chips(names(), 0) }, func() ui.Element {
@@ -219,9 +219,9 @@ func (v *View) buildReaderCategories(id domainshared.MessageID) {
 // categoriesCommands disables the picker for a message whose categories are not
 // known, because applying a list would then replace categories the app never
 // saw.
-func (v *View) categoriesCommands(msgID domainshared.MessageID) []components.Command {
+func (v *View) categoriesCommands(pane *readerPane, msgID domainshared.MessageID) []components.Command {
 	pending := v.categoryFeedback.kind == writePending && v.categoryFeedback.messageID == msgID
-	_, known := v.cachedCategories(msgID)
+	_, known := v.cachedCategories(pane, msgID)
 	disabled := pending || v.selectedFolder == nil || !known ||
 		!v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetCategories)
 	tooltip := ""
@@ -235,18 +235,18 @@ func (v *View) categoriesCommands(msgID domainshared.MessageID) []components.Com
 		Tooltip:   tooltip,
 		Secondary: true,
 		Disabled:  disabled,
-		OnClick:   func() { v.openCategoryPicker(msgID) },
+		OnClick:   func() { v.openCategoryPicker(pane, msgID) },
 	}}
 }
 
 // openCategoryPicker also lists the message's categories that the catalog
 // lacks, so none of them is dropped by accident.
-func (v *View) openCategoryPicker(msgID domainshared.MessageID) {
+func (v *View) openCategoryPicker(pane *readerPane, msgID domainshared.MessageID) {
 	if v.selectedFolder == nil || v.messageUpdateInProgress() ||
 		!v.canUpdateMessageIn(*v.selectedFolder, domainaccount.MailActionSetCategories) {
 		return
 	}
-	assigned, known := v.cachedCategories(msgID)
+	assigned, known := v.cachedCategories(pane, msgID)
 	if !known || !v.selectedMessageIsCached(msgID) {
 		return
 	}
@@ -274,12 +274,13 @@ func (v *View) openCategoryPicker(msgID domainshared.MessageID) {
 	}
 	v.categoryFeedback = messageWriteStatus{}
 	v.categoryPicker = categoryPickerState{open: true, folder: *v.selectedFolder, messageID: msgID, choices: choices}
+	v.dialogPane = pane
 }
 
-func (v *View) buildCategoryPickerModal() {
+func (v *View) buildCategoryPickerModal(pane *readerPane) {
 	picker := &v.categoryPicker
 	closePicker := func() { picker.open = false }
-	v.dialog("mail-category-picker-modal", func() bool { return picker.open && v.showsDialogs() }, closePicker, func() {
+	v.dialog("mail-category-picker-modal", func() bool { return picker.open && v.dialogPane == pane }, closePicker, func() {
 		dialogHeading("Categories")
 		// A denied catalog is why the list is short or empty, so say it here
 		// rather than claim the mailbox has no categories.

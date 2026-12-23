@@ -54,14 +54,14 @@ type bodyBlock struct {
 	preText  string
 }
 
-func (v *View) buildMessageBody(body appmail.MessageBodyForDisplay) {
+func (v *View) buildMessageBody(pane *readerPane, body appmail.MessageBodyForDisplay) {
 	switch body.Kind() {
 	case appmail.DisplayPlainText:
 		text, _ := body.PlainText()
 		buildPlainTextBody(text)
 	case appmail.DisplaySanitizedHTML:
 		sanitized, _ := body.HTML()
-		v.buildHTMLBody(sanitized)
+		v.buildHTMLBody(pane, sanitized)
 	case appmail.DisplayPlainTextFallback:
 		sanitized, _ := body.HTML()
 		buildPlainTextFallbackBody(sanitized)
@@ -106,92 +106,88 @@ func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 	})
 }
 
-func (v *View) buildHTMLBody(sanitized appmail.SanitizedEmailHTML) {
+func (v *View) buildHTMLBody(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	ui.Column().Key("mail-message-html-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		v.buildHTMLTools(sanitized)
-		v.show(v.htmlRendered, v.buildRenderedHTML, func() {
-			v.buildHTMLError()
-			v.buildHTMLText(sanitized)
+		v.buildHTMLTools(pane, sanitized)
+		v.show(pane.htmlRendered, func() { v.buildRenderedHTML(pane) }, func() {
+			v.buildHTMLError(pane)
+			v.buildHTMLText(pane, sanitized)
 		})
 	})
 }
 
-func (v *View) htmlRendered() bool {
-	return v.detail.htmlState == htmlViewLoaded && v.detail.richHTML != nil && v.htmlRenderer() != nil
-}
-
-func (v *View) buildHTMLTools(sanitized appmail.SanitizedEmailHTML) {
+func (v *View) buildHTMLTools(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	p := theme.Of()
 	ui.Row().Key("mail-message-html-tools").
 		Style(s.Margin(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), s.Padding(theme.SpaceS, theme.SpaceM), s.Gap(theme.SpaceM), s.Align(s.Center), s.Background(p.InfoSoft), s.Radius(theme.RadiusControl)).
 		Children(func() {
 			ui.Icon(icons.Info).Style(s.FontSize(theme.Body), s.TextColor(p.Info.Base), s.NoShrink(true))
 			ui.Text(live(v, func() string {
-				if v.htmlRendered() {
+				if pane.htmlRendered() {
 					return sanitizedHTMLActiveNotice
 				}
 				return textOnlyBlockedNotice
 			})).
 				Role(ui.RoleStatus).
 				Style(s.FontSize(theme.Caption), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
-			v.buildHTMLToggle()
+			v.buildHTMLToggle(pane)
 			if links := sanitized.ExternalLinks(); len(links) > 0 {
-				v.buildMessageLinksButton(links, sanitized.ExternalLinksOmitted())
+				v.buildMessageLinksButton(pane, links, sanitized.ExternalLinksOmitted())
 			}
 		})
 }
 
-func (v *View) buildHTMLToggle() {
+func (v *View) buildHTMLToggle(pane *readerPane) {
 	ui.Button(live(v, func() string {
 		switch {
-		case v.htmlRendered():
+		case pane.htmlRendered():
 			return "Show text"
-		case v.detail.htmlState == htmlViewLoading:
+		case pane.detail.htmlState == htmlViewLoading:
 			return "Loading HTML…"
 		default:
 			return "Load HTML"
 		}
 	})).Key("mail-message-toggle-html").
 		Disabled(live(v, func() bool {
-			return !v.htmlRendered() && (v.detail.htmlState == htmlViewLoading || !v.canLoadHTML())
+			return !pane.htmlRendered() && (pane.detail.htmlState == htmlViewLoading || !pane.canLoadHTML())
 		})).
 		Tooltip(live(v, func() string {
 			switch {
-			case v.htmlRendered():
+			case pane.htmlRendered():
 				return "Return to text-only view"
-			case !v.canLoadHTML():
+			case !pane.canLoadHTML():
 				return "HTML rendering is unavailable on this system."
 			default:
 				return "Render sanitized HTML (scripts and remote images stay blocked)"
 			}
 		})).
-		OnClick(v.act(func() {
-			if v.htmlRendered() {
-				v.showOpenedMessageText()
+		OnClick(v.actIn(pane, func() {
+			if pane.htmlRendered() {
+				pane.showText()
 				return
 			}
-			v.loadOpenedMessageHTML(theme.IsDark())
+			v.loadOpenedMessageHTML(pane, theme.IsDark())
 		}))
 }
 
-func (v *View) buildHTMLError() {
-	failed := func() bool { return v.detail.htmlState == htmlViewFailed && v.detail.htmlErr != "" }
+func (v *View) buildHTMLError(pane *readerPane) {
+	failed := func() bool { return pane.detail.htmlState == htmlViewFailed && pane.detail.htmlErr != "" }
 	v.show(failed, func() {
 		ui.Column().Key("mail-message-html-error-host").Style(s.Padding(theme.SpaceS, theme.SpaceL)).Children(func() {
 			v.notice(func() (components.InfoBarSpec, bool) {
 				return components.InfoBarSpec{
 					ID:              "mail-message-html-error",
 					Tone:            theme.ToneWarning,
-					Message:         v.detail.htmlErr,
+					Message:         pane.detail.htmlErr,
 					Alert:           true,
-					AccessibleLabel: v.detail.htmlErr,
+					AccessibleLabel: pane.detail.htmlErr,
 				}, failed()
 			})
 		})
 	})
 }
 
-func (v *View) buildHTMLText(sanitized appmail.SanitizedEmailHTML) {
+func (v *View) buildHTMLText(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
 	ui.ScrollView().Key("mail-message-html-content-region").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Selectable().Children(func() {
@@ -199,24 +195,24 @@ func (v *View) buildHTMLText(sanitized appmail.SanitizedEmailHTML) {
 				ui.Text("").Style(mutedText)
 				return
 			}
-			v.renderBodyBlocks(blocks, "root")
+			v.renderBodyBlocks(pane, blocks, "root")
 		})
 	})
 }
 
-func (v *View) buildRenderedHTML() {
-	reload := v.act(func() {
-		if v.htmlRendered() {
-			v.syncOpenedHTMLTheme(theme.IsDark())
+func (v *View) buildRenderedHTML(pane *readerPane) {
+	reload := v.actIn(pane, func() {
+		if pane.htmlRendered() {
+			v.syncOpenedHTMLTheme(pane, theme.IsDark())
 		}
 	})
-	outdated := live(v, func() bool { return v.htmlRendered() && v.detail.htmlDark != theme.IsDark() })
+	outdated := live(v, func() bool { return pane.htmlRendered() && pane.detail.htmlDark != theme.IsDark() })
 	ui.Watch(outdated, func(now, _ bool) {
 		if now {
 			reload()
 		}
 	})
-	if nv := v.htmlRenderer().NativeView(); nv != nil {
+	if nv := pane.renderer.NativeView(); nv != nil {
 		ui.WebView(nv).Key("mail-message-html-webview").Style(s.Grow(1), s.MinHeight(0)).Label("Rendered HTML message")
 		return
 	}
@@ -234,7 +230,7 @@ const maxLinkMenuLinks = 100
 
 // buildMessageLinksButton checks a chosen link against the app's link policy
 // and ui.SafeToOpen again before it opens the system browser.
-func (v *View) buildMessageLinksButton(links []appmail.ExternalMessageLink, omitted bool) {
+func (v *View) buildMessageLinksButton(pane *readerPane, links []appmail.ExternalMessageLink, omitted bool) {
 	if len(links) > maxLinkMenuLinks {
 		links, omitted = links[:maxLinkMenuLinks], true
 	}
@@ -255,7 +251,7 @@ func (v *View) buildMessageLinksButton(links []appmail.ExternalMessageLink, omit
 				m.Separator()
 				m.Item("Additional links omitted.").Disabled(true)
 			}
-		}), ui.PopoverMenuButtonOptions{Open: v.linksOpen})
+		}), ui.PopoverMenuButtonOptions{Open: pane.linksOpen})
 }
 
 func linkMenuLabels(link appmail.ExternalMessageLink) (host, rest string) {
@@ -277,7 +273,7 @@ func openSafeMessageURL(window *ui.Context, rawURL string) {
 	window.OpenURL(link.URL())
 }
 
-func (v *View) renderBodyBlocks(blocks []bodyBlock, prefix string) {
+func (v *View) renderBodyBlocks(pane *readerPane, blocks []bodyBlock, prefix string) {
 	p := theme.Of()
 	for i, blk := range blocks {
 		key := fmt.Sprintf("%s-%d", prefix, i)
@@ -294,26 +290,26 @@ func (v *View) renderBodyBlocks(blocks []bodyBlock, prefix string) {
 			ui.Column().Key(key).
 				Style(s.Padding(0, 0, 0, theme.SpaceM), s.BorderColor(p.Divider), s.Gap(theme.SpaceXS), s.BorderWidth(0, 0, 0, 2)).
 				Children(func() {
-					v.renderBodyBlocks(blk.children, key)
+					v.renderBodyBlocks(pane, blk.children, key)
 				})
 		case blockListItem:
 			ui.Row().Key(key).Style(s.Gap(theme.SpaceS), s.Align(s.Start)).Children(func() {
 				ui.Text(blk.prefix).Style(mutedText, s.NoShrink(true))
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXS)).Children(func() {
 					if len(blk.runs) > 0 {
-						v.renderInlineRuns(key+"-text", blk.runs)
+						v.renderInlineRuns(pane, key+"-text", blk.runs)
 					}
 					if len(blk.children) > 0 {
-						v.renderBodyBlocks(blk.children, key+"-sub")
+						v.renderBodyBlocks(pane, blk.children, key+"-sub")
 					}
 				})
 			})
 		case blockHeading:
-			v.renderInlineRuns(key, blk.runs).
+			v.renderInlineRuns(pane, key, blk.runs).
 				Style(s.FontWeight(s.Bold), s.FontSize(headingFontSize(blk.level))).
 				Role(ui.RoleHeading).Level(blk.level)
 		case blockParagraph:
-			v.renderInlineRuns(key, blk.runs)
+			v.renderInlineRuns(pane, key, blk.runs)
 		}
 	}
 }
@@ -331,7 +327,7 @@ func headingFontSize(level int) func() float32 {
 	}
 }
 
-func (v *View) renderInlineRuns(key string, runs []inlineRun) ui.Element {
+func (v *View) renderInlineRuns(pane *readerPane, key string, runs []inlineRun) ui.Element {
 	window := ui.Current()
 	links := make(map[string][]ui.Element)
 	text := ui.RichText(func() {
@@ -348,7 +344,7 @@ func (v *View) renderInlineRuns(key string, runs []inlineRun) ui.Element {
 	}).Key(key)
 	for href, runs := range links {
 		for _, link := range runs {
-			v.previewLink(link, href)
+			v.previewLink(pane, link, href)
 		}
 	}
 	return text
@@ -357,13 +353,13 @@ func (v *View) renderInlineRuns(key string, runs []inlineRun) ui.Element {
 // previewLink names the link's destination while the pointer or the keyboard
 // focus is on it. A run of text reports neither, but a preview card opens for
 // both, so an empty one stands in.
-func (v *View) previewLink(link ui.Element, href string) {
+func (v *View) previewLink(pane *readerPane, link ui.Element, href string) {
 	shown := ui.NewSignal(false)
 	ui.PreviewCardBase(link, func(panel ui.Element) {
 		panel.Style(s.Width(0), s.Height(0))
 	}, ui.PreviewCardOptions{Delay: -1, CloseDelay: -1, Open: shown})
-	enter := v.act(func() { v.previewedLinks = append(v.previewedLinks, href) })
-	leave := v.act(func() { v.stopPreviewing(href) })
+	enter := v.actIn(pane, func() { pane.previewedLinks = append(pane.previewedLinks, href) })
+	leave := v.actIn(pane, func() { pane.stopPreviewing(href) })
 	ui.Watch(shown.Get, func(now, before bool) {
 		switch {
 		case now:
@@ -372,7 +368,7 @@ func (v *View) previewLink(link ui.Element, href string) {
 			leave()
 		}
 	})
-	ui.OnCleanup(v.here(func() { v.stopPreviewing(href) }))
+	ui.OnCleanup(func() { pane.stopPreviewing(href) })
 }
 
 func applyInlineStyle(el ui.Element, st inlineStyle) {

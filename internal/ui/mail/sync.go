@@ -175,7 +175,7 @@ func (v *View) finishSync(
 
 	var reopenID *domainshared.MessageID
 	if snapErr == nil && foldersEqual(v.selectedFolder, requestedFolder) {
-		if selectedID, ok := v.selectedMessageID(); ok {
+		if selectedID, ok := v.mainReader.selectedMessageID(); ok {
 			for _, msg := range snapshot.messages {
 				if msg.ID() == selectedID {
 					idCopy := selectedID
@@ -186,7 +186,7 @@ func (v *View) finishSync(
 		}
 		v.applySnapshot(snapshot)
 		if reopenID != nil {
-			v.resetDetail(messageDetailState{kind: detailLoading, messageID: *reopenID})
+			v.mainReader.reset(messageDetailState{kind: detailLoading, messageID: *reopenID})
 		}
 	}
 
@@ -233,7 +233,7 @@ func (v *View) applySnapshot(s mailSnapshot) {
 	v.listState = listReady
 	v.listErr = nil
 	v.openMessageGen++
-	v.resetDetail(messageDetailState{kind: detailEmpty})
+	v.mainReader.reset(messageDetailState{kind: detailEmpty})
 	v.clearActionFeedback()
 	v.refreshSearch(folderChanged)
 }
@@ -263,7 +263,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 	v.listErr = nil
 	v.messages = nil
 	v.openMessageGen++
-	v.resetDetail(messageDetailState{kind: detailEmpty})
+	v.mainReader.reset(messageDetailState{kind: detailEmpty})
 
 	workflow := v.workflow
 	ctx := v.rootCtx
@@ -289,7 +289,7 @@ func (v *View) selectFolder(folder domainmail.FolderReference) {
 			if restore != nil {
 				next = *restore
 			}
-			v.resetDetail(next)
+			v.mainReader.reset(next)
 		})
 	}()
 }
