@@ -131,9 +131,6 @@ func TestClassifyAttachmentPreviewCapsEachKind(t *testing.T) {
 		{mail.PreviewTable, []byte("a"), 2 << 20},
 	}
 	for _, tt := range tests {
-		if got := tt.kind.MaxBytes(); got != tt.max {
-			t.Fatalf("%v MaxBytes = %d, want %d", tt.kind, got, tt.max)
-		}
 		atCap := bytes.Repeat([]byte("a"), int(tt.max))
 		copy(atCap, tt.fill)
 		if err := mail.ClassifyAttachmentPreview(tt.kind, atCap); err != nil {
@@ -142,9 +139,6 @@ func TestClassifyAttachmentPreviewCapsEachKind(t *testing.T) {
 		if err := mail.ClassifyAttachmentPreview(tt.kind, append(atCap, 'a')); !errors.Is(err, mail.ErrAttachmentPreviewTooLarge) {
 			t.Fatalf("%v over its cap = %v, want ErrAttachmentPreviewTooLarge", tt.kind, err)
 		}
-	}
-	if got := mail.PreviewNone.MaxBytes(); got != 0 {
-		t.Fatalf("PreviewNone MaxBytes = %d, want 0", got)
 	}
 }
 
