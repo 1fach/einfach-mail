@@ -304,6 +304,9 @@ func TestClosingTheMainWindowClosesEveryPopoutWithoutAskingTheView(t *testing.T)
 			t.Errorf("renderer %d closed %d times, want once", i, r.closed)
 		}
 	}
+	if !rig.host.isQuitting() {
+		t.Error("the host does not know the app is going away, so a pop-out would look for the closed main window")
+	}
 	if main.focused != 0 {
 		t.Error("a pop-out looked for the closed main window to focus")
 	}
@@ -323,7 +326,7 @@ func TestPopoutWindowShowsStatusToasts(t *testing.T) {
 	tt := ui.NewTester(rig.contentOf(t, 0), 600, 400)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Synthetic toast.") {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss"); !ok || !tt.HasText("Synthetic toast.") {
 		t.Errorf("the window has no toast host; texts=%q", tt.Texts())
 	}
 }
