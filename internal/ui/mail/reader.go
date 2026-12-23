@@ -196,6 +196,9 @@ func (v *View) buildPanes(layout paneLayout, clock func() components.LocalClock)
 				SecondMin: messageReaderMinWidth,
 			}).
 			Reset(messageListDefaultWidth).
+			// The list pane's own border is the line, in the colour of the
+			// other panes' dividers. The split's line is a control's outline.
+			Gap(0).
 			Key("mail-split").
 			Style(s.Width(s.Fill), s.Height(s.Fill))
 	case layoutComposer:

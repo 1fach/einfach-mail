@@ -13,6 +13,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/theme"
 )
 
 func TestSafeHTMLBodyBlocksRemoteImagesAndOpensOnlySafeLinks(t *testing.T) {
@@ -345,4 +346,50 @@ func TestReaderMoreMenuHoldsTheSecondaryActionsAndMarkAllAsRead(t *testing.T) {
 		t.Fatalf("mark unread from the capsule: %v", err)
 	}
 	waitMailUntil(t, tt, func() bool { return tt.HasText("Marked unread") }, "marked unread")
+}
+
+func TestTheReaderStripCentresItsCapsulesAndKeepsRoomWhenItWraps(t *testing.T) {
+	capsules := []string{"Reply actions", "Triage actions", "Dispose actions", "More actions"}
+	bounds := func(t *testing.T, tt *ui.Tester) []ui.Rect {
+		t.Helper()
+		boxes := make([]ui.Rect, len(capsules))
+		for i, name := range capsules {
+			info, ok := tt.AccessByRole(ui.RoleToolbar, name)
+			if !ok {
+				t.Fatalf("no %q capsule; texts=%q", name, tt.Texts())
+			}
+			boxes[i] = info.Bounds
+		}
+		return boxes
+	}
+
+	t.Run("one line", func(t *testing.T) {
+		_, tt := openedHarness(t, allMailCapabilities())
+		// The strip starts at the top of the pane and ends in a 1 px line.
+		want := (theme.PaneHeaderHeight - 1) / 2
+		for i, b := range bounds(t, tt) {
+			if mid := b.Y + b.H/2; mid < want-1 || mid > want+1 {
+				t.Errorf("%q is centred at y=%v, want %v", capsules[i], mid, want)
+			}
+		}
+	})
+
+	t.Run("wrapped", func(t *testing.T) {
+		_, tt := openedHarness(t, allMailCapabilities())
+		tt.Resize(480, 900)
+		tt.Frame()
+		boxes := bounds(t, tt)
+		first, last := boxes[0], boxes[len(boxes)-1]
+		if last.Y < first.Y+first.H {
+			t.Fatalf("the strip did not wrap: %+v", boxes)
+		}
+		subject, ok := tt.AccessByRole(ui.RoleHeading, "First note")
+		if !ok {
+			t.Fatalf("no subject heading; texts=%q", tt.Texts())
+		}
+		stripBottom := subject.Bounds.Y - theme.SpaceM
+		if above, below := first.Y, stripBottom-(last.Y+last.H); above < theme.SpaceS || below < theme.SpaceS {
+			t.Errorf("room above = %v and below = %v, want at least %v", above, below, theme.SpaceS)
+		}
+	})
 }

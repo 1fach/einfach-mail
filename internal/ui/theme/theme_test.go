@@ -2,6 +2,7 @@ package theme
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -53,6 +54,26 @@ func TestInstallFollowsTheSystemAppearance(t *testing.T) {
 			v.assertShows(t, tt, "after the system switched", For(!dark))
 			tt.SetDark(dark)
 			v.assertShows(t, tt, "after the system switched back", For(dark))
+		})
+	}
+}
+
+func TestAnUnfocusedWindowKeepsTheAccent(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(paletteName(For(dark)), func(t *testing.T) {
+			tt := ui.NewTesterWith(func() {
+				Install(system, opaque)
+				ui.Column().Style(style.Padding(20), style.Gap(8), style.Align(style.Start)).Children(func() {
+					ui.PrimaryButton("New mail")
+					ui.Link("Open release checklist", "")
+				})
+			}, 300, 120, ui.TesterOptions{Dark: dark})
+			focused := slices.Clone(tt.Image().Pix)
+			tt.SetWindowActive(false)
+			tt.Frame()
+			if !slices.Equal(tt.Image().Pix, focused) {
+				t.Error("the primary button or the link changes when the window loses the focus")
+			}
 		})
 	}
 }

@@ -347,11 +347,48 @@ func (v *View) buildEventCard(drawn drawnKey, event func() displayEvent, p theme
 			buildChipTitle(look)
 			return
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Gap(theme.SpaceXXS)).Children(func() {
-			buildChipTitle(look)
-			ui.Text(func() string { return look.event().timeLabel }).Style(s.FontSize(theme.Caption), s.SingleLine(true), s.TextColor(look.textColor))
-		})
+		buildBlockText(look)
 	})
+}
+
+// blockText places a timed block's title and time: the time under the title
+// where the block holds both lines, else beside it. It goes by the lines as
+// measured, since their height follows the desktop's font and text size.
+type blockText struct{ title, time ui.Element }
+
+func buildBlockText(look eventLook) {
+	text := &blockText{}
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Placer(text).Children(func() {
+		text.title = buildChipTitle(look)
+		text.time = ui.Text(func() string { return look.event().timeLabel }).Style(s.FontSize(theme.Caption), s.SingleLine(true), s.TextColor(look.textColor))
+	})
+}
+
+// ContentSize is zero: the block's size comes from its minutes, not its text.
+func (b *blockText) ContentSize() (w, h float32) { return 0, 0 }
+
+func (b *blockText) Place(w, h float32) {
+	const unbounded = 1e30
+	titleWidth, titleHeight := b.title.MeasureWithin(unbounded, unbounded)
+	_, timeHeight := b.time.MeasureWithin(unbounded, unbounded)
+	// Either way the text sits in the middle of the block.
+	if below := titleHeight + theme.SpaceXXS; below+timeHeight <= h {
+		top := (h - below - timeHeight) / 2
+		b.title.Place(0, top, w, titleHeight)
+		b.time.Place(0, top+below, w, timeHeight)
+		return
+	}
+	line := max(titleHeight, timeHeight)
+	top := max((h-line)/2, 0)
+	titleWidth = min(titleWidth, w)
+	b.title.Place(0, top, titleWidth, titleHeight)
+	at := titleWidth + theme.SpaceXS
+	// Less than about three line heights shows no more of the time than an
+	// ellipsis, so it is put past the clipped edge.
+	if w-at < 3*line {
+		at = w
+	}
+	b.time.Place(at, top, w-at, timeHeight)
 }
 
 // buildChipTitle writes an event's title on one line, in its calendar's text

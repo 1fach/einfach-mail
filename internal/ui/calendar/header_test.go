@@ -58,6 +58,20 @@ func TestHeaderIsOneStripOfToggleTodayStepRangeSwitchersAndSync(t *testing.T) {
 	}
 }
 
+func TestHeaderControlsAreCentredInTheStrip(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+
+	// The strip starts at the top of the pane and ends in a 1 px line.
+	want := (theme.PaneHeaderHeight - 1) / 2
+	for _, control := range headerControls {
+		b := h.mustHave(control.role, control.name).Bounds
+		if mid := b.Y + b.H/2; mid < want-1 || mid > want+1 {
+			t.Errorf("%q is centered at y=%v, want %v", control.name, mid, want)
+		}
+	}
+}
+
 func TestHeaderRangeNamesThePeriodOnceWithItsZoneAsTheDescription(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()

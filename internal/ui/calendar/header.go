@@ -26,7 +26,7 @@ const (
 // warning bar.
 func (v *View) buildHeader(p theme.Palette, clock func() components.LocalClock) {
 	ui.Row().Key("calendar-header").
-		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceXS, theme.SpaceM, theme.SpaceXS, theme.SpaceM), s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+		Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceXS, theme.SpaceM, theme.SpaceXS, theme.SpaceM), s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 		Children(func() {
 			if v.sidebarToggle != nil {
 				v.sidebarToggle()

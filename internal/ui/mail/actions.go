@@ -251,7 +251,7 @@ func (v *View) buildReaderStrip(leading func()) {
 	commands := func() []components.Command { return v.messageCommands() }
 	v.show(func() bool { return leading != nil || len(commands()) > 0 || v.readerWindowAction() != nil }, func() {
 		ui.Row().Key("mail-reader-strip").
-			Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.Padding(0, theme.SpaceM, 0, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
+			Style(s.MinHeight(theme.Length(theme.PaneHeaderHeight)), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.AlignContent(s.Center), s.Gap(theme.SpaceS), s.Padding(theme.SpaceS, theme.SpaceM), s.BorderColor(p.Divider), s.BorderWidth(0, 0, 1, 0)).
 			Children(func() {
 				if leading != nil {
 					leading()
