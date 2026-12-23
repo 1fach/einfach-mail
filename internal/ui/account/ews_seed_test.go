@@ -25,7 +25,7 @@ func openEwsForm(t *testing.T, provider *fakeProvider) (*View, *ui.Tester) {
 		},
 		SkipInitialRestore: true,
 	})
-	tt := ui.NewTester(renderAccount(view), 1000, 900)
+	tt := newTester(t, renderAccount(view), 1000, 900)
 	if err := tt.Click("Connect Exchange Server…"); err != nil {
 		t.Fatalf("open EWS form: %v", err)
 	}

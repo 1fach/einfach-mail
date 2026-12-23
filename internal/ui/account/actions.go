@@ -14,12 +14,14 @@ func (v *View) StartRestore() {
 		return
 	}
 	workflow := v.services.Workflow
-	v.busy = true
-	v.status = Status{Kind: StatusRestoring}
-	v.cacheRemovalError = nil
-	if v.hooks.OnRestoreStarted != nil {
-		v.hooks.OnRestoreStarted()
-	}
+	v.commit(func() {
+		v.busy = true
+		v.status = Status{Kind: StatusRestoring}
+		v.cacheRemovalError = nil
+		if v.hooks.OnRestoreStarted != nil {
+			v.hooks.OnRestoreStarted()
+		}
+	})
 	go func() {
 		acc, found, err := workflow.RestoreAccount(context.Background())
 		v.postUI(func() {
@@ -43,7 +45,7 @@ func (v *View) StartRestore() {
 
 // ConnectMicrosoft365 begins an OAuth PKCE Microsoft 365 sign-in.
 func (v *View) ConnectMicrosoft365() {
-	v.beginConnect(appaccount.Microsoft365ConnectionRequest())
+	v.commit(func() { v.beginConnect(appaccount.Microsoft365ConnectionRequest()) })
 }
 
 // CancelConnect requests cancellation of an in-flight sign-in.
@@ -51,11 +53,13 @@ func (v *View) CancelConnect() {
 	if v.status.Kind != StatusConnecting || v.status.Cancellation == nil {
 		return
 	}
-	v.status.Cancellation.Cancel()
-	v.status = Status{
-		Kind:         StatusCancellingConnect,
-		Cancellation: v.status.Cancellation,
-	}
+	v.commit(func() {
+		v.status.Cancellation.Cancel()
+		v.status = Status{
+			Kind:         StatusCancellingConnect,
+			Cancellation: v.status.Cancellation,
+		}
+	})
 }
 
 // OpenEwsForm opens the Exchange Server EWS configuration form when disconnected.
@@ -63,13 +67,17 @@ func (v *View) OpenEwsForm() {
 	if v.busy || !v.allowsConnect() {
 		return
 	}
-	v.ewsFormSession++
-	v.ewsForm = newEwsFormState(v.ewsFormSession)
+	v.commit(func() {
+		v.ewsFormSession++
+		v.ewsForm = newEwsFormState(v.ewsFormSession)
+	})
 }
 
 // CancelEwsForm cancels any active connection/discovery and closes the EWS form,
 // wiping the password field from state.
-func (v *View) CancelEwsForm() {
+func (v *View) CancelEwsForm() { v.commit(v.cancelEwsForm) }
+
+func (v *View) cancelEwsForm() {
 	if v.status.Kind == StatusConnecting {
 		v.CancelConnect()
 		return
@@ -87,6 +95,7 @@ func (v *View) CancelEwsForm() {
 func (v *View) wipeAndCloseEwsForm() {
 	if v.ewsForm != nil {
 		v.ewsForm.Password = ""
+		v.ewsForm.inputs.password.Set("")
 		v.ewsForm.PendingEndpoint = ""
 		v.ewsForm.DiscoveredEndpoint = ""
 		v.ewsForm.approvedOrigins = nil
@@ -107,7 +116,9 @@ func (v *View) cancelDiscoveryInFlight() {
 // ConnectEws connects with the manual endpoint under Advanced when one is
 // entered, and otherwise discovers the EWS endpoint from the mailbox and the
 // optional mail server before connecting.
-func (v *View) ConnectEws() {
+func (v *View) ConnectEws() { v.commit(v.connectEws) }
+
+func (v *View) connectEws() {
 	f := v.ewsForm
 	if f == nil || v.busy || !v.allowsConnect() || f.DiscoveryStatus.isBusy() || f.DiscoveryStatus.isConfirming() {
 		return
@@ -190,10 +201,12 @@ func (v *View) ApproveEwsDiscovery() {
 	if v.ewsForm == nil || v.ewsForm.DiscoveryStatus != DiscoveryConfirmation || v.ewsForm.Confirmation == nil {
 		return
 	}
-	conf := *v.ewsForm.Confirmation
-	v.ewsForm.Confirmation = nil
-	v.ewsForm.approveOrigin(conf.Destination())
-	v.runEwsDiscovery(appaccount.ContinueEwsDiscovery(conf))
+	v.commit(func() {
+		conf := *v.ewsForm.Confirmation
+		v.ewsForm.Confirmation = nil
+		v.ewsForm.approveOrigin(conf.Destination())
+		v.runEwsDiscovery(appaccount.ContinueEwsDiscovery(conf))
+	})
 }
 
 // ApproveEwsEndpointConfirmation connects to the discovered endpoint the user approved.
@@ -202,11 +215,13 @@ func (v *View) ApproveEwsEndpointConfirmation() {
 	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint || f.PendingEndpoint == "" {
 		return
 	}
-	endpoint := f.PendingEndpoint
-	f.PendingEndpoint = ""
-	f.approveOrigin(endpoint)
-	f.DiscoveryStatus = DiscoveryIdle
-	v.connectWithEndpoint(endpoint)
+	v.commit(func() {
+		endpoint := f.PendingEndpoint
+		f.PendingEndpoint = ""
+		f.approveOrigin(endpoint)
+		f.DiscoveryStatus = DiscoveryIdle
+		v.connectWithEndpoint(endpoint)
+	})
 }
 
 // CancelEwsEndpointConfirmation declines the discovered endpoint without connecting.
@@ -215,8 +230,10 @@ func (v *View) CancelEwsEndpointConfirmation() {
 	if f == nil || f.DiscoveryStatus != DiscoveryConfirmEndpoint {
 		return
 	}
-	f.PendingEndpoint = ""
-	f.DiscoveryStatus = DiscoveryIdle
+	v.commit(func() {
+		f.PendingEndpoint = ""
+		f.DiscoveryStatus = DiscoveryIdle
+	})
 }
 
 // CancelEwsDiscovery cancels the pending Autodiscover confirmation without contacting its host.
@@ -224,6 +241,12 @@ func (v *View) CancelEwsDiscovery() {
 	if v.ewsForm == nil || v.ewsForm.DiscoveryStatus != DiscoveryConfirmation || v.ewsForm.Confirmation == nil {
 		return
 	}
+	v.commit(v.cancelConfirmation)
+}
+
+// cancelConfirmation tells the workflow that the destination awaiting approval
+// was declined.
+func (v *View) cancelConfirmation() {
 	conf := *v.ewsForm.Confirmation
 	v.ewsForm.Confirmation = nil
 	if v.services.Workflow == nil {
@@ -360,8 +383,10 @@ func (v *View) PreparePermissionReview(request appaccount.PermissionRequest) {
 	if !profile.Capabilities().CanReviewWritePermission() {
 		return
 	}
-	reqCopy := request
-	v.pendingPermissionReview = &reqCopy
+	v.commit(func() {
+		reqCopy := request
+		v.pendingPermissionReview = &reqCopy
+	})
 }
 
 // ContinuePermissionReview starts the browser-based reauthorization flow for the pending permission.
@@ -379,13 +404,15 @@ func (v *View) ContinuePermissionReview() {
 	}
 	workflow := v.services.Workflow
 	cancellation := appaccount.NewOperationCancellation()
-	v.pendingPermissionReview = nil
-	v.busy = true
-	v.status = Status{
-		Kind:         StatusReauthorizing,
-		Account:      &acc,
-		Cancellation: cancellation,
-	}
+	v.commit(func() {
+		v.pendingPermissionReview = nil
+		v.busy = true
+		v.status = Status{
+			Kind:         StatusReauthorizing,
+			Account:      &acc,
+			Cancellation: cancellation,
+		}
+	})
 	go func() {
 		updated, err := workflow.ReauthorizeAccount(context.Background(), acc.Profile.ID(), req, cancellation)
 		v.postUI(func() {
@@ -407,7 +434,7 @@ func (v *View) ContinuePermissionReview() {
 
 // CancelPermissionReview dismisses the pending permission review prompt.
 func (v *View) CancelPermissionReview() {
-	v.pendingPermissionReview = nil
+	v.commit(func() { v.pendingPermissionReview = nil })
 }
 
 // CancelReauthorization requests cancellation of an active permission review.
@@ -415,12 +442,14 @@ func (v *View) CancelReauthorization() {
 	if v.status.Kind != StatusReauthorizing || v.status.Cancellation == nil {
 		return
 	}
-	v.status.Cancellation.Cancel()
-	v.status = Status{
-		Kind:         StatusCancellingReauthorization,
-		Account:      v.status.Account,
-		Cancellation: v.status.Cancellation,
-	}
+	v.commit(func() {
+		v.status.Cancellation.Cancel()
+		v.status = Status{
+			Kind:         StatusCancellingReauthorization,
+			Account:      v.status.Account,
+			Cancellation: v.status.Cancellation,
+		}
+	})
 }
 
 // RequestSignOut notifies the owning workspace (if hooked) or runs sign-out directly.
@@ -491,12 +520,14 @@ func (v *View) SignOut(session appaccount.AccountCacheRemover) {
 	}
 	workflow := v.services.Workflow
 	prevStatus := v.status
-	v.busy = true
-	v.cacheRemovalError = nil
-	v.status = Status{
-		Kind:    StatusSigningOut,
-		Account: prevStatus.Account,
-	}
+	v.commit(func() {
+		v.busy = true
+		v.cacheRemovalError = nil
+		v.status = Status{
+			Kind:    StatusSigningOut,
+			Account: prevStatus.Account,
+		}
+	})
 	go func() {
 		tracker := &trackedCacheRemover{inner: remover}
 		err := workflow.RemoveCacheAndSignOut(context.Background(), tracker)
