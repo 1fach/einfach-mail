@@ -229,3 +229,26 @@ func TestTitleBarIsReachableByKeyboardInOrder(t *testing.T) {
 		t.Errorf("actions = %v, want [maximize close]", app.actions)
 	}
 }
+
+func TestTitleBarLeadingControlSitsBeforeTheTitleAndRuns(t *testing.T) {
+	var toggled int
+	view := func(c *ui.Context) {
+		theme.Install(c, false)
+		TitleBar(c, TitleBarSpec{
+			ID:    "title",
+			Title: "Mail",
+			Leading: func() {
+				GlassIconButton(c, GlassPillAction{ID: "toggle", Label: "Hide sidebar", Icon: testIcon, OnClick: func() { toggled++ }})
+			},
+		})
+	}
+	tt := ui.NewTester(view, 900, 300)
+	toggle := mustRole(t, tt, ui.RoleButton, "Hide sidebar").Bounds
+	title, ok := tt.Find("Mail")
+	if !ok || title.X < toggle.X+toggle.W {
+		t.Fatalf("title at %v, toggle at %v: want the title after the leading control", title, toggle)
+	}
+	if err := tt.Click("Hide sidebar"); err != nil || toggled != 1 {
+		t.Fatalf("click leading control: err=%v, ran %d times", err, toggled)
+	}
+}

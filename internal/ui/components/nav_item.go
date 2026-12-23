@@ -26,6 +26,9 @@ type NavItemSpec struct {
 	Label string
 	// Icon leads the label. It is optional for a labeled item.
 	Icon *ui.SVG
+	// IconColor tints the icon, such as a folder's hue. The zero color keeps
+	// the text color.
+	IconColor ui.Color
 	// IconOnly shows only the icon, for the rail. The unread count is not
 	// shown, because an icon-only item has no room for it.
 	IconOnly bool
@@ -129,7 +132,10 @@ func navItemContent(c *ui.Context, s NavItemSpec, p theme.Palette) {
 		return
 	}
 	if s.Icon != nil {
-		ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
+		icon := ui.Icon(c, s.Icon).FontSize(theme.Subtitle(c))
+		if s.IconColor != (ui.Color{}) {
+			icon.TextColor(s.IconColor)
+		}
 	}
 	ui.Text(c, s.Label).SingleLine().Grow(1)
 	if n := s.shownUnread(); n > 0 {

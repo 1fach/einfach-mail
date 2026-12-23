@@ -6,38 +6,44 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// Navigation pane dimensions in device-independent pixels at the usual text
-// size, from the 16 px rem of the reference design. The rail holds icons, which
-// grow with the desktop's text size, so [NavigationMode.Width] scales it. The
-// expanded pane keeps its width: a label that no longer fits is truncated,
-// where a wider pane would take room from the content beside it.
+// Shell dimensions in device-independent pixels at the usual text size, from
+// the 16 px rem of the reference design. The shell is an L of the title bar and
+// the app rail around the secondary sidebar and the content. The rail holds
+// icons, which grow with the desktop's text size, so [NavigationMode.Width]
+// scales it. The sidebar keeps its width: a label that no longer fits is
+// truncated, where a wider pane would take room from the content beside it.
 const (
-	// ExpandedPaneWidth is the width of the full navigation pane (16 rem).
-	ExpandedPaneWidth float32 = 256
-	// RailWidth is the width of the icon rail: one 36 px item between 8 px
-	// of padding on each side (3.25 rem).
-	RailWidth float32 = 52
-	// ExpandedMinWindowWidth is the narrowest window that shows the
-	// expanded pane (69 rem): the pane plus the default mail list, the
-	// minimum reader and the split handle reserve. Narrower windows show
-	// the rail.
-	ExpandedMinWindowWidth float32 = 1104
+	// ExpandedPaneWidth is the width of the secondary sidebar.
+	ExpandedPaneWidth float32 = theme.SidebarWidth
+	// RailWidth is the width of the permanent app rail.
+	RailWidth float32 = theme.AppRailWidth
+	// ExpandedMinWindowWidth is the narrowest window that shows the sidebar
+	// beside the rail (72 rem): the rail, the sidebar, the default mail list,
+	// the minimum reader and the split handle reserve. Narrower windows keep
+	// the rail and reach the sidebar through a drawer.
+	ExpandedMinWindowWidth float32 = 1152
 )
 
-// NavigationMode says how the navigation pane shows itself in a window.
+// NavigationMode says how the sidebar shows itself in a window. The app rail is
+// there in every mode.
 type NavigationMode int
 
 // Navigation pane modes.
 const (
-	// NavExpanded shows the full pane beside the content.
+	// NavExpanded shows the sidebar beside the rail and the content.
 	NavExpanded NavigationMode = iota
-	// NavRail shows an icon rail beside the content.
+	// NavRail shows only the rail, because the window is too narrow for the
+	// sidebar. The sidebar opens as a drawer on demand.
 	NavRail
+	// NavCollapsed shows only the rail in a window wide enough for the
+	// sidebar, because the user hid it. The content takes its room.
+	NavCollapsed
 )
 
-// NavigationModeFor returns the mode for a window windowWidth wide. Every view
-// reads the mode from this one function, so the pane and the content beside it
-// never disagree about how much room each has.
+// NavigationModeFor returns the mode for a window windowWidth wide when the
+// user has not hidden the sidebar. Every view reads the mode from this one
+// function, so the sidebar and the content beside it never disagree about how
+// much room each has.
 func NavigationModeFor(windowWidth float32) NavigationMode {
 	if windowWidth >= ExpandedMinWindowWidth {
 		return NavExpanded
@@ -45,73 +51,87 @@ func NavigationModeFor(windowWidth float32) NavigationMode {
 	return NavRail
 }
 
-// Width returns the width the pane takes from the window.
+// Width returns the width the rail and the sidebar take from the window.
 func (m NavigationMode) Width(c *ui.Context) float32 {
+	rail := theme.Scaled(c, RailWidth)
 	if m == NavExpanded {
-		return ExpandedPaneWidth
+		return rail + ExpandedPaneWidth
 	}
-	return theme.Scaled(c, RailWidth)
+	return rail
 }
 
-// ContentWidth returns the width left beside the pane in a window windowWidth
-// wide.
+// ContentWidth returns the width left beside the rail and the sidebar in a
+// window windowWidth wide, with the sidebar shown where the window has room.
 func ContentWidth(c *ui.Context, windowWidth float32) float32 {
 	return windowWidth - NavigationModeFor(windowWidth).Width(c)
 }
 
-// ShellSpec describes the application shell: a navigation pane or rail beside
-// a content pane.
+// ShellSpec describes the application shell: a title bar across the top, and
+// under it an app rail, a collapsible sidebar and a content pane.
 type ShellSpec struct {
-	// Navigation builds the contents of the navigation pane for the mode.
+	// TitleBar builds the title bar across the top for the mode. It is
+	// optional.
+	TitleBar func(mode NavigationMode)
+	// Rail builds the app rail at the far left. It is optional.
+	Rail func()
+	// Navigation builds the contents of the sidebar for the mode. A shell
+	// with no Navigation draws no sidebar.
 	Navigation func(mode NavigationMode)
 	// Content builds the contents of the content pane for the mode.
 	Content func(mode NavigationMode)
+	// SidebarCollapsed hides the sidebar in a window that has room for it.
+	SidebarCollapsed bool
 	// TranslucentNav lets the window's vibrancy material show through the
-	// navigation surface, when the window has one. The content pane stays
+	// sidebar surface, when the window has one. The content pane stays
 	// opaque either way.
 	TranslucentNav bool
 }
 
 // Shell builds the application shell and returns the navigation mode it chose
-// from the window width. The navigation pane is a labeled navigation landmark
-// and the content pane the main landmark.
+// from the window width and SidebarCollapsed. The sidebar is a labeled
+// navigation landmark and the content pane the main landmark.
 func Shell(c *ui.Context, s ShellSpec) NavigationMode {
 	width, _ := c.Size()
 	mode := NavigationModeFor(width)
+	if mode == NavExpanded && s.SidebarCollapsed {
+		mode = NavCollapsed
+	}
 	p := theme.Of(c)
 	navFill := p.Navigation
 	if theme.Translucent(c, s.TranslucentNav) {
 		navFill = p.NavigationTint()
 	}
 
-	ui.Row(c.Key("shell")).Fill().AlignItems(ui.Stretch).Children(func() {
-		nav := ui.Column(c.Key("shell-navigation")).
-			Width(mode.Width(c)).
-			Shrink(0).
-			Background(navFill).
-			BorderWidth(0, 1, 0, 0).
-			BorderColor(p.Divider).
-			Role(ui.RoleNavigation).
-			Label("Navigation")
-		if mode == NavRail {
-			nav.PaddingX(theme.SpaceS)
+	ui.Column(c.Key("shell")).Fill().Children(func() {
+		if s.TitleBar != nil {
+			s.TitleBar(mode)
 		}
-		nav.Children(func() {
-			if s.Navigation != nil {
-				s.Navigation(mode)
+		ui.Row(c.Key("shell-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if s.Rail != nil {
+				s.Rail()
 			}
+			if s.Navigation != nil && mode == NavExpanded {
+				ui.Column(c.Key("shell-navigation")).
+					Width(ExpandedPaneWidth).
+					Shrink(0).
+					Background(navFill).
+					BorderWidth(0, 1, 0, 0).
+					BorderColor(p.Divider).
+					Role(ui.RoleNavigation).
+					Label("Navigation").
+					Children(func() { s.Navigation(mode) })
+			}
+			ui.Column(c.Key("shell-content")).
+				Grow(1).
+				MinWidth(0).
+				Background(p.Content).
+				Role(ui.RoleMain).
+				Children(func() {
+					if s.Content != nil {
+						s.Content(mode)
+					}
+				})
 		})
-
-		ui.Column(c.Key("shell-content")).
-			Grow(1).
-			MinWidth(0).
-			Background(p.Content).
-			Role(ui.RoleMain).
-			Children(func() {
-				if s.Content != nil {
-					s.Content(mode)
-				}
-			})
 	})
 	return mode
 }
