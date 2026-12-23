@@ -19,6 +19,7 @@ const (
 
 	composeWindowStateKey = "compose"
 	readerWindowStateKey  = "reader"
+	viewerWindowStateKey  = "attachment-viewer"
 
 	updateInProgressReason = "Wait for the current mail change to finish."
 )

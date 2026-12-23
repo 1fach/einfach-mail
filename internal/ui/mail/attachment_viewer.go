@@ -276,6 +276,7 @@ func (v *View) popOutViewer(pane *readerPane) {
 	var win PopoutWindow
 	opts := PopoutWindowOptions{
 		Title:     att.Name(),
+		StateKey:  viewerWindowStateKey,
 		Width:     viewerWindowWidth,
 		Height:    viewerWindowHeight,
 		MinWidth:  popoutMinWidth,
