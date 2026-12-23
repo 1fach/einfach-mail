@@ -198,7 +198,6 @@ func TestRouter_UnconnectedAndSingleAccountSelection(t *testing.T) {
 
 	r := router.NewAccountProviderRouter(graph, ews, true)
 
-	// Unconnected state fails closed.
 	if _, err := r.MailCapabilities(context.Background(), graphID); !errors.Is(err, appshared.ErrSignInRequired) {
 		t.Fatalf("MailCapabilities while unconnected = %v, want ErrSignInRequired", err)
 	}
@@ -209,7 +208,6 @@ func TestRouter_UnconnectedAndSingleAccountSelection(t *testing.T) {
 		t.Fatalf("ReauthorizeAccount while unconnected = %v, want ErrAccountNotConnected", err)
 	}
 
-	// Connect EWS and verify Graph cannot replace active EWS account.
 	ews.discoveryRes = appaccount.ExchangeEwsDiscoveryResult{
 		Kind:     appaccount.DiscoveryEndpoint,
 		Endpoint: "https://mail.example.test/EWS/Exchange.asmx",
@@ -233,7 +231,6 @@ func TestRouter_UnconnectedAndSingleAccountSelection(t *testing.T) {
 		t.Fatal("refused Graph connect reached Graph backend")
 	}
 
-	// Account mismatch is refused before reaching EWS backend.
 	if _, err := r.ListFolders(context.Background(), graphID); !errors.Is(err, appshared.ErrAccountMismatch) {
 		t.Fatalf("ListFolders(wrong account) = %v, want ErrAccountMismatch", err)
 	}
@@ -241,7 +238,6 @@ func TestRouter_UnconnectedAndSingleAccountSelection(t *testing.T) {
 		t.Fatal("mismatched account reached EWS backend")
 	}
 
-	// SignOut clears active provider and allows Graph connect.
 	if err := r.SignOut(context.Background()); err != nil {
 		t.Fatalf("SignOut: %v", err)
 	}
@@ -350,12 +346,10 @@ func TestRouter_ExplicitCapabilityGatingBeforeDispatch(t *testing.T) {
 			t.Fatalf("ConnectAccount: %v", err)
 		}
 
-		// Mail reads still work.
 		if _, err := r.ListFolders(context.Background(), accountID); err != nil {
 			t.Fatalf("ListFolders on read-only mail err = %v", err)
 		}
 
-		// All mail writes and calendar reads/writes are refused BEFORE hitting backend.
 		refused := []struct {
 			name string
 			fn   func() error

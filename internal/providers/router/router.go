@@ -1,6 +1,6 @@
-// Package router selects between Microsoft Graph and Exchange EWS providers
-// behind the application account, mail, and calendar ports, enforcing
-// single-account ProviderKind binding and explicit capability gating before dispatch.
+// Package router selects between the Microsoft Graph and Exchange EWS providers
+// behind the application ports, enforcing single-account ProviderKind binding and
+// capability gating before dispatch.
 package router
 
 import (
@@ -24,8 +24,6 @@ var (
 	_ appcalendar.CalendarProvider = (*AccountProviderRouter)(nil)
 )
 
-// Provider is the combined account, mail, and calendar contract implemented by
-// concrete provider adapters (Microsoft Graph and Exchange EWS).
 type Provider interface {
 	appaccount.AccountProvider
 	appaccount.SessionProvider
@@ -37,9 +35,8 @@ type activeBinding struct {
 	capabilities domainaccount.Capabilities
 }
 
-// AccountProviderRouter routes account, mail, and calendar calls to the single
-// active provider while enforcing ProviderKind matching and declared
-// domainaccount.Capabilities before dispatch.
+// AccountProviderRouter routes calls to the single active provider, checking
+// ProviderKind and declared capabilities before dispatch.
 type AccountProviderRouter struct {
 	graph                 Provider
 	ews                   Provider
@@ -50,10 +47,9 @@ type AccountProviderRouter struct {
 	active      domainshared.Option[activeBinding]
 }
 
-// NewAccountProviderRouter constructs a router over Microsoft Graph and
-// Exchange EWS provider implementations. Either provider may be nil when
-// unconfigured; microsoft365Available controls whether Microsoft 365 sign-in
-// and reauthorization are permitted.
+// NewAccountProviderRouter accepts a nil provider when one is unconfigured.
+// microsoft365Available controls whether Microsoft 365 sign-in and
+// reauthorization are permitted.
 func NewAccountProviderRouter(
 	graph Provider,
 	ews Provider,
@@ -66,7 +62,6 @@ func NewAccountProviderRouter(
 	}
 }
 
-// ActiveProviderKind returns the active account's ProviderKind, if connected.
 func (r *AccountProviderRouter) ActiveProviderKind() (appaccount.ProviderKind, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -77,8 +72,6 @@ func (r *AccountProviderRouter) ActiveProviderKind() (appaccount.ProviderKind, b
 	return binding.kind, true
 }
 
-// RestoreAccount restores any saved EWS or Microsoft Graph account and activates
-// its single-account provider binding.
 func (r *AccountProviderRouter) RestoreAccount(ctx context.Context) (appaccount.ConnectedAccount, bool, error) {
 	r.lifecycleMu.Lock()
 	defer r.lifecycleMu.Unlock()
@@ -119,8 +112,7 @@ func (r *AccountProviderRouter) restoreFrom(
 	return account, true, nil
 }
 
-// SavedCredentialAccountID returns the verified saved account ID from EWS or
-// Microsoft Graph without activating a session.
+// SavedCredentialAccountID does not activate a session.
 func (r *AccountProviderRouter) SavedCredentialAccountID(ctx context.Context) (domainshared.AccountID, bool, error) {
 	if r.ews != nil {
 		id, found, err := r.ews.SavedCredentialAccountID(ctx)
@@ -134,7 +126,6 @@ func (r *AccountProviderRouter) SavedCredentialAccountID(ctx context.Context) (d
 	return domainshared.AccountID{}, false, nil
 }
 
-// ConnectAccount signs in a new single active account through the requested provider.
 func (r *AccountProviderRouter) ConnectAccount(
 	ctx context.Context,
 	request appaccount.ConnectionRequest,
@@ -195,7 +186,6 @@ func (r *AccountProviderRouter) connectWith(
 	return account, nil
 }
 
-// DiscoverExchangeEwsEndpoint delegates Autodiscover to the Exchange EWS provider.
 func (r *AccountProviderRouter) DiscoverExchangeEwsEndpoint(
 	ctx context.Context,
 	request appaccount.ExchangeEwsDiscoveryRequest,
@@ -206,8 +196,6 @@ func (r *AccountProviderRouter) DiscoverExchangeEwsEndpoint(
 	return r.ews.DiscoverExchangeEwsEndpoint(ctx, request)
 }
 
-// ReauthorizeAccount renews permissions on the active provider while enforcing
-// single-account identity and ProviderKind consistency.
 func (r *AccountProviderRouter) ReauthorizeAccount(
 	ctx context.Context,
 	expected domainshared.AccountID,
@@ -245,7 +233,6 @@ func (r *AccountProviderRouter) ReauthorizeAccount(
 	return account, nil
 }
 
-// SignOut signs out of the active (or saved) provider and clears router state.
 func (r *AccountProviderRouter) SignOut(ctx context.Context) error {
 	r.lifecycleMu.Lock()
 	defer r.lifecycleMu.Unlock()
@@ -276,7 +263,6 @@ func (r *AccountProviderRouter) SignOut(ctx context.Context) error {
 	return nil
 }
 
-// MailCapabilities returns the active provider's mail capabilities.
 func (r *AccountProviderRouter) MailCapabilities(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -288,7 +274,6 @@ func (r *AccountProviderRouter) MailCapabilities(
 	return backend.MailCapabilities(ctx, accountID)
 }
 
-// ListFolders delegates to the active provider.
 func (r *AccountProviderRouter) ListFolders(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -300,7 +285,6 @@ func (r *AccountProviderRouter) ListFolders(
 	return backend.ListFolders(ctx, accountID)
 }
 
-// FolderDelta delegates to the active provider.
 func (r *AccountProviderRouter) FolderDelta(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -313,7 +297,6 @@ func (r *AccountProviderRouter) FolderDelta(
 	return backend.FolderDelta(ctx, accountID, continuation)
 }
 
-// FolderUnreadCount delegates to the active provider.
 func (r *AccountProviderRouter) FolderUnreadCount(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -325,7 +308,6 @@ func (r *AccountProviderRouter) FolderUnreadCount(
 	return backend.FolderUnreadCount(ctx, folder)
 }
 
-// FreshFolderHierarchy delegates to the active provider.
 func (r *AccountProviderRouter) FreshFolderHierarchy(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -337,7 +319,6 @@ func (r *AccountProviderRouter) FreshFolderHierarchy(
 	return backend.FreshFolderHierarchy(ctx, accountID)
 }
 
-// CreateFolder enforces MailActionCreateFolder before dispatching.
 func (r *AccountProviderRouter) CreateFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -353,7 +334,6 @@ func (r *AccountProviderRouter) CreateFolder(
 	return backend.CreateFolder(ctx, accountID, request)
 }
 
-// RenameFolder enforces MailActionRenameFolder before dispatching.
 func (r *AccountProviderRouter) RenameFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -370,7 +350,6 @@ func (r *AccountProviderRouter) RenameFolder(
 	return backend.RenameFolder(ctx, accountID, request, expectedParent)
 }
 
-// MoveFolder enforces MailActionMoveFolder before dispatching.
 func (r *AccountProviderRouter) MoveFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -386,7 +365,6 @@ func (r *AccountProviderRouter) MoveFolder(
 	return backend.MoveFolder(ctx, accountID, request)
 }
 
-// DeleteFolder enforces MailActionDeleteFolder before dispatching.
 func (r *AccountProviderRouter) DeleteFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -402,7 +380,6 @@ func (r *AccountProviderRouter) DeleteFolder(
 	return backend.DeleteFolder(ctx, accountID, folder)
 }
 
-// MessageDeltaPage delegates to the active provider.
 func (r *AccountProviderRouter) MessageDeltaPage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -415,7 +392,6 @@ func (r *AccountProviderRouter) MessageDeltaPage(
 	return backend.MessageDeltaPage(ctx, folder, continuation)
 }
 
-// SearchMessages enforces MailActionSearchServer before dispatching.
 func (r *AccountProviderRouter) SearchMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -429,7 +405,6 @@ func (r *AccountProviderRouter) SearchMessages(
 	return backend.SearchMessages(ctx, folder, query, cursor)
 }
 
-// FetchMessageBody delegates to the active provider.
 func (r *AccountProviderRouter) FetchMessageBody(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -471,7 +446,6 @@ func (r *AccountProviderRouter) DownloadMessageAttachment(
 	return backend.DownloadMessageAttachment(ctx, folder, messageID, attachmentID)
 }
 
-// SetMessageReadState enforces MailActionSetReadState before dispatching.
 func (r *AccountProviderRouter) SetMessageReadState(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -485,7 +459,6 @@ func (r *AccountProviderRouter) SetMessageReadState(
 	return backend.SetMessageReadState(ctx, folder, messageID, requested)
 }
 
-// MarkFolderRead enforces MailActionMarkFolderRead before dispatching.
 func (r *AccountProviderRouter) MarkFolderRead(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -497,7 +470,6 @@ func (r *AccountProviderRouter) MarkFolderRead(
 	return backend.MarkFolderRead(ctx, folder)
 }
 
-// SetMessageFollowUpFlagStatus enforces MailActionSetFollowUpFlagStatus before dispatching.
 func (r *AccountProviderRouter) SetMessageFollowUpFlagStatus(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -511,8 +483,6 @@ func (r *AccountProviderRouter) SetMessageFollowUpFlagStatus(
 	return backend.SetMessageFollowUpFlagStatus(ctx, folder, messageID, status)
 }
 
-// SetMessageInferenceClassification enforces MailActionSetInferenceClassification
-// before dispatching.
 func (r *AccountProviderRouter) SetMessageInferenceClassification(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -526,8 +496,6 @@ func (r *AccountProviderRouter) SetMessageInferenceClassification(
 	return backend.SetMessageInferenceClassification(ctx, folder, messageID, requested)
 }
 
-// SetSenderInferenceClassificationOverride enforces
-// MailActionSetInferenceClassification before dispatching.
 func (r *AccountProviderRouter) SetSenderInferenceClassificationOverride(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -540,7 +508,6 @@ func (r *AccountProviderRouter) SetSenderInferenceClassificationOverride(
 	return backend.SetSenderInferenceClassificationOverride(ctx, accountID, override)
 }
 
-// ListMasterCategories enforces MailActionSetCategories before dispatching.
 func (r *AccountProviderRouter) ListMasterCategories(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -552,7 +519,6 @@ func (r *AccountProviderRouter) ListMasterCategories(
 	return backend.ListMasterCategories(ctx, accountID)
 }
 
-// ListContacts enforces MailActionReadContacts before dispatching.
 func (r *AccountProviderRouter) ListContacts(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -564,7 +530,6 @@ func (r *AccountProviderRouter) ListContacts(
 	return backend.ListContacts(ctx, accountID)
 }
 
-// SetMessageCategories enforces MailActionSetCategories before dispatching.
 func (r *AccountProviderRouter) SetMessageCategories(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -578,7 +543,6 @@ func (r *AccountProviderRouter) SetMessageCategories(
 	return backend.SetMessageCategories(ctx, folder, messageID, categories)
 }
 
-// MoveMessage enforces MailActionMove or MailActionDelete before dispatching.
 func (r *AccountProviderRouter) MoveMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -600,7 +564,6 @@ func (r *AccountProviderRouter) MoveMessage(
 	return backend.MoveMessage(ctx, source, messageID, destination)
 }
 
-// PermanentDeleteMessage enforces MailActionPermanentDelete before dispatching.
 func (r *AccountProviderRouter) PermanentDeleteMessage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -613,7 +576,6 @@ func (r *AccountProviderRouter) PermanentDeleteMessage(
 	return backend.PermanentDeleteMessage(ctx, folder, messageID)
 }
 
-// EmptyFolder enforces MailActionEmptyDeletedItems before dispatching.
 func (r *AccountProviderRouter) EmptyFolder(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -625,7 +587,6 @@ func (r *AccountProviderRouter) EmptyFolder(
 	return backend.EmptyFolder(ctx, folder)
 }
 
-// EmptyFolderToDeletedItems enforces MailActionEmptyFolder before dispatching.
 func (r *AccountProviderRouter) EmptyFolderToDeletedItems(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -641,7 +602,6 @@ func (r *AccountProviderRouter) EmptyFolderToDeletedItems(
 	return backend.EmptyFolderToDeletedItems(ctx, folder, deletedItems)
 }
 
-// CopyMessage enforces MailActionCopy before dispatching.
 func (r *AccountProviderRouter) CopyMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -658,7 +618,6 @@ func (r *AccountProviderRouter) CopyMessage(
 	return backend.CopyMessage(ctx, source, messageID, destination)
 }
 
-// SetJunkStatus enforces MailActionSetJunkStatus before dispatching.
 func (r *AccountProviderRouter) SetJunkStatus(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -673,7 +632,6 @@ func (r *AccountProviderRouter) SetJunkStatus(
 	return backend.SetJunkStatus(ctx, source, messageID, status, destinationFolderID)
 }
 
-// WellKnownFolder delegates to the active provider.
 func (r *AccountProviderRouter) WellKnownFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -686,7 +644,6 @@ func (r *AccountProviderRouter) WellKnownFolder(
 	return backend.WellKnownFolder(ctx, accountID, kind)
 }
 
-// FolderKinds delegates to the active provider.
 func (r *AccountProviderRouter) FolderKinds(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -698,7 +655,6 @@ func (r *AccountProviderRouter) FolderKinds(
 	return backend.FolderKinds(ctx, accountID)
 }
 
-// VerifiedSenders enforces MailActionSendFromAlias before dispatching.
 func (r *AccountProviderRouter) VerifiedSenders(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -710,9 +666,6 @@ func (r *AccountProviderRouter) VerifiedSenders(
 	return backend.VerifiedSenders(ctx, accountID)
 }
 
-// SendMail enforces MailActionSend (plus MailActionSendAttachments when the
-// draft carries attachments, MailActionSendHTML when its body is HTML, and
-// MailActionSendFromAlias when it names a From address) before dispatching.
 func (r *AccountProviderRouter) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -733,8 +686,6 @@ func (r *AccountProviderRouter) SendMail(
 	return backend.SendMail(ctx, accountID, draft)
 }
 
-// ReplyToMessage enforces MailActionReply, and MailActionSendHTML for an HTML
-// body, before dispatching.
 func (r *AccountProviderRouter) ReplyToMessage(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -753,7 +704,6 @@ func (r *AccountProviderRouter) ReplyToMessage(
 	return backend.ReplyToMessage(ctx, accountID, draft)
 }
 
-// ReadForwardSourceText enforces MailActionForward before dispatching.
 func (r *AccountProviderRouter) ReadForwardSourceText(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -769,7 +719,6 @@ func (r *AccountProviderRouter) ReadForwardSourceText(
 	return backend.ReadForwardSourceText(ctx, accountID, source)
 }
 
-// ReadReplyContext enforces MailActionReplyAll or MailActionForward before dispatching.
 func (r *AccountProviderRouter) ReadReplyContext(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -790,7 +739,6 @@ func (r *AccountProviderRouter) ReadReplyContext(
 	return backend.ReadReplyContext(ctx, accountID, source)
 }
 
-// SetReplyAllDraftRecipients enforces MailActionReplyAll before dispatching.
 func (r *AccountProviderRouter) SetReplyAllDraftRecipients(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -804,8 +752,6 @@ func (r *AccountProviderRouter) SetReplyAllDraftRecipients(
 	return backend.SetReplyAllDraftRecipients(ctx, accountID, draftID, recipients)
 }
 
-// CreateReplyAllDraft enforces MailActionReplyAll, and MailActionSendHTML for
-// an HTML body, before dispatching.
 func (r *AccountProviderRouter) CreateReplyAllDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -824,8 +770,6 @@ func (r *AccountProviderRouter) CreateReplyAllDraft(
 	return backend.CreateReplyAllDraft(ctx, accountID, draft)
 }
 
-// CreateForwardDraft enforces MailActionForward, and MailActionSendHTML for an
-// HTML body, before dispatching.
 func (r *AccountProviderRouter) CreateForwardDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -844,7 +788,6 @@ func (r *AccountProviderRouter) CreateForwardDraft(
 	return backend.CreateForwardDraft(ctx, accountID, submission)
 }
 
-// SendDraft enforces MailActionReplyAll or MailActionForward before dispatching.
 func (r *AccountProviderRouter) SendDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -862,7 +805,6 @@ func (r *AccountProviderRouter) SendDraft(
 	return backend.SendDraft(ctx, accountID, draftID)
 }
 
-// LoadServerDraft enforces MailActionSaveDraft before dispatching.
 func (r *AccountProviderRouter) LoadServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -875,8 +817,6 @@ func (r *AccountProviderRouter) LoadServerDraft(
 	return backend.LoadServerDraft(ctx, accountID, messageID)
 }
 
-// CreateServerDraft enforces MailActionSaveDraft, and MailActionSendFromAlias
-// when the draft names a From address, before dispatching.
 func (r *AccountProviderRouter) CreateServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -890,7 +830,6 @@ func (r *AccountProviderRouter) CreateServerDraft(
 	return backend.CreateServerDraft(ctx, accountID, operationID, content)
 }
 
-// RecoverServerDraftCreation enforces MailActionSaveDraft before dispatching.
 func (r *AccountProviderRouter) RecoverServerDraftCreation(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -903,8 +842,6 @@ func (r *AccountProviderRouter) RecoverServerDraftCreation(
 	return backend.RecoverServerDraftCreation(ctx, accountID, operationID)
 }
 
-// UpdateServerDraft enforces MailActionSaveDraft, and MailActionSendFromAlias
-// when the updated draft names a From address, before dispatching.
 func (r *AccountProviderRouter) UpdateServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -920,7 +857,6 @@ func (r *AccountProviderRouter) UpdateServerDraft(
 	return backend.UpdateServerDraft(ctx, accountID, update)
 }
 
-// DiscardServerDraft enforces MailActionSaveDraft before dispatching.
 func (r *AccountProviderRouter) DiscardServerDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -934,9 +870,6 @@ func (r *AccountProviderRouter) DiscardServerDraft(
 	return backend.DiscardServerDraft(ctx, accountID, messageID, version)
 }
 
-// SendSavedDraft enforces MailActionSaveDraft and MailActionSend, and
-// MailActionSendFromAlias when the draft names a From address, before
-// dispatching.
 func (r *AccountProviderRouter) SendSavedDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -955,7 +888,6 @@ func (r *AccountProviderRouter) SendSavedDraft(
 	return backend.SendSavedDraft(ctx, accountID, draft)
 }
 
-// CalendarCapabilities returns the active provider's calendar capabilities.
 func (r *AccountProviderRouter) CalendarCapabilities(ctx context.Context) (domainaccount.CalendarCapabilities, error) {
 	backend, _, err := r.requireActiveBackend()
 	if err != nil {
@@ -964,7 +896,6 @@ func (r *AccountProviderRouter) CalendarCapabilities(ctx context.Context) (domai
 	return backend.CalendarCapabilities(ctx)
 }
 
-// CalendarSyncStrategy returns the active provider's calendar sync strategy.
 func (r *AccountProviderRouter) CalendarSyncStrategy(ctx context.Context) (appcalendar.SyncStrategy, error) {
 	backend, _, err := r.requireActiveBackend()
 	if err != nil {
@@ -973,9 +904,8 @@ func (r *AccountProviderRouter) CalendarSyncStrategy(ctx context.Context) (appca
 	return backend.CalendarSyncStrategy(ctx)
 }
 
-// CalendarOnlineMeetingSupport enforces CalendarActionWriteOnlineMeetings
-// before dispatching, so an account that cannot write online meetings never
-// reaches its provider's settings.
+// CalendarOnlineMeetingSupport checks the capability first, so an account that
+// cannot write online meetings never reaches its provider's settings.
 func (r *AccountProviderRouter) CalendarOnlineMeetingSupport(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -987,7 +917,6 @@ func (r *AccountProviderRouter) CalendarOnlineMeetingSupport(
 	return backend.CalendarOnlineMeetingSupport(ctx, accountID)
 }
 
-// ListCalendars enforces CalendarActionViewEvents before dispatching.
 func (r *AccountProviderRouter) ListCalendars(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -999,7 +928,6 @@ func (r *AccountProviderRouter) ListCalendars(
 	return backend.ListCalendars(ctx, accountID)
 }
 
-// CalendarDeltaPage enforces CalendarActionViewEvents before dispatching.
 func (r *AccountProviderRouter) CalendarDeltaPage(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -1012,7 +940,6 @@ func (r *AccountProviderRouter) CalendarDeltaPage(
 	return backend.CalendarDeltaPage(ctx, view, continuation)
 }
 
-// CalendarViewSnapshot enforces CalendarActionViewEvents before dispatching.
 func (r *AccountProviderRouter) CalendarViewSnapshot(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -1024,8 +951,7 @@ func (r *AccountProviderRouter) CalendarViewSnapshot(
 	return backend.CalendarViewSnapshot(ctx, view)
 }
 
-// CreateEvent enforces CalendarActionCreateEvent before dispatching. A
-// recurring creation must use CreateRecurringEvent, so it is refused here.
+// CreateEvent refuses a recurring creation, which must use CreateRecurringEvent.
 func (r *AccountProviderRouter) CreateEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -1043,8 +969,8 @@ func (r *AccountProviderRouter) CreateEvent(
 	return backend.CreateEvent(ctx, creation)
 }
 
-// RecoverEventCreation enforces CalendarActionCreateEvent before dispatching. A
-// recurring creation must use RecoverRecurringEventCreation, so it is refused here.
+// RecoverEventCreation refuses a recurring creation, which must use
+// RecoverRecurringEventCreation.
 func (r *AccountProviderRouter) RecoverEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -1062,8 +988,6 @@ func (r *AccountProviderRouter) RecoverEventCreation(
 	return backend.RecoverEventCreation(ctx, creation)
 }
 
-// LoadVersionedEvent enforces CalendarActionViewEvents, and the recurring
-// action for a series occurrence, before dispatching.
 func (r *AccountProviderRouter) LoadVersionedEvent(
 	ctx context.Context,
 	event domaincalendar.Occurrence,
@@ -1078,7 +1002,6 @@ func (r *AccountProviderRouter) LoadVersionedEvent(
 	return backend.LoadVersionedEvent(ctx, event)
 }
 
-// UpdateEvent enforces CalendarActionUpdateEvent before dispatching.
 func (r *AccountProviderRouter) UpdateEvent(
 	ctx context.Context,
 	update domaincalendar.EventUpdate,
@@ -1094,8 +1017,6 @@ func (r *AccountProviderRouter) UpdateEvent(
 	return backend.UpdateEvent(ctx, update)
 }
 
-// DeleteEvent enforces CalendarActionDeleteEvent, and the recurring action for
-// a series occurrence, before dispatching.
 func (r *AccountProviderRouter) DeleteEvent(
 	ctx context.Context,
 	event domaincalendar.VersionedEvent,
@@ -1111,7 +1032,6 @@ func (r *AccountProviderRouter) DeleteEvent(
 	return backend.DeleteEvent(ctx, event)
 }
 
-// CreateRecurringEvent enforces the create and recurring actions before dispatching.
 func (r *AccountProviderRouter) CreateRecurringEvent(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -1126,7 +1046,6 @@ func (r *AccountProviderRouter) CreateRecurringEvent(
 	return backend.CreateRecurringEvent(ctx, creation)
 }
 
-// RecoverRecurringEventCreation enforces the create and recurring actions before dispatching.
 func (r *AccountProviderRouter) RecoverRecurringEventCreation(
 	ctx context.Context,
 	creation domaincalendar.EventCreation,
@@ -1141,7 +1060,6 @@ func (r *AccountProviderRouter) RecoverRecurringEventCreation(
 	return backend.RecoverRecurringEventCreation(ctx, creation)
 }
 
-// LoadVersionedSeriesMaster enforces the view and recurring actions before dispatching.
 func (r *AccountProviderRouter) LoadVersionedSeriesMaster(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -1158,7 +1076,6 @@ func (r *AccountProviderRouter) LoadVersionedSeriesMaster(
 	return backend.LoadVersionedSeriesMaster(ctx, view, masterID)
 }
 
-// UpdateSeriesMaster enforces the update and recurring actions before dispatching.
 func (r *AccountProviderRouter) UpdateSeriesMaster(
 	ctx context.Context,
 	update domaincalendar.SeriesMasterUpdate,
@@ -1174,7 +1091,6 @@ func (r *AccountProviderRouter) UpdateSeriesMaster(
 	return backend.UpdateSeriesMaster(ctx, update)
 }
 
-// DeleteSeriesMaster enforces the delete and recurring actions before dispatching.
 func (r *AccountProviderRouter) DeleteSeriesMaster(
 	ctx context.Context,
 	master domaincalendar.VersionedSeriesMaster,
@@ -1190,7 +1106,6 @@ func (r *AccountProviderRouter) DeleteSeriesMaster(
 	return backend.DeleteSeriesMaster(ctx, master)
 }
 
-// LoadVersionedInvitation enforces the meeting-invites action before dispatching.
 func (r *AccountProviderRouter) LoadVersionedInvitation(
 	ctx context.Context,
 	view domaincalendar.ViewReference,
@@ -1207,7 +1122,6 @@ func (r *AccountProviderRouter) LoadVersionedInvitation(
 	return backend.LoadVersionedInvitation(ctx, view, eventID, seriesMaster)
 }
 
-// RespondToInvitation enforces the meeting-invites action before dispatching.
 func (r *AccountProviderRouter) RespondToInvitation(
 	ctx context.Context,
 	request domaincalendar.MeetingResponseRequest,
@@ -1270,8 +1184,6 @@ func (r *AccountProviderRouter) requireSendActions(
 	return r.requireMailAction(ctx, accountID, domainaccount.MailActionSendFromAlias)
 }
 
-// requireOutgoingBody requires MailActionSendHTML for an HTML body. A plain-text
-// body needs no capability.
 func (r *AccountProviderRouter) requireOutgoingBody(
 	ctx context.Context,
 	accountID domainshared.AccountID,
