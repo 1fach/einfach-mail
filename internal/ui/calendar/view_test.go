@@ -287,7 +287,7 @@ func TestCreateEventSendsOnceAndShowsTheResult(t *testing.T) {
 	})
 	h.waitSynced()
 
-	h.click("New event")
+	h.click("New event…")
 	h.mustHave(ui.RoleDialog, "")
 	h.click("Create event")
 	h.waitFor("validation", func() bool { return h.tt.HasText("Enter an event title.") })
@@ -319,7 +319,7 @@ func TestUnknownCreationIsRecoveredWithoutResending(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic retry"
 	h.click("Create event")
 	h.waitFor("unresolved", func() bool {
@@ -349,7 +349,7 @@ func TestRejectedSavedCreationIsCleared(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("banner", func() bool { return h.tt.HasText("Clear rejected draft…") })
-	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event"); ok {
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New event…"); ok {
 		t.Fatal("a saved creation replaces the New event command")
 	}
 	h.click("Clear rejected draft…")
@@ -433,7 +433,7 @@ func TestViewOnlyAccountHasNoWriteActions(t *testing.T) {
 	})
 	h.waitSynced()
 	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic readonly") })
-	if info := h.mustHave(ui.RoleButton, "New event"); !info.Disabled {
+	if info := h.mustHave(ui.RoleButton, "New event…"); !info.Disabled {
 		t.Fatal("New event must be disabled without the create capability")
 	}
 	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic readonly")
@@ -456,7 +456,7 @@ func TestAccessDeniedOffersCalendarPermissionReview(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic denied"
 	h.click("Create event")
 	h.waitFor("review offer", func() bool { return h.tt.HasText(permissionReview) })
@@ -487,7 +487,7 @@ func TestWriteDeniedOffersPermissionReviewOnlyWhenAccountCanReview(t *testing.T)
 				}
 			})
 			h.waitSynced()
-			h.click("New event")
+			h.click("New event…")
 			h.cal.composer.subject = "Synthetic denied"
 			h.click("Create event")
 			h.waitFor("denied status", func() bool {
@@ -556,7 +556,7 @@ func TestRejectedSyncPositionOffersOneRebuildAndKeepsTheWeekVisible(t *testing.T
 	h.waitFor("saved event", func() bool { return h.tt.HasText("Synthetic saved") })
 
 	h.provider.Deltas = []applicationtest.CalendarDeltaStep{{Err: appshared.ErrDeltaCursorRejected}}
-	h.clickButton("Refresh")
+	h.clickButton("Sync")
 	h.waitFor("rejection", func() bool { return h.cal.status == statusFailed })
 	h.mustHave(ui.RoleAlert, "Showing saved events. The calendar server rejected this week's saved sync position. "+
 		"Rebuild the week to download it again.")
@@ -579,7 +579,7 @@ func TestRejectedSyncPositionOffersOneRebuildAndKeepsTheWeekVisible(t *testing.T
 	}
 
 	h.seedDelta(h.event("fresh", "Synthetic rebuilt", 11*time.Hour))
-	h.clickButton("Refresh")
+	h.clickButton("Sync")
 	h.waitSynced()
 	h.waitFor("rebuilt event", func() bool { return h.tt.HasText("Synthetic rebuilt") })
 	if h.tt.HasText("Synthetic saved") {
@@ -735,7 +735,7 @@ func TestUnknownCreationCopyIsProviderNeutral(t *testing.T) {
 				}
 			})
 			h.waitSynced()
-			h.click("New event")
+			h.click("New event…")
 			h.cal.composer.subject = "Synthetic neutral"
 			h.click("Create event")
 			h.waitFor("neutral unresolved copy", func() bool {

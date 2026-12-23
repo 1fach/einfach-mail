@@ -389,7 +389,7 @@ func TestResponseAndComposerAreMutuallyExclusive(t *testing.T) {
 		t.Fatal("the composer opened over the response dialog")
 	}
 	h.click("Cancel")
-	h.click("New event")
+	h.click("New event…")
 	if h.cal.composer == nil {
 		t.Fatal("the composer did not open after the response dialog closed")
 	}
@@ -402,7 +402,7 @@ func TestResponseAndComposerAreMutuallyExclusive(t *testing.T) {
 func TestComposerValidatesAttendees(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	form := &h.cal.composer.attendees
 	for _, tc := range []struct {
 		input string
@@ -438,7 +438,7 @@ func TestComposerValidatesAttendees(t *testing.T) {
 func TestComposerRefusesATooLongListAndUnaddedText(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	comp := h.cal.composer
 	for i := range domaincalendar.MaxEventAttendees {
 		comp.attendees.input = fmt.Sprintf("user%d@example.test", i)
@@ -469,7 +469,7 @@ func TestCreatingWithAttendeesAsksBeforeSendingInvitations(t *testing.T) {
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	comp := h.cal.composer
 	comp.subject = "Synthetic planning"
 	comp.attendees.input = "ada@example.test"
@@ -507,7 +507,7 @@ func TestConfirmationIsAskedAgainAfterACreationThatWasNotDispatched(t *testing.T
 		}
 	})
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic planning"
 	h.cal.composer.attendees.input = "ada@example.test"
 	h.clickButton("Add attendee")
@@ -541,7 +541,7 @@ func TestRemovingEveryAttendeeAsksBeforeCancelling(t *testing.T) {
 func TestCreatingWithoutAttendeesDoesNotAsk(t *testing.T) {
 	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	h.cal.composer.subject = "Synthetic planning"
 	h.click("Create event")
 	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
@@ -596,7 +596,7 @@ func TestDeletingAMeetingWarnsAboutCancellationEmails(t *testing.T) {
 func TestComposerOfAnAccountWithoutMeetingsOffersNoAttendees(t *testing.T) {
 	h := newHarness(t, domainaccount.TimedCalendarCapabilities(), nil)
 	h.waitSynced()
-	h.click("New event")
+	h.click("New event…")
 	if !h.tt.HasText(attendeesUnavailableNote) {
 		t.Fatal("the account is not told it cannot invite")
 	}

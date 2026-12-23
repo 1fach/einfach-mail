@@ -23,6 +23,10 @@ const (
 	calendarSwatchSize float32 = 16
 )
 
+// readOnlyTag is the quiet tag of a secondary calendar: its events are shown
+// here, never changed.
+const readOnlyTag = "Read-only"
+
 // secondaryReadOnlyNote says why an event of a secondary calendar has no edit
 // actions.
 const secondaryReadOnlyNote = "Events on secondary calendars are read-only here."
@@ -182,6 +186,10 @@ func (v *View) buildCalendarList(c *ui.Context) {
 			row.Children(func() {
 				v.buildCalendarSwatch(c, colors, *flag, p)
 				ui.Text(c, calendar.Name()).Grow(1).Basis(0).MinWidth(0).SingleLine()
+				if !calendar.IsPrimary() {
+					ui.Text(c.Key("calendar-read-only"), readOnlyTag).
+						FontSize(theme.Caption(c)).TextColor(p.TextMuted).SingleLine().Shrink(0)
+				}
 			})
 		}
 	})
