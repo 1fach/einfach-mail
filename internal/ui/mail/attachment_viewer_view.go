@@ -125,7 +125,8 @@ func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windo
 }
 
 // viewerShortcuts work wherever the focus is in the viewer. A focused editor
-// or table uses the arrows first.
+// or switch uses the arrows first. A table leaves them, so they page from a
+// focused row too.
 func (v *View) viewerShortcuts(pane *readerPane) []components.ModalShortcut {
 	return []components.ModalShortcut{
 		{Key: ui.KeyLeft, Run: v.actIn(pane, func() { v.stepViewer(pane, -1) })},

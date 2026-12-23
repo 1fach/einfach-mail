@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -532,5 +534,141 @@ func TestViewerPopsOutWithoutFetchingAgainAndDocksBack(t *testing.T) {
 	tt.Frame()
 	if vw := h.view.mainReader.viewer; vw.open() || vw.preview != nil {
 		t.Fatal("closing the pop-out window left the viewer open")
+	}
+}
+
+func TestViewerFindKeyOpensTheSourceFind(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("find these notes")})
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if _, ok := tt.AccessNamed("Match case"); ok {
+		t.Fatal("the find bar shows before Cmd+F")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Match case"); !ok {
+		t.Fatal("Cmd+F did not open the source's find bar")
+	}
+}
+
+// The popped-out viewer's window holds only the viewer, so its keys page and
+// find wherever the focus is.
+func TestViewerWindowPagesAndFindsByKey(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t,
+		viewerFile{"notes.txt", "text/plain", []byte("windowed notes")},
+		viewerFile{"Q4-plan.pdf", "application/pdf", []byte("%PDF-1.7\n")},
+	)
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+	if err := tt.Click(popOutLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	wt := host.only().tester()
+	wt.Frame()
+
+	wt.Key(0, ui.KeyRight)
+	wt.Frame()
+	if h.view.mainReader.viewer.index != 1 {
+		t.Fatalf("index after the right arrow = %d, want 1", h.view.mainReader.viewer.index)
+	}
+	wt.Key(0, ui.KeyLeft)
+	waitViewerPhase(t, h, tt, viewerReady)
+	wt.Frame()
+	if h.view.mainReader.viewer.index != 0 {
+		t.Fatalf("index after the left arrow = %d, want 0", h.view.mainReader.viewer.index)
+	}
+	wt.Key(ui.Cmd, ui.KeyF)
+	wt.Frame()
+	if _, ok := wt.AccessNamed("Match case"); !ok {
+		t.Fatal("Cmd+F did not open the find bar in the viewer's window")
+	}
+}
+
+// The reading pane and a popped-out reader each have their own viewer: each
+// window shows only its own, and closing one's window leaves the other open.
+func TestViewerOfAPoppedOutReaderIsItsOwn(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"notes.txt", "text/plain", []byte("two pane notes")})
+	host := &fakePopoutHost{t: t}
+	h.view.opts.PopoutHost = host
+	openViewerOn(t, tt, "notes.txt")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	h.view.commit(h.view.popOutReader)
+	tt.Frame()
+	reader := host.only()
+	rt := reader.tester()
+	rt.Frame()
+	if _, ok := rt.AccessNamed("Attachment preview"); ok {
+		t.Fatal("the reader window shows the reading pane's viewer")
+	}
+
+	pane := h.view.popped
+	openViewerOn(t, rt, "notes.txt")
+	waitMailUntil(t, tt, func() bool { return pane.viewer.phase == viewerReady }, "the popped reader's viewer")
+	rt.Frame()
+	if _, ok := rt.AccessNamed("Attachment preview"); !ok {
+		t.Fatal("the reader window does not show its own viewer")
+	}
+
+	h.view.commit(func() { h.view.popOutViewer(pane) })
+	tt.Frame()
+	viewerWindow := host.windows[len(host.windows)-1]
+	if viewerWindow == reader || viewerWindow.closed {
+		t.Fatal("the popped reader's viewer did not get a window")
+	}
+	viewerWindow.userClose()
+	tt.Frame()
+	if pane.viewer.open() || pane.viewer.preview != nil {
+		t.Fatal("closing its window left the popped reader's viewer open")
+	}
+	if !h.view.mainReader.viewer.open() {
+		t.Fatal("closing the popped reader's viewer window closed the reading pane's viewer")
+	}
+}
+
+func TestViewerMarkdownScrollsToAHeadingInTheDocument(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	var doc strings.Builder
+	doc.WriteString("[jump to the end](#the-end)\n\n")
+	for i := range 80 {
+		doc.WriteString("Filler paragraph " + strconv.Itoa(i) + ".\n\n")
+	}
+	doc.WriteString("## The end\n\nLast line.\n")
+	h, tt, _ := viewerHarness(t, viewerFile{"long.md", "text/markdown", []byte(doc.String())})
+	openViewerOn(t, tt, "long.md")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	dialog, ok := tt.AccessNamed("Attachment preview")
+	if !ok {
+		t.Fatal("no viewer")
+	}
+	inView := func() bool {
+		r, ok := tt.Find("The end")
+		return ok && r.Y >= dialog.Bounds.Y && r.Y+r.H <= dialog.Bounds.Y+dialog.Bounds.H
+	}
+	if inView() {
+		t.Fatal("the heading shows before the link is clicked")
+	}
+	r, ok := tt.Find("jump to the end")
+	if !ok {
+		t.Fatalf("no link; texts=%q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: r.X + 8, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+	if !inView() {
+		t.Fatal("the link did not scroll to its heading")
+	}
+	if got := tt.OpenedURLs(); len(got) != 0 {
+		t.Fatalf("an in-document link opened %q", got)
 	}
 }
