@@ -183,7 +183,6 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 					`<m:CreateItemResponse><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Error"><m:ResponseCode>` + code + `</m:ResponseCode></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse>`,
 				)
 			}
-			// Extract MimeContent base64 from SOAP XML
 			var env struct {
 				Body struct {
 					CreateItem struct {
@@ -232,7 +231,6 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 	}
 	mr := multipart.NewReader(parsed.Body, params["boundary"])
 
-	// Part 1: text/plain
 	p1, err := mr.NextPart()
 	if err != nil {
 		t.Fatalf("part 1: %v", err)
@@ -243,7 +241,6 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 		t.Fatalf("part 1 decoded = %q, %v", p1Decoded, err)
 	}
 
-	// Part 2: report.pdf
 	p2, err := mr.NextPart()
 	if err != nil {
 		t.Fatalf("part 2: %v", err)
@@ -257,7 +254,6 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 		t.Fatalf("part 2 decoded = %q", p2Decoded)
 	}
 
-	// Part 3: notes.txt
 	p3, err := mr.NextPart()
 	if err != nil {
 		t.Fatalf("part 3: %v", err)
@@ -268,14 +264,13 @@ func TestEWSSendMailMultipartMixedAndErrors(t *testing.T) {
 		t.Fatalf("part 3 decoded = %q", p3Decoded)
 	}
 
-	// ErrorMessageSizeExceeded maps to ErrAttachmentTooLarge and ErrSendRejected.
 	mode.Store(1)
 	err = prov.SendMail(t.Context(), accountID, draft)
 	if !errors.Is(err, appmail.ErrAttachmentTooLarge) || !errors.Is(err, appmail.ErrSendRejected) {
 		t.Fatalf("ErrorMessageSizeExceeded err = %v, want ErrAttachmentTooLarge & ErrSendRejected", err)
 	}
 
-	// HTTP 500 post-dispatch maps to ErrSendOutcomeUnknown without retry.
+	// A 500 after dispatch leaves the send outcome unknown and is not retried.
 	createCalls.Store(0)
 	mode.Store(2)
 	err = prov.SendMail(t.Context(), accountID, draft)

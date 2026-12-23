@@ -12,7 +12,6 @@ import (
 	"einfach-mail/internal/providers/ews/wire"
 )
 
-// ErrUserPhotoNotFound reports that the directory has no photo for the user.
 var ErrUserPhotoNotFound = errors.New("user photo not found")
 
 // DirectoryContact carries optional Active Directory contact properties from
@@ -32,7 +31,6 @@ func (DirectoryContact) String() string {
 	return "DirectoryContact(" + domainshared.Redacted + ")"
 }
 
-// Format prints the redacted form for every verb.
 func (c DirectoryContact) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, c.String())
 }
@@ -51,7 +49,6 @@ func (ResolvedRecipient) String() string {
 	return "ResolvedRecipient(" + domainshared.Redacted + ")"
 }
 
-// Format prints the redacted form for every verb.
 func (r ResolvedRecipient) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, r.String())
 }
@@ -69,12 +66,10 @@ func (DistributionListMember) String() string {
 	return "DistributionListMember(" + domainshared.Redacted + ")"
 }
 
-// Format prints the redacted form for every verb.
 func (m DistributionListMember) Format(state fmt.State, _ rune) {
 	domainshared.WriteFormatted(state, m.String())
 }
 
-// UserPhoto holds a user's directory photo bytes from GetUserPhoto.
 type UserPhoto struct {
 	Data       []byte
 	HasChanged bool
@@ -142,7 +137,6 @@ func (p *Provider) ResolveNames(
 	return out, nil
 }
 
-// ExpandDL expands a distribution list into its member mailboxes.
 func (p *Provider) ExpandDL(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -183,7 +177,7 @@ func (p *Provider) ExpandDL(
 	return out, nil
 }
 
-// GetUserPhoto fetches a directory user photo (Exchange 2013+).
+// GetUserPhoto needs Exchange 2013 or later.
 func (p *Provider) GetUserPhoto(
 	ctx context.Context,
 	accountID domainshared.AccountID,

@@ -53,12 +53,10 @@ func TestAccount_ConnectRestoreSignOutAndEPA(t *testing.T) {
 		t.Fatalf("SavedCredentialAccountID = %v, %v, %v", savedID, found, err)
 	}
 
-	// ReauthorizeAccount is unsupported for EWS.
 	if _, err := prov.ReauthorizeAccount(t.Context(), accountID, appaccount.PermissionCurrent, nil); !errors.Is(err, appshared.ErrUnsupportedOperation) {
 		t.Fatalf("ReauthorizeAccount err = %v", err)
 	}
 
-	// Restore in a fresh provider using persisted settings & per-account secret.
 	prov2, err := provider.NewProvider(provider.Config{
 		Settings:  settingsStore,
 		Secrets:   secretStore,
@@ -77,7 +75,6 @@ func TestAccount_ConnectRestoreSignOutAndEPA(t *testing.T) {
 		t.Fatalf("ProviderKind = %v", restored.ProviderKind)
 	}
 
-	// SignOut rollback when SecretStore.Delete fails.
 	secretStore.SetDeleteError(errors.New("keyring locked"))
 	if err := prov2.SignOut(t.Context()); !errors.Is(err, appshared.ErrCredentialStoreUnavailable) {
 		t.Fatalf("SignOut delete failure err = %v", err)
@@ -356,7 +353,6 @@ func TestAutodiscover_OriginConfirmationAndRedirectSafety(t *testing.T) {
 		return p
 	}
 
-	// Case 1: Direct domain HTTPS succeeds without confirmation.
 	mu.Lock()
 	httpsHandlers["autodiscover.example.test"] = func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, poxSettings("https://mail.example.test/EWS/Exchange.asmx"))
@@ -368,8 +364,6 @@ func TestAutodiscover_OriginConfirmationAndRedirectSafety(t *testing.T) {
 		t.Fatalf("direct discovery = %+v, %v", res, err)
 	}
 
-	// Case 2: Unauthenticated HTTP Step 3 redirect with query string requires confirmation,
-	// then ContinueEwsDiscovery completes; CancelEwsDiscovery cancels cleanly.
 	mu.Lock()
 	delete(httpsHandlers, "autodiscover.example.test")
 	httpHandlers["autodiscover.example.test"] = func(w http.ResponseWriter, r *http.Request) {
@@ -398,7 +392,6 @@ func TestAutodiscover_OriginConfirmationAndRedirectSafety(t *testing.T) {
 		t.Fatalf("continued discovery = %+v, %v", res2, err)
 	}
 
-	// Cancel path.
 	pausedCancel, err := p2.DiscoverExchangeEwsEndpoint(t.Context(), appaccount.StartEwsDiscovery("alice@example.test"))
 	if err != nil || pausedCancel.Kind != appaccount.DiscoveryConfirmationRequired {
 		t.Fatalf("expected ConfirmationRequired before cancel, got %+v, %v", pausedCancel, err)
@@ -408,7 +401,7 @@ func TestAutodiscover_OriginConfirmationAndRedirectSafety(t *testing.T) {
 		t.Fatalf("cancel result = %+v, %v", cancelled, err)
 	}
 
-	// Case 3: SRV port 80 uses unauthenticated plain-HTTP redirect (never TLS on port 80).
+	// SRV port 80 gets the unauthenticated plain-HTTP redirect probe, never TLS.
 	mu.Lock()
 	delete(httpHandlers, "autodiscover.example.test")
 	delete(httpsHandlers, "hosting.partner.test")

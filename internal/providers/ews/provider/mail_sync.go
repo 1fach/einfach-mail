@@ -38,8 +38,8 @@ type ewsSyncCursor struct {
 
 const syncCursorVersion = 1
 
-// MessageDeltaPage implements [appmail.MailProvider]. It performs two-step EWS
-// folder item sync: SyncFolderItems(IdOnly) followed by chunked GetItem metadata.
+// MessageDeltaPage syncs in two EWS steps: SyncFolderItems (IdOnly), then
+// chunked GetItem for metadata.
 func (p *Provider) MessageDeltaPage(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -158,7 +158,7 @@ func classifySyncItemChanges(rawChanges []wire.ItemSyncChange) ([]domainmail.Del
 
 // fetchSyncItemMetadata fetches list metadata for upsertIDs in chunks and
 // appends the mapped changes to out. A message that vanished becomes a removal.
-// Sync remembers each item's ChangeKey for later writes; a search reads the
+// Sync remembers each item's ChangeKey for later writes. A search reads the
 // same metadata with remember false, so it leaves no session state behind.
 func (p *Provider) fetchSyncItemMetadata(
 	ctx context.Context,

@@ -35,9 +35,8 @@ type mimeComposeParams struct {
 	IsHTML bool
 }
 
-// MimeMessageDraft is an explicit RFC 5322 plain-text submission supporting
-// To, Cc, and Bcc recipients (where Bcc is transmitted via EWS BccRecipients
-// and omitted from MIME headers) as well as SendAndSaveCopy vs SendOnly.
+// MimeMessageDraft is a plain-text RFC 5322 submission. Bcc is sent through EWS
+// BccRecipients and left out of the MIME headers.
 type MimeMessageDraft struct {
 	To       []string
 	Cc       []string
@@ -47,8 +46,6 @@ type MimeMessageDraft struct {
 	SaveCopy bool
 }
 
-// SendMimeMessage sends an RFC 5322 plain-text message with explicit To/Cc/Bcc
-// recipients using CreateItem (SendAndSaveCopy or SendOnly).
 func (p *Provider) SendMimeMessage(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -94,7 +91,6 @@ func (*Provider) VerifiedSenders(context.Context, domainshared.AccountID) ([]dom
 	return nil, appshared.ErrUnsupportedOperation
 }
 
-// SendMail implements [appmail.MailProvider].
 func (p *Provider) SendMail(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -130,7 +126,6 @@ func (p *Provider) SendMail(
 	return err
 }
 
-// ReplyToMessage implements [appmail.MailProvider].
 func (p *Provider) ReplyToMessage(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -260,7 +255,6 @@ func (p *Provider) ReadReplyContext(
 	return domainmail.NewReplyContext(addressing, hasAttachments || !known), nil
 }
 
-// CreateReplyAllDraft implements [appmail.MailProvider].
 func (p *Provider) CreateReplyAllDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -310,7 +304,6 @@ func (p *Provider) SetReplyAllDraftRecipients(
 	return nil
 }
 
-// CreateForwardDraft implements [appmail.MailProvider].
 func (p *Provider) CreateForwardDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -346,7 +339,6 @@ func (p *Provider) CreateForwardDraft(
 	})
 }
 
-// SendDraft implements [appmail.MailProvider].
 func (p *Provider) SendDraft(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -530,13 +522,13 @@ func (p *Provider) formatRecipientList(ctx context.Context, session *accountSess
 	return strings.Join(parts, ", ")
 }
 
-// buildComposeMIME builds the RFC 5322 message CreateItem submits as MimeContent.
+// buildComposeMIME builds the RFC 5322 message CreateItem submits as
+// MimeContent.
 //
-// A plain-text message is one text/plain part, or multipart/mixed with the
-// text and each attachment. An HTML message (params.IsHTML)
-// carries both bodies as multipart/alternative, plain text first, and nests
-// that inside multipart/mixed when there are attachments. Every text part is
-// UTF-8 in base64.
+// A plain-text message is one text/plain part, or multipart/mixed with the text
+// and each attachment. An HTML message carries both bodies as
+// multipart/alternative, plain text first, nested inside multipart/mixed when
+// there are attachments. Every text part is UTF-8 in base64.
 func buildComposeMIME(params mimeComposeParams, attachments []domainmail.OutgoingAttachment) []byte {
 	var b bytes.Buffer
 	writeComposeHeaders(&b, params)
@@ -603,15 +595,13 @@ func newMIMEBoundary(prefix string) string {
 	return prefix + strings.ReplaceAll(domainshared.NewRandomUUID().String(), "-", "")
 }
 
-// writeTextPartHeaders ends a header block with a UTF-8 base64 text part.
 func writeTextPartHeaders(b *bytes.Buffer, mediaType string) {
 	b.WriteString("Content-Type: " + mediaType + "; charset=utf-8\r\n")
 	b.WriteString("Content-Transfer-Encoding: base64\r\n")
 	b.WriteString("\r\n")
 }
 
-// writeAlternativeParts writes the text/plain part, then the text/html part,
-// then the closing delimiter: the plain part first, so a client that renders
+// writeAlternativeParts writes the plain part first, so a client that renders
 // the last part it understands shows the HTML.
 func writeAlternativeParts(b *bytes.Buffer, boundary string, params mimeComposeParams) {
 	b.WriteString("--" + boundary + "\r\n")
@@ -709,8 +699,8 @@ func buildReferencesHeader(existing, msgID string) string {
 	}
 }
 
-// htmlToPlainText extracts readable plain text from untrusted HTML for
-// ReadForwardSourceText without requiring external HTML parsers.
+// htmlToPlainText extracts readable text from untrusted HTML without an external
+// HTML parser.
 func htmlToPlainText(raw string) string {
 	var out strings.Builder
 	var inTag, skipContent bool

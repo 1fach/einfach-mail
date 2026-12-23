@@ -75,7 +75,6 @@ func ok(srv func() *syntheticEWS, body string) func(string) (int, string) {
 	return func(string) (int, string) { return http.StatusOK, srv().envelope(body) }
 }
 
-// itemMessage wraps one item in a successful response message of the given action.
 func itemMessage(action, item string) string {
 	return `<m:` + action + `Response><m:ResponseMessages><m:` + action + `ResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>` +
 		`<m:Items>` + item + `</m:Items></m:` + action + `ResponseMessage></m:ResponseMessages></m:` + action + `Response>`

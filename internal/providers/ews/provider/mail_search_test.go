@@ -35,8 +35,8 @@ var (
 	queryElement = regexp.MustCompile(`(?s)<QueryString>(.*?)</QueryString>`)
 )
 
-// searchEnv is one synthetic Exchange server that answers FindItem and the
-// metadata GetItem of a search, and records what the provider sent.
+// searchEnv is one synthetic Exchange server for the FindItem and metadata
+// GetItem of a search. It records what the provider sent.
 type searchEnv struct {
 	srv      *syntheticEWS
 	prov     *provider.Provider
@@ -47,7 +47,6 @@ type searchEnv struct {
 	finds []string
 }
 
-// findBodies returns the SOAP body of every FindItem the server received.
 func (e *searchEnv) findBodies() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -62,7 +61,6 @@ func (e *searchEnv) actions() []string {
 	return out
 }
 
-// searchServer scripts the synthetic server of one test.
 type searchServer struct {
 	// find answers the nth FindItem (1-based).
 	find func(n int, body string) (int, string)
@@ -70,7 +68,7 @@ type searchServer struct {
 	// GetItemResponseMessage. Nil answers a synthetic message whose ChangeKey
 	// differs from the one a sync would have seen.
 	metadata func(id string) string
-	// other answers every other action first; handled false falls through to
+	// other answers every other action first. A false handled falls through to
 	// the default bootstrap handler.
 	other func(action, body string) (status int, response string, handled bool)
 }
@@ -128,7 +126,6 @@ func newSearchEnv(t *testing.T, prof serverProfile, script searchServer) *search
 	return env
 }
 
-// findPage builds a FindItemResponse of Message items with the given ids.
 func findPage(srv *syntheticEWS, offset int, last bool, ids ...string) (int, string) {
 	var items strings.Builder
 	for _, id := range ids {
@@ -156,7 +153,6 @@ func noSearchCursor() domainshared.Option[appmail.SearchCursor] {
 	return domainshared.None[appmail.SearchCursor]()
 }
 
-// queryText decodes the AQS text a FindItem body carries.
 func queryText(t *testing.T, body string) string {
 	t.Helper()
 	m := queryElement.FindStringSubmatch(body)
@@ -335,7 +331,7 @@ func TestEWSSearchRequestsEachFoundIDOnce(t *testing.T) {
 	}
 }
 
-// The cursor is the next offset and carries no query text; the query is sent
+// The cursor is the next offset and carries no query text. The query is sent
 // again with it.
 func TestEWSSearchPagesByTheNextOffset(t *testing.T) {
 	t.Parallel()
@@ -384,7 +380,6 @@ func TestEWSSearchPagesByTheNextOffset(t *testing.T) {
 	}
 }
 
-// A cursor from elsewhere is refused before anything is sent.
 func TestEWSSearchRefusesAForeignOrMalformedCursor(t *testing.T) {
 	t.Parallel()
 	var env *searchEnv
@@ -581,8 +576,6 @@ func TestEWSSearchHitMergesWithTheCachedRowSyncStored(t *testing.T) {
 	if got := page.Hits[0].Message.ID(); got != cached[0].Message.ID() {
 		t.Fatalf("search hit id %q differs from the id sync stored, %q", got, cached[0].Message.ID())
 	}
-	// Sync remembered the ChangeKey it saw, and the search, which saw another,
-	// did not replace it.
 	if got := env.prov.RememberedChangeKey(storedID); got != "sync-ck" {
 		t.Errorf("remembered ChangeKey = %q after a search, want the sync one", got)
 	}
@@ -680,8 +673,8 @@ func TestEWSSearchStopsWhenTheContextIsCancelled(t *testing.T) {
 	}
 }
 
-// TestEWSSearchLeavesNoQueryTextInLogsOrErrors runs every EWS search path with
-// a canary query. It is not parallel: it swaps the process-wide loggers.
+// TestEWSSearchLeavesNoQueryTextInLogsOrErrors is not parallel because it swaps
+// the process-wide loggers.
 func TestEWSSearchLeavesNoQueryTextInLogsOrErrors(t *testing.T) {
 	const canary = "canary-7f3a-ews-query"
 	var logs bytes.Buffer

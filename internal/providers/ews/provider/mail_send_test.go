@@ -110,14 +110,12 @@ func TestMailSend_SendReplyReplyAllForwardAndBcc(t *testing.T) {
 	srcID, _ := domainshared.NewMessageID("src-1")
 	source := domainmail.NewReplySource(inbox, srcID)
 
-	// 1. SendMail
 	rec, _ := domainmail.ParseRecipient("bob@example.test")
 	subj, _ := domainmail.ParseSubject("Hello")
 	if err := prov.SendMail(t.Context(), accountID, domainmail.NewDraft(rec, subj, "Body text")); err != nil {
 		t.Fatalf("SendMail err = %v", err)
 	}
 
-	// 2. SendMimeMessage with Bcc + SendOnly
 	if err := prov.SendMimeMessage(t.Context(), accountID, provider.MimeMessageDraft{
 		To:      []string{"bob@example.test"},
 		Bcc:     []string{"bcc@example.test"},
@@ -134,7 +132,6 @@ func TestMailSend_SendReplyReplyAllForwardAndBcc(t *testing.T) {
 		t.Fatalf("BCC/SendOnly check failed: hasBcc=%v hasSendOnly=%v mime=%q", hasBcc, hasSendOnly, mimeSnapshot)
 	}
 
-	// 3. ReplyToMessage
 	if err := prov.ReplyToMessage(t.Context(), accountID, domainmail.NewReplyDraft(source, "Thanks!")); err != nil {
 		t.Fatalf("ReplyToMessage err = %v", err)
 	}
@@ -145,7 +142,6 @@ func TestMailSend_SendReplyReplyAllForwardAndBcc(t *testing.T) {
 		t.Fatalf("unexpected reply MIME:\n%s", replyMIME)
 	}
 
-	// 4. ReadForwardSourceText + CreateForwardDraft + CreateReplyAllDraft + SendDraft
 	srcText, err := prov.ReadForwardSourceText(t.Context(), accountID, source)
 	if err != nil {
 		t.Fatalf("ReadForwardSourceText err = %v", err)

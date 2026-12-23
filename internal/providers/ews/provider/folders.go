@@ -33,7 +33,6 @@ var coreWellKnownKinds = []struct {
 	{distID: "junkemail", kind: domainmail.FolderKindJunkEmail},
 }
 
-// MailCapabilities implements [appmail.MailProvider].
 func (p *Provider) MailCapabilities(
 	_ context.Context,
 	accountID domainshared.AccountID,
@@ -45,8 +44,8 @@ func (p *Provider) MailCapabilities(
 	return CapabilitiesForVersion(session.ews.Version()).Mail(), nil
 }
 
-// FolderDelta implements [appmail.MailProvider]. Exchange Web Services has no
-// folder hierarchy delta this client uses, so every sync lists the folders.
+// FolderDelta lists every folder on each sync because this client uses no EWS
+// folder hierarchy delta.
 func (p *Provider) FolderDelta(
 	context.Context,
 	domainshared.AccountID,
@@ -55,8 +54,8 @@ func (p *Provider) FolderDelta(
 	return domainmail.FolderDeltaRound{}, appshared.ErrUnsupportedOperation
 }
 
-// FolderUnreadCount implements [appmail.MailProvider]. A folder listing reports
-// every unread count, so no single-folder read exists.
+// FolderUnreadCount has no single-folder read because a folder listing already
+// reports every unread count.
 func (p *Provider) FolderUnreadCount(
 	context.Context,
 	domainmail.FolderReference,
@@ -64,7 +63,6 @@ func (p *Provider) FolderUnreadCount(
 	return domainshared.None[domainmail.UnreadCount](), appshared.ErrUnsupportedOperation
 }
 
-// ListFolders implements [appmail.MailProvider].
 func (p *Provider) ListFolders(ctx context.Context, accountID domainshared.AccountID) ([]domainmail.Folder, error) {
 	session, err := p.requireSession(accountID)
 	if err != nil {
@@ -92,7 +90,6 @@ func (p *Provider) ListFolders(ctx context.Context, accountID domainshared.Accou
 	return out, nil
 }
 
-// FreshFolderHierarchy implements [appmail.MailProvider].
 func (p *Provider) FreshFolderHierarchy(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -137,7 +134,6 @@ func (p *Provider) FreshFolderHierarchy(
 	return snapshot, nil
 }
 
-// CreateFolder implements [appmail.MailProvider].
 func (p *Provider) CreateFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -182,7 +178,6 @@ func (p *Provider) CreateFolder(
 	return domainmail.NewFolderReference(accountID, fid), nil
 }
 
-// RenameFolder implements [appmail.MailProvider].
 func (p *Provider) RenameFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -268,7 +263,6 @@ func (p *Provider) tryUpdateFolderName(
 	return updated, nil
 }
 
-// MoveFolder implements [appmail.MailProvider].
 func (p *Provider) MoveFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -340,7 +334,6 @@ func (p *Provider) DeleteFolder(
 	return nil
 }
 
-// WellKnownFolder implements [appmail.MailProvider].
 func (p *Provider) WellKnownFolder(
 	ctx context.Context,
 	accountID domainshared.AccountID,
@@ -396,7 +389,7 @@ func (p *Provider) WellKnownFolder(
 }
 
 // FolderKinds implements [appmail.MailProvider]. Batch 1 queries Exchange 2007
-// SP1-safe core folder IDs; Batch 2 probes "archive" in a strictly isolated
+// SP1-safe core folder IDs. Batch 2 probes "archive" in a strictly isolated
 // request so schema/not-found errors on older servers never break Batch 1.
 func (p *Provider) FolderKinds(
 	ctx context.Context,
@@ -742,7 +735,7 @@ func isStaleFolderKeyError(err error) bool {
 
 // mapFolderWriteError maps a transport or SOAP failure of a folder write.
 // Anything that may follow a request the server received is an unknown
-// outcome; a version refusal, which happens before any bytes exist, is not.
+// outcome. A version refusal, which happens before any bytes exist, is not.
 func mapFolderWriteError(err error) error {
 	if isUncertainEWSWriteError(err) {
 		return fmt.Errorf("%w: %w", appmail.ErrFolderWriteOutcomeUnknown, err)

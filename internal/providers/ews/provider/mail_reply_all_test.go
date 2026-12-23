@@ -176,7 +176,7 @@ func TestMailSend_ReadReplyContextFailsClosedOnUnknownAttachments(t *testing.T) 
 
 func TestMailSend_CreateReplyAllDraftUsesExactlyTheGivenRecipients(t *testing.T) {
 	t.Parallel()
-	// The source names other people; only the shown set may be addressed.
+	// The source names other people. Only the shown set may be addressed.
 	f := newReplyAllFixture(t, replyAllSource("bob@example.test", "", []string{"alice@example.test", "mallory@example.test"}, []string{"eve@example.test"}, false))
 	recipients, err := domainmail.NewReplyAllRecipients(parseRecipients(t, "bob@example.test", "carol@example.test"), parseRecipients(t, "dave@example.test"))
 	if err != nil {

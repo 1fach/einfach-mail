@@ -129,7 +129,6 @@ func TestMailSync_TwoStepDraftsReportsMeetingsAndEXResolution(t *testing.T) {
 				t.Fatalf("expected 6 changes, got %d", len(changes))
 			}
 
-			// Verify Draft fallback timestamp, EX->SMTP resolution, and 0x1090 flag.
 			draftPatch, isUpsert := changes[2].Upsert()
 			if !isUpsert {
 				t.Fatal("expected draft upsert")
@@ -169,7 +168,7 @@ func TestMailSync_TwoStepDraftsReportsMeetingsAndEXResolution(t *testing.T) {
 				t.Fatalf("NDR From = %q, %v", ndrFrom.Address(), ok)
 			}
 
-			// Next call gets ErrorInvalidSyncStateData -> Reset -> full resync succeeds.
+			// The next call gets ErrorInvalidSyncStateData, which forces a full resync.
 			resetResp, err := prov.MessageDeltaPage(t.Context(), inboxRef, domainshared.Some(page.Progress().Link()))
 			if err != nil {
 				t.Fatalf("reset call err = %v", err)

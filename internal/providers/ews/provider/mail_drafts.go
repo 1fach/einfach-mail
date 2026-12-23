@@ -245,14 +245,11 @@ func (p *Provider) SendSavedDraft(
 	return nil
 }
 
-// readDraftResult is a draft read for editing and the operation tag it carries.
 type readDraftResult struct {
 	draft domainmail.VersionedServerDraft
 	tag   domainshared.Option[string]
 }
 
-// errDraftChanged and errDraftNotEditable mark a read result the callers map to the
-// application errors of the same names.
 var (
 	errDraftChanged     = errors.New("ews draft changed")
 	errDraftNotEditable = errors.New("ews draft is not editable")
@@ -367,7 +364,6 @@ func strictMailboxes(list []wire.Mailbox) ([]domainmail.Recipient, bool) {
 	return out, true
 }
 
-// preflightDraft reads the draft and refuses when its change key is not the held one.
 func preflightDraft(
 	ctx context.Context,
 	session *accountSession,
@@ -384,7 +380,6 @@ func preflightDraft(
 	return nil
 }
 
-// singleWrittenItem returns the item a CreateItem or UpdateItem response holds.
 func singleWrittenItem(resp wire.ItemResponse, unknown, rejected error) (wire.ItemID, error) {
 	msg, err := resp.Messages.Single()
 	if err != nil {
@@ -511,7 +506,6 @@ func isUncertainEWSWriteError(err error) bool {
 	return false
 }
 
-// mapDraftReadError maps a read of a draft, including the fail-closed decode results.
 func mapDraftReadError(err error) error {
 	switch {
 	case errors.Is(err, errDraftNotEditable):

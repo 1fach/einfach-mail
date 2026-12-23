@@ -17,9 +17,8 @@ import (
 
 const unreadQueryPageSize = 100
 
-// SetMessageInferenceClassification implements [appmail.MailProvider]. Focused
-// and Other is a Microsoft Graph feature, so EWS never offers it and a call is
-// refused without any request.
+// SetMessageInferenceClassification is refused without any request because
+// Focused and Other is a Microsoft Graph feature.
 func (p *Provider) SetMessageInferenceClassification(
 	context.Context,
 	domainmail.FolderReference,
@@ -29,8 +28,6 @@ func (p *Provider) SetMessageInferenceClassification(
 	return 0, appshared.ErrUnsupportedOperation
 }
 
-// SetSenderInferenceClassificationOverride implements [appmail.MailProvider].
-// It is refused for the same reason as SetMessageInferenceClassification.
 func (p *Provider) SetSenderInferenceClassificationOverride(
 	context.Context,
 	domainshared.AccountID,
@@ -39,9 +36,8 @@ func (p *Provider) SetSenderInferenceClassificationOverride(
 	return 0, appshared.ErrUnsupportedOperation
 }
 
-// ListMasterCategories implements [appmail.MailProvider]. Categories are a
-// Microsoft Graph feature, so EWS never offers them and a call is refused
-// without any request.
+// ListMasterCategories is refused without any request because categories are a
+// Microsoft Graph feature.
 func (p *Provider) ListMasterCategories(
 	context.Context,
 	domainshared.AccountID,
@@ -49,15 +45,12 @@ func (p *Provider) ListMasterCategories(
 	return nil, appshared.ErrUnsupportedOperation
 }
 
-// ListContacts implements [appmail.MailProvider]. Contacts sync is a Microsoft
-// Graph feature, so EWS never offers it and a call is refused without any
-// request.
+// ListContacts is refused without any request because contacts sync is a
+// Microsoft Graph feature.
 func (p *Provider) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
 	return nil, appshared.ErrUnsupportedOperation
 }
 
-// SetMessageCategories implements [appmail.MailProvider]. It is refused for the
-// same reason as ListMasterCategories.
 func (p *Provider) SetMessageCategories(
 	context.Context,
 	domainmail.FolderReference,
@@ -67,7 +60,6 @@ func (p *Provider) SetMessageCategories(
 	return nil, appshared.ErrUnsupportedOperation
 }
 
-// SetMessageReadState implements [appmail.MailProvider].
 func (p *Provider) SetMessageReadState(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -117,9 +109,9 @@ func (p *Provider) SetMessageReadState(
 	return requested, nil
 }
 
-// MarkFolderRead implements [appmail.MailProvider]. Uses MarkAllItemsAsRead on
-// Exchange 2013+ and falls back to paginated unread search + batched
-// UpdateItem (with SuppressReadReceipt pre-send when RN_PENDING) on < 2013.
+// MarkFolderRead uses MarkAllItemsAsRead on Exchange 2013+. Older servers get a
+// paged unread search and batched UpdateItem, sending SuppressReadReceipt first
+// when RN_PENDING.
 func (p *Provider) MarkFolderRead(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -359,7 +351,6 @@ func suppressReadReceiptsFor(
 	return nil
 }
 
-// SetMessageFollowUpFlagStatus implements [appmail.MailProvider].
 func (p *Provider) SetMessageFollowUpFlagStatus(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -403,7 +394,7 @@ func (p *Provider) SetMessageFollowUpFlagStatus(
 	return status, nil
 }
 
-// MoveMessage implements [appmail.MailProvider]. Never refuses for read-receipt risk.
+// MoveMessage never refuses for read-receipt risk.
 func (p *Provider) MoveMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -420,7 +411,6 @@ func (p *Provider) MoveMessage(
 	return p.transferMessage(ctx, session, messageID, destination.FolderID(), false)
 }
 
-// CopyMessage implements [appmail.MailProvider].
 func (p *Provider) CopyMessage(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -469,7 +459,7 @@ func (p *Provider) transferMessage(
 		return domainshared.MessageID{}, mapMessageUpdateResponseError(msgErr)
 	}
 	if len(msg.Items.Items) == 0 || msg.Items.Items[0].ItemID.ID == "" {
-		// Pre-2010 SP1 servers omit ReturnNewItemIds; returning the unknown
+		// Pre-2010 SP1 servers omit ReturnNewItemIds. Returning the unknown
 		// outcome signals MailWorkflow to require a destination sync.
 		return domainshared.MessageID{}, fmt.Errorf("transfer completed without returned item id: %w", unknownErr)
 	}
@@ -485,9 +475,8 @@ func (p *Provider) transferMessage(
 	return newID, nil
 }
 
-// SetJunkStatus implements [appmail.MailProvider]. Uses MarkAsJunk on Exchange
-// 2013+ and falls back to MoveItem on older servers. Never refuses for
-// read-receipt risk.
+// SetJunkStatus uses MarkAsJunk on Exchange 2013+ and MoveItem on older
+// servers. It never refuses for read-receipt risk.
 func (p *Provider) SetJunkStatus(
 	ctx context.Context,
 	source domainmail.FolderReference,
@@ -534,7 +523,7 @@ func (p *Provider) SetJunkStatus(
 }
 
 // EmptyFolder empties folder with EmptyFolder HardDelete, leaving its
-// subfolders alone. It is one request on Exchange 2010 and later; an older
+// subfolders alone. It is one request on Exchange 2010 and later. An older
 // server fails before any request is built. The request is sent once.
 func (p *Provider) EmptyFolder(
 	ctx context.Context,
@@ -562,12 +551,11 @@ func (p *Provider) EmptyFolder(
 	return appmail.FolderEmptiedReport(), nil
 }
 
-// EmptyFolderToDeletedItems moves the direct messages of folder to Deleted
-// Items with EmptyFolder DeleteType MoveToDeletedItems, leaving its subfolders
-// alone, so the user can recover them. It is one request on Exchange 2010 and
-// later; an older server fails before any request is built. The request is
-// sent once. Per docs/ews-design.md section 5 it makes no read-receipt check
-// and scans nothing first.
+// EmptyFolderToDeletedItems moves the folder's direct messages to Deleted Items
+// with EmptyFolder DeleteType MoveToDeletedItems, leaving its subfolders, so the
+// user can recover them. It is one request, sent once. A server older than
+// Exchange 2010 fails before any request is built. Per docs/ews-design.md
+// section 5 it makes no read-receipt check and scans nothing first.
 func (p *Provider) EmptyFolderToDeletedItems(
 	ctx context.Context,
 	folder domainmail.FolderReference,
