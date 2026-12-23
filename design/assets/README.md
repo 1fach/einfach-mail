@@ -11,6 +11,9 @@
 - composer formatting: bold, italic, underline, strikethrough, code, bulleted
   and numbered lists, quote and link, plus `check` for calendar checkboxes
 - feedback: `spinner`, the open arc for loading pills and in-place loading
+- attachment viewer: `eye` for the Preview menu item, `image` and `table`
+  for the image and CSV file tiles, `corners-out` for Actual size / Fit, and
+  `arrow-clockwise` for Rotate 90°
 
 They use a 256 viewBox with black strokes, so an Elyx `fill` tints them like
 the Phosphor glyphs. The caption glyphs use a 20 unit stroke, so they draw

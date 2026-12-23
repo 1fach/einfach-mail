@@ -31,7 +31,16 @@ a screen of its own.
   `settingsNotifications` (Private, Sender and subject, Off) and
   `settingsExperimental` (the translucent navigation pane switch).
 - `context-menus.elyx`: every right-click menu over the surface it opens
-  from.
+  from. `attachmentMenu` shows both attachment menus: a previewable file
+  (Preview first) and a PDF (no Preview item).
+- `attachment-viewer.elyx`: the attachment viewer over the dimmed Mail
+  workspace: `attachmentViewerImage` (a PNG in the Quick Look overlay),
+  `attachmentViewerPopout` (the same preview in its own 960×740 window),
+  `attachmentViewerMarkdown`, `attachmentViewerCode` (YAML in the read-only
+  editor), `attachmentViewerCsv` (a parsed table),
+  `attachmentViewerUnsupported` (a PDF on the download-only card),
+  `attachmentViewerLoading` and `attachmentViewerMismatch` (a `.png` whose
+  bytes are not a PNG).
 - `feedback-states.elyx`: `feedbackCatalog` (every status pill, both
   persistent banners and the in-place loader), `mailFeedbackToast` (a
   Folder moved pill bottom-center over Mail) and `mailFeedbackRecovery`

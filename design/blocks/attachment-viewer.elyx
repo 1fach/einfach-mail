@@ -1,0 +1,732 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/components/button.elyx" as buttons
+import "internal/ui/icons/assets/caret-left.svg" as previousGlyph
+import "internal/ui/icons/assets/caret-right.svg" as nextGlyph
+import "internal/ui/icons/assets/minus.svg" as zoomOutGlyph
+import "internal/ui/icons/assets/plus.svg" as zoomInGlyph
+import "internal/ui/icons/assets/x.svg" as closeGlyph
+import "internal/ui/icons/assets/file-text.svg" as fileGlyph
+import "design/assets/icons/download.svg" as saveGlyph
+import "design/assets/icons/open-external.svg" as popOutGlyph
+import "design/assets/icons/image.svg" as imageGlyph
+import "design/assets/icons/corners-out.svg" as fitGlyph
+import "design/assets/icons/arrow-clockwise.svg" as rotateGlyph
+
+// The viewer's 52 px header strip: the file on the left, format controls in
+// the middle, then the pager, Save as…, Pop out and × on the right. The
+// base shows an image; screens swap the tile tint, glyph and text per type.
+export viewerHeader = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 0px,
+  width: 1120px,
+  height: metrics.lengths.pane-header-height,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  fill: palette.colors.glass-toolbar,
+  border: {color: palette.colors.hairline, sides: .bottom},
+  padding: [0px, metrics.lengths.space-3, 0px, metrics.lengths.space-4],
+  children: [fileIdentity, viewerControls, viewerActions],
+
+  fileIdentity = frame {
+    width: 340px,
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    children: [fileTile, fileText],
+
+    fileTile = frame {
+      width: metrics.lengths.avatar-s,
+      height: metrics.lengths.avatar-s,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: palette.colors.info-soft,
+      corner-radius: metrics.lengths.radius-xs,
+      corner-smoothing: 0.6,
+      children: fileIcon,
+
+      fileIcon = asset {
+        width: metrics.lengths.icon-s,
+        height: metrics.lengths.icon-s,
+        fill: palette.colors.info,
+        contents: imageGlyph
+      }
+    }
+
+    fileText = frame {
+      layout: {stack: {direction: .column, item-gap: 1px}},
+      children: [fileName, fileMeta],
+
+      fileName = text {
+        fill: palette.colors.text-primary,
+        contents: "q4-latency-chart.png",
+        font-size: typo.typeScale.body,
+        font-style: "SemiBold"
+      }
+
+      fileMeta = text {
+        fill: palette.colors.text-subtle,
+        contents: "PNG · 248 KB · 1600×900",
+        font-size: typo.typeScale.caption
+      }
+    }
+  }
+
+  viewerControls = frame {
+    layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}}
+  }
+
+  viewerActions = frame {
+    width: 340px,
+    layout: {
+      stack: {
+        justify-content: .end,
+        align-items: .center,
+        item-gap: metrics.lengths.space-2
+      }
+    },
+    children: [pager, saveButton, windowAction, closeButton],
+
+    pager = frame : buttons.pillGroup {
+      overrides: [
+        remove(buttons.pillGroup.secondAction),
+        remove(buttons.pillGroup.secondDivider),
+        insert(pagerLabel, after = buttons.pillGroup.firstDivider)
+      ],
+
+      firstAction {
+        width: 28px,
+
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: previousGlyph
+        }
+      }
+
+      pagerLabel = frame {
+        height: 28px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        padding: [0px, metrics.lengths.space-2],
+        children: pagerText,
+
+        pagerText = text {
+          fill: palette.colors.text-primary,
+          contents: "1 / 4",
+          font-size: 13,
+          font-style: "Medium"
+        }
+      }
+
+      thirdAction {
+        width: 28px,
+
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: nextGlyph
+        }
+      }
+    }
+
+    saveButton = frame : buttons.button {
+      glyph {
+        contents: saveGlyph
+      }
+
+      label {
+        contents: "Save as…"
+      }
+    }
+
+    windowAction = frame : buttons.pillGroup {
+      overrides: [
+        remove(buttons.pillGroup.thirdAction),
+        remove(buttons.pillGroup.secondAction),
+        remove(buttons.pillGroup.firstDivider),
+        remove(buttons.pillGroup.secondDivider)
+      ],
+
+      firstAction {
+        width: 28px,
+
+        glyph {
+          width: 16px,
+          height: 16px,
+          contents: popOutGlyph
+        }
+      }
+    }
+
+    closeButton = frame {
+      width: 28px,
+      height: 28px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: palette.colors.hover,
+      corner-radius: metrics.lengths.radius-pill,
+      children: closeIcon,
+
+      closeIcon = asset {
+        width: metrics.lengths.icon-s,
+        height: metrics.lengths.icon-s,
+        fill: palette.colors.text-muted,
+        contents: closeGlyph
+      }
+    }
+  }
+}
+
+// Image controls for the header's middle slot: zoom out, the zoom level,
+// zoom in, then Actual size / Fit and Rotate 90°.
+export imageZoomControls = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 120px,
+  layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+  children: [zoomGroup, viewGroup],
+
+  zoomGroup = frame : buttons.pillGroup {
+    overrides: [
+      remove(buttons.pillGroup.secondAction),
+      insert(zoomLevel, after = buttons.pillGroup.firstDivider)
+    ],
+
+    firstAction {
+      width: 28px,
+
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: zoomOutGlyph
+      }
+    }
+
+    zoomLevel = frame {
+      width: 44px,
+      height: 28px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: zoomText,
+
+      zoomText = text {
+        fill: palette.colors.text-primary,
+        contents: "Fit",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+
+    thirdAction {
+      width: 28px,
+
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: zoomInGlyph
+      }
+    }
+  }
+
+  viewGroup = frame : buttons.pillGroup {
+    overrides: [
+      remove(buttons.pillGroup.thirdAction),
+      remove(buttons.pillGroup.secondDivider)
+    ],
+
+    firstAction {
+      width: 32px,
+
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: fitGlyph
+      }
+    }
+
+    secondAction {
+      width: 32px,
+
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: rotateGlyph
+      }
+    }
+  }
+}
+
+// Calm state for a file the app does not preview: the file again, one
+// neutral sentence and Save as…. Nothing is downloaded until Save as….
+export unsupportedFallback = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 200px,
+  width: 480px,
+  layout: {
+    stack: {
+      direction: .column,
+      align-items: .center,
+      item-gap: metrics.lengths.space-3
+    }
+  },
+  children: [fallbackTile, fallbackText, fallbackMessage, fallbackAction],
+
+  fallbackTile = frame {
+    width: 48px,
+    height: 48px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.danger-soft,
+    corner-radius: metrics.lengths.radius-m,
+    corner-smoothing: 0.6,
+    children: fallbackIcon,
+
+    fallbackIcon = asset {
+      width: 24px,
+      height: 24px,
+      fill: palette.colors.danger,
+      contents: fileGlyph
+    }
+  }
+
+  fallbackText = frame {
+    layout: {
+      stack: {direction: .column, align-items: .center, item-gap: 2px}
+    },
+    children: [fallbackName, fallbackMeta],
+
+    fallbackName = text {
+      fill: palette.colors.text-primary,
+      contents: "Q4-plan.pdf",
+      font-size: typo.typeScale.body-large,
+      font-style: "SemiBold"
+    }
+
+    fallbackMeta = text {
+      fill: palette.colors.text-subtle,
+      contents: "PDF · 248 KB",
+      font-size: 13
+    }
+  }
+
+  fallbackMessage = text {
+    fill: palette.colors.text-muted,
+    align: .center,
+    contents: "PDF files aren't previewed in the app.",
+    font-size: typo.typeScale.body
+  }
+
+  fallbackAction = frame : buttons.primaryButton {
+    glyph {
+      contents: saveGlyph
+    }
+
+    label {
+      contents: "Save as…"
+    }
+  }
+}
+
+// Sunken stage for a decoded image, centered and scaled to fit. The bitmap
+// stands in for the decoded PNG: a synthetic Q4 latency chart drawn with
+// fixed colors, because a picture looks the same in either appearance.
+export imageStage = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 440px,
+  width: 1120px,
+  height: 688px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.surface-sunken,
+  children: bitmap,
+
+  bitmap = frame {
+    width: 864px,
+    height: 486px,
+    layout: {stack: {direction: .column, item-gap: 14px}},
+    fill: .white,
+    shadow: [
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-key,
+          offset: point(0px, 8px),
+          blur-radius: 24px
+        }
+      },
+      {
+        drop-shadow: {
+          color: palette.colors.shadow-ambient,
+          offset: point(0px, 1px),
+          blur-radius: 3px
+        }
+      }
+    ],
+    padding: [28px, 36px, 24px],
+    children: [chartHeading, chartBody, chartAxis],
+
+    chartHeading = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .end}},
+      children: [chartTitles, chartLegend],
+
+      chartTitles = frame {
+        layout: {stack: {direction: .column, item-gap: 2px}},
+        children: [chartTitle, chartSubtitle],
+
+        chartTitle = text {
+          fill: #17181b,
+          contents: "API p95 latency, Q4",
+          font-size: 18,
+          font-style: "SemiBold"
+        }
+
+        chartSubtitle = text {
+          fill: #5f636b,
+          contents: "Weekly, milliseconds",
+          font-size: 12
+        }
+      }
+
+      chartLegend = frame {
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        children: [legendLatency, legendTarget],
+
+        legendLatency = frame {
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          children: [latencySwatch, latencyLabel],
+
+          latencySwatch = frame {
+            width: 10px,
+            height: 10px,
+            fill: #1f6be0,
+            corner-radius: 2px
+          }
+
+          latencyLabel = text {
+            fill: #43464d,
+            contents: "p95",
+            font-size: 12
+          }
+        }
+
+        legendTarget = frame {
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          children: [targetSwatch, targetLabel],
+
+          targetSwatch = frame {
+            width: 14px,
+            height: 2px,
+            fill: #c2410c
+          }
+
+          targetLabel = text {
+            fill: #43464d,
+            contents: "Target 250 ms",
+            font-size: 12
+          }
+        }
+      }
+    }
+
+    chartBody = frame {
+      width: 100%,
+      height: 340px,
+      layout: {stack: {item-gap: 10px}},
+      children: [yAxis, plot],
+
+      yAxis = frame {
+        width: 32px,
+        height: 100%,
+        layout: {
+          stack: {
+            direction: .column,
+            justify-content: .space-between,
+            align-items: .end
+          }
+        },
+        children: [yTop, yUpper, yLower, yBottom],
+
+        yTop = text {
+          fill: #5f636b,
+          contents: "400",
+          font-size: 11
+        }
+
+        yUpper = text {
+          fill: #5f636b,
+          contents: "300",
+          font-size: 11
+        }
+
+        yLower = text {
+          fill: #5f636b,
+          contents: "200",
+          font-size: 11
+        }
+
+        yBottom = text {
+          fill: #5f636b,
+          contents: "100",
+          font-size: 11
+        }
+      }
+
+      plot = frame {
+        width: 750px,
+        height: 100%,
+        layout: {
+          stack: {justify-content: .space-between, align-items: .end}
+        },
+        border: {color: #c4c8cf, sides: .bottom},
+        padding: [0px, 14px],
+        children: [
+          gridTop,
+          gridUpper,
+          gridLower,
+          targetLine,
+          week1,
+          week2,
+          week3,
+          week4,
+          week5,
+          week6,
+          week7,
+          week8,
+          week9,
+          week10,
+          week11,
+          week12,
+          week13
+        ],
+
+        gridTop = frame {
+          left: 0px,
+          top: 7px,
+          right: 0px,
+          height: 1px,
+          ignore-stack: .true,
+          fill: #e6e8ec
+        }
+
+        gridUpper = frame {
+          left: 0px,
+          top: 115px,
+          right: 0px,
+          height: 1px,
+          ignore-stack: .true,
+          fill: #e6e8ec
+        }
+
+        gridLower = frame {
+          left: 0px,
+          top: 224px,
+          right: 0px,
+          height: 1px,
+          ignore-stack: .true,
+          fill: #e6e8ec
+        }
+
+        targetLine = frame {
+          left: 0px,
+          top: 169px,
+          right: 0px,
+          height: 2px,
+          ignore-stack: .true,
+          fill: #c2410c
+        }
+
+        week1 = frame {
+          width: 34px,
+          height: 236px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week2 = frame {
+          width: 34px,
+          height: 252px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week3 = frame {
+          width: 34px,
+          height: 228px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week4 = frame {
+          width: 34px,
+          height: 214px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week5 = frame {
+          width: 34px,
+          height: 196px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week6 = frame {
+          width: 34px,
+          height: 204px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week7 = frame {
+          width: 34px,
+          height: 182px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week8 = frame {
+          width: 34px,
+          height: 166px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week9 = frame {
+          width: 34px,
+          height: 158px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week10 = frame {
+          width: 34px,
+          height: 150px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week11 = frame {
+          width: 34px,
+          height: 162px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week12 = frame {
+          width: 34px,
+          height: 144px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+
+        week13 = frame {
+          width: 34px,
+          height: 138px,
+          fill: #1f6be0,
+          corner-radius: [4px, 4px, 0px, 0px]
+        }
+      }
+    }
+
+    chartAxis = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between}},
+      padding: [0px, 14px, 0px, 56px],
+      children: [axisOct, axisNov, axisDec],
+
+      axisOct = text {
+        fill: #5f636b,
+        contents: "Oct",
+        font-size: 11
+      }
+
+      axisNov = text {
+        fill: #5f636b,
+        contents: "Nov",
+        font-size: 11
+      }
+
+      axisDec = text {
+        fill: #5f636b,
+        contents: "Dec",
+        font-size: 11
+      }
+    }
+  }
+}
+
+// The viewer without window chrome: header strip over the viewport. The
+// dialog wraps it in glass; the popped-out window shows it edge to edge.
+// Screens insert their content into `viewport`.
+export attachmentViewer = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 1200px,
+  width: 1120px,
+  height: 740px,
+  layout: {stack: {direction: .column}},
+  children: [header, viewport],
+
+  header = frame : viewerHeader {
+    width: 100%
+  }
+
+  viewport = frame {
+    width: 100%,
+    height: 688px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: palette.colors.surface-sunken,
+    overflow: .clip
+  }
+}
+
+// The Quick Look dialog: the viewer in frosted glass with the same radius
+// and layered shadow as the Settings dialog.
+export attachmentViewerDialog = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 1300px,
+  top: 1200px,
+  width: 1120px,
+  height: 740px,
+  layout: {stack: {direction: .column}},
+  fill: palette.colors.glass-modal,
+  border: palette.colors.hairline-strong,
+  shadow: [
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-key,
+        offset: point(0px, 12px),
+        blur-radius: 32px
+      }
+    },
+    {
+      drop-shadow: {
+        color: palette.colors.shadow-ambient,
+        offset: point(0px, 2px),
+        blur-radius: 8px
+      }
+    }
+  ],
+  filter: {type: .background-blur, radius: 30px, saturation: 1.4},
+  corner-radius: metrics.lengths.radius-l,
+  corner-smoothing: 0.6,
+  overflow: .clip,
+  children: viewer,
+
+  viewer = frame : attachmentViewer {
+    width: 100%,
+    height: 100%
+  }
+}
+
+// The modal layer: a scrim over the window body, below the 44 px title bar,
+// with the dialog centered. Screens insert it over `shell.windowShell` at
+// top 44 px so window drag and the caption buttons stay live.
+export attachmentViewerOverlay = frame {
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 2040px,
+  width: metrics.lengths.window-width,
+  height: 856px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: palette.colors.scrim,
+  children: dialog,
+
+  dialog = frame : attachmentViewerDialog {}
+}

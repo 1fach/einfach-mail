@@ -1,0 +1,3155 @@
+import "design/tokens/colors.elyx" as palette
+import "design/tokens/lengths.elyx" as metrics
+import "design/tokens/typography.elyx" as typo
+import "design/blocks/window-shell.elyx" as shell
+import "design/components/button.elyx" as buttons
+import "design/blocks/reading-pane.elyx" as readers
+import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/magnifying-glass.svg" as findGlyph
+import "internal/ui/icons/assets/shield-warning.svg" as mismatchGlyph
+import "internal/ui/icons/assets/file-text.svg" as fileGlyph
+import "design/blocks/attachment-viewer.elyx" as viewers
+import "design/assets/icons/image.svg" as imageGlyph
+import "design/components/feedback.elyx" as feedback
+import "design/components/link-preview.elyx" as links
+import "design/screens/mail.elyx" as mail
+import "design/assets/icons/dock-in.svg" as dockGlyph
+import "internal/ui/icons/assets/code.svg" as codeGlyph
+import "design/assets/icons/table.svg" as tableGlyph
+
+export attachmentViewerImage = frame : mail.mailWorkspace {
+  doc: "A PNG attachment, the first of four, previewed in the Quick Look overlay over Mail.",
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 0px,
+  top: 0px,
+  overrides: [insert(viewerOverlay, after = shell.windowShell.body)],
+
+  body {
+    rail {
+      destinations {
+        mailItem {
+          doc: .nil
+        }
+      }
+    }
+
+    messageList {
+      listHeader {
+        sidebarToggle {
+          doc: .nil
+        }
+
+        syncButton {
+          doc: .nil
+        }
+      }
+    }
+
+    readingPane {
+      readingCard {
+        overrides: [
+          insert(
+            attachmentStrip,
+            after = readers.readingPane.readingCard.attachment
+          )
+        ],
+
+        attachment {
+          display: .none
+        }
+      }
+    }
+  }
+
+  attachmentStrip = frame {
+    doc: "Chips tinted by type. A click on any chip opens the viewer. A file the app cannot preview opens on its download-only card.",
+    width: 100%,
+    layout: {stack: {item-gap: metrics.lengths.space-2}},
+    children: [chartChip, notesChip, budgetChip, planChip],
+
+    chartChip = frame : controls.attachmentChip {
+      border[0].color: palette.colors.accent,
+      fill[0].color: palette.colors.selected,
+
+      fileTile {
+        fill[0].color: palette.colors.info-soft,
+
+        fileIcon {
+          fill[0].color: palette.colors.info,
+          contents: imageGlyph
+        }
+      }
+
+      fileText {
+        fileName {
+          contents: "q4-latency-chart.png"
+        }
+
+        fileMeta {
+          contents: "PNG · 248 KB"
+        }
+      }
+    }
+
+    notesChip = frame : controls.attachmentChip {
+      fileTile {
+        fill[0].color: palette.colors.calendar-team-soft,
+
+        fileIcon {
+          fill[0].color: palette.colors.calendar-team,
+          contents: fileGlyph
+        }
+      }
+
+      fileText {
+        fileName {
+          contents: "release-notes.md"
+        }
+
+        fileMeta {
+          contents: "Markdown · 14.2 KB"
+        }
+      }
+    }
+
+    budgetChip = frame : controls.attachmentChip {
+      fileTile {
+        fill[0].color: palette.colors.success-soft,
+
+        fileIcon {
+          fill[0].color: palette.colors.success,
+          contents: tableGlyph
+        }
+      }
+
+      fileText {
+        fileName {
+          contents: "budget-q4.csv"
+        }
+
+        fileMeta {
+          contents: "CSV · 18.4 KB"
+        }
+      }
+    }
+
+    planChip = frame : controls.attachmentChip {}
+  }
+
+  viewerOverlay = frame : viewers.attachmentViewerOverlay {
+    doc: "Opens centered at 1120×740 below the title bar, so window drag and the caption buttons stay live. Drag the header to move it, drag an edge to resize it. Esc, a click on the scrim or × closes it. Bytes stay in memory only and are dropped on close.",
+    left: 0px,
+    top: 44px,
+    ignore-stack: .true,
+
+    dialog {
+      viewer {
+        header {
+          viewerControls {
+            overrides: [insert(zoomControls, after = .nil)]
+          }
+
+          viewerActions {
+            pager {
+              doc: "Shown only with two or more attachments. Previous and Next (tooltips) or ← and → step through them. An unsupported file keeps the viewer open on its fallback card."
+            }
+
+            saveButton {
+              doc: "Save as… checks the open policy on the server name and on the chosen file name before it writes."
+            }
+
+            windowAction {
+              doc: "Pop out, icon-only with tooltip: moves the decoded preview into its own window without fetching it again."
+            }
+
+            closeButton {
+              doc: "Close, icon-only with tooltip and accessible name \"Close preview\"."
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(stage, after = .nil)]
+        }
+      }
+    }
+  }
+
+  zoomControls = frame : viewers.imageZoomControls {
+    doc: "Zoom out, the zoom level, Zoom in, then Actual size / Fit and Rotate 90° (tooltips). Ctrl+scroll and pinch zoom. Ctrl+0 fits. Decoding runs off the UI thread after image.DecodeConfig allows at most 8192 px a side and 32 MP."
+  }
+
+  stage = frame : viewers.imageStage {
+    width: 100%,
+    height: 100%
+  }
+}
+
+export attachmentViewerPopout = frame : shell.windowShell {
+  doc: "The same preview popped out into its own window, to keep it beside the inline composer.",
+  meta: {code: "internal/ui/mail/attachment_viewer.go"},
+  left: 2000px,
+  top: 0px,
+  width: 960px,
+  height: 740px,
+
+  titleBar {
+    width: 100%,
+
+    leading {
+      contextTitle {
+        display: .none
+      }
+    }
+  }
+
+  body {
+    height: 696px,
+    overrides: [insert(viewer, after = shell.windowShell.body.rail)],
+
+    rail {
+      display: .none
+    }
+  }
+
+  viewer = frame : viewers.attachmentViewer {
+    width: 960px,
+    height: 696px,
+
+    header {
+      viewerControls {
+        overrides: [insert(popoutZoom, after = .nil)]
+      }
+
+      viewerActions {
+        windowAction {
+          doc: "Dock back, icon-only with tooltip: returns the preview to the overlay in the main window. The caption Close just closes this window.",
+
+          firstAction {
+            glyph {
+              contents: dockGlyph
+            }
+          }
+        }
+
+        closeButton {
+          display: .none
+        }
+      }
+    }
+
+    viewport {
+      height: 644px,
+      overrides: [insert(popoutStage, after = .nil)]
+    }
+  }
+
+  popoutZoom = frame : viewers.imageZoomControls {}
+
+  popoutStage = frame : viewers.imageStage {
+    width: 100%,
+    height: 100%
+  }
+}
+
+export attachmentViewerMarkdown = frame : attachmentViewerImage {
+  doc: "A Markdown attachment rendered, with a body link hovered.",
+  left: 0px,
+  top: 1300px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          fileIdentity {
+            fileTile {
+              fill[0].color: palette.colors.calendar-team-soft,
+
+              fileIcon {
+                fill[0].color: palette.colors.calendar-team,
+                contents: fileGlyph
+              }
+            }
+
+            fileText {
+              fileName {
+                contents: "release-notes.md"
+              }
+
+              fileMeta {
+                contents: "Markdown · 14.2 KB"
+              }
+            }
+          }
+
+          viewerControls {
+            overrides: [insert(markdownMode, after = .nil)],
+
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+
+          viewerActions {
+            pager {
+              pagerLabel {
+                pagerText {
+                  contents: "2 / 4"
+                }
+              }
+
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(markdownPage, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachmentStrip {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  markdownMode = frame : controls.segmentedControl {
+    doc: "Rendered or Source. Source shows the same bytes in the read-only editor.",
+
+    firstSegment {
+      segmentLabel {
+        contents: "Rendered"
+      }
+    }
+
+    secondSegment {
+      segmentLabel {
+        contents: "Source"
+      }
+    }
+  }
+
+  markdownPage = frame {
+    width: 100%,
+    height: 100%,
+    layout: {stack: {direction: .column, align-items: .center}},
+    padding: [24px, 0px, 0px],
+    children: [proseCard, linkStatus],
+
+    proseCard = frame {
+      doc: "markdown.View with HTML off and LoadImage nil: raw HTML shows as text and images show their alt text only. Up to 2 MB of valid UTF-8 with no NUL bytes.",
+      width: 680px,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: palette.colors.surface-card,
+      border: palette.colors.hairline,
+      corner-radius: metrics.lengths.radius-m,
+      corner-smoothing: 0.6,
+      padding: [36px, 48px, 40px],
+      children: [
+        proseTitle,
+        proseIntro,
+        highlightsHeading,
+        bulletOne,
+        bulletTwo,
+        bulletThree,
+        blockedImage,
+        upgradeHeading,
+        upgradeText
+      ],
+
+      proseTitle = text {
+        fill: palette.colors.text-primary,
+        contents: "Ledger 2.4 release notes",
+        font-size: typo.typeScale.title,
+        font-style: "SemiBold",
+        letter-spacing: -1%
+      }
+
+      proseIntro = text {
+        width: 100%,
+        fill: palette.colors.text-primary,
+        contents: "This release makes exports faster and adds request IDs to the audit log. It ships to staging on Monday.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+
+      highlightsHeading = text {
+        fill: palette.colors.text-primary,
+        contents: "Highlights",
+        font-size: typo.typeScale.subtitle,
+        font-style: "SemiBold"
+      }
+
+      bulletOne = frame {
+        width: 100%,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding-left: metrics.lengths.space-1,
+        children: [bulletOneDot, bulletOneText],
+
+        bulletOneDot = frame {
+          width: 5px,
+          height: 5px,
+          fill: palette.colors.text-subtle,
+          corner-radius: 3px
+        }
+
+        bulletOneText = text {
+          fill: palette.colors.text-primary,
+          subrange: {
+            range: [27, 39],
+            font-size: 14,
+            font-family: "Adwaita Mono",
+            fill: palette.colors.text-muted
+          },
+          contents: "CSV export streams rows in --chunk-size batches",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      bulletTwo = frame {
+        width: 100%,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding-left: metrics.lengths.space-1,
+        children: [bulletTwoDot, bulletTwoText],
+
+        bulletTwoDot = frame {
+          width: 5px,
+          height: 5px,
+          fill: palette.colors.text-subtle,
+          corner-radius: 3px
+        }
+
+        bulletTwoText = text {
+          fill: palette.colors.text-primary,
+          subrange: {
+            range: [28, 38],
+            font-size: 14,
+            font-family: "Adwaita Mono",
+            fill: palette.colors.text-muted
+          },
+          contents: "Audit log entries include a request_id field",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      bulletThree = frame {
+        width: 100%,
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        padding-left: metrics.lengths.space-1,
+        children: [bulletThreeDot, bulletThreeText],
+
+        bulletThreeDot = frame {
+          width: 5px,
+          height: 5px,
+          fill: palette.colors.text-subtle,
+          corner-radius: 3px
+        }
+
+        bulletThreeText = text {
+          fill: palette.colors.text-primary,
+          subrange: {
+            range: [4, 18],
+            font-size: 14,
+            font-family: "Adwaita Mono",
+            fill: palette.colors.text-muted
+          },
+          contents: "The ledger migrate command checks the schema first",
+          font-size: typo.typeScale.body-large,
+          line-height: typo.typeScale.line-reading
+        }
+      }
+
+      blockedImage = frame {
+        doc: "A Markdown image is never fetched: only its alt text shows.",
+        width: 100%,
+        height: 72px,
+        layout: {
+          stack: {
+            justify-content: .center,
+            align-items: .center,
+            item-gap: metrics.lengths.space-2
+          }
+        },
+        fill: palette.colors.surface-sunken,
+        border: {color: palette.colors.hairline-strong, dash: [4px, 3px]},
+        corner-radius: metrics.lengths.radius-s,
+        children: [blockedImageIcon, blockedImageAlt],
+
+        blockedImageIcon = asset {
+          width: metrics.lengths.icon-s,
+          height: metrics.lengths.icon-s,
+          fill: palette.colors.text-subtle,
+          contents: imageGlyph
+        }
+
+        blockedImageAlt = text {
+          fill: palette.colors.text-subtle,
+          contents: "Rollout timeline",
+          font-size: 13
+        }
+      }
+
+      upgradeHeading = text {
+        fill: palette.colors.text-primary,
+        contents: "Upgrading",
+        font-size: typo.typeScale.subtitle,
+        font-style: "SemiBold"
+      }
+
+      upgradeText = text {
+        width: 100%,
+        fill: palette.colors.text-primary,
+        subrange: {
+          range: [58, 73],
+          underline: .single,
+          fill: palette.colors.accent-text
+        },
+        contents: "Run the migration before you deploy. The steps are in the migration guide.",
+        font-size: typo.typeScale.body-large,
+        line-height: typo.typeScale.line-reading
+      }
+    }
+
+    linkStatus = frame : links.linkStatus {
+      doc: "Hover or focus on a link shows its destination here. A click opens only https or mailto links that pass AllowedExternalMessageURL and ui.SafeToOpen, in the system browser.",
+      left: 16px,
+      bottom: 16px,
+      ignore-stack: .true,
+
+      statusUrl {
+        contents: "https://docs.example.test/ledger/releases/…/migration-guide"
+      }
+    }
+  }
+}
+
+export attachmentViewerCode = frame : attachmentViewerImage {
+  doc: "A YAML file, the message's only attachment, in the read-only editor.",
+  left: 2000px,
+  top: 1300px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          fileIdentity {
+            fileTile {
+              fill[0].color: palette.colors.calendar-deadlines-soft,
+
+              fileIcon {
+                fill[0].color: palette.colors.calendar-deadlines,
+                contents: codeGlyph
+              }
+            }
+
+            fileText {
+              fileName {
+                contents: "service-config.yaml"
+              }
+
+              fileMeta {
+                contents: "YAML · 3.8 KB · UTF-8"
+              }
+            }
+          }
+
+          viewerControls {
+            overrides: [insert(findButton, after = .nil)],
+
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+
+          viewerActions {
+            pager {
+              display: .none,
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(codeView, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachment {
+          fileTile {
+            fill[0].color: palette.colors.calendar-deadlines-soft,
+
+            fileIcon {
+              fill[0].color: palette.colors.calendar-deadlines,
+              contents: codeGlyph
+            }
+          }
+
+          fileText {
+            fileName {
+              contents: "service-config.yaml"
+            }
+
+            fileMeta {
+              contents: "YAML · 3.8 KB"
+            }
+          }
+
+          display: .visible
+        }
+
+        attachmentStrip {
+          display: .none,
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  findButton = frame : buttons.pillGroup {
+    doc: "Find, icon-only with tooltip \"Find (Ctrl+F)\". Opens the editor's find bar.",
+    overrides: [
+      remove(buttons.pillGroup.secondDivider),
+      remove(buttons.pillGroup.thirdAction),
+      remove(buttons.pillGroup.secondAction),
+      remove(buttons.pillGroup.firstDivider)
+    ],
+
+    firstAction {
+      width: 28px,
+
+      glyph {
+        width: 16px,
+        height: 16px,
+        contents: findGlyph
+      }
+    }
+  }
+
+  codeView = frame {
+    width: 100%,
+    height: 100%,
+    layout: {stack: {}},
+    fill: palette.colors.surface-card,
+    children: [gutter, codeLines],
+
+    gutter = frame {
+      doc: "Line numbers are not selectable. Find (Ctrl+F) highlights matches in place.",
+      width: 52px,
+      height: 100%,
+      layout: {stack: {direction: .column}},
+      fill: palette.colors.surface-sunken,
+      border: {color: palette.colors.hairline, sides: .right},
+      padding: [16px, 12px, 0px, 0px],
+      children: [
+        line1Number,
+        line2Number,
+        line3Number,
+        line4Number,
+        line5Number,
+        line6Number,
+        line7Number,
+        line8Number,
+        line9Number,
+        line10Number,
+        line11Number,
+        line12Number,
+        line13Number,
+        line14Number,
+        line15Number,
+        line16Number,
+        line17Number,
+        line18Number,
+        line19Number,
+        line20Number,
+        line21Number,
+        line22Number,
+        line23Number,
+        line24Number,
+        line25Number
+      ],
+
+      line1Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "1",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line2Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "2",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line3Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "3",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line4Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "4",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line5Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "5",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line6Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "6",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line7Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "7",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line8Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "8",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line9Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "9",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line10Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "10",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line11Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "11",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line12Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "12",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line13Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "13",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line14Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "14",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line15Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "15",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line16Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "16",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line17Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "17",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line18Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "18",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line19Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "19",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line20Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "20",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line21Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "21",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line22Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "22",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line23Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "23",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line24Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "24",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+
+      line25Number = text {
+        width: 100%,
+        fill: palette.colors.text-disabled,
+        contents: "25",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading,
+        align: .right
+      }
+    }
+
+    codeLines = frame {
+      layout: {stack: {direction: .column}},
+      padding: [16px, 20px],
+      children: [
+        line1,
+        line2,
+        line3,
+        line4,
+        line5,
+        line6,
+        line7,
+        line8,
+        line9,
+        line10,
+        line11,
+        line12,
+        line13,
+        line14,
+        line15,
+        line16,
+        line17,
+        line18,
+        line19,
+        line20,
+        line21,
+        line22,
+        line23,
+        line24,
+        line25
+      ],
+
+      line1 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 21], fill: palette.colors.text-subtle},
+        contents: "# ledger-api, staging",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line2 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 7], fill: palette.colors.accent-text},
+        contents: "service:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line3 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 6], fill: palette.colors.accent-text},
+        contents: "  name: ledger-api",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line4 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 13], fill: palette.colors.accent-text},
+        contents: "  environment: staging",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line5 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 8], fill: palette.colors.accent-text},
+        contents: "  region: eu-central",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line6 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [2, 10], fill: palette.colors.accent-text},
+          {range: [12, 13], fill: palette.colors.calendar-deadlines}
+        ],
+        contents: "  replicas: 3",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line7 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 4], fill: palette.colors.accent-text},
+        contents: "http:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line8 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [2, 8], fill: palette.colors.accent-text},
+          {range: [10, 17], fill: palette.colors.success}
+        ],
+        contents: "  listen: \":8443\"",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line9 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 14], fill: palette.colors.accent-text},
+        contents: "  read_timeout: 15s",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line10 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 15], fill: palette.colors.accent-text},
+        contents: "  write_timeout: 30s",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line11 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 5], fill: palette.colors.accent-text},
+        contents: "  tls:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line12 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [4, 13], fill: palette.colors.accent-text},
+        contents: "    cert_file: /etc/ledger/tls/server.crt",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line13 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [4, 15], fill: palette.colors.accent-text},
+          {range: [17, 22], fill: palette.colors.success}
+        ],
+        contents: "    min_version: \"1.3\"",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line14 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 8], fill: palette.colors.accent-text},
+        contents: "database:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line15 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 6], fill: palette.colors.accent-text},
+        contents: "  host: db.example.test",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line16 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [2, 6], fill: palette.colors.accent-text},
+          {range: [8, 12], fill: palette.colors.calendar-deadlines}
+        ],
+        contents: "  port: 5432",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line17 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [2, 11], fill: palette.colors.accent-text},
+          {range: [13, 15], fill: palette.colors.calendar-deadlines}
+        ],
+        contents: "  pool_size: 20",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line18 = text {
+        fill: palette.colors.text-primary,
+        subrange: [
+          {range: [2, 10], fill: palette.colors.accent-text},
+          {range: [12, 13], fill: palette.colors.calendar-deadlines}
+        ],
+        contents: "  max_idle: 5",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line19 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 8], fill: palette.colors.accent-text},
+        contents: "features:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line20 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 3], fill: palette.colors.text-subtle},
+        contents: "  - audit-log",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line21 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 3], fill: palette.colors.text-subtle},
+        contents: "  - rate-limit",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line22 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 3], fill: palette.colors.text-subtle},
+        contents: "  - csv-export",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line23 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [0, 7], fill: palette.colors.accent-text},
+        contents: "logging:",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line24 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 7], fill: palette.colors.accent-text},
+        contents: "  level: info",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+
+      line25 = text {
+        fill: palette.colors.text-primary,
+        subrange: {range: [2, 8], fill: palette.colors.accent-text},
+        contents: "  format: json",
+        font-size: 13,
+        font-family: "Adwaita Mono",
+        line-height: typo.typeScale.line-reading
+      }
+    }
+  }
+}
+
+export attachmentViewerCsv = frame : attachmentViewerImage {
+  doc: "A CSV attachment parsed into a table.",
+  left: 0px,
+  top: 2600px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          fileIdentity {
+            fileTile {
+              fill[0].color: palette.colors.success-soft,
+
+              fileIcon {
+                fill[0].color: palette.colors.success,
+                contents: tableGlyph
+              }
+            }
+
+            fileText {
+              fileName {
+                contents: "budget-q4.csv"
+              }
+
+              fileMeta {
+                contents: "CSV · 18.4 KB · 42 rows · 5 cols"
+              }
+            }
+          }
+
+          viewerControls {
+            overrides: [insert(tableMode, after = .nil)],
+
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+
+          viewerActions {
+            pager {
+              pagerLabel {
+                pagerText {
+                  contents: "3 / 4"
+                }
+              }
+
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(tableView, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachmentStrip {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  tableMode = frame : controls.segmentedControl {
+    doc: "Table or Source. A file that encoding/csv cannot parse, or one over 5,000 rows or 64 columns, opens on Source alone.",
+
+    firstSegment {
+      segmentLabel {
+        contents: "Table"
+      }
+    }
+
+    secondSegment {
+      segmentLabel {
+        contents: "Source"
+      }
+    }
+  }
+
+  tableView = frame {
+    width: 100%,
+    height: 100%,
+    layout: {stack: {direction: .column}},
+    fill: palette.colors.surface-card,
+    children: [
+      headerRow,
+      row1,
+      row2,
+      row3,
+      row4,
+      row5,
+      row6,
+      row7,
+      row8,
+      row9,
+      row10,
+      row11,
+      row12,
+      row13,
+      row14,
+      row15,
+      row16,
+      row17
+    ],
+
+    headerRow = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      fill: palette.colors.surface-sunken,
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [
+        headerRowC1,
+        headerRowC2,
+        headerRowC3,
+        headerRowC4,
+        headerRowC5
+      ],
+
+      headerRowC1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: headerRowC1Text,
+
+        headerRowC1Text = text {
+          fill: palette.colors.text-muted,
+          contents: "Department",
+          font-size: 12,
+          font-style: "SemiBold"
+        }
+      }
+
+      headerRowC2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: headerRowC2Text,
+
+        headerRowC2Text = text {
+          fill: palette.colors.text-muted,
+          contents: "Owner",
+          font-size: 12,
+          font-style: "SemiBold"
+        }
+      }
+
+      headerRowC3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: headerRowC3Text,
+
+        headerRowC3Text = text {
+          fill: palette.colors.text-muted,
+          contents: "Q3 actual",
+          font-size: 12,
+          font-style: "SemiBold"
+        }
+      }
+
+      headerRowC4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: headerRowC4Text,
+
+        headerRowC4Text = text {
+          fill: palette.colors.text-muted,
+          contents: "Q4 forecast",
+          font-size: 12,
+          font-style: "SemiBold"
+        }
+      }
+
+      headerRowC5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: headerRowC5Text,
+
+        headerRowC5Text = text {
+          fill: palette.colors.text-muted,
+          contents: "Delta",
+          font-size: 12,
+          font-style: "SemiBold"
+        }
+      }
+    }
+
+    row1 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row1C1, row1C2, row1C3, row1C4, row1C5],
+
+      row1C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row1C1Text,
+
+        row1C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Platform",
+          font-size: 13
+        }
+      }
+
+      row1C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row1C2Text,
+
+        row1C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Ada Lin",
+          font-size: 13
+        }
+      }
+
+      row1C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row1C3Text,
+
+        row1C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "182,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row1C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row1C4Text,
+
+        row1C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "196,000",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row1C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row1C5Text,
+
+        row1C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+13,600",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row2 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row2C1, row2C2, row2C3, row2C4, row2C5],
+
+      row2C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row2C1Text,
+
+        row2C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Payments",
+          font-size: 13
+        }
+      }
+
+      row2C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row2C2Text,
+
+        row2C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Marcus Chen",
+          font-size: 13
+        }
+      }
+
+      row2C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row2C3Text,
+
+        row2C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "148,250",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row2C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row2C4Text,
+
+        row2C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "151,900",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row2C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row2C5Text,
+
+        row2C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+3,650",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row3 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row3C1, row3C2, row3C3, row3C4, row3C5],
+
+      row3C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row3C1Text,
+
+        row3C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Data",
+          font-size: 13
+        }
+      }
+
+      row3C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row3C2Text,
+
+        row3C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Elena Rostova",
+          font-size: 13
+        }
+      }
+
+      row3C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row3C3Text,
+
+        row3C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "131,700",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row3C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row3C4Text,
+
+        row3C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "127,300",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row3C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row3C5Text,
+
+        row3C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "−4,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row4 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row4C1, row4C2, row4C3, row4C4, row4C5],
+
+      row4C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row4C1Text,
+
+        row4C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Security",
+          font-size: 13
+        }
+      }
+
+      row4C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row4C2Text,
+
+        row4C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Samira Patel",
+          font-size: 13
+        }
+      }
+
+      row4C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row4C3Text,
+
+        row4C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "96,800",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row4C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row4C4Text,
+
+        row4C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "112,500",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row4C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row4C5Text,
+
+        row4C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+15,700",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row5 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row5C1, row5C2, row5C3, row5C4, row5C5],
+
+      row5C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row5C1Text,
+
+        row5C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Mobile",
+          font-size: 13
+        }
+      }
+
+      row5C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row5C2Text,
+
+        row5C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Jonas Berg",
+          font-size: 13
+        }
+      }
+
+      row5C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row5C3Text,
+
+        row5C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "88,150",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row5C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row5C4Text,
+
+        row5C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "90,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row5C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row5C5Text,
+
+        row5C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+2,250",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row6 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row6C1, row6C2, row6C3, row6C4, row6C5],
+
+      row6C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row6C1Text,
+
+        row6C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Web",
+          font-size: 13
+        }
+      }
+
+      row6C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row6C2Text,
+
+        row6C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Priya Nair",
+          font-size: 13
+        }
+      }
+
+      row6C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row6C3Text,
+
+        row6C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "84,600",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row6C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row6C4Text,
+
+        row6C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "81,200",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row6C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row6C5Text,
+
+        row6C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "−3,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row7 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row7C1, row7C2, row7C3, row7C4, row7C5],
+
+      row7C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row7C1Text,
+
+        row7C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Support tooling",
+          font-size: 13
+        }
+      }
+
+      row7C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row7C2Text,
+
+        row7C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Tomás Ruiz",
+          font-size: 13
+        }
+      }
+
+      row7C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row7C3Text,
+
+        row7C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "52,300",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row7C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row7C4Text,
+
+        row7C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "55,800",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row7C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row7C5Text,
+
+        row7C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+3,500",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row8 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row8C1, row8C2, row8C3, row8C4, row8C5],
+
+      row8C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row8C1Text,
+
+        row8C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Developer experience",
+          font-size: 13
+        }
+      }
+
+      row8C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row8C2Text,
+
+        row8C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Lena Vogt",
+          font-size: 13
+        }
+      }
+
+      row8C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row8C3Text,
+
+        row8C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "47,900",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row8C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row8C4Text,
+
+        row8C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "53,100",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row8C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row8C5Text,
+
+        row8C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+5,200",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row9 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row9C1, row9C2, row9C3, row9C4, row9C5],
+
+      row9C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row9C1Text,
+
+        row9C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Quality",
+          font-size: 13
+        }
+      }
+
+      row9C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row9C2Text,
+
+        row9C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Ken Ito",
+          font-size: 13
+        }
+      }
+
+      row9C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row9C3Text,
+
+        row9C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "44,750",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row9C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row9C4Text,
+
+        row9C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "43,900",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row9C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row9C5Text,
+
+        row9C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "−850",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row10 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row10C1, row10C2, row10C3, row10C4, row10C5],
+
+      row10C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row10C1Text,
+
+        row10C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Design systems",
+          font-size: 13
+        }
+      }
+
+      row10C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row10C2Text,
+
+        row10C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Maya Okafor",
+          font-size: 13
+        }
+      }
+
+      row10C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row10C3Text,
+
+        row10C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "39,200",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row10C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row10C4Text,
+
+        row10C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "41,600",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row10C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row10C5Text,
+
+        row10C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+2,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row11 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row11C1, row11C2, row11C3, row11C4, row11C5],
+
+      row11C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row11C1Text,
+
+        row11C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Analytics",
+          font-size: 13
+        }
+      }
+
+      row11C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row11C2Text,
+
+        row11C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Owen Park",
+          font-size: 13
+        }
+      }
+
+      row11C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row11C3Text,
+
+        row11C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "36,800",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row11C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row11C4Text,
+
+        row11C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "38,450",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row11C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row11C5Text,
+
+        row11C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+1,650",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row12 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row12C1, row12C2, row12C3, row12C4, row12C5],
+
+      row12C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row12C1Text,
+
+        row12C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Release",
+          font-size: 13
+        }
+      }
+
+      row12C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row12C2Text,
+
+        row12C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Nora Lind",
+          font-size: 13
+        }
+      }
+
+      row12C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row12C3Text,
+
+        row12C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "28,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row12C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row12C4Text,
+
+        row12C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "27,950",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row12C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row12C5Text,
+
+        row12C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "−450",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row13 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row13C1, row13C2, row13C3, row13C4, row13C5],
+
+      row13C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row13C1Text,
+
+        row13C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Docs",
+          font-size: 13
+        }
+      }
+
+      row13C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row13C2Text,
+
+        row13C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Ravi Shah",
+          font-size: 13
+        }
+      }
+
+      row13C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row13C3Text,
+
+        row13C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "21,600",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row13C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row13C4Text,
+
+        row13C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "24,300",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row13C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row13C5Text,
+
+        row13C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+2,700",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row14 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row14C1, row14C2, row14C3, row14C4, row14C5],
+
+      row14C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row14C1Text,
+
+        row14C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Localization",
+          font-size: 13
+        }
+      }
+
+      row14C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row14C2Text,
+
+        row14C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Ines Costa",
+          font-size: 13
+        }
+      }
+
+      row14C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row14C3Text,
+
+        row14C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "18,900",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row14C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row14C4Text,
+
+        row14C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "19,400",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row14C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row14C5Text,
+
+        row14C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+500",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row15 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row15C1, row15C2, row15C3, row15C4, row15C5],
+
+      row15C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row15C1Text,
+
+        row15C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Accessibility",
+          font-size: 13
+        }
+      }
+
+      row15C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row15C2Text,
+
+        row15C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Felix Wu",
+          font-size: 13
+        }
+      }
+
+      row15C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row15C3Text,
+
+        row15C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "16,250",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row15C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row15C4Text,
+
+        row15C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "18,800",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row15C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row15C5Text,
+
+        row15C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+2,550",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row16 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row16C1, row16C2, row16C3, row16C4, row16C5],
+
+      row16C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row16C1Text,
+
+        row16C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Research",
+          font-size: 13
+        }
+      }
+
+      row16C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row16C2Text,
+
+        row16C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Hana Sato",
+          font-size: 13
+        }
+      }
+
+      row16C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row16C3Text,
+
+        row16C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "14,700",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row16C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row16C4Text,
+
+        row16C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "14,200",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row16C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row16C5Text,
+
+        row16C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "−500",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+
+    row17 = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {}},
+      border: {color: palette.colors.hairline, sides: .bottom},
+      children: [row17C1, row17C2, row17C3, row17C4, row17C5],
+
+      row17C1 = frame {
+        width: 300px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row17C1Text,
+
+        row17C1Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Partnerships",
+          font-size: 13
+        }
+      }
+
+      row17C2 = frame {
+        width: 280px,
+        height: 100%,
+        layout: {stack: {align-items: .center}},
+        padding: [0px, 16px],
+        children: row17C2Text,
+
+        row17C2Text = text {
+          fill: palette.colors.text-primary,
+          contents: "Leo Martin",
+          font-size: 13
+        }
+      }
+
+      row17C3 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row17C3Text,
+
+        row17C3Text = text {
+          fill: palette.colors.text-primary,
+          contents: "12,900",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row17C4 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row17C4Text,
+
+        row17C4Text = text {
+          fill: palette.colors.text-primary,
+          contents: "13,600",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+
+      row17C5 = frame {
+        width: 180px,
+        height: 100%,
+        layout: {stack: {justify-content: .end, align-items: .center}},
+        padding: [0px, 16px],
+        children: row17C5Text,
+
+        row17C5Text = text {
+          fill: palette.colors.text-primary,
+          contents: "+700",
+          font-size: 13,
+          font-family: "Adwaita Mono"
+        }
+      }
+    }
+  }
+}
+
+export attachmentViewerUnsupported = frame : attachmentViewerImage {
+  doc: "Stepped onto the last attachment, a PDF: the viewer stays open on the download-only card.",
+  left: 2000px,
+  top: 2600px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          fileIdentity {
+            fileTile {
+              fill[0].color: palette.colors.danger-soft,
+
+              fileIcon {
+                fill[0].color: palette.colors.danger,
+                contents: fileGlyph
+              }
+            }
+
+            fileText {
+              fileName {
+                contents: "Q4-plan.pdf"
+              }
+
+              fileMeta {
+                contents: "PDF · 248 KB"
+              }
+            }
+          }
+
+          viewerActions {
+            pager {
+              thirdAction {
+                glyph {
+                  fill[0].color: palette.colors.text-disabled
+                }
+              }
+
+              pagerLabel {
+                pagerText {
+                  contents: "4 / 4"
+                }
+              }
+
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+
+          viewerControls {
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(fallback, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachmentStrip {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  fallback = frame : viewers.unsupportedFallback {
+    doc: "Nothing is downloaded before Save as… is chosen. PDF is left out on purpose: the app previews only formats it can draw natively in pure Go, with no web view. SVG, HTML, Office files, archives, programs, audio and video show this card too."
+  }
+}
+
+export attachmentViewerLoading = frame : attachmentViewerImage {
+  doc: "The PNG still downloading into memory.",
+  left: 0px,
+  top: 3900px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          viewerControls {
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+
+          fileIdentity {
+            fileText {
+              fileMeta {
+                contents: "PNG · 248 KB"
+              }
+            }
+          }
+
+          viewerActions {
+            pager {
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(loader, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachmentStrip {
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  loader = frame : feedback.inlineLoading {
+    doc: "Bytes go to memory only, never to a temp file. Cancel, ×, Esc, stepping to another attachment, switching messages or signing out cancels the fetch and drops the bytes.",
+    overrides: [
+      insert(cancelButton, after = feedback.inlineLoading.loadingLabel)
+    ],
+
+    loadingLabel {
+      contents: "Loading attachment…"
+    }
+
+    cancelButton = frame : buttons.button {
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Cancel"
+      }
+    }
+  }
+}
+
+export attachmentViewerMismatch = frame : attachmentViewerImage {
+  doc: "A file named .png whose bytes are not a PNG: the preview fails closed.",
+  left: 2000px,
+  top: 3900px,
+
+  viewerOverlay {
+    dialog {
+      viewer {
+        header {
+          viewerControls {
+            zoomControls {
+              display: .none,
+              doc: .nil
+            }
+          }
+
+          viewerActions {
+            pager {
+              display: .none,
+              doc: .nil
+            }
+
+            saveButton {
+              doc: .nil
+            }
+
+            windowAction {
+              doc: .nil
+            }
+
+            closeButton {
+              doc: .nil
+            }
+          }
+
+          fileIdentity {
+            fileText {
+              fileName {
+                contents: "invoice-scan.png"
+              }
+
+              fileMeta {
+                contents: "PNG · 94 KB"
+              }
+            }
+          }
+        }
+
+        viewport {
+          overrides: [insert(mismatchCard, after = .nil)],
+
+          stage {
+            display: .none
+          }
+        }
+      }
+    }
+
+    doc: .nil
+  }
+
+  body {
+    readingPane {
+      readingCard {
+        attachment {
+          fileTile {
+            fill[0].color: palette.colors.info-soft,
+
+            fileIcon {
+              fill[0].color: palette.colors.info,
+              contents: imageGlyph
+            }
+          }
+
+          fileText {
+            fileName {
+              contents: "invoice-scan.png"
+            }
+
+            fileMeta {
+              contents: "PNG · 94 KB"
+            }
+          }
+
+          display: .visible
+        }
+
+        attachmentStrip {
+          display: .none,
+          doc: .nil
+        }
+      }
+    }
+  }
+
+  mismatchCard = frame : viewers.unsupportedFallback {
+    doc: "The magic bytes, UTF-8 or NUL check failed after the fetch: the raw bytes are dropped at once. Save as… still runs the open policy on both names, and Open… stays off for this file.",
+
+    @with-variant(buttons.button)
+    fallbackAction {}
+
+    fallbackTile {
+      fill[0].color: palette.colors.warning-soft,
+
+      fallbackIcon {
+        fill[0].color: palette.colors.warning,
+        contents: mismatchGlyph
+      }
+    }
+
+    fallbackMessage {
+      contents: "This file's contents don't match its type and can't be previewed."
+    }
+
+    fallbackText {
+      fallbackMeta {
+        contents: "PNG · 94 KB"
+      }
+
+      fallbackName {
+        contents: "invoice-scan.png"
+      }
+    }
+  }
+}
