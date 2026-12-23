@@ -102,7 +102,7 @@ The latency work landed this quarter. Read the [rollout guide](https://example.t
 ## Upgrade
 
 1. Drain the canary pool.
-2. Apply ` + "`deploy.yaml`" + `.
+2. Apply `+"`deploy.yaml`"+`.
 3. Watch the error budget for one hour.
 
 > Questions go to the platform channel.
