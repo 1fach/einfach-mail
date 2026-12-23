@@ -18,9 +18,7 @@ func TestMailPaneReadsTheLiveNotificationSetting(t *testing.T) {
 		return &testFeaturePane{name: "mail", args: args}
 	}
 	tt := ui.NewTester(w.Build, 1280, 800)
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("open Mail: %v", err)
-	}
+	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return got.NotificationMode != nil }, "Mail pane open")
 
 	for _, step := range []struct {

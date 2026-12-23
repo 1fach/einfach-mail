@@ -27,9 +27,7 @@ func TestSettingsAccountsEditsTheSignatureOfTheOpenSession(t *testing.T) {
 	w, _, _, _ := newConnectedTestWorkspace(t, false)
 	tt := ui.NewTester(w.Build, 1280, 800)
 
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("open Mail: %v", err)
-	}
+	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && w.Session() != nil }, "Mail open")
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatalf("open Settings: %v", err)
@@ -40,9 +38,7 @@ func TestSettingsAccountsEditsTheSignatureOfTheOpenSession(t *testing.T) {
 		t.Fatalf("focus signature field: %v", err)
 	}
 	tt.Type("Synthetic Sender")
-	if err := tt.Click("Save signature"); err != nil {
-		t.Fatalf("save signature: %v", err)
-	}
+	clickScrolling(t, tt, "Save signature")
 	waitWorkspaceUntil(t, tt, func() bool {
 		sig, err := w.Session().Mail().LoadSignature(context.Background())
 		return err == nil && sig.Text() == "Synthetic Sender"
@@ -76,9 +72,7 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 		t.Fatalf("focus signature field: %v", err)
 	}
 	tt.Type("Synthetic Sender")
-	if err := tt.Click("Save signature"); err != nil {
-		t.Fatalf("save signature: %v", err)
-	}
+	clickScrolling(t, tt, "Save signature")
 	session := w.Session()
 	waitWorkspaceUntil(t, tt, func() bool {
 		sig, err := session.Mail().LoadSignature(context.Background())
@@ -86,9 +80,7 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 	}, "signature stored")
 
 	// Opening Mail reuses the same session and its new composer carries the signature.
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("open Mail: %v", err)
-	}
+	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && mailPanes == 1 }, "Mail open")
 	if w.Session() != session || opener.openCalls.Load() != 1 {
 		t.Fatalf("Settings then Mail opened %d sessions, want one shared session", opener.openCalls.Load())

@@ -59,7 +59,14 @@ type testFeaturePane struct {
 	name   string
 	args   FeatureViewArgs
 	closed atomic.Bool
+	// folder is the open folder FolderTitle reports.
+	folder string
+	// extra builds more content in the pane.
+	extra func(c *ui.Context)
 }
+
+// FolderTitle reports the open folder, as a Mail pane does.
+func (p *testFeaturePane) FolderTitle() string { return p.folder }
 
 func (p *testFeaturePane) BuildNavigation(c *ui.Context, _ components.NavigationMode) {
 	ui.Column(c.Key("test-nav-" + p.name)).Grow(1).Padding(8).Children(func() {
@@ -73,6 +80,9 @@ func (p *testFeaturePane) BuildContent(c *ui.Context, _ components.NavigationMod
 		Title: p.name + " Workspace",
 	}, func() {
 		ui.Text(c, "Session bound to "+p.args.Account.Profile.Label())
+		if p.extra != nil {
+			p.extra(c)
+		}
 		if ui.Button(c.Key("trigger-perm-"+p.name), "Request write permission").Clicked() {
 			if p.name == "Mail" {
 				p.args.RequestPermission(appaccount.PermissionMailReadWrite)
@@ -153,38 +163,82 @@ func newConnectedTestWorkspace(t *testing.T, failSignOut bool) (*Workspace, *cou
 	return w, opener, cacheFactory, provider
 }
 
-func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
-	w := NewPreviewWorkspace(PreviewOptions{Scenario: PreviewFullAccess})
-	tt := ui.NewTester(w.Build, 1280, 800)
-
-	nav, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation")
-	if !ok {
-		t.Fatal("missing Navigation landmark")
+// closeSettingsToMail closes the Settings dialog that covers the launch
+// screen. With no pane under it, closing opens Mail.
+func closeSettingsToMail(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Close settings"); err != nil {
+		t.Fatalf("close Settings: %v", err)
 	}
-	if nav.Bounds.W != components.ExpandedPaneWidth {
-		t.Fatalf("wide nav width = %v, want %v", nav.Bounds.W, components.ExpandedPaneWidth)
+}
+
+// clickScrolling clicks label, scrolling the Settings dialog's pane when the
+// control is below its visible part.
+func clickScrolling(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	var err error
+	for range 12 {
+		tt.Frame()
+		if err = tt.Click(label); err == nil {
+			return
+		}
+		tt.Scroll(640, 400, 0, 200)
+	}
+	t.Fatalf("click %q: %v", label, err)
+}
+
+// newMailWorkspace returns a connected workspace whose Mail pane is the test
+// pane, with the pane open in a tester of the given size.
+func newMailWorkspace(t *testing.T, width, height int) (*Workspace, *ui.Tester) {
+	t.Helper()
+	w, _, _, _ := newConnectedTestWorkspace(t, false)
+	w.mailFactory = func(args FeatureViewArgs) FeaturePane { return &testFeaturePane{name: "Mail", args: args} }
+	w.calendarFactory = func(args FeatureViewArgs) FeaturePane { return &testFeaturePane{name: "Calendar", args: args} }
+	tt := ui.NewTester(w.Build, width, height)
+	closeSettingsToMail(t, tt)
+	waitWorkspaceUntil(t, tt, func() bool { return w.Destination() == DestinationMail && tt.HasText("Mail Workspace") }, "Mail pane open")
+	return w, tt
+}
+
+func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
+	w, tt := newMailWorkspace(t, 1280, 800)
+
+	rail, ok := tt.AccessByRole(ui.RoleNavigation, "Destinations")
+	if !ok || rail.Bounds.W != components.RailWidth || rail.Bounds.X != 0 {
+		t.Fatalf("rail = %+v (ok=%t), want %v wide at the left edge", rail.Bounds, ok, components.RailWidth)
+	}
+	nav, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation")
+	if !ok || nav.Bounds.W != components.ExpandedPaneWidth || nav.Bounds.X != components.RailWidth {
+		t.Fatalf("sidebar = %+v (ok=%t), want %v wide beside the rail", nav.Bounds, ok, components.ExpandedPaneWidth)
 	}
 	for _, label := range []string{"Mail", "Calendar", "Settings"} {
 		if _, found := tt.AccessByRole(ui.RoleButton, label); !found {
 			t.Fatalf("missing destination button %q", label)
 		}
 	}
-	settingsBtn, _ := tt.AccessByRole(ui.RoleButton, "Settings")
-	if settingsBtn.Current != ui.CurrentPage {
-		t.Fatalf("Settings current = %v, want CurrentPage", settingsBtn.Current)
+	mail, _ := tt.AccessByRole(ui.RoleButton, "Mail")
+	if mail.Current != ui.CurrentPage {
+		t.Fatalf("Mail current = %v, want CurrentPage", mail.Current)
 	}
 
-	// Switch to compact size: rail width + drawer toggle appears.
+	// Switch to compact size: only the rail stays, and the toggle opens a drawer.
 	tt.SetSize(640, 720)
-	nav, _ = tt.AccessByRole(ui.RoleNavigation, "Navigation")
-	if nav.Bounds.W != components.RailWidth {
-		t.Fatalf("compact nav width = %v, want %v", nav.Bounds.W, components.RailWidth)
+	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Navigation"); ok {
+		t.Fatal("a compact window must not show the sidebar beside the content")
+	}
+	rail, _ = tt.AccessByRole(ui.RoleNavigation, "Destinations")
+	if rail.Bounds.W != components.RailWidth {
+		t.Fatalf("compact rail width = %v, want %v", rail.Bounds.W, components.RailWidth)
 	}
 	if err := tt.Click("Open navigation"); err != nil {
 		t.Fatalf("open compact drawer: %v", err)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); !ok {
-		t.Fatal("expected expanded navigation drawer overlay")
+	drawer, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation")
+	if !ok || drawer.Bounds.X < components.RailWidth {
+		t.Fatalf("expected the drawer beside the rail, got %+v (ok=%t)", drawer.Bounds, ok)
+	}
+	if !tt.HasText("Mail sidebar") {
+		t.Fatalf("the drawer must hold the pane's navigation; texts %q", tt.Texts())
 	}
 	// Escape closes drawer and returns focus to toggle.
 	tt.Key(0, ui.KeyEscape)
@@ -193,6 +247,14 @@ func TestWorkspaceResponsiveBreakpointsAndDrawer(t *testing.T) {
 	}
 	if !tt.Focused("Open navigation") {
 		t.Fatal("closing drawer should restore focus to Open navigation toggle")
+	}
+	// Widening the window closes a drawer left open.
+	if err := tt.Click("Open navigation"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetSize(1280, 800)
+	if _, ok := tt.AccessByRole(ui.RoleNavigation, "Expanded navigation"); ok || w.drawerOpen {
+		t.Fatal("a wide window must close the drawer")
 	}
 }
 
@@ -210,22 +272,25 @@ func TestWorkspaceStartsOnSettingsAccountsWithoutAccountsDestination(t *testing.
 		t.Fatalf("expected Accounts body in Settings, texts=%q", tt.Texts())
 	}
 
-	group, ok := tt.AccessByRole(ui.RoleGroup, "Destinations")
-	if !ok {
-		t.Fatal("missing Destinations group")
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Settings"); !ok {
+		t.Fatal("Settings must open as a dialog")
 	}
-	inGroup := map[string]bool{}
+	inDialog := map[string]bool{}
 	for _, node := range tt.AccessAll() {
-		if node.Role != ui.RoleButton || node.Bounds.W == 0 {
-			continue
-		}
-		if node.Bounds.X >= group.Bounds.X && node.Bounds.X+node.Bounds.W <= group.Bounds.X+group.Bounds.W &&
-			node.Bounds.Y >= group.Bounds.Y && node.Bounds.Y+node.Bounds.H <= group.Bounds.Y+group.Bounds.H {
-			inGroup[node.Name] = true
+		if node.Role == ui.RoleButton && node.Bounds.W > 0 {
+			inDialog[node.Name] = true
 		}
 	}
-	if len(inGroup) != 3 || !inGroup["Mail"] || !inGroup["Calendar"] || !inGroup["Settings"] {
-		t.Fatalf("destination buttons = %v, want exactly Mail, Calendar, Settings", inGroup)
+	if inDialog["Mail"] || inDialog["Calendar"] {
+		t.Fatalf("the rail behind the dialog must be inert, buttons = %v", inDialog)
+	}
+	for _, label := range []string{"Accounts", "Appearance", "Notifications", "Experimental", "Close settings"} {
+		if !inDialog[label] {
+			t.Fatalf("missing %q in the dialog, buttons = %v", label, inDialog)
+		}
+	}
+	if section, ok := tt.AccessByRole(ui.RoleButton, "Accounts"); !ok || section.Current != ui.CurrentPage {
+		t.Fatalf("Accounts section = %+v (ok=%t), want the current section", section, ok)
 	}
 }
 
@@ -279,9 +344,7 @@ func TestWorkspaceReusesSingleSessionAcrossMailCalendarAndSignOutRetry(t *testin
 
 	tt := ui.NewTester(w.Build, 1280, 800)
 
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("open Mail: %v", err)
-	}
+	closeSettingsToMail(t, tt)
 	waitWorkspaceUntil(t, tt, func() bool {
 		return w.Destination() == DestinationMail && tt.HasText("Mail Workspace")
 	}, "Mail pane open")
@@ -366,9 +429,7 @@ func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
 
 	tt := ui.NewTester(w.Build, 1280, 800)
 
-	if err := tt.Click("Calendar"); err != nil {
-		t.Fatalf("click Calendar: %v", err)
-	}
+	tt.Key(ui.Cmd, ui.Key2)
 	waitWorkspaceUntil(t, tt, func() bool {
 		return w.SessionOpenError() != nil && tt.HasText(uiaccount.CacheOpenErrorMessage(appshared.ErrCacheMissingEncryptionKey))
 	}, "session open error surface")
@@ -389,9 +450,7 @@ func TestWorkspaceSessionOpenErrorSurfaceAndStaleGuard(t *testing.T) {
 	opener.openGate = make(chan struct{})
 	opener.mu.Unlock()
 
-	if err := tt.Click("Mail"); err != nil {
-		t.Fatalf("click Mail: %v", err)
-	}
+	tt.Key(ui.Cmd, ui.Key1)
 	<-opener.openStarted
 
 	otherID, _ := domainshared.NewAccountID("other-account")

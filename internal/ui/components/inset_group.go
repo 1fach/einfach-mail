@@ -105,7 +105,9 @@ func PreferenceRow(c *ui.Context, s PreferenceRowSpec) ui.Element {
 				MinWidth(theme.Scaled(c, preferenceMinTextWidth)).
 				Gap(theme.SpaceXXS).
 				Children(func() {
-					ui.Text(c, s.Title).FontSize(theme.Body(c)).TextColor(p.Text)
+					if s.Title != "" {
+						ui.Text(c, s.Title).FontSize(theme.Body(c)).TextColor(p.Text)
+					}
 					if s.Description != "" {
 						ui.Text(c, s.Description).FontSize(theme.Caption(c)).TextColor(p.TextSubtle)
 					}

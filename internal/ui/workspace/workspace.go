@@ -39,11 +39,22 @@ type Workspace struct {
 	// clearNotifications removes shown desktop notifications; nil does nothing.
 	clearNotifications func()
 
+	// pageDest is the destination of activePane, which stays mounted under
+	// the Settings dialog.
+	pageDest Destination
+	// controls run the title bar's caption buttons.
+	controls WindowControls
+	// unread marks the destinations whose rail item shows the unread dot.
+	unread map[Destination]bool
+
 	opening            bool
 	openingTarget      Destination
 	openGen            uint64
 	drawerOpen         bool
 	restoreToggleFocus bool
+	sidebarCollapsed   bool
+	// mode is the navigation mode the last build chose.
+	mode components.NavigationMode
 
 	navFocus          components.FocusGroup[Destination]
 	drawerToggleFocus ui.Handle
@@ -71,6 +82,7 @@ func NewWorkspace(opts Options) *Workspace {
 		mailFactory:     opts.MailViewFactory,
 		calendarFactory: opts.CalendarViewFactory,
 		postUIFn:        opts.PostUI,
+		controls:        opts.WindowControls,
 
 		clearNotifications: opts.OnClearNotifications,
 	}
@@ -89,10 +101,7 @@ func NewWorkspace(opts Options) *Workspace {
 		},
 		SkipInitialRestore: opts.SkipInitialRestore,
 	})
-	w.settingsView.SetAccountsSection(uisettings.AccountsSection{
-		Description: w.accountView.HeaderDescription,
-		BuildBody:   w.buildAccountsSectionBody,
-	})
+	w.settingsView.SetAccountsSection(uisettings.AccountsSection{BuildBody: w.buildAccountsSectionBody})
 	return w
 }
 
@@ -132,7 +141,9 @@ func (w *Workspace) NavigationDisabledReason(dest Destination) string {
 }
 
 // NavigateTo switches to dest when enabled, keeping the shared AccountSession
-// alive across Mail, Calendar, and Settings.
+// alive across Mail, Calendar, and Settings. Settings opens as a dialog over
+// the mounted pane, which stays as it is; choosing the destination that pane
+// shows closes the dialog without reloading it.
 func (w *Workspace) NavigateTo(dest Destination) {
 	if w.destination == dest && !w.opening {
 		return
@@ -140,14 +151,79 @@ func (w *Workspace) NavigateTo(dest Destination) {
 	if w.NavigationDisabledReason(dest) != "" {
 		return
 	}
-	w.closeActivePane()
 	w.drawerOpen = false
 	switch dest {
 	case DestinationSettings:
 		w.destination = dest
 	case DestinationMail, DestinationCalendar:
+		if w.activePane != nil && w.pageDest == dest && !w.opening {
+			w.destination = dest
+			return
+		}
+		w.closeActivePane()
 		w.openAccountContent(dest)
 	}
+}
+
+// CloseSettings closes the Settings dialog. It shows the pane under the
+// dialog as it was, or Mail when nothing is under it. It does nothing while
+// the dialog cannot close, so a user with no account, or one whose account is
+// busy, is never left on a blank screen.
+func (w *Workspace) CloseSettings() {
+	if w.destination != DestinationSettings || !w.canCloseSettings() {
+		return
+	}
+	if w.activePane != nil {
+		w.destination = w.pageDest
+		return
+	}
+	w.NavigateTo(DestinationMail)
+}
+
+// canCloseSettings reports whether the Settings dialog may close: something is
+// under it, or the connected account can open Mail.
+func (w *Workspace) canCloseSettings() bool {
+	if w.opening {
+		return false
+	}
+	return w.activePane != nil || w.accountView.NavigationDisabledReason() == ""
+}
+
+// toggleSettings opens the Settings dialog, or closes it when it is open.
+func (w *Workspace) toggleSettings() {
+	if w.destination == DestinationSettings {
+		w.CloseSettings()
+		return
+	}
+	w.NavigateTo(DestinationSettings)
+}
+
+// SidebarCollapsed reports whether the user collapsed the sidebar.
+func (w *Workspace) SidebarCollapsed() bool { return w.sidebarCollapsed }
+
+// ToggleSidebar collapses or expands the sidebar in a wide window, and opens
+// or closes its drawer in a narrow one.
+func (w *Workspace) ToggleSidebar() {
+	if w.destination == DestinationSettings {
+		return
+	}
+	if w.mode == components.NavRail {
+		if w.drawerOpen {
+			w.closeDrawer()
+			return
+		}
+		w.drawerOpen = true
+		return
+	}
+	w.sidebarCollapsed = !w.sidebarCollapsed
+}
+
+// SetUnread shows or hides the unread dot on dest's rail item.
+func (w *Workspace) SetUnread(dest Destination, has bool) {
+	if w.unread == nil {
+		w.unread = map[Destination]bool{}
+	}
+	w.unread[dest] = has
 }
 
 // showAccountsSection switches to Settings > Accounts, where account status,
@@ -161,6 +237,7 @@ func (w *Workspace) closeActivePane() {
 	if w.activePane != nil {
 		w.activePane.Close()
 		w.activePane = nil
+		w.pageDest = 0
 	}
 }
 
@@ -263,7 +340,10 @@ func (w *Workspace) mountAccountPane(
 		},
 		PostUI:           w.postUI,
 		NotificationMode: w.notificationDetail,
+		SidebarCollapsed: func() bool { return w.mode != components.NavExpanded },
+		ToggleSidebar:    w.ToggleSidebar,
 	}
+	w.pageDest = target
 	switch target {
 	case DestinationMail:
 		if w.mailFactory != nil {
@@ -367,8 +447,9 @@ func (w *Workspace) Close() {
 	w.openGen++
 }
 
-// Build renders the root Workspace shell, navigation landmarks, active view,
-// and compact-mode navigation overlay.
+// Build renders the root Workspace shell: the title bar, the app rail, the
+// sidebar and the active pane, the compact-mode drawer, the Settings dialog
+// and the status toasts.
 func (w *Workspace) Build(c *ui.Context) {
 	w.captureServices(c)
 	w.flushUpdates()
@@ -385,92 +466,144 @@ func (w *Workspace) Build(c *ui.Context) {
 	}
 
 	translucent := w.settingsView.State().Settings().TranslucentNav
-	mode := components.Shell(c, components.ShellSpec{
-		TranslucentNav: translucent,
-		Navigation: func(m components.NavigationMode) {
-			if m == components.NavExpanded {
-				w.buildExpandedNavigation(c)
-				return
-			}
-			w.buildRailNavigation(c)
-		},
+	spec := components.ShellSpec{
+		TranslucentNav:   translucent,
+		SidebarCollapsed: w.sidebarCollapsed,
+		TitleBar:         func(mode components.NavigationMode) { w.buildTitleBar(c, mode) },
+		Rail:             func() { w.buildRail(c) },
 		Content: func(m components.NavigationMode) {
 			w.buildContent(c, m)
 		},
-	})
+	}
+	if w.hasSidebar() {
+		spec.Navigation = func(components.NavigationMode) { w.buildSidebar(c, components.NavExpanded) }
+	}
+	w.mode = components.Shell(c, spec)
 
-	if mode == components.NavExpanded && w.drawerOpen {
+	if w.mode != components.NavRail && w.drawerOpen {
 		w.drawerOpen = false
 	}
-	if mode == components.NavRail && w.drawerOpen {
+	if w.mode == components.NavRail && w.drawerOpen && w.hasSidebar() {
 		w.buildDrawerOverlay(c, translucent)
+	}
+	if w.destination == DestinationSettings {
+		w.settingsView.BuildDialog(c, uisettings.DialogSpec{
+			CanClose:  w.canCloseSettings(),
+			OnClose:   w.CloseSettings,
+			Shortcuts: w.shortcuts(),
+			TopInset:  theme.Scaled(c, theme.TitleBarHeight),
+		})
+	}
+	components.FeedbackHost(c)
+}
+
+// shortcuts are the window's destination shortcuts: Cmd+1 Mail, Cmd+2
+// Calendar, Cmd+3 Settings and Cmd+, to open or close Settings.
+func (w *Workspace) shortcuts() []uisettings.DialogShortcut {
+	return []uisettings.DialogShortcut{
+		{Mods: ui.Cmd, Key: ui.Key1, Run: func() { w.NavigateTo(DestinationMail) }},
+		{Mods: ui.Cmd, Key: ui.Key2, Run: func() { w.NavigateTo(DestinationCalendar) }},
+		{Mods: ui.Cmd, Key: ui.Key3, Run: func() { w.NavigateTo(DestinationSettings) }},
+		{Mods: ui.Cmd, Key: ui.KeyComma, Run: w.toggleSettings},
 	}
 }
 
 func (w *Workspace) bindShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.Key1, func() { w.NavigateTo(DestinationMail) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key2, func() { w.NavigateTo(DestinationCalendar) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { w.NavigateTo(DestinationSettings) })
-}
-
-func (w *Workspace) buildExpandedNavigation(c *ui.Context) {
-	w.buildAccountIdentityHeader(c)
-	w.buildContextualNavigation(c, components.NavExpanded, nil)
-	w.buildDestinationRow(c, "workspace-destination-switcher")
-}
-
-func (w *Workspace) buildDestinationRow(c *ui.Context, key string) {
-	p := theme.Of(c)
-	ui.Row(c.Key(key)).
-		Role(ui.RoleGroup).
-		Label("Destinations").
-		Padding(theme.SpaceS).
-		Gap(theme.SpaceXS).
-		BorderWidth(1, 0, 0, 0).
-		BorderColor(p.Divider).
-		Children(func() {
-			for _, dest := range allDestinations {
-				item := w.buildDestinationItem(c, dest)
-				item.Grow(1).MinWidth(0)
-			}
-		})
-}
-
-func (w *Workspace) buildRailNavigation(c *ui.Context) {
-	if w.drawerOpen {
-		// While the drawer overlay covers the rail, keep only the rail footprint
-		// so toggle and destination controls are not built twice.
-		ui.Spacer(c)
-		return
+	for _, sc := range w.shortcuts() {
+		c.OnWindowShortcut(sc.Mods, sc.Key, sc.Run)
 	}
-	p := theme.Of(c)
-	ui.Column(c.Key("workspace-rail")).
-		Grow(1).
-		PaddingY(theme.SpaceS).
-		Gap(theme.SpaceS).
-		Children(func() {
-			components.NavItem(c, components.NavItemSpec{
-				ID:       "nav-pane-toggle",
-				Label:    "Open navigation",
-				Icon:     icons.Menu,
-				IconOnly: true,
-				Focus:    &w.drawerToggleFocus,
-				OnClick:  func() { w.drawerOpen = true },
-			})
-			ui.Spacer(c)
-			ui.Column(c.Key("workspace-destination-switcher")).
-				Role(ui.RoleGroup).
-				Label("Destinations").
-				Gap(theme.SpaceXS).
-				PaddingTop(theme.SpaceS).
-				BorderWidth(1, 0, 0, 0).
-				BorderColor(p.Divider).
-				Children(func() {
-					for _, dest := range allDestinations {
-						w.buildDestinationItem(c, dest)
-					}
-				})
-		})
+}
+
+// hasSidebar reports whether the mounted pane has a sidebar to show.
+func (w *Workspace) hasSidebar() bool { return w.activePane != nil }
+
+// buildTitleBar builds the title bar: the sidebar toggle when the pane has a
+// sidebar, the destination title and the caption buttons.
+func (w *Workspace) buildTitleBar(c *ui.Context, mode components.NavigationMode) {
+	spec := components.TitleBarSpec{
+		ID:         "workspace-title-bar",
+		Title:      w.windowTitle(mode),
+		OnMinimize: w.controls.Minimize,
+		OnMaximize: w.controls.ToggleMaximize,
+		OnRestore:  w.controls.ToggleMaximize,
+		OnClose:    w.controls.Close,
+	}
+	if w.controls.IsMaximized != nil {
+		spec.Maximized = w.controls.IsMaximized()
+	}
+	// The title bar stays reachable over the Settings dialog, but the sidebar
+	// toggle would change the pane behind it, so it waits until Settings closes.
+	if w.hasSidebar() && w.destination != DestinationSettings {
+		spec.Leading = func() { w.buildSidebarToggle(c, mode) }
+	}
+	components.TitleBar(c, spec)
+}
+
+// windowTitle names the destination in the title bar. While the sidebar that
+// would name the open folder is hidden, the title carries the folder as well.
+func (w *Workspace) windowTitle(mode components.NavigationMode) string {
+	if w.destination == DestinationSettings {
+		return DestinationSettings.String()
+	}
+	title := w.destination.String()
+	if titler, ok := w.activePane.(FolderTitler); ok && mode != components.NavExpanded {
+		if folder := titler.FolderTitle(); folder != "" {
+			title += " · " + folder
+		}
+	}
+	return title
+}
+
+// buildSidebarToggle builds the button that hides or shows the sidebar in a
+// wide window and opens its drawer in a narrow one.
+func (w *Workspace) buildSidebarToggle(c *ui.Context, mode components.NavigationMode) {
+	action := components.GlassPillAction{
+		ID:      "sidebar-toggle",
+		Label:   "Hide sidebar",
+		Icon:    icons.SidebarCollapse,
+		Focus:   &w.drawerToggleFocus,
+		OnClick: w.ToggleSidebar,
+	}
+	switch mode {
+	case components.NavCollapsed:
+		action.Label, action.Icon = "Show sidebar", icons.SidebarExpand
+	case components.NavRail:
+		action.Label, action.Icon = "Open navigation", icons.Menu
+	}
+	components.GlassIconButton(c, action)
+}
+
+// buildRail builds the app rail: Mail and Calendar at the top and Settings at
+// the bottom, lit while the Settings dialog is open.
+func (w *Workspace) buildRail(c *ui.Context) {
+	components.AppRail(c, components.AppRailSpec{
+		ID:     "workspace-rail",
+		Label:  "Destinations",
+		Top:    []components.AppRailItem{w.railItem(DestinationMail), w.railItem(DestinationCalendar)},
+		Bottom: []components.AppRailItem{w.railItem(DestinationSettings)},
+	})
+}
+
+func (w *Workspace) railItem(dest Destination) components.AppRailItem {
+	return components.AppRailItem{
+		ID:          dest.navID(),
+		Label:       dest.String(),
+		Icon:        destinationIcon(dest),
+		Selected:    w.selectedDestination() == dest,
+		HasUnread:   w.unread[dest],
+		Unavailable: w.NavigationDisabledReason(dest),
+		Focus:       w.navFocus.Handle(dest),
+		OnClick:     func() { w.NavigateTo(dest) },
+	}
+}
+
+// buildSidebar builds the sidebar: the active account and the pane's own
+// navigation.
+func (w *Workspace) buildSidebar(c *ui.Context, mode components.NavigationMode) {
+	w.buildAccountIdentityHeader(c)
+	if w.activePane != nil {
+		w.activePane.BuildNavigation(c, mode)
+	}
 }
 
 func (w *Workspace) buildDrawerOverlay(c *ui.Context, translucent bool) {
@@ -494,9 +627,11 @@ func (w *Workspace) buildDrawerOverlay(c *ui.Context, translucent bool) {
 	})
 }
 
+// buildDrawerPanel slides the sidebar over the content, beside the rail.
 func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) ui.Element {
 	return ui.Column(c.Key("workspace-nav-drawer")).
-		Width(theme.Scaled(c, components.ExpandedPaneWidth)).
+		MarginStart(theme.Scaled(c, components.RailWidth)).
+		Width(components.ExpandedPaneWidth).
 		FillHeight().
 		Background(navFill).
 		BorderWidth(0, 1, 0, 0).
@@ -513,9 +648,7 @@ func (w *Workspace) buildDrawerPanel(c *ui.Context, navFill, divider ui.Color) u
 					OnClick:  w.closeDrawer,
 				}).AutoFocus()
 			})
-			w.buildAccountIdentityHeader(c)
-			w.buildContextualNavigation(c, components.NavExpanded, w.closeDrawer)
-			w.buildDestinationRow(c, "workspace-drawer-destinations")
+			w.buildSidebar(c, components.NavExpanded)
 		})
 }
 
@@ -551,40 +684,6 @@ func (w *Workspace) buildAccountIdentityHeader(c *ui.Context) {
 		})
 }
 
-func (w *Workspace) buildContextualNavigation(
-	c *ui.Context,
-	mode components.NavigationMode,
-	onChoose func(),
-) {
-	switch w.destination {
-	case DestinationSettings:
-		w.settingsView.BuildSidebar(c, onChoose)
-	case DestinationMail, DestinationCalendar:
-		if w.activePane != nil {
-			w.activePane.BuildNavigation(c, mode)
-			return
-		}
-		ui.Spacer(c)
-	default:
-		ui.Spacer(c)
-	}
-}
-
-func (w *Workspace) buildDestinationItem(c *ui.Context, dest Destination) ui.Element {
-	selected := w.selectedDestination() == dest
-	return components.NavItem(c, components.NavItemSpec{
-		ID:          dest.navID(),
-		Label:       dest.String(),
-		Icon:        destinationIcon(dest),
-		IconOnly:    true,
-		Destination: true,
-		Selected:    selected,
-		Unavailable: w.NavigationDisabledReason(dest),
-		Focus:       w.navFocus.Handle(dest),
-		OnClick:     func() { w.NavigateTo(dest) },
-	})
-}
-
 func (w *Workspace) selectedDestination() Destination {
 	if w.opening {
 		return w.openingTarget
@@ -592,12 +691,12 @@ func (w *Workspace) selectedDestination() Destination {
 	return w.destination
 }
 
+// buildContent builds the mounted pane, which stays under the Settings dialog.
+// With no pane there is nothing under the dialog to show.
 func (w *Workspace) buildContent(c *ui.Context, mode components.NavigationMode) {
-	if w.activePane != nil && (w.destination == DestinationMail || w.destination == DestinationCalendar) {
+	if w.activePane != nil {
 		w.activePane.BuildContent(c, mode)
-		return
 	}
-	w.settingsView.Build(c, mode)
 }
 
 // buildAccountsSectionBody renders the Settings > Accounts body: the session

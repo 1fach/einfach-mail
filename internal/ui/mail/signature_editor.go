@@ -116,18 +116,27 @@ func (e *SignatureEditor) Build(c *ui.Context) {
 	parsed, parseErr := domainmail.ParseSignature(e.draft)
 	editable := e.status == signatureReady || e.status == signatureSaving
 	dirty := parseErr == nil && parsed.Text() != e.saved.Text()
-	components.SettingsCard(c, components.SettingsCardSpec{
-		ID:          "signature",
-		Title:       "Email signature",
-		Description: signatureHelpText,
-		Rows: []func(){
-			func() { e.buildField(c, editable) },
-			func() { e.buildStatus(c, parsed, parseErr) },
-			func() {
+	pad := func(build func()) func() {
+		return func() { ui.Column(c.Key("body")).Padding(theme.SpaceM, theme.SpaceL).Gap(theme.SpaceS).Children(build) }
+	}
+	components.InsetGroup(c, components.InsetGroupSpec{
+		ID:    "signature",
+		Label: "Email signature",
+		Rows: []components.InsetRow{
+			{ID: "header", Build: func() {
+				components.PreferenceRow(c, components.PreferenceRowSpec{
+					ID:          "row",
+					Title:       "Email signature",
+					Description: signatureHelpText,
+				})
+			}},
+			{ID: "field", Build: pad(func() { e.buildField(c, editable) })},
+			{ID: "status", Build: pad(func() { e.buildStatus(c, parsed, parseErr) })},
+			{ID: "save", Build: pad(func() {
 				ui.PrimaryButton(c.Key("signature-save"), "Save signature").
 					Disabled(e.status != signatureReady || !dirty).
 					OnClick(e.save)
-			},
+			})},
 		},
 	})
 }
