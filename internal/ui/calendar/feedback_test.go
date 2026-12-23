@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -242,8 +243,54 @@ func TestEmptyPeriodThatLoadsShowsASpinnerInPlace(t *testing.T) {
 		t.Errorf("loading shows a banner: %+v", h.cal.notices())
 	}
 	// The spinner lets the pointer reach the slots under it.
-	h.rightClickSlot("Tuesday, January 8", 14)
+	spinner := h.mustHave(ui.RoleStatus, loadingEventsLabel).Bounds
+	h.tt.RightClickAt(spinner.X+spinner.W/2, spinner.Y+spinner.H/2)
+	h.tt.Frame()
 	if len(h.tt.Menu()) == 0 {
 		t.Error("the loading spinner swallows the right-click of the slots under it")
+	}
+}
+
+func TestWriteReadinessBannerWaitsForTheSyncToEnd(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.cal.writeReadiness = appshared.CalendarAccountSyncRequired
+	h.cal.status = statusSyncing
+	h.tt.Frame()
+	if got := h.cal.notices(); len(got) != 0 {
+		t.Fatalf("a banner offers a sync while one runs: %+v", got)
+	}
+}
+
+func TestPartialRefreshAnnouncesNothingAndKeepsItsBanner(t *testing.T) {
+	h := newMultiCalendarHarness(t, map[string]bool{teamCalendarID: false}, failingCalendar(teamCalendarID, errors.New("synthetic secondary failure")))
+	h.waitSynced()
+	h.clickCheckbox("Show Team Releases")
+	h.waitIdle()
+	if !h.cal.calendarWarn {
+		t.Fatal("the secondary calendar's failure did not warn")
+	}
+	h.clickButton("Sync")
+	h.waitIdle()
+	h.tt.Advance(time.Second)
+	if h.tt.HasText(syncedToast) {
+		t.Error("a sync that left a calendar stale announced that the calendar is up to date")
+	}
+	if !h.tt.HasText(calendarsNotRefreshedMessage) {
+		t.Error("the stale calendar's banner is gone")
+	}
+}
+
+func TestClosingTheResponseDialogWithoutSendingAnnouncesNothing(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
+	h.click(invitationRow)
+	h.click("Accept")
+	h.waitFor("dialog", func() bool { return h.cal.responder != nil && h.cal.responder.phase == responseChoosing })
+	h.click("Cancel")
+	h.tt.Advance(time.Second)
+	if h.cal.responder != nil || h.tt.HasText(responseSentToast) {
+		t.Fatalf("closed = %v, toast shown = %v", h.cal.responder == nil, h.tt.HasText(responseSentToast))
 	}
 }

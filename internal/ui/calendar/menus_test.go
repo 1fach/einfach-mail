@@ -12,6 +12,7 @@ import (
 	domainaccount "einfach-mail/internal/domain/account"
 	domaincalendar "einfach-mail/internal/domain/calendar"
 	domainshared "einfach-mail/internal/domain/shared"
+	"einfach-mail/internal/ui/theme"
 )
 
 // rightClick opens the context menu of the element named name.
@@ -385,5 +386,64 @@ func TestKeyboardOpensAndDrivesTheEventMenu(t *testing.T) {
 	}
 	if got := h.tt.Menu(); len(got) != 0 {
 		t.Errorf("the menu stays open after choosing: %q", got)
+	}
+}
+
+func TestDeleteEventIsTheOnlyRedItemOfTheMenu(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDelta(h.event("own", "Synthetic own", 9*time.Hour))
+	})
+	h.waitSynced()
+	h.waitFor("event", func() bool { return h.tt.HasText("Synthetic own") })
+	// Monday's column holds no red of its own: the current-time line is Wednesday's.
+	red := func() int {
+		img := h.tt.Image()
+		n := 0
+		for y := 0; y < 900; y++ {
+			for x := 304; x < 600; x++ {
+				if near(img.RGBAAt(x, y), theme.Light().Danger.Base) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if got := red(); got != 0 {
+		t.Fatalf("%d red pixels before the menu opens", got)
+	}
+	h.rightClick("Monday, January 7, 09:00 UTC–10:00 UTC, Synthetic own")
+	if got := red(); got == 0 {
+		t.Error("Delete event… is not drawn in the danger color")
+	}
+}
+
+func TestInvitationAnswersAreDisabledUntilTheViewMayWrite(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) { h.seedInvitationAndMeeting(t) })
+	h.waitSynced()
+	h.waitFor("events", func() bool { return h.tt.HasText("Synthetic invitation") })
+	h.cal.writeReadiness = appshared.CalendarAccountSyncRequired
+	h.tt.Frame()
+
+	h.rightClick(invitationRow)
+	h.requireMenu("Open details", "-", "Accept", "Tentative", "Decline")
+	for _, answer := range []string{"Accept", "Tentative", "Decline"} {
+		h.requireDisabledItem(answer)
+	}
+}
+
+func TestTheCurrentTimeLineAndDotLetARightClickReachTheSlotUnderThem(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	line := h.mustHave(ui.RoleSeparator, "Current time 10:00").Bounds
+	for name, point := range map[string][2]float32{
+		"line": {line.X + line.W/2, line.Y + line.H/2},
+		"dot":  {line.X + 3, line.Y + line.H + 2},
+	} {
+		h.tt.RightClickAt(point[0], point[1])
+		h.tt.Frame()
+		if got := h.tt.Menu(); len(got) == 0 || got[0] != "New event…" {
+			t.Errorf("a right-click on the now %s opens %q, want the slot menu", name, got)
+		}
+		h.tt.CloseMenu()
 	}
 }

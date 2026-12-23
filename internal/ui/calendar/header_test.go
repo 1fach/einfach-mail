@@ -105,6 +105,19 @@ func TestSidebarKeepsOnlyNewEventTheMonthAndTheCalendarList(t *testing.T) {
 	}
 }
 
+func TestTodayIsDisabledOnlyWhileThePeriodShowsToday(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	if !h.mustHave(ui.RoleButton, "Go to today").Disabled {
+		t.Fatal("Today is enabled in the week that holds today")
+	}
+	h.click("Next week")
+	h.waitSynced()
+	if h.mustHave(ui.RoleButton, "Go to today").Disabled {
+		t.Fatal("Today is disabled in another week")
+	}
+}
+
 func countTexts(texts []string, want string) int {
 	n := 0
 	for _, text := range texts {
