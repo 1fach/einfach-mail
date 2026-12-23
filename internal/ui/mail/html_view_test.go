@@ -185,7 +185,7 @@ func TestHTMLViewReloadsOnAppearanceChange(t *testing.T) {
 		return len(docs) == 2
 	}, "HTML reloaded for dark appearance")
 	docs, darks := renderer.loads()
-	if !darks[1] || !strings.Contains(docs[1], "#282828") || strings.Contains(docs[1], "#F9F9F9") {
+	if !darks[1] || !strings.Contains(docs[1], "padding: 0; background: #1F2125; }") || strings.Contains(docs[1], "padding: 0; background: #FFFFFF; }") {
 		t.Fatalf("dark reload = %v, document uses the wrong palette", darks)
 	}
 	if !h.tt.HasText(sanitizedHTMLActiveNotice) {

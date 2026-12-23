@@ -240,7 +240,7 @@ const richHTMLCanvasCSS = `.einfach-email-canvas {
   overflow-wrap: anywhere;
   overflow-x: auto;
 }
-.einfach-email-canvas a { color: #005FB8; text-decoration: underline; }
+.einfach-email-canvas a { color: #1559C4; text-decoration: underline; }
 .einfach-email-canvas blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #D1D1D1; color: #5C5C5C; }
 .einfach-email-canvas pre, .einfach-email-canvas code { font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; font-size: 13px; }
 .einfach-email-canvas pre { white-space: pre-wrap; background: #F3F3F3; padding: 8px 12px; border-radius: 4px; }
@@ -253,9 +253,9 @@ const richHTMLCanvasCSS = `.einfach-email-canvas {
 // on a white canvas inside the app palette under a no-fetch, no-script
 // Content-Security-Policy.
 func (h SanitizedRichHTML) Document(appearance RichHTMLAppearance) string {
-	outerBackground, canvasBorder := "#F9F9F9", "#E5E5E5"
+	outerBackground, canvasBorder := "#FFFFFF", "#E5E5E5"
 	if appearance == RichHTMLDark {
-		outerBackground, canvasBorder = "#282828", "#3B3B3B"
+		outerBackground, canvasBorder = "#1F2125", "#3B3B3B"
 	}
 	var doc strings.Builder
 	doc.Grow(len(h.html) + 2048)
