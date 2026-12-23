@@ -44,6 +44,8 @@ type Workspace struct {
 	pageDest Destination
 	// controls run the title bar's caption buttons.
 	controls WindowControls
+	// popoutHost opens the Mail pane's pop-out windows.
+	popoutHost uimail.PopoutWindowHost
 	// unread marks the destinations whose rail item shows the unread dot.
 	unread map[Destination]bool
 
@@ -83,6 +85,7 @@ func NewWorkspace(opts Options) *Workspace {
 		calendarFactory: opts.CalendarViewFactory,
 		postUIFn:        opts.PostUI,
 		controls:        opts.WindowControls,
+		popoutHost:      opts.PopoutHost,
 
 		clearNotifications: opts.OnClearNotifications,
 	}
@@ -345,7 +348,8 @@ func (w *Workspace) mountAccountPane(
 		BuildSidebarToggle: func(c *ui.Context) {
 			w.buildSidebarToggle(c, w.mode)
 		},
-		SetUnread: func(has bool) { w.SetUnread(target, has) },
+		SetUnread:  func(has bool) { w.SetUnread(target, has) },
+		PopoutHost: w.popoutHost,
 	}
 	w.pageDest = target
 	switch target {

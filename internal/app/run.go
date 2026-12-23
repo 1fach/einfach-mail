@@ -110,22 +110,30 @@ func Run() error {
 		defer winMu.Unlock()
 		return mainWin
 	}
-	onVibrancyChange := func(enabled bool) {
-		if win := getWin(); win != nil {
-			win.SetVibrancy(vibrancyFor(enabled))
-		}
-	}
-
-	htmlRenderer := newDesktopHTMLRenderer(getWin)
-
 	var (
 		ws              *workspace.Workspace
 		cleanup         func()
 		notifier        *desktopNotifier
 		attachmentFiles *desktopAttachmentFiles
 	)
+	// The composer and reader pop-out windows share the main window's
+	// appearance, text size and translucent navigation setting.
+	popouts := newDesktopPopoutHost(
+		getWin,
+		func(c *ui.Context) { ws.Settings().State().Apply(c) },
+		func() bool { return ws.Settings().State().Settings().TranslucentNav },
+	)
+	onVibrancyChange := func(enabled bool) {
+		if win := getWin(); win != nil {
+			win.SetVibrancy(vibrancyFor(enabled))
+		}
+		popouts.setVibrancy(enabled)
+	}
+
+	htmlRenderer := newDesktopHTMLRenderer(getWin)
+
 	if previewCfg.Enabled {
-		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin))
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin), popouts)
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
 		attachmentFiles = newDesktopAttachmentFiles(getWin)
@@ -136,14 +144,19 @@ func Run() error {
 			Notifier:         notifier,
 			AttachmentFiles:  attachmentFiles,
 			WindowControls:   windowControls(getWin),
+			PopoutHost:       popouts,
 		})
 		if err != nil {
 			return err
 		}
 	}
 
+	// A quit closes the pop-out windows whatever they hold, so none vetoes it.
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) { popouts.quit() })
 	mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+		popouts.quit()
 		ws.Close()
+		popouts.closeAll()
 		if notifier != nil {
 			notifier.close()
 		}

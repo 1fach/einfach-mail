@@ -51,6 +51,8 @@ type productionOptions struct {
 	AttachmentFiles uimail.AttachmentFiles
 	// WindowControls run the title bar's caption buttons.
 	WindowControls workspace.WindowControls
+	// PopoutHost opens the composer and reader windows. Nil leaves Pop out out.
+	PopoutHost uimail.PopoutWindowHost
 }
 
 func configureGraphProvider(
@@ -160,6 +162,7 @@ func buildProductionWorkspace(opts productionOptions) (*workspace.Workspace, fun
 		SkipInitialRestore:     opts.SkipInitialRestore,
 		OnClearNotifications:   clearNotificationsOf(opts.Notifier),
 		WindowControls:         opts.WindowControls,
+		PopoutHost:             opts.PopoutHost,
 	})
 
 	cleanup := func() {
@@ -173,9 +176,11 @@ func buildPreviewWorkspace(
 	onVibrancyChange func(bool),
 	htmlRenderer uimail.HTMLRenderer,
 	controls workspace.WindowControls,
+	popout uimail.PopoutWindowHost,
 ) *workspace.Workspace {
 	return workspace.NewPreviewWorkspace(workspace.PreviewOptions{
 		WindowControls:      controls,
+		PopoutHost:          popout,
 		Scenario:            cfg.Scenario,
 		InitialDestination:  cfg.InitialDestination,
 		InitialSettings:     cfg.InitialSettings,
@@ -206,6 +211,7 @@ func newMailViewFactory(
 
 			BuildSidebarToggle: args.BuildSidebarToggle,
 			SetUnread:          args.SetUnread,
+			PopoutHost:         args.PopoutHost,
 		})
 	}
 }

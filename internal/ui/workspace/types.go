@@ -10,6 +10,7 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 	uiaccount "einfach-mail/internal/ui/account"
 	"einfach-mail/internal/ui/components"
+	uimail "einfach-mail/internal/ui/mail"
 	uisettings "einfach-mail/internal/ui/settings"
 	"einfach-mail/internal/ui/theme"
 )
@@ -79,6 +80,9 @@ type FeatureViewArgs struct {
 	// BuildSidebarToggle builds the sidebar toggle button, for a pane whose own
 	// header strip hosts it (see [SidebarToggleOwner]).
 	BuildSidebarToggle func(c *ui.Context)
+	// PopoutHost opens the composer and the open message in windows of their
+	// own. Nil leaves Pop out out.
+	PopoutHost uimail.PopoutWindowHost
 	// SetUnread shows or hides the unread dot on the pane's rail item.
 	SetUnread func(has bool)
 }
@@ -134,6 +138,8 @@ type Options struct {
 	OnClearNotifications func()
 	PostUI               func(func())
 	SkipInitialRestore   bool
+	// PopoutHost opens the Mail pane's pop-out windows. Nil leaves Pop out out.
+	PopoutHost uimail.PopoutWindowHost
 	// WindowControls run the title bar's Minimize, Maximize and Close.
 	WindowControls WindowControls
 }
