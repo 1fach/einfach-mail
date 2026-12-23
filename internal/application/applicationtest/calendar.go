@@ -21,7 +21,6 @@ type viewEntry struct {
 	marked bool
 }
 
-// CalendarCache is an in-memory appcalendar.CalendarCache for one account.
 type CalendarCache struct {
 	CallLog
 
@@ -33,12 +32,10 @@ type CalendarCache struct {
 	failures  map[string]error
 }
 
-// NewCalendarCache returns an empty cache owned by account.
 func NewCalendarCache(account domainshared.AccountID) *CalendarCache {
 	return &CalendarCache{account: account, failures: make(map[string]error)}
 }
 
-// Fail makes method return err until cleared with a nil err.
 func (c *CalendarCache) Fail(method string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -49,21 +46,18 @@ func (c *CalendarCache) Fail(method string, err error) {
 	c.failures[method] = err
 }
 
-// SeedPendingCreation stores a creation marker.
 func (c *CalendarCache) SeedPendingCreation(pending domaincalendar.PendingEventCreation) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pending = domainshared.Some(pending)
 }
 
-// Pending returns the stored creation marker.
 func (c *CalendarCache) Pending() (domaincalendar.PendingEventCreation, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pending.Get()
 }
 
-// Marked reports whether view has a write recovery marker.
 func (c *CalendarCache) Marked(view domaincalendar.ViewReference) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -71,7 +65,6 @@ func (c *CalendarCache) Marked(view domaincalendar.ViewReference) bool {
 	return entry != nil && entry.marked
 }
 
-// State returns the stored sync state of view.
 func (c *CalendarCache) State(view domaincalendar.ViewReference) (appcalendar.SyncState, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -111,7 +104,6 @@ func (c *CalendarCache) ensureLocked(view domaincalendar.ViewReference) *viewEnt
 	return entry
 }
 
-// EnsureView implements appcalendar.CalendarCache.
 func (c *CalendarCache) EnsureView(_ context.Context, view domaincalendar.ViewReference) (appcalendar.SyncState, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -121,7 +113,6 @@ func (c *CalendarCache) EnsureView(_ context.Context, view domaincalendar.ViewRe
 	return c.ensureLocked(view).state, nil
 }
 
-// AccountHasActiveReplacement implements appcalendar.CalendarCache.
 func (c *CalendarCache) AccountHasActiveReplacement(_ context.Context, account domainshared.AccountID) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -133,7 +124,6 @@ func (c *CalendarCache) AccountHasActiveReplacement(_ context.Context, account d
 	}), nil
 }
 
-// ListCalendars implements appcalendar.CalendarCache.
 func (c *CalendarCache) ListCalendars(_ context.Context, account domainshared.AccountID) ([]domaincalendar.Calendar, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -143,9 +133,8 @@ func (c *CalendarCache) ListCalendars(_ context.Context, account domainshared.Ac
 	return slices.Clone(c.calendars), nil
 }
 
-// ReplaceCalendars implements appcalendar.CalendarCache. Like the SQLite cache
-// it keeps the visibility of calendars it already has and drops the views of
-// secondary calendars that are gone.
+// ReplaceCalendars, like the SQLite cache, keeps the visibility of calendars it
+// already has and drops the views of secondary calendars that are gone.
 func (c *CalendarCache) ReplaceCalendars(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -179,7 +168,6 @@ func (c *CalendarCache) ReplaceCalendars(
 	return nil
 }
 
-// SetCalendarVisible implements appcalendar.CalendarCache.
 func (c *CalendarCache) SetCalendarVisible(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -200,14 +188,13 @@ func (c *CalendarCache) SetCalendarVisible(
 	return appcalendar.ErrCalendarNotFound
 }
 
-// SeedCalendars stores calendars without validation, for tests.
+// SeedCalendars stores calendars without validation.
 func (c *CalendarCache) SeedCalendars(calendars ...domaincalendar.Calendar) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calendars = slices.Clone(calendars)
 }
 
-// MarkCalendarWriteSyncRequired implements appcalendar.CalendarCache.
 func (c *CalendarCache) MarkCalendarWriteSyncRequired(_ context.Context, view domaincalendar.ViewReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -226,7 +213,6 @@ func (c *CalendarCache) MarkCalendarWriteSyncRequired(_ context.Context, view do
 	return nil
 }
 
-// AccountHasCalendarWriteSyncRequired implements appcalendar.CalendarCache.
 func (c *CalendarCache) AccountHasCalendarWriteSyncRequired(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -239,7 +225,6 @@ func (c *CalendarCache) AccountHasCalendarWriteSyncRequired(
 	return slices.ContainsFunc(c.views, func(entry *viewEntry) bool { return entry.marked }), nil
 }
 
-// CalendarWriteSyncRequiredViews implements appcalendar.CalendarCache.
 func (c *CalendarCache) CalendarWriteSyncRequiredViews(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -264,7 +249,6 @@ func (c *CalendarCache) CalendarWriteSyncRequiredViews(
 	return views, nil
 }
 
-// ClearCalendarWriteSyncRequired implements appcalendar.CalendarCache.
 func (c *CalendarCache) ClearCalendarWriteSyncRequired(_ context.Context, account domainshared.AccountID) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -281,7 +265,6 @@ func (c *CalendarCache) clearMarkersLocked() {
 	}
 }
 
-// CommitCalendarDeltaPage implements appcalendar.CalendarCache.
 func (c *CalendarCache) CommitCalendarDeltaPage(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -353,7 +336,6 @@ func applyCalendarChange(
 	return events
 }
 
-// ReplaceCalendarSnapshot implements appcalendar.CalendarCache.
 func (c *CalendarCache) ReplaceCalendarSnapshot(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -377,7 +359,6 @@ func (c *CalendarCache) ReplaceCalendarSnapshot(
 	return entry.state, nil
 }
 
-// BeginCalendarFullResync implements appcalendar.CalendarCache.
 func (c *CalendarCache) BeginCalendarFullResync(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -401,7 +382,6 @@ func (c *CalendarCache) BeginCalendarFullResync(
 	return state, nil
 }
 
-// ListEvents implements appcalendar.CalendarCache.
 func (c *CalendarCache) ListEvents(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -418,7 +398,6 @@ func (c *CalendarCache) ListEvents(
 	return slices.Clone(entry.events), nil
 }
 
-// StageEventCreation implements appcalendar.CalendarCache.
 func (c *CalendarCache) StageEventCreation(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -439,7 +418,6 @@ func (c *CalendarCache) StageEventCreation(
 	return appcalendar.CreationExistingUnresolved, nil
 }
 
-// PendingEventCreation implements appcalendar.CalendarCache.
 func (c *CalendarCache) PendingEventCreation(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -453,7 +431,6 @@ func (c *CalendarCache) PendingEventCreation(
 	return pending, found, nil
 }
 
-// MarkEventCreationRejected implements appcalendar.CalendarCache.
 func (c *CalendarCache) MarkEventCreationRejected(_ context.Context, creation domaincalendar.EventCreation) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -471,7 +448,6 @@ func (c *CalendarCache) MarkEventCreationRejected(_ context.Context, creation do
 	return nil
 }
 
-// DiscardEventCreation implements appcalendar.CalendarCache.
 func (c *CalendarCache) DiscardEventCreation(_ context.Context, creation domaincalendar.EventCreation) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -485,7 +461,6 @@ func (c *CalendarCache) DiscardEventCreation(_ context.Context, creation domainc
 	return nil
 }
 
-// CommitEventCreation implements appcalendar.CalendarCache.
 func (c *CalendarCache) CommitEventCreation(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -506,7 +481,6 @@ func (c *CalendarCache) CommitEventCreation(
 	return nil
 }
 
-// CommitEventUpdate implements appcalendar.CalendarCache.
 func (c *CalendarCache) CommitEventUpdate(
 	_ context.Context,
 	update domaincalendar.EventUpdate,
@@ -529,7 +503,6 @@ func (c *CalendarCache) CommitEventUpdate(
 	return nil
 }
 
-// CommitEventDeletion implements appcalendar.CalendarCache.
 func (c *CalendarCache) CommitEventDeletion(_ context.Context, event domaincalendar.VersionedEvent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -546,8 +519,8 @@ func (c *CalendarCache) CommitEventDeletion(_ context.Context, event domaincalen
 	return nil
 }
 
-// CommitRecurringEventCreation implements appcalendar.CalendarCache. Like the
-// real cache it stores no occurrence; it marks every synced view for a sync.
+// CommitRecurringEventCreation, like the real cache, stores no occurrence. It
+// marks every synced view for a sync.
 func (c *CalendarCache) CommitRecurringEventCreation(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -565,9 +538,9 @@ func (c *CalendarCache) CommitRecurringEventCreation(
 	return nil
 }
 
-// CommitSeriesMasterUpdate implements appcalendar.CalendarCache. A template
-// update renames the series' cached instances and clears the markers; a
-// schedule update leaves the markers for the next sync.
+// CommitSeriesMasterUpdate renames the series' cached instances and clears the
+// markers for a template update. A schedule update leaves the markers for the
+// next sync.
 func (c *CalendarCache) CommitSeriesMasterUpdate(
 	_ context.Context,
 	update domaincalendar.SeriesMasterUpdate,
@@ -598,7 +571,6 @@ func (c *CalendarCache) CommitSeriesMasterUpdate(
 	return nil
 }
 
-// CommitSeriesMasterDeletion implements appcalendar.CalendarCache.
 func (c *CalendarCache) CommitSeriesMasterDeletion(
 	_ context.Context,
 	master domaincalendar.VersionedSeriesMaster,
@@ -618,36 +590,30 @@ func (c *CalendarCache) CommitSeriesMasterDeletion(
 	return nil
 }
 
-// CalendarProvider is a scriptable in-memory appcalendar.CalendarProvider.
-//
-// Writes call their function field when set and otherwise confirm the
-// request. Delta pages come from the Deltas queue, then default to an empty
-// complete round.
+// CalendarProvider's writes call their function field when set and otherwise
+// confirm the request. Delta pages come from the Deltas queue, then default to
+// an empty complete round.
 type CalendarProvider struct {
 	CallLog
 
 	mu sync.Mutex
 
-	Capabilities domainaccount.CalendarCapabilities
-	Strategy     appcalendar.SyncStrategy
-	Deltas       []CalendarDeltaStep
-	// DeltaRequests records the continuation link of every CalendarDeltaPage call.
+	Capabilities  domainaccount.CalendarCapabilities
+	Strategy      appcalendar.SyncStrategy
+	Deltas        []CalendarDeltaStep
 	DeltaRequests []domainshared.Option[domaincalendar.DeltaLink]
 	Snapshot      func(view domaincalendar.ViewReference) (appcalendar.SnapshotResponse, error)
-	// DeltaViews records the view of every CalendarDeltaPage call.
-	DeltaViews []domaincalendar.ViewReference
-	// DeltaFn, when set, answers CalendarDeltaPage instead of the Deltas queue,
-	// so tests can script a different response per calendar.
+	DeltaViews    []domaincalendar.ViewReference
+	// DeltaFn, when set, answers CalendarDeltaPage instead of the Deltas queue.
 	DeltaFn func(view domaincalendar.ViewReference, continuation domainshared.Option[domaincalendar.DeltaLink]) (appcalendar.DeltaResponse, error)
-	// Calendars is the ListCalendars answer. With CalendarsErr unset and no
-	// calendars the provider reports ErrUnsupportedOperation, like a provider
-	// that cannot list calendars.
+	// Calendars is the ListCalendars answer. With no calendars and CalendarsErr
+	// unset, the provider reports ErrUnsupportedOperation, like a provider that
+	// cannot list calendars.
 	Calendars    []domaincalendar.Calendar
 	CalendarsErr error
-	// OnlineMeetingSupport is the CalendarOnlineMeetingSupport answer; the
-	// zero value reports unsupported meetings and NewCalendarProvider allows Teams.
-	OnlineMeetingSupport domaincalendar.OnlineMeetingSupport
-	// OnlineMeetingSupportErr makes CalendarOnlineMeetingSupport fail.
+	// OnlineMeetingSupport's zero value reports unsupported meetings;
+	// NewCalendarProvider allows Teams.
+	OnlineMeetingSupport    domaincalendar.OnlineMeetingSupport
 	OnlineMeetingSupportErr error
 
 	CreateFn  func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error)
@@ -670,13 +636,11 @@ type CalendarProvider struct {
 	RespondFn func(request domaincalendar.MeetingResponseRequest) error
 }
 
-// CalendarDeltaStep is one scripted calendar delta response or error.
 type CalendarDeltaStep struct {
 	Response appcalendar.DeltaResponse
 	Err      error
 }
 
-// NewCalendarProvider returns a delta provider with full calendar capabilities.
 func NewCalendarProvider() *CalendarProvider {
 	return &CalendarProvider{
 		Capabilities:         domainaccount.FullCalendarCapabilities(),
@@ -685,19 +649,16 @@ func NewCalendarProvider() *CalendarProvider {
 	}
 }
 
-// CalendarCapabilities implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarCapabilities(context.Context) (domainaccount.CalendarCapabilities, error) {
 	p.Record("CalendarCapabilities")
 	return p.Capabilities, nil
 }
 
-// CalendarSyncStrategy implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarSyncStrategy(context.Context) (appcalendar.SyncStrategy, error) {
 	p.Record("CalendarSyncStrategy")
 	return p.Strategy, nil
 }
 
-// CalendarDeltaPage implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarDeltaPage(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -721,7 +682,6 @@ func (p *CalendarProvider) CalendarDeltaPage(
 	return step.Response, step.Err
 }
 
-// ListCalendars implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) ListCalendars(
 	context.Context,
 	domainshared.AccountID,
@@ -738,7 +698,6 @@ func (p *CalendarProvider) ListCalendars(
 	return slices.Clone(p.Calendars), nil
 }
 
-// CalendarOnlineMeetingSupport implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarOnlineMeetingSupport(
 	context.Context,
 	domainshared.AccountID,
@@ -747,7 +706,6 @@ func (p *CalendarProvider) CalendarOnlineMeetingSupport(
 	return p.OnlineMeetingSupport, p.OnlineMeetingSupportErr
 }
 
-// CalendarViewSnapshot implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CalendarViewSnapshot(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -759,7 +717,6 @@ func (p *CalendarProvider) CalendarViewSnapshot(
 	return p.Snapshot(view)
 }
 
-// CreateEvent implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CreateEvent(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -771,7 +728,6 @@ func (p *CalendarProvider) CreateEvent(
 	return CreatedOccurrence(creation, "created"), nil
 }
 
-// RecoverEventCreation implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) RecoverEventCreation(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -783,7 +739,6 @@ func (p *CalendarProvider) RecoverEventCreation(
 	return CreatedOccurrence(creation, "recovered"), nil
 }
 
-// LoadVersionedEvent implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) LoadVersionedEvent(
 	_ context.Context,
 	event domaincalendar.Occurrence,
@@ -795,7 +750,6 @@ func (p *CalendarProvider) LoadVersionedEvent(
 	return Versioned(event), nil
 }
 
-// UpdateEvent implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) UpdateEvent(
 	_ context.Context,
 	update domaincalendar.EventUpdate,
@@ -807,7 +761,6 @@ func (p *CalendarProvider) UpdateEvent(
 	return UpdatedOccurrence(update), nil
 }
 
-// DeleteEvent implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) DeleteEvent(_ context.Context, event domaincalendar.VersionedEvent) error {
 	p.Record("DeleteEvent")
 	if p.DeleteFn != nil {
@@ -816,7 +769,6 @@ func (p *CalendarProvider) DeleteEvent(_ context.Context, event domaincalendar.V
 	return nil
 }
 
-// CreateRecurringEvent implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) CreateRecurringEvent(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -828,7 +780,6 @@ func (p *CalendarProvider) CreateRecurringEvent(
 	return CreatedSeriesMaster(creation, "created-series"), nil
 }
 
-// RecoverRecurringEventCreation implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) RecoverRecurringEventCreation(
 	_ context.Context,
 	creation domaincalendar.EventCreation,
@@ -840,7 +791,6 @@ func (p *CalendarProvider) RecoverRecurringEventCreation(
 	return CreatedSeriesMaster(creation, "recovered-series"), nil
 }
 
-// LoadVersionedSeriesMaster implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) LoadVersionedSeriesMaster(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -853,7 +803,6 @@ func (p *CalendarProvider) LoadVersionedSeriesMaster(
 	return VersionedSeriesMaster(SeriesMaster(view, masterID, "Series")), nil
 }
 
-// UpdateSeriesMaster implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) UpdateSeriesMaster(
 	_ context.Context,
 	update domaincalendar.SeriesMasterUpdate,
@@ -865,7 +814,6 @@ func (p *CalendarProvider) UpdateSeriesMaster(
 	return UpdatedSeriesMaster(update), nil
 }
 
-// DeleteSeriesMaster implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) DeleteSeriesMaster(_ context.Context, master domaincalendar.VersionedSeriesMaster) error {
 	p.Record("DeleteSeriesMaster")
 	if p.DeleteSeriesFn != nil {
@@ -874,7 +822,6 @@ func (p *CalendarProvider) DeleteSeriesMaster(_ context.Context, master domainca
 	return nil
 }
 
-// LoadVersionedInvitation implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) LoadVersionedInvitation(
 	_ context.Context,
 	view domaincalendar.ViewReference,
@@ -888,7 +835,6 @@ func (p *CalendarProvider) LoadVersionedInvitation(
 	return Invitation(view, eventID, seriesMaster), nil
 }
 
-// RespondToInvitation implements appcalendar.CalendarProvider.
 func (p *CalendarProvider) RespondToInvitation(
 	_ context.Context,
 	request domaincalendar.MeetingResponseRequest,

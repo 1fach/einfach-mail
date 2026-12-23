@@ -19,9 +19,6 @@ type cachedEntry struct {
 	body    domainshared.Option[domainmail.MessageBody]
 }
 
-// MailCache is an in-memory appmail.MailCache for one account.
-//
-// Failures maps a method name to the error that method returns.
 type MailCache struct {
 	CallLog
 
@@ -43,7 +40,6 @@ type MailCache struct {
 	folderFailures  map[folderFailure]error
 }
 
-// NewMailCache returns an empty cache owned by account.
 func NewMailCache(account domainshared.AccountID) *MailCache {
 	return &MailCache{
 		account:         account,
@@ -56,7 +52,6 @@ func NewMailCache(account domainshared.AccountID) *MailCache {
 	}
 }
 
-// Fail makes method return err until cleared with a nil err.
 func (c *MailCache) Fail(method string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -72,8 +67,8 @@ type folderFailure struct {
 	folder domainmail.FolderReference
 }
 
-// FailFolder makes method return err for folder only, until cleared with a nil
-// err. It applies to the write marker and cached message removal methods.
+// FailFolder applies only to the write marker and cached message removal
+// methods.
 func (c *MailCache) FailFolder(method string, folder domainmail.FolderReference, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -91,77 +86,66 @@ func (c *MailCache) beginFolder(method string, folder domainmail.FolderReference
 	return c.folderFailures[folderFailure{method, folder}]
 }
 
-// SeedFolders stores folders as if a sync had replaced them.
 func (c *MailCache) SeedFolders(folders ...domainmail.Folder) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.folders = slices.Clone(folders)
 }
 
-// SeedMessage stores a message with an optional body.
 func (c *MailCache) SeedMessage(message domainmail.Message, body domainshared.Option[domainmail.MessageBody]) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.messages[message.Folder()] = append(c.messages[message.Folder()], cachedEntry{message: message, body: body})
 }
 
-// SeedPendingSend stores an unresolved send marker.
 func (c *MailCache) SeedPendingSend(pending domainmail.PendingSend) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pending = domainshared.Some(pending)
 }
 
-// SeedPendingDraftCreation stores an unresolved draft creation marker.
 func (c *MailCache) SeedPendingDraftCreation(pending domainmail.PendingDraftCreation) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pendingDraft = domainshared.Some(pending)
 }
 
-// PendingDraft returns the stored draft creation marker.
 func (c *MailCache) PendingDraft() (domainmail.PendingDraftCreation, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pendingDraft.Get()
 }
 
-// WriteMarker reports whether folder has a write recovery marker.
 func (c *MailCache) WriteMarker(folder domainmail.FolderReference) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.writeMarkers[folder]
 }
 
-// Pending returns the stored send marker.
 func (c *MailCache) Pending() (domainmail.PendingSend, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pending.Get()
 }
 
-// SeedSignature stores sig as the account's signature.
 func (c *MailCache) SeedSignature(sig domainmail.Signature) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.signature = sig
 }
 
-// Signature returns the stored signature, empty when none is stored.
 func (c *MailCache) Signature() domainmail.Signature {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.signature
 }
 
-// Cutoff returns the stored account cutoff.
 func (c *MailCache) Cutoff() (time.Time, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.cutoff.Get()
 }
 
-// Entry returns a cached message and its body.
 func (c *MailCache) Entry(
 	folder domainmail.FolderReference,
 	id domainshared.MessageID,
@@ -195,7 +179,6 @@ func (c *MailCache) hasFolderLocked(folder domainmail.FolderReference) bool {
 	return slices.ContainsFunc(c.folders, func(f domainmail.Folder) bool { return f.Reference() == folder })
 }
 
-// ReplaceFolders implements appmail.MailCache.
 func (c *MailCache) ReplaceFolders(_ context.Context, account domainshared.AccountID, folders []domainmail.Folder) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -207,7 +190,6 @@ func (c *MailCache) ReplaceFolders(_ context.Context, account domainshared.Accou
 	return nil
 }
 
-// LoadFolderDeltaCursor implements appmail.MailCache.
 func (c *MailCache) LoadFolderDeltaCursor(_ context.Context, account domainshared.AccountID) (domainmail.FolderDeltaCursor, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -218,7 +200,6 @@ func (c *MailCache) LoadFolderDeltaCursor(_ context.Context, account domainshare
 	return cursor, found, nil
 }
 
-// ClearFolderDeltaCursor implements appmail.MailCache.
 func (c *MailCache) ClearFolderDeltaCursor(_ context.Context, account domainshared.AccountID) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -229,7 +210,6 @@ func (c *MailCache) ClearFolderDeltaCursor(_ context.Context, account domainshar
 	return nil
 }
 
-// ReplaceFoldersWithCursor implements appmail.MailCache.
 func (c *MailCache) ReplaceFoldersWithCursor(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -246,9 +226,9 @@ func (c *MailCache) ReplaceFoldersWithCursor(
 	return nil
 }
 
-// ApplyFolderDelta implements appmail.MailCache. It mirrors the real cache:
-// upserts keep a folder's kind, removals cascade to children, and a round that
-// leaves a missing parent or a parent cycle changes nothing.
+// ApplyFolderDelta mirrors the real cache: upserts keep a folder's kind,
+// removals cascade to children, and a round that leaves a missing parent or a
+// parent cycle changes nothing.
 func (c *MailCache) ApplyFolderDelta(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -285,7 +265,6 @@ func (c *MailCache) ApplyFolderDelta(
 	return nil
 }
 
-// RebaselineFolderUnread implements appmail.MailCache.
 func (c *MailCache) RebaselineFolderUnread(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -346,7 +325,6 @@ func validFolderTree(folders []domainmail.Folder) bool {
 	return true
 }
 
-// HasUnresolvedFolderKinds implements appmail.MailCache.
 func (c *MailCache) HasUnresolvedFolderKinds(_ context.Context, account domainshared.AccountID) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -356,7 +334,6 @@ func (c *MailCache) HasUnresolvedFolderKinds(_ context.Context, account domainsh
 	return c.unresolvedKinds, nil
 }
 
-// StoreFolderKinds implements appmail.MailCache.
 func (c *MailCache) StoreFolderKinds(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -378,7 +355,6 @@ func (c *MailCache) StoreFolderKinds(
 	return nil
 }
 
-// EnsureAccountSyncScope implements appmail.MailCache.
 func (c *MailCache) EnsureAccountSyncScope(_ context.Context, account domainshared.AccountID, cutoff time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -391,7 +367,6 @@ func (c *MailCache) EnsureAccountSyncScope(_ context.Context, account domainshar
 	return nil
 }
 
-// EnsureFolderSyncState implements appmail.MailCache.
 func (c *MailCache) EnsureFolderSyncState(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -417,7 +392,6 @@ func (c *MailCache) EnsureFolderSyncState(
 	return state, nil
 }
 
-// LoadFolderSyncState implements appmail.MailCache.
 func (c *MailCache) LoadFolderSyncState(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -431,7 +405,6 @@ func (c *MailCache) LoadFolderSyncState(
 	return state, found, nil
 }
 
-// CommitMessageDeltaPage implements appmail.MailCache.
 func (c *MailCache) CommitMessageDeltaPage(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -488,7 +461,6 @@ func (c *MailCache) applyChangeLocked(folder domainmail.FolderReference, change 
 	}
 }
 
-// BeginMessageFullResync implements appmail.MailCache.
 func (c *MailCache) BeginMessageFullResync(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -516,7 +488,6 @@ func (c *MailCache) BeginMessageFullResync(
 	return state, nil
 }
 
-// ListFolders implements appmail.MailCache.
 func (c *MailCache) ListFolders(_ context.Context, account domainshared.AccountID) ([]domainmail.Folder, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -526,7 +497,6 @@ func (c *MailCache) ListFolders(_ context.Context, account domainshared.AccountI
 	return slices.Clone(c.folders), nil
 }
 
-// ListMessages implements appmail.MailCache.
 func (c *MailCache) ListMessages(_ context.Context, folder domainmail.FolderReference) ([]domainmail.Message, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -540,8 +510,6 @@ func (c *MailCache) ListMessages(_ context.Context, folder domainmail.FolderRefe
 	return messages, nil
 }
 
-// SearchMessages implements appmail.MailCache. It matches the subject, the
-// sender names and addresses and the preview, ignoring case, newest first.
 func (c *MailCache) SearchMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -575,7 +543,6 @@ func (c *MailCache) SearchMessages(
 	return found, nil
 }
 
-// searchableText is the case-folded text a cache search matches.
 func searchableText(message domainmail.Message) string {
 	meta := message.Metadata()
 	var parts []string
@@ -596,7 +563,6 @@ func searchableText(message domainmail.Message) string {
 	return domainmail.FoldSearchText(strings.Join(parts, "\n"))
 }
 
-// ReadMessage implements appmail.MailCache.
 func (c *MailCache) ReadMessage(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -615,7 +581,6 @@ func (c *MailCache) ReadMessage(
 	return appmail.CachedMessage{Message: entry.message, Body: entry.body}, true, nil
 }
 
-// MessageReadState implements appmail.MailCache.
 func (c *MailCache) MessageReadState(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -633,7 +598,6 @@ func (c *MailCache) MessageReadState(
 	return c.messages[folder][index].message.Metadata().ReadState(), true, nil
 }
 
-// SetMessageReadState implements appmail.MailCache.
 func (c *MailCache) SetMessageReadState(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -645,7 +609,6 @@ func (c *MailCache) SetMessageReadState(
 	})
 }
 
-// SetMessageFollowUpFlagStatus implements appmail.MailCache.
 func (c *MailCache) SetMessageFollowUpFlagStatus(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -657,7 +620,6 @@ func (c *MailCache) SetMessageFollowUpFlagStatus(
 	})
 }
 
-// SetMessageInferenceClassification implements appmail.MailCache.
 func (c *MailCache) SetMessageInferenceClassification(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -669,7 +631,6 @@ func (c *MailCache) SetMessageInferenceClassification(
 	})
 }
 
-// SetMessageCategories implements appmail.MailCache.
 func (c *MailCache) SetMessageCategories(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -681,21 +642,18 @@ func (c *MailCache) SetMessageCategories(
 	})
 }
 
-// SeedMasterCategories stores the category catalog as if a sync had replaced it.
 func (c *MailCache) SeedMasterCategories(categories ...domainmail.MasterCategory) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.masterCats = slices.Clone(categories)
 }
 
-// MasterCategories returns the stored category catalog.
 func (c *MailCache) MasterCategories() []domainmail.MasterCategory {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.masterCats)
 }
 
-// ListMasterCategories implements appmail.MailCache.
 func (c *MailCache) ListMasterCategories(_ context.Context, account domainshared.AccountID) ([]domainmail.MasterCategory, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -705,7 +663,6 @@ func (c *MailCache) ListMasterCategories(_ context.Context, account domainshared
 	return slices.Clone(c.masterCats), nil
 }
 
-// ReplaceMasterCategories implements appmail.MailCache.
 func (c *MailCache) ReplaceMasterCategories(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -720,21 +677,18 @@ func (c *MailCache) ReplaceMasterCategories(
 	return nil
 }
 
-// SeedContacts stores the contact snapshot as if a sync had replaced it.
 func (c *MailCache) SeedContacts(contacts ...domainmail.Contact) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.contacts = slices.Clone(contacts)
 }
 
-// Contacts returns the stored contact snapshot.
 func (c *MailCache) Contacts() []domainmail.Contact {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.contacts)
 }
 
-// ListContacts implements appmail.MailCache.
 func (c *MailCache) ListContacts(_ context.Context, account domainshared.AccountID) ([]domainmail.Contact, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -744,7 +698,6 @@ func (c *MailCache) ListContacts(_ context.Context, account domainshared.Account
 	return slices.Clone(c.contacts), nil
 }
 
-// ReplaceContacts implements appmail.MailCache.
 func (c *MailCache) ReplaceContacts(_ context.Context, account domainshared.AccountID, contacts []domainmail.Contact) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -777,7 +730,6 @@ func (c *MailCache) patchMessage(
 	return nil
 }
 
-// FolderWriteSyncRequired implements appmail.MailCache.
 func (c *MailCache) FolderWriteSyncRequired(_ context.Context, folder domainmail.FolderReference) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -787,7 +739,6 @@ func (c *MailCache) FolderWriteSyncRequired(_ context.Context, folder domainmail
 	return c.writeMarkers[folder], nil
 }
 
-// RequireFolderWriteSync implements appmail.MailCache.
 func (c *MailCache) RequireFolderWriteSync(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -801,7 +752,6 @@ func (c *MailCache) RequireFolderWriteSync(_ context.Context, folder domainmail.
 	return nil
 }
 
-// ClearFolderWriteSyncRequirement implements appmail.MailCache.
 func (c *MailCache) ClearFolderWriteSyncRequirement(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -812,7 +762,6 @@ func (c *MailCache) ClearFolderWriteSyncRequirement(_ context.Context, folder do
 	return nil
 }
 
-// RemoveCachedMessage implements appmail.MailCache.
 func (c *MailCache) RemoveCachedMessage(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -832,7 +781,6 @@ func (c *MailCache) RemoveCachedMessage(
 	return nil
 }
 
-// RemoveCachedFolderMessages implements appmail.MailCache.
 func (c *MailCache) RemoveCachedFolderMessages(_ context.Context, folder domainmail.FolderReference) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -844,7 +792,6 @@ func (c *MailCache) RemoveCachedFolderMessages(_ context.Context, folder domainm
 	return nil
 }
 
-// MoveCachedMessage implements appmail.MailCache.
 func (c *MailCache) MoveCachedMessage(
 	_ context.Context,
 	source, destination domainmail.FolderReference,
@@ -853,7 +800,6 @@ func (c *MailCache) MoveCachedMessage(
 	return c.transfer("MoveCachedMessage", source, destination, sourceID, destinationID, true)
 }
 
-// CopyCachedMessage implements appmail.MailCache.
 func (c *MailCache) CopyCachedMessage(
 	_ context.Context,
 	source, destination domainmail.FolderReference,
@@ -894,7 +840,6 @@ func (c *MailCache) transfer(
 	return nil
 }
 
-// StoreMessageBody implements appmail.MailCache.
 func (c *MailCache) StoreMessageBody(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -914,7 +859,6 @@ func (c *MailCache) StoreMessageBody(
 	return nil
 }
 
-// LoadPendingSend implements appmail.MailCache.
 func (c *MailCache) LoadPendingSend(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -928,7 +872,6 @@ func (c *MailCache) LoadPendingSend(
 	return pending, found, nil
 }
 
-// StagePendingSend implements appmail.MailCache.
 func (c *MailCache) StagePendingSend(_ context.Context, pending domainmail.PendingSend) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -942,7 +885,6 @@ func (c *MailCache) StagePendingSend(_ context.Context, pending domainmail.Pendi
 	return nil
 }
 
-// AdvancePendingSend implements appmail.MailCache.
 func (c *MailCache) AdvancePendingSend(_ context.Context, expected, next domainmail.PendingSend) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -960,7 +902,6 @@ func (c *MailCache) AdvancePendingSend(_ context.Context, expected, next domainm
 	return nil
 }
 
-// ClearPendingSend implements appmail.MailCache.
 func (c *MailCache) ClearPendingSend(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -982,7 +923,6 @@ func (c *MailCache) ClearPendingSend(
 	return nil
 }
 
-// LoadPendingDraftCreation implements appmail.MailCache.
 func (c *MailCache) LoadPendingDraftCreation(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -996,7 +936,6 @@ func (c *MailCache) LoadPendingDraftCreation(
 	return pending, found, nil
 }
 
-// StagePendingDraftCreation implements appmail.MailCache.
 func (c *MailCache) StagePendingDraftCreation(_ context.Context, pending domainmail.PendingDraftCreation) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1010,7 +949,6 @@ func (c *MailCache) StagePendingDraftCreation(_ context.Context, pending domainm
 	return nil
 }
 
-// ClearPendingDraftCreation implements appmail.MailCache.
 func (c *MailCache) ClearPendingDraftCreation(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1032,7 +970,6 @@ func (c *MailCache) ClearPendingDraftCreation(
 	return nil
 }
 
-// LoadSignature implements appmail.MailCache.
 func (c *MailCache) LoadSignature(_ context.Context, account domainshared.AccountID) (domainmail.Signature, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1042,7 +979,6 @@ func (c *MailCache) LoadSignature(_ context.Context, account domainshared.Accoun
 	return c.signature, nil
 }
 
-// SaveSignature implements appmail.MailCache.
 func (c *MailCache) SaveSignature(_ context.Context, account domainshared.AccountID, sig domainmail.Signature) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1053,11 +989,9 @@ func (c *MailCache) SaveSignature(_ context.Context, account domainshared.Accoun
 	return nil
 }
 
-// MailProvider is a scriptable in-memory appmail.MailProvider.
-//
-// Set its exported fields before use. Each write calls its function field
-// when set and otherwise confirms the request. Delta pages come from the
-// per-folder queue in Deltas, then default to an empty complete round.
+// MailProvider's exported fields are set before use. Each write calls its
+// function field when set and otherwise confirms the request. Delta pages come
+// from the per-folder queue in Deltas, then default to an empty complete round.
 type MailProvider struct {
 	CallLog
 
@@ -1066,58 +1000,46 @@ type MailProvider struct {
 	Capabilities   domainaccount.MailCapabilities
 	CapabilitiesFn func() (domainaccount.MailCapabilities, error)
 	Folders        []domainmail.Folder
-	// FolderDeltaFn scripts FolderDelta. Without it the provider has no folder delta.
+	// FolderDeltaFn is nil for a provider without folder delta.
 	FolderDeltaFn func(continuation domainshared.Option[domainmail.FolderDeltaCursor]) (domainmail.FolderDeltaRound, error)
-	// FolderUnreadFn scripts FolderUnreadCount. Without it the provider cannot read one folder's count.
+	// FolderUnreadFn is nil for a provider that cannot read one folder's count.
 	FolderUnreadFn func(folder domainmail.FolderReference) (domainshared.Option[domainmail.UnreadCount], error)
 	Hierarchy      func() (appmail.FolderHierarchySnapshot, error)
 	Kinds          func() (domainmail.FolderKindResolution, error)
 	WellKnown      map[domainmail.FolderKind]domainmail.FolderReference
 	Deltas         map[domainmail.FolderReference][]DeltaStep
 	Body           domainmail.MessageBody
-	// FetchBodyFn scripts FetchMessageBody. Without it the provider returns Body.
+	// FetchBodyFn replaces the default, which returns Body.
 	FetchBodyFn func(ctx context.Context) (domainmail.MessageBody, error)
 
-	SetReadStateFn func(requested domainmail.ReadState) (domainmail.ReadState, error)
-	SetFlagFn      func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
-	MarkFolderFn   func() (appmail.MarkFolderReadReport, error)
-	MoveFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
-	CopyFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
-	JunkFn         func(id domainshared.MessageID) (domainshared.MessageID, error)
-	// SetClassificationFn scripts SetMessageInferenceClassification. Without it the request is confirmed.
+	SetReadStateFn      func(requested domainmail.ReadState) (domainmail.ReadState, error)
+	SetFlagFn           func(requested domainmail.FollowUpFlagStatus) (domainmail.FollowUpFlagStatus, error)
+	MarkFolderFn        func() (appmail.MarkFolderReadReport, error)
+	MoveFn              func(id domainshared.MessageID) (domainshared.MessageID, error)
+	CopyFn              func(id domainshared.MessageID) (domainshared.MessageID, error)
+	JunkFn              func(id domainshared.MessageID) (domainshared.MessageID, error)
 	SetClassificationFn func(requested domainmail.InferenceClassification) (domainmail.InferenceClassification, error)
-	// MasterCategories is what ListMasterCategories returns without MasterCategoriesFn.
-	MasterCategories []domainmail.MasterCategory
-	// MasterCategoriesFn scripts ListMasterCategories.
-	MasterCategoriesFn func() ([]domainmail.MasterCategory, error)
-	// Contacts is what ListContacts returns without ContactsFn.
-	Contacts []domainmail.Contact
-	// ContactsFn scripts ListContacts.
-	ContactsFn func() ([]domainmail.Contact, error)
-	// SetCategoriesFn scripts SetMessageCategories. Without it the request is confirmed as sent.
-	SetCategoriesFn func(requested []domainmail.CategoryName) ([]domainmail.CategoryName, error)
-	// SetSenderOverrideFn scripts SetSenderInferenceClassificationOverride. Without it the rule is confirmed.
+	MasterCategories    []domainmail.MasterCategory
+	MasterCategoriesFn  func() ([]domainmail.MasterCategory, error)
+	Contacts            []domainmail.Contact
+	ContactsFn          func() ([]domainmail.Contact, error)
+	SetCategoriesFn     func(requested []domainmail.CategoryName) ([]domainmail.CategoryName, error)
 	SetSenderOverrideFn func(override domainmail.SenderClassificationOverride) (domainmail.InferenceClassification, error)
-	// PermanentDeleteFn scripts PermanentDeleteMessage. Without it the delete is confirmed.
-	PermanentDeleteFn func() error
-	// EmptyFolderFn scripts EmptyFolder. Without it the whole folder is emptied.
-	EmptyFolderFn func() (appmail.EmptyFolderReport, error)
-	// DeleteFolderFn scripts DeleteFolder. Without it the delete is confirmed.
-	DeleteFolderFn func() error
-	// EmptyToDeletedFn scripts EmptyFolderToDeletedItems. Without it the whole folder is emptied.
-	EmptyToDeletedFn func() (appmail.EmptyFolderReport, error)
-	FolderWriteFn    func(account domainshared.AccountID) (domainmail.FolderReference, error)
-	SendFn           func() error
-	CreateDraftFn    func() (domainshared.MessageID, error)
-	SendDraftFn      func() error
-	ForwardSourceFn  func() (domainmail.ForwardSourceText, error)
-	// ReplyContextFn scripts ReadReplyContext. By default the source came from
-	// sender@example.test, nobody else is addressed, and a forward drops nothing.
-	ReplyContextFn func() (domainmail.ReplyContext, error)
-	// SetDraftRecipientsFn scripts SetReplyAllDraftRecipients and sees the set.
+	PermanentDeleteFn   func() error
+	EmptyFolderFn       func() (appmail.EmptyFolderReport, error)
+	DeleteFolderFn      func() error
+	EmptyToDeletedFn    func() (appmail.EmptyFolderReport, error)
+	FolderWriteFn       func(account domainshared.AccountID) (domainmail.FolderReference, error)
+	SendFn              func() error
+	CreateDraftFn       func() (domainshared.MessageID, error)
+	SendDraftFn         func() error
+	ForwardSourceFn     func() (domainmail.ForwardSourceText, error)
+	// ReplyContextFn replaces the default: a source from sender@example.test, with
+	// nobody else addressed and nothing for a forward to drop.
+	ReplyContextFn       func() (domainmail.ReplyContext, error)
 	SetDraftRecipientsFn func(recipients domainmail.ReplyAllRecipients) error
 
-	// SearchFn scripts SearchMessages. Without it the provider has no server search.
+	// SearchFn is nil for a provider without server search.
 	SearchFn func(
 		ctx context.Context,
 		folder domainmail.FolderReference,
@@ -1125,34 +1047,27 @@ type MailProvider struct {
 		cursor domainshared.Option[appmail.SearchCursor],
 	) (appmail.SearchPage, error)
 
-	// LoadDraftFn scripts LoadServerDraft. Without it the draft is empty at version "v1".
+	// LoadDraftFn replaces the default, an empty draft at version "v1".
 	LoadDraftFn func(id domainshared.MessageID) (domainmail.VersionedServerDraft, error)
-	// CreateServerDraftFn scripts CreateServerDraft. Without it the draft is created as "server-draft" at version "v1".
+	// CreateServerDraftFn replaces the default, which creates "server-draft" at
+	// version "v1".
 	CreateServerDraftFn func(
 		operationID domainmail.DraftOperationID,
 		content domainmail.DraftContent,
 	) (domainmail.VersionedServerDraft, error)
-	// RecoverDraftFn scripts RecoverServerDraftCreation. Without it nothing was created.
+	// RecoverDraftFn replaces the default, which finds that nothing was created.
 	RecoverDraftFn func(operationID domainmail.DraftOperationID) (domainmail.VersionedServerDraft, error)
-	// UpdateServerDraftFn scripts UpdateServerDraft. Without it the update is confirmed at version "v2".
-	UpdateServerDraftFn func(update domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error)
-	// DiscardServerDraftFn scripts DiscardServerDraft. Without it the discard is confirmed.
+	// UpdateServerDraftFn replaces the default, which confirms at version "v2".
+	UpdateServerDraftFn  func(update domainmail.DraftUpdate) (domainmail.VersionedServerDraft, error)
 	DiscardServerDraftFn func(id domainshared.MessageID, version domainmail.DraftVersion) error
-	// SendSavedDraftFn scripts SendSavedDraft. Without it the send is accepted.
-	SendSavedDraftFn func(draft domainmail.VersionedServerDraft) error
+	SendSavedDraftFn     func(draft domainmail.VersionedServerDraft) error
 	// OnWrite runs at the start of every write, before its function field.
-	OnWrite func(method string)
-	// Senders is what VerifiedSenders returns without VerifiedSendersFn.
-	Senders []domainmail.Recipient
-	// VerifiedSendersFn scripts VerifiedSenders.
-	VerifiedSendersFn func() ([]domainmail.Recipient, error)
-	// AttachmentsByMessage scripts default attachment listings by message ID.
+	OnWrite              func(method string)
+	Senders              []domainmail.Recipient
+	VerifiedSendersFn    func() ([]domainmail.Recipient, error)
 	AttachmentsByMessage map[domainshared.MessageID][]domainmail.Attachment
-	// ListAttachmentsFn scripts ListMessageAttachments.
-	ListAttachmentsFn func(folder domainmail.FolderReference, messageID domainshared.MessageID) ([]domainmail.Attachment, error)
-	// AttachmentBytesByID scripts default attachment payloads by attachment ID value.
-	AttachmentBytesByID map[string][]byte
-	// DownloadAttachmentFn scripts DownloadMessageAttachment.
+	ListAttachmentsFn    func(folder domainmail.FolderReference, messageID domainshared.MessageID) ([]domainmail.Attachment, error)
+	AttachmentBytesByID  map[string][]byte
 	DownloadAttachmentFn func(folder domainmail.FolderReference, messageID domainshared.MessageID, attachmentID domainmail.AttachmentID) ([]byte, error)
 
 	sentBodies      []string
@@ -1166,37 +1081,32 @@ type MailProvider struct {
 	draftUpdates    []domainmail.DraftUpdate
 }
 
-// CategoryWrites returns the category list of each SetMessageCategories the provider received, in order.
 func (p *MailProvider) CategoryWrites() [][]domainmail.CategoryName {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.categoryWrites)
 }
 
-// SenderOverrides returns each sender classification rule the provider received, in order.
 func (p *MailProvider) SenderOverrides() []domainmail.SenderClassificationOverride {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.senderOverrides)
 }
 
-// SentBodies returns the body of each send, reply, reply-all draft and
-// forward draft the provider received, in order.
 func (p *MailProvider) SentBodies() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.sentBodies)
 }
 
-// SentFroms returns the chosen sender of each send, reply, reply-all draft and
-// forward draft the provider received, in order. None is the primary address.
+// SentFroms reports None for the primary address.
 func (p *MailProvider) SentFroms() []domainshared.Option[domainmail.Recipient] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.sentFroms)
 }
 
-// SentAttachments returns the outgoing attachments of each SendMail call, in order.
+// SentAttachments covers SendMail calls only.
 func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1207,8 +1117,6 @@ func (p *MailProvider) SentAttachments() [][]domainmail.OutgoingAttachment {
 	return out
 }
 
-// SentOutgoingBodies returns the outgoing body of each send, reply, reply-all
-// draft and forward draft the provider received, in order.
 func (p *MailProvider) SentOutgoingBodies() []domainmail.OutgoingBody {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1223,13 +1131,11 @@ func (p *MailProvider) recordSend(body domainmail.OutgoingBody, from domainshare
 	p.sentFroms = append(p.sentFroms, from)
 }
 
-// DeltaStep is one scripted delta response or error.
 type DeltaStep struct {
 	Response appmail.DeltaResponse
 	Err      error
 }
 
-// NewMailProvider returns a provider that supports every mail action.
 func NewMailProvider() *MailProvider {
 	var actions []domainaccount.MailAction
 	for action := domainaccount.MailActionSetReadState; action <= domainaccount.MailActionMoveFolder; action++ {
@@ -1265,7 +1171,6 @@ func (p *MailProvider) write(method string) {
 	}
 }
 
-// MailCapabilities implements appmail.MailProvider.
 func (p *MailProvider) MailCapabilities(context.Context, domainshared.AccountID) (domainaccount.MailCapabilities, error) {
 	p.Record("MailCapabilities")
 	if p.CapabilitiesFn != nil {
@@ -1274,13 +1179,11 @@ func (p *MailProvider) MailCapabilities(context.Context, domainshared.AccountID)
 	return p.Capabilities, nil
 }
 
-// ListFolders implements appmail.MailProvider.
 func (p *MailProvider) ListFolders(context.Context, domainshared.AccountID) ([]domainmail.Folder, error) {
 	p.Record("ListFolders")
 	return slices.Clone(p.Folders), nil
 }
 
-// FolderDelta implements appmail.MailProvider.
 func (p *MailProvider) FolderDelta(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1293,7 +1196,6 @@ func (p *MailProvider) FolderDelta(
 	return p.FolderDeltaFn(continuation)
 }
 
-// FolderUnreadCount implements appmail.MailProvider.
 func (p *MailProvider) FolderUnreadCount(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -1305,7 +1207,6 @@ func (p *MailProvider) FolderUnreadCount(
 	return p.FolderUnreadFn(folder)
 }
 
-// FreshFolderHierarchy implements appmail.MailProvider.
 func (p *MailProvider) FreshFolderHierarchy(context.Context, domainshared.AccountID) (appmail.FolderHierarchySnapshot, error) {
 	p.Record("FreshFolderHierarchy")
 	if p.Hierarchy == nil {
@@ -1314,7 +1215,6 @@ func (p *MailProvider) FreshFolderHierarchy(context.Context, domainshared.Accoun
 	return p.Hierarchy()
 }
 
-// CreateFolder implements appmail.MailProvider.
 func (p *MailProvider) CreateFolder(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1323,7 +1223,6 @@ func (p *MailProvider) CreateFolder(
 	return p.folderWrite("CreateFolder", account)
 }
 
-// RenameFolder implements appmail.MailProvider.
 func (p *MailProvider) RenameFolder(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1337,7 +1236,6 @@ func (p *MailProvider) RenameFolder(
 	return p.folderWrite("RenameFolder", account)
 }
 
-// MoveFolder implements appmail.MailProvider.
 func (p *MailProvider) MoveFolder(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1350,7 +1248,6 @@ func (p *MailProvider) MoveFolder(
 	return p.folderWrite("MoveFolder", account)
 }
 
-// DeleteFolder implements appmail.MailProvider.
 func (p *MailProvider) DeleteFolder(context.Context, domainshared.AccountID, domainmail.FolderReference) error {
 	p.write("DeleteFolder")
 	if p.DeleteFolderFn != nil {
@@ -1367,7 +1264,6 @@ func (p *MailProvider) folderWrite(method string, account domainshared.AccountID
 	return p.FolderWriteFn(account)
 }
 
-// MessageDeltaPage implements appmail.MailProvider.
 func (p *MailProvider) MessageDeltaPage(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -1385,8 +1281,7 @@ func (p *MailProvider) MessageDeltaPage(
 	return queue[0].Response, queue[0].Err
 }
 
-// SearchMessages implements appmail.MailProvider. It is a read, so it is not
-// logged as a write.
+// SearchMessages is a read, so it is not logged as a write.
 func (p *MailProvider) SearchMessages(
 	ctx context.Context,
 	folder domainmail.FolderReference,
@@ -1400,7 +1295,6 @@ func (p *MailProvider) SearchMessages(
 	return p.SearchFn(ctx, folder, query, cursor)
 }
 
-// FetchMessageBody implements appmail.MailProvider.
 func (p *MailProvider) FetchMessageBody(
 	ctx context.Context,
 	_ domainmail.FolderReference,
@@ -1413,7 +1307,6 @@ func (p *MailProvider) FetchMessageBody(
 	return p.Body, nil
 }
 
-// SetMessageReadState implements appmail.MailProvider.
 func (p *MailProvider) SetMessageReadState(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1427,7 +1320,6 @@ func (p *MailProvider) SetMessageReadState(
 	return requested, nil
 }
 
-// SetMessageInferenceClassification implements appmail.MailProvider.
 func (p *MailProvider) SetMessageInferenceClassification(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1441,7 +1333,6 @@ func (p *MailProvider) SetMessageInferenceClassification(
 	return requested, nil
 }
 
-// ListMasterCategories implements appmail.MailProvider.
 func (p *MailProvider) ListMasterCategories(context.Context, domainshared.AccountID) ([]domainmail.MasterCategory, error) {
 	p.Record("ListMasterCategories")
 	if p.MasterCategoriesFn != nil {
@@ -1450,7 +1341,6 @@ func (p *MailProvider) ListMasterCategories(context.Context, domainshared.Accoun
 	return slices.Clone(p.MasterCategories), nil
 }
 
-// ListContacts implements appmail.MailProvider.
 func (p *MailProvider) ListContacts(context.Context, domainshared.AccountID) ([]domainmail.Contact, error) {
 	p.Record("ListContacts")
 	if p.ContactsFn != nil {
@@ -1459,7 +1349,6 @@ func (p *MailProvider) ListContacts(context.Context, domainshared.AccountID) ([]
 	return slices.Clone(p.Contacts), nil
 }
 
-// SetMessageCategories implements appmail.MailProvider.
 func (p *MailProvider) SetMessageCategories(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1476,7 +1365,6 @@ func (p *MailProvider) SetMessageCategories(
 	return slices.Clone(categories), nil
 }
 
-// SetSenderInferenceClassificationOverride implements appmail.MailProvider.
 func (p *MailProvider) SetSenderInferenceClassificationOverride(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1492,7 +1380,6 @@ func (p *MailProvider) SetSenderInferenceClassificationOverride(
 	return override.ClassifyAs(), nil
 }
 
-// MarkFolderRead implements appmail.MailProvider.
 func (p *MailProvider) MarkFolderRead(context.Context, domainmail.FolderReference) (appmail.MarkFolderReadReport, error) {
 	p.write("MarkFolderRead")
 	if p.MarkFolderFn != nil {
@@ -1501,7 +1388,6 @@ func (p *MailProvider) MarkFolderRead(context.Context, domainmail.FolderReferenc
 	return appmail.NoUnreadReport(), nil
 }
 
-// SetMessageFollowUpFlagStatus implements appmail.MailProvider.
 func (p *MailProvider) SetMessageFollowUpFlagStatus(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1515,7 +1401,6 @@ func (p *MailProvider) SetMessageFollowUpFlagStatus(
 	return status, nil
 }
 
-// MoveMessage implements appmail.MailProvider.
 func (p *MailProvider) MoveMessage(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1529,7 +1414,6 @@ func (p *MailProvider) MoveMessage(
 	return id, nil
 }
 
-// CopyMessage implements appmail.MailProvider.
 func (p *MailProvider) CopyMessage(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1543,7 +1427,6 @@ func (p *MailProvider) CopyMessage(
 	return MessageID("copy-of-" + id.Value()), nil
 }
 
-// PermanentDeleteMessage implements appmail.MailProvider.
 func (p *MailProvider) PermanentDeleteMessage(context.Context, domainmail.FolderReference, domainshared.MessageID) error {
 	p.write("PermanentDeleteMessage")
 	if p.PermanentDeleteFn != nil {
@@ -1552,7 +1435,6 @@ func (p *MailProvider) PermanentDeleteMessage(context.Context, domainmail.Folder
 	return nil
 }
 
-// EmptyFolder implements appmail.MailProvider.
 func (p *MailProvider) EmptyFolder(context.Context, domainmail.FolderReference) (appmail.EmptyFolderReport, error) {
 	p.write("EmptyFolder")
 	if p.EmptyFolderFn != nil {
@@ -1561,7 +1443,6 @@ func (p *MailProvider) EmptyFolder(context.Context, domainmail.FolderReference) 
 	return appmail.FolderEmptiedReport(), nil
 }
 
-// EmptyFolderToDeletedItems implements appmail.MailProvider.
 func (p *MailProvider) EmptyFolderToDeletedItems(
 	context.Context,
 	domainmail.FolderReference,
@@ -1574,7 +1455,6 @@ func (p *MailProvider) EmptyFolderToDeletedItems(
 	return appmail.FolderEmptiedReport(), nil
 }
 
-// SetJunkStatus implements appmail.MailProvider.
 func (p *MailProvider) SetJunkStatus(
 	_ context.Context,
 	_ domainmail.FolderReference,
@@ -1589,7 +1469,6 @@ func (p *MailProvider) SetJunkStatus(
 	return id, nil
 }
 
-// WellKnownFolder implements appmail.MailProvider.
 func (p *MailProvider) WellKnownFolder(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1600,7 +1479,6 @@ func (p *MailProvider) WellKnownFolder(
 	return folder, found, nil
 }
 
-// FolderKinds implements appmail.MailProvider.
 func (p *MailProvider) FolderKinds(context.Context, domainshared.AccountID) (domainmail.FolderKindResolution, error) {
 	p.Record("FolderKinds")
 	if p.Kinds == nil {
@@ -1609,7 +1487,6 @@ func (p *MailProvider) FolderKinds(context.Context, domainshared.AccountID) (dom
 	return p.Kinds()
 }
 
-// VerifiedSenders implements appmail.MailProvider.
 func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) ([]domainmail.Recipient, error) {
 	p.Record("VerifiedSenders")
 	if p.VerifiedSendersFn != nil {
@@ -1618,7 +1495,6 @@ func (p *MailProvider) VerifiedSenders(context.Context, domainshared.AccountID) 
 	return slices.Clone(p.Senders), nil
 }
 
-// SendMail implements appmail.MailProvider.
 func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, draft domainmail.Draft) error {
 	p.recordSend(draft.OutgoingBody(), draft.From())
 	p.mu.Lock()
@@ -1627,7 +1503,6 @@ func (p *MailProvider) SendMail(_ context.Context, _ domainshared.AccountID, dra
 	return p.send("SendMail")
 }
 
-// ListMessageAttachments implements appmail.MailProvider.
 func (p *MailProvider) ListMessageAttachments(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -1642,7 +1517,6 @@ func (p *MailProvider) ListMessageAttachments(
 	return slices.Clone(p.AttachmentsByMessage[messageID]), nil
 }
 
-// DownloadMessageAttachment implements appmail.MailProvider.
 func (p *MailProvider) DownloadMessageAttachment(
 	_ context.Context,
 	folder domainmail.FolderReference,
@@ -1662,7 +1536,6 @@ func (p *MailProvider) DownloadMessageAttachment(
 	return slices.Clone(data), nil
 }
 
-// ReplyToMessage implements appmail.MailProvider.
 func (p *MailProvider) ReplyToMessage(_ context.Context, _ domainshared.AccountID, draft domainmail.ReplyDraft) error {
 	p.recordSend(draft.OutgoingBody(), draft.From())
 	return p.send("ReplyToMessage")
@@ -1676,7 +1549,6 @@ func (p *MailProvider) send(method string) error {
 	return nil
 }
 
-// ReadForwardSourceText implements appmail.MailProvider.
 func (p *MailProvider) ReadForwardSourceText(
 	context.Context,
 	domainshared.AccountID,
@@ -1689,7 +1561,6 @@ func (p *MailProvider) ReadForwardSourceText(
 	return domainmail.NewForwardSourceText(domainmail.ForwardHeaders{}, domainmail.NewPlainTextBody("source")), nil
 }
 
-// ReadReplyContext implements appmail.MailProvider.
 func (p *MailProvider) ReadReplyContext(
 	context.Context,
 	domainshared.AccountID,
@@ -1704,7 +1575,6 @@ func (p *MailProvider) ReadReplyContext(
 	return domainmail.NewReplyContext(addressing, false), nil
 }
 
-// SetReplyAllDraftRecipients implements appmail.MailProvider.
 func (p *MailProvider) SetReplyAllDraftRecipients(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1718,7 +1588,6 @@ func (p *MailProvider) SetReplyAllDraftRecipients(
 	return nil
 }
 
-// CreateReplyAllDraft implements appmail.MailProvider.
 func (p *MailProvider) CreateReplyAllDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1728,7 +1597,6 @@ func (p *MailProvider) CreateReplyAllDraft(
 	return p.createDraft("CreateReplyAllDraft")
 }
 
-// CreateForwardDraft implements appmail.MailProvider.
 func (p *MailProvider) CreateForwardDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1746,7 +1614,6 @@ func (p *MailProvider) createDraft(method string) (domainshared.MessageID, error
 	return MessageID("draft"), nil
 }
 
-// SendDraft implements appmail.MailProvider.
 func (p *MailProvider) SendDraft(context.Context, domainshared.AccountID, domainshared.MessageID) error {
 	p.write("SendDraft")
 	if p.SendDraftFn != nil {
@@ -1755,7 +1622,6 @@ func (p *MailProvider) SendDraft(context.Context, domainshared.AccountID, domain
 	return nil
 }
 
-// LoadServerDraft implements appmail.MailProvider.
 func (p *MailProvider) LoadServerDraft(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1768,7 +1634,6 @@ func (p *MailProvider) LoadServerDraft(
 	return serverDraft(account, id, "v1", emptyDraftContent())
 }
 
-// CreateServerDraft implements appmail.MailProvider.
 func (p *MailProvider) CreateServerDraft(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1786,7 +1651,6 @@ func (p *MailProvider) CreateServerDraft(
 	return serverDraft(account, MessageID("server-draft"), "v1", content)
 }
 
-// RecoverServerDraftCreation implements appmail.MailProvider.
 func (p *MailProvider) RecoverServerDraftCreation(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1799,7 +1663,6 @@ func (p *MailProvider) RecoverServerDraftCreation(
 	return domainmail.VersionedServerDraft{}, appmail.ErrDraftCreationNotFound
 }
 
-// UpdateServerDraft implements appmail.MailProvider.
 func (p *MailProvider) UpdateServerDraft(
 	_ context.Context,
 	account domainshared.AccountID,
@@ -1815,7 +1678,6 @@ func (p *MailProvider) UpdateServerDraft(
 	return serverDraft(account, update.Source().MessageID(), "v2", update.Updated())
 }
 
-// DiscardServerDraft implements appmail.MailProvider.
 func (p *MailProvider) DiscardServerDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1829,7 +1691,6 @@ func (p *MailProvider) DiscardServerDraft(
 	return nil
 }
 
-// SendSavedDraft implements appmail.MailProvider.
 func (p *MailProvider) SendSavedDraft(
 	_ context.Context,
 	_ domainshared.AccountID,
@@ -1842,21 +1703,18 @@ func (p *MailProvider) SendSavedDraft(
 	return nil
 }
 
-// CreatedDrafts returns the content of each CreateServerDraft the provider received, in order.
 func (p *MailProvider) CreatedDrafts() []domainmail.DraftContent {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.createdDrafts)
 }
 
-// DraftOperations returns the operation ID of each CreateServerDraft the provider received, in order.
 func (p *MailProvider) DraftOperations() []domainmail.DraftOperationID {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.draftOperations)
 }
 
-// DraftUpdates returns each UpdateServerDraft the provider received, in order.
 func (p *MailProvider) DraftUpdates() []domainmail.DraftUpdate {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1871,7 +1729,6 @@ func emptyDraftContent() domainmail.DraftContent {
 	return content
 }
 
-// ServerDraft builds a draft the fake provider could return, from synthetic parts.
 func ServerDraft(
 	account domainshared.AccountID,
 	id domainshared.MessageID,

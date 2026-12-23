@@ -9,33 +9,27 @@ import (
 	domainshared "einfach-mail/internal/domain/shared"
 )
 
-// AccountID returns a synthetic account ID.
 func AccountID(name string) domainshared.AccountID {
 	return Must(domainshared.NewAccountID("account-" + name))
 }
 
-// FolderRef returns a synthetic folder reference of account.
 func FolderRef(account domainshared.AccountID, name string) domainmail.FolderReference {
 	return domainmail.NewFolderReference(account, Must(domainshared.NewFolderID("folder-"+name)))
 }
 
-// MessageID returns a synthetic message ID.
 func MessageID(name string) domainshared.MessageID {
 	return Must(domainshared.NewMessageID("message-" + name))
 }
 
-// Folder returns a root-level folder with an optional kind.
 func Folder(reference domainmail.FolderReference, kind domainshared.Option[domainmail.FolderKind]) domainmail.Folder {
 	return Must(domainmail.NewFolder(reference, domainshared.None[domainmail.FolderReference](), "Synthetic")).
 		WithKind(kind)
 }
 
-// ChildFolder returns a folder below parent.
 func ChildFolder(reference, parent domainmail.FolderReference) domainmail.Folder {
 	return Must(domainmail.NewFolder(reference, domainshared.Some(parent), "Synthetic child"))
 }
 
-// Message returns a cached message with synthetic metadata.
 func Message(folder domainmail.FolderReference, id domainshared.MessageID, state domainmail.ReadState) domainmail.Message {
 	from := Must(domainmail.NewMailbox("sender@example.test", domainshared.None[string]()))
 	origin := domainmail.NewMessageOrigin(domainshared.Some(from), domainshared.Some(from))
@@ -44,7 +38,6 @@ func Message(folder domainmail.FolderReference, id domainshared.MessageID, state
 	return domainmail.NewMessage(folder, id, metadata)
 }
 
-// UpsertChange returns a delta change that creates a complete message.
 func UpsertChange(id domainshared.MessageID) domainmail.DeltaChange {
 	from := Must(domainmail.NewMailbox("sender@example.test", domainshared.None[string]()))
 	var patch domainmail.MessageMetadataPatch
@@ -56,7 +49,6 @@ func UpsertChange(id domainshared.MessageID) domainmail.DeltaChange {
 	return domainmail.NewUpsertChange(id, patch)
 }
 
-// View returns a one-week calendar view of account starting on 2030-01-07.
 func View(account domainshared.AccountID) domaincalendar.ViewReference {
 	start := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 0, 7)
@@ -71,7 +63,6 @@ func ViewBetween(account domainshared.AccountID, start, end time.Time) domaincal
 	return domaincalendar.NewViewReference(account, viewRange)
 }
 
-// Creation returns a valid one-hour event creation in view.
 func Creation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
 	start := view.Range().Start().Add(9 * time.Hour)
 	end := start.Add(time.Hour)
@@ -89,7 +80,6 @@ func Creation(view domaincalendar.ViewReference, subject string) domaincalendar.
 	return Must(domaincalendar.NewEventCreation(view, draft))
 }
 
-// Occurrence returns a timed occurrence in view.
 func Occurrence(
 	view domaincalendar.ViewReference,
 	id string,
@@ -108,7 +98,6 @@ func occurrence(
 	return occurrenceAt(view, id, subject, Must(domaincalendar.NewTimedOccurrence(start, end)))
 }
 
-// occurrenceAt returns an occurrence at the timed or all-day range occurrenceTime.
 func occurrenceAt(
 	view domaincalendar.ViewReference,
 	id domainshared.EventID,
@@ -132,8 +121,6 @@ func occurrenceAt(
 	return Must(patch.NewOccurrence(view, id))
 }
 
-// AllDayCreation returns a valid two-day all-day event creation in view, on
-// the view's second and third dates.
 func AllDayCreation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
 	first := domaincalendar.DateOf(view.Range().Start().AddDate(0, 0, 1))
 	endExclusive := domaincalendar.DateOf(view.Range().Start().AddDate(0, 0, 3))
@@ -141,8 +128,6 @@ func AllDayCreation(view domaincalendar.ViewReference, subject string) domaincal
 	return Must(domaincalendar.NewEventCreation(view, draft))
 }
 
-// AllDayOccurrence returns an all-day occurrence in view over the half-open
-// date range start to endExclusive.
 func AllDayOccurrence(
 	view domaincalendar.ViewReference,
 	id string,
@@ -153,9 +138,6 @@ func AllDayOccurrence(
 	return occurrenceAt(view, Must(domainshared.NewEventID("event-"+id)), subject, allDay)
 }
 
-// CreatedOccurrence returns the occurrence a provider confirms for creation.
-//
-// It carries the reminder and online meeting the draft requested.
 func CreatedOccurrence(creation domaincalendar.EventCreation, id string) domaincalendar.Occurrence {
 	occurrence := occurrenceAt(
 		creation.View(),
@@ -178,8 +160,6 @@ func WithoutOnlineMeeting(event domaincalendar.Occurrence) domaincalendar.Occurr
 	return event
 }
 
-// withRequestedDetails applies the reminder and online meeting a request
-// specified and leaves the occurrence's other values alone.
 func withRequestedDetails(
 	occurrence domaincalendar.Occurrence,
 	reminder domaincalendar.ReminderSetting,
@@ -203,13 +183,12 @@ func withRequestedDetails(
 	return occurrence
 }
 
-// Versioned pairs an occurrence with a synthetic provider version.
 func Versioned(occurrence domaincalendar.Occurrence) domaincalendar.VersionedEvent {
 	return domaincalendar.NewVersionedEvent(occurrence, Must(domaincalendar.NewEventVersion("v1")))
 }
 
-// Must returns value, panicking when err is set. It builds fixtures from
-// synthetic values that are valid by construction.
+// Must panics on err, because fixtures are built from values that are valid by
+// construction.
 func Must[T any](value T, err error) T {
 	if err != nil {
 		panic(fmt.Sprintf("applicationtest fixture: %v", err))
@@ -217,10 +196,8 @@ func Must[T any](value T, err error) T {
 	return value
 }
 
-// UpdatedOccurrence returns the occurrence a provider confirms for update.
-//
-// It keeps the source's reminder, online meeting and meeting state unless the
-// draft specifies them.
+// UpdatedOccurrence keeps the source's reminder, online meeting and meeting
+// state unless the draft specifies them.
 func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurrence {
 	source := update.Source().Occurrence()
 	occurrence := occurrenceAt(source.Reference(), source.ID(), update.Draft().Subject(), update.Draft().Time())
@@ -247,15 +224,12 @@ func UpdatedOccurrence(update domaincalendar.EventUpdate) domaincalendar.Occurre
 	return occurrence
 }
 
-// Update returns an update that moves event one hour later with a new subject.
 func Update(event domaincalendar.VersionedEvent, subject string) domaincalendar.EventUpdate {
 	start, end, _ := event.Occurrence().Time().Timed()
 	draft := Must(domaincalendar.NewTimedEventUpdateDraft(subject, start.Add(time.Hour), end.Add(time.Hour)))
 	return Must(domaincalendar.NewEventUpdate(event, draft))
 }
 
-// RecurringCreation returns a valid weekly recurring timed creation in view on
-// the view's second date, in UTC, that never ends.
 func RecurringCreation(view domaincalendar.ViewReference, subject string) domaincalendar.EventCreation {
 	day := view.Range().Start().AddDate(0, 0, 1)
 	startDate := domaincalendar.DateOf(day)
@@ -279,8 +253,6 @@ func weeklyRecurrence(startDate domaincalendar.Date, weekday time.Weekday, zone 
 	return Must(domaincalendar.NewRecurrence(pattern, Must(domaincalendar.NewNoEndRecurrenceRange(startDate, zone))))
 }
 
-// CreatedSeriesMaster returns the series master a provider confirms for a
-// recurring creation. It carries the reminder and online meeting the draft requested.
 func CreatedSeriesMaster(creation domaincalendar.EventCreation, id string) domaincalendar.SeriesMaster {
 	draft := creation.Draft()
 	input := domaincalendar.SeriesMasterInput{
@@ -294,8 +266,6 @@ func CreatedSeriesMaster(creation domaincalendar.EventCreation, id string) domai
 	return Must(domaincalendar.NewSeriesMaster(withRequestedSeriesDetails(input, draft.Reminder(), draft.OnlineMeeting())))
 }
 
-// SeriesMaster returns a weekly recurring timed series master in view whose
-// first occurrence is on the view's second date, in UTC.
 func SeriesMaster(view domaincalendar.ViewReference, id domainshared.EventID, subject string) domaincalendar.SeriesMaster {
 	day := view.Range().Start().AddDate(0, 0, 1)
 	return Must(domaincalendar.NewSeriesMaster(domaincalendar.SeriesMasterInput{
@@ -307,19 +277,17 @@ func SeriesMaster(view domaincalendar.ViewReference, id domainshared.EventID, su
 	}))
 }
 
-// VersionedSeriesMaster pairs a series master with a synthetic provider version.
 func VersionedSeriesMaster(master domaincalendar.SeriesMaster) domaincalendar.VersionedSeriesMaster {
 	return domaincalendar.NewVersionedSeriesMaster(master, Must(domaincalendar.NewEventVersion("v1")))
 }
 
-// SeriesMasterUpdate returns an update that renames a series and keeps its schedule.
 func SeriesMasterUpdate(source domaincalendar.VersionedSeriesMaster, subject string) domaincalendar.SeriesMasterUpdate {
 	draft := Must(domaincalendar.NewSeriesMasterTemplateUpdateDraft(source.Master(), subject))
 	return Must(domaincalendar.NewSeriesMasterUpdate(source, draft))
 }
 
-// UpdatedSeriesMaster returns the series master a provider confirms for an
-// update. It keeps the source's reminder and online meeting unless the draft specifies them.
+// UpdatedSeriesMaster keeps the source's reminder and online meeting unless the
+// draft specifies them.
 func UpdatedSeriesMaster(update domaincalendar.SeriesMasterUpdate) domaincalendar.SeriesMaster {
 	source := update.Source().Master()
 	draft := update.Draft()
@@ -365,8 +333,8 @@ func recurrenceOf(draft domaincalendar.EventDraft) domaincalendar.Recurrence {
 	return recurrence
 }
 
-// WithRecurrenceZone returns master with its no-end recurrence kept in zone, as a
-// provider reports a zone under another name.
+// WithRecurrenceZone keeps the no-end recurrence in zone, as a provider reports
+// a zone under another name.
 func WithRecurrenceZone(master domaincalendar.SeriesMaster, zone string) domaincalendar.SeriesMaster {
 	span := master.Recurrence().Range()
 	renamed := Must(domaincalendar.NewNoEndRecurrenceRange(span.StartDate(), zone))
@@ -379,8 +347,6 @@ func WithRecurrenceZone(master domaincalendar.SeriesMaster, zone string) domainc
 	}))
 }
 
-// Invitation returns a synthetic meeting invitation, or the series master of a
-// recurring one, with a provider version.
 func Invitation(
 	view domaincalendar.ViewReference,
 	eventID domainshared.EventID,
@@ -402,8 +368,6 @@ func Invitation(
 	}))
 }
 
-// InvitationOccurrence returns an occurrence organized by somebody else, with
-// one attendee, that the user can answer.
 func InvitationOccurrence(view domaincalendar.ViewReference, id string) domaincalendar.Occurrence {
 	day := view.Range().Start().AddDate(0, 0, 1)
 	event := occurrence(view, Must(domainshared.NewEventID("event-"+id)), "Synthetic invitation",
