@@ -196,11 +196,15 @@ func LinkStatusPill(c *ui.Context, id string, link LinkPreview) ui.Element {
 		Children(func() {
 			ui.Icon(c, glyph).FontSize(theme.Scaled(c, linkPillGlyphSize)).TextColor(p.TextSubtle)
 			ui.Row(c.Key("url")).MinWidth(0).Children(func() {
-				// The host and its scheme keep their width and only the path
-				// yields, so a long link can never push the real host out of
-				// view.
+				// The scheme keeps its width and the path yields first, so a
+				// long link never pushes the real host out of view. The host
+				// takes a ten-thousandth of the path's share of any shortfall, so it
+				// stays whole until the path has nothing left to give. In a
+				// pane too narrow even then, it is cut at its start, never at
+				// its end, so the registrable domain stays visible. Shrink(0)
+				// would stop the cut and let the host run past the pill.
 				quiet(link.Scheme, 0)
-				ui.Text(c, link.Host).SingleLine().Shrink(0).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
+				ui.Text(c, link.Host).SingleLine().TruncateStart().Shrink(0.0001).FontSize(theme.Caption(c)).TextColor(p.Text).Bold()
 				quiet(link.Path, 1)
 			})
 		})
