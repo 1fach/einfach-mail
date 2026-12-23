@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appmail "einfach-mail/internal/application/mail"
@@ -52,14 +52,14 @@ const (
 	searchServerFailed
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // searchState is the message search of the selected folder. The field text is
 // private user input: it lives only here and in the run's SearchQuery, and no
 // notice, log or error repeats it.
 type searchState struct {
-	// text is bound to the search field.
+	// text is what the search field holds, and input what the field edits. It
+	// follows text.
 	text     string
-	field    ui.Handle
+	input    *ui.Signal[string]
 	lastText string
 
 	// gen identifies the current run. Every callback that carries an older
@@ -366,9 +366,6 @@ func (v *View) escapeSearch() {
 	v.returnToMessageList()
 }
 
-// focusSearch moves focus to the field with its text selected.
-func (v *View) focusSearch() { v.search.field.SelectAll() }
-
 func resultCount(n int) string {
 	if n == 1 {
 		return "1 result"
@@ -429,36 +426,34 @@ func (v *View) searchStatusText() string {
 // buildSearchStatus says where the shown results come from, under the header
 // strip, and says when the results are capped. It builds nothing without a
 // search to describe.
-func (v *View) buildSearchStatus(p theme.Palette) {
-	status := v.searchStatusText()
-	capped := len(v.search.hits) >= appmail.MaxSearchHits
-	if status == "" && !capped {
-		return
-	}
-	ui.Column().Key("mail-search-header").Style(style.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), style.Gap(theme.SpaceXS)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if status != "" {
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(status).Key("mail-search-status").
-				Role(ui.RoleStatus).
-				Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if capped {
-			// TODO(mygo 1.0): .TextColor(p.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(searchCappedText).Key("mail-search-capped").Style(style.FontSize(theme.Caption()), style.TextColor(p.TextMuted))
-		}
+func (v *View) buildSearchStatus() {
+	hasStatus := func() bool { return v.searchStatusText() != "" }
+	capped := func() bool { return len(v.search.hits) >= appmail.MaxSearchHits }
+	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+	v.show(func() bool { return hasStatus() || capped() }, func() {
+		ui.Column().Key("mail-search-header").Style(s.Padding(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), s.Gap(theme.SpaceXS)).Children(func() {
+			v.show(hasStatus, func() {
+				ui.Text(live(v, v.searchStatusText)).Key("mail-search-status").
+					Role(ui.RoleStatus).
+					Style(caption)
+			})
+			v.show(capped, func() {
+				ui.Text(searchCappedText).Key("mail-search-capped").Style(caption)
+			})
+		})
 	})
 }
 
 var searchShortcut = components.Shortcut{Mods: ui.Cmd, Key: ui.KeyF}
 
-// buildSearchMoreRow is the paging row below the results.
+// searchHasMore reports whether a paging row stands below the results.
+func (v *View) searchHasMore() bool {
+	_, ok := v.search.next.Get()
+	return ok && v.search.phase == searchDone
+}
+
 func (v *View) buildSearchMoreRow() {
-	if _, ok := v.search.next.Get(); !ok || v.search.phase != searchDone {
-		return
-	}
 	ui.Button(searchMoreLabel).Key("mail-search-more").
-		Disabled(v.search.loadingMore).
-		OnClick(v.searchMore)
+		Disabled(live(v, func() bool { return v.search.loadingMore })).
+		OnClick(v.act(v.searchMore))
 }
