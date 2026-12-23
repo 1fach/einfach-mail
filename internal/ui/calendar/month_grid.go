@@ -79,6 +79,10 @@ func (v *View) buildMonthDay(
 		Padding(theme.SpaceXXS).Gap(theme.SpaceXXS).BorderWidth(0, 1, 1, 0).BorderColor(p.Divider)
 	if !inMonth {
 		cell.Background(p.Muted)
+	} else {
+		// A day the grid pads in from a neighboring month is outside the shown
+		// period, where an event cannot be created, so it has no menu.
+		v.slotMenu(c, cell, day, noSlotMinute)
 	}
 	cell.Children(func() {
 		v.buildMonthDayHeader(c, day, len(events), inMonth, isToday, p)
