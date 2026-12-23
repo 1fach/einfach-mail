@@ -25,8 +25,8 @@ type NavItemSpec struct {
 	// IconColor's zero value keeps the text color.
 	IconColor s.Color
 	IconOnly  bool
-	// Destination makes Selected say whether this is the current destination;
-	// other items are plain actions.
+	// Destination makes Selected say whether this is the current destination.
+	// Other items are plain actions.
 	Destination bool
 	Selected    func() bool
 	UnreadCount func() int

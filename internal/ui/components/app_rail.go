@@ -19,7 +19,7 @@ const (
 type AppRailItem struct {
 	// ID is unique among the rail's items. The Focus of an ID never changes.
 	ID string
-	// Label is the item's accessible name and tooltip; no text is shown.
+	// Label is the item's accessible name and tooltip. No text is shown.
 	Label    string
 	Icon     *ui.SVG
 	Selected bool

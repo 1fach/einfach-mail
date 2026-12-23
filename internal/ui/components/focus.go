@@ -16,8 +16,8 @@ func (t *FocusTarget) signal() *ui.Signal[bool] {
 	return t.focused
 }
 
-// Bind makes e the control of the target; a nil target binds nothing. A window
-// binds one control to a target at a time.
+// Bind makes e the control of the target, and a nil target binds nothing. A
+// window binds one control to a target at a time.
 func (t *FocusTarget) Bind(e ui.Element) ui.Element {
 	if t == nil {
 		return e

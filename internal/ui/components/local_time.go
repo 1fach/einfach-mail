@@ -33,7 +33,7 @@ func (d Date) weekday() time.Weekday {
 type LocalClock struct {
 	zone   *time.Location
 	pinned time.Time
-	// hourCycle is 12 or 24; any other value writes 24-hour times.
+	// hourCycle is 12 or 24. Any other value writes 24-hour times.
 	hourCycle int
 }
 

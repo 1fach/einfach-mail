@@ -20,7 +20,7 @@ func orZero[T any](f func() T) func() T {
 	return func() T { return get(f) }
 }
 
-// eachItem keeps a row while its item changes; the row reads the current item
+// eachItem keeps a row while its item changes. The row reads the current item
 // from the function it is given.
 func eachItem[T any](items func() []T, id func(T) string, row func(item func() T)) {
 	ui.ForStore(orZero(items), id, func(item *ui.Store[T]) { row(item.Get) })

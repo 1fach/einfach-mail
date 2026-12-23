@@ -180,7 +180,7 @@ func (l LinkPreview) glyph() *ui.SVG {
 }
 
 // linkDestination never lets a long link push the real host out of view. The
-// path yields first; only then is a host too wide for the row cut at its start,
+// path yields first. Only then is a host too wide for the row cut at its start,
 // so its registrable domain stays visible.
 func linkDestination(link func() LinkPreview) {
 	p := theme.Of()

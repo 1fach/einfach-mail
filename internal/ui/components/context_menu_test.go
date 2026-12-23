@@ -60,7 +60,7 @@ func TestGlassMenusAreFrostedRoundedPanelsWithRowsOfTheMenuHeight(t *testing.T) 
 			}
 			assertColor(t, "frosted fill", pixelAt(tt, panel.X+panel.W-3, panel.Y+panel.H/2), p.Glass.Menu.Over(p.Content))
 			// Under a 12 px radius the rim crosses the second row of pixels at
-			// x=7; under 8 px that pixel is plain fill. Only dark mode can
+			// x=7, and under 8 px that pixel is plain fill. Only dark mode can
 			// tell, since rim, fill and surface are all near white in light.
 			if a.dark && near(pixelAt(tt, panel.X+7, panel.Y+1), p.Glass.Menu.Over(p.Content)) {
 				t.Error("the panel's corner is not rounded by 12 px")

@@ -9,7 +9,8 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// toneGlyphs are decorations; assistive technology reads the bar's message.
+// toneGlyphs are decorations, because assistive technology reads the bar's
+// message.
 var toneGlyphs = map[theme.Tone]*ui.SVG{
 	theme.ToneInfo:    icons.Info,
 	theme.ToneSuccess: icons.CheckCircle,

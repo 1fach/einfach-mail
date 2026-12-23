@@ -96,7 +96,7 @@ type ListOptionSpec struct {
 	// TabStop belongs on the selected option, or on the first when nothing is
 	// selected.
 	TabStop func() bool
-	// A nil Fill uses the theme's list fills.
+	// Fill, when nil, uses the theme's list fills.
 	Fill       *OptionFill
 	Focus      *FocusTarget
 	OnActivate func()

@@ -8,7 +8,7 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
-// These heights are for the usual text size; [theme.Scaled] grows them.
+// These heights are for the usual text size. [theme.Scaled] grows them.
 const (
 	paneHeaderHeight float32 = 56
 	paneActionHeight float32 = 36
