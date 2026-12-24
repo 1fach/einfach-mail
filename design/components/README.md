@@ -18,8 +18,9 @@ Where the app already has a Go counterpart, `meta.code` links to it.
   `warningInfoBar`, category chips, `countBadge`, attachment chips,
   avatars, calendar visibility toggles, `formField`, `attachmentPill`,
   the compact file pill in message rows, `recipientChip` (a person in an
-  address field, with an optional Optional tag and ×) and `selectPill` (a
-  date, time or list picker drawn as a quiet pill).
+  address field, with an optional Optional tag and ×) and `quietField` (a
+  date, time, number or choice drawn as plain text, with hovered and focused
+  variants).
 - `nav-item.elyx`: sidebar row (`navItem`, `selectedNavItem`) and the
   icon-only app rail item (`railItem`, `selectedRailItem`, a solid accent
   square) with its unread dot.

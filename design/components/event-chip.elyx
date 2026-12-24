@@ -139,15 +139,12 @@ export deadlineMonthChip = frame : monthChip {
   }
 }
 
-// The event open in the details panel: the week's selected look, a 1.5 px
-// border in its calendar's color and a soft shadow. A selected bar that spans
-// days gets the same border in its own calendar's color.
+// The event open in the details panel: its soft fill with a 1.5 px border in
+// its calendar's color. A selected bar gets the same border. No shadow, which
+// would gray the small chip.
 export selectedMonthChip = frame : monthChip {
   left: 420px,
   top: 120px,
   border[0].color: palette.colors.calendar-primary,
-  border[0].width: 1.5px,
-  shadow[0].drop-shadow.blur-radius: 12px,
-  shadow[0].drop-shadow.color: palette.colors.shadow-key,
-  shadow[0].drop-shadow.offset: [0px, 4px]
+  border[0].width: 1.5px
 }

@@ -213,7 +213,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec28Label,
 
         dec28Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "28",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -228,7 +228,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec29Label,
 
         dec29Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "29",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -243,7 +243,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec30Label,
 
         dec30Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "30",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -258,7 +258,7 @@ export calendarWorkspace = frame : shell.windowShell {
         children: dec31Label,
 
         dec31Label = text {
-          fill: palette.colors.text-disabled,
+          fill: palette.colors.text-subtle,
           contents: "31",
           font-size: typo.typeScale.caption,
           font-style: "Regular"
@@ -1862,9 +1862,7 @@ export calendarWorkspace = frame : shell.windowShell {
         whenRow,
         organizerRow,
         detailsRule,
-        attendeeList,
-        detailsRuleTwo,
-        eventNotes
+        attendeeList
       ],
 
       detailsHeader = frame {
@@ -2069,20 +2067,6 @@ export calendarWorkspace = frame : shell.windowShell {
             }
           }
         }
-      }
-
-      detailsRuleTwo = frame {
-        width: 100%,
-        height: 1px,
-        fill: palette.colors.hairline
-      }
-
-      eventNotes = text {
-        width: 100%,
-        fill: palette.colors.text-muted,
-        contents: "Moved from Monday so the new wireframes are ready. Agenda is in the shared notes.",
-        font-size: 13,
-        line-height: typo.typeScale.line-body
       }
     }
 

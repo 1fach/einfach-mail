@@ -759,33 +759,55 @@ export recipientChip = frame {
   }
 }
 
-// A native picker drawn as a quiet pill: a date, a time, or a choice from a
-// list with a caret. Date and time pills hide the caret.
-export selectPill = frame {
+// A date, time, number or choice in a form, drawn as plain text like the mail
+// composer's fields. A choice from a list keeps a small caret. Date, time and
+// number fields hide it. The wash and the ring reach 6 px past the text, so
+// the value stays aligned with plain text in the same column.
+@variants(hoveredQuietField, focusedQuietField)
+export quietField = frame {
   meta: {code: "internal/ui/calendar/composer_view.go"},
   left: 240px,
   top: 1080px,
   height: metrics.lengths.control-height-s,
   layout: {stack: {align-items: .center, item-gap: 6px}},
-  fill: palette.colors.surface-input,
-  border: palette.colors.control-border,
-  corner-radius: metrics.lengths.radius-s,
-  corner-smoothing: 0.6,
-  padding: [0px, 10px],
-  children: [pillValue, pillCaret],
+  children: [hoverWash, focusRing, fieldValue, fieldCaret],
 
-  pillValue = text {
+  hoverWash = frame {
+    left: -6px,
+    top: 0px,
+    right: -6px,
+    bottom: 0px,
+    display: .none,
+    ignore-stack: .true,
+    fill: palette.colors.hover,
+    corner-radius: metrics.lengths.radius-s,
+    corner-smoothing: 0.6
+  }
+
+  focusRing = frame {
+    left: -6px,
+    top: 0px,
+    right: -6px,
+    bottom: 0px,
+    display: .none,
+    ignore-stack: .true,
+    border: {color: palette.colors.focus-ring, width: 2px, position: .outside},
+    corner-radius: metrics.lengths.radius-s,
+    corner-smoothing: 0.6
+  }
+
+  fieldValue = text {
     fill: palette.colors.text-primary,
     contents: "Calendar default",
     font-size: 13
   }
 
-  pillCaret = frame {
+  fieldCaret = frame {
     width: 12px,
     height: 12px,
-    children: pillCaretGlyph,
+    children: fieldCaretGlyph,
 
-    pillCaretGlyph = asset {
+    fieldCaretGlyph = asset {
       left: 0px,
       top: 0px,
       width: 12px,
@@ -794,5 +816,25 @@ export selectPill = frame {
       fill: palette.colors.text-subtle,
       contents: caretGlyph
     }
+  }
+}
+
+// Under the pointer: the soft wash.
+export hoveredQuietField = frame : quietField {
+  left: 400px,
+  top: 1080px,
+
+  hoverWash {
+    display: .visible
+  }
+}
+
+// Keyboard focus: the app's 2 px focus ring, with no wash.
+export focusedQuietField = frame : quietField {
+  left: 560px,
+  top: 1080px,
+
+  focusRing {
+    display: .visible
   }
 }

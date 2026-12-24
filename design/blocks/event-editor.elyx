@@ -211,28 +211,28 @@ export eventEditor = frame {
       ]
     }
 
-    startDate = frame : controls.selectPill {
+    startDate = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "Mon, Jan 25, 2027"
       }
     }
 
-    startTime = frame : controls.selectPill {
+    startTime = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "10:00 AM"
       }
     }
@@ -251,28 +251,28 @@ export eventEditor = frame {
       ]
     }
 
-    endDate = frame : controls.selectPill {
+    endDate = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "Mon, Jan 25, 2027"
       }
     }
 
-    endTime = frame : controls.selectPill {
+    endTime = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "11:30 AM"
       }
     }
@@ -311,11 +311,11 @@ export eventEditor = frame {
       overrides: [insert(repeatPill, after = .nil)]
     }
 
-    repeatPill = frame : controls.selectPill {
+    repeatPill = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillValue {
+      fieldValue {
         contents: "Does not repeat"
       }
     }
@@ -335,17 +335,17 @@ export eventEditor = frame {
       ]
     }
 
-    intervalPill = frame : controls.selectPill {
+    intervalPill = frame : controls.quietField {
       left: 0px,
       top: 0px,
       width: 48px,
       layout.stack.justify-content: .center,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "1"
       }
     }
@@ -436,24 +436,24 @@ export eventEditor = frame {
       ]
     }
 
-    endsPill = frame : controls.selectPill {
+    endsPill = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillValue {
+      fieldValue {
         contents: "On a date"
       }
     }
 
-    untilDate = frame : controls.selectPill {
+    untilDate = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillCaret {
+      fieldCaret {
         display: .none
       }
 
-      pillValue {
+      fieldValue {
         contents: "Fri, Mar 26, 2027"
       }
     }
@@ -482,11 +482,11 @@ export eventEditor = frame {
       overrides: [insert(reminderPill, after = .nil)]
     }
 
-    reminderPill = frame : controls.selectPill {
+    reminderPill = frame : controls.quietField {
       left: 0px,
       top: 0px,
 
-      pillValue {
+      fieldValue {
         contents: "Calendar default"
       }
     }

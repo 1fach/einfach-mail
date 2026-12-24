@@ -446,7 +446,7 @@ export eventEditorSeries = frame : calendarEventRepeating {
       reminderRow {
         rowValue {
           reminderPill {
-            pillValue {
+            fieldValue {
               contents: "10 minutes before"
             }
           }
@@ -464,7 +464,7 @@ export eventEditorSeries = frame : calendarEventRepeating {
       repeatEndsRow {
         rowValue {
           untilDate {
-            pillValue {
+            fieldValue {
               contents: "Wed, Jun 30, 2027"
             }
           }
@@ -489,7 +489,7 @@ export eventEditorSeries = frame : calendarEventRepeating {
       repeatRow {
         rowValue {
           repeatPill {
-            pillValue {
+            fieldValue {
               contents: "Weekly"
             }
           }
@@ -499,13 +499,13 @@ export eventEditorSeries = frame : calendarEventRepeating {
       endsRow {
         rowValue {
           endTime {
-            pillValue {
+            fieldValue {
               contents: "4:00 PM"
             }
           }
 
           endDate {
-            pillValue {
+            fieldValue {
               contents: "Wed, Jan 6, 2027"
             }
           }
@@ -515,13 +515,13 @@ export eventEditorSeries = frame : calendarEventRepeating {
       startsRow {
         rowValue {
           startTime {
-            pillValue {
+            fieldValue {
               contents: "3:00 PM"
             }
           }
 
           startDate {
-            pillValue {
+            fieldValue {
               contents: "Wed, Jan 6, 2027"
             }
           }
@@ -575,10 +575,8 @@ export eventEditorInvalid = frame : calendar.calendarWorkspace {
       endsRow {
         rowValue {
           endTime {
-            border[0].color: palette.colors.danger,
-            border[0].width: 1.5px,
-
-            pillValue {
+            fieldValue {
+              fill[0].color: palette.colors.danger,
               contents: "9:30 AM"
             }
           }
@@ -768,13 +766,13 @@ export eventEditorLimited = frame : calendar.calendarWorkspace {
       startsRow {
         rowValue {
           startDate {
-            pillValue {
+            fieldValue {
               contents: "Mon, Jan 11, 2027"
             }
           }
 
           startTime {
-            pillValue {
+            fieldValue {
               contents: "2:00 PM"
             }
           }
@@ -784,13 +782,13 @@ export eventEditorLimited = frame : calendar.calendarWorkspace {
       endsRow {
         rowValue {
           endDate {
-            pillValue {
+            fieldValue {
               contents: "Mon, Jan 11, 2027"
             }
           }
 
           endTime {
-            pillValue {
+            fieldValue {
               contents: "3:00 PM"
             }
           }
