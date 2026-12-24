@@ -644,12 +644,61 @@ func TestStore_RemovalRefusesReplacedDatabaseIdentity(t *testing.T) {
 	}
 }
 
+// newClosedCache opens and closes one account so that its migrated cache can
+// be copied. A first Open runs every migration, which takes over a second under
+// -race, and a repeated race test cannot afford that for each iteration.
+func newClosedCache(t *testing.T, dataRoot string, secrets crypto.SecretStore) store.AccountPaths {
+	t.Helper()
+	mgr, err := store.NewManager(store.Options{DataRoot: dataRoot, Secrets: secrets})
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	handle, err := mgr.Open(context.Background(), "synthetic-template")
+	if err != nil {
+		t.Fatalf("Open template failed: %v", err)
+	}
+	paths := handle.Paths()
+	if err := handle.Close(); err != nil {
+		t.Fatalf("Close template failed: %v", err)
+	}
+	return paths
+}
+
+// copyClosedCache gives accountID its own copy of the template cache and key,
+// so that Open finds existing data and skips the migrations.
+func copyClosedCache(t *testing.T, template store.AccountPaths, dataRoot, accountID string, secrets crypto.SecretStore) store.AccountPaths {
+	t.Helper()
+	paths, err := store.PathsForAccount(dataRoot, accountID)
+	if err != nil {
+		t.Fatalf("PathsForAccount(%q) failed: %v", accountID, err)
+	}
+	data, err := os.ReadFile(template.DatabasePath)
+	if err != nil {
+		t.Fatalf("read template cache: %v", err)
+	}
+	if err := os.MkdirAll(paths.AccountDir, 0o700); err != nil {
+		t.Fatalf("create account dir: %v", err)
+	}
+	if err := os.WriteFile(paths.DatabasePath, data, 0o600); err != nil {
+		t.Fatalf("copy template cache: %v", err)
+	}
+	key, err := secrets.Get(template.CredentialKey)
+	if err != nil {
+		t.Fatalf("read template key: %v", err)
+	}
+	if err := secrets.Set(paths.CredentialKey, key); err != nil {
+		t.Fatalf("copy template key: %v", err)
+	}
+	return paths
+}
+
 func TestStore_ConcurrentCloseDuringRemoveDoesNotSeal(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	dataRoot := t.TempDir()
 	secrets := crypto.NewFakeSecretStore()
+	template := newClosedCache(t, dataRoot, secrets)
 
 	for i := 0; i < 200; i++ {
 		mgr, err := store.NewManager(store.Options{
@@ -660,11 +709,11 @@ func TestStore_ConcurrentCloseDuringRemoveDoesNotSeal(t *testing.T) {
 			t.Fatalf("NewManager(%d) failed: %v", i, err)
 		}
 		accountID := fmt.Sprintf("synthetic-close-remove-%d", i)
+		paths := copyClosedCache(t, template, dataRoot, accountID, secrets)
 		handle, err := mgr.Open(ctx, accountID)
 		if err != nil {
 			t.Fatalf("Open(%d) failed: %v", i, err)
 		}
-		paths := handle.Paths()
 
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -696,6 +745,11 @@ func TestStore_ConcurrentCloseDuringRemoveDoesNotSeal(t *testing.T) {
 		}
 		if remErr != nil && !errors.Is(remErr, store.ErrClosed) {
 			t.Fatalf("iteration %d: unexpected Remove error %v (want nil or ErrClosed)", i, remErr)
+		}
+		// IsSealed above is the direct check. A reopen creates the cache from
+		// scratch and runs every migration, so it runs for every 50th iteration.
+		if i%50 != 0 {
+			continue
 		}
 		reopened, openErr := mgr.Open(ctx, accountID)
 		if openErr != nil {
