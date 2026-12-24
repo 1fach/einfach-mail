@@ -234,7 +234,7 @@ func validRichShape(p RichParagraph) bool {
 
 // validRichText refuses control characters, which HTML cannot carry or folds
 // into spaces, except a tab in code, the placeholder of an inline object, and
-// the paragraph separator, which the parser refuses in server text.
+// the paragraph separator, which the editor may read as a new paragraph.
 func validRichText(text string, code bool) bool {
 	if !utf8.ValidString(text) {
 		return false
@@ -250,13 +250,6 @@ func validRichText(text string, code bool) bool {
 }
 
 const paragraphSeparator = '\u2029'
-
-// hasSeparator reports a line or paragraph separator in server text. The editor
-// reads a line separator as its own line break, which the writer sends as
-// <br>, so keeping one from the server would add a line on save.
-func hasSeparator(text string) bool {
-	return strings.ContainsRune(text, RichLineBreak) || strings.ContainsRune(text, paragraphSeparator)
-}
 
 func richPlainText(paragraphs []RichParagraph) string {
 	lines := make([]string, 0, len(paragraphs))
@@ -711,7 +704,7 @@ func (p *richParser) code(n *nethtml.Node, quotes, depth int) bool {
 	}
 	var text strings.Builder
 	for c := holder.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type != nethtml.TextNode || hasSeparator(c.Data) {
+		if c.Type != nethtml.TextNode {
 			return false
 		}
 		text.WriteString(c.Data)
@@ -812,7 +805,10 @@ func appendInline(lines *lineCollector, n *nethtml.Node, format RichRun, depth i
 	}
 	switch n.Type {
 	case nethtml.TextNode:
-		if hasSeparator(n.Data) {
+		// The editor reads a line separator as its own line break, which the
+		// writer sends as <br>, so one from the server would add a line on
+		// save.
+		if strings.ContainsRune(n.Data, RichLineBreak) {
 			return false
 		}
 		lines.text(format, n.Data)
