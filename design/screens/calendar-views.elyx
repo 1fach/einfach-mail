@@ -75,21 +75,22 @@ export calendarMonth = frame : calendar.calendarWorkspace {
           }
 
           week1 {
-            jan03 {
-              fill[0].color: palette.colors.selected
-            }
-
-            jan02 {
-              fill[0].color: palette.colors.selected
-            }
-
-            jan01 {
-              fill[0].color: palette.colors.selected
-            }
+            overrides: [insert(yearStartStrip, after = .nil)]
           }
         }
       }
     }
+  }
+
+  yearStartStrip = frame {
+    doc: "January 1 to 3 as one strip, like the other weeks of the shown month.",
+    left: 128px,
+    top: 0px,
+    width: 94px,
+    height: 28px,
+    ignore-stack: .true,
+    fill: palette.colors.selected,
+    corner-radius: 14px
   }
 
   monthCard = frame {
@@ -2626,6 +2627,189 @@ export calendarSyncError = frame : calendar.calendarWorkspace {
           contents: "Showing saved events. The calendar service is unavailable. Check your connection and sync again."
         }
       }
+    }
+  }
+}
+
+export calendarAllDayMore = frame : calendar.calendarWorkspace {
+  doc: "Friday has four all-day events: the row shows two and +2 more.",
+  left: 5520px,
+  top: 0px,
+
+  body {
+    calendarMain {
+      weekCard {
+        allDayRow {
+          height: 80px,
+          layout.stack.align-items: .start,
+
+          allDayFri {
+            overrides: [
+              insert(
+                freezeChip,
+                after = calendar.calendarWorkspace.calendarMain.weekCard.allDayRow.allDayFri.dueChip
+              ),
+              insert(allDayMore, after = freezeChip)
+            ],
+            layout.stack.direction: .column,
+            layout.stack.align-items: .start,
+            layout.stack.item-gap: 2px,
+            padding-top: 4px
+          }
+        }
+      }
+    }
+  }
+
+  freezeChip = frame : events.deadlineEvent {
+    width: 100%,
+    height: 22px,
+    padding-top: 0px,
+    padding-bottom: 0px,
+    layout.stack.direction: .row,
+    overrides: [remove(events.eventChip.eventTime)],
+
+    eventTitle {
+      contents: "Release freeze",
+      font-size: typo.typeScale.caption
+    }
+  }
+
+  allDayMore = text {
+    doc: "Opens a frosted list, \"All-day events on Friday, January 15\", with every all-day event of the day. A day with three or fewer shows them all.",
+    meta: {code: "internal/ui/calendar/overflow.go"},
+    fill: palette.colors.accent-text,
+    contents: "+2 more",
+    font-size: typo.typeScale.caption,
+    font-style: "Bold"
+  }
+}
+
+export calendarLoading = frame : calendar.calendarWorkspace {
+  doc: "The first load of a week with no saved events yet.",
+  left: 5520px,
+  top: 1200px,
+
+  body {
+    calendarMain {
+      calendarToolbar {
+        viewControls {
+          syncCalendars {
+            doc: "The Sync icon spins while a sync runs. Its tooltip reads \"Syncing…\"."
+          }
+        }
+      }
+
+      width: 1136px,
+
+      weekCard {
+        overrides: [insert(loadingNote, after = .nil)],
+
+        allDayRow {
+          display: .none
+        }
+
+        timeGrid {
+          dayColumns {
+            colMon {
+              colMonEvent1 {
+                display: .none
+              }
+
+              colMonEvent2 {
+                display: .none
+              }
+
+              colMonEvent3 {
+                display: .none
+              }
+            }
+
+            colTue {
+              colTueEvent1 {
+                display: .none
+              }
+
+              colTueEvent2 {
+                display: .none
+              }
+
+              colTueEvent3 {
+                display: .none
+              }
+
+              colTueEvent4 {
+                display: .none
+              }
+            }
+
+            colWed {
+              colWedEvent1 {
+                display: .none
+              }
+
+              colWedEvent2 {
+                display: .none
+              }
+
+              colWedEvent3 {
+                display: .none
+              }
+            }
+
+            colThu {
+              colThuEvent1 {
+                display: .none
+              }
+
+              colThuEvent2 {
+                display: .none
+              }
+            }
+
+            colFri {
+              colFriEvent1 {
+                display: .none
+              }
+
+              colFriEvent2 {
+                display: .none
+              }
+
+              colFriEvent3 {
+                display: .none
+              }
+            }
+          }
+        }
+      }
+    }
+
+    detailsPanel {
+      display: .none
+    }
+  }
+
+  loadingNote = frame : feedback.inlineLoading {
+    doc: "Shown while a load or sync runs and the period has no events. Saved events replace it as soon as they are read.",
+    meta: {code: "internal/ui/calendar/feedback.go"},
+    left: 0px,
+    top: 72px,
+    width: 100%,
+    height: 20px,
+    ignore-stack: .true,
+    layout.stack.direction: .row,
+    layout.stack.item-gap: 8px,
+
+    loadingLabel {
+      fill[0].color: palette.colors.text-muted,
+      contents: "Loading events…",
+      font-size: typo.typeScale.caption
+    }
+
+    loadingGlyph {
+      width: metrics.lengths.icon-s,
+      height: metrics.lengths.icon-s
     }
   }
 }
