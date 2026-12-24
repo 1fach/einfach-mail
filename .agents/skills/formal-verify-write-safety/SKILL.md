@@ -17,7 +17,7 @@ scripts/check-everystate.sh --check-sync
 
 ## Coverage record and sync commit
 
-- **Sync commit:** `7aa3e39`. The models were last confirmed to describe the covered Go code at this commit. `SYNC_COMMIT` in [scripts/check-everystate.sh](../../../scripts/check-everystate.sh) holds the same value.
+- **Sync commit:** `ef75257`. The models were last confirmed to describe the covered Go code at this commit. `SYNC_COMMIT` in [scripts/check-everystate.sh](../../../scripts/check-everystate.sh) holds the same value.
 - **Model checker:** `everystate` `v0.4.13`. The runner caches only the release tarball and verifies its pinned SHA-256 before every run. It extracts the binary from that verified tarball into a per-run scratch directory.
 
 ### MailWriteSafety ([formal/MailWriteSafety.tla](../../../formal/MailWriteSafety.tla))
@@ -99,7 +99,7 @@ Every model also checks for deadlock (`CHECK_DEADLOCK TRUE`). These models leave
 
 ### Known baseline findings
 
-None. At sync commit `7aa3e39`, every invariant above holds in all three models. The cache-lifecycle model keeps its own open finding (`NoRemovalOfReplacedDatabase`). See `formal-verify-cache-lifecycle`.
+None. At sync commit `ef75257`, every invariant above holds in all three models. The cache-lifecycle model keeps its own open finding (`NoRemovalOfReplacedDatabase`). See `formal-verify-cache-lifecycle`.
 
 ## Bounds, assumptions, and exclusions
 
