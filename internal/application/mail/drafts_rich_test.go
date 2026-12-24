@@ -32,6 +32,10 @@ func graphForm(body domainmail.OutgoingBody) domainmail.OutgoingBody {
 	return applicationtest.Must(domainmail.NewHTMLOutgoingBody(serverForms["Graph documented wrapper"](body.HTML()), ""))
 }
 
+// emptyGraphWrapper is the documented Graph wrapper around a body with no
+// content, as Graph may return a plain draft it converted to HTML.
+var emptyGraphWrapper = applicationtest.Must(domainmail.NewHTMLOutgoingBody(serverForms["Graph documented wrapper"](""), ""))
+
 func (f *draftFixture) withBody(content domainmail.DraftContent, body domainmail.OutgoingBody) domainmail.DraftContent {
 	return content.WithBody(body)
 }
@@ -51,7 +55,8 @@ func TestLoadServerDraftOpensHTMLTheEditorCanShow(t *testing.T) {
 			server: applicationtest.Must(domainmail.NewHTMLOutgoingBody(" \r\n", "")),
 			want:   domainmail.NewPlainOutgoingBody(""),
 		},
-		"a plain body": {server: domainmail.NewPlainOutgoingBody("plain"), want: domainmail.NewPlainOutgoingBody("plain")},
+		"an empty Graph wrapper is plain text": {server: emptyGraphWrapper, want: domainmail.NewPlainOutgoingBody("")},
+		"a plain body":                         {server: domainmail.NewPlainOutgoingBody("plain"), want: domainmail.NewPlainOutgoingBody("plain")},
 		"styled HTML": {
 			server: applicationtest.Must(domainmail.NewHTMLOutgoingBody(`<p style="color:red">x</p>`, "")),
 			err:    appmail.ErrDraftNotEditable,
@@ -177,6 +182,29 @@ func TestSaveNewDraftWithHTMLKeepsTheMarkerFlow(t *testing.T) {
 			}
 			if _, found := f.cache.PendingDraft(); !found || f.count("CreateServerDraft") != 1 {
 				t.Fatalf("an unknown create must keep its marker and send once: calls=%v", f.provider.Calls())
+			}
+		})
+	}
+	for name, tc := range map[string]struct {
+		sent domainmail.OutgoingBody
+		want error
+	}{
+		"an empty plain body":         {domainmail.NewPlainOutgoingBody(""), nil},
+		"an empty rich body":          {richBody(t, nil), appmail.ErrDraftSaveOutcomeUnknown},
+		"a plain body with some text": {domainmail.NewPlainOutgoingBody("x"), appmail.ErrDraftSaveOutcomeUnknown},
+	} {
+		t.Run("an empty Graph wrapper echoing "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newDraftFixture(t)
+			f.provider.CreateServerDraftFn = func(_ domainmail.DraftOperationID, sent domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+				return applicationtest.ServerDraft(f.account, applicationtest.MessageID("created"), "v1", sent.WithBody(emptyGraphWrapper)), nil
+			}
+			_, err := f.workflow.SaveNewDraft(ctx, f.withBody(f.content(t, "", "Plan", ""), tc.sent), draftTime)
+			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if _, found := f.cache.PendingDraft(); found != (tc.want != nil) {
+				t.Fatalf("marker kept = %v, want it kept only for an unknown outcome", found)
 			}
 		})
 	}

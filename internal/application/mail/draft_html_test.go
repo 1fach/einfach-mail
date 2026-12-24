@@ -353,9 +353,9 @@ func TestParseRichDraftHTMLReadsEquivalentTagsAndShapes(t *testing.T) {
 			"<pre>a\r\n\r\nb\n</pre>",
 			[]appmail.RichParagraph{block(appmail.RichCode, 0, 0, text("a")), block(appmail.RichCode, 0, 0), block(appmail.RichCode, 0, 0, text("b"))},
 		},
-		"a blank HTML document": {
+		"a blank HTML document has no paragraphs": {
 			"<html><head></head><body>\r\n</body></html>",
-			[]appmail.RichParagraph{{}},
+			nil,
 		},
 		"a link host in capitals": {
 			`<p><a href="HTTPS://EXAMPLE.test/Path">x</a></p>`,
@@ -411,7 +411,8 @@ func FuzzParseRichDraftHTML(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
 		paragraphs, err := appmail.ParseRichDraftHTML(raw)
-		if err != nil {
+		if err != nil || len(paragraphs) == 0 {
+			// No paragraphs is an empty plain draft, which the workflow tests cover.
 			return
 		}
 		written, err := appmail.NewRichDraftBody(paragraphs)

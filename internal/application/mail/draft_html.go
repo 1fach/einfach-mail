@@ -92,7 +92,7 @@ func NewRichDraftBody(paragraphs []RichParagraph) (domainmail.OutgoingBody, erro
 // uses, around the wrapper the servers add. Anything else, such as styles,
 // classes, spans, images, tables, comments, other attributes or links that are
 // not https or mailto, refuses the draft, because saving it again would drop
-// that part.
+// that part. A body that shows nothing at all has no paragraphs.
 func ParseRichDraftHTML(raw string) ([]RichParagraph, error) {
 	if len(raw) > domainmail.MaxOutgoingHTMLBytes || !utf8.ValidString(raw) {
 		return nil, ErrDraftNotEditable
@@ -105,6 +105,9 @@ func ParseRichDraftHTML(raw string) ([]RichParagraph, error) {
 	if !p.document(doc) {
 		return nil, ErrDraftNotEditable
 	}
+	if len(p.paragraphs) == 0 {
+		return nil, nil
+	}
 	normal, err := normalizeRichParagraphs(p.paragraphs)
 	if err != nil {
 		return nil, ErrDraftNotEditable
@@ -112,19 +115,20 @@ func ParseRichDraftHTML(raw string) ([]RichParagraph, error) {
 	return normal, nil
 }
 
-// canonicalDraftBody returns body as the composer writes it. A blank HTML body
-// is empty plain text, as it was before rich text drafts. Other HTML must parse
-// as a draft the editor can show, or it is ErrDraftNotEditable.
+// canonicalDraftBody returns body as the composer writes it. HTML that shows
+// nothing, such as a server's empty wrapper, is empty plain text, as it was
+// before rich text drafts. Other HTML must parse as a draft the editor can
+// show, or it is ErrDraftNotEditable.
 func canonicalDraftBody(body domainmail.OutgoingBody) (domainmail.OutgoingBody, error) {
 	if !body.IsHTML() {
 		return body, nil
 	}
-	if strings.TrimSpace(body.HTML()) == "" {
-		return domainmail.NewPlainOutgoingBody(""), nil
-	}
 	paragraphs, err := ParseRichDraftHTML(body.HTML())
 	if err != nil {
 		return domainmail.OutgoingBody{}, err
+	}
+	if len(paragraphs) == 0 {
+		return domainmail.NewPlainOutgoingBody(""), nil
 	}
 	canonical, err := NewRichDraftBody(paragraphs)
 	if err != nil {
