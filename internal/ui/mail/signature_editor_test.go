@@ -108,8 +108,8 @@ func TestSignatureEditorTypesAndSavesExplicitly(t *testing.T) {
 	if !h.cache.Signature().IsEmpty() {
 		t.Fatal("typing alone saved the signature; saving must be explicit")
 	}
-	if !h.tt.HasText("16 of 1000 characters") {
-		t.Fatalf("expected the character counter; texts=%q", h.tt.Texts())
+	if h.tt.HasText("16 / 1000") {
+		t.Fatalf("the counter shows far from the limit; texts=%q", h.tt.Texts())
 	}
 
 	if err := h.tt.Click("Save signature"); err != nil {
@@ -227,4 +227,98 @@ func TestSignatureEditorSaveDoesNothingUntilTheDraftChanges(t *testing.T) {
 	if h.cache.Count("SaveSignature") != 0 {
 		t.Fatal("Save signature wrote an unchanged draft")
 	}
+}
+
+func TestSignatureCounterShowsFromNineHundredAndIsSpokenInWords(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	h.editor.draft.Set(strings.Repeat("x", signatureCounterFrom-1))
+	h.tt.Frame()
+	if h.tt.HasText("899 / 1000") {
+		t.Fatalf("the counter shows below %d characters; texts=%q", signatureCounterFrom, h.tt.Texts())
+	}
+	h.editor.draft.Set(strings.Repeat("x", signatureCounterFrom))
+	h.tt.Frame()
+	if !h.tt.HasText("900 / 1000") {
+		t.Fatalf("no counter at %d characters; texts=%q", signatureCounterFrom, h.tt.Texts())
+	}
+	if _, ok := h.tt.AccessNamed("900 of 1000 characters"); !ok {
+		t.Errorf("the counter has no spoken form; access %+v", h.tt.AccessAll())
+	}
+}
+
+func TestSignatureTooLongSaysWhyInRedAndSaveIsOff(t *testing.T) {
+	h := newSignatureEditorHarness(t, "Kept Sender")
+	h.waitLoaded(t)
+	h.tt.UseScreenReader()
+
+	h.editor.draft.Set(strings.Repeat("x", domainmail.MaxSignatureRunes+160))
+	h.tt.Frame()
+	for _, want := range []string{signatureTooLongMessage, "1160 / 1000"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("missing %q; texts=%q", want, h.tt.Texts())
+		}
+	}
+	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save signature"); !ok || !save.Disabled {
+		t.Errorf("Save is not off: %+v ok=%v", save, ok)
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleAlert, signatureTooLongMessage); !ok {
+		t.Error("the reason is not an alert")
+	}
+	counter, ok := h.tt.Find("1160 / 1000")
+	if !ok {
+		t.Fatal("no counter")
+	}
+	p := theme.For(false)
+	if !hasColorIn(h.tt, counter, p.Danger.Base, 24) {
+		t.Error("the counter is not drawn in the danger color")
+	}
+}
+
+func TestSignatureReasonShowsEvenWhenTheCounterDoesNot(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	h.editor.draft.Set("Name\x1bOrg")
+	h.tt.Frame()
+	if !h.tt.HasText(signatureInvalidMessage) {
+		t.Fatalf("an unsavable text says nothing; texts=%q", h.tt.Texts())
+	}
+}
+
+func TestSignatureEditorIsNotACardAndSaveKeepsItsNormalWidth(t *testing.T) {
+	h := newSignatureEditorHarness(t, "")
+	h.waitLoaded(t)
+
+	save, ok := h.tt.AccessByRole(ui.RoleButton, "Save signature")
+	if !ok {
+		t.Fatal("no Save button")
+	}
+	if save.Bounds.W > 120 {
+		t.Errorf("Save is %v wide, want a normal button", save.Bounds.W)
+	}
+	if !h.tt.HasExactText("Save") {
+		t.Errorf("Save does not read Save; texts=%q", h.tt.Texts())
+	}
+	group, ok := h.tt.AccessByRole(ui.RoleGroup, "Email signature")
+	if !ok {
+		t.Fatal("no signature group")
+	}
+	// A card would paint a hairline around the group's whole box.
+	img := h.tt.Image()
+	middle := int(group.Bounds.X + group.Bounds.W/2)
+	for _, y := range []int{int(group.Bounds.Y), int(group.Bounds.Y+group.Bounds.H) - 1} {
+		if edge, page := img.RGBAAt(middle, y), img.RGBAAt(middle, y+6*sign(y, group.Bounds)); edge != page {
+			t.Errorf("the editor draws an edge of its own at y=%d: %v against %v", y, edge, page)
+		}
+	}
+}
+
+// sign points away from the group: up above its middle, down below it.
+func sign(y int, b ui.Rect) int {
+	if float32(y) < b.Y+b.H/2 {
+		return -1
+	}
+	return 1
 }
