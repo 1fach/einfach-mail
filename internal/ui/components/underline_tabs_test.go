@@ -68,8 +68,9 @@ func TestUnderlineTabsDrawTheAccentBarUnderTheChosenTabOnly(t *testing.T) {
 		assertColor(t, "no bar under an unchosen tab", pixelAt(tt, ox, oy), p.Content)
 
 		bar := 0
+		img := tt.Image()
 		for dy := float32(0); dy < 8; dy++ {
-			if near(pixelAt(tt, x, focused.Y+focused.H-1-dy), p.Primary) {
+			if near(pixelIn(img, x, focused.Y+focused.H-1-dy), p.Primary) {
 				bar++
 			}
 		}

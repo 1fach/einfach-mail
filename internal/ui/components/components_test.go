@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"testing"
@@ -129,9 +130,14 @@ func near(got color.RGBA, want s.Color) bool {
 }
 
 // pixelAt reads the last frame. Boxes are drawn on the whole pixels nearest to
-// where the layout puts them.
+// where the layout puts them. Image draws the whole frame, so a check that reads
+// many pixels takes one image and uses pixelIn.
 func pixelAt(tt *ui.Tester, x, y float32) color.RGBA {
-	return tt.Image().RGBAAt(int(math.Round(float64(x))), int(math.Round(float64(y))))
+	return pixelIn(tt.Image(), x, y)
+}
+
+func pixelIn(img *image.RGBA, x, y float32) color.RGBA {
+	return img.RGBAAt(int(math.Round(float64(x))), int(math.Round(float64(y))))
 }
 
 // menuLabels writes a separator as "-" and returns nil while no menu shows.

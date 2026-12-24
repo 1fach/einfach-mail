@@ -253,9 +253,10 @@ func TestSyncButtonTurnsAndIsDisabledWhileLoading(t *testing.T) {
 
 func (h *harness) pixelsOf(r ui.Rect) []byte {
 	var out []byte
+	img := h.tt.Image()
 	for y := r.Y; y < r.Y+r.H; y += 2 {
 		for x := r.X; x < r.X+r.W; x += 2 {
-			p := h.pixelAt(x, y)
+			p := pixelOf(img, x, y)
 			out = append(out, p.R, p.G, p.B)
 		}
 	}
