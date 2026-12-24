@@ -103,6 +103,41 @@ func TestSettingsLaunchOpensTheSessionAndEditsTheSignatureBeforeMail(t *testing.
 	}, "signature inserted into the new composer body")
 }
 
+func TestSignatureEditorClosesWhileTheHeldSessionIsNotShown(t *testing.T) {
+	w, _, _, _ := newConnectedTestWorkspace(t, false)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitWorkspaceUntil(t, tt, func() bool {
+		_, ok := tt.AccessByRole(ui.RoleTextField, "Signature")
+		return ok
+	}, "signature editor on launch")
+	session := w.Session()
+	shown := w.signatureKey()
+	if session == nil || shown == 0 {
+		t.Fatalf("session open = %v, signature key = %d, want a session and a key", session != nil, shown)
+	}
+
+	w.commit(func() { w.opening = true })
+	tt.Frame()
+	if w.Session() != session {
+		t.Fatal("the session was dropped, but the test needs it held")
+	}
+	if got := w.signatureKey(); got != 0 {
+		t.Errorf("signature key = %d while no session is shown, want 0", got)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, "Signature"); ok {
+		t.Error("the signature editor stays while no session is shown")
+	}
+
+	w.commit(func() { w.opening = false })
+	waitWorkspaceUntil(t, tt, func() bool {
+		_, ok := tt.AccessByRole(ui.RoleTextField, "Signature")
+		return ok
+	}, "signature editor once the session is shown again")
+	if got := w.signatureKey(); got != shown {
+		t.Errorf("signature key = %d after the session is shown again, want %d", got, shown)
+	}
+}
+
 func TestSettingsLaunchWithUnavailableCacheShowsTheErrorStateOnce(t *testing.T) {
 	w, opener, _, _ := newConnectedTestWorkspace(t, false)
 	opener.mu.Lock()

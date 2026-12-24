@@ -228,6 +228,42 @@ func TestJumpScrollsALongListToTheLetter(t *testing.T) {
 	}
 }
 
+// TestArrowKeysScrollTheSelectedRowToTheTopOfALongList pins where each Down
+// lands the row. The list aligns the row to its start, so no whole row shows
+// above it and the row before it, when it is a contact, still shows its edge.
+// A row only scrolled into view by the focus sits flush at the top instead.
+func TestArrowKeysScrollTheSelectedRowToTheTopOfALongList(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: manyContacts(t)})
+	f.loaded(t)
+	f.clickOption(t, "A Person 0")
+	before := "A Person 0"
+	for _, want := range []string{
+		"A Person 1", "A Person 2", "A Person 3", "A Person 4", "A Person 5", "A Person 6", "A Person 7",
+		"B Person 0", "B Person 1", "B Person 2", "B Person 3",
+	} {
+		f.tt.Key(0, ui.KeyDown)
+		f.tt.Frame()
+		row, ok := option(f.tt, want)
+		if !ok || row.Offscreen {
+			t.Fatalf("%s is not in view after Down", want)
+		}
+		for _, info := range f.tt.AccessAll() {
+			if info.Role == ui.RoleOption && info.Bounds.Y < row.Bounds.Y && info.Bounds.H >= row.Bounds.H/2 {
+				t.Fatalf("%s at y=%v is not at the top: %q at y=%v shows above it", want, row.Bounds.Y, info.Name, info.Bounds.Y)
+			}
+		}
+		if strings.HasPrefix(before, want[:1]) {
+			if prev, ok := option(f.tt, before); !ok || prev.Offscreen || prev.Bounds.H <= 0 {
+				t.Errorf("%s shows no edge of %s above it, so it was not aligned to the list start", want, before)
+			}
+		}
+		before = want
+	}
+	if row, ok := option(f.tt, "B Person 7"); !ok || row.Offscreen {
+		t.Error("the rows after the selected one are not shown, so the row was not left at the top")
+	}
+}
+
 func TestAllContactsClearsTheSearchAndGoesToTheTop(t *testing.T) {
 	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
 	f.loaded(t)
@@ -324,6 +360,61 @@ func TestEveryAddressShowsInProviderOrderWithOnePrimaryAndACopyButton(t *testing
 	}
 	if f.tt.HasText("+2") {
 		t.Error("a +2 badge shows with no three-address contact")
+	}
+}
+
+// detailItem is the text or heading named name inside the contact pane.
+func detailItem(t *testing.T, f *fixture, role ui.AccessRole, name string, pane ui.AccessInfo) ui.AccessInfo {
+	t.Helper()
+	for _, info := range f.tt.AccessAll() {
+		if info.Role == role && info.Name == name && info.Bounds.X >= pane.Bounds.X {
+			return info
+		}
+	}
+	t.Fatalf("no %q in the contact pane; texts=%q", name, f.tt.Texts())
+	return ui.AccessInfo{}
+}
+
+func TestContactDetailPutsTheAvatarBesideTheNameAndThePillBesideTheAddress(t *testing.T) {
+	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
+	f.loaded(t)
+	f.clickOption(t, "Elena Example")
+	f.tt.Frame()
+
+	pane, ok := f.tt.AccessByRole(ui.RoleGroup, "Contact")
+	if !ok {
+		t.Fatalf("no contact pane; texts=%q", f.tt.Texts())
+	}
+	avatar := detailItem(t, f, ui.RoleImage, "Elena Example", pane)
+	heading := detailItem(t, f, ui.RoleHeading, "Elena Example", pane)
+	newMail := f.button(t, "New mail")
+	if heading.Bounds.X < avatar.Bounds.X+avatar.Bounds.W {
+		t.Errorf("heading at x=%v is not right of the avatar ending at x=%v", heading.Bounds.X, avatar.Bounds.X+avatar.Bounds.W)
+	}
+	avatarMid := avatar.Bounds.Y + avatar.Bounds.H/2
+	if avatarMid < heading.Bounds.Y || avatarMid > heading.Bounds.Y+heading.Bounds.H {
+		t.Errorf("heading at y=%v..%v is not on the avatar's band, centered at y=%v",
+			heading.Bounds.Y, heading.Bounds.Y+heading.Bounds.H, avatarMid)
+	}
+	if newMail.Bounds.Y < avatar.Bounds.Y+avatar.Bounds.H {
+		t.Errorf("New mail at y=%v is not below the avatar", newMail.Bounds.Y)
+	}
+	if d := newMail.Bounds.X - avatar.Bounds.X; d < -0.5 || d > 0.5 {
+		t.Errorf("New mail at x=%v is not left aligned with the avatar at x=%v", newMail.Bounds.X, avatar.Bounds.X)
+	}
+
+	address := detailItem(t, f, ui.RoleText, "elena@example.test", pane)
+	primary := detailItem(t, f, ui.RoleText, "Primary", pane)
+	copies := f.buttonsNamed("Copy address")
+	if len(copies) == 0 {
+		t.Fatalf("no Copy address button in the contact pane; texts=%q", f.tt.Texts())
+	}
+	copyButton := copies[0]
+	if gap := primary.Bounds.X - (address.Bounds.X + address.Bounds.W); gap < 0 || gap > 32 {
+		t.Errorf("Primary is %vpx from the address, want it right beside it", gap)
+	}
+	if room := copyButton.Bounds.X - (primary.Bounds.X + primary.Bounds.W); room < 100 {
+		t.Errorf("Primary leaves %vpx before the copy button, so it is pushed to the far edge", room)
 	}
 }
 

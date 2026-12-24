@@ -74,7 +74,7 @@ func (v *View) buildJumpIndex() {
 func (v *View) buildJumpLetter(letter string) {
 	p := theme.Of()
 	empty := derive(v, func() bool { return !v.hasLetter(letter) })
-	active := derive(v, func() bool { return !empty.Get() && v.selectedLetter() == letter })
+	active := derive(v, func() bool { return v.selectedLetter() == letter })
 	ui.ButtonBase().Key("contacts-jump-"+letter).
 		Label("Jump to "+letter).
 		Disabled(empty.Get).

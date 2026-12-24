@@ -122,10 +122,6 @@ type composerState struct {
 	serverDirty    bool
 	confirmDiscard bool
 
-	// focusSubject starts the focus in Subject, since the message opened with To
-	// already filled.
-	focusSubject bool
-
 	attachments   []SelectedLocalFile
 	attachPicking bool
 	attachErr     string
@@ -176,7 +172,6 @@ func (v *View) openNewComposerTo(address string) {
 	}
 	cs := newComposerState(composerNewMessage, v.nextComposerSession())
 	cs.to.Set(address)
-	cs.focusSubject = strings.TrimSpace(address) != ""
 	v.openComposerState(cs)
 }
 
@@ -561,6 +556,10 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
 	draftsEnabled := v.draftWritesSupported()
 	autoFocus := v.composerMayFocus()
+	// A new message opened with To filled starts in Subject. It reads To as it
+	// stands when the form is built, so a pop-out after the user cleared To
+	// starts there.
+	focusSubject := !cs.bound && strings.TrimSpace(cs.to.Peek()) != ""
 	recipients := func(id, label string, multi, focus bool) {
 		ui.Field(label, func() {
 			components.RecipientInput(components.RecipientInputSpec{
@@ -599,10 +598,10 @@ func (v *View) buildComposerFormFields(cs *composerState) {
 		}
 		switch cs.mode {
 		case composerNewMessage:
-			recipients("mail-recipient-input", "To", draftsEnabled, autoFocus && !cs.focusSubject)
+			recipients("mail-recipient-input", "To", draftsEnabled, autoFocus && !focusSubject)
 			field("mail-cc-input", "Cc", ccBccPlaceholder(draftsEnabled), cs.cc, false)
 			field("mail-bcc-input", "Bcc", ccBccPlaceholder(draftsEnabled), cs.bcc, false)
-			field("mail-subject-input", "Subject", "Subject", cs.subject, autoFocus && cs.focusSubject)
+			field("mail-subject-input", "Subject", "Subject", cs.subject, autoFocus && focusSubject)
 			v.buildComposerAttachmentsSection(cs)
 		case composerReply:
 			buildComposerSourceContext("mail-reply-context",
