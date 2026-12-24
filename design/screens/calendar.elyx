@@ -1994,7 +1994,7 @@ export calendarWorkspace = frame : shell.windowShell {
 
             adaStatus = text {
               fill: palette.colors.text-subtle,
-              contents: "Not answered yet",
+              contents: "Not answered",
               font-size: typo.typeScale.caption
             }
           }
