@@ -24,6 +24,9 @@ a screen of its own.
   `mailComposerPoppedOut`: the main window while the message or a draft is
   out, its right pane laid out like the empty reader with one line saying
   where it went. Both pop-out windows carry Dock back.
+  `mailWorkspaceNoButtons` and `readerWindowNoButtons` show the main window and
+  the reader pop-out on a desktop whose title bars have no buttons, such as
+  Hyprland or Sway.
 - `calendar.elyx`: `calendarWorkspace`, a work week with a primary-calendar
   invitation open in the details panel, and `calendarWorkspaceCollapsed`.
 - `address-book.elyx`: `addressBookWorkspace` with read-only cached
