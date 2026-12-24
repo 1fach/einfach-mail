@@ -79,3 +79,67 @@ func TestComposerEditorKeepsItsRowsReachableInAShortWindow(t *testing.T) {
 		t.Fatal("Send is out of reach in a short window")
 	}
 }
+
+func TestComposerOversizedFileExplainsItselfWithNoChipToShow(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, files := composerAttachmentHarness(t)
+	files.mu.Lock()
+	files.picked = []SelectedLocalFile{{Path: "/tmp/big.bin", Name: "big.bin", ContentType: "application/octet-stream", Size: 26 * 1024 * 1024}}
+	files.mu.Unlock()
+	h.view.commit(h.view.pickComposerAttachments)
+	waitMailUntil(t, tt, func() bool { return !h.view.composer.attachPicking }, "picker settled")
+	tt.Frame()
+	if len(h.view.composer.attachments) != 0 || !tt.HasText("Attachments must be 25 MiB or smaller.") {
+		t.Fatalf("attached %d, texts=%q", len(h.view.composer.attachments), tt.Texts())
+	}
+}
+
+func TestComposerAttachmentChipRemovesItsFile(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := composerAttachmentHarness(t)
+	h.view.commit(func() {
+		h.view.composer.addPickedAttachments([]SelectedLocalFile{
+			{Path: "/tmp/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1},
+			{Path: "/tmp/b.txt", Name: "b.txt", ContentType: "text/plain", Size: 1},
+		})
+	})
+	tt.Frame()
+	if err := tt.Click("Remove a.txt"); err != nil {
+		t.Fatalf("remove button: %v", err)
+	}
+	tt.Frame()
+	got := h.view.composer.attachments
+	if len(got) != 1 || got[0].Name != "b.txt" || tt.HasText("a.txt") {
+		t.Fatalf("attachments after removing a.txt = %+v, texts=%q", got, tt.Texts())
+	}
+}
+
+func TestComposerSaysSendingWithCcNeedsADraftOnlyWhenThereIsACc(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt := newComposerFormHarness(t)
+	note := ccBccNote(true)
+	if tt.HasText(note) {
+		t.Fatal("the note shows with no Cc or Bcc")
+	}
+	h.view.composer.cc.Set("cc@example.test")
+	tt.Frame()
+	if !tt.HasText(note) {
+		t.Fatalf("no %q with a Cc; texts=%q", note, tt.Texts())
+	}
+}
+
+func TestComposerEditorFillsTheRoomBelowTheForm(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	_, tt := newComposerFormHarness(t)
+	body, ok := tt.AccessByRole(ui.RoleTextField, "Plain-text message")
+	if !ok {
+		t.Fatal("no message field")
+	}
+	if body.Bounds.H < 400 {
+		t.Fatalf("the message field is %v high in a 900 px window, want it to fill the room", body.Bounds.H)
+	}
+}

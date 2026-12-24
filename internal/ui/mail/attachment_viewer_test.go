@@ -837,7 +837,8 @@ func TestViewerMetaNamesTheTypeAndTheEncodingOfASource(t *testing.T) {
 	} {
 		openViewerOn(t, tt, tc.file)
 		waitViewerPhase(t, h, tt, viewerReady)
-		if !tt.HasText(tc.meta) {
+		// HasText matches a part of a text, and the meta line must be exactly this.
+		if !slices.Contains(tt.Texts(), tc.meta) {
 			t.Errorf("%s: no %q in %q", tc.file, tc.meta, tt.Texts())
 		}
 		h.view.commit(h.view.mainReader.viewer.close)
@@ -849,8 +850,6 @@ func TestViewerUnsupportedCardNamesTheFileAndItsSize(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	h, tt, _ := viewerHarness(t, viewerFile{"Q4-plan.pdf", "application/pdf", []byte("%PDF-1.7\n")})
-	openViewerOn(t, tt, "Q4-plan.pdf")
-	waitViewerPhase(t, h, tt, viewerUnsupported)
 	count := func(want string) (n int) {
 		for _, text := range tt.Texts() {
 			if text == want {
@@ -859,8 +858,11 @@ func TestViewerUnsupportedCardNamesTheFileAndItsSize(t *testing.T) {
 		}
 		return n
 	}
+	namesBefore, metasBefore := count("Q4-plan.pdf"), count("PDF · 9 B")
+	openViewerOn(t, tt, "Q4-plan.pdf")
+	waitViewerPhase(t, h, tt, viewerUnsupported)
 	// The header says it, and so does the card under its tile.
-	if count("Q4-plan.pdf") < 2 || count("PDF · 9 B") < 2 {
+	if count("Q4-plan.pdf") < namesBefore+2 || count("PDF · 9 B") < metasBefore+2 {
 		t.Fatalf("the card does not name the file and give its type and size; texts=%q", tt.Texts())
 	}
 }

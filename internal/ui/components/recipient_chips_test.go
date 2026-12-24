@@ -86,3 +86,16 @@ func TestRecipientChipsCannotBeRemovedWhileDisabled(t *testing.T) {
 		t.Fatalf("value %q lost its recipient while disabled", app.to)
 	}
 }
+
+func TestRecipientChipsBackspaceInsideTypedTextKeepsTheChips(t *testing.T) {
+	app := newChipApp("claire@example.test, ")
+	tt := newTester(t, app.view, 700, 500)
+	if err := tt.Click("To"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("ab")
+	tt.Key(0, ui.KeyBackspace)
+	if app.to != "claire@example.test, a" {
+		t.Fatalf("value = %q, want only the typed letter gone", app.to)
+	}
+}

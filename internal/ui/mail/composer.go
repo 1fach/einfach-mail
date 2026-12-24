@@ -422,7 +422,7 @@ func (v *View) buildComposerPane(compact bool) {
 				// The column is as tall as the pane at least, so the message
 				// takes the height the rows leave, and a short window scrolls.
 				ui.ScrollView().Key("mail-composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-					ui.Column().Style(s.Height(s.Percent(100))).Children(func() {
+					ui.Column().Style(s.MinHeight(s.Percent(100))).Children(func() {
 						v.show(func() bool { return v.pendingSend != nil || v.pendingDraft != nil }, func() {
 							ui.Column().Key("mail-composer-banners").Style(s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceXL)).Children(func() {
 								v.buildPendingSendRecoveryBanner(cs)
