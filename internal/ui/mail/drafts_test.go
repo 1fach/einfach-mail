@@ -830,3 +830,27 @@ func TestCanNavigateAwayIsFalseWhileDraftReadOrRecoveryInFlight(t *testing.T) {
 		}
 	})
 }
+
+func TestComposerShowsThePendingDraftBannerWhileACreationIsUncertain(t *testing.T) {
+	h := newMailTestHarness(t, draftCapabilities())
+	h.provider.CreateServerDraftFn = func(domainmail.DraftOperationID, domainmail.DraftContent) (domainmail.VersionedServerDraft, error) {
+		return domainmail.VersionedServerDraft{}, appmail.ErrDraftSaveOutcomeUnknown
+	}
+	tt := startDraftTester(t, h)
+	openNewComposerWith(t, tt, "bob@example.test", "Plan", "Body")
+	if err := tt.Click("Save draft"); err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	waitMailUntil(t, tt, func() bool { return h.view.pendingDraft != nil && !h.view.composer.inFlight }, "creation marker shown")
+	// One banner sits above the panes and one in the composer, which is
+	// where the user is looking while the message is open.
+	alerts := 0
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleAlert && info.Name == "This draft may already be saved. Check Drafts before saving it again." {
+			alerts++
+		}
+	}
+	if alerts != 2 {
+		t.Fatalf("%d banners say the draft may be saved, want one above the panes and one in the composer", alerts)
+	}
+}

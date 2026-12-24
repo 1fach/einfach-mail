@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -455,6 +456,15 @@ func TestAddressBookNewMailOpensMailComposerWithRecipient(t *testing.T) {
 	// The contact's address shows as a chip in the To row.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Remove elena@example.test"); !ok {
 		t.Errorf("To has no chip for the contact's primary address; texts=%q", tt.Texts())
+	}
+	// That one address is the whole of it: no other recipient, no text left over.
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, "Remove ") && info.Name != "Remove elena@example.test" {
+			t.Errorf("an extra recipient %q came with the contact", info.Name)
+		}
+	}
+	if to, _ := tt.AccessByRole(ui.RoleComboBox, "To"); to.Value != "" {
+		t.Errorf("To holds the text %q beside the chip", to.Value)
 	}
 	waitUntil(t, tt, func() bool { return tt.Focused("Subject") }, "Subject focused")
 }
