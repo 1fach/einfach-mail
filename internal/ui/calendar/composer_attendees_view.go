@@ -93,9 +93,11 @@ func (v *View) buildAttendeeChip(form *attendeeForm, item *ui.Store[domaincalend
 		s.Padding(0, theme.SpaceS, 0, 3), s.Radius(theme.RadiusPill), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider),
 	)
 	resource := attendee.Type() == domaincalendar.AttendeeResource
+	tip := attendee.Address().Value()
 	if resource {
-		chip.Tooltip(attendeeTypeLabel(attendee.Type()))
+		tip += " · " + attendeeTypeLabel(attendee.Type())
 	}
+	chip.Tooltip(tip)
 	chip.Children(func() {
 		components.Avatar(name, attendeeChipAvatar)
 		ui.Text(func() string { return attendeeName(item.Get()) }).Key(rowKey+"-label").Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(theme.Label), s.FontWeight(s.Medium))

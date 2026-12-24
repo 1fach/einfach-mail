@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -292,4 +293,24 @@ func TestWeekdayPillsStartWhereTheWeekStarts(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAnAttendeeChipShowsItsAddressInATooltip(t *testing.T) {
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+	h.change(func() {
+		h.cal.composer.attendees.input = "ada@example.test"
+		h.cal.composer.attendees.add(h.cal.ownAddresses())
+	})
+	for _, info := range h.tt.AccessAll() {
+		if info.Role == ui.RoleGroup && strings.Contains(info.Name, "ada@example.test") {
+			if info.Description != "ada@example.test" {
+				t.Fatalf("tooltip = %q, want the address", info.Description)
+			}
+			return
+		}
+	}
+	t.Fatalf("no chip for the attendee; texts=%q", h.tt.Texts())
 }
