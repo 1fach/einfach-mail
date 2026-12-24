@@ -284,12 +284,12 @@ func (v *View) buildRestoreCard() {
 				})
 				ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
 					ui.Show(live(v, func() bool { return v.signOutLabel() != "" }), func() {
-						ui.Button("Remove saved sign-in").Key("remove-saved-sign-in").
+						components.DialogCancelButton("Remove saved sign-in").Key("remove-saved-sign-in").
 							Style(dangerText()).
 							Disabled(busy).
 							OnClick(v.AskSignOut)
 					})
-					ui.PrimaryButton("Retry").Key("retry-account-restore").
+					components.DialogPrimaryButton("Retry").Key("retry-account-restore").
 						Label("Retry account restore").
 						Disabled(busy).
 						OnClick(v.StartRestore)
@@ -417,7 +417,7 @@ func (v *View) buildEwsMailServerField(f *EwsFormState, disabled func() bool) {
 func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 	muted := s.Of(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextSubtle))
 	ui.Collapsible("Advanced", f.inputs.advancedOpen, func() {
-		ui.Column().Style(s.Gap(theme.SpaceS)).Children(func() {
+		ui.Column().Style(s.Gap(theme.SpaceS), s.Margin(0, 0, 0, -advancedIndent)).Children(func() {
 			ui.Show(live(v, func() bool { return f.DiscoveredEndpoint != "" }), func() {
 				ui.Text(live(v, func() string { return "Server found: " + f.DiscoveredEndpoint })).
 					Key("ews-discovered-endpoint").
@@ -433,7 +433,7 @@ func (v *View) buildEwsAdvanced(f *EwsFormState, disabled func() bool) {
 					Label("Server URL (optional)").
 					Disabled(disabled)
 			})
-			ui.Text("Only needed if your server can't be found automatically, such as https://mail.example.com/EWS/Exchange.asmx.").Key("ews-endpoint-help").
+			ui.Text("Only needed if your server can't be found automatically.").Key("ews-endpoint-help").
 				Style(muted)
 		})
 	}).Key("ews-advanced").
@@ -487,13 +487,13 @@ func endpointRuns(endpoint, mailbox string, scheme appaccount.EwsAuthScheme) []c
 // destination. Escape or a press outside declines.
 func (v *View) buildDiscoveryConfirmationDialog() {
 	ui.DialogFor(v.destinationPrompt, func(conf *appaccount.ExchangeEwsDiscoveryConfirmation, panel ui.Element) {
-		panel.Key("ews-autodiscover-modal")
-		dialogHeading("Confirm Autodiscover destination")
-		components.Sentence(discoveryRuns(conf)...)
-		dialogButtons(func() {
-			ui.Button("Cancel").Key("cancel-ews-discovery").
+		components.ConfirmPanel(panel).Key("ews-autodiscover-modal")
+		components.DialogHeading("Confirm Autodiscover destination")
+		components.Sentence(discoveryRuns(conf)...).Style(components.DialogBodyLook())
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("cancel-ews-discovery").
 				OnClick(v.CancelEwsDiscovery)
-			ui.PrimaryButton("Approve").Key("continue-ews-discovery").
+			components.DialogPrimaryButton("Approve").Key("continue-ews-discovery").
 				AutoFocus().
 				OnClick(v.ApproveEwsDiscovery)
 		})
@@ -511,15 +511,15 @@ func (v *View) buildDiscoveryConfirmationDialog() {
 func (v *View) buildEndpointConfirmationDialog() {
 	ui.DialogFor(v.endpointPrompt, func(endpoint string, panel ui.Element) {
 		f := v.ewsForm
-		panel.Key("ews-endpoint-confirm-modal")
-		dialogHeading("Confirm Exchange Server endpoint")
+		components.ConfirmPanel(panel).Key("ews-endpoint-confirm-modal")
+		components.DialogHeading("Confirm Exchange Server endpoint")
 		mailbox := strings.TrimSpace(f.MailboxAddress)
-		components.Sentence(endpointRuns(endpoint, mailbox, f.AuthScheme)...)
-		dialogButtons(func() {
-			ui.Button("Cancel").Key("cancel-ews-endpoint-confirm").
+		components.Sentence(endpointRuns(endpoint, mailbox, f.AuthScheme)...).Style(components.DialogBodyLook())
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("cancel-ews-endpoint-confirm").
 				AutoFocus().
 				OnClick(v.CancelEwsEndpointConfirmation)
-			ui.PrimaryButton("Connect").Key("confirm-ews-endpoint").
+			components.DialogPrimaryButton("Connect").Key("confirm-ews-endpoint").
 				OnClick(v.ApproveEwsEndpointConfirmation)
 		})
 	})
@@ -528,17 +528,6 @@ func (v *View) buildEndpointConfirmationDialog() {
 			v.CancelEwsEndpointConfirmation()
 		}
 	})
-}
-
-func dialogHeading(title string) {
-	ui.Text(title).
-		Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).
-		Role(ui.RoleHeading).
-		Level(2)
-}
-
-func dialogButtons(build func()) {
-	ui.Row().Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(build)
 }
 
 // dangerText is the look of an action that removes something: the red text of

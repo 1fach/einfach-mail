@@ -3,10 +3,9 @@ package account
 import (
 	"context"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"einfach-mail/internal/ui/theme"
+	"einfach-mail/internal/ui/components"
 )
 
 type removalKind int
@@ -120,14 +119,14 @@ func (v *View) DeclineRemoval() {
 // anything. Cancel has the focus, and Escape or a press outside declines.
 func (v *View) buildRemovalDialog() {
 	ui.DialogFor(v.removalPrompt, func(prompt removalPrompt, panel ui.Element) {
-		panel.Key("remove-confirm-modal").Role(ui.RoleAlertDialog).Label(prompt.heading())
-		dialogHeading(prompt.heading())
-		ui.Text(removalBody)
-		dialogButtons(func() {
-			ui.Button("Cancel").Key("cancel-removal").
+		components.ConfirmPanel(panel).Key("remove-confirm-modal").Role(ui.RoleAlertDialog).Label(prompt.heading())
+		components.DialogHeading(prompt.heading())
+		components.DialogBody(removalBody)
+		components.DialogButtons(func() {
+			components.DialogCancelButton("Cancel").Key("cancel-removal").
 				AutoFocus().
 				OnClick(v.DeclineRemoval)
-			dangerSoftButton("confirm-removal", prompt.action()).
+			components.DialogDangerButton(prompt.action()).Key("confirm-removal").
 				OnClick(v.ConfirmRemoval)
 		})
 	})
@@ -136,14 +135,4 @@ func (v *View) buildRemovalDialog() {
 			v.DeclineRemoval()
 		}
 	})
-}
-
-// dangerSoftButton is the action of a confirmation that removes data: red text
-// on a pale red fill, so it never looks like the default.
-func dangerSoftButton(key, label string) ui.Element {
-	p := theme.Of()
-	fill := s.Background(p.DangerSoft.Over(p.Card))
-	return ui.Button(label).Key(key).
-		Style(fill, s.TextColor(p.Danger.Base), s.BorderWidth(1), s.BorderColor(p.Danger.Base.Alpha(0.4)),
-			s.Hover(fill), s.Pressed(fill))
 }

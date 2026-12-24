@@ -1,6 +1,8 @@
 package account
 
 import (
+	"image"
+	"math"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -401,4 +403,57 @@ func TestCancellingAnExchangeSignInStaysOnTheExchangeCard(t *testing.T) {
 	f.tt.Frame()
 	f.within(t, "Exchange Server", "Finishing sign-in…")
 	f.missing(t, "Microsoft 365")
+}
+
+func TestThePermissionsTitleIsMediumWhereTheOtherCardTitlesAreSemibold(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, acc appaccount.ConnectedAccount) { connectedState(v, acc) })
+	title, ok := f.tt.Find("Permissions")
+	if !ok {
+		t.Fatalf("no Permissions title; texts %q", f.tt.Texts())
+	}
+	inkOf := func(tt *ui.Tester, at ui.Rect) float64 {
+		img := tt.Image()
+		area := image.Rect(int(at.X), int(at.Y), int(at.X)+90, int(at.Y+at.H))
+		ground := img.RGBAAt(area.Min.X, area.Min.Y)
+		var ink float64
+		for y := area.Min.Y; y < area.Max.Y; y++ {
+			for x := area.Min.X; x < area.Max.X; x++ {
+				got := img.RGBAAt(x, y)
+				diff := math.Abs(float64(got.R)-float64(ground.R)) + math.Abs(float64(got.G)-float64(ground.G)) + math.Abs(float64(got.B)-float64(ground.B))
+				if diff > 240 {
+					ink += diff
+				}
+			}
+		}
+		return ink
+	}
+	probeInk := func(weight s.Weight) float64 {
+		probe := newTester(t, func() { installTheme(); ui.Text("Permissions").Style(s.FontWeight(weight)) }, 300, 60)
+		probe.Frame()
+		at, _ := probe.Find("Permissions")
+		return inkOf(probe, at)
+	}
+	got, medium, semibold := inkOf(f.tt, title), probeInk(s.Medium), probeInk(s.Semibold)
+	if math.Abs(got-medium) >= math.Abs(got-semibold) {
+		t.Errorf("the title has ink %.0f, closer to semibold %.0f than to medium %.0f", got, semibold, medium)
+	}
+}
+
+func TestTheServerUrlLinesUpWithTheOtherFieldsAndItsHelpIsOneShortLine(t *testing.T) {
+	_, tt := openEwsForm(t, &fakeProvider{})
+	if err := tt.Click("Advanced"); err != nil {
+		t.Fatal(err)
+	}
+	settleAdvanced(tt)
+	mailServer, ok1 := tt.AccessByRole(ui.RoleTextField, "Mail server (optional)")
+	serverURL, ok2 := tt.AccessByRole(ui.RoleTextField, "Server URL (optional)")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing fields; %+v", tt.AccessAll())
+	}
+	if math.Abs(float64(mailServer.Bounds.X-serverURL.Bounds.X)) > 1 || math.Abs(float64(mailServer.Bounds.W-serverURL.Bounds.W)) > 1 {
+		t.Errorf("Server URL %+v is not flush with Mail server %+v", serverURL.Bounds, mailServer.Bounds)
+	}
+	if !tt.HasText("Only needed if your server can't be found automatically.") {
+		t.Errorf("the help text is not the short one; texts %q", tt.Texts())
+	}
 }

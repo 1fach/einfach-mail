@@ -22,6 +22,9 @@ const (
 	fieldGap          float32 = 6
 	authSegmentWidth  float32 = 96
 	tileOpacity       float32 = 0.14
+	// advancedIndent is the left padding MyGo gives the panel of a disclosure,
+	// which the Exchange form takes back so its fields line up.
+	advancedIndent float32 = 22
 )
 
 // buildCardRow is one row of an account card: a leading mark, text that wraps
@@ -214,7 +217,7 @@ func (v *View) buildPermissionReviewCard() {
 		buildCardRow(theme.SpaceS+2, func() {
 			p := theme.Of()
 			components.IconTile(icons.Shield, p.AccentSoft, p.Folder.Inbox)
-		}, func() { cardTitle("Permissions") }, func() {
+		}, func() { cardTitle("Permissions").Style(s.FontWeight(s.Medium)) }, func() {
 			ui.Show(live(v, v.canStartPermissionReview), func() {
 				ui.Button("Review").Key("review-app-permissions").
 					Label("Review sign-in permissions").
