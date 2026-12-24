@@ -3,6 +3,8 @@ package mail_test
 import (
 	"context"
 	"errors"
+	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,17 +27,69 @@ type mailTestEnv struct {
 	cache     *persistmail.Cache
 }
 
+// migratedCache is an empty cache after every migration, and its key. A first
+// Open runs the migrations, which takes over a second under -race, so each test
+// starts from a copy instead.
+var migratedCache struct {
+	once sync.Once
+	db   []byte
+	key  []byte
+}
+
+func seedMigratedCache(t *testing.T, dataRoot string, secrets crypto.SecretStore, accountID string) {
+	t.Helper()
+	migratedCache.once.Do(func() {
+		builtSecrets := crypto.NewFakeSecretStore()
+		mgr, err := store.NewManager(store.Options{DataRoot: t.TempDir(), Secrets: builtSecrets})
+		if err != nil {
+			t.Fatalf("NewManager failed: %v", err)
+		}
+		db, err := mgr.Open(context.Background(), accountID)
+		if err != nil {
+			t.Fatalf("Open failed: %v", err)
+		}
+		paths := db.Paths()
+		if err := db.Close(); err != nil {
+			t.Fatalf("Close failed: %v", err)
+		}
+		if migratedCache.db, err = os.ReadFile(paths.DatabasePath); err != nil {
+			t.Fatalf("read the migrated cache: %v", err)
+		}
+		if migratedCache.key, err = builtSecrets.Get(paths.CredentialKey); err != nil {
+			t.Fatalf("read the cache key: %v", err)
+		}
+	})
+	if len(migratedCache.db) == 0 {
+		t.Fatal("the migrated cache was not built")
+	}
+	paths, err := store.PathsForAccount(dataRoot, accountID)
+	if err != nil {
+		t.Fatalf("PathsForAccount failed: %v", err)
+	}
+	if err := os.MkdirAll(paths.AccountDir, 0o700); err != nil {
+		t.Fatalf("create the account dir: %v", err)
+	}
+	if err := os.WriteFile(paths.DatabasePath, migratedCache.db, 0o600); err != nil {
+		t.Fatalf("copy the migrated cache: %v", err)
+	}
+	if err := secrets.Set(paths.CredentialKey, migratedCache.key); err != nil {
+		t.Fatalf("copy the cache key: %v", err)
+	}
+}
+
 func newMailTestEnv(t *testing.T) *mailTestEnv {
 	t.Helper()
 	secrets := crypto.NewFakeSecretStore()
+	dataRoot := t.TempDir()
+	accountID := applicationtest.AccountID("mail-primary")
+	seedMigratedCache(t, dataRoot, secrets, accountID.Value())
 	mgr, err := store.NewManager(store.Options{
-		DataRoot: t.TempDir(),
+		DataRoot: dataRoot,
 		Secrets:  secrets,
 	})
 	if err != nil {
 		t.Fatalf("NewManager failed: %v", err)
 	}
-	accountID := applicationtest.AccountID("mail-primary")
 	otherID := applicationtest.AccountID("mail-other")
 	db, err := mgr.Open(context.Background(), accountID.Value())
 	if err != nil {

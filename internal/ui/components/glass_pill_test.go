@@ -120,10 +120,11 @@ func TestGlassPillDividersSplitTheButtons(t *testing.T) {
 		fill := p.Glass.Pill.Over(p.Content)
 		want := p.HairlineStrong.Over(fill)
 		cy := reply.Y + reply.H/2
+		img := tt.Image()
 		for _, gap := range [][2]float32{{reply.X + reply.W, all.X}, {all.X + all.W, flag.X}} {
 			found := false
 			for x := gap[0] - 1; x <= gap[1]+1; x++ {
-				if near(pixelAt(tt, x, cy), want) {
+				if near(pixelIn(img, x, cy), want) {
 					found = true
 				}
 			}
@@ -132,7 +133,7 @@ func TestGlassPillDividersSplitTheButtons(t *testing.T) {
 			}
 		}
 		for _, x := range []float32{reply.X - 2, flag.X + flag.W + 1} {
-			if near(pixelAt(tt, x, cy), want) {
+			if near(pixelIn(img, x, cy), want) {
 				t.Errorf("a hairline sits at the capsule's end, x=%v", x)
 			}
 		}

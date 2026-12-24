@@ -81,8 +81,9 @@ func TestInsetGroupSplitsRowsWithHairlinesButNotAtTheEnds(t *testing.T) {
 		g := mustRole(t, tt, ui.RoleGroup, "Notifications").Bounds
 		x := g.X + g.W/2
 		rowLines := 0
+		img := tt.Image()
 		for y := g.Y + 2; y < g.Y+g.H-2; y++ {
-			if near(pixelAt(tt, x, y), p.Divider.Over(p.Card)) {
+			if near(pixelIn(img, x, y), p.Divider.Over(p.Card)) {
 				rowLines++
 			}
 		}
