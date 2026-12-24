@@ -214,6 +214,13 @@ func (h *harness) clickCheckbox(name string) {
 	h.tt.Frame()
 }
 
+func (h *harness) clickSwitch(name string) {
+	h.t.Helper()
+	b := h.mustHave(ui.RoleSwitch, name).Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Frame()
+}
+
 func TestComposerOffersAllDayOnlyWithTheCapability(t *testing.T) {
 	for name, tc := range map[string]struct {
 		caps domainaccount.CalendarCapabilities
@@ -226,7 +233,7 @@ func TestComposerOffersAllDayOnlyWithTheCapability(t *testing.T) {
 		h.waitSynced()
 		h.click("New event")
 		h.mustHave(ui.RoleDialog, "")
-		if _, found := h.tt.AccessByRole(ui.RoleCheckBox, "All day"); found != tc.want {
+		if _, found := h.tt.AccessByRole(ui.RoleSwitch, "All day"); found != tc.want {
 			t.Errorf("%s: All day toggle present = %v, want %v", name, found, tc.want)
 		}
 	}
@@ -245,15 +252,15 @@ func TestCreateAllDayEventFromTheComposer(t *testing.T) {
 	if _, found := h.tt.AccessByRole(ui.RoleGroup, "Starts time"); !found {
 		t.Fatal("a timed event does not ask for a start time")
 	}
-	h.clickCheckbox("All day")
+	h.clickSwitch("All day")
 	if !h.cal.composer.allDay {
 		t.Fatal("the All day toggle did not turn all-day on")
 	}
 	if _, found := h.tt.AccessByRole(ui.RoleGroup, "Starts time"); found {
 		t.Error("an all-day event still asks for a start time")
 	}
-	h.mustHave(ui.RoleGroup, "First day")
-	h.mustHave(ui.RoleGroup, "Last day")
+	h.mustHave(ui.RolePopUpButton, "First day")
+	h.mustHave(ui.RolePopUpButton, "Last day")
 
 	zone := h.cal.period.Zone()
 	h.cal.composer.subject = "Synthetic offsite"
@@ -324,7 +331,7 @@ func TestEditAllDayEventDatesAndToggleToTimed(t *testing.T) {
 	h.waitFor("reloaded", func() bool { return h.cal.composer == nil })
 	h.cal.OpenEventComposer(applicationtest.UpdatedOccurrence(updates[0]))
 	h.waitFor("loaded again", func() bool { return h.cal.composer != nil && h.cal.composer.phase == phaseEditing })
-	h.clickCheckbox("All day")
+	h.clickSwitch("All day")
 	h.click("Save changes")
 	h.waitFor("second update", func() bool { return len(updates) == 2 })
 	if _, _, timed := updates[1].Draft().Time().Timed(); !timed {
@@ -351,7 +358,7 @@ func TestToggleAnExistingTimedEventToAllDayFromTheComposer(t *testing.T) {
 	if h.cal.composer.allDay {
 		t.Fatal("a timed event opened with the All day toggle on")
 	}
-	h.clickCheckbox("All day")
+	h.clickSwitch("All day")
 	h.click("Save changes")
 	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
 	start, end, allDay := updates[0].Draft().Time().AllDay()

@@ -1,0 +1,199 @@
+package calendar
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"einfach-mail/internal/application/applicationtest"
+	domainaccount "einfach-mail/internal/domain/account"
+	domaincalendar "einfach-mail/internal/domain/calendar"
+)
+
+// These tests drive the editor's own controls, so a control that stops writing
+// to the form shows up as a change in what is sent.
+
+// openPicker presses the control that opens a calendar or a list.
+func (h *harness) openPicker(name string) {
+	h.t.Helper()
+	b := h.mustHave(ui.RolePopUpButton, name).Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Frame()
+}
+
+func (h *harness) pickDay(button, day string) {
+	h.t.Helper()
+	h.openPicker(button)
+	b := h.mustHave(ui.RoleButton, day).Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Frame()
+}
+
+func (h *harness) stepTime(group string, steps int) {
+	h.t.Helper()
+	b := h.mustHave(ui.RoleStepper, group+" hours").Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	for range steps {
+		h.tt.Key(0, ui.KeyUp)
+	}
+	h.tt.Frame()
+}
+
+func (h *harness) chooseOption(picker, option string) {
+	h.t.Helper()
+	h.openPicker(picker)
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == option && info.Role != ui.RoleText {
+			b := info.Bounds
+			h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+			h.tt.Frame()
+			return
+		}
+	}
+	h.t.Fatalf("no option %q; texts=%q", option, h.tt.Texts())
+}
+
+func TestANewEventSendsWhatItsControlsShow(t *testing.T) {
+	var sent []domaincalendar.EventCreation
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.provider.CreateFn = func(creation domaincalendar.EventCreation) (domaincalendar.Occurrence, error) {
+			sent = append(sent, creation)
+			return applicationtest.CreatedOccurrence(creation, "created"), nil
+		}
+	})
+	h.waitSynced()
+	h.click("New event")
+	h.waitMeetingSupport(meetingSupportAllowed)
+
+	h.tt.Type("Synthetic planning")
+	h.pickDay("Starts date", "8 January 2030")
+	h.pickDay("Ends date", "8 January 2030")
+	h.stepTime("Starts time", 1)
+	h.stepTime("Ends time", 2)
+	h.chooseOption("Reminder", reminderLeadLabel(15))
+	h.clickSwitch("Online meeting")
+	b := h.mustHave(ui.RoleTextField, "Attendee email address").Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Type("ada@example.test")
+	optional := h.mustHave(ui.RoleRadio, "Optional").Bounds
+	h.tt.ClickAt(ui.Point{X: optional.X + optional.W/2, Y: optional.Y + optional.H/2})
+	h.tt.Frame()
+	h.clickButton("Add attendee")
+
+	h.click("Create event")
+	h.waitFor("confirmation", func() bool { return h.tt.HasText("Send invitations?") })
+	h.click("Send invitations")
+	h.waitFor("created", func() bool { return h.tt.HasText("Event created and saved to the calendar.") })
+	if len(sent) != 1 {
+		t.Fatalf("CreateEvent calls = %d, want 1", len(sent))
+	}
+
+	draft := sent[0].Draft()
+	zone := h.cal.period.Zone()
+	start, end, _ := draft.Time().Timed()
+	wantStart := time.Date(2030, time.January, 8, 10, 0, 0, 0, zone)
+	wantEnd := time.Date(2030, time.January, 8, 11, 30, 0, 0, zone)
+	if draft.Subject() != "Synthetic planning" || !start.Equal(wantStart) || !end.Equal(wantEnd) {
+		t.Errorf("sent %q from %v to %v, want from %v to %v", draft.Subject(), start, end, wantStart, wantEnd)
+	}
+	if draft.Reminder() != domaincalendar.SetReminder(applicationtest.Must(domaincalendar.NewReminder(15))) {
+		t.Errorf("reminder = %v", draft.Reminder())
+	}
+	if draft.OnlineMeeting().Kind() != domaincalendar.OnlineMeetingOn {
+		t.Errorf("online meeting = %v", draft.OnlineMeeting().Kind())
+	}
+	attendees := draft.Attendees()
+	if len(attendees) != 1 || attendees[0].Address().Value() != "ada@example.test" || attendees[0].Type() != domaincalendar.AttendeeOptional {
+		t.Errorf("attendees = %v", attendees)
+	}
+}
+
+func (h *harness) typeInto(role ui.AccessRole, name, text string) {
+	h.t.Helper()
+	b := h.mustHave(role, name).Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type(text)
+	h.tt.Key(0, ui.KeyTab)
+	h.tt.Frame()
+}
+
+func (h *harness) toggle(role ui.AccessRole, name string) {
+	h.t.Helper()
+	b := h.mustHave(role, name).Bounds
+	h.tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	h.tt.Frame()
+}
+
+func TestAnEditSendsWhatItsControlsShow(t *testing.T) {
+	var sent []domaincalendar.EventUpdate
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedDeltaWithDetails("e", "Synthetic review", 15, domaincalendar.OnlineMeetingProviderTeamsForBusiness)
+		h.provider.UpdateFn = func(update domaincalendar.EventUpdate) (domaincalendar.Occurrence, error) {
+			sent = append(sent, update)
+			return applicationtest.UpdatedOccurrence(update), nil
+		}
+	})
+	h.openEditor("Synthetic review")
+
+	h.typeInto(ui.RoleTextField, "Title", "Synthetic review moved")
+	h.stepTime("Starts time", 1)
+	h.stepTime("Ends time", 1)
+	h.chooseOption("Reminder", reminderLeadLabel(60))
+	h.click("Save changes")
+	h.waitFor("updated", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	if len(sent) != 1 {
+		t.Fatalf("UpdateEvent calls = %d, want 1", len(sent))
+	}
+
+	draft := sent[0].Draft()
+	zone := h.cal.period.Zone()
+	start, end, _ := draft.Time().Timed()
+	wantStart := time.Date(2030, time.January, 7, 10, 0, 0, 0, zone)
+	wantEnd := time.Date(2030, time.January, 7, 11, 0, 0, 0, zone)
+	if draft.Subject() != "Synthetic review moved" || !start.Equal(wantStart) || !end.Equal(wantEnd) {
+		t.Errorf("sent %q from %v to %v, want from %v to %v", draft.Subject(), start, end, wantStart, wantEnd)
+	}
+	if draft.Reminder() != domaincalendar.SetReminder(applicationtest.Must(domaincalendar.NewReminder(60))) {
+		t.Errorf("reminder = %v", draft.Reminder())
+	}
+	if kind := draft.OnlineMeeting().Kind(); kind != 0 {
+		t.Errorf("an untouched online meeting was sent as %v", kind)
+	}
+}
+
+func TestASeriesEditSendsTheRepeatItsControlsShow(t *testing.T) {
+	var updates []domaincalendar.SeriesMasterUpdate
+	h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
+		h.seedSeriesEvent(domaincalendar.OccurrenceSeriesInstance)
+		h.provider.UpdateSeriesFn = func(update domaincalendar.SeriesMasterUpdate) (domaincalendar.SeriesMaster, error) {
+			updates = append(updates, update)
+			return applicationtest.UpdatedSeriesMaster(update), nil
+		}
+	})
+	h.openSeriesDialog()
+	h.chooseScopeButton("Entire series")
+
+	h.typeInto(ui.RoleTextField, "Every", "2")
+	h.toggle(ui.RoleCheckBox, "Fri")
+	h.chooseOption("Until", endsAfter)
+	h.typeInto(ui.RoleTextField, "Number of times", "6")
+	h.click("Save changes")
+	h.waitFor("saved", func() bool { return h.tt.HasText("Event changes were saved to the calendar.") })
+	if len(updates) != 1 {
+		t.Fatalf("UpdateSeries calls = %d, want 1", len(updates))
+	}
+
+	recurrence := updates[0].Draft().Recurrence()
+	pattern, span := recurrence.Pattern(), recurrence.Range()
+	occurrences, _ := span.Occurrences()
+	if pattern.Type() != domaincalendar.RecurrenceWeekly || pattern.Interval() != 2 ||
+		span.Type() != domaincalendar.RecurrenceRangeNumbered || occurrences != 6 {
+		t.Fatalf("recurrence = %+v %+v", pattern, span)
+	}
+	if days := pattern.DaysOfWeek(); !slices.Contains(days, time.Friday) {
+		t.Errorf("days = %v, want Friday among them", days)
+	}
+}

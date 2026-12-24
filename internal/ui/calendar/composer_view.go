@@ -1,13 +1,12 @@
 package calendar
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	domainaccount "einfach-mail/internal/domain/account"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -37,7 +36,7 @@ func (v *View) buildComposer() {
 		}
 	})
 	ui.DialogFor(v.composerShown, func(comp *composer, panel ui.Element) {
-		panel.Key("event-composer")
+		panel.Key("event-composer").Style(s.Padding(0), s.Gap(0), s.MaxWidth(s.Percent(100)), s.Overflow(s.Clip))
 		v.buildComposerBody(comp)
 		v.buildDeleteAlert(comp)
 		v.buildInviteAlert(comp)
@@ -88,9 +87,10 @@ func (v *View) buildInviteAlert(comp *composer) {
 }
 
 func (v *View) buildComposerBody(comp *composer) {
-	maxHeight := composerMaxHeight()
-	ui.Column().Key("composer-body").Style(s.Width(420), s.MaxHeight(maxHeight), s.Gap(theme.SpaceM)).Children(func() {
-		ui.Text(live(v, func() string { return comp.title })).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(2)
+	maxHeight, width := composerMaxHeight(), composerWidthFor()
+	ui.Column().Key("composer-body").Style(s.Width(width), s.MaxHeight(maxHeight)).Children(func() {
+		v.buildComposerHeader(comp)
+		v.buildScopeNote(comp)
 		ui.ScrollView().Key("composer-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			v.buildComposerForm(comp)
 		})
@@ -98,38 +98,81 @@ func (v *View) buildComposerBody(comp *composer) {
 	})
 }
 
+func (v *View) buildComposerHeader(comp *composer) {
+	ui.Row().Key("composer-header").Style(s.NoShrink(true), s.Padding(theme.SpaceL, composerPadX), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Of().Divider)).Children(func() {
+		ui.Text(live(v, func() string { return comp.title })).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
+	})
+}
+
+// buildScopeNote is the strip under the header that says what an edit of a
+// repeating event changes.
+func (v *View) buildScopeNote(comp *composer) {
+	p := theme.Of()
+	note := components.Derive(&v.rev, func() [2]string {
+		key, text := comp.scopeNote()
+		return [2]string{key, text}
+	})
+	ui.DynamicOn(note.Get, func(note [2]string) {
+		if note[0] == "" {
+			return
+		}
+		ui.Row().Key(note[0]+"-strip").Role(ui.RoleStatus).Style(
+			s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(10, composerPadX), s.Background(p.InfoSoft),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider),
+		).Children(func() {
+			ui.Icon(icons.Info).Style(s.FontSize(theme.Length(theme.IconS)), s.NoShrink(true), s.TextColor(p.Info.Base))
+			ui.Text(note[1]).Key(note[0]).Style(s.FontSize(theme.Label), s.TextColor(p.Text), s.MinWidth(0), s.Shrink(1))
+		})
+	})
+}
+
 func (v *View) when(condition func() bool) *ui.Memo[bool] {
 	return components.Derive(&v.rev, condition)
 }
 
+// composerNotice puts a block that is not a row inside the form's margins.
+func composerNotice(key string, content func()) {
+	ui.Column().Key(key).Style(s.NoShrink(true), s.Gap(theme.SpaceM), s.Padding(theme.SpaceL, composerPadX)).Children(content)
+}
+
 func (v *View) buildComposerForm(comp *composer) {
 	p := theme.Of()
-	ui.Column().Key("composer-form").Style(s.NoShrink(true), s.Gap(theme.SpaceM)).Children(func() {
-		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), v.buildScopeChoice)
+	ui.Column().Key("composer-form").Style(s.NoShrink(true)).Children(func() {
+		ui.Show(v.when(func() bool { return comp.phase == phaseChooseScope }), func() { composerNotice("composer-scope", v.buildScopeChoice) })
 		ui.Show(v.when(func() bool { return comp.phase == phaseLoading }), func() {
-			ui.Row().Key("composer-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
-				ui.Spinner().Label("Checking event details…")
-				ui.Text("Checking event details…")
+			composerNotice("composer-loading-notice", func() {
+				ui.Row().Key("composer-loading").Style(s.Gap(theme.SpaceS)).Role(ui.RoleStatus).Children(func() {
+					ui.Spinner().Label("Checking event details…")
+					ui.Text("Checking event details…")
+				})
 			})
 		})
 		ui.Show(v.when(func() bool { return comp.pendingNote() != "" }), func() {
-			ui.Text(live(v, comp.pendingNote)).Style(s.TextColor(p.TextMuted))
-			ui.Text(live(v, func() string { return "Saved event: " + comp.creation.Draft().Subject() })).Style(s.FontWeight(s.Bold))
+			composerNotice("composer-pending", func() {
+				ui.Text(live(v, comp.pendingNote)).Style(s.TextColor(p.TextMuted))
+				ui.Text(live(v, func() string { return "Saved event: " + comp.creation.Draft().Subject() })).Style(s.FontWeight(s.Semibold))
+			})
 		})
 		ui.Show(v.when(func() bool { return comp.showFields(v.capabilities()) }), func() { v.buildComposerFields(comp) })
-		ui.Show(v.when(func() bool { return comp.phase == phaseInvalidDraft || comp.phase == phaseEditInvalid }), func() {
-			ui.Text(live(v, func() string { return draftErrorText(comp.draftErr) })).Key("composer-validation").
-				Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
+		ui.Show(v.when(comp.generalError), func() {
+			composerNotice("composer-validation-notice", func() {
+				ui.Text(live(v, func() string { return draftErrorText(comp.draftErr) })).Key("composer-validation").
+					Style(s.TextColor(p.Danger.Base)).Role(ui.RoleAlert)
+			})
 		})
 		ui.Show(v.when(func() bool { return comp.statusText() != "" }), func() {
-			components.InfoBar(live(v, func() components.InfoBarSpec {
-				return components.InfoBarSpec{
-					ID: "composer-status", Tone: comp.statusTone(), Message: comp.statusText(),
-					Alert: comp.statusTone() == theme.ToneError,
-				}
-			}))
+			composerNotice("composer-status-notice", func() {
+				components.InfoBar(live(v, func() components.InfoBarSpec {
+					return components.InfoBarSpec{
+						ID: "composer-status", Tone: comp.statusTone(), Message: comp.statusText(),
+						Alert: comp.statusTone() == theme.ToneError,
+					}
+				}))
+			})
 		})
-		ui.Show(v.when(comp.needsPermissionReview), func() { components.InfoBar(live(v, v.permissionNotice)) })
+		ui.Show(v.when(comp.needsPermissionReview), func() {
+			composerNotice("composer-permission-notice", func() { components.InfoBar(live(v, v.permissionNotice)) })
+		})
 	})
 }
 
@@ -164,19 +207,11 @@ func (c *composer) scopeNote() (key, text string) {
 
 func (v *View) buildComposerFields(comp *composer) {
 	form := comp.form()
-	ui.Field("Title", func() {
-		input := ui.TextInput(form.subject).Placeholder("Event title")
-		input.Key("composer-title").AutoFocus()
+	v.composerRow(comp, rowTitle, "composer-title-row", "Title", func() {
+		input := ui.TextInputBase(form.subject).Placeholder("Event title")
+		input.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(theme.Length(composerRowHeight)), s.FontSize(theme.Body), s.TextColor(theme.Of().Text))
+		input.Key("composer-title").Label("Title").AutoFocus()
 		input.OnChange(store(v, form.subject, &comp.subject))
-	})
-	note := components.Derive(&v.rev, func() [2]string {
-		key, text := comp.scopeNote()
-		return [2]string{key, text}
-	})
-	ui.DynamicOn(note.Get, func(note [2]string) {
-		if note[0] != "" {
-			buildFieldNote(note[0], note[1])
-		}
 	})
 	ui.Show(v.when(comp.showSchedule), func() { v.buildScheduleFields(comp) })
 	v.buildRepeatFields(comp)
@@ -190,35 +225,54 @@ func (v *View) buildScheduleFields(comp *composer) {
 	ui.Show(v.when(func() bool {
 		return comp.scope != scopeSeries && v.supports(domainaccount.CalendarActionWriteAllDayEvents)
 	}), func() {
-		ui.Checkbox(form.allDay, "All day").Key("composer-all-day").OnChange(store(v, form.allDay, &comp.allDay))
+		v.composerRow(comp, rowNone, "composer-all-day-row", "All day", func() {
+			valueLine("composer-all-day-line", func() {
+				ui.Switch(form.allDay, "").Key("composer-all-day").Label("All day").OnChange(store(v, form.allDay, &comp.allDay))
+			})
+		})
 	})
 	start, end := store(v, form.start, &comp.start), store(v, form.end, &comp.end)
 	ui.Show(v.when(func() bool { return comp.allDay }), func() {
-		buildDateField("composer-first-day", "First day", form.start, start)
-		buildDateField("composer-last-day", "Last day", form.end, end)
-	}, func() {
-		buildDateTimeField("composer-start", "Starts", form.start, start)
-		buildDateTimeField("composer-end", "Ends", form.end, end)
-		zone := live(v, func() string {
-			if comp.scope == scopeSeries {
-				return "Times use " + comp.seriesZoneLabel + "."
-			}
-			return "Times use " + v.period.ZoneLabel() + "."
+		v.composerRow(comp, rowStarts, "composer-first-day-row", "First day", func() {
+			valueLine("composer-first-day-line", func() { quietDate("composer-first-day", "First day", form.start, start) })
 		})
-		ui.Text(zone).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted))
+		v.composerRow(comp, rowEnds, "composer-last-day-row", "Last day", func() {
+			valueLine("composer-last-day-line", func() { quietDate("composer-last-day", "Last day", form.end, end) })
+		})
+	}, func() {
+		v.composerRow(comp, rowStarts, "composer-start-row", "Starts", func() {
+			valueLine("composer-start-line", func() {
+				quietDate("composer-start-date", "Starts date", form.start, start)
+				quietTime("composer-start-time", "Starts time", form.start, start)
+			})
+		})
+		v.composerRow(comp, rowEnds, "composer-end-row", "Ends", func() {
+			valueLine("composer-end-line", func() {
+				quietDate("composer-end-date", "Ends date", form.end, end)
+				quietTime("composer-end-time", "Ends time", form.end, end)
+				zone := live(v, func() string {
+					if comp.scope == scopeSeries {
+						return comp.seriesZoneLabel
+					}
+					return v.period.ZoneLabel()
+				})
+				ui.Text(zone).Key("composer-zone").Tooltip("Time zone of the times").
+					Style(s.FontSize(theme.Label), s.TextColor(theme.Of().TextSubtle))
+			})
+		})
 	})
 }
 
 func (v *View) buildReminderField(comp *composer) {
-	if !v.supports(domainaccount.CalendarActionWriteEventReminders) {
-		buildFieldNote("composer-reminder-note", remindersUnavailableNote)
-		return
-	}
-	form := comp.form()
-	ui.Field("Reminder", func() {
-		picker := ui.Select(form.reminder, live(v, comp.reminderOptions))
-		picker.Key("composer-reminder").Label("Reminder")
-		picker.OnChange(store(v, form.reminder, &comp.reminderChoice))
+	v.composerRow(comp, rowReminder, "composer-reminder-row", "Reminder", func() {
+		if !v.supports(domainaccount.CalendarActionWriteEventReminders) {
+			buildFieldNote("composer-reminder-note", remindersUnavailableNote)
+			return
+		}
+		form := comp.form()
+		valueLine("composer-reminder-line", func() {
+			quietSelect("composer-reminder", "Reminder", form.reminder, comp.reminderOptions, store(v, form.reminder, &comp.reminderChoice))
+		})
 	})
 }
 
@@ -237,42 +291,25 @@ func (c *composer) meetingNote() string {
 }
 
 func (v *View) buildOnlineMeetingField(comp *composer) {
-	if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
-		buildFieldNote("composer-meeting-note", meetingsUnavailableNote)
-		return
-	}
-	form := comp.form()
-	ui.Checkbox(form.meetingOn, "Online meeting").Key("composer-online-meeting").
-		Disabled(v.when(func() bool { return !comp.canToggleMeeting() })).
-		OnChange(store(v, form.meetingOn, &comp.meetingOn))
-	ui.Show(v.when(func() bool { return comp.meetingNote() != "" }), func() {
-		buildFieldNote("composer-meeting-note", live(v, comp.meetingNote))
+	v.composerRow(comp, rowMeeting, "composer-meeting-row", "Online meeting", func() {
+		if !v.supports(domainaccount.CalendarActionWriteOnlineMeetings) {
+			buildFieldNote("composer-meeting-note", meetingsUnavailableNote)
+			return
+		}
+		form := comp.form()
+		valueLine("composer-meeting-line", func() {
+			ui.Switch(form.meetingOn, "").Key("composer-online-meeting").Label("Online meeting").
+				Disabled(v.when(func() bool { return !comp.canToggleMeeting() })).
+				OnChange(store(v, form.meetingOn, &comp.meetingOn))
+			ui.Show(v.when(func() bool { return comp.meetingNote() != "" }), func() {
+				buildFieldNote("composer-meeting-note", live(v, comp.meetingNote))
+			})
+		})
 	})
 }
 
 func buildFieldNote[V ui.StringValue](key string, text V) {
-	ui.Text(text).Key(key).Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().TextMuted), s.NoShrink(true))
-}
-
-func buildDateField(key, label string, value *ui.Signal[time.Time], changed func()) {
-	ui.Field(label, func() {
-		date := ui.DateInput(value)
-		date.Key(key + "-date").Label(label)
-		date.OnChange(changed)
-	}).Key(key)
-}
-
-func buildDateTimeField(key, label string, value *ui.Signal[time.Time], changed func()) {
-	ui.Field(label, func() {
-		ui.Row().Key(key + "-inputs").Style(s.Gap(theme.SpaceS)).Children(func() {
-			date := ui.DateInput(value)
-			date.Key(key + "-date").Label(label + " date")
-			date.OnChange(changed)
-			clock := ui.TimeInput(value)
-			clock.Key(key + "-time").Label(label + " time")
-			clock.OnChange(changed)
-		})
-	}).Key(key)
+	ui.Text(text).Key(key).Style(s.FontSize(theme.Label), s.TextColor(theme.Of().TextMuted), s.MinWidth(0), s.Shrink(1))
 }
 
 func (c *composer) closeLabel() string {
@@ -284,17 +321,24 @@ func (c *composer) closeLabel() string {
 }
 
 func (v *View) buildComposerButtons(comp *composer) {
+	p := theme.Of()
 	ui.Show(v.when(func() bool { return comp.phase != phaseChooseScope }), func() {
-		ui.Row().Key("composer-buttons").Style(s.Gap(theme.SpaceS), s.Justify(s.End)).Children(func() {
+		ui.Row().Key("composer-buttons").Style(
+			s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(theme.SpaceM, composerPadX),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.Divider),
+		).Children(func() {
 			ui.Show(v.when(func() bool { return comp.canDelete(v.capabilities()) }), func() {
-				ui.Button("Delete…").Key("composer-delete").OnClick(v.RequestDelete)
+				ui.Button("Delete…").Key("composer-delete").Style(components.CommandButton(false)...).Style(s.TextColor(p.Danger.Base)).OnClick(v.RequestDelete)
+			})
+			ui.Show(v.when(func() bool { return comp.attendees.emailsPeople() }), func() {
+				buildFieldNote("composer-attendee-email-note", attendeeEmailNote)
 			})
 			ui.Spacer()
-			ui.Button(live(v, comp.closeLabel)).Key("composer-close").
+			ui.Button(live(v, comp.closeLabel)).Key("composer-close").Style(components.CommandButton(false)...).
 				Disabled(v.when(comp.writeInFlight)).OnClick(v.CloseComposer)
 			ui.Show(v.when(func() bool { _, ok := comp.submitLabel(); return ok }), func() {
 				label := live(v, func() string { label, _ := comp.submitLabel(); return label })
-				ui.PrimaryButton(label).Key("composer-submit").
+				ui.PrimaryButton(label).Key("composer-submit").Style(components.CommandButton(true)...).
 					Disabled(v.when(func() bool { return !comp.canSubmit(v.capabilities()) })).OnClick(v.SubmitComposer)
 			})
 		})

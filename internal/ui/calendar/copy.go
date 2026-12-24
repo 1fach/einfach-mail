@@ -35,7 +35,7 @@ func creationButtonLabel(pending domaincalendar.PendingEventCreation, hasPending
 func creationAction(pending domaincalendar.PendingEventCreation, hasPending bool) (button, title string) {
 	switch {
 	case !hasPending:
-		return newEventLabel, "New calendar event"
+		return newEventLabel, "New event"
 	case pending.IsRejected():
 		return "Clear rejected draft…", "Clear rejected event draft"
 	default:

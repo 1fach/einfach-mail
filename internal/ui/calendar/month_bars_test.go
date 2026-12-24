@@ -95,7 +95,7 @@ func TestMonthBarSelectsOnClickAndHasNoShadow(t *testing.T) {
 		}
 	}
 	h.clickButton(bar.Name)
-	h.mustHave(ui.RoleButton, "Save changes")
+	h.waitFor("the editor", func() bool { _, ok := h.tt.AccessByRole(ui.RoleButton, "Save changes"); return ok })
 }
 
 func TestMonthBarSelectionShowsOnEveryBarOfTheEvent(t *testing.T) {

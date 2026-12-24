@@ -82,7 +82,7 @@ var textScreens = []textScreen{
 	{name: "calendar-month-overflow", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Month", "+4 more"}, ready: "Quarterly Planning", layer: true, pageReady: "Architecture Sync"},
 	{name: "calendar-composer", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
-		clicks: []string{"New event"}, ready: "New calendar event", layer: true, footer: "Cancel"},
+		clicks: []string{"New event"}, ready: "New event", layer: true, footer: "Cancel"},
 	{name: "calendar-meeting-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,
 		clicks: []string{"Agenda", "Project Kickoff"}, ready: "Casey Lane"},
 	{name: "calendar-invitation-details", scenario: workspace.PreviewFullAccess, dest: workspace.DestinationCalendar,

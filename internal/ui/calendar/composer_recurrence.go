@@ -274,10 +274,10 @@ func (v *View) buildRepeatFields(comp *composer) {
 	}
 	form, inputs := &comp.repeat, comp.form()
 	ui.Show(v.when(comp.repeatEditable), func() {
-		ui.Field("Repeat", func() {
-			picker := ui.Select(inputs.choice, live(v, comp.repeatChoices))
-			picker.Key("event-repeat").Label("Repeat")
-			picker.OnChange(store(v, inputs.choice, &form.choice))
+		v.composerRow(comp, rowRepeat, "event-repeat-row", "Repeat", func() {
+			valueLine("event-repeat-line", func() {
+				quietSelect("event-repeat", "Repeat", inputs.choice, comp.repeatChoices, store(v, inputs.choice, &form.choice))
+			})
 		})
 		ui.Show(v.when(func() bool { return form.repeats() }), func() { v.buildRepeatRule(comp) })
 	})
@@ -285,56 +285,67 @@ func (v *View) buildRepeatFields(comp *composer) {
 
 func (v *View) buildRepeatRule(comp *composer) {
 	form, inputs := &comp.repeat, comp.form()
-	ui.Field("Repeat every", func() {
-		ui.Row().Key("event-repeat-every").Style(s.Gap(theme.SpaceS)).Children(func() {
-			interval := ui.NumberInput(inputs.interval, domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, 1)
-			interval.Key("event-repeat-interval").Label("Repeat every")
-			interval.OnChange(store(v, inputs.interval, &form.interval))
-			ui.Text(live(v, func() string { return repeatUnits(form.choice) }))
+	v.composerRow(comp, rowNone, "event-repeat-every-row", "Every", func() {
+		valueLine("event-repeat-every", func() {
+			quietNumber("event-repeat-interval", "Every", inputs.interval,
+				domaincalendar.MinRecurrenceInterval, domaincalendar.MaxRecurrenceInterval, store(v, inputs.interval, &form.interval))
+			ui.Text(live(v, func() string { return repeatUnits(form.choice) })).Style(s.FontSize(theme.Label))
 		})
 	})
 	choice := components.Derive(&v.rev, func() string { return form.choice })
 	ui.DynamicOn(choice.Get, func(choice string) {
 		switch choice {
 		case repeatWeekly:
-			ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS)).Children(func() {
-				for day, name := range weekdayAbbreviations {
-					ui.Checkbox(inputs.days[day], name).Key("event-repeat-day-" + strings.ToLower(name)).
-						OnChange(store(v, inputs.days[day], &form.days[day]))
-				}
+			v.composerRow(comp, rowOn, "event-repeat-days-row", "On", func() {
+				ui.Row().Key("event-repeat-days").Style(s.Wrap(true), s.Gap(theme.SpaceS), s.MinHeight(theme.Length(composerRowHeight)), s.Align(s.Center)).Children(func() {
+					for day, name := range weekdayAbbreviations {
+						weekdayPill(name, inputs.days[day], store(v, inputs.days[day], &form.days[day]))
+					}
+				})
 			})
 		case repeatMonthly:
-			v.buildDayMode("event-repeat-monthly-mode", inputs.monthly, &form.monthly)
+			v.buildDayMode(comp, "event-repeat-monthly-mode", inputs.monthly, &form.monthly)
 		case repeatYearly:
-			v.buildDayMode("event-repeat-yearly-mode", inputs.yearly, &form.yearly)
+			v.buildDayMode(comp, "event-repeat-yearly-mode", inputs.yearly, &form.yearly)
 		}
 	})
-	ui.Field("Ends", func() {
-		ends := ui.Select(inputs.ends, repeatEnds)
-		ends.Key("event-repeat-ends").Label("Ends")
-		ends.OnChange(store(v, inputs.ends, &form.ends))
-	})
-	ends := components.Derive(&v.rev, func() string { return form.ends })
-	ui.DynamicOn(ends.Get, func(ends string) {
-		switch ends {
-		case endsOnDay:
-			buildDateField("event-repeat-end", "End date", inputs.endDate, store(v, inputs.endDate, &form.endDate))
-		case endsAfter:
-			ui.Field("Number of times", func() {
-				count := ui.NumberInput(inputs.count, domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, 1)
-				count.Key("event-repeat-count").Label("Number of times")
-				count.OnChange(store(v, inputs.count, &form.count))
+	v.composerRow(comp, rowUntil, "event-repeat-until-row", "Until", func() {
+		valueLine("event-repeat-until", func() {
+			quietSelect("event-repeat-ends", "Until", inputs.ends, func() []string { return repeatEnds }, store(v, inputs.ends, &form.ends))
+			ends := components.Derive(&v.rev, func() string { return form.ends })
+			ui.DynamicOn(ends.Get, func(ends string) {
+				switch ends {
+				case endsOnDay:
+					quietDate("event-repeat-end-date", "End date", inputs.endDate, store(v, inputs.endDate, &form.endDate))
+				case endsAfter:
+					quietNumber("event-repeat-count", "Number of times", inputs.count,
+						domaincalendar.MinRecurrenceOccurrences, domaincalendar.MaxRecurrenceOccurrences, store(v, inputs.count, &form.count))
+					ui.Text("times").Style(s.FontSize(theme.Label))
+				}
 			})
-		}
+		})
+		buildFieldNote("event-repeat-summary", live(v, func() string { return form.summary(comp.start) }))
 	})
-	buildFieldNote("event-repeat-summary", live(v, func() string { return form.summary(comp.start) }))
 }
 
-func (v *View) buildDayMode(key string, value *ui.Signal[string], field *string) {
-	ui.Field("Repeat on", func() {
-		picker := ui.Select(value, repeatDayModes)
-		picker.Key(key).Label("Repeat on")
-		picker.OnChange(store(v, value, field))
+// weekdayPill is a day of the week that is on or off.
+func weekdayPill(name string, on *ui.Signal[bool], changed func()) {
+	p := theme.Of()
+	ui.CheckboxBase(on).Key("event-repeat-day-"+strings.ToLower(name)).Label(name).OnChange(changed).
+		Style(
+			s.Height(theme.Length(composerRowHeight)), s.Padding(0, 10), s.Align(s.Center), s.Justify(s.Center),
+			s.FontSize(theme.Label), s.TextColor(p.Text), s.Radius(theme.RadiusXS), s.BorderWidth(1), s.BorderColor(p.HairlineStrong),
+			s.Hover(s.Background(p.ListHover)),
+			s.Checked(s.Background(p.ListActive), s.BorderColor(p.Primary), s.TextColor(p.TextAccent)),
+		).
+		Children(func() { ui.Text(name) })
+}
+
+func (v *View) buildDayMode(comp *composer, key string, value *ui.Signal[string], field *string) {
+	v.composerRow(comp, rowOn, key+"-row", "On", func() {
+		valueLine(key+"-line", func() {
+			quietSelect(key, "On", value, func() []string { return repeatDayModes }, store(v, value, field))
+		})
 	})
 }
 
