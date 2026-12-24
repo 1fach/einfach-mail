@@ -337,7 +337,7 @@ func TestMonthAgendaListsOnlyDaysWithEventsInOneListbox(t *testing.T) {
 	if hasExactText(h, "Tuesday, January 8") || hasExactText(h, "No events") {
 		t.Fatalf("an empty day is listed; texts=%q", h.tt.Texts())
 	}
-	if !h.tt.HasText("Wednesday, January 9, today") || !h.tt.HasText("Monday, January 21") {
+	if !h.tt.HasText("Wednesday, January 9") || !h.tt.HasText("Today") || !h.tt.HasText("Monday, January 21") {
 		t.Fatalf("days with events are not grouped; texts=%q", h.tt.Texts())
 	}
 	h.click("Monday, January 7, 09:00 UTC–10:00 UTC, Monday review")

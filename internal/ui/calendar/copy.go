@@ -138,6 +138,15 @@ func fullDateLabel(date components.Date) string {
 	return noonUTC(date).Format("Monday, January 2, 2006")
 }
 
+// agendaHeaderLabel is the name of an agenda day's heading, which spells out the
+// "Today" beside the date.
+func agendaHeaderLabel(date components.Date, isToday bool) string {
+	if isToday {
+		return dateLabel(date) + ", Today"
+	}
+	return dateLabel(date)
+}
+
 // dayHeaderLabel names today so that it does not rely on its highlight.
 func dayHeaderLabel(date components.Date, isToday bool) string {
 	if isToday {

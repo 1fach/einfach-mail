@@ -17,9 +17,11 @@ import (
 
 const (
 	detailsWidth    float32 = 296
-	agendaTimeWidth float32 = 164
+	agendaTimeWidth float32 = 150
 	// factIconSize is the icon of a fact row of the details.
 	factIconSize float32 = 18
+	// emptyPeriodIconSize is the icon above the message of an empty period.
+	emptyPeriodIconSize float32 = 32
 )
 
 type agendaDay struct {
@@ -28,6 +30,10 @@ type agendaDay struct {
 }
 
 func (v *View) agendaDays(agenda periodAgenda) []agendaDay {
+	if len(agenda.events) == 0 {
+		// The period says why it is empty, once, in its middle.
+		return nil
+	}
 	days := make([]agendaDay, 0, len(agenda.days))
 	for _, day := range agenda.days {
 		empty := len(agenda.dayEvents(day)) == 0
@@ -44,24 +50,56 @@ func (v *View) agendaDays(agenda periodAgenda) []agendaDay {
 func (v *View) buildAgenda(agenda *ui.Memo[periodAgenda]) {
 	p := theme.Of()
 	ui.ScrollView().Key("calendar-agenda").Style(s.Grow(1), s.Basis(0)).Children(func() {
-		components.ListBox(components.ListBoxSpec{ID: "agenda-events", OnNavigate: v.navigateEvents}, func() {
-			days := live(v, func() []agendaDay { return v.agendaDays(agenda.Get()) })
-			ui.ForStore(days, func(day agendaDay) components.Date { return day.date }, func(day *ui.Store[agendaDay]) {
-				v.buildAgendaDay(agenda, day, p)
-			})
+		ui.Column().Style(s.MinHeight(s.Percent(100))).Children(func() {
+			components.ListBox(components.ListBoxSpec{ID: "agenda-events", OnNavigate: v.navigateEvents}, func() {
+				days := live(v, func() []agendaDay { return v.agendaDays(agenda.Get()) })
+				ui.ForStore(days, func(day agendaDay) components.Date { return day.date }, func(day *ui.Store[agendaDay]) {
+					v.buildAgendaDay(agenda, day, p)
+				})
+			}).Label(live(v, func() string { return "Events this " + v.period.Kind().noun() })).
+				Style(s.Gap(0), s.Padding(theme.SpaceS, theme.SpaceM, theme.SpaceM))
 			ui.Show(ui.NewMemo(func() bool { return len(agenda.Get().events) == 0 }), func() {
-				ui.Text(live(v, v.emptyPeriodMessage)).Key("agenda-empty-period").Style(s.TextColor(p.TextMuted), s.Padding(theme.SpaceL))
+				v.buildEmptyPeriod(p)
 			})
-		}).Label(live(v, func() string { return "Events this " + v.period.Kind().noun() }))
+		})
 	})
+}
+
+// buildEmptyPeriod says why the period is empty in the middle of the pane.
+func (v *View) buildEmptyPeriod(p theme.Palette) {
+	ui.Column().Key("agenda-empty-period").Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceM)).Children(func() {
+		ui.Icon(icons.Calendar).Style(s.FontSize(theme.Length(emptyPeriodIconSize)), s.TextColor(p.TextSubtle))
+		ui.Text(live(v, v.emptyPeriodMessage)).Style(s.FontSize(theme.BodyLarge), s.TextColor(p.TextMuted), s.TextAlign(s.Center)).Role(ui.RoleStatus)
+	})
+}
+
+// buildAgendaHeader is the caption over a day's events. Today's is in the accent
+// and says so, since its color alone would not.
+func buildAgendaHeader(id string, date components.Date, isToday func() bool, p theme.Palette) {
+	ui.Row().Key(id).Role(ui.RoleHeading).Level(3).Label(func() string { return agendaHeaderLabel(date, isToday()) }).
+		Style(s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(14, theme.SpaceM, theme.SpaceS-2, theme.SpaceM)).
+		Children(func() {
+			ui.Text(dateLabel(date)).Style(
+				s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.SingleLine(true),
+				s.TextColor(func() s.Color {
+					if isToday() {
+						return p.TextAccent
+					}
+					return p.TextSubtle
+				}),
+			)
+			ui.Show(isToday, func() {
+				ui.Text("Today").Style(s.FontSize(theme.Caption), s.SingleLine(true), s.TextColor(p.TextAccent))
+			})
+		})
 }
 
 func (v *View) buildAgendaDay(agenda *ui.Memo[periodAgenda], day *ui.Store[agendaDay], p theme.Palette) {
 	date := day.Peek().date
-	components.GroupHeader("agenda-day-"+dateKey(date), func() string { return dayHeaderLabel(date, day.Get().isToday) })
+	buildAgendaHeader("agenda-day-"+dateKey(date), date, func() bool { return day.Get().isToday }, p)
 	ui.Show(func() bool { return day.Get().empty }, func() {
 		ui.Text("No events").Key("agenda-empty-"+dateKey(date)).
-			Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceL))
+			Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.Padding(theme.SpaceS, theme.SpaceM))
 	})
 	events := func() []displayEvent {
 		shown := agenda.Get()
@@ -95,15 +133,16 @@ func (v *View) buildAgendaOption(agenda *ui.Memo[periodAgenda], item *ui.Store[d
 		OnActivate: func() { v.activateEvent(key) },
 	}, func() {
 		buildCalendarDot(func() s.Color { return look.colors().Dot })
-		ui.Text(func() string { return item.Get().timeLabel }).Style(s.Width(theme.Length(agendaTimeWidth)), s.NoShrink(true), s.TextColor(p.TextMuted), s.SingleLine(true))
-		ui.Column().Style(s.Grow(1)).Children(func() {
-			ui.Text(func() string { return eventSubject(item.Get().event) }).Style(s.FontWeight(s.Semibold), s.SingleLine(true))
+		// The time wraps in a narrow pane, as the pane beside the details panel is.
+		ui.Text(func() string { return item.Get().timeLabel }).Style(s.Width(theme.Length(agendaTimeWidth)), s.Shrink(1), s.MinWidth(0), s.TextColor(p.TextMuted))
+		ui.Column().Style(s.Grow(1), s.Gap(1), s.MinWidth(0)).Children(func() {
+			ui.Text(func() string { return eventSubject(item.Get().event) }).Style(s.FontWeight(s.Medium), s.SingleLine(true))
 			location := func() string {
 				location, _ := item.Get().event.Location().Get()
 				return location
 			}
 			ui.Show(func() bool { return location() != "" }, func() {
-				ui.Text(location).Style(s.FontSize(theme.Caption), s.TextColor(p.TextMuted), s.SingleLine(true))
+				ui.Text(location).Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
 			})
 		})
 	})
