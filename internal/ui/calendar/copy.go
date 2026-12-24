@@ -394,13 +394,6 @@ func meetingProviderLabel(provider domaincalendar.OnlineMeetingProvider) string 
 	}
 }
 
-func onlineMeetingDetail(event domaincalendar.Occurrence) string {
-	if provider, ok := event.OnlineMeetingProvider().Get(); ok {
-		return "Online meeting: " + meetingProviderLabel(provider)
-	}
-	return "Online meeting"
-}
-
 const (
 	remindersUnavailableNote = "Reminders cannot be set for this account."
 	meetingsUnavailableNote  = "Online meetings cannot be added for this account."

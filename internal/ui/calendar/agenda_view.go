@@ -18,6 +18,8 @@ import (
 const (
 	detailsWidth    float32 = 296
 	agendaTimeWidth float32 = 150
+	// detailActionsHeight is the least height of the bar under the facts.
+	detailActionsHeight float32 = 64
 	// factIconSize is the icon of a fact row of the details.
 	factIconSize float32 = 18
 	// emptyPeriodIconSize is the icon above the message of an empty period.
@@ -211,6 +213,8 @@ func (v *View) factsOf(shown displayEvent) eventFacts {
 type detailActions struct {
 	key                                            agendaKey
 	secondary, invitation, cancelled, hasAttendees bool
+	// answered drops Accept's primary look once the user has answered.
+	answered bool
 }
 
 func actionsFor(shown displayEvent) detailActions {
@@ -219,6 +223,7 @@ func actionsFor(shown displayEvent) detailActions {
 		key:       shown.key,
 		secondary: !event.Reference().IsPrimaryCalendar(), invitation: event.IsMeetingInvitation(),
 		cancelled: event.IsCancelled(), hasAttendees: event.HasAttendees(),
+		answered: answerLabel(myResponse(event)) != "",
 	}
 }
 
@@ -259,7 +264,8 @@ func (v *View) buildEventDetails(agenda *ui.Memo[periodAgenda]) {
 				return nil
 			}
 			ui.For(actions, func(a detailActions) detailActions { return a }, func(a detailActions) {
-				ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceL, theme.Space5, theme.Space5, theme.Space5)).
+				ui.Row().Key("event-detail-actions").Style(s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Gap(theme.SpaceS), s.MinHeight(theme.Length(detailActionsHeight)), s.Padding(theme.SpaceM, theme.Space5),
+					s.BorderColor(p.Divider), s.BorderWidth(1, 0, 0, 0)).
 					Children(func() {
 						v.buildDetailActions(a, current)
 					})
@@ -296,35 +302,39 @@ func (v *View) buildDetailsHeader(facts eventFacts) {
 func (v *View) buildEventFacts(facts eventFacts, p theme.Palette) {
 	event := facts.shown.event
 	v.buildDetailsHeader(facts)
-	ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
-	buildFactRow("event-when", icons.Calendar, p, func() {
+	ui.Column().Key("event-title-block").Style(s.Gap(theme.SpaceXS)).Children(func() {
+		ui.Text(eventSubject(event)).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Semibold)).Role(ui.RoleHeading).Level(2)
+		if location, ok := event.Location().Get(); ok && location != "" {
+			ui.Text(location).Key("event-location").Style(s.FontSize(theme.Label), s.TextColor(p.TextMuted))
+		}
+	})
+	buildFactRow("event-when", icons.Calendar, p.TextMuted, p, func() {
 		ui.Text(facts.date).Style(s.FontWeight(s.Medium))
 		ui.Text(facts.clock).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle)).Tooltip(facts.zoneNamed)
 	})
-	if location, ok := event.Location().Get(); ok && location != "" {
-		buildFactLine("event-location", "Location: "+location, p)
-	}
+	v.buildRecurrenceDetail(event, p)
 	if reminder, ok := event.Reminder().Get(); ok {
-		buildFactLine("event-reminder", "Reminder: "+reminderLeadLabel(reminder.Minutes()), p)
+		buildFactRow("event-reminder", icons.Bell, p.TextMuted, p, func() {
+			ui.Text(reminderLeadLabel(reminder.Minutes())).Style(s.FontWeight(s.Medium))
+		})
 	}
 	if event.IsOnlineMeeting() {
-		buildFactLine("event-online-meeting", onlineMeetingDetail(event), p)
+		buildFactRow("event-online-meeting", icons.Link, p.TextMuted, p, func() {
+			ui.Text("Online meeting").Style(s.FontWeight(s.Medium))
+			if provider, ok := event.OnlineMeetingProvider().Get(); ok {
+				ui.Text(meetingProviderLabel(provider)).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle))
+			}
+		})
 	}
-	v.buildRecurrenceDetail(event, p)
 	v.buildMeetingDetails(event)
 }
 
 // buildFactRow is a fact with its icon, as the date and the organizer are.
-func buildFactRow(key string, icon *ui.SVG, p theme.Palette, lines func()) {
+func buildFactRow(key string, icon *ui.SVG, iconColor s.Color, p theme.Palette, lines func()) {
 	ui.Row().Key(key).Style(s.Gap(theme.SpaceM)).Children(func() {
-		ui.Icon(icon).Style(s.FontSize(theme.Length(factIconSize)), s.NoShrink(true), s.TextColor(p.TextMuted))
+		ui.Icon(icon).Style(s.FontSize(theme.Length(factIconSize)), s.NoShrink(true), s.TextColor(iconColor))
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(lines)
 	})
-}
-
-// buildFactLine is a fact that has no icon in the design.
-func buildFactLine(key, text string, p theme.Palette) {
-	ui.Text(text).Key(key).Style(s.FontSize(theme.Label), s.TextColor(p.TextMuted))
 }
 
 // hasDetailActions reports whether buildDetailActions draws anything for event.
@@ -347,10 +357,13 @@ func (v *View) buildRecurrenceDetail(event domaincalendar.Occurrence, p theme.Pa
 	if event.Kind() == domaincalendar.OccurrenceSeriesException {
 		label = editedOccurrenceLabel
 	}
-	buildFactLine("event-recurrence", label, p)
-	if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
-		buildDetailNote("event-recurrence-unsupported", repeatingUnsupportedNote)
-	}
+	buildFactRow("event-recurrence", icons.Rotate, p.TextMuted, p, func() {
+		ui.Text(label).Style(s.FontWeight(s.Medium))
+		if !v.supports(domainaccount.CalendarActionWriteRecurringEvents) {
+			ui.Text(repeatingUnsupportedNote).Key("event-recurrence-unsupported").
+				Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.MinWidth(0), s.Shrink(1))
+		}
+	})
 }
 
 // buildDetailActions reads the event through current, so a click acts on it as
@@ -361,7 +374,7 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 		return
 	}
 	if actions.invitation {
-		v.buildResponseActions(actions.cancelled, current)
+		v.buildResponseActions(actions, current)
 		return
 	}
 	disabled := func() bool {
@@ -383,7 +396,7 @@ func (v *View) buildDetailActions(actions detailActions, current func() (display
 			OnClick(withSelected(func(shown displayEvent) { v.OpenEventComposer(shown.event) }))
 	}
 	if v.supports(domainaccount.CalendarActionDeleteEvent) {
-		ui.Button("Delete…").Style(components.CommandButton(false)...).Key("event-delete").Disabled(disabled).
+		ui.Button("Delete…").Style(append(components.CommandButton(false), s.TextColor(theme.Of().Danger.Base))...).Key("event-delete").Disabled(disabled).
 			OnClick(withSelected(v.openEventForDeletion))
 	}
 }

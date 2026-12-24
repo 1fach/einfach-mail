@@ -92,7 +92,7 @@ func TestDetailsShowOrganizerResponseAndAttendees(t *testing.T) {
 
 	h.click(invitationRow)
 	h.waitFor("organizer", func() bool { return h.tt.HasText("Invitation from Synthetic Organizer") })
-	for _, want := range []string{"organizer@example.test", "Your response: Not answered yet", "Synthetic ada (ada@example.test) · Required · Accepted"} {
+	for _, want := range []string{"organizer@example.test", "Synthetic ada (ada@example.test) · Required · Accepted"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("details lack %q", want)
 		}

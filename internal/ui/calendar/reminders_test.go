@@ -363,9 +363,9 @@ func TestEventDetailsShowTheReminderAndOnlineMeeting(t *testing.T) {
 		absent   []string
 	}{
 		"both": {minutes: 15, provider: domaincalendar.OnlineMeetingProviderTeamsForBusiness,
-			want: []string{"Reminder: 15 minutes before", "Online meeting: Microsoft Teams"}},
-		"reminder only": {minutes: 1440, want: []string{"Reminder: 1 day before"}, absent: []string{"Online meeting"}},
-		"neither":       {minutes: noReminder, absent: []string{"Reminder:", "Online meeting"}},
+			want: []string{"15 minutes before", "Online meeting", "Microsoft Teams"}},
+		"reminder only": {minutes: 1440, want: []string{"1 day before"}, absent: []string{"Online meeting"}},
+		"neither":       {minutes: noReminder, absent: []string{"before", "Online meeting"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, domainaccount.FullCalendarCapabilities(), func(h *harness) {
