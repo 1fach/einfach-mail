@@ -95,8 +95,11 @@ func TestFromPickerAppearsOnlyForAnAccountThatCanSendFromAnAlias(t *testing.T) {
 				h, tt := openSeededMessage(t, tc.caps, tc.aliases...)
 				opener.open(t, h, tt)
 				tt.Frame()
-				if got := slices.Contains(tt.Texts(), "From") && tt.HasText(primaryAddress); got != tc.want {
+				if got := fromPickerShown(tt); got != tc.want {
 					t.Errorf("From picker shown = %v, want %v; texts=%q", got, tc.want, tt.Texts())
+				}
+				if !tt.HasText(primaryAddress) {
+					t.Errorf("From row does not show the account's address; texts=%q", tt.Texts())
 				}
 				if tc.want && h.view.composer.fromChoice.Peek() != primaryAddress {
 					t.Errorf("From defaults to %q, want the primary address", h.view.composer.fromChoice.Peek())
@@ -274,4 +277,15 @@ func TestReplyAllFailsClosedWithoutAKnownOwnAddress(t *testing.T) {
 	if known.recipients != recipientsReady {
 		t.Errorf("recipients = %v with an own address, want recipientsReady", known.recipients)
 	}
+}
+
+// fromPickerShown reports whether the From row offers a choice. The row is
+// always there, and with one sender it only names it.
+func fromPickerShown(tt *ui.Tester) bool {
+	for _, role := range []ui.AccessRole{ui.RolePopUpButton, ui.RoleComboBox, ui.RoleMenuButton} {
+		if _, ok := tt.AccessByRole(role, "From"); ok {
+			return true
+		}
+	}
+	return false
 }

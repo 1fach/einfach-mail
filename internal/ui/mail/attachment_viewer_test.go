@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -793,5 +794,102 @@ func TestViewerRunsTheWindowShortcuts(t *testing.T) {
 	tt.Frame()
 	if ran != 1 {
 		t.Fatalf("Cmd+1 ran %d times with the viewer open, want once", ran)
+	}
+}
+
+func TestNumericColumnsAreThoseWhoseFilledCellsAreAllPlainNumbers(t *testing.T) {
+	t.Parallel()
+	text := "Name,Total,Delta,Mixed,Empty,Code\n" +
+		"A,\"182,400\",+13600,12,,007\n" +
+		"B,1.5,-4400,n/a,,x1\n" +
+		"C,,0.25,3,,\n"
+	table := parsePreviewTable(text, ',')
+	if table == nil {
+		t.Fatal("the CSV did not parse")
+	}
+	want := []bool{false, true, true, false, false, false}
+	if !slices.Equal(table.numeric, want) {
+		t.Fatalf("numeric = %v, want %v", table.numeric, want)
+	}
+	// Every cell is as the file has it, so nothing shows rounded or regrouped.
+	for _, cell := range []struct {
+		row, col int
+		text     string
+	}{{0, 1, "182,400"}, {0, 2, "+13600"}, {0, 5, "007"}, {1, 1, "1.5"}, {2, 2, "0.25"}} {
+		if got := table.rows[cell.row].cells[cell.col]; got != cell.text {
+			t.Errorf("cell %d,%d = %q, want %q", cell.row, cell.col, got, cell.text)
+		}
+	}
+}
+
+func TestViewerMetaNamesTheTypeAndTheEncodingOfASource(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t,
+		viewerFile{"notes.md", "text/markdown", []byte("# Notes\n")},
+		viewerFile{"service.yaml", "text/yaml", []byte("name: ledger\n")},
+		viewerFile{"budget.csv", "text/csv", []byte("Team,Owner\nPlatform,Ada\n")},
+	)
+	for _, tc := range []struct{ file, meta string }{
+		{"notes.md", "Markdown · 8 B"},
+		{"service.yaml", "YAML · 13 B · UTF-8"},
+		{"budget.csv", "CSV · 24 B · 1 rows · 2 cols"},
+	} {
+		openViewerOn(t, tt, tc.file)
+		waitViewerPhase(t, h, tt, viewerReady)
+		// HasText matches a part of a text, and the meta line must be exactly this.
+		if !slices.Contains(tt.Texts(), tc.meta) {
+			t.Errorf("%s: no %q in %q", tc.file, tc.meta, tt.Texts())
+		}
+		h.view.commit(h.view.mainReader.viewer.close)
+		tt.Frame()
+	}
+}
+
+func TestViewerUnsupportedCardNamesTheFileAndItsSize(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	h, tt, _ := viewerHarness(t, viewerFile{"Q4-plan.pdf", "application/pdf", []byte("%PDF-1.7\n")})
+	count := func(want string) (n int) {
+		for _, text := range tt.Texts() {
+			if text == want {
+				n++
+			}
+		}
+		return n
+	}
+	namesBefore, metasBefore := count("Q4-plan.pdf"), count("PDF · 9 B")
+	openViewerOn(t, tt, "Q4-plan.pdf")
+	waitViewerPhase(t, h, tt, viewerUnsupported)
+	// The header says it, and so does the card under its tile.
+	if count("Q4-plan.pdf") < namesBefore+2 || count("PDF · 9 B") < metasBefore+2 {
+		t.Fatalf("the card does not name the file and give its type and size; texts=%q", tt.Texts())
+	}
+}
+
+func TestViewerCsvHeaderNamesEachColumnAndNumbersAreNarrowerThanText(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	csv := "Department,Owner,Q3 actual,Delta\n" +
+		"Platform,Ada Example,\"182,400\",+13600\n" +
+		"Payments,Marcus Example,148250,-4400\n"
+	h, tt, _ := viewerHarness(t, viewerFile{"budget.csv", "text/csv", []byte(csv)})
+	openViewerOn(t, tt, "budget.csv")
+	waitViewerPhase(t, h, tt, viewerReady)
+
+	widths := map[string]float32{}
+	for _, name := range []string{"Department", "Owner", "Q3 actual", "Delta"} {
+		info, ok := tt.AccessByRole(ui.RoleColumnHeader, name)
+		if !ok {
+			t.Fatalf("no column header named %q; texts=%q", name, tt.Texts())
+		}
+		widths[name] = info.Bounds.W
+	}
+	for _, text := range []string{"Department", "Owner"} {
+		for _, number := range []string{"Q3 actual", "Delta"} {
+			if widths[text] <= widths[number] {
+				t.Errorf("%s is %v wide, not wider than the number column %s at %v", text, widths[text], number, widths[number])
+			}
+		}
 	}
 }

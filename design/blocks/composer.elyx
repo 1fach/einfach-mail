@@ -3,6 +3,7 @@ import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as removeGlyph
 import "design/assets/icons/open-external.svg" as popOutGlyph
 import "internal/ui/icons/assets/paperclip.svg" as attachGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sendGlyph
@@ -33,6 +34,7 @@ export composerPane = frame {
     fromField,
     recipientsField,
     ccField,
+    bccField,
     subjectField,
     formatRow,
     editor,
@@ -118,8 +120,8 @@ export composerPane = frame {
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [marcusAvatar, marcusName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [marcusAvatar, marcusName, marcusRemove],
 
       marcusAvatar = frame : controls.avatar {
         width: 22px,
@@ -136,6 +138,21 @@ export composerPane = frame {
         font-size: 13,
         font-style: "Medium"
       }
+
+      marcusRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: marcusRemoveGlyph,
+
+        marcusRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
+      }
     }
 
     elenaRecipient = frame {
@@ -144,8 +161,8 @@ export composerPane = frame {
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [elenaAvatar, elenaName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [elenaAvatar, elenaName, elenaRemove],
 
       elenaAvatar = frame : controls.violetAvatar {
         width: 22px,
@@ -162,47 +179,156 @@ export composerPane = frame {
         font-size: 13,
         font-style: "Medium"
       }
+
+      elenaRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: elenaRemoveGlyph,
+
+        elenaRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
+      }
     }
   }
 
   ccField = frame {
     width: 100%,
     height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: palette.colors.hairline, sides: .top},
+    padding: [0px, metrics.lengths.space-6],
+    children: [ccLead, bccButton],
+
+    ccLead = frame {
+      layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
+      children: [ccLabel, samiraRecipient],
+
+      ccLabel = text {
+        width: 64px,
+        fill: palette.colors.text-subtle,
+        contents: "Cc",
+        font-size: typo.typeScale.body
+      }
+
+      samiraRecipient = frame {
+        height: 28px,
+        layout: {stack: {align-items: .center, item-gap: 6px}},
+        fill: palette.colors.surface-card,
+        border: palette.colors.hairline,
+        corner-radius: metrics.lengths.radius-pill,
+        padding: [0px, 4px, 0px, 3px],
+        children: [samiraAvatar, samiraName, samiraRemove],
+
+        samiraAvatar = frame : controls.amberAvatar {
+          width: 22px,
+          height: 22px,
+
+          initials {
+            font-size: 10
+          }
+        }
+
+        samiraName = text {
+          fill: palette.colors.text-primary,
+          contents: "Samira Patel",
+          font-size: 13,
+          font-style: "Medium"
+        }
+
+        samiraRemove = frame {
+          width: 20px,
+          height: 20px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          corner-radius: metrics.lengths.radius-pill,
+          children: samiraRemoveGlyph,
+
+          samiraRemoveGlyph = asset {
+            width: 14px,
+            height: 14px,
+            fill: palette.colors.text-subtle,
+            contents: removeGlyph
+          }
+        }
+      }
+    }
+
+    bccButton = frame : buttons.glassButton {
+      doc: "Shows the Bcc row. It is a quiet text button, and it goes once the row is open.",
+      left: 0px,
+      top: 0px,
+      padding-left: metrics.lengths.space-2,
+      padding-right: metrics.lengths.space-2,
+      overrides: [remove(buttons.button.glyph)],
+
+      label {
+        contents: "Bcc",
+        font-size: 13,
+        fill[0].color: palette.colors.text-subtle
+      }
+    }
+  }
+
+  bccField = frame {
+    width: 100%,
+    height: 44px,
+    display: .none,
     layout: {stack: {align-items: .center, item-gap: metrics.lengths.space-2}},
     border: {color: palette.colors.hairline, sides: .top},
     padding: [0px, metrics.lengths.space-6],
-    children: [ccLabel, samiraRecipient],
+    children: [bccLabel, priyaRecipient],
 
-    ccLabel = text {
+    bccLabel = text {
       width: 64px,
       fill: palette.colors.text-subtle,
-      contents: "Cc",
+      contents: "Bcc",
       font-size: typo.typeScale.body
     }
 
-    samiraRecipient = frame {
+    priyaRecipient = frame {
       height: 28px,
       layout: {stack: {align-items: .center, item-gap: 6px}},
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [samiraAvatar, samiraName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [priyaAvatar, priyaName, priyaRemove],
 
-      samiraAvatar = frame : controls.amberAvatar {
+      priyaAvatar = frame : controls.tealAvatar {
         width: 22px,
         height: 22px,
 
         initials {
+          contents: "PN",
           font-size: 10
         }
       }
 
-      samiraName = text {
+      priyaName = text {
         fill: palette.colors.text-primary,
-        contents: "Samira Patel",
+        contents: "Priya Nair",
         font-size: 13,
         font-style: "Medium"
+      }
+
+      priyaRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: priyaRemoveGlyph,
+
+        priyaRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
       }
     }
   }
@@ -425,7 +551,7 @@ export composerPane = frame {
 
       draftStatus = text {
         fill: palette.colors.text-subtle,
-        contents: "Drafts save in Plain text without attachments.",
+        contents: "Remove attachments and switch to Plain text to save a draft.",
         font-size: typo.typeScale.caption
       }
     }

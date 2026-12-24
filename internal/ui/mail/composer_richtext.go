@@ -132,41 +132,67 @@ func (cs *composerState) outgoingBody() (domainmail.OutgoingBody, string) {
 	return body, ""
 }
 
+// composerEditorMinHeight keeps the message usable in a short window, which
+// scrolls instead.
+const composerEditorMinHeight float32 = 160
+
 func (v *View) buildComposerBody(cs *composerState) {
 	disabled := live(v, v.composerFieldsDisabled)
+	p := theme.Of()
 	v.show(func() bool { return v.richTextAvailable(cs) }, func() {
-		ui.Field("Format", func() {
-			components.PillSegmented(components.PillSegmentedSpec{
-				ID:       fmt.Sprintf("mail-format-switch-%d", cs.session),
-				Label:    "Message format",
-				Selected: cs.formatChoice,
-				Segments: func() []components.PillSegment {
-					off := disabled()
-					return []components.PillSegment{
-						{Label: "Plain text", Disabled: off},
-						{Label: "Rich text", Disabled: off},
+		ui.Row().Key(fmt.Sprintf("mail-format-row-%d", cs.session)).
+			Style(
+				s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM), s.Padding(10, theme.SpaceXL),
+				s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider),
+			).
+			Children(func() {
+				components.PillSegmented(components.PillSegmentedSpec{
+					ID:       fmt.Sprintf("mail-format-switch-%d", cs.session),
+					Label:    "Message format",
+					Selected: cs.formatChoice,
+					Hug:      true,
+					Segments: func() []components.PillSegment {
+						off := disabled()
+						return []components.PillSegment{
+							{Label: "Plain text", Disabled: off},
+							{Label: "Rich text", Disabled: off},
+						}
+					},
+				}).OnChange(v.act(func() { v.changeComposerFormat(cs) }))
+				switchOn(v, func() *richtext.Document { return cs.richDoc }, func(doc *richtext.Document) {
+					if doc != nil {
+						v.buildRichToolbar(cs, doc, disabled)
 					}
-				},
-			}).OnChange(v.act(func() { v.changeComposerFormat(cs) }))
-		})
+				})
+			})
 	})
-	bodyLabel, label, placeholder := composerBodyLabels(cs.mode)
-	ui.Field(bodyLabel, func() {
-		switchOn(v, func() *richtext.Document { return cs.richDoc }, func(doc *richtext.Document) {
-			if doc != nil {
-				v.buildRichBody(cs, doc, disabled)
-				return
-			}
-			v.buildPlainBody(cs, label, placeholder, disabled)
-		})
+	switchOn(v, func() *richtext.Document { return cs.richDoc }, func(doc *richtext.Document) {
+		if doc != nil {
+			ui.Column().Style(s.Padding(0, theme.SpaceXL, theme.SpaceS)).Children(func() { v.buildRichLinkRow(cs, doc, disabled) })
+		}
 	})
+	label, placeholder := composerBodyLabels(cs.mode)
+	ui.Column().Key(fmt.Sprintf("mail-composer-editor-%d", cs.session)).
+		Style(
+			s.Grow(1), s.Basis(0), s.MinHeight(theme.Length(composerEditorMinHeight)), s.Padding(theme.Space5, theme.SpaceXL),
+			s.Background(p.Card),
+		).
+		Children(func() {
+			switchOn(v, func() *richtext.Document { return cs.richDoc }, func(doc *richtext.Document) {
+				if doc != nil {
+					v.buildRichBody(cs, doc, disabled)
+					return
+				}
+				v.buildPlainBody(cs, label, placeholder, disabled)
+			})
+		})
 }
 
 func (v *View) buildPlainBody(cs *composerState, label, placeholder string, disabled func() bool) {
-	area := ui.TextArea(cs.body).Placeholder(placeholder)
+	area := ui.TextAreaBase(cs.body).Placeholder(placeholder)
 	area.Key(fmt.Sprintf("mail-body-input-%d", cs.session)).
 		Label(label).
-		Style(s.Height(180)).
+		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), readerBodyText, s.TextColor(theme.Of().Text)).
 		Disabled(disabled)
 	if (cs.mode == composerReply || cs.mode == composerReplyAll) && v.composerMayFocus() {
 		area.AutoFocus()
@@ -190,31 +216,27 @@ func richBodyLabels(mode composerMode) (label, placeholder string) {
 func (v *View) buildRichBody(cs *composerState, doc *richtext.Document, disabled func() bool) {
 	label, placeholder := richBodyLabels(cs.mode)
 	openLink := v.act(cs.openRichLink)
-	ui.Column().Key(fmt.Sprintf("mail-rich-body-%d", cs.session)).Style(s.Gap(theme.SpaceXS)).Children(func() {
-		v.buildRichToolbar(cs, doc, disabled)
-		v.buildRichLinkRow(cs, doc, disabled)
-		// An editor is read-only for good, so it is built anew as that changes.
-		// The document keeps the text, the selection and the undo steps, and
-		// richScroll where the editor is scrolled to.
-		switchOn(v, disabled, func(readOnly bool) {
-			richtext.Editor(doc, richtext.EditorOptions{
-				Label:         label,
-				Placeholder:   placeholder,
-				ReadOnly:      readOnly,
-				OnLinkCommand: openLink,
-				// A click on a link while composing must not launch a browser.
-				OnLink: func(string) {},
-			}).
-				TrackScroll(cs.richScroll).
-				Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)).
-				Style(s.Height(200))
-		})
+	// An editor is read-only for good, so it is built anew as that changes.
+	// The document keeps the text, the selection and the undo steps, and
+	// richScroll where the editor is scrolled to.
+	switchOn(v, disabled, func(readOnly bool) {
+		richtext.EditorBase(doc, richtext.EditorOptions{
+			Label:         label,
+			Placeholder:   placeholder,
+			ReadOnly:      readOnly,
+			OnLinkCommand: openLink,
+			// A click on a link while composing must not launch a browser.
+			OnLink: func(string) {},
+		}).
+			TrackScroll(cs.richScroll).
+			Key(fmt.Sprintf("mail-rich-body-input-%d", cs.session)).
+			Style(s.Grow(1), s.Basis(0), s.MinHeight(0))
 	})
 }
 
 func (v *View) buildRichToolbar(cs *composerState, doc *richtext.Document, disabled func() bool) {
 	toggleLink := v.act(cs.toggleRichLink)
-	components.GlassPillGroup(fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting", live(v, func() []components.GlassPillAction {
+	components.GlassPillGroupWith(fmt.Sprintf("mail-rich-toolbar-%d", cs.session), "Text formatting", components.GlassPillOptions{NoDividers: true, Compact: true}, live(v, func() []components.GlassPillAction {
 		formatting, off := doc.Formatting(), disabled()
 		// Each pill keeps the editor's focus and selection, so a format applies to
 		// the text that was selected when it was pressed.

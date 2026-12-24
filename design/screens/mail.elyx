@@ -144,6 +144,31 @@ export mailComposerInline = frame : mailWorkspace {
   }
 }
 
+export mailComposerBcc = frame : mailComposerInline {
+  doc: "The Bcc row open. The Bcc button on the Cc row opens it, and a draft with a Bcc opens with it shown.",
+  left: 3680px,
+  top: 1300px,
+
+  body {
+    composer {
+      editor {
+        height: 392px
+      }
+
+      ccField {
+        bccButton {
+          doc: .nil,
+          display: .none
+        }
+      }
+
+      bccField {
+        display: .visible
+      }
+    }
+  }
+}
+
 export composeWindow = frame : shell.windowShell {
   doc: "The same composer popped out into its own window. The title bar keeps only the caption controls; the composer header names the window, so the title is not repeated.",
   meta: {code: "internal/ui/mail/composer.go"},

@@ -113,7 +113,7 @@ func TestFormatSwitcherFollowsTheSendHTMLCapability(t *testing.T) {
 }
 
 func plainBodyLabelOf(mode composerMode) string {
-	_, label, _ := composerBodyLabels(mode)
+	label, _ := composerBodyLabels(mode)
 	return label
 }
 
@@ -373,14 +373,14 @@ func TestHasRichFormatting(t *testing.T) {
 func TestSaveDraftIsOnlyForPlainText(t *testing.T) {
 	h, tt := newRichHarness(t, "")
 	openComposer(t, h, tt, "New mail", composerNewMessage)
-	if !h.view.canSaveDraft() || tt.HasText(plainDraftNote) {
+	if !h.view.canSaveDraft() || tt.HasText(draftNote(false, true)) {
 		t.Fatal("Save draft must be available in Plain text mode")
 	}
 	cs := switchToRich(t, h, tt)
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must be disabled in Rich text mode")
 	}
-	if !tt.HasText("Save draft") || !tt.HasText(plainDraftNote) {
+	if !tt.HasText("Save draft") || !tt.HasText(draftNote(false, true)) {
 		t.Fatalf("Save draft or its caption is missing in Rich text mode; texts=%q", tt.Texts())
 	}
 	before := countCalls(h, "CreateServerDraft")

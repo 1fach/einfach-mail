@@ -301,8 +301,8 @@ func TestComposerAttachRemoveSaveDraftDisabledAndLocalReadBeforePendingSend(t *t
 	if h.view.canSaveDraft() {
 		t.Fatal("Save draft must be disabled while files are attached")
 	}
-	if !tt.HasText("doc.txt") || !tt.HasText("Save draft is unavailable while files are attached.") {
-		t.Fatal("expected attached file and Save draft disabled notice")
+	if !tt.HasText("doc.txt") || !tt.HasText(draftNote(true, false)) {
+		t.Fatal("expected attached file and the draft note")
 	}
 
 	// A local read failure comes before SendMessage, so it must not stage a

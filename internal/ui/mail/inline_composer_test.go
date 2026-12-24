@@ -153,29 +153,35 @@ func TestFormattingPillKeepsTheEditorSelectionAndFocus(t *testing.T) {
 	}
 }
 
-func TestFooterNoteExplainsWhyDraftsDoNotSave(t *testing.T) {
+func TestFooterNoteSaysWhatToChangeToSaveADraft(t *testing.T) {
 	h := newPopoutHarness(t)
 	cs := openInline(t, h)
-	if h.tt.HasText(plainDraftNote) {
-		t.Fatal("the draft note shows although Save draft is available")
+	note := func(attachments, rich bool) bool { return h.tt.HasText(draftNote(attachments, rich)) }
+	if note(true, false) || note(false, true) || note(true, true) {
+		t.Fatal("a draft note shows although Save draft is available")
 	}
 	switchToRich(t, h.mailTestHarness, h.tt)
-	if !h.tt.HasText(plainDraftNote) {
-		t.Fatalf("Rich text lacks the draft note; texts=%q", h.tt.Texts())
+	if !note(false, true) {
+		t.Fatalf("Rich text lacks its note; texts=%q", h.tt.Texts())
 	}
 	if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save draft"); !ok || !save.Disabled {
 		t.Errorf("Save draft in Rich text: found=%v disabled=%v", ok, save.Disabled)
-	}
-	click(t, h.tt, "Plain text")
-	if h.tt.HasText(plainDraftNote) {
-		t.Fatal("the draft note stayed after returning to Plain text")
 	}
 	h.view.commit(func() {
 		cs.attachments = []SelectedLocalFile{{Path: "/synthetic/a.txt", Name: "a.txt", ContentType: "text/plain", Size: 1}}
 	})
 	h.tt.Frame()
-	if !h.tt.HasText(plainDraftNote) {
-		t.Fatal("an attachment did not bring the draft note")
+	if !note(true, true) || note(false, true) {
+		t.Fatalf("Rich text with a file lacks the note for both; texts=%q", h.tt.Texts())
+	}
+	click(t, h.tt, "Plain text")
+	if !note(true, false) || note(true, true) {
+		t.Fatalf("a file in Plain text lacks its note; texts=%q", h.tt.Texts())
+	}
+	h.view.commit(func() { cs.attachments = nil })
+	h.tt.Frame()
+	if note(true, false) || note(false, true) || note(true, true) {
+		t.Fatal("a draft note stayed after both causes went")
 	}
 }
 

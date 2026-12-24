@@ -113,60 +113,96 @@ func (cs *composerState) removeAttachment(path string) {
 	cs.attachErr = ""
 }
 
-func (v *View) buildComposerAttachmentsSection(cs *composerState) {
-	disabled := func() bool { return v.composerFieldsDisabled() || cs.attachPicking }
-	hasFiles := func() bool { return len(cs.attachments) > 0 }
-	attachLabel := func() string { return pendingLabel(cs.attachPicking, "Choosing file…", "Attach file…") }
-	files := ui.NewMemoFunc(live(v, func() []SelectedLocalFile { return cs.attachments }), slices.Equal[[]SelectedLocalFile])
-
+// buildAttachButton is the footer's paperclip. It shows only where files can be
+// attached.
+func (v *View) buildAttachButton(cs *composerState) {
+	p := theme.Of()
+	label := live(v, func() string { return pendingLabel(cs.attachPicking, "Choosing file…", "Attach file…") })
+	size := theme.Length(theme.ControlHeight)
 	v.show(func() bool { return v.canAttachFiles(cs) }, func() {
-		ui.Column().Key(fmt.Sprintf("mail-composer-attachments-%d", cs.session)).Style(s.Gap(theme.SpaceXS)).Children(func() {
-			ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Button("").Key(fmt.Sprintf("mail-attach-file-%d", cs.session)).
-					Disabled(live(v, func() bool { return disabled() || len(cs.attachments) >= domainmail.MaxOutgoingAttachments })).
-					OnClick(v.act(v.pickComposerAttachments)).
-					Style(s.Gap(theme.SpaceXS)).
-					Children(func() {
-						ui.Icon(icons.Paperclip).Style(s.FontSize(theme.Body))
-						ui.Text(live(v, attachLabel)).Style(s.SingleLine(true))
-					})
-				v.show(hasFiles, func() {
-					ui.Text(live(v, func() string {
-						return fmt.Sprintf("%d file(s) · %s / 25.0 MB", len(cs.attachments), formatByteSize(cs.totalAttachedBytes()))
-					})).Style(mutedCaption)
-				})
+		ui.ButtonBase().Key(fmt.Sprintf("mail-attach-file-%d", cs.session)).
+			Label(label).
+			Tooltip(label).
+			Disabled(live(v, func() bool {
+				return v.composerFieldsDisabled() || cs.attachPicking || len(cs.attachments) >= domainmail.MaxOutgoingAttachments
+			})).
+			OnClick(v.act(v.pickComposerAttachments)).
+			Style(
+				s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusS),
+				s.TextColor(p.TextMuted), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+				s.Pressed(s.Background(p.Active)),
+				s.Disabled(s.TextColor(p.TextDisabled)),
+			).
+			Children(func() {
+				ui.Icon(icons.Paperclip).Style(s.FontSize(theme.Length(18)), s.Margin(0, s.AutoMargin))
 			})
-
-			v.show(func() bool { return cs.attachErr != "" }, func() {
-				ui.Text(live(v, func() string { return cs.attachErr })).
-					Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Danger.Base))
-			})
-
-			ui.For(files, func(f SelectedLocalFile) string { return f.Path }, func(f SelectedLocalFile) {
-				v.buildComposerAttachmentRow(cs, f, live(v, disabled))
-			})
-
-			v.show(func() bool { return hasFiles() && v.draftWritesSupported() }, func() {
-				ui.Text("Save draft is unavailable while files are attached. Send directly or remove attachments to save a draft.").
-					Style(mutedCaption)
-			})
-		})
 	})
 }
 
-func (v *View) buildComposerAttachmentRow(cs *composerState, f SelectedLocalFile, disabled func() bool) {
+// buildComposerAttachments lists the attached files as chips above the footer,
+// and says why a file was refused.
+func (v *View) buildComposerAttachments(cs *composerState) {
+	disabled := live(v, func() bool { return v.composerFieldsDisabled() || cs.attachPicking })
+	files := ui.NewMemoFunc(live(v, func() []SelectedLocalFile { return cs.attachments }), slices.Equal[[]SelectedLocalFile])
+	v.show(func() bool { return v.canAttachFiles(cs) && (len(cs.attachments) > 0 || cs.attachErr != "") }, func() {
+		ui.Column().Key(fmt.Sprintf("mail-composer-attachments-%d", cs.session)).
+			Style(
+				s.NoShrink(true), s.Gap(theme.SpaceS), s.Padding(theme.SpaceM, theme.SpaceXL),
+				s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Of().Divider),
+			).
+			Children(func() {
+				v.show(func() bool { return cs.attachErr != "" }, func() {
+					ui.Text(live(v, func() string { return cs.attachErr })).
+						Role(ui.RoleAlert).
+						Style(s.FontSize(theme.Caption), s.TextColor(theme.Of().Danger.Base))
+				})
+				ui.Row().Style(s.Gap(theme.SpaceS), s.Wrap(true)).Children(func() {
+					ui.For(files, func(f SelectedLocalFile) string { return f.Path }, func(f SelectedLocalFile) {
+						v.buildComposerAttachmentChip(cs, f, disabled)
+					})
+				})
+			})
+	})
+}
+
+// buildComposerAttachmentChip is the reader's attachment chip for a file still
+// on the disk, with its own remove button.
+func (v *View) buildComposerAttachmentChip(cs *composerState, f SelectedLocalFile, disabled func() bool) {
 	p := theme.Of()
 	rowKey := composerAttachmentRowKey(cs.session, f.Path)
+	name := domainmail.SanitizeAttachmentName(f.Name)
+	meta := formatByteSize(f.Size)
+	if label := attachmentTypeLabel(name); label != "" {
+		meta = label + " · " + meta
+	}
 	ui.Row().Key(rowKey).
-		Style(s.Padding(theme.SpaceXS, theme.SpaceS), s.Gap(theme.SpaceS), s.Align(s.Center), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard)).
+		Role(ui.RoleGroup).
+		Label(name).
+		Style(
+			s.MaxWidth(theme.Length(attachmentChipMaxWidth)), s.MinWidth(0), s.Gap(theme.SpaceM-2), s.Align(s.Center),
+			s.Padding(theme.SpaceS), s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(attachmentChipRadius),
+		).
 		Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
-				ui.Text(domainmail.SanitizeAttachmentName(f.Name)).Style(s.FontSize(theme.Body), s.SingleLine(true))
-				ui.Text(formatByteSize(f.Size)).Style(mutedCaption, s.SingleLine(true))
+			buildChipTile(rowKey+"-tile", kindTint(domainmail.PreviewKindFor(name, f.ContentType)))
+			ui.Column().Style(s.MinWidth(0)).Children(func() {
+				ui.Text(name).Style(s.FontSize(theme.Label), s.FontWeight(s.Medium), s.SingleLine(true))
+				ui.Text(meta).Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
 			})
-			ui.Button("Remove").Key(rowKey + "-remove").
+			size := theme.Length(theme.IconXS + 6)
+			ui.ButtonBase().Key(rowKey+"-remove").
+				Label("Remove "+name).
+				Tooltip("Remove").
 				Disabled(disabled).
-				OnClick(v.act(func() { cs.removeAttachment(f.Path) }))
+				OnClick(v.act(func() { cs.removeAttachment(f.Path) })).
+				Style(
+					s.Width(size), s.Height(size), s.NoShrink(true), s.Padding(0), s.Radius(theme.RadiusPill),
+					s.TextColor(p.TextSubtle), s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+					s.Pressed(s.Background(p.Active)),
+					s.Disabled(s.TextColor(p.TextDisabled)),
+				).
+				Children(func() {
+					ui.Icon(icons.Close).Style(s.FontSize(theme.Length(theme.IconXS)), s.Margin(0, s.AutoMargin))
+				})
 		})
 }
 

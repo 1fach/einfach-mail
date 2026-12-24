@@ -20,6 +20,17 @@ const (
 	viewerHeaderHeight float32 = 52
 	viewerTileSize     float32 = 28
 	viewerCardTileSize float32 = 48
+	// viewerProseWidth is the width of the page a Markdown document is drawn on.
+	viewerProseWidth float32 = 680
+	viewerProseSize  float32 = 15
+	// viewerTableRowHeight is the height of the header and of each row of a table.
+	viewerTableRowHeight float32 = 36
+	// viewerTableNumberWidth is the width of a numeric column, and
+	// viewerTableTextMinWidth the least of a text column, which shares the rest.
+	viewerTableNumberWidth  float32 = 180
+	viewerTableTextMinWidth float32 = 120
+	// viewerTablePadding is the space at each side of a header title and a cell.
+	viewerTablePadding float32 = 16
 )
 
 // previewTint colors an attachment's tile by its type, the same on the row,
@@ -30,8 +41,13 @@ type previewTint struct {
 }
 
 func attachmentTint(att domainmail.Attachment) previewTint {
+	return kindTint(attachmentPreviewKind(att))
+}
+
+// kindTint is the tint of an attachment whose preview kind is kind.
+func kindTint(kind domainmail.AttachmentPreviewKind) previewTint {
 	p := theme.Of()
-	switch attachmentPreviewKind(att) {
+	switch kind {
 	case domainmail.PreviewImage:
 		return previewTint{icons.Image, p.Info.Base, p.InfoSoft}
 	case domainmail.PreviewMarkdown:
@@ -46,10 +62,14 @@ func attachmentTint(att domainmail.Attachment) previewTint {
 }
 
 func buildTintTile(key string, tint previewTint, size float32) {
+	radius := theme.RadiusXS
+	if size >= viewerCardTileSize {
+		radius = theme.RadiusM
+	}
 	ui.Box().Key(key).
 		Style(
 			s.Width(theme.Length(size)), s.Height(theme.Length(size)), s.NoShrink(true),
-			s.Radius(theme.RadiusControl), s.Background(tint.soft), s.TextColor(tint.ink),
+			s.Radius(radius), s.Background(tint.soft), s.TextColor(tint.ink),
 			s.Align(s.Center), s.Justify(s.Center),
 		).
 		Children(func() {
@@ -97,7 +117,7 @@ func (v *View) buildViewerWindow(controls PopoutWindowControls, pane *readerPane
 		components.TitleBar(popoutTitleBar("attachment-viewer-title-bar", controls))
 		v.show(pane.viewer.open, func() {
 			v.buildViewerContent(pane, nil, func() {
-				viewerIconButton("attachment-viewer-dock", dockBackLabel, icons.DockIn).OnClick(v.actIn(pane, pane.viewer.dock))
+				viewerWindowAction("attachment-viewer-dock", dockBackLabel, icons.DockIn, v.actIn(pane, pane.viewer.dock))
 			})
 		})
 	})
@@ -117,7 +137,7 @@ func (v *View) buildViewerContent(pane *readerPane, drag func(ui.Element), windo
 			v.buildViewerHeader(pane, drag, windowButtons)
 			v.signInNotice(pane, "attachment-viewer-signin", func() bool { return true })
 			ui.Column().Key("attachment-viewer-body").
-				Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Content)).
+				Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Muted)).
 				Children(func() {
 					switchOn(v, func() viewerBodyKey { return viewerBodyKey{pane.viewer.phase, pane.viewer.gen} }, func(key viewerBodyKey) {
 						v.buildViewerBody(pane, key)
@@ -143,7 +163,7 @@ func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), window
 		Style(
 			s.Height(theme.Length(viewerHeaderHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceM),
 			s.PaddingStart(theme.SpaceL), s.PaddingEnd(theme.SpaceM),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider), s.Background(p.Card),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider), s.Background(p.Glass.Toolbar),
 			s.When(drag != nil, s.Cursor(s.CursorMove)),
 		)
 	header.Children(func() {
@@ -156,10 +176,10 @@ func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), window
 			ui.Column().Style(s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
 				ui.Text(live(v, func() string { att, _ := viewerAttachment(pane); return att.Name() })).
 					Key("attachment-viewer-name").
-					Style(s.FontSize(theme.Body), s.FontWeight(s.Bold), s.TextColor(p.Text), s.SingleLine(true))
+					Style(s.FontSize(theme.Body), s.FontWeight(s.Semibold), s.TextColor(p.Text), s.SingleLine(true))
 				ui.Text(live(v, func() string { return viewerMeta(pane) })).
 					Key("attachment-viewer-meta").
-					Style(mutedCaption, s.SingleLine(true))
+					Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
 			})
 		})
 		switchOn(v, func() domainmail.AttachmentPreviewKind { return viewerControlsKind(&pane.viewer) }, func(kind domainmail.AttachmentPreviewKind) {
@@ -167,7 +187,7 @@ func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), window
 		})
 		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(theme.SpaceS), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			v.show(func() bool { return len(pane.detail.attachments) > 1 }, func() { v.buildViewerPager(pane) })
-			viewerButton("attachment-viewer-save", "Save as…", icons.Download).
+			viewerButton("attachment-viewer-save", "Save as…", icons.Download, false).
 				Disabled(live(v, func() bool { return v.viewerSaveDisabled(pane) })).
 				OnClick(v.actIn(pane, func() { v.saveViewerAttachment(pane) }))
 			windowButtons()
@@ -180,13 +200,37 @@ func (v *View) buildViewerHeader(pane *readerPane, drag func(ui.Element), window
 
 func (v *View) buildOverlayButtons(pane *readerPane) {
 	if v.opts.PopoutHost != nil {
-		viewerIconButton("attachment-viewer-pop-out", popOutLabel, icons.PopOut).OnClick(v.actIn(pane, func() { v.popOutViewer(pane) }))
+		viewerWindowAction("attachment-viewer-pop-out", popOutLabel, icons.PopOut, v.actIn(pane, func() { v.popOutViewer(pane) }))
 	}
-	viewerIconButton("attachment-viewer-close", "Close preview", icons.Close).OnClick(v.actIn(pane, pane.viewer.close))
+	closeViewer := v.actIn(pane, pane.viewer.close)
+	ui.ButtonBase().Key("attachment-viewer-close").
+		Label("Close preview").
+		Tooltip("Close preview").
+		Style(
+			s.Width(theme.Length(theme.ControlHeightSmall)), s.Height(theme.Length(theme.ControlHeightSmall)), s.NoShrink(true),
+			s.Radius(theme.RadiusPill), s.Background(theme.Of().ListHover), s.TextColor(theme.Of().TextMuted),
+			s.Hover(s.Background(theme.Of().Active), s.TextColor(theme.Of().Text)),
+			s.Pressed(s.Background(theme.Of().Active)),
+		).
+		OnClick(closeViewer).
+		Children(func() {
+			ui.Icon(icons.Close).Style(s.FontSize(theme.IconS), s.Margin(0, s.AutoMargin))
+		})
+}
+
+// viewerPill leaves the arrow keys to the viewer, which pages with them.
+var viewerPill = components.GlassPillOptions{Plain: true}
+
+// viewerWindowAction is the pill of one button that moves the viewer between
+// the window it shows in and a window of its own.
+func viewerWindowAction(id, label string, icon *ui.SVG, run func()) {
+	components.GlassPillGroupWith(id+"-group", label, viewerPill, func() []components.GlassPillAction {
+		return []components.GlassPillAction{{ID: id, Label: label, Icon: icon, OnClick: run}}
+	})
 }
 
 // viewerMeta is the type and size, then what the preview adds: an image's
-// pixels, a table's rows and columns.
+// pixels, a table's rows and columns, a source's encoding.
 func viewerMeta(pane *readerPane) string {
 	att, ok := viewerAttachment(pane)
 	if !ok {
@@ -204,6 +248,11 @@ func viewerMeta(pane *readerPane) string {
 		meta += fmt.Sprintf(" · %d×%d", w, h)
 	case sp.table != nil:
 		meta += fmt.Sprintf(" · %d rows · %d cols", len(sp.table.rows), len(sp.table.header))
+	}
+	// Only text that passed the UTF-8 check is previewed as source, so the
+	// encoding is known to be UTF-8 here.
+	if viewerControlsKind(&pane.viewer) == domainmail.PreviewText {
+		meta += " · UTF-8"
 	}
 	return meta
 }
@@ -230,7 +279,7 @@ func (v *View) buildViewerFormatControls(pane *readerPane, kind domainmail.Attac
 	case domainmail.PreviewTable:
 		v.buildSourceSwitch(pane, "attachment-viewer-table-mode", "Table view", "Table")
 	case domainmail.PreviewText:
-		viewerIconButton("attachment-viewer-find", "Find (Ctrl+F)", icons.Search).OnClick(v.actIn(pane, func() { v.findInViewerSource(pane) }))
+		viewerFindButton(v.actIn(pane, func() { v.findInViewerSource(pane) }))
 	}
 }
 
@@ -247,9 +296,11 @@ func (v *View) buildSourceSwitch(pane *readerPane, id, label, rendered string) {
 func (v *View) buildImageControls(pane *readerPane) {
 	vw := &pane.viewer
 	v.buildImageZoomPill(pane)
-	viewerPill("attachment-viewer-orientation", "Image size and rotation", func() {
-		viewerIconButton("attachment-viewer-actual-size", "Actual size", icons.CornersOut).OnClick(v.actIn(pane, vw.toggleActualSize))
-		viewerIconButton("attachment-viewer-rotate", "Rotate 90°", icons.Rotate).OnClick(v.actIn(pane, vw.rotate))
+	components.GlassPillGroupWith("attachment-viewer-orientation", "Image size and rotation", viewerPill, func() []components.GlassPillAction {
+		return []components.GlassPillAction{
+			{ID: "attachment-viewer-actual-size", Label: "Actual size", Icon: icons.CornersOut, OnClick: v.actIn(pane, vw.toggleActualSize)},
+			{ID: "attachment-viewer-rotate", Label: "Rotate 90°", Icon: icons.Rotate, OnClick: v.actIn(pane, vw.rotate)},
+		}
 	})
 }
 
@@ -266,17 +317,15 @@ func (v *View) buildImageZoomPill(pane *readerPane) {
 			vw.zoomImage(fitScale(stage.W, stage.H, w, h, sp.quarterTurns), factor)
 		})
 	}
-	viewerPill("attachment-viewer-zoom", "Zoom", func() {
-		viewerIconButton("attachment-viewer-zoom-out", "Zoom out", icons.WindowMinimize).OnClick(zoomBy(1 / viewerZoomStep))
-		ui.ButtonBase().Key("attachment-viewer-zoom-fit").
-			Label("Fit to window").
-			Style(viewerPlainButton, s.MinWidth(theme.Length(48))).
-			OnClick(v.actIn(pane, func() { vw.setZoom(0) })).
-			Children(func() {
-				ui.Text(live(v, func() string { return zoomLabel(vw.zoom()) })).Style(s.FontSize(theme.Body), s.Margin(0, s.AutoMargin))
-			})
-		viewerIconButton("attachment-viewer-zoom-in", "Zoom in", icons.Plus).OnClick(zoomBy(viewerZoomStep))
-	})
+	zoomOut, zoomIn := zoomBy(1/viewerZoomStep), zoomBy(viewerZoomStep)
+	fit := v.actIn(pane, func() { vw.setZoom(0) })
+	components.GlassPillGroupWith("attachment-viewer-zoom", "Zoom", viewerPill, live(v, func() []components.GlassPillAction {
+		return []components.GlassPillAction{
+			{ID: "attachment-viewer-zoom-out", Label: "Zoom out", Icon: icons.WindowMinimize, OnClick: zoomOut},
+			{ID: "attachment-viewer-zoom-fit", Label: "Fit to window", Text: zoomLabel(vw.zoom()), OnClick: fit},
+			{ID: "attachment-viewer-zoom-in", Label: "Zoom in", Icon: icons.Plus, OnClick: zoomIn},
+		}
+	}))
 }
 
 func zoomLabel(zoom float32) string {
@@ -288,17 +337,13 @@ func zoomLabel(zoom float32) string {
 
 func (v *View) buildViewerPager(pane *readerPane) {
 	vw := &pane.viewer
-	viewerPill("attachment-viewer-pager", "Attachments", func() {
-		viewerIconButton("attachment-viewer-previous", "Previous attachment", icons.ChevronLeft).
-			Disabled(live(v, func() bool { return vw.index == 0 })).
-			OnClick(v.actIn(pane, func() { v.stepViewer(pane, -1) }))
-		ui.Text(live(v, func() string {
-			return fmt.Sprintf("%d / %d", vw.index+1, len(pane.detail.attachments))
-		})).Key("attachment-viewer-position").Style(s.FontSize(theme.Body), s.Padding(0, theme.SpaceXS))
-		viewerIconButton("attachment-viewer-next", "Next attachment", icons.ChevronRight).
-			Disabled(live(v, func() bool { return vw.index >= len(pane.detail.attachments)-1 })).
-			OnClick(v.actIn(pane, func() { v.stepViewer(pane, 1) }))
-	})
+	components.GlassPillGroupWith("attachment-viewer-pager", "Attachments", viewerPill, live(v, func() []components.GlassPillAction {
+		return []components.GlassPillAction{
+			{ID: "attachment-viewer-previous", Label: "Previous attachment", Icon: icons.ChevronLeft, Disabled: vw.index == 0, OnClick: v.actIn(pane, func() { v.stepViewer(pane, -1) })},
+			{ID: "attachment-viewer-position", Text: fmt.Sprintf("%d / %d", vw.index+1, len(pane.detail.attachments)), Static: true},
+			{ID: "attachment-viewer-next", Label: "Next attachment", Icon: icons.ChevronRight, Disabled: vw.index >= len(pane.detail.attachments)-1, OnClick: v.actIn(pane, func() { v.stepViewer(pane, 1) })},
+		}
+	}))
 }
 
 func (v *View) buildViewerBody(pane *readerPane, key viewerBodyKey) {
@@ -350,15 +395,19 @@ func (v *View) buildViewerCard(pane *readerPane, spec viewerCardSpec) {
 		tint = *spec.tint
 	}
 	ui.Column().Key("attachment-viewer-card").Style(viewerCentered).Children(func() {
+		p := theme.Of()
 		buildTintTile("attachment-viewer-card-tile", tint, viewerCardTileSize)
+		ui.Column().Style(s.Align(s.Center), s.Gap(theme.SpaceXXS), s.MaxWidth(s.Fill)).Children(func() {
+			ui.Text(att.Name()).Key("attachment-viewer-card-name").
+				Style(s.FontSize(theme.BodyLarge), s.FontWeight(s.Semibold), s.TextColor(p.Text), s.TextAlign(s.Center))
+			ui.Text(viewerMeta(pane)).Key("attachment-viewer-card-meta").
+				Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.TextAlign(s.Center))
+		})
 		ui.Text(spec.note).Key("attachment-viewer-note").Style(s.FontSize(theme.Body), s.TextColor(theme.Of().TextMuted), s.TextAlign(s.Center))
 		ui.Row().Style(s.Gap(theme.SpaceS)).Children(func() {
-			save := viewerButton("attachment-viewer-card-save", "Save as…", icons.Download).
+			viewerButton("attachment-viewer-card-save", "Save as…", icons.Download, spec.primarySave).
 				Disabled(live(v, func() bool { return v.viewerSaveDisabled(pane) })).
 				OnClick(v.actIn(pane, func() { v.saveViewerAttachment(pane) }))
-			if spec.primarySave {
-				save.Style(viewerPrimaryButton)
-			}
 			if spec.retry {
 				ui.Button("Retry").Key("attachment-viewer-retry").OnClick(v.actIn(pane, func() { v.openViewer(pane, pane.viewer.index) }))
 			}
@@ -379,7 +428,15 @@ func (v *View) buildViewerPreview(pane *readerPane, sp *shownPreview) {
 	}
 }
 
+// buildSourcePreview draws the source on the card, its line numbers quiet and
+// a hairline between them and the text. MyGo's editor has no fill for the
+// gutter, so that stays the card's.
 func buildSourcePreview(sp *shownPreview) {
+	p := theme.Of()
+	code := editor.DefaultTheme(p.UITheme())
+	code.Background, code.Text = p.Card, p.Text
+	code.LineNumber, code.GutterBorder = p.TextSubtle, p.Divider
+	sp.source.Theme = code
 	editor.View(sp.source).Key("attachment-viewer-source").
 		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Card))
 }
@@ -427,7 +484,13 @@ func (v *View) buildImagePreview(pane *readerPane, sp *shownPreview) {
 	}
 	stage.Children(func() {
 		ui.Box().Style(s.MinWidth(s.Percent(100)), s.MinHeight(s.Percent(100)), s.Align(s.Center), s.Justify(s.Center), s.Padding(pad)).Children(func() {
-			ui.Box().Key("attachment-viewer-image-box").Style(s.Width(boxW), s.Height(boxH), s.NoShrink(true)).Children(func() {
+			ui.Box().Key("attachment-viewer-image-box").Style(
+				s.Width(boxW), s.Height(boxH), s.NoShrink(true),
+				s.Shadow(
+					s.BoxShadow{Y: 8, Blur: 24, Color: theme.Of().ShadowKey},
+					s.BoxShadow{Y: 1, Blur: 3, Color: theme.Of().ShadowAmbient},
+				),
+			).Children(func() {
 				ui.Image(sp.image).Key("attachment-viewer-image").Label(att.Name()).Style(
 					s.Position(s.Absolute),
 					s.Width(func() float32 { return float32(w) * scale() }),
@@ -474,9 +537,28 @@ func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
 			})
 		}
 	}
-	ui.ScrollView().Key("attachment-viewer-markdown").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Card)).Children(func() {
-		ui.Column().Style(s.Padding(theme.SpaceXL, theme.SpaceXXL), s.MaxWidth(theme.Length(880)), s.Width(s.Fill), s.Margin(0, s.AutoMargin)).Children(func() {
-			markdown.View(sp.text, opts)
+	p := theme.Of()
+	ui.ScrollView().Key("attachment-viewer-markdown").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(p.Muted)).Children(func() {
+		ui.Column().Style(s.Padding(theme.SpaceXL), s.Width(s.Fill)).Children(func() {
+			ui.Column().Key("attachment-viewer-markdown-card").Style(
+				s.Width(s.Fill), s.MaxWidth(theme.Length(viewerProseWidth)), s.Margin(0, s.AutoMargin),
+				s.Padding(36, 48, 40, 48), s.Background(p.Card),
+				s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard),
+			).Children(func() {
+				// The page reads as 15 px prose, 1.6 lines apart, with headings of
+				// weight 600, and it is drawn again as the text size changes.
+				switchOn(v, theme.Scale, func(scale float32) {
+					opts.Theme = &markdown.Theme{
+						FontSize:   viewerProseSize * scale,
+						LineHeight: theme.LineReading,
+						Headings: [6]markdown.HeadingStyle{
+							{Size: 24 / viewerProseSize, Weight: s.Semibold},
+							{Size: 17 / viewerProseSize, Weight: s.Semibold},
+						},
+					}
+					markdown.View(sp.text, opts)
+				})
+			})
 		})
 	})
 	link := func() (components.LinkPreview, bool) { return components.FormatLinkPreview(pane.viewer.hoveredLink) }
@@ -488,28 +570,80 @@ func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
 	})
 }
 
+// buildTablePreview draws a table on the card. MyGo gives the header no fill
+// and draws the line under it in the strong border color (ui/table.go,
+// tableLineStyle, which reads the global palette), so the sunken fill goes
+// behind the table and a hairline over that line, at the header's height.
 func buildTablePreview(table *previewTable) {
-	columns := make([]ui.TableColumn, len(table.header))
-	for i, title := range table.header {
-		columns[i] = ui.TableColumn{Title: title, ID: strconv.Itoa(i), MinWidth: 80}
+	c := ui.Current()
+	tableTheme := func() *ui.Theme {
+		scoped := *c.Theme()
+		scoped.Spacing = viewerTableRowHeight / 8
+		return &scoped
 	}
-	ui.Table(table.rows, func(row previewTableRow) int { return row.index }, columns, func(row previewTableRow, col int) {
-		ui.Text(row.cells[col]).Style(s.NoWrap(true), s.FontSize(theme.Body))
+	p := theme.Of()
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(p.Card)).Children(func() {
+		ui.Box().Key("attachment-viewer-table-head").Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(viewerTableRowHeight), s.Background(p.Muted),
+		)
+		// The header is 8 units of the theme's Spacing high (ui/table_layout.go,
+		// ContentSize), so the table sits in the window's theme with the unit that
+		// makes it 36. A function gives it, so it follows the appearance. The scope
+		// paints the theme's background unless told otherwise, which would hide the
+		// header's fill.
+		ui.Themed(tableTheme).Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Transparent)).Children(func() {
+			buildTable(table)
+		})
+		// The hairline is translucent, so the card goes under it to hide MyGo's line.
+		for _, fill := range []s.Color{p.Card, p.Divider} {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Top(viewerTableRowHeight), s.Left(0), s.Right(0), s.Height(1), s.Background(fill),
+			)
+		}
+	})
+}
+
+// viewerTableCellInset is what the cell's text adds to MyGo's cell padding to
+// make the design's 16 px. The table's theme scales that padding of 10 by the
+// row height over MyGo's 32.
+const viewerTableCellInset float32 = viewerTablePadding - 10*viewerTableRowHeight/32
+
+func buildTable(table *previewTable) {
+	p := theme.Of()
+	columns := make([]ui.TableColumn, len(table.header))
+	for i := range table.header {
+		// The title is drawn below, as MyGo's is 14 px. Fixed columns have no
+		// resize grip, which the design does not draw.
+		columns[i] = ui.TableColumn{ID: strconv.Itoa(i), Fixed: true, MinWidth: viewerTableTextMinWidth}
+		if table.numeric[i] {
+			columns[i].Width, columns[i].MinWidth, columns[i].Align = viewerTableNumberWidth, 0, s.End
+		}
+	}
+	tb := ui.Table(table.rows, func(row previewTableRow) int { return row.index }, columns, func(row previewTableRow, col int) {
+		cell := ui.Text(row.cells[col]).Style(
+			s.SingleLine(true), s.FontSize(theme.Label), s.Padding(0, viewerTableCellInset), s.TextColor(p.Text),
+		).TooltipTruncated()
+		if table.numeric[col] {
+			cell.Style(s.Font("monospace"))
+		}
 	}).
+		HeaderCell(func(cell ui.Element, col int) {
+			title := table.header[col]
+			// MyGo's own, empty title sits before this one, so there is no gap.
+			cell.Label(title).Style(s.Padding(0, viewerTablePadding), s.Gap(0))
+			ui.Text(title).Style(
+				s.SingleLine(true), s.FontSize(theme.Caption), s.FontWeight(s.Semibold), s.TextColor(p.TextMuted),
+			).AccessHidden(true).TooltipTruncated()
+		}).
+		RowHeight(viewerTableRowHeight).
 		RowLabel(func(row previewTableRow) string { return "Row " + strconv.Itoa(row.index+1) }).
-		Label("Attachment table").
-		Key("attachment-viewer-table").
-		Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Of().Card))
+		Label("Attachment table")
+	tb.Rows.Style(s.Background(p.Card))
+	tb.Rows.RowStyle(s.Of(s.Background(p.Card), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider), s.Radius(0)))
+	tb.Key("attachment-viewer-table").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill))
 }
 
 var (
-	viewerPlainButton = s.Of(
-		s.Height(theme.Length(theme.ControlHeightSmall)), s.NoShrink(true), s.Padding(0, theme.SpaceS),
-		s.Radius(theme.RadiusPill), s.Background(s.Transparent), s.TextColor(theme.Of().Text),
-		s.Hover(s.Background(theme.Of().ListHover)),
-		s.Pressed(s.Background(theme.Of().Active)),
-		s.Disabled(s.Background(s.Transparent), s.TextColor(theme.Of().TextDisabled)),
-	)
 	viewerPrimaryButton = s.Of(
 		s.Background(theme.Of().Primary), s.TextColor(theme.Of().OnPrimary), s.BorderColor(theme.Of().Primary),
 		s.Hover(s.Background(theme.Of().PrimaryHover)),
@@ -519,41 +653,48 @@ var (
 	)
 )
 
-// viewerPill groups related controls on one rounded track.
-func viewerPill(key, label string, children func()) {
-	ui.Row().Key(key).Role(ui.RoleGroup).Label(label).
+// viewerFindButton is the 32 px circle with a hairline that finds in the source.
+func viewerFindButton(find func()) ui.Element {
+	p := theme.Of()
+	size := theme.Length(theme.ControlHeight)
+	return ui.ButtonBase().Key("attachment-viewer-find").
+		Label("Find (Ctrl+F)").
+		Tooltip("Find (Ctrl+F)").
 		Style(
-			s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Align(s.Center), s.Gap(theme.SpaceXXS),
-			s.Padding(0, theme.SpaceXXS), s.Radius(theme.RadiusPill),
-			s.BorderWidth(1), s.BorderColor(theme.Of().Divider), s.Background(theme.Of().Card),
+			s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(theme.RadiusPill),
+			s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Background(p.Card), s.TextColor(p.TextMuted),
+			s.Hover(s.Background(p.ListHover), s.TextColor(p.Text)),
+			s.Pressed(s.Background(p.Active)),
 		).
-		Children(children)
-}
-
-func viewerIconButton(key, label string, icon *ui.SVG) ui.Element {
-	size := theme.Length(theme.ControlHeightSmall)
-	return ui.ButtonBase().Key(key).
-		Label(label).
-		Tooltip(label).
-		Style(viewerPlainButton, s.Width(size), s.Padding(0), s.TextColor(theme.Of().TextMuted), s.Hover(s.TextColor(theme.Of().Text))).
+		OnClick(find).
 		Children(func() {
-			ui.Icon(icon).Style(s.FontSize(theme.Length(16)), s.Margin(0, s.AutoMargin))
+			ui.Icon(icons.Search).Style(s.FontSize(theme.IconS), s.Margin(0, s.AutoMargin))
 		})
 }
 
-func viewerButton(key, label string, icon *ui.SVG) ui.Element {
-	return ui.ButtonBase().Key(key).
+func viewerButton(key, label string, icon *ui.SVG, primary bool) ui.Element {
+	p := theme.Of()
+	glyph := p.TextMuted
+	if primary {
+		glyph = p.OnPrimary
+	}
+	btn := ui.ButtonBase().Key(key).
 		Label(label).
 		Style(
 			s.Height(theme.Length(theme.ControlHeight)), s.NoShrink(true), s.Padding(0, theme.SpaceM),
-			s.Gap(theme.SpaceXS), s.Align(s.Center), s.Radius(theme.RadiusControl),
-			s.BorderWidth(1), s.BorderColor(theme.Of().ControlBorder), s.Background(theme.Of().Card), s.TextColor(theme.Of().Text),
-			s.Hover(s.Background(theme.Of().ListHover)),
-			s.Pressed(s.Background(theme.Of().Active)),
-			s.Disabled(s.TextColor(theme.Of().TextDisabled)),
+			s.Gap(theme.SpaceS), s.Align(s.Center), s.Radius(theme.RadiusControl),
+			s.BorderWidth(1), s.BorderColor(p.HairlineStrong), s.Background(p.Card), s.TextColor(p.Text),
+			s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: p.ShadowAmbient}),
+			s.Hover(s.Background(p.ListHover)),
+			s.Pressed(s.Background(p.Active)),
+			s.Disabled(s.TextColor(p.TextDisabled)),
 		).
 		Children(func() {
-			ui.Icon(icon).Style(s.FontSize(theme.Length(16)))
-			ui.Text(label).Style(s.FontSize(theme.Body))
+			ui.Icon(icon).Style(s.FontSize(theme.IconS), s.TextColor(glyph))
+			ui.Text(label).Style(s.FontSize(theme.Body), s.FontWeight(s.Medium))
 		})
+	if primary {
+		btn.Style(viewerPrimaryButton)
+	}
+	return btn
 }

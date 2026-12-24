@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -121,9 +122,13 @@ type recipientApp struct {
 	to, other string
 	selection func() (start, end int)
 	multi     bool
+	inline    bool
 	disabled  bool
 	autoFocus bool
 	list      []RecipientSuggestion
+	// valid overrides which addresses are worth a chip.
+	valid func(string) bool
+	input *ui.TextInputElement
 }
 
 func (a *recipientApp) view() {
@@ -138,12 +143,22 @@ func (a *recipientApp) view() {
 			Value:       to,
 			Suggestions: Fixed(a.list),
 			Multi:       a.multi,
+			Inline:      a.inline,
+			Valid:       a.validAddress,
 			Disabled:    following(&a.revision, func() bool { return a.disabled }),
 			AutoFocus:   a.autoFocus,
 		})
 		a.selection = input.TextSelection
+		a.input = input
 		ui.TextInput(other).Key("other").Label("Subject")
 	})
+}
+
+func (a *recipientApp) validAddress(address string) bool {
+	if a.valid != nil {
+		return a.valid(address)
+	}
+	return !strings.Contains(address, "bad")
 }
 
 func (a *recipientApp) caretAt(pos int) bool {

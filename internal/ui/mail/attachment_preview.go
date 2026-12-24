@@ -10,6 +10,7 @@ import (
 	_ "image/png"
 	"io"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -40,6 +41,8 @@ type decodedPreview struct {
 type previewTable struct {
 	header []string
 	rows   []previewTableRow
+	// numeric marks the columns whose every filled cell is a plain number.
+	numeric []bool
 }
 
 type previewTableRow struct {
@@ -115,7 +118,35 @@ func parsePreviewTable(text string, separator rune) *previewTable {
 	for i, record := range records[1:] {
 		table.rows = append(table.rows, previewTableRow{index: i, cells: padRecord(record, width)})
 	}
+	table.numeric = numericColumns(table.rows, width)
 	return table
+}
+
+// plainNumber is an optional sign, digits that may hold commas, and an
+// optional decimal part. The cell keeps its text as the file has it.
+var plainNumber = regexp.MustCompile(`^[+-]?[0-9][0-9,]*(\.[0-9]+)?$`)
+
+// numericColumns marks the columns with at least one filled cell where all
+// the filled cells are plain numbers.
+func numericColumns(rows []previewTableRow, width int) []bool {
+	numeric := make([]bool, width)
+	for col := range numeric {
+		filled := false
+		numeric[col] = true
+		for _, row := range rows {
+			cell := strings.TrimSpace(row.cells[col])
+			if cell == "" {
+				continue
+			}
+			filled = true
+			if !plainNumber.MatchString(cell) {
+				numeric[col] = false
+				break
+			}
+		}
+		numeric[col] = numeric[col] && filled
+	}
+	return numeric
 }
 
 func padRecord(record []string, width int) []string {

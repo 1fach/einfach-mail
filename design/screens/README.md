@@ -8,7 +8,8 @@ a screen of its own.
 
 - `mail.elyx`: `mailWorkspace`, `mailWorkspaceCollapsed` (sidebar hidden,
   wider reading pane), `mailComposerInline` (composer in the reading pane's
-  slot), `composeWindow` (the composer popped out into a 960×760 window),
+  slot), `mailComposerBcc` (the same composer with its Bcc row open),
+  `composeWindow` (the composer popped out into a 960×760 window),
   `mailLinkHover` (a body link's destination previewed in a frosted pill at
   the pane's bottom-left) and `mailLinksOpen` (the `Links` popover open after
   a click, with a long URL's row hovered and no status pill) and

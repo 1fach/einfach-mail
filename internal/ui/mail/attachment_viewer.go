@@ -75,7 +75,11 @@ func newShownPreview(decoded decodedPreview, name string) *shownPreview {
 	if decoded.kind != domainmail.PreviewImage {
 		buf := editor.NewBuffer(decoded.text)
 		buf.SetLanguage(editor.LanguageFor(name))
-		shown.source = &editor.State{Buffer: buf, ReadOnly: true, Label: "Attachment source"}
+		shown.source = &editor.State{
+			Buffer: buf, ReadOnly: true, Label: "Attachment source",
+			// Nothing here is edited, so no line stands out and no guide draws.
+			NoActiveLine: true, NoIndentGuides: true,
+		}
 	}
 	// A table that did not parse has only its source to show.
 	shown.showSource = decoded.kind == domainmail.PreviewTable && decoded.table == nil
@@ -169,11 +173,15 @@ func unsupportedNote(att domainmail.Attachment) string {
 	return "This file isn't previewed in the app."
 }
 
-// attachmentTypeLabel is the upper-case extension, such as PDF, or "". It
-// reads the sanitized name, as PreviewKindFor does, so a trailing dot or space
-// doesn't hide the extension.
+// attachmentTypeLabel is the upper-case extension, such as PDF, or "". Markdown
+// is spelled out. It reads the sanitized name, as PreviewKindFor does, so a
+// trailing dot or space doesn't hide the extension.
 func attachmentTypeLabel(name string) string {
-	return strings.ToUpper(strings.TrimPrefix(path.Ext(domainmail.SanitizeAttachmentName(name)), "."))
+	ext := strings.ToUpper(strings.TrimPrefix(path.Ext(domainmail.SanitizeAttachmentName(name)), "."))
+	if ext == "MD" || ext == "MARKDOWN" {
+		return "Markdown"
+	}
+	return ext
 }
 
 func (v *View) startViewerFetch(pane *readerPane, att domainmail.Attachment) {

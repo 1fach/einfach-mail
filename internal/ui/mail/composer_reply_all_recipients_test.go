@@ -62,8 +62,9 @@ func TestReplyAllComposerShowsTheRecipientsThatWillBeSent(t *testing.T) {
 	if !tt.HasText("Cc: dave@example.test") {
 		t.Errorf("missing computed Cc; texts=%q", tt.Texts())
 	}
+	// The From row names the account itself, so only the recipient lines are checked for it.
 	for _, leaked := range []string{"bob@example.test", "ada@example.test"} {
-		if containsText(tt, leaked) {
+		if containsRecipientLine(tt, leaked) {
 			t.Errorf("composer shows %q although Reply-To replaces From and self is excluded; texts=%q", leaked, tt.Texts())
 		}
 	}
@@ -185,4 +186,15 @@ func TestForwardComposerWarnsOnlyWhenAttachmentsAreNotCarried(t *testing.T) {
 			}
 		})
 	}
+}
+
+// containsRecipientLine reports whether a To or Cc line of the composer shows
+// text.
+func containsRecipientLine(tt *ui.Tester, text string) bool {
+	for _, shown := range tt.Texts() {
+		if (strings.HasPrefix(shown, "To: ") || strings.HasPrefix(shown, "Cc: ")) && strings.Contains(shown, text) {
+			return true
+		}
+	}
+	return false
 }
