@@ -25,7 +25,9 @@ type fakeProvider struct {
 	savedID        *domainshared.AccountID
 	savedIDErr     error
 
-	connectErr         error
+	connectErr error
+	// discoveryGate holds every Autodiscover until it closes.
+	discoveryGate      chan struct{}
 	connectGate        chan struct{}
 	connectStarted     chan struct{}
 	commitGate         chan struct{}
@@ -153,9 +155,19 @@ func (f *fakeProvider) ConnectAccount(
 }
 
 func (f *fakeProvider) DiscoverExchangeEwsEndpoint(
-	_ context.Context,
+	ctx context.Context,
 	request appaccount.ExchangeEwsDiscoveryRequest,
 ) (appaccount.ExchangeEwsDiscoveryResult, error) {
+	f.mu.Lock()
+	gate := f.discoveryGate
+	f.mu.Unlock()
+	if gate != nil && request.Action() != appaccount.DiscoveryCancel {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return appaccount.ExchangeEwsDiscoveryResult{}, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.discoveryCalls = append(f.discoveryCalls, request)

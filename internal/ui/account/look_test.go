@@ -211,3 +211,58 @@ func TestWhatSigningInAsksForSitsUnderTheMicrosoft365CardAboveExchange(t *testin
 		}
 	})
 }
+
+func disabledButton(t *testing.T, tt *ui.Tester, name string) bool {
+	t.Helper()
+	info, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok {
+		t.Fatalf("no %q button: %q", name, tt.Texts())
+	}
+	return info.Disabled
+}
+
+func TestSignOutAndReviewWaitWhileTheWorkspaceOpens(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+	limited := domainaccount.NewCapabilities(
+		domainaccount.MailCapabilities{}, domainaccount.FullCalendarCapabilities()).WithWritePermissionReview()
+	acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, limited)
+	view := NewView(Options{Services: Services{
+		Workflow: appaccount.NewAccountWorkflow(&fakeProvider{restoreAccount: &acc}), SessionFactory: &fakeRemover{},
+	}})
+	tt := newTester(t, renderAccount(view), 1000, 800)
+	waitUntil(t, tt, func() bool { return view.Status().Kind == StatusConnected }, "restored account")
+	for _, name := range []string{"Sign out", "Review sign-in permissions"} {
+		if disabledButton(t, tt, name) {
+			t.Errorf("%q is disabled with nothing running", name)
+		}
+	}
+	view.SetWorkspaceOpening(true)
+	tt.Frame()
+	for _, name := range []string{"Sign out", "Review sign-in permissions"} {
+		if !disabledButton(t, tt, name) {
+			t.Errorf("%q can be pressed while the workspace opens", name)
+		}
+	}
+}
+
+func TestSigningInWaitsWhileExchangeLooksForItsServer(t *testing.T) {
+	provider := &fakeProvider{discoveryGate: make(chan struct{})}
+	view, tt := exchangeFormWithSecret(t, provider)
+	typeInto(t, tt, "Mailbox address", "ada@example.test")
+	if disabledButton(t, tt, "Sign in to Microsoft 365") || disabledButton(t, tt, "Connect") {
+		t.Fatal("a control is disabled before anything runs")
+	}
+	if err := tt.Click("Connect"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, func() bool { return view.busy }, "Autodiscover is running")
+	tt.Frame()
+	if !disabledButton(t, tt, "Sign in to Microsoft 365") {
+		t.Error("Microsoft 365 sign-in can start while Exchange looks for its server")
+	}
+	if !disabledButton(t, tt, "Connecting…") {
+		t.Error("Connect can be pressed again while Exchange looks for its server")
+	}
+	close(provider.discoveryGate)
+}
