@@ -23,6 +23,8 @@ const (
 	// viewerProseWidth is the width of the page a Markdown document is drawn on.
 	viewerProseWidth float32 = 680
 	viewerProseSize  float32 = 15
+	// viewerTableHeadHeight is the height MyGo gives a table's header row.
+	viewerTableHeadHeight float32 = 32
 	// viewerTableRowHeight is the height of the header and of each row of a table.
 	viewerTableRowHeight float32 = 36
 )
@@ -565,12 +567,22 @@ func (v *View) buildMarkdownPreview(pane *readerPane, sp *shownPreview) {
 }
 
 // buildTablePreview draws a table on the card. MyGo draws the header row at 32
-// high with a 14 px semibold title and a grip between its columns, so those
-// stay as MyGo has them.
+// high with a 14 px semibold title, a grip between its columns and a strong
+// line under it, and it gives the header no fill. The sunken fill and the
+// hairline are drawn behind and over the table, at the header's height.
 func buildTablePreview(table *previewTable) {
 	p := theme.Of()
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Background(p.Card)).Children(func() {
+		ui.Box().Key("attachment-viewer-table-head").Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(viewerTableHeadHeight), s.Background(p.Muted),
+		)
 		buildTable(table)
+		// The hairline is translucent, so the card goes under it to hide MyGo's line.
+		for _, fill := range []s.Color{p.Card, p.Divider} {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Top(viewerTableHeadHeight), s.Left(0), s.Right(0), s.Height(1), s.Background(fill),
+			)
+		}
 	})
 }
 
@@ -589,13 +601,11 @@ func buildTable(table *previewTable) {
 			cell.Style(s.Font("monospace"))
 		}
 	}).
-		HeaderCell(func(cell ui.Element, _ int) {
-			cell.Style(s.Background(p.Muted))
-		}).
 		RowHeight(viewerTableRowHeight).
 		RowLabel(func(row previewTableRow) string { return "Row " + strconv.Itoa(row.index+1) }).
 		Label("Attachment table")
-	tb.Rows.RowStyle(s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider), s.Radius(0)))
+	tb.Rows.Style(s.Background(p.Card))
+	tb.Rows.RowStyle(s.Of(s.Background(p.Card), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.Divider), s.Radius(0)))
 	tb.Key("attachment-viewer-table").Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill))
 }
 
