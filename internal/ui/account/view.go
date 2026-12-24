@@ -457,21 +457,39 @@ func (v *View) buildEwsFormNotice(f *EwsFormState) {
 	})
 }
 
+// discoveryRuns is the question before Autodiscover contacts another
+// destination. The destination is strong so a lookalike stands out.
+func discoveryRuns(conf *appaccount.ExchangeEwsDiscoveryConfirmation) []components.Run {
+	mailbox, destination := conf.MailboxAddress(), conf.Destination()
+	if conf.SendsCredentials() {
+		return []components.Run{
+			components.Plain("Allow Autodiscover to contact "), components.Strong(destination),
+			components.Plain(" with " + mailbox + " and your sign-in credentials if requested?"),
+		}
+	}
+	return []components.Run{
+		components.Plain("Send " + mailbox + " to "), components.Strong(destination),
+		components.Plain(" to continue Autodiscover?"),
+	}
+}
+
+// endpointRuns is the question before connecting to an endpoint on an unapproved
+// origin. The endpoint is strong so a lookalike stands out.
+func endpointRuns(endpoint, mailbox string, scheme appaccount.EwsAuthScheme) []components.Run {
+	lead := []components.Run{components.Plain("Allow Einfach Mail to connect to "), components.Strong(endpoint)}
+	if scheme == appaccount.EwsAuthBearer {
+		return append(lead, components.Plain(" for "+mailbox+"?"))
+	}
+	return append(lead, components.Plain(" with "+mailbox+" and your sign-in credentials?"))
+}
+
 // buildDiscoveryConfirmationDialog asks before Autodiscover contacts another
 // destination. Escape or a press outside declines.
 func (v *View) buildDiscoveryConfirmationDialog() {
 	ui.DialogFor(v.destinationPrompt, func(conf *appaccount.ExchangeEwsDiscoveryConfirmation, panel ui.Element) {
 		panel.Key("ews-autodiscover-modal")
 		dialogHeading("Confirm Autodiscover destination")
-		prompt := fmt.Sprintf("Send %s to %s to continue Autodiscover?", conf.MailboxAddress(), conf.Destination())
-		if conf.SendsCredentials() {
-			prompt = fmt.Sprintf(
-				"Allow Autodiscover to contact %s with %s and your sign-in credentials if requested?",
-				conf.Destination(),
-				conf.MailboxAddress(),
-			)
-		}
-		ui.Text(prompt)
+		components.Sentence(discoveryRuns(conf)...)
 		dialogButtons(func() {
 			ui.Button("Cancel").Key("cancel-ews-discovery").
 				OnClick(v.CancelEwsDiscovery)
@@ -496,11 +514,7 @@ func (v *View) buildEndpointConfirmationDialog() {
 		panel.Key("ews-endpoint-confirm-modal")
 		dialogHeading("Confirm Exchange Server endpoint")
 		mailbox := strings.TrimSpace(f.MailboxAddress)
-		prompt := fmt.Sprintf("Allow Einfach Mail to connect to %s with %s and your sign-in credentials?", endpoint, mailbox)
-		if f.AuthScheme == appaccount.EwsAuthBearer {
-			prompt = fmt.Sprintf("Allow Einfach Mail to connect to %s for %s?", endpoint, mailbox)
-		}
-		ui.Text(prompt)
+		components.Sentence(endpointRuns(endpoint, mailbox, f.AuthScheme)...)
 		dialogButtons(func() {
 			ui.Button("Cancel").Key("cancel-ews-endpoint-confirm").
 				AutoFocus().

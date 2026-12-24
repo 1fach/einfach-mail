@@ -8,6 +8,7 @@ import (
 
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
+	"einfach-mail/internal/ui/components"
 )
 
 const endpointConfirmTitle = "Confirm Exchange Server endpoint"
@@ -298,5 +299,55 @@ func TestEwsConnectClearsAStaleDiscoveryFailure(t *testing.T) {
 
 	if view.ewsForm.DiscoveryStatus != DiscoveryIdle || view.ewsForm.DiscoveryError != "" {
 		t.Fatalf("a manual connect kept the old discovery failure: status %v error %q", view.ewsForm.DiscoveryStatus, view.ewsForm.DiscoveryError)
+	}
+}
+
+func TestTheApprovalQuestionsSetOnlyTheHostInSemibold(t *testing.T) {
+	text := func(runs []components.Run) (whole string, strong []string) {
+		for _, r := range runs {
+			whole += r.Text
+			if r.Strong {
+				strong = append(strong, r.Text)
+			}
+		}
+		return whole, strong
+	}
+	withoutCredentials := appaccount.NewExchangeEwsDiscoveryConfirmation(1, "ada@example.test", "https://autodiscover.example.test")
+	withCredentials := withoutCredentials.WithSendsCredentials(true)
+	for name, tc := range map[string]struct {
+		runs      []components.Run
+		sentence  string
+		strongRun string
+	}{
+		"endpoint with credentials": {
+			endpointRuns("https://mail.example.test/EWS/Exchange.asmx", "ada@example.test", appaccount.EwsAuthBasic),
+			"Allow Einfach Mail to connect to https://mail.example.test/EWS/Exchange.asmx with ada@example.test and your sign-in credentials?",
+			"https://mail.example.test/EWS/Exchange.asmx",
+		},
+		"endpoint with Bearer": {
+			endpointRuns("https://mail.example.test/EWS/Exchange.asmx", "ada@example.test", appaccount.EwsAuthBearer),
+			"Allow Einfach Mail to connect to https://mail.example.test/EWS/Exchange.asmx for ada@example.test?",
+			"https://mail.example.test/EWS/Exchange.asmx",
+		},
+		"autodiscover with credentials": {
+			discoveryRuns(&withCredentials),
+			"Allow Autodiscover to contact https://autodiscover.example.test with ada@example.test and your sign-in credentials if requested?",
+			"https://autodiscover.example.test",
+		},
+		"autodiscover without credentials": {
+			discoveryRuns(&withoutCredentials),
+			"Send ada@example.test to https://autodiscover.example.test to continue Autodiscover?",
+			"https://autodiscover.example.test",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			whole, strong := text(tc.runs)
+			if whole != tc.sentence {
+				t.Errorf("sentence = %q, want %q", whole, tc.sentence)
+			}
+			if len(strong) != 1 || strong[0] != tc.strongRun {
+				t.Errorf("strong runs = %q, want only %q", strong, tc.strongRun)
+			}
+		})
 	}
 }
