@@ -3,6 +3,7 @@ import "design/tokens/lengths.elyx" as metrics
 import "design/tokens/typography.elyx" as typo
 import "design/components/button.elyx" as buttons
 import "design/components/controls.elyx" as controls
+import "internal/ui/icons/assets/x.svg" as removeGlyph
 import "design/assets/icons/open-external.svg" as popOutGlyph
 import "internal/ui/icons/assets/paperclip.svg" as attachGlyph
 import "internal/ui/icons/assets/paper-plane-tilt.svg" as sendGlyph
@@ -119,8 +120,8 @@ export composerPane = frame {
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [marcusAvatar, marcusName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [marcusAvatar, marcusName, marcusRemove],
 
       marcusAvatar = frame : controls.avatar {
         width: 22px,
@@ -137,6 +138,21 @@ export composerPane = frame {
         font-size: 13,
         font-style: "Medium"
       }
+
+      marcusRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: marcusRemoveGlyph,
+
+        marcusRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
+      }
     }
 
     elenaRecipient = frame {
@@ -145,8 +161,8 @@ export composerPane = frame {
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [elenaAvatar, elenaName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [elenaAvatar, elenaName, elenaRemove],
 
       elenaAvatar = frame : controls.violetAvatar {
         width: 22px,
@@ -162,6 +178,21 @@ export composerPane = frame {
         contents: "Elena Rostova",
         font-size: 13,
         font-style: "Medium"
+      }
+
+      elenaRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: elenaRemoveGlyph,
+
+        elenaRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
       }
     }
   }
@@ -191,8 +222,8 @@ export composerPane = frame {
         fill: palette.colors.surface-card,
         border: palette.colors.hairline,
         corner-radius: metrics.lengths.radius-pill,
-        padding: [0px, 10px, 0px, 3px],
-        children: [samiraAvatar, samiraName],
+        padding: [0px, 4px, 0px, 3px],
+        children: [samiraAvatar, samiraName, samiraRemove],
 
         samiraAvatar = frame : controls.amberAvatar {
           width: 22px,
@@ -208,6 +239,21 @@ export composerPane = frame {
           contents: "Samira Patel",
           font-size: 13,
           font-style: "Medium"
+        }
+
+        samiraRemove = frame {
+          width: 20px,
+          height: 20px,
+          layout: {stack: {justify-content: .center, align-items: .center}},
+          corner-radius: metrics.lengths.radius-pill,
+          children: samiraRemoveGlyph,
+
+          samiraRemoveGlyph = asset {
+            width: 14px,
+            height: 14px,
+            fill: palette.colors.text-subtle,
+            contents: removeGlyph
+          }
         }
       }
     }
@@ -250,8 +296,8 @@ export composerPane = frame {
       fill: palette.colors.surface-card,
       border: palette.colors.hairline,
       corner-radius: metrics.lengths.radius-pill,
-      padding: [0px, 10px, 0px, 3px],
-      children: [priyaAvatar, priyaName],
+      padding: [0px, 4px, 0px, 3px],
+      children: [priyaAvatar, priyaName, priyaRemove],
 
       priyaAvatar = frame : controls.tealAvatar {
         width: 22px,
@@ -268,6 +314,21 @@ export composerPane = frame {
         contents: "Priya Nair",
         font-size: 13,
         font-style: "Medium"
+      }
+
+      priyaRemove = frame {
+        width: 20px,
+        height: 20px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        corner-radius: metrics.lengths.radius-pill,
+        children: priyaRemoveGlyph,
+
+        priyaRemoveGlyph = asset {
+          width: 14px,
+          height: 14px,
+          fill: palette.colors.text-subtle,
+          contents: removeGlyph
+        }
       }
     }
   }
