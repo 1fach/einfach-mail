@@ -539,7 +539,9 @@ func charsetMeta(n *nethtml.Node) bool {
 
 // flow reads the blocks of the body or a blockquote. Text between them may only
 // be whitespace. Two neighbouring lists of one kind, pres or blockquotes are
-// refused, because the editor would join them into one.
+// refused, because the editor would join them into one. A list that follows
+// another list and opens with a skipped level is refused too, because the
+// writer would nest it in the list before.
 func (p *richParser) flow(n *nethtml.Node, quotes, depth int) bool {
 	if depth > maxRichHTMLDepth {
 		return false
@@ -555,6 +557,7 @@ func (p *richParser) flow(n *nethtml.Node, quotes, depth int) bool {
 		if c.DataAtom == previous && joinsNeighbour(c.DataAtom) {
 			return false
 		}
+		afterList := previous == atom.Ul || previous == atom.Ol
 		previous = c.DataAtom
 		ok := false
 		switch c.DataAtom {
@@ -563,7 +566,8 @@ func (p *richParser) flow(n *nethtml.Node, quotes, depth int) bool {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 			ok = p.textBlock(c, RichHeading, int(c.Data[1]-'0'), quotes, depth+1)
 		case atom.Ul, atom.Ol:
-			ok = p.list(c, 0, quotes, depth+1)
+			skipped, listOK := p.list(c, 0, quotes, depth+1)
+			ok = listOK && !(skipped && afterList)
 		case atom.Pre:
 			ok = p.code(c, quotes, depth+1)
 		case atom.Blockquote:
@@ -592,10 +596,11 @@ func (p *richParser) textBlock(n *nethtml.Node, block RichBlock, level, quotes, 
 
 // list reads a ul or ol whose children are li elements. An li holds its own
 // line first, then the lists nested in it. An li with no line of its own but a
-// nested list is a level the editor skipped, and adds no paragraph.
-func (p *richParser) list(n *nethtml.Node, indent, quotes, depth int) bool {
+// nested list is a level the editor skipped, and adds no paragraph. skipped
+// reports that the list opens with such a level.
+func (p *richParser) list(n *nethtml.Node, indent, quotes, depth int) (skipped, ok bool) {
 	if indent > MaxRichListIndent || depth > maxRichHTMLDepth {
-		return false
+		return false, false
 	}
 	block := RichBullet
 	if n.DataAtom == atom.Ol {
@@ -607,7 +612,7 @@ func (p *richParser) list(n *nethtml.Node, indent, quotes, depth int) bool {
 			continue
 		}
 		if !isElement(li, atom.Li) || len(li.Attr) > 0 {
-			return false
+			return false, false
 		}
 		items++
 		nested := li.FirstChild
@@ -617,23 +622,26 @@ func (p *richParser) list(n *nethtml.Node, indent, quotes, depth int) bool {
 		runs, shown, ok := inlineRuns(li.FirstChild, nested, depth+1)
 		switch {
 		case !ok:
-			return false
+			return false, false
 		case shown:
 			p.paragraphs = append(p.paragraphs, RichParagraph{Block: block, Level: indent, QuoteDepth: quotes, Runs: runs})
 		case items > 1 || nested == nil || nested.DataAtom != n.DataAtom:
 			// The writer opens a skipped level only as the first item of a new
 			// list, with the tag of the item under it.
-			return false
+			return false, false
+		default:
+			skipped = true
 		}
 		if !p.nestedLists(nested, indent+1, quotes, depth+2) {
-			return false
+			return false, false
 		}
 	}
-	return items > 0
+	return skipped, items > 0
 }
 
 // nestedLists reads the lists that end an li, from first on. Only lists may
-// follow the item's line, and two neighbours of one kind are refused.
+// follow the item's line. Two neighbours of one kind are refused, and so is a
+// list after another that opens with a skipped level, as in flow.
 func (p *richParser) nestedLists(first *nethtml.Node, indent, quotes, depth int) bool {
 	var previous atom.Atom
 	for c := first; c != nil; c = c.NextSibling {
@@ -643,8 +651,9 @@ func (p *richParser) nestedLists(first *nethtml.Node, indent, quotes, depth int)
 		if (!isElement(c, atom.Ul) && !isElement(c, atom.Ol)) || len(c.Attr) > 0 || c.DataAtom == previous {
 			return false
 		}
+		afterList := previous != 0
 		previous = c.DataAtom
-		if !p.list(c, indent, quotes, depth) {
+		if skipped, ok := p.list(c, indent, quotes, depth); !ok || (skipped && afterList) {
 			return false
 		}
 	}

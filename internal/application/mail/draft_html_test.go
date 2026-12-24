@@ -290,21 +290,25 @@ func TestParseRichDraftHTMLRefusesWhatTheEditorCannotShow(t *testing.T) {
 		"adjacent code blocks":            `<pre>a</pre><pre>b</pre>`,
 		"a skipped level later on":        `<ul><li>a</li><li><ul><li>b</li></ul></li></ul>`,
 		"a skipped level of another kind": `<ol><li><ul><li>b</li></ul></li></ol>`,
-		"markup in code":                  `<pre><code>a<b>b</b></code></pre>`,
-		"code with a language":            `<pre><code class="language-go">x</code></pre>`,
-		"text beside code":                `<pre>a<code>b</code></pre>`,
-		"line break attribute":            `<p>a<br class="x">b</p>`,
-		"control character":               `<p>a&#1;b</p>`,
-		"object replacement":              `<p>a&#xFFFC;b</p>`,
-		"list too deep":                   strings.Repeat("<ul><li>", appmail.MaxRichListIndent+2) + "x",
-		"quote too deep":                  strings.Repeat("<blockquote>", appmail.MaxRichQuoteDepth+1) + "<p>x</p>",
-		"inline nesting too deep":         "<p>" + strings.Repeat("<b>", 70) + "x</p>",
-		"too large":                       "<p>" + strings.Repeat("x", domainmail.MaxOutgoingHTMLBytes) + "</p>",
-		"invalid UTF-8":                   "<p>a\xffb</p>",
-		"mathml":                          `<p><math><mi>x</mi></math></p>`,
-		"form":                            `<form><p>x</p></form>`,
-		"meta in the body":                `<p>x</p><meta charset="utf-8">`,
-		"outlook paragraph":               graph(`<div class="elementToProof" style="font-family: Aptos; font-size: 12pt; color: rgb(0, 0, 0);">Hello</div>`),
+		// Each would be saved nested in the list before it (audit of #760, B2).
+		"skipped level after a list":        `<ul><li>a</li></ul><ol><li><ol><li>b</li></ol></li><li>c</li></ol>`,
+		"skipped bullets after numbers":     `<ol><li>one</li></ol><ul><li><ul><li>two</li></ul></li></ul>`,
+		"skipped level after a nested list": `<ul><li>a<ol><li>b</li></ol><ul><li><ul><li>c</li></ul></li></ul></li></ul>`,
+		"markup in code":                    `<pre><code>a<b>b</b></code></pre>`,
+		"code with a language":              `<pre><code class="language-go">x</code></pre>`,
+		"text beside code":                  `<pre>a<code>b</code></pre>`,
+		"line break attribute":              `<p>a<br class="x">b</p>`,
+		"control character":                 `<p>a&#1;b</p>`,
+		"object replacement":                `<p>a&#xFFFC;b</p>`,
+		"list too deep":                     strings.Repeat("<ul><li>", appmail.MaxRichListIndent+2) + "x",
+		"quote too deep":                    strings.Repeat("<blockquote>", appmail.MaxRichQuoteDepth+1) + "<p>x</p>",
+		"inline nesting too deep":           "<p>" + strings.Repeat("<b>", 70) + "x</p>",
+		"too large":                         "<p>" + strings.Repeat("x", domainmail.MaxOutgoingHTMLBytes) + "</p>",
+		"invalid UTF-8":                     "<p>a\xffb</p>",
+		"mathml":                            `<p><math><mi>x</mi></math></p>`,
+		"form":                              `<form><p>x</p></form>`,
+		"meta in the body":                  `<p>x</p><meta charset="utf-8">`,
+		"outlook paragraph":                 graph(`<div class="elementToProof" style="font-family: Aptos; font-size: 12pt; color: rgb(0, 0, 0);">Hello</div>`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -385,11 +389,15 @@ func FuzzRichDraftRoundTrip(f *testing.F) {
 }
 
 // FuzzParseRichDraftHTML feeds the parser arbitrary HTML. Whatever it accepts
-// must write back to HTML that reads the same.
+// must write back to HTML that reads the same, and that a browser shows as it
+// shows the raw document (renderedDocument, which shares no code with the
+// parser).
 func FuzzParseRichDraftHTML(f *testing.F) {
 	for _, seed := range []string{
 		`<p>a <b>b</b></p>`, `<ul><li>a<ul><li>b</li></ul></li></ul>`, `<blockquote><pre><code>x</code></pre></blockquote>`,
 		`<p>x<br><br></p>`, `<p><a href="mailto:a@example.test">m</a></p>`, `<ol><li><ol><li>x</li></ol></li><li>y</li></ol>`,
+		`<ul><li>a</li></ul><ol><li><ol><li>b</li></ol></li><li>c</li></ol>`, `<ol><li>one</li></ol><ul><li><ul><li>two</li></ul></li></ul>`,
+		`<ul><li>a<ol><li>b</li></ol><ul><li><ul><li>c</li></ul></li></ul></li></ul>`, `<p> a&nbsp; <i>b </i> <br></p><h2>c</h2>`,
 	} {
 		f.Add(seed)
 	}
@@ -405,6 +413,17 @@ func FuzzParseRichDraftHTML(f *testing.F) {
 		again, err := appmail.ParseRichDraftHTML(written.HTML())
 		if err != nil || !reflect.DeepEqual(again, paragraphs) {
 			t.Fatalf("accepted %q as %#v, which writes %q and reads back as %#v, %v", raw, paragraphs, written.HTML(), again, err)
+		}
+		shown, err := renderedDocument(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := renderedDocument(written.HTML())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(shown, saved) {
+			t.Fatalf("accepted %q, but saving it as %q changes what shows:\n raw   %q\n saved %q", raw, written.HTML(), shown, saved)
 		}
 	})
 }
