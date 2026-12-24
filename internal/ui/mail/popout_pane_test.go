@@ -103,8 +103,8 @@ func TestLeavingTheReaderWindowMidSaveKeepsNavigationBlockedOnlyUntilTheSaveEnds
 			if detail := h.view.mainReader.detail; detail.attachSaveActive || detail.attachSaveID != "" {
 				t.Fatalf("the docked message kept its save lock: active=%v id=%q", detail.attachSaveActive, detail.attachSaveID)
 			}
-			if save, ok := h.tt.AccessByRole(ui.RoleButton, "Save…"); !ok || save.Disabled {
-				t.Errorf("the docked message's Save… = %+v (found %v), want it enabled", save, ok)
+			if save, ok := attachmentMenuItem(t, h.tt, "report.pdf", "Save as…"); !ok || save.Disabled {
+				t.Errorf("the docked message's Save as… = %+v (found %v), want it enabled", save, ok)
 			}
 		})
 	}
@@ -370,8 +370,8 @@ func TestPoppingOutDuringAMainWindowSaveLeavesTheReaderWindowUnlocked(t *testing
 	}
 	wt := p.w.tester()
 	wt.Frame()
-	if save, ok := wt.AccessByRole(ui.RoleButton, "Save…"); !ok || save.Disabled {
-		t.Errorf("the reader window's Save… = %+v (found %v), want it enabled", save, ok)
+	if save, ok := attachmentMenuItem(t, wt, "report.pdf", "Save as…"); !ok || save.Disabled {
+		t.Errorf("the reader window's Save as… = %+v (found %v), want it enabled", save, ok)
 	}
 	close(p.gate)
 	waitMailUntil(t, p.h.tt, func() bool { return p.h.view.CanNavigateAway() }, "the save to end")

@@ -10,6 +10,7 @@ import (
 	appshared "einfach-mail/internal/application/shared"
 	domainmail "einfach-mail/internal/domain/mail"
 	"einfach-mail/internal/ui/components"
+	"einfach-mail/internal/ui/icons"
 	"einfach-mail/internal/ui/theme"
 )
 
@@ -162,6 +163,7 @@ func (v *View) emptyFolderFeedback() (components.InfoBarSpec, bool) {
 		AccessibleLabel: n.message,
 	}
 	if n.canReview {
+		spec.Icon = icons.ShieldWarning
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}

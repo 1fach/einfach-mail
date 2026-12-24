@@ -55,7 +55,6 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 	}
 
 	ui.Column().Key("mail-content").Style(paneStyle).Children(func() {
-		v.buildTopFeedbackBanners(clock)
 		ui.Column().Key("mail-panes-host").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			switchOn(v, layout, func(layout paneLayout) { v.buildPanes(layout, clock) })
 		})
@@ -146,6 +145,7 @@ func (v *View) folderReadNotice() (components.InfoBarSpec, bool) {
 		AccessibleLabel: v.folderRead.message,
 	}
 	if errors.Is(v.folderRead.err, appshared.ErrAccessDenied) && v.canReviewMailWritePermission() {
+		spec.Icon = icons.ShieldWarning
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
@@ -168,6 +168,7 @@ func (v *View) folderFeedbackNotice() (components.InfoBarSpec, bool) {
 		AccessibleLabel: v.folderFeedbackMsg,
 	}
 	if v.folderFeedbackPerm {
+		spec.Icon = icons.ShieldWarning
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = v.requestMailWritePermission
 	}
@@ -178,7 +179,7 @@ func (v *View) buildPanes(layout paneLayout, clock func() components.LocalClock)
 	switch layout {
 	case layoutSplit:
 		ui.Split(v.listWidth, func() {
-			v.buildMessageListPane(clock)
+			v.buildMessageListPane(clock, false)
 		}, func() {
 			v.buildReadingSlot(clock, false)
 		}).
@@ -194,9 +195,9 @@ func (v *View) buildPanes(layout paneLayout, clock func() components.LocalClock)
 			Key("mail-split").
 			Style(s.Width(s.Fill), s.Height(s.Fill))
 	case layoutComposer:
-		v.buildComposerPane(true)
+		v.buildComposerSlot(clock, true)
 	case layoutList:
-		v.buildMessageListPane(clock)
+		v.buildMessageListPane(clock, true)
 	case layoutReader:
 		v.buildCompactReader(clock)
 	}
@@ -252,33 +253,46 @@ func (v *View) buildReadingSlot(clock func() components.LocalClock, compact bool
 	switchOn(v, v.readingSlot, func(slot readingSlot) {
 		switch slot {
 		case slotComposer:
-			v.buildComposerPane(compact)
+			v.buildComposerSlot(clock, compact)
 		case slotReaderPopped:
-			v.buildReadingPlaceholder(readerPoppedPlaceholder)
+			v.buildReadingPlaceholder(readerPoppedPlaceholder, clock)
 		case slotComposerPopped:
-			v.buildReadingPlaceholder(composerPoppedPlaceholder)
+			v.buildReadingPlaceholder(composerPoppedPlaceholder, clock)
 		default:
 			v.buildMessageReaderPane(v.mainReader, clock, compact)
 		}
 	})
 }
 
+const placeholderGlyphSize = 24
+
 const (
 	readerPoppedPlaceholder   = "Open in its own window"
 	composerPoppedPlaceholder = "Draft open in its own window"
 )
 
-func (v *View) buildReadingPlaceholder(text string) {
+// buildComposerSlot keeps the feedback banners above the inline composer, which
+// builds its own layout.
+func (v *View) buildComposerSlot(clock func() components.LocalClock, compact bool) {
+	ui.Column().Key("mail-composer-slot").Style(paneStyle).Children(func() {
+		v.buildTopFeedbackBanners(clock)
+		v.buildComposerPane(compact)
+	})
+}
+
+func (v *View) buildReadingPlaceholder(text string, clock func() components.LocalClock) {
 	ui.Column().Key("mail-reader-placeholder").
 		Role(ui.RoleGroup).
 		Label("Message reader").
 		Style(paneStyle, s.Background(theme.Of().Card)).
 		Children(func() {
+			v.buildTopFeedbackBanners(clock)
 			// A write whose outcome is unknown blocks the folder, whichever window
 			// started it, so its notices stay where the message was.
 			v.notice(v.writeRecoveryNotice)
 			v.notice(v.folderReconciliationNotice)
-			ui.Column().Key("mail-reader-placeholder-text").Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0), s.MinHeight(0), s.Padding(theme.SpaceL)).Children(func() {
+			ui.Column().Key("mail-reader-placeholder-text").Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.SpaceS), s.MinWidth(0), s.MinHeight(0), s.Padding(theme.SpaceL)).Children(func() {
+				ui.Icon(icons.PopOut).Style(s.FontSize(theme.Length(placeholderGlyphSize)), s.TextColor(theme.Of().TextSubtle))
 				ui.Text(text).Style(mutedText)
 			})
 		})
@@ -312,6 +326,12 @@ func (v *View) buildMessageReaderPane(pane *readerPane, clock func() components.
 		Style(paneStyle, s.Background(theme.Of().Card)).
 		Children(func() {
 			switchOn(v, content, func(content readerContent) {
+				if content.kind == detailOpened {
+					v.buildOpenedMessage(pane, clock, compact)
+					return
+				}
+				// An opened message puts them under its command strip.
+				v.buildTopFeedbackBanners(clock)
 				switch content.kind {
 				case detailEmpty:
 					v.buildEmptyReader()
@@ -321,8 +341,6 @@ func (v *View) buildMessageReaderPane(pane *readerPane, clock func() components.
 					v.buildFailedReader(pane)
 				case detailClassificationCompleted:
 					v.buildClassificationCompleted(pane)
-				case detailOpened:
-					v.buildOpenedMessage(pane, clock, compact)
 				}
 			})
 			v.buildLinkStatusPill(pane)
@@ -331,12 +349,10 @@ func (v *View) buildMessageReaderPane(pane *readerPane, clock func() components.
 
 func buildLoadingReader() {
 	const loading = "Loading message…"
-	ui.Column().Key("mail-reader-loading").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Row().Style(s.Gap(theme.SpaceS), s.Align(s.Center)).Role(ui.RoleStatus).Label(loading).Children(func() {
-			ui.Spinner().Label(loading)
-			ui.Text(loading).Style(mutedText)
-		})
-	})
+	ui.Column().Key("mail-reader-loading").
+		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).
+		Role(ui.RoleStatus).Label(loading).
+		Children(func() { components.InlineLoading(loading) })
 }
 
 func (v *View) buildFailedReader(pane *readerPane) {
@@ -353,15 +369,39 @@ func (v *View) buildFailedReader(pane *readerPane) {
 	})
 }
 
+// The reading card's padding and the gap between its layers, from the design.
+// Its bottom padding, readerBodyBottom, lives inside the body, so that a body
+// which scrolls runs to the pane's edge.
+const (
+	readerCardTop  = 16
+	readerCardSide = 40
+	readerCardGap  = 20
+)
+
+// buildOpenedMessage stacks the feedback banners, the header, a rule, the HTML
+// notice, the attachments and the body. The body takes the rest of the height,
+// whether it scrolls or is a web view.
 func (v *View) buildOpenedMessage(pane *readerPane, clock func() components.LocalClock, compact bool) {
 	if !compact {
 		v.buildReaderStrip(pane, nil)
 	}
+	v.buildTopFeedbackBanners(clock)
 	opened := pane.detail.opened
-	v.buildNotOnDeviceNotice(opened.Message().ID())
-	v.buildOpenedMessageHeader(pane, opened, clock)
-	v.buildMessageAttachmentsStrip(pane)
-	v.buildMessageBody(pane, opened.Body())
+	ui.Column().Key("mail-opened-card").
+		Style(
+			s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(readerCardGap),
+			s.Padding(readerCardTop, readerCardSide, 0, readerCardSide),
+		).
+		Children(func() {
+			v.buildNotOnDeviceNotice(opened.Message().ID())
+			v.buildOpenedMessageHeader(pane, opened, clock)
+			ui.Box().Key("mail-header-rule").Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(theme.Of().Divider))
+			if sanitized, ok := opened.Body().HTML(); ok && opened.Body().Kind() == appmail.DisplaySanitizedHTML {
+				v.buildHTMLTools(pane, sanitized)
+			}
+			v.buildMessageAttachmentsStrip(pane)
+			v.buildMessageBody(pane, opened.Body())
+		})
 }
 
 // buildLinkStatusPill never shows while the Links menu is open, whose rows
@@ -387,7 +427,7 @@ func (v *View) linkPillSuppressed(pane *readerPane) bool {
 }
 
 func (v *View) buildEmptyReader() {
-	ui.Column().Key("mail-reader-empty").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+	ui.Column().Key("mail-reader-empty").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
 		v.show(v.writeRecoveryNoticeVisible, func() {
 			v.notice(v.writeRecoveryNotice)
 		}, func() {
@@ -413,85 +453,90 @@ func (v *View) buildNotOnDeviceNotice(id domainshared.MessageID) {
 	})
 }
 
+const (
+	readerSubjectGap  = 12
+	readerSenderGap   = 12
+	readerHeaderGap   = 12
+	readerSubjectSize = theme.AvatarLarge
+)
+
 func (v *View) buildOpenedMessageHeader(pane *readerPane, opened appmail.OpenedMessage, clock func() components.LocalClock) {
 	msg := opened.Message()
-	meta := msg.Metadata()
 	msgID := msg.ID()
+
+	ui.Column().Key("mail-opened-header").Style(s.Gap(readerHeaderGap)).Children(func() {
+		v.buildReaderSubjectRow(pane, msg)
+		v.buildReaderSenderRow(msg, clock)
+		v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
+		v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
+		v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
+		v.buildWriteStatusBar("message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
+		v.buildWriteStatusBar("message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
+		v.buildWriteStatusBar("message-copy-feedback", msgID, func() messageWriteStatus { return v.copyFeedback })
+		v.buildWriteStatusBar("message-move-feedback", msgID, func() messageWriteStatus { return v.moveFeedback })
+		v.buildWriteStatusBar("message-well-known-feedback", msgID, func() messageWriteStatus { return v.wellKnownFeedback })
+		v.buildWriteStatusBar("message-permanent-delete-feedback", msgID, func() messageWriteStatus { return v.permanentFeedback })
+		v.notice(v.writeRecoveryNotice)
+		v.notice(v.permanentDeleteNotice)
+		v.notice(v.folderReconciliationNotice)
+	})
+}
+
+// buildReaderSubjectRow sets the subject with the message's categories, and
+// its draft and classification badges, beside it.
+func (v *View) buildReaderSubjectRow(pane *readerPane, msg domainmail.Message) {
+	meta, msgID := msg.Metadata(), msg.ID()
 	subject := "(No subject)"
 	if text, ok := meta.Subject().Get(); ok && text != "" {
 		subject = text
 	}
-
-	ui.Column().Key("mail-opened-header").
-		Style(s.Padding(theme.SpaceM, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(theme.Of().Divider), s.BorderWidth(0, 0, 1, 0)).
-		Children(func() {
-			ui.Text(subject).Style(s.FontSize(theme.Subtitle), s.FontWeight(s.Bold)).Role(ui.RoleHeading).Level(3)
-			ui.Text("From: " + messageSenderFull(msg)).Style(mutedCaption)
-			if sender, hasSender := meta.Origin().Sender().Get(); hasSender {
-				from, hasFrom := meta.Origin().From().Get()
-				if !hasFrom || sender.Address() != from.Address() {
-					ui.Text("Sender: " + sender.Address()).Style(mutedCaption)
-				}
-			}
-			v.buildOpenedMessageFacts(msg, clock)
-			v.buildWriteStatusBar("message-read-state-feedback", msgID, func() messageWriteStatus { return v.readStateFeedback })
-			v.buildWriteStatusBar("message-follow-up-flag-feedback", msgID, func() messageWriteStatus { return v.flagFeedback })
-			v.buildReaderCategories(pane, msgID)
-			v.buildWriteStatusBar("message-classification-feedback", msgID, func() messageWriteStatus { return v.classificationFeedback })
-			v.buildWriteStatusBar("message-categories-feedback", msgID, func() messageWriteStatus { return v.categoryFeedback })
-			v.buildWriteStatusBar("message-junk-status-feedback", msgID, func() messageWriteStatus { return v.junkFeedback })
-			v.buildWriteStatusBar("message-copy-feedback", msgID, func() messageWriteStatus { return v.copyFeedback })
-			v.buildWriteStatusBar("message-move-feedback", msgID, func() messageWriteStatus { return v.moveFeedback })
-			v.buildWriteStatusBar("message-well-known-feedback", msgID, func() messageWriteStatus { return v.wellKnownFeedback })
-			v.buildWriteStatusBar("message-permanent-delete-feedback", msgID, func() messageWriteStatus { return v.permanentFeedback })
-			v.notice(v.writeRecoveryNotice)
-			v.notice(v.permanentDeleteNotice)
-			v.notice(v.folderReconciliationNotice)
-		})
-}
-
-func (v *View) buildOpenedMessageFacts(msg domainmail.Message, clock func() components.LocalClock) {
-	p := theme.Of()
-	meta, msgID := msg.Metadata(), msg.ID()
-	unread := func() bool {
-		if state, ok := v.cachedReadState(msgID); ok {
-			return state == domainmail.ReadStateUnread
-		}
-		return meta.ReadState() == domainmail.ReadStateUnread
-	}
-	flagged := func(want domainmail.FollowUpFlagStatus) func() bool {
-		return func() bool {
-			status, ok := v.cachedFollowUpFlag(msgID)
-			if !ok {
-				status, ok = meta.FollowUpFlagStatus().Get()
-			}
-			return ok && status == want
-		}
-	}
-	ui.Row().Style(s.Gap(theme.SpaceM), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(func() string { return "Received: " + clock().FormatInstant(meta.ReceivedAt()) }).Style(mutedCaption)
-		ui.Text(live(v, func() string { return "Folder: " + v.folderName(msg.Folder()) })).Style(mutedCaption)
-		if importance, _ := meta.Importance().Get(); importance == domainmail.ImportanceHigh {
-			danger := s.Of(s.FontSize(theme.Caption), s.TextColor(p.Danger.Base))
-			ui.Row().Style(s.Gap(theme.SpaceXXS), s.Align(s.Center)).Children(func() {
-				ui.Icon(icons.Exclamation).Style(danger)
-				ui.Text(highImportanceLabel).Style(danger)
-			})
-		}
+	ui.Row().Key("mail-subject-row").Style(s.Gap(readerSubjectGap), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Text(subject).
+			Style(s.FontSize(theme.Title), s.FontWeight(s.Semibold), s.TextColor(theme.Of().Text), s.MinWidth(0)).
+			Role(ui.RoleHeading).Level(3)
+		v.buildReaderCategories(pane, msgID)
 		v.buildInferenceClassificationBadge(msgID)
-		v.show(unread, func() {
-			ui.Badge("Unread").Style(s.Background(p.Primary), s.TextColor(p.OnPrimary))
-		})
 		if isDraft, _ := meta.IsDraft().Get(); isDraft {
 			ui.Badge(draftBadgeLabel).Style(mutedText)
 		}
-		v.show(flagged(domainmail.FollowUpFlagged), func() {
-			ui.Badge("Flagged").Style(s.Background(p.Warning.Base), s.TextColor(p.Warning.OnBase))
-		})
-		v.show(flagged(domainmail.FollowUpComplete), func() {
-			ui.Badge("Flag complete").Style(s.Background(p.Success.Base), s.TextColor(p.Success.OnBase))
-		})
 	})
+}
+
+// buildReaderSenderRow shows who sent the message on the left and when it
+// arrived on the right.
+func (v *View) buildReaderSenderRow(msg domainmail.Message, clock func() components.LocalClock) {
+	p := theme.Of()
+	meta := msg.Metadata()
+	name := messageSenderName(msg)
+	address := ""
+	if mailbox, ok := senderMailbox(msg); ok && mailbox.Address() != name {
+		address = mailbox.Address()
+	}
+	sender := ""
+	if other, hasSender := meta.Origin().Sender().Get(); hasSender {
+		from, hasFrom := meta.Origin().From().Get()
+		if !hasFrom || other.Address() != from.Address() {
+			sender = "Sender: " + other.Address()
+		}
+	}
+	ui.Row().Key("mail-sender-row").
+		Style(s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(readerSenderGap), s.Wrap(true)).
+		Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(readerSenderGap), s.MinWidth(0)).Children(func() {
+				components.Avatar(name, readerSubjectSize)
+				ui.Column().Style(s.MinWidth(0)).Children(func() {
+					ui.Text(name).Style(s.FontSize(theme.Body), s.FontWeight(s.Semibold), s.SingleLine(true))
+					if address != "" {
+						ui.Text(address).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true))
+					}
+					if sender != "" {
+						ui.Text(sender).Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true))
+					}
+				})
+			})
+			ui.Text(func() string { return clock().FormatInstant(meta.ReceivedAt()) }).
+				Style(s.FontSize(theme.Label), s.TextColor(p.TextSubtle), s.SingleLine(true), s.NoShrink(true))
+		})
 }
 
 // buildWriteStatusBar leaves out what a toast says.
@@ -515,6 +560,7 @@ func (v *View) buildWriteStatusBar(id string, msgID domainshared.MessageID, stat
 			AccessibleLabel: st.message,
 		}
 		if st.allowPerm && v.canReviewMailWritePermission() {
+			spec.Icon = icons.ShieldWarning
 			spec.ActionLabel = "Review mail permissions…"
 			spec.OnAction = v.requestMailWritePermission
 		}

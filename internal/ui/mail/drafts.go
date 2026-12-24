@@ -27,6 +27,7 @@ const draftBadgeLabel = "Draft"
 type draftNotice struct {
 	msg   string
 	tone  theme.Tone
+	icon  *ui.SVG
 	alert bool
 }
 
@@ -36,6 +37,7 @@ func (v *View) draftNoticeBar() (components.InfoBarSpec, bool) {
 	return components.InfoBarSpec{
 		ID:              "mail-draft-notice",
 		Tone:            v.draftNotice.tone,
+		Icon:            v.draftNotice.icon,
 		Message:         v.draftNotice.msg,
 		Alert:           v.draftNotice.alert,
 		AccessibleLabel: v.draftNotice.msg,
@@ -98,7 +100,7 @@ func (v *View) openEditDraft(pane *readerPane) {
 		v.postUI(func() {
 			v.draftBusy = false
 			if err != nil {
-				v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, alert: true}
+				v.draftNotice = draftNotice{msg: draftLoadMessage(err), tone: theme.ToneError, icon: authIcon(err), alert: true}
 				return
 			}
 			if v.composer == nil {
@@ -518,6 +520,7 @@ func (v *View) finishRecovery(recovery appmail.DraftRecovery, err error) {
 		v.draftNotice = draftNotice{
 			msg:   draftErrorMessage(err, "Drafts could not be checked. Try again."),
 			tone:  theme.ToneError,
+			icon:  authIcon(err),
 			alert: true,
 		}
 	case recovery.Kind == appmail.DraftRecoveryFound && cs == nil:
@@ -557,6 +560,7 @@ func (v *View) dismissPendingDraft() {
 				v.draftNotice = draftNotice{
 					msg:   draftErrorMessage(err, "The notice could not be dismissed. Try again."),
 					tone:  theme.ToneError,
+					icon:  authIcon(err),
 					alert: true,
 				}
 				return

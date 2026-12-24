@@ -245,10 +245,9 @@ func (v *View) attachmentsStripVisible(pane *readerPane) bool {
 }
 
 func (v *View) buildMessageAttachmentsStrip(pane *readerPane) {
-	p := theme.Of()
 	v.show(func() bool { return v.attachmentsStripVisible(pane) }, func() {
 		ui.Column().Key("mail-attachments-strip").
-			Style(s.Padding(theme.SpaceS, theme.SpaceL), s.Gap(theme.SpaceXS), s.BorderColor(p.Divider), s.Background(p.Content), s.BorderWidth(0, 0, 1, 0)).
+			Style(s.NoShrink(true), s.Gap(theme.SpaceXS)).
 			Children(func() {
 				switchOn(v, func() attachmentListState { return pane.detail.attachState }, func(state attachmentListState) { v.buildAttachmentsState(pane, state) })
 			})
@@ -257,7 +256,7 @@ func (v *View) buildMessageAttachmentsStrip(pane *readerPane) {
 
 func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState) {
 	p := theme.Of()
-	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle))
 	switch state {
 	case attachLoading:
 		ui.Row().Key("mail-attachments-loading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Role(ui.RoleStatus).Children(func() {
@@ -282,17 +281,13 @@ func (v *View) buildAttachmentsState(pane *readerPane, state attachmentListState
 			return !pane.viewer.open() || pane.viewer.window != nil
 		})
 		attachments := pane.detail.attachments
-		ui.Row().Key("mail-attachments-heading").Style(s.Gap(theme.SpaceXS), s.Align(s.Center)).Children(func() {
-			ui.Icon(icons.Paperclip).Style(caption)
-			ui.Text(fmt.Sprintf("Attachments (%d)", len(attachments))).Style(caption, s.FontWeight(s.Bold))
-		})
-		ui.ScrollView().Key("mail-attachments-list").Role(ui.RoleRegion).Label("Attachments").Style(s.MaxHeight(180)).Children(func() {
-			ui.Column().Style(s.Gap(theme.SpaceXS)).Children(func() {
+		ui.Row().Key("mail-attachments-list").Role(ui.RoleRegion).Label("Attachments").
+			Style(s.Gap(theme.SpaceS), s.Wrap(true)).
+			Children(func() {
 				for i, att := range attachments {
-					v.buildAttachmentRow(pane, i, att)
+					v.buildAttachmentChip(pane, i, att)
 				}
 			})
-		})
 	}
 }
 
@@ -308,93 +303,102 @@ func (v *View) savedAttachmentHasPolicy(pane *readerPane, id string, policy doma
 	}
 }
 
-func (v *View) buildAttachmentRow(pane *readerPane, idx int, att domainmail.Attachment) {
+// The attachment chip's tile, paddings and widest size, from the design.
+const (
+	attachmentChipTile     float32 = 32
+	attachmentChipMaxWidth float32 = 320
+	attachmentChipRadius   float32 = 10
+)
+
+// buildAttachmentChip is a chip that hugs its name. A click opens the viewer,
+// which shows a card for a file it does not preview, and a right click offers
+// the file's other commands.
+func (v *View) buildAttachmentChip(pane *readerPane, idx int, att domainmail.Attachment) {
 	p := theme.Of()
 	attID := att.ID().Value()
 	keyPrefix := "mail-att-" + strconv.Itoa(idx)
-	caption := s.Of(s.FontSize(theme.Caption), s.TextColor(p.TextMuted))
+	blocked := v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyBlocked)
+	meta := live(v, func() string {
+		text := attachmentTypeLabel(att.Name()) + " · " + formatAttachmentMeta(att)
+		switch {
+		case att.Kind() != domainmail.AttachmentKindFile:
+			text += " · Not downloadable"
+		case att.IsTooLargeToDownload():
+			text += " · Too large (25 MiB limit)"
+		case blocked():
+			text += " · " + attachmentOpenBlocked
+		}
+		return text
+	})
 
-	row := ui.Row().Key(keyPrefix).
-		Style(s.Padding(theme.SpaceXS, theme.SpaceS), s.Gap(theme.SpaceS), s.Align(s.Center), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(theme.RadiusCard), s.Wrap(true)).
+	chip := ui.ButtonBase().Key(keyPrefix).
+		Label("Preview "+att.Name()).
+		OnClick(v.actIn(pane, func() { v.openViewer(pane, idx) })).
+		Style(
+			s.MaxWidth(theme.Length(attachmentChipMaxWidth)), s.MinWidth(0), s.Gap(theme.SpaceM-2), s.Align(s.Center),
+			s.Padding(theme.SpaceS, theme.SpaceM, theme.SpaceS, theme.SpaceS),
+			s.Background(p.Muted), s.BorderWidth(1), s.BorderColor(p.Divider), s.Radius(attachmentChipRadius),
+			s.Hover(s.Background(p.ListHover.Over(p.Muted))), s.Pressed(s.Background(p.Active.Over(p.Muted))),
+		).
 		Children(func() {
-			// The tile and the name open the viewer, which shows a card for a
-			// file it does not preview.
-			ui.ButtonBase().Key(keyPrefix+"-preview").
-				Label("Preview "+att.Name()).
-				Style(s.Grow(1), s.MinWidth(160), s.Gap(theme.SpaceS), s.Align(s.Center), s.Padding(0), s.Background(s.Transparent), s.Radius(theme.RadiusControl)).
-				OnClick(v.actIn(pane, func() { v.openViewer(pane, idx) })).
-				Children(func() {
-					buildTintTile(keyPrefix+"-tile", attachmentTint(att), viewerTileSize)
-					ui.Column().Key(keyPrefix+"-meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXXS)).Children(func() {
-						ui.Text(att.Name()).Style(s.FontSize(theme.Body), s.SingleLine(true))
-						ui.Text(formatAttachmentMeta(att)).Style(caption, s.SingleLine(true))
-						v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyBlocked), func() {
-							ui.Text("Direct open blocked for safety — use Show in folder.").Style(caption)
-						})
-					})
-				})
-
-			switch {
-			case att.Kind() != domainmail.AttachmentKindFile:
-				ui.Text("Not downloadable").Style(caption)
-			case att.IsTooLargeToDownload():
-				ui.Text("Too large (25 MiB limit)").Style(s.FontSize(theme.Caption), s.TextColor(p.Warning.Base))
-			default:
-				v.buildAttachmentActions(pane, keyPrefix, att)
-			}
+			buildChipTile(keyPrefix+"-tile", attachmentTint(att))
+			ui.Column().Key(keyPrefix + "-meta").Style(s.MinWidth(0)).Children(func() {
+				ui.Text(att.Name()).Style(s.FontSize(theme.Label), s.FontWeight(s.Medium), s.SingleLine(true))
+				ui.Text(meta).Style(s.FontSize(theme.Caption), s.TextColor(p.TextSubtle), s.SingleLine(true))
+			})
 		})
 	if att.Kind() == domainmail.AttachmentKindFile && !att.IsTooLargeToDownload() {
-		row.PopoverMenu(components.GlassMenu(v.followMenu(func(m *ui.Menu) { v.buildAttachmentMenu(pane, m, idx, att) })))
+		chip.PopoverMenu(components.GlassMenu(v.followMenu(func(m *ui.Menu) { v.buildAttachmentMenu(pane, m, idx, att) })))
 	}
 }
 
-func (v *View) buildAttachmentActions(pane *readerPane, keyPrefix string, att domainmail.Attachment) {
-	attID := att.ID().Value()
-	noFiles := v.opts.AttachmentFiles == nil
-	saved := func(use func(savedAttachmentInfo)) func() {
-		return v.actIn(pane, func() {
-			if info, ok := v.savedAttachment(pane, attID); ok {
-				use(info)
-			}
+// attachmentOpenBlocked is what a chip says of a saved file whose type is never
+// opened from here.
+const attachmentOpenBlocked = "Open blocked for safety"
+
+// buildChipTile is the tinted square before a chip's name.
+func buildChipTile(key string, tint previewTint) {
+	ui.Box().Key(key).
+		Style(
+			s.Width(theme.Length(attachmentChipTile)), s.Height(theme.Length(attachmentChipTile)), s.NoShrink(true),
+			s.Radius(theme.RadiusXS), s.Background(tint.soft), s.TextColor(tint.ink),
+			s.Align(s.Center), s.Justify(s.Center),
+		).
+		Children(func() {
+			ui.Icon(tint.icon).Style(s.FontSize(theme.Length(attachmentChipTile * 0.55)))
 		})
-	}
-	ui.Button(live(v, func() string {
-		return pendingLabel(pane.detail.attachSaveActive && pane.detail.attachSaveID == attID, "Saving…", "Save…")
-	})).Key(keyPrefix + "-save").
-		Disabled(live(v, func() bool { return noFiles || pane.detail.attachSaveActive })).
-		OnClick(v.actIn(pane, func() { v.startSaveAttachment(pane, att) }))
-	v.show(func() bool { _, ok := v.savedAttachment(pane, attID); return ok }, func() {
-		ui.Button("Show in folder").Key(keyPrefix + "-reveal").
-			Disabled(noFiles).
-			OnClick(saved(func(info savedAttachmentInfo) { v.showSavedAttachmentInFolder(info.path) }))
-	})
-	v.show(v.savedAttachmentHasPolicy(pane, attID, domainmail.OpenPolicyConfirm), func() {
-		ui.Button("Open…").Key(keyPrefix + "-open").
-			Disabled(noFiles).
-			OnClick(saved(func(info savedAttachmentInfo) { v.askOpenSavedAttachment(pane, info) }))
-	})
 }
 
 // buildAttachmentMenu offers Preview only for a type the viewer draws, and
 // Open… only when the saved file's open policy asks first, so a blocked type
-// never offers it. Open… asks for confirmation, as the button does.
+// never offers it. Open… asks for confirmation.
 func (v *View) buildAttachmentMenu(pane *readerPane, m *ui.Menu, idx int, att domainmail.Attachment) {
 	filesReady := v.opts.AttachmentFiles != nil
 	if attachmentPreviewKind(att) != domainmail.PreviewNone {
-		m.Item("Preview").OnClick(v.actIn(pane, func() { v.openViewer(pane, idx) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: "Preview", Icon: icons.Eye,
+			OnClick: v.actIn(pane, func() { v.openViewer(pane, idx) }),
+		})
 		m.Separator()
 	}
-	m.Item("Save as…").
-		Disabled(!filesReady || pane.detail.attachSaveActive).
-		OnClick(v.actIn(pane, func() { v.startSaveAttachment(pane, att) }))
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: "Save as…", Icon: icons.Download, Disabled: !filesReady || pane.detail.attachSaveActive,
+		OnClick: v.actIn(pane, func() { v.startSaveAttachment(pane, att) }),
+	})
 	saved, isSaved := v.savedAttachment(pane, att.ID().Value())
 	if !isSaved {
 		return
 	}
 	if saved.policy == domainmail.OpenPolicyConfirm {
-		m.Item("Open…").Disabled(!filesReady).OnClick(v.actIn(pane, func() { v.askOpenSavedAttachment(pane, saved) }))
+		components.MenuItem(m, components.MenuItemSpec{
+			Label: "Open…", Icon: icons.PopOut, Disabled: !filesReady,
+			OnClick: v.actIn(pane, func() { v.askOpenSavedAttachment(pane, saved) }),
+		})
 	}
-	m.Item("Show in folder").Disabled(!filesReady).OnClick(v.actIn(pane, func() { v.showSavedAttachmentInFolder(saved.path) }))
+	components.MenuItem(m, components.MenuItemSpec{
+		Label: "Show in folder", Icon: icons.Folder, Disabled: !filesReady,
+		OnClick: v.actIn(pane, func() { v.showSavedAttachmentInFolder(saved.path) }),
+	})
 }
 
 func formatAttachmentMeta(att domainmail.Attachment) string {
@@ -459,6 +463,7 @@ func (v *View) signInNotice(pane *readerPane, id string, where func() bool) {
 		return components.InfoBarSpec{
 			ID:              id,
 			Tone:            theme.ToneError,
+			Icon:            icons.ShieldWarning,
 			Message:         pane.detail.attachSignInMsg,
 			Alert:           true,
 			AccessibleLabel: pane.detail.attachSignInMsg,

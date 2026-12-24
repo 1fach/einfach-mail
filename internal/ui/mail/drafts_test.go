@@ -98,7 +98,7 @@ func openDraftFromDrafts(t *testing.T, h *mailTestHarness, tt *ui.Tester, subjec
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("select draft: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("Edit draft") || tt.HasText("Folder: Drafts") }, "draft reader")
+	waitMailUntil(t, tt, func() bool { return readerHeadingShown(tt, subject) }, "draft reader")
 }
 
 func TestSaveDraftCreatesThenUpdatesTheSameDraft(t *testing.T) {
@@ -306,7 +306,7 @@ func TestDraftRowsAndReaderMarkDraftsAndOfferEditNotReply(t *testing.T) {
 	if err := tt.Click("Ada Example <ada@example.test>. Unknown"); err != nil {
 		t.Fatalf("select unknown: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("Folder: Drafts") }, "reader")
+	waitMailUntil(t, tt, func() bool { return readerHeadingShown(tt, "Unknown") }, "reader")
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Edit draft"); ok {
 		t.Fatal("a message without a known draft flag must not offer Edit draft")
 	}
@@ -703,7 +703,7 @@ func TestEditDraftIsOfferedOnlyInTheDraftsFolder(t *testing.T) {
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("select: %v", err)
 	}
-	waitMailUntil(t, tt, func() bool { return tt.HasText("Folder: Archive") }, "reader")
+	waitMailUntil(t, tt, func() bool { return readerHeadingShown(tt, "Archived") }, "reader")
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Edit draft"); ok {
 		t.Fatal("Edit draft must only appear in the Drafts folder")
 	}

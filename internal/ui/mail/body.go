@@ -15,6 +15,19 @@ import (
 	"einfach-mail/internal/ui/theme"
 )
 
+// The reading column's measure, type and rhythm, from the design.
+const (
+	readerBodyMaxWidth = 600
+	readerBodyBottom   = 28
+	readerParagraphGap = 14
+	readerListGap      = 10
+	readerBulletSize   = 5
+	readerBulletTop    = 10
+	bulletPrefix       = "•"
+)
+
+var readerBodyText = s.Of(s.FontSize(theme.BodyLarge), s.LineHeight(theme.LineReading))
+
 const (
 	textOnlyBlockedNotice     = "Showing text only. HTML, scripts, and remote images are blocked."
 	sanitizedHTMLActiveNotice = "Showing sanitized HTML. Scripts and remote images are blocked."
@@ -82,8 +95,8 @@ func (v *View) buildMessageBody(pane *readerPane, body appmail.MessageBodyForDis
 
 func buildPlainTextBody(text string) {
 	ui.ScrollView().Key("mail-message-plain-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Padding(theme.SpaceL)).Selectable().Children(func() {
-			ui.Text(text)
+		ui.Column().Style(s.MaxWidth(readerBodyMaxWidth), s.Padding(0, 0, readerBodyBottom, 0)).Selectable().Children(func() {
+			ui.Text(text).Style(readerBodyText)
 		})
 	})
 }
@@ -91,7 +104,7 @@ func buildPlainTextBody(text string) {
 func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 	const notice = "Rich formatting was removed. Only the beginning of this message is shown as plain text."
 	text := extractPreText(sanitized.HTML())
-	ui.Column().Key("mail-message-html-fallback").Style(s.Grow(1), s.MinHeight(0), s.Padding(theme.SpaceL), s.Gap(theme.SpaceM)).Children(func() {
+	ui.Column().Key("mail-message-html-fallback").Style(s.Grow(1), s.MinHeight(0), s.Gap(theme.SpaceM)).Children(func() {
 		components.InfoBar(components.Fixed(components.InfoBarSpec{
 			ID:              "mail-message-html-fallback-status",
 			Tone:            theme.ToneInfo,
@@ -99,7 +112,7 @@ func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 			AccessibleLabel: notice,
 		}))
 		ui.ScrollView().Key("mail-message-html-fallback-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Column().Selectable().Style(s.Padding(theme.SpaceM), s.Background(theme.Of().Muted), s.Radius(theme.RadiusControl)).Children(func() {
+			ui.Column().Selectable().Style(s.Padding(theme.SpaceM), s.Margin(0, 0, readerBodyBottom, 0), s.Background(theme.Of().Muted), s.Radius(theme.RadiusControl)).Children(func() {
 				ui.Text(text).Style(s.Font("monospace"))
 			})
 		})
@@ -108,7 +121,6 @@ func buildPlainTextFallbackBody(sanitized appmail.SanitizedEmailHTML) {
 
 func (v *View) buildHTMLBody(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	ui.Column().Key("mail-message-html-body").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		v.buildHTMLTools(pane, sanitized)
 		v.show(pane.htmlRendered, func() { v.buildRenderedHTML(pane) }, func() {
 			v.buildHTMLError(pane)
 			v.buildHTMLText(pane, sanitized)
@@ -116,20 +128,28 @@ func (v *View) buildHTMLBody(pane *readerPane, sanitized appmail.SanitizedEmailH
 	})
 }
 
+// buildHTMLTools is the notice above the attachments and the body: what the
+// view shows, the switch between the text and the HTML, and the message's links.
 func (v *View) buildHTMLTools(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	p := theme.Of()
 	ui.Row().Key("mail-message-html-tools").
-		Style(s.Margin(theme.SpaceS, theme.SpaceM, 0, theme.SpaceM), s.Padding(theme.SpaceS, theme.SpaceM), s.Gap(theme.SpaceM), s.Align(s.Center), s.Background(p.InfoSoft), s.Radius(theme.RadiusControl)).
+		Style(
+			s.NoShrink(true), s.Padding(htmlToolsPadTop, htmlToolsPadEnd, htmlToolsPadTop, htmlToolsPadStart), s.Gap(theme.SpaceM),
+			s.Align(s.Center), s.Background(p.Glass.Banner), s.BorderWidth(1), s.BorderColor(p.Glass.Rim),
+			s.Radius(theme.RadiusBanner),
+		).
 		Children(func() {
-			ui.Icon(icons.Info).Style(s.FontSize(theme.Body), s.TextColor(p.Info.Base), s.NoShrink(true))
-			ui.Text(live(v, func() string {
-				if pane.htmlRendered() {
-					return sanitizedHTMLActiveNotice
-				}
-				return textOnlyBlockedNotice
-			})).
-				Role(ui.RoleStatus).
-				Style(s.FontSize(theme.Caption), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+			ui.Row().Style(s.Gap(htmlToolsLeadGap), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Icon(icons.Shield).Style(s.FontSize(theme.Length(theme.IconS)), s.TextColor(p.Info.Base), s.NoShrink(true))
+				ui.Text(live(v, func() string {
+					if pane.htmlRendered() {
+						return sanitizedHTMLActiveNotice
+					}
+					return textOnlyBlockedNotice
+				})).
+					Role(ui.RoleStatus).
+					Style(s.FontSize(theme.Label), s.TextColor(p.Text), s.Grow(1), s.MinWidth(0))
+			})
 			v.buildHTMLToggle(pane)
 			if links := sanitized.ExternalLinks(); len(links) > 0 {
 				v.buildMessageLinksButton(pane, links, sanitized.ExternalLinksOmitted())
@@ -137,8 +157,19 @@ func (v *View) buildHTMLTools(pane *readerPane, sanitized appmail.SanitizedEmail
 		})
 }
 
+// The notice's paddings and the height of its buttons, from the design.
+const (
+	htmlToolsPadTop    = 8
+	htmlToolsPadEnd    = 8
+	htmlToolsPadStart  = 12
+	htmlToolsLeadGap   = 10
+	htmlToolButtonH    = 28
+	htmlToolButtonPadX = 10
+)
+
 func (v *View) buildHTMLToggle(pane *readerPane) {
-	ui.Button(live(v, func() string {
+	p := theme.Of()
+	label := live(v, func() string {
 		switch {
 		case pane.htmlRendered():
 			return "Show text"
@@ -147,10 +178,13 @@ func (v *View) buildHTMLToggle(pane *readerPane) {
 		default:
 			return "Load HTML"
 		}
-	})).Key("mail-message-toggle-html").
-		Disabled(live(v, func() bool {
-			return !pane.htmlRendered() && (pane.detail.htmlState == htmlViewLoading || !pane.canLoadHTML())
-		})).
+	})
+	disabled := live(v, func() bool {
+		return !pane.htmlRendered() && (pane.detail.htmlState == htmlViewLoading || !pane.canLoadHTML())
+	})
+	ui.ButtonBase().Key("mail-message-toggle-html").
+		Label(label).
+		Disabled(disabled).
 		Tooltip(live(v, func() string {
 			switch {
 			case pane.htmlRendered():
@@ -167,7 +201,23 @@ func (v *View) buildHTMLToggle(pane *readerPane) {
 				return
 			}
 			v.loadOpenedMessageHTML(pane, theme.IsDark())
-		}))
+		})).
+		Style(
+			s.Height(theme.Length(htmlToolButtonH)), s.NoShrink(true), s.Padding(0, htmlToolButtonPadX), s.Align(s.Center),
+			s.Radius(theme.RadiusXS), s.Background(p.Card), s.BorderWidth(1), s.BorderColor(p.Divider),
+			s.Hover(s.Background(p.ListHover.Over(p.Card))), s.Pressed(s.Background(p.Active.Over(p.Card))),
+		).
+		Children(func() {
+			ui.Text(label).Style(
+				s.SingleLine(true), s.FontSize(theme.Label), s.FontWeight(s.Semibold),
+				s.Dynamic(func() s.Attr {
+					if disabled() {
+						return s.TextColor(p.TextDisabled)
+					}
+					return s.TextColor(p.TextAccent)
+				}),
+			)
+		})
 }
 
 func (v *View) buildHTMLError(pane *readerPane) {
@@ -190,7 +240,7 @@ func (v *View) buildHTMLError(pane *readerPane) {
 func (v *View) buildHTMLText(pane *readerPane, sanitized appmail.SanitizedEmailHTML) {
 	blocks := parseSanitizedHTMLBlocks(sanitized.HTML())
 	ui.ScrollView().Key("mail-message-html-content-region").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Padding(theme.SpaceL), s.Gap(theme.SpaceS)).Selectable().Children(func() {
+		ui.Column().Style(s.MaxWidth(readerBodyMaxWidth), s.Gap(readerParagraphGap), s.Padding(0, 0, readerBodyBottom, 0)).Selectable().Children(func() {
 			if len(blocks) == 0 {
 				ui.Text("").Style(mutedText)
 				return
@@ -213,7 +263,7 @@ func (v *View) buildRenderedHTML(pane *readerPane) {
 		}
 	})
 	if nv := pane.renderer.NativeView(); nv != nil {
-		ui.WebView(nv).Key("mail-message-html-webview").Style(s.Grow(1), s.MinHeight(0)).Label("Rendered HTML message")
+		ui.WebView(nv).Key("mail-message-html-webview").Style(s.Grow(1), s.MinHeight(0), s.Margin(0, 0, readerBodyBottom, 0)).Label("Rendered HTML message")
 		return
 	}
 	ui.Column().Key("mail-message-html-webview-fallback").
@@ -234,18 +284,30 @@ func (v *View) buildMessageLinksButton(pane *readerPane, links []appmail.Externa
 	if len(links) > maxLinkMenuLinks {
 		links, omitted = links[:maxLinkMenuLinks], true
 	}
+	p := theme.Of()
 	window := ui.Current()
 	ui.Button("Links").Key("mail-message-links").
 		Label("Message links").
 		Tooltip("Message links").
+		Style(
+			s.Height(theme.Length(htmlToolButtonH)), s.NoShrink(true), s.Padding(0, htmlToolButtonPadX),
+			s.Radius(theme.RadiusXS), s.Background(s.Transparent), s.BorderWidth(0),
+			s.FontSize(theme.Label), s.FontWeight(s.Medium), s.TextColor(p.TextAccent),
+			s.Hover(s.Background(p.ListHover)), s.When(pane.linksOpen.Get, s.Background(p.ListActive)),
+		).
 		PopoverMenuButton(components.GlassMenu(func(m *ui.Menu) {
+			m.Style(s.MinWidth(theme.Scaled(linkMenuWidth)))
+			m.ItemStyle(s.MinHeight(theme.Scaled(linkMenuRowHeight)))
 			for i, link := range links {
 				host, rest := linkMenuLabels(link)
-				item := m.Item(host).ID(fmt.Sprintf("link-%d", i)).
-					OnClick(func() { openSafeMessageURL(window, link.URL()) })
-				if rest != "" {
-					item.Subtitle(rest)
+				icon := icons.Link
+				if strings.HasPrefix(link.URL(), "mailto:") {
+					icon = icons.Envelope
 				}
+				components.MenuItem(m, components.MenuItemSpec{
+					Label: host, Subtitle: rest, StrongLabel: true, Icon: icon,
+					OnClick: func() { openSafeMessageURL(window, link.URL()) },
+				}).ID(fmt.Sprintf("link-%d", i))
 			}
 			if omitted {
 				m.Separator()
@@ -253,6 +315,13 @@ func (v *View) buildMessageLinksButton(pane *readerPane, links []appmail.Externa
 			}
 		}), ui.PopoverMenuButtonOptions{Open: pane.linksOpen})
 }
+
+// The Links menu is wider and its rows taller than a command menu's, because
+// each names a host and a path.
+const (
+	linkMenuWidth     = 360
+	linkMenuRowHeight = 44
+)
 
 func linkMenuLabels(link appmail.ExternalMessageLink) (host, rest string) {
 	preview, ok := components.FormatLinkPreview(link.URL())
@@ -293,8 +362,8 @@ func (v *View) renderBodyBlocks(pane *readerPane, blocks []bodyBlock, prefix str
 					v.renderBodyBlocks(pane, blk.children, key)
 				})
 		case blockListItem:
-			ui.Row().Key(key).Style(s.Gap(theme.SpaceS), s.Align(s.Start)).Children(func() {
-				ui.Text(blk.prefix).Style(mutedText, s.NoShrink(true))
+			ui.Row().Key(key).Style(s.Gap(readerListGap), s.Align(s.Start)).Children(func() {
+				buildListMarker(blk.prefix)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXS)).Children(func() {
 					if len(blk.runs) > 0 {
 						v.renderInlineRuns(pane, key+"-text", blk.runs)
@@ -306,12 +375,25 @@ func (v *View) renderBodyBlocks(pane *readerPane, blocks []bodyBlock, prefix str
 			})
 		case blockHeading:
 			v.renderInlineRuns(pane, key, blk.runs).
-				Style(s.FontWeight(s.Bold), s.FontSize(headingFontSize(blk.level))).
+				Style(s.FontWeight(s.Semibold), s.FontSize(headingFontSize(blk.level))).
 				Role(ui.RoleHeading).Level(blk.level)
 		case blockParagraph:
 			v.renderInlineRuns(pane, key, blk.runs)
 		}
 	}
+}
+
+// buildListMarker draws a bullet as a small dot, and a number as text.
+func buildListMarker(prefix string) {
+	subtle := theme.Of().TextSubtle
+	if prefix != bulletPrefix {
+		ui.Text(prefix).Style(s.TextColor(subtle), s.NoShrink(true))
+		return
+	}
+	ui.Box().Style(
+		s.Width(readerBulletSize), s.Height(readerBulletSize), s.NoShrink(true), s.Radius(theme.RadiusPill),
+		s.Background(subtle), s.Margin(readerBulletTop, 0, 0, 0),
+	)
 }
 
 func headingFontSize(level int) func() float32 {
@@ -334,6 +416,7 @@ func (v *View) renderInlineRuns(pane *readerPane, key string, runs []inlineRun) 
 		for i, run := range runs {
 			if href := run.style.href; href != "" {
 				link := ui.Link(run.text, "").Key(fmt.Sprintf("%s-l-%d", key, i)).
+					Style(s.Underline(true), s.TextColor(theme.Of().TextAccent)).
 					OnClick(func() { openSafeMessageURL(window, href) })
 				applyInlineStyle(link, run.style)
 				links[href] = append(links[href], link)
@@ -341,7 +424,7 @@ func (v *View) renderInlineRuns(pane *readerPane, key string, runs []inlineRun) 
 			}
 			applyInlineStyle(ui.Text(run.text), run.style)
 		}
-	}).Key(key)
+	}).Key(key).Style(readerBodyText)
 	for href, runs := range links {
 		for _, link := range runs {
 			v.previewLink(pane, link, href)
@@ -373,7 +456,7 @@ func (v *View) previewLink(pane *readerPane, link ui.Element, href string) {
 
 func applyInlineStyle(el ui.Element, st inlineStyle) {
 	if st.bold {
-		el.Style(s.FontWeight(s.Bold))
+		el.Style(s.FontWeight(s.Semibold))
 	}
 	if st.italic {
 		el.Style(s.Italic(true))
@@ -507,7 +590,7 @@ func parseListNode(n *nethtml.Node, ordered bool) []bodyBlock {
 		if c.Type != nethtml.ElementNode || c.DataAtom != atom.Li {
 			continue
 		}
-		prefix := "•"
+		prefix := bulletPrefix
 		if ordered {
 			prefix = fmt.Sprintf("%d.", idx)
 			idx++

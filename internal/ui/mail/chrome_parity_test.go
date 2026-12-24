@@ -165,3 +165,48 @@ func attachmentRect(tt *ui.Tester, name string) (ui.Rect, bool) {
 	}
 	return tt.Find(name)
 }
+
+// readerHeadingShown reports whether the reading pane shows subject as its
+// heading.
+func readerHeadingShown(tt *ui.Tester, subject string) bool {
+	_, ok := tt.AccessByRole(ui.RoleHeading, subject)
+	return ok
+}
+
+// attachmentMenuOf right-clicks the attachment's chip and returns the labels of
+// its menu, then closes it.
+func attachmentMenuOf(t *testing.T, tt *ui.Tester, name string) []string {
+	t.Helper()
+	if err := tt.RightClick("Preview " + name); err != nil {
+		t.Fatalf("right-click %s: %v", name, err)
+	}
+	tt.Frame()
+	labels := shownMenu(tt)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	return labels
+}
+
+// attachmentMenuItem finds an item of the attachment's menu, then closes it.
+func attachmentMenuItem(t *testing.T, tt *ui.Tester, name, item string) (ui.AccessInfo, bool) {
+	t.Helper()
+	if err := tt.RightClick("Preview " + name); err != nil {
+		t.Fatalf("right-click %s: %v", name, err)
+	}
+	tt.Frame()
+	info, ok := tt.AccessByRole(ui.RoleMenuItem, item)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	return info, ok
+}
+
+// chooseAttachmentMenuItem runs a command from the attachment's menu.
+func chooseAttachmentMenuItem(t *testing.T, tt *ui.Tester, name, item string) {
+	t.Helper()
+	if err := tt.RightClick("Preview " + name); err != nil {
+		t.Fatalf("right-click %s: %v", name, err)
+	}
+	if err := chooseMenuItem(tt, item); err != nil {
+		t.Fatalf("choose %s: %v", item, err)
+	}
+}

@@ -36,14 +36,18 @@ const (
 const messageRowHeight float32 = 76
 
 // buildMessageListPane keeps its header and search field while the list below
-// them changes.
-func (v *View) buildMessageListPane(clock func() components.LocalClock) {
+// them changes. A list that fills the window carries the feedback banners,
+// which otherwise sit in the reading pane.
+func (v *View) buildMessageListPane(clock func() components.LocalClock, banners bool) {
 	p := theme.Of()
 	ui.Column().Key("mail-message-list").
 		Role(ui.RoleGroup).
 		Label("Message list").
 		Style(paneStyle, s.Background(p.List), s.BorderColor(p.Divider), s.BorderWidth(0, 1, 0, 0)).
 		Children(func() {
+			if banners {
+				v.buildTopFeedbackBanners(clock)
+			}
 			v.buildListHeader()
 			v.buildSearchStatus()
 			v.buildInboxTabs()

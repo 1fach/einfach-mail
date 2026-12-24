@@ -104,6 +104,7 @@ func (v *View) categoriesNoticeBar(id string) (components.InfoBarSpec, bool) {
 		AccessibleLabel: message,
 	}
 	if v.categoriesNotice == categoriesNoticeDenied && v.canReviewMailWritePermission() {
+		spec.Icon = icons.ShieldWarning
 		spec.ActionLabel = "Review permissions…"
 		spec.OnAction = func() { v.opts.RequestPermission(appaccount.PermissionCurrent) }
 	}
@@ -171,6 +172,19 @@ func (c chipSet) equal(other chipSet) bool {
 	return c.more == other.more && slices.Equal(c.chips, other.chips)
 }
 
+// readerChipHeight is the height of a category chip beside the open message's
+// subject, 2 px above a row's.
+const readerChipHeight = 22
+
+// withHeight sets the height of every chip.
+func (c chipSet) withHeight(height float32) chipSet {
+	chips := slices.Clone(c.chips)
+	for i := range chips {
+		chips[i].Height = height
+	}
+	return chipSet{chips: chips, more: c.more}
+}
+
 // chips returns at most limit chips, or all of them for 0.
 func (v *View) chips(names []domainmail.CategoryName, limit int) chipSet {
 	shown := names
@@ -223,7 +237,7 @@ func (v *View) buildReaderCategories(pane *readerPane, id domainshared.MessageID
 		known, _ := v.cachedCategories(pane, id)
 		return known
 	}
-	v.buildCategoryChips(func() chipSet { return v.chips(names(), 0) }, func() ui.Element {
+	v.buildCategoryChips(func() chipSet { return v.chips(names(), 0).withHeight(readerChipHeight) }, func() ui.Element {
 		return ui.Row().Key("message-categories-chips").
 			Role(ui.RoleGroup).
 			Label(live(v, func() string { return "Categories: " + categoryNames(names()) })).

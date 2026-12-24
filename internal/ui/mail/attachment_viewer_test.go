@@ -714,9 +714,7 @@ func TestViewerMismatchBlocksOpenInEveryWindowOfTheMessage(t *testing.T) {
 	saveInMain := func() {
 		t.Helper()
 		h.view.commit(func() { delete(main.detail.savedAttachments, "att-0") })
-		if err := tt.Click("Save…"); err != nil {
-			t.Fatal(err)
-		}
+		chooseAttachmentMenuItem(t, tt, "notes.txt", "Save as…")
 		waitMailUntil(t, tt, func() bool {
 			_, ok := main.detail.savedAttachments["att-0"]
 			return ok && !main.detail.attachSaveActive

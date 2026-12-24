@@ -1050,6 +1050,7 @@ func (v *View) buildFolderDialogStatus(id string, read func() folderDialogStatus
 				AccessibleLabel: st.errMessage,
 			}
 			if v.folderFeedbackPerm {
+				spec.Icon = icons.ShieldWarning
 				spec.ActionLabel = "Review permissions…"
 				spec.OnAction = v.requestMailWritePermission
 			}
