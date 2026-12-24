@@ -267,6 +267,9 @@ type View struct {
 	// removal is the confirmation Sign out or Remove saved sign-in asked for, and
 	// is zero while none is open.
 	removal removalPrompt
+	// askSeq numbers the checks before a confirmation. A check opens its
+	// confirmation only while no later ask or decline has happened.
+	askSeq uint64
 
 	rev components.Revision
 	// destinationPrompt, endpointPrompt and removalPrompt are zero while there is

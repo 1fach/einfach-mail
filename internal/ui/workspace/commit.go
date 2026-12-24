@@ -7,6 +7,9 @@ import "github.com/egoist/mygo/ui"
 // Call it on the main thread, outside any view body.
 func (w *Workspace) commit(change func()) {
 	change()
+	if w.destination != DestinationSettings {
+		w.accountView.DeclineRemoval()
+	}
 	w.rev.Bump()
 }
 

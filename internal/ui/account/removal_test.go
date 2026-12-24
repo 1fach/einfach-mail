@@ -236,3 +236,19 @@ func TestTheOldBlockLineGoesWhenTheConfirmationOpens(t *testing.T) {
 		t.Error("the old block line is back after Cancel")
 	}
 }
+
+func TestACheckThatEndsAfterSettingsClosedOpensNoConfirmation(t *testing.T) {
+	gate := make(chan struct{})
+	f := newRemovalFixture(t, Hooks{SignOutBlock: func() func(context.Context) error {
+		return func(context.Context) error { <-gate; return nil }
+	}})
+	if err := f.tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	f.view.DeclineRemoval()
+	close(gate)
+	waitUntil(t, f.tt, func() bool { return !f.view.busy }, "the check to end")
+	if f.tt.HasText(removalBody) || f.view.removal.kind != removalNone {
+		t.Error("a confirmation opened after the person had left")
+	}
+}

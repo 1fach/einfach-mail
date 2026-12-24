@@ -104,6 +104,10 @@ type workspaceTestCacheFactory struct {
 	removeErr       error
 	// pendingSend makes every session report an unresolved send.
 	pendingSend atomic.Bool
+	// checkGate, when set, holds the unresolved-send check until it is closed.
+	checkGate atomic.Pointer[chan struct{}]
+	// checksEnded counts the checks that returned.
+	checksEnded atomic.Int32
 }
 
 func (f *workspaceTestCacheFactory) OpenForAccount(_ context.Context, accountID domainshared.AccountID) (appaccount.SessionCache, error) {
@@ -120,7 +124,15 @@ type workspaceTestCache struct {
 	accountID domainshared.AccountID
 }
 
-func (c *workspaceTestCache) LoadPendingSend(context.Context, domainshared.AccountID) (domainmail.PendingSend, bool, error) {
+func (c *workspaceTestCache) LoadPendingSend(ctx context.Context, _ domainshared.AccountID) (domainmail.PendingSend, bool, error) {
+	defer c.parent.checksEnded.Add(1)
+	if gate := c.parent.checkGate.Load(); gate != nil {
+		select {
+		case <-*gate:
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
 	return domainmail.PendingSend{}, c.parent.pendingSend.Load(), nil
 }
 
@@ -566,5 +578,52 @@ func TestACacheThatCannotOpenIsSaidInTheAccountCard(t *testing.T) {
 	at, found := tt.Find(message)
 	if !found || at.Y < card.Bounds.Y || at.Y+at.H > card.Bounds.Y+card.Bounds.H {
 		t.Errorf("the message is not inside the account card: %+v in %+v (found=%v)", at, card.Bounds, found)
+	}
+}
+
+func TestClosingSettingsClosesAnOpenSignOutConfirmation(t *testing.T) {
+	w, _, _, _ := newConnectedTestWorkspace(t, false)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitLaunchSession(t, tt)
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	waitWorkspaceUntil(t, tt, func() bool { return tt.HasText(removalBodyText) }, "confirmation")
+
+	w.commit(func() { w.destination = DestinationMail })
+	w.NavigateTo(DestinationSettings)
+	tt.Frame()
+	if tt.HasText(removalBodyText) {
+		t.Error("Settings opened again with the confirmation of the last time")
+	}
+}
+
+func TestClosingSettingsDuringTheCheckLeavesNoConfirmationForLater(t *testing.T) {
+	w, _, cacheFactory, _ := newConnectedTestWorkspace(t, false)
+	gate := make(chan struct{})
+	cacheFactory.checkGate.Store(&gate)
+	tt := newTester(t, w.Build, 1280, 800)
+	waitLaunchSession(t, tt)
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+
+	w.commit(func() { w.destination = DestinationMail })
+	close(gate)
+	waitWorkspaceUntil(t, tt, func() bool { return cacheFactory.checksEnded.Load() > 0 }, "the check to end")
+	marker := make(chan struct{})
+	w.postUI(func() { close(marker) })
+	waitWorkspaceUntil(t, tt, func() bool {
+		select {
+		case <-marker:
+			return true
+		default:
+			return false
+		}
+	}, "the result of the check to be applied")
+	w.NavigateTo(DestinationSettings)
+	tt.Frame()
+	if tt.HasText(removalBodyText) {
+		t.Error("a confirmation opened by itself after Settings was closed and shown again")
 	}
 }

@@ -71,12 +71,15 @@ func (v *View) AskSignOut() {
 		v.commit(func() { v.openRemoval(prompt) })
 		return
 	}
+	v.askSeq++
+	asked := v.askSeq
 	v.commit(func() { v.busy = true })
 	go func() {
 		blocked := check(context.Background())
 		v.postUI(func() {
 			v.busy = false
 			switch {
+			case asked != v.askSeq:
 			case blocked != nil:
 				v.cacheRemovalError = blocked
 			case v.removalPromptFor() == prompt:
@@ -103,8 +106,10 @@ func (v *View) ConfirmRemoval() {
 	v.RequestSignOut()
 }
 
-// DeclineRemoval closes the confirmation and changes nothing.
+// DeclineRemoval closes the confirmation and changes nothing. A check that is
+// still running no longer opens one, so Settings can close at any time.
 func (v *View) DeclineRemoval() {
+	v.askSeq++
 	if v.removal.kind == removalNone {
 		return
 	}
