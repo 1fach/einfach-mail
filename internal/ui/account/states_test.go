@@ -389,3 +389,16 @@ func TestAnExpiredOrRejectedSavedSignInSaysToRemoveItBecauseConnectingIsBlockedU
 		}
 	}
 }
+
+func TestCancellingAnExchangeSignInStaysOnTheExchangeCard(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{
+			Kind: StatusConnecting, Provider: appaccount.ProviderExchangeEws,
+			Cancellation: appaccount.NewOperationCancellation(),
+		}
+	})
+	f.view.CancelConnect()
+	f.tt.Frame()
+	f.within(t, "Exchange Server", "Finishing sign-in…")
+	f.missing(t, "Microsoft 365")
+}

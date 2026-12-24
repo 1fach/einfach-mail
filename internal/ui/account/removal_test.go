@@ -252,3 +252,42 @@ func TestACheckThatEndsAfterSettingsClosedOpensNoConfirmation(t *testing.T) {
 		t.Error("a confirmation opened after the person had left")
 	}
 }
+
+func TestAnEscapedConfirmationDoesNotComeBackAtTheNextChange(t *testing.T) {
+	f := newRemovalFixture(t, Hooks{})
+	f.open(t)
+	f.tt.Key(0, ui.KeyEscape)
+	waitUntil(t, f.tt, func() bool { return !f.tt.HasText(removalBody) }, "dialog closed")
+	f.view.SetWorkspaceOpening(true)
+	f.view.SetWorkspaceOpening(false)
+	f.tt.Frame()
+	if f.tt.HasText(removalBody) || f.view.removal.kind != removalNone {
+		t.Error("the confirmation came back after Escape")
+	}
+}
+
+func TestSignOutIsNotRequestedWhereItCannotRun(t *testing.T) {
+	for name, change := range map[string]func(v *View){
+		"a connected account":        nil,
+		"while another removal runs": func(v *View) { v.busy = true },
+		"while the workspace opens":  func(v *View) { v.workspaceOpening = true },
+		"while signing out":          func(v *View) { v.status = Status{Kind: StatusSigningOut} },
+		"with nothing saved":         func(v *View) { v.status = Status{Kind: StatusDisconnected} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			f := newRemovalFixture(t, Hooks{OnSignOutRequest: func() { requests.Add(1) }})
+			if change != nil {
+				f.view.commit(func() { change(f.view) })
+			}
+			f.view.RequestSignOut()
+			want := int32(0)
+			if change == nil {
+				want = 1
+			}
+			if got := requests.Load(); got != want {
+				t.Errorf("%d requests, want %d", got, want)
+			}
+		})
+	}
+}

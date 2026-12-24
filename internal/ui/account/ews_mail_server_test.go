@@ -169,6 +169,11 @@ func TestEwsInvalidIdentityBlocksAutodiscover(t *testing.T) {
 			if n := len(provider.discoveryCalls); n != 0 || provider.connectCount.Load() != 0 {
 				t.Fatalf("invalid identity made %d discovery and %d connect calls", n, provider.connectCount.Load())
 			}
+			tt.Frame()
+			message := OperationErrorMessage(appaccount.ErrInvalidConnectionDetails)
+			if got := countText(tt, message); got != 1 {
+				t.Errorf("the refusal is on screen %d times, want once in the form; texts %q", got, tt.Texts())
+			}
 		})
 	}
 }
