@@ -194,3 +194,13 @@ func TestTheConfirmationActionReadsAtFourAndAHalfToOneInBothAppearances(t *testi
 		}
 	}
 }
+
+func TestTheConfirmationClosesWhenTheAccountIsNoLongerThere(t *testing.T) {
+	f := newRemovalFixture(t, Hooks{})
+	f.open(t)
+	f.view.commit(func() { f.view.status = Status{Kind: StatusDisconnected} })
+	f.tt.Frame()
+	if f.tt.HasText(removalBody) {
+		t.Error("the confirmation stays open for an account that is gone")
+	}
+}

@@ -3,11 +3,13 @@ package account
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	appaccount "einfach-mail/internal/application/account"
 	appshared "einfach-mail/internal/application/shared"
 	domainaccount "einfach-mail/internal/domain/account"
+	"einfach-mail/internal/ui/theme"
 )
 
 // stateFixture shows the Accounts body in a state the test sets.
@@ -287,5 +289,92 @@ func TestErrorsAreAnnouncedAsAlertsAndWorkAsStatus(t *testing.T) {
 	f.tt.Frame()
 	if _, ok := f.tt.AccessByRole(ui.RoleStatus, "Connecting to account…"); !ok {
 		t.Errorf("progress is not a status a screen reader follows")
+	}
+}
+
+func TestAMicrosoft365FailureStaysOnItsCardWhenTheExchangeFormOpens(t *testing.T) {
+	f := newStateFixture(t, Hooks{}, func(v *View, _ appaccount.ConnectedAccount) {
+		v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInFailed, Provider: appaccount.ProviderMicrosoftGraph}
+	})
+	message := OperationErrorMessage(appaccount.ErrSignInFailed)
+	if err := f.tt.Click("Connect Exchange Server…"); err != nil {
+		t.Fatalf("open the form: %v", err)
+	}
+	f.tt.Frame()
+	f.within(t, "Microsoft 365", message)
+	if n := countText(f.tt, message); n != 1 {
+		t.Errorf("the Microsoft 365 failure is said %d times, want once", n)
+	}
+}
+
+func TestTheConfirmationKeepsTheFocusInsideItAndIsNamedByItsQuestion(t *testing.T) {
+	f := newRemovalFixture(t, Hooks{})
+	f.open(t)
+	allowed := map[string]bool{"Cancel": true, "Sign out": true}
+	for range 6 {
+		f.tt.Key(0, ui.KeyTab)
+		f.tt.Frame()
+		ok := false
+		for name := range allowed {
+			ok = ok || f.tt.Focused(name)
+		}
+		if !ok {
+			t.Fatalf("Tab left the dialog; texts %q", f.tt.Texts())
+		}
+	}
+}
+
+func TestEveryStateFitsABigTextSizeInASmallWindow(t *testing.T) {
+	for _, scale := range []float32{1.5} {
+		for name, set := range map[string]func(v *View, acc appaccount.ConnectedAccount){
+			"blocked": func(v *View, acc appaccount.ConnectedAccount) {
+				connectedState(v, acc)
+				v.cacheRemovalError = appaccount.ErrPendingMailSend
+			},
+			"expired": func(v *View, _ appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusFailed, Error: appaccount.ErrSignInExpired, SavedCredentialState: CredentialMayExist}
+			},
+			"waiting": func(v *View, acc appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusReauthorizing, Account: &acc, Cancellation: appaccount.NewOperationCancellation()}
+			},
+			"connecting": func(v *View, _ appaccount.ConnectedAccount) {
+				v.status = Status{Kind: StatusConnecting, Provider: appaccount.ProviderMicrosoftGraph, Cancellation: appaccount.NewOperationCancellation()}
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				acc := syntheticAccount(appaccount.ProviderMicrosoftGraph, domainaccount.FullAccessCapabilities())
+				id := acc.Profile.ID()
+				view := NewView(Options{
+					SkipInitialRestore: true,
+					Services:           Services{Workflow: appaccount.NewAccountWorkflow(&fakeProvider{savedID: &id}), SessionFactory: &fakeRemover{}},
+				})
+				tt := newTester(t, renderAccount(view), 420, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: scale}})
+				view.commit(func() { set(view, acc) })
+				tt.Frame()
+				for _, info := range tt.AccessAll() {
+					if info.Role != ui.RoleButton && info.Role != ui.RoleAlert && info.Role != ui.RoleStatus {
+						continue
+					}
+					if b := info.Bounds; b.W > 0 && (b.X < 0 || b.X+b.W > 420) {
+						t.Errorf("%q leaves the 420 px window at %vx: %+v", info.Name, scale, b)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStatusTextAndTheRedActionKeepFourAndAHalfToOne(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		p := theme.For(dark)
+		surfaces := map[string]s.Color{"card": p.Card, "glass pill": p.Glass.Pill.Over(p.Content)}
+		for name, surface := range surfaces {
+			if got := theme.ContrastRatio(p.Text, surface); got < 4.5 {
+				t.Errorf("dark=%v: status text on the %s is %.2f:1", dark, name, got)
+			}
+			if got := theme.ContrastRatio(p.Danger.Base, surface); got < 4.5 {
+				t.Errorf("dark=%v: Remove saved sign-in on the %s is %.2f:1", dark, name, got)
+			}
+		}
 	}
 }

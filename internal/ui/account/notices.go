@@ -131,7 +131,7 @@ func (v *View) providerNotices(kind appaccount.ProviderKind) []notice {
 		}
 	}
 	if v.status.Kind == StatusFailed && v.status.SavedCredentialState == CredentialAbsent &&
-		v.status.Provider == kind && v.ewsForm == nil {
+		v.status.Provider == kind {
 		notices = append(notices, failure("failed", OperationErrorMessage(v.status.Error)))
 	}
 	return notices
@@ -153,7 +153,8 @@ func (v *View) formNotice(f *EwsFormState) []notice {
 		}
 		return []notice{{id: "form", tone: theme.ToneWarning, message: message}}
 	}
-	if v.status.Kind == StatusFailed && v.status.SavedCredentialState == CredentialAbsent {
+	if v.status.Kind == StatusFailed && v.status.SavedCredentialState == CredentialAbsent &&
+		v.status.Provider == appaccount.ProviderExchangeEws {
 		return []notice{failure("form", OperationErrorMessage(v.status.Error))}
 	}
 	return nil
