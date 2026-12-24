@@ -27,8 +27,9 @@ func windowDimensions(cfg previewConfig) (width, height int, stateKey string) {
 
 // windowControls takes getWin because the main window exists only once the
 // desktop is ready.
-func windowControls(getWin func() *mygo.Window, maximized *maximizeState) workspace.WindowControls {
+func windowControls(getWin func() *mygo.Window, maximized *maximizeState, buttons *windowButtonsState) workspace.WindowControls {
 	return workspace.WindowControls{
+		Buttons: buttons.Get,
 		Minimize: func() {
 			if win := getWin(); win != nil {
 				win.Minimize()
@@ -98,6 +99,7 @@ func Run() error {
 		return mainWin
 	}
 	maximized := newMaximizeState()
+	buttons := newWindowButtonsState()
 	var (
 		ws              *workspace.Workspace
 		cleanup         func()
@@ -108,6 +110,7 @@ func Run() error {
 		getWin,
 		func() { ws.Settings().State().Install() },
 		func() bool { return ws.Settings().State().Settings().TranslucentNav },
+		mygo.Theme,
 		!previewCfg.HasWindowSize,
 	)
 	onVibrancyChange := func(enabled bool) {
@@ -120,7 +123,7 @@ func Run() error {
 	htmlRenderer := newDesktopHTMLRenderer(getWin)
 
 	if previewCfg.Enabled {
-		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin, maximized), popouts)
+		ws = buildPreviewWorkspace(previewCfg, onVibrancyChange, htmlRenderer, windowControls(getWin, maximized, buttons), popouts)
 	} else {
 		notifier = newDesktopNotifier(func() { openMail(getWin(), ws) })
 		attachmentFiles = newDesktopAttachmentFiles(getWin)
@@ -130,7 +133,7 @@ func Run() error {
 			HTMLRenderer:     htmlRenderer,
 			Notifier:         notifier,
 			AttachmentFiles:  attachmentFiles,
-			WindowControls:   windowControls(getWin, maximized),
+			WindowControls:   windowControls(getWin, maximized, buttons),
 			PopoutHost:       popouts,
 		})
 		if err != nil {
@@ -172,8 +175,10 @@ func Run() error {
 		if attachmentFiles != nil {
 			attachmentFiles.markReady()
 		}
+		buttons.sync(mygo.Theme)
 		win := mygo.NewWindow(mainWindowOptions(width, height, stateKey, initialTranslucent, ui.View(ws.Build)))
 		maximized.follow(win)
+		win.OnClosed(buttons.follow(win, mygo.Theme))
 		popouts.closeWithMain(win)
 		winMu.Lock()
 		mainWin = win

@@ -13,6 +13,13 @@ import (
 // they stay crisp at 11 px.
 const captionGlyphSize float32 = 11
 
+// CaptionButtons are the window buttons a title bar draws. They always sit at
+// the right edge in the order Minimize, Maximize, Close, and one that is false
+// leaves no gap.
+type CaptionButtons struct {
+	Minimize, Maximize, Close bool
+}
+
 type TitleBarSpec struct {
 	ID          string
 	Title       func() string
@@ -21,6 +28,8 @@ type TitleBarSpec struct {
 	// Maximized may ask the window: it is read again when the window's size
 	// changes.
 	Maximized func() bool
+	// Buttons is read again when the desktop changes them. Nil draws all three.
+	Buttons func() CaptionButtons
 	// OnMinimize and the other actions are wired by the app. A button with a
 	// nil action does nothing.
 	OnMinimize func()
@@ -42,6 +51,8 @@ func TitleBar(spec TitleBarSpec) ui.Element {
 		Style(
 			s.Height(theme.Length(theme.TitleBarHeight)), s.NoShrink(true), s.Align(s.Center),
 			s.Background(p.Chrome),
+			// Without buttons the title keeps the margin it has at the start.
+			s.When(func() bool { return captionButtonsOf(spec) == CaptionButtons{} }, s.PaddingEnd(titleInset)),
 		).
 		Children(func() {
 			titleBarHeading(spec)
@@ -50,6 +61,16 @@ func TitleBar(spec TitleBarSpec) ui.Element {
 			// the whole 44 px.
 			bottomRule(p.Divider)
 		})
+}
+
+// titleInset is the space between the window's edge and the title.
+const titleInset = theme.SpaceXL - theme.SpaceXS
+
+func captionButtonsOf(spec TitleBarSpec) CaptionButtons {
+	if spec.Buttons == nil {
+		return CaptionButtons{Minimize: true, Maximize: true, Close: true}
+	}
+	return spec.Buttons()
 }
 
 // titleBarHeading puts the title closer to a leading control than to the
@@ -61,7 +82,7 @@ func titleBarHeading(spec TitleBarSpec) {
 	})
 	ui.Text(orZero(spec.Title)).Style(
 		s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-		s.MarginStart(theme.SpaceXL-theme.SpaceXS), s.When(leads, s.MarginStart(theme.SpaceS)),
+		s.MarginStart(titleInset), s.When(leads, s.MarginStart(theme.SpaceS)),
 		s.FontSize(theme.Label), s.FontWeight(s.Semibold), s.TextColor(theme.Of().Text),
 	)
 }
@@ -74,25 +95,32 @@ func captionButtons(spec TitleBarSpec) {
 		return get(spec.Maximized)
 	}
 	wash := s.Of(s.Background(p.Active))
-	captionButton(captionSpec{key: "minimize", label: Fixed("Minimize"), icon: Fixed(icons.WindowMinimize), onClick: spec.OnMinimize, hover: wash})
-	captionButton(captionSpec{
-		key:   "maximize",
-		label: choose(maximized, "Restore", "Maximize"),
-		icon:  choose(maximized, icons.WindowRestore, icons.WindowMaximize),
-		onClick: func() {
-			action := spec.OnMaximize
-			if maximized() {
-				action = spec.OnRestore
-			}
-			if action != nil {
-				action()
-			}
-		},
-		hover: wash,
-	}).MaximizeButton()
-	captionButton(captionSpec{
-		key: "close", label: Fixed("Close"), icon: Fixed(icons.WindowClose), onClick: spec.OnClose,
-		hover: s.Of(s.Background(p.CaptionClose), s.TextColor(p.OnCaptionClose)),
+	buttons := func() CaptionButtons { return captionButtonsOf(spec) }
+	ui.Show(func() bool { return buttons().Minimize }, func() {
+		captionButton(captionSpec{key: "minimize", label: Fixed("Minimize"), icon: Fixed(icons.WindowMinimize), onClick: spec.OnMinimize, hover: wash})
+	})
+	ui.Show(func() bool { return buttons().Maximize }, func() {
+		captionButton(captionSpec{
+			key:   "maximize",
+			label: choose(maximized, "Restore", "Maximize"),
+			icon:  choose(maximized, icons.WindowRestore, icons.WindowMaximize),
+			onClick: func() {
+				action := spec.OnMaximize
+				if maximized() {
+					action = spec.OnRestore
+				}
+				if action != nil {
+					action()
+				}
+			},
+			hover: wash,
+		}).MaximizeButton()
+	})
+	ui.Show(func() bool { return buttons().Close }, func() {
+		captionButton(captionSpec{
+			key: "close", label: Fixed("Close"), icon: Fixed(icons.WindowClose), onClick: spec.OnClose,
+			hover: s.Of(s.Background(p.CaptionClose), s.TextColor(p.OnCaptionClose)),
+		})
 	})
 }
 

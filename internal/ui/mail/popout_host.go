@@ -1,9 +1,12 @@
 package mail
 
+import "einfach-mail/internal/ui/components"
+
 // PopoutWindowControls' Close is a user close, which OnCloseRequest may veto. A
-// binding reads IsMaximized, so it must follow a signal that changes with the
-// window.
+// binding reads IsMaximized and CaptionButtons, so they must follow a signal
+// that changes with the window.
 type PopoutWindowControls interface {
+	CaptionButtons() components.CaptionButtons
 	Minimize()
 	ToggleMaximize()
 	IsMaximized() bool
