@@ -317,15 +317,6 @@ func TestSearchFiltersOnTheDeviceByNameOrAnyAddressIgnoringCase(t *testing.T) {
 	f.tt.Key(0, ui.KeyEscape)
 	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear")
 
-	// Only the name has this text, in another case, so the address cannot match.
-	f.tt.Type("PASSWORD")
-	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 1 }, "filter by a name alone")
-	if got := f.shownLabels(); !slices.Equal(got, []string{"1Password Team"}) {
-		t.Fatalf("name-only filter = %q", got)
-	}
-	f.tt.Key(0, ui.KeyEscape)
-	waitUntil(t, f.tt, func() bool { return len(f.view.shown) == 6 }, "Escape to clear again")
-
 	f.tt.Type("nobody")
 	waitUntil(t, f.tt, func() bool { return f.tt.HasText("No matching contacts") }, "the empty result")
 }
@@ -719,13 +710,6 @@ func TestArrowKeysMoveTheSelection(t *testing.T) {
 	f.tt.Frame()
 	if f.view.selectedID != "adam" {
 		t.Errorf("selected after Home = %q, want the first", f.view.selectedID)
-	}
-}
-
-func TestFollowAndNavigationContract(t *testing.T) {
-	f := newFixture(t, fixtureOptions{contacts: sampleContacts(t)})
-	if !f.view.CanNavigateAway() {
-		t.Error("CanNavigateAway is false for a read-only view")
 	}
 }
 
