@@ -197,3 +197,24 @@ func TestASeriesEditSendsTheRepeatItsControlsShow(t *testing.T) {
 		t.Errorf("days = %v, want Friday among them", days)
 	}
 }
+
+func TestDatePickerOpensOnEnterOrDownAndTheArrowKeysPick(t *testing.T) {
+	for name, open := range map[string]ui.Key{"Enter": ui.KeyEnter, "Down": ui.KeyDown} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, domainaccount.FullCalendarCapabilities(), nil)
+			h.waitSynced()
+			h.click("New event")
+			before := h.cal.composer.start
+			if err := h.tt.Focus("Starts date"); err != nil {
+				t.Fatal(err)
+			}
+			h.tt.Key(0, open)
+			h.tt.Key(0, ui.KeyRight)
+			h.tt.Key(0, ui.KeyEnter)
+			h.tt.Frame()
+			if got := h.cal.composer.start; !got.Equal(before.AddDate(0, 0, 1)) {
+				t.Fatalf("start = %v, want the day after %v", got, before)
+			}
+		})
+	}
+}

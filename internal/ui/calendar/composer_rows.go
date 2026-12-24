@@ -168,13 +168,22 @@ func valueLine(key string, content func()) {
 	ui.Row().Key(key).Style(s.Align(s.Center), s.Gap(theme.SpaceM), s.MinHeight(theme.Length(composerRowHeight)), s.Wrap(true)).Children(content)
 }
 
-// quietDate is a date as plain text, which a calendar below it changes.
+// quietDate is a date as plain text, which a calendar below it changes. The
+// calendar takes the focus as it opens, so Enter or Down, then the arrow keys
+// and Enter, pick a date.
 func quietDate(key, label string, value *ui.Signal[time.Time], changed func()) {
 	open := ui.NewSignal(false)
 	trigger := ui.ButtonBase().Key(key).Label(label).Role(ui.RolePopUpButton).Expanded(open).
 		Value(func() string { return dateValueLabel(value.Get()) }).
 		Style(components.QuietField()...).
 		OnClick(func() { open.Set(!open.Peek()) }).
+		OnKey(func(key ui.KeyEvent) bool {
+			if key.Mods == 0 && key.Key == ui.KeyDown {
+				open.Set(true)
+				return true
+			}
+			return false
+		}).
 		Children(func() {
 			ui.Text(func() string { return dateValueLabel(value.Get()) }).Style(s.SingleLine(true))
 		})
@@ -185,6 +194,7 @@ func quietDate(key, label string, value *ui.Signal[time.Time], changed func()) {
 			open.Set(false)
 			changed()
 		})
+		calendar.Focus()
 	})
 }
 
