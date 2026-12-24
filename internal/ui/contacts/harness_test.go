@@ -120,7 +120,9 @@ type fixtureOptions struct {
 	noWorkflow    bool
 	noSidebar     bool
 	width, height float32
-	postUI        func(func())
+	// textScale is the text size factor. Zero is the usual size.
+	textScale float32
+	postUI    func(func())
 }
 
 type fixture struct {
@@ -179,7 +181,7 @@ func newFixture(t *testing.T, o fixtureOptions) *fixture {
 	}
 	f.view = NewView(opts)
 	t.Cleanup(f.view.Close)
-	f.tt = newTester(t, f.render, o.width, o.height)
+	f.tt = newTester(t, f.render, o.width, o.height, ui.TesterOptions{Preferences: ui.Preferences{TextScale: o.textScale}})
 	return f
 }
 

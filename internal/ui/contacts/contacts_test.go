@@ -564,6 +564,36 @@ func TestWideWindowShowsListAndContactTogether(t *testing.T) {
 	}
 }
 
+// The split must leave the contact room for its longest line. Whatever the text
+// size, an address is never wrapped narrower than it is in a roomy window, so a
+// window that cannot hold both panes shows one.
+func TestContactAddressStaysOnOneLineWhateverTheWindowAndTextSize(t *testing.T) {
+	const address = "elena.alt@example.test"
+	measure := func(t *testing.T, scale, width float32) float32 {
+		f := newFixture(t, fixtureOptions{contacts: sampleContacts(t), width: width, height: 800, textScale: scale})
+		f.loaded(t)
+		f.clickOption(t, "Elena Example")
+		f.tt.Frame()
+		rect, ok := f.tt.Find(address)
+		if !ok {
+			t.Fatalf("scale %v width %v: the contact's address does not show; texts=%q", scale, width, f.tt.Texts())
+		}
+		if rect.X+rect.W > width {
+			t.Errorf("scale %v width %v: the address runs past the window: %+v", scale, width, rect)
+		}
+		return rect.H
+	}
+	for _, scale := range []float32{1, 1.5} {
+		roomy := measure(t, scale, 2200)
+		for _, width := range []float32{640, 800, 900, 1000, 1152, 1280, 1440} {
+			got := measure(t, scale, width)
+			if got > roomy+1 {
+				t.Errorf("scale %v width %v: the address wraps, %v px tall against %v px when it fits", scale, width, got, roomy)
+			}
+		}
+	}
+}
+
 func TestFailedReadOffersARetryThatReadsAgain(t *testing.T) {
 	f := newFixture(t, fixtureOptions{
 		contacts: sampleContacts(t),

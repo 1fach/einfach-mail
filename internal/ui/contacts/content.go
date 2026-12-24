@@ -48,7 +48,7 @@ func (v *View) BuildContent(mode func() components.NavigationMode) {
 		case contactsUnsupported:
 			return screenUnsupported
 		}
-		if size.Get().Width-mode().Width() >= listPaneWidth+detailMinWidth {
+		if size.Get().Width-mode().Width() >= theme.Scaled(listPaneWidth)+theme.Scaled(detailMinWidth) {
 			return screenSplit
 		}
 		if _, ok := v.selected(); ok && v.compactDetail {
