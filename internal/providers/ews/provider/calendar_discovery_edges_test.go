@@ -316,11 +316,21 @@ func TestListCalendars_RightsAnswersAreCheckedAndFailuresAreScoped(t *testing.T)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		d := &discoveryServer{folders: folders}
+		// The answer waits for the call to return, so the client can only have
+		// seen the cancellation. The wait is cut short if the client never
+		// returns, and then the answer makes the call fail the check below.
+		returned := make(chan struct{})
 		d.rights = func([]string) (int, string) {
 			cancel()
+			select {
+			case <-returned:
+			case <-time.After(5 * time.Second):
+			}
 			return http.StatusInternalServerError, ""
 		}
-		if _, err := d.listWith(t, ctx); !errors.Is(err, context.Canceled) {
+		_, err := d.listWith(t, ctx)
+		close(returned)
+		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("ListCalendars() = %v, want context.Canceled", err)
 		}
 	})
